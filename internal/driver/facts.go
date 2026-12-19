@@ -25,6 +25,12 @@ type gobFact struct {
 
 var registered sync.Map
 
+// RegisterFacts registers the fact types of analyzers and what they
+// require, for facts bundles written by a run of other analyzers.
+func RegisterFacts(analyzers []*analysis.Analyzer) {
+	registerFacts(factAnalyzers(closure(analyzers)))
+}
+
 // registerFacts registers the fact types of analyzers with gob, as
 // unitchecker does.
 func registerFacts(analyzers []*analysis.Analyzer) {
