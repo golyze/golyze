@@ -18,8 +18,10 @@ type typeDiffResult struct {
 }
 
 // typeDiff runs `golt internal-typediff` on each repository, tests
-// included, under the repository's environment (cgo where it sets it), and
-// prints how golt's type checking compares with the compiler's export data.
+// included, with cgo on whatever the repository sets: golt type-checks
+// cgo packages from the files cgo generates, the path most likely to
+// differ from the compiler. It prints how golt's type checking compares
+// with the compiler's export data.
 func typeDiff(c *Corpus, w Workdir, repos []Repo, golt linter, out io.Writer) error {
 	fmt.Fprintln(out, "| Repo | Packages | API compared | Exported objects | Type errors | API differences |")
 	fmt.Fprintln(out, "|---|---|---|---|---|---|")
@@ -28,7 +30,7 @@ func typeDiff(c *Corpus, w Workdir, repos []Repo, golt linter, out io.Writer) er
 		var stdout, stderr bytes.Buffer
 		cmd := command{
 			dir:    w.repo(r),
-			env:    c.env(w, r, map[string]string{"GOCACHE": w.gocache("warm", r), "GOPROXY": "off"}),
+			env:    c.env(w, r, map[string]string{"GOCACHE": w.gocache("typediff", r), "GOPROXY": "off", "CGO_ENABLED": "1"}),
 			args:   append([]string{golt.bin, "internal-typediff"}, r.patterns(w.repo(r))...),
 			stdout: &stdout, stderr: &stderr, timeout: 30 * time.Minute,
 		}

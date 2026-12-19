@@ -11,6 +11,53 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golt run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-20: the standard library's types ship inside the binary
+
+With dependencies checked without bodies, the standard library's parse and
+type check (40 to 110ms elapsed, `-v` "checks done at") sat on the critical
+path of every cold run: zap spent 215ms of CPU parsing and 114ms checking
+it. A prototype read the export data of the 222 standard library packages
+zap needs in 7.5ms. The binary now carries the export data of every
+standard library package per build (1.8MB, each package compressed alone)
+and reads those a run needs, in dependency order.
+
+| dev-cold, `/usr/bin/time`, 2 runs | Before | After |
+|---|---|---|
+| zap | 0.15s, 0.16s | 0.11s, 0.11s |
+| lo | 0.25s, 0.25s | 0.21s, 0.21s |
+| prometheus | 1.91s, 1.95s | 1.78s, 1.78s |
+
+| Goals, speed group (3 samples) | Before (`golt-speed-5`) | After (`golt-speed-6`) |
+|---|---|---|
+| CI cold | 12/19, 0.87 | 17/19, 0.80 |
+| dev-cold | 2/19, 1.22 | 8/19, 1.06 |
+| edit-append | 19/19, 0.32 | 19/19, 0.22 |
+
+Two differences surfaced and were fixed before the change was kept:
+export data holds only what importers can reach, so facts about other
+objects stopped the reading of a package's facts (sys lost an SA1019), and
+a package read from export data lists as imports only the packages its API
+mentions, so musttag missed `encoding.TextMarshaler` behind
+`encoding/json` (one issue on tailscale). The all-linters differential is
+back to the gomoddirectives differences alone, and cachecheck gives 38 of
+38 runs equal.
+
+### 2026-12-20: staticcheck's directives analyzer skips files without directives
+
+`-timing` on opentelemetry-go showed staticcheck's `directives` analyzer at
+3.9s of elapsed analysis time, more than any check: it builds an
+`ast.CommentMap` for every file to find `//lint:` comments, and the
+repository's generated files are large. Only files with such a comment
+are passed to it now.
+
+| opentelemetry-go, dev-cold, 2 runs | Before | After |
+|---|---|---|
+| user CPU | 9.65s, 9.51s | 7.35s, 7.35s |
+| wall | 1.11s, 1.09s | 0.92s (one run 1.42s) |
+
+The output is identical on opentelemetry-go and prometheus, and a test
+checks that `//lint:ignore` still reaches unused.
+
 ### 2026-12-20: dependencies get declarations only, unless a rule's facts need bodies
 
 A dev-cold run (warm Go build cache, empty golt cache) type-checked every
@@ -366,18 +413,42 @@ Without the intended differences, the analyzer stage agrees on 37,812 of
 38,382 issues (98.5%); 555 of the 570 differences come from two causes,
 generated-file detection and the `testing` variant.
 
+### Native ports
+
+Every linter runs as its upstream analyzer. A linter was a candidate for a
+native port by its analysis time, with all linters enabled on speed-short
+(dev-cold, `-timing`, elapsed time summed over the 9 repositories), times
+how many of the corpus's golangci-lint v2 configurations enable it:
+
+| Linter | Analysis time | Configurations | Decision |
+|---|---|---|---|
+| revive | 275.9s | 40 | fixed without a port: it re-type-checked each package with `importer.Default()`; it now gets golt's standard library types (see the improvement log) |
+| unqueryvet | 115.0s | 6 | none: rarely enabled |
+| dupl | 65.0s | 11 | none: rarely enabled |
+| gocritic | 45.2s | 32 | none yet: next candidate |
+| gosec (shared) | 40.2s | 27 | none yet: next candidate |
+| wastedassign | 38.0s | 17 | none |
+| staticcheck | 31.4s | 73 | targeted fixes only: the `directives` analyzer (improvement log); the IR builder dominates and is shared by many checks |
+| varnamelen | 26.2s | 2 | none |
+
+With the default linters, the remaining cost is staticcheck's IR builder
+and pattern matcher on the roots (see Goals). A port of those would
+replace the analyzers whose output golt is measured against, so it was
+not attempted in the prototype.
+
 ## Type-check differential
 
 `go run ./bench typediff -group speed` runs `golt internal-typediff` in each
-repository under its environment (`CGO_ENABLED=1` where the corpus sets it).
-golt type-checks every package from source, `*_test.go` and test variants
-included, with function bodies, and compares each package's exported API
-(object declarations and the method sets of named types) with the
-compiler's export data from `go list -export`.
+repository with `CGO_ENABLED=1`, whatever the corpus sets, so every cgo
+package is type-checked from the files cgo generates. golt type-checks
+every package from source, `*_test.go` and test variants included, with
+function bodies, and compares each package's exported API (object
+declarations and the method sets of named types) with the compiler's
+export data from `go list -export`.
 
 | Packages | API compared | Exported objects | Type errors | API differences |
 |---|---|---|---|---|
-| 13,880 | 13,832 | 567,106 | 0 | 0 |
+| 13,906 | 13,858 | 568,608 | 0 | 0 |
 
 The first run showed 412 differences, all from the comparison itself: the
 compiler records `interface{}` as `any`, and records methods promoted from
