@@ -1,0 +1,118 @@
+package main
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestMedian(t *testing.T) {
+	for _, tc := range []struct {
+		in   []float64
+		want float64
+	}{
+		{[]float64{3, 1, 2}, 2},
+		{[]float64{4, 1, 3, 2}, 2.5},
+		{[]float64{7}, 7},
+	} {
+		if got := median(tc.in); got != tc.want {
+			t.Errorf("median(%v) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+	if !math.IsNaN(median(nil)) {
+		t.Error("median(nil) should be NaN")
+	}
+}
+
+func TestMedianCIIsStableAndBracketsMedian(t *testing.T) {
+	xs := []float64{1.0, 1.1, 0.9, 1.05, 0.95, 1.2, 0.8}
+	lo1, hi1 := medianCI(xs)
+	lo2, hi2 := medianCI(xs)
+	if lo1 != lo2 || hi1 != hi2 {
+		t.Fatalf("interval changed between calls: (%v,%v) vs (%v,%v)", lo1, hi1, lo2, hi2)
+	}
+	if m := median(xs); lo1 > m || hi1 < m {
+		t.Fatalf("interval (%v,%v) does not contain median %v", lo1, hi1, m)
+	}
+}
+
+func TestHalfSplitNoise(t *testing.T) {
+	if got := halfSplitNoise([]float64{1, 1, 1, 1}); got != 0 {
+		t.Errorf("identical samples: got %v, want 0", got)
+	}
+	if got := halfSplitNoise([]float64{1, 2, 1, 2}); math.Abs(got-1/1.5) > 1e-9 {
+		t.Errorf("alternating samples: got %v, want %v", got, 1/1.5)
+	}
+	if !math.IsNaN(halfSplitNoise([]float64{1, 2, 3})) {
+		t.Error("fewer than 4 samples should be NaN")
+	}
+}
+
+const editSrc = `package p
+
+import "fmt"
+
+func A() { fmt.Println("a") }
+
+type T struct{}
+
+func B() {}
+
+func C() {}
+`
+
+func TestAppendCommentMovesNothing(t *testing.T) {
+	got := string(appendComment([]byte(editSrc), "n1"))
+	if !strings.HasPrefix(got, editSrc) || !strings.HasSuffix(got, "// golt-bench n1\n") {
+		t.Fatalf("unexpected result:\n%s", got)
+	}
+}
+
+func TestInsertMiddleShiftsLaterDeclarations(t *testing.T) {
+	got := string(insertMiddle([]byte(editSrc), "n2"))
+	before, after, ok := strings.Cut(got, "// golt-bench n2\n")
+	if !ok {
+		t.Fatalf("marker missing:\n%s", got)
+	}
+	if !strings.Contains(before, "func A()") || !strings.HasPrefix(after, "type T") {
+		t.Fatalf("marker not placed before the first declaration in the second half:\n%s", got)
+	}
+}
+
+func TestEnvOverridesInheritedGoVariables(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=vendor")
+	t.Setenv("GOCACHE", "/somewhere")
+	c := &Corpus{Env: map[string]string{"CGO_ENABLED": "0"}}
+	r := Repo{Name: "x", Env: map[string]string{"CGO_ENABLED": "1"}}
+	env := c.env(Workdir("/w"), r, map[string]string{"GOCACHE": "/c"})
+	want := map[string]string{"GOFLAGS": "", "GOCACHE": "/c", "CGO_ENABLED": "1", "GOWORK": "off", "GOTOOLCHAIN": "local"}
+	got := map[string]string{}
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		if _, dup := got[k]; dup {
+			t.Fatalf("duplicate %s in env", k)
+		}
+		got[k] = v
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+func TestLookPathUsesChildPath(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "go")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := lookPath("go", []string{"PATH=" + dir}); got != bin {
+		t.Fatalf("lookPath = %q, want %q", got, bin)
+	}
+	if got := lookPath("/abs/go", []string{"PATH=" + dir}); got != "/abs/go" {
+		t.Fatalf("absolute path changed to %q", got)
+	}
+}

@@ -1,0 +1,1004 @@
+{
+  "go": "1.27.5",
+  "env": {
+    "CGO_ENABLED": "0"
+  },
+  "tools": {
+    "golangci-lint": {
+      "source": "https://github.com/golangci/golangci-lint",
+      "rev": "a6dc024d78db02da42e6ded2fe2ec910e88322c4"
+    },
+    "guff": {
+      "source": "https://github.com/dakimura/guff",
+      "rev": "e41112eac6d207690728bf0f5d432d58bf52a89c"
+    }
+  },
+  "shapes": [
+    {
+      "name": "generics",
+      "metric": "genericDecls",
+      "min": 300,
+      "group": "speed"
+    },
+    {
+      "name": "cgo",
+      "metric": "cgoFiles",
+      "min": 10,
+      "group": "speed"
+    },
+    {
+      "name": "vendor",
+      "metric": "vendor",
+      "min": 1,
+      "group": "speed"
+    },
+    {
+      "name": "workspace",
+      "metric": "workspace",
+      "min": 1,
+      "group": "speed"
+    },
+    {
+      "name": "many-modules",
+      "metric": "modules",
+      "min": 10,
+      "group": "speed"
+    },
+    {
+      "name": "generated",
+      "metric": "generatedFiles",
+      "min": 100,
+      "group": "speed"
+    },
+    {
+      "name": "huge-file",
+      "metric": "maxFileKB",
+      "min": 3000,
+      "group": "speed"
+    },
+    {
+      "name": "huge-package",
+      "metric": "maxPackageKB",
+      "min": 5000,
+      "group": "speed"
+    },
+    {
+      "name": "build-constraints",
+      "metric": "constrainedFiles",
+      "min": 200,
+      "group": "speed"
+    },
+    {
+      "name": "xtest",
+      "metric": "xtestFiles",
+      "min": 100,
+      "group": "speed"
+    },
+    {
+      "name": "asm",
+      "metric": "asmFiles",
+      "min": 4,
+      "group": "speed"
+    },
+    {
+      "name": "linkname",
+      "metric": "linknameFiles",
+      "min": 4,
+      "group": "speed"
+    },
+    {
+      "name": "embed",
+      "metric": "embedPackages",
+      "min": 10,
+      "group": "speed"
+    },
+    {
+      "name": "large-closure",
+      "metric": "packages",
+      "min": 2500,
+      "group": "speed"
+    },
+    {
+      "name": "generics-short",
+      "metric": "genericDecls",
+      "min": 300,
+      "group": "speed-short"
+    },
+    {
+      "name": "cgo-short",
+      "metric": "cgoFiles",
+      "min": 10,
+      "group": "speed-short"
+    },
+    {
+      "name": "vendor-short",
+      "metric": "vendor",
+      "min": 1,
+      "group": "speed-short"
+    },
+    {
+      "name": "generated-short",
+      "metric": "generatedFiles",
+      "min": 100,
+      "group": "speed-short"
+    }
+  ],
+  "repos": [
+    {
+      "name": "text",
+      "url": "https://github.com/golang/text",
+      "rev": "346443b15d82f965be8286a70809d5659a06a55c",
+      "groups": [
+        "speed-short",
+        "speed"
+      ],
+      "reason": "A single multi-megabyte generated table file."
+    },
+    {
+      "name": "sys",
+      "url": "https://github.com/golang/sys",
+      "rev": "2008ee2ef3334d236dd298a485af97c9218181dd",
+      "groups": [
+        "speed-short",
+        "speed"
+      ],
+      "reason": "Hundreds of GOOS/GOARCH-specific files, assembly, and one very large package."
+    },
+    {
+      "name": "tools",
+      "url": "https://github.com/golang/tools",
+      "rev": "49f6af56531cc1b998a34ad147e334e91d612ca2",
+      "groups": [
+        "speed"
+      ],
+      "reason": "Many external test packages; a direct comparison target in docs/design.md."
+    },
+    {
+      "name": "controller-runtime",
+      "url": "https://github.com/kubernetes-sigs/controller-runtime",
+      "rev": "2d47743cb31c055d319b7d84e71babc85a0b52e6",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "kubebuilder",
+      "url": "https://github.com/kubernetes-sigs/kubebuilder",
+      "rev": "dacc64ef23f77a33a74b1270a1095b3684438575",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "etcd",
+      "url": "https://github.com/etcd-io/etcd",
+      "rev": "2288f7472b9cc2380ca54c5f57b0aa3635e4bdb1",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined).",
+      "config": "tools/.golangci.yaml",
+      "workspace": true
+    },
+    {
+      "name": "bbolt",
+      "url": "https://github.com/etcd-io/bbolt",
+      "rev": "8f90189b920e196ee3aa9cd1d466eaee4ad851cf",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "containerd",
+      "url": "https://github.com/containerd/containerd",
+      "rev": "4480c2277912b09e297011a01fad5791579442ed",
+      "groups": [
+        "speed",
+        "diag"
+      ],
+      "reason": "Committed vendor/, many platform-specific files, and protobuf code."
+    },
+    {
+      "name": "kubernetes",
+      "url": "https://github.com/kubernetes/kubernetes",
+      "rev": "1218fe6f204864a91b1ab0f6bf2bc542d9365518",
+      "groups": [
+        "stretch"
+      ],
+      "reason": "Huge: vendor/, go.work staging modules, and thousands of generated files.",
+      "workspace": true
+    },
+    {
+      "name": "prometheus",
+      "url": "https://github.com/prometheus/prometheus",
+      "rev": "032e10b20723050d460ef9c273c4321e5af207b5",
+      "groups": [
+        "speed",
+        "diag"
+      ],
+      "reason": "Large application with a committed go.work and its own golangci-lint config.",
+      "workspace": true
+    },
+    {
+      "name": "client_golang",
+      "url": "https://github.com/prometheus/client_golang",
+      "rev": "07a649b587de471c21cbd692ed2a9164a445ff9f",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "vitess",
+      "url": "https://github.com/vitessio/vitess",
+      "rev": "7248be2c6c1fd4c0a18ad0187e234cc872c836c7",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "grafana",
+      "url": "https://github.com/grafana/grafana",
+      "rev": "ab3d9b945a3380d880e7afa8ad83eb3e2855b70c",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined).",
+      "workspace": true
+    },
+    {
+      "name": "consul",
+      "url": "https://github.com/hashicorp/consul",
+      "rev": "f0d9b47d7afd4352f4a891ced1c6625fabac3f18",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "hcl",
+      "url": "https://github.com/hashicorp/hcl",
+      "rev": "94e232b58b12531a80299e3aa7566f345e17c21b",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "vault",
+      "url": "https://github.com/hashicorp/vault",
+      "rev": "1dbd3f21bceca24be1b451bdc071e2d8711686a3",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined).",
+      "workspace": true
+    },
+    {
+      "name": "caddy",
+      "url": "https://github.com/caddyserver/caddy",
+      "rev": "93a4eda3ce10ae98f08d858837ac03c6bad2281b",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "nomad",
+      "url": "https://github.com/hashicorp/nomad",
+      "rev": "d7d6b9c2844222284be750cc647d8c363498c5b4",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "traefik",
+      "url": "https://github.com/traefik/traefik",
+      "rev": "65afa7ef5788e1bbbb4f2185d05ab6d473f06ee5",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "cli-cli",
+      "url": "https://github.com/cli/cli",
+      "rev": "c74e78b8edd6d50cc41e4db2be4865513e43ee9b",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "pflag",
+      "url": "https://github.com/spf13/pflag",
+      "rev": "a75183c4bdebb166416098454b53f6abe504960a",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "lo",
+      "url": "https://github.com/samber/lo",
+      "rev": "9996d8ff5bfce14fb6e906ba3dc710b0ee58a415",
+      "groups": [
+        "speed-short",
+        "speed",
+        "diag"
+      ],
+      "reason": "Generics-heavy library (hundreds of generic declarations)."
+    },
+    {
+      "name": "cobra",
+      "url": "https://github.com/spf13/cobra",
+      "rev": "27be41434d8149d6d08273b751ec070ad9bf6479",
+      "groups": [
+        "speed-short",
+        "speed",
+        "diag"
+      ],
+      "reason": "Tiny closure: shows the fixed startup cost of each tool."
+    },
+    {
+      "name": "gitea",
+      "url": "https://github.com/go-gitea/gitea",
+      "rev": "4ac1003bbcf06dbe4d5c6fc65cbe5bc80f8c643e",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "go-ethereum",
+      "url": "https://github.com/ethereum/go-ethereum",
+      "rev": "07542c4ae37eb2f42d2dfc441df709d5010765f1",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "tailscale",
+      "url": "https://github.com/tailscale/tailscale",
+      "rev": "6f3a7a0da92249fbf42880a18bb4649567fda9cb",
+      "groups": [
+        "speed"
+      ],
+      "reason": "Largest dependency closure measured (about 3,000 non-std packages)."
+    },
+    {
+      "name": "rclone",
+      "url": "https://github.com/rclone/rclone",
+      "rev": "d4681adba8e7573263827483f2b61f73973863c6",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "nats-server",
+      "url": "https://github.com/nats-io/nats-server",
+      "rev": "99d56b4888e14d33fa42bae3cf9cc3e81607291f",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "protobuf-go",
+      "url": "https://github.com/protocolbuffers/protobuf-go",
+      "rev": "f85d9fd590a5d8fb4b71194bd0a8dca5022a15bb",
+      "groups": [
+        "speed-short",
+        "speed"
+      ],
+      "reason": "Many generated .pb.go files and heavy reflection."
+    },
+    {
+      "name": "opentelemetry-go",
+      "url": "https://github.com/open-telemetry/opentelemetry-go",
+      "rev": "a8467500ce9dbacb236b03db0a7d9c1461466106",
+      "groups": [
+        "speed",
+        "diag"
+      ],
+      "reason": "Dozens of modules linted together through a go.work.",
+      "workspace": true
+    },
+    {
+      "name": "opentelemetry-go-contrib",
+      "url": "https://github.com/open-telemetry/opentelemetry-go-contrib",
+      "rev": "e5ae06438058bcb49ed5c26005131a3faf48cedf",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "golangci-lint",
+      "url": "https://github.com/golangci/golangci-lint",
+      "rev": "a6dc024d78db02da42e6ded2fe2ec910e88322c4",
+      "groups": [
+        "speed",
+        "diag"
+      ],
+      "reason": "The repository docs/design.md measures; keeps those numbers comparable."
+    },
+    {
+      "name": "ent",
+      "url": "https://github.com/ent/ent",
+      "rev": "f45beb87534d9922bd83ada7679bd90478194d26",
+      "groups": [
+        "speed",
+        "diag"
+      ],
+      "reason": "Code generator whose repository holds large generated packages."
+    },
+    {
+      "name": "go-sqlite3",
+      "url": "https://github.com/mattn/go-sqlite3",
+      "rev": "470c1242f9405f57a3a39ddade15c99889b60282",
+      "groups": [
+        "speed-short",
+        "speed"
+      ],
+      "reason": "cgo-heavy single package with a large C amalgamation.",
+      "env": {
+        "CGO_ENABLED": "1"
+      }
+    },
+    {
+      "name": "gorm",
+      "url": "https://github.com/go-gorm/gorm",
+      "rev": "ead4e04ba7c6a49654649131e587133b1d9f3eca",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "lazygit",
+      "url": "https://github.com/jesseduffield/lazygit",
+      "rev": "17c8c61c33ba6f58cf6370e1e80a0dd0048c3691",
+      "groups": [
+        "speed-short",
+        "speed",
+        "diag"
+      ],
+      "reason": "Committed vendor/ directory in a mid-size TUI application."
+    },
+    {
+      "name": "fyne",
+      "url": "https://github.com/fyne-io/fyne",
+      "rev": "817bd9f3d7ca48f87476042626e18e0c03513bb5",
+      "groups": [
+        "speed",
+        "diag"
+      ],
+      "reason": "GUI toolkit with cgo and a large bundled-resource file.",
+      "env": {
+        "CGO_ENABLED": "1"
+      }
+    },
+    {
+      "name": "go-git",
+      "url": "https://github.com/go-git/go-git",
+      "rev": "fbc7276a924ced83560e1fbfea964c282b87372e",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "ebiten",
+      "url": "https://github.com/hajimehoshi/ebiten",
+      "rev": "7ddf20ab2c55e74254d06e33e135eae55608b5ac",
+      "groups": [
+        "speed"
+      ],
+      "reason": "Game engine with cgo, embed, and platform-specific files.",
+      "env": {
+        "CGO_ENABLED": "1"
+      }
+    },
+    {
+      "name": "wireguard-go",
+      "url": "https://github.com/WireGuard/wireguard-go",
+      "rev": "b3bc704ef0ee21a36298601a9e1e5ff90377ac52",
+      "groups": [
+        "speed-short",
+        "speed"
+      ],
+      "reason": "Assembly and go:linkname in networking and crypto code."
+    },
+    {
+      "name": "coredns",
+      "url": "https://github.com/coredns/coredns",
+      "rev": "d6395ceda825a4b005b44c25d04be19e28d8e00f",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "bubbletea",
+      "url": "https://github.com/charmbracelet/bubbletea",
+      "rev": "5fa601554ac54b88b389c6a313866229d1f07bac",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "lipgloss",
+      "url": "https://github.com/charmbracelet/lipgloss",
+      "rev": "86d5f7af77b19fd9900cbc6d46ea23dd40ea0d55",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "urfave-cli",
+      "url": "https://github.com/urfave/cli",
+      "rev": "4c1724660be5c7dc4bd65e3cc1a686172d2da758",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "logrus",
+      "url": "https://github.com/sirupsen/logrus",
+      "rev": "4d34fabd0cbaa2c5a8b0d2cb21ad7adc7ffc23f8",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "zap",
+      "url": "https://github.com/uber-go/zap",
+      "rev": "4892335e05f14bce8a98a69a577fcf3844a42623",
+      "groups": [
+        "speed-short",
+        "speed",
+        "diag"
+      ],
+      "reason": "Small, widely used logging library with its own golangci-lint config."
+    },
+    {
+      "name": "echo",
+      "url": "https://github.com/labstack/echo",
+      "rev": "f8cbfc0619b318d15e60e1c468e016c0ec812a47",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "gin",
+      "url": "https://github.com/gin-gonic/gin",
+      "rev": "fb80bbdcf8d22f4e2fdc49adaae49ea2b58509f7",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "fiber",
+      "url": "https://github.com/gofiber/fiber",
+      "rev": "372e7b87820d5a9f491150cc4ddd5a327cb8a191",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "fasthttp",
+      "url": "https://github.com/valyala/fasthttp",
+      "rev": "9be45e4dba235956cd631721b6d227959a6b375e",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "webrtc",
+      "url": "https://github.com/pion/webrtc",
+      "rev": "e24ba76d88dd9f66f5417ecedb1170c225ef9925",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "quic-go",
+      "url": "https://github.com/quic-go/quic-go",
+      "rev": "2fab12261c5fbf719e1ee0b587dc5486564522ff",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "go-libp2p",
+      "url": "https://github.com/libp2p/go-libp2p",
+      "rev": "b7907d2e0b4008a3cba5664cc1c3c6522c7f4ac4",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "helm",
+      "url": "https://github.com/helm/helm",
+      "rev": "c2ea120b154b7730cdd7c23a821f1842696ad76e",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "cosign",
+      "url": "https://github.com/sigstore/cosign",
+      "rev": "7916e3d32e2d64891ebdac3238a2faf4bf938e3d",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "goreleaser",
+      "url": "https://github.com/goreleaser/goreleaser",
+      "rev": "438e5e7d2cad31383151f0fb098f3331132db903",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "go-containerregistry",
+      "url": "https://github.com/google/go-containerregistry",
+      "rev": "febfccb78789b2f707bc59eec66aae72c1d05708",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "victoriametrics",
+      "url": "https://github.com/VictoriaMetrics/VictoriaMetrics",
+      "rev": "23dfa5664490cbd3ae2d62af917f91a74a06c75f",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "pgx",
+      "url": "https://github.com/jackc/pgx",
+      "rev": "e2af963a22aee973e9c4c407c2037c0fb78b65b3",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "clickhouse-go",
+      "url": "https://github.com/ClickHouse/clickhouse-go",
+      "rev": "c4c62dbfb6e8c5f2080d69b046e756f1bc51f5e7",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "arrow-go",
+      "url": "https://github.com/apache/arrow-go",
+      "rev": "042a406a0137ce7099e3adbe7475b732fe1a0741",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "circl",
+      "url": "https://github.com/cloudflare/circl",
+      "rev": "db2e483979aa7c9861462a632d94f7a5da6a38c9",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "kafka-go",
+      "url": "https://github.com/segmentio/kafka-go",
+      "rev": "f64dcf2cf96c5330dc212c227de8e3015e726e8a",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "crossplane",
+      "url": "https://github.com/crossplane/crossplane",
+      "rev": "41fb8241cd2bda2870ea52a6655ae143be8f66ed",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "stripe-go",
+      "url": "https://github.com/stripe/stripe-go",
+      "rev": "5171afbd05a348a2fdcaf42e464135d743e55c49",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "go-control-plane",
+      "url": "https://github.com/envoyproxy/go-control-plane",
+      "rev": "6a30ce59cd3e5c3d6a838f440030a9c976ebf8db",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "go-json",
+      "url": "https://github.com/goccy/go-json",
+      "rev": "476d0bbccc7a8dc020c0b48352559fcad55549ab",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "buf",
+      "url": "https://github.com/bufbuild/buf",
+      "rev": "54f2ebe9150bb5119c567bd2f2f6d399d5a2d6c5",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "validator",
+      "url": "https://github.com/go-playground/validator",
+      "rev": "8476ef25776f1a094b2115e2bd5938095ab660f4",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "opa",
+      "url": "https://github.com/open-policy-agent/opa",
+      "rev": "3acfb66c664fc85f7f38f0835d83170265c8f8fe",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "fx",
+      "url": "https://github.com/uber-go/fx",
+      "rev": "d5da5b04ac906bfbad8b400baeee9b970c1be6f3",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "goldmark",
+      "url": "https://github.com/yuin/goldmark",
+      "rev": "988c1c991c2ba6a745fba04403eec5ad45559d31",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "chroma",
+      "url": "https://github.com/alecthomas/chroma",
+      "rev": "bfc7ca1493136923924bde1e0a152dcbb5177538",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "river",
+      "url": "https://github.com/riverqueue/river",
+      "rev": "8c5872cab9e69f7832eac75f58e87ec551a51cd6",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined).",
+      "workspace": true,
+      "allModules": true
+    },
+    {
+      "name": "gogs",
+      "url": "https://github.com/gogs/gogs",
+      "rev": "43bf2190ee540967c0564fddfd9ae8168a37d0c1",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "openfga",
+      "url": "https://github.com/openfga/openfga",
+      "rev": "aba82634ceb31e8bde33b9a07c4f176b37290e7d",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "kratos",
+      "url": "https://github.com/ory/kratos",
+      "rev": "b86338da04a040247a07f46100a86dcfb3875909",
+      "groups": [
+        "diag"
+      ],
+      "reason": "Has its own golangci-lint config (undefined)."
+    },
+    {
+      "name": "sentry-go",
+      "url": "https://github.com/getsentry/sentry-go",
+      "rev": "85987ef0d1390c5807445347900af378759089e2",
+      "groups": [
+        "speed",
+        "diag"
+      ],
+      "reason": "Eighteen modules linted together through its committed go.work.",
+      "workspace": true,
+      "allModules": true
+    }
+  ],
+  "excluded": [
+    {
+      "name": "kustomize",
+      "url": "https://github.com/kubernetes-sigs/kustomize",
+      "rev": "452b07df167e933434cf359b606946076f2b8746",
+      "reason": "go list: 1 package errors, first: ./...: pattern ./...: directory prefix . does not contain modules listed in go.work or their selected dependencies"
+    },
+    {
+      "name": "docker-cli",
+      "url": "https://github.com/docker/cli",
+      "rev": "9c9704fb147369d830af882b781928936bfd94ad",
+      "reason": "go list: 198 package errors, first: github.com/docker/cli/cli-plugins/metadata: no required module provides package github.com/docker/cli/cli-plugins/metadata; to add it:"
+    },
+    {
+      "name": "moby",
+      "url": "https://github.com/moby/moby",
+      "rev": "a59bf47e8f118800c6bb0b71b5e7872f64f5da6b",
+      "reason": "fixed rules: 1 type errors, first: moby/daemon/volume/local/local.go:1: : # github.com/moby/moby/v2/daemon/volume/local [github.com/moby/moby/v2/daemon/volume/local.test] daemon/volume/local/local_..."
+    },
+    {
+      "name": "node_exporter",
+      "url": "https://github.com/prometheus/node_exporter",
+      "rev": "84e12f95bc6028fc87526b4e23087ae0c9d91309",
+      "reason": "fixed rules: 1 type errors, first: node_exporter/collector/boot_time_bsd.go:1: : # github.com/prometheus/node_exporter/collector [github.com/prometheus/node_exporter/collector.test] collector/files..."
+    },
+    {
+      "name": "tidb",
+      "url": "https://github.com/pingcap/tidb",
+      "rev": "41476dd45104d5557c29c4fec6299b9ff1059bef",
+      "reason": "fixed rules: 1 type errors, first: tidb/pkg/infoschema/validatorapi/interface.go:17: could not import github.com/tikv/client-go/v2/txnkv/transaction (github.com/tikv/client-go/v2@v2.0.8-0.202612100..."
+    },
+    {
+      "name": "loki",
+      "url": "https://github.com/grafana/loki",
+      "rev": "4e431083a6db00ccaadeb6f6bb7aaf74538b8594",
+      "reason": "own config: 1 type errors, first: pkg/ruler/storage/util/unregisterer.go:9: could not import github.com/prometheus/client_golang/prometheus (-: # github.com/prometheus/client_golang/prometheus vend..."
+    },
+    {
+      "name": "istio",
+      "url": "https://github.com/istio/istio",
+      "rev": "02d5fa2b4ee0c871c5debb8c7a10891de0b127cc",
+      "reason": "fixed rules: 1 type errors, first: istio/tools/istio-nftables/pkg/builder/nftables_api.go:19: could not import sigs.k8s.io/knftables (sigs.k8s.io/knftables@v0.0.22/netlink.go:23:12: could not impor..."
+    },
+    {
+      "name": "syncthing",
+      "url": "https://github.com/syncthing/syncthing",
+      "rev": "718c411a53ccb84819905cf9afa52e5c1e324bad",
+      "reason": "fixed rules: 1 type errors, first: syncthing/lib/api/auto/auto_test.go:1: : # github.com/syncthing/syncthing/lib/api/auto_test [github.com/syncthing/syncthing/lib/api/auto.test] lib/api/auto/auto_t..."
+    },
+    {
+      "name": "azure-sdk-for-go",
+      "url": "https://github.com/Azure/azure-sdk-for-go",
+      "rev": "324d18fa88bcc91bdfebe2502b019e73cc1e2561",
+      "reason": "fixed rules: golangci-lint exit 5: Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem\""
+    },
+    {
+      "name": "opentelemetry-collector",
+      "url": "https://github.com/open-telemetry/opentelemetry-collector",
+      "rev": "a0b7f4f5859d1744a987c216d51757ce743ee57b",
+      "reason": "fixed rules: golangci-lint exit 5: Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem\""
+    },
+    {
+      "name": "aws-sdk-go-v2",
+      "url": "https://github.com/aws/aws-sdk-go-v2",
+      "rev": "1f2d1c43ff57449db87a022447f4e9adc5859158",
+      "reason": "own config: golangci-lint exit 3: Error: can't load config: unsupported version of the configuration: \"\" See https://golangci-lint.run/docs/product/migration-guide for migration instructions"
+    },
+    {
+      "name": "temporal",
+      "url": "https://github.com/temporalio/temporal",
+      "rev": "498fe258b86612f1001b8aebc0567997ab634265",
+      "reason": "fixed rules: 1 type errors, first: temporal/tests/activity_driver.go:1: : # go.temporal.io/server/tests [go.temporal.io/server/tests.test] tests/chasm_test.go:1510:42: undefined: tests.Retention"
+    },
+    {
+      "name": "dagger",
+      "url": "https://github.com/dagger/dagger",
+      "rev": "972ab2964c528a8df6f004ef32c073ec3daeb575",
+      "reason": "go list: 2 package errors, first: github.com/containerd/containerd/v2/plugins/snapshots/overlay: build constraints exclude all Go files in github.com/containerd/containerd/v2@v2.2.10/plugins/snapsh..."
+    },
+    {
+      "name": "kubo",
+      "url": "https://github.com/ipfs/kubo",
+      "rev": "8d5e17c3c12149831a3936ea711a51f54f3afead",
+      "reason": "own config: golangci-lint exit 3: Error: can't load config: unsupported version of the configuration: \"\" See https://golangci-lint.run/docs/product/migration-guide for migration instructions"
+    },
+    {
+      "name": "argo-cd",
+      "url": "https://github.com/argoproj/argo-cd",
+      "rev": "2b6260dad93ac7ac7b007c7a77c92e705b1efaf8",
+      "reason": "fixed rules: 1 type errors, first: argo-cd/util/workloadidentity/workloadidentity.go:1: : # github.com/argoproj/argo-cd/v3/util/workloadidentity [github.com/argoproj/argo-cd/v3/util/workloadidentit..."
+    },
+    {
+      "name": "cilium",
+      "url": "https://github.com/cilium/cilium",
+      "rev": "c654121f77d16598b823da51910ba7219ab9a1de",
+      "reason": "go list: 1 package errors, first: github.com/cilium/cilium/bpf: pattern *.o: no matching files found"
+    },
+    {
+      "name": "incus",
+      "url": "https://github.com/lxc/incus",
+      "rev": "f80a0049f2831fc3c93f03e9730c34b762b9c3eb",
+      "reason": "go list: 5 package errors, first: github.com/lxc/incus/v7/internal/eagain: build constraints exclude all Go files in incus/internal/eagain"
+    },
+    {
+      "name": "pulumi",
+      "url": "https://github.com/pulumi/pulumi",
+      "rev": "a430c03c182eb527a4925c497a77ebf04abbdb1b",
+      "reason": "fixed rules: golangci-lint exit 5: Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem\""
+    },
+    {
+      "name": "wails",
+      "url": "https://github.com/wailsapp/wails",
+      "rev": "9992d6a55a6fffb1030c47f3aafa26d8877e148b",
+      "reason": "fixed rules: golangci-lint exit 5: Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem\""
+    },
+    {
+      "name": "kong",
+      "url": "https://github.com/alecthomas/kong",
+      "rev": "68a3a28788250160acb966139013c643359b6e7d",
+      "reason": "own config: golangci-lint exit 3: Error: can't load config: unsupported version of the configuration: \"\" See https://golangci-lint.run/docs/product/migration-guide for migration instructions"
+    },
+    {
+      "name": "spire",
+      "url": "https://github.com/spiffe/spire",
+      "rev": "a6acbaedf02548df635375a63dc1ab60d8fc9542",
+      "reason": "fixed rules: 1 type errors, first: spire/pkg/server/datastore/sqlstorev2/attested_node.go:1: : # github.com/spiffe/spire/pkg/server/datastore/sqlstorev2 [github.com/spiffe/spire/pkg/server/datastor..."
+    },
+    {
+      "name": "dgraph",
+      "url": "https://github.com/dgraph-io/dgraph",
+      "rev": "90a08441bb18cbea9564df99ea18e8f44e0d317b",
+      "reason": "own config: 1 type errors, first: ../../systest/plugin/integration_test.go:1: : # github.com/dgraph-io/dgraph/v25/systest/plugin [github.com/dgraph-io/dgraph/v25/systest/plugin.test] systest/plugin..."
+    }
+  ]
+}

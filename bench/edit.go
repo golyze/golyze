@@ -1,0 +1,107 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// generatedHeader is the marker `go generate` tools write, per
+// https://go.dev/s/generatedcode.
+var generatedHeader = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
+
+// editTarget picks the non-generated file of the repository's own package
+// that most other own packages import: an edit there invalidates the most.
+func editTarget(pkgs []listedPackage) (string, error) {
+	importers := map[string]int{}
+	own := map[string]listedPackage{}
+	for _, p := range pkgs {
+		if p.isVariant() || p.DepOnly || p.Standard {
+			continue
+		}
+		own[p.ImportPath] = p
+	}
+	for _, p := range own {
+		for _, imp := range p.Imports {
+			if _, ok := own[imp]; ok {
+				importers[imp]++
+			}
+		}
+	}
+	paths := make([]string, 0, len(own))
+	for ip, p := range own {
+		if len(p.GoFiles) > 0 {
+			paths = append(paths, ip)
+		}
+	}
+	slices.SortFunc(paths, func(a, b string) int {
+		if d := importers[b] - importers[a]; d != 0 {
+			return d
+		}
+		return strings.Compare(a, b)
+	})
+	for _, ip := range paths {
+		p := own[ip]
+		files := slices.Clone(p.GoFiles)
+		slices.Sort(files)
+		for _, f := range files {
+			path := filepath.Join(p.Dir, f)
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return "", err
+			}
+			if !generatedHeader.Match(src) {
+				return path, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("no editable file among %d own packages", len(own))
+}
+
+// appendComment adds a comment at the end of the file. No declaration moves.
+func appendComment(src []byte, nonce string) []byte {
+	out := slices.Clone(src)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return append(out, "// golt-bench "+nonce+"\n"...)
+}
+
+// insertMiddle adds a comment line before the first top-level declaration in
+// the second half of the file, shifting the position of every later
+// declaration.
+func insertMiddle(src []byte, nonce string) []byte {
+	lines := strings.SplitAfter(string(src), "\n")
+	at := -1
+	for i := len(lines) / 2; i < len(lines); i++ {
+		if isTopLevelDecl(lines[i]) {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		for i, l := range lines {
+			if strings.HasPrefix(l, "package ") {
+				at = i + 1
+				break
+			}
+		}
+	}
+	if at < 0 {
+		return appendComment(src, nonce)
+	}
+	out := slices.Concat(lines[:at], []string{"// golt-bench " + nonce + "\n"}, lines[at:])
+	return []byte(strings.Join(out, ""))
+}
+
+func isTopLevelDecl(line string) bool {
+	for _, kw := range []string{"func ", "type ", "var ", "const "} {
+		if strings.HasPrefix(line, kw) {
+			return true
+		}
+	}
+	return false
+}

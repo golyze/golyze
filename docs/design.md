@@ -1,0 +1,976 @@
+# golt design
+
+Status: Draft (2026-12-19)
+
+## Overview
+
+golt is a linter for Go. It supports type-aware rules and custom rules, and it aims to run an order of magnitude faster than golangci-lint on a cold run (empty cache). It does package loading, type checking, analysis, and caching in one process. Custom rules whose logic is written in Go run in a separate Go worker process.
+
+Its selling point is a design that assumes an AI agent calls it after every file edit. Speed is a precondition for that. The differentiators are output that shows the agent its next step, repository-specific rules that need no build, and an easy path into large existing repositories.
+
+golt puts weight on letting golangci-lint users move over as they are. It aims to cover, in principle, all of golangci-lint's built-in linters.
+
+The first prototype of the core is written in Go. Whether the core stays in Go or moves to Rust is decided from the prototype's measurements (see [Open questions and risks](#open-questions-and-risks)). The speed comes from the structure rather than the language. Three points are central:
+
+- Do not make the compiler produce export data for dependency packages.
+- Do not rerun analyzers on dependency packages.
+- Limit the invalidation of dependents caused by a dependency change to the range where the type-check result actually changes.
+
+## Terminology
+
+| Term                  | Meaning                                                                                                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| export data           | A serialized form of the type information for a package's public API. The compiler normally writes it as an `.a` file.                                                                                                                   |
+| shallow export data   | Export data that holds only the package's own types. Types from other packages are referenced by name (the format gopls uses).                                                                                                           |
+| facts                 | The mechanism by which a go/analysis analyzer passes the analysis result of one package to the packages that depend on it (for example, printf's "this function is a printf wrapper").                                                   |
+| early cutoff          | A mechanism that skips re-analyzing dependents when a dependency package changes but its output does not.                                                                                                                                 |
+| public API hash       | A hash of all information that affects the type check of dependents. It covers the same scope as export data, and includes unexported struct fields and embedded types (they affect assignability and the result of `unsafe.Sizeof`). Whether to include declaration positions (line numbers) is an open question; see Open questions and risks. |
+| typerefs              | A gopls mechanism. It walks the graph of symbol references between packages to find the range a change reaches.                                                                                                                          |
+| hook                  | A check that an editor or an AI agent calls on every file edit.                                                                                                                                                                          |
+| lower-bound prototype | A Go program written to obtain the numbers in this document. It does not lint. It measures only loading and type-checking time.                                                                                                          |
+
+## Background
+
+### Why golangci-lint is slow
+
+Most of the time in a cold run (empty cache) goes to compiling dependency packages, not to linting.
+
+- If even one type-aware linter is enabled, loading becomes `go list -deps -export`, which compiles all dependency packages to produce export data (68 of the 122 linters qualify; see `WithLoadForGoAnalysis` in golangci-lint's `pkg/lint/linter/config.go`).
+- Analyzers that use facts (printf, staticcheck's facts analyzers, and others) also run on all dependency packages, including the standard library, when the facts cache is empty (see `buildActionFactDeps` in `pkg/goanalysis/runner.go` and `loadImportedPackageWithFacts` in `runner_loadingpackage.go`).
+- The result-cache key is a hash of all transitive dependencies. Adding one comment line to a low-level package therefore causes every package that imports it to be re-analyzed.
+- The largest share of analysis CPU time is building staticcheck's intermediate representation (`buildir`). It takes 5.3s on a cold run (per-analyzer totals from `golangci-lint run -v`; the total over all analyzers is 14.2s). Enabling govet's nilness or unusedwrite also builds a second intermediate representation, x/tools' `buildssa`.
+
+### Measurements
+
+The measurement environment is as follows.
+
+- Machine: Apple Silicon Mac (12 cores), Go 1.27.4, `CGO_ENABLED=0`
+- Target: the golangci-lint repository (183 packages, 1,245 packages including dependencies)
+- Linters: golangci-lint defaults (errcheck, govet, ineffassign, staticcheck, unused)
+
+"One-file change in a low-level package" means adding one comment line at the end of `issue.go` in the `pkg/result` package, which is imported by 22 packages. No existing declaration moves position. This is the most favorable change for early cutoff.
+
+| Tool | Cold run | Second and later runs | One-file change in a low-level package |
+|---|---|---|---|
+| golangci-lint (main `a6dc024`) | 12.1s / 866MB | 0.64s | 0.99s (CPU 3.0s) |
+| go vet | 12.4s / 280MB | 0.53s | 0.51s (CPU 0.5s) |
+| staticcheck 2026.2.2 | 12.8s / 462MB | 0.46s | 1.00s (CPU 5.3s) |
+| revive 1.17.1 | 9.2s / 330MB | 0.80s | 0.87s |
+| guff (written in Rust; see below) | 0.58s / 354MB | 0.02s | 0.28s (CPU 0.6s) |
+
+- Both golangci-lint and guff analyze `*_test.go` by default (golangci-lint with `run.tests: true`, guff with `tests: run.tests.unwrap_or(true)` in the CLI).
+- The output of guff and of golangci-lint was 145 lines in both cases. However, golangci-lint thins out its output by default (`max-issues-per-linter: 50`, `max-same-issues: 3`), so this does not show that the diagnostics match.
+- In a separate cold run, golangci-lint's loading time was 10.0s of a 11.9s total, spent in `go list -export`.
+- With the run limited to 2 cores, golangci-lint's cold run takes 29.1s (measured with the default configuration, with cgo enabled).
+- go vet uses the output hash of dependency packages as its cache key, so it does not re-analyze dependents when one file changes.
+
+The lower-bound prototype calls `go list -deps -json` without `-export`, parses all packages from source, and type-checks them in parallel with go/types. It excludes `*_test.go` and cgo files (it reads only `GoFiles` and uses `FakeImportC`), and it identifies packages by import path. The results are as follows.
+
+| Step | Time |
+|---|---|
+| `go list` (Go build cache warm / cold) | 0.11s / 0.37s |
+| Whole run (dependencies skip function bodies, no build cache) | 0.56s (0 type errors) |
+| Whole run (dependencies also type-checked down to function bodies, build cache warm) | 0.38s |
+| Dependencies type-checked down to function bodies, plus SSA built for all packages | about 0.8s total (peak memory 2.0 to 2.3GB) |
+
+### Benchmark corpus baseline (2026-12-19)
+
+golangci-lint and guff on the 19 repositories of the `speed` group of the [benchmark corpus](../bench/README.md): 9 to 2,831 packages including dependencies and tests, Go 1.27.5, the fixed rule set (golangci-lint's five default linters, tests included), on the same 12-core Apple Silicon machine. Per-repository medians are in [bench/baseline](../bench/baseline/2026-12-19-darwin-arm64.md). Noise between samples stayed under 5%.
+
+| Scenario | golangci-lint | guff | guff's speedup, geometric mean (range) |
+|---|---|---|---|
+| Cold, empty Go build cache and tool cache (CI) | 2.5 to 76s | 0.10 to 2.4s (8.8s with cgo) | 14x (1.2 to 33x); 23x on 2 cores |
+| Cold, warm Go build cache (developer machine) | 0.60 to 8.5s | 0.10 to 2.3s | 4.5x (2.5 to 8x); 7x on 2 cores |
+| No-change rerun | 0.18 to 1.6s | 0.01 to 0.08s | 24x (12 to 32x) |
+| One-file change, declarations shifted | 0.26 to 8.9s | 0.03 to 1.5s | 4.9x (2 to 127x) |
+
+- The Go build cache decides golangci-lint's cold time (prometheus: 52s empty, 7.5s warm) and barely moves guff's, so the two cold conditions give very different speedups. [Goals](#goals) sets a target for each.
+- cgo is slow for both tools when the Go build cache is empty: go-sqlite3 takes 8.8s and fyne 8.9s with guff. Without cgo, guff's slowest CI cold run is tailscale at 2.4s.
+- After a one-file change guff still takes over 1 second on the two largest repositories (prometheus 1.05s, tailscale 1.48s), above the 0.3-second target.
+- With the same rules, 9 of the 19 repositories get a different number of issues from guff and golangci-lint (golang/text: 476 against 620). A speed comparison means little until the diagnostics match.
+
+### Prior art
+
+- **Oxlint**: A linter for TypeScript written in Rust. Rules run in a single AST traversal and share precomputed semantic information. It started with a design that hands type-aware rules to tsgolint, which is written in Go and uses typescript-go.
+- **guff**: A reimplementation of golangci-lint's linters in Rust. Its license is GPL-3.0-only.
+  - By default it lists packages with its own Rust implementation instead of `go list`, and caches the result on disk (`GUFF_NATIVE_LIST`).
+  - It has its own type checker (about 36,000 lines) and its own SSA. By default it type-checks dependencies and the standard library from source (a path that uses export data also remains).
+  - Custom rules are Rust crates only. Go plugins are not supported.
+- **gopls**: It type-checks dependency packages while skipping function bodies, and caches the result as shallow export data. The cache key includes all the dependency information reachable through typerefs, plus the hash of the dependencies' facts.
+
+## Goals
+
+The time targets below apply to running rules equivalent to golangci-lint's five default linters, including `*_test.go`. They are measured on the `speed` group of the [benchmark corpus](../bench/README.md), which pins the repositories, the Go toolchain, and the golangci-lint and guff revisions.
+
+| Condition | Target |
+|---|---|
+| Cold run in CI: empty Go build cache and empty tool cache | at least 10 times faster than golangci-lint (provisional) |
+| Cold run on a developer machine: warm Go build cache, empty tool cache | no slower than guff |
+| No-change rerun | within 0.1 seconds |
+| After a one-file change in a low-level package | within 0.3 seconds |
+
+- Both cold conditions are targets because the Go build cache decides golangci-lint's cold time and hardly touches guff's. On the `speed-short` group, golangci-lint's cold run takes 2.5 to 11s with an empty Go build cache and 0.6 to 2.4s with a warm one; guff is 7 to 27 times faster than golangci-lint in the first condition and only 2 to 8 times in the second. Measured against golangci-lint alone, the CI condition would be met by any tool that avoids compiling dependencies, while the developer-machine condition is where agents actually run, so it is measured against the fastest known tool.
+- How per-repository results combine into a pass or fail (every repository, or a geometric mean) is open.
+
+The time targets are for built-in rules and pattern rules. For rules written in Go, the target is 0.3 seconds or less after a one-file change, in daemon mode.
+
+The one-file change target applies both to the measured change (adding a comment at the end of the file) and to a change that inserts a line in the middle and shifts the positions of later declarations.
+
+- Respond fast enough for an editor or a hook to call it on every edit.
+- Support two ways to write custom rules:
+  - Patterns with type conditions (no build needed)
+  - Rules whose logic is written in Go (using go/ast and go/types as they are)
+- Run existing go/analysis analyzers.
+- Cover, in principle, all of golangci-lint's built-in linters. Map the configuration options to golangci-lint's as well, so that a migration tool can convert them.
+
+### Features for AI agents
+
+They are listed in priority order. Features that close loopholes and features that keep measuring rule precision are almost absent from existing Go tools, so they are the center of differentiation.
+
+#### Close loopholes
+
+When an agent gets stuck, it silences lint with suppression comments or slips past checks. The NCDC case and research such as ImpossibleBench show this.
+
+- Report these as diagnostics in their own right: a newly added suppression comment, a suppression without a reason, a change that weakens rules in the configuration file, and a change to what a repository rule detects (see [Changing a rule](#changing-a-rule)). New and weaker are judged against the baseline, and a person approves by adding an approval file that shows in the pull request (see [Baseline](#baseline)).
+- Optionally, run the final check in CI with a configuration the agent cannot rewrite (`--config`; see [Explicit configuration](#explicit-configuration)).
+
+#### Keep measuring rule precision
+
+- Require new rules to meet a bar of less than 10% substantive false positives (the same bar as Google's Tricorder). False positives waste the agent's iterations.
+- Provide a path for an agent to report "this diagnostic is not useful" with the rule, a code snippet, and a reason (the equivalent of Tricorder's "Not useful" button).
+- Record, per rule, the rate of fixes, the rate of suppressions, and the number of iterations until resolution, and detect rules that are not effective.
+- Automatically weaken style rules that keep being ignored. Do not weaken rules about correctness or security (Greptile's approach).
+
+#### Output that shows the next step
+
+- Make "why this is wrong" and "what to use instead" (`hint`) required fields of a rule. Output not only the forbidden form but also the helper to use instead and the premise to respect.
+- Give each fix a safety level (the same distinction as rustc's `MachineApplicable` / `MaybeIncorrect` / `HasPlaceholders`), and let agents apply only the safe fixes automatically.
+- Also report what was fixed automatically. If the agent cannot see a violation that an autofix removed, problems arise when it writes an import and its use in separate edits: the lint between the two edits can remove the import.
+- When golt detects that an agent called it, print only the failures, briefly (the same as Vitest's reporter for agents). Cap the number of diagnostics and explain how to narrow them down. Make detailed explanations available later through `golt explain <rule>`.
+- Report syntax errors and type errors first, and state explicitly when analysis was skipped.
+
+#### Fit into the agent's work loop
+
+- Provide the CLI and hooks from the same core. Ship usage instructions for agents inside the binary as skills (`golt skill get`; see [Instructions for agents](#instructions-for-agents)).
+- Set up the hook configuration, the skill stub, and the AGENTS.md addition with one command (`golt init`).
+- Pass only the changed files to the daemon process and return, synchronously, results that include type-aware rules. Run a whole-module check in the background and notify the agent if it finds a problem (using `asyncRewake` in Claude Code's hooks).
+
+#### Let the agent also do the work of adding rules
+
+- A pattern written in `.golt/rules/` and listed in `golt.yaml` takes effect with no build. The intended workflow is that the agent writes new rules itself.
+- Provide commands that run the AST dump, trying a rule on a code snippet, and fixing the rule as one loop (`golt rule`).
+- Start a new rule in shadow mode (record only) or as a warning, measure its precision, and then make it an error. Require a reason for suppressions.
+- A rule changes freely while it is `shadow`. Changing what a `warn` or `error` rule detects needs approval.
+- Propose rule candidates from the conventions written in AGENTS.md, and conversely propose removing from the document the conventions that were moved into rules. In the research done, no tool that actually ships this was found.
+
+### Adoption features (required)
+
+These are features that golangci-lint's configuration does not have (checked against the configuration schema in the same repository).
+
+| Feature | Description | Example in ESLint / Oxlint |
+|---|---|---|
+| Per-file overrides | Change the rule set and settings per glob | `files` in flat config |
+| Shared configuration | Load a configuration distributed as a Go module with `extends` | `extends`, configurations distributed via npm |
+| Baseline of existing violations | Record the number of violations per declaration and rule, and fail only when the number grows. Pull requests never edit the record: approvals are added as new files, and one command shrinks the record. The same record holds suppression counts and a summary of the configuration, to judge new suppressions and weakened configuration. | ESLint's bulk suppressions (when the count is exceeded, all violations of that rule in that file are shown) |
+| Migration | Convert `.golangci.yml` to a golt configuration | `@oxlint/migrate` |
+
+### API for writing rules
+
+Making the API polished is part of the goal. [Custom rules](#custom-rules) records what is decided. Candidates for the rest:
+
+- A selector syntax like esquery, combined with type conditions.
+- An AST explorer that also shows node types, where a rule can be tried on the spot.
+- Examples in the same file as the rule, as in ESLint's RuleTester (proposed; see [Examples](#examples-proposal)).
+- Fixes divided into safe fixes, suggestions, and dangerous fixes (the same distinction as Oxlint's `--fix`, `--fix-suggestions`, and `--fix-dangerously`).
+
+## Non-goals
+
+- Covering all linters at the prototype stage (the prototype is limited to a few representative ones).
+- Supporting multiple GOOS / build-tag combinations at the prototype stage.
+- Working without a Go toolchain.
+
+## Design
+
+```text
+Package resolution (go list -deps -test -json, without -export)
+  ↓
+[core]
+  Parse (all packages in parallel)
+  Type check (in parallel, in topological order)
+    Dependency packages: skip function bodies (unless facts are needed)
+    The package itself: down to function bodies
+  ↓
+  Run rules (one AST traversal per phase, dispatching to rules by node kind)
+    Phase 1: rules that need syntax only (run without waiting for type checking)
+    Phase 2: rules that need types (after type checking)
+    Rules that need SSA: build lazily, only for the requested functions (one kind of intermediate representation)
+  ↓
+  Cache (early cutoff)
+  ↓ only packages that missed the cache
+[Go worker] (when there are custom rules written in Go)
+  Type check with go/types, run Go rules and go/analysis analyzers
+```
+
+### Package resolution
+
+Call `go list -deps -test -json` without `-export` (add `-compiled` when cgo is used). Leave the resolution of modules, vendor, replace, and workspaces to the go command.
+
+- `-test` generates test variants (such as `p [q.test]`), so identify packages by the `go list` ID, not by import path.
+- Pass each module's Go language version (the `go` line in `go.mod`) to the type check.
+- When `CGO_ENABLED=1` (the default), use the files after cgo preprocessing (`CompiledGoFiles`) for the package's own cgo files. For dependency packages, type-check by treating `import "C"` as a pseudo import.
+
+Consider an own package lister like guff's once it turns out that the `go list` time (0.11 to 0.37s) puts pressure on the targets.
+
+### Type checking
+
+Type-check dependency packages and the standard library from source. Dependency packages skip function bodies unless some rule needs facts. The package itself is type-checked down to function bodies. The type information of dependencies is cached in a form that holds only the public API.
+
+### Rule execution model
+
+A rule declares:
+
+- `needs`: which of syntax / types / ssa / facts / cross-package to use (cross-package collects results from multiple packages and decides at the end, as in detecting unused exported functions).
+- `subscribe`: the node kinds it wants to see.
+
+The engine decides which phases to run from `needs`, and builds a dispatch table for the AST traversal from `subscribe`. Adding more rules does not add traversals: one per phase is enough.
+
+### Facts and dependency packages
+
+When a built-in rule needs the facts of dependency packages, compute them once and cache them. Facts depend on the package's type-check result, and the type-check result depends on the types of its dependencies. Even for the same `module@version`, MVS (minimal version selection) can change the versions of dependency packages from build to build, so the version alone cannot be the key. The key includes:
+
+- The key of the package's type-check result (the same as in "Cache" below: the source hash, the public API hashes of all dependencies, and the build conditions).
+- The hash of the facts of direct dependency packages.
+- The rule version.
+
+The module version is used only as a shortcut to avoid computing source hashes. For packages in the main module, `replace` targets without a version, and `vendor/`, use the source hash.
+
+### Cache
+
+- The key of a type-check result includes the source hash of the package itself, the public API hashes of all dependencies reachable the same way as in typerefs, and the build conditions (GOOS, GOARCH, build tags, `CGO_ENABLED`, and the Go toolchain version). Shallow export data refers to types of other packages only by name, so the output hashes of direct dependencies alone would miss a change to the types of a transitive dependency.
+- The key of an analysis result includes the above, plus the hash of the facts of direct dependencies and the hash of the rule contents (the pattern string or the Go source).
+- A no-change rerun returns the previous result without even calling `go list`, after checking that the following inputs are unchanged from the previous run.
+  - The modification time and size of every source file in the previous `go list` result (including local `replace` targets, `go.work` `use` targets, and `vendor/`). To avoid missing an edit within the same timestamp tick, also compare the content hash of recently modified files.
+  - The file list of the target directories (file additions and deletions).
+  - `go.mod`, `go.sum`, `go.work`, and `vendor/modules.txt`.
+  - Environment variables (`GOFLAGS`, `GOOS`, `GOARCH`, `CGO_ENABLED`, `GOEXPERIMENT`, and others), the `go env -w` settings file (`GOENV`), the GOROOT path, and the Go toolchain version.
+  - golt's configuration and rule files.
+
+### Coverage of built-in linters
+
+All of golangci-lint's linters (the 119 under `pkg/golinters`) are go/analysis analyzers wrapped by golangci-lint's `goanalysis` package. There are therefore two ways to cover them.
+
+| Path | Target | Strengths | Weaknesses |
+|---|---|---|---|
+| Port natively into the core | The 5 default linters, and linters that are widely used or slow | Rides on the single traversal and shared type information, and meets the speed targets | Porting effort, and behavior drift from the original implementation |
+| Run the original Go implementation in the Go worker | All other linters | Broad coverage quickly, and behavior matches the original | Slower by the loading and type-checking cost of the Go worker, and uses more memory |
+
+Start with broad coverage through the Go worker, and move to native ports step by step while measuring usage and run time.
+
+- 17 linters (contextcheck, depguard, dupl, errcheck, gocognit, goconst, gocritic, gocyclo, gomoddirectives, gomodguard, gosec, importas, nolintlint, promlinter, revive, unconvert, unused) depend on golangci-lint's own mechanisms (`WithContextSetter` / `WithIssuesReporter`). To run them in the Go worker too, golt needs a layer that plays the same role.
+- Check that behavior matches by running golt and golangci-lint on the same repository, removing the output thinning (`max-issues-per-linter: 0`, `max-same-issues: 0`), and comparing the diagnostics.
+
+#### Measurement of the Go worker path (2026-12-19)
+
+A prototype extracts the analyzers by reusing golangci-lint's linter assembly as it is, then runs them with `go list -deps` (without `-export`), type checking from source, and x/tools' `checker`. The target is the golangci-lint repository (184 packages at the root, 1,251 including dependencies), tests excluded, `CGO_ENABLED=0`, on a 12-core Apple Silicon machine. The linters are 11 external linters that do not depend on golangci-lint's own mechanisms (bodyclose, nilerr, errorlint, exhaustive, forcetypeassert, noctx, wastedassign, nilnil, errname, musttag, recvcheck).
+
+| Condition | Go worker | golangci-lint |
+|---|---|---|
+| All caches empty | 1.5s (CPU 10s, RSS 4.3 to 4.5GB) | 10.0s (CPU 80s, 1.1GB) |
+| Only the Go build cache is warm | 1.2 to 1.3s | 1.7 to 1.8s |
+| No-change rerun | not measured (no cache) | 0.55s |
+
+- **Behavior:** It matched the original implementation. On the golangci-lint repository, the diagnostics were compared down to the position, and the only difference was one `//nolint` that the Go worker does not handle. On the x/tools repository, the count matched the 1,646 diagnostics before golangci-lint merges duplicates, and all 1,448 diagnostics it printed were contained in the Go worker's diagnostics.
+- **Speed:** golangci-lint's cold run is slow because of compiling dependency packages (loading takes 8.5s of 9.9s). The Go worker avoids this, so its cold run is fast. But the CPU time is the same, and it only looks fast because it works in parallel. Loading and type checking take about 0.5s before any rule runs, so it cannot match guff's cold run on this repository (0.58s, including tests).
+- **Time per linter:** It varies widely. Most of the analysis time of the 11 linters is one linter, wastedassign (about 0.43s), and 6 of them took 1 to 4ms. Choose the linters to port natively by how widely they are used and by their measured time per linter.
+- **Memory:** 2.1 to 2.25GB remains after GC. This is because the structure keeps the ASTs and type information of all packages, and applying a limit makes it 3 times slower. Adding staticcheck, govet, and ineffassign brought RSS to 6GB.
+
+The constraints on the Go worker path that this showed are:
+
+- **Duplicated type checking:** The Go worker type-checks by itself, so the same work is done twice, once in the Rust core and once in the worker.
+- **The AST cannot be shared:** musttag depends on the deprecated `ast.Ident.Obj`. When parsing without producing it, 6 of 8 diagnostics disappeared with no error. The Go worker has to parse again by itself, and the Rust core's AST cannot be handed over.
+- **Reproducing go/packages information:** Without `pass.Module`, musttag runs `go list` by itself and produced false positives. The information that go/packages provides must be reproduced exactly, including old specifications. This kind of drift is found only by comparing against golangci-lint, so always run it as a regression test against real repositories.
+- **Surrounding processing:** golt reimplements the exclusion of generated code and the merging of duplicates on the same line. Suppression comments are golt's own (see [Suppressions](#suppressions)).
+- **Not measured:** with tests and cgo included, the 17 linters that depend on golangci-lint's own mechanisms, and repositories larger than 1,251 packages.
+
+### Memory
+
+Release the AST and type information of a package early, once its analysis is done. staticcheck writes the result for each package to disk and drops it from memory. The target is to stay below golangci-lint's cold-run peak (866MB).
+
+### Daemon mode
+
+For editors and hooks, provide a daemon process that keeps type information in memory. It receives notifications of changed files and re-analyzes only the affected range.
+
+### Custom rules
+
+Repository rules have IDs of the form `local/<name>`, and a rule runs only when a `golt.yaml` lists it with a level. There are two kinds: pattern rules, which need no build, and Go rules, which run in the Go worker. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
+
+#### Where rules live
+
+- Rules sit in `.golt/rules/` next to a `golt.yaml` and belong to that configuration. A configuration that extends it by relative path gets its rules along with its levels: rule definitions flow through `extends` the same way levels do.
+
+  ```text
+  repo/
+    golt.yaml                    local/no-direct-sql: error
+    .golt/rules/
+      no-direct-sql.yaml         pattern rule, shared
+      go.mod                     Go rule module, shared
+      ctxfirst/ctxfirst.go
+    services/billing/
+      go.mod
+      golt.yaml                  extends: [../../golt.yaml]
+      .golt/rules/
+        no-float-money.yaml      pattern rule, billing only
+    services/search/
+      go.mod
+      golt.yaml                  no extends: sees no shared rules
+  ```
+
+  - A file in `services/billing` sees the shared rules and billing's own. A file in `services/search` sees neither. Listing a shared rule there is an unknown rule ID, and the error names the configuration that defines it.
+  - Two visible rules with the same ID are a configuration error, so a module cannot silently replace a shared rule.
+  - `golt config show` prints, for each rule, the file that defines it and the file that sets its level.
+- Remote shared configurations still carry no rules (see [Shared configurations](#shared-configurations)). Sharing pattern rules across repositories is open.
+- `go list ./...` skips directories starting with `.`, so the project never lints or builds `.golt/rules/` as its own code.
+
+#### Pattern rules
+
+Write the pattern as a snippet of Go code, and combine it with relational operators (`inside`, `has`, `not`) and type conditions. Use ast-grep's syntax and ruleguard's type conditions (type match, assignability) as references.
+
+`subscribe` is determined from the kind of the pattern's root node, so pattern rules can run in the same traversal as built-in rules.
+
+```yaml
+# .golt/rules/no-banned-call.yaml (syntax illustrative)
+options:
+  functions: { type: "[]string", default: [time.Now] }
+message: "Do not call {f}."
+hint: Use clock.Now so tests can control time.
+pattern: $f($*_)
+where:
+  f: { object: { in: $options.functions } }
+examples:
+  invalid: ["func f() { _ = time.Now() }"]
+  valid: ["func f(c clock.Clock) { _ = c.Now() }"]
+```
+
+- One rule per YAML file. The ID comes from the file name: `no-banned-call.yaml` is `local/no-banned-call`. `message` and `hint` are required.
+- A rule declares its options with a type and a default. `golt.yaml` sets them like the options of built-in rules, and unknown keys and wrong types are configuration errors.
+  - Options are referenced only in `where` conditions and in the message, never spliced into the pattern text. The pattern alone then decides which nodes the rule subscribes to, and a value in `golt.yaml` cannot turn the pattern into invalid Go.
+  - A rule has one set of options per file, as built-in rules do. Banning two lists with different messages takes two rules.
+  - Without options, a monorepo that wants a shared rule with a different list per module would have to copy the rule, which undoes the sharing.
+- A `fix` is a suggestion by default, applied by `--fix-suggestions`. `--fix` applies it only when the rule declares it `safe`. A rule with a fix includes an example of the fixed code.
+  - An agent-written fix should not be applied unchecked. Biome treats plugin fixes as unsafe by default for the same reason.
+
+#### Go rules (Go worker)
+
+- `.golt/rules/` is a Go module of its own, with its own `go.mod`, so the rules' dependencies stay out of the project's `go.mod`. ruleguard resolves its rule dependencies through the linted module, which breaks in repositories with several modules (go-ruleguard issue #253).
+- Rules are go/analysis analyzers, written with go/ast and go/types. The module lists them in one exported variable (the exact form is open). Third-party analyzers are imported there like any dependency, so `go.sum` pins them and Renovate or Dependabot update them.
+
+  ```go
+  var Analyzers = []*analysis.Analyzer{ctxfirst.Analyzer, nilaway.Analyzer}
+  ```
+
+- The ID is `local/` plus `Analyzer.Name`, whether the analyzer is written in the repository or imported: `local/ctxfirst`, `local/nilaway`.
+- Options in `golt.yaml` are passed as the analyzer's flags (`Analyzer.Flags`). Unknown keys are configuration errors.
+- Rules are tested with `analysistest` and `// want` comments, like any analyzer. A small Go package from golt attaches a hint and a fix safety level to a diagnostic. It is optional, because imported analyzers do not carry this information.
+- golt builds one worker binary per combination of rule modules in effect, and caches it. The key includes the `go.sum` and the source of every module in the combination. golangci-lint's module plugins returned stale results when the key missed a plugin's version or the source in its subdirectories (golangci-lint issues #6826 and #6950).
+  - The modules are combined with minimal version selection, as `go.work` does. When the combination fails to build, golt names the modules and exits with code 2.
+  - One worker per combination, not one per repository: a rule that fails to build stops only the configurations that use it.
+  - A rule module reuses another module's helpers through an ordinary import with `replace`. This is independent of `extends`.
+  - A configuration without Go rules starts no worker.
+- The core hands the worker only the packages that missed the cache. Rules that use facts need the facts of dependency packages first, so the core hands packages to the worker in dependency order (dependency packages first).
+- The worker type-checks dependency packages from source by itself. If there are analyzers that use facts (such as printf), dependency packages are also type-checked down to function bodies. In the lower-bound prototype, the whole run up to type checking in this case took 0.38s (this does not include the time to run the facts analyzers on all dependency packages, and does not include `*_test.go`).
+- In daemon mode, the worker also keeps the type information of dependencies in memory. When it is started once per run, it follows the dependencies of the changed package and type-checks again every time. Avoiding this requires the core to write export data in a format go/types can read. That is a large amount of work, so the prototype does not do it.
+- On the core side, cache the facts of custom rules as byte strings whose contents it does not interpret, and put them on the early cutoff mechanism.
+- The cache key is the public API hash computed by the core's type checker, but the result of a rule comes from go/types's judgment. If the two disagree, the cache can stay stale in the case where the core's hash does not change but go/types's judgment does.
+
+#### Changing a rule
+
+- A change to what a rule detects needs approval when the rule runs as `warn` or `error` in any configuration. golt reports the change as a diagnostic, and `golt approve` approves it, as for a weakened configuration. Otherwise an agent stuck on a rule could add one exclusion to the rule file and pass, with no change to `golt.yaml` for `golt/weakened-config` to see.
+  - What counts: `pattern`, `where`, option defaults, and `fix` in a pattern rule, and the source of a Go rule module.
+  - What does not count: changes to only `message`, `hint`, or `examples`, which do not change what is detected, and dependency updates in `go.mod` and `go.sum`. A dependency bot cannot run `golt approve`, and its pull requests are reviewed as usual.
+  - A rule that is `shadow` in every configuration changes freely, so writing and refining a rule happens in `shadow`. Lowering a rule to `shadow` in order to edit it is itself a weakened configuration.
+  - Adding a rule needs no approval.
+- The record of what each rule detected when it was last approved sits next to the rule directory, and `golt baseline compact` writes it, as it writes the configuration summaries. A change to a shared rule therefore needs one approval, in the `.golt/approvals/` beside the rule, not one per module that uses it.
+- `golt rule rename <old> <new>` renames the rule file and rewrites the `golt.yaml` files and suppression comments that name it, as `golt migrate` does for built-in rules. It also adds an approval file that moves the allowance from the old ID to the new one, as `golt baseline move` does.
+- A rule that fails to load, parse, or build is a configuration error (exit code 2), never skipped. ruleguard logs and skips broken rule files by default, and a Biome plugin under `overrides` never ran, with no message (Biome issue #12850). A rule that silently does not run looks like a clean result.
+
+#### Examples (proposal)
+
+- Each pattern rule carries at least one invalid and one valid example, and `golt rule test` runs them. ast-grep fails a test run that matches no rule or runs no case.
+- `golt run` also runs the examples of each rule whose content changed since the last run, and caches the result. A change that breaks its own examples then fails the next run, even when the agent did not run `golt rule test`.
+- Both depend on the measured cost of type-checking the examples. If it is too high, the check stays in `golt rule test` only.
+
+#### Running repository code
+
+- With Go rules, `golt run` builds and runs code from the repository, without asking. The documentation says so. Pattern rules run no code.
+- The paths that start golt automatically already ask for consent. Claude Code asks the user to trust a folder before running the hooks it defines, and editors gate extensions behind workspace trust (vscode-go does not run in untrusted workspaces). Developers also run `go test` and `make` in the repositories they lint.
+- A trust step in golt, like `direnv allow`, would add a step for every developer and CI job, and an agent can run that step itself.
+- The Go team chose differently for `go.vet` files (golang/go#82464): workspace analyzers run only under `go test`, and `go vet` and gopls would need explicit consent.
+
+### Configuration
+
+golt reads `golt.yaml`: a table of rules keyed by check-level rule IDs. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
+
+```yaml
+extends:
+  - golt:recommended
+  - github.com/acme/go-lint-config@v1.4.0
+
+rules:
+  govet/printf: error
+  staticcheck/ST1000: off
+  staticcheck/ST1003:
+    level: error
+    options:
+      initialisms: [ID, URL, HTTP, GRPC]
+  gocyclo/complexity: { level: warn, options: { max: 15 } }
+  local/no-direct-sql: shadow
+
+overrides:
+  - files: ["**/*_test.go"]
+    rules:
+      errcheck/unchecked-error: off
+      local/use-testutil-helpers: error
+
+ignores:
+  - "internal/gen/**"
+
+builds:
+  default: {}
+  integration: { tags: [integration] }
+```
+
+#### Rule IDs and values
+
+- Every rule ID has two parts, `linter/check`: `staticcheck/SA4006`, `govet/printf`. A linter with a single check still gets a check name (`errcheck/unchecked-error`). golt's own rules use `golt/`, and repository rules in `.golt/rules/` use `local/`.
+  - The rule ID is the key for `golt explain`, per-rule precision metrics, suppressions, and the baseline. One shape lets all of them handle it the same way.
+  - golangci-lint selects whole linters, and each linter has its own vocabulary for its checks: `checks: ["all", "-ST1000"]` in staticcheck, `enable` in govet, tags in gocritic, a `rules` list in revive.
+- A value is either a level, or `{ level, options }`. Levels are `off`, `shadow` (record only), `warn`, and `error`.
+- Options belong to rules. There are no linter-wide settings: staticcheck's `dot-import-whitelist`, `initialisms`, and `http-status-code-whitelist` are each read by a single check (ST1001, ST1003, ST1013).
+- The top-level keys are `extends`, `rules`, `overrides`, `ignores`, and `builds`.
+
+#### Format
+
+- YAML only. YAML is the dominant configuration format in the Go ecosystem: GitHub code search finds about 73,000 `.golangci.yml` / `.golangci.yaml` files against about 640 `.golangci.toml` files, and goreleaser, sqlc, buf, gqlgen, and mockery all use YAML.
+- golt accepts no second format. ESLint's flat-config posts call accepting several formats "in hindsight, to not be a great idea": rules came to depend on values only the JavaScript format could express. One format also means one code path when golt edits the file.
+- Unquoted `off` is read as the string `"off"`, although YAML 1.1 reads it as `false`. `serde-saphyr` also reads it as `false` unless `strict_booleans` is set.
+- golt edits `golt.yaml` (migration, adding rules, rule renames) while keeping comments and formatting. `yamlpatch` does this for value replacement, key addition and removal, and appending to a sequence. Appended entries use block style even when the surrounding entries use flow style.
+
+#### Composition
+
+- Order: the entries of `extends` from left to right, then the file's own `rules`, then the matching `overrides`. Later entries win.
+- A redefined value replaces the earlier one entirely. This covers a rule's level and options, and the `ignores` and `builds` lists. The file alone then shows the full value. The cost: overriding one option of a rule from a shared configuration resets the other options set there to the rule's defaults.
+- Rules are enabled in groups through presets:
+
+  | Preset | Contents |
+  |---|---|
+  | `golt:recommended` | golangci-lint's default linters |
+  | `golt:<linter>` | the checks the linter enables by default |
+  | `golt:<linter>/all` | all checks of the linter |
+
+  Every rule in a preset is `error`. In golangci-lint, any issue fails the run, and `severity` only changes how output is labeled.
+- No categories and no wildcards. In Oxlint, the per-rule settings of a shared configuration win over the consumer's categories, so a consumer's `pedantic: off` does not turn off a shared configuration's pedantic rule. A rule filed under an unexpected category can also stay disabled without anyone noticing (React Hooks' `rules-of-hooks` sits in `pedantic`).
+
+#### Lookup
+
+- Each file uses its nearest `golt.yaml`. Configurations are not merged with their ancestors. A nested configuration that wants its parent's settings extends it by relative path: `extends: [../../golt.yaml]`.
+  - ESLint's flat-config posts say that "in hindsight", they would have removed the configuration cascade. Users did not notice configuration files in ancestor directories.
+- There is no root configuration and no `root` flag. Every key, `builds` included, can appear in any `golt.yaml`. A nested configuration with no `extends` stands alone. golt loads packages separately for each distinct set of builds.
+- `files`, `ignores`, and local `extends` paths resolve relative to the directory of the configuration file.
+
+#### Scoping
+
+- An `overrides` entry has `files` (globs) and `rules`, nothing else.
+  - No `extends` inside `overrides`. ESLint's AND-merging of `files` and `excludedFiles` under `extends` in `overrides` was, in its authors' words, "confusing even to us".
+  - No `builds`. Build conditions apply to a whole package, and a glob can split one.
+- Globs support `!` for negation.
+- `ignores` takes globs.
+  - Files with the `// Code generated ... DO NOT EDIT.` header are excluded by default.
+  - Ignored files are still type-checked as dependencies. Only their diagnostics are dropped.
+  - `.gitignore` is not read, so the linted files match the files Go builds. `go list ./...` already skips `testdata`, `vendor`, and directories starting with `_` or `.`.
+- Test files are always loaded. To skip them, add `**/*_test.go` to `ignores`; golt then skips loading test variants of packages. A rule for test files only is enabled in an `overrides` entry for `**/*_test.go`.
+- `builds` names build conditions (tags, GOOS). golt loads packages once per build and merges the diagnostics, labeling those that appear only in some builds.
+  - A single load cannot cover every file: pairs such as `wireinject` and `!wireinject` define the same names.
+  - Packages whose files do not depend on the conditions should be able to share cache entries across builds (not yet measured).
+  - The prototype implements one build. golt reports files that no build covers, such as files behind `//go:build integration`, which are otherwise never linted.
+- Not in the configuration: the Go version (read from `go.mod`), output format, concurrency, issue limits, and diff-only modes. These are CLI flags (see [Command line](#command-line)), because agents, humans, and CI want different output from the same repository.
+
+#### Shared configurations
+
+- `extends: [github.com/acme/go-lint-config@v1.4.0]`. golt fetches the module with `go mod download`, so GOPROXY, GOPRIVATE, and the checksum database apply. Only the first run needs the network; later runs read the module cache.
+  - Mutable versions such as `latest` are rejected.
+  - Pinning through `go.mod` does not work: a plain `require` with no importing package is removed by `go mod tidy`. A `tool` line survives `go mod tidy`, but `tool` is meant for commands.
+- Shared configurations may reference built-in rules and presets only. ESLint calls re-creating module resolution for name-based `extends` and `plugins` "one of our biggest regrets about eslintrc". Shipping custom rules through shared configurations would bring back that dependency problem.
+- Extending a local file by relative path resolves no modules, and it does bring the rules defined next to that file (see [Where rules live](#where-rules-live)).
+- Low priority for the prototype.
+
+#### Errors and upgrades
+
+- A `local/` rule runs only when `golt.yaml` lists it. The configuration then lists every active rule with its level, and lowering a rule's level always shows up as a configuration change.
+- Unknown rule IDs, unknown keys, and wrong option types are configuration errors. golt suggests the nearest valid ID and exits with a code distinct from the one for diagnostics. Otherwise, a typo such as `govet/prinft: error` would leave the rule off while the configuration looks stricter.
+- Rules renamed or removed by a golt upgrade are errors as well. `golt migrate` rewrites them in `golt.yaml` and in suppression comments.
+
+#### Tooling
+
+- `golt config show <file>` prints the configuration in effect for a file, and the file and line each value comes from.
+- A JSON Schema for `golt.yaml`, including the options of each rule, for editor completion through yaml-language-server and SchemaStore.
+- Changes reported as weakening the configuration (prototype scope), judged against the summary recorded in the baseline (see [New suppressions and weakened configuration](#new-suppressions-and-weakened-configuration)):
+  - lowering a rule's level, or removing a rule
+  - adding to `ignores`
+  - lowering a level in `overrides`
+  - removing an `extends` entry
+  - adding a configuration file
+
+#### Migration from `.golangci.yml`
+
+| `.golangci.yml` | golt |
+|---|---|
+| `linters.default: standard` | `extends: [golt:recommended]` |
+| `linters.enable: [staticcheck]` | `extends: [golt:staticcheck]` |
+| `staticcheck.checks: ["all", "-ST1000"]` | `extends: [golt:staticcheck/all]` and `staticcheck/ST1000: off` |
+| `govet.enable-all: true` | `extends: [golt:govet/all]` |
+| `linters.settings.<linter>.*` | options of the rules that read them |
+| `linters.exclusions.rules` with `path` and `linters` | `overrides` |
+| `path-except` | a `!` glob |
+| exclusion presets and `text` conditions | rule options where a mapping exists (for example, `std-error-handling` becomes errcheck's excluded functions) |
+| other exclusions (`text`, `source`) | entries in the baseline, listed in the migration report |
+| `run.tests: false` | `ignores: ["**/*_test.go"]` |
+| `run.build-tags` | `builds` |
+| `issues.new-from-rev` and related settings | `--changed`, with a baseline for the existing violations in changed files |
+| `//nolint`, `//lint:ignore`, and `#nosec` comments | `//golt:ignore` comments (see [Migrating suppression comments](#migrating-suppression-comments)) |
+| other `run`, `output`, and `issues` settings | reported as CLI flags to use instead |
+
+golt does not support excluding diagnostics by message text. golt rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching.
+
+### Suppressions
+
+golt has its own suppression comments and checks them as strictly as the configuration. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
+
+```go
+//golt:ignore govet/printf format string comes from a vetted template
+msg := fmt.Sprintf(tmpl, args...)
+
+//golt:ignore errcheck/unchecked-error,gosec/G104 best-effort cleanup, see #123
+os.Remove(tmp)
+```
+
+```go
+//go:build linux
+
+//golt:ignore-file staticcheck/ST1003 names mirror the C API in libfoo.h
+package foo
+```
+
+#### Why inline comments
+
+- go vet and gopls have no suppression mechanism, and the Go team prefers fixing or removing an analyzer to annotating source (golang/go#50764). That position covers the official tools. Third-party linters keep their own comments (staticcheck's `//lint:ignore`), in the `//tool:directive` form Go reserves for tools: `go/ast` treats `//[a-z0-9]+:[a-z0-9]` as a directive, and gofmt moves directives to the end of a doc comment, so they stay out of documentation (checked with Go 1.27).
+- Without inline comments, a false positive on one line could only be handled by turning the rule off for the whole file in `overrides`, which is weaker.
+- golangci-lint considers its `//nolint` code frozen and plans to deprecate the directive (#6261, #6962). golt does not read `//nolint`, `//lint:ignore`, or `#nosec`. Migration rewrites them.
+
+#### Syntax
+
+- `//golt:ignore <rule-id>[,<rule-id>...] <reason>` and `//golt:ignore-file <rule-id>[,<rule-id>...] <reason>`. The shared prefix lets one search (`golt:ignore`) find every suppression. staticcheck's `lint:ignore` and `lint:file-ignore` need two.
+- Rule IDs are required, separated by commas without spaces. There is no form that suppresses every rule, no wildcard, and no linter-wide form such as `staticcheck`. golangci-lint accepts a bare `//nolint`, `//nolint:all`, and linter names, each of which can cover many checks.
+- The reason is the text after the first space following the rule IDs. There is no separator such as `//` or `--`: the rule IDs are always present, so the boundary is clear. Go tools disagree on the separator anyway (`//nolint:x // reason`, `//lint:ignore X reason`, `#nosec G101 -- reason`).
+- A malformed comment (a space after `//`, no rule ID) and an unknown rule ID are errors, and the comment suppresses nothing. golt suggests the nearest valid ID, as it does in the configuration. golangci-lint's documentation calls `// nolint` invalid, but its code still honors it (checked with golangci-lint 2.16).
+  - A space inside the list of rule IDs makes the rest read as the reason. The rule after the space stays reported, so the mistake shows.
+
+#### Scope
+
+- A comment at the end of a line covers that line.
+- A comment on its own line covers the next statement or declaration with all of its lines, but not the blocks nested in it: function bodies, the bodies of `if`, `for`, `switch`, and `select`, and function literals. Above a function, it covers the signature only.
+  - golangci-lint's `//nolint` on its own line covers the whole next node, so one comment above a function silences its whole body (checked with golangci-lint 2.16).
+  - Covering only the next line, as staticcheck does, leaves diagnostics on later lines of a multi-line expression impossible to suppress. Ruff covers the logical line, and RuboCop's `disable-next` covers the next statement.
+- `//golt:ignore-file` must come before the `package` clause, and is an error elsewhere. staticcheck accepts `//lint:file-ignore` anywhere in the file, where it is easy to miss. Before `package` it joins the package doc comment as a directive, so it does not show in documentation.
+- There are no range comments (start and end). A range works as a small file-level exclusion, and Ruff warns about ranges left open (RUF104).
+- `//golt:ignore-file` is for the circumstances of one file. `overrides` is for a pattern across files.
+
+#### Checks on suppressions
+
+The syntax above is fixed. What a suppression must contain is checked by rules, so a team can adjust it.
+
+- `golt/suppression-reason` requires a reason. Its `pattern` option can require a form, such as an issue reference. Without `pattern`, any non-empty reason passes.
+
+  ```yaml
+  rules:
+    golt/suppression-reason:
+      level: error
+      options:
+        pattern: "(#\\d+|https://github\\.com/acme/)"
+  ```
+
+  Go tools disagree on what a reason looks like, so golt does not fix one. ESLint checks descriptions in a separate rule (`eslint-comments/require-description`), and revive and gosec make reasons configurable.
+- `golt/unused-suppression` reports a rule ID that suppressed nothing.
+  - Only rules that ran are judged. A rule that is `off` for the file, a package whose analysis was skipped, and a file in `ignores` are not. A rule that is `off` locally may be `error` in a CI configuration passed with `--config`, and removing its suppression would then fail CI. RuboCop does not judge cops that were not loaded, for the same reason.
+  - With several builds, a suppression used in any build counts as used.
+  - Suppressions also apply to `shadow` diagnostics and count as used. When the rule is raised to `error`, the suppressed places stay suppressed, and precision metrics count them as suppressed.
+  - In a comment with several rule IDs, only the unused ones are reported, as with Rust's `#[expect]`.
+  - `--fix` removes unused rule IDs as a safe fix, and the whole comment when none is left.
+- Both rules are `error` in `golt:recommended`.
+- Syntax errors and type errors cannot be suppressed. They have no rule ID.
+- A rule renamed by a golt upgrade makes the comments that name it errors. `golt migrate` rewrites the comments along with `golt.yaml`.
+- Suppressions have no expiry date.
+  - No linter surveyed (ESLint, Biome, Ruff, RuboCop, staticcheck, golangci-lint) expires suppression comments, and golangci-lint declined to add it (#6962).
+  - A date that passes fails an unrelated change. eslint-plugin-unicorn's expiring TODO comments do not fail on pull requests by default for that reason. An agent facing an expired date would also just move the date.
+  - `golt/unused-suppression` catches suppressions whose cause is gone. A team that wants a deadline requires an issue reference with `pattern` and keeps the deadline in the issue.
+
+#### New suppressions and weakened configuration
+
+- The [baseline](#baseline) records, per declaration and rule, the number of suppressions next to the number of existing violations. It also records a summary of the configuration in effect for each `golt.yaml`: each rule's final level, `ignores`, and `overrides`.
+  - ESLint's and Oxlint's bulk suppressions do not record inline `eslint-disable` comments.
+- `golt/new-suppression` reports suppressions beyond the allowance. `golt/weakened-config` reports configuration weaker than the recorded summary (the changes listed under [Tooling](#tooling)). The comparison uses final levels, so replacing a preset with an equivalent one is not reported.
+- A person approves with `golt approve`, which adds one approval file to the pull request. CODEOWNERS can require review of `.golt/` and of `golt.yaml`. The skill tells agents to ask the user before running it.
+  - Comparing with the merge base in git gives no way to approve: the diagnostic repeats on every run until the change merges, and moved or renamed files look new. It also stops reporting on branches that agents push to directly (see [Why this layout](#why-this-layout)).
+  - Moving a suppression to another package still looks new until `golt baseline move` moves its allowance.
+- `golt hook` also checks the edit itself. Claude Code's hook input carries the edit's `old_string` and `new_string`, so a suppression added by the edit is known at once. The public countermeasures found (agent hooks, pre-commit checks) all detect new suppressions from the added lines of a diff.
+- Without a configuration summary for a `golt.yaml`, weakened configuration cannot be judged, so `golt/missing-baseline` is reported instead. Deleting `.golt/` therefore fails the run rather than switching the checks off. A package without a snapshot has no allowance, so every suppression in it is new. `golt init` and `golt migrate golangci-lint` write the baseline last.
+- `golt/new-suppression`, `golt/weakened-config`, and `golt/missing-baseline` are `error` in `golt:recommended`.
+- The rules about suppressions (`golt/suppression-reason`, `golt/unused-suppression`, and the three above) cannot be suppressed inline. Turning one off in the configuration is itself a weakening change.
+- Approving together with the change passes these checks, and the approval file stays in the diff. A team that wants more runs CI with `--config`.
+
+#### Migrating suppression comments
+
+`golt migrate golangci-lint` runs golt and rewrites existing comments to match the diagnostics they actually suppress.
+
+| Existing comment | Result |
+|---|---|
+| `//nolint` whose suppressed diagnostics fall within golt's scope | `//golt:ignore` with the rule IDs that fired, keeping the reason |
+| `//nolint` before `package` | `//golt:ignore-file` with the rule IDs that fired, keeping the reason |
+| `//nolint` whose suppressed diagnostics fall outside golt's scope (for example, across a function body) | removed; its violations go into the baseline |
+| a comment that suppresses nothing | removed |
+| `//lint:ignore SA4006 reason`, `#nosec G104 -- reason` | `//golt:ignore staticcheck/SA4006 reason`, `//golt:ignore gosec/G104 reason` |
+
+- `//nolint:staticcheck` names a linter, not a rule, so the diagnostics that fire decide the rule IDs.
+- Comments without a reason are rewritten without one. The baseline written at the end absorbs the resulting `golt/suppression-reason` violations, so the run passes right after migration and only new suppressions are reported.
+- A wide `//nolint` is not split into one comment per statement: a function with ten errcheck diagnostics would get ten comments.
+- Removed comments and their reasons are listed in the migration report.
+- Go files are rewritten in place, since git can restore them. `.golangci.yml` stays untouched.
+
+### Baseline
+
+The baseline records existing violations so that only new ones fail. It also holds the suppression counts and the configuration summaries that `golt/new-suppression` and `golt/weakened-config` compare against. The decisions below cover the prototype. [Possible extensions](#possible-extensions) lists what would remove more manual steps.
+
+Everything follows from one rule: a pull request never edits the record, the files under `.golt/baseline/` and `.golt/config/`. It only adds approval files, and one command rewrites the record. Rules in `.golt/rules/` are edited like code (see [Changing a rule](#changing-a-rule)).
+
+#### What is committed
+
+```text
+.golt/                                    at the module root
+  baseline/<package directory>/snapshot   counts per entry; written by golt baseline compact, golt init, and golt migrate
+  config/<directory of golt.yaml>         summary of the configuration in effect for that golt.yaml
+  approvals/<random id>.yaml              one file per approval
+```
+
+- An entry is a package directory, whether the code is in the external test package (`foo_test`), a declared name, and a rule ID. It holds the number of violations and the number of suppressions.
+  - Declared names are written as in the source: `Open`, `(*Client).Close`, or the name of a package-level type, variable, or constant. `init` functions and `_` declarations can repeat within a package, so they are keyed by file.
+  - Moving a declaration to another file in the same package, splitting a file, and renaming a file leave its entries valid. Renaming a declaration or moving it to another package does not (see `golt baseline move` below).
+  - Line numbers are not recorded, so edits elsewhere in the file do not invalidate entries. Message text is not used either: golt rewrites messages when it ports rules.
+- An approval file states what it allows (an entry and a delta, or a configuration change), where the code is, for the reviewer, and the reason. Its name is random, so two identical approvals stay two files.
+- The allowance of an entry is its count in the snapshot plus the approval files not yet folded into it.
+- A package without a snapshot has no allowance: every violation and suppression in it is new. That is the normal state for a clean package.
+
+#### Commands
+
+| Command | Who runs it | What it writes | Effect on the allowance |
+|---|---|---|---|
+| `golt run [--fix]` | anyone | code only, with `--fix` | none |
+| `golt approve '<entry>' --reason "..."` | a person, or an agent after the user agrees | one approval file | one more suppression for that entry, or one configuration weakening accepted |
+| `golt baseline record [--rules <ids> \| <paths>]` | a person | one approval file with the violations above the allowance | grows to the actual counts |
+| `golt baseline move '<old entry>' '<new entry>'` | anyone | one approval file that moves allowance from a declaration that no longer exists | total unchanged |
+| `golt baseline compact` | a scheduled job, or a person in a repository without one | snapshots and summaries; deletes the approval files it folds in | never grows |
+
+- A single violation cannot be approved. A violation above the allowance is fixed, or suppressed inline and the suppression approved, so every approval points at a line of source with a reason.
+- `golt baseline record` is for changes that add violations without anyone writing new code: adopting a rule, a golt upgrade that adds rules or makes one find more, a path removed from `ignores`, a dependency upgrade that deprecates an API. Diagnostics never suggest it. Run after an agent added a violation, it would record that violation too.
+- `golt baseline move` applies only while the old declaration no longer exists in the code, so it cannot grow the total. A diagnostic on an entry above its allowance names the command when a recorded declaration in the same package has disappeared.
+- Diagnostics name the next command with its arguments quoted. Method names contain parentheses, which the shell would otherwise parse.
+
+  ```text
+  internal/db/client.go:42:2  golt/new-suppression  this suppression is not approved
+    next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
+          golt approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason "..."
+  ```
+
+- When an entry is above its allowance, all of its diagnostics are shown, as in ESLint and SwiftLint. Showing only the new ones needs a way to tell old from new within an entry (see [Possible extensions](#possible-extensions)).
+
+#### Compaction
+
+- `golt baseline compact` lints the whole module with every configured build. It does four things:
+  - For each entry, it sets the count to the smaller of the allowance and the actual count.
+  - It folds the approval files into the snapshots.
+  - It deletes the approval files it folded in.
+  - It tightens each configuration summary to the configuration in effect.
+- It never raises a count and never records a rule that was not recorded, so an agent can run it safely.
+- It shrinks only rules that ran. An entry for a rule that is `off` in the configuration used stays as it is, as with `golt/unused-suppression`.
+- A team runs it from one scheduled job on the default branch, which opens a pull request. The owner of `.golt/` reviews it: it only shrinks counts and removes folded files. Two compactions at once conflict with each other, so they run from that one job. In a repository without a job, the person or the agent runs it.
+- An entry whose violations were fixed is not a failure: it waits for the next compaction. Until then, one more violation of the same rule in the same declaration passes.
+
+#### Upgrades and rule changes
+
+- The pull request that upgrades golt, or that raises a rule, records the violations it adds with `golt baseline record --rules <ids>`. The reviewer sees one approval file.
+- In a merge queue, a pull request ahead of it that adds a violation of the new rule makes it fail, and it is retried. Only the upgrade waits; unrelated pull requests are not blocked.
+- Versioned presets, or adding new rules as `shadow` first, would make this rarer (see [Open questions and risks](#open-questions-and-risks)).
+
+#### Why this layout
+
+- A record that pull requests edit breaks at the rate a monorepo merges.
+  - Every fix of an existing violation would edit the record. Two pull requests that edit nearby entries conflict, which forces a rebase and a CI rerun.
+  - Edits can also merge cleanly and wrongly. Suppose two pull requests each approve one suppression in the same entry. Both change its count from 5 to 6, git merges the identical change, and the record says 6 while the code has 7 (checked with local git merges). main then fails `golt/new-suppression`, and a merge queue ejects the later pull request.
+  - CODEOWNERS works on paths. Guarding such a record would request review on every pull request that only fixes violations, and reviewers would stop reading.
+- Adding uniquely named files never conflicts, including against a compaction that rewrites snapshots and deletes folded files (checked with local git merges). changesets uses the same pattern for release notes.
+- Records next to the code, in each package directory, would let the code's owner approve. They were not chosen: a compaction that edits or creates a package's record conflicts with a pull request that deletes or renames that package (checked with local git merges). With one directory at the module root, pull requests that move code never touch the records.
+- `merge=union` and custom merge drivers would resolve conflicts in a shared file. GitHub does not document support for them in pull request merges, and users report that it ignores them (community discussion #9288). golt does not rely on them.
+- Comparing with the merge base in git, without a committed record, is rejected for a third reason as well. On a branch that agents commit and push to directly, the merge base moves with each push, so a committed suppression that was never approved stops being new. A committed record keeps reporting it until someone approves it.
+- Other tools:
+  - ESLint and Oxlint record counts per file and rule.
+  - detekt and Rush Stack's bulk suppressions key by the enclosing declaration, which survives line moves.
+  - ESLint, Oxlint, and PHPStan write their records only from an explicit command.
+  - golt combines the declaration key with a single explicit writer.
+
+#### What approval guarantees
+
+- An agent can write an approval file as easily as any other file, or run `golt approve` itself.
+- golt guarantees that the allowance grows only through new files under `.golt/approvals/`, one decision with its reason per file. Growth therefore shows in the diff, and CODEOWNERS on `.golt/` requests review only for those pull requests, for compaction, and for changes to the rules in `.golt/rules/`.
+- Enforcement comes from the hosting platform: a required code-owner review, which the author of a pull request cannot give.
+- Without CODEOWNERS and branch protection, approval is a person reading the diff. The skill and the documentation say so, and do not call it enforcement.
+
+#### Possible extensions
+
+Each removes a manual step at the cost of more machinery. The layout above leaves room for all of them.
+
+- Carrying allowance over automatically when a declaration is renamed or moved to another package, by matching statements with identical text, instead of `golt baseline move`.
+- Judging rules that are not recorded yet against the merge base in CI, so an upgrade needs no recording step and never waits in the queue.
+- Records in each package directory, so the code's owner approves.
+- A required CI check that proves a compaction only shrinks, so compaction merges without a review.
+- Showing only the new diagnostics of an entry above its allowance, using fingerprints of statements.
+
+### Command line
+
+golt is a set of subcommands, and `golt run` lints. golt is positioned as a replacement for golangci-lint, so its commands map onto golangci-lint v2's: `run`, `config`, and `migrate`; `rules` for `linters`; and `fmt` if formatters are added. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
+
+```text
+golt run [packages | files]    lint                                          (prototype)
+golt explain <rule>            a rule's description, hint, examples, level    (prototype)
+golt rules                     list the rules                                 (prototype)
+golt config show <file>        the configuration in effect for a file         (prototype)
+golt config schema             print the JSON Schema for golt.yaml
+golt migrate                   rewrite golt.yaml for the installed golt
+golt migrate golangci-lint     create golt.yaml from .golangci.yml
+golt init                      write golt.yaml, hook configuration, the skill stub, an AGENTS.md line, and the baseline
+golt approve '<entry>'         approve one suppression or one configuration weakening
+golt baseline <command>        record violations, move allowance, or shrink the baseline
+golt rule <command>            write, test, or rename a rule, or dump the AST
+golt hook <agent>              lint the files in an agent hook's input and answer in the hook's format
+golt skill list | get <name>   print usage instructions for agents
+golt daemon                    keep type information in memory for editors and hooks
+golt version                   print the version (also --version)               (prototype)
+```
+
+#### Command names
+
+- `golt run` lints. `golt` with no arguments prints help.
+  - Of about 40 linters surveyed, only golangci-lint uses `run` for linting. Elsewhere `run` executes a program (`go run`, `cargo run`).
+  - `check` is more common (Ruff, Biome, Trunk, qlty), but it means different things across tools: lint, format, and more (Biome), a type check (`cargo check`, ty), or a format check (dprint).
+  - golangci-lint v2's `run` already runs both linters and formatters. `run` keeps its meaning if golt adds formatters, and a migrating user changes one word in Makefiles and CI.
+  - Asked with no instructions how to run golt (27 runs across three Claude models), agents typed `golt run` 15 times, `golt <pattern>` 8 times, `golt check` 4 times, and `golt lint` never. The guess followed how golt was described: described as inspired by Ruff and Oxlint, one model switched to `check`.
+- `golt check`, `golt lint`, and `golt <pattern>` with a path-like argument fail with an error that points to `golt run`. They are not aliases: one name per operation keeps documentation and agent instructions consistent, and the error costs a wrong guess one extra call.
+- The top-level `run` means linting with the configuration. A future ad-hoc pattern mode, like `ast-grep run`, belongs under `golt rule`.
+- Linting is not the bare binary's default, as it is in Oxlint and ESLint. A mistyped subcommand would turn into a package lookup, and Ruff deprecated its bare `ruff <path>` form in 2024, once it had several subcommands.
+
+#### Targets
+
+- `golt run` takes Go package patterns and file paths. With no arguments, it lints `./...`.
+- For a file, golt loads and type-checks the file's whole package and reports diagnostics for that file only.
+  - golangci-lint, staticcheck, and `go vet` load a lone file as a package of its own, so symbols from the package's other files are reported as undefined (golangci-lint issue #1574). A hook passes exactly that: the edited file.
+  - ESLint with typescript-eslint and `oxlint --type-aware` behave the same way: given one file, they resolve types across the project and report diagnostics for that file only (checked locally).
+  - Problems that an edit causes elsewhere, such as a broken caller in another package, are not shown. In daemon mode, the background whole-module check reports them (see [Fit into the agent's work loop](#fit-into-the-agents-work-loop)).
+- A named file that is ignored, generated, or not a Go file produces no output and exit code 0, so a hook can pass every edited file. A path that does not exist, or a pattern that matches no packages, is a usage error.
+- Each file uses its nearest configuration, as described under [Lookup](#lookup).
+
+#### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | No `error` diagnostics. `warn` and `shadow` diagnostics do not fail the run. |
+| 1 | `error` diagnostics, including syntax and type errors in the linted code |
+| 2 | Usage or configuration error: an unknown flag, an unknown rule ID, an unknown key |
+| 3 | golt could not analyze: `go list` failed, or golt itself failed |
+
+- A flag makes warnings fail, as Oxlint's `--deny-warnings` does. `warn` stays a level for introducing a rule gradually.
+- Syntax and type errors in the linted code are problems in the code that the agent fixes, so they are exit code 1. golt reports them first and states which analysis was skipped. staticcheck also reports compile errors as diagnostics; golangci-lint uses a separate code (7).
+- No flag changes the exit codes. golangci-lint's `--issues-exit-code` can make "diagnostics found" indistinguishable from "the linter failed".
+
+#### Fixes
+
+- `--fix` applies safe fixes. `--fix-suggestions` also applies fixes that may change behavior. `--fix-dangerously` also applies dangerous fixes. Each level includes the levels below it. The flags are the same as Oxlint's.
+- `--diff` prints the changes instead of writing them. It combines with any of the three.
+- Applied fixes are reported one per line, separately from the remaining diagnostics. Otherwise an agent that writes an import and its use in separate edits does not see that the lint between the two edits removed the import.
+- The exit code reflects the remaining diagnostics: 0 when everything was fixed, as in Ruff.
+- Fixes with placeholders (rustc's `HasPlaceholders`) are never applied. They are shown as hints.
+
+#### Output
+
+- `--format text|agent|json|sarif|github`. An explicit `--format` always wins.
+- When golt detects an agent, the default format is `agent`. Detection reads the same environment variables as Oxlint (`CLAUDECODE`, `AI_AGENT`, `CODEX_SANDBOX`, and others; Oxlint mirrors the `std-env` package, which Vitest uses for the same purpose).
+- golt does not switch formats in CI. Oxlint switches to GitHub annotations under `GITHUB_ACTIONS`, but the same command should print the same output locally and in CI, and a workflow can pass `--format github`.
+- `agent` prints one line per diagnostic, with the location, rule ID, message, and `hint`. Applied fixes get their own lines. There are no source excerpts and no summary. Past the cap, one line gives the number of remaining diagnostics and how to narrow the run.
+- Only `agent` has a cap by default (20, provisional). `--max-diagnostics N` changes it, and `0` removes it. Other formats are not thinned: golangci-lint's default thinning (50 per linter, 3 identical) is a setting migrating users have to turn off.
+- Diagnostics go to stdout. Progress and errors go to stderr. Color is used only on a terminal, and `NO_COLOR` is respected.
+
+#### Changed files
+
+- `--changed[=REV]` lints the files changed since `REV`, plus untracked files, as if they were passed as arguments. Without `REV`, the base is the merge base with the default branch.
+- There is no line-level filtering like golangci-lint's `--new-from-rev` family.
+  - Issues against it include an unknown revision not being fatal (#3320), misbehavior after code removal (#4622), moved files (#4349), and requests for a baseline file (#3356). Line filtering stands in for a baseline, and golt has one.
+  - Line filtering also hides diagnostics that an edit causes on other lines.
+- There is no `--staged`. A pre-commit hook can pass the files.
+
+#### Explicit configuration
+
+- `--config <file>` uses that file for every linted file. Nested `golt.yaml` files are not read. Its `extends` is read as usual.
+- Paths in it stay relative to its own directory. Oxlint does the same. ESLint and Ruff resolve paths from the current directory under `--config` (checked locally), which gives one file two meanings depending on where golt runs. A configuration passed with `--config` therefore sits at the repository root, for example `golt.ci.yaml`.
+- A separate CI configuration is optional. Weakening changes to `golt.yaml` are already reported as diagnostics. A CI configuration that extends the repository's `golt.yaml` weakens along with it, so it has to be self-contained.
+- A monorepo keeps an independent `golt.yaml` per module and runs golt per module from its task runner.
+
+#### Instructions for agents
+
+- `golt skill list` and `golt skill get <name>` print usage instructions in the Agent Skills format. The text is embedded in the binary, so it always matches the installed version.
+  - The prototype ships one skill. It covers running golt, the fix levels, reading `agent` output, `golt explain`, writing suppressions, and asking the user before running `golt approve` for a new suppression or a weaker configuration.
+  - Skills for writing rules and for migration come with those features.
+- `golt init` writes a stub `SKILL.md` to `.claude/skills/golt/` (Claude Code) and `.agents/skills/golt/` (Codex, Cursor, Gemini CLI, and others). It also adds one line to AGENTS.md for agents without skill support.
+  - The stub does not change between releases. It tells the agent to run `golt skill get`. agent-browser uses the same pattern to avoid version drift.
+  - Playwright and Prisma copy full skills into the repository and warn when the copies go stale.
+- There is no MCP server.
+  - Every agent that edits Go code has a shell, and agents mostly call golt through hooks.
+  - A skill costs only its name and description until it is used. An MCP server's tool schemas are paid for in every turn.
+  - Playwright recommends its CLI with skills over its MCP server for coding agents for this reason, and GitHub's gh-aw moved from Playwright's MCP server to the CLI.
+
+#### Other behavior
+
+- `golt migrate golangci-lint` leaves `.golangci.yml` untouched and writes a new `golt.yaml`. golangci-lint's `migrate` keeps the original as a `.bck` file and overwrites it.
+- `golt migrate` and `golt migrate golangci-lint` share a name because both bring an older configuration up to the installed golt. Biome splits `migrate` and `migrate eslint` the same way.
+- `init` and `migrate golangci-lint` ask no questions. They list the files they wrote, and stop without overwriting when a file already exists. An agent can run them, and a rerun gives the same result.
+
+## Alternatives considered
+
+| Option | Why it was not chosen |
+|---|---|
+| Improve golangci-lint | It requires changing the design of the loading mode and the cache key, which is a large change. A proposal to upstream can be considered separately, with the prototype results in hand. |
+| Write the first prototype in Rust | Deferred, not rejected (see Open questions and risks). Go leaves type-check correctness and tracking new language features to go/types. In the lower-bound prototype, loading and type checking took 0.38 to 0.56s, of which 0.11 to 0.37s is `go list`; that excludes `*_test.go` and cgo, so the margin against guff with them included is what the prototype measures. |
+| No type information (ast-grep, tree-sitter based) | It cannot handle type-aware rules and does not meet the goals. |
+| Partial custom type inference (Biome, Semgrep style) | Unlike TypeScript, Go's type check is cheap, so there is no reason to give up a full type check. |
+| Run Go rules inside the core's process as a c-shared library or Wasm | The Go side still has to redo parsing and type checking, so the amount of work is the same as with a separate process. In addition, two runtimes live in one process. |
+| Run Go rules in a Go-subset VM inside Rust (ruleguard's quasigo approach) | It is fast in one process, but the packages that can be imported and the language features are limited. Keep it as an option for when the Go worker's slowness becomes a problem. |
+| Go `plugin` (.so) | It cannot be loaded unless the Go version and dependencies match the build exactly. |
+| Declare plugins in `golt.yaml` (`plugins: [module@version]`), as golangci-lint's `.custom-gcl.yml` does | Versions would live in a golt-specific format that dependency bots do not update, and third-party analyzers would take a different path from the repository's own Go rules. A Go module under `.golt/rules/` covers both. |
+| Ask for trust before running Go rules (`golt trust`) | See [Running repository code](#running-repository-code). |
+
+## Open questions and risks
+
+- **Implementation language:** The first prototype is in Go. guff shows that Rust can get under 1 second on a cold run, but nothing shows that Go cannot.
+  - Rust takes on the risk that its own type checker diverges from go/types, and the burden of tracking new language features.
+  - Go may have a lower speed ceiling: the developer-machine cold target (no slower than guff) leaves little time after loading and type checking.
+  - Decide after the first stage of the prototype, from its loading and type-checking time on the benchmark corpus against the targets.
+- **Relation to guff:** It is a prior implementation in the same direction, but it is GPL-3.0-only. Decide whether to reuse its code together with golt's license.
+- **Type judgment mismatch:** If the core is written in Rust, the core and the Go worker may disagree on type judgments. Within one rule the result is consistent, but built-in rules and custom rules can appear to decide differently. It can also cause stale caches for Go rules.
+- **Declaration positions and the cache:** Inserting a line in the middle of a dependency package shifts the positions of later declarations. If the public API hash includes positions, early cutoff does not work. If it does not, cached diagnostics and facts that point at positions in the dependency package keep the old positions. Consider in the prototype an approach such as hashing without positions and re-fetching only the results that refer to positions.
+- **Work-in-progress code:** When handling a package with a type error, either continue while tolerating errors, as SonarQube does, or skip that package.
+- **Configuration:** See [Configuration](#configuration) for what is decided. Still open:
+  - Behavior when no `golt.yaml` exists.
+  - Preset contents grow when golt is upgraded, which can fail CI right after an upgrade. Candidates: versioned presets (`golt:recommended@1`), or adding new rules to presets as `shadow` first.
+  - Whether presets and shared configurations may set `builds`.
+  - Detecting option changes that loosen a rule. Whether a change loosens depends on the rule (raising `max` from 15 to 30 loosens `gocyclo/complexity`).
+  - Whether golt also reads `.golangci.yml` as it is. Converting it with the migration tool is decided.
+  - The final file name.
+- **Suppressions:** See [Suppressions](#suppressions) for what is decided. Still open:
+  - Whether a malformed suppression comment or an unknown rule ID in one is a diagnostic (exit code 1) or a configuration error (exit code 2).
+  - How suppressed diagnostics appear in JSON and SARIF output.
+  - Whether `golt hook` blocks an edit that adds a suppression, or only reports it.
+- **Baseline:** See [Baseline](#baseline) for what is decided. Still open:
+  - The exact format of snapshots, configuration summaries, and approval files, and the syntax of entry IDs.
+  - How counts combine across several builds, and whether `warn` and `shadow` diagnostics are recorded.
+  - Which [possible extensions](#possible-extensions) to build, once the prototype shows where the manual steps cost the most.
+- **Custom rules:** See [Custom rules](#custom-rules) for what is decided. Still open:
+  - How pattern rules are shared across repositories. A candidate: a Go module ships them, the rule module requires it, and golt reads them from there.
+  - Whether golt also reads the `go.vet` files of golang/go#82464, if they land. The proposal is under review, and the implementation sits behind `GOEXPERIMENT=vetfiles`.
+  - The pattern syntax and the form of `where` conditions.
+  - The form of the exported analyzer list, and of golt's Go package for hints and fix safety levels.
+  - The format of the record of approved rule contents.
+  - Whether examples are required and checked by `golt run` (see [Examples](#examples-proposal)).
+- **Command line:** See [Command line](#command-line) for what is decided. Still open:
+  - Whether `golt run` uses a running daemon. Its results would have to match a run without the daemon, and how to guarantee that is not decided.
+  - The shape of the JSON output, and whether golt writes several formats in one run (golangci-lint can write text to the log and SARIF to a file at once).
+  - The default cap for the `agent` format (20 is provisional).
+  - Commands for reporting a diagnostic as not useful and for per-rule precision metrics. Their record formats are not decided.
+  - Which agents `golt hook` supports, and the shape of its answers.
+  - An MCP server, if there is demand from clients without a shell.
+- **Distributing facts:** If the facts of dependency packages are distributed, how to verify the integrity of what is distributed.
+- **License:** golangci-lint itself is GPL-3.0, so reusing golangci-lint's wrapping code (such as the configuration mapping) would extend GPL-3.0 to golt. Each linter has its own license, so check each linter built into the Go worker.
+- **Formatters:** golangci-lint v2 treats formatters (gofmt, goimports, gci, gofumpt, golines, swaggo) separately from linters. Whether to include them in the coverage.
+- **Speed of linters run in the Go worker:** The time targets are for built-in rules and are not applied to linters run in the Go worker. The speed that a user who moved a golangci-lint configuration over as it is will feel depends on how far native porting has progressed. In the measurements, the cold run is faster than golangci-lint, but a no-change rerun is slower than golangci-lint (0.55s) unless the Go worker has a cache. Whether to give the Go worker a cache as well.
+- **Effect of how diagnostics are written:** No research was found that compares how the agent's fix rate changes with the wording, the number of diagnostics per run, and the presence of a fix example. Decide while checking with per-rule measurements.
+- **Relation to tests:** golt is not a substitute for tests. It is used alongside them. In a Meta study, the error rate was lowest when the agent was given the results of both static analysis and tests (0.2%, versus 1.0% with tests alone).
+- **Scope of measurement:** The [benchmark corpus](../bench/README.md) covers repositories from a few packages to kubernetes scale, but every number so far comes from one machine (12-core Apple Silicon, macOS). Measurements on CI runners (Linux, 2 to 4 cores) are needed; `-procs 2` only approximates them. The numbers from the lower-bound prototype exclude `*_test.go` and cgo, so they must be measured again with them included.
+
+## Prototype scope
+
+1. **Loading and type checking:** On the measurement target repository (including `*_test.go`, with `CGO_ENABLED=1`), the differential test against go/types passes. Whether the core stays in Go is decided here.
+2. **Execution engine:** Run a few syntax-only rules and a few types-based rules, with one traversal per phase.
+3. **Cache and early cutoff:** Confirm that dependents are not re-analyzed after a one-file change, measuring both a comment added at the end of the file and a line insertion that shifts declaration positions.
+4. **Pattern rules**
+5. **Go worker:** Run one go/analysis analyzer.
+
+The prototype implements only a few rules, so the goal times themselves are not a completion condition for the prototype. The guideline for completing the prototype is as follows.
+
+- The loading, type-checking, and cache paths run on all packages, and their time fits within half of the goal times (the rest is for running rules).
+- For the rules implemented, golt produces the same diagnostics as golangci-lint.
+
+In the comparison, remove golangci-lint's output thinning (`max-issues-per-linter: 0`, `max-same-issues: 0`) and align the handling of `*_test.go`.
+
+## References
+
+- [golangci-lint](https://github.com/golangci/golangci-lint)
+- [guff](https://github.com/dakimura/guff)
+- [Oxlint Type-Aware Linting Alpha](https://oxc.rs/blog/2025-12-08-type-aware-alpha)
+- [gopls analysis driver](https://go.googlesource.com/tools/+/master/gopls/internal/cache/analysis.go)
+- [gopls scalability (scope of invalidation)](https://go.dev/blog/gopls-scalability#invalidation)
+- [go-ruleguard](https://go-ruleguard.github.io/by-example)
+- [ast-grep](https://github.com/ast-grep/ast-grep)
+- [OpenAI: Harness engineering](https://openai.com/index/harness-engineering/)
+- [gopls MCP server](https://go.dev/gopls/features/mcp)
+- [Oxc: Coding agents](https://oxc.rs/docs/guide/usage/coding-agents.html)
+- [ESLint bulk suppressions](https://eslint.org/blog/2025/04/introducing-bulk-suppressions/)
+- [Vitest reporters](https://vitest.dev/guide/reporters)
+- [rustc JSON output](https://doc.rust-lang.org/rustc/json.html)
+- [Claude Code hooks](https://code.claude.com/docs/en/hooks)
+- [Software Engineering at Google, chapter 20 (Tricorder)](https://abseil.io/resources/swe-book/html/ch20.html)
+- [Greptile nitpick suppression](https://www.greptile.com/docs/how-greptile-works/nitpicks)
+- [Meta's Engineering Agent paper (arXiv 2507.18755)](https://arxiv.org/abs/2507.18755)
+- [Dolcetti et al. (arXiv 2412.14841)](https://arxiv.org/abs/2412.14841)
+- [Agent Skills specification](https://agentskills.io/specification)
+- [agent-browser skills](https://github.com/vercel-labs/agent-browser/blob/main/docs/content/docs/skills.mdx)
+- [Playwright CLI](https://github.com/microsoft/playwright-cli)
+- [Ruff: deprecate `ruff <path>` (PR #10169)](https://github.com/astral-sh/ruff/pull/10169)
+- [Rome: rename `rome lint` to `rome check` (issue #644)](https://github.com/rome/tools/issues/644)
+- [golangci-lint: single-file runs report undeclared names (issue #1574)](https://github.com/golangci/golangci-lint/issues/1574)
+- [ImpossibleBench (arXiv 2510.20270)](https://arxiv.org/abs/2510.20270)
+- [gopls: suppressing analysis diagnostics (golang/go#50764)](https://github.com/golang/go/issues/50764)
+- [golangci-lint: `nolint` code frozen ahead of deprecation (issue #6261)](https://github.com/golangci/golangci-lint/issues/6261)
+- [golangci-lint: expiring `nolint` directives declined (issue #6962)](https://github.com/golangci/golangci-lint/issues/6962)
+- [Staticcheck: configuration and `//lint:ignore`](https://staticcheck.dev/docs/configuration/)
+- [Biome: suppressions](https://biomejs.dev/analyzer/suppressions/)
+- [Rust reference: lint expectations](https://doc.rust-lang.org/reference/attributes/diagnostics.html#the-expect-attribute)
+- [RuboCop: source code directives](https://docs.rubocop.org/rubocop/usage/source_code_directives.html)
+- [eslint-plugin-unicorn: expiring-todo-comments](https://github.com/sindresorhus/eslint-plugin-unicorn/blob/main/docs/rules/expiring-todo-comments.md)
+- [TikTok: bulk suppressions in Rush Stack](https://developers.tiktok.com/blog/bulk-suppressions-a-new-eslint-feature-for-large-codebases)
+- [PHPStan: the baseline](https://phpstan.org/user-guide/baseline)
+- [detekt: baseline](https://detekt.dev/docs/introduction/baseline/)
+- [GitHub: about code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)
+- [GitHub community: `merge=union` in pull requests (discussion #9288)](https://github.com/orgs/community/discussions/9288)
+- [changesets](https://github.com/changesets/changesets)
+- [golangci-lint: module plugin system](https://golangci-lint.run/docs/plugins/module-plugins/)
+- [golangci-lint: cached issues of an old module plugin version (issue #6826)](https://github.com/golangci/golangci-lint/issues/6826)
+- [go-ruleguard: the DSL at runtime breaks multi-module repos (issue #253)](https://github.com/quasilyte/go-ruleguard/issues/253)
+- [Go: analyzers specified by the workspace (golang/go#82464)](https://github.com/golang/go/issues/82464)
+- [Biome: linter plugins](https://biomejs.dev/linter/plugins/)
+- [Biome: plugin in overrides never runs (issue #12850)](https://github.com/biomejs/biome/issues/12850)
+- [Oxlint: JS plugins](https://oxc.rs/docs/guide/usage/linter/js-plugins.html)
+- [ast-grep: testing rules](https://ast-grep.github.io/guide/test-rule.html)

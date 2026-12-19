@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}
+      - run: nix develop --command just format-check
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}
+      - run: nix develop --command just lint
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}
+      - run: nix develop --command just test
+
+  lint-actions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}
+      - run: nix develop --command just lint-actions

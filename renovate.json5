@@ -1,0 +1,75 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+
+  "extends": [
+    "config:best-practices",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    ":separateMajorReleases",
+    ":automergeDisabled",
+  ],
+
+  // actions.lock holds the commits, so uses: lines stay on version tags.
+  "ignorePresets": ["helpers:pinGitHubActionDigests"],
+
+  "enabledManagers": ["cargo", "gomod", "github-actions", "nix"],
+
+  "prConcurrentLimit": 10,
+  "dependencyDashboardAutoclose": true,
+
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["after 2am on monday"],
+  },
+
+  "minimumReleaseAgeBehaviour": "timestamp-required",
+
+  "packageRules": [
+    // Wait after a release to reduce supply-chain risk (security updates bypass this).
+    {
+      "matchManagers": ["cargo", "gomod"],
+      "minimumReleaseAge": "3 days",
+      "prCreation": "not-pending",
+      "internalChecksFilter": "strict",
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "cargo dependencies (patch & minor)",
+      "labels": ["dependencies", "cargo"],
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "go dependencies (patch & minor)",
+      "labels": ["dependencies", "go"],
+    },
+    {
+      "matchManagers": ["cargo", "gomod"],
+      "matchUpdateTypes": ["major"],
+      "labels": ["dependencies", "major"],
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["/^actions//"],
+      "groupName": "github-actions (official)",
+      "labels": ["dependencies", "ci"],
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["!/^actions//"],
+      "groupName": "github-actions (third-party)",
+      "labels": ["dependencies", "ci", "third-party"],
+    },
+    {
+      "matchManagers": ["nix"],
+      "labels": ["dependencies", "nix"],
+    },
+  ],
+
+  "vulnerabilityAlerts": {
+    "minimumReleaseAge": null,
+    "prPriority": 20,
+    "addLabels": ["security"],
+  },
+}

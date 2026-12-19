@@ -1,0 +1,11 @@
+# The fixed rule set for speed measurements: golangci-lint's default linters
+# (errcheck, govet, ineffassign, staticcheck, unused), tests included, with
+# no output thinning. docs/design.md states its time targets for this set.
+version: "2"
+run:
+  tests: true
+linters:
+  default: standard
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

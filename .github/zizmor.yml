@@ -1,0 +1,7 @@
+rules:
+  unpinned-uses:
+    config:
+      # actions.lock pins every tag to a commit and CI verifies it, so a
+      # hash in the uses: line would only duplicate the lockfile.
+      policies:
+        "*": ref-pin

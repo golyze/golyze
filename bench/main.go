@@ -1,0 +1,177 @@
+// Command bench fetches the pinned benchmark corpus, checks which repositories
+// can be admitted, and measures golangci-lint and guff on them. See
+// bench/README.md for the protocol.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "bench:", err)
+		os.Exit(1)
+	}
+}
+
+const usage = `usage: go run ./bench <command> [flags]
+
+commands:
+  tools     build golangci-lint and guff at the pinned revisions
+  fetch     clone repositories and download their modules
+  admit     check repositories against the admission rules
+  shapes    check that every required input shape has a repository
+  measure   time the tools on repositories
+  report    print Markdown tables for a measure run
+`
+
+func run(args []string) error {
+	if len(args) == 0 {
+		fmt.Fprint(os.Stderr, usage)
+		return fmt.Errorf("no command")
+	}
+	cmd, args := args[0], args[1:]
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	corpusPath := fs.String("corpus", "bench/corpus.json", "corpus file")
+	workdir := fs.String("workdir", envOr("GOLT_BENCH_DIR", ".bench"), "clones, caches, tool builds, and results")
+	groups := fs.String("group", "", "comma-separated groups (default: all)")
+	names := fs.String("repo", "", "comma-separated repository names")
+	toolNames := fs.String("tools", "golangci-lint,guff", "tools to measure")
+	scenarios := fs.String("scenario", strings.Join(allScenarios, ","), "scenarios to measure")
+	procs := fs.String("procs", "0,2", "core limits; 0 means no limit")
+	samples := fs.Int("samples", 5, "samples per tool, scenario, and core limit")
+	parallel := fs.Int("parallel", 4, "admit: repositories checked at once")
+	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
+	runDir := fs.String("run", "", "measure output directory, or the run to report on")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	c, err := loadCorpus(*corpusPath)
+	if err != nil {
+		return err
+	}
+	absWork, err := filepath.Abs(*workdir)
+	if err != nil {
+		return err
+	}
+	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
+	if cmd != "report" {
+		if err := useToolchain(c, w); err != nil {
+			return err
+		}
+	}
+	corpusDir := filepath.Dir(*corpusPath)
+	selected := func() ([]Repo, error) { return c.selectRepos(split(*groups), split(*names)) }
+
+	switch cmd {
+	case "tools":
+		return buildTools(c, w)
+	case "fetch":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		return fetch(c, w, repos)
+	case "admit":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		ts, err := linters(w, []string{"golangci-lint"})
+		if err != nil {
+			return err
+		}
+		return admit(c, w, corpusDir, repos, ts[0], *force, *parallel)
+	case "shapes":
+		all := map[string]Admission{}
+		if err := readJSON(filepath.Join(w.results(), "admission.json"), &all); err != nil {
+			return fmt.Errorf("run admit first: %w", err)
+		}
+		shapes := map[string]Shape{}
+		for _, k := range slices.Sorted(maps.Keys(all)) {
+			if a := all[k]; a.Shape != nil && len(a.Problems) == 0 {
+				shapes[k] = *a.Shape
+			}
+		}
+		if problems := checkShapes(c, shapes); len(problems) > 0 {
+			return fmt.Errorf("shape coverage:\n  %s", strings.Join(problems, "\n  "))
+		}
+		return nil
+	case "measure":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		ts, err := linters(w, split(*toolNames))
+		if err != nil {
+			return err
+		}
+		ps, err := ints(split(*procs))
+		if err != nil {
+			return err
+		}
+		for _, s := range split(*scenarios) {
+			if !slices.Contains(allScenarios, s) {
+				return fmt.Errorf("unknown scenario %q", s)
+			}
+		}
+		out := *runDir
+		if out == "" {
+			out = filepath.Join(w.results(), "measure-"+time.Now().Format("20060102-150405"))
+		}
+		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yml"))
+		if err != nil {
+			return err
+		}
+		logf("results in %s", out)
+		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, out: out}); err != nil {
+			return err
+		}
+		return report(out, os.Stdout)
+	case "report":
+		if *runDir == "" {
+			return fmt.Errorf("report needs -run")
+		}
+		return report(*runDir, os.Stdout)
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		return fmt.Errorf("unknown command %q", cmd)
+	}
+}
+
+func split(s string) []string {
+	var out []string
+	for p := range strings.SplitSeq(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func ints(xs []string) ([]int, error) {
+	out := make([]int, len(xs))
+	for i, x := range xs {
+		n, err := strconv.Atoi(x)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = n
+	}
+	return out, nil
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}

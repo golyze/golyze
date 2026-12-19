@@ -1,0 +1,14 @@
+name: setup-nix-devshell
+description: Install Nix and restore the dev-shell store cache. Caller must run actions/checkout first.
+inputs:
+  cache-key-prefix:
+    description: Cache key prefix, e.g. nix-ci-Linux.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: DeterminateSystems/nix-installer-action@v22
+    - uses: nix-community/cache-nix-action@v7.0.2
+      with:
+        primary-key: ${{ inputs.cache-key-prefix }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
+        restore-prefixes-first-match: ${{ inputs.cache-key-prefix }}-

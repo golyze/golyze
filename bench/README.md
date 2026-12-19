@@ -1,0 +1,72 @@
+# Benchmark corpus
+
+Real Go repositories, pinned to commits, that golt is measured against during development. [`corpus.json`](corpus.json) pins everything a run depends on: each repository with its commit, groups, and the reason it is in the corpus; the Go version and environment; the golangci-lint and guff revisions; and the input shapes the corpus must cover.
+
+```sh
+go run ./bench tools                          # build golangci-lint and guff at the pinned revisions
+go run ./bench fetch  -group speed-short      # clone and download modules
+go run ./bench admit  -group speed,diag       # check the admission rules
+go run ./bench shapes                         # check shape coverage
+go run ./bench measure -group speed-short     # time the tools; prints Markdown tables
+go run ./bench report -run .bench/results/measure-<timestamp>
+```
+
+Clones, caches, tool builds, and results go to `.bench/` (or `$GOLT_BENCH_DIR`), which is not version-controlled. `GOLT_BENCH_GOLANGCI_LINT` and `GOLT_BENCH_GUFF` point at prebuilt binaries instead of the ones `tools` builds.
+
+## Development loop
+
+Fast iterations matter more than exhaustive ones, so checks are tiered by cost and nothing is repeated whose inputs did not change.
+
+| When | What | Budget |
+|---|---|---|
+| Every change to the core | golt only, `speed-short`, `dev-cold`, `warm`, and `edit-append`, all cores, 3 samples | about 1 minute |
+| Before a design decision or a target change | golt only, `speed`, every scenario, all cores and 2 cores | minutes |
+| When a pin changes (corpus, Go, golangci-lint, guff) | `admit`, `shapes`, and the golangci-lint and guff baseline | once per change |
+
+- golangci-lint and guff are measured once per pinned revision and machine, and their results are kept as the baseline. Re-measuring them on every change would spend most of the loop on numbers that cannot move.
+- `admit` remembers what each result depended on (the repository pin and settings, the Go version and environment, the golangci-lint revision, the fixed rules) and rechecks only repositories where one of those changed. It checks repositories in parallel, since it judges correctness and not speed. `-force` rechecks everything.
+- Timing runs stay serial: two timed runs at once would measure each other.
+
+## Groups
+
+| Group | Purpose | Run |
+|---|---|---|
+| `speed-short` | Speed, small enough to run on every change | Every change to the core |
+| `speed` | Speed, the full set that decisions rest on | Before a design decision or a target change |
+| `stretch` | Speed at kubernetes scale | By hand |
+| `diag` | Diagnostics compared with golangci-lint under each repository's own configuration | By tier, once golt produces diagnostics |
+
+Speed groups use the fixed rule set in [`golangci-default.yml`](golangci-default.yml) (golangci-lint's five default linters, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. The `diag` group uses each repository's own golangci-lint configuration, so it tests configurations people actually run.
+
+## Admission
+
+A repository stays in a group only while `admit` shows that:
+
+- `go list -deps -test` reports no package errors under the pinned toolchain and environment;
+- golangci-lint with the fixed rule set exits cleanly and reports no type errors, so the run is not a single type-check failure that measures nothing;
+- for `diag`, golangci-lint also runs cleanly with the repository's own configuration.
+
+A repository that fails moves to `excluded` in `corpus.json` with the reason `admit` reported.
+
+## Shapes
+
+`shapes` fails when a required input shape (generics, cgo, `vendor/`, `go.work`, generated code, very large files and packages, build constraints, external tests, assembly, `go:linkname`, embed, a large dependency closure) has no admitted repository in its group above the threshold. Dropping or re-pinning a repository cannot silently lose coverage.
+
+## Measurement
+
+Each sample records wall time, CPU time (user and system, including the `go list` and compiler processes a tool waits for), and peak memory. Samples of the compared tools are interleaved and their order rotates, so drift does not favor one tool.
+
+| Scenario | Go build cache | Tool cache | Change |
+|---|---|---|---|
+| `ci-cold` | empty | empty | none |
+| `dev-cold` | warm | empty | none |
+| `warm` | warm | warm | none |
+| `edit-append` | warm | warm | a comment appended to the most-imported own file |
+| `edit-shift` | warm | warm | a line inserted mid-file in that file, shifting later declarations |
+
+- Cold is split in two because golangci-lint asks `go list` for export data, which compiles every dependency when the Go build cache is empty. The two differ by an order of magnitude for golangci-lint and hardly at all for a tool that type-checks from source.
+- Module downloads are never timed: `fetch` downloads them and measurements run with `GOPROXY=off`.
+- The OS page cache is not dropped between samples (that needs root on macOS). Every scenario reads source files from memory.
+- `-procs 2` limits both tools to two cores (`GOMAXPROCS`, `-j`, and `RAYON_NUM_THREADS` for guff). It approximates a small CI runner; it does not reproduce one.
+- Each table shows the median with a 95% bootstrap interval and a noise figure: the difference between the medians of odd and even samples, as a fraction of the median (an A/A' estimate). A difference smaller than the noise is not a result.
+- The speedup over golangci-lint is a result to report, not a pass/fail gate.

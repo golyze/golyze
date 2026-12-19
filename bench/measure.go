@@ -1,0 +1,220 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// Scenarios. "Cold" is split in two because the Go build cache changes the
+// result by an order of magnitude for tools that ask `go list` for export
+// data, and which one a product target means is a decision, not a fact.
+const (
+	scenarioCICold     = "ci-cold"     // empty Go build cache and empty tool cache
+	scenarioDevCold    = "dev-cold"    // warm Go build cache, empty tool cache
+	scenarioWarm       = "warm"        // rerun with nothing changed
+	scenarioEditAppend = "edit-append" // comment appended to a widely imported file
+	scenarioEditShift  = "edit-shift"  // line inserted mid-file, shifting later declarations
+)
+
+var allScenarios = []string{scenarioCICold, scenarioDevCold, scenarioWarm, scenarioEditAppend, scenarioEditShift}
+
+type Sample struct {
+	Repo     string  `json:"repo"`
+	Tool     string  `json:"tool"`
+	Scenario string  `json:"scenario"`
+	Procs    int     `json:"procs"`
+	Index    int     `json:"index"`
+	WallSec  float64 `json:"wallSec"`
+	UserSec  float64 `json:"userSec"`
+	SysSec   float64 `json:"sysSec"`
+	MaxRSSMB float64 `json:"maxRSSMB"`
+	Issues   int     `json:"issues"`
+	Error    string  `json:"error,omitempty"`
+}
+
+type measureOpts struct {
+	scenarios []string
+	procs     []int
+	samples   int
+	config    string
+	out       string
+}
+
+func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) error {
+	if err := os.MkdirAll(o.out, 0o755); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(o.out, "meta.json"), runMeta(c, w, tools, o)); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(o.out, "samples.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	enc := json.NewEncoder(f)
+	for _, r := range repos {
+		if err := checkFreeSpace(w); err != nil {
+			return err
+		}
+		if err := fetchOne(c, w, r); err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		m := repoMeasurer{c: c, w: w, r: r, tools: tools, o: o}
+		defer w.dropGocaches(r)
+		if err := m.warmBuildCache(); err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		for _, sc := range o.scenarios {
+			for _, procs := range o.procs {
+				logf("measure %s %s procs=%d", r.Name, sc, procs)
+				samples, err := m.scenario(sc, procs)
+				for _, s := range samples {
+					if err := enc.Encode(s); err != nil {
+						return err
+					}
+				}
+				if err != nil {
+					logf("measure %s %s: %v", r.Name, sc, err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+type repoMeasurer struct {
+	c     *Corpus
+	w     Workdir
+	r     Repo
+	tools []linter
+	o     measureOpts
+}
+
+// warmBuildCache fills the shared Go build cache with the export data the
+// repo needs and runs every tool once, which also warms the OS page cache.
+// The OS page cache is not dropped between samples (that needs root on
+// macOS), so every scenario here reads source files from memory.
+func (m repoMeasurer) warmBuildCache() error {
+	args := append([]string{"go", "list", "-e", "-export", "-deps", "-test", "-f", "{{.ImportPath}}"}, m.r.patterns(m.w.repo(m.r))...)
+	env := m.c.env(m.w, m.r, map[string]string{"GOPROXY": "off"})
+	if err := mustRun(m.w.repo(m.r), env, args...); err != nil {
+		return err
+	}
+	for _, t := range m.tools {
+		cache := m.w.toolcache(t.name, m.r) + "-prime"
+		os.RemoveAll(cache)
+		if _, err := lint(m.c, m.w, t, m.r, runOpts{config: m.o.config, cache: cache, gocache: m.w.gocache("warm", m.r)}); err != nil {
+			return err
+		}
+		os.RemoveAll(cache)
+	}
+	return nil
+}
+
+func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
+	var target string
+	var original []byte
+	if sc == scenarioEditAppend || sc == scenarioEditShift {
+		pkgs, err := goList(m.c, m.w, m.r)
+		if err != nil {
+			return nil, err
+		}
+		if target, err = editTarget(pkgs); err != nil {
+			return nil, err
+		}
+		if original, err = os.ReadFile(target); err != nil {
+			return nil, err
+		}
+		defer os.WriteFile(target, original, 0o644)
+	}
+	opts := func(t linter, gocache string) runOpts {
+		return runOpts{config: m.o.config, procs: procs, cache: m.w.toolcache(t.name, m.r), gocache: gocache}
+	}
+	if sc == scenarioWarm || target != "" {
+		for _, t := range m.tools {
+			os.RemoveAll(m.w.toolcache(t.name, m.r))
+			if _, err := lint(m.c, m.w, t, m.r, opts(t, m.w.gocache("warm", m.r))); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var out []Sample
+	for i := range m.o.samples {
+		for k := range m.tools {
+			t := m.tools[(i+k)%len(m.tools)] // rotate so drift does not favor one tool
+			gocache := m.w.gocache("warm", m.r)
+			switch sc {
+			case scenarioCICold:
+				gocache = m.w.gocache("cold", m.r)
+				os.RemoveAll(gocache)
+				os.RemoveAll(m.w.toolcache(t.name, m.r))
+			case scenarioDevCold:
+				os.RemoveAll(m.w.toolcache(t.name, m.r))
+			case scenarioEditAppend, scenarioEditShift:
+				if err := os.WriteFile(target, original, 0o644); err != nil {
+					return out, err
+				}
+				// Re-lint the original so the cache matches it, then edit
+				// with a fresh nonce so the edited content was never seen.
+				if _, err := lint(m.c, m.w, t, m.r, opts(t, gocache)); err != nil {
+					return out, err
+				}
+				nonce := fmt.Sprintf("%d-%d-%s", time.Now().UnixNano(), i, t.name)
+				edit := appendComment
+				if sc == scenarioEditShift {
+					edit = insertMiddle
+				}
+				if err := os.WriteFile(target, edit(original, nonce), 0o644); err != nil {
+					return out, err
+				}
+			}
+			res, err := lint(m.c, m.w, t, m.r, opts(t, gocache))
+			s := Sample{
+				Repo: m.r.Name, Tool: t.name, Scenario: sc, Procs: procs, Index: i,
+				WallSec: res.Usage.Wall.Seconds(), UserSec: res.Usage.User.Seconds(), SysSec: res.Usage.Sys.Seconds(),
+				MaxRSSMB: float64(res.Usage.MaxRSS) / (1 << 20),
+			}
+			if err != nil {
+				s.Error = firstLine(err.Error())
+			} else {
+				s.Issues = len(res.Report.Issues)
+			}
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+type meta struct {
+	Started   time.Time         `json:"started"`
+	Host      map[string]string `json:"host"`
+	Go        string            `json:"go"`
+	Tools     map[string]Tool   `json:"tools"`
+	Env       map[string]string `json:"env"`
+	Scenarios []string          `json:"scenarios"`
+	Procs     []int             `json:"procs"`
+	Samples   int               `json:"samples"`
+}
+
+func runMeta(c *Corpus, w Workdir, tools []linter, o measureOpts) meta {
+	host := map[string]string{"goos": runtime.GOOS, "goarch": runtime.GOARCH, "cpus": fmt.Sprint(runtime.NumCPU())}
+	if b, err := output("", nil, "sysctl", "-n", "machdep.cpu.brand_string"); err == nil {
+		host["cpu"] = strings.TrimSpace(string(b))
+	}
+	if b, err := output("", c.env(w, Repo{}, nil), "go", "version"); err == nil { // the pinned toolchain, not the host go
+		host["goVersion"] = strings.TrimSpace(string(b))
+	}
+	for _, t := range tools {
+		if b, err := output("", nil, t.bin, "version"); err == nil {
+			host[t.name] = firstLine(string(b))
+		}
+	}
+	return meta{Started: time.Now().UTC(), Host: host, Go: c.Go, Tools: c.Tools, Env: c.Env,
+		Scenarios: o.scenarios, Procs: o.procs, Samples: o.samples}
+}
