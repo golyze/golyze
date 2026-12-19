@@ -2,7 +2,9 @@ package driver
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/gob"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
@@ -35,8 +37,12 @@ func registerFacts(analyzers []*analysis.Analyzer) {
 	}
 }
 
-// encodeFacts serializes the facts a package's analyzers exported.
-func encodeFacts(n *node) ([]byte, error) {
+// encodeFacts serializes the facts a package's analyzers exported, and
+// digests them. The bytes are not stable across processes (gob numbers
+// types in the order a process first meets them), so the digest hashes a
+// JSON rendering of each fact instead; two runs that compute the same facts
+// agree on it.
+func encodeFacts(n *node) ([]byte, [32]byte, error) {
 	var out []gobFact
 	var enc objectpath.Encoder
 	for a, facts := range n.objFacts {
@@ -54,7 +60,7 @@ func encodeFacts(n *node) ([]byte, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, nil
+		return nil, [32]byte{}, nil
 	}
 	// Map order would make the bytes differ between runs; sorted output
 	// keeps generated files reproducible.
@@ -70,9 +76,21 @@ func encodeFacts(n *node) ([]byte, error) {
 	})
 	var buf bytes.Buffer
 	if err := gob.NewEncoder(&buf).Encode(out); err != nil {
-		return nil, fmt.Errorf("encoding facts of %s: %w", n.unit.Pkg.ID, err)
+		return nil, [32]byte{}, fmt.Errorf("encoding facts of %s: %w", n.unit.Pkg.ID, err)
 	}
-	return buf.Bytes(), nil
+	h := sha256.New()
+	for _, gf := range out {
+		fmt.Fprintf(h, "%s\x00%s\x00%T\x00", gf.Analyzer, gf.Object, gf.Fact)
+		if b, err := json.Marshal(gf.Fact); err == nil {
+			h.Write(b)
+		} else {
+			fmt.Fprintf(h, "%#v", gf.Fact)
+		}
+		h.Write([]byte{0})
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return buf.Bytes(), sum, nil
 }
 
 // decodeFacts fills a package's fact maps from encodeFacts output, for the

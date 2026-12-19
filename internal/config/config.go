@@ -101,6 +101,8 @@ type Config struct {
 	// RuleDirs are the .golt/rules directories whose rules are visible,
 	// nearest configuration first.
 	RuleDirs []string
+	// Files lists every configuration file read, extended ones included.
+	Files []string
 }
 
 // Presets maps a preset name to rule IDs; it is filled in by the caller,
@@ -141,7 +143,7 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %v", path, err)
 	}
 	dir := filepath.Dir(path)
-	c := &Config{Path: path, Dir: dir, Rules: map[string]Rule{}}
+	c := &Config{Path: path, Dir: dir, Rules: map[string]Rule{}, Files: []string{path}}
 	for _, e := range f.Extends {
 		var base *Config
 		switch {
@@ -173,6 +175,7 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 			c.Tags = base.Tags
 		}
 		c.RuleDirs = append(c.RuleDirs, base.RuleDirs...)
+		c.Files = append(c.Files, base.Files...)
 	}
 	rules, err := convertRules(f.Rules, path)
 	if err != nil {

@@ -1,0 +1,124 @@
+// Package cache stores golt's results on disk, addressed by content keys.
+package cache
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"hash"
+	"os"
+	"path/filepath"
+)
+
+// Key addresses one entry.
+type Key [32]byte
+
+func (k Key) String() string { return hex.EncodeToString(k[:]) }
+
+// Hasher builds a Key from a sequence of values. Every value is written
+// with its length, so ("ab", "c") and ("a", "bc") differ.
+type Hasher struct{ h hash.Hash }
+
+// NewHasher starts a key; kind separates keys of different uses.
+func NewHasher(kind string) *Hasher {
+	h := &Hasher{sha256.New()}
+	h.String(kind)
+	return h
+}
+
+// String adds a string.
+func (h *Hasher) String(s string) *Hasher {
+	h.Int(int64(len(s)))
+	h.h.Write([]byte(s))
+	return h
+}
+
+// Bytes adds bytes.
+func (h *Hasher) Bytes(b []byte) *Hasher {
+	h.Int(int64(len(b)))
+	h.h.Write(b)
+	return h
+}
+
+// Int adds an integer.
+func (h *Hasher) Int(n int64) *Hasher {
+	var b [8]byte
+	binary.LittleEndian.PutUint64(b[:], uint64(n))
+	h.h.Write(b[:])
+	return h
+}
+
+// Key adds another key.
+func (h *Hasher) Key(k Key) *Hasher {
+	h.h.Write(k[:])
+	return h
+}
+
+// Sum returns the key.
+func (h *Hasher) Sum() Key {
+	var k Key
+	h.h.Sum(k[:0])
+	return k
+}
+
+// Store is a directory of entries.
+type Store struct{ dir string }
+
+// DefaultDir is GOLT_CACHE, or golt's directory in the user cache directory.
+func DefaultDir() string {
+	if d := os.Getenv("GOLT_CACHE"); d != "" {
+		return d
+	}
+	d, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(d, "golt")
+}
+
+// Open returns the store in dir, creating it.
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	return &Store{dir}, nil
+}
+
+func (s *Store) path(kind string, k Key) string {
+	hex := k.String()
+	return filepath.Join(s.dir, kind, hex[:2], hex)
+}
+
+// Get reads an entry.
+func (s *Store) Get(kind string, k Key) ([]byte, bool) {
+	b, err := os.ReadFile(s.path(kind, k))
+	return b, err == nil
+}
+
+// Put writes an entry. Writers rename a complete temporary file into
+// place, so readers never see a partial entry, and concurrent runs that
+// write the same key write the same bytes.
+func (s *Store) Put(kind string, k Key, data []byte) error {
+	p := s.path(kind, k)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(p), ".tmp-")
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	if err := os.Rename(f.Name(), p); err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	return nil
+}

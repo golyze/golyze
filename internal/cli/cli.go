@@ -11,6 +11,7 @@ import (
 	"runtime/pprof"
 	"runtime/trace"
 
+	"github.com/wadackel/golt/internal/cache"
 	"github.com/wadackel/golt/internal/config"
 	"github.com/wadackel/golt/internal/engine"
 	"github.com/wadackel/golt/internal/linters"
@@ -70,6 +71,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile to this file")
 	traceFile := fs.String("trace", "", "write an execution trace to this file")
 	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
+	noCache := fs.Bool("no-cache", false, "neither read nor write the cache")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -130,7 +132,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *verbose {
 		log = stderr
 	}
-	res, err := engine.Run(engine.Options{Dir: dir, Patterns: fs.Args(), Config: cfg, Procs: *procs, Log: log, Timing: *timing})
+	cacheDir := cache.DefaultDir()
+	if *noCache {
+		cacheDir = ""
+	}
+	res, err := engine.Run(engine.Options{Dir: dir, Patterns: fs.Args(), Config: cfg, Procs: *procs, Log: log, Timing: *timing, CacheDir: cacheDir})
 	var ce *engine.ConfigError
 	switch {
 	case errors.As(err, &ce):

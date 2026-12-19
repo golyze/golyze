@@ -63,8 +63,17 @@ type Processor struct {
 
 // Process filters and sorts issues.
 func (p *Processor) Process(issues []Issue) []Issue {
-	p.generated = map[string]bool{}
-	p.ranges = map[string][]nolintRange{}
+	return p.Finish(p.Filter(issues))
+}
+
+// Filter drops issues outside Go files, in generated files, and under
+// nolint comments. It works per issue, so the issues of one package can be
+// filtered alone and kept.
+func (p *Processor) Filter(issues []Issue) []Issue {
+	if p.generated == nil {
+		p.generated = map[string]bool{}
+		p.ranges = map[string][]nolintRange{}
+	}
 	out := issues[:0]
 	for _, is := range issues {
 		if is.Pos.Filename == "" || !strings.HasSuffix(is.Pos.Filename, ".go") {
@@ -78,6 +87,12 @@ func (p *Processor) Process(issues []Issue) []Issue {
 		}
 		out = append(out, is)
 	}
+	return out
+}
+
+// Finish keeps one issue per line when UniqByLine, across all packages, and
+// sorts.
+func (p *Processor) Finish(out []Issue) []Issue {
 	if p.UniqByLine {
 		type fl struct {
 			file string

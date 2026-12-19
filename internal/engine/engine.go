@@ -4,15 +4,12 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"go/ast"
 	"go/scanner"
 	"go/token"
 	"go/types"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 
@@ -36,6 +33,8 @@ type Options struct {
 	Log io.Writer
 	// Timing records time per analyzer (costs a little).
 	Timing bool
+	// CacheDir holds results between runs; empty runs without a cache.
+	CacheDir string
 }
 
 // Result of one run.
@@ -144,126 +143,6 @@ func distance(a, b string) int {
 		prev = cur
 	}
 	return prev[len(b)]
-}
-
-// Run lints.
-func Run(o Options) (*Result, error) {
-	t0 := time.Now()
-	logf := func(format string, args ...any) {
-		if o.Log != nil {
-			fmt.Fprintf(o.Log, "golt: %6.0fms "+format+"\n", append([]any{float64(time.Since(t0).Microseconds()) / 1000}, args...)...)
-		}
-	}
-	checks, err := Checks(o.Config)
-	if err != nil {
-		return nil, err
-	}
-	analyzers := make([]*analysis.Analyzer, 0, len(checks))
-	for _, c := range checks {
-		analyzers = append(analyzers, c.Analyzer)
-	}
-	g, err := load.Load(load.Options{Dir: o.Dir, Patterns: o.Patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags})
-	if err != nil {
-		return nil, err
-	}
-	logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
-	fset := token.NewFileSet()
-	sizes := types.SizesFor("gc", goarch())
-	dopts := driver.Options{Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing}
-	if os.Getenv("GOLT_STDFACTS") != "off" {
-		key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags)
-		bundle, err := stdfacts.Load(key, driver.FactAnalyzers(analyzers))
-		if err != nil {
-			return nil, err
-		}
-		if bundle != nil {
-			dopts.Facts = func(p *load.Package) ([]byte, bool) {
-				if !p.Standard || p.ForTest != "" {
-					return nil, false
-				}
-				d, ok := bundle.Packages[p.PkgPath]
-				return d, ok
-			}
-		}
-		logf("standard library facts %q: %v", key, bundle != nil)
-	}
-	dr := driver.Run(g, dopts)
-	logf("checked %d packages (facts: %v), last at %dms", len(dr.Units), driver.NeedsFacts(analyzers), dr.CheckDone.Milliseconds())
-	units := dr.Units
-	res := &Result{}
-	var issues []report.Issue
-	files := map[string]*ast.File{}
-	for _, r := range g.Roots {
-		u := units[r]
-		if u == nil {
-			continue
-		}
-		for _, f := range u.Files {
-			files[fset.PositionFor(f.Package, false).Filename] = f
-		}
-		for _, e := range u.ParseErrors {
-			issues = append(issues, report.Issue{Rule: "golt/syntax", Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
-		}
-		for _, e := range u.TypeErrors {
-			issues = append(issues, report.Issue{Rule: "golt/typecheck", Linter: "typecheck", Level: "error", Text: e.Msg, Pos: e.Fset.Position(e.Pos)})
-		}
-	}
-	logf("analyzed (%d diagnostics)", len(dr.Diagnostics))
-	res.Errors = dr.Errors
-	for _, d := range dr.Diagnostics {
-		chk := linters.ForAnalyzer(d.Analyzer)
-		if chk == nil {
-			continue
-		}
-		pos := fset.Position(d.Pos)
-		lvl := o.Config.LevelFor(chk.ID(), pos.Filename)
-		if lvl == config.Off {
-			continue
-		}
-		order := [3]int{chk.Rank(), d.Seq, 0}
-		issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, Order: order})
-		// Related information becomes issues of its own, as golangci-lint
-		// prints it, so suppressions and the baseline can address it.
-		for i, rel := range d.Related {
-			rpos := fset.Position(rel.Pos)
-			if rpos.Filename != pos.Filename {
-				rpos = pos
-			}
-			issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
-				Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Order: [3]int{order[0], order[1], i + 1}})
-		}
-	}
-	kept := issues[:0]
-	for _, is := range issues {
-		if !o.Config.Ignored(is.Pos.Filename) {
-			kept = append(kept, is)
-		}
-	}
-	p := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Files: files, Fset: fset, Aliases: aliases()}
-	res.Issues = p.Process(kept)
-	logf("reported %d issues", len(res.Issues))
-	if o.Timing && o.Log != nil {
-		type at struct {
-			name string
-			d    time.Duration
-		}
-		for _, kind := range []string{"root", "dep", "std"} {
-			fmt.Fprintf(o.Log, "golt:   %-5s parse %7.1fms  check %7.1fms  analyze %7.1fms\n", kind,
-				ms(dr.Spent[[2]string{kind, "parse"}]), ms(dr.Spent[[2]string{kind, "check"}]), ms(dr.Spent[[2]string{kind, "analyze"}]))
-		}
-		var ts []at
-		for a, d := range dr.Time {
-			ts = append(ts, at{a.Name, d})
-		}
-		sort.Slice(ts, func(i, j int) bool { return ts[i].d > ts[j].d })
-		for i, t := range ts {
-			if i == 15 {
-				break
-			}
-			fmt.Fprintf(o.Log, "golt:   %-24s %8.1fms\n", t.name, float64(t.d.Microseconds())/1000)
-		}
-	}
-	return res, nil
 }
 
 // StdFacts computes the facts bundle of the standard library for the build

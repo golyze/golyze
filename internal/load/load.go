@@ -33,6 +33,7 @@ type Package struct {
 	Name       string
 	Dir        string
 	GoFiles    []string // absolute paths
+	Sources    []string // the Go files as written, even when GoFiles are cgo's output
 	OtherFiles []string // non-Go sources (assembly, C), for asmdecl and friends
 	Ignored    []string // files excluded by build constraints, for buildtag
 	Embed      []string
@@ -50,6 +51,7 @@ type Package struct {
 	Imports   []*Package
 
 	toolchain string
+	cgo       cgoInfo
 }
 
 // GoVersion is the language version the package is type-checked with:
@@ -74,8 +76,8 @@ type Graph struct {
 	Roots    []*Package // the packages whose diagnostics are reported
 	// Toolchain is the version of the Go installation, such as go1.27.5.
 	Toolchain string
-	// GoEnv holds the go command's GOOS, GOARCH, CGO_ENABLED, GOEXPERIMENT
-	// and GOFLAGS.
+	// GoEnv holds the go command's settings that golt depends on, from
+	// `go env` (see readGoEnv).
 	GoEnv map[string]string
 }
 
@@ -103,6 +105,9 @@ type listed struct {
 	Module            *Module
 	Standard          bool
 	DepOnly           bool
+	CgoCFLAGS         []string
+	CgoCPPFLAGS       []string
+	CgoPkgConfig      []string
 	ForTest           string
 	Error             *struct{ Err string }
 	DepsErrors        []*struct{ Err string }
@@ -110,7 +115,7 @@ type listed struct {
 
 const listFields = "ImportPath,Name,Dir,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles," +
 	"SwigFiles,SwigCXXFiles,SysoFiles,IgnoredGoFiles,IgnoredOtherFiles,EmbedFiles,Imports,ImportMap," +
-	"Module,Standard,DepOnly,ForTest,Error"
+	"Module,Standard,DepOnly,ForTest,Error,CgoCFLAGS,CgoCPPFLAGS,CgoPkgConfig"
 
 // Options control one load.
 type Options struct {
@@ -119,6 +124,9 @@ type Options struct {
 	Tests    bool
 	Tags     []string
 	Env      []string // nil means the current environment
+	// CgoDir keeps cgo's output between runs; empty uses a directory in
+	// the system's temporary directory.
+	CgoDir string
 }
 
 // Load runs `go list -deps` and returns the package graph.
@@ -157,7 +165,7 @@ func Load(o Options) (*Graph, error) {
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) map[string]string {
-	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS")
+	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOMODCACHE", "GOENV", "CC", "CGO_CFLAGS", "CGO_CPPFLAGS", "GOTOOLDIR", "PKG_CONFIG")
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	out, err := cmd.Output()
@@ -166,74 +174,6 @@ func readGoEnv(o Options) map[string]string {
 		_ = json.Unmarshal(out, &m)
 	}
 	return m
-}
-
-// compileCgo replaces the files of packages that use cgo with the files
-// cgo generates, so they type-check exactly: a faked `import "C"` gives C
-// constants no value, and code that uses them in a dependency's API breaks
-// (map keys built from them collide). The standard library keeps its files
-// and fakes `import "C"`, since its API exposes no C types.
-func compileCgo(g *Graph, o Options) error {
-	var paths []string
-	seen := map[string]bool{}
-	for _, p := range g.Packages {
-		if p.Cgo && !p.Standard && !seen[p.PkgPath] {
-			seen[p.PkgPath] = true
-			paths = append(paths, p.PkgPath)
-		}
-	}
-	if len(paths) == 0 {
-		return nil
-	}
-	args := []string{"list", "-e", "-compiled", "-json=ImportPath,Dir,CompiledGoFiles"}
-	if o.Tests {
-		args = append(args, "-test")
-	}
-	if len(o.Tags) > 0 {
-		args = append(args, "-tags", strings.Join(o.Tags, ","))
-	}
-	args = append(append(args, "--"), paths...)
-	cmd := exec.Command("go", args...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	dec := json.NewDecoder(&stdout)
-	for {
-		var l struct {
-			ImportPath      string
-			Dir             string
-			CompiledGoFiles []string
-		}
-		if err := dec.Decode(&l); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			return fmt.Errorf("go list -compiled output: %w", err)
-		}
-		p := g.ByID[l.ImportPath]
-		if p == nil || !p.Cgo || len(l.CompiledGoFiles) == 0 {
-			continue
-		}
-		p.GoFiles = p.GoFiles[:0]
-		for _, f := range l.CompiledGoFiles {
-			if !filepath.IsAbs(f) {
-				f = filepath.Join(l.Dir, f)
-			}
-			p.GoFiles = append(p.GoFiles, f)
-		}
-		p.Compiled = true
-		// The files cgo writes import these packages, which the
-		// package's own Imports do not list.
-		for _, implicit := range []string{"runtime/cgo", "syscall"} {
-			if dep := g.ByID[implicit]; dep != nil && !slices.Contains(p.Imports, dep) {
-				p.Imports = append(p.Imports, dep)
-			}
-		}
-	}
-	return nil
 }
 
 func parse(r io.Reader, tests bool) (*Graph, error) {
@@ -276,6 +216,8 @@ func parse(r io.Reader, tests bool) (*Graph, error) {
 		// Cgo files are type-checked as written, with `import "C"` faked:
 		// running cgo for CompiledGoFiles would compile C code.
 		p.GoFiles = abs(l.GoFiles, l.CgoFiles)
+		p.Sources = p.GoFiles
+		p.cgo = cgoInfo{files: abs(l.CgoFiles), cflags: l.CgoCFLAGS, cppflags: l.CgoCPPFLAGS, pkgConfig: l.CgoPkgConfig}
 		p.Cgo = len(l.CgoFiles) > 0
 		p.OtherFiles = abs(l.CFiles, l.CXXFiles, l.MFiles, l.HFiles, l.FFiles, l.SFiles, l.SwigFiles, l.SwigCXXFiles, l.SysoFiles)
 		p.Ignored = abs(l.IgnoredGoFiles, l.IgnoredOtherFiles)

@@ -31,6 +31,7 @@ commands:
   shapes    check that every required input shape has a repository
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
+  cachecheck  compare golt runs on a cache from before an edit with fresh runs
   goals     print golt's status against the Goals (needs -run)
   diff      compare golt's diagnostics with golangci-lint's
 `
@@ -160,6 +161,20 @@ func run(args []string) error {
 			return err
 		}
 		return diffRepos(c, w, repos, ts[0], ts[1], config, golt, os.Stdout)
+	case "cachecheck":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		ts, err := linters(c, w, []string{"golt"})
+		if err != nil {
+			return err
+		}
+		golt, err := filepath.Abs(filepath.Join(corpusDir, "golt-default.yaml"))
+		if err != nil {
+			return err
+		}
+		return cacheCheck(c, w, repos, ts[0], golt, os.Stdout)
 	case "goals":
 		if *runDir == "" {
 			return fmt.Errorf("goals needs -run (a golt measure run)")

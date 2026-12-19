@@ -1,0 +1,547 @@
+package engine
+
+import (
+	"bytes"
+	"encoding/gob"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/wadackel/golt/internal/cache"
+	"github.com/wadackel/golt/internal/check"
+	"github.com/wadackel/golt/internal/config"
+	"github.com/wadackel/golt/internal/driver"
+	"github.com/wadackel/golt/internal/linters"
+	"github.com/wadackel/golt/internal/load"
+	"github.com/wadackel/golt/internal/report"
+	"github.com/wadackel/golt/internal/stdfacts"
+)
+
+// manifest is what a no-change rerun compares and returns: every file and
+// directory the previous run depended on, and its result.
+type manifest struct {
+	Written int64
+	Files   []fileStamp
+	Dirs    []dirStamp
+	Issues  []report.Issue
+	Errors  []string
+}
+
+type dirStamp struct {
+	Path  string
+	MTime int64
+}
+
+// Run lints.
+func Run(o Options) (*Result, error) {
+	t0 := time.Now()
+	logf := func(format string, args ...any) {
+		if o.Log != nil {
+			fmt.Fprintf(o.Log, "golt: %6.0fms "+format+"\n", append([]any{float64(time.Since(t0).Microseconds()) / 1000}, args...)...)
+		}
+	}
+	checks, err := Checks(o.Config)
+	if err != nil {
+		return nil, err
+	}
+	analyzers := make([]*analysis.Analyzer, 0, len(checks))
+	for _, c := range checks {
+		analyzers = append(analyzers, c.Analyzer)
+	}
+
+	var store *cache.Store
+	if o.CacheDir != "" {
+		if store, err = cache.Open(o.CacheDir); err != nil {
+			logf("cache off: %v", err)
+			store = nil
+		}
+	}
+	runKey := runKey(o)
+	var prev *manifest
+	if store != nil {
+		prev = readManifest(store, runKey)
+		if prev != nil && prev.unchanged() {
+			logf("no change since the last run")
+			res := &Result{Issues: prev.Issues}
+			for _, e := range prev.Errors {
+				res.Errors = append(res.Errors, errors.New(e))
+			}
+			return res, nil
+		}
+	}
+
+	lopts := load.Options{Dir: o.Dir, Patterns: o.Patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags}
+	if store != nil {
+		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
+	}
+	g, err := load.Load(lopts)
+	if err != nil {
+		return nil, err
+	}
+	logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
+
+	ft := &files{prev: map[string]fileStamp{}, seen: map[string]fileStamp{}}
+	if prev != nil {
+		ft.written = prev.Written
+		for _, st := range prev.Files {
+			ft.prev[st.Path] = st
+		}
+	}
+	factAnalyzers := driver.FactAnalyzers(analyzers)
+	needFacts := len(factAnalyzers) > 0
+	var bundle *stdfacts.Bundle
+	if needFacts && os.Getenv("GOLT_STDFACTS") != "off" {
+		key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags)
+		if bundle, err = stdfacts.Load(key, factAnalyzers); err != nil {
+			return nil, err
+		}
+		logf("standard library facts %q: %v", key, bundle != nil)
+	}
+
+	// Decide which packages need computing. A package is computed when it
+	// has no entry; one with an entry waits for its dependencies, and its
+	// entry is used if they kept their API and facts.
+	cfgKey := configKey(o)
+	buildKey := buildKey(g, o.Config.Tags)
+	roots := map[*load.Package]bool{}
+	for _, r := range g.Roots {
+		roots[r] = true
+	}
+	order := needed(g)
+	state := make(map[*load.Package]*pkgState, len(order))
+	var lookups sync.WaitGroup
+	var mu sync.Mutex
+	sem := make(chan struct{}, 16)
+	for _, p := range order {
+		st := &pkgState{}
+		state[p] = st
+		if p.Standard && bundle != nil {
+			if facts, ok := bundle.Packages[p.PkgPath]; ok && p.ForTest == "" {
+				// The bundle is fixed per toolchain, so its key stands for
+				// both the API and the facts.
+				st.decided = true
+				st.facts = facts
+				st.api = cache.NewHasher("stdapi").String(bundle.Key).String(p.ID).Sum()
+				st.digest = st.api
+				continue
+			}
+		}
+		lookups.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			src, ok := sourceHash(p, g, ft)
+			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Sum()
+			var e *pkgEntry
+			if ok {
+				e = readEntry(store, k)
+			}
+			mu.Lock()
+			st.key, st.entry = k, e
+			if !ok {
+				st.key = cache.Key{}
+			}
+			mu.Unlock()
+		})
+	}
+	lookups.Wait()
+	logf("looked up %d packages", len(order))
+
+	fset := token.NewFileSet()
+	sizes := types.SizesFor("gc", goarchOf(g))
+	res := &Result{}
+	var all []report.Issue
+	var writes sync.WaitGroup
+	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases()}
+	var procMu sync.Mutex
+	waves := 0
+	for {
+		var misses []*load.Package
+		for _, p := range order {
+			st := state[p]
+			if st.decided || st.miss {
+				continue
+			}
+			ready := true
+			for _, d := range deps(p) {
+				if !state[d].decided {
+					ready = false
+				}
+			}
+			switch {
+			case ready && valid(st.entry, depRefs(p, state)):
+				st.decided = true
+				st.api, st.digest, st.facts, st.issues = st.entry.API, st.entry.FactsDigest, st.entry.Facts, st.entry.Issues
+			case ready || st.entry == nil:
+				if os.Getenv("GOLT_DEBUG_CACHE") != "" {
+					why := "no entry"
+					if st.entry != nil {
+						why = fmt.Sprintf("deps changed: %v vs %v", st.entry.Deps, depRefs(p, state))
+					}
+					logf("miss %s: %s", p.ID, why)
+				}
+				st.miss = true
+				misses = append(misses, p)
+			}
+		}
+		if len(misses) == 0 {
+			break
+		}
+		// A waiting package that a computed one imports is computed with
+		// it: its types and facts are needed now.
+		inWave := map[*load.Package]bool{}
+		for _, p := range misses {
+			inWave[p] = true
+		}
+		for i := len(order) - 1; i >= 0; i-- {
+			p := order[i]
+			if !inWave[p] {
+				continue
+			}
+			for _, d := range deps(p) {
+				if st := state[d]; !st.decided && !inWave[d] {
+					st.miss = true
+					inWave[d] = true
+					misses = append(misses, d)
+				}
+			}
+		}
+		waves++
+		var wroots, compute []*load.Package
+		for _, p := range misses {
+			if roots[p] {
+				wroots = append(wroots, p)
+			} else {
+				compute = append(compute, p)
+			}
+		}
+		dr := driver.Run(g, driver.Options{
+			Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing,
+			Roots: wroots, Compute: compute, ExportFacts: true,
+			Facts: func(p *load.Package) ([]byte, bool) {
+				if st := state[p]; st != nil && st.decided {
+					return st.facts, true
+				}
+				return nil, false
+			},
+		})
+		logf("wave %d: computed %d packages (%d linted), checks done at %dms", waves, len(misses), len(wroots), dr.CheckDone.Milliseconds())
+		if o.Timing {
+			logTiming(o, dr)
+		}
+		res.Errors = append(res.Errors, dr.Errors...)
+		byPkg := map[*load.Package][]driver.Diagnostic{}
+		for _, d := range dr.Diagnostics {
+			byPkg[d.Pkg] = append(byPkg[d.Pkg], d)
+		}
+		for _, p := range misses {
+			st := state[p]
+			u := dr.Units[p]
+			if u != nil && u.Types != nil {
+				st.api = apiHash(u.Types)
+			}
+			st.facts = dr.Facts[p]
+			st.digest = dr.FactsDigest[p]
+			st.decided = true
+			cacheable := len(dr.Errors) == 0 && u != nil && u.Types != nil
+			if roots[p] && u != nil {
+				fileMap := map[string]*ast.File{}
+				for _, f := range u.Files {
+					fileMap[fset.PositionFor(f.Package, false).Filename] = f
+				}
+				issues := unitIssues(o, u, fset, byPkg[p])
+				procMu.Lock()
+				proc.Files = fileMap
+				st.issues = proc.Filter(issues)
+				procMu.Unlock()
+				own := map[string]bool{}
+				for _, name := range p.Sources {
+					own[name] = true
+				}
+				for _, is := range st.issues {
+					if !own[is.Pos.Filename] {
+						cacheable = false
+					}
+				}
+			}
+			if store != nil && cacheable && st.key != (cache.Key{}) {
+				e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
+				key := st.key
+				writes.Go(func() { writeEntry(store, key, e) })
+			}
+		}
+	}
+	for _, p := range order {
+		if roots[p] {
+			all = append(all, state[p].issues...)
+		}
+	}
+	res.Issues = proc.Finish(all)
+	logf("reported %d issues after %d waves", len(res.Issues), waves)
+	if store != nil {
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues}
+		for _, e := range res.Errors {
+			m.Errors = append(m.Errors, e.Error())
+		}
+		m.record(g, ft, o)
+		writes.Go(func() {
+			var buf bytes.Buffer
+			if gob.NewEncoder(&buf).Encode(m) == nil {
+				_ = store.Put("run", runKey, buf.Bytes())
+			}
+		})
+	}
+	writes.Wait()
+	return res, nil
+}
+
+// unitIssues turns one linted package's errors and diagnostics into issues
+// at their configured levels.
+func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic) []report.Issue {
+	var issues []report.Issue
+	for _, e := range u.ParseErrors {
+		issues = append(issues, report.Issue{Rule: "golt/syntax", Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
+	}
+	for _, e := range u.TypeErrors {
+		issues = append(issues, report.Issue{Rule: "golt/typecheck", Linter: "typecheck", Level: "error", Text: e.Msg, Pos: e.Fset.Position(e.Pos)})
+	}
+	for _, d := range diags {
+		chk := linters.ForAnalyzer(d.Analyzer)
+		if chk == nil {
+			continue
+		}
+		pos := fset.Position(d.Pos)
+		lvl := o.Config.LevelFor(chk.ID(), pos.Filename)
+		if lvl == config.Off {
+			continue
+		}
+		order := [3]int{chk.Rank(), d.Seq, 0}
+		issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, Order: order})
+		// Related information becomes issues of its own, as golangci-lint
+		// prints it, so suppressions and the baseline can address it.
+		for i, rel := range d.Related {
+			rpos := fset.Position(rel.Pos)
+			if rpos.Filename != pos.Filename {
+				rpos = pos
+			}
+			issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
+				Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Order: [3]int{order[0], order[1], i + 1}})
+		}
+	}
+	kept := issues[:0]
+	for _, is := range issues {
+		if !o.Config.Ignored(is.Pos.Filename) {
+			kept = append(kept, is)
+		}
+	}
+	return kept
+}
+
+func logTiming(o Options, dr *driver.Result) {
+	for _, kind := range []string{"root", "dep", "std"} {
+		fmt.Fprintf(o.Log, "golt:   %-5s parse %7.1fms  check %7.1fms  analyze %7.1fms\n", kind,
+			ms(dr.Spent[[2]string{kind, "parse"}]), ms(dr.Spent[[2]string{kind, "check"}]), ms(dr.Spent[[2]string{kind, "analyze"}]))
+	}
+	type at struct {
+		name string
+		d    time.Duration
+	}
+	var ts []at
+	for a, d := range dr.Time {
+		ts = append(ts, at{a.Name, d})
+	}
+	sort.Slice(ts, func(i, j int) bool { return ts[i].d > ts[j].d })
+	for i, t := range ts {
+		if i == 15 {
+			break
+		}
+		fmt.Fprintf(o.Log, "golt:   %-24s %8.1fms\n", t.name, ms(t.d))
+	}
+}
+
+// binaryID identifies the running golt build, since rules change with it.
+func binaryID() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return exe
+	}
+	return fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
+}
+
+// relevantEnv lists the environment that can change what go list reports
+// or how golt runs.
+func relevantEnv() []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GO") || strings.HasPrefix(kv, "CGO_") || strings.HasPrefix(kv, "PATH=") {
+			out = append(out, kv)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func runKey(o Options) cache.Key {
+	h := cache.NewHasher("run").String(binaryID())
+	dir, _ := filepath.Abs(o.Dir)
+	h.String(dir).Int(int64(len(o.Patterns)))
+	for _, p := range o.Patterns {
+		h.String(p)
+	}
+	h.String(o.Config.Path)
+	for _, kv := range relevantEnv() {
+		h.String(kv)
+	}
+	return h.Sum()
+}
+
+// configKey covers what decides the issues of a package besides its
+// sources: the golt build and the configuration.
+func configKey(o Options) cache.Key {
+	h := cache.NewHasher("config").String(binaryID()).String(o.Config.Path)
+	for _, f := range o.Config.Files {
+		b, _ := os.ReadFile(f)
+		h.String(f).Bytes(b)
+	}
+	return h.Sum()
+}
+
+func buildKey(g *load.Graph, tags []string) cache.Key {
+	h := cache.NewHasher("build").String(g.Toolchain)
+	for _, k := range slices.Sorted(maps.Keys(g.GoEnv)) {
+		h.String(k).String(g.GoEnv[k])
+	}
+	for _, t := range tags {
+		h.String(t)
+	}
+	return h.Sum()
+}
+
+func goarchOf(g *load.Graph) string {
+	if a := g.GoEnv["GOARCH"]; a != "" {
+		return a
+	}
+	return goarch()
+}
+
+func readManifest(store *cache.Store, k cache.Key) *manifest {
+	b, ok := store.Get("run", k)
+	if !ok {
+		return nil
+	}
+	var m manifest
+	if gob.NewDecoder(bytes.NewReader(b)).Decode(&m) != nil {
+		return nil
+	}
+	return &m
+}
+
+// unchanged reports whether every file and directory the run depended on
+// is as it was.
+func (m *manifest) unchanged() bool {
+	for _, st := range m.Files {
+		fi, err := os.Stat(st.Path)
+		if err != nil {
+			if st.Size == -1 && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return false
+		}
+		if fi.Size() != st.Size || fi.ModTime().UnixNano() != st.MTime {
+			return false
+		}
+		if st.MTime >= m.Written-mtimeSlack {
+			b, err := os.ReadFile(st.Path)
+			if err != nil || cache.NewHasher("file").Bytes(b).Sum() != st.Hash {
+				return false
+			}
+		}
+	}
+	for _, d := range m.Dirs {
+		fi, err := os.Stat(d.Path)
+		if err != nil || fi.ModTime().UnixNano() != d.MTime {
+			return false
+		}
+	}
+	return true
+}
+
+// record fills the manifest with what the run depended on: the sources of
+// packages outside the module cache and the standard library, module and
+// workspace files, configuration, and every directory of the main modules,
+// whose modification times change when files are added or removed.
+func (m *manifest) record(g *load.Graph, ft *files, o Options) {
+	modcache := g.GoEnv["GOMODCACHE"]
+	for _, p := range g.Packages {
+		if immutable(p, modcache) {
+			continue
+		}
+		for _, l := range [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed} {
+			for _, name := range l {
+				ft.hash(name)
+			}
+		}
+	}
+	extra := slices.Clone(o.Config.Files)
+	if env := g.GoEnv["GOENV"]; env != "" && env != "off" {
+		extra = append(extra, env)
+	}
+	mainDirs := map[string]bool{}
+	for _, p := range g.Packages {
+		if p.Module != nil && p.Module.Main && p.Module.Dir != "" {
+			mainDirs[p.Module.Dir] = true
+		}
+	}
+	for dir := range mainDirs {
+		for _, name := range []string{"go.mod", "go.sum", "go.work", "go.work.sum", filepath.Join("vendor", "modules.txt")} {
+			extra = append(extra, filepath.Join(dir, name))
+		}
+	}
+	for _, name := range extra {
+		if _, ok := ft.hash(name); !ok {
+			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
+		}
+	}
+	for _, st := range ft.seen {
+		m.Files = append(m.Files, st)
+	}
+	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
+	for dir := range mainDirs {
+		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			name := d.Name()
+			if path != dir && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata") {
+				return filepath.SkipDir
+			}
+			if fi, err := d.Info(); err == nil {
+				m.Dirs = append(m.Dirs, dirStamp{path, fi.ModTime().UnixNano()})
+			}
+			return nil
+		})
+	}
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}

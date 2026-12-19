@@ -55,6 +55,12 @@ type Options struct {
 	FactsOnly bool
 	// ExportFacts fills Result.Facts.
 	ExportFacts bool
+	// Roots, when not nil, replaces the graph's roots: the packages whose
+	// diagnostics are reported.
+	Roots []*load.Package
+	// Compute lists more packages to run the facts analyzers on, as on a
+	// dependency without given facts, though no root imports them.
+	Compute []*load.Package
 }
 
 // Result of a run.
@@ -69,6 +75,8 @@ type Result struct {
 	// Facts holds, per package that ran analyzers with facts, the facts
 	// they exported, when Options.ExportFacts.
 	Facts map[*load.Package][]byte
+	// FactsDigest identifies the content of Facts across processes.
+	FactsDigest map[*load.Package][32]byte
 	// Spent sums task time by kind of package ("root", "std", "dep") and
 	// phase ("parse", "check", "analyze"), when Options.Timing.
 	Spent map[[2]string]time.Duration
@@ -168,8 +176,12 @@ func Run(g *load.Graph, o Options) *Result {
 	for _, a := range o.Analyzers {
 		enabled[a] = true
 	}
+	rootList := g.Roots
+	if o.Roots != nil {
+		rootList = o.Roots
+	}
 	roots := map[*load.Package]bool{}
-	for _, r := range g.Roots {
+	for _, r := range rootList {
 		roots[r] = true
 	}
 	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes}
@@ -231,8 +243,11 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		order = append(order, p)
 	}
-	for _, r := range g.Roots {
+	for _, r := range rootList {
 		mark(r)
+	}
+	for _, p := range o.Compute {
+		mark(p)
 	}
 
 	var byTypes sync.Map // *types.Package -> *node, filled as packages are checked
@@ -333,6 +348,7 @@ func Run(g *load.Graph, o Options) *Result {
 	execute(tasks, procs)
 	if o.ExportFacts {
 		res.Facts = map[*load.Package][]byte{}
+		res.FactsDigest = map[*load.Package][32]byte{}
 		// In dependency order: gob numbers types in the order it first
 		// meets them, so map order would change the bytes between runs.
 		for _, p := range order {
@@ -340,12 +356,13 @@ func Run(g *load.Graph, o Options) *Result {
 			if len(n.run) == 0 || n.unit.Types == nil {
 				continue
 			}
-			data, err := encodeFacts(n)
+			data, digest, err := encodeFacts(n)
 			if err != nil {
 				res.Errors = append(res.Errors, err)
 				continue
 			}
 			res.Facts[p] = data
+			res.FactsDigest[p] = digest
 		}
 	}
 	return res
