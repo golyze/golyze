@@ -15,10 +15,8 @@ require (
 	github.com/Antonboom/errname v1.1.2
 	github.com/Antonboom/nilnil v1.1.2
 	github.com/Antonboom/testifylint v1.6.4
-	github.com/BurntSushi/toml v1.6.0
 	github.com/ClickHouse/clickhouse-go-linter v1.2.1
 	github.com/Djarvur/go-err113 v0.1.1
-	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/MirrexOne/unqueryvet v1.5.4
 	github.com/OpenPeeDeeP/depguard/v2 v2.3.0
 	github.com/alecthomas/go-check-sumtype v0.5.1-0.20260828200218-ae6904d28606
@@ -67,6 +65,7 @@ require (
 	github.com/lasiar/canonicalheader v1.1.3
 	github.com/ldez/exptostd v0.4.5
 	github.com/ldez/gomoddirectives v0.10.0
+	github.com/ldez/grignotin v0.10.1
 	github.com/ldez/tagliatelle v0.8.0
 	github.com/ldez/usetesting v0.5.1
 	github.com/leonklingele/grouper v1.1.2
@@ -82,10 +81,8 @@ require (
 	github.com/nishanths/exhaustive v0.18.0
 	github.com/nishanths/predeclared v0.4.0
 	github.com/nunnatsa/ginkgolinter v0.24.0
-	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	github.com/raeperd/recvcheck v0.3.2
 	github.com/ryancurrah/gomodguard v1.4.1
-	github.com/ryancurrah/gomodguard/v2 v2.1.3
 	github.com/ryanrolds/sqlclosecheck v0.6.0
 	github.com/sanposhiho/wastedassign/v2 v2.1.0
 	github.com/sashamelentyev/interfacebloat v1.1.0
@@ -124,6 +121,8 @@ require (
 require (
 	codeberg.org/chavacava/garif v0.2.1 // indirect
 	dev.gaijin.team/go/golib v0.8.1 // indirect
+	github.com/BurntSushi/toml v1.6.0 // indirect
+	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/alfatraining/structtag v1.0.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/ccojocar/zxcvbn-go v1.0.4 // indirect
@@ -146,7 +145,6 @@ require (
 	github.com/hashicorp/go-immutable-radix/v2 v2.1.0 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
-	github.com/ldez/grignotin v0.10.1 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.22 // indirect
 	github.com/matttproud/golang_protobuf_extensions v1.0.1 // indirect
