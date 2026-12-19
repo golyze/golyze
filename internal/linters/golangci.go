@@ -18,6 +18,7 @@ var golangciMigrations = map[string]func(l *Linter, s map[string]any) (map[strin
 	"spancheck":   migrateSpancheck,
 	"loggercheck": migrateLoggercheck,
 	"decorder":    migrateDecorder,
+	"gosec":       migrateGosec,
 }
 
 // selection is golangci-lint's usual enable-all/disable-all/enable/disable
@@ -252,5 +253,21 @@ func migrateDecorder(l *Linter, s map[string]any) (map[string]map[string]any, er
 			}
 		}
 	}
+	return out, nil
+}
+
+func migrateGosec(l *Linter, s map[string]any) (map[string]map[string]any, error) {
+	s = maps.Clone(s)
+	var sel selection
+	if err := take(s, "includes", stringList, &sel.enable); err != nil {
+		return nil, fmt.Errorf("gosec: %v", err)
+	}
+	if err := take(s, "excludes", stringList, &sel.disable); err != nil {
+		return nil, fmt.Errorf("gosec: %v", err)
+	}
+	// golangci-lint runs only the included rules when includes is set.
+	sel.none = len(sel.enable) > 0
+	out := sel.pick(l)
+	rest(out, s)
 	return out, nil
 }
