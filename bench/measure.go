@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -67,7 +68,9 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
 		m := repoMeasurer{c: c, w: w, r: r, tools: tools, o: o}
-		defer w.dropGocaches(r)
+		if slices.ContainsFunc(tools, func(t linter) bool { return t.name == "golangci-lint" }) {
+			defer w.dropGocaches(r) // export data for big repos runs to gigabytes
+		}
 		if err := m.warmBuildCache(); err != nil {
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
@@ -102,7 +105,13 @@ type repoMeasurer struct {
 // The OS page cache is not dropped between samples (that needs root on
 // macOS), so every scenario here reads source files from memory.
 func (m repoMeasurer) warmBuildCache() error {
-	args := append([]string{"go", "list", "-e", "-export", "-deps", "-test", "-f", "{{.ImportPath}}"}, m.r.patterns(m.w.repo(m.r))...)
+	flags := []string{"go", "list", "-e", "-deps", "-test", "-f", "{{.ImportPath}}"}
+	// Only golangci-lint reads export data; for the others a warm cache
+	// means go list's module index, which a plain go list fills.
+	if slices.ContainsFunc(m.tools, func(t linter) bool { return t.name == "golangci-lint" }) {
+		flags = append(flags, "-export")
+	}
+	args := append(flags, m.r.patterns(m.w.repo(m.r))...)
 	env := m.c.env(m.w, m.r, map[string]string{"GOPROXY": "off"})
 	if err := mustRun(m.w.repo(m.r), env, args...); err != nil {
 		return err

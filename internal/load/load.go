@@ -146,17 +146,18 @@ func Load(o Options) (*Graph, error) {
 	return g, compileCgo(g, o)
 }
 
-// compileCgo replaces the files of root packages that use cgo with the
-// files cgo generates, so they type-check exactly. Dependencies keep their
-// files and fake `import "C"`: running cgo on them would compile C code
-// for declarations nothing lints.
+// compileCgo replaces the files of packages that use cgo with the files
+// cgo generates, so they type-check exactly: a faked `import "C"` gives C
+// constants no value, and code that uses them in a dependency's API breaks
+// (map keys built from them collide). The standard library keeps its files
+// and fakes `import "C"`, since its API exposes no C types.
 func compileCgo(g *Graph, o Options) error {
 	var paths []string
 	seen := map[string]bool{}
-	for _, r := range g.Roots {
-		if r.Cgo && !seen[r.PkgPath] {
-			seen[r.PkgPath] = true
-			paths = append(paths, r.PkgPath)
+	for _, p := range g.Packages {
+		if p.Cgo && !p.Standard && !seen[p.PkgPath] {
+			seen[p.PkgPath] = true
+			paths = append(paths, p.PkgPath)
 		}
 	}
 	if len(paths) == 0 {

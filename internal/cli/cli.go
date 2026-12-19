@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
+	"runtime/trace"
 
 	"github.com/wadackel/golt/internal/config"
 	"github.com/wadackel/golt/internal/engine"
@@ -62,8 +64,36 @@ func run(args []string, stdout, stderr io.Writer) int {
 	cfgPath := fs.String("config", "", "use this configuration for every file")
 	format := fs.String("format", "", "output format: text, agent, json")
 	maxDiag := fs.Int("max-diagnostics", 20, "cap for the agent format (0: no cap)")
+	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile to this file")
+	traceFile := fs.String("trace", "", "write an execution trace to this file")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *cpuProfile != "" {
+		f, err := os.Create(*cpuProfile)
+		if err != nil {
+			fmt.Fprintln(stderr, "golt:", err)
+			return 2
+		}
+		defer f.Close()
+		if err := pprof.StartCPUProfile(f); err != nil {
+			fmt.Fprintln(stderr, "golt:", err)
+			return 2
+		}
+		defer pprof.StopCPUProfile()
+	}
+	if *traceFile != "" {
+		f, err := os.Create(*traceFile)
+		if err != nil {
+			fmt.Fprintln(stderr, "golt:", err)
+			return 2
+		}
+		defer f.Close()
+		if err := trace.Start(f); err != nil {
+			fmt.Fprintln(stderr, "golt:", err)
+			return 2
+		}
+		defer trace.Stop()
 	}
 	dir, err := os.Getwd()
 	if err != nil {

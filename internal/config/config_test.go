@@ -1,0 +1,120 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func presets(name string) (map[string]Rule, error) {
+	if name == "golt:recommended" {
+		return map[string]Rule{"a/x": {Level: Error}, "a/y": {Level: Error}}, nil
+	}
+	return nil, os.ErrNotExist
+}
+
+func write(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLoadComposition(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "base.yaml", "extends: [golt:recommended]\nrules:\n  a/y: warn\nignores: [\"gen/**\"]\n")
+	p := write(t, dir, "sub/golt.yaml", `extends: [../base.yaml]
+rules:
+  a/x: off
+  a/z:
+    level: shadow
+    options: {max: 3}
+overrides:
+  - files: ["**/*_test.go", "!skip_test.go"]
+    rules:
+      a/x: error
+`)
+	c, err := Load(p, presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Rules["a/y"].Level; got != Warn {
+		t.Errorf("a/y = %v, want warn from the extended file", got)
+	}
+	if got := c.Rules["a/z"].Options["max"]; got != 3 {
+		t.Errorf("a/z options = %v", got)
+	}
+	sub := filepath.Join(dir, "sub")
+	if got := c.LevelFor("a/x", filepath.Join(sub, "pkg/x_test.go")); got != Error {
+		t.Errorf("override: a/x in a test file = %v, want error", got)
+	}
+	if got := c.LevelFor("a/x", filepath.Join(sub, "skip_test.go")); got != Off {
+		t.Errorf("negated glob: a/x = %v, want off", got)
+	}
+	if got := c.LevelFor("a/x", filepath.Join(sub, "x.go")); got != Off {
+		t.Errorf("a/x in a plain file = %v, want off", got)
+	}
+	// Ignores resolve against the file that sets them, here base.yaml's
+	// directory, but the prototype keeps one directory per configuration.
+	if !c.Ignored(filepath.Join(sub, "gen/x.go")) {
+		t.Errorf("gen/x.go should be ignored")
+	}
+	if got := strings.Join(c.Enabled(), ","); got != "a/x,a/y,a/z" {
+		t.Errorf("Enabled = %s", got)
+	}
+}
+
+func TestLoadErrors(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"level":   "rules:\n  a/x: loud\n",
+		"key":     "rulez: {}\n",
+		"extends": "extends: [github.com/acme/cfg@v1]\n",
+		"files":   "overrides:\n  - rules: {a/x: off}\n",
+	} {
+		p := write(t, dir, name+".yaml", body)
+		if _, err := Load(p, presets); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+func TestOffIsAString(t *testing.T) {
+	dir := t.TempDir()
+	p := write(t, dir, "golt.yaml", "rules:\n  a/x: off\n")
+	c, err := Load(p, presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := c.Rules["a/x"]; !ok || r.Level != Off {
+		t.Errorf("unquoted off: %+v %v", r, ok)
+	}
+}
+
+func TestGlob(t *testing.T) {
+	for _, tc := range []struct {
+		glob, path string
+		want       bool
+	}{
+		{"**/*_test.go", "a_test.go", true},
+		{"**/*_test.go", "x/y/a_test.go", true},
+		{"internal/gen/**", "internal/gen/a/b.go", true},
+		{"internal/gen/**", "internal/genx/b.go", false},
+		{"*.go", "x/a.go", false},
+		{"x/?.go", "x/a.go", true},
+	} {
+		gs, err := compileGlobs([]string{tc.glob}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := matchAny(gs, tc.path); got != tc.want {
+			t.Errorf("%s ~ %s = %v, want %v", tc.glob, tc.path, got, tc.want)
+		}
+	}
+}
