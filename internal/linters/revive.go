@@ -2,11 +2,16 @@ package linters
 
 import (
 	"fmt"
+	"go/build"
 	"go/token"
+	"go/types"
 	"maps"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	hcversion "github.com/hashicorp/go-version"
@@ -15,7 +20,54 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-func init() { register(reviveLinter()) }
+func init() {
+	register(reviveLinter())
+	lint.NewImporter = func() types.Importer { return reviveImporter{} }
+}
+
+// reviveStd holds the standard library packages golt type-checked, by
+// path, for revive's own type check of a package.
+var reviveStd sync.Map
+
+// reviveImporter answers revive's type check as importer.Default does,
+// which finds only the standard library: it returns golt's packages for
+// those and fails for the rest, so the rules see the same partial types,
+// without importer.Default's `go list -export` per import and package.
+type reviveImporter struct{}
+
+func (reviveImporter) Import(path string) (*types.Package, error) {
+	if path == "unsafe" {
+		return types.Unsafe, nil
+	}
+	if p, ok := reviveStd.Load(path); ok {
+		return p.(*types.Package), nil
+	}
+	return nil, fmt.Errorf("can't find import: %q", path)
+}
+
+var reviveGOROOT = sync.OnceValue(func() string {
+	out, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		return build.Default.GOROOT
+	}
+	return strings.TrimSpace(string(out))
+})
+
+var reviveIsStd sync.Map // path -> bool
+
+func reviveStandard(path string) bool {
+	if v, ok := reviveIsStd.Load(path); ok {
+		return v.(bool)
+	}
+	first, _, _ := strings.Cut(path, "/")
+	std := !strings.Contains(first, ".")
+	if std {
+		fi, err := os.Stat(filepath.Join(reviveGOROOT(), "src", filepath.FromSlash(path)))
+		std = err == nil && fi.IsDir()
+	}
+	reviveIsStd.Store(path, std)
+	return std
+}
 
 // Revive's directive checks have no rule behind them: the linter reports
 // them itself, once golangci-lint's `directives` setting names them.
@@ -234,6 +286,11 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 		return err
 	}
 
+	for _, imp := range pass.Pkg.Imports() {
+		if reviveStandard(imp.Path()) {
+			reviveStd.Store(imp.Path(), imp)
+		}
+	}
 	var files []string
 	for _, f := range pass.Files {
 		if p, ok := goFilePosition(pass, f.Pos()); ok {

@@ -425,6 +425,19 @@ func logTiming(o Options, dr *driver.Result) {
 		}
 		fmt.Fprintf(o.Log, "golt:   %-24s %8.1fms\n", t.name, ms(t.d))
 	}
+	// Per linter, for choosing what to port: analyzers that belong to no
+	// check (inspect, buildssa, shared runs) are listed by name.
+	byLinter := map[string]time.Duration{}
+	for a, d := range dr.Time {
+		name := "shared:" + a.Name
+		if c := linters.ForAnalyzer(a); c != nil {
+			name = c.Linter.Name
+		}
+		byLinter[name] += d
+	}
+	for _, name := range slices.Sorted(maps.Keys(byLinter)) {
+		fmt.Fprintf(o.Log, "golt:   linter %-28s %8.1fms\n", name, ms(byLinter[name]))
+	}
 }
 
 // binaryID identifies the running golt build, since rules change with it.

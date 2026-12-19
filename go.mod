@@ -165,3 +165,5 @@ require (
 )
 
 replace github.com/ccojocar/zxcvbn-go => ./internal/third_party/zxcvbn-go
+
+replace github.com/mgechev/revive => ./internal/third_party/revive
