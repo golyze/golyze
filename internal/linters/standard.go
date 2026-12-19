@@ -252,7 +252,7 @@ func errcheckLinter() *Linter {
 		}
 		return nil, nil
 	}
-	l := &Linter{Name: "errcheck", Recommended: true}
+	l := &Linter{Name: "errcheck", Recommended: true, Reporter: true}
 	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked."}}
 	l.Message = func(_ *Check, msg string) string { return msg }
 	l.Configure = func(opts map[string]map[string]any) error {
@@ -319,7 +319,7 @@ var unusedAnalyzer = &analysis.Analyzer{
 }
 
 func unusedLinter() *Linter {
-	l := &Linter{Name: "unused", Recommended: true}
+	l := &Linter{Name: "unused", Recommended: true, Reporter: true}
 	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, Default: true}}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {

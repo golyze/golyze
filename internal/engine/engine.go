@@ -4,8 +4,8 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"go/scanner"
 	"go/ast"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"io"
@@ -192,7 +192,7 @@ func Run(o Options) (*Result, error) {
 	for _, r := range g.Roots {
 		u := units[r]
 		for _, f := range u.Files {
-			files[fset.Position(f.Package).Filename] = f
+			files[fset.PositionFor(f.Package, false).Filename] = f
 		}
 		for _, e := range u.ParseErrors {
 			issues = append(issues, report.Issue{Rule: "golt/syntax", Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
@@ -214,7 +214,18 @@ func Run(o Options) (*Result, error) {
 		if lvl == config.Off {
 			continue
 		}
-		issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos})
+		order := [3]int{chk.Rank(), d.Seq, 0}
+		issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, Order: order})
+		// Related information becomes issues of its own, as golangci-lint
+		// prints it, so suppressions and the baseline can address it.
+		for i, rel := range d.Related {
+			rpos := fset.Position(rel.Pos)
+			if rpos.Filename != pos.Filename {
+				rpos = pos
+			}
+			issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
+				Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Order: [3]int{order[0], order[1], i + 1}})
+		}
 	}
 	kept := issues[:0]
 	for _, is := range issues {
@@ -222,7 +233,7 @@ func Run(o Options) (*Result, error) {
 			kept = append(kept, is)
 		}
 	}
-	p := &report.Processor{Generated: report.GeneratedLax, Nolint: true, UniqByLine: true, Files: files, Fset: fset, Aliases: aliases()}
+	p := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Files: files, Fset: fset, Aliases: aliases()}
 	res.Issues = p.Process(kept)
 	logf("reported %d issues", len(res.Issues))
 	if o.Timing && o.Log != nil {

@@ -41,19 +41,25 @@ type Package struct {
 	ForTest    string
 	Errors     []string
 	Target     bool // matched by the patterns, not only a dependency
+	Cgo        bool // has files that import "C"
+	Compiled   bool // GoFiles are cgo's output
 
 	// ImportMap maps an import path as written in source to the ID of the
 	// package it resolves to.
 	ImportMap map[string]string
 	Imports   []*Package
+
+	toolchain string
 }
 
-// GoVersion is the language version the package is type-checked with.
+// GoVersion is the language version the package is type-checked with:
+// its module's `go` line, or the toolchain's version for the standard
+// library and packages outside modules.
 func (p *Package) GoVersion() string {
 	if p.Module == nil || p.Module.GoVersion == "" {
-		return ""
+		return p.toolchain
 	}
-	return "go" + p.Module.GoVersion
+	return "go" + strings.TrimPrefix(p.Module.GoVersion, "go")
 }
 
 // IsTestMain reports the generated main package of a test binary.
@@ -133,7 +139,71 @@ func Load(o Options) (*Graph, error) {
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("go list: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	return parse(&stdout, o.Tests)
+	g, err := parse(&stdout, o.Tests)
+	if err != nil {
+		return nil, err
+	}
+	return g, compileCgo(g, o)
+}
+
+// compileCgo replaces the files of root packages that use cgo with the
+// files cgo generates, so they type-check exactly. Dependencies keep their
+// files and fake `import "C"`: running cgo on them would compile C code
+// for declarations nothing lints.
+func compileCgo(g *Graph, o Options) error {
+	var paths []string
+	seen := map[string]bool{}
+	for _, r := range g.Roots {
+		if r.Cgo && !seen[r.PkgPath] {
+			seen[r.PkgPath] = true
+			paths = append(paths, r.PkgPath)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	args := []string{"list", "-e", "-compiled", "-json=ImportPath,Dir,CompiledGoFiles"}
+	if o.Tests {
+		args = append(args, "-test")
+	}
+	if len(o.Tags) > 0 {
+		args = append(args, "-tags", strings.Join(o.Tags, ","))
+	}
+	args = append(append(args, "--"), paths...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = o.Dir
+	cmd.Env = o.Env
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	dec := json.NewDecoder(&stdout)
+	for {
+		var l struct {
+			ImportPath      string
+			Dir             string
+			CompiledGoFiles []string
+		}
+		if err := dec.Decode(&l); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return fmt.Errorf("go list -compiled output: %w", err)
+		}
+		p := g.ByID[l.ImportPath]
+		if p == nil || !p.Cgo || len(l.CompiledGoFiles) == 0 {
+			continue
+		}
+		p.GoFiles = p.GoFiles[:0]
+		for _, f := range l.CompiledGoFiles {
+			if !filepath.IsAbs(f) {
+				f = filepath.Join(l.Dir, f)
+			}
+			p.GoFiles = append(p.GoFiles, f)
+		}
+		p.Compiled = true
+	}
+	return nil
 }
 
 func parse(r io.Reader, tests bool) (*Graph, error) {
@@ -176,6 +246,7 @@ func parse(r io.Reader, tests bool) (*Graph, error) {
 		// Cgo files are type-checked as written, with `import "C"` faked:
 		// running cgo for CompiledGoFiles would compile C code.
 		p.GoFiles = abs(l.GoFiles, l.CgoFiles)
+		p.Cgo = len(l.CgoFiles) > 0
 		p.OtherFiles = abs(l.CFiles, l.CXXFiles, l.MFiles, l.HFiles, l.FFiles, l.SFiles, l.SwigFiles, l.SwigCXXFiles, l.SysoFiles)
 		p.Ignored = abs(l.IgnoredGoFiles, l.IgnoredOtherFiles)
 		p.Embed = abs(l.EmbedFiles)
@@ -189,6 +260,10 @@ func parse(r io.Reader, tests bool) (*Graph, error) {
 			p.ImportMap[src] = id
 		}
 		g.ByID[p.ID] = p
+	}
+	toolchain := toolchainVersion(all)
+	for _, p := range g.ByID {
+		p.toolchain = toolchain
 	}
 	// `go list -deps` prints dependencies before dependents, so this order
 	// is already topological.
@@ -233,6 +308,30 @@ func roots(g *Graph, tests bool) []*Package {
 		out = append(out, p)
 	}
 	return out
+}
+
+// toolchainVersion reads the version of the Go installation the standard
+// library packages come from.
+func toolchainVersion(all []*listed) string {
+	for _, l := range all {
+		if !l.Standard || l.Dir == "" {
+			continue
+		}
+		i := strings.LastIndex(l.Dir, string(filepath.Separator)+"src"+string(filepath.Separator))
+		if i < 0 {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(l.Dir[:i], "VERSION"))
+		if err != nil {
+			return ""
+		}
+		v, _, _ := strings.Cut(string(b), "\n")
+		if strings.HasPrefix(v, "go1.") {
+			return strings.TrimSpace(v)
+		}
+		return ""
+	}
+	return ""
 }
 
 func pkgPath(id string) string {

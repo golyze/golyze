@@ -15,7 +15,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 
@@ -29,6 +28,8 @@ import (
 type Diagnostic struct {
 	Pkg      *load.Package
 	Analyzer *analysis.Analyzer
+	// Seq is the report order within the package's pass.
+	Seq int
 	analysis.Diagnostic
 }
 
@@ -103,8 +104,6 @@ type node struct {
 	// facts exported by this package's own passes, per analyzer.
 	objFacts map[*analysis.Analyzer]map[objKey]analysis.Fact
 	pkgFacts map[*analysis.Analyzer]map[reflect.Type]analysis.Fact
-	deps     map[*types.Package]bool // transitive imports, built on demand
-	depsOnce sync.Once
 }
 
 type objKey struct {
@@ -176,7 +175,7 @@ func Run(g *load.Graph, units map[*load.Package]*check.Unit, o Options) *Result 
 			}
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			diags, errs, times := runNode(o, n, byTypes, nodes, enabled)
+			diags, errs, times := runNode(o, n, byTypes, enabled)
 			mu.Lock()
 			res.Diagnostics = append(res.Diagnostics, diags...)
 			res.Errors = append(res.Errors, errs...)
@@ -187,13 +186,10 @@ func Run(g *load.Graph, units map[*load.Package]*check.Unit, o Options) *Result 
 		})
 	}
 	wg.Wait()
-	sort.SliceStable(res.Diagnostics, func(i, j int) bool {
-		return res.Diagnostics[i].Pos < res.Diagnostics[j].Pos
-	})
 	return res
 }
 
-func runNode(o Options, n *node, byTypes map[*types.Package]*node, nodes map[*load.Package]*node, enabled map[*analysis.Analyzer]bool) ([]Diagnostic, []error, map[*analysis.Analyzer]time.Duration) {
+func runNode(o Options, n *node, byTypes map[*types.Package]*node, enabled map[*analysis.Analyzer]bool) ([]Diagnostic, []error, map[*analysis.Analyzer]time.Duration) {
 	u := n.unit
 	n.results = map[*analysis.Analyzer]any{}
 	n.failed = map[*analysis.Analyzer]bool{}
@@ -217,7 +213,7 @@ func runNode(o Options, n *node, byTypes map[*types.Package]*node, nodes map[*lo
 		}
 		pass := newPass(o, n, a, byTypes, func(d analysis.Diagnostic) {
 			if n.root && enabled[a] {
-				diags = append(diags, Diagnostic{Pkg: u.Pkg, Analyzer: a, Diagnostic: d})
+				diags = append(diags, Diagnostic{Pkg: u.Pkg, Analyzer: a, Seq: len(diags), Diagnostic: d})
 			}
 		})
 		var t0 time.Time

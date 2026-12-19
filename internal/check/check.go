@@ -135,7 +135,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	conf := types.Config{
 		GoVersion:        p.GoVersion(),
 		Sizes:            o.Sizes,
-		FakeImportC:      true,
+		FakeImportC:      !p.Compiled,
 		IgnoreFuncBodies: u.Mode != ModeFull,
 		Error: func(err error) {
 			if te, ok := err.(types.Error); ok {

@@ -15,6 +15,7 @@ import (
 
 // Check is one rule.
 type Check struct {
+	rank     int
 	Linter   *Linter
 	Name     string // the part after the slash in the rule ID
 	Analyzer *analysis.Analyzer
@@ -39,6 +40,19 @@ type Linter struct {
 	// Recommended marks the linters in `golt:recommended`, the same set as
 	// golangci-lint's default linters.
 	Recommended bool
+	// Reporter marks linters that golangci-lint runs through an issues
+	// reporter; their issues come first in its output, which decides which
+	// issue survives when it keeps one per line.
+	Reporter bool
+}
+
+// Rank orders checks the way golangci-lint orders their issues before it
+// drops all but the first on each line: reporter linters, then go/analysis
+// linters by name, each in registration order.
+func (c *Check) Rank() int {
+	mu.Lock()
+	defer mu.Unlock()
+	return c.rank
 }
 
 var (
@@ -61,11 +75,34 @@ func register(l *Linter) {
 		}
 		byAnalyz[c.Analyzer] = c
 	}
+	rerank()
 }
 
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	return s
+}
+
+// rerank recomputes Check.rank after a registration.
+func rerank() {
+	names := make([]string, 0, len(registry))
+	for n := range registry {
+		names = append(names, n)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		a, b := registry[names[i]], registry[names[j]]
+		if a.Reporter != b.Reporter {
+			return a.Reporter
+		}
+		return names[i] < names[j]
+	})
+	r := 0
+	for _, n := range names {
+		for _, c := range registry[n].Checks {
+			c.rank = r
+			r++
+		}
+	}
 }
 
 // All lists the linters by name.
