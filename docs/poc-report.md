@@ -11,6 +11,78 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golt run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-20: dependencies get declarations only, unless a rule's facts need bodies
+
+A dev-cold run (warm Go build cache, empty golt cache) type-checked every
+non-standard dependency with function bodies and ran every facts analyzer
+on it, staticcheck's IR builder included. On prometheus, with the phase
+times `-timing` prints (elapsed time summed over workers): dependency
+parse 4.6s, type check 9.6s, analysis 29.3s (buildir 19.7s, nilness 5.3s,
+printf 2.6s), against 16.4s of analysis on the roots.
+
+Dependencies are now checked without bodies and run only the analyzers
+whose facts come from declarations; a package holding a function whose
+facts come from its body, found by a syntactic test (`//go:fix inline`,
+newexpr's `return &x`), is checked in full; contextcheck, when enabled,
+checks every dependency in full (design.md, "Facts and dependency
+packages").
+
+| prometheus, dev-cold | Before | After |
+|---|---|---|
+| wall (`/usr/bin/time`, 2 runs) | 7.07s, 6.89s | 2.62s, 1.98s |
+| user CPU | 65.0s, 63.6s | 16.1s, 16.7s |
+| issues, default linters | 945 | 945, identical |
+
+| Goals, speed group (3 samples) | Before (`golt-speed-4`) | After (`golt-speed-5`) |
+|---|---|---|
+| CI cold | 9/19, 1.12 | 12/19, 0.87 |
+| dev-cold | 0/19, 1.69 | 2/19, 1.22 |
+
+The differential with all 113 linters on the speed group is unchanged:
+597,631 matched, the same 29 and 1 gomoddirectives differences as before,
+no issue added or lost. Before bodies were removed after the declaration
+check, exhaustive lost 77 issues: its `enumerated` analyzer walked
+unchecked bodies and failed.
+
+### 2026-12-20: reuse the package listing after a content-only edit
+
+Every edit run called `go list` again (0.11 to 0.37s), the largest part of
+an edit run on large repositories. The listing is now kept in the cache
+and reused when only the contents of Go files changed and no edit touches
+imports, package names, build constraints or embeds (an edited file's
+imports are parsed alone and compared with the package's listed imports).
+
+| Edit run, median of 3 | Before (`golt-speed-3`) | After (`golt-speed-4`) |
+|---|---|---|
+| containerd, edit-append | 340ms | 97ms |
+| prometheus, edit-append | 330ms | 110ms |
+| tailscale, edit-append | 582ms | 136ms |
+| speed group, edit-append | 16/19, 0.63 | 19/19, 0.33 |
+| speed group, edit-shift | 16/19, 0.63 | 19/19, 0.32 |
+
+`bench cachecheck` on the speed group: 38 of 38 runs equal to a run on an
+empty cache.
+
+### 2026-12-20: revive gets golt's standard library types
+
+revive type-checks each package again with `importer.Default()`, which
+reads export data for the standard library only, about 60ms per import per
+package. A vendored copy of revive (MIT) takes an importer hook, and golt
+hands it the standard library packages it has already checked, failing
+for others exactly as the default importer does. On lazygit with revive
+alone, dev-cold went from 3.5–4.2s to 1.1–1.6s with the same 7,779 issues
+(measured while other runs used the machine); the revive differential on
+the speed group stays at 18,894 matched, none different. revive is not
+among the default linters, so the Goals numbers do not change.
+
+### 2026-12-20: fix: standard library facts for the bench's pinned Go
+
+The bench runs with the Go version corpus.json pins (1.27.5), the dev shell
+with 1.27.4; only the 1.27.4 bundles were in the binary, so every bench run
+computed the standard library's facts (CI cold 1/19 instead of 7/19). `just
+stdfacts` now writes bundles for both, and a test fails when the pinned
+version has none.
+
 ### 2026-12-19: schedule analyzers, not packages; release memory early
 
 Before, every package ran its analyzers in sequence on one goroutine, after
@@ -233,7 +305,7 @@ wrappers:
 | golangci-lint processor | golt |
 |---|---|
 | nolint (`//nolint`, unused-directive detection) | report processor; unused directives are resolved per package pass, not across the run |
-| generated (lax) | the same detection as golangci-lint's lax mode; strict and disable modes are reported by migration |
+| generated | strict detection (the `// Code generated ... DO NOT EDIT.` header), golangci-lint's default; files only lax mode treats as generated belong in `ignores` |
 | uniq_by_line | report processor, keeping the issue golangci-lint's order would keep |
 | exclusion rules, presets, paths | not in golt.yaml by design (they belong in the baseline); `bench diff -own` applies them the way golangci-lint does to compare the final output |
 
@@ -267,7 +339,32 @@ removed is reported as unused; in golt the exclusion is a baseline entry
 applied after inline suppressions, so the directive still suppresses an
 issue.
 
-HOLDOUT_PLACEHOLDER
+Hold-out (the 58 diag repositories outside speed), run once with the
+fixes above, before any change made after seeing it:
+
+| Stage | Matched | Only golt | Only golangci-lint |
+|---|---|---|---|
+| analyzers | 37,812 | 564 | 49 |
+| final | 5,150 | 544 | 36 |
+
+Three repositories were skipped: kubebuilder and rclone, whose gocritic
+ruleguard setting uses golangci-lint's `${config-path}` and `${base-path}`
+placeholders, which golt's gocritic options do not expand; and opa, whose
+exclusion rule writes `linters: revive` as a string, which golangci-lint
+accepts and `golt migrate` rejects.
+
+| Difference | Count (analyzers / final) | Kind | Reason |
+|---|---|---|---|
+| issues in files golangci-lint's `generated: lax` treats as generated (vitess, circl, gitea, fasthttp, fiber, grafana, nats-server) | 537 only golt / 537 | golt bug | golt detects generated files by the strict header only; 91 of the 96 corpus configurations that name a mode set `lax`, and `golt migrate` does not yet list those files in `ignores` (design.md's mechanism for them). |
+| formatter issues (gofmt, gofumpt) | 43 only golangci-lint / 26 | intended | golt does not format code; the formatters are listed as not converted. |
+| a test file that passes `*testing.T` to a package type-checked against a different variant of `testing` (go-ethereum, where `testing` is recompiled for some tests) | 18 only golt / 18 | golt bug | golt resolves an import of a standard package to the wrong variant when go list lists `testing [x.test]` variants. |
+| positions in Ragel output with `//line` directives naming the same .go file (hcl: unused, S1010) | 5 only golt, 6 only golangci-lint / 0 | golt bug | golt reports the line the directive assigns, golangci-lint the physical line. |
+| S1023 under a line whose SA4011 a preset excludes (vault) | 0 / 10 only golangci-lint | intended, post-processing | golangci-lint applies exclusions before keeping one issue per line, so S1023 surfaces once SA4011 is gone; golt keeps one per line first and applies the baseline afterwards. |
+| QF1001 in arrow-go, usetesting in buf | 4 only golt / 4 | not explained | not investigated further. |
+
+Without the intended differences, the analyzer stage agrees on 37,812 of
+38,382 issues (98.5%); 555 of the 570 differences come from two causes,
+generated-file detection and the `testing` variant.
 
 ## Type-check differential
 
@@ -287,3 +384,13 @@ compiler records `interface{}` as `any`, and records methods promoted from
 an embedded interface with the embedding type as receiver. Both are
 normalized now. The 48 packages not compared have no export data (`unsafe`,
 test mains).
+
+## Consultations on design limits
+
+Each advisor may be consulted at most five times; a sixth consultation
+would mean the limit is reached.
+
+| # | Date | Advisor | Question | Gist | Adopted |
+|---|---|---|---|---|---|
+| 1 | 2026-12-20 | Fable | dev-cold misses guff on every repository (geomean 1.69x) because non-standard dependencies are type-checked with bodies and run every facts analyzer; declaration-only dependencies bring prometheus from 7.0s to 1.9s with the default linters' output unchanged, but lose 261 of 597,512 issues with all linters. Change the "dependencies get bodies when facts are needed" decision? | Yes, on the condition that the change may lose issues but never add any: make the dependency tier a per-analyzer declaration (none, declaration facts, body facts); keep exact facts only where the analyzer's precondition is syntactic (`//go:fix inline`, newexpr, printf); document contextcheck and IR-derived facts as differences; reject converging-over-runs and distributed facts. Measure added issues separately, the zero-analyzer floor, and root analysis (test-variant duplication, two IR builders, std type-checked from source). | Partly: per-analyzer dependency tiers, exact facts kept for `//go:fix inline` and newexpr by a syntactic test, contextcheck checks dependencies in full; added issues counted separately (none). |
+| 2 | 2026-12-20 | Codex (gpt-6.3-astra) | The same question as 1. | Keep exact facts as the default and offer declaration-only dependencies as an explicit fast mode until the differences are shown acceptable per check; if a narrower cut is wanted, drop only the facts that need staticcheck's IR. Selective bodies for newexpr and inline are sound; printf and noreturn have no exact syntactic test. The 77 lost exhaustive issues likely come from `enumerated` walking unchecked bodies and its error being dropped. The driver's per-phase times are summed elapsed time, not CPU; check with pprof. Stop on this architecture if a run with dependencies preloaded still misses guff. | Partly: the exhaustive diagnosis (bodies are now removed after a declaration-only check) and the syntactic tests. Not adopted: exact facts as the default, because on the corpus the facts dropped changed no diagnostic with the default linters, and a separate mode would split results between agents and CI. |
