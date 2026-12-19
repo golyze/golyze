@@ -10,6 +10,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -77,7 +78,7 @@ func (p *Processor) Process(issues []Issue) []Issue {
 	return p.Finish(p.Filter(issues))
 }
 
-// Filter drops issues outside Go files, in generated files, and under
+// Filter drops issues outside Go files and go.mod, in generated files, and under
 // nolint comments. It works per issue, so the issues of one package can be
 // filtered alone and kept.
 func (p *Processor) Filter(issues []Issue) []Issue {
@@ -88,7 +89,8 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 	out := issues[:0]
 	var candidates []Issue
 	for _, is := range issues {
-		if is.Pos.Filename == "" || !strings.HasSuffix(is.Pos.Filename, ".go") {
+		// go.mod is the one file besides Go sources whose issues golangci-lint keeps.
+		if is.Pos.Filename == "" || !(strings.HasSuffix(is.Pos.Filename, ".go") || filepath.Base(is.Pos.Filename) == "go.mod") {
 			continue
 		}
 		if p.Generated != GeneratedOff && p.isGenerated(is.Pos.Filename) {
