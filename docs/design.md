@@ -217,7 +217,8 @@ Call `go list -deps -test -json` without `-export` (add `-compiled` when cgo is 
 
 - `-test` generates test variants (such as `p [q.test]`), so identify packages by the `go list` ID, not by import path.
 - Pass each module's Go language version (the `go` line in `go.mod`) to the type check.
-- When `CGO_ENABLED=1` (the default), use the files after cgo preprocessing (`CompiledGoFiles`) for the package's own cgo files. For dependency packages, type-check by treating `import "C"` as a pseudo import.
+- When `CGO_ENABLED=1` (the default), type-check every non-standard cgo package, dependencies included, from the Go files cgo generates. Faking `import "C"` in a dependency gave C constants no value, and fyne's dependencies then failed to type-check (map keys built from them collide). The standard library keeps faking `import "C"`, since its API exposes no C types.
+  - `go list -compiled` produces these files, but compiles and links all of the package's C code when the Go build cache lacks it (8.4s for go-sqlite3). Running the cgo tool alone writes only the Go side (0.32s there, 4.6s for go-gl's OpenGL headers). The prototype races the two and keeps the winner's files in its cache by the hash of the cgo inputs, so a later run does neither.
 
 Consider an own package lister like guff's once it turns out that the `go list` time (0.11 to 0.37s) puts pressure on the targets.
 
@@ -254,6 +255,15 @@ The module version is used only as a shortcut to avoid computing source hashes. 
   - `go.mod`, `go.sum`, `go.work`, and `vendor/modules.txt`.
   - Environment variables (`GOFLAGS`, `GOOS`, `GOARCH`, `CGO_ENABLED`, `GOEXPERIMENT`, and others), the `go env -w` settings file (`GOENV`), the GOROOT path, and the Go toolchain version.
   - golt's configuration and rule files.
+
+#### What the prototype does
+
+- One entry per package, found by the package's own inputs: source hash, configuration (including rule files), golt build, Go environment and build tags. An entry records, for each dependency, the public API hash and facts digest it was computed with, and is used only while they still hold. Packages are decided in dependency order, and the misses are computed in as few driver runs as early cutoff allows.
+- The public API hash covers the package scope without positions: names, types, constant values, methods and type-parameter constraints. It leaves out unexported functions, variables and constants, which importers cannot name (cgo names its helpers after a hash of the files, so a comment in a cgo file changed the hash otherwise). Unexported types stay in, since exported API can expose them.
+- Positions are therefore not in the hash, and inserting a line keeps importers cached. The guard: an entry is not written when one of its issues points into a file outside the package, so a cached issue never carries a stale position from another package.
+- Facts are stored per package with the entry, and their digest takes part in the validity check, so a change that keeps the API but changes facts still recomputes importers.
+- The facts of the standard library ship inside the binary for known builds (toolchain, GOOS, GOARCH, `CGO_ENABLED`, no build tags or experiments), so a cold run computes facts only for non-standard dependencies.
+- Measured results are in [docs/poc-report.md](poc-report.md).
 
 ### Coverage of built-in linters
 
@@ -869,7 +879,7 @@ golt version                   print the version (also --version)               
   - Decide after the first stage of the prototype, from its loading and type-checking time on the benchmark corpus against the targets.
 - **Relation to guff:** It is a prior implementation in the same direction, but it is GPL-3.0-only. Decide whether to reuse its code together with golt's license.
 - **Type judgment mismatch:** If the core is written in Rust, the core and the Go worker may disagree on type judgments. Within one rule the result is consistent, but built-in rules and custom rules can appear to decide differently. It can also cause stale caches for Go rules.
-- **Declaration positions and the cache:** Inserting a line in the middle of a dependency package shifts the positions of later declarations. If the public API hash includes positions, early cutoff does not work. If it does not, cached diagnostics and facts that point at positions in the dependency package keep the old positions. Consider in the prototype an approach such as hashing without positions and re-fetching only the results that refer to positions.
+- **Declaration positions and the cache:** Settled in the prototype: the public API hash leaves out positions, and an entry whose issues point outside its own package is not written (see [What the prototype does](#what-the-prototype-does)). Facts that hold positions of another package would still go stale; none of the analyzers measured so far keeps one.
 - **Work-in-progress code:** When handling a package with a type error, either continue while tolerating errors, as SonarQube does, or skip that package.
 - **Configuration:** See [Configuration](#configuration) for what is decided. Still open:
   - Behavior when no `golt.yaml` exists.
@@ -900,7 +910,7 @@ golt version                   print the version (also --version)               
   - Commands for reporting a diagnostic as not useful and for per-rule precision metrics. Their record formats are not decided.
   - Which agents `golt hook` supports, and the shape of its answers.
   - An MCP server, if there is demand from clients without a shell.
-- **Distributing facts:** If the facts of dependency packages are distributed, how to verify the integrity of what is distributed.
+- **Distributing facts:** The prototype ships the standard library's facts inside the binary (about 45KB compressed per build), keyed by toolchain, GOOS, GOARCH and `CGO_ENABLED`; they are as trustworthy as the binary. Distributing the facts of other dependency packages is still open, together with how to verify their integrity.
 - **License:** golangci-lint itself is GPL-3.0, so reusing golangci-lint's wrapping code (such as the configuration mapping) would extend GPL-3.0 to golt. Each linter has its own license, so check each linter built into the Go worker.
 - **Formatters:** golangci-lint v2 treats formatters (gofmt, goimports, gci, gofumpt, golines, swaggo) separately from linters. Whether to include them in the coverage.
 - **Speed of linters run in the Go worker:** The time targets are for built-in rules and are not applied to linters run in the Go worker. The speed that a user who moved a golangci-lint configuration over as it is will feel depends on how far native porting has progressed. In the measurements, the cold run is faster than golangci-lint, but a no-change rerun is slower than golangci-lint (0.55s) unless the Go worker has a cache. Whether to give the Go worker a cache as well.

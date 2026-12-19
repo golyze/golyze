@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/wadackel/golt/internal/pattern"
 	"github.com/wadackel/golt/internal/report"
 	"github.com/wadackel/golt/internal/stdfacts"
+	"github.com/wadackel/golt/internal/typediff"
 	"github.com/wadackel/golt/internal/worker"
 )
 
@@ -42,6 +44,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return rule(args[1:], stdout, stderr)
 	case "internal-stdfacts":
 		return genStdFacts(args[1:], stderr)
+	case "internal-typediff":
+		return typeDiff(args[1:], stdout, stderr)
 	case "check", "lint":
 		fmt.Fprintf(stderr, "golt: there is no %q command; use `golt run` to lint\n", args[0])
 		return 2
@@ -177,6 +181,30 @@ func runWithGoRules(cfg *config.Config, args []string, stdout, stderr io.Writer)
 		return 3, true
 	}
 	return 0, true
+}
+
+// typeDiff is the hidden `golt internal-typediff [patterns]`: it
+// type-checks every package from source and compares the exported API with
+// the compiler's export data (see internal/typediff).
+func typeDiff(args []string, stdout, stderr io.Writer) int {
+	dir, _ := os.Getwd()
+	if len(args) == 0 {
+		args = []string{"./..."}
+	}
+	res, err := typediff.Run(typediff.Options{Dir: dir, Patterns: args})
+	if err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(res); err != nil {
+		return 3
+	}
+	if len(res.TypeErrors)+len(res.APIDiffs) > 0 {
+		return 1
+	}
+	return 0
 }
 
 func loadConfig(path, dir string) (*config.Config, error) {

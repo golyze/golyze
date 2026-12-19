@@ -34,6 +34,7 @@ commands:
   cachecheck  compare golt runs on a cache from before an edit with fresh runs
   goals     print golt's status against the Goals (needs -run)
   diff      compare golt's diagnostics with golangci-lint's
+  typediff  compare golt's type checking with the compiler's export data
 `
 
 func run(args []string) error {
@@ -167,6 +168,16 @@ func run(args []string) error {
 			}
 		}
 		return diffRepos(c, w, repos, ts[0], ts[1], config, golt, os.Stdout)
+	case "typediff":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		ts, err := linters(c, w, []string{"golt"})
+		if err != nil {
+			return err
+		}
+		return typeDiff(c, w, repos, ts[0], os.Stdout)
 	case "cachecheck":
 		repos, err := selected()
 		if err != nil {
