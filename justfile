@@ -26,10 +26,17 @@ build:
 
 # Regenerate the standard library facts golt embeds, for the go command on
 # PATH and both CGO_ENABLED values. Rebuild golt afterwards.
+# Bundles for the dev shell's Go and for the Go release the bench corpus pins.
 stdfacts:
+    #!/usr/bin/env bash
+    set -euo pipefail
     go build -o /tmp/golt-stdfacts ./cmd/golt
-    CGO_ENABLED=0 /tmp/golt-stdfacts internal-stdfacts internal/stdfacts/data
-    CGO_ENABLED=1 /tmp/golt-stdfacts internal-stdfacts internal/stdfacts/data
+    pinned=$(env -u GOROOT GOTOOLCHAIN=go$(jq -r .go bench/corpus.json) GOFLAGS= GOWORK=off go env GOROOT)
+    for goroot in "$(go env GOROOT)" "$pinned"; do
+        for cgo in 0 1; do
+            PATH="$goroot/bin:$PATH" GOROOT="$goroot" GOTOOLCHAIN=local CGO_ENABLED=$cgo /tmp/golt-stdfacts internal-stdfacts internal/stdfacts/data
+        done
+    done
 
 # actionlint does not know the `uses: $/...` form that actions.lock needs
 # to cover same-repository actions, so only that error is ignored.
