@@ -176,3 +176,22 @@ golt cache, warm Go build cache), median of 5:
 
 Adopted: the in-process build. Open: how a released golt, which has no
 source tree to import, rebuilds itself.
+
+## Type-check differential
+
+`go run ./bench typediff -group speed` runs `golt internal-typediff` in each
+repository under its environment (`CGO_ENABLED=1` where the corpus sets it).
+golt type-checks every package from source, `*_test.go` and test variants
+included, with function bodies, and compares each package's exported API
+(object declarations and the method sets of named types) with the
+compiler's export data from `go list -export`.
+
+| Packages | API compared | Exported objects | Type errors | API differences |
+|---|---|---|---|---|
+| 13,880 | 13,832 | 567,106 | 0 | 0 |
+
+The first run showed 412 differences, all from the comparison itself: the
+compiler records `interface{}` as `any`, and records methods promoted from
+an embedded interface with the embedding type as receiver. Both are
+normalized now. The 48 packages not compared have no export data (`unsafe`,
+test mains).
