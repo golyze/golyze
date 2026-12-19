@@ -13,9 +13,9 @@ func init() { register(unqueryvetLinter()) }
 
 type unqueryvetOptions struct {
 	sqlBuilders, aliasedWildcard, stringConcat, formatStrings, stringBuilder, subqueries bool
-	allowedPatterns, ignoredFunctions, allow                                              []string
-	builders                                                                              uqconfig.SQLBuildersConfig
-	customRules                                                                           []uqconfig.CustomRule
+	allowedPatterns, ignoredFunctions, allow                                             []string
+	builders                                                                             uqconfig.SQLBuildersConfig
+	customRules                                                                          []uqconfig.CustomRule
 }
 
 // settings builds upstream's settings for one check: the detectors of the

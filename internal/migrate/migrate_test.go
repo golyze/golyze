@@ -91,7 +91,7 @@ formatters:
 		"govet/shadow": false, "govet/nilness": true, "govet/printf": true,
 		"staticcheck/ST1000": false, "staticcheck/SA1000": true, "staticcheck/ST1003": true,
 		"unused/unused-identifier": false,
-		"modernize/omitzero": false, "modernize/minmax": true,
+		"modernize/omitzero":       false, "modernize/minmax": true,
 		"testifylint/float-compare": false, "testifylint/suite-thelper": true, "testifylint/formatter": true,
 		"mnd/argument": true, "mnd/assign": false,
 		"errorlint/asserts": false, "errorlint/errorf": true,
