@@ -1,0 +1,10 @@
+options:
+  functions: { type: "[]string", default: [time.Now] }
+message: "Do not call {f}."
+hint: Use clock.Now so tests can control time.
+pattern: $f($*_)
+where:
+  f: { object: { in: $options.functions } }
+examples:
+  invalid: ["func f() { _ = time.Now() }"]
+  valid: ["func f() { _ = time.Since(time.Time{}) }"]

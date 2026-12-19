@@ -1,0 +1,54 @@
+// Package goltmain is golt's command as a library, so that a build of golt
+// can carry a repository's Go rules: golt generates a main package that
+// calls Main with the rule modules' analyzers, builds it once per
+// combination of rule modules, and runs it in its own place.
+package goltmain
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/wadackel/golt/internal/cli"
+	"github.com/wadackel/golt/internal/engine"
+)
+
+// Main runs golt with args and returns the exit code. goRules are the
+// analyzers of the repository's Go rules; golt's own command passes none.
+func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer) int {
+	tuneGC()
+	if goRules != nil {
+		engine.GoRules = goRules
+		engine.IsWorker = true
+	}
+	return cli.Main(args, stdout, stderr)
+}
+
+// SourceDir is the root of the golt module this binary was built from, or
+// empty when the build trimmed paths. Builds with Go rules import golt
+// from it.
+func SourceDir() string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok || !filepath.IsAbs(file) {
+		return ""
+	}
+	return filepath.Dir(filepath.Dir(file))
+}
+
+func init() { engine.SourceDir = SourceDir }
+
+// tuneGC turns off proportional GC for this short-lived process and
+// collects only past a memory limit. A run allocates its whole working set
+// up front and keeps most of it to the end, so the default GOGC=100 spends
+// a third of the CPU on collections that free little.
+func tuneGC() {
+	if os.Getenv("GOGC") != "" || os.Getenv("GOMEMLIMIT") != "" {
+		return
+	}
+	debug.SetGCPercent(-1)
+	debug.SetMemoryLimit(3 << 30)
+}

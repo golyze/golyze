@@ -6,11 +6,11 @@ check: format-check lint test lint-actions
 
 format:
     cargo fmt --all
-    gofmt -w cmd bench internal
+    gofmt -w cmd bench internal goltmain
 
 format-check:
     cargo fmt --all -- --check
-    test -z "$(gofmt -l cmd bench internal)" || (gofmt -l cmd bench internal && exit 1)
+    test -z "$(gofmt -l cmd bench internal goltmain)" || (gofmt -l cmd bench internal goltmain && exit 1)
 
 lint:
     cargo clippy --workspace --all-targets --locked -- -D warnings

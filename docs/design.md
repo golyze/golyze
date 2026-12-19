@@ -302,7 +302,7 @@ For editors and hooks, provide a daemon process that keeps type information in m
 
 ### Custom rules
 
-Repository rules have IDs of the form `local/<name>`, and a rule runs only when a `golt.yaml` lists it with a level. There are two kinds: pattern rules, which need no build, and Go rules, which run in the Go worker. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
+Repository rules have IDs of the form `local/<name>`, and a rule runs only when a `golt.yaml` lists it with a level. There are two kinds: pattern rules, which need no build, and Go rules, which a Go core builds into a copy of itself and a Rust core would run in the Go worker. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
 
 #### Where rules live
 
@@ -359,7 +359,7 @@ examples:
 - A `fix` is a suggestion by default, applied by `--fix-suggestions`. `--fix` applies it only when the rule declares it `safe`. A rule with a fix includes an example of the fixed code.
   - An agent-written fix should not be applied unchecked. Biome treats plugin fixes as unsafe by default for the same reason.
 
-#### Go rules (Go worker)
+#### Go rules
 
 - `.golt/rules/` is a Go module of its own, with its own `go.mod`, so the rules' dependencies stay out of the project's `go.mod`. ruleguard resolves its rule dependencies through the linted module, which breaks in repositories with several modules (go-ruleguard issue #253).
 - Rules are go/analysis analyzers, written with go/ast and go/types. The module lists them in one exported variable (the exact form is open). Third-party analyzers are imported there like any dependency, so `go.sum` pins them and Renovate or Dependabot update them.
@@ -371,16 +371,14 @@ examples:
 - The ID is `local/` plus `Analyzer.Name`, whether the analyzer is written in the repository or imported: `local/ctxfirst`, `local/nilaway`.
 - Options in `golt.yaml` are passed as the analyzer's flags (`Analyzer.Flags`). Unknown keys are configuration errors.
 - Rules are tested with `analysistest` and `// want` comments, like any analyzer. A small Go package from golt attaches a hint and a fix safety level to a diagnostic. It is optional, because imported analyzers do not carry this information.
-- golt builds one worker binary per combination of rule modules in effect, and caches it. The key includes the `go.sum` and the source of every module in the combination. golangci-lint's module plugins returned stale results when the key missed a plugin's version or the source in its subdirectories (golangci-lint issues #6826 and #6950).
-  - The modules are combined with minimal version selection, as `go.work` does. When the combination fails to build, golt names the modules and exits with code 2.
-  - One worker per combination, not one per repository: a rule that fails to build stops only the configurations that use it.
+- With the Go core of the prototype, golt builds itself again with the rule modules (self-rebuild), once per combination of rule modules in effect, and caches the binary. The rules then run in the same process, scheduler and cache as built-in rules. The key includes golt's own build, the toolchain, and the `go.mod`, `go.sum` and Go sources of every module in the combination. golangci-lint's module plugins returned stale results when the key missed a plugin's version or the source in its subdirectories (golangci-lint issues #6826 and #6950).
+  - The prototype generates a main package that calls `goltmain.Main` with the modules' `Analyzers`, and builds it in a workspace with golt's module and the rule modules. The modules are combined with minimal version selection, as `go.work` does. When the combination fails to build, golt prints the build output and exits with code 2.
+  - One binary per combination, not one per repository: a rule that fails to build stops only the configurations that use it.
   - A rule module reuses another module's helpers through an ordinary import with `replace`. This is independent of `extends`.
-  - A configuration without Go rules starts no worker.
-- The core hands the worker only the packages that missed the cache. Rules that use facts need the facts of dependency packages first, so the core hands packages to the worker in dependency order (dependency packages first).
-- The worker type-checks dependency packages from source by itself. If there are analyzers that use facts (such as printf), dependency packages are also type-checked down to function bodies. In the lower-bound prototype, the whole run up to type checking in this case took 0.38s (this does not include the time to run the facts analyzers on all dependency packages, and does not include `*_test.go`).
-- In daemon mode, the worker also keeps the type information of dependencies in memory. When it is started once per run, it follows the dependencies of the changed package and type-checks again every time. Avoiding this requires the core to write export data in a format go/types can read. That is a large amount of work, so the prototype does not do it.
-- On the core side, cache the facts of custom rules as byte strings whose contents it does not interpret, and put them on the early cutoff mechanism.
-- The cache key is the public API hash computed by the core's type checker, but the result of a rule comes from go/types's judgment. If the two disagree, the cache can stay stale in the case where the core's hash does not change but go/types's judgment does.
+  - A configuration that enables no Go rule runs the golt it was started as. One that does runs the cached binary in its place: the measured overhead is one process start.
+  - The prototype imports golt from the source tree it was built from. A released golt has to carry its own module source (or fetch it by version) to rebuild itself; that is open.
+- A separate worker process is still the plan if the core moves to Rust. It would hand the worker the packages that missed the cache in dependency order, and the worker would type-check every dependency again from source, since the core writes no export data go/types can read. With a Go core, the in-process build avoids that second type check entirely: the rules see the core's own `types.Info` and facts, the cache stores their facts with the built-in rules' facts, and early cutoff covers them. The measurements are in [docs/poc-report.md](poc-report.md#go-rules).
+- The facts of Go rules are gob-encoded like those of built-in rules, so a rule's fact types must be gob-encodable. A fact type that is not fails the run with the analyzer's name.
 
 #### Changing a rule
 
@@ -395,7 +393,7 @@ examples:
 
 #### Examples (proposal)
 
-- Each pattern rule carries at least one invalid and one valid example, and `golt rule test` runs them. ast-grep fails a test run that matches no rule or runs no case.
+- Each pattern rule carries at least one invalid and one valid example, and `golt rule test` runs them. ast-grep fails a test run that matches no rule or runs no case. The prototype implements this, plus `golt rule try <rule.yaml> <file.go>` for writing a rule in a loop. Examples name standard library packages without importing them; golt adds the imports before type-checking an example.
 - `golt run` also runs the examples of each rule whose content changed since the last run, and caches the result. A change that breaks its own examples then fails the next run, even when the agent did not run `golt rule test`.
 - Both depend on the measured cost of type-checking the examples. If it is too high, the check stays in `golt rule test` only.
 

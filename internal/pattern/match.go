@@ -1,0 +1,304 @@
+package pattern
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"reflect"
+	"regexp"
+	"strings"
+)
+
+const (
+	varPrefix  = "__golt_mv_"
+	listPrefix = "__golt_mvs_"
+)
+
+var metavar = regexp.MustCompile(`\$(\*?)([A-Za-z_][A-Za-z0-9_]*)`)
+
+// compiled is a parsed pattern.
+type compiled struct {
+	src  string
+	root ast.Node   // a single node to match
+	list []ast.Stmt // or a statement sequence to find in a block
+	vars []string
+}
+
+// compile parses a pattern as an expression, then as statements, then as
+// declarations. Metavariables become identifiers the matcher recognizes.
+func compile(src string) (*compiled, error) {
+	c := &compiled{src: src}
+	anon := 0
+	text := metavar.ReplaceAllStringFunc(src, func(m string) string {
+		sub := metavar.FindStringSubmatch(m)
+		name := sub[2]
+		if name == "_" {
+			anon++
+			name = fmt.Sprintf("_%d", anon)
+		} else if !contains(c.vars, name) {
+			c.vars = append(c.vars, name)
+		}
+		if sub[1] == "*" {
+			return listPrefix + name
+		}
+		return varPrefix + name
+	})
+	if e, err := parser.ParseExpr(text); err == nil {
+		c.root = e
+		return c, nil
+	}
+	fset := token.NewFileSet()
+	if f, err := parser.ParseFile(fset, "", "package p; func _() {\n"+text+"\n}", 0); err == nil {
+		body := f.Decls[0].(*ast.FuncDecl).Body.List
+		switch {
+		case len(body) == 1:
+			if es, ok := body[0].(*ast.ExprStmt); ok {
+				c.root = es.X
+			} else {
+				c.root = body[0]
+			}
+		case len(body) > 1:
+			c.list = body
+		default:
+			return nil, fmt.Errorf("empty pattern")
+		}
+		return c, nil
+	}
+	f, err := parser.ParseFile(fset, "", "package p\n"+text, 0)
+	if err != nil {
+		return nil, fmt.Errorf("not a Go expression, statement or declaration: %v", err)
+	}
+	if len(f.Decls) != 1 {
+		return nil, fmt.Errorf("a pattern holds one declaration")
+	}
+	c.root = f.Decls[0]
+	return c, nil
+}
+
+func contains(xs []string, x string) bool {
+	for _, e := range xs {
+		if e == x {
+			return true
+		}
+	}
+	return false
+}
+
+// binding is what metavariables matched.
+type binding map[string]ast.Node
+
+type listMatch []ast.Node // the elements a $*x matched
+
+func (listMatch) Pos() token.Pos { return token.NoPos }
+func (listMatch) End() token.Pos { return token.NoPos }
+
+type matcher struct {
+	fset *token.FileSet
+	b    binding
+}
+
+func varName(n ast.Node) (string, bool) {
+	id, ok := n.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	return strings.CutPrefix(id.Name, varPrefix)
+}
+
+func listName(n ast.Node) (string, bool) {
+	switch n := n.(type) {
+	case *ast.Ident:
+		return strings.CutPrefix(n.Name, listPrefix)
+	case *ast.ExprStmt:
+		return listName(n.X)
+	case *ast.Field:
+		if len(n.Names) == 0 {
+			return listName(n.Type)
+		}
+	}
+	return "", false
+}
+
+func (m *matcher) text(n ast.Node) string {
+	if l, ok := n.(listMatch); ok {
+		var parts []string
+		for _, e := range l {
+			parts = append(parts, m.text(e))
+		}
+		return strings.Join(parts, ", ")
+	}
+	var buf bytes.Buffer
+	printer.Fprint(&buf, m.fset, n)
+	return buf.String()
+}
+
+func (m *matcher) bind(name string, n ast.Node) bool {
+	if strings.HasPrefix(name, "_") {
+		return true
+	}
+	if prev, ok := m.b[name]; ok {
+		return m.text(prev) == m.text(n)
+	}
+	m.b[name] = n
+	return true
+}
+
+var (
+	posType   = reflect.TypeOf(token.NoPos)
+	objType   = reflect.TypeOf((*ast.Object)(nil))
+	scopeType = reflect.TypeOf((*ast.Scope)(nil))
+	cgType    = reflect.TypeOf((*ast.CommentGroup)(nil))
+	nodeType  = reflect.TypeOf((*ast.Node)(nil)).Elem()
+)
+
+// match compares a pattern node with a syntax node.
+func (m *matcher) match(p, n ast.Node) bool {
+	if name, ok := varName(p); ok {
+		if n == nil || reflect.ValueOf(n).IsNil() {
+			return false
+		}
+		return m.bind(name, n)
+	}
+	return m.value(reflect.ValueOf(p), reflect.ValueOf(n))
+}
+
+func (m *matcher) value(p, n reflect.Value) bool {
+	if p.Kind() == reflect.Interface {
+		if p.IsNil() {
+			return n.IsNil()
+		}
+		if n.IsNil() {
+			if pn, ok := p.Interface().(ast.Node); ok {
+				if _, isVar := varName(pn); isVar {
+					return false
+				}
+			}
+			return false
+		}
+		if pn, ok := p.Interface().(ast.Node); ok {
+			if _, isVar := varName(pn); isVar {
+				return m.match(pn, n.Interface().(ast.Node))
+			}
+		}
+		p, n = p.Elem(), n.Elem()
+	}
+	if p.Type() != n.Type() {
+		return false
+	}
+	switch p.Kind() {
+	case reflect.Pointer:
+		if p.IsNil() || n.IsNil() {
+			return p.IsNil() == n.IsNil()
+		}
+		if pn, ok := p.Interface().(ast.Node); ok {
+			if _, isVar := varName(pn); isVar {
+				return m.match(pn, n.Interface().(ast.Node))
+			}
+		}
+		return m.value(p.Elem(), n.Elem())
+	case reflect.Struct:
+		for i := range p.NumField() {
+			f := p.Type().Field(i)
+			switch f.Type {
+			case posType, objType, scopeType, cgType:
+				continue
+			}
+			if !m.value(p.Field(i), n.Field(i)) {
+				return false
+			}
+		}
+		return true
+	case reflect.Slice:
+		return m.slice(p, n, 0, 0)
+	case reflect.String, reflect.Int, reflect.Bool:
+		if p.Type() == reflect.TypeOf(token.Token(0)) || p.Kind() != reflect.String {
+			return p.Interface() == n.Interface()
+		}
+		return p.String() == n.String()
+	default:
+		return reflect.DeepEqual(p.Interface(), n.Interface())
+	}
+}
+
+// slice matches lists, where a $*x element takes any number of elements.
+func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
+	if i == p.Len() {
+		return j == n.Len()
+	}
+	pe := p.Index(i)
+	if pe.CanInterface() {
+		if pn, ok := pe.Interface().(ast.Node); ok && pe.Type().Implements(nodeType) {
+			if name, ok := listName(pn); ok {
+				for k := n.Len(); k >= j; k-- {
+					saved := m.save()
+					var elems listMatch
+					for x := j; x < k; x++ {
+						elems = append(elems, n.Index(x).Interface().(ast.Node))
+					}
+					if m.bind(name, elems) && m.slice(p, n, i+1, k) {
+						return true
+					}
+					m.b = saved
+				}
+				return false
+			}
+		}
+	}
+	if j == n.Len() {
+		return false
+	}
+	saved := m.save()
+	if m.value(pe, n.Index(j)) && m.slice(p, n, i+1, j+1) {
+		return true
+	}
+	m.b = saved
+	return false
+}
+
+func (m *matcher) save() binding {
+	c := make(binding, len(m.b))
+	for k, v := range m.b {
+		c[k] = v
+	}
+	return c
+}
+
+// find reports the bindings of each match of a compiled pattern at node n.
+func (c *compiled) matchAt(fset *token.FileSet, n ast.Node) (binding, bool) {
+	m := &matcher{fset: fset, b: binding{}}
+	if c.root != nil {
+		if m.match(c.root, n) {
+			return m.b, true
+		}
+		return nil, false
+	}
+	block, ok := n.(*ast.BlockStmt)
+	if !ok {
+		return nil, false
+	}
+	pl := reflect.ValueOf(c.list)
+	nl := reflect.ValueOf(block.List)
+	for start := range block.List {
+		for end := len(block.List); end > start; end-- {
+			m.b = binding{}
+			if m.slice(pl, nl.Slice(start, end), 0, 0) {
+				return m.b, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// subscribe returns a value of the node type the pattern starts at.
+func (c *compiled) subscribe() ast.Node {
+	if c.root != nil {
+		if _, isVar := varName(c.root); isVar {
+			return nil // any node
+		}
+		return c.root
+	}
+	return (*ast.BlockStmt)(nil)
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime/pprof"
 	"runtime/trace"
@@ -15,8 +16,10 @@ import (
 	"github.com/wadackel/golt/internal/config"
 	"github.com/wadackel/golt/internal/engine"
 	"github.com/wadackel/golt/internal/linters"
+	"github.com/wadackel/golt/internal/pattern"
 	"github.com/wadackel/golt/internal/report"
 	"github.com/wadackel/golt/internal/stdfacts"
+	"github.com/wadackel/golt/internal/worker"
 )
 
 const version = "0.0.0-poc"
@@ -35,6 +38,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return run(args[1:], stdout, stderr)
 	case "rules":
 		return rules(stdout)
+	case "rule":
+		return rule(args[1:], stdout, stderr)
 	case "internal-stdfacts":
 		return genStdFacts(args[1:], stderr)
 	case "check", "lint":
@@ -43,6 +48,145 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	default:
 		fmt.Fprintf(stderr, "golt: unknown command %q; use `golt run` to lint\n", args[0])
 		return 2
+	}
+}
+
+// rule is `golt rule test [rule.yaml...]`, which runs the examples of the
+// given rules or of every rule visible from the configuration, and `golt
+// rule try <rule.yaml> <file.go>`, which prints what a rule reports on a
+// file, for writing a rule in a loop.
+func rule(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage: golt rule test [rule.yaml...] | golt rule try <rule.yaml> <file.go>")
+		return 2
+	}
+	switch args[0] {
+	case "test":
+		var rs []*pattern.Rule
+		if len(args) > 1 {
+			for _, f := range args[1:] {
+				r, err := pattern.LoadFile(f)
+				if err != nil {
+					fmt.Fprintln(stderr, "golt:", err)
+					return 2
+				}
+				rs = append(rs, r)
+			}
+		} else {
+			dir, _ := os.Getwd()
+			cfg, err := loadConfig("", dir)
+			if err != nil {
+				fmt.Fprintln(stderr, "golt:", err)
+				return 2
+			}
+			if rs, err = pattern.Load(cfg.RuleDirs); err != nil {
+				fmt.Fprintln(stderr, "golt:", err)
+				return 2
+			}
+		}
+		if len(rs) == 0 {
+			fmt.Fprintln(stderr, "golt: no rules to test")
+			return 2
+		}
+		failed := 0
+		for _, r := range rs {
+			errs := r.Test()
+			for _, err := range errs {
+				fmt.Fprintln(stdout, "FAIL", err)
+			}
+			if len(errs) > 0 {
+				failed++
+				continue
+			}
+			fmt.Fprintf(stdout, "ok   local/%s (%d invalid, %d valid)\n", r.Name, len(r.Invalid), len(r.Valid))
+		}
+		if failed > 0 {
+			return 1
+		}
+		return 0
+	case "try":
+		if len(args) != 3 {
+			fmt.Fprintln(stderr, "usage: golt rule try <rule.yaml> <file.go>")
+			return 2
+		}
+		r, err := pattern.LoadFile(args[1])
+		if err != nil {
+			fmt.Fprintln(stderr, "golt:", err)
+			return 2
+		}
+		src, err := os.ReadFile(args[2])
+		if err != nil {
+			fmt.Fprintln(stderr, "golt:", err)
+			return 2
+		}
+		opts, err := r.Resolve(nil)
+		if err != nil {
+			fmt.Fprintln(stderr, "golt:", err)
+			return 2
+		}
+		msgs, err := r.Run(string(src), opts)
+		if err != nil {
+			fmt.Fprintln(stderr, "golt:", err)
+			return 2
+		}
+		for _, m := range msgs {
+			fmt.Fprintln(stdout, m)
+		}
+		if len(msgs) > 0 {
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprintf(stderr, "golt: unknown rule command %q\n", args[0])
+	return 2
+}
+
+// runWithGoRules runs the golt built with the repository's Go rules in
+// place of this one, when the configuration enables any.
+func runWithGoRules(cfg *config.Config, args []string, stdout, stderr io.Writer) (int, bool) {
+	dirs, err := engine.GoRuleDirs(cfg)
+	if err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 2, true
+	}
+	if len(dirs) == 0 {
+		return 0, false
+	}
+	cacheDir := cache.DefaultDir()
+	if cacheDir == "" {
+		cacheDir = filepath.Join(os.TempDir(), "golt")
+	}
+	exe, _ := os.Executable()
+	id := exe
+	if fi, err := os.Stat(exe); err == nil {
+		id = fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
+	}
+	bin, err := worker.Build(worker.Options{CacheDir: cacheDir, RuleDirs: dirs, SourceDir: engine.SourceDir(), BuildID: id})
+	if err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 2, true
+	}
+	cmd := exec.Command(bin, append([]string{"run"}, args...)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return exit.ExitCode(), true
+		}
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3, true
+	}
+	return 0, true
+}
+
+func loadConfig(path, dir string) (*config.Config, error) {
+	switch {
+	case path != "":
+		return config.Load(path, engine.Presets)
+	case config.Find(dir) != "":
+		return config.Load(config.Find(dir), engine.Presets)
+	default:
+		return config.Default(dir, engine.Presets)
 	}
 }
 
@@ -115,18 +259,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "golt:", err)
 		return 3
 	}
-	var cfg *config.Config
-	switch p := *cfgPath; {
-	case p != "":
-		cfg, err = config.Load(p, engine.Presets)
-	case config.Find(dir) != "":
-		cfg, err = config.Load(config.Find(dir), engine.Presets)
-	default:
-		cfg, err = config.Default(dir, engine.Presets)
-	}
+	cfg, err := loadConfig(*cfgPath, dir)
 	if err != nil {
 		fmt.Fprintln(stderr, "golt:", err)
 		return 2
+	}
+	if code, delegated := runWithGoRules(cfg, args, stdout, stderr); delegated {
+		return code
 	}
 	var log io.Writer
 	if *verbose {

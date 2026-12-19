@@ -130,8 +130,8 @@ See [Custom rules in the design doc](docs/design.md#custom-rules) for the reason
 
 | Path | Contents |
 |---|---|
-| `crates/golt` | The core CLI (Rust) |
-| `cmd/golt-worker` | The Go worker that runs Go-authored rules and go/analysis analyzers |
+| `crates/golt` | The Rust core CLI (placeholder until the core language is decided) |
+| `cmd/golt`, `goltmain`, `internal` | The Go prototype of the core: loading, type checking, the analysis driver, the cache, built-in and local rules |
 | `bench` | The benchmark corpus and the harness that measures golt, golangci-lint, and guff on it |
 | `docs` | Design documents |
 

@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/wadackel/golt/internal/driver"
 	"github.com/wadackel/golt/internal/linters"
 	"github.com/wadackel/golt/internal/load"
+	"github.com/wadackel/golt/internal/pattern"
 	"github.com/wadackel/golt/internal/report"
 	"github.com/wadackel/golt/internal/stdfacts"
 )
@@ -84,6 +86,9 @@ func Presets(name string) (map[string]config.Rule, error) {
 // Checks resolves the enabled rules of a configuration and applies their
 // options to the linters.
 func Checks(c *config.Config) ([]*linters.Check, error) {
+	if err := registerLocal(c); err != nil {
+		return nil, &ConfigError{err}
+	}
 	var checks []*linters.Check
 	opts := map[*linters.Linter]map[string]map[string]any{}
 	for _, id := range c.Enabled() {
@@ -108,6 +113,112 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 		}
 	}
 	return checks, nil
+}
+
+// GoRules are the analyzers of the repository's Go rules, set in a golt
+// built with them (see goltmain).
+var GoRules []*analysis.Analyzer
+
+// IsWorker marks a golt built with Go rules, which never builds another.
+var IsWorker bool
+
+// SourceDir returns golt's module root; goltmain sets it.
+var SourceDir = func() string { return "" }
+
+// GoRuleDirs returns the rule directories holding a Go rule module, when the
+// configuration enables a local rule that no pattern rule defines and this
+// golt does not carry Go rules yet: the run then needs a golt built with
+// them.
+func GoRuleDirs(c *config.Config) ([]string, error) {
+	if IsWorker {
+		return nil, nil
+	}
+	var mods []string
+	for _, d := range c.RuleDirs {
+		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
+			mods = append(mods, d)
+		}
+	}
+	if len(mods) == 0 {
+		return nil, nil
+	}
+	rules, err := pattern.Load(c.RuleDirs)
+	if err != nil {
+		return nil, &ConfigError{err}
+	}
+	defined := map[string]bool{}
+	for _, r := range rules {
+		defined["local/"+r.Name] = true
+	}
+	for _, id := range c.Enabled() {
+		if strings.HasPrefix(id, "local/") && !defined[id] {
+			return mods, nil
+		}
+	}
+	return nil, nil
+}
+
+// registerLocal registers the pattern rules visible from the configuration
+// as the checks of the linter "local". A rule that fails to load is a
+// configuration error, never skipped: a rule that silently does not run
+// looks like a clean result.
+func registerLocal(c *config.Config) error {
+	rules, err := pattern.Load(c.RuleDirs)
+	if err != nil {
+		return err
+	}
+	l := &linters.Linter{Name: "local", Message: func(_ *linters.Check, msg string) string { return msg }}
+	resolved := map[string]map[string]any{}
+	for _, r := range rules {
+		def, err := r.Resolve(nil)
+		if err != nil {
+			return err
+		}
+		resolved[r.Name] = def
+		name := r.Name
+		l.Checks = append(l.Checks, &linters.Check{
+			Name:     r.Name,
+			Analyzer: r.Analyzer(func() map[string]any { return resolved[name] }),
+			Doc:      r.Message,
+			Hint:     r.Hint,
+		})
+	}
+	byName := map[string]*pattern.Rule{}
+	for _, r := range rules {
+		byName[r.Name] = r
+	}
+	goRules := map[string]*analysis.Analyzer{}
+	for _, a := range GoRules {
+		if byName[a.Name] != nil || goRules[a.Name] != nil {
+			return fmt.Errorf("rule local/%s is defined twice (a pattern rule or another Go rule has the name)", a.Name)
+		}
+		goRules[a.Name] = a
+		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a})
+	}
+	l.Configure = func(opts map[string]map[string]any) error {
+		for name, o := range opts {
+			if a := goRules[name]; a != nil {
+				// Options of Go rules are the analyzer's flags.
+				for k, v := range o {
+					if a.Flags.Lookup(k) == nil {
+						return fmt.Errorf("local/%s: unknown option %q", name, k)
+					}
+					if err := a.Flags.Set(k, fmt.Sprint(v)); err != nil {
+						return fmt.Errorf("local/%s: option %s: %v", name, k, err)
+					}
+				}
+				continue
+			}
+			v, err := byName[name].Resolve(o)
+			if err != nil {
+				return err
+			}
+			resolved[name] = v
+		}
+		return nil
+	}
+	linters.Replace(l)
+	return nil
 }
 
 func suggest(id string) string {

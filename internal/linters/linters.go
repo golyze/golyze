@@ -21,6 +21,7 @@ type Check struct {
 	Analyzer *analysis.Analyzer
 	Default  bool // enabled by `golt:<linter>`
 	Doc      string
+	Hint     string // what to do instead, for checks that carry one
 }
 
 // ID is the rule ID.
@@ -60,6 +61,20 @@ var (
 	registry = map[string]*Linter{}
 	byAnalyz = map[*analysis.Analyzer]*Check{}
 )
+
+// Replace registers a linter whose checks come from the configuration,
+// such as the repository's own rules, in place of any earlier one.
+func Replace(l *Linter) {
+	mu.Lock()
+	if old := registry[l.Name]; old != nil {
+		for _, c := range old.Checks {
+			delete(byAnalyz, c.Analyzer)
+		}
+		delete(registry, l.Name)
+	}
+	mu.Unlock()
+	register(l)
+}
 
 func register(l *Linter) {
 	mu.Lock()

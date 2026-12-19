@@ -105,3 +105,74 @@ and takes whichever finishes first.
 `go run ./bench cachecheck` applies the measured edits and compares a run on
 the cache from before the edit with a run on an empty cache: all 18 runs on
 speed-short are the same.
+
+### 2026-12-19: keep cgo output from whichever way finishes first
+
+When `go list -compiled` won the race, the cgo tool runs were cancelled and
+nothing was kept, so the next run raced again. With a Go build cache that no
+longer held the cgo step, `go list -compiled` recompiled the C code and the
+cgo tool alone took 4.6s on go-gl's OpenGL bindings (it runs the C compiler
+over the headers). fyne's edit runs were bimodal: 207ms or 5.0s.
+
+golt now looks up every cgo package in its own cache first and races only
+for the missing ones; when `go list -compiled` wins, its files are copied
+into the cache under the same key.
+
+| fyne, edit run | Before | After |
+|---|---|---|
+| `go list` + cgo step (`-v` phase log) | 4,697ms | 117ms |
+| edit-shift median, 3 and 5 samples | 4.06s (207ms–5.01s) | 203ms (202ms–207ms) |
+
+## Local rules
+
+### Pattern rules
+
+`.golt/rules/<name>.yaml` defines `local/<name>`, with the format in
+[design.md](design.md#pattern-rules): a Go snippet with `$x` (one node),
+`$*x` (any number of list elements) and `$_`, a statement sequence, or a
+declaration; `where` conditions on a metavariable (`type`, `implements`,
+`assignable-to`, `object.in` with a list or `$options.<name>`, `text`,
+`not`); `inside` and `not-inside`; typed options with defaults set from
+`golt.yaml`; `{x}` in the message; a required hint carried into the JSON
+output. A rule that fails to load is a configuration error. The rule files
+are part of the cache key and of the no-change check.
+
+`golt rule test` runs each rule's examples and fails a rule without both an
+invalid and a valid one; `golt rule try <rule.yaml> <file.go>` prints what a
+rule reports on one file. Examples are type-checked against the standard
+library from source; a test of the shipped example takes 0.7s, most of it
+importing `time` from source.
+
+Not done: `has`, `fix`, running changed rules' examples during `golt run`,
+and the approval of changes to a rule.
+
+### Go rules
+
+The prototype tried the in-process form: golt generates a main package that
+calls `goltmain.Main` with the rule module's `Analyzers`, builds it in a
+workspace with golt's module and the rule module, and keeps the binary by
+the hash of golt's build, the toolchain and the module's `go.mod`, `go.sum`
+and Go sources. `golt run` with a configuration that enables a Go rule runs
+that binary in its place. A separate worker process was the alternative.
+
+Measured with one Go rule (`ctxfirst`, a `FuncDecl` walk), dev-cold (empty
+golt cache, warm Go build cache), median of 5:
+
+| Repo | golt, no Go rule | with the Go rule, binary cached | with the Go rule, binary built in the run |
+|---|---|---|---|
+| cobra | 0.12s | 0.12s | 0.83s |
+| lazygit | 0.78s | 0.76s | 1.48s |
+
+- In-process, the rule costs nothing measurable: it shares the parse, type
+  check, inspector and cache with the built-in rules.
+- A separate worker would type-check again whatever missed the cache. The
+  lower bound is golt's own listing and type checking: 30ms + 53ms on
+  cobra and 153ms + 370ms on lazygit (from the `-v` phase log), before any
+  facts the rules need.
+- Building the binary costs 0.7s with a warm Go build cache, once per
+  change of golt or the rule module. The binary sits in the golt cache
+  directory, so a CI job that does not keep that directory pays it on
+  every run.
+
+Adopted: the in-process build. Open: how a released golt, which has no
+source tree to import, rebuilds itself.

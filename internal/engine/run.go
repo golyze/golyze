@@ -26,6 +26,7 @@ import (
 	"github.com/wadackel/golt/internal/driver"
 	"github.com/wadackel/golt/internal/linters"
 	"github.com/wadackel/golt/internal/load"
+	"github.com/wadackel/golt/internal/pattern"
 	"github.com/wadackel/golt/internal/report"
 	"github.com/wadackel/golt/internal/stdfacts"
 )
@@ -328,7 +329,7 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 			continue
 		}
 		order := [3]int{chk.Rank(), d.Seq, 0}
-		issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, Order: order})
+		issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: chk.Hint, Pos: pos, Order: order})
 		// Related information becomes issues of its own, as golangci-lint
 		// prints it, so suppressions and the baseline can address it.
 		for i, rel := range d.Related {
@@ -415,11 +416,17 @@ func runKey(o Options) cache.Key {
 // sources: the golt build and the configuration.
 func configKey(o Options) cache.Key {
 	h := cache.NewHasher("config").String(binaryID()).String(o.Config.Path)
-	for _, f := range o.Config.Files {
+	for _, f := range configFiles(o.Config) {
 		b, _ := os.ReadFile(f)
 		h.String(f).Bytes(b)
 	}
 	return h.Sum()
+}
+
+// configFiles lists the files that make up the configuration: golt.yaml,
+// the files it extends, and the visible rule files.
+func configFiles(c *config.Config) []string {
+	return append(slices.Clone(c.Files), pattern.Files(c.RuleDirs)...)
 }
 
 func buildKey(g *load.Graph, tags []string) cache.Key {
@@ -498,7 +505,7 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options) {
 			}
 		}
 	}
-	extra := slices.Clone(o.Config.Files)
+	extra := configFiles(o.Config)
 	if env := g.GoEnv["GOENV"]; env != "" && env != "off" {
 		extra = append(extra, env)
 	}
@@ -522,6 +529,12 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options) {
 		m.Files = append(m.Files, st)
 	}
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
+	// Rule directories start with a dot, so the walk below skips them.
+	for _, dir := range o.Config.RuleDirs {
+		if fi, err := os.Stat(dir); err == nil {
+			m.Dirs = append(m.Dirs, dirStamp{dir, fi.ModTime().UnixNano()})
+		}
+	}
 	for dir := range mainDirs {
 		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
