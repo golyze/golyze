@@ -56,6 +56,7 @@ func run(args []string) error {
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
 	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings")
+	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -161,6 +162,9 @@ func run(args []string) error {
 		golt, err := filepath.Abs(filepath.Join(corpusDir, "golt-default.yaml"))
 		if err != nil {
 			return err
+		}
+		if *own {
+			return ownDiff(c, w, repos, ts[0], ts[1], os.Stdout)
 		}
 		if *linterNames != "" {
 			if config, golt, err = linterConfigs(w, split(*linterNames)); err != nil {

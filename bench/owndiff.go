@@ -1,0 +1,351 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/wadackel/golt/internal/migrate"
+)
+
+// presets are golangci-lint's exclusion presets (pkg/result/processors/
+// exclusion_presets.go at the pinned revision), as data.
+var presets = map[string][]migrate.ExclusionRule{
+	"comments": {
+		{Linters: []string{"staticcheck"}, Text: "(ST1000|ST1020|ST1021|ST1022)"},
+		{Linters: []string{"revive"}, Text: `exported (.+) should have comment( \(or a comment on this block\))? or be unexported`},
+		{Linters: []string{"revive"}, Text: `package comment should be of the form "(.+)..."`},
+		{Linters: []string{"revive"}, Text: `comment on exported (.+) should be of the form "(.+)..."`},
+		{Linters: []string{"revive"}, Text: `should have a package comment`},
+	},
+	"std-error-handling": {
+		{Linters: []string{"errcheck"}, Text: "(?i)Error return value of .((os\\.)?std(out|err)\\..*|.*Close|.*Flush|os\\.Remove(All)?|.*print(f|ln)?|os\\.(Un)?Setenv). is not checked"},
+	},
+	"common-false-positives": {
+		{Linters: []string{"gosec"}, Text: "G103: Use of unsafe calls should be audited"},
+		{Linters: []string{"gosec"}, Text: "G204: Subprocess launched with variable"},
+		{Linters: []string{"gosec"}, Text: "G304: Potential file inclusion via variable"},
+	},
+	"legacy": {
+		{Linters: []string{"govet"}, Text: "(possible misuse of unsafe.Pointer|should have signature)"},
+		{Linters: []string{"staticcheck"}, Text: "SA4011"},
+		{Linters: []string{"gosec"}, Text: "G104"},
+		{Linters: []string{"gosec"}, Text: "(G301|G302|G307): Expect (directory permissions to be 0750|file permissions to be 0600) or less"},
+	},
+}
+
+// OwnDiff compares golt with golangci-lint under a repository's own
+// configuration, at two stages.
+type OwnDiff struct {
+	Repo string
+	// Analyzers compares golt with golangci-lint run without exclusion
+	// rules, presets and paths: what the analyzers report.
+	Analyzers RepoDiff
+	// Final compares golangci-lint's real output with golt's output after
+	// the same exclusions, applied here the way golangci-lint applies them
+	// (golt itself puts them in a baseline).
+	Final RepoDiff
+	// NotPorted counts golangci-lint's issues from linters golt lacks,
+	// left out of both comparisons.
+	NotPorted map[string]int
+	Report    []string // what `golt migrate golangci-lint` did not convert
+}
+
+// ownDiff runs the comparison for each repository.
+func ownDiff(c *Corpus, w Workdir, repos []Repo, golt, gl linter, out io.Writer) error {
+	var all []OwnDiff
+	for _, r := range repos {
+		d, err := ownDiffOne(c, w, r, golt, gl)
+		if err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		if err := writeJSON(filepath.Join(w.results(), "owndiff", r.Name+".json"), d); err != nil {
+			return err
+		}
+		logf("owndiff %s: analyzers %d/%d/%d, final %d/%d/%d, not ported %d", r.Name,
+			d.Analyzers.Matched, len(d.Analyzers.OnlyGolt), len(d.Analyzers.OnlyOracl),
+			d.Final.Matched, len(d.Final.OnlyGolt), len(d.Final.OnlyOracl), sum(d.NotPorted))
+		all = append(all, *d)
+	}
+	fmt.Fprintln(out, "| Repo | Analyzers: matched / only golt / only golangci-lint | Final: matched / only golt / only golangci-lint | Not ported |")
+	fmt.Fprintln(out, "|---|---|---|---|")
+	var am, ag, ao, fm, fg, fo, np int
+	for _, d := range all {
+		fmt.Fprintf(out, "| %s | %d / %d / %d (%s) | %d / %d / %d (%s) | %d |\n", d.Repo,
+			d.Analyzers.Matched, len(d.Analyzers.OnlyGolt), len(d.Analyzers.OnlyOracl),
+			agreement(d.Analyzers.Matched, len(d.Analyzers.OnlyGolt), len(d.Analyzers.OnlyOracl)),
+			d.Final.Matched, len(d.Final.OnlyGolt), len(d.Final.OnlyOracl),
+			agreement(d.Final.Matched, len(d.Final.OnlyGolt), len(d.Final.OnlyOracl)), sum(d.NotPorted))
+		am, ag, ao = am+d.Analyzers.Matched, ag+len(d.Analyzers.OnlyGolt), ao+len(d.Analyzers.OnlyOracl)
+		fm, fg, fo = fm+d.Final.Matched, fg+len(d.Final.OnlyGolt), fo+len(d.Final.OnlyOracl)
+		np += sum(d.NotPorted)
+	}
+	fmt.Fprintf(out, "| **total** | %d / %d / %d (%s) | %d / %d / %d (%s) | %d |\n", am, ag, ao, agreement(am, ag, ao), fm, fg, fo, agreement(fm, fg, fo), np)
+	return nil
+}
+
+func sum(m map[string]int) int {
+	n := 0
+	for _, v := range m {
+		n += v
+	}
+	return n
+}
+
+func ownDiffOne(c *Corpus, w Workdir, r Repo, golt, gl linter) (*OwnDiff, error) {
+	if err := fetchOne(c, w, r); err != nil {
+		return nil, err
+	}
+	own := ownConfig(w, r)
+	if own == "" {
+		return nil, fmt.Errorf("no golangci-lint configuration")
+	}
+	data, err := os.ReadFile(own)
+	if err != nil {
+		return nil, err
+	}
+	g, err := migrate.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	cfgDir := filepath.Dir(own)
+	// Both variants sit next to the original, since golangci-lint matches
+	// exclusion paths relative to the configuration file.
+	final, err := writeVariant(data, filepath.Join(cfgDir, ".golangci.golt-final.yml"), false)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := writeVariant(data, filepath.Join(cfgDir, ".golangci.golt-raw.yml"), true)
+	if err != nil {
+		return nil, err
+	}
+	finalRep, err := oracleReport(c, w, r, gl, final)
+	if err != nil {
+		return nil, fmt.Errorf("oracle: %w", err)
+	}
+	rawRep, err := oracleReport(c, w, r, gl, raw)
+	if err != nil {
+		return nil, fmt.Errorf("raw oracle: %w", err)
+	}
+	goltCfg := filepath.Join(cfgDir, ".golt-bench.yaml")
+	cmd := exec.Command(golt.bin, "migrate", "golangci-lint", "-config", own, "-o", goltCfg)
+	report, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("golt migrate: %v: %s", err, report)
+	}
+	cache, err := tempCache(w.toolcache("golt", r) + "-owndiff")
+	if err != nil {
+		return nil, err
+	}
+	res, err := lint(c, w, golt, r, runOpts{golt: goltCfg, cache: cache, gocache: w.gocache("warm", r)})
+	os.RemoveAll(cache)
+	if err != nil {
+		return nil, fmt.Errorf("golt: %w", err)
+	}
+	d := &OwnDiff{Repo: r.Name, NotPorted: map[string]int{}}
+	for line := range strings.SplitSeq(strings.TrimSpace(string(report)), "\n") {
+		if line != "" {
+			d.Report = append(d.Report, strings.TrimPrefix(line, "golt: not converted: "))
+		}
+	}
+	ported := map[string]bool{}
+	for _, is := range res.Report.Issues {
+		ported[is.FromLinter] = true
+	}
+	// A linter golt has but that reported nothing is ported too; the
+	// migration report names the ones golt lacks.
+	missing := map[string]bool{}
+	for _, line := range d.Report {
+		if name, ok := strings.CutPrefix(line, "linter "); ok {
+			missing[strings.TrimSuffix(name, ": golt does not have it")] = true
+		}
+	}
+	split := func(ks []issueKey) []issueKey {
+		var out []issueKey
+		for _, k := range ks {
+			if missing[k.Linter] {
+				d.NotPorted[k.Linter]++
+				continue
+			}
+			out = append(out, k)
+		}
+		return out
+	}
+	repo := w.repo(r)
+	goltKeys := keys(res.Report, repo, cfgDir)
+	rawKeys := split(keys(rawRep, repo, cfgDir))
+	d.NotPorted = map[string]int{} // count once, from the final output
+	finalKeys := split(keys(finalRep, repo, cfgDir))
+	d.Analyzers = compare(r.Name, goltKeys, rawKeys)
+	ex, err := newExcluder(g.Linters.Exclusions, repo, cfgDir)
+	if err != nil {
+		return nil, err
+	}
+	var kept []issueKey
+	for _, k := range goltKeys {
+		if !ex.excluded(k) {
+			kept = append(kept, k)
+		}
+	}
+	d.Final = compare(r.Name, kept, finalKeys)
+	return d, nil
+}
+
+// writeVariant writes the configuration with golangci-lint's output
+// thinning off and, for the raw variant, without exclusion rules, presets
+// and paths.
+func writeVariant(data []byte, path string, raw bool) (string, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return "", err
+	}
+	issues, _ := doc["issues"].(map[string]any)
+	if issues == nil {
+		issues = map[string]any{}
+	}
+	issues["max-issues-per-linter"] = 0
+	issues["max-same-issues"] = 0
+	doc["issues"] = issues
+	delete(doc, "output")
+	if raw {
+		if l, ok := doc["linters"].(map[string]any); ok {
+			if ex, ok := l["exclusions"].(map[string]any); ok {
+				for _, k := range []string{"rules", "presets", "paths", "paths-except"} {
+					delete(ex, k)
+				}
+			}
+		}
+	}
+	b, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", err
+	}
+	return path, os.WriteFile(path, b, 0o644)
+}
+
+type compiledRule struct {
+	path, pathExcept, text, source *regexp.Regexp
+	linters                        []string
+}
+
+type excluder struct {
+	repo, cfgDir string
+	rules        []compiledRule
+	paths        []*regexp.Regexp
+	pathsExcept  []*regexp.Regexp
+	lines        map[string][]string
+}
+
+func newExcluder(ex migrate.Exclusions, repo, cfgDir string) (*excluder, error) {
+	e := &excluder{repo: repo, cfgDir: cfgDir, lines: map[string][]string{}}
+	compile := func(s string) (*regexp.Regexp, error) {
+		if s == "" {
+			return nil, nil
+		}
+		return regexp.Compile(s)
+	}
+	rules := slices.Clone(ex.Rules)
+	for _, p := range ex.Presets {
+		rules = append(rules, presets[p]...)
+	}
+	for _, r := range rules {
+		var cr compiledRule
+		var err error
+		if cr.path, err = compile(r.Path); err != nil {
+			return nil, err
+		}
+		if cr.pathExcept, err = compile(r.PathExcept); err != nil {
+			return nil, err
+		}
+		if cr.text, err = compile(r.Text); err != nil {
+			return nil, err
+		}
+		if cr.source, err = compile(r.Source); err != nil {
+			return nil, err
+		}
+		cr.linters = r.Linters
+		e.rules = append(e.rules, cr)
+	}
+	for _, p := range ex.Paths {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return nil, err
+		}
+		e.paths = append(e.paths, re)
+	}
+	for _, p := range ex.PathsExcept {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return nil, err
+		}
+		e.pathsExcept = append(e.pathsExcept, re)
+	}
+	return e, nil
+}
+
+// excluded applies golangci-lint's exclusion paths and rules to an issue.
+func (e *excluder) excluded(k issueKey) bool {
+	abs := filepath.Join(e.repo, k.File)
+	rel, err := filepath.Rel(e.cfgDir, abs)
+	if err != nil {
+		rel = k.File
+	}
+	rel = filepath.ToSlash(rel)
+	for _, p := range e.paths {
+		if p.MatchString(rel) {
+			return true
+		}
+	}
+	if len(e.pathsExcept) > 0 && !slices.ContainsFunc(e.pathsExcept, func(p *regexp.Regexp) bool { return p.MatchString(rel) }) {
+		return true
+	}
+	for _, r := range e.rules {
+		if r.path == nil && r.pathExcept == nil && r.text == nil && r.source == nil && len(r.linters) == 0 {
+			continue
+		}
+		if r.text != nil && !r.text.MatchString(k.Text) {
+			continue
+		}
+		if r.path != nil && !r.path.MatchString(rel) {
+			continue
+		}
+		if r.pathExcept != nil && r.pathExcept.MatchString(rel) {
+			continue
+		}
+		if len(r.linters) > 0 && !slices.Contains(r.linters, k.Linter) {
+			continue
+		}
+		if r.source != nil && !r.source.MatchString(e.line(abs, k.Line)) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func (e *excluder) line(path string, n int) string {
+	lines, ok := e.lines[path]
+	if !ok {
+		if f, err := os.Open(path); err == nil {
+			sc := bufio.NewScanner(f)
+			sc.Buffer(make([]byte, 1<<20), 1<<26)
+			for sc.Scan() {
+				lines = append(lines, sc.Text())
+			}
+			f.Close()
+		}
+		e.lines[path] = lines
+	}
+	if n < 1 || n > len(lines) {
+		return ""
+	}
+	return lines[n-1]
+}
