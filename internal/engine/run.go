@@ -105,6 +105,15 @@ func Run(o Options) (*Result, error) {
 	needFacts := len(factAnalyzers) > 0
 	var bundle *stdfacts.Bundle
 	if needFacts && os.Getenv("GOLT_STDFACTS") != "off" {
+		// The bundle holds the facts of every analyzer golt has, so gob
+		// must know all their types, not only those of this run.
+		var every []*analysis.Analyzer
+		for _, l := range linters.All() {
+			for _, c := range l.Checks {
+				every = append(every, c.Analyzer)
+			}
+		}
+		driver.RegisterFacts(every)
 		key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags)
 		if bundle, err = stdfacts.Load(key, factAnalyzers); err != nil {
 			return nil, err
