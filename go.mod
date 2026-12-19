@@ -165,3 +165,5 @@ require (
 	golang.org/x/tools/go/packages/packagestest v0.1.1-deprecated // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+replace github.com/ccojocar/zxcvbn-go => ./internal/third_party/zxcvbn-go
