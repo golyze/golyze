@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // An oracle report is golangci-lint's output for one repository and
@@ -29,8 +30,11 @@ func oracleReport(c *Corpus, w Workdir, r Repo, gl linter, config string) (*Repo
 		return &rep, nil
 	}
 	logf("oracle %s: running golangci-lint", r.Name)
-	cache := w.toolcache("golangci-lint", r) + "-oracle"
-	os.RemoveAll(cache)
+	// Several differential runs may compute oracles at once.
+	cache, err := tempCache(w.toolcache("golangci-lint", r) + "-oracle")
+	if err != nil {
+		return nil, err
+	}
 	defer os.RemoveAll(cache)
 	res, err := lint(c, w, gl, r, runOpts{config: config, cache: cache, gocache: w.gocache("warm", r)})
 	if err != nil {
@@ -167,8 +171,10 @@ func diffRepos(c *Corpus, w Workdir, repos []Repo, golt, gl linter, config, golt
 		if err != nil {
 			return fmt.Errorf("%s: oracle: %w", r.Name, err)
 		}
-		cache := w.toolcache("golt", r) + "-diff"
-		os.RemoveAll(cache)
+		cache, err := tempCache(w.toolcache("golt", r) + "-diff")
+		if err != nil {
+			return err
+		}
 		res, err := lint(c, w, golt, r, runOpts{golt: goltConfig, cache: cache, gocache: w.gocache("warm", r)})
 		os.RemoveAll(cache)
 		if err != nil {
@@ -221,4 +227,36 @@ func agreement(m, g, o int) string {
 		return "n/a"
 	}
 	return fmt.Sprintf("%.1f%%", 100*float64(m)/float64(m+g+o))
+}
+
+// linterConfigs writes a golangci-lint configuration that enables only the
+// given linters with their default settings, and the golt configuration
+// that enables the same linters' default checks.
+func linterConfigs(w Workdir, names []string) (string, string, error) {
+	slices.Sort(names)
+	dir := filepath.Join(w.results(), "linter-configs", strings.Join(names, "+"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", "", err
+	}
+	var gl, golt strings.Builder
+	gl.WriteString("version: \"2\"\nrun:\n  tests: true\nlinters:\n  default: none\n  enable:\n")
+	golt.WriteString("extends:\n")
+	for _, n := range names {
+		fmt.Fprintf(&gl, "    - %s\n", n)
+		fmt.Fprintf(&golt, "  - golt:%s\n", n)
+	}
+	gl.WriteString("issues:\n  max-issues-per-linter: 0\n  max-same-issues: 0\n")
+	config, goltConfig := filepath.Join(dir, "golangci.yml"), filepath.Join(dir, "golt.yaml")
+	if err := os.WriteFile(config, []byte(gl.String()), 0o644); err != nil {
+		return "", "", err
+	}
+	return config, goltConfig, os.WriteFile(goltConfig, []byte(golt.String()), 0o644)
+}
+
+// tempCache makes a fresh cache directory next to prefix.
+func tempCache(prefix string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(prefix), 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(filepath.Dir(prefix), filepath.Base(prefix)+"-")
 }

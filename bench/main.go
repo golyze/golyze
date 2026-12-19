@@ -54,6 +54,7 @@ func run(args []string) error {
 	parallel := fs.Int("parallel", 4, "admit: repositories checked at once")
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
+	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -159,6 +160,11 @@ func run(args []string) error {
 		golt, err := filepath.Abs(filepath.Join(corpusDir, "golt-default.yaml"))
 		if err != nil {
 			return err
+		}
+		if *linterNames != "" {
+			if config, golt, err = linterConfigs(w, split(*linterNames)); err != nil {
+				return err
+			}
 		}
 		return diffRepos(c, w, repos, ts[0], ts[1], config, golt, os.Stdout)
 	case "cachecheck":

@@ -17,10 +17,8 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/token"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -321,5 +319,3 @@ func convert(typ string, v any) (any, error) {
 // RootType is the node type the pattern's root has, for subscribing.
 func (r *Rule) RootType() ast.Node { return r.pattern.root }
 
-var _ = token.NoPos
-var _ = reflect.TypeOf
