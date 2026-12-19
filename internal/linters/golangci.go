@@ -19,6 +19,8 @@ var golangciMigrations = map[string]func(l *Linter, s map[string]any) (map[strin
 	"loggercheck": migrateLoggercheck,
 	"decorder":    migrateDecorder,
 	"gosec":       migrateGosec,
+	"gocritic":    migrateGocritic,
+	"revive":      migrateRevive,
 }
 
 // selection is golangci-lint's usual enable-all/disable-all/enable/disable
