@@ -4,6 +4,7 @@ package load
 
 import (
 	"bytes"
+	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,8 @@ type Package struct {
 	// package it resolves to.
 	ImportMap map[string]string
 	Imports   []*Package
+	// SrcImports are the import paths as written in the package's files.
+	SrcImports []string
 
 	toolchain string
 	cgo       cgoInfo
@@ -79,6 +82,37 @@ type Graph struct {
 	// GoEnv holds the go command's settings that golt depends on, from
 	// `go env` (see readGoEnv).
 	GoEnv map[string]string
+
+	listed []*listed
+}
+
+// listing is what Reload needs to rebuild a graph without go list.
+type listing struct {
+	Packages []*listed
+	GoEnv    map[string]string
+	Tests    bool
+}
+
+// Listing encodes the go list output behind the graph.
+func (g *Graph) Listing(tests bool) ([]byte, error) {
+	var buf bytes.Buffer
+	err := gob.NewEncoder(&buf).Encode(listing{Packages: g.listed, GoEnv: g.GoEnv, Tests: tests})
+	return buf.Bytes(), err
+}
+
+// Reload rebuilds the graph from a Listing, as Load would from the same go
+// list output; cgo output comes from o.CgoDir or is produced again.
+func Reload(b []byte, o Options) (*Graph, error) {
+	var l listing
+	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&l); err != nil {
+		return nil, err
+	}
+	if l.Tests != o.Tests {
+		return nil, fmt.Errorf("listing made with tests=%v", l.Tests)
+	}
+	g := build(l.Packages, l.Tests)
+	g.GoEnv = l.GoEnv
+	return g, compileCgo(g, o)
 }
 
 type listed struct {
@@ -188,7 +222,11 @@ func parse(r io.Reader, tests bool) (*Graph, error) {
 		}
 		all = append(all, &l)
 	}
-	g := &Graph{ByID: make(map[string]*Package, len(all))}
+	return build(all, tests), nil
+}
+
+func build(all []*listed, tests bool) *Graph {
+	g := &Graph{ByID: make(map[string]*Package, len(all)), listed: all}
 	for _, l := range all {
 		p := &Package{
 			ID:        l.ImportPath,
@@ -228,9 +266,19 @@ func parse(r io.Reader, tests bool) (*Graph, error) {
 		for _, imp := range l.Imports {
 			p.ImportMap[imp] = imp
 		}
-		for src, id := range l.ImportMap {
-			p.ImportMap[src] = id
+		src := map[string]string{}
+		for s, id := range l.ImportMap {
+			p.ImportMap[s] = id
+			src[id] = s
 		}
+		for _, imp := range l.Imports {
+			if s, ok := src[imp]; ok {
+				imp = s
+			}
+			p.SrcImports = append(p.SrcImports, imp)
+		}
+		slices.Sort(p.SrcImports)
+		p.SrcImports = slices.Compact(p.SrcImports)
 		g.ByID[p.ID] = p
 	}
 	toolchain := toolchainVersion(all)
@@ -255,7 +303,7 @@ func parse(r io.Reader, tests bool) (*Graph, error) {
 		g.Packages = append(g.Packages, p)
 	}
 	g.Roots = roots(g, tests)
-	return g, nil
+	return g
 }
 
 // roots picks the packages to report on. With tests, a package's test

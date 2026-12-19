@@ -35,6 +35,8 @@ import (
 // directory the previous run depended on, and its result.
 type manifest struct {
 	Written int64
+	// Listing is the cache key of the go list output the run used.
+	Listing cache.Key
 	Files   []fileStamp
 	Dirs    []dirStamp
 	Issues  []report.Issue
@@ -88,11 +90,35 @@ func Run(o Options) (*Result, error) {
 	if store != nil {
 		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
 	}
-	g, err := load.Load(lopts)
-	if err != nil {
-		return nil, err
+	var g *load.Graph
+	var listing cache.Key
+	if prev != nil && prev.Listing != (cache.Key{}) {
+		// A content-only edit leaves go list's answer as it was, and go
+		// list is most of an edit run's time on large modules.
+		edited, ok := prev.editedFiles()
+		b, stored := store.Get("listing", prev.Listing)
+		switch {
+		case !ok:
+			logf("listing: more than Go file contents changed")
+		case !stored:
+			logf("listing: not in the cache")
+		default:
+			if rg, err := load.Reload(b, lopts); err != nil {
+				logf("listing: %v", err)
+			} else if sameListing(rg, edited) {
+				g, listing = rg, prev.Listing
+				logf("reused the package listing (%d edited files)", len(edited))
+			} else {
+				logf("listing: an edit changes imports, names or constraints")
+			}
+		}
 	}
-	logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
+	if g == nil {
+		if g, err = load.Load(lopts); err != nil {
+			return nil, err
+		}
+		logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
+	}
 
 	ft := &files{prev: map[string]fileStamp{}, seen: map[string]fileStamp{}}
 	if prev != nil {
@@ -313,7 +339,16 @@ func Run(o Options) (*Result, error) {
 			m.Errors = append(m.Errors, e.Error())
 		}
 		m.record(g, ft, o)
+		m.Listing = listing
 		writes.Go(func() {
+			if m.Listing == (cache.Key{}) {
+				if b, err := g.Listing(lopts.Tests); err == nil {
+					k := cache.NewHasher("listing").Bytes(b).Sum()
+					if store.Put("listing", k, b) == nil {
+						m.Listing = k
+					}
+				}
+			}
 			var buf bytes.Buffer
 			if gob.NewEncoder(&buf).Encode(m) == nil {
 				_ = store.Put("run", runKey, buf.Bytes())
