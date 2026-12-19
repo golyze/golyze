@@ -139,8 +139,12 @@ func Convert(g *Golangci) (*Result, error) {
 		out["builds"] = map[string]any{"default": map[string]any{"tags": g.Run.BuildTags}}
 	}
 	ex := g.Linters.Exclusions
-	if ex.Generated != "" && ex.Generated != "lax" {
-		note("linters.exclusions.generated: %s; golt detects generated files as golangci-lint's lax mode does", ex.Generated)
+	switch ex.Generated {
+	case "", "strict":
+	case "lax":
+		note("linters.exclusions.generated: lax; golt excludes only files with the `// Code generated ... DO NOT EDIT.` header (strict); list other generated files in `ignores`")
+	default:
+		note("linters.exclusions.generated: %s; golt always excludes files with the `// Code generated ... DO NOT EDIT.` header", ex.Generated)
 	}
 	for _, p := range ex.Presets {
 		note("linters.exclusions.presets: %s belongs in the baseline", p)

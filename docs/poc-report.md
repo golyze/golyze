@@ -177,6 +177,98 @@ golt cache, warm Go build cache), median of 5:
 Adopted: the in-process build. Open: how a released golt, which has no
 source tree to import, rebuilds itself.
 
+## Linters
+
+golt carries every linter golangci-lint has at the pinned revision except
+its formatters (gci, gofmt, gofumpt, goimports, golines, swaggo): 114
+linters with 688 checks, 494 of them on by default. Each runs in-process
+as the upstream analyzer, at the module version golangci-lint pins, behind
+a golt wrapper that maps golangci-lint's settings to rule options. The 17
+linters that depend on golangci-lint's own mechanisms (contextcheck,
+depguard, dupl, errcheck, gocognit, goconst, gocritic, gocyclo,
+gomoddirectives, gomodguard, gosec, importas, nolintlint, promlinter,
+revive, unconvert, unused) are among them; their reporter and context
+roles are reproduced in the wrappers, and nolintlint's unused-directive
+check in the report processor.
+
+### Differential test, default settings
+
+`go run ./bench diff -group speed -linters <all 113>` runs golangci-lint
+with every linter enabled at its defaults, output thinning off, against
+golt with the same linters, and compares file, line, linter and message.
+
+| Matched | Only golt | Only golangci-lint | Same-line collisions |
+|---|---|---|---|
+| 597,596 | 29 | 1 | 4,148 |
+
+Every linter agrees at 100% except gomoddirectives on sentry-go (5
+matched, 29 only golt, 1 only golangci-lint). Each difference is
+classified:
+
+| Difference | Kind | Reason |
+|---|---|---|
+| gomoddirectives on a go.work workspace | intended | golangci-lint checks one go.mod per run, the module of whichever package's pass reaches it first; golt checks every workspace module, deterministically. |
+| same-line collisions | intended, post-processing | golangci-lint keeps one issue per line (uniq_by_line); which one survives depends on map and goroutine order, so the harness counts a line where both tools report but keep different issues as a collision, not a mismatch. |
+
+Linters with no issue on the speed group (gochecksumtype, grouper,
+arangolint, clickhouselint, ginkgolinter, loggercheck, sloglint,
+zerologlint, maintidx, bidichk, goheader, decorder, gomodguard, importas)
+are only checked for wiring; their non-default options are covered by unit
+tests, not by the differential.
+
+Intended differences in options the default run does not reach, from the
+wrappers:
+
+- testifylint: golt runs every checker and filters afterwards, so
+  disabling a higher-priority checker also drops the lower-priority report
+  on the same call, where upstream would report it.
+- loggercheck: a function matched by a built-in library and by a custom
+  rule is reported twice.
+- paralleltest, gocritic, revive: the Go version comes from the `go` line
+  of go.mod; golangci-lint prefers a `toolchain` line.
+- gosec `severity` and `confidence` apply per check, not linter-wide.
+
+### Processors
+
+| golangci-lint processor | golt |
+|---|---|
+| nolint (`//nolint`, unused-directive detection) | report processor; unused directives are resolved per package pass, not across the run |
+| generated (lax) | the same detection as golangci-lint's lax mode; strict and disable modes are reported by migration |
+| uniq_by_line | report processor, keeping the issue golangci-lint's order would keep |
+| exclusion rules, presets, paths | not in golt.yaml by design (they belong in the baseline); `bench diff -own` applies them the way golangci-lint does to compare the final output |
+
+### Repositories' own configurations
+
+`golt migrate golangci-lint` converts a v2 configuration: `linters.default`
+and enable/disable into explicit rule IDs, each linter's settings into
+options (linters that select sub-checks, such as govet, staticcheck,
+gocritic, revive, testifylint, gosec, modernize and mnd, translate their
+own vocabulary), `run.build-tags` into `builds` and `run.tests: false`
+into an ignore. Exclusions, presets, formatters and v1 configurations are
+listed as not converted.
+
+`go run ./bench diff -own` runs golangci-lint twice on each repository's
+own configuration, with and without its exclusion rules, presets and
+paths, and golt with the migrated configuration. The analyzer stage
+compares golt with the run without exclusions; the final stage compares
+golangci-lint's real output with golt's after the bench applies the same
+exclusions.
+
+Tuning set (the diag repositories that are also in speed):
+
+| Stage | Matched | Only golt | Only golangci-lint |
+|---|---|---|---|
+| analyzers | 5,859 | 0 | 0 |
+| final | 127 | 0 | 1 |
+
+The one final difference (lo) is intended: golangci-lint applies exclusion
+rules before nolint, so a `//nolint:revive` whose issue an exclusion rule
+removed is reported as unused; in golt the exclusion is a baseline entry
+applied after inline suppressions, so the directive still suppresses an
+issue.
+
+HOLDOUT_PLACEHOLDER
+
 ## Type-check differential
 
 `go run ./bench typediff -group speed` runs `golt internal-typediff` in each
