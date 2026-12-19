@@ -17,6 +17,7 @@ import (
 	"github.com/wadackel/golt/internal/config"
 	"github.com/wadackel/golt/internal/engine"
 	"github.com/wadackel/golt/internal/linters"
+	"github.com/wadackel/golt/internal/migrate"
 	"github.com/wadackel/golt/internal/pattern"
 	"github.com/wadackel/golt/internal/report"
 	"github.com/wadackel/golt/internal/stdfacts"
@@ -42,6 +43,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return rules(stdout)
 	case "rule":
 		return rule(args[1:], stdout, stderr)
+	case "migrate":
+		return migrateCmd(args[1:], stdout, stderr)
 	case "internal-stdfacts":
 		return genStdFacts(args[1:], stderr)
 	case "internal-typediff":
@@ -203,6 +206,47 @@ func typeDiff(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(res.TypeErrors)+len(res.APIDiffs) > 0 {
 		return 1
+	}
+	return 0
+}
+
+// migrateCmd is `golt migrate golangci-lint [-config .golangci.yml]
+// [-o golt.yaml]`: it writes golt.yaml (stdout with -o -) and prints what
+// it did not convert.
+func migrateCmd(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "golangci-lint" {
+		fmt.Fprintln(stderr, "usage: golt migrate golangci-lint [-config .golangci.yml] [-o golt.yaml]")
+		return 2
+	}
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	in := fs.String("config", ".golangci.yml", "golangci-lint configuration to read")
+	out := fs.String("o", "golt.yaml", "file to write; - for stdout")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	data, err := os.ReadFile(*in)
+	if err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 2
+	}
+	g, err := migrate.Parse(data)
+	if err == nil {
+		var res *migrate.Result
+		if res, err = migrate.Convert(g); err == nil {
+			if *out == "-" {
+				_, err = stdout.Write(res.YAML)
+			} else {
+				err = os.WriteFile(*out, res.YAML, 0o644)
+			}
+			for _, line := range res.Report {
+				fmt.Fprintln(stderr, "golt: not converted:", line)
+			}
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 2
 	}
 	return 0
 }

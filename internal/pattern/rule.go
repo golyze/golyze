@@ -318,4 +318,3 @@ func convert(typ string, v any) (any, error) {
 
 // RootType is the node type the pattern's root has, for subscribing.
 func (r *Rule) RootType() ast.Node { return r.pattern.root }
-

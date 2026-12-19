@@ -101,6 +101,36 @@ func govetLinter() *Linter {
 	for _, a := range all {
 		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a]})
 	}
+	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
+		on := map[string]bool{}
+		all, _ := settings["enable-all"].(bool)
+		none, _ := settings["disable-all"].(bool)
+		for _, c := range l.Checks {
+			on[c.Name] = all || (!none && c.Default)
+		}
+		for key, val := range map[string]bool{"enable": true, "disable": false} {
+			names, err := stringList(orEmpty(settings[key]))
+			if err != nil {
+				return nil, fmt.Errorf("govet: %s: %v", key, err)
+			}
+			for _, n := range names {
+				if findCheck(l, n) == nil {
+					return nil, fmt.Errorf("govet: unknown analyzer %q", n)
+				}
+				on[n] = val
+			}
+		}
+		per, _ := settings["settings"].(map[string]any)
+		out := map[string]map[string]any{}
+		for n, ok := range on {
+			if !ok {
+				continue
+			}
+			opts, _ := per[n].(map[string]any)
+			out[n] = opts
+		}
+		return out, nil
+	}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {
 			c := findCheck(l, name)
@@ -162,6 +192,28 @@ func staticcheckLinter() *Linter {
 			}
 			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Doc: doc})
 		}
+	}
+	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
+		checks, err := stringList(orEmpty(settings["checks"]))
+		if err != nil {
+			return nil, fmt.Errorf("staticcheck: checks: %v", err)
+		}
+		out := map[string]map[string]any{}
+		for _, c := range l.Checks {
+			on := c.Default
+			if len(checks) > 0 {
+				on = staticcheckEnabled(checks, c.Name)
+			}
+			if on {
+				out[c.Name] = map[string]any{}
+			}
+		}
+		for key, check := range map[string]string{"initialisms": "ST1003", "dot-import-whitelist": "ST1001", "http-status-code-whitelist": "ST1013"} {
+			if v, ok := settings[key]; ok && out[check] != nil {
+				out[check][key] = v
+			}
+		}
+		return out, nil
 	}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {
@@ -404,4 +456,29 @@ func position(pass *analysis.Pass, filename string, offset int) token.Pos {
 		}
 	}
 	return token.NoPos
+}
+
+func orEmpty(v any) any {
+	if v == nil {
+		return []string(nil)
+	}
+	return v
+}
+
+// staticcheckEnabled applies a staticcheck check list in order: "all",
+// "*", exact names and prefix globs like "ST1*", each negated by "-".
+func staticcheckEnabled(list []string, name string) bool {
+	on := false
+	for _, pat := range list {
+		neg := strings.HasPrefix(pat, "-")
+		pat = strings.TrimPrefix(pat, "-")
+		match := pat == "all" || pat == "*" || pat == name
+		if p, ok := strings.CutSuffix(pat, "*"); ok && strings.HasPrefix(name, p) {
+			match = true
+		}
+		if match {
+			on = !neg
+		}
+	}
+	return on
 }

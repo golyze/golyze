@@ -38,6 +38,10 @@ type Linter struct {
 	// Configure applies rule options before a run; nil means the linter
 	// takes no options.
 	Configure func(opts map[string]map[string]any) error
+	// Migrate turns golangci-lint's settings for the linter into the
+	// checks they enable, each with its options. Nil means the default
+	// checks, each given every setting.
+	Migrate func(settings map[string]any) (map[string]map[string]any, error)
 	// Recommended marks the linters in `golt:recommended`, the same set as
 	// golangci-lint's default linters.
 	Recommended bool
@@ -182,4 +186,23 @@ func (c *Check) Text(msg string) string {
 		return msg
 	}
 	return c.Analyzer.Name + ": " + msg
+}
+
+// FromGolangci returns the checks golangci-lint's settings for the linter
+// enable, each with its options.
+func (l *Linter) FromGolangci(settings map[string]any) (map[string]map[string]any, error) {
+	if l.Migrate != nil {
+		return l.Migrate(settings)
+	}
+	out := map[string]map[string]any{}
+	for _, c := range l.Checks {
+		if !c.Default {
+			continue
+		}
+		out[c.Name] = map[string]any{}
+		if len(settings) > 0 {
+			out[c.Name] = settings
+		}
+	}
+	return out, nil
 }
