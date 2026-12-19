@@ -111,6 +111,7 @@ The time targets below apply to running rules equivalent to golangci-lint's five
 
 - Both cold conditions are targets because the Go build cache decides golangci-lint's cold time and hardly touches guff's. On the `speed-short` group, golangci-lint's cold run takes 2.5 to 11s with an empty Go build cache and 0.6 to 2.4s with a warm one; guff is 7 to 27 times faster than golangci-lint in the first condition and only 2 to 8 times in the second. Measured against golangci-lint alone, the CI condition would be met by any tool that avoids compiling dependencies, while the developer-machine condition is where agents actually run, so it is measured against the fastest known tool.
 - How per-repository results combine into a pass or fail (every repository, or a geometric mean) is open.
+- The Go prototype's status against these targets, with causes for those not met, is in [the PoC report](poc-report.md#goals): no-change and one-file edits are met on every repository, CI cold on 15 of 19, the developer-machine cold run on 8 of 19 (geometric mean 1.07x guff).
 
 The time targets are for built-in rules and pattern rules. For rules written in Go, the target is 0.3 seconds or less after a one-file change, in daemon mode.
 
@@ -884,6 +885,7 @@ golt version                   print the version (also --version)               
   - Rust takes on the risk that its own type checker diverges from go/types, and the burden of tracking new language features.
   - Go may have a lower speed ceiling: the developer-machine cold target (no slower than guff) leaves little time after loading and type checking.
   - Decide after the first stage of the prototype, from its loading and type-checking time on the benchmark corpus against the targets.
+  - Measured in the Go prototype (see [the PoC report](poc-report.md#goals)): loading and type checking with no analyzer beat guff's whole run on the large repositories of the `speed` group (prometheus 1.04s against 1.60s, tailscale 1.26s against 2.34s) but not on the smallest (sys 110ms against 97ms, where `go list` and process start-up dominate). What keeps 11 of 19 repositories above guff is the analyzers themselves, which a Rust core would still run in Go or replace with ports. So the measurements give no reason to move the core to Rust; the remaining levers are an own package lister and ports of the costliest analyzers.
 - **Relation to guff:** It is a prior implementation in the same direction, but it is GPL-3.0-only. Decide whether to reuse its code together with golt's license.
 - **Type judgment mismatch:** If the core is written in Rust, the core and the Go worker may disagree on type judgments. Within one rule the result is consistent, but built-in rules and custom rules can appear to decide differently. It can also cause stale caches for Go rules.
 - **Declaration positions and the cache:** Settled in the prototype: the public API hash leaves out positions, and an entry whose issues point outside its own package is not written (see [What the prototype does](#what-the-prototype-does)). Facts that hold positions of another package would still go stale; none of the analyzers measured so far keeps one.

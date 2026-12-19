@@ -5,6 +5,90 @@ measured on the corpus in [bench](../bench/README.md). Machine: Apple M-series
 (darwin/arm64), the same one as
 [the baseline](../bench/baseline/2026-12-19-darwin-arm64.md).
 
+## Status
+
+All four parts of the prototype work: the package graph from `go list`
+with parallel type checking and an analysis driver; every golangci-lint
+linter except the formatters, in-process, with golangci-lint's processors;
+local pattern rules and Go rules; and the per-package cache with early
+cutoff and facts. The differential tests, the type-check differential and
+the Goals measurements below are the judgment results. Two of the fifteen
+advisor consultations allowed were used.
+
+### Goals
+
+golt with golangci-lint's five default linters on the `speed` group, 3
+samples, against [the baseline](../bench/baseline/2026-12-19-darwin-arm64.md)
+(not measured again). Pass count and geometric mean of golt / target; the
+full table is in [the golt results](../bench/baseline/2026-12-20-golt-darwin-arm64.md).
+
+| Run | CI cold (≥10x golangci-lint) | dev-cold (≤ guff) | No change (≤0.1s) | Edit, append (≤0.3s) | Edit, shift (≤0.3s) |
+|---|---|---|---|---|---|
+| `golt-speed-1`, before this round | 7/19, 1.12 | 0/19, 1.68 | 19/19, 0.08 | 16/19, 0.61 | 15/19, 0.72 |
+| `golt-speed-4`, listing reuse | 9/19, 1.12 | 0/19, 1.69 | 19/19, 0.15 | 19/19, 0.33 | 19/19, 0.32 |
+| `golt-speed-5`, declaration-only dependencies | 12/19, 0.87 | 2/19, 1.22 | 19/19, 0.15 | 19/19, 0.32 | 19/19, 0.32 |
+| `golt-speed-7`, standard library types bundled (final) | 15/19, 0.82 | 8/19, 1.07 | 19/19, 0.16 | 19/19, 0.22 | 19/19, 0.22 |
+
+`golt-speed-6`, the same code as the final run without the musttag fix,
+gave CI cold 17/19 (0.80); protobuf-go and ebiten sit at 0.94 to 1.04 of
+their target between the two runs.
+
+- **No change, one-file edits: met** on every repository. No change takes
+  13 to 24ms; it was 8ms before linters were added, and the extra time is
+  process start-up (package initialization of 114 linters).
+- **CI cold: met on 15 of 19.** fyne (3.90) runs the cgo tool, which runs
+  the C preprocessor over go-gl's OpenGL headers when the Go build cache is
+  empty (4.6s); golangci-lint pays the same, guff fakes `import "C"`. text
+  (1.57) spends most of its time on a few packages of large generated
+  tables, each type-checked by one goroutine. protobuf-go and ebiten are
+  within noise of the target.
+- **dev-cold: met on 8 of 19, geomean 1.07.** The rest are 1.02 to 1.58x
+  guff. With every analyzer off (an empty configuration), golt itself is
+  faster than guff on the large repositories (prometheus 1.04s against
+  1.60s, tailscale 1.26s against 2.34s) but not on the smallest (sys 110ms
+  against 97ms): there, `go list` (30 to 45ms; 441ms on containerd) and
+  process start-up are most of the run. On the others the remaining time
+  is the upstream analyzers on the linted packages, chiefly staticcheck's
+  IR builder (buildir) and its pattern matcher, and allocation: a
+  prometheus run allocated 9.4GB, and page faults, `madvise` and garbage
+  collection took about 40% of its CPU profile (before the standard
+  library types were bundled).
+
+### Limits
+
+- **What stands between golt and dev-cold is the analyzers, not the Go
+  language.** The analyzers golt is measured against are Go code that
+  runs the same in any host; a core in Rust would still run them in a Go
+  worker, or would replace them with ports whose output differs from
+  golangci-lint's. The core language was not changed (by the goal's rule),
+  and the measurements give no reason to.
+- **Facts from dependency bodies are not computed** (design.md, "Facts and
+  dependency packages"): printf wrappers, functions that never return and
+  staticcheck's IR facts of other modules are not seen. On the corpus this
+  changed no diagnostic of any linter; in principle it can lose an issue
+  or add one.
+- **`go list` is a fixed cost** that a cold run cannot avoid; an own
+  package lister, which design.md already lists as an option, is the
+  remaining lever for small repositories.
+- **cgo in a cold Go build cache** costs what the C preprocessor costs.
+- **Known golt bugs from the hold-out**, recorded and not fixed, since the
+  hold-out is not used for tuning: generated-file detection lacks
+  golangci-lint's `lax` mode (537 issues), a test file's `*testing.T` is
+  resolved to the wrong variant when the standard `testing` package has a
+  test variant (go-ethereum, 18), and positions under `//line` directives
+  (hcl). `golt migrate` rejects an exclusion rule whose `linters` is a
+  string (opa), and gocritic's ruleguard settings with golangci-lint's
+  `${config-path}` placeholders (kubebuilder, rclone).
+
+### Next steps
+
+- Generated-file detection with golangci-lint's `lax` mode, and the
+  `testing` variant resolution, then the hold-out again.
+- Native ports of gocritic and gosec (time x usage), and of the
+  staticcheck checks that dominate root analysis if output parity can be
+  kept.
+- An own package lister for the dev-cold cases where `go list` dominates.
+
 ## Improvement log
 
 Each entry is one adopted change with numbers from the CPU profiler
