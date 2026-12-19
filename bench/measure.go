@@ -42,6 +42,7 @@ type measureOpts struct {
 	procs     []int
 	samples   int
 	config    string
+	golt      string
 	out       string
 }
 
@@ -109,7 +110,7 @@ func (m repoMeasurer) warmBuildCache() error {
 	for _, t := range m.tools {
 		cache := m.w.toolcache(t.name, m.r) + "-prime"
 		os.RemoveAll(cache)
-		if _, err := lint(m.c, m.w, t, m.r, runOpts{config: m.o.config, cache: cache, gocache: m.w.gocache("warm", m.r)}); err != nil {
+		if _, err := lint(m.c, m.w, t, m.r, runOpts{config: m.o.config, golt: m.o.golt, cache: cache, gocache: m.w.gocache("warm", m.r)}); err != nil {
 			return err
 		}
 		os.RemoveAll(cache)
@@ -134,7 +135,7 @@ func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
 		defer os.WriteFile(target, original, 0o644)
 	}
 	opts := func(t linter, gocache string) runOpts {
-		return runOpts{config: m.o.config, procs: procs, cache: m.w.toolcache(t.name, m.r), gocache: gocache}
+		return runOpts{config: m.o.config, golt: m.o.golt, procs: procs, cache: m.w.toolcache(t.name, m.r), gocache: gocache}
 	}
 	if sc == scenarioWarm || target != "" {
 		for _, t := range m.tools {

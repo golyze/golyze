@@ -31,6 +31,7 @@ commands:
   shapes    check that every required input shape has a repository
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
+  diff      compare golt's diagnostics with golangci-lint's
 `
 
 func run(args []string) error {
@@ -85,7 +86,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(w, []string{"golangci-lint"})
+		ts, err := linters(c, w, []string{"golangci-lint"})
 		if err != nil {
 			return err
 		}
@@ -110,7 +111,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(w, split(*toolNames))
+		ts, err := linters(c, w, split(*toolNames))
 		if err != nil {
 			return err
 		}
@@ -131,11 +132,33 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		golt, err := filepath.Abs(filepath.Join(corpusDir, "golt-default.yaml"))
+		if err != nil {
+			return err
+		}
 		logf("results in %s", out)
-		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, out: out}); err != nil {
+		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, golt: golt, out: out}); err != nil {
 			return err
 		}
 		return report(out, os.Stdout)
+	case "diff":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		ts, err := linters(c, w, []string{"golt", "golangci-lint"})
+		if err != nil {
+			return err
+		}
+		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yml"))
+		if err != nil {
+			return err
+		}
+		golt, err := filepath.Abs(filepath.Join(corpusDir, "golt-default.yaml"))
+		if err != nil {
+			return err
+		}
+		return diffRepos(c, w, repos, ts[0], ts[1], config, golt, os.Stdout)
 	case "report":
 		if *runDir == "" {
 			return fmt.Errorf("report needs -run")

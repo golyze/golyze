@@ -1,0 +1,181 @@
+// Package check parses and type-checks a package graph from source, in
+// parallel and in dependency order.
+package check
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"runtime"
+	"sync"
+
+	"github.com/wadackel/golt/internal/load"
+)
+
+// Mode says how much of a package to check.
+type Mode int
+
+const (
+	// ModeAPI checks declarations only: enough for importers.
+	ModeAPI Mode = iota
+	// ModeFull checks function bodies, records types.Info and keeps
+	// comments, as analyzers need.
+	ModeFull
+)
+
+// Unit is one checked package.
+type Unit struct {
+	Pkg         *load.Package
+	Mode        Mode
+	Files       []*ast.File
+	Types       *types.Package
+	Info        *types.Info
+	ParseErrors []error
+	TypeErrors  []types.Error
+	// DepErrors is set when an imported package failed to parse or check.
+	DepErrors bool
+}
+
+// Options control one check.
+type Options struct {
+	Fset  *token.FileSet
+	Sizes types.Sizes
+	Mode  func(*load.Package) Mode
+	Procs int
+	// ReadFile reads source; nil reads from disk.
+	ReadFile func(string) ([]byte, error)
+}
+
+// Check parses and type-checks every package of g that some root
+// depends on.
+func Check(g *load.Graph, o Options) map[*load.Package]*Unit {
+	procs := o.Procs
+	if procs <= 0 {
+		procs = runtime.GOMAXPROCS(0)
+	}
+	if o.ReadFile == nil {
+		o.ReadFile = os.ReadFile
+	}
+	sem := make(chan struct{}, procs)
+	type state struct {
+		unit *Unit
+		done chan struct{}
+	}
+	states := make(map[*load.Package]*state, len(g.Packages))
+	for _, p := range g.Packages {
+		if p.IsTestMain() {
+			continue
+		}
+		states[p] = &state{unit: &Unit{Pkg: p, Mode: o.Mode(p)}, done: make(chan struct{})}
+	}
+	var wg sync.WaitGroup
+	for p, st := range states {
+		wg.Go(func() {
+			defer close(st.done)
+			u := st.unit
+			sem <- struct{}{}
+			parseUnit(o, u)
+			<-sem
+			for _, dep := range p.Imports {
+				ds := states[dep]
+				if ds == nil {
+					continue
+				}
+				<-ds.done
+				if ds.unit.Types == nil || len(ds.unit.ParseErrors) > 0 || ds.unit.DepErrors {
+					u.DepErrors = true
+				}
+			}
+			sem <- struct{}{}
+			typecheck(o, u, func(id string) *types.Package {
+				if ds := states[g.ByID[id]]; ds != nil {
+					return ds.unit.Types
+				}
+				return nil
+			})
+			<-sem
+		})
+	}
+	wg.Wait()
+	out := make(map[*load.Package]*Unit, len(states))
+	for p, st := range states {
+		out[p] = st.unit
+	}
+	return out
+}
+
+func parseUnit(o Options, u *Unit) {
+	mode := parser.SkipObjectResolution
+	if u.Mode == ModeFull {
+		// ineffassign still reads ast.Ident.Obj, so analyzed packages keep
+		// object resolution.
+		mode = parser.ParseComments
+	}
+	u.Files = make([]*ast.File, 0, len(u.Pkg.GoFiles))
+	for _, name := range u.Pkg.GoFiles {
+		src, err := o.ReadFile(name)
+		if err != nil {
+			u.ParseErrors = append(u.ParseErrors, err)
+			continue
+		}
+		f, err := parser.ParseFile(o.Fset, name, src, mode)
+		if err != nil {
+			u.ParseErrors = append(u.ParseErrors, err)
+		}
+		if f != nil {
+			u.Files = append(u.Files, f)
+		}
+	}
+}
+
+func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
+	p := u.Pkg
+	conf := types.Config{
+		GoVersion:        p.GoVersion(),
+		Sizes:            o.Sizes,
+		FakeImportC:      true,
+		IgnoreFuncBodies: u.Mode != ModeFull,
+		Error: func(err error) {
+			if te, ok := err.(types.Error); ok {
+				u.TypeErrors = append(u.TypeErrors, te)
+			}
+		},
+		Importer: importerFunc(func(path string) (*types.Package, error) {
+			if path == "unsafe" {
+				return types.Unsafe, nil
+			}
+			id, ok := p.ImportMap[path]
+			if !ok {
+				id = path
+			}
+			if tp := lookup(id); tp != nil {
+				return tp, nil
+			}
+			return nil, &importError{path: path}
+		}),
+	}
+	if u.Mode == ModeFull {
+		u.Info = &types.Info{
+			Types:        map[ast.Expr]types.TypeAndValue{},
+			Defs:         map[*ast.Ident]types.Object{},
+			Uses:         map[*ast.Ident]types.Object{},
+			Implicits:    map[ast.Node]types.Object{},
+			Selections:   map[*ast.SelectorExpr]*types.Selection{},
+			Scopes:       map[ast.Node]*types.Scope{},
+			Instances:    map[*ast.Ident]types.Instance{},
+			FileVersions: map[*ast.File]string{},
+		}
+	}
+	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, u.Info)
+	u.Types = pkg
+}
+
+type importerFunc func(path string) (*types.Package, error)
+
+func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
+
+type importError struct{ path string }
+
+func (e *importError) Error() string { return "could not import " + e.path }

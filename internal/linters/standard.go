@@ -1,0 +1,407 @@
+package linters
+
+import (
+	"cmp"
+	"fmt"
+	"go/token"
+	"regexp"
+	"strings"
+	"unicode"
+
+	"github.com/gordonklaus/ineffassign/pkg/ineffassign"
+	"github.com/kisielk/errcheck/errcheck"
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/appends"
+	"golang.org/x/tools/go/analysis/passes/asmdecl"
+	"golang.org/x/tools/go/analysis/passes/assign"
+	"golang.org/x/tools/go/analysis/passes/atomic"
+	"golang.org/x/tools/go/analysis/passes/atomicalign"
+	"golang.org/x/tools/go/analysis/passes/bools"
+	"golang.org/x/tools/go/analysis/passes/buildtag"
+	"golang.org/x/tools/go/analysis/passes/cgocall"
+	"golang.org/x/tools/go/analysis/passes/composite"
+	"golang.org/x/tools/go/analysis/passes/copylock"
+	"golang.org/x/tools/go/analysis/passes/deepequalerrors"
+	"golang.org/x/tools/go/analysis/passes/defers"
+	"golang.org/x/tools/go/analysis/passes/directive"
+	"golang.org/x/tools/go/analysis/passes/errorsas"
+	"golang.org/x/tools/go/analysis/passes/fieldalignment"
+	"golang.org/x/tools/go/analysis/passes/findcall"
+	"golang.org/x/tools/go/analysis/passes/framepointer"
+	"golang.org/x/tools/go/analysis/passes/hostport"
+	"golang.org/x/tools/go/analysis/passes/httpmux"
+	"golang.org/x/tools/go/analysis/passes/httpresponse"
+	"golang.org/x/tools/go/analysis/passes/ifaceassert"
+	"golang.org/x/tools/go/analysis/passes/inline"
+	"golang.org/x/tools/go/analysis/passes/loopclosure"
+	"golang.org/x/tools/go/analysis/passes/lostcancel"
+	"golang.org/x/tools/go/analysis/passes/nilfunc"
+	"golang.org/x/tools/go/analysis/passes/nilness"
+	"golang.org/x/tools/go/analysis/passes/printf"
+	"golang.org/x/tools/go/analysis/passes/reflectvaluecompare"
+	"golang.org/x/tools/go/analysis/passes/shadow"
+	"golang.org/x/tools/go/analysis/passes/shift"
+	"golang.org/x/tools/go/analysis/passes/sigchanyzer"
+	"golang.org/x/tools/go/analysis/passes/slog"
+	"golang.org/x/tools/go/analysis/passes/sortslice"
+	"golang.org/x/tools/go/analysis/passes/stdmethods"
+	"golang.org/x/tools/go/analysis/passes/stdversion"
+	"golang.org/x/tools/go/analysis/passes/stringintconv"
+	"golang.org/x/tools/go/analysis/passes/structtag"
+	"golang.org/x/tools/go/analysis/passes/testinggoroutine"
+	"golang.org/x/tools/go/analysis/passes/tests"
+	"golang.org/x/tools/go/analysis/passes/timeformat"
+	"golang.org/x/tools/go/analysis/passes/unmarshal"
+	"golang.org/x/tools/go/analysis/passes/unreachable"
+	"golang.org/x/tools/go/analysis/passes/unsafeptr"
+	"golang.org/x/tools/go/analysis/passes/unusedresult"
+	"golang.org/x/tools/go/analysis/passes/unusedwrite"
+	"golang.org/x/tools/go/analysis/passes/waitgroup"
+	"golang.org/x/tools/go/packages"
+	"honnef.co/go/tools/analysis/lint"
+	scconfig "honnef.co/go/tools/config"
+	"honnef.co/go/tools/quickfix"
+	"honnef.co/go/tools/simple"
+	"honnef.co/go/tools/staticcheck"
+	"honnef.co/go/tools/stylecheck"
+	"honnef.co/go/tools/unused"
+)
+
+func init() {
+	register(govetLinter())
+	register(staticcheckLinter())
+	register(errcheckLinter())
+	register(ineffassignLinter())
+	register(unusedLinter())
+}
+
+// govet's defaults are the analyzers `go vet` runs, which is also what
+// golangci-lint enables by default.
+func govetLinter() *Linter {
+	all := []*analysis.Analyzer{
+		appends.Analyzer, asmdecl.Analyzer, assign.Analyzer, atomic.Analyzer, atomicalign.Analyzer,
+		bools.Analyzer, buildtag.Analyzer, cgocall.Analyzer, composite.Analyzer, copylock.Analyzer,
+		deepequalerrors.Analyzer, defers.Analyzer, directive.Analyzer, errorsas.Analyzer,
+		fieldalignment.Analyzer, findcall.Analyzer, framepointer.Analyzer, hostport.Analyzer,
+		httpmux.Analyzer, httpresponse.Analyzer, ifaceassert.Analyzer, inline.Analyzer,
+		loopclosure.Analyzer, lostcancel.Analyzer, nilfunc.Analyzer, nilness.Analyzer, printf.Analyzer,
+		reflectvaluecompare.Analyzer, shadow.Analyzer, shift.Analyzer, sigchanyzer.Analyzer, slog.Analyzer,
+		sortslice.Analyzer, stdmethods.Analyzer, stdversion.Analyzer, stringintconv.Analyzer,
+		structtag.Analyzer, testinggoroutine.Analyzer, tests.Analyzer, timeformat.Analyzer,
+		unmarshal.Analyzer, unreachable.Analyzer, unsafeptr.Analyzer, unusedresult.Analyzer,
+		unusedwrite.Analyzer, waitgroup.Analyzer,
+	}
+	nonDefault := map[*analysis.Analyzer]bool{
+		atomicalign.Analyzer: true, deepequalerrors.Analyzer: true, fieldalignment.Analyzer: true,
+		findcall.Analyzer: true, httpmux.Analyzer: true, nilness.Analyzer: true,
+		reflectvaluecompare.Analyzer: true, shadow.Analyzer: true, sortslice.Analyzer: true,
+		unusedwrite.Analyzer: true,
+	}
+	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Recommended: true}
+	for _, a := range all {
+		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a]})
+	}
+	l.Configure = func(opts map[string]map[string]any) error {
+		for name, o := range opts {
+			c := findCheck(l, name)
+			for k, v := range o {
+				if c.Analyzer.Flags.Lookup(k) == nil {
+					return fmt.Errorf("govet/%s: unknown option %q", name, k)
+				}
+				if err := c.Analyzer.Flags.Set(k, flagValue(v)); err != nil {
+					return fmt.Errorf("govet/%s: option %q: %v", name, k, err)
+				}
+			}
+		}
+		return nil
+	}
+	return l
+}
+
+func flagValue(v any) string {
+	switch v := v.(type) {
+	case []any:
+		parts := make([]string, len(v))
+		for i, e := range v {
+			parts[i] = fmt.Sprint(e)
+		}
+		return strings.Join(parts, ",")
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+func findCheck(l *Linter, name string) *Check {
+	for _, c := range l.Checks {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+// staticcheckConfig is what staticcheck's config analyzer returns. golt
+// enables checks itself, so only the per-check settings matter here.
+var staticcheckConfig = scconfig.Config{
+	Checks:                  []string{"all"},
+	Initialisms:             scconfig.DefaultConfig.Initialisms,
+	DotImportWhitelist:      scconfig.DefaultConfig.DotImportWhitelist,
+	HTTPStatusCodeWhitelist: scconfig.DefaultConfig.HTTPStatusCodeWhitelist,
+}
+
+func staticcheckLinter() *Linter {
+	scconfig.Analyzer.Run = func(*analysis.Pass) (any, error) { return &staticcheckConfig, nil }
+	// golangci-lint's default check list for staticcheck.
+	off := map[string]bool{"ST1000": true, "ST1003": true, "ST1016": true, "ST1020": true, "ST1021": true, "ST1022": true}
+	l := &Linter{Name: "staticcheck", Aliases: []string{"gosimple", "stylecheck"}, Recommended: true}
+	for _, set := range [][]*lint.Analyzer{staticcheck.Analyzers, stylecheck.Analyzers, simple.Analyzers, quickfix.Analyzers} {
+		for _, a := range set {
+			doc := ""
+			if a.Doc != nil {
+				doc = a.Doc.Title
+			}
+			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Doc: doc})
+		}
+	}
+	l.Configure = func(opts map[string]map[string]any) error {
+		for name, o := range opts {
+			for k, v := range o {
+				list, err := stringList(v)
+				if err != nil {
+					return fmt.Errorf("staticcheck/%s: option %q: %v", name, k, err)
+				}
+				switch {
+				case name == "ST1003" && k == "initialisms":
+					staticcheckConfig.Initialisms = list
+				case name == "ST1001" && k == "dot-import-whitelist":
+					staticcheckConfig.DotImportWhitelist = list
+				case name == "ST1013" && k == "http-status-code-whitelist":
+					staticcheckConfig.HTTPStatusCodeWhitelist = list
+				default:
+					return fmt.Errorf("staticcheck/%s: unknown option %q", name, k)
+				}
+			}
+		}
+		return nil
+	}
+	return l
+}
+
+func stringList(v any) ([]string, error) {
+	switch v := v.(type) {
+	case []string:
+		return v, nil
+	case []any:
+		out := make([]string, len(v))
+		for i, e := range v {
+			s, ok := e.(string)
+			if !ok {
+				return nil, fmt.Errorf("want a list of strings")
+			}
+			out[i] = s
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("want a list of strings")
+}
+
+func boolOpt(v any) (bool, error) {
+	b, ok := v.(bool)
+	if !ok {
+		return false, fmt.Errorf("want a boolean")
+	}
+	return b, nil
+}
+
+// errcheck has no analyzer upstream; this one wraps its checker.
+var errcheckAnalyzer = &analysis.Analyzer{
+	Name: "errcheck",
+	Doc:  "checks for unchecked errors",
+}
+
+type errcheckSettings struct {
+	checkBlank, checkTypeAssertions, disableDefaultExclusions, verbose bool
+	excludeFunctions                                                   []string
+}
+
+var errcheckOpts errcheckSettings
+
+func errcheckLinter() *Linter {
+	errcheckAnalyzer.Run = func(pass *analysis.Pass) (any, error) {
+		o := errcheckOpts
+		checker := errcheck.Checker{Exclusions: errcheck.Exclusions{
+			BlankAssignments:       !o.checkBlank,
+			TypeAssertions:         !o.checkTypeAssertions,
+			SymbolRegexpsByPackage: map[string]*regexp.Regexp{},
+		}}
+		if !o.disableDefaultExclusions {
+			checker.Exclusions.Symbols = append(checker.Exclusions.Symbols, errcheck.DefaultExcludedSymbols...)
+		}
+		checker.Exclusions.Symbols = append(checker.Exclusions.Symbols, o.excludeFunctions...)
+		res := checker.CheckPackage(&packages.Package{Fset: pass.Fset, Syntax: pass.Files, Types: pass.Pkg, TypesInfo: pass.TypesInfo}).Unique()
+		for _, e := range res.UncheckedErrors {
+			msg := "Error return value is not checked"
+			if e.FuncName != "" {
+				code := cmp.Or(e.SelectorName, e.FuncName)
+				if o.verbose {
+					code = e.FuncName
+				}
+				msg = fmt.Sprintf("Error return value of `%s` is not checked", code)
+			}
+			pass.Report(analysis.Diagnostic{Pos: position(pass, e.Pos.Filename, e.Pos.Offset), Message: msg})
+		}
+		return nil, nil
+	}
+	l := &Linter{Name: "errcheck", Recommended: true}
+	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked."}}
+	l.Message = func(_ *Check, msg string) string { return msg }
+	l.Configure = func(opts map[string]map[string]any) error {
+		for name, o := range opts {
+			for k, v := range o {
+				var err error
+				switch k {
+				case "check-blank":
+					errcheckOpts.checkBlank, err = boolOpt(v)
+				case "check-type-assertions":
+					errcheckOpts.checkTypeAssertions, err = boolOpt(v)
+				case "disable-default-exclusions":
+					errcheckOpts.disableDefaultExclusions, err = boolOpt(v)
+				case "verbose":
+					errcheckOpts.verbose, err = boolOpt(v)
+				case "exclude-functions":
+					errcheckOpts.excludeFunctions, err = stringList(v)
+				default:
+					err = fmt.Errorf("unknown option")
+				}
+				if err != nil {
+					return fmt.Errorf("errcheck/%s: option %q: %v", name, k, err)
+				}
+			}
+		}
+		return nil
+	}
+	return l
+}
+
+func ineffassignLinter() *Linter {
+	l := &Linter{Name: "ineffassign", Recommended: true}
+	l.Checks = []*Check{{Name: "ineffectual-assignment", Analyzer: ineffassign.Analyzer, Default: true}}
+	return l
+}
+
+// unused reports per package with ExportedIsUsed, as golangci-lint runs
+// it. The upstream analyzer reads unused.DefaultOptions, so options are
+// set there; SerializedGraph.Merge is avoided because it writes a debug
+// line per node to stderr.
+var unusedOpts = &unused.DefaultOptions
+
+var unusedAnalyzer = &analysis.Analyzer{
+	Name:     "unused",
+	Doc:      "checks for unused constants, variables, functions and types",
+	Requires: []*analysis.Analyzer{unused.Analyzer.Analyzer},
+	Run: func(pass *analysis.Pass) (any, error) {
+		res := pass.ResultOf[unused.Analyzer.Analyzer].(unused.Result)
+		used := map[string]bool{}
+		for _, obj := range res.Used {
+			used[fmt.Sprintf("%s %d %s", obj.Position.Filename, obj.Position.Line, obj.Name)] = true
+		}
+		for _, obj := range res.Unused {
+			if obj.Kind == "type param" || used[fmt.Sprintf("%s %d %s", obj.Position.Filename, obj.Position.Line, obj.Name)] {
+				continue
+			}
+			pass.Report(analysis.Diagnostic{
+				Pos:     position(pass, obj.Position.Filename, obj.Position.Offset),
+				Message: fmt.Sprintf("%s %s is unused", obj.Kind, obj.Name),
+			})
+		}
+		return nil, nil
+	},
+}
+
+func unusedLinter() *Linter {
+	l := &Linter{Name: "unused", Recommended: true}
+	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, Default: true}}
+	l.Configure = func(opts map[string]map[string]any) error {
+		for name, o := range opts {
+			for k, v := range o {
+				b, err := boolOpt(v)
+				if err == nil {
+					switch k {
+					case "field-writes-are-uses":
+						unusedOpts.FieldWritesAreUses = b
+					case "post-statements-are-reads":
+						unusedOpts.PostStatementsAreReads = b
+					case "exported-fields-are-used":
+						unusedOpts.ExportedFieldsAreUsed = b
+					case "parameters-are-used":
+						unusedOpts.ParametersAreUsed = b
+					case "local-variables-are-used":
+						unusedOpts.LocalVariablesAreUsed = b
+					case "generated-is-used":
+						unusedOpts.GeneratedIsUsed = b
+					default:
+						err = fmt.Errorf("unknown option")
+					}
+				}
+				if err != nil {
+					return fmt.Errorf("unused/%s: option %q: %v", name, k, err)
+				}
+			}
+		}
+		return nil
+	}
+	return l
+}
+
+// StaticcheckChecks expands a golangci-lint style staticcheck check list
+// ("all", "-ST1000", "SA*") into check names.
+func StaticcheckChecks(list []string) map[string]bool {
+	l := Get("staticcheck")
+	names := make([]string, len(l.Checks))
+	for i, c := range l.Checks {
+		names[i] = c.Name
+	}
+	allowed := map[string]bool{}
+	for _, check := range list {
+		b := true
+		if len(check) > 1 && check[0] == '-' {
+			b, check = false, check[1:]
+		}
+		switch {
+		case check == "*" || check == "all":
+			for _, c := range names {
+				allowed[c] = b
+			}
+		case strings.HasSuffix(check, "*"):
+			prefix := strings.TrimSuffix(check, "*")
+			isCat := strings.IndexFunc(prefix, unicode.IsNumber) == -1
+			for _, a := range names {
+				idx := strings.IndexFunc(a, unicode.IsNumber)
+				if (isCat && idx >= 0 && a[:idx] == prefix) || (!isCat && strings.HasPrefix(a, prefix)) {
+					allowed[a] = b
+				}
+			}
+		default:
+			allowed[check] = b
+		}
+	}
+	return allowed
+}
+
+// position turns a filename and offset, as wrapped checkers report them,
+// back into a token.Pos of one of the pass's files.
+func position(pass *analysis.Pass, filename string, offset int) token.Pos {
+	for _, f := range pass.Files {
+		tf := pass.Fset.File(f.Pos())
+		if tf != nil && tf.Name() == filename && offset <= tf.Size() {
+			return tf.Pos(offset)
+		}
+	}
+	for _, f := range pass.Files {
+		tf := pass.Fset.File(f.Pos())
+		if tf != nil && pass.Fset.Position(f.Pos()).Filename == filename && offset <= tf.Size() {
+			return tf.Pos(offset)
+		}
+	}
+	return token.NoPos
+}

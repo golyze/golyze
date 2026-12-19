@@ -1,0 +1,224 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+)
+
+// An oracle report is golangci-lint's output for one repository and
+// configuration. It changes only when an input of its key changes, so it is
+// computed once and reused by every differential run.
+func oracleReport(c *Corpus, w Workdir, r Repo, gl linter, config string) (*Report, error) {
+	cfg, err := os.ReadFile(config)
+	if err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%v\x00%v\x00", r.Name, r.Rev, c.Go, c.Tools["golangci-lint"].Rev, c.Env, r.Env)
+	h.Write(cfg)
+	key := hex.EncodeToString(h.Sum(nil))[:16]
+	path := filepath.Join(w.results(), "oracle", r.Name+"-"+key+".json")
+	var rep Report
+	if err := readJSON(path, &rep); err == nil {
+		return &rep, nil
+	}
+	logf("oracle %s: running golangci-lint", r.Name)
+	cache := w.toolcache("golangci-lint", r) + "-oracle"
+	os.RemoveAll(cache)
+	defer os.RemoveAll(cache)
+	res, err := lint(c, w, gl, r, runOpts{config: config, cache: cache, gocache: w.gocache("warm", r)})
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	return res.Report, writeJSON(path, res.Report)
+}
+
+type issueKey struct {
+	File   string
+	Line   int
+	Linter string
+	Text   string
+}
+
+type fileLine struct {
+	file string
+	line int
+}
+
+// RepoDiff compares golt with the oracle on one repository.
+type RepoDiff struct {
+	Repo      string
+	Matched   int
+	OnlyGolt  []issueKey
+	OnlyOracl []issueKey
+	// Collisions are differences on a line where both tools reported
+	// something: golangci-lint keeps one issue per line, and which one
+	// survives depends on its run order, not on the analysis.
+	Collisions int
+	ByLinter   map[string][3]int // matched, only golt, only oracle
+}
+
+// keys normalizes paths to the repository root. golangci-lint prints paths
+// relative to its configuration file, golt prints absolute ones.
+func keys(rep *Report, dir, configDir string) []issueKey {
+	out := make([]issueKey, 0, len(rep.Issues))
+	for _, is := range rep.Issues {
+		f := is.Pos.Filename
+		if !filepath.IsAbs(f) && !fileExists(filepath.Join(dir, f)) {
+			f = filepath.Join(configDir, f)
+		}
+		if filepath.IsAbs(f) {
+			if r, err := filepath.Rel(dir, f); err == nil {
+				f = r
+			}
+		}
+		out = append(out, issueKey{File: filepath.ToSlash(f), Line: is.Pos.Line, Linter: is.FromLinter, Text: is.Text})
+	}
+	return out
+}
+
+func compare(name string, golt, oracle []issueKey) RepoDiff {
+	d := RepoDiff{Repo: name, ByLinter: map[string][3]int{}}
+	count := func(ks []issueKey) map[issueKey]int {
+		m := map[issueKey]int{}
+		for _, k := range ks {
+			m[k]++
+		}
+		return m
+	}
+	g, o := count(golt), count(oracle)
+	lines := func(ks []issueKey) map[fileLine]bool {
+		m := map[fileLine]bool{}
+		for _, k := range ks {
+			m[fileLine{k.File, k.Line}] = true
+		}
+		return m
+	}
+	gl, ol := lines(golt), lines(oracle)
+	add := func(linter string, i int) {
+		v := d.ByLinter[linter]
+		v[i]++
+		d.ByLinter[linter] = v
+	}
+	for k, n := range g {
+		m := min(n, o[k])
+		d.Matched += m
+		for range m {
+			add(k.Linter, 0)
+		}
+		for range n - m {
+			if ol[fileLine{k.File, k.Line}] {
+				d.Collisions++
+				continue
+			}
+			d.OnlyGolt = append(d.OnlyGolt, k)
+			add(k.Linter, 1)
+		}
+	}
+	for k, n := range o {
+		for range n - min(n, g[k]) {
+			if gl[fileLine{k.File, k.Line}] {
+				d.Collisions++
+				continue
+			}
+			d.OnlyOracl = append(d.OnlyOracl, k)
+			add(k.Linter, 2)
+		}
+	}
+	sortKeys(d.OnlyGolt)
+	sortKeys(d.OnlyOracl)
+	return d
+}
+
+func sortKeys(ks []issueKey) {
+	sort.Slice(ks, func(i, j int) bool {
+		a, b := ks[i], ks[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Text < b.Text
+	})
+}
+
+// diffRepos runs golt on each repository and compares it with the oracle.
+func diffRepos(c *Corpus, w Workdir, repos []Repo, golt, gl linter, config, goltConfig string, out io.Writer) error {
+	dir := filepath.Join(w.results(), "diff")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	var all []RepoDiff
+	for _, r := range repos {
+		if err := fetchOne(c, w, r); err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		oracle, err := oracleReport(c, w, r, gl, config)
+		if err != nil {
+			return fmt.Errorf("%s: oracle: %w", r.Name, err)
+		}
+		cache := w.toolcache("golt", r) + "-diff"
+		os.RemoveAll(cache)
+		res, err := lint(c, w, golt, r, runOpts{golt: goltConfig, cache: cache, gocache: w.gocache("warm", r)})
+		os.RemoveAll(cache)
+		if err != nil {
+			return fmt.Errorf("%s: golt: %w", r.Name, err)
+		}
+		d := compare(r.Name, keys(res.Report, w.repo(r), filepath.Dir(config)), keys(oracle, w.repo(r), filepath.Dir(config)))
+		if err := writeJSON(filepath.Join(dir, r.Name+".json"), d); err != nil {
+			return err
+		}
+		all = append(all, d)
+		logf("diff %s: matched %d, only golt %d, only golangci-lint %d, collisions %d (%.2fs)",
+			r.Name, d.Matched, len(d.OnlyGolt), len(d.OnlyOracl), d.Collisions, res.Usage.Wall.Seconds())
+	}
+	writeDiffTable(out, all)
+	return nil
+}
+
+func writeDiffTable(out io.Writer, all []RepoDiff) {
+	fmt.Fprintln(out, "| Repo | Matched | Only golt | Only golangci-lint | Same-line collisions | Agreement |")
+	fmt.Fprintln(out, "|---|---|---|---|---|---|")
+	var tm, tg, to, tc int
+	byLinter := map[string][3]int{}
+	for _, d := range all {
+		tm, tg, to, tc = tm+d.Matched, tg+len(d.OnlyGolt), to+len(d.OnlyOracl), tc+d.Collisions
+		fmt.Fprintf(out, "| %s | %d | %d | %d | %d | %s |\n", d.Repo, d.Matched, len(d.OnlyGolt), len(d.OnlyOracl), d.Collisions, agreement(d.Matched, len(d.OnlyGolt), len(d.OnlyOracl)))
+		for l, v := range d.ByLinter {
+			b := byLinter[l]
+			for i := range v {
+				b[i] += v[i]
+			}
+			byLinter[l] = b
+		}
+	}
+	fmt.Fprintf(out, "| **total** | %d | %d | %d | %d | %s |\n\n", tm, tg, to, tc, agreement(tm, tg, to))
+	fmt.Fprintln(out, "| Linter | Matched | Only golt | Only golangci-lint | Agreement |")
+	fmt.Fprintln(out, "|---|---|---|---|---|")
+	names := make([]string, 0, len(byLinter))
+	for l := range byLinter {
+		names = append(names, l)
+	}
+	slices.Sort(names)
+	for _, l := range names {
+		v := byLinter[l]
+		fmt.Fprintf(out, "| %s | %d | %d | %d | %s |\n", l, v[0], v[1], v[2], agreement(v[0], v[1], v[2]))
+	}
+}
+
+func agreement(m, g, o int) string {
+	if m+g+o == 0 {
+		return "n/a"
+	}
+	return fmt.Sprintf("%.1f%%", 100*float64(m)/float64(m+g+o))
+}
