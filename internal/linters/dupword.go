@@ -15,7 +15,7 @@ func dupwordLinter() *Linter {
 				o["keyword"] = v
 			}
 		}
-		return flagOptions(l, opts)
+		return textFlagOptions(l, opts)
 	}
 	return l
 }

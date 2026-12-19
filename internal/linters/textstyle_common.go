@@ -29,9 +29,9 @@ func endOfLine(f *token.File, line int) token.Pos {
 	return f.LineStart(line+1) - 1
 }
 
-// flagOptions applies each option as a flag of the check's analyzer, which
+// textFlagOptions applies each option as a flag of the check's analyzer, which
 // is how these analyzers take their settings.
-func flagOptions(l *Linter, opts map[string]map[string]any) error {
+func textFlagOptions(l *Linter, opts map[string]map[string]any) error {
 	for name, o := range opts {
 		c := findCheck(l, name)
 		if c == nil {
@@ -49,9 +49,9 @@ func flagOptions(l *Linter, opts map[string]map[string]any) error {
 	return nil
 }
 
-// checkOptions runs setOptions for each check's options with the variables
+// textCheckOptions runs setOptions for each check's options with the variables
 // that check owns; checks absent from vars take no options.
-func checkOptions(l *Linter, opts map[string]map[string]any, vars map[string]map[string]any) error {
+func textCheckOptions(l *Linter, opts map[string]map[string]any, vars map[string]map[string]any) error {
 	for name, o := range opts {
 		if findCheck(l, name) == nil {
 			return fmt.Errorf("%s: unknown check %q", l.Name, name)

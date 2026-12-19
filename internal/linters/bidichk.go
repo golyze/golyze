@@ -32,7 +32,7 @@ func bidichkLinter() *Linter {
 		for i, r := range bidichkRunes {
 			vars[r.option] = &sel[i]
 		}
-		if err := checkOptions(l, opts, map[string]map[string]any{"bidirectional-unicode": vars}); err != nil {
+		if err := textCheckOptions(l, opts, map[string]map[string]any{"bidirectional-unicode": vars}); err != nil {
 			return err
 		}
 		var names []string

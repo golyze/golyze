@@ -13,6 +13,6 @@ func nlreturnLinter() *Linter {
 	}
 	l := &Linter{Name: "nlreturn"}
 	l.Checks = []*Check{{Name: "missing-newline", Analyzer: a, Default: true, Doc: "Require a new line before return and branch statements."}}
-	l.Configure = func(opts map[string]map[string]any) error { return flagOptions(l, opts) }
+	l.Configure = func(opts map[string]map[string]any) error { return textFlagOptions(l, opts) }
 	return l
 }

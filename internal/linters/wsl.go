@@ -32,7 +32,7 @@ func wslV4Linter() *Linter {
 	l := &Linter{Name: "wsl"}
 	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Add or remove empty lines."}}
 	l.Configure = func(opts map[string]map[string]any) error {
-		return checkOptions(l, opts, map[string]map[string]any{"whitespace": {
+		return textCheckOptions(l, opts, map[string]map[string]any{"whitespace": {
 			"strict-append":                   &conf.StrictAppend,
 			"allow-assign-and-call":           &conf.AllowAssignAndCallCuddle,
 			"allow-assign-and-anything":       &conf.AllowAssignAndAnythingCuddle,
@@ -69,7 +69,7 @@ func wslV5Linter() *Linter {
 	l.Configure = func(opts map[string]map[string]any) error {
 		var preset string
 		var enable, disable []string
-		err := checkOptions(l, opts, map[string]map[string]any{"whitespace": {
+		err := textCheckOptions(l, opts, map[string]map[string]any{"whitespace": {
 			"allow-first-in-block":  &conf.AllowFirstInBlock,
 			"allow-whole-block":     &conf.AllowWholeBlock,
 			"branch-max-lines":      &conf.BranchMaxLines,

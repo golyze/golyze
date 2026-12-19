@@ -72,7 +72,7 @@ func decorderLinter() *Linter {
 	l.Configure = func(opts map[string]map[string]any) error {
 		s := &decorderOpts
 		var order []string
-		err := checkOptions(l, opts, map[string]map[string]any{
+		err := textCheckOptions(l, opts, map[string]map[string]any{
 			"dec-num": {
 				"ignore-underscore-vars": &s.ignoreUnderscoreVars, "disable-type-dec-num-check": &s.disableType,
 				"disable-const-dec-num-check": &s.disableConst, "disable-var-dec-num-check": &s.disableVar,

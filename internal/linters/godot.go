@@ -41,7 +41,7 @@ func godotLinter() *Linter {
 	l.Configure = func(opts map[string]map[string]any) error {
 		s := &godotSettings
 		scope := string(s.Scope)
-		err := checkOptions(l, opts, map[string]map[string]any{"comment-period": {
+		err := textCheckOptions(l, opts, map[string]map[string]any{"comment-period": {
 			"scope": &scope, "exclude": &s.Exclude, "capital": &s.Capital, "period": &s.Period,
 		}})
 		s.Scope = godot.Scope(scope)

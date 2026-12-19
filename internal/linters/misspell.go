@@ -121,7 +121,7 @@ func misspellLinter() *Linter {
 				s.extraWords = list
 			}
 		}
-		err := checkOptions(l, rest, map[string]map[string]any{"misspelling": {
+		err := textCheckOptions(l, rest, map[string]map[string]any{"misspelling": {
 			"mode": &s.mode, "locale": &s.locale, "ignore-rules": &s.ignoreRules,
 		}})
 		misspellOnce = sync.Once{}

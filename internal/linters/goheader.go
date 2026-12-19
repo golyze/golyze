@@ -66,7 +66,7 @@ func goheaderLinter() *Linter {
 	l.Checks = []*Check{{Name: "header-mismatch", Analyzer: goheaderAnalyzer, Default: true, Doc: "Report files whose header does not match the configured template."}}
 	l.Configure = func(opts map[string]map[string]any) error {
 		var values map[string]any
-		err := checkOptions(l, opts, map[string]map[string]any{"header-mismatch": {
+		err := textCheckOptions(l, opts, map[string]map[string]any{"header-mismatch": {
 			"template": &goheaderConf.Template, "template-path": &goheaderConf.TemplatePath, "values": &values,
 		}})
 		if err != nil {

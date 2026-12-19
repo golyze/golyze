@@ -44,7 +44,7 @@ func godoxLinter() *Linter {
 	l := &Linter{Name: "godox"}
 	l.Checks = []*Check{{Name: "todo-comment", Analyzer: godoxAnalyzer, Default: true, Doc: "Report TODO, BUG and FIXME style keywords in comments."}}
 	l.Configure = func(opts map[string]map[string]any) error {
-		return checkOptions(l, opts, map[string]map[string]any{"todo-comment": {"keywords": &godoxKeywords}})
+		return textCheckOptions(l, opts, map[string]map[string]any{"todo-comment": {"keywords": &godoxKeywords}})
 	}
 	return l
 }

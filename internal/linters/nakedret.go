@@ -14,7 +14,7 @@ func nakedretLinter() *Linter {
 	l.Checks = []*Check{{Name: "naked-return", Analyzer: nakedret.NakedReturnAnalyzer(cfg), Default: true, Doc: "Report naked returns in functions longer than a maximum size."}}
 	l.Configure = func(opts map[string]map[string]any) error {
 		var max int
-		err := checkOptions(l, opts, map[string]map[string]any{"naked-return": {"max-func-lines": &max}})
+		err := textCheckOptions(l, opts, map[string]map[string]any{"naked-return": {"max-func-lines": &max}})
 		if err != nil {
 			return err
 		}
