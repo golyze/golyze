@@ -62,10 +62,23 @@ type OwnDiff struct {
 // ownDiff runs the comparison for each repository.
 func ownDiff(c *Corpus, w Workdir, repos []Repo, golt, gl linter, out io.Writer) error {
 	var all []OwnDiff
+	var skipped []string
 	for _, r := range repos {
+		if err := checkFreeSpace(w); err != nil {
+			return err
+		}
 		d, err := ownDiffOne(c, w, r, golt, gl)
+		if !slices.Contains(r.Groups, "speed") {
+			// Only the speed group is measured again; keeping every diag
+			// repository's build cache would not fit on the disk.
+			w.dropGocaches(r)
+		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", r.Name, err)
+			// One repository failing (no configuration, a v1 configuration,
+			// a tool error) leaves the others comparable.
+			logf("owndiff %s: skipped: %v", r.Name, err)
+			skipped = append(skipped, fmt.Sprintf("%s: %v", r.Name, firstLine(err.Error())))
+			continue
 		}
 		if err := writeJSON(filepath.Join(w.results(), "owndiff", r.Name+".json"), d); err != nil {
 			return err
@@ -89,6 +102,12 @@ func ownDiff(c *Corpus, w Workdir, repos []Repo, golt, gl linter, out io.Writer)
 		np += sum(d.NotPorted)
 	}
 	fmt.Fprintf(out, "| **total** | %d / %d / %d (%s) | %d / %d / %d (%s) | %d |\n", am, ag, ao, agreement(am, ag, ao), fm, fg, fo, agreement(fm, fg, fo), np)
+	if len(skipped) > 0 {
+		fmt.Fprintf(out, "\nSkipped:\n\n")
+		for _, s := range skipped {
+			fmt.Fprintf(out, "- %s\n", s)
+		}
+	}
 	return nil
 }
 
