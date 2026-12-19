@@ -228,6 +228,10 @@ func Run(o Options) (*Result, error) {
 			name string
 			d    time.Duration
 		}
+		for _, kind := range []string{"root", "dep", "std"} {
+			fmt.Fprintf(o.Log, "golt:   %-5s parse %7.1fms  check %7.1fms  analyze %7.1fms\n", kind,
+				ms(dr.Spent[[2]string{kind, "parse"}]), ms(dr.Spent[[2]string{kind, "check"}]), ms(dr.Spent[[2]string{kind, "analyze"}]))
+		}
 		var ts []at
 		for a, d := range dr.Time {
 			ts = append(ts, at{a.Name, d})
@@ -242,6 +246,8 @@ func Run(o Options) (*Result, error) {
 	}
 	return res, nil
 }
+
+func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 func aliases() map[string]string {
 	m := map[string]string{}

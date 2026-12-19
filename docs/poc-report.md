@@ -34,3 +34,19 @@ its last analyzer ran.
 
 Diagnostics on the speed group are unchanged (differential test: 16,840
 matched, 0 mismatches).
+
+### 2026-12-19: unused computes object paths with one encoder
+
+Profiling samber/lo showed U1000 at 640ms of analysis time, nearly all in
+`objectpath.For`, which traverses the whole package scope on every call.
+`internal/third_party/unused` is a copy of honnef's `unused` that shares one
+`objectpath.Encoder` per analysis; the output is unchanged (differential
+test: 16,840 matched, 0 mismatches on the speed group).
+
+| Repo | Before: wall | Before: CPU | After: wall | After: CPU |
+|---|---|---|---|---|
+| lo | 1.04s | 3.81s | 625ms | 3.16s |
+| sys | 507ms | 1.65s | 406ms | 1.47s |
+| lazygit | 1.07s | 7.53s | 1.07s | 7.28s |
+
+The same fix belongs upstream; golt keeps the copy until it lands.

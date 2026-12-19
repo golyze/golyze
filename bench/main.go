@@ -31,6 +31,7 @@ commands:
   shapes    check that every required input shape has a repository
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
+  goals     print golt's status against the Goals (needs -run)
   diff      compare golt's diagnostics with golangci-lint's
 `
 
@@ -159,6 +160,15 @@ func run(args []string) error {
 			return err
 		}
 		return diffRepos(c, w, repos, ts[0], ts[1], config, golt, os.Stdout)
+	case "goals":
+		if *runDir == "" {
+			return fmt.Errorf("goals needs -run (a golt measure run)")
+		}
+		base, err := filepath.Glob(filepath.Join(string(w), "results", "baseline-*"))
+		if err != nil {
+			return err
+		}
+		return goalsTable(*runDir, base, os.Stdout)
 	case "report":
 		if *runDir == "" {
 			return fmt.Errorf("report needs -run")

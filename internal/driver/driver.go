@@ -57,6 +57,9 @@ type Result struct {
 	Time map[*analysis.Analyzer]time.Duration
 	// CheckDone is when the last type check finished.
 	CheckDone time.Duration
+	// Spent sums task time by kind of package ("root", "std", "dep") and
+	// phase ("parse", "check", "analyze"), when Options.Timing.
+	Spent map[[2]string]time.Duration
 }
 
 // NeedsFacts reports whether running analyzers requires running some
@@ -155,6 +158,7 @@ func Run(g *load.Graph, o Options) *Result {
 		run := []*analysis.Analyzer(nil)
 		if roots[p] {
 			mode, run = check.ModeFull, all
+		} else if p.Standard && os.Getenv("GOLT_EXP_NOSTD") != "" {
 		} else if len(withFacts) > 0 {
 			mode, run = check.ModeFull, withFacts
 		}
@@ -190,16 +194,35 @@ func Run(g *load.Graph, o Options) *Result {
 
 	var byTypes sync.Map // *types.Package -> *node, filled as packages are checked
 	height := heights(order, nodes)
-	res := &Result{Units: map[*load.Package]*check.Unit{}, Time: map[*analysis.Analyzer]time.Duration{}}
 	var resMu sync.Mutex
+	res := &Result{Units: map[*load.Package]*check.Unit{}, Time: map[*analysis.Analyzer]time.Duration{}, Spent: map[[2]string]time.Duration{}}
+	timed := func(p *load.Package, phase string, f func()) func() {
+		if !o.Timing {
+			return f
+		}
+		kind := "dep"
+		if roots[p] {
+			kind = "root"
+		} else if p.Standard {
+			kind = "std"
+		}
+		return func() {
+			t := time.Now()
+			f()
+			d := time.Since(t)
+			resMu.Lock()
+			res.Spent[[2]string{kind, phase}] += d
+			resMu.Unlock()
+		}
+	}
 	var tasks []*task
 	t0 := time.Now()
 	for _, p := range order {
 		n := nodes[p]
 		res.Units[p] = n.unit
 		h := height[p]
-		n.parse = &task{priority: 3*h + 1, run: func() { check.Parse(copts, n.unit) }}
-		n.check = &task{priority: 3*h + 2, run: func() {
+		n.parse = &task{priority: 3*h + 1, run: timed(p, "parse", func() { check.Parse(copts, n.unit) })}
+		n.check = &task{priority: 3*h + 2, run: timed(p, "check", func() {
 			u := n.unit
 			for _, dep := range p.Imports {
 				if dn := nodes[dep]; dn != nil && (dn.unit.Types == nil || len(dn.unit.ParseErrors) > 0 || dn.unit.DepErrors) {
@@ -218,7 +241,7 @@ func Run(g *load.Graph, o Options) *Result {
 			resMu.Lock()
 			res.CheckDone = max(res.CheckDone, time.Since(t0))
 			resMu.Unlock()
-		}}
+		})}
 		n.check.after(n.parse)
 		for _, dep := range p.Imports {
 			if dn := nodes[dep]; dn != nil {
@@ -229,7 +252,7 @@ func Run(g *load.Graph, o Options) *Result {
 		n.actions = map[*analysis.Analyzer]*task{}
 		for _, a := range n.run {
 			t := &task{priority: 3 * h}
-			t.run = func() {
+			t.run = timed(p, "analyze", func() {
 				diags, err, d := runAction(o, n, a, &byTypes, enabled)
 				resMu.Lock()
 				res.Diagnostics = append(res.Diagnostics, diags...)
@@ -240,7 +263,7 @@ func Run(g *load.Graph, o Options) *Result {
 					res.Time[a] += d
 				}
 				resMu.Unlock()
-			}
+			})
 			t.after(n.check)
 			for _, r := range a.Requires {
 				t.after(n.actions[r])
