@@ -46,6 +46,15 @@ type Options struct {
 	Procs     int
 	Analyzers []*analysis.Analyzer // whose diagnostics are reported
 	Timing    bool
+	// Facts returns facts computed earlier for a dependency, as
+	// Result.Facts holds them. A package with facts is checked without
+	// function bodies and runs no analyzers.
+	Facts func(p *load.Package) ([]byte, bool)
+	// FactsOnly runs only analyzers with facts, and what they require, on
+	// the roots too.
+	FactsOnly bool
+	// ExportFacts fills Result.Facts.
+	ExportFacts bool
 }
 
 // Result of a run.
@@ -57,6 +66,9 @@ type Result struct {
 	Time map[*analysis.Analyzer]time.Duration
 	// CheckDone is when the last type check finished.
 	CheckDone time.Duration
+	// Facts holds, per package that ran analyzers with facts, the facts
+	// they exported, when Options.ExportFacts.
+	Facts map[*load.Package][]byte
 	// Spent sums task time by kind of package ("root", "std", "dep") and
 	// phase ("parse", "check", "analyze"), when Options.Timing.
 	Spent map[[2]string]time.Duration
@@ -66,6 +78,12 @@ type Result struct {
 // analyzer on dependencies too.
 func NeedsFacts(analyzers []*analysis.Analyzer) bool {
 	return len(factAnalyzers(closure(analyzers))) > 0
+}
+
+// FactAnalyzers lists the analyzers that running analyzers also runs on
+// dependencies: those with facts and what they require.
+func FactAnalyzers(analyzers []*analysis.Analyzer) []*analysis.Analyzer {
+	return factAnalyzers(closure(analyzers))
 }
 
 // closure lists analyzers with everything they require, requirements first.
@@ -109,6 +127,9 @@ type node struct {
 	parse, check *task
 	actions      map[*analysis.Analyzer]*task
 
+	given    []byte // facts from Options.Facts
+	hasGiven bool
+
 	mu        sync.Mutex
 	results   map[*analysis.Analyzer]any
 	failed    map[*analysis.Analyzer]bool
@@ -135,6 +156,14 @@ func Run(g *load.Graph, o Options) *Result {
 	}
 	all := closure(o.Analyzers)
 	withFacts := factAnalyzers(all)
+	if o.FactsOnly {
+		all = withFacts
+	}
+	registerFacts(withFacts)
+	byName := map[string]*analysis.Analyzer{}
+	for _, a := range withFacts {
+		byName[a.Name] = a
+	}
 	enabled := map[*analysis.Analyzer]bool{}
 	for _, a := range o.Analyzers {
 		enabled[a] = true
@@ -156,11 +185,17 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		mode := check.ModeAPI
 		run := []*analysis.Analyzer(nil)
+		var given []byte
+		hasGiven := false
 		if roots[p] {
 			mode, run = check.ModeFull, all
-		} else if p.Standard && os.Getenv("GOLT_EXP_NOSTD") != "" {
 		} else if len(withFacts) > 0 {
-			mode, run = check.ModeFull, withFacts
+			if o.Facts != nil {
+				given, hasGiven = o.Facts(p)
+			}
+			if !hasGiven {
+				mode, run = check.ModeFull, withFacts
+			}
 		}
 		n := &node{
 			unit:      &check.Unit{Pkg: p, Mode: mode},
@@ -173,11 +208,19 @@ func Run(g *load.Graph, o Options) *Result {
 			objFacts:  map[*analysis.Analyzer]map[objKey]analysis.Fact{},
 			pkgFacts:  map[*analysis.Analyzer]map[reflect.Type]analysis.Fact{},
 		}
-		for _, a := range run {
+		facts := run
+		if hasGiven {
+			facts = withFacts
+			n.given = given
+			n.hasGiven = true
+		}
+		for _, a := range facts {
 			if len(a.FactTypes) > 0 {
 				n.objFacts[a] = map[objKey]analysis.Fact{}
 				n.pkgFacts[a] = map[reflect.Type]analysis.Fact{}
 			}
+		}
+		for _, a := range run {
 			for _, r := range a.Requires {
 				n.consumers[r]++
 			}
@@ -236,6 +279,14 @@ func Run(g *load.Graph, o Options) *Result {
 				return nil
 			})
 			if u.Types != nil {
+				if n.hasGiven {
+					if err := decodeFacts(n, n.given, byName); err != nil {
+						resMu.Lock()
+						res.Errors = append(res.Errors, err)
+						resMu.Unlock()
+					}
+					n.given = nil
+				}
 				byTypes.Store(u.Types, n)
 			}
 			resMu.Lock()
@@ -280,6 +331,23 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 	}
 	execute(tasks, procs)
+	if o.ExportFacts {
+		res.Facts = map[*load.Package][]byte{}
+		// In dependency order: gob numbers types in the order it first
+		// meets them, so map order would change the bytes between runs.
+		for _, p := range order {
+			n := nodes[p]
+			if len(n.run) == 0 || n.unit.Types == nil {
+				continue
+			}
+			data, err := encodeFacts(n)
+			if err != nil {
+				res.Errors = append(res.Errors, err)
+				continue
+			}
+			res.Facts[p] = data
+		}
+	}
 	return res
 }
 

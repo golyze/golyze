@@ -72,6 +72,11 @@ type Graph struct {
 	Packages []*Package // dependency order: every package after its imports
 	ByID     map[string]*Package
 	Roots    []*Package // the packages whose diagnostics are reported
+	// Toolchain is the version of the Go installation, such as go1.27.5.
+	Toolchain string
+	// GoEnv holds the go command's GOOS, GOARCH, CGO_ENABLED, GOEXPERIMENT
+	// and GOFLAGS.
+	GoEnv map[string]string
 }
 
 type listed struct {
@@ -131,6 +136,8 @@ func Load(o Options) (*Graph, error) {
 		patterns = []string{"./..."}
 	}
 	args = append(args, patterns...)
+	goEnv := make(chan map[string]string, 1)
+	go func() { goEnv <- readGoEnv(o) }()
 	cmd := exec.Command("go", args...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
@@ -143,7 +150,22 @@ func Load(o Options) (*Graph, error) {
 	if err != nil {
 		return nil, err
 	}
+	g.GoEnv = <-goEnv
 	return g, compileCgo(g, o)
+}
+
+// readGoEnv runs alongside go list; a failure leaves the map empty, which
+// only turns off what depends on it.
+func readGoEnv(o Options) map[string]string {
+	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS")
+	cmd.Dir = o.Dir
+	cmd.Env = o.Env
+	out, err := cmd.Output()
+	m := map[string]string{}
+	if err == nil {
+		_ = json.Unmarshal(out, &m)
+	}
+	return m
 }
 
 // compileCgo replaces the files of packages that use cgo with the files
@@ -270,6 +292,7 @@ func parse(r io.Reader, tests bool) (*Graph, error) {
 		g.ByID[p.ID] = p
 	}
 	toolchain := toolchainVersion(all)
+	g.Toolchain = toolchain
 	for _, p := range g.ByID {
 		p.toolchain = toolchain
 	}

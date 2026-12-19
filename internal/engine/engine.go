@@ -23,6 +23,7 @@ import (
 	"github.com/wadackel/golt/internal/linters"
 	"github.com/wadackel/golt/internal/load"
 	"github.com/wadackel/golt/internal/report"
+	"github.com/wadackel/golt/internal/stdfacts"
 )
 
 // Options for one run.
@@ -168,7 +169,25 @@ func Run(o Options) (*Result, error) {
 	logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
 	fset := token.NewFileSet()
 	sizes := types.SizesFor("gc", goarch())
-	dr := driver.Run(g, driver.Options{Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing})
+	dopts := driver.Options{Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing}
+	if os.Getenv("GOLT_STDFACTS") != "off" {
+		key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags)
+		bundle, err := stdfacts.Load(key, driver.FactAnalyzers(analyzers))
+		if err != nil {
+			return nil, err
+		}
+		if bundle != nil {
+			dopts.Facts = func(p *load.Package) ([]byte, bool) {
+				if !p.Standard || p.ForTest != "" {
+					return nil, false
+				}
+				d, ok := bundle.Packages[p.PkgPath]
+				return d, ok
+			}
+		}
+		logf("standard library facts %q: %v", key, bundle != nil)
+	}
+	dr := driver.Run(g, dopts)
 	logf("checked %d packages (facts: %v), last at %dms", len(dr.Units), driver.NeedsFacts(analyzers), dr.CheckDone.Milliseconds())
 	units := dr.Units
 	res := &Result{}
@@ -245,6 +264,49 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// StdFacts computes the facts bundle of the standard library for the build
+// the go command in dir describes, with every analyzer golt has.
+func StdFacts(dir string) (*stdfacts.Bundle, error) {
+	g, err := load.Load(load.Options{Dir: dir, Patterns: []string{"std"}})
+	if err != nil {
+		return nil, err
+	}
+	key := stdfacts.Key(g.Toolchain, g.GoEnv, nil)
+	if key == "" {
+		return nil, fmt.Errorf("this build cannot have a standard library bundle (toolchain %q, env %v)", g.Toolchain, g.GoEnv)
+	}
+	var analyzers []*analysis.Analyzer
+	for _, l := range linters.All() {
+		for _, c := range l.Checks {
+			analyzers = append(analyzers, c.Analyzer)
+		}
+	}
+	facts := driver.FactAnalyzers(analyzers)
+	dr := driver.Run(g, driver.Options{
+		Fset:        token.NewFileSet(),
+		Sizes:       types.SizesFor("gc", g.GoEnv["GOARCH"]),
+		Analyzers:   facts,
+		FactsOnly:   true,
+		ExportFacts: true,
+	})
+	// Analyzer failures are not errors here: on a package with type errors
+	// (cgo packages with a faked `import "C"`) a run as a dependency fails
+	// the same way and keeps the facts exported until then, and so does
+	// the bundle.
+	b := &stdfacts.Bundle{Key: key, Flags: stdfacts.Flags(facts), Packages: map[string][]byte{}}
+	for _, p := range g.Packages {
+		if !p.Standard {
+			continue
+		}
+		u := dr.Units[p]
+		if u == nil || u.Types == nil {
+			continue
+		}
+		b.Packages[p.PkgPath] = dr.Facts[p]
+	}
+	return b, nil
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

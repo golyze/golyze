@@ -6,11 +6,11 @@ check: format-check lint test lint-actions
 
 format:
     cargo fmt --all
-    gofmt -w cmd bench
+    gofmt -w cmd bench internal
 
 format-check:
     cargo fmt --all -- --check
-    test -z "$(gofmt -l cmd bench)" || (gofmt -l cmd bench && exit 1)
+    test -z "$(gofmt -l cmd bench internal)" || (gofmt -l cmd bench internal && exit 1)
 
 lint:
     cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -23,6 +23,13 @@ test:
 build:
     cargo build --workspace --locked
     go build ./...
+
+# Regenerate the standard library facts golt embeds, for the go command on
+# PATH and both CGO_ENABLED values. Rebuild golt afterwards.
+stdfacts:
+    go build -o /tmp/golt-stdfacts ./cmd/golt
+    CGO_ENABLED=0 /tmp/golt-stdfacts internal-stdfacts internal/stdfacts/data
+    CGO_ENABLED=1 /tmp/golt-stdfacts internal-stdfacts internal/stdfacts/data
 
 # actionlint does not know the `uses: $/...` form that actions.lock needs
 # to cover same-repository actions, so only that error is ignored.

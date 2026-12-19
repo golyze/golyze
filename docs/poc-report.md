@@ -50,3 +50,27 @@ test: 16,840 matched, 0 mismatches on the speed group).
 | lazygit | 1.07s | 7.53s | 1.07s | 7.28s |
 
 The same fix belongs upstream; golt keeps the copy until it lands.
+
+### 2026-12-19: standard library facts ship inside the binary
+
+On small modules the facts analyzers on the standard library were most of
+a cold run: on cobra, 970ms of 1.2s CPU went to standard library packages
+(full type check, IR, facts), the same work for every module built with one
+toolchain. `just stdfacts` now computes the facts of every standard library
+package for a toolchain, GOOS, GOARCH and CGO_ENABLED, and golt embeds the
+result (`internal/stdfacts/data`, 45KB per target, gzip). A run whose build
+matches checks the standard library without function bodies and decodes
+the facts by object path; build tags, GOEXPERIMENT, other analyzer flags or
+another toolchain fall back to computing them. `GOLT_STDFACTS=off` turns it
+off for comparison.
+
+| Repo | Off: wall | Off: CPU | On: wall | On: CPU |
+|---|---|---|---|---|
+| cobra | 406ms | 1.25s | 304ms | 0.45s |
+| zap | 512ms | 2.52s | 306ms | 0.76s |
+| lazygit | 1.05s | 7.34s | 825ms | 5.70s |
+| text | 1.61s | 12.95s | 1.27s | 9.98s |
+
+Diagnostics are unchanged on the speed group (16,840 matched, 0
+mismatches). Profiled runs are slower than unprofiled ones; the unprofiled
+cobra run went from 262ms to 130ms.

@@ -15,6 +15,7 @@ import (
 	"github.com/wadackel/golt/internal/engine"
 	"github.com/wadackel/golt/internal/linters"
 	"github.com/wadackel/golt/internal/report"
+	"github.com/wadackel/golt/internal/stdfacts"
 )
 
 const version = "0.0.0-poc"
@@ -33,6 +34,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return run(args[1:], stdout, stderr)
 	case "rules":
 		return rules(stdout)
+	case "internal-stdfacts":
+		return genStdFacts(args[1:], stderr)
 	case "check", "lint":
 		fmt.Fprintf(stderr, "golt: there is no %q command; use `golt run` to lint\n", args[0])
 		return 2
@@ -195,4 +198,35 @@ func agentDetected() bool {
 		}
 	}
 	return false
+}
+
+// genStdFacts writes the standard library facts bundle for the current go
+// environment into dir, for `just stdfacts`.
+func genStdFacts(args []string, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "usage: golt internal-stdfacts <dir>")
+		return 2
+	}
+	b, err := engine.StdFacts(".")
+	if err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3
+	}
+	path := filepath.Join(args[0], b.Key+".gob.gz")
+	f, err := os.Create(path)
+	if err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3
+	}
+	if err := stdfacts.Write(f, b); err != nil {
+		f.Close()
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3
+	}
+	if err := f.Close(); err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3
+	}
+	fmt.Fprintf(stderr, "golt: wrote %s (%d packages)\n", path, len(b.Packages))
+	return 0
 }
