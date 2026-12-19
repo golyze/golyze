@@ -234,7 +234,12 @@ func agreement(m, g, o int) string {
 // that enables the same linters' default checks.
 func linterConfigs(w Workdir, names []string) (string, string, error) {
 	slices.Sort(names)
-	dir := filepath.Join(w.results(), "linter-configs", strings.Join(names, "+"))
+	key := strings.Join(names, "+")
+	if len(key) > 100 {
+		// A long list would exceed the file system's name limit.
+		key = fmt.Sprintf("%d-linters-%x", len(names), sha256.Sum256([]byte(key)))[:32]
+	}
+	dir := filepath.Join(w.results(), "linter-configs", key)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err
 	}
