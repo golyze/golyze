@@ -53,8 +53,8 @@ type OwnDiff struct {
 	// the same exclusions, applied here the way golangci-lint applies them
 	// (golt itself puts them in a baseline).
 	Final RepoDiff
-	// NotPorted counts golangci-lint's issues from linters golt lacks,
-	// left out of both comparisons.
+	// NotPorted counts the analyzer-stage issues of linters golt lacks,
+	// which both comparisons leave out.
 	NotPorted map[string]int
 	Report    []string // what `golt migrate golangci-lint` did not convert
 }
@@ -168,11 +168,13 @@ func ownDiffOne(c *Corpus, w Workdir, r Repo, golt, gl linter) (*OwnDiff, error)
 			missing[strings.TrimSuffix(name, ": golt does not have it")] = true
 		}
 	}
-	split := func(ks []issueKey) []issueKey {
+	split := func(ks []issueKey, count bool) []issueKey {
 		var out []issueKey
 		for _, k := range ks {
 			if missing[k.Linter] {
-				d.NotPorted[k.Linter]++
+				if count {
+					d.NotPorted[k.Linter]++
+				}
 				continue
 			}
 			out = append(out, k)
@@ -181,9 +183,8 @@ func ownDiffOne(c *Corpus, w Workdir, r Repo, golt, gl linter) (*OwnDiff, error)
 	}
 	repo := w.repo(r)
 	goltKeys := keys(res.Report, repo, cfgDir)
-	rawKeys := split(keys(rawRep, repo, cfgDir))
-	d.NotPorted = map[string]int{} // count once, from the final output
-	finalKeys := split(keys(finalRep, repo, cfgDir))
+	rawKeys := split(keys(rawRep, repo, cfgDir), true)
+	finalKeys := split(keys(finalRep, repo, cfgDir), false)
 	d.Analyzers = compare(r.Name, goltKeys, rawKeys)
 	ex, err := newExcluder(g.Linters.Exclusions, repo, cfgDir)
 	if err != nil {
