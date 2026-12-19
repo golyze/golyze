@@ -66,6 +66,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	maxDiag := fs.Int("max-diagnostics", 20, "cap for the agent format (0: no cap)")
 	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile to this file")
 	traceFile := fs.String("trace", "", "write an execution trace to this file")
+	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -81,6 +82,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		defer pprof.StopCPUProfile()
+	}
+	if *memProfile != "" {
+		defer func() {
+			f, err := os.Create(*memProfile)
+			if err == nil {
+				_ = pprof.Lookup("allocs").WriteTo(f, 0)
+				f.Close()
+			}
+		}()
 	}
 	if *traceFile != "" {
 		f, err := os.Create(*traceFile)

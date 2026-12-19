@@ -18,7 +18,6 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golt/internal/check"
 	"github.com/wadackel/golt/internal/config"
 	"github.com/wadackel/golt/internal/driver"
 	"github.com/wadackel/golt/internal/linters"
@@ -167,30 +166,19 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
-	roots := map[*load.Package]bool{}
-	for _, r := range g.Roots {
-		roots[r] = true
-	}
-	needFacts := driver.NeedsFacts(analyzers)
 	fset := token.NewFileSet()
 	sizes := types.SizesFor("gc", goarch())
-	units := check.Check(g, check.Options{
-		Fset:  fset,
-		Sizes: sizes,
-		Procs: o.Procs,
-		Mode: func(p *load.Package) check.Mode {
-			if roots[p] || needFacts {
-				return check.ModeFull
-			}
-			return check.ModeAPI
-		},
-	})
-	logf("checked %d packages (facts: %v)", len(units), needFacts)
+	dr := driver.Run(g, driver.Options{Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing})
+	logf("checked %d packages (facts: %v), last at %dms", len(dr.Units), driver.NeedsFacts(analyzers), dr.CheckDone.Milliseconds())
+	units := dr.Units
 	res := &Result{}
 	var issues []report.Issue
 	files := map[string]*ast.File{}
 	for _, r := range g.Roots {
 		u := units[r]
+		if u == nil {
+			continue
+		}
 		for _, f := range u.Files {
 			files[fset.PositionFor(f.Package, false).Filename] = f
 		}
@@ -201,7 +189,6 @@ func Run(o Options) (*Result, error) {
 			issues = append(issues, report.Issue{Rule: "golt/typecheck", Linter: "typecheck", Level: "error", Text: e.Msg, Pos: e.Fset.Position(e.Pos)})
 		}
 	}
-	dr := driver.Run(g, units, driver.Options{Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing})
 	logf("analyzed (%d diagnostics)", len(dr.Diagnostics))
 	res.Errors = dr.Errors
 	for _, d := range dr.Diagnostics {

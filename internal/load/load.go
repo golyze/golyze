@@ -203,6 +203,13 @@ func compileCgo(g *Graph, o Options) error {
 			p.GoFiles = append(p.GoFiles, f)
 		}
 		p.Compiled = true
+		// The files cgo writes import these packages, which the
+		// package's own Imports do not list.
+		for _, implicit := range []string{"runtime/cgo", "syscall"} {
+			if dep := g.ByID[implicit]; dep != nil && !slices.Contains(p.Imports, dep) {
+				p.Imports = append(p.Imports, dep)
+			}
+		}
 	}
 	return nil
 }

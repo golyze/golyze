@@ -106,6 +106,20 @@ func Check(g *load.Graph, o Options) map[*load.Package]*Unit {
 	return out
 }
 
+// Parse reads and parses the unit's files.
+func Parse(o Options, u *Unit) {
+	if o.ReadFile == nil {
+		o.ReadFile = os.ReadFile
+	}
+	parseUnit(o, u)
+}
+
+// TypeCheck checks a parsed unit; lookup returns the checked package for an
+// import's ID.
+func TypeCheck(o Options, u *Unit, lookup func(id string) *types.Package) {
+	typecheck(o, u, lookup)
+}
+
 func parseUnit(o Options, u *Unit) {
 	mode := parser.SkipObjectResolution
 	if u.Mode == ModeFull {

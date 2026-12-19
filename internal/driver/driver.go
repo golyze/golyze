@@ -1,10 +1,16 @@
-// Package driver runs go/analysis analyzers over checked packages.
+// Package driver parses, type-checks and analyzes a package graph.
 //
-// The unit of scheduling is a package: its analyzers run in dependency
-// order on one goroutine, after the packages it imports, when any of them
-// uses facts. Every package comes from one type-checking universe, so a
-// types.Object is the same pointer in the package that declares it and in
-// its importers, and facts are kept as plain values keyed by object.
+// Work is a graph of tasks: parse a package, type-check it after its
+// imports, and run each analyzer on it after the analyzers it requires
+// and, when the analyzer uses facts, after the same analyzer on the
+// packages it imports. Scheduling single analyzers rather than whole
+// packages lets expensive analyzers without facts (building IR above all)
+// run in parallel across the graph, leaving only fact propagation on the
+// dependency chain.
+//
+// Every package comes from one type-checking universe, so a types.Object
+// is the same pointer in the package that declares it and in its
+// importers, and facts are kept as plain values keyed by object.
 package driver
 
 import (
@@ -28,7 +34,7 @@ import (
 type Diagnostic struct {
 	Pkg      *load.Package
 	Analyzer *analysis.Analyzer
-	// Seq is the report order within the package's pass.
+	// Seq is the report order within the analyzer's pass.
 	Seq int
 	analysis.Diagnostic
 }
@@ -44,21 +50,19 @@ type Options struct {
 
 // Result of a run.
 type Result struct {
+	Units       map[*load.Package]*check.Unit
 	Diagnostics []Diagnostic
 	Errors      []error
 	// Time spent per analyzer, summed over packages, when Options.Timing.
 	Time map[*analysis.Analyzer]time.Duration
+	// CheckDone is when the last type check finished.
+	CheckDone time.Duration
 }
 
 // NeedsFacts reports whether running analyzers requires running some
 // analyzer on dependencies too.
 func NeedsFacts(analyzers []*analysis.Analyzer) bool {
-	for _, a := range closure(analyzers) {
-		if len(a.FactTypes) > 0 {
-			return true
-		}
-	}
-	return false
+	return len(factAnalyzers(closure(analyzers))) > 0
 }
 
 // closure lists analyzers with everything they require, requirements first.
@@ -95,13 +99,22 @@ func factAnalyzers(all []*analysis.Analyzer) []*analysis.Analyzer {
 }
 
 type node struct {
-	unit    *check.Unit
-	root    bool
-	run     []*analysis.Analyzer
-	done    chan struct{}
-	results map[*analysis.Analyzer]any
-	failed  map[*analysis.Analyzer]bool
-	// facts exported by this package's own passes, per analyzer.
+	unit *check.Unit
+	root bool
+	run  []*analysis.Analyzer
+
+	parse, check *task
+	actions      map[*analysis.Analyzer]*task
+
+	mu        sync.Mutex
+	results   map[*analysis.Analyzer]any
+	failed    map[*analysis.Analyzer]bool
+	remaining int // analyzer tasks not yet finished; at 0 syntax is dropped
+	consumers map[*analysis.Analyzer]int
+
+	// facts exported by this package's passes, one map per fact analyzer,
+	// allocated up front so passes on the same package never write the
+	// outer map concurrently.
 	objFacts map[*analysis.Analyzer]map[objKey]analysis.Fact
 	pkgFacts map[*analysis.Analyzer]map[reflect.Type]analysis.Fact
 }
@@ -111,8 +124,8 @@ type objKey struct {
 	t   reflect.Type
 }
 
-// Run analyzes the root packages of units.
-func Run(g *load.Graph, units map[*load.Package]*check.Unit, o Options) *Result {
+// Run parses, type-checks and analyzes the packages the roots of g need.
+func Run(g *load.Graph, o Options) *Result {
 	procs := o.Procs
 	if procs <= 0 {
 		procs = runtime.GOMAXPROCS(0)
@@ -127,113 +140,206 @@ func Run(g *load.Graph, units map[*load.Package]*check.Unit, o Options) *Result 
 	for _, r := range g.Roots {
 		roots[r] = true
 	}
+	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes}
+
+	// Every package a root imports is needed for its types; with facts,
+	// the fact analyzers also run on all of them.
 	nodes := map[*load.Package]*node{}
-	byTypes := map[*types.Package]*node{}
-	// Fact analyzers run on every package a root depends on.
-	var mark func(p *load.Package, root bool)
-	mark = func(p *load.Package, root bool) {
-		if n := nodes[p]; n != nil {
-			if root && !n.root {
-				n.root, n.run = true, all
+	var order []*load.Package
+	var mark func(p *load.Package)
+	mark = func(p *load.Package) {
+		if nodes[p] != nil || p.IsTestMain() {
+			return
+		}
+		mode := check.ModeAPI
+		run := []*analysis.Analyzer(nil)
+		if roots[p] {
+			mode, run = check.ModeFull, all
+		} else if len(withFacts) > 0 {
+			mode, run = check.ModeFull, withFacts
+		}
+		n := &node{
+			unit:      &check.Unit{Pkg: p, Mode: mode},
+			root:      roots[p],
+			run:       run,
+			results:   map[*analysis.Analyzer]any{},
+			failed:    map[*analysis.Analyzer]bool{},
+			remaining: len(run),
+			consumers: map[*analysis.Analyzer]int{},
+			objFacts:  map[*analysis.Analyzer]map[objKey]analysis.Fact{},
+			pkgFacts:  map[*analysis.Analyzer]map[reflect.Type]analysis.Fact{},
+		}
+		for _, a := range run {
+			if len(a.FactTypes) > 0 {
+				n.objFacts[a] = map[objKey]analysis.Fact{}
+				n.pkgFacts[a] = map[reflect.Type]analysis.Fact{}
 			}
-			return
-		}
-		u := units[p]
-		if u == nil {
-			return
-		}
-		n := &node{unit: u, root: root, run: withFacts, done: make(chan struct{})}
-		if root {
-			n.run = all
+			for _, r := range a.Requires {
+				n.consumers[r]++
+			}
 		}
 		nodes[p] = n
-		if u.Types != nil {
-			byTypes[u.Types] = n
+		for _, dep := range p.Imports {
+			mark(dep)
 		}
-		if len(withFacts) > 0 {
-			for _, dep := range p.Imports {
-				mark(dep, false)
-			}
-		}
+		order = append(order, p)
 	}
 	for _, r := range g.Roots {
-		mark(r, true)
+		mark(r)
 	}
-	res := &Result{Time: map[*analysis.Analyzer]time.Duration{}}
-	var mu sync.Mutex
-	sem := make(chan struct{}, procs)
-	var wg sync.WaitGroup
-	for p, n := range nodes {
-		wg.Go(func() {
-			defer close(n.done)
-			if len(withFacts) > 0 {
+
+	var byTypes sync.Map // *types.Package -> *node, filled as packages are checked
+	height := heights(order, nodes)
+	res := &Result{Units: map[*load.Package]*check.Unit{}, Time: map[*analysis.Analyzer]time.Duration{}}
+	var resMu sync.Mutex
+	var tasks []*task
+	t0 := time.Now()
+	for _, p := range order {
+		n := nodes[p]
+		res.Units[p] = n.unit
+		h := height[p]
+		n.parse = &task{priority: 3*h + 1, run: func() { check.Parse(copts, n.unit) }}
+		n.check = &task{priority: 3*h + 2, run: func() {
+			u := n.unit
+			for _, dep := range p.Imports {
+				if dn := nodes[dep]; dn != nil && (dn.unit.Types == nil || len(dn.unit.ParseErrors) > 0 || dn.unit.DepErrors) {
+					u.DepErrors = true
+				}
+			}
+			check.TypeCheck(copts, u, func(id string) *types.Package {
+				if dn := nodes[g.ByID[id]]; dn != nil {
+					return dn.unit.Types
+				}
+				return nil
+			})
+			if u.Types != nil {
+				byTypes.Store(u.Types, n)
+			}
+			resMu.Lock()
+			res.CheckDone = max(res.CheckDone, time.Since(t0))
+			resMu.Unlock()
+		}}
+		n.check.after(n.parse)
+		for _, dep := range p.Imports {
+			if dn := nodes[dep]; dn != nil {
+				n.check.after(dn.check)
+			}
+		}
+		tasks = append(tasks, n.parse, n.check)
+		n.actions = map[*analysis.Analyzer]*task{}
+		for _, a := range n.run {
+			t := &task{priority: 3 * h}
+			t.run = func() {
+				diags, err, d := runAction(o, n, a, &byTypes, enabled)
+				resMu.Lock()
+				res.Diagnostics = append(res.Diagnostics, diags...)
+				if err != nil {
+					res.Errors = append(res.Errors, err)
+				}
+				if o.Timing {
+					res.Time[a] += d
+				}
+				resMu.Unlock()
+			}
+			t.after(n.check)
+			for _, r := range a.Requires {
+				t.after(n.actions[r])
+			}
+			if len(a.FactTypes) > 0 {
 				for _, dep := range p.Imports {
 					if dn := nodes[dep]; dn != nil {
-						<-dn.done
+						t.after(dn.actions[a])
 					}
 				}
 			}
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			diags, errs, times := runNode(o, n, byTypes, enabled)
-			mu.Lock()
-			res.Diagnostics = append(res.Diagnostics, diags...)
-			res.Errors = append(res.Errors, errs...)
-			for a, d := range times {
-				res.Time[a] += d
-			}
-			mu.Unlock()
-		})
+			n.actions[a] = t
+			tasks = append(tasks, t)
+		}
 	}
-	wg.Wait()
+	execute(tasks, procs)
 	return res
 }
 
-func runNode(o Options, n *node, byTypes map[*types.Package]*node, enabled map[*analysis.Analyzer]bool) ([]Diagnostic, []error, map[*analysis.Analyzer]time.Duration) {
-	u := n.unit
-	n.results = map[*analysis.Analyzer]any{}
-	n.failed = map[*analysis.Analyzer]bool{}
-	n.objFacts = map[*analysis.Analyzer]map[objKey]analysis.Fact{}
-	n.pkgFacts = map[*analysis.Analyzer]map[reflect.Type]analysis.Fact{}
-	var diags []Diagnostic
-	var errs []error
-	var times map[*analysis.Analyzer]time.Duration
-	if o.Timing {
-		times = map[*analysis.Analyzer]time.Duration{}
+// heights gives each package the length of the longest import chain from
+// a root down to it, so the scheduler starts deep packages first.
+func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Package]int {
+	h := map[*load.Package]int{}
+	for i := len(order) - 1; i >= 0; i-- {
+		p := order[i]
+		for _, dep := range p.Imports {
+			if nodes[dep] != nil {
+				h[dep] = max(h[dep], h[p]+1)
+			}
+		}
 	}
+	return h
+}
+
+func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool) (diags []Diagnostic, err error, d time.Duration) {
+	u := n.unit
+	defer n.done()
 	hasErrors := u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
-	for _, a := range n.run {
-		if hasErrors && !a.RunDespiteErrors {
-			n.failed[a] = true
-			continue
-		}
-		if slices.ContainsFunc(a.Requires, func(r *analysis.Analyzer) bool { return n.failed[r] }) {
-			n.failed[a] = true
-			continue
-		}
-		pass := newPass(o, n, a, byTypes, func(d analysis.Diagnostic) {
+	n.mu.Lock()
+	skip := (hasErrors && !a.RunDespiteErrors) || slices.ContainsFunc(a.Requires, func(r *analysis.Analyzer) bool { return n.failed[r] })
+	if skip {
+		n.failed[a] = true
+	}
+	resultOf := make(map[*analysis.Analyzer]any, len(a.Requires))
+	for _, r := range a.Requires {
+		resultOf[r] = n.results[r]
+	}
+	n.mu.Unlock()
+	if !skip {
+		report := func(d analysis.Diagnostic) {
 			if n.root && enabled[a] {
 				diags = append(diags, Diagnostic{Pkg: u.Pkg, Analyzer: a, Seq: len(diags), Diagnostic: d})
 			}
-		})
+		}
+		pass := newPass(o, n, a, byTypes, resultOf, report)
 		var t0 time.Time
-		if times != nil {
+		if o.Timing {
 			t0 = time.Now()
 		}
-		result, err := runAnalyzer(a, pass)
-		if times != nil {
-			times[a] += time.Since(t0)
+		var result any
+		result, err = runAnalyzer(a, pass)
+		if o.Timing {
+			d = time.Since(t0)
 		}
+		n.mu.Lock()
 		if err != nil {
 			n.failed[a] = true
-			if n.root {
-				errs = append(errs, fmt.Errorf("%s: %s: %w", u.Pkg.ID, a.Name, err))
-			}
-			continue
+		} else if n.consumers[a] > 0 {
+			n.results[a] = result
 		}
-		n.results[a] = result
+		n.mu.Unlock()
+		if err != nil {
+			if n.root {
+				err = fmt.Errorf("%s: %s: %w", u.Pkg.ID, a.Name, err)
+			} else {
+				err = nil
+			}
+		}
 	}
-	return diags, errs, times
+	n.mu.Lock()
+	for _, r := range a.Requires {
+		// The last consumer of a result releases it: IR in particular is
+		// large and nothing outside the package reads it.
+		if n.consumers[r]--; n.consumers[r] == 0 {
+			delete(n.results, r)
+		}
+	}
+	n.mu.Unlock()
+	return diags, err, d
+}
+
+// done drops a dependency's syntax and type information once its last
+// analyzer finished; importers need only its types.Package and facts.
+func (n *node) done() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.remaining--; n.remaining == 0 && !n.root {
+		n.unit.Files, n.unit.Info = nil, nil
+	}
 }
 
 func runAnalyzer(a *analysis.Analyzer, pass *analysis.Pass) (result any, err error) {
@@ -247,12 +353,8 @@ func runAnalyzer(a *analysis.Analyzer, pass *analysis.Pass) (result any, err err
 	return a.Run(pass)
 }
 
-func newPass(o Options, n *node, a *analysis.Analyzer, byTypes map[*types.Package]*node, report func(analysis.Diagnostic)) *analysis.Pass {
+func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, resultOf map[*analysis.Analyzer]any, report func(analysis.Diagnostic)) *analysis.Pass {
 	u := n.unit
-	resultOf := make(map[*analysis.Analyzer]any, len(a.Requires))
-	for _, r := range a.Requires {
-		resultOf[r] = n.results[r]
-	}
 	var module *analysis.Module
 	if m := u.Pkg.Module; m != nil {
 		module = &analysis.Module{Path: m.Path, Version: m.Version, GoVersion: m.GoVersion}
@@ -261,7 +363,10 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes map[*types.Packag
 		if pkg == u.Types {
 			return n
 		}
-		return byTypes[pkg]
+		if v, ok := byTypes.Load(pkg); ok {
+			return v.(*node)
+		}
+		return nil
 	}
 	pass := &analysis.Pass{
 		Analyzer:     a,
@@ -296,12 +401,7 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes map[*types.Packag
 		if obj.Pkg() != u.Types {
 			panic(fmt.Sprintf("%s: exporting a fact for %s, which belongs to another package", a.Name, obj))
 		}
-		m := n.objFacts[a]
-		if m == nil {
-			m = map[objKey]analysis.Fact{}
-			n.objFacts[a] = m
-		}
-		m[objKey{obj, reflect.TypeOf(fact)}] = fact
+		n.objFacts[a][objKey{obj, reflect.TypeOf(fact)}] = fact
 	}
 	pass.ImportPackageFact = func(pkg *types.Package, fact analysis.Fact) bool {
 		on := owner(pkg)
@@ -315,16 +415,11 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes map[*types.Packag
 		return ok
 	}
 	pass.ExportPackageFact = func(fact analysis.Fact) {
-		m := n.pkgFacts[a]
-		if m == nil {
-			m = map[reflect.Type]analysis.Fact{}
-			n.pkgFacts[a] = m
-		}
-		m[reflect.TypeOf(fact)] = fact
+		n.pkgFacts[a][reflect.TypeOf(fact)] = fact
 	}
 	pass.AllObjectFacts = func() []analysis.ObjectFact {
 		var out []analysis.ObjectFact
-		for _, on := range n.visible(byTypes) {
+		for _, on := range n.visible(owner) {
 			for k, f := range on.objFacts[a] {
 				out = append(out, analysis.ObjectFact{Object: k.obj, Fact: f})
 			}
@@ -333,7 +428,7 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes map[*types.Packag
 	}
 	pass.AllPackageFacts = func() []analysis.PackageFact {
 		var out []analysis.PackageFact
-		for _, on := range n.visible(byTypes) {
+		for _, on := range n.visible(owner) {
 			for _, f := range on.pkgFacts[a] {
 				out = append(out, analysis.PackageFact{Package: on.unit.Types, Fact: f})
 			}
@@ -345,7 +440,7 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes map[*types.Packag
 
 // visible lists the package itself and every package it imports,
 // transitively, that ran analyzers.
-func (n *node) visible(byTypes map[*types.Package]*node) []*node {
+func (n *node) visible(owner func(*types.Package) *node) []*node {
 	out := []*node{n}
 	seen := map[*types.Package]bool{n.unit.Types: true}
 	var walk func(p *types.Package)
@@ -355,7 +450,7 @@ func (n *node) visible(byTypes map[*types.Package]*node) []*node {
 				continue
 			}
 			seen[imp] = true
-			if on := byTypes[imp]; on != nil {
+			if on := owner(imp); on != nil {
 				out = append(out, on)
 			}
 			walk(imp)
