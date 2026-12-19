@@ -194,6 +194,11 @@ func sourceHash(p *load.Package, g *load.Graph, f *files) (cache.Key, bool) {
 		for _, e := range p.Errors {
 			h.String(e)
 		}
+		// Linters that read go.mod (gomodguard, gomoddirectives) report from it.
+		if p.Module != nil && p.Module.Dir != "" {
+			k, _ := f.hash(filepath.Join(p.Module.Dir, "go.mod"))
+			h.Key(k)
+		}
 		return h.Sum(), true
 	}
 	for _, l := range lists {
