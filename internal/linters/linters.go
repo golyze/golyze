@@ -194,6 +194,9 @@ func (l *Linter) FromGolangci(settings map[string]any) (map[string]map[string]an
 	if l.Migrate != nil {
 		return l.Migrate(settings)
 	}
+	if m := golangciMigrations[l.Name]; m != nil {
+		return m(l, settings)
+	}
 	out := map[string]map[string]any{}
 	for _, c := range l.Checks {
 		if !c.Default {
