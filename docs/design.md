@@ -197,7 +197,7 @@ Package resolution (go list -deps -test -json, without -export)
 [core]
   Parse (all packages in parallel)
   Type check (in parallel, in topological order)
-    Dependency packages: skip function bodies (unless facts are needed)
+    Dependency packages: skip function bodies (unless an enabled rule's facts need them)
     The package itself: down to function bodies
   ↓
   Run rules (one AST traversal per phase, dispatching to rules by node kind)
@@ -224,7 +224,7 @@ Consider an own package lister like guff's once it turns out that the `go list` 
 
 ### Type checking
 
-Type-check dependency packages and the standard library from source. Dependency packages skip function bodies unless some rule needs facts. The package itself is type-checked down to function bodies. The type information of dependencies is cached in a form that holds only the public API.
+Type-check dependency packages and the standard library from source. Dependency packages skip function bodies unless an enabled rule's facts need them (see [Facts and dependency packages](#facts-and-dependency-packages)). The package itself is type-checked down to function bodies. The type information of dependencies is cached in a form that holds only the public API.
 
 ### Rule execution model
 
@@ -237,7 +237,13 @@ The engine decides which phases to run from `needs`, and builds a dispatch table
 
 ### Facts and dependency packages
 
-When a built-in rule needs the facts of dependency packages, compute them once and cache them. Facts depend on the package's type-check result, and the type-check result depends on the types of its dependencies. Even for the same `module@version`, MVS (minimal version selection) can change the versions of dependency packages from build to build, so the version alone cannot be the key. The key includes:
+Each analyzer with facts declares what it needs from a dependency outside the standard library, whose facts ship with the binary:
+
+- **Declarations:** facts that come from declarations (deprecation, enum members, sum types) are computed on a dependency checked without function bodies. A function whose facts come from its body but which a syntactic test can find before type checking (`//go:fix inline`, newexpr's `func f(x T) *T { return &x }`) gets its package checked in full.
+- **Every body:** an analyzer whose facts follow call chains through any function (contextcheck) checks every dependency in full when it is enabled. Analyzers golt does not know, such as Go rules with facts, are treated the same way, so their facts stay exact.
+- **None:** facts derived from the bodies of arbitrary functions (printf wrappers, functions that never return, purity, nilness and the like, which staticcheck derives from its IR) are not computed for dependencies, so a check on the package itself sees no such fact about a dependency's function. Computing them made a cold run 3.6x slower on prometheus with golangci-lint's default linters, while on the 19 repositories of the speed group these facts changed no diagnostic of any linter. This is a deliberate difference from golangci-lint, which computes them: it can lose an issue (a call to a printf wrapper in another module is not checked) and, in principle, add one (a call to a dependency's function that never returns is not seen as ending the path).
+
+When a rule needs the facts of dependency packages, compute them once and cache them. Facts depend on the package's type-check result, and the type-check result depends on the types of its dependencies. Even for the same `module@version`, MVS (minimal version selection) can change the versions of dependency packages from build to build, so the version alone cannot be the key. The key includes:
 
 - The key of the package's type-check result (the same as in "Cache" below: the source hash, the public API hashes of all dependencies, and the build conditions).
 - The hash of the facts of direct dependency packages.

@@ -185,6 +185,7 @@ func Run(g *load.Graph, o Options) *Result {
 		roots[r] = true
 	}
 	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes}
+	deps := planDeps(withFacts)
 
 	// Every package a root imports is needed for its types; with facts,
 	// the fact analyzers also run on all of them.
@@ -207,6 +208,9 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			if !hasGiven {
 				mode, run = check.ModeFull, withFacts
+				if !p.Standard {
+					mode, run = deps.mode, deps.run
+				}
 			}
 		}
 		n := &node{
@@ -279,7 +283,12 @@ func Run(g *load.Graph, o Options) *Result {
 		n := nodes[p]
 		res.Units[p] = n.unit
 		h := height[p]
-		n.parse = &task{priority: 3*h + 1, run: timed(p, "parse", func() { check.Parse(copts, n.unit) })}
+		n.parse = &task{priority: 3*h + 1, run: timed(p, "parse", func() {
+			check.Parse(copts, n.unit)
+			if n.unit.Mode == check.ModeDecl && deps.needsBodies(n.unit) {
+				n.unit.Mode = check.ModeFull
+			}
+		})}
 		n.check = &task{priority: 3*h + 2, run: timed(p, "check", func() {
 			u := n.unit
 			for _, dep := range p.Imports {

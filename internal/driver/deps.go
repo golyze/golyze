@@ -1,0 +1,125 @@
+package driver
+
+import (
+	"go/ast"
+	"go/token"
+	"strings"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/wadackel/golt/internal/check"
+)
+
+// depTier says how a facts analyzer runs on a dependency outside the
+// standard library, whose facts are otherwise bundled.
+type depTier int
+
+const (
+	// depBodies: the facts need every function body, so dependencies are
+	// checked in full. The default, which keeps facts exact for analyzers
+	// golt knows nothing about, such as Go rules.
+	depBodies depTier = iota
+	// depDecl: the facts come from declarations, or from bodies a syntactic
+	// test finds before type checking (see needsBodies).
+	depDecl
+	// depSkip: the facts need bodies and dependencies go without them.
+	// Analyzing every dependency body costs several times guff's whole run
+	// on large repositories (design.md, "Facts and dependency packages");
+	// on the corpus these facts changed no diagnostic.
+	depSkip
+)
+
+var depTiers = map[string]depTier{
+	"fact_deprecated": depDecl,
+	"enumerated":      depDecl,
+	"finder":          depDecl,
+	"gochecksumtype":  depDecl,
+	"inline":          depDecl,
+	"newexpr":         depDecl,
+	"contextcheck":    depBodies,
+	"printf":          depSkip,
+	"ctrlflow":        depSkip,
+	"fact_purity":     depSkip,
+	"nilness":         depSkip,
+	"SA5012":          depSkip,
+	"findcall":        depSkip,
+}
+
+// depPlan is how non-standard dependencies without cached facts are checked
+// and which analyzers run on them.
+type depPlan struct {
+	mode check.Mode
+	run  []*analysis.Analyzer
+	// inline and newexpr say whether needsBodies looks for their candidates.
+	inline, newexpr bool
+}
+
+func planDeps(withFacts []*analysis.Analyzer) depPlan {
+	var decl []*analysis.Analyzer
+	for _, a := range withFacts {
+		if len(a.FactTypes) == 0 {
+			continue
+		}
+		switch depTiers[a.Name] {
+		case depBodies:
+			return depPlan{mode: check.ModeFull, run: withFacts}
+		case depDecl:
+			decl = append(decl, a)
+		}
+	}
+	if len(decl) == 0 {
+		return depPlan{mode: check.ModeAPI}
+	}
+	p := depPlan{mode: check.ModeDecl, run: closure(decl)}
+	for _, a := range decl {
+		p.inline = p.inline || a.Name == "inline"
+		p.newexpr = p.newexpr || a.Name == "newexpr"
+	}
+	return p
+}
+
+// needsBodies reports whether a parsed ModeDecl unit holds a function whose
+// facts come from its body: one marked `//go:fix inline` for inline, or one
+// of the form `func f(x T) *T { return &x }` for newexpr. Such a unit is
+// checked in full instead.
+func (p depPlan) needsBodies(u *check.Unit) bool {
+	for _, f := range u.Files {
+		if p.inline {
+			for _, cg := range f.Comments {
+				for _, c := range cg.List {
+					if strings.HasPrefix(c.Text, "//go:fix inline") {
+						return true
+					}
+				}
+			}
+		}
+		if p.newexpr {
+			for _, d := range f.Decls {
+				if fd, ok := d.(*ast.FuncDecl); ok && newLike(fd) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func newLike(fd *ast.FuncDecl) bool {
+	if fd.Body == nil || len(fd.Body.List) != 1 {
+		return false
+	}
+	ret, ok := fd.Body.List[0].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) != 1 {
+		return false
+	}
+	u, ok := ret.Results[0].(*ast.UnaryExpr)
+	if !ok || u.Op != token.AND {
+		return false
+	}
+	id, ok := u.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	params := fd.Type.Params.List
+	return len(params) == 1 && len(params[0].Names) == 1 && params[0].Names[0].Name == id.Name
+}

@@ -23,6 +23,11 @@ const (
 	// ModeFull checks function bodies, records types.Info and keeps
 	// comments, as analyzers need.
 	ModeFull
+	// ModeDecl checks declarations as ModeAPI does but records types.Info
+	// and keeps comments, for analyzers whose facts come from declarations.
+	// Function bodies are removed after checking, so no analyzer walks
+	// syntax that has no type information.
+	ModeDecl
 )
 
 // Unit is one checked package.
@@ -122,7 +127,7 @@ func TypeCheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 
 func parseUnit(o Options, u *Unit) {
 	mode := parser.SkipObjectResolution
-	if u.Mode == ModeFull {
+	if u.Mode != ModeAPI {
 		// ineffassign still reads ast.Ident.Obj, so analyzed packages keep
 		// object resolution.
 		mode = parser.ParseComments
@@ -170,7 +175,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			return nil, &importError{path: path}
 		}),
 	}
-	if u.Mode == ModeFull {
+	if u.Mode != ModeAPI {
 		u.Info = &types.Info{
 			Types:        map[ast.Expr]types.TypeAndValue{},
 			Defs:         map[*ast.Ident]types.Object{},
@@ -184,6 +189,15 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	}
 	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, u.Info)
 	u.Types = pkg
+	if u.Mode == ModeDecl {
+		for _, f := range u.Files {
+			for _, d := range f.Decls {
+				if fd, ok := d.(*ast.FuncDecl); ok {
+					fd.Body = nil
+				}
+			}
+		}
+	}
 }
 
 type importerFunc func(path string) (*types.Package, error)
