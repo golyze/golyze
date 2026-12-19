@@ -12,6 +12,7 @@
 package stdfacts
 
 import (
+	"bytes"
 	"compress/gzip"
 	"embed"
 	"encoding/gob"
@@ -37,6 +38,9 @@ type Bundle struct {
 	// change the facts it computes.
 	Flags    map[string]string
 	Packages map[string][]byte // by import path
+	// Types is the export data of each package, by import path; only
+	// written, see LoadTypes.
+	Types map[string][]byte
 }
 
 // Key names a build, or is empty for a build no bundle can describe:
@@ -139,4 +143,83 @@ func Keys() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// Types is the export data of every standard library package for one
+// build, so a run reads their types instead of parsing and checking them
+// (40 to 110ms on the critical path of every cold run). Each package is
+// compressed alone and decompressed when asked for: an edit run needs a
+// few of them and should not pay for the rest.
+type Types struct {
+	packages map[string][]byte // gzip of gcexportdata, by import path
+}
+
+// typesWire is the encoded form of Types, sorted to keep files
+// reproducible.
+type typesWire struct {
+	Key      string
+	Packages []struct {
+		Path string
+		Data []byte
+	}
+}
+
+// LoadTypes returns the export data for key, or nil when golt has none.
+func LoadTypes(key string) (*Types, error) {
+	if key == "" {
+		return nil, nil
+	}
+	f, err := data.Open(path.Join("data", key+".types.gob"))
+	if err != nil {
+		return nil, nil
+	}
+	defer f.Close()
+	var w typesWire
+	if err := gob.NewDecoder(f).Decode(&w); err != nil {
+		return nil, fmt.Errorf("standard library types %s: %w", key, err)
+	}
+	t := &Types{packages: make(map[string][]byte, len(w.Packages))}
+	for _, p := range w.Packages {
+		t.packages[p.Path] = p.Data
+	}
+	return t, nil
+}
+
+// Package returns the export data of the package with the import path, or
+// nil when the bundle does not have it.
+func (t *Types) Package(importPath string) []byte {
+	z, ok := t.packages[importPath]
+	if !ok {
+		return nil
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(z))
+	if err != nil {
+		return nil
+	}
+	out, err := io.ReadAll(zr)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// WriteTypes encodes export data, by import path, in the form LoadTypes
+// reads.
+func WriteTypes(w io.Writer, key string, packages map[string][]byte) error {
+	out := typesWire{Key: key}
+	for _, k := range slices.Sorted(maps.Keys(packages)) {
+		var z bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&z, gzip.BestCompression)
+		if _, err := zw.Write(packages[k]); err != nil {
+			return err
+		}
+		if err := zw.Close(); err != nil {
+			return err
+		}
+		out.Packages = append(out.Packages, struct {
+			Path string
+			Data []byte
+		}{k, z.Bytes()})
+	}
+	return gob.NewEncoder(w).Encode(out)
 }

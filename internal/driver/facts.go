@@ -119,6 +119,11 @@ func decodeFacts(n *node, data []byte, byName map[string]*analysis.Analyzer) err
 			continue
 		}
 		obj, err := objectpath.Object(n.unit.Types, gf.Object)
+		if err != nil && n.fromExport {
+			// Export data holds only what importers can reach, so a fact
+			// about anything else has no reader.
+			continue
+		}
 		if err != nil {
 			// The bundle came from different sources than were checked:
 			// refuse it rather than run with partial facts.

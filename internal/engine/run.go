@@ -129,6 +129,14 @@ func Run(o Options) (*Result, error) {
 	}
 	factAnalyzers := driver.FactAnalyzers(analyzers)
 	needFacts := len(factAnalyzers) > 0
+	var stdTypes *stdfacts.Types
+	if os.Getenv("GOLT_STDFACTS") != "off" {
+		key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags)
+		if stdTypes, err = stdfacts.LoadTypes(key); err != nil {
+			return nil, err
+		}
+		logf("standard library types %q: %v", key, stdTypes != nil)
+	}
 	var bundle *stdfacts.Bundle
 	if needFacts && os.Getenv("GOLT_STDFACTS") != "off" {
 		// The bundle holds the facts of every analyzer golt has, so gob
@@ -273,6 +281,12 @@ func Run(o Options) (*Result, error) {
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing,
 			Roots: wroots, Compute: compute, ExportFacts: true,
+			StdTypes: func(p *load.Package) []byte {
+				if stdTypes == nil || p.ForTest != "" {
+					return nil
+				}
+				return stdTypes.Package(p.PkgPath)
+			},
 			Facts: func(p *load.Package) ([]byte, bool) {
 				if st := state[p]; st != nil && st.decided {
 					return st.facts, true

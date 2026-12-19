@@ -2,6 +2,7 @@
 package engine
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"go/scanner"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/gcexportdata"
 
 	"github.com/wadackel/golt/internal/config"
 	"github.com/wadackel/golt/internal/driver"
@@ -274,8 +276,9 @@ func StdFacts(dir string) (*stdfacts.Bundle, error) {
 		}
 	}
 	facts := driver.FactAnalyzers(analyzers)
+	fset := token.NewFileSet()
 	dr := driver.Run(g, driver.Options{
-		Fset:        token.NewFileSet(),
+		Fset:        fset,
 		Sizes:       types.SizesFor("gc", g.GoEnv["GOARCH"]),
 		Analyzers:   facts,
 		FactsOnly:   true,
@@ -285,7 +288,7 @@ func StdFacts(dir string) (*stdfacts.Bundle, error) {
 	// (cgo packages with a faked `import "C"`) a run as a dependency fails
 	// the same way and keeps the facts exported until then, and so does
 	// the bundle.
-	b := &stdfacts.Bundle{Key: key, Flags: stdfacts.Flags(facts), Packages: map[string][]byte{}}
+	b := &stdfacts.Bundle{Key: key, Flags: stdfacts.Flags(facts), Packages: map[string][]byte{}, Types: map[string][]byte{}}
 	for _, p := range g.Packages {
 		if !p.Standard {
 			continue
@@ -295,6 +298,11 @@ func StdFacts(dir string) (*stdfacts.Bundle, error) {
 			continue
 		}
 		b.Packages[p.PkgPath] = dr.Facts[p]
+		var buf bytes.Buffer
+		if err := gcexportdata.Write(&buf, fset, u.Types); err != nil {
+			return nil, fmt.Errorf("%s: %w", p.PkgPath, err)
+		}
+		b.Types[p.PkgPath] = buf.Bytes()
 	}
 	return b, nil
 }

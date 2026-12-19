@@ -444,6 +444,21 @@ func genStdFacts(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "golt:", err)
 		return 3
 	}
-	fmt.Fprintf(stderr, "golt: wrote %s (%d packages)\n", path, len(b.Packages))
+	tpath := filepath.Join(args[0], b.Key+".types.gob")
+	tf, err := os.Create(tpath)
+	if err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3
+	}
+	if err := stdfacts.WriteTypes(tf, b.Key, b.Types); err != nil {
+		tf.Close()
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3
+	}
+	if err := tf.Close(); err != nil {
+		fmt.Fprintln(stderr, "golt:", err)
+		return 3
+	}
+	fmt.Fprintf(stderr, "golt: wrote %s and %s (%d packages)\n", path, tpath, len(b.Packages))
 	return 0
 }

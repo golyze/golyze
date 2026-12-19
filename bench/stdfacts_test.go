@@ -39,5 +39,8 @@ func TestStdFactsCoverCorpusGo(t *testing.T) {
 		if b == nil {
 			t.Errorf("no current standard library bundle %s (have %v): run `just stdfacts`", key, stdfacts.Keys())
 		}
+		if ty, err := stdfacts.LoadTypes(key); err != nil || ty == nil {
+			t.Errorf("no standard library types %s (%v): run `just stdfacts`", key, err)
+		}
 	}
 }

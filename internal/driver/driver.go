@@ -14,6 +14,7 @@
 package driver
 
 import (
+	"bytes"
 	"fmt"
 	"go/token"
 	"go/types"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/gcexportdata"
 
 	"github.com/wadackel/golt/internal/check"
 	"github.com/wadackel/golt/internal/load"
@@ -61,6 +63,10 @@ type Options struct {
 	// Compute lists more packages to run the facts analyzers on, as on a
 	// dependency without given facts, though no root imports them.
 	Compute []*load.Package
+	// StdTypes returns the export data of a standard library package, or
+	// nil. A package with export data, and no facts to compute, is read
+	// from it instead of being parsed and checked.
+	StdTypes func(p *load.Package) []byte
 }
 
 // Result of a run.
@@ -128,9 +134,11 @@ func factAnalyzers(all []*analysis.Analyzer) []*analysis.Analyzer {
 }
 
 type node struct {
-	unit *check.Unit
-	root bool
-	run  []*analysis.Analyzer
+	export     []byte // see Options.StdTypes
+	fromExport bool
+	unit       *check.Unit
+	root       bool
+	run        []*analysis.Analyzer
 
 	parse, check *task
 	actions      map[*analysis.Analyzer]*task
@@ -185,6 +193,8 @@ func Run(g *load.Graph, o Options) *Result {
 		roots[r] = true
 	}
 	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes}
+	var stdMu sync.Mutex
+	stdImports := map[string]*types.Package{}
 	deps := planDeps(withFacts)
 
 	// Every package a root imports is needed for its types; with facts,
@@ -223,6 +233,9 @@ func Run(g *load.Graph, o Options) *Result {
 			consumers: map[*analysis.Analyzer]int{},
 			objFacts:  map[*analysis.Analyzer]map[objKey]analysis.Fact{},
 			pkgFacts:  map[*analysis.Analyzer]map[reflect.Type]analysis.Fact{},
+		}
+		if p.Standard && !roots[p] && o.StdTypes != nil && (hasGiven || len(withFacts) == 0) {
+			n.export = o.StdTypes(p)
 		}
 		facts := run
 		if hasGiven {
@@ -284,6 +297,9 @@ func Run(g *load.Graph, o Options) *Result {
 		res.Units[p] = n.unit
 		h := height[p]
 		n.parse = &task{priority: 3*h + 1, run: timed(p, "parse", func() {
+			if n.export != nil {
+				return
+			}
 			check.Parse(copts, n.unit)
 			if n.unit.Mode == check.ModeDecl && deps.needsBodies(n.unit) {
 				n.unit.Mode = check.ModeFull
@@ -296,12 +312,43 @@ func Run(g *load.Graph, o Options) *Result {
 					u.DepErrors = true
 				}
 			}
-			check.TypeCheck(copts, u, func(id string) *types.Package {
-				if dn := nodes[g.ByID[id]]; dn != nil {
-					return dn.unit.Types
+			if n.export != nil {
+				// Export data of one package also declares what it uses of
+				// the packages it imports, so all reads share one map and
+				// one lock; dependencies are read first, as they finish
+				// first.
+				stdMu.Lock()
+				pkg, err := gcexportdata.Read(bytes.NewReader(n.export), o.Fset, stdImports, p.PkgPath)
+				stdMu.Unlock()
+				n.export, n.fromExport = nil, true
+				if err != nil {
+					resMu.Lock()
+					res.Errors = append(res.Errors, fmt.Errorf("%s: reading standard library types: %w", p.ID, err))
+					resMu.Unlock()
 				}
-				return nil
-			})
+				if pkg != nil {
+					// Export data lists as imports only the packages its API
+					// refers to; analyzers that walk Imports (musttag) expect
+					// what the source imports, as a checked package has.
+					var imps []*types.Package
+					for _, dep := range p.Imports {
+						if dep.PkgPath == "unsafe" {
+							imps = append(imps, types.Unsafe)
+						} else if dn := nodes[dep]; dn != nil && dn.unit.Types != nil {
+							imps = append(imps, dn.unit.Types)
+						}
+					}
+					pkg.SetImports(imps)
+				}
+				u.Types = pkg
+			} else {
+				check.TypeCheck(copts, u, func(id string) *types.Package {
+					if dn := nodes[g.ByID[id]]; dn != nil {
+						return dn.unit.Types
+					}
+					return nil
+				})
+			}
 			if u.Types != nil {
 				if n.hasGiven {
 					if err := decodeFacts(n, n.given, byName); err != nil {
