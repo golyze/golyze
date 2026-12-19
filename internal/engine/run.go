@@ -174,7 +174,14 @@ func Run(o Options) (*Result, error) {
 	res := &Result{}
 	var all []report.Issue
 	var writes sync.WaitGroup
-	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases()}
+	enabledLinters := map[string]bool{}
+	for _, id := range o.Config.Enabled() {
+		if chk, err := linters.Lookup(id); err == nil {
+			enabledLinters[chk.Linter.Name] = true
+		}
+	}
+	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
+		Enabled: func(linter string) bool { return enabledLinters[linter] }}
 	var procMu sync.Mutex
 	waves := 0
 	for {
@@ -338,7 +345,11 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 			continue
 		}
 		order := [3]int{chk.Rank(), d.Seq, 0}
-		issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: chk.Hint, Pos: pos, Order: order})
+		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: chk.Hint, Pos: pos, Order: order}
+		if linter, ok := strings.CutPrefix(d.Category, linters.NolintExpectPrefix); ok {
+			is.ExpectNoLint, is.ExpectedLinter = true, linter
+		}
+		issues = append(issues, is)
 		// Related information becomes issues of its own, as golangci-lint
 		// prints it, so suppressions and the baseline can address it.
 		for i, rel := range d.Related {

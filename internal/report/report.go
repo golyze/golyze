@@ -27,7 +27,15 @@ type Issue struct {
 	Pos    token.Position
 	// Order decides which issue survives when only one per line is kept.
 	Order [3]int
+	// ExpectNoLint marks a nolintlint candidate for an unused //nolint
+	// directive, kept only if no issue fell under the directive:
+	// ExpectedLinter is the linter it names, or empty for a bare one.
+	ExpectNoLint   bool
+	ExpectedLinter string
 }
+
+// NolintLinter is the linter whose issues a bare //nolint does not cover.
+const NolintLinter = "nolintlint"
 
 // Generated says which files count as generated.
 type Generated int
@@ -55,6 +63,9 @@ type Processor struct {
 	Fset  *token.FileSet
 	// Aliases maps a //nolint linter name to the linter it means.
 	Aliases map[string]string
+	// Enabled says whether a linter runs; a //nolint naming a linter that
+	// does not is not reported as unused. Nil means every linter runs.
+	Enabled func(linter string) bool
 
 	mu        sync.Mutex
 	generated map[string]bool
@@ -75,6 +86,7 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		p.ranges = map[string][]nolintRange{}
 	}
 	out := issues[:0]
+	var candidates []Issue
 	for _, is := range issues {
 		if is.Pos.Filename == "" || !strings.HasSuffix(is.Pos.Filename, ".go") {
 			continue
@@ -82,9 +94,22 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		if p.Generated != GeneratedOff && p.isGenerated(is.Pos.Filename) {
 			continue
 		}
+		if p.Nolint && is.ExpectNoLint {
+			candidates = append(candidates, is)
+			continue
+		}
 		if p.Nolint && p.suppressed(is) {
 			continue
 		}
+		out = append(out, is)
+	}
+	// Whether a directive is unused depends on the other issues, so the
+	// candidates wait until all of them have been matched against it.
+	for _, is := range candidates {
+		if !p.unusedDirective(is) {
+			continue
+		}
+		is.ExpectNoLint = false
 		out = append(out, is)
 	}
 	return out
@@ -193,6 +218,9 @@ type nolintRange struct {
 	from, to int
 	col      int
 	linters  []string // empty: all linters
+	// matched holds the linters whose issues the directive suppressed; ranges
+	// expanded from one directive share it.
+	matched map[string]bool
 }
 
 var nolintRe = regexp.MustCompile(`^nolint( |:|$)`)
@@ -207,11 +235,40 @@ func (p *Processor) suppressed(is Issue) bool {
 		if is.Pos.Line < r.from || is.Pos.Line > r.to {
 			continue
 		}
-		if len(r.linters) == 0 || slices.Contains(r.linters, is.Linter) {
+		// A bare directive does not cover nolintlint, so that it can report
+		// the directive itself.
+		if len(r.linters) == 0 && is.Linter != NolintLinter || slices.Contains(r.linters, is.Linter) {
+			r.matched[is.Linter] = true
 			return true
 		}
 	}
 	return false
+}
+
+// unusedDirective reports whether a candidate stands: no range around it
+// is a directive for nolintlint, or has suppressed an issue of the linter
+// the candidate expects, and that linter runs.
+func (p *Processor) unusedDirective(is Issue) bool {
+	if is.ExpectedLinter != "" && p.Enabled != nil && !p.Enabled(is.ExpectedLinter) {
+		return false
+	}
+	rs, ok := p.ranges[is.Pos.Filename]
+	if !ok {
+		rs = p.buildRanges(is.Pos.Filename)
+		p.ranges[is.Pos.Filename] = rs
+	}
+	for _, r := range rs {
+		if is.Pos.Line < r.from || is.Pos.Line > r.to {
+			continue
+		}
+		if slices.Contains(r.linters, NolintLinter) {
+			return false
+		}
+		if is.ExpectedLinter != "" && r.matched[is.ExpectedLinter] || is.ExpectedLinter == "" && len(r.matched) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *Processor) buildRanges(name string) []nolintRange {
@@ -259,7 +316,7 @@ func (p *Processor) parseNolint(text string, g *ast.CommentGroup, fset *token.Fi
 		return nolintRange{}, false
 	}
 	pos := fset.Position(g.Pos())
-	r := nolintRange{from: pos.Line, to: fset.Position(g.End()).Line, col: pos.Column}
+	r := nolintRange{from: pos.Line, to: fset.Position(g.End()).Line, col: pos.Column, matched: map[string]bool{}}
 	if strings.HasPrefix(text, "nolint:all") || !strings.HasPrefix(text, "nolint:") {
 		return r, true
 	}
