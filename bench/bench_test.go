@@ -155,9 +155,13 @@ geomean,0.9,,0.8,,-11.11%,
 	}
 	var out strings.Builder
 	if !writeJudgement(&out, changes, geomeans, 3) {
-		t.Fatalf("a slower row must count as a regression:\n%s", out.String())
+		t.Fatalf("a slower wall-time row must count as a regression:\n%s", out.String())
 	}
 	if writeJudgement(&out, changes[1:], geomeans, 3) {
 		t.Fatal("a faster row alone must not count as a regression")
+	}
+	slowerCPU := []Change{{Unit: "cpu-sec/op", Name: "DevCold/repo=sys/procs=0", DeltaPct: 9, P: "p=0.000 n=10"}}
+	if writeJudgement(&out, slowerCPU, geomeans, 3) {
+		t.Fatal("a slower CPU-time row must only be reported")
 	}
 }

@@ -66,10 +66,15 @@ func judge(r io.Reader, thresholdPct float64) (changes []Change, geomeans map[st
 	return changes, geomeans, nil
 }
 
-// writeJudgement prints the verdict as Markdown and reports whether any
-// row got slower.
+// gatingUnit is the unit a slower row fails a run on. CPU time is only
+// reported: the rows flagged without a cause so far were all CPU time, and
+// some changes spend CPU time to cut wall time on purpose.
+const gatingUnit = "sec/op"
+
+// writeJudgement prints the verdict as Markdown and reports whether a row
+// of gatingUnit got slower.
 func writeJudgement(w io.Writer, changes []Change, geomeans map[string]float64, thresholdPct float64) (regressed bool) {
-	fmt.Fprintf(w, "### Verdict\n\nRows count when benchstat finds them significant (p < 0.05) and they changed by at least %.0f%%.\n\n", thresholdPct)
+	fmt.Fprintf(w, "### Verdict\n\nRows count when benchstat finds them significant (p < 0.05) and they changed by at least %.0f%%. A slower %s (wall time) row fails the run; %s rows are reported only.\n\n", thresholdPct, gatingUnit, "cpu-sec/op")
 	for _, u := range []string{"sec/op", "cpu-sec/op"} {
 		if g, ok := geomeans[u]; ok {
 			fmt.Fprintf(w, "- geomean %s: %+.2f%%\n", u, g)
@@ -83,8 +88,11 @@ func writeJudgement(w io.Writer, changes []Change, geomeans map[string]float64, 
 	for _, c := range changes {
 		mark := "faster"
 		if c.DeltaPct > 0 {
-			mark = "**slower**"
-			regressed = true
+			mark = "slower"
+			if c.Unit == gatingUnit {
+				mark = "**slower**"
+				regressed = true
+			}
 		}
 		fmt.Fprintf(w, "| %s | %s | %+.2f%% %s | %s |\n", c.Unit, c.Name, c.DeltaPct, mark, c.P)
 	}

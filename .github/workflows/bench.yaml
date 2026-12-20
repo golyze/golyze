@@ -169,6 +169,9 @@ jobs:
     needs: [plan, measure]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     timeout-minutes: 15
     env:
       HEAD_REV: ${{ needs.plan.outputs.head }}
@@ -206,13 +209,25 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
           echo "ALL=$all" >> "$GITHUB_ENV"
-      # Report only, until it is decided whether a slower row blocks a
-      # pull request.
+      # A slower wall-time row fails the run unless the pull request carries
+      # the bench-accept label. The label is read here, not from the event,
+      # so labelling a finished run and re-running its failed jobs passes it
+      # without measuring again.
       - name: Judge
-        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           set -o pipefail
-          nix develop --command go run ./bench judge -run "$ALL" | tee -a "$GITHUB_STEP_SUMMARY"
+          if nix develop --command go run ./bench judge -run "$ALL" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            exit 0
+          fi
+          if [ -n "$PR" ] && gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq ".labels[].name" | grep -qx bench-accept; then
+            echo "The pull request carries bench-accept: the slower rows are accepted." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error::golyze got slower in wall time; see the verdict in the summary. Add the bench-accept label and re-run the failed jobs to accept it."
+          exit 1
       - name: Details
         if: always() && env.ALL != ''
         run: |
