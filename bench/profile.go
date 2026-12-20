@@ -8,10 +8,11 @@ import (
 	"slices"
 )
 
-// ProfileRun is one profiled dev-cold run of golyze, with guff's time at the
-// same parallelism to read it against.
+// ProfileRun is one profiled run of golyze, with guff's time at the same
+// parallelism to read it against.
 type ProfileRun struct {
 	Repo       string  `json:"repo"`
+	Scenario   string  `json:"scenario"`
 	Procs      int     `json:"procs"`
 	GolyzeWall float64 `json:"golyzeWall"`
 	GolyzeCPU  float64 `json:"golyzeCPU"`
@@ -21,12 +22,13 @@ type ProfileRun struct {
 
 type profileOpts struct {
 	procs, samples int
+	scenario       string // scenarioDevCold or scenarioCICold
 	config, golyze string // golangci-lint and golyze configurations
 	out            string
 }
 
-// profile runs golyze on dev-cold once per repository with its phase and
-// analyzer timings, a CPU profile and an execution trace, each from its own
+// profile runs golyze on dev-cold or ci-cold once per repository with its
+// phase and analyzer timings, a CPU profile and an execution trace, each from its own
 // run so neither profiler's overhead lands in the other. Times are medians
 // of plain runs, golyze and guff alternating.
 func profile(c *Corpus, w Workdir, repos []Repo, golyze, guff linter, o profileOpts) error {
@@ -40,12 +42,18 @@ func profile(c *Corpus, w Workdir, repos []Repo, golyze, guff linter, o profileO
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
 		m := repoMeasurer{c: c, w: w, r: r, tools: []linter{golyze, guff}, o: measureOpts{config: o.config, golyze: o.golyze}}
-		if err := m.warmBuildCache(); err != nil {
+		gocache := w.gocache("warm", r)
+		if o.scenario == scenarioCICold {
+			gocache = w.gocache("cold", r)
+		} else if err := m.warmBuildCache(); err != nil {
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
 		opts := func(t linter) runOpts {
 			os.RemoveAll(w.toolcache(t.name, r))
-			return runOpts{config: m.o.config, golyze: m.o.golyze, procs: procs, cache: w.toolcache(t.name, r), gocache: w.gocache("warm", r)}
+			if o.scenario == scenarioCICold {
+				os.RemoveAll(gocache)
+			}
+			return runOpts{config: m.o.config, golyze: m.o.golyze, procs: procs, cache: w.toolcache(t.name, r), gocache: gocache}
 		}
 		var gw, gc, tw, tc []float64
 		for range samples {
@@ -80,8 +88,8 @@ func profile(c *Corpus, w Workdir, repos []Repo, golyze, guff linter, o profileO
 				}
 			}
 		}
-		run := ProfileRun{Repo: r.Name, Procs: procs, GolyzeWall: median(gw), GolyzeCPU: median(gc), GuffWall: median(tw), GuffCPU: median(tc)}
-		logf("profile %s: golyze %.3fs (CPU %.2fs), guff %.3fs (CPU %.2fs)", r.Name, run.GolyzeWall, run.GolyzeCPU, run.GuffWall, run.GuffCPU)
+		run := ProfileRun{Repo: r.Name, Scenario: o.scenario, Procs: procs, GolyzeWall: median(gw), GolyzeCPU: median(gc), GuffWall: median(tw), GuffCPU: median(tc)}
+		logf("profile %s %s: golyze %.3fs (CPU %.2fs), guff %.3fs (CPU %.2fs)", r.Name, o.scenario, run.GolyzeWall, run.GolyzeCPU, run.GuffWall, run.GuffCPU)
 		runs = append(runs, run)
 		w.dropGocaches(r)
 	}
