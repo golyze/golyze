@@ -28,9 +28,10 @@
             actionlint
             zizmor
           ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ]
-          # The bench's fyne runs cgo over go-gl and GLFW, which need the
-          # OpenGL and X11 headers through pkg-config; Nix's C compiler does
-          # not look in /usr/include, so the runner's packages would not do.
+          # The bench's fyne runs cgo over go-gl, GLFW and its own Wayland
+          # code, which need the OpenGL, X11 and Wayland headers through
+          # pkg-config; Nix's C compiler does not look in /usr/include, so
+          # the runner's packages would not do.
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (with pkgs; [
             pkg-config
             libGL
@@ -41,6 +42,9 @@
             libxinerama
             libxrandr
             libxxf86vm
+            libxkbcommon
+            wayland
+            wayland-protocols
           ]);
         };
       });
