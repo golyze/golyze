@@ -80,8 +80,12 @@ func compileCgo(g *Graph, o Options) error {
 		list  bool
 	}
 	results := make(chan result, 2)
+	// The cgo tool's C compilers slowed go list down threefold on fyne
+	// when go list only had to read the build cache, so the tool runs one
+	// package at a time until go list starts building.
+	lim := newLimiter(1)
 	go func() {
-		f, err := cgoTool(ctx, g, o, root, missing)
+		f, err := cgoTool(ctx, g, o, root, missing, lim)
 		results <- result{f, err, false}
 	}()
 	go func() {
@@ -89,7 +93,7 @@ func compileCgo(g *Graph, o Options) error {
 		for _, j := range missing {
 			ps = append(ps, j.p)
 		}
-		f, err := listCompiled(ctx, o, ps)
+		f, err := listCompiled(ctx, o, ps, func() { lim.set(len(missing)) })
 		results <- result{f, err, true}
 	}()
 	var errs []error
@@ -184,8 +188,10 @@ func apply(g *Graph, files map[string][]string) {
 
 // listCompiled asks go list for the compiled files, and returns the files
 // that come from cgo (go list lists the plain Go files first).
-func listCompiled(ctx context.Context, o Options, pkgs []*Package) (map[string][]string, error) {
-	args := []string{"list", "-e", "-compiled", "-json=ImportPath,Dir,GoFiles,CompiledGoFiles"}
+func listCompiled(ctx context.Context, o Options, pkgs []*Package, building func()) (map[string][]string, error) {
+	// -x prints each command go list runs: none when the build cache
+	// holds every package's cgo output.
+	args := []string{"list", "-e", "-x", "-compiled", "-json=ImportPath,Dir,GoFiles,CompiledGoFiles"}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
 	}
@@ -197,10 +203,11 @@ func listCompiled(ctx context.Context, o Options, pkgs []*Package) (map[string][
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	killGroup(cmd)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var stdout bytes.Buffer
+	stderr := &commandLog{onCommand: building}
+	cmd.Stdout, cmd.Stderr = &stdout, stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.messages.String()))
 	}
 	out := map[string][]string{}
 	dec := json.NewDecoder(&stdout)
@@ -296,7 +303,7 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 
 // cgoTool runs the cgo tool on each package as the go command does, in the
 // package directory with the same flags.
-func cgoTool(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJob) (map[string][]string, error) {
+func cgoTool(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJob, lim *limiter) (map[string][]string, error) {
 	tooldir := g.GoEnv["GOTOOLDIR"]
 	if tooldir == "" {
 		return nil, errors.New("cgo: GOTOOLDIR unknown")
@@ -307,7 +314,14 @@ func cgoTool(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	var wg sync.WaitGroup
 	for _, j := range jobs {
 		wg.Go(func() {
+			if !lim.acquire(ctx) {
+				mu.Lock()
+				errs = append(errs, ctx.Err())
+				mu.Unlock()
+				return
+			}
 			err := runCgo(ctx, g, o, tooldir, root, j)
+			lim.release()
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -338,6 +352,9 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	cmd := exec.CommandContext(ctx, filepath.Join(tooldir, "cgo"), args...)
 	cmd.Dir = j.p.Dir
 	cmd.Env = append(slices.Clone(envOrCurrent(o.Env)), "CC="+g.GoEnv["CC"], "TERM=dumb")
+	// The cgo tool runs the C compiler; cancelling only the tool leaves
+	// the compilers running through the rest of the run.
+	killGroup(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -360,4 +377,105 @@ func envOrCurrent(env []string) []string {
 		return os.Environ()
 	}
 	return env
+}
+
+// commandLog reads go -x output: it calls onCommand once, at the first
+// command line, and keeps the other lines for an error message.
+type commandLog struct {
+	onCommand func()
+	called    bool
+	partial   []byte
+	messages  bytes.Buffer
+}
+
+func (l *commandLog) Write(b []byte) (int, error) {
+	l.partial = append(l.partial, b...)
+	for {
+		i := bytes.IndexByte(l.partial, '\n')
+		if i < 0 {
+			break
+		}
+		line := l.partial[:i]
+		l.partial = l.partial[i+1:]
+		switch {
+		case bytes.HasPrefix(line, []byte("WORK=")):
+		case isCommandLine(line):
+			if !l.called {
+				l.called = true
+				l.onCommand()
+			}
+		default:
+			l.messages.Write(line)
+			l.messages.WriteByte('\n')
+		}
+	}
+	return len(b), nil
+}
+
+// isCommandLine tells a command -x printed from a message: commands are
+// unindented and start with a lowercase word, or are comments naming the
+// package being built.
+func isCommandLine(line []byte) bool {
+	if len(line) == 0 {
+		return false
+	}
+	if line[0] == '#' {
+		return true
+	}
+	if line[0] < 'a' || line[0] > 'z' {
+		return false
+	}
+	word, _, _ := bytes.Cut(line, []byte(" "))
+	return !bytes.HasSuffix(word, []byte(":"))
+}
+
+// limiter is a semaphore whose limit can be raised.
+type limiter struct {
+	mu    sync.Mutex
+	cond  *sync.Cond
+	limit int
+	used  int
+}
+
+func newLimiter(n int) *limiter {
+	l := &limiter{limit: n}
+	l.cond = sync.NewCond(&l.mu)
+	return l
+}
+
+// acquire waits for a slot; it returns false once ctx is done.
+func (l *limiter) acquire(ctx context.Context) bool {
+	stop := context.AfterFunc(ctx, func() {
+		l.mu.Lock()
+		l.cond.Broadcast()
+		l.mu.Unlock()
+	})
+	defer stop()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for l.used >= l.limit {
+		if ctx.Err() != nil {
+			return false
+		}
+		l.cond.Wait()
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	l.used++
+	return true
+}
+
+func (l *limiter) release() {
+	l.mu.Lock()
+	l.used--
+	l.cond.Broadcast()
+	l.mu.Unlock()
+}
+
+func (l *limiter) set(n int) {
+	l.mu.Lock()
+	l.limit = max(l.limit, n)
+	l.cond.Broadcast()
+	l.mu.Unlock()
 }
