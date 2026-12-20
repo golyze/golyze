@@ -158,7 +158,6 @@ jobs:
           nix develop --command go run ./bench measure -repo "$REPO" -tools golyze,golyze-base \
             -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
-          grep -m1 'model name' /proc/cpuinfo > "$RUN_DIR/cpu.txt"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
@@ -189,7 +188,9 @@ jobs:
         run: |
           all="$RUNNER_TEMP/all"
           mkdir -p "$all"
-          cat "$RUNNER_TEMP"/runs/bench-*/samples.jsonl > "$all/samples.jsonl"
+          # With one artifact, download-artifact unpacks it without its
+          # directory, so the files are found wherever they landed.
+          find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
           nix develop --command go run ./bench benchfmt -run "$all"
           for format in text csv; do
             nix develop --command go run "$BENCHSTAT" -format "$format" \
@@ -200,7 +201,9 @@ jobs:
             echo
             echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`. Each repository ran on its own runner:"
             echo
-            for d in "$RUNNER_TEMP"/runs/bench-*; do echo "- ${d##*/bench-}: $(cut -d: -f2- "$d/cpu.txt" 2>/dev/null)"; done
+            find "$RUNNER_TEMP/runs" -name meta.json | while read -r m; do
+              echo "- $(head -1 "$(dirname "$m")/samples.jsonl" | jq -r .repo): $(jq -r .host.cpu "$m")"
+            done
           } >> "$GITHUB_STEP_SUMMARY"
           echo "ALL=$all" >> "$GITHUB_ENV"
       # Report only, until it is decided whether a slower row blocks a
@@ -211,7 +214,7 @@ jobs:
           set -o pipefail
           nix develop --command go run ./bench judge -run "$ALL" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Details
-        if: always()
+        if: always() && env.ALL != ''
         run: |
           {
             echo
@@ -223,7 +226,7 @@ jobs:
             echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
-        if: always()
+        if: always() && env.ALL != ''
         with:
           name: compare
           path: ${{ env.ALL }}
