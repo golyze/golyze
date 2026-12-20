@@ -92,7 +92,7 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
 
 | Repo | golyze / guff | Where the time goes | Floor | Why not cut further |
 |---|---|---|---|---|
-| sys (97ms) | 1.16 | start-up 8ms, `go list` 38ms with the cores idle, cache key lookup 10ms, check and analysis 37ms, exit and cache writes 15ms | `go list` and start-up, 46ms, before any work; guff's whole run is 97ms | only overlapping work with `go list` (an own lister) or hashing the bytes the parser read (the 10ms lookup) remain; neither was built in this round |
+| sys (97ms) | 1.16 | start-up 8ms, `go list` 38ms with the cores idle, cache key lookup 10ms, check and analysis 37ms, exit and cache writes 15ms | `go list` and start-up, 46ms, before any work; guff's whole run is 97ms | only overlapping work with `go list` (an own lister) remains; the lookup reads files in parallel since (11ms to 6ms), and hashing the bytes the parser read would save at most 1ms |
 | containerd (684ms) | 1.06 to 1.13 | `go list` 260ms with the cores idle (`go list -e ./...` alone), then 12 cores saturated by the analyzers | an own lister's directory walk and header parse, 23 to 28ms | the 230ms difference is reachable only by starting the pipeline from an own lister and validating it against `go list`, which changes how golyze loads packages (design.md, "Package resolution") |
 | opentelemetry-go (650ms) | 1.02 to 1.03 | `go list` 125 to 145ms with the cores idle; analyzers 3.8s of task time (staticcheck 1.27s, unused 0.57s, the IR builder 0.47s, govet 0.38s) | as containerd: 23 to 28ms for the lister; the analyzers at full parallelism | the own lister (about 100ms by the advisor's estimate), or an own IR layer under staticcheck's checks; both are design decisions |
 | go-sqlite3 (158ms) | 1.58 to 1.75 | `go list` 48ms, then `go list -compiled` reading cgo's output from the build cache, about 70ms, before the cgo package can be parsed | `go list` plus `go list -compiled`, about 110ms, for type checking from cgo's real output | guff fakes `import "C"`, which skips the second listing; golyze type-checks cgo packages from cgo's output because faking lost C constants' values (fyne's dependencies failed to type-check). Since this table, `go list -compiled` starts beside the first listing from a scan for `import "C"` (golyze-base 0.741, guff not measured again; see the improvement log) |
@@ -147,14 +147,62 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
 - cgo: what remains on go-sqlite3 is the `-compiled` listing itself,
   started at once from a scan for `import "C"`; faking `import "C"` like
   guff would skip it, which golyze rejected for its lost constants.
-- Smaller, not tried: hash the bytes the parser read so the cache lookup
-  does not read files twice (about 10ms on sys).
 
 ## Improvement log
 
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-20: the cache lookup reads a package's files in parallel
+
+The 10ms lookup on sys was not reading files twice. Of the 7.4MB it
+hashes, the parser reads 0.45MB; the rest (6.8MB in `unix` alone) are
+files excluded by build constraints for other systems, which only hashing
+reads, one after another within the package. Timed on the lookup phase
+(`-v`, 12 interleaved dev-cold runs on sys, median): 10ms as it was, 9ms
+without hashing the parsed files (the most hashing the parser's bytes
+could save), 1ms without the excluded files, 4.5ms reading a package's
+files in parallel.
+
+Adopted: the lookup reads the files the previous run did not record in
+parallel, at most 16 at once across packages (the limit of the package
+lookups), and a file shared by a package and its test variant is read
+once. A recorded file is still hashed inline: it needs only a stat, and
+sent through the shared limit those stats made edits on fyne and
+containerd 2 to 8% slower in wall time and 5 to 17% in CPU time.
+
+- Lookup phase (`-v`, 15 interleaved runs, median): sys dev-cold 11ms to
+  6ms; containerd and cobra unchanged; edits unchanged (containerd 9ms,
+  sys 1ms, 20 runs).
+- Against `golyze-base` (5 samples, `speed`, ratio of medians with a 95%
+  bootstrap interval): sys dev-cold 0.960 (0.950 to 0.973, half-split
+  noise under 1%), 5ms; geomean over 19: dev-cold 0.988, edit-append
+  1.004, edit-shift 0.999, warm 1.011. Warm returns before the lookup, so
+  its 1.011 is the noise of a geomean here. CPU time on sys dev-cold rose
+  9% (467 to 511ms), system time of the parallel reads.
+
+Not adopted:
+
+- Hashing the bytes the parser read: at most 1ms on sys (above), and dev
+  edits and warm runs need the key before parsing.
+- Four reads at once: sys's gain with 4ms of extra CPU time instead of
+  44ms, but the lookup took 3ms longer on containerd and tailscale, whose
+  many packages already read 16 files at once.
+
+Correctness: issue counts identical on all 19 `speed` repositories in
+every scenario. `TestSourceHash` fails on mutants that combine file
+hashes in an order that loses which file holds which content, return
+before the reads finish, reuse a hash from the previous run when only the
+size matches, leave the excluded files out of the key, or share one
+file's hash with another of the same name; `TestEditInvalidates` checks
+edit-append, edit-shift and a same-size edit against a run without a
+cache.
+
+CI's bench (ubuntu-24.04, 4 cores, 10 samples) does not see it: sys
+dev-cold 443.7ms against 441.7ms, not significant. The ~5ms saved is about
+1% of sys's dev-cold on that runner, below what it detects (~2%), and the
+extra CPU time does not show either.
 
 ### 2026-12-20: cache entries are written while the analysis runs
 

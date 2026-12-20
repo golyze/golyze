@@ -127,37 +127,102 @@ type files struct {
 	mu      sync.Mutex
 	prev    map[string]fileStamp
 	written int64
-	seen    map[string]fileStamp
+	seen    map[string]*seenFile
+	sem     chan struct{} // bounds hashAll's reads across packages
+}
+
+// lookupLimit bounds the package lookups and, across them, the files
+// hashAll reads at once. Four kept sys's gain with a tenth of the extra
+// CPU time, but made the lookup 3ms slower on containerd and tailscale,
+// whose many packages already read this many files at once.
+const lookupLimit = 16
+
+// seenFile is one file's stamp in this run, computed once even when
+// packages sharing the file (a package and its test variant) ask together.
+type seenFile struct {
+	once sync.Once
+	st   fileStamp
+	ok   bool
 }
 
 const mtimeSlack = 2e9 // ns
 
+func newFiles(prev *manifest) *files {
+	f := &files{prev: map[string]fileStamp{}, seen: map[string]*seenFile{}, sem: make(chan struct{}, lookupLimit)}
+	if prev != nil {
+		f.written = prev.Written
+		for _, st := range prev.Files {
+			f.prev[st.Path] = st
+		}
+	}
+	return f
+}
+
 func (f *files) hash(path string) (cache.Key, bool) {
 	f.mu.Lock()
-	if st, ok := f.seen[path]; ok {
-		f.mu.Unlock()
-		return st.Hash, true
+	e := f.seen[path]
+	if e == nil {
+		e = &seenFile{}
+		f.seen[path] = e
 	}
 	prev, hadPrev := f.prev[path]
 	f.mu.Unlock()
-	fi, err := os.Stat(path)
-	if err != nil {
-		return cache.Key{}, false
-	}
-	st := fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano()}
-	if hadPrev && prev.Size == st.Size && prev.MTime == st.MTime && st.MTime < f.written-mtimeSlack {
-		st.Hash = prev.Hash
-	} else {
-		b, err := os.ReadFile(path)
+	e.once.Do(func() {
+		fi, err := os.Stat(path)
 		if err != nil {
-			return cache.Key{}, false
+			return
 		}
-		st.Hash = cache.NewHasher("file").Bytes(b).Sum()
+		st := fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano()}
+		if hadPrev && prev.Size == st.Size && prev.MTime == st.MTime && st.MTime < f.written-mtimeSlack {
+			st.Hash = prev.Hash
+		} else {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return
+			}
+			st.Hash = cache.NewHasher("file").Bytes(b).Sum()
+		}
+		e.st, e.ok = st, true
+	})
+	return e.st.Hash, e.ok
+}
+
+// hashAll hashes names, reading the files the previous run did not record
+// in parallel. Reading one package's files one after another put sys's 7MB
+// of files excluded by build constraints, which only hashing reads, on the
+// run's critical path. A recorded file usually needs only a stat: sent
+// through sem, those stats lost the parallelism of the concurrent package
+// lookups, and edits on fyne and containerd took 2 to 8% longer.
+func (f *files) hashAll(names []string) ([]cache.Key, bool) {
+	keys := make([]cache.Key, len(names))
+	oks := make([]bool, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		if _, recorded := f.prev[name]; recorded {
+			keys[i], oks[i] = f.hash(name)
+			continue
+		}
+		f.sem <- struct{}{}
+		wg.Go(func() {
+			keys[i], oks[i] = f.hash(name)
+			<-f.sem
+		})
 	}
+	wg.Wait()
+	return keys, !slices.Contains(oks, false)
+}
+
+// stamps returns the stamps of the files hashed in this run.
+func (f *files) stamps() []fileStamp {
 	f.mu.Lock()
-	f.seen[path] = st
-	f.mu.Unlock()
-	return st.Hash, true
+	defer f.mu.Unlock()
+	var out []fileStamp
+	for _, e := range f.seen {
+		if e.ok {
+			out = append(out, e.st)
+		}
+	}
+	return out
 }
 
 // immutable reports a package whose files cannot change without its
@@ -180,14 +245,15 @@ func sourceHash(p *load.Package, g *load.Graph, f *files) (cache.Key, bool) {
 	case immutable(p, g.GoEnv["GOMODCACHE"]):
 		h.String("mod").String(p.Module.Path).String(p.Module.Version)
 	default:
+		keys, ok := f.hashAll(slices.Concat(lists...))
+		if !ok {
+			return cache.Key{}, false
+		}
 		for _, l := range lists {
 			h.Int(int64(len(l)))
 			for _, name := range l {
-				k, ok := f.hash(name)
-				if !ok {
-					return cache.Key{}, false
-				}
-				h.String(name).Key(k)
+				h.String(name).Key(keys[0])
+				keys = keys[1:]
 			}
 		}
 		h.Int(int64(len(p.Errors)))
