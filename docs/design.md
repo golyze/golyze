@@ -111,7 +111,7 @@ The time targets below apply to running rules equivalent to golangci-lint's five
 
 - Both cold conditions are targets because the Go build cache decides golangci-lint's cold time and hardly touches guff's. On the `speed-short` group, golangci-lint's cold run takes 2.5 to 11s with an empty Go build cache and 0.6 to 2.4s with a warm one; guff is 7 to 27 times faster than golangci-lint in the first condition and only 2 to 8 times in the second. Measured against golangci-lint alone, the CI condition would be met by any tool that avoids compiling dependencies, while the developer-machine condition is where agents actually run, so it is measured against the fastest known tool.
 - How per-repository results combine into a pass or fail (every repository, or a geometric mean) is open.
-- The Go prototype's status against these targets, with causes for those not met, is in [the PoC report](poc-report.md#goals): no-change and one-file edits are met on every repository, CI cold on 15 of 19, the developer-machine cold run on 8 of 19 (geometric mean 1.07x guff).
+- The Go prototype's status against these targets, with causes for those not met, is in [the PoC report](poc-report.md#goals): no-change and one-file edits are met on every repository, CI cold on 15 of 19, the developer-machine cold run on 8 of 19 (geometric mean 1.07x guff; the latest build is 10% faster in wall time than the one measured there, timed in the same rotation).
 
 The time targets are for built-in rules and pattern rules. For rules written in Go, the target is 0.3 seconds or less after a one-file change, in daemon mode.
 
@@ -283,6 +283,8 @@ All of golangci-lint's linters (the 119 under `pkg/golinters`) are go/analysis a
 | Run the original Go implementation in the Go worker | All other linters | Broad coverage quickly, and behavior matches the original | Slower by the loading and type-checking cost of the Go worker, and uses more memory |
 
 Start with broad coverage through the Go worker, and move to native ports step by step while measuring usage and run time.
+
+- Between the two, a check can keep the original implementation's logic in a copy that skips, with a cheaper syntactic test, the nodes it cannot report on; the original's own test data then checks the copy. The prototype does this for six staticcheck checks whose time went into its pattern matcher (see [the PoC report](poc-report.md#staticcheck)).
 
 - 17 linters (contextcheck, depguard, dupl, errcheck, gocognit, goconst, gocritic, gocyclo, gomoddirectives, gomodguard, gosec, importas, nolintlint, promlinter, revive, unconvert, unused) depend on golangci-lint's own mechanisms (`WithContextSetter` / `WithIssuesReporter`). To run them in the Go worker too, golt needs a layer that plays the same role.
 - Check that behavior matches by running golt and golangci-lint on the same repository, removing the output thinning (`max-issues-per-linter: 0`, `max-same-issues: 0`), and comparing the diagnostics.

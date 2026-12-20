@@ -20,18 +20,28 @@ advisor consultations allowed were used.
 golt with golangci-lint's five default linters on the `speed` group, 3
 samples, against [the baseline](../bench/baseline/2026-12-19-darwin-arm64.md)
 (not measured again). Pass count and geometric mean of golt / target; the
-full table is in [the golt results](../bench/baseline/2026-12-20-golt-darwin-arm64.md).
+full tables are in the golt results of
+[`golt-speed-7`](../bench/baseline/2026-12-20-golt-darwin-arm64.md) and
+[`golt-speed-8`](../bench/baseline/2026-12-20-golt-2-darwin-arm64.md), with the interleaved comparison.
 
 | Run | CI cold (≥10x golangci-lint) | dev-cold (≤ guff) | No change (≤0.1s) | Edit, append (≤0.3s) | Edit, shift (≤0.3s) |
 |---|---|---|---|---|---|
 | `golt-speed-1`, before this round | 7/19, 1.12 | 0/19, 1.68 | 19/19, 0.08 | 16/19, 0.61 | 15/19, 0.72 |
 | `golt-speed-4`, listing reuse | 9/19, 1.12 | 0/19, 1.69 | 19/19, 0.15 | 19/19, 0.33 | 19/19, 0.32 |
 | `golt-speed-5`, declaration-only dependencies | 12/19, 0.87 | 2/19, 1.22 | 19/19, 0.15 | 19/19, 0.32 | 19/19, 0.32 |
-| `golt-speed-7`, standard library types bundled (final) | 15/19, 0.82 | 8/19, 1.07 | 19/19, 0.16 | 19/19, 0.22 | 19/19, 0.22 |
+| `golt-speed-7`, standard library types bundled | 15/19, 0.82 | 8/19, 1.07 | 19/19, 0.16 | 19/19, 0.22 | 19/19, 0.22 |
+| `golt-speed-8`, staticcheck copies, lighter dependencies (latest) | 14/19, 0.89 | 8/19, 1.08 | 19/19, 0.17 | 19/19, 0.26 | 19/19, 0.24 |
 
-`golt-speed-6`, the same code as the final run without the musttag fix,
+`golt-speed-6`, the same code as `golt-speed-7` without the musttag fix,
 gave CI cold 17/19 (0.80); protobuf-go and ebiten sit at 0.94 to 1.04 of
 their target between the two runs.
+
+`golt-speed-8` ran on a slower day of the same machine, so it cannot be
+read against `golt-speed-7`: the no-change scenario, which no change since
+touched, took 7% more CPU time. Timed in the same rotation
+(`golt-base`, see the bench README), the `golt-speed-7` build gave dev-cold
+6/19 (1.17) and the latest 8/19 (1.06): wall time geomean 0.902, CPU time
+0.869, better on all 19 repositories (see "staticcheck" under Linters).
 
 - **No change, one-file edits: met** on every repository. No change takes
   13 to 24ms; it was 8ms before linters were added, and the extra time is
@@ -42,8 +52,9 @@ their target between the two runs.
   (1.57) spends most of its time on a few packages of large generated
   tables, each type-checked by one goroutine. protobuf-go and ebiten are
   within noise of the target.
-- **dev-cold: met on 8 of 19, geomean 1.07.** The rest are 1.02 to 1.58x
-  guff. With every analyzer off (an empty configuration), golt itself is
+- **dev-cold: met on 8 of 19, geomean 1.07** (`golt-speed-7`; 1.06 for
+  the latest build on a day the same build gave 1.17). The rest are 1.02
+  to 1.58x guff. With every analyzer off (an empty configuration), golt itself is
   faster than guff on the large repositories (prometheus 1.04s against
   1.60s, tailscale 1.26s against 2.34s) but not on the smallest (sys 110ms
   against 97ms): there, `go list` (30 to 45ms; 441ms on containerd) and
@@ -52,7 +63,10 @@ their target between the two runs.
   IR builder (buildir) and its pattern matcher, and allocation: a
   prometheus run allocated 9.4GB, and page faults, `madvise` and garbage
   collection took about 40% of its CPU profile (before the standard
-  library types were bundled).
+  library types were bundled). With staticcheck off, dev-cold is met on
+  16 of 19 (geomean 0.77); its pattern matcher is now mostly gone, and
+  what remains of it is the IR builder and the checks that use the IR
+  (see "staticcheck" under Linters).
 
 ### Limits
 
@@ -84,9 +98,13 @@ their target between the two runs.
 
 - Generated-file detection with golangci-lint's `lax` mode, and the
   `testing` variant resolution, then the hold-out again.
-- Native ports of gocritic and gosec (time x usage), and of the
-  staticcheck checks that dominate root analysis if output parity can be
-  kept.
+- Native ports of gocritic and gosec (time x usage).
+- staticcheck's IR: the 55 default checks that use it, with the builder,
+  are at most 20% of dev-cold CPU time; replacing them means an own IR or
+  dataflow layer (see "staticcheck" under Linters).
+- Allocation: golt runs without proportional GC, so every allocated byte
+  is new memory, and on macOS committing it (`madvise`) costs about 1s of
+  CPU time per GB.
 - An own package lister for the dev-cold cases where `go list` dominates.
 
 ## Improvement log
@@ -94,6 +112,40 @@ their target between the two runs.
 Each entry is one adopted change with numbers from the CPU profiler
 (`golt run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-20: copies of six staticcheck checks test nodes before matching
+
+S1038, QF1010, QF1012 and SA1012 ran staticcheck's pattern matcher on
+every call, whose `Symbol` builds the callee's full name as a string for
+each; S1008 built an `ast.CommentMap` for every file; QF1008 called
+`PathEnclosingInterval`, which walks the file from its root, for every
+nested selector. Their `Run` functions are copied into
+`internal/third_party/staticcheck` (MIT) with a syntactic test in front
+that accepts every node the upstream code can report on; QF1008 takes the
+same path from the inspector's cursor.
+
+- Correctness: each check's upstream test data passes against the copy,
+  and a mutation of each test fails it; output on the 19 speed
+  repositories is identical; QF1008's path equals
+  `PathEnclosingInterval`'s for all 2,246,411 nested selectors in 232,303
+  corpus files.
+- Seven repositories that fail dev-cold, CPU profile: 60.3s before,
+  49.6s after; the pattern matcher 4.17s to 1.19s, the six checks 3.45s
+  to 0.09s; allocation 20.1GB to 17.8GB.
+- Speed group, dev-cold, against the build before both entries of this
+  day, interleaved: wall time geomean 0.902, CPU time 0.869.
+
+### 2026-12-20: declaration-only dependencies skip inline and newexpr
+
+A dependency left at declarations only has no `//go:fix inline` directive
+and no function shaped for newexpr, so these two analyzers find nothing in
+it; they still ran, with the inspect and typeindex passes they require.
+The inspector sizes its event slice by each file's extent, which still
+spans the removed bodies, about ten times the source size.
+
+- prometheus, dev-cold: allocation 8.37GB to 6.89GB, identical output.
+- prometheus, tailscale, containerd, opentelemetry-go: CPU time geomean
+  0.971; wall time within noise.
 
 ### 2026-12-20: the standard library's types ship inside the binary
 
@@ -512,13 +564,57 @@ how many of the corpus's golangci-lint v2 configurations enable it:
 | gocritic | 45.2s | 32 | none yet: next candidate |
 | gosec (shared) | 40.2s | 27 | none yet: next candidate |
 | wastedassign | 38.0s | 17 | none |
-| staticcheck | 31.4s | 73 | targeted fixes only: the `directives` analyzer (improvement log); the IR builder dominates and is shared by many checks |
+| staticcheck | 31.4s | 73 | the `directives` analyzer and six checks fixed in copies (improvement log); the IR builder and its 55 checks not ported (see below) |
 | varnamelen | 26.2s | 2 | none |
 
-With the default linters, the remaining cost is staticcheck's IR builder
-and pattern matcher on the roots (see Goals). A port of those would
-replace the analyzers whose output golt is measured against, so it was
-not attempted in the prototype.
+### staticcheck
+
+With golangci-lint's default linters, staticcheck is most of what stands
+between golt and guff on dev-cold: with it off, dev-cold is met on 16 of
+19 (geomean 0.77, from 8 of 19). Its time on five failing repositories
+(`-timing`, elapsed time summed over analyzers, dev-cold):
+
+| Part | Time |
+|---|---|
+| Checks without the IR (99 of the 154 default checks) | 29.9s, of which S1038 6.7s, QF1008 3.0s, S1008 2.5s, QF1010 2.4s, SA1012 2.3s, QF1012 1.3s |
+| The IR builder (buildir) | 15.4s |
+| Checks on the IR (55) | 12.5s |
+
+Elapsed time per analyzer is about twice its CPU time, since allocation
+stalls are charged to it: golt turns proportional GC off below 3GiB
+(`goltmain.tuneGC`), so every allocated byte is new memory and `madvise`
+on heap growth took 35% of the CPU profile of seven failing repositories.
+Turning GC back on was slower on speed-short (`GOGC=100`: CPU time 1.33x,
+wall time 1.13x; `GOGC=400`: wall time 1.41x), so the lever is allocating
+less.
+
+How much each way out can give, from disabling the checks it would
+replace (speed group, dev-cold, against a run of the same build with
+them on):
+
+| Checks disabled | CPU time | Wall time |
+|---|---|---|
+| S1038, S1008, SA1012, QF1008, QF1010, QF1012 | 0.886 | 0.955 |
+| The 55 checks on the IR, and with them buildir | 0.797 | 0.884 |
+
+The ways out compared, each tried on a prototype:
+
+- **Copy the hot checks with a cheaper test in front**: adopted (see the
+  improvement log). It keeps upstream's logic, so upstream's test data
+  is the oracle.
+- **Build the IR without debug information**: buildir 17 to 20% faster,
+  but 8 diagnostics change on the speed group (SA4006 3, SA6003 4,
+  SA9008 1), so not adopted.
+- **Build the IR lazily**: creating the imported packages is 20% of
+  buildir's CPU time and the body build the rest; every check on the IR
+  walks every function, so only the first part could be deferred, and
+  that needs a fork of staticcheck's IR package. Not attempted.
+- **Cache the IR**: dev-cold starts with an empty cache, so it cannot
+  help there; edits already meet their target.
+- **Port the 55 checks on the IR**: at most a CPU time factor of 0.80 and
+  a wall time factor of 0.88 on dev-cold, for an own IR or dataflow layer
+  and checks such as SA4006 and SA5011 rewritten on it. Not attempted in
+  the prototype.
 
 ## Type-check differential
 
