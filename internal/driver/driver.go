@@ -164,6 +164,9 @@ type node struct {
 	run        []*analysis.Analyzer
 	// bodyOnly is depPlan.bodyOnly for a dependency planned at ModeDecl.
 	bodyOnly map[*analysis.Analyzer]bool
+	// factless: a dependency planned at ModeDecl was found to hold none of
+	// depPlan.markers, so it is checked at ModeAPI and its analyzers skipped.
+	factless bool
 
 	parse, check *task
 	actions      map[*analysis.Analyzer]*task
@@ -355,7 +358,15 @@ func Run(g *load.Graph, o Options) *Result {
 				// with import "C" faked; the caller reports the error.
 				_ = g.WaitCgo()
 			}
-			check.Parse(copts, n.unit)
+			popts := copts
+			if n.unit.Mode == check.ModeDecl && deps.markers != nil {
+				srcs, read := readSources(p.GoFiles)
+				if deps.factless(srcs) {
+					n.unit.Mode, n.factless = check.ModeAPI, true
+				}
+				popts.ReadFile = read
+			}
+			check.Parse(popts, n.unit)
 			if n.unit.Mode == check.ModeDecl && deps.needsBodies(n.unit) {
 				// Parsed again: below ModeFull the bodies were blanked.
 				n.unit.Mode = check.ModeFull
@@ -501,7 +512,7 @@ func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Pac
 
 func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool) (diags []Diagnostic, err error, d time.Duration) {
 	u := n.unit
-	if u.Mode == check.ModeDecl && n.bodyOnly[a] {
+	if n.factless || u.Mode == check.ModeDecl && n.bodyOnly[a] {
 		return nil, nil, 0
 	}
 	hasErrors := u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
@@ -749,4 +760,24 @@ func (n *node) visible(owner func(*types.Package) *node) []*node {
 	}
 	walk(n.unit.Types)
 	return out
+}
+
+// readSources reads files once for a test before parsing, and returns
+// their contents with a ReadFile that serves them to the parser; a file
+// that fails to read is left to the parser to report.
+func readSources(names []string) ([][]byte, func(string) ([]byte, error)) {
+	srcs := make([][]byte, 0, len(names))
+	byName := make(map[string][]byte, len(names))
+	for _, name := range names {
+		if b, err := os.ReadFile(name); err == nil {
+			srcs = append(srcs, b)
+			byName[name] = b
+		}
+	}
+	return srcs, func(name string) ([]byte, error) {
+		if b, ok := byName[name]; ok {
+			return b, nil
+		}
+		return os.ReadFile(name)
+	}
 }
