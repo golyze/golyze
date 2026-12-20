@@ -5,10 +5,10 @@
 package buildtag
 
 import (
+	"github.com/wadackel/golyze/internal/third_party/xtools/header"
 	"go/ast"
 	"go/build/constraint"
 	"go/token"
-	"os"
 	"strings"
 	"unicode"
 
@@ -87,7 +87,7 @@ func checkOtherFile(pass *analysis.Pass, filename string) error {
 
 	// We cannot use the Go parser, since this may not be a Go source file.
 	// Read the raw bytes instead.
-	content, tf, err := readFile(pass, filename)
+	content, tf, err := header.Read(pass, filename, headerEnd)
 	if err != nil {
 		return err
 	}
@@ -405,17 +405,65 @@ func validGoVersion(tag string) bool {
 	return constraint.GoVersion(&constraint.TagExpr{Tag: tag}) != ""
 }
 
-// readFile is analyzerutil.ReadFile, which is internal to x/tools.
-func readFile(pass *analysis.Pass, filename string) ([]byte, *token.File, error) {
-	read := pass.ReadFile
-	if read == nil {
-		read = os.ReadFile
+// headerEnd returns the offset past the line where both passes of
+// checker.file stop reading text, or -1 if they read past it (golyze).
+func headerEnd(fullText string) int {
+	cutoff := -1
+	text := fullText
+	for text != "" {
+		i := strings.Index(text, "\n")
+		if i < 0 {
+			i = len(text)
+		} else {
+			i++
+		}
+		line := text[:i]
+		text = text[i:]
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "//") && line != "" {
+			cutoff = len(fullText) - len(text)
+			break
+		}
 	}
-	content, err := read(filename)
-	if err != nil {
-		return nil, nil, err
+	if cutoff < 0 {
+		return -1
 	}
-	tf := pass.Fset.AddFile(filename, -1, len(content))
-	tf.SetLinesForContent(content)
-	return content, tf, nil
+	text = fullText
+	inStar := false
+	for text != "" {
+		i := strings.Index(text, "\n")
+		if i < 0 {
+			i = len(text)
+		} else {
+			i++
+		}
+		line := text[:i]
+		text = text[i:]
+		if strings.HasPrefix(line, "//") {
+			continue
+		}
+		for {
+			line = strings.TrimSpace(line)
+			if inStar {
+				i := strings.Index(line, "*/")
+				if i < 0 {
+					line = ""
+					break
+				}
+				line = line[i+len("*/"):]
+				inStar = false
+				continue
+			}
+			if strings.HasPrefix(line, "/*") {
+				inStar = true
+				line = line[len("/*"):]
+				continue
+			}
+			break
+		}
+		if line != "" {
+			return max(cutoff, len(fullText)-len(text))
+		}
+	}
+	return -1
 }

@@ -154,6 +154,23 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: buildtag and directive read only the start of C files
+
+On the Linux runners' profile of go-sqlite3, buildtag and directive took
+33ms of task time each, in a run of 235ms: for each file of the package
+that is not Go source they read the whole file, copied it into a string
+and computed all its lines, though they stop at the first line that is
+not a comment, and the package holds a 9.8MB C file. Their copies now read
+such a file up to that line, through a `header` package and a `headerEnd`
+in each that follows the analyzer's loops. `TestHeaderEnd` checks that the
+start gets the diagnostics the whole file gets: on GOROOT, the bench's
+module cache and repositories, the 45,781 C, C++, assembly and other such
+files did, 503 of them read whole for having no such line.
+
+Local A/B against main (dev-cold, 4 cores, 7 samples): go-sqlite3 wall
+0.976, CPU 0.983; ebiten, fyne, sys, lo and cobra between 0.995 and
+1.013; the same issues.
+
 ### 2026-12-21: staticcheck's checks use the type index govet's build
 
 staticcheck's checks and govet's (inline, errorsas, hostport) each built
