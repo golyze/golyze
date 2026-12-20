@@ -171,6 +171,23 @@ Local A/B against main (dev-cold, 4 cores, 7 samples): go-sqlite3 wall
 0.976, CPU 0.983; ebiten, fyne, sys, lo and cobra between 0.995 and
 1.013; the same issues.
 
+### 2026-12-21: staticcheck's checks use the type index govet's build
+
+staticcheck's checks and govet's (inline, errorsas, hostport) each built
+an index of a package's uses of objects, from two copies of the same x/tools
+package: honnef.co/go/tools keeps one of its own, since the original is
+internal to x/tools. The Linux runners' profile put the two at 2.4% of CPU
+time. staticcheck's typeindex analyzer now requires x/tools' one, found
+through inline's requirements, and returns an index whose methods forward
+to it. Both are views (built again from the kept files for checks that
+skip generated files), so the forwarding index of a view forwards to the
+view of x/tools' one. `TestSharedTypeindex` fails if a method stops
+forwarding or x/tools' index stops matching the methods it forwards to.
+
+Local A/B against main (dev-cold, 4 cores, 5 samples, 19 repositories):
+geomean wall 0.992, CPU 0.992, between 0.979 (opentelemetry-go) and
+1.003; the same issues. The hold-out (69 repositories) is unchanged.
+
 ### 2026-12-21: root files are parsed while go list runs
 
 The cores are mostly idle while `go list` runs (155ms on

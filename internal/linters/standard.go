@@ -89,8 +89,21 @@ var notLocal = map[string]bool{
 // Views are the analyzers whose result is made from the pass's files
 // alone (driver.Options.Views).
 func Views() map[*analysis.Analyzer]bool {
-	return map[*analysis.Analyzer]bool{inspect.Analyzer: true, typeindex.Analyzer: true}
+	return map[*analysis.Analyzer]bool{inspect.Analyzer: true, typeindex.Analyzer: true, xtoolsTypeindex: true}
 }
+
+// xtoolsTypeindex is golang.org/x/tools' typeindex analyzer, which govet's
+// checks require. It is internal to x/tools, so it is found through one of
+// them. staticcheck's index forwards to it, so a package is indexed once.
+var xtoolsTypeindex = func() *analysis.Analyzer {
+	for _, r := range inline.Analyzer.Requires {
+		if r.Name == "typeindex" {
+			typeindex.Share(r)
+			return r
+		}
+	}
+	panic("linters: inline no longer requires x/tools' typeindex analyzer")
+}()
 
 func init() {
 	register(govetLinter())

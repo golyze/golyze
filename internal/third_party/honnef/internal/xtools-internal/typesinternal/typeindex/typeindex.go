@@ -116,6 +116,7 @@ func objectOrigin(obj types.Object) (types.Object, bool) {
 // An Index holds an index mapping [types.Object] symbols to their syntax.
 // In effect, it is the inverse of [types.Info].
 type Index struct {
+	shared   shared // when set, the methods forward to it (golyze)
 	inspect  *inspector.Inspector
 	info     *types.Info
 	packages map[string]*types.Package         // packages of all symbols referenced from this package
@@ -147,6 +148,10 @@ type uses struct {
 // entries mapping fields and methods of generic types to references
 // through their corresponding instantiated objects.
 func (ix *Index) Uses(obj types.Object) iter.Seq[inspector.Cursor] {
+	if ix.shared != nil {
+		return ix.shared.Uses(obj)
+	}
+
 	return func(yield func(inspector.Cursor) bool) {
 		if uses := ix.uses[obj]; uses != nil {
 			var last int32
@@ -169,6 +174,10 @@ func (ix *Index) Uses(obj types.Object) iter.Seq[inspector.Cursor] {
 // result of [Index.Object] so that analyzers can conveniently skip
 // packages that don't use a symbol of interest.)
 func (ix *Index) Used(objs ...types.Object) bool {
+	if ix.shared != nil {
+		return ix.shared.Used(objs...)
+	}
+
 	for _, obj := range objs {
 		if obj != nil && ix.uses[obj] != nil {
 			return true
@@ -180,6 +189,10 @@ func (ix *Index) Used(objs ...types.Object) bool {
 // Def returns the Cursor of the [*ast.Ident] in this package
 // that declares the specified object, if any.
 func (ix *Index) Def(obj types.Object) (inspector.Cursor, bool) {
+	if ix.shared != nil {
+		return ix.shared.Def(obj)
+	}
+
 	cur, ok := ix.def[obj]
 	return cur, ok
 }
@@ -187,6 +200,10 @@ func (ix *Index) Def(obj types.Object) (inspector.Cursor, bool) {
 // Package returns the package of the specified path,
 // or nil if it is not referenced from this package.
 func (ix *Index) Package(path string) *types.Package {
+	if ix.shared != nil {
+		return ix.shared.Package(path)
+	}
+
 	return ix.packages[path]
 }
 
@@ -194,6 +211,10 @@ func (ix *Index) Package(path string) *types.Package {
 // the specified path, or nil if the package or symbol does not exist
 // or is not visible from this package.
 func (ix *Index) Object(path, name string) types.Object {
+	if ix.shared != nil {
+		return ix.shared.Object(path, name)
+	}
+
 	if pkg := ix.Package(path); pkg != nil {
 		return pkg.Scope().Lookup(name)
 	}
@@ -203,6 +224,10 @@ func (ix *Index) Object(path, name string) types.Object {
 // Selection returns the named method or field belonging to the
 // package-level type returned by Object(path, typename).
 func (ix *Index) Selection(path, typename, name string) types.Object {
+	if ix.shared != nil {
+		return ix.shared.Selection(path, typename, name)
+	}
+
 	if obj := ix.Object(path, typename); obj != nil {
 		if tname, ok := obj.(*types.TypeName); ok {
 			obj, _, _ := types.LookupFieldOrMethod(tname.Type(), true, obj.Pkg(), name)
@@ -216,6 +241,10 @@ func (ix *Index) Selection(path, typename, name string) types.Object {
 // call the specified callee, as defined by [typeutil.Callee].
 // If callee is nil, the sequence is empty.
 func (ix *Index) Calls(callee types.Object) iter.Seq[inspector.Cursor] {
+	if ix.shared != nil {
+		return ix.shared.Calls(callee)
+	}
+
 	return func(yield func(inspector.Cursor) bool) {
 		for cur := range ix.Uses(callee) {
 			// The call may be of the form f() or x.f(),
@@ -253,4 +282,28 @@ func (ix *Index) Calls(callee types.Object) iter.Seq[inspector.Cursor] {
 			}
 		}
 	}
+}
+
+// shared is the method set of golang.org/x/tools' copy of this package's
+// Index, which govet's analyzers build (golyze).
+type shared interface {
+	Uses(obj types.Object) iter.Seq[inspector.Cursor]
+	Used(objs ...types.Object) bool
+	Def(obj types.Object) (inspector.Cursor, bool)
+	Package(path string) *types.Package
+	Object(path, name string) types.Object
+	Selection(path, typename, name string) types.Object
+	Calls(callee types.Object) iter.Seq[inspector.Cursor]
+}
+
+// Shared returns an Index that forwards to x, an Index of
+// golang.org/x/tools' copy of this package, or nil if x is not one. The
+// two copies differ only in a helper of Calls that x/tools has since moved
+// to the inspector, so a package's index is built once (golyze).
+func Shared(x any) *Index {
+	s, ok := x.(shared)
+	if !ok {
+		return nil
+	}
+	return &Index{shared: s}
 }
