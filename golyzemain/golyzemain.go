@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"sync"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -49,6 +50,10 @@ func tuneGC() {
 	if os.Getenv("GOGC") != "" || os.Getenv("GOMEMLIMIT") != "" {
 		return
 	}
+	const limit = 3 << 30
 	debug.SetGCPercent(-1)
-	debug.SetMemoryLimit(3 << 30)
+	debug.SetMemoryLimit(limit)
+	// The whole limit: 2GiB left prometheus's and tailscale's larger heaps
+	// 4 to 5% slower.
+	engine.PrepareHeap = sync.OnceFunc(func() { hugePageHeap(limit) })
 }

@@ -154,6 +154,33 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: the heap asks for transparent huge pages
+
+On the Linux runners golyze spent 1.4 to 2.8s of system time per dev-cold
+run of a large repository (guff 0.45s on opentelemetry-go): GC is off below
+the 3GiB memory limit, so every allocated byte is new memory, and the
+kernel gives huge pages only to memory that asks for them (the "madvise"
+mode), so the heap took a page fault for every 4KiB it first touched.
+golyze now allocates a block of the memory limit's size, marks it
+`MADV_HUGEPAGE`, frees it with one collection, and lets the runtime
+allocate from it: the runtime keeps the mark on the mapping when it returns
+pages to the kernel, and allocates from the lowest addresses first.
+`TestHugePageHeap` (Linux) fails if the freed block loses the mark.
+
+It runs past the no-change check only: done at start-up, it made warm runs
+of small repositories 12 to 14% slower (cobra, lo, go-sqlite3). A 2GiB
+block left prometheus and tailscale, whose heaps pass 2GiB, 5.1% and 3.8%
+slower than a block of the whole limit.
+
+Bench A/B on the Linux runners against main, with a 2GiB block (dev-cold,
+10 samples per build): wall time -19.7% on ebiten, -12.7% on
+opentelemetry-go, -11.5% on lazygit, -9.5% on containerd, -9.0% on
+prometheus, -9.0% on cobra; system time 1.59s to 0.55s on ebiten and
+2.80s to 1.60s on prometheus, user time 1 to 5% lower (fewer TLB misses),
+peak RSS 1 to 5% higher. Other scenarios on speed-short: ci-cold -5.6 to
+-19.4%, edit-append -17 to -26%. macOS is unchanged: the call is a no-op
+there.
+
 ### 2026-12-21: fact analyzers' results collect facts on first use
 
 `fact_purity`, `fact_deprecated` and `nilness` each ended their run by
@@ -1373,6 +1400,8 @@ Elapsed time per analyzer is about twice its CPU time, since allocation
 stalls are charged to it: golyze turns proportional GC off below 3GiB
 (`golyzemain.tuneGC`), so every allocated byte is new memory and `madvise`
 on heap growth took 35% of the CPU profile of seven failing repositories.
+(Since then the heap asks for huge pages, which took most of that system
+time away on Linux; see the improvement log.)
 Turning GC back on was slower on speed-short (`GOGC=100`: CPU time 1.33x,
 wall time 1.13x; `GOGC=400`: wall time 1.41x), so the lever is allocating
 less.
