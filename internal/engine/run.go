@@ -212,6 +212,10 @@ func Run(o Options) (*Result, error) {
 	res := &Result{}
 	var all []report.Issue
 	var writes sync.WaitGroup
+	// A thousand writes at once into the cache's few directories took
+	// longer than the same writes a few at a time (APFS serializes changes
+	// to a directory).
+	writeSem := make(chan struct{}, 8)
 	enabledLinters := map[string]bool{}
 	for _, id := range o.Config.Enabled() {
 		if chk, err := linters.Lookup(id); err == nil {
@@ -352,7 +356,11 @@ func Run(o Options) (*Result, error) {
 			if store != nil && cacheable && st.key != (cache.Key{}) {
 				e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
 				key := st.key
-				writes.Go(func() { writeEntry(store, key, e) })
+				writes.Go(func() {
+					writeSem <- struct{}{}
+					writeEntry(store, key, e)
+					<-writeSem
+				})
 			}
 		}
 	}
