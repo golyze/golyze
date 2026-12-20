@@ -1,4 +1,9 @@
-# golyze
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/golyze-wordmark-white.svg">
+    <img alt="golyze" src="docs/brand/golyze-wordmark.svg" height="64">
+  </picture>
+</h1>
 
 A fast Go linter built for AI coding agents. The name joins *Go* and *analyze*.
 
