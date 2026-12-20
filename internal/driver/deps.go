@@ -52,6 +52,11 @@ type depPlan struct {
 	run  []*analysis.Analyzer
 	// inline and newexpr say whether needsBodies looks for their candidates.
 	inline, newexpr bool
+	// bodyOnly are the analyzers that find nothing in a unit needsBodies
+	// left at ModeDecl: inline and newexpr, and what only they require
+	// (inspect, typeindex). Skipping them there saves the inspector, which
+	// sizes its event slice by the file's extent, bodies included.
+	bodyOnly map[*analysis.Analyzer]bool
 }
 
 func planDeps(withFacts []*analysis.Analyzer) depPlan {
@@ -70,10 +75,22 @@ func planDeps(withFacts []*analysis.Analyzer) depPlan {
 	if len(decl) == 0 {
 		return depPlan{mode: check.ModeAPI}
 	}
-	p := depPlan{mode: check.ModeDecl, run: closure(decl)}
+	p := depPlan{mode: check.ModeDecl, run: closure(decl), bodyOnly: map[*analysis.Analyzer]bool{}}
+	var byBody, other []*analysis.Analyzer
 	for _, a := range decl {
 		p.inline = p.inline || a.Name == "inline"
 		p.newexpr = p.newexpr || a.Name == "newexpr"
+		if a.Name == "inline" || a.Name == "newexpr" {
+			byBody = append(byBody, a)
+		} else {
+			other = append(other, a)
+		}
+	}
+	for _, a := range closure(byBody) {
+		p.bodyOnly[a] = true
+	}
+	for _, a := range closure(other) {
+		delete(p.bodyOnly, a)
 	}
 	return p
 }

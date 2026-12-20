@@ -139,6 +139,8 @@ type node struct {
 	unit       *check.Unit
 	root       bool
 	run        []*analysis.Analyzer
+	// bodyOnly is depPlan.bodyOnly for a dependency planned at ModeDecl.
+	bodyOnly map[*analysis.Analyzer]bool
 
 	parse, check *task
 	actions      map[*analysis.Analyzer]*task
@@ -233,6 +235,9 @@ func Run(g *load.Graph, o Options) *Result {
 			consumers: map[*analysis.Analyzer]int{},
 			objFacts:  map[*analysis.Analyzer]map[objKey]analysis.Fact{},
 			pkgFacts:  map[*analysis.Analyzer]map[reflect.Type]analysis.Fact{},
+		}
+		if mode == check.ModeDecl {
+			n.bodyOnly = deps.bodyOnly
 		}
 		if p.Standard && !roots[p] && o.StdTypes != nil && (hasGiven || len(withFacts) == 0) {
 			n.export = o.StdTypes(p)
@@ -442,6 +447,9 @@ func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Pac
 func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool) (diags []Diagnostic, err error, d time.Duration) {
 	u := n.unit
 	defer n.done()
+	if u.Mode == check.ModeDecl && n.bodyOnly[a] {
+		return nil, nil, 0
+	}
 	hasErrors := u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
 	n.mu.Lock()
 	skip := (hasErrors && !a.RunDespiteErrors) || slices.ContainsFunc(a.Requires, func(r *analysis.Analyzer) bool { return n.failed[r] })
