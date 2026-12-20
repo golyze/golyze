@@ -95,7 +95,7 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
 | sys (97ms) | 1.16 | start-up 8ms, `go list` 38ms with the cores idle, cache key lookup 10ms, check and analysis 37ms, exit and cache writes 15ms | `go list` and start-up, 46ms, before any work; guff's whole run is 97ms | only overlapping work with `go list` (an own lister) or hashing the bytes the parser read (the 10ms lookup) remain; neither was built in this round |
 | containerd (684ms) | 1.06 to 1.13 | `go list` 260ms with the cores idle (`go list -e ./...` alone), then 12 cores saturated by the analyzers | an own lister's directory walk and header parse, 23 to 28ms | the 230ms difference is reachable only by starting the pipeline from an own lister and validating it against `go list`, which changes how golyze loads packages (design.md, "Package resolution") |
 | opentelemetry-go (650ms) | 1.02 to 1.03 | `go list` 125 to 145ms with the cores idle; analyzers 3.8s of task time (staticcheck 1.27s, unused 0.57s, the IR builder 0.47s, govet 0.38s) | as containerd: 23 to 28ms for the lister; the analyzers at full parallelism | the own lister (about 100ms by the advisor's estimate), or an own IR layer under staticcheck's checks; both are design decisions |
-| go-sqlite3 (158ms) | 1.58 to 1.75 | `go list` 48ms, then `go list -compiled` reading cgo's output from the build cache, about 70ms, before the cgo package can be parsed | `go list` plus `go list -compiled`, about 110ms, for type checking from cgo's real output | guff fakes `import "C"`, which skips the second listing; golyze type-checks cgo packages from cgo's output because faking lost C constants' values (fyne's dependencies failed to type-check). Starting `go list -compiled` at once from a header scan for `import "C"` was not tried |
+| go-sqlite3 (158ms) | 1.58 to 1.75 | `go list` 48ms, then `go list -compiled` reading cgo's output from the build cache, about 70ms, before the cgo package can be parsed | `go list` plus `go list -compiled`, about 110ms, for type checking from cgo's real output | guff fakes `import "C"`, which skips the second listing; golyze type-checks cgo packages from cgo's output because faking lost C constants' values (fyne's dependencies failed to type-check). Since this table, `go list -compiled` starts beside the first listing from a scan for `import "C"` (golyze-base 0.741, guff not measured again; see the improvement log) |
 | tools (490ms) | 0.97 to 1.10 | within its noise (11% between samples) | | |
 
 ### Limits
@@ -116,8 +116,10 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
   an own package lister that starts the pipeline is the remaining lever
   for sys, containerd and opentelemetry-go (see the dev-cold table).
 - **cgo**: in a cold Go build cache it costs what the C preprocessor
-  costs; in a warm one, the second listing with `-compiled` (about 70ms)
-  is what keeps go-sqlite3 above guff, which fakes `import "C"`.
+  costs; in a warm one, the second listing with `-compiled` is what keeps
+  go-sqlite3 above guff, which fakes `import "C"`. It now runs beside the
+  first listing when a scan finds the cgo packages in the patterns'
+  directories, but not for cgo that comes only from a dependency.
 - **No known golyze bug from the hold-out**: every difference left is a
   formatter or the order of exclusions and uniq_by_line (see "Repositories'
   own configurations"). The hold-out was run once after the fixes;
@@ -142,9 +144,9 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
 - An own package lister that starts parsing and checking while `go list`
   runs, validated against it (containerd, opentelemetry-go, sys); a
   decision for the project (design.md, "Open questions and risks").
-- cgo: start `go list -compiled` at once from a scan of file headers for
-  `import "C"` instead of after the first listing (go-sqlite3), or fake
-  `import "C"` like guff, which golyze rejected for its lost constants.
+- cgo: what remains on go-sqlite3 is the `-compiled` listing itself,
+  started at once from a scan for `import "C"`; faking `import "C"` like
+  guff would skip it, which golyze rejected for its lost constants.
 - Smaller, not tried: hash the bytes the parser read so the cache lookup
   does not read files twice (about 10ms on sys), and move the manifest's
   directory walk and the serial fact encoding off the end of the run.
@@ -154,6 +156,73 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-20: the listing of cgo's files starts with the first listing
+
+go-sqlite3's dev-cold ran two listings in a row before its one package
+could be parsed: `go list -deps -test` (45ms), then `go list -compiled`
+for the packages it reported with cgo files (130ms, with the cgo tool
+racing it). Load now scans the patterns' directories for Go files that
+import "C" (parsed up to the imports, under the build constraints of the
+environment's GOOS, GOARCH, CGO_ENABLED and tags) and starts `go list
+-compiled -deps` on them alongside the first listing. The first listing
+stays the source of truth: compileCgo takes from the early listing only
+the packages the first one reports with cgo files, and lists any the scan
+missed, or that the early listing did not produce, on their own as
+before. With CGO_ENABLED=0 or a pattern that is not a directory, nothing
+is scanned.
+
+Adopted, timed against the build before it in interleaved runs (15
+samples; golyze / golyze-base, wall-time medians, 95% bootstrap
+interval):
+
+| Repo | Before | After | Ratio | CPU ratio |
+|---|---|---|---|---|
+| go-sqlite3 | 297ms | 220ms | 0.741 (0.714–0.775) | 0.669 |
+| fyne | 690ms | 664ms | 0.962 (0.822–1.060) | 1.047 |
+| ebiten | 848ms | 871ms | 1.028 (0.916–1.232) | 1.015 |
+
+fyne and ebiten are within noise. ebiten starts no early listing: none of
+its files that import "C" build on darwin. CPU time also fell on
+go-sqlite3 (1.38s to 0.92s); the cgo tool racing the listing now stops
+sooner, but whether that accounts for all of it was not checked.
+
+- `-deps`: without it, fyne's go-gl bindings, cgo packages of another
+  module, waited for a listing of their own after the first, and fyne
+  was slower (1.079, 1.014–1.096; go-sqlite3 0.738). The first listing
+  itself slows when the early one runs beside it (fyne's `go list -deps
+  -test` timed from the shell: 140ms alone, 180ms beside it); running the
+  early one under `nice -n 15`, `taskpolicy -b` or GOMAXPROCS=2 did not
+  remove that.
+- The early listing stops at its first `-x` command: on an empty build
+  cache it went on compiling all of the C code, a race the cgo tool wins
+  anyway, and took cores from the rest of the run (go-sqlite3 ci-cold
+  1.118, 0.990–1.197, CPU 1.113). Stopped there, ci-cold is within noise:
+  go-sqlite3 1.009 (0.746–1.307, CPU 1.073), fyne 0.966 (0.903–1.063),
+  ebiten 1.023 (0.994–1.044), 5 samples. The load average was 14 to 22
+  from other sessions during the ci-cold runs.
+- The scan costs 6ms (sys) to 12ms (containerd, opentelemetry-go) of
+  wall time with CGO_ENABLED=1, and 60ms on kubernetes, in a goroutine
+  beside `go list`. The corpus runs the repositories without cgo with
+  CGO_ENABLED=0, where nothing is scanned, so the 19-repository run below
+  does not see it; timed from the shell with CGO_ENABLED=1 (9 interleaved
+  runs, medians), it is within noise: containerd 1.004, opentelemetry-go
+  0.978, sys 0.979.
+- A package whose cgo is only in a dependency (an application that
+  imports go-sqlite3) is not found by the scan and waits for the first
+  listing as before.
+
+On all 19 `speed` repositories (dev-cold, 5 samples), golyze /
+golyze-base is 0.980 in wall time and 0.978 in CPU time (geomean):
+go-sqlite3 0.769 (0.735–0.783), fyne 0.948 (0.917–0.980), and the other
+17 between 0.950 and 1.066, each interval containing 1.
+
+Correctness: the full output is identical on go-sqlite3, fyne and
+ebiten (dev-cold), and issue counts are identical in every interleaved
+run, ci-cold included. `TestListMissing` fails on mutants that drop the
+listing of packages the scan missed, use a failed early listing, or skip
+packages the early listing did not produce; `TestSpeculationStopsWhenBuilding`
+fails if the early listing is not stopped at its first command.
 
 ### 2026-12-20: the cgo race, the tail of the run, and the bench's warm cache
 

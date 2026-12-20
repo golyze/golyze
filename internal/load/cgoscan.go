@@ -1,0 +1,266 @@
+package load
+
+import (
+	"bytes"
+	"context"
+	"go/ast"
+	gobuild "go/build"
+	"go/parser"
+	"go/token"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// speculation is a `go list -compiled` started with the first listing, for
+// the packages a scan of file headers expects to use cgo. The first listing
+// stays the source of truth: compileCgo takes from it only the packages
+// the listing says use cgo, and lists again any it did not cover.
+type speculation struct {
+	root     string   // the directory the patterns are relative to
+	resolved string   // root with symbolic links resolved
+	dirs     []string // the scanned package directories, relative to root
+	done     chan struct{}
+	building chan struct{} // closed when go list starts building
+	files    map[string][]string
+	err      error
+	cancel   context.CancelFunc
+}
+
+// speculate scans the directories of the patterns for packages that use
+// cgo and starts listing their compiled files. It returns nil when there is
+// nothing to list.
+func speculate(o Options) *speculation {
+	root, ctxt, ok := scanContext(o)
+	if !ok {
+		return nil
+	}
+	return startSpeculation(o, root, scanCgoDirs(root, o.Patterns, ctxt))
+}
+
+func startSpeculation(o Options, root string, dirs []string) *speculation {
+	if len(dirs) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := newSpeculation(root, dirs, cancel)
+	patterns := make([]string, len(dirs))
+	for i, d := range dirs {
+		patterns[i] = "." + string(filepath.Separator) + d
+	}
+	go func() {
+		defer close(s.done)
+		var once sync.Once
+		// A go list that has to build compiles all of the C code, and the
+		// cgo tool compileCgo starts wins that race; left running from here,
+		// it only took cores from the first listing (go-sqlite3's ci-cold).
+		building := func() {
+			once.Do(func() {
+				close(s.building)
+				cancel()
+			})
+		}
+		// With -deps it also lists the cgo packages of other modules that
+		// these import, such as fyne's go-gl bindings; without, they waited
+		// for a listing of their own after the first.
+		s.files, s.err = listCompiled(ctx, o, patterns, true, building)
+	}()
+	return s
+}
+
+func newSpeculation(root string, dirs []string, cancel context.CancelFunc) *speculation {
+	s := &speculation{root: root, dirs: dirs, done: make(chan struct{}), building: make(chan struct{}), cancel: cancel}
+	s.resolved, _ = filepath.EvalSymlinks(root)
+	return s
+}
+
+// covers reports whether the speculation listed the package's directory.
+func (s *speculation) covers(p *Package) bool {
+	if s == nil {
+		return false
+	}
+	for _, root := range []string{s.root, s.resolved} {
+		if root == "" {
+			continue
+		}
+		rel, err := filepath.Rel(root, p.Dir)
+		if err == nil && slices.Contains(s.dirs, rel) {
+			return true
+		}
+	}
+	return false
+}
+
+// reach returns the packages the speculation lists: those in its
+// directories and their dependencies.
+func (s *speculation) reach(g *Graph) map[*Package]bool {
+	out := map[*Package]bool{}
+	if s == nil {
+		return out
+	}
+	var visit func(p *Package)
+	visit = func(p *Package) {
+		if out[p] {
+			return
+		}
+		out[p] = true
+		for _, dep := range p.Imports {
+			visit(dep)
+		}
+	}
+	for _, p := range g.Packages {
+		if p.ForTest == "" && s.covers(p) {
+			visit(p)
+		}
+	}
+	return out
+}
+
+func (s *speculation) stop() {
+	if s != nil {
+		s.cancel()
+	}
+}
+
+// scanContext returns the directory the patterns are relative to and the
+// build context the go command would apply, as far as the environment
+// tells without asking it.
+func scanContext(o Options) (string, *gobuild.Context, bool) {
+	ctxt := gobuild.Default
+	getenv := os.Getenv
+	if o.Env != nil {
+		getenv = func(k string) string {
+			v := ""
+			for _, kv := range o.Env {
+				if key, val, ok := strings.Cut(kv, "="); ok && key == k {
+					v = val
+				}
+			}
+			return v
+		}
+	}
+	if v := getenv("GOOS"); v != "" {
+		ctxt.GOOS = v
+	}
+	if v := getenv("GOARCH"); v != "" {
+		ctxt.GOARCH = v
+	}
+	switch getenv("CGO_ENABLED") {
+	case "0":
+		ctxt.CgoEnabled = false
+	case "1":
+		ctxt.CgoEnabled = true
+	}
+	if !ctxt.CgoEnabled {
+		return "", nil, false
+	}
+	ctxt.BuildTags = o.Tags
+	root := o.Dir
+	if root == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", nil, false
+		}
+		root = wd
+	}
+	return root, &ctxt, true
+}
+
+// scanCgoDirs returns the directories, relative to root, that hold a Go
+// file importing "C" under ctxt. The patterns must all be directories
+// ("./x", "./x/..."), as golyze is run; for any other pattern it returns
+// nothing, since resolving import paths is go list's work.
+func scanCgoDirs(root string, patterns []string, ctxt *gobuild.Context) []string {
+	if len(patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	type walk struct {
+		dir       string
+		recursive bool
+	}
+	var walks []walk
+	for _, pat := range patterns {
+		dir, recursive := strings.CutSuffix(pat, "/...")
+		if pat == "..." {
+			dir, recursive = ".", true
+		}
+		if !gobuild.IsLocalImport(dir) && !filepath.IsAbs(dir) || strings.Contains(dir, "...") {
+			return nil
+		}
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(root, dir)
+		}
+		walks = append(walks, walk{dir, recursive})
+	}
+	var mu sync.Mutex
+	var found []string
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	// visit reads each directory once, for its Go files and its
+	// subdirectories; filepath.WalkDir would read it a second time.
+	var visit func(dir string, recursive, top bool)
+	visit = func(dir string, recursive, top bool) {
+		sem <- struct{}{}
+		entries, err := os.ReadDir(dir)
+		nested := !top && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == "go.mod" })
+		cgo := err == nil && !nested && importsC(ctxt, dir, entries)
+		<-sem
+		if nested {
+			return
+		}
+		if rel, err := filepath.Rel(root, dir); cgo && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			mu.Lock()
+			found = append(found, rel)
+			mu.Unlock()
+		}
+		if !recursive {
+			return
+		}
+		// The go command's rules for "./...": no vendor, testdata, hidden or
+		// underscored directories, and no nested modules.
+		for _, e := range entries {
+			name := e.Name()
+			if !e.IsDir() || name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+				continue
+			}
+			wg.Go(func() { visit(filepath.Join(dir, name), true, false) })
+		}
+	}
+	for _, w := range walks {
+		wg.Go(func() { visit(w.dir, w.recursive, true) })
+	}
+	wg.Wait()
+	slices.Sort(found)
+	return slices.Compact(found)
+}
+
+var quotedC = []byte(`"C"`)
+
+// importsC reports whether a Go file of the directory that the build
+// context includes imports "C".
+func importsC(ctxt *gobuild.Context, dir string, entries []fs.DirEntry) bool {
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !bytes.Contains(b, quotedC) {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, b, parser.ImportsOnly)
+		if err != nil || !slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return s.Path.Value == `"C"` }) {
+			continue
+		}
+		c := *ctxt
+		c.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(b)), nil }
+		if ok, err := c.MatchFile(dir, name); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}

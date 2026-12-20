@@ -102,9 +102,9 @@ func (g *Graph) WaitCgo() error {
 
 // startCgo produces the cgo packages' files, before returning or, with
 // AsyncCgo, in the background.
-func (g *Graph) startCgo(o Options) error {
+func (g *Graph) startCgo(o Options, spec *speculation) error {
 	if !o.AsyncCgo {
-		return compileCgo(g, o)
+		return compileCgo(g, o, spec)
 	}
 	// The imports change the graph's order, which the caller reads at
 	// once; only the file lists wait.
@@ -115,7 +115,7 @@ func (g *Graph) startCgo(o Options) error {
 	}
 	g.cgo = make(chan struct{})
 	go func() {
-		g.cgoErr = compileCgo(g, o)
+		g.cgoErr = compileCgo(g, o, spec)
 		close(g.cgo)
 	}()
 	return nil
@@ -147,7 +147,7 @@ func Reload(b []byte, o Options) (*Graph, error) {
 	}
 	g := build(l.Packages, l.Tests)
 	g.GoEnv = l.GoEnv
-	return g, g.startCgo(o)
+	return g, g.startCgo(o, nil)
 }
 
 type listed struct {
@@ -218,20 +218,27 @@ func Load(o Options) (*Graph, error) {
 	args = append(args, patterns...)
 	goEnv := make(chan map[string]string, 1)
 	go func() { goEnv <- readGoEnv(o) }()
+	// Started after this listing, the listing of cgo's files added its whole
+	// time to go-sqlite3's run; a scan for `import "C"` starts it now, and
+	// compileCgo checks it against this listing.
+	specs := make(chan *speculation, 1)
+	go func() { specs <- speculate(o) }()
 	cmd := exec.Command("go", args...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		(<-specs).stop()
 		return nil, fmt.Errorf("go list: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	g, err := parse(&stdout, o.Tests)
 	if err != nil {
+		(<-specs).stop()
 		return nil, err
 	}
 	g.GoEnv = <-goEnv
-	return g, g.startCgo(o)
+	return g, g.startCgo(o, <-specs)
 }
 
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
