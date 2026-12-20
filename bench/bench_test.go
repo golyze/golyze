@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -114,5 +115,49 @@ func TestLookPathUsesChildPath(t *testing.T) {
 	}
 	if got := lookPath("/abs/go", []string{"PATH=" + dir}); got != "/abs/go" {
 		t.Fatalf("absolute path changed to %q", got)
+	}
+}
+
+func TestBenchLine(t *testing.T) {
+	got := benchLine(Sample{Repo: "sys", Tool: "golyze", Scenario: "dev-cold", Procs: 2, WallSec: 0.097, UserSec: 0.2, SysSec: 0.05})
+	want := "BenchmarkDevCold/repo=sys/procs=2 1 97000000 ns/op 250000000 cpu-ns/op"
+	if got != want {
+		t.Fatalf("benchLine = %q, want %q", got, want)
+	}
+}
+
+func TestJudge(t *testing.T) {
+	in := `,golyze-base,,golyze,,,
+,sec/op,CI,sec/op,CI,vs base,P
+DevCold/repo=sys/procs=0,0.43,1%,0.44,2%,~,p=0.739 n=10
+EditAppend/repo=sys/procs=0,0.0713,2%,0.0722,1%,+1.28%,p=0.029 n=10
+Warm/repo=lo/procs=0,0.027,3%,0.030,3%,+11.00%,p=0.000 n=10
+geomean,0.248,,0.250,,+0.80%,
+
+,golyze-base,,golyze,,,
+,cpu-sec/op,CI,cpu-sec/op,CI,vs base,P
+DevCold/repo=sys/procs=0,0.9,1%,0.8,1%,-11.11%,p=0.000 n=10
+geomean,0.9,,0.8,,-11.11%,
+`
+	changes, geomeans, err := judge(strings.NewReader(in), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Change{
+		{Unit: "sec/op", Name: "Warm/repo=lo/procs=0", DeltaPct: 11, P: "p=0.000 n=10"},
+		{Unit: "cpu-sec/op", Name: "DevCold/repo=sys/procs=0", DeltaPct: -11.11, P: "p=0.000 n=10"},
+	}
+	if !reflect.DeepEqual(changes, want) {
+		t.Fatalf("changes = %+v, want %+v", changes, want)
+	}
+	if g := geomeans["sec/op"]; math.Abs(g-0.806) > 0.01 {
+		t.Fatalf("geomean sec/op = %v", g)
+	}
+	var out strings.Builder
+	if !writeJudgement(&out, changes, geomeans, 3) {
+		t.Fatalf("a slower row must count as a regression:\n%s", out.String())
+	}
+	if writeJudgement(&out, changes[1:], geomeans, 3) {
+		t.Fatal("a faster row alone must not count as a regression")
 	}
 }

@@ -31,6 +31,8 @@ commands:
   shapes    check that every required input shape has a repository
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
+  benchfmt  write a measure run's samples for benchstat, one file per tool
+  judge     read benchstat.csv in a run and fail when golyze got slower
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   goals     print golyze's status against the Goals (needs -run)
   diff      compare golyze's diagnostics with golangci-lint's
@@ -57,6 +59,7 @@ func run(args []string) error {
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
 	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings")
+	threshold := fs.Float64("threshold", 3, "judge: smallest change in percent that counts")
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -70,7 +73,7 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" {
+	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
@@ -217,6 +220,28 @@ func run(args []string) error {
 			return fmt.Errorf("report needs -run")
 		}
 		return report(*runDir, os.Stdout)
+	case "benchfmt":
+		if *runDir == "" {
+			return fmt.Errorf("benchfmt needs -run")
+		}
+		return benchfmt(*runDir)
+	case "judge":
+		if *runDir == "" {
+			return fmt.Errorf("judge needs -run")
+		}
+		f, err := os.Open(filepath.Join(*runDir, "benchstat.csv"))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		changes, geomeans, err := judge(f, *threshold)
+		if err != nil {
+			return err
+		}
+		if writeJudgement(os.Stdout, changes, geomeans, *threshold) {
+			return fmt.Errorf("golyze got slower than golyze-base")
+		}
+		return nil
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("unknown command %q", cmd)
