@@ -17,11 +17,11 @@ All strokes are converted to filled outlines, so every tool draws the same shape
 ## Usage
 
 ```html
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/golyze-wordmark-white.svg">
-  <img alt="golyze" src="docs/brand/golyze-wordmark.svg" height="64">
-</picture>
+<img alt="golyze" src="docs/brand/golyze-wordmark.svg#gh-light-mode-only" height="64">
+<img alt="golyze" src="docs/brand/golyze-wordmark-white.svg#gh-dark-mode-only" height="64">
 ```
+
+On GitHub, the `#gh-light-mode-only` and `#gh-dark-mode-only` suffixes show each image under the matching GitHub theme. A `<picture>` with `prefers-color-scheme` follows the operating system instead, so with GitHub set to light and the system set to dark it shows the white wordmark on a white page. Sites that ignore the suffixes, such as pkg.go.dev, show both images side by side; the one matching the background is invisible, so one wordmark stays readable.
 
 - **Colors:** ink `#15171a` on light backgrounds (17.96:1 on white) and white `#ffffff` on dark backgrounds (18.92:1 on GitHub's `#0d1117`). No other colors. Go Blue `#00ADD8` reaches only 2.64:1 on white, below the 3:1 that WCAG 1.4.11 asks of graphics.
 - **Clear space:** at least half the bowl's outer diameter on every side; in the wordmark, about a quarter of the letter height.
