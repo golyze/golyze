@@ -32,6 +32,7 @@ commands:
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
   benchfmt  write a measure run's samples for benchstat, one file per tool
+  profile   profile golyze on dev-cold with phase and analyzer timings, a CPU profile and a trace
   ratios    print golyze's time over guff's and golangci-lint's in a run that measured all three
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
@@ -226,6 +227,36 @@ func run(args []string) error {
 			return fmt.Errorf("benchfmt needs -run")
 		}
 		return benchfmt(*runDir)
+	case "profile":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		ts, err := linters(c, w, []string{"golyze", "guff"})
+		if err != nil {
+			return err
+		}
+		ps, err := ints(split(*procs))
+		if err != nil || len(ps) != 1 {
+			return fmt.Errorf("profile needs one -procs value")
+		}
+		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yml"))
+		if err != nil {
+			return err
+		}
+		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
+		if err != nil {
+			return err
+		}
+		out := *runDir
+		if out == "" {
+			out = filepath.Join(w.results(), "profile-"+time.Now().Format("20060102-150405"))
+		}
+		if out, err = filepath.Abs(out); err != nil { // golyze runs in the repository
+			return err
+		}
+		logf("results in %s", out)
+		return profile(c, w, repos, ts[0], ts[1], profileOpts{procs: ps[0], samples: *samples, config: config, golyze: golyze, out: out})
 	case "ratios":
 		if *runDir == "" {
 			return fmt.Errorf("ratios needs -run")
