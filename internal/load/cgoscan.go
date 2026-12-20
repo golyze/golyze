@@ -169,8 +169,16 @@ func (s *speculation) stop() {
 
 // scanContext returns the directory the patterns are relative to and the
 // build context the go command would apply, as far as the environment
-// tells without asking it.
+// tells without asking it, when cgo is enabled.
 func scanContext(o Options) (string, *gobuild.Context, bool) {
+	root, ctxt, ok := buildContext(o)
+	if !ok || !ctxt.CgoEnabled {
+		return "", nil, false
+	}
+	return root, ctxt, true
+}
+
+func buildContext(o Options) (string, *gobuild.Context, bool) {
 	ctxt := gobuild.Default
 	getenv := envLookup(o)
 	if v := getenv("GOOS"); v != "" {
@@ -185,9 +193,6 @@ func scanContext(o Options) (string, *gobuild.Context, bool) {
 	case "1":
 		ctxt.CgoEnabled = true
 	}
-	if !ctxt.CgoEnabled {
-		return "", nil, false
-	}
 	ctxt.BuildTags = o.Tags
 	root := o.Dir
 	if root == "" {
@@ -197,14 +202,56 @@ func scanContext(o Options) (string, *gobuild.Context, bool) {
 		}
 		root = wd
 	}
+	if !filepath.IsAbs(root) {
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			return "", nil, false
+		}
+		root = abs
+	}
 	return root, &ctxt, true
 }
 
+// BuildContext returns the build context the go command would apply, as
+// far as the environment tells without asking it.
+func BuildContext(o Options) (*gobuild.Context, bool) {
+	_, ctxt, ok := buildContext(o)
+	return ctxt, ok
+}
+
+// PatternDirs calls fn, from several goroutines at once, with each
+// directory the patterns would match and its entries. The patterns must
+// all be directories ("./x", "./x/..."), as golyze is run; for any other
+// pattern it calls fn for nothing and returns false, since resolving
+// import paths is go list's work.
+func PatternDirs(o Options, fn func(dir string, entries []fs.DirEntry)) bool {
+	root, _, ok := buildContext(o)
+	return ok && walkPatterns(root, o.Patterns, fn)
+}
+
 // scanCgoDirs returns the directories, relative to root, that hold a Go
-// file importing "C" under ctxt. The patterns must all be directories
-// ("./x", "./x/..."), as golyze is run; for any other pattern it returns
-// nothing, since resolving import paths is go list's work.
+// file importing "C" under ctxt, or nothing when a pattern is not a
+// directory.
 func scanCgoDirs(root string, patterns []string, ctxt *gobuild.Context) []string {
+	var mu sync.Mutex
+	var found []string
+	walkPatterns(root, patterns, func(dir string, entries []fs.DirEntry) {
+		if !importsC(ctxt, dir, entries) {
+			return
+		}
+		if rel, err := filepath.Rel(root, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			mu.Lock()
+			found = append(found, rel)
+			mu.Unlock()
+		}
+	})
+	slices.Sort(found)
+	return slices.Compact(found)
+}
+
+// walkPatterns calls fn with each directory the patterns match, relative
+// to root, and reports whether every pattern was a directory.
+func walkPatterns(root string, patterns []string, fn func(dir string, entries []fs.DirEntry)) bool {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
@@ -219,15 +266,13 @@ func scanCgoDirs(root string, patterns []string, ctxt *gobuild.Context) []string
 			dir, recursive = ".", true
 		}
 		if !gobuild.IsLocalImport(dir) && !filepath.IsAbs(dir) || strings.Contains(dir, "...") {
-			return nil
+			return false
 		}
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(root, dir)
 		}
 		walks = append(walks, walk{dir, recursive})
 	}
-	var mu sync.Mutex
-	var found []string
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 8)
 	// visit reads each directory once, for its Go files and its
@@ -237,17 +282,11 @@ func scanCgoDirs(root string, patterns []string, ctxt *gobuild.Context) []string
 		sem <- struct{}{}
 		entries, err := os.ReadDir(dir)
 		nested := !top && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == "go.mod" })
-		cgo := err == nil && !nested && importsC(ctxt, dir, entries)
+		if err == nil && !nested {
+			fn(dir, entries)
+		}
 		<-sem
-		if nested {
-			return
-		}
-		if rel, err := filepath.Rel(root, dir); cgo && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			mu.Lock()
-			found = append(found, rel)
-			mu.Unlock()
-		}
-		if !recursive {
+		if nested || !recursive {
 			return
 		}
 		// The go command's rules for "./...": no vendor, testdata, hidden or
@@ -264,8 +303,7 @@ func scanCgoDirs(root string, patterns []string, ctxt *gobuild.Context) []string
 		wg.Go(func() { visit(w.dir, w.recursive, true) })
 	}
 	wg.Wait()
-	slices.Sort(found)
-	return slices.Compact(found)
+	return true
 }
 
 var quotedC = []byte(`"C"`)
