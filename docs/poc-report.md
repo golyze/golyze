@@ -154,6 +154,23 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: the API hash writes into one buffer
+
+Each computed package's API is hashed, so that a later run can tell
+whether its importers' cache entries still hold. The hash took a
+`types.ObjectString` per exported object, and that string per object made
+the hash 2.2% of golyze's CPU time on the Linux runners' dev-cold profile,
+4.4% on prometheus, and 12% of prometheus's allocated bytes. Each object is
+now written with `types.WriteType` and `types.WriteSignature` into one
+buffer that goes to the hash. `TestAPIHash` checks which edits change the
+hash (signatures, receivers, constant values, unexported types, alias
+targets, constraints) and which do not (moved declarations, bodies,
+unexported functions and variables).
+
+Local A/B (dev-cold, 4 cores, 5 samples): wall geomean 0.993, CPU 0.991,
+the same issues on all 19 repositories; prometheus 0.957,
+opentelemetry-go 0.958.
+
 ### 2026-12-21: unused converts only the objects it reports
 
 The unused check (U1000) was 4.8% of golyze's CPU time on the Linux
