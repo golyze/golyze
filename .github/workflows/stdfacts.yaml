@@ -1,0 +1,38 @@
+name: Standard library facts
+
+# Generates the standard library bundles golyze embeds, on each platform CI
+# measures, for a person to commit: `just stdfacts` can only describe the
+# platform it runs on, because cgo packages need that platform's C compiler.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/stdfacts.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}-${{ runner.arch }}
+      - run: nix develop --command just stdfacts
+      # A committed bundle that differs from a fresh one means the
+      # generation is not reproducible, which this job exists to catch.
+      - run: git status --porcelain internal/stdfacts/data && git diff --stat internal/stdfacts/data
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: stdfacts-${{ runner.os }}-${{ runner.arch }}
+          path: internal/stdfacts/data/
+          if-no-files-found: error
