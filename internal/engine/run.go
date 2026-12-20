@@ -364,6 +364,8 @@ func Run(o Options) (*Result, error) {
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done, Prune: true,
+			// The processor drops every diagnostic in these files.
+			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
 			StdTypes: func(p *load.Package) []byte {
 				if stdTypes == nil || p.ForTest != "" {
 					return nil

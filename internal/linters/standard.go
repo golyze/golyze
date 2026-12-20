@@ -36,6 +36,7 @@ import (
 	"golang.org/x/tools/go/analysis/passes/httpresponse"
 	"golang.org/x/tools/go/analysis/passes/ifaceassert"
 	"golang.org/x/tools/go/analysis/passes/inline"
+	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/analysis/passes/loopclosure"
 	"golang.org/x/tools/go/analysis/passes/lostcancel"
 	"golang.org/x/tools/go/analysis/passes/nilfunc"
@@ -63,11 +64,33 @@ import (
 	"golang.org/x/tools/go/packages"
 	"honnef.co/go/tools/analysis/lint"
 	scconfig "honnef.co/go/tools/config"
+	"honnef.co/go/tools/golyze/typeindex"
 	"honnef.co/go/tools/quickfix"
 	"honnef.co/go/tools/simple"
 	"honnef.co/go/tools/staticcheck"
 	"honnef.co/go/tools/stylecheck"
 )
+
+// notLocal are the default linters' checks whose diagnostics in a file
+// can depend on other files of the package (see Check.Local).
+var notLocal = map[string]bool{
+	// Whether any file has a package comment.
+	"ST1000": true,
+	// Whether any file imports github.com/jessevdk/go-flags.
+	"SA5008": true,
+	// The body of a helper the goroutine calls, found among the files.
+	"testinggoroutine": true,
+	// The declaration of the address variable passed to net.Dial.
+	"hostport": true,
+	// The Go declarations of assembly functions.
+	"asmdecl": true,
+}
+
+// Views are the analyzers whose result is made from the pass's files
+// alone (driver.Options.Views).
+func Views() map[*analysis.Analyzer]bool {
+	return map[*analysis.Analyzer]bool{inspect.Analyzer: true, typeindex.Analyzer: true}
+}
 
 func init() {
 	register(govetLinter())
@@ -101,7 +124,7 @@ func govetLinter() *Linter {
 	}
 	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Recommended: true}
 	for _, a := range all {
-		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a]})
+		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a], Local: !notLocal[a.Name]})
 	}
 	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
 		on := map[string]bool{}
@@ -192,7 +215,7 @@ func staticcheckLinter() *Linter {
 			if a.Doc != nil {
 				doc = a.Doc.Title
 			}
-			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Doc: doc})
+			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Doc: doc, Local: !notLocal[a.Analyzer.Name]})
 		}
 	}
 	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
@@ -307,7 +330,7 @@ func errcheckLinter() *Linter {
 		return nil, nil
 	}
 	l := &Linter{Name: "errcheck", Recommended: true, Reporter: true}
-	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked."}}
+	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked.", Local: true}}
 	l.Message = func(_ *Check, msg string) string { return msg }
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {
@@ -339,7 +362,7 @@ func errcheckLinter() *Linter {
 
 func ineffassignLinter() *Linter {
 	l := &Linter{Name: "ineffassign", Recommended: true}
-	l.Checks = []*Check{{Name: "ineffectual-assignment", Analyzer: ineffassign.Analyzer, Default: true}}
+	l.Checks = []*Check{{Name: "ineffectual-assignment", Analyzer: ineffassign.Analyzer, Default: true, Local: true}}
 	return l
 }
 
