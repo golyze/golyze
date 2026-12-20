@@ -5,8 +5,13 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/ci.yaml':
         - 'actions/checkout@v6.0.2'
-        - 'determinatesystems/nix-installer-action@v22'
         - 'nix-community/cache-nix-action@v7.0.2'
+        - 'nixbuild/nix-quick-install-action@v36'
+    '.github/workflows/stdfacts.yaml':
+        - 'actions/checkout@v6.0.2'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'nix-community/cache-nix-action@v7.0.2'
+        - 'nixbuild/nix-quick-install-action@v36'
     '.github/workflows/verify-lockfile.yaml':
         - 'actions/checkout@v6.0.2'
 dependencies:
@@ -15,13 +20,18 @@ dependencies:
         commit: 'sha1-de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         owner_id: 44036562
         repo_id: 197814629
-    'determinatesystems/nix-installer-action@v22':
-        ref: 'v22'
-        commit: 'sha1-ef8a148080ab6020fd15196c2084a2eea5ff2d25'
-        owner_id: 80991770
-        repo_id: 588678074
+    'actions/upload-artifact@v7.0.2':
+        ref: 'v7.0.2'
+        commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+        owner_id: 44036562
+        repo_id: 192625955
     'nix-community/cache-nix-action@v7.0.2':
         ref: 'v7.0.2'
         commit: 'sha1-7df957e333c1e5da7721f60227dbba6d06080569'
         owner_id: 33221035
         repo_id: 660071037
+    'nixbuild/nix-quick-install-action@v36':
+        ref: 'v36'
+        commit: 'sha1-e0ea8f6061c766e5c1d927cea8be769a1c5108a9'
+        owner_id: 60610456
+        repo_id: 296639338
