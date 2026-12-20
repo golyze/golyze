@@ -126,6 +126,12 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 // errorLines keeps the stderr lines that are not -v progress logging, where
 // golangci-lint puts the actual failure.
 func errorLines(stderr string) string {
+	// A Go crash ends in goroutine stacks; the cause is at its start.
+	for _, marker := range []string{"panic: ", "fatal error: "} {
+		if i := strings.Index(stderr, marker); i >= 0 {
+			return firstLines(stderr[i:], 12)
+		}
+	}
 	var keep []string
 	for line := range strings.SplitSeq(stderr, "\n") {
 		if line != "" && !strings.HasPrefix(line, "level=info") {
@@ -178,4 +184,9 @@ func envName(tool string) string {
 		}
 	}
 	return string(b)
+}
+
+func firstLines(s string, n int) string {
+	lines := strings.SplitN(s, "\n", n+1)
+	return strings.Join(lines[:min(n, len(lines))], "\n")
 }
