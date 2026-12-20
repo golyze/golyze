@@ -154,6 +154,35 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: cgo's not-type probe no longer sends gcc looking for spelling suggestions
+
+fyne's ci-cold took 131s on the Linux runners, as long as guff (130s),
+against golangci-lint's 179s: 0.71 of golangci-lint where the goal is
+0.1. A ci-cold profile (Bench tools, profile mode) showed the checks done
+at 130.6s, all of it waiting for cgo. `go list -compiled -debug-trace`
+put 80.7s of its 85.9s in one action, `cgo run github.com/go-gl/gl/v2.1/gl`.
+In it, two of gcc's 16 runs took 44s each, both probes that cgo expects to
+fail; `-O0` and `-g1` changed nothing, and `-ftime-report` put 99% in
+"parser function body". The probe writes `name *__cgo_undefined__2;` for
+each of go-gl/gl's names and reads an error on that line as "not a type".
+For each of 2853 functions the variable was undeclared, and gcc looked
+through every identifier and macro of the OpenGL headers for a spelling
+suggestion. clang, darwin's compiler, limits those searches, which is why
+darwin never showed it.
+
+golyze's cgo tool runs now include a header that declares
+`__cgo_undefined__2` as an extern of an incomplete struct type. A type
+still declares a local variable; anything else multiplied by it is still
+an error on that line, found without a search. The generated Go files are
+the same: byte for byte on fyne's 43 and go-sqlite3's 11 on darwin, and
+`TestProbeDecl` compares them for a type, a struct, a function, two
+variables, an enum constant and four macros (declaring it as an `int`
+fails that test: cgo can no longer tell the constants).
+
+Bench tools on the three cgo repositories (run 50660401539, 3 samples):
+fyne's ci-cold went to 8.1s against golangci-lint's 126.8s (0.065, was
+0.707), issue counts equal (275). go-sqlite3 ci-cold 0.019, ebiten 0.055.
+
 ### 2026-12-21: profile-guided optimization from the Linux runners' profile
 
 `cmd/golyze/default.pgo` is the merged CPU profile of golyze's dev-cold
@@ -176,6 +205,8 @@ repositories, issue counts identical:
 - Recording only `types.Info.Defs` for ModeDecl dependencies, which is all
   fact_deprecated reads: wall 0.996, CPU 0.996, within noise, for the same
   reason.
+
+||||||| c65879d
 
 ### 2026-12-21: dependencies with nothing to give facts are checked for their API alone
 
