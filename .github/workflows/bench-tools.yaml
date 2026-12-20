@@ -102,6 +102,18 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/src-head" "$HEAD_REV"
           cd "$RUNNER_TEMP/src-head" && nix develop "$GITHUB_WORKSPACE" --command go build -o "$GOLYZE_BENCH_GOLYZE" ./cmd/golyze
+      # Only clones and downloaded modules are cached, under the Bench
+      # workflow's key: every scenario starts from the Go build cache and
+      # tool caches it defines. Restored before the tools are built, which
+      # puts the pinned Go toolchain in the module cache: tar fails on the
+      # read-only files it would overwrite.
+      - id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            .bench/gomodcache
+            .bench/repos/${{ matrix.repo }}
+          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
       # The compared tools are built at the revisions bench/corpus.json pins,
       # with the dev shell's toolchains.
       - id: tools
@@ -117,16 +129,6 @@ jobs:
         with:
           path: .bench/bin
           key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock') }}
-      # Only clones and downloaded modules are cached, under the Bench
-      # workflow's key: every scenario starts from the Go build cache and
-      # tool caches it defines.
-      - id: cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: |
-            .bench/gomodcache
-            .bench/repos/${{ matrix.repo }}
-          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
       - name: Fetch the corpus
         run: nix develop --command go run ./bench fetch -repo "$REPO"
       - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
