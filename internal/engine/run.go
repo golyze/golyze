@@ -136,6 +136,9 @@ func Run(o Options) (*Result, error) {
 			return nil, err
 		}
 		logf("standard library types %q: %v", key, stdTypes != nil)
+		if stdTypes != nil {
+			linters.SetStdExport(stdTypes.Package)
+		}
 	}
 	var bundle *stdfacts.Bundle
 	if needFacts && os.Getenv("GOLT_STDFACTS") != "off" {

@@ -11,8 +11,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/go-critic/go-critic/checkers"
+	_ "github.com/go-critic/go-critic/checkers"
 	gocriticlinter "github.com/go-critic/go-critic/linter"
+	"github.com/wadackel/golt/internal/third_party/gocritic"
 	"golang.org/x/tools/go/analysis"
 )
 
@@ -72,8 +73,12 @@ var (
 	gocriticSizes    = types.SizesFor("gc", runtime.GOARCH)
 )
 
+// SetStdExport gives gocritic's rules the export data of the standard
+// library, so that loading them does not type-check it from source.
+func SetStdExport(f func(path string) []byte) { gocritic.SetStdExport(f) }
+
 func gocriticInit() error {
-	gocriticInitOnce.Do(func() { gocriticInitErr = checkers.InitEmbeddedRules() })
+	gocriticInitOnce.Do(func() { gocriticInitErr = gocritic.InitEmbeddedRules() })
 	return gocriticInitErr
 }
 
