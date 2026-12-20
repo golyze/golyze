@@ -6,8 +6,11 @@ import (
 	"encoding/gob"
 	"encoding/json"
 	"fmt"
+	"io"
 	"reflect"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
@@ -39,6 +42,25 @@ func registerFacts(analyzers []*analysis.Analyzer) {
 			if _, dup := registered.LoadOrStore(reflect.TypeOf(f), true); !dup {
 				gob.Register(f)
 			}
+		}
+	}
+}
+
+// fixFactTypeIDs makes gob number the fact types of analyzers now, in a
+// fixed order. gob numbers a type when a process first encodes it and
+// writes the number into the stream, so facts encoded as packages finish,
+// in an order that changes between runs, would otherwise change bytes.
+func fixFactTypeIDs(analyzers []*analysis.Analyzer) {
+	sorted := slices.SortedStableFunc(slices.Values(analyzers), func(a, b *analysis.Analyzer) int { return strings.Compare(a.Name, b.Name) })
+	for _, a := range sorted {
+		for _, f := range a.FactTypes {
+			t := reflect.TypeOf(f)
+			v := reflect.Zero(t)
+			if t.Kind() == reflect.Pointer {
+				v = reflect.New(t.Elem())
+			}
+			fact, _ := v.Interface().(analysis.Fact)
+			_ = gob.NewEncoder(io.Discard).Encode([]gobFact{{a.Name, "", fact}})
 		}
 	}
 }
