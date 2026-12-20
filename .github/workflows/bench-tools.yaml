@@ -140,6 +140,9 @@ jobs:
       # dev-cold against guff. golangci-lint's ci-cold was two thirds of the
       # time with all pairs; its ratios sat far below the goal's 0.1 with
       # intervals under 9% wide at 7 samples, so ci-cold takes fewer.
+      # dev-cold goes first: a run with golangci-lint drops the warm Go
+      # build cache when it ends, and the next run would spend 8 minutes
+      # on tailscale filling it again.
       - name: Measure
         run: |
           set -o pipefail
@@ -148,8 +151,8 @@ jobs:
             nix develop --command go run ./bench measure -repo "$REPO" -tools "$1" \
               -scenario "$2" -procs 0 -samples "$3" -run "$RUN_DIR" | tee -a "$RUNNER_TEMP/report.md"
           }
-          run golyze,golangci-lint ci-cold "${CI_COLD_SAMPLES:-3}"
           run golyze,guff dev-cold "${DEV_COLD_SAMPLES:-7}"
+          run golyze,golangci-lint ci-cold "${CI_COLD_SAMPLES:-3}"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
