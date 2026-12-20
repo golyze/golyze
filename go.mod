@@ -81,6 +81,7 @@ require (
 	github.com/nishanths/exhaustive v0.18.0
 	github.com/nishanths/predeclared v0.4.0
 	github.com/nunnatsa/ginkgolinter v0.24.0
+	github.com/quasilyte/go-ruleguard v0.4.5
 	github.com/raeperd/recvcheck v0.3.2
 	github.com/ryancurrah/gomodguard v1.4.1
 	github.com/ryanrolds/sqlclosecheck v0.6.0
@@ -152,7 +153,6 @@ require (
 	github.com/prometheus/client_model v0.2.0 // indirect
 	github.com/prometheus/common v0.32.1 // indirect
 	github.com/prometheus/procfs v0.7.3 // indirect
-	github.com/quasilyte/go-ruleguard v0.4.5 // indirect
 	github.com/quasilyte/gogrep v0.5.0 // indirect
 	github.com/quasilyte/regex/syntax v0.0.0-20210819130434-b3f0c404a727 // indirect
 	github.com/quasilyte/stdinfo v0.0.0-20220114132959-f7386bf02567 // indirect
@@ -168,3 +168,5 @@ require (
 replace github.com/ccojocar/zxcvbn-go => ./internal/third_party/zxcvbn-go
 
 replace github.com/mgechev/revive => ./internal/third_party/revive
+
+replace honnef.co/go/tools => ./internal/third_party/honnef
