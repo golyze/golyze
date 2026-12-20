@@ -183,6 +183,31 @@ Bench tools on the three cgo repositories (run 50660401539, 3 samples):
 fyne's ci-cold went to 8.1s against golangci-lint's 126.8s (0.065, was
 0.707), issue counts equal (275). go-sqlite3 ci-cold 0.019, ebiten 0.055.
 
+### 2026-12-21: profile-guided optimization from the Linux runners' profile
+
+`cmd/golyze/default.pgo` is the merged CPU profile of golyze's dev-cold
+runs on the 19 `speed` repositories from Bench tools in profile mode (run
+50649687263, 4-core ubuntu runners), and `go build` now optimizes golyze
+with it. A profile taken on darwin-arm64 had been unusable for this,
+with half of its samples in `runtime.madvise`; built from it, golyze was
+0.985 in wall time on 7 repositories.
+
+Interleaved against the build without it at 4 cores (`-procs 4`, 9
+samples, all 19 `speed` repositories on darwin-arm64): wall time geomean
+0.977, CPU time 0.973, issue counts identical on all 19.
+
+Rejected alongside it, each against the build before it at 4 cores, 19
+repositories, issue counts identical:
+
+- Parsing ModeDecl dependencies without object resolution: wall 1.000,
+  CPU 1.001. After dependencies without facts moved to ModeAPI, too few
+  remain at ModeDecl for it to show.
+- Recording only `types.Info.Defs` for ModeDecl dependencies, which is all
+  fact_deprecated reads: wall 0.996, CPU 0.996, within noise, for the same
+  reason.
+
+||||||| c65879d
+
 ### 2026-12-21: dependencies with nothing to give facts are checked for their API alone
 
 A dependency outside the standard library was checked at ModeDecl, with

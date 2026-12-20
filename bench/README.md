@@ -123,3 +123,15 @@ The ratio depends on the runner's CPU model. Three runs of the same commit on `s
 The two cells that ran twice on one model agreed within 2% (sys on AMD EPYC 7763: 0.847 and 0.840 against guff; text on AMD EPYC 9V74: 1.332 and 1.349). Intel Xeon Platinum 8573C gave golyze its best ratios against guff and AMD EPYC 7763 and 9V74 its worst; seven models turned up in four runs. A ratio is therefore compared only with ratios from the same model. A 100ms delay added to golyze moved the ratio by the expected amount on the same model (cobra +37% for +35% expected, lazygit +4% for +5%, text 0% for +3%, protobuf-go −1% for +6%) and not across models (lo: +11%, 0% and −1% for +18%).
 
 The runner's 4 cores also move the dev-cold ratio against guff, which spends less CPU time than golyze (golyze / guff CPU time 1.2 to 2.2). On the darwin-arm64 machine, limiting both tools to 4 cores raised golyze / guff from 1.04 to 1.30 on containerd, 0.94 to 1.23 on lazygit and 0.99 to 1.30 on opentelemetry-go, about half of the gap between that machine's ratios and the runners'.
+
+### Profiles and PGO
+
+Bench tools in profile mode (`gh workflow run bench-tools.yaml -f mode=profile`, with `-f profile_scenario=ci-cold` for ci-cold) runs `bench profile` on each repository: golyze's phase and analyzer timings (`-v -timing`), a CPU profile and an execution trace, each from its own run, with golyze and guff timed alternately at all of the runner's cores. The summary job merges the CPU profiles and prints their top functions; the artifacts keep each repository's files.
+
+`cmd/golyze/default.pgo` is that merged profile, which `go build` reads for profile-guided optimization. To refresh it after golyze's hot paths change, dispatch profile mode on dev-cold, download the `tools-*` artifacts and merge their profiles:
+
+```sh
+go tool pprof -proto tools-*/*.pprof > cmd/golyze/default.pgo
+```
+
+then compare the build against the one before it with `bench measure -tools golyze,golyze-base`.
