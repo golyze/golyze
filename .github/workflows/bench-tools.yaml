@@ -10,6 +10,11 @@ on:
       - .github/workflows/bench-tools.yaml
   workflow_dispatch:
     inputs:
+      mode:
+        description: measure times the Goals pairs; profile takes golyze's CPU profile, trace and timings on dev-cold.
+        type: choice
+        options: [measure, profile]
+        default: measure
       head:
         description: Commit to build golyze from; empty means the commit the workflow runs on.
         type: string
@@ -53,7 +58,9 @@ jobs:
       - id: plan
         env:
           GROUP: ${{ inputs.group || 'speed' }}
-          REPOS: ${{ inputs.repos }}
+          # A pull request that changes this workflow only checks that it
+          # still runs, on two quick repositories, one with cgo.
+          REPOS: ${{ github.event_name == 'pull_request' && 'sys,go-sqlite3' || inputs.repos }}
           HEAD_INPUT: ${{ inputs.head }}
         run: |
           repos=$(jq -c --arg g "$GROUP" --arg only "$REPOS" '
@@ -79,6 +86,7 @@ jobs:
       HEAD_REV: ${{ needs.plan.outputs.head }}
       CI_COLD_SAMPLES: ${{ inputs.ci_cold_samples }}
       DEV_COLD_SAMPLES: ${{ inputs.dev_cold_samples }}
+      MODE: ${{ inputs.mode || 'measure' }}
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
       GOLYZE_BENCH_MIN_FREE_GB: "5"
     steps:
@@ -148,6 +156,11 @@ jobs:
       - name: Measure
         run: |
           set -o pipefail
+          if [ "$MODE" = profile ]; then
+            nix develop --command go run ./bench profile -repo "$REPO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
+            grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
+            exit 0
+          fi
           run() {
             [ "$3" -gt 0 ] || return 0
             nix develop --command go run ./bench measure -repo "$REPO" -tools "$1" \
@@ -156,6 +169,7 @@ jobs:
           run golyze,guff dev-cold "${DEV_COLD_SAMPLES:-7}"
           run golyze,golangci-lint ci-cold "${CI_COLD_SAMPLES:-3}"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
+
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
@@ -170,6 +184,7 @@ jobs:
     timeout-minutes: 30
     env:
       HEAD_REV: ${{ needs.plan.outputs.head }}
+      MODE: ${{ inputs.mode || 'measure' }}
     steps:
       - uses: actions/checkout@v6.0.2
         with:
@@ -181,7 +196,32 @@ jobs:
         with:
           pattern: tools-*
           path: ${{ runner.temp }}/runs
+      - name: Summarize the profiles
+        if: env.MODE == 'profile'
+        run: |
+          all="$RUNNER_TEMP/all"
+          mkdir -p "$all"
+          echo "ALL=$all" >> "$GITHUB_ENV"
+          find "$RUNNER_TEMP/runs" \( -name '*.pprof' -o -name '*.trace' -o -name '*.log' \) -exec cp {} "$all/" \;
+          find "$RUNNER_TEMP/runs" -name profile.json | while read -r p; do
+            jq -c --arg cpu "$(cat "$(dirname "$p")/cpu.txt")" '.[] + {cpu: $cpu}' "$p"
+          done > "$all/profile.jsonl"
+          {
+            echo "## golyze's dev-cold profile"
+            echo
+            echo "golyze at \`$HEAD_REV\`, all cores of each runner."
+            echo
+            echo "| Repo | golyze | CPU | guff | CPU | Machine |"
+            echo "|---|---|---|---|---|---|"
+            jq -r '"| \(.repo) | \(.golyzeWall*1000|round)ms | \(.golyzeCPU*100|round/100)s | \(.guffWall*1000|round)ms | \(.guffCPU*100|round/100)s | \(.cpu) |"' "$all/profile.jsonl"
+            echo
+            echo '```'
+            # shellcheck disable=SC2016 # expanded by the inner shell
+            nix develop --command bash -c 'go tool pprof -proto "$1"/*.pprof > "$1/merged.pb.gz" && go tool pprof -top -nodecount=40 "$1/merged.pb.gz"' _ "$all" 2>/dev/null
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize
+        if: env.MODE == 'measure'
         run: |
           all="$RUNNER_TEMP/all"
           mkdir -p "$all"
