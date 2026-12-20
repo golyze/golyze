@@ -14,6 +14,9 @@ type TypeSet struct {
 }
 
 func NewTypeSet(typ types.Type) TypeSet {
+	if plain(typ.Underlying()) {
+		return TypeSet{Terms: []*types.Term{types.NewTerm(false, typ)}}
+	}
 	terms, err := typeparams.NormalTerms(typ)
 	if err != nil {
 		if errors.Is(err, typeparams.ErrEmptyTypeSet) {
@@ -70,7 +73,22 @@ func (ts TypeSet) CoreType() types.Type {
 
 // CoreType is a wrapper for NewTypeSet(typ).CoreType()
 func CoreType(typ types.Type) types.Type {
+	if u := typ.Underlying(); plain(u) {
+		return u
+	}
 	return NewTypeSet(typ).CoreType()
+}
+
+// plain reports whether the type set of a type with underlying type u is
+// the type alone: u is not an interface (a type parameter's underlying type
+// is its constraint's), a union or invalid. NormalTerms makes a map to find
+// that, and was 1.4% of golyze's CPU time (golyze).
+func plain(u types.Type) bool {
+	switch u.(type) {
+	case *types.Interface, *types.Union:
+		return false
+	}
+	return u != types.Typ[types.Invalid]
 }
 
 // All calls fn for each term in the type set and reports whether all invocations returned true.

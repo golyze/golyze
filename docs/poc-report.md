@@ -154,6 +154,21 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: type sets of plain types skip NormalTerms
+
+staticcheck's `typeutil.CoreType` and `NewTypeSet`, which the IR builder
+and many checks call on every expression's type, went through
+`typeparams.NormalTerms`, which makes a map and walks the type to find
+that the type set of a type that is not an interface, a type parameter, a
+union or invalid is the type alone. In the Linux runners' profile that was
+1.4% of CPU time. They now answer for such types directly.
+`TestPlainTypeSets` compares both with NormalTerms on every kind of type,
+and fails if interfaces, unions or invalid types take the shortcut.
+
+Local A/B against main (dev-cold, 4 cores, 5 samples, 19 repositories):
+geomean wall 0.989, CPU 0.987 (opentelemetry-go 0.973, prometheus
+0.978); the same issues. The hold-out (69 repositories) is unchanged.
+
 ### 2026-12-21: the heap asks for transparent huge pages
 
 On the Linux runners golyze spent 1.4 to 2.8s of system time per dev-cold
