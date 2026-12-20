@@ -86,6 +86,7 @@ func Run(o Options) (*Result, error) {
 			return res, nil
 		}
 	}
+	PrepareHeap()
 
 	lopts := load.Options{Dir: o.Dir, Patterns: o.Patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags, AsyncCgo: true}
 	if store != nil {
