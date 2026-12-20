@@ -7,8 +7,16 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: DeterminateSystems/nix-installer-action@v22
+    # cache-nix-action merges the store database of a cache into the
+    # running one, which fails on Determinate Nix 3.25's schema
+    # (nix-community/cache-nix-action#372); upstream Nix keeps the schema
+    # the action expects.
+    - uses: nixbuild/nix-quick-install-action@v36
+      with:
+        nix_conf: |
+          keep-env-derivations = true
+          keep-outputs = true
     - uses: nix-community/cache-nix-action@v7.0.2
       with:
-        primary-key: ${{ inputs.cache-key-prefix }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
-        restore-prefixes-first-match: ${{ inputs.cache-key-prefix }}-
+        primary-key: ${{ inputs.cache-key-prefix }}-quick-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
+        restore-prefixes-first-match: ${{ inputs.cache-key-prefix }}-quick-
