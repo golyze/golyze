@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -163,5 +164,34 @@ geomean,0.9,,0.8,,-11.11%,
 	slowerCPU := []Change{{Unit: "cpu-sec/op", Name: "DevCold/repo=sys/procs=0", DeltaPct: 9, P: "p=0.000 n=10"}}
 	if writeJudgement(&out, slowerCPU, geomeans, 3) {
 		t.Fatal("a slower CPU-time row must only be reported")
+	}
+}
+
+func TestRatios(t *testing.T) {
+	line := func(tool string, i int, wall, cpu float64, issues int, errText string) string {
+		b, _ := json.Marshal(Sample{Repo: "r", Tool: tool, Scenario: "dev-cold", Index: i, WallSec: wall, UserSec: cpu, Issues: issues, Error: errText})
+		return string(b) + "\n"
+	}
+	var in strings.Builder
+	// The machine slows down by half for sample 1; pairing keeps the ratio.
+	in.WriteString(line("golyze", 0, 1, 2, 7, ""))
+	in.WriteString(line("guff", 0, 2, 2, 9, ""))
+	in.WriteString(line("golyze", 1, 1.5, 3, 7, ""))
+	in.WriteString(line("guff", 1, 3, 3, 9, ""))
+	in.WriteString(line("golyze", 2, 1, 2, 0, "boom"))
+	in.WriteString(line("guff", 2, 2, 2, 9, ""))
+	rs, err := ratios(strings.NewReader(in.String()), []string{"guff", "golangci-lint"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 {
+		t.Fatalf("want one cell (no golangci-lint samples), got %+v", rs)
+	}
+	r := rs[0]
+	if r.Pairs != 2 || r.Failed != 1 || r.Wall != 0.5 || r.WallLo != 0.5 || r.WallHi != 0.5 || r.CPU != 1 {
+		t.Fatalf("got %+v", r)
+	}
+	if !reflect.DeepEqual(r.GolyzeIssues, []int{7}) || !reflect.DeepEqual(r.AgainstIssues, []int{9}) {
+		t.Fatalf("issues: got %v / %v", r.GolyzeIssues, r.AgainstIssues)
 	}
 }
