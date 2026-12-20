@@ -12,7 +12,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -124,6 +123,13 @@ func Run(o Options) (*Result, error) {
 		}
 		logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
 	}
+	// At the end of the run the walk (30 to 60ms on large modules) delayed
+	// the exit. Stamped before the analysis, a file added during the run,
+	// which the listing lacks, also makes the next run list again.
+	dirStamps := make(chan []dirStamp, 1)
+	if store != nil {
+		go func() { dirStamps <- stampDirs(g, o.Config.RuleDirs) }()
+	}
 
 	ft := &files{prev: map[string]fileStamp{}, seen: map[string]fileStamp{}}
 	if prev != nil {
@@ -228,7 +234,6 @@ func Run(o Options) (*Result, error) {
 	}
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
-	var procMu sync.Mutex
 	waves := 0
 	for {
 		var misses []*load.Package
@@ -290,9 +295,46 @@ func Run(o Options) (*Result, error) {
 				compute = append(compute, p)
 			}
 		}
+		w := newWave(misses, wroots)
+		w.finish = func(p *load.Package, f driver.Finished) {
+			st := state[p]
+			if f.Unit.Types != nil {
+				st.api = apiHash(f.Unit.Types)
+			}
+			st.facts, st.digest = f.Facts, f.FactsDigest
+		}
+		w.filter = func(p *load.Package, f driver.Finished) {
+			st := state[p]
+			fileMap := map[string]*ast.File{}
+			for _, file := range f.Unit.Files {
+				fileMap[fset.PositionFor(file.Package, false).Filename] = file
+			}
+			proc.Files = fileMap
+			st.issues = proc.Filter(unitIssues(o, f.Unit, fset, f.Diagnostics))
+		}
+		w.settle = func(p *load.Package, f driver.Finished) {
+			st := state[p]
+			if store == nil || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
+				return
+			}
+			if roots[p] {
+				for _, is := range st.issues {
+					if !slices.Contains(p.Sources, is.Pos.Filename) {
+						return
+					}
+				}
+			}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
+			key := st.key
+			writes.Go(func() {
+				writeSem <- struct{}{}
+				writeEntry(store, key, e)
+				<-writeSem
+			})
+		}
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
-			Roots: wroots, Compute: compute, ExportFacts: true,
+			Roots: wroots, Compute: compute, Finished: w.done,
 			StdTypes: func(p *load.Package) []byte {
 				if stdTypes == nil || p.ForTest != "" {
 					return nil
@@ -314,61 +356,8 @@ func Run(o Options) (*Result, error) {
 			logTiming(o, dr)
 		}
 		res.Errors = append(res.Errors, dr.Errors...)
-		byPkg := map[*load.Package][]driver.Diagnostic{}
-		for _, d := range dr.Diagnostics {
-			byPkg[d.Pkg] = append(byPkg[d.Pkg], d)
-		}
-		// Hashing every package's API one after another took tens of
-		// milliseconds on hundreds of packages, after the analyzers were done.
-		var hashes sync.WaitGroup
-		sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 		for _, p := range misses {
-			if u := dr.Units[p]; u != nil && u.Types != nil {
-				st := state[p]
-				sem <- struct{}{}
-				hashes.Go(func() {
-					st.api = apiHash(u.Types)
-					<-sem
-				})
-			}
-		}
-		hashes.Wait()
-		for _, p := range misses {
-			st := state[p]
-			u := dr.Units[p]
-			st.facts = dr.Facts[p]
-			st.digest = dr.FactsDigest[p]
-			st.decided = true
-			cacheable := len(dr.Errors) == 0 && u != nil && u.Types != nil
-			if roots[p] && u != nil {
-				fileMap := map[string]*ast.File{}
-				for _, f := range u.Files {
-					fileMap[fset.PositionFor(f.Package, false).Filename] = f
-				}
-				issues := unitIssues(o, u, fset, byPkg[p])
-				procMu.Lock()
-				proc.Files = fileMap
-				st.issues = proc.Filter(issues)
-				procMu.Unlock()
-				own := map[string]bool{}
-				for _, name := range p.Sources {
-					own[name] = true
-				}
-				for _, is := range st.issues {
-					if !own[is.Pos.Filename] {
-						cacheable = false
-					}
-				}
-			}
-			if store != nil && cacheable && st.key != (cache.Key{}) {
-				e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
-				key := st.key
-				writes.Go(func() {
-					writeSem <- struct{}{}
-					writeEntry(store, key, e)
-					<-writeSem
-				})
-			}
+			state[p].decided = true
 		}
 	}
 	for _, p := range order {
@@ -383,7 +372,7 @@ func Run(o Options) (*Result, error) {
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
-		m.record(g, ft, o)
+		m.record(g, ft, o, <-dirStamps)
 		m.Listing = listing
 		writes.Go(func() {
 			if m.Listing == (cache.Key{}) {
@@ -642,9 +631,8 @@ func (m *manifest) unchanged() bool {
 
 // record fills the manifest with what the run depended on: the sources of
 // packages outside the module cache and the standard library, module and
-// workspace files, configuration, and every directory of the main modules,
-// whose modification times change when files are added or removed.
-func (m *manifest) record(g *load.Graph, ft *files, o Options) {
+// workspace files, configuration, and the directories stampDirs found.
+func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs []dirStamp) {
 	modcache := g.GoEnv["GOMODCACHE"]
 	for _, p := range g.Packages {
 		if immutable(p, modcache) {
@@ -660,13 +648,7 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options) {
 	if env := g.GoEnv["GOENV"]; env != "" && env != "off" {
 		extra = append(extra, env)
 	}
-	mainDirs := map[string]bool{}
-	for _, p := range g.Packages {
-		if p.Module != nil && p.Module.Main && p.Module.Dir != "" {
-			mainDirs[p.Module.Dir] = true
-		}
-	}
-	for dir := range mainDirs {
+	for dir := range mainModuleDirs(g) {
 		for _, name := range []string{"go.mod", "go.sum", "go.work", "go.work.sum", filepath.Join("vendor", "modules.txt")} {
 			extra = append(extra, filepath.Join(dir, name))
 		}
@@ -680,13 +662,31 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options) {
 		m.Files = append(m.Files, st)
 	}
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
-	// Rule directories start with a dot, so the walk below skips them.
-	for _, dir := range o.Config.RuleDirs {
-		if fi, err := os.Stat(dir); err == nil {
-			m.Dirs = append(m.Dirs, dirStamp{dir, fi.ModTime().UnixNano()})
+	m.Dirs = dirs
+}
+
+func mainModuleDirs(g *load.Graph) map[string]bool {
+	dirs := map[string]bool{}
+	for _, p := range g.Packages {
+		if p.Module != nil && p.Module.Main && p.Module.Dir != "" {
+			dirs[p.Module.Dir] = true
 		}
 	}
-	for dir := range mainDirs {
+	return dirs
+}
+
+// stampDirs records the rule directories and every directory of the main
+// modules, whose modification times change when files are added or
+// removed.
+func stampDirs(g *load.Graph, ruleDirs []string) []dirStamp {
+	var out []dirStamp
+	// Rule directories start with a dot, so the walk below skips them.
+	for _, dir := range ruleDirs {
+		if fi, err := os.Stat(dir); err == nil {
+			out = append(out, dirStamp{dir, fi.ModTime().UnixNano()})
+		}
+	}
+	for dir := range mainModuleDirs(g) {
 		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
 				return nil
@@ -696,11 +696,12 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options) {
 				return filepath.SkipDir
 			}
 			if fi, err := d.Info(); err == nil {
-				m.Dirs = append(m.Dirs, dirStamp{path, fi.ModTime().UnixNano()})
+				out = append(out, dirStamp{path, fi.ModTime().UnixNano()})
 			}
 			return nil
 		})
 	}
+	return out
 }
 
 func boolInt(b bool) int64 {

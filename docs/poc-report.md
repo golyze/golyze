@@ -148,14 +148,92 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
   started at once from a scan for `import "C"`; faking `import "C"` like
   guff would skip it, which golyze rejected for its lost constants.
 - Smaller, not tried: hash the bytes the parser read so the cache lookup
-  does not read files twice (about 10ms on sys), and move the manifest's
-  directory walk and the serial fact encoding off the end of the run.
+  does not read files twice (about 10ms on sys).
 
 ## Improvement log
 
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-20: cache entries are written while the analysis runs
+
+Timed with `-v` and log lines at each step of a dev-cold run's end, from
+the last analyzer to the exit (medians of 2 to 4 runs): containerd spent
+about 85ms there, opentelemetry-go about 38ms, sys 3ms. The serial fact
+encoding (7ms on containerd), API hashes (9ms), issue filtering (7ms)
+and the manifest's directory walk (62ms on containerd's 1,441
+directories, 30ms on opentelemetry-go's 509) came after the analysis.
+The walk hid the eight-at-a-time entry writes: moving it alone left
+those writes as the end of the run (888 entries, 45 to 57ms on
+containerd), and a dev-cold run without entry writes ended 50ms
+(containerd) and 27ms (opentelemetry-go) earlier. sys's 15ms in the
+dev-cold table is no longer there: its run ends 3ms after the analyzers.
+
+Adopted:
+
+- The driver hands each package to the engine as soon as its check and
+  analyzers are done, with its facts encoded. The engine hashes its API
+  then, and writes its entry once the computed packages it imports are
+  written. Roots are filtered in the order the end-of-run loop used,
+  since a `//nolint` directive in a file two variants share is judged
+  unused by the first. A run that records an error stops writing entries
+  for packages that finish after it (before, no entry of that wave was
+  written).
+- gob numbers types in the order a process first encodes them, and the
+  number goes into the bytes; encoding facts in finishing order made 170
+  of containerd's 300 fact-carrying entries differ between two runs. The
+  fact types are now numbered up front, in a fixed order (0 differ in
+  two runs each on sys, containerd and opentelemetry-go).
+- The directory stamps are taken right after the listing, in the
+  background.
+- The end of a dev-cold run went from about 85ms to 8ms on containerd
+  and from about 38ms to 15ms on opentelemetry-go (the last roots still
+  write after the analyzers).
+
+Interleaved against the build before it (`golyze-base`), 15 samples on
+three repositories, golyze / golyze-base as the median of per-sample
+ratios with a 95% bootstrap interval:
+
+| Repo | golyze | golyze-base | Ratio (95% interval) |
+|---|---|---|---|
+| sys | 125ms, noise 0.8% | 126ms, noise 0.4% | 0.992 (0.971 to 0.995) |
+| containerd | 751ms, noise 3.6% | 796ms, noise 0.4% | 0.946 (0.915 to 0.964) |
+| opentelemetry-go | 700ms, noise 0.9% | 721ms, noise 2.7% | 0.976 (0.948 to 0.985) |
+
+On all 19 `speed` repositories, 5 samples, the geometric mean of the
+ratios was 0.973 for dev-cold, 0.946 for edit-append, where the walk no
+longer ends the run (containerd 0.81, opentelemetry-go 0.85, ent 0.81),
+and 1.009 for warm, which returns before any of the changed code. The
+machine was shared with other sessions (load average 12 to 14) during the
+19-repository run; per-repository intervals there are wide (containerd
+dev-cold 0.925 to 1.068).
+
+CI's bench (ubuntu-24.04, 4 cores, 10 samples) shows the same direction,
+smaller: edit-append containerd -6.4%, ent -3.8%, opentelemetry-go -2.8%;
+dev-cold within 1.2% (containerd's dev-cold takes 3.3s there, so the
+~70ms saved is about 2%). The work moved off the end may cost more on
+APFS than on Linux; not measured.
+
+Not adopted: lower write concurrency. With the writes at the end, four
+at a time ended containerd's run sooner than eight (72ms against 85ms
+from the analyzers to the exit, 6 runs each; two: 88ms, one: 117ms,
+sixteen: 87ms), but once the writes overlap the analysis that end is
+gone, so eight was kept.
+
+Correctness: issue counts are identical on all 19 repositories in every
+scenario of the run above. The cache directories of dev-cold runs on sys,
+containerd and opentelemetry-go, decoded (keys differ between builds,
+since they include the binary), hold the same entries and manifest as
+the base's: each entry's dependencies, API hash, facts digest and issues,
+with issue order normalized. The base already writes an entry's issues
+in finishing order, so two of its own runs differ in bytes there too
+(3 of 7 entries on sys). After a dev-cold run, a warm run reports no
+change and an edit-append run recomputes the same 2 packages as the base
+on containerd and opentelemetry-go, with identical output. The race
+detector finds nothing new in the engine and driver tests;
+`TestPGOCopies` fails under it on the base as well (two goroutines set a
+standard library package's imports from export data).
 
 ### 2026-12-20: the listing of cgo's files starts with the first listing
 

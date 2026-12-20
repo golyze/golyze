@@ -61,6 +61,11 @@ type Options struct {
 	FactsOnly bool
 	// ExportFacts fills Result.Facts.
 	ExportFacts bool
+	// Finished, when set, is called once per package of the run as soon
+	// as its check and analyzers are done, from the goroutine that
+	// finished the last of them, so the caller can store a package while
+	// others are still analyzed. Its facts are encoded for it there.
+	Finished func(Finished)
 	// Roots, when not nil, replaces the graph's roots: the packages whose
 	// diagnostics are reported.
 	Roots []*load.Package
@@ -71,6 +76,20 @@ type Options struct {
 	// nil. A package with export data, and no facts to compute, is read
 	// from it instead of being parsed and checked.
 	StdTypes func(p *load.Package) []byte
+}
+
+// Finished is one package whose check and analyzers are done.
+type Finished struct {
+	Unit *check.Unit
+	// Diagnostics are the package's, when it is a root.
+	Diagnostics []Diagnostic
+	// Facts and FactsDigest are what Result.Facts and Result.FactsDigest
+	// would hold for the package.
+	Facts       []byte
+	FactsDigest [32]byte
+	// Clean is false once the run has recorded an error, here or in any
+	// package before.
+	Clean bool
 }
 
 // Result of a run.
@@ -156,6 +175,7 @@ type node struct {
 	results   map[*analysis.Analyzer]any
 	failed    map[*analysis.Analyzer]bool
 	remaining int // analyzer tasks not yet finished; at 0 syntax is dropped
+	diags     []Diagnostic
 	consumers map[*analysis.Analyzer]int
 
 	// facts exported by this package's passes, one map per fact analyzer,
@@ -299,6 +319,26 @@ func Run(g *load.Graph, o Options) *Result {
 			resMu.Unlock()
 		}
 	}
+	finish := func(n *node) {
+		if o.Finished == nil {
+			return
+		}
+		f := Finished{Unit: n.unit, Diagnostics: n.diags}
+		var err error
+		if len(n.run) > 0 && n.unit.Types != nil {
+			f.Facts, f.FactsDigest, err = encodeFacts(n)
+		}
+		resMu.Lock()
+		if err != nil {
+			res.Errors = append(res.Errors, err)
+		}
+		f.Clean = len(res.Errors) == 0
+		resMu.Unlock()
+		o.Finished(f)
+	}
+	if o.Finished != nil {
+		fixFactTypeIDs(withFacts)
+	}
 	var tasks []*task
 	behind := newFactRuns(nodes)
 	t0 := time.Now()
@@ -378,6 +418,9 @@ func Run(g *load.Graph, o Options) *Result {
 			resMu.Lock()
 			res.CheckDone = max(res.CheckDone, time.Since(t0))
 			resMu.Unlock()
+			if len(n.run) == 0 {
+				finish(n)
+			}
 		})}
 		n.check.after(n.parse)
 		for _, dep := range p.Imports {
@@ -400,6 +443,9 @@ func Run(g *load.Graph, o Options) *Result {
 					res.Time[a] += d
 				}
 				resMu.Unlock()
+				if n.done(diags) {
+					finish(n)
+				}
 			})
 			t.after(n.check)
 			for _, r := range a.Requires {
@@ -452,7 +498,6 @@ func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Pac
 
 func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool) (diags []Diagnostic, err error, d time.Duration) {
 	u := n.unit
-	defer n.done()
 	if u.Mode == check.ModeDecl && n.bodyOnly[a] {
 		return nil, nil, 0
 	}
@@ -516,14 +561,20 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 	return diags, err, d
 }
 
-// done drops a dependency's syntax and type information once its last
-// analyzer finished; importers need only its types.Package and facts.
-func (n *node) done() {
+// done records an analyzer task as finished, and reports whether it was
+// the last. It drops a dependency's syntax and type information then;
+// importers need only its types.Package and facts.
+func (n *node) done(diags []Diagnostic) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.remaining--; n.remaining == 0 && !n.root {
+	n.diags = append(n.diags, diags...)
+	if n.remaining--; n.remaining > 0 {
+		return false
+	}
+	if !n.root {
 		n.unit.Files, n.unit.Info = nil, nil
 	}
+	return true
 }
 
 func runAnalyzer(a *analysis.Analyzer, pass *analysis.Pass) (result any, err error) {
