@@ -1,8 +1,6 @@
 <h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/golyze-wordmark-white.svg">
-    <img alt="golyze" src="docs/brand/golyze-wordmark.svg" height="64">
-  </picture>
+  <img alt="golyze" src="docs/brand/golyze-wordmark.svg#gh-light-mode-only" height="64">
+  <img alt="golyze" src="docs/brand/golyze-wordmark-white.svg#gh-dark-mode-only" height="64">
 </h1>
 
 A fast Go linter built for AI coding agents. The name joins *Go* and *analyze*.
