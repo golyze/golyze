@@ -11,10 +11,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: measure times the Goals pairs; profile takes golyze's CPU profile, trace and timings on dev-cold.
+        description: measure times the Goals pairs; profile takes golyze's CPU profile, trace and timings.
         type: choice
         options: [measure, profile]
         default: measure
+      profile_scenario:
+        description: The scenario profile mode runs, with dev_cold_samples plain runs of golyze and guff.
+        type: choice
+        options: [dev-cold, ci-cold]
+        default: dev-cold
       head:
         description: Commit to build golyze from; empty means the commit the workflow runs on.
         type: string
@@ -87,6 +92,7 @@ jobs:
       CI_COLD_SAMPLES: ${{ inputs.ci_cold_samples }}
       DEV_COLD_SAMPLES: ${{ inputs.dev_cold_samples }}
       MODE: ${{ inputs.mode || 'measure' }}
+      PROFILE_SCENARIO: ${{ inputs.profile_scenario || 'dev-cold' }}
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
       GOLYZE_BENCH_MIN_FREE_GB: "5"
     steps:
@@ -157,7 +163,7 @@ jobs:
         run: |
           set -o pipefail
           if [ "$MODE" = profile ]; then
-            nix develop --command go run ./bench profile -repo "$REPO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
+            nix develop --command go run ./bench profile -repo "$REPO" -scenario "$PROFILE_SCENARIO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
             grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
             exit 0
           fi
@@ -185,6 +191,7 @@ jobs:
     env:
       HEAD_REV: ${{ needs.plan.outputs.head }}
       MODE: ${{ inputs.mode || 'measure' }}
+      PROFILE_SCENARIO: ${{ inputs.profile_scenario || 'dev-cold' }}
     steps:
       - uses: actions/checkout@v6.0.2
         with:
@@ -207,7 +214,7 @@ jobs:
             jq -c --arg cpu "$(cat "$(dirname "$p")/cpu.txt")" '.[] + {cpu: $cpu}' "$p"
           done > "$all/profile.jsonl"
           {
-            echo "## golyze's dev-cold profile"
+            echo "## golyze's $PROFILE_SCENARIO profile"
             echo
             echo "golyze at \`$HEAD_REV\`, all cores of each runner."
             echo

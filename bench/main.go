@@ -240,6 +240,13 @@ func run(args []string) error {
 		if err != nil || len(ps) != 1 {
 			return fmt.Errorf("profile needs one -procs value")
 		}
+		scenario := *scenarios
+		if scenario == strings.Join(allScenarios, ",") {
+			scenario = scenarioDevCold
+		}
+		if scenario != scenarioDevCold && scenario != scenarioCICold {
+			return fmt.Errorf("profile takes -scenario %s or %s", scenarioDevCold, scenarioCICold)
+		}
 		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yml"))
 		if err != nil {
 			return err
@@ -256,7 +263,7 @@ func run(args []string) error {
 			return err
 		}
 		logf("results in %s", out)
-		return profile(c, w, repos, ts[0], ts[1], profileOpts{procs: ps[0], samples: *samples, config: config, golyze: golyze, out: out})
+		return profile(c, w, repos, ts[0], ts[1], profileOpts{procs: ps[0], samples: *samples, scenario: scenario, config: config, golyze: golyze, out: out})
 	case "ratios":
 		if *runDir == "" {
 			return fmt.Errorf("ratios needs -run")
