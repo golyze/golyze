@@ -108,7 +108,7 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: .bench/bin
-          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock', 'rust-toolchain.toml') }}
+          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock') }}
       - if: steps.tools.outputs.cache-hit != 'true'
         name: Build guff and golangci-lint
         run: nix develop --command go run ./bench tools
@@ -116,7 +116,7 @@ jobs:
         uses: actions/cache/save@v6.1.0
         with:
           path: .bench/bin
-          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock', 'rust-toolchain.toml') }}
+          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock') }}
       # Only clones and downloaded modules are cached, under the Bench
       # workflow's key: every scenario starts from the Go build cache and
       # tool caches it defines.
