@@ -137,3 +137,71 @@ func declTypes(t *testing.T, name string, src []byte) string {
 	}
 	return b.String()
 }
+
+// TestBlankBodiesBytes compares the byte reader with the scanner on edge
+// cases, and on every Go file under the directories GOLYZE_SKIM_CORPUS
+// lists (separated by the path list separator), such as GOROOT/src and a
+// module cache.
+func TestBlankBodiesBytes(t *testing.T) {
+	compare := func(name string, src []byte) bool {
+		got, ok := blankBodiesBytes(src)
+		if !ok {
+			return false
+		}
+		if want := blankBodiesScanner(src); !bytes.Equal(got, want) {
+			t.Errorf("%s: the byte reader and the scanner differ", name)
+		}
+		return true
+	}
+	for _, src := range []string{
+		skimSrc,
+		"package p\nfunc f() {}",
+		"package p\nvar x = 1 /* a */ ; func f() { x++ }",
+		"package p\nvar x = 1 /* a\n */ func f() { x++ }",
+		"package p\nvar x = 1 // a\nfunc f() { x++ }",
+		"package p\nvar x = 1 /* a */ // b\nfunc f() { x++ }",
+		"package p\nvar x = y /* a */ + 1\nfunc f() { x++ }",
+		"package p\nfunc f() { return }\nfunc g() int { return 0x1e+2 }",
+		"package p\nvar s = []string{`a\n}`, \"}\\\"\", '\\''}\nfunc f() {}",
+		"package p\nfunc f() (struct{ a int }) { return struct{ a int }{} }\nfunc g() interface{ M() } {}",
+		"package p\nvar f = func() {}\nfunc (r *T) M(x ...int) { x-- }\nfunc h() { a := .5; _ = a }",
+		"package p\nfunc f() { return &T{} }\nfunc g() { }",
+		"package p\nfunc f() {",
+		"package p\nfunc f[T any]() {}\nvar _ = [...]func(){f[int]}",
+		"package p\n\nfunc f() {}\n\n//go:noinline\nfunc g() {}\n",
+	} {
+		if !compare(src, []byte(src)) {
+			t.Errorf("%q: the byte reader fell back", src)
+		}
+	}
+	for _, src := range []string{"package p\nvar é = 1\nfunc f() {}", "package p\n/* open", "package p\nvar s = \"open\n"} {
+		if _, ok := blankBodiesBytes([]byte(src)); ok {
+			t.Errorf("%q: read, want a fall back", src)
+		}
+	}
+	corpus := os.Getenv("GOLYZE_SKIM_CORPUS")
+	if corpus == "" {
+		return
+	}
+	var files, fellBack int
+	for _, root := range filepath.SplitList(corpus) {
+		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return nil
+			}
+			files++
+			if !compare(path, src) {
+				fellBack++
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("%d files, %d left to the scanner", files, fellBack)
+}

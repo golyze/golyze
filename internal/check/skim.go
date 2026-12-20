@@ -16,6 +16,15 @@ import (
 // new-like functions (`return &x`) that make it check the bodies after all.
 // src is not modified.
 func blankBodies(src []byte) []byte {
+	if out, ok := blankBodiesBytes(src); ok {
+		return out
+	}
+	return blankBodiesScanner(src)
+}
+
+// blankBodiesScanner is blankBodies with go/scanner, for the files
+// blankBodiesBytes leaves to it.
+func blankBodiesScanner(src []byte) []byte {
 	var out []byte
 	var s scanner.Scanner
 	fset := token.NewFileSet()
