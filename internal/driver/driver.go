@@ -15,12 +15,14 @@ package driver
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"go/token"
 	"go/types"
 	"os"
 	"reflect"
 	"runtime"
+	"runtime/pprof"
 	"slices"
 	"sync"
 	"time"
@@ -48,6 +50,8 @@ type Options struct {
 	Procs     int
 	Analyzers []*analysis.Analyzer // whose diagnostics are reported
 	Timing    bool
+	// Labels runs each analyzer under a pprof label with its name.
+	Labels bool
 	// Facts returns facts computed earlier for a dependency, as
 	// Result.Facts holds them. A package with facts is checked without
 	// function bodies and runs no analyzers.
@@ -473,7 +477,13 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 			t0 = time.Now()
 		}
 		var result any
-		result, err = runAnalyzer(a, pass)
+		if o.Labels {
+			pprof.Do(context.Background(), pprof.Labels("analyzer", a.Name), func(context.Context) {
+				result, err = runAnalyzer(a, pass)
+			})
+		} else {
+			result, err = runAnalyzer(a, pass)
+		}
 		if o.Timing {
 			d = time.Since(t0)
 		}

@@ -347,7 +347,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *noCache {
 		cacheDir = ""
 	}
-	res, err := engine.Run(engine.Options{Dir: dir, Patterns: fs.Args(), Config: cfg, Procs: *procs, Log: log, Timing: *timing, CacheDir: cacheDir})
+	res, err := engine.Run(engine.Options{Dir: dir, Patterns: fs.Args(), Config: cfg, Procs: *procs, Log: log, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir})
 	var ce *engine.ConfigError
 	switch {
 	case errors.As(err, &ce):

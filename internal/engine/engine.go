@@ -37,6 +37,8 @@ type Options struct {
 	Log io.Writer
 	// Timing records time per analyzer (costs a little).
 	Timing bool
+	// Labels tags CPU profile samples with the analyzer's name.
+	Labels bool
 	// CacheDir holds results between runs; empty runs without a cache.
 	CacheDir string
 }
