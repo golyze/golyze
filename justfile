@@ -5,23 +5,18 @@ default:
 check: format-check lint test lint-actions
 
 format:
-    cargo fmt --all
     gofmt -w cmd bench internal golyzemain
 
 format-check:
-    cargo fmt --all -- --check
     test -z "$(gofmt -l cmd bench internal golyzemain)" || (gofmt -l cmd bench internal golyzemain && exit 1)
 
 lint:
-    cargo clippy --workspace --all-targets --locked -- -D warnings
     go vet ./...
 
 test:
-    cargo test --workspace --all-targets --locked
     go test ./...
 
 build:
-    cargo build --workspace --locked
     go build ./...
 
 # Regenerate the standard library facts golyze embeds, for the go command on

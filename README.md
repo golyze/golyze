@@ -130,7 +130,6 @@ See [Custom rules in the design doc](docs/design.md#custom-rules) for the reason
 
 | Path | Contents |
 |---|---|
-| `crates/golyze` | The Rust core CLI (placeholder until the core language is decided) |
 | `cmd/golyze`, `golyzemain`, `internal` | The Go prototype of the core: loading, type checking, the analysis driver, the cache, built-in and local rules |
 | `bench` | The benchmark corpus and the harness that measures golyze, golangci-lint, and guff on it |
 | `docs` | Design documents |
@@ -141,7 +140,7 @@ Tools come from the Nix dev shell, and tasks run through [just](https://github.c
 
 ```sh
 nix develop --command just check   # format check, lint, test, and workflow lint (same as CI)
-nix develop --command just format  # format Rust and Go sources
+nix develop --command just format  # format Go sources
 ```
 
 ## License
