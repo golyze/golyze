@@ -300,6 +300,7 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 	}
 	var tasks []*task
+	behind := newFactRuns(nodes)
 	t0 := time.Now()
 	for _, p := range order {
 		n := nodes[p]
@@ -400,11 +401,7 @@ func Run(g *load.Graph, o Options) *Result {
 				t.after(n.actions[r])
 			}
 			if len(a.FactTypes) > 0 {
-				for _, dep := range p.Imports {
-					if dn := nodes[dep]; dn != nil {
-						t.after(dn.actions[a])
-					}
-				}
+				t.after(behind.prereqs(p, a)...)
 			}
 			n.actions[a] = t
 			tasks = append(tasks, t)
@@ -618,6 +615,59 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		return out
 	}
 	return pass
+}
+
+// prereqs returns the runs of a that a run on p waits for. A pass
+// reads the facts of every package it can see, through imports that run
+// no analyzers too (a module dependency that imports a root), so these are
+// the nearest runs of a on every import path, not only on direct imports.
+type factRuns struct {
+	nodes map[*load.Package]*node
+	// below holds, for a package that does not run an analyzer, the
+	// nearest runs of it among the package's imports; most dependencies
+	// run no fact analyzers, and walking them again for every root and
+	// analyzer took tens of milliseconds.
+	below map[factKey][]*task
+}
+
+type factKey struct {
+	p *load.Package
+	a *analysis.Analyzer
+}
+
+func newFactRuns(nodes map[*load.Package]*node) *factRuns {
+	return &factRuns{nodes: nodes, below: map[factKey][]*task{}}
+}
+
+func (r *factRuns) prereqs(p *load.Package, a *analysis.Analyzer) []*task {
+	var out []*task
+	seen := map[*task]bool{}
+	add := func(ts ...*task) {
+		for _, t := range ts {
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, t)
+			}
+		}
+	}
+	for _, dep := range p.Imports {
+		dn := r.nodes[dep]
+		if dn == nil {
+			continue
+		}
+		if t := dn.actions[a]; t != nil {
+			add(t)
+			continue
+		}
+		k := factKey{dep, a}
+		below, ok := r.below[k]
+		if !ok {
+			below = r.prereqs(dep, a)
+			r.below[k] = below
+		}
+		add(below...)
+	}
+	return out
 }
 
 // visible lists the package itself and every package it imports,
