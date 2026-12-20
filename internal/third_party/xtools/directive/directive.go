@@ -5,9 +5,9 @@
 package directive
 
 import (
+	"github.com/wadackel/golyze/internal/third_party/xtools/header"
 	"go/ast"
 	"go/token"
-	"os"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -73,7 +73,7 @@ func checkGoFile(pass *analysis.Pass, f *ast.File) {
 func checkOtherFile(pass *analysis.Pass, filename string) error {
 	// We cannot use the Go parser, since is not a Go source file.
 	// Read the raw bytes instead.
-	content, tf, err := readFile(pass, filename)
+	content, tf, err := header.Read(pass, filename, headerEnd)
 	if err != nil {
 		return err
 	}
@@ -182,17 +182,40 @@ func (check *checker) comment(pos token.Pos, line string) {
 	}
 }
 
-// readFile is analyzerutil.ReadFile, which is internal to x/tools.
-func readFile(pass *analysis.Pass, filename string) ([]byte, *token.File, error) {
-	read := pass.ReadFile
-	if read == nil {
-		read = os.ReadFile
+// headerEnd returns the offset past the line where checker.nonGoFile
+// stops reading text, or -1 if it reads past it (golyze).
+func headerEnd(fullText string) int {
+	text := fullText
+	inStar := false
+	for text != "" {
+		var line string
+		var found bool
+		line, text, found = strings.Cut(text, "\n")
+		if !inStar && strings.HasPrefix(line, "//") {
+			continue
+		}
+		for {
+			line = strings.TrimSpace(line)
+			if inStar {
+				var ok bool
+				_, line, ok = strings.Cut(line, "*/")
+				if !ok {
+					break
+				}
+				inStar = false
+				continue
+			}
+			line, inStar = strings.CutPrefix(line, "/*")
+			if !inStar {
+				break
+			}
+		}
+		if line != "" {
+			if !found {
+				return len(fullText)
+			}
+			return len(fullText) - len(text)
+		}
 	}
-	content, err := read(filename)
-	if err != nil {
-		return nil, nil, err
-	}
-	tf := pass.Fset.AddFile(filename, -1, len(content))
-	tf.SetLinesForContent(content)
-	return content, tf, nil
+	return -1
 }
