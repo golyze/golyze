@@ -10,8 +10,12 @@ format:
 format-check:
     test -z "$(gofmt -l cmd bench internal golyzemain)" || (gofmt -l cmd bench internal golyzemain && exit 1)
 
+# A merge resolved in an editor can leave diff3's base marker behind, which
+# neither the Go tools nor Markdown complain about. `=======` is left out
+# because Markdown uses it for headings.
 lint:
     go vet ./...
+    ! git grep -n -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)'
 
 test:
     go test ./...
