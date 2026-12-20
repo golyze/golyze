@@ -67,6 +67,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 | `edit-shift` | warm | warm | a line inserted mid-file in that file, shifting later declarations |
 
 - Cold is split in two because golangci-lint asks `go list` for export data, which compiles every dependency when the Go build cache is empty. The two differ by an order of magnitude for golangci-lint and hardly at all for a tool that type-checks from source.
+- A warm Go build cache holds what `go list -deps -test -export` leaves in it, for every tool set: export data, and the output of cgo's step for the C compiler of the environment. Warming without `-export` left cgo's output out, and golt then ran the cgo tool in every dev-cold sample (go-sqlite3 0.73s instead of 0.27s, fyne 6.0s instead of 1.0s).
 - Module downloads are never timed: `fetch` downloads them and measurements run with `GOPROXY=off`.
 - The OS page cache is not dropped between samples (that needs root on macOS). Every scenario reads source files from memory.
 - `-procs 2` limits both tools to two cores (`GOMAXPROCS`, `-j`, and `RAYON_NUM_THREADS` for guff). It approximates a small CI runner; it does not reproduce one.
