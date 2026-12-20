@@ -409,6 +409,14 @@ func cgoTool(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	return out, nil
 }
 
+// probeDecl declares the variable cgo's not-type probe names. cgo writes
+// `name *__cgo_undefined__2;` for each C name and reads any error on that
+// line as "not a type". Undeclared, the variable made gcc search every
+// identifier for a spelling suggestion once per function or variable:
+// 46 of the 48 seconds of the probe of go-gl/gl's 2853 functions. Declared
+// with an incomplete type, the product is still an error, found at once.
+const probeDecl = "extern struct golyze_cgo_probe __cgo_undefined__2;\n"
+
 func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *cgoJob) error {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
@@ -420,6 +428,11 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	defer os.RemoveAll(tmp)
 	args := slices.Clone(j.args)
 	args[1], args[6] = tmp+string(filepath.Separator), tmp+string(filepath.Separator)
+	probe := filepath.Join(tmp, "golyze-probe.h")
+	if err := os.WriteFile(probe, []byte(probeDecl), 0o644); err != nil {
+		return err
+	}
+	args = slices.Insert(args, 7, "-include", probe)
 	cmd := exec.CommandContext(ctx, filepath.Join(tooldir, "cgo"), args...)
 	cmd.Dir = j.p.Dir
 	cmd.Env = append(slices.Clone(envOrCurrent(o.Env)), "CC="+g.GoEnv["CC"], "TERM=dumb")
