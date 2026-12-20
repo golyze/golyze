@@ -19,6 +19,10 @@ One package is added: `golyze/typeindex` exposes the type index analyzer the
 checks share, so that golyze can build it again from fewer files for them
 (driver.Options.Views).
 
+`go/ir` gains `Package.SkipInit`, which leaves chosen package-level
+initializers out of the package's init function; golyze sets it for those of
+generated files.
+
 Update the copy by taking the upstream packages again (the list is
 `go list -deps -test ./...` filtered to the module) and reapplying these
 changes.

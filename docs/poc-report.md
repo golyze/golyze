@@ -179,6 +179,21 @@ work. Also tried and dropped: errorsas and hostport on staticcheck's type
 index instead of x/tools' copy, so that one index is built (0.997, issues
 identical): inline still requires x/tools' index, so both were built.
 
+### 2026-12-21: generated files' package-level initializers stay out of the init IR
+
+The functions of generated files already got no IR body unless a fact
+reads it, but the package's init function still held the initializer of
+every package-level variable, and golang.org/x/text keeps its tables in
+generated files: building that init function was 1.98s of text's 13.19s
+of CPU on the Linux runners' profile, 15%. The initializers of variables
+declared in generated files (without line directives) are now left out of
+it, through a `SkipInit` hook added to the copy of honnef.co/go/tools' IR.
+No fact is computed from the init function, and the checks on it report
+where the initializer is, in the generated file.
+
+Local A/B (dev-cold, 4 cores, 5 samples): wall geomean 0.991, CPU 0.990,
+the same issues on all 19 repositories; text 0.879, tools 0.960.
+
 ### 2026-12-21: staticcheck's pattern matcher without per-node reflection lookups
 
 staticcheck's pattern matcher was 9.4% of golyze's CPU time on the Linux

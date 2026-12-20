@@ -174,6 +174,9 @@ func Pkg(pass *analysis.Pass) *ir.Package {
 // results exist and whose receiver and parameters are all basic, and a
 // generic function's instances are built from its declaration. Everything
 // else both read only after deciding from the signature alone.
+// The initializers of package-level variables in these files are left out
+// of the package's init function: no fact is computed from it, and the
+// checks on it report where the initializer is.
 func skipGenerated(pass *analysis.Pass, irpkg *ir.Package) {
 	gen := map[*token.File]bool{}
 	for _, f := range pass.Files {
@@ -184,6 +187,7 @@ func skipGenerated(pass *analysis.Pass, irpkg *ir.Package) {
 	if len(gen) == 0 {
 		return
 	}
+	irpkg.SkipInit = func(rhs ast.Expr) bool { return gen[pass.Fset.File(rhs.Pos())] }
 	for _, fn := range irpkg.Functions {
 		fd, ok := fn.Syntax().(*ast.FuncDecl)
 		if !ok || fd.Body == nil || !gen[pass.Fset.File(fd.Pos())] || needsBody(fn.Signature) {
