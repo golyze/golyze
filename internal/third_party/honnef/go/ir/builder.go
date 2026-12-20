@@ -3571,6 +3571,9 @@ func (b *builder) buildPackageInit(init *Function) {
 	}
 
 	for _, varinit := range p.info.InitOrder {
+		if p.SkipInit != nil && p.SkipInit(varinit.Rhs) {
+			continue
+		}
 		if init.Prog.mode&LogSource != 0 {
 			fmt.Fprintf(os.Stderr, "build global initializer %v @ %s\n",
 				varinit.Lhs, p.Prog.Fset.Position(varinit.Rhs.Pos()))
