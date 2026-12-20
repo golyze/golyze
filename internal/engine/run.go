@@ -122,8 +122,10 @@ func Run(o Options) (*Result, error) {
 	var pre *check.Preparse
 	if g == nil {
 		// The cores are mostly idle while go list runs. Half of them gave
-		// the same wall time as all, for less CPU time.
-		if ctxt, ok := load.BuildContext(lopts); ok {
+		// the same wall time as all, for less CPU time. After a run, most
+		// packages are cached and the parses would be wasted (lo's edit of
+		// a file with constraints: 31% more CPU time).
+		if ctxt, ok := load.BuildContext(lopts); ok && prev == nil {
 			pre = check.StartPreparse(fset, ctxt, max(1, procs(o.Procs)/2), func(fn func(string, []fs.DirEntry)) { load.PatternDirs(lopts, fn) })
 		}
 		g, err = load.Load(lopts)

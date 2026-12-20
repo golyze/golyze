@@ -164,8 +164,10 @@ directory's files in the order go list gives a package them. `go list`
 stays the source of truth: a parse task of a ModeFull unit takes a file
 only if go list lists it under the same path, and only once, since a unit
 below ModeFull removes function bodies from its syntax; any other file is
-parsed by its unit as before. It runs only when the listing is not reused
-from the cache.
+parsed by its unit as before. It runs only without a previous run's
+manifest: after a run most packages are cached, and an edit that makes
+golyze list again (lo's edit of a file with build constraints) took 31%
+more CPU time with it.
 
 On opentelemetry-go all 662 root files were taken, and the roots' parse
 time went from 220ms to 7ms of task time, while `go list` took 155ms
