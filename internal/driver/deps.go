@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"bytes"
 	"go/ast"
 	"go/token"
 	"strings"
@@ -57,6 +58,33 @@ type depPlan struct {
 	// (inspect, typeindex). Skipping them there saves the inspector, which
 	// sizes its event slice by the file's extent, bodies included.
 	bodyOnly map[*analysis.Analyzer]bool
+	// markers are texts one of which a dependency's source holds whenever
+	// a ModeDecl analyzer can find something in it; nil when an analyzer
+	// has no such text. A dependency without any is checked at ModeAPI and
+	// its analyzers are skipped: they would export no facts.
+	markers [][]byte
+}
+
+// depMarkers are the texts each ModeDecl analyzer's facts start from.
+var depMarkers = map[string]string{
+	"fact_deprecated": "Deprecated:",
+	"inline":          "//go:fix inline",
+	"newexpr":         "return &",
+}
+
+// factless reports whether no source file holds any of the plan's markers.
+func (p depPlan) factless(srcs [][]byte) bool {
+	if p.markers == nil {
+		return false
+	}
+	for _, src := range srcs {
+		for _, m := range p.markers {
+			if bytes.Contains(src, m) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func planDeps(withFacts []*analysis.Analyzer) depPlan {
@@ -77,6 +105,14 @@ func planDeps(withFacts []*analysis.Analyzer) depPlan {
 	}
 	p := depPlan{mode: check.ModeDecl, run: closure(decl), bodyOnly: map[*analysis.Analyzer]bool{}}
 	var byBody, other []*analysis.Analyzer
+	for _, a := range decl {
+		m, ok := depMarkers[a.Name]
+		if !ok {
+			p.markers = nil
+			break
+		}
+		p.markers = append(p.markers, []byte(m))
+	}
 	for _, a := range decl {
 		p.inline = p.inline || a.Name == "inline"
 		p.newexpr = p.newexpr || a.Name == "newexpr"

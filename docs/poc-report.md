@@ -154,6 +154,31 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: dependencies with nothing to give facts are checked for their API alone
+
+A dependency outside the standard library was checked at ModeDecl, with
+types.Info, object resolution and comments, so that fact_deprecated,
+inline and newexpr could run on it. Each of these starts from a text in
+the source (`Deprecated:`, `//go:fix inline`, `return &`), so a
+dependency whose files hold none of them can export no fact. Such a
+dependency is now parsed and checked at ModeAPI and its analyzers are
+skipped; a decl analyzer without a known text keeps the old behavior.
+
+Interleaved against the build before it at 4 cores (`-procs 4`, 9
+samples, all 19 `speed` repositories): wall time geomean 0.975, CPU time
+0.974, issue counts identical on all 19. sentry-go 0.914, golangci-lint
+0.943, prometheus 0.948, the repositories whose dependencies weigh most.
+
+The Linux profile at 4 cores this followed from (Bench tools in profile
+mode, run 50649687263, golyze before the change that blanks dependency
+bodies): of 290s of samples over the 19 repositories, type checking took
+21% (composite literals 9%, most of it in text's tables), parsing 15%,
+IR construction 12%, and the other analyzers 41%. Task time on roots'
+analysis was about two thirds of each run; dependencies' parsing and
+checking took 37% of golyze's CPU time on prometheus, 51% on sentry-go
+and 42% on golangci-lint, and under 5% on opentelemetry-go, protobuf-go
+and tools.
+
 ### 2026-12-21: dependencies' function bodies are blanked before parsing
 
 Dependencies are checked with `IgnoreFuncBodies`, and their bodies are
