@@ -1,0 +1,89 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+// ProfileRun is one profiled dev-cold run of golyze, with guff's time at the
+// same parallelism to read it against.
+type ProfileRun struct {
+	Repo       string  `json:"repo"`
+	Procs      int     `json:"procs"`
+	GolyzeWall float64 `json:"golyzeWall"`
+	GolyzeCPU  float64 `json:"golyzeCPU"`
+	GuffWall   float64 `json:"guffWall"`
+	GuffCPU    float64 `json:"guffCPU"`
+}
+
+type profileOpts struct {
+	procs, samples int
+	config, golyze string // golangci-lint and golyze configurations
+	out            string
+}
+
+// profile runs golyze on dev-cold once per repository with its phase and
+// analyzer timings, a CPU profile and an execution trace, each from its own
+// run so neither profiler's overhead lands in the other. Times are medians
+// of plain runs, golyze and guff alternating.
+func profile(c *Corpus, w Workdir, repos []Repo, golyze, guff linter, o profileOpts) error {
+	procs, samples, out := o.procs, o.samples, o.out
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return err
+	}
+	var runs []ProfileRun
+	for _, r := range repos {
+		if err := fetchOne(c, w, r); err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		m := repoMeasurer{c: c, w: w, r: r, tools: []linter{golyze, guff}, o: measureOpts{config: o.config, golyze: o.golyze}}
+		if err := m.warmBuildCache(); err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		opts := func(t linter) runOpts {
+			os.RemoveAll(w.toolcache(t.name, r))
+			return runOpts{config: m.o.config, golyze: m.o.golyze, procs: procs, cache: w.toolcache(t.name, r), gocache: w.gocache("warm", r)}
+		}
+		var gw, gc, tw, tc []float64
+		for range samples {
+			for _, t := range []linter{golyze, guff} {
+				res, err := lint(c, w, t, r, opts(t))
+				if err != nil {
+					return fmt.Errorf("%s %s: %w", r.Name, t.name, err)
+				}
+				wall, cpu := res.Usage.Wall.Seconds(), (res.Usage.User + res.Usage.Sys).Seconds()
+				if t.name == "golyze" {
+					gw, gc = append(gw, wall), append(gc, cpu)
+				} else {
+					tw, tc = append(tw, wall), append(tc, cpu)
+				}
+			}
+		}
+		for _, extra := range [][]string{
+			{"-v", "-timing", "-cpuprofile", filepath.Join(out, r.Name+".pprof")},
+			{"-trace", filepath.Join(out, r.Name+".trace")},
+		} {
+			cmd := golyze.command(c, w, r, opts(golyze))
+			i := slices.Index(cmd.args, "run") + 1
+			cmd.args = slices.Concat(cmd.args[:i], extra, cmd.args[i:])
+			var stderr bytes.Buffer
+			cmd.stdout, cmd.stderr = nil, &stderr
+			if _, err := cmd.run(); err != nil {
+				return fmt.Errorf("%s: %w", r.Name, err)
+			}
+			if extra[0] == "-v" {
+				if err := os.WriteFile(filepath.Join(out, r.Name+".log"), stderr.Bytes(), 0o644); err != nil {
+					return err
+				}
+			}
+		}
+		run := ProfileRun{Repo: r.Name, Procs: procs, GolyzeWall: median(gw), GolyzeCPU: median(gc), GuffWall: median(tw), GuffCPU: median(tc)}
+		logf("profile %s: golyze %.3fs (CPU %.2fs), guff %.3fs (CPU %.2fs)", r.Name, run.GolyzeWall, run.GolyzeCPU, run.GuffWall, run.GuffCPU)
+		runs = append(runs, run)
+		w.dropGocaches(r)
+	}
+	return writeJSON(filepath.Join(out, "profile.json"), runs)
+}
