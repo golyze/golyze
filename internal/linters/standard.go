@@ -373,7 +373,7 @@ var unusedAnalyzer = &analysis.Analyzer{
 }
 
 func unusedLinter() *Linter {
-	l := &Linter{Name: "unused", Recommended: true, Reporter: true}
+	l := &Linter{Name: "unused", Recommended: true, Reporter: true, PhysicalPos: true}
 	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, Default: true}}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {

@@ -554,6 +554,9 @@ builds:
 | other exclusions (`text`, `source`) | entries in the baseline, listed in the migration report |
 | `run.tests: false` | `ignores: ["**/*_test.go"]` |
 | `run.build-tags` | `builds` |
+| `linters.exclusions.generated: lax` | the files only lax mode treats as generated, listed in `ignores` (it reads every comment up to and just past the package clause) |
+| `${config-path}` and `${base-path}` in settings | paths relative to `golt.yaml`; options that hold paths, such as gocritic's ruleguard `rules`, resolve against the directory of the `golt.yaml` that sets them |
+| `issues.fix` | reported: golt does not apply fixes, and golangci-lint drops the issues it fixed |
 | `issues.new-from-rev` and related settings | `--changed`, with a baseline for the existing violations in changed files |
 | `//nolint`, `//lint:ignore`, and `#nosec` comments | `//golt:ignore` comments (see [Migrating suppression comments](#migrating-suppression-comments)) |
 | other `run`, `output`, and `issues` settings | reported as CLI flags to use instead |

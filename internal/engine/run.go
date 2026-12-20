@@ -380,18 +380,19 @@ func Run(o Options) (*Result, error) {
 // at their configured levels.
 func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic) []report.Issue {
 	var issues []report.Issue
+	unadjust := unadjuster(u, fset)
 	for _, e := range u.ParseErrors {
 		issues = append(issues, report.Issue{Rule: "golt/syntax", Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
 	}
 	for _, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: "golt/typecheck", Linter: "typecheck", Level: "error", Text: e.Msg, Pos: e.Fset.Position(e.Pos)})
+		issues = append(issues, report.Issue{Rule: "golt/typecheck", Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.Position(e.Pos))})
 	}
 	for _, d := range diags {
 		chk := linters.ForAnalyzer(d.Analyzer)
 		if chk == nil {
 			continue
 		}
-		pos := fset.Position(d.Pos)
+		pos := diagPosition(fset, d.Pos, chk.Linter.PhysicalPos, unadjust)
 		lvl := o.Config.LevelFor(chk.ID(), pos.Filename)
 		if lvl == config.Off {
 			continue
@@ -405,7 +406,7 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 		// Related information becomes issues of its own, as golangci-lint
 		// prints it, so suppressions and the baseline can address it.
 		for i, rel := range d.Related {
-			rpos := fset.Position(rel.Pos)
+			rpos := unadjust(fset.Position(rel.Pos))
 			if rpos.Filename != pos.Filename {
 				rpos = pos
 			}
@@ -420,6 +421,43 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 		}
 	}
 	return kept
+}
+
+// diagPosition places a diagnostic where golangci-lint does: at the
+// position a //line directive assigns, unless that names a file other than
+// a .go file, or the linter's wrapper reports the physical position.
+func diagPosition(fset *token.FileSet, p token.Pos, physical bool, unadjust func(token.Position) token.Position) token.Position {
+	pos := fset.PositionFor(p, true)
+	if physical || filepath.Ext(pos.Filename) != ".go" {
+		return fset.PositionFor(p, false)
+	}
+	return unadjust(pos)
+}
+
+// unadjuster maps positions back to the physical ones in the files whose
+// package clause a //line directive moves to another file name, as
+// golangci-lint's filename_unadjuster does: an issue under that name is
+// placed by its offset in the file. cgo's output is left out: its
+// directives point back at the source, and golangci-lint skips it, as its
+// copies in the build cache have no .go suffix.
+func unadjuster(u *check.Unit, fset *token.FileSet) func(token.Position) token.Position {
+	var m map[string]*token.File
+	for _, f := range u.Files {
+		adj := fset.PositionFor(f.Pos(), true).Filename
+		raw := fset.PositionFor(f.Pos(), false).Filename
+		if adj != "" && adj != raw && strings.HasSuffix(raw, ".go") && slices.Contains(u.Pkg.Sources, raw) {
+			if m == nil {
+				m = map[string]*token.File{}
+			}
+			m[adj] = fset.File(f.Pos())
+		}
+	}
+	return func(pos token.Position) token.Position {
+		if tf := m[pos.Filename]; tf != nil && pos.Offset <= tf.Size() {
+			return fset.PositionFor(tf.Pos(pos.Offset), false)
+		}
+		return pos
+	}
 }
 
 func logTiming(o Options, dr *driver.Result) {

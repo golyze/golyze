@@ -4,6 +4,7 @@ package load
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/gob"
 	"encoding/json"
 	"errors"
@@ -302,8 +303,79 @@ func build(all []*listed, tests bool) *Graph {
 		}
 		g.Packages = append(g.Packages, p)
 	}
+	mergeCopies(g)
 	g.Roots = roots(g, tests)
 	return g
+}
+
+// mergeCopies makes one package of the variants go list splits off without
+// changing them: with a PGO profile, the dependencies of a main package and
+// of its test get copies (`testing [cmd/x]`, `testing [cmd/x.test]`) that
+// have the same files and, recursively, the same imports. The compiler
+// identifies such copies by import path, so `*testing.T` from one is the
+// type from the other; checked apart, they would be different types. A
+// variant whose files or imports differ, such as a package that imports the
+// package under test, stays separate.
+func mergeCopies(g *Graph) {
+	key := make(map[*Package]string, len(g.Packages))
+	first := map[string]int{}
+	rep := map[string]*Package{}
+	for i, p := range g.Packages {
+		h := sha256.New()
+		for _, s := range [][]string{{p.PkgPath, p.Name, p.Dir, fmt.Sprint(p.Standard, p.Cgo)}, p.GoFiles, p.OtherFiles, p.Ignored, p.Embed, p.Errors} {
+			for _, x := range s {
+				h.Write([]byte(x))
+				h.Write([]byte{0})
+			}
+			h.Write([]byte{1})
+		}
+		if p.Module != nil {
+			fmt.Fprintf(h, "%s@%s\x00%s", p.Module.Path, p.Module.Version, p.Module.GoVersion)
+		}
+		imps := make([]string, 0, len(p.Imports))
+		for _, dep := range p.Imports {
+			imps = append(imps, key[dep])
+		}
+		slices.Sort(imps)
+		h.Write([]byte(strings.Join(imps, ",")))
+		k := string(h.Sum(nil))
+		key[p] = k
+		if _, ok := first[k]; !ok {
+			first[k] = i
+		}
+		// Of a group, keep the variant without ForTest: facts and roots
+		// treat that one as the package itself.
+		if r := rep[k]; r == nil || r.ForTest != "" && p.ForTest == "" {
+			rep[k] = p
+		}
+	}
+	if len(rep) == len(g.Packages) {
+		return
+	}
+	for id, p := range g.ByID {
+		r := rep[key[p]]
+		r.Target = r.Target || p.Target
+		g.ByID[id] = r
+	}
+	// A group sits where its first member was: its imports, the same for
+	// every member, all come before that.
+	var out []*Package
+	for i, p := range g.Packages {
+		k := key[p]
+		if first[k] != i {
+			continue
+		}
+		r := rep[k]
+		var imps []*Package
+		for _, dep := range r.Imports {
+			if d := rep[key[dep]]; !slices.Contains(imps, d) {
+				imps = append(imps, d)
+			}
+		}
+		r.Imports = imps
+		out = append(out, r)
+	}
+	g.Packages = out
 }
 
 // roots picks the packages to report on. With tests, a package's test

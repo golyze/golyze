@@ -125,12 +125,16 @@ func gocriticLinter() *Linter {
 
 	l := &Linter{Name: "gocritic", Recommended: false}
 	for _, e := range entries {
-		l.Checks = append(l.Checks, &Check{
+		c := &Check{
 			Name:     e.name,
 			Analyzer: gocriticAnalyzer(e.name, e.summary),
 			Default:  e.def,
 			Doc:      e.summary,
-		})
+		}
+		if e.name == "ruleguard" {
+			c.PathOptions = []string{"rules"}
+		}
+		l.Checks = append(l.Checks, c)
 	}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {

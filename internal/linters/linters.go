@@ -22,6 +22,10 @@ type Check struct {
 	Default  bool // enabled by `golt:<linter>`
 	Doc      string
 	Hint     string // what to do instead, for checks that carry one
+	// PathOptions name the options that hold comma-separated file paths;
+	// relative ones are resolved against the directory of the golt.yaml
+	// that sets them, before Configure sees them.
+	PathOptions []string
 }
 
 // ID is the rule ID.
@@ -49,6 +53,9 @@ type Linter struct {
 	// reporter; their issues come first in its output, which decides which
 	// issue survives when it keeps one per line.
 	Reporter bool
+	// PhysicalPos marks linters whose golangci-lint wrapper reports the
+	// position as written in the file, ignoring //line directives.
+	PhysicalPos bool
 }
 
 // Rank orders checks the way golangci-lint orders their issues before it

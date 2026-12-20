@@ -9,9 +9,11 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -102,6 +104,7 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 		}
 		checks = append(checks, chk)
 		if o := c.Rules[id].Options; len(o) > 0 {
+			o = resolvePaths(chk, o, filepath.Dir(c.Rules[id].Source))
 			if opts[chk.Linter] == nil {
 				opts[chk.Linter] = map[string]map[string]any{}
 			}
@@ -117,6 +120,32 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 		}
 	}
 	return checks, nil
+}
+
+// resolvePaths returns the options with the check's path options resolved
+// against dir. Option names match without regard to case, as the linters'
+// own do.
+func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[string]any {
+	if len(chk.PathOptions) == 0 || dir == "" {
+		return opts
+	}
+	out := maps.Clone(opts)
+	for k, v := range opts {
+		s, ok := v.(string)
+		if !ok || !slices.ContainsFunc(chk.PathOptions, func(p string) bool { return strings.EqualFold(p, k) }) {
+			continue
+		}
+		parts := strings.Split(s, ",")
+		for i, p := range parts {
+			// go-critic trims each element too.
+			if p = strings.TrimSpace(p); p != "" && !filepath.IsAbs(p) {
+				p = filepath.Join(dir, p)
+			}
+			parts[i] = p
+		}
+		out[k] = strings.Join(parts, ",")
+	}
+	return out
 }
 
 // GoRules are the analyzers of the repository's Go rules, set in a golt

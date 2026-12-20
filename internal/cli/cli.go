@@ -233,7 +233,11 @@ func migrateCmd(args []string, stdout, stderr io.Writer) int {
 	g, err := migrate.Parse(data)
 	if err == nil {
 		var res *migrate.Result
-		if res, err = migrate.Convert(g); err == nil {
+		var o migrate.Options
+		if o, err = migrateOptions(*in, *out); err == nil {
+			res, err = migrate.Convert(g, o)
+		}
+		if err == nil {
 			if *out == "-" {
 				_, err = stdout.Write(res.YAML)
 			} else {
@@ -249,6 +253,19 @@ func migrateCmd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return 0
+}
+
+func migrateOptions(in, out string) (migrate.Options, error) {
+	cfgDir, err := filepath.Abs(filepath.Dir(in))
+	if err != nil {
+		return migrate.Options{}, err
+	}
+	outDir := "."
+	if out != "-" {
+		outDir = filepath.Dir(out)
+	}
+	outDir, err = filepath.Abs(outDir)
+	return migrate.Options{ConfigDir: cfgDir, OutDir: outDir}, err
 }
 
 func loadConfig(path, dir string) (*config.Config, error) {

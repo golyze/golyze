@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,5 +69,104 @@ where:
 	writeTree(t, dir, map[string]string{".golt/rules/no-call.yaml": strings.Replace(rule, "Use the clock.", "Use a fake.", 1)})
 	if got := run(); len(got) != 1 || got[0] != "Do not call os.Getenv. | Use a fake." {
 		t.Fatalf("after editing the rule: got %q", got)
+	}
+}
+
+// runFixture copies a fixture of bench/compat to a temporary directory and
+// lints it with the given golt.yaml, returning "file:line rule" per issue.
+// `go run ./bench compat` compares the same fixtures with golangci-lint; the
+// expectations below are its output.
+func runFixture(t *testing.T, name, golt string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	src := filepath.Join("..", "..", "bench", "compat", name)
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		writeTree(t, dir, map[string]string{rel: string(b)})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, dir, map[string]string{"golt.yaml": golt})
+	cfg, err := config.Load(filepath.Join(dir, "golt.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, is := range res.Issues {
+		rel, _ := filepath.Rel(dir, is.Pos.Filename)
+		out = append(out, fmt.Sprintf("%s:%d %s", rel, is.Pos.Line, is.Rule))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestLineDirectivePositions checks that issues are placed where
+// golangci-lint places them in files with //line directives: at the line a
+// directive assigns, unless it names a file other than a .go file or moves
+// the file's package clause to another name, and always at the physical
+// line for unused.
+func TestLineDirectivePositions(t *testing.T) {
+	got := runFixture(t, "line-directives", "rules:\n  ineffassign/ineffectual-assignment: error\n  staticcheck/S1010: error\n  unused/unused-object: error\n")
+	want := []string{
+		"mid.go:101 ineffassign/ineffectual-assignment",
+		"mid.go:103 staticcheck/S1010",
+		"mid.go:12 unused/unused-object",
+		"scan.go:11 staticcheck/S1010",
+		"scan.go:20 ineffassign/ineffectual-assignment",
+		"scan.go:22 staticcheck/S1010",
+		"scan.go:27 unused/unused-object",
+		"scan.go:9 unused/unused-object",
+		"tmpl.go:11 staticcheck/S1010",
+		"tmpl.go:6 unused/unused-object",
+		"tmpl.go:9 ineffassign/ineffectual-assignment",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("issues\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestPGOCopies checks that the copies go list makes of a PGO main
+// package's dependencies are one package: the test passes its *testing.T
+// and a lib.T to a package only the test imports.
+func TestPGOCopies(t *testing.T) {
+	got := runFixture(t, "pgo-copies", "rules:\n  ineffassign/ineffectual-assignment: error\n")
+	want := []string{"cmd/x/main.go:12 ineffassign/ineffectual-assignment"}
+	if !slices.Equal(got, want) {
+		t.Errorf("issues %q, want %q", got, want)
+	}
+}
+
+// TestResolvePaths checks that a path option is resolved against the
+// directory of the golt.yaml that sets it, element by element.
+func TestResolvePaths(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"sub/golt.yaml": "rules:\n  gocritic/ruleguard:\n    level: error\n    options:\n      rules: \"r/a.go, /abs/b.go\"\n      failOn: dsl\n"})
+	cfg, err := config.Load(filepath.Join(dir, "sub", "golt.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, err := Checks(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checks) != 1 {
+		t.Fatalf("checks = %d, want 1", len(checks))
+	}
+	got := resolvePaths(checks[0], cfg.Rules["gocritic/ruleguard"].Options, filepath.Join(dir, "sub"))
+	if want := filepath.Join(dir, "sub", "r", "a.go") + ",/abs/b.go"; got["rules"] != want || got["failOn"] != "dsl" {
+		t.Errorf("options %v, want rules %q", got, want)
 	}
 }
