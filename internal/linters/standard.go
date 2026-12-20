@@ -10,6 +10,8 @@ import (
 
 	"github.com/gordonklaus/ineffassign/pkg/ineffassign"
 	"github.com/kisielk/errcheck/errcheck"
+	// Faster copies of some staticcheck checks; see its README.
+	_ "github.com/wadackel/golt/internal/third_party/staticcheck"
 	"github.com/wadackel/golt/internal/third_party/unused"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/appends"
