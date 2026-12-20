@@ -154,6 +154,30 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: dependencies' function bodies are blanked before parsing
+
+Dependencies are checked with `IgnoreFuncBodies`, and their bodies are
+dropped after the check, yet the parser built every statement in them:
+on containerd, parsing dependencies took 365ms of task time against
+94ms for the roots (4 cores, `-v -timing`). Their files now have each
+function declaration's body replaced by spaces before parsing, newlines
+kept, so every position is unchanged. Function literals are left alone,
+since a function type can open a composite literal whose elements set its
+type (`[...]func(){f, g}`).
+
+The driver checks a dependency in full when it finds a `//go:fix inline`
+directive or a new-like function (`return &x`). A first version blanked
+those bodies too and lost 67 issues on tailscale (30 govet inline, 37
+SA1019): the dependency then failed its check on empty bodies and its
+importers got no facts. Bodies that start with `return &` are kept, and a
+package the driver checks in full is parsed again.
+
+Interleaved against the build before it at 4 cores (`-procs 4`, 9
+samples, all 19 `speed` repositories): wall time geomean 0.989, CPU time
+0.975, issue counts identical on all 19. A smaller gain than the parse
+time suggested; the parser's share of a dependency is mostly its
+declarations.
+
 ### 2026-12-20: the cache lookup reads a package's files in parallel
 
 The 10ms lookup on sys was not reading files twice. Of the 7.4MB it
