@@ -3,6 +3,7 @@ package entropy
 import (
 	"math"
 	"regexp"
+	"sync"
 	"unicode"
 
 	"github.com/ccojocar/zxcvbn-go/adjacency"
@@ -23,6 +24,15 @@ var (
 	keyPadStartingPositions = len(adjacency.GraphMap["keypad"].Graph)
 	keyPadAvgDegree         = adjacency.GraphMap["keypad"].CalculateAvgDegree()
 )
+
+// qwertySizeDegree is the number of keys of the qwerty graph and their
+// average degree, which upstream decoded the graph again to compute for
+// every spatial match. The degree sums small integers, so it is the same
+// whatever order the map gives them in.
+var qwertySizeDegree = sync.OnceValues(func() (float64, float64) {
+	g := adjacency.BuildQwerty()
+	return float64(len(g.Graph)), g.CalculateAvgDegree()
+})
 
 // DictionaryEntropy calculates the entropy of a dictionary match
 func DictionaryEntropy(match match.Match, rank float64) float64 {
@@ -87,8 +97,7 @@ func SpatialEntropy(match match.Match, turns int, shiftCount int) float64 {
 	var s, d float64
 	if match.DictionaryName == "qwerty" || match.DictionaryName == "dvorak" {
 		// todo: verify qwerty and dvorak have the same length and degree
-		s = float64(len(adjacency.BuildQwerty().Graph))
-		d = adjacency.BuildQwerty().CalculateAvgDegree()
+		s, d = qwertySizeDegree()
 	} else {
 		s = float64(keyPadStartingPositions)
 		d = keyPadAvgDegree
