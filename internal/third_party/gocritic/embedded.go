@@ -35,7 +35,10 @@ type cachedEngine struct {
 	// Configuration needed to create the engine
 	fset      *token.FileSet
 	groupName string
-	debug     bool
+
+	// golt: the runners' states, for the engine.
+	states sync.Pool
+	debug  bool
 }
 
 func (ce *cachedEngine) get() (*ruleguard.Engine, error) {
@@ -62,6 +65,7 @@ func (ce *cachedEngine) get() (*ruleguard.Engine, error) {
 		ce.err = engine.LoadFromIR(parseContext, "rules/rules.go", rulesdata.PrecompiledRules)
 		if ce.err == nil {
 			ce.engine = engine
+			ce.states.New = func() any { return ruleguard.NewRunnerState(engine) } // golt:
 		}
 	})
 	return ce.engine, ce.err
@@ -121,6 +125,7 @@ func InitEmbeddedRules() error {
 			c := &embeddedRuleguardChecker{
 				ctx:    ctx,
 				engine: engine,
+				states: &cache.states,
 			}
 			return c, nil
 		})
@@ -132,9 +137,14 @@ func InitEmbeddedRules() error {
 type embeddedRuleguardChecker struct {
 	ctx    *linter.CheckerContext
 	engine *ruleguard.Engine
+	states *sync.Pool // golt:
 }
 
 func (c *embeddedRuleguardChecker) WalkFile(f *ast.File) {
+	// golt: the runner's state is reused, as ruleguard documents, where
+	// upstream allocated one for every file (several MB of matcher state).
+	state := c.states.Get().(*ruleguard.RunnerState)
+	defer c.states.Put(state)
 	runRuleguardEngine(c.ctx, f, c.engine, &ruleguard.RunContext{
 		Pkg:         c.ctx.Pkg,
 		Types:       c.ctx.TypesInfo,
@@ -142,6 +152,7 @@ func (c *embeddedRuleguardChecker) WalkFile(f *ast.File) {
 		GoVersion:   ruleguard.GoVersion(c.ctx.GoVersion),
 		Fset:        c.ctx.FileSet,
 		TruncateLen: 100,
+		State:       state,
 	})
 }
 

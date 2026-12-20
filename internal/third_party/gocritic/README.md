@@ -17,6 +17,7 @@ the engines and their rules and changes where the types come from:
 | Change | Why the output stays the same |
 |---|---|
 | the groups are read from the precompiled rules, with the fields the engine of all rules gives them | registering the checkers needs only the groups' names and docs |
+| the runner's state, several MB of matcher buffers, is reused from a pool of the group's engine, where upstream allocated one for every file | ruleguard documents the state as reusable and resets it for every run |
 | every group's engine starts from one set of imported packages: `io` and `fmt` read from the export data golt bundles for the run's toolchain (`SetStdExport`), or, without it, the packages that loading all rules imports from source, once | the rules use these packages only to look up interfaces whose methods use predeclared types, which match the same whichever way a package was read |
 
 `go test ./internal/third_party/gocritic` runs go-critic's own test data
