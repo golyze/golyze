@@ -105,13 +105,11 @@ type repoMeasurer struct {
 // The OS page cache is not dropped between samples (that needs root on
 // macOS), so every scenario here reads source files from memory.
 func (m repoMeasurer) warmBuildCache() error {
-	flags := []string{"go", "list", "-e", "-deps", "-test", "-f", "{{.ImportPath}}"}
-	// Only golangci-lint reads export data; for the others a warm cache
-	// means go list's module index, which a plain go list fills.
-	if slices.ContainsFunc(m.tools, func(t linter) bool { return t.name == "golangci-lint" }) {
-		flags = append(flags, "-export")
-	}
-	args := append(flags, m.r.patterns(m.w.repo(m.r))...)
+	// -export even when golangci-lint, the only tool that reads export
+	// data, is not measured: it also caches the cgo step, which golt reads
+	// back through go list -compiled, and without it a golt-only run starts
+	// from a colder cache than the run that measured the other tools.
+	args := append([]string{"go", "list", "-e", "-deps", "-test", "-export", "-f", "{{.ImportPath}}"}, m.r.patterns(m.w.repo(m.r))...)
 	env := m.c.env(m.w, m.r, map[string]string{"GOPROXY": "off"})
 	if err := mustRun(m.w.repo(m.r), env, args...); err != nil {
 		return err
