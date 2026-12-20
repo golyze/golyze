@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -117,8 +118,19 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 	}
+	fset := token.NewFileSet()
+	var pre *check.Preparse
 	if g == nil {
-		if g, err = load.Load(lopts); err != nil {
+		// The cores are mostly idle while go list runs. Half of them gave
+		// the same wall time as all, for less CPU time. After a run, most
+		// packages are cached and the parses would be wasted (lo's edit of
+		// a file with constraints: 31% more CPU time).
+		if ctxt, ok := load.BuildContext(lopts); ok && prev == nil {
+			pre = check.StartPreparse(fset, ctxt, max(1, procs(o.Procs)/2), func(fn func(string, []fs.DirEntry)) { load.PatternDirs(lopts, fn) })
+		}
+		g, err = load.Load(lopts)
+		pre.Stop()
+		if err != nil {
 			return nil, err
 		}
 		logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
@@ -212,7 +224,6 @@ func Run(o Options) (*Result, error) {
 	logf("looked up %d packages", len(order))
 	skipUnreferenced(g, order, state)
 
-	fset := token.NewFileSet()
 	sizes := types.SizesFor("gc", goarchOf(g))
 	res := &Result{}
 	var all []report.Issue
@@ -362,7 +373,7 @@ func Run(o Options) (*Result, error) {
 			})
 		}
 		dr := driver.Run(g, driver.Options{
-			Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
+			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done, Prune: true,
 			// The processor drops every diagnostic in these files.
 			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
@@ -744,4 +755,12 @@ func boolInt(b bool) int64 {
 		return 1
 	}
 	return 0
+}
+
+// procs returns n, or GOMAXPROCS when n is not positive.
+func procs(n int) int {
+	if n > 0 {
+		return n
+	}
+	return runtime.GOMAXPROCS(0)
 }

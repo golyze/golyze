@@ -51,6 +51,9 @@ type Options struct {
 	Procs int
 	// ReadFile reads source; nil reads from disk.
 	ReadFile func(string) ([]byte, error)
+	// Preparse, when set, holds files parsed for ModeFull units before
+	// go list answered.
+	Preparse *Preparse
 }
 
 // Check parses and type-checks every package of g that some root
@@ -126,30 +129,49 @@ func TypeCheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 }
 
 func parseUnit(o Options, u *Unit) {
+	files, errs := parseFiles(o, u.Mode, u.Pkg.GoFiles)
+	u.Files = files
+	u.ParseErrors = append(u.ParseErrors, errs...)
+}
+
+func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
 	mode := parser.SkipObjectResolution
-	if u.Mode != ModeAPI {
+	if m != ModeAPI {
 		// ineffassign still reads ast.Ident.Obj, so analyzed packages keep
 		// object resolution.
 		mode = parser.ParseComments
 	}
-	u.Files = make([]*ast.File, 0, len(u.Pkg.GoFiles))
-	for _, name := range u.Pkg.GoFiles {
+	files := make([]*ast.File, 0, len(names))
+	var errs []error
+	for _, name := range names {
+		if m == ModeFull && o.Preparse != nil {
+			if f, err, ok := o.Preparse.take(name); ok {
+				if err != nil {
+					errs = append(errs, err)
+				}
+				if f != nil {
+					files = append(files, f)
+				}
+				continue
+			}
+		}
 		src, err := o.ReadFile(name)
 		if err != nil {
-			u.ParseErrors = append(u.ParseErrors, err)
+			errs = append(errs, err)
 			continue
 		}
-		if u.Mode != ModeFull {
+		if m != ModeFull {
 			src = blankBodies(src)
 		}
 		f, err := parser.ParseFile(o.Fset, name, src, mode)
 		if err != nil {
-			u.ParseErrors = append(u.ParseErrors, err)
+			errs = append(errs, err)
 		}
 		if f != nil {
-			u.Files = append(u.Files, f)
+			files = append(files, f)
 		}
 	}
+	return files, errs
 }
 
 func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {

@@ -94,34 +94,89 @@ func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
 // assignability and sizes). Unexported functions, variables and constants
 // do not: importers cannot name them, and cgo gives its helpers names
 // derived from a hash of the package's files.
+//
+// Each object is written into one buffer that goes to the hash, since
+// types.ObjectString's string per object was most of the hash's time
+// (4% of prometheus's CPU time).
 func apiHash(pkg *types.Package) cache.Key {
 	h := cache.NewHasher("api").String(pkg.Path()).String(pkg.Name())
 	qual := func(p *types.Package) string { return p.Path() }
+	var buf bytes.Buffer
+	flush := func() {
+		h.Bytes(buf.Bytes())
+		buf.Reset()
+	}
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		obj := scope.Lookup(name)
 		if _, isType := obj.(*types.TypeName); !isType && !obj.Exported() {
 			continue
 		}
-		h.String(types.ObjectString(obj, qual))
+		writeObject(&buf, obj, qual)
+		flush()
 		switch obj := obj.(type) {
 		case *types.Const:
 			h.String(obj.Val().ExactString()).Int(int64(obj.Val().Kind()))
 		case *types.TypeName:
-			h.String(types.TypeString(obj.Type().Underlying(), qual))
+			types.WriteType(&buf, obj.Type().Underlying(), qual)
+			flush()
 			if named, ok := obj.Type().(*types.Named); ok {
 				for i := range named.NumMethods() {
-					h.String(types.ObjectString(named.Method(i), qual))
+					writeObject(&buf, named.Method(i), qual)
+					flush()
 				}
 				if tps := named.TypeParams(); tps != nil {
 					for i := range tps.Len() {
-						h.String(types.TypeString(tps.At(i).Constraint(), qual))
+						types.WriteType(&buf, tps.At(i).Constraint(), qual)
+						flush()
 					}
 				}
 			}
 		}
 	}
 	return h.Sum()
+}
+
+// writeObject writes what types.ObjectString tells of a package-level
+// object or method: its kind, name and type, a method's receiver, and
+// what an alias stands for.
+func writeObject(buf *bytes.Buffer, obj types.Object, qual types.Qualifier) {
+	switch obj := obj.(type) {
+	case *types.Func:
+		buf.WriteString("func ")
+		sig := obj.Signature()
+		if recv := sig.Recv(); recv != nil {
+			types.WriteType(buf, recv.Type(), qual)
+			buf.WriteByte(' ')
+		}
+		buf.WriteString(obj.Name())
+		types.WriteSignature(buf, sig, qual)
+		return
+	case *types.Var:
+		buf.WriteString("var ")
+	case *types.Const:
+		buf.WriteString("const ")
+	case *types.TypeName:
+		buf.WriteString("type ")
+		buf.WriteString(obj.Name())
+		if alias, ok := obj.Type().(*types.Alias); ok {
+			buf.WriteString(" = ")
+			if tps := alias.TypeParams(); tps != nil {
+				for i := range tps.Len() {
+					types.WriteType(buf, tps.At(i).Constraint(), qual)
+					buf.WriteByte(',')
+				}
+			}
+			types.WriteType(buf, alias.Rhs(), qual)
+		}
+		return
+	default:
+		buf.WriteString(obj.String())
+		return
+	}
+	buf.WriteString(obj.Name())
+	buf.WriteByte(' ')
+	types.WriteType(buf, obj.Type(), qual)
 }
 
 // fileStamp records a file as last seen, so an unchanged file is not read

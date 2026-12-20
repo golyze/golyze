@@ -154,6 +154,49 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: root files are parsed while go list runs
+
+The cores are mostly idle while `go list` runs (155ms on
+opentelemetry-go, 885ms on tailscale, on the Linux runners). golyze now
+walks the directories of the patterns, as the cgo scan does, and parses
+the Go files the build context includes with half the cores, each
+directory's files in the order go list gives a package them. `go list`
+stays the source of truth: a parse task of a ModeFull unit takes a file
+only if go list lists it under the same path, and only once, since a unit
+below ModeFull removes function bodies from its syntax; any other file is
+parsed by its unit as before. It runs only without a previous run's
+manifest: after a run most packages are cached, and an edit that makes
+golyze list again (lo's edit of a file with build constraints) took 31%
+more CPU time with it.
+
+On opentelemetry-go all 662 root files were taken, and the roots' parse
+time went from 220ms to 7ms of task time, while `go list` took 155ms
+instead of 131ms (one run).
+
+Local A/B (dev-cold, 4 cores, 5 samples): wall geomean 0.985, CPU 1.014,
+the same issues on all 19 repositories; lo 0.965, opentelemetry-go 0.974,
+tools 0.975; sys 1.011, its listing being 69ms. With all four cores the
+wall time was the same (0.990 on seven repositories) for more CPU time
+(1.024). The hold-out diff is unchanged on all 69 repositories. An earlier
+attempt, before dependencies were blanked and pruned, saved no wall time.
+
+### 2026-12-21: the API hash writes into one buffer
+
+Each computed package's API is hashed, so that a later run can tell
+whether its importers' cache entries still hold. The hash took a
+`types.ObjectString` per exported object, and that string per object made
+the hash 2.2% of golyze's CPU time on the Linux runners' dev-cold profile,
+4.4% on prometheus, and 12% of prometheus's allocated bytes. Each object is
+now written with `types.WriteType` and `types.WriteSignature` into one
+buffer that goes to the hash. `TestAPIHash` checks which edits change the
+hash (signatures, receivers, constant values, unexported types, alias
+targets, constraints) and which do not (moved declarations, bodies,
+unexported functions and variables).
+
+Local A/B (dev-cold, 4 cores, 5 samples): wall geomean 0.993, CPU 0.991,
+the same issues on all 19 repositories; prometheus 0.957,
+opentelemetry-go 0.958.
+
 ### 2026-12-21: dependency bodies are found without go/scanner
 
 Blanking the function bodies of a dependency before parsing it was 2.7%
