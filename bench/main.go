@@ -32,7 +32,7 @@ commands:
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
   benchfmt  write a measure run's samples for benchstat, one file per tool
-  judge     read benchstat.csv in a run and fail when golyze got slower
+  judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   goals     print golyze's status against the Goals (needs -run)
   diff      compare golyze's diagnostics with golangci-lint's
@@ -239,7 +239,7 @@ func run(args []string) error {
 			return err
 		}
 		if writeJudgement(os.Stdout, changes, geomeans, *threshold) {
-			return fmt.Errorf("golyze got slower than golyze-base")
+			return fmt.Errorf("golyze got slower than golyze-base in wall time")
 		}
 		return nil
 	default:

@@ -92,7 +92,8 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 
 - Each repository runs in its own job, both builds interleaved on that runner; the last job runs `benchstat` over all of them and `bench judge` on its CSV output. Absolute times are never compared: three runs of the same job got three CPU models (AMD EPYC 9V74, Intel Xeon Platinum 8573C, AMD EPYC 7763), and the same scenarios' geometric mean moved from 232ms to 293ms between them.
 - A row counts as changed when benchstat finds it significant (p < 0.05) and it moved by at least 3% (`-threshold`). In A/A runs benchstat finds about one row in 27 significant (8 of 216), each by at most 2.2%, so significance alone would flag a row in most pull requests.
-- The judgment only reports for now; a slower row does not fail the workflow.
+- A row slower in wall time fails the run; CPU-time rows are reported only. The rows flagged without a cause so far were all CPU time (+3.3% on protobuf-go twice, once under a change that only slept), and some changes spend CPU time to cut wall time.
+- To accept a slower row, add the `bench-accept` label to the pull request and re-run the failed jobs: the judgment reads the label when it runs, so nothing is measured again.
 - A manual run needs at least 6 samples: with 5, benchstat gives no interval (`± ∞`) and finds nothing significant.
 
 A/A runs on 2026-12-20, `speed-short`, all four scenarios, 10 samples, three runs per runner. The minimum detectable effect is 3.96 × CV / √n (two-sided α = 0.05, power 0.8), with a robust CV from the median absolute deviation.
