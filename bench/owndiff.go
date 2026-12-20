@@ -127,6 +127,13 @@ func ownDiffOne(c *Corpus, w Workdir, r Repo, golt, gl linter) (*OwnDiff, error)
 	if own == "" {
 		return nil, fmt.Errorf("no golangci-lint configuration")
 	}
+	return ownDiffAt(c, w, r, own, golt, func(config string) (*Report, error) { return oracleReport(c, w, r, gl, config) })
+}
+
+// ownDiffAt compares golt with golangci-lint under the configuration own,
+// in the repository's directory; oracle runs golangci-lint with a variant
+// of it.
+func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golt linter, oracle func(config string) (*Report, error)) (*OwnDiff, error) {
 	data, err := os.ReadFile(own)
 	if err != nil {
 		return nil, err
@@ -146,11 +153,11 @@ func ownDiffOne(c *Corpus, w Workdir, r Repo, golt, gl linter) (*OwnDiff, error)
 	if err != nil {
 		return nil, err
 	}
-	finalRep, err := oracleReport(c, w, r, gl, final)
+	finalRep, err := oracle(final)
 	if err != nil {
 		return nil, fmt.Errorf("oracle: %w", err)
 	}
-	rawRep, err := oracleReport(c, w, r, gl, raw)
+	rawRep, err := oracle(raw)
 	if err != nil {
 		return nil, fmt.Errorf("raw oracle: %w", err)
 	}
@@ -220,8 +227,9 @@ func ownDiffOne(c *Corpus, w Workdir, r Repo, golt, gl linter) (*OwnDiff, error)
 }
 
 // writeVariant writes the configuration with golangci-lint's output
-// thinning off and, for the raw variant, without exclusion rules, presets
-// and paths.
+// thinning and fixing off and, for the raw variant, without exclusion
+// rules, presets and paths. With `fix`, golangci-lint would edit the
+// repository and drop the issues it fixed.
 func writeVariant(data []byte, path string, raw bool) (string, error) {
 	var doc map[string]any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -233,6 +241,7 @@ func writeVariant(data []byte, path string, raw bool) (string, error) {
 	}
 	issues["max-issues-per-linter"] = 0
 	issues["max-same-issues"] = 0
+	delete(issues, "fix")
 	doc["issues"] = issues
 	delete(doc, "output")
 	if raw {

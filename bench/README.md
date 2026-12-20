@@ -9,6 +9,7 @@ go run ./bench admit  -group speed,diag       # check the admission rules
 go run ./bench shapes                         # check shape coverage
 go run ./bench measure -group speed-short     # time the tools; prints Markdown tables
 go run ./bench report -run .bench/results/measure-<timestamp>
+go run ./bench compat                         # compare golt with golangci-lint on the fixtures
 ```
 
 Clones, caches, tool builds, and results go to `.bench/` (or `$GOLT_BENCH_DIR`), which is not version-controlled. `GOLT_BENCH_GOLANGCI_LINT` and `GOLT_BENCH_GUFF` point at prebuilt binaries instead of the ones `tools` builds.
@@ -71,3 +72,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 - `-procs 2` limits both tools to two cores (`GOMAXPROCS`, `-j`, and `RAYON_NUM_THREADS` for guff). It approximates a small CI runner; it does not reproduce one.
 - Each table shows the median with a 95% bootstrap interval and a noise figure: the difference between the medians of odd and even samples, as a fraction of the median (an A/A' estimate). A difference smaller than the noise is not a result.
 - The speedup over golangci-lint is a result to report, not a pass/fail gate.
+
+## Compatibility fixtures
+
+Each directory under [`compat`](compat) is a small module with its own golangci-lint configuration that reproduces a difference once found between golt and golangci-lint, such as `generated: lax`, `//line` directives, or the copies go list makes for a PGO profile. `go run ./bench compat` runs both tools on every fixture the way `diff -own` runs a repository's own configuration, and fails unless they agree at both stages with at least one issue. Fixtures stand in for the repositories where a difference was found, so those repositories are not used to tune golt; golt's own tests read the same fixtures.

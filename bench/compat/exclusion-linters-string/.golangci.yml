@@ -1,0 +1,11 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - ineffassign
+    - unused
+  exclusions:
+    rules:
+      # golangci-lint accepts one linter as a plain string.
+      - path: skip\.go
+        linters: ineffassign
