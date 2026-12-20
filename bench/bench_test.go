@@ -188,7 +188,7 @@ func TestRatios(t *testing.T) {
 		t.Fatalf("want one cell (no golangci-lint samples), got %+v", rs)
 	}
 	r := rs[0]
-	if r.Pairs != 2 || r.Failed != 1 || r.Wall != 0.5 || r.WallLo != 0.5 || r.WallHi != 0.5 || r.CPU != 1 {
+	if r.Pairs != 2 || r.Failed != 1 || r.Wall != 0.5 || r.WallLo != 0.5 || r.WallHi != 0.5 || r.CPUTime != 1 {
 		t.Fatalf("got %+v", r)
 	}
 	if !reflect.DeepEqual(r.GolyzeIssues, []int{7}) || !reflect.DeepEqual(r.AgainstIssues, []int{9}) {

@@ -104,3 +104,22 @@ A/A runs on 2026-12-20, `speed-short`, all four scenarios, 10 samples, three run
 | macos-15 (3 cores) | 11.5% to 16.3%; worst 27.1% | | geomean within +1.5% |
 
 Hardware counters (`perf stat -e instructions:u`) are not available on the Linux runners ("event is not supported"), so CI measures wall and CPU time only.
+
+### golyze against guff and golangci-lint
+
+The Bench tools workflow ([`.github/workflows/bench-tools.yaml`](../.github/workflows/bench-tools.yaml)) times golyze against guff and golangci-lint, a series separate from the darwin-arm64 baselines in [baseline](baseline). It runs on manual dispatch and on pull requests that change it.
+
+- Only the pairs the Goals compare: ci-cold with golyze and golangci-lint (3 samples), dev-cold with golyze and guff (7 samples). Each repository runs in its own job with the tools interleaved; the summary prints `bench goals` and `bench ratios`, the median of golyze / tool over samples that ran next to each other, with the runner's CPU model.
+- Time: the longest job, tailscale, spends 24 minutes on golangci-lint's three ci-cold samples. With every pair and 7 samples it took 72 minutes.
+- Issue counts: golyze and golangci-lint report the same count on all 19 `speed` repositories. Six repositories report more on linux than on darwin, for all three tools alike (sys 88 to 135, containerd 1182 to 1599): files that build only for linux.
+
+The ratio depends on the runner's CPU model. Three runs of the same commit on `speed-short` (2026-12-20):
+
+| Pair | Spread of the ratio across three runs (median over 9 repositories, worst) |
+|---|---|
+| ci-cold, golangci-lint | 7.7%, 12.7% |
+| dev-cold, guff | 15.7%, 26.3% |
+
+The two cells that ran twice on one model agreed within 2% (sys on AMD EPYC 7763: 0.847 and 0.840 against guff; text on AMD EPYC 9V74: 1.332 and 1.349). Intel Xeon Platinum 8573C gave golyze its best ratios against guff and AMD EPYC 7763 and 9V74 its worst; seven models turned up in four runs. A ratio is therefore compared only with ratios from the same model. A 100ms delay added to golyze moved the ratio by the expected amount on the same model (cobra +37% for +35% expected, lazygit +4% for +5%, text 0% for +3%, protobuf-go −1% for +6%) and not across models (lo: +11%, 0% and −1% for +18%).
+
+The runner's 4 cores also move the dev-cold ratio against guff, which spends less CPU time than golyze (golyze / guff CPU time 1.2 to 2.2). On the darwin-arm64 machine, limiting both tools to 4 cores raised golyze / guff from 1.04 to 1.30 on containerd, 0.94 to 1.23 on lazygit and 0.99 to 1.30 on opentelemetry-go, about half of the gap between that machine's ratios and the runners'.

@@ -14,14 +14,18 @@ import (
 // from samples interleaved in one run. Only the ratio is comparable between
 // runs on different machines; the times are kept to read it by.
 type Ratio struct {
-	Repo     string  `json:"repo"`
-	Scenario string  `json:"scenario"`
-	Against  string  `json:"against"`
+	Repo     string `json:"repo"`
+	Scenario string `json:"scenario"`
+	Against  string `json:"against"`
+	// CPU is the model of the machine that ran the pairs. The ratio depends
+	// on it: between CI runners of different models it moved by 10 to 26%,
+	// against 1 to 2% on the same model, so a series compares within one.
+	CPU      string  `json:"cpu,omitempty"`
 	Pairs    int     `json:"pairs"`
 	Wall     float64 `json:"wall"` // median of the per-pair ratios
 	WallLo   float64 `json:"wallLo"`
 	WallHi   float64 `json:"wallHi"`
-	CPU      float64 `json:"cpu"`
+	CPUTime  float64 `json:"cpuTime"`
 	GolyzeS  float64 `json:"golyzeSec"`
 	AgainstS float64 `json:"againstSec"`
 	// Issue counts seen across samples; more than one means a tool's output
@@ -108,7 +112,7 @@ func ratios(r io.Reader, against []string) ([]Ratio, error) {
 		}
 		a.Wall = median(per)
 		a.WallLo, a.WallHi = medianCI(per)
-		a.CPU = median(cpus[c])
+		a.CPUTime = median(cpus[c])
 		a.GolyzeS, a.AgainstS = median(w[0]), median(w[1])
 		out = append(out, *a)
 	}
@@ -118,12 +122,12 @@ func ratios(r io.Reader, against []string) ([]Ratio, error) {
 func writeRatios(w io.Writer, rs []Ratio) {
 	fmt.Fprintln(w, "Ratio: median of golyze / tool over samples that ran next to each other, with a 95% bootstrap interval; below 1 means golyze is faster.")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "| Repo | Scenario | Tool | golyze | Tool time | Ratio (95% interval) | CPU ratio | Issues golyze / tool | Failed |")
-	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|")
+	fmt.Fprintln(w, "| Repo | Scenario | Tool | golyze | Tool time | Ratio (95% interval) | CPU time ratio | Issues golyze / tool | Failed | Machine |")
+	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|")
 	for _, r := range rs {
-		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %.3f (%.3f–%.3f) | %.3f | %s / %s | %d |\n",
-			r.Repo, r.Scenario, r.Against, secs(r.GolyzeS), secs(r.AgainstS), r.Wall, r.WallLo, r.WallHi, r.CPU,
-			ints2s(r.GolyzeIssues), ints2s(r.AgainstIssues), r.Failed)
+		fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %.3f (%.3f–%.3f) | %.3f | %s / %s | %d | %s |\n",
+			r.Repo, r.Scenario, r.Against, secs(r.GolyzeS), secs(r.AgainstS), r.Wall, r.WallLo, r.WallHi, r.CPUTime,
+			ints2s(r.GolyzeIssues), ints2s(r.AgainstIssues), r.Failed, r.CPU)
 	}
 }
 
@@ -142,6 +146,8 @@ func ints2s(xs []int) string {
 }
 
 // ratiosCmd prints the ratios of a run and keeps them as ratios.json in it.
+// The machine comes from meta-<repo>.json, where the Bench tools workflow
+// keeps each job's meta.json, or else from the run's own meta.json.
 func ratiosCmd(dir string, out io.Writer) error {
 	f, err := os.Open(filepath.Join(dir, "samples.jsonl"))
 	if err != nil {
@@ -151,6 +157,15 @@ func ratiosCmd(dir string, out io.Writer) error {
 	rs, err := ratios(f, []string{"guff", "golangci-lint"})
 	if err != nil {
 		return err
+	}
+	for i := range rs {
+		for _, name := range []string{"meta-" + rs[i].Repo + ".json", "meta.json"} {
+			var m struct{ Host map[string]string }
+			if readJSON(filepath.Join(dir, name), &m) == nil {
+				rs[i].CPU = m.Host["cpu"]
+				break
+			}
+		}
 	}
 	writeRatios(out, rs)
 	return writeJSON(filepath.Join(dir, "ratios.json"), rs)
