@@ -228,6 +228,8 @@ Consider an own package lister like guff's once it turns out that the `go list` 
 
 Type-check dependency packages from source, and the standard library too unless the binary carries its types for the build. Dependency packages skip function bodies unless an enabled rule's facts need them (see [Facts and dependency packages](#facts-and-dependency-packages)). The package itself is type-checked down to function bodies. The type information of dependencies is cached in a form that holds only the public API.
 
+A dependency checked without function bodies is checked against only the imports its checked source refers to by name; the others are given to the checker as empty packages, and a package that only such imports reach is neither parsed nor checked. The driver learns what a dependency refers to when it parses it, so a dependency that is needed only through other dependencies is parsed after all of them, and skipped if none that is needed refers to it. The cache entry of a package records the imports it was checked against, so a later run follows the same imports without parsing. On golangci-lint's own repository this leaves out 238 of 944 dependencies.
+
 ### Rule execution model
 
 A rule declares:

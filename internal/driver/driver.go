@@ -72,6 +72,12 @@ type Options struct {
 	// Compute lists more packages to run the facts analyzers on, as on a
 	// dependency without given facts, though no root imports them.
 	Compute []*load.Package
+	// Maybe lists packages computed as those of Compute are, unless Prune
+	// finds that no other package of the run refers to them.
+	Maybe []*load.Package
+	// Prune checks a dependency against only the imports its checked
+	// source refers to, and leaves out packages only such imports reach.
+	Prune bool
 	// StdTypes returns the export data of a standard library package, or
 	// nil. A package with export data, and no facts to compute, is read
 	// from it instead of being parsed and checked.
@@ -90,6 +96,13 @@ type Finished struct {
 	// Clean is false once the run has recorded an error, here or in any
 	// package before.
 	Clean bool
+	// Pruned: the package was checked against Kept only, not against all
+	// its imports.
+	Pruned bool
+	Kept   []*load.Package
+	// Skipped: a package of Options.Maybe that no other package of the run
+	// refers to; it was not computed.
+	Skipped bool
 }
 
 // Result of a run.
@@ -171,6 +184,18 @@ type node struct {
 	parse, check *task
 	actions      map[*analysis.Analyzer]*task
 
+	// prunable: the package may be checked against only the imports its
+	// checked source refers to, found once it is parsed. pruned: it is,
+	// and kept lists them; the others are given as empty packages.
+	prunable bool
+	pruned   bool
+	kept     []*load.Package
+	// static: the package is needed whatever the parsed sources show;
+	// otherwise its parse waits for its importers', and it is skipped
+	// unless one of them that is needed refers to it.
+	static  bool
+	skipped bool
+
 	given    []byte // facts from Options.Facts
 	hasGiven bool
 
@@ -225,7 +250,6 @@ func Run(g *load.Graph, o Options) *Result {
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(withFacts)
-
 	// Every package a root imports is needed for its types; with facts,
 	// the fact analyzers also run on all of them.
 	nodes := map[*load.Package]*node{}
@@ -298,6 +322,11 @@ func Run(g *load.Graph, o Options) *Result {
 	for _, p := range o.Compute {
 		mark(p)
 	}
+	for _, p := range o.Maybe {
+		mark(p)
+	}
+	sources := append(slices.Clone(rootList), o.Compute...)
+	importers := planPrune(order, nodes, sources, o.Prune)
 
 	var byTypes sync.Map // *types.Package -> *node, filled as packages are checked
 	height := heights(order, nodes)
@@ -326,7 +355,7 @@ func Run(g *load.Graph, o Options) *Result {
 		if o.Finished == nil {
 			return
 		}
-		f := Finished{Unit: n.unit, Diagnostics: n.diags}
+		f := Finished{Unit: n.unit, Diagnostics: n.diags, Pruned: n.pruned, Kept: n.kept, Skipped: n.skipped}
 		var err error
 		if len(n.run) > 0 && n.unit.Types != nil {
 			f.Facts, f.FactsDigest, err = encodeFacts(n)
@@ -350,6 +379,10 @@ func Run(g *load.Graph, o Options) *Result {
 		res.Units[p] = n.unit
 		h := height[p]
 		n.parse = &task{priority: 3*h + 1, run: timed(p, "parse", func() {
+			if !n.needed(importers[p], nodes) {
+				n.skipped = true
+				return
+			}
 			if n.export != nil {
 				return
 			}
@@ -373,10 +406,19 @@ func Run(g *load.Graph, o Options) *Result {
 				n.unit.ParseErrors = nil
 				check.Parse(copts, n.unit)
 			}
+			if n.prunable && n.unit.Mode != check.ModeFull && len(n.unit.ParseErrors) == 0 {
+				n.kept, n.pruned = keptImports(g, n.unit), true
+			}
 		})}
 		n.check = &task{priority: 3*h + 2, run: timed(p, "check", func() {
+			if n.skipped {
+				if len(n.run) == 0 {
+					finish(n)
+				}
+				return
+			}
 			u := n.unit
-			for _, dep := range p.Imports {
+			for _, dep := range n.imports() {
 				if dn := nodes[dep]; dn != nil && (dn.unit.Types == nil || len(dn.unit.ParseErrors) > 0 || dn.unit.DepErrors) {
 					u.DepErrors = true
 				}
@@ -387,7 +429,29 @@ func Run(g *load.Graph, o Options) *Result {
 				// one lock; dependencies are read first, as they finish
 				// first.
 				stdMu.Lock()
-				pkg, err := gcexportdata.Read(bytes.NewReader(n.export), o.Fset, stdImports, p.PkgPath)
+				// Copies of a package with the same path (PGO's) share the
+				// package read first: reading it again would set the imports
+				// of a package others may be using.
+				pkg := stdImports[p.PkgPath]
+				var err error
+				if pkg == nil || !pkg.Complete() {
+					pkg, err = gcexportdata.Read(bytes.NewReader(n.export), o.Fset, stdImports, p.PkgPath)
+					if pkg != nil {
+						// Export data lists as imports only the packages its
+						// API refers to; analyzers that walk Imports (musttag)
+						// expect what the source imports, as a checked package
+						// has.
+						var imps []*types.Package
+						for _, dep := range p.Imports {
+							if dep.PkgPath == "unsafe" {
+								imps = append(imps, types.Unsafe)
+							} else if dn := nodes[dep]; dn != nil && dn.unit.Types != nil {
+								imps = append(imps, dn.unit.Types)
+							}
+						}
+						pkg.SetImports(imps)
+					}
+				}
 				stdMu.Unlock()
 				n.export, n.fromExport = nil, true
 				if err != nil {
@@ -395,24 +459,17 @@ func Run(g *load.Graph, o Options) *Result {
 					res.Errors = append(res.Errors, fmt.Errorf("%s: reading standard library types: %w", p.ID, err))
 					resMu.Unlock()
 				}
-				if pkg != nil {
-					// Export data lists as imports only the packages its API
-					// refers to; analyzers that walk Imports (musttag) expect
-					// what the source imports, as a checked package has.
-					var imps []*types.Package
-					for _, dep := range p.Imports {
-						if dep.PkgPath == "unsafe" {
-							imps = append(imps, types.Unsafe)
-						} else if dn := nodes[dep]; dn != nil && dn.unit.Types != nil {
-							imps = append(imps, dn.unit.Types)
-						}
-					}
-					pkg.SetImports(imps)
-				}
 				u.Types = pkg
 			} else {
 				check.TypeCheck(copts, u, func(id string) *types.Package {
-					if dn := nodes[g.ByID[id]]; dn != nil {
+					dep := g.ByID[id]
+					if n.pruned && dep != nil && !slices.Contains(n.kept, dep) {
+						// Nothing the checked source declares refers to it.
+						pkg := types.NewPackage(dep.PkgPath, dep.Name)
+						pkg.MarkComplete()
+						return pkg
+					}
+					if dn := nodes[dep]; dn != nil {
 						return dn.unit.Types
 					}
 					return nil
@@ -472,6 +529,11 @@ func Run(g *load.Graph, o Options) *Result {
 			tasks = append(tasks, t)
 		}
 	}
+	for _, p := range order {
+		for _, d := range importers[p] {
+			nodes[p].parse.after(nodes[d].parse)
+		}
+	}
 	execute(tasks, procs)
 	if o.ExportFacts {
 		res.Facts = map[*load.Package][]byte{}
@@ -512,7 +574,7 @@ func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Pac
 
 func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool) (diags []Diagnostic, err error, d time.Duration) {
 	u := n.unit
-	if n.factless || u.Mode == check.ModeDecl && n.bodyOnly[a] {
+	if n.factless || n.skipped || u.Mode == check.ModeDecl && n.bodyOnly[a] {
 		return nil, nil, 0
 	}
 	hasErrors := u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors

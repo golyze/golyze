@@ -210,6 +210,7 @@ func Run(o Options) (*Result, error) {
 	}
 	lookups.Wait()
 	logf("looked up %d packages", len(order))
+	skipUnreferenced(g, order, state)
 
 	fset := token.NewFileSet()
 	sizes := types.SizesFor("gc", goarchOf(g))
@@ -237,7 +238,7 @@ func Run(o Options) (*Result, error) {
 				continue
 			}
 			ready := true
-			for _, d := range deps(p) {
+			for _, d := range st.depList(p) {
 				if !state[d].decided {
 					ready = false
 				}
@@ -272,7 +273,7 @@ func Run(o Options) (*Result, error) {
 			if !inWave[p] {
 				continue
 			}
-			for _, d := range deps(p) {
+			for _, d := range state[p].depList(p) {
 				if st := state[d]; !st.decided && !inWave[d] {
 					st.miss = true
 					inWave[d] = true
@@ -281,17 +282,51 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 		waves++
-		var wroots, compute []*load.Package
+		var wroots, compute, maybe []*load.Package
 		for _, p := range misses {
 			if roots[p] {
 				wroots = append(wroots, p)
-			} else {
+			}
+		}
+		// A computed package that a root of the wave imports may turn out
+		// to be referred to only by bodies, which the driver then skips;
+		// one that a package of a later wave waits for is computed.
+		reach := map[*load.Package]bool{}
+		later := map[*load.Package]bool{}
+		var walk func(p *load.Package)
+		walk = func(p *load.Package) {
+			if reach[p] {
+				return
+			}
+			reach[p] = true
+			for _, d := range deps(p) {
+				walk(d)
+			}
+		}
+		for _, r := range wroots {
+			walk(r)
+		}
+		for _, p := range order {
+			if st := state[p]; !st.decided && !inWave[p] {
+				for _, d := range st.depList(p) {
+					later[d] = true
+				}
+			}
+		}
+		for _, p := range misses {
+			switch {
+			case roots[p]:
+			case reach[p] && !later[p]:
+				maybe = append(maybe, p)
+			default:
 				compute = append(compute, p)
 			}
 		}
 		w := newWave(misses, wroots)
 		w.finish = func(p *load.Package, f driver.Finished) {
 			st := state[p]
+			st.skipped = f.Skipped
+			st.pruned, st.deps = f.Pruned, f.Kept
 			if f.Unit.Types != nil {
 				st.api = apiHash(f.Unit.Types)
 			}
@@ -328,7 +363,7 @@ func Run(o Options) (*Result, error) {
 		}
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
-			Roots: wroots, Compute: compute, Finished: w.done,
+			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done, Prune: true,
 			StdTypes: func(p *load.Package) []byte {
 				if stdTypes == nil || p.ForTest != "" {
 					return nil
@@ -336,7 +371,7 @@ func Run(o Options) (*Result, error) {
 				return stdTypes.Package(p.PkgPath)
 			},
 			Facts: func(p *load.Package) ([]byte, bool) {
-				if st := state[p]; st != nil && st.decided {
+				if st := state[p]; st != nil && st.decided && !st.skipped {
 					return st.facts, true
 				}
 				return nil, false
@@ -345,7 +380,13 @@ func Run(o Options) (*Result, error) {
 		if err := g.WaitCgo(); err != nil {
 			return nil, err
 		}
-		logf("wave %d: computed %d packages (%d linted), checks done at %dms", waves, len(misses), len(wroots), dr.CheckDone.Milliseconds())
+		skipped := 0
+		for _, p := range misses {
+			if state[p].skipped {
+				skipped++
+			}
+		}
+		logf("wave %d: computed %d packages (%d linted, %d skipped), checks done at %dms", waves, len(misses)-skipped, len(wroots), skipped, dr.CheckDone.Milliseconds())
 		if o.Timing {
 			logTiming(o, dr)
 		}

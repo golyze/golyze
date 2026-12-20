@@ -154,6 +154,34 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: dependencies are checked against the imports their declarations use
+
+A dependency checked without function bodies still had every import
+parsed and checked, though most imports of a package serve its bodies
+alone: counted on the 19 repositories, pruning them would leave out 238 of
+golangci-lint's 944 dependency packages and 430 of prometheus's 1,409.
+The driver now lists, once it has parsed a dependency below ModeFull, the
+imports whose names its blanked source selects from (`name.X`), plus dot
+imports; the checker gets an empty package for the others, which is safe
+since nothing it checks refers to them and it does not report unused
+imports without bodies. A package that only such imports reach is not
+parsed or checked: its parse waits for its importers' parses and is
+skipped when none that is needed refers to it. A cache entry records the
+imports its package was checked against, so a run after an edit skips the
+same packages from the entries alone.
+
+The first version parsed the dependencies in a pass before the run, which
+made the checks wait for every parse: lo 1.25 and cobra 1.07 of the run
+before, the roots' parse no longer overlapping the dependencies' work.
+Waiting only for the importers' parses removed that. Walking every file
+for selectors cost text 1.2% of CPU, with nothing to prune: the walk now
+skips files without imports (tables) and stops once every import is found.
+
+Local A/B against the previous build (dev-cold, 4 cores, 7 samples each,
+interleaved): wall geomean 0.974, CPU 0.965, the same issues on all 19.
+golangci-lint 0.908 (265 packages skipped of 1,129), sentry-go 0.893,
+fyne 0.918, prometheus 0.950, containerd 0.956; no repository above 1.008.
+
 ### 2026-12-21: cgo's not-type probe no longer sends gcc looking for spelling suggestions
 
 fyne's ci-cold took 131s on the Linux runners, as long as guff (130s),
