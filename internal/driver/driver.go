@@ -46,7 +46,9 @@ type Diagnostic struct {
 
 // Options control one run.
 type Options struct {
-	Fset      *token.FileSet
+	Fset *token.FileSet
+	// Preparse holds root files parsed into Fset before the listing.
+	Preparse  *check.Preparse
 	Sizes     types.Sizes
 	Procs     int
 	Analyzers []*analysis.Analyzer // whose diagnostics are reported
@@ -268,7 +270,7 @@ func Run(g *load.Graph, o Options) *Result {
 	for _, r := range rootList {
 		roots[r] = true
 	}
-	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes}
+	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse}
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(withFacts)

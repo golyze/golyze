@@ -154,6 +154,32 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: root files are parsed while go list runs
+
+The cores are mostly idle while `go list` runs (155ms on
+opentelemetry-go, 885ms on tailscale, on the Linux runners). golyze now
+walks the directories of the patterns, as the cgo scan does, and parses
+the Go files the build context includes with half the cores, each
+directory's files in the order go list gives a package them. `go list`
+stays the source of truth: a parse task of a ModeFull unit takes a file
+only if go list lists it under the same path, and only once, since a unit
+below ModeFull removes function bodies from its syntax; any other file is
+parsed by its unit as before. It runs only without a previous run's
+manifest: after a run most packages are cached, and an edit that makes
+golyze list again (lo's edit of a file with build constraints) took 31%
+more CPU time with it.
+
+On opentelemetry-go all 662 root files were taken, and the roots' parse
+time went from 220ms to 7ms of task time, while `go list` took 155ms
+instead of 131ms (one run).
+
+Local A/B (dev-cold, 4 cores, 5 samples): wall geomean 0.985, CPU 1.014,
+the same issues on all 19 repositories; lo 0.965, opentelemetry-go 0.974,
+tools 0.975; sys 1.011, its listing being 69ms. With all four cores the
+wall time was the same (0.990 on seven repositories) for more CPU time
+(1.024). The hold-out diff is unchanged on all 69 repositories. An earlier
+attempt, before dependencies were blanked and pruned, saved no wall time.
+
 ### 2026-12-21: unused converts only the objects it reports
 
 The unused check (U1000) was 4.8% of golyze's CPU time on the Linux
