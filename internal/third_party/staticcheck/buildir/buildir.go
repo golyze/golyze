@@ -5,13 +5,17 @@ package buildir
 
 import (
 	"fmt"
+	"go/ast"
+	"go/token"
 	"go/types"
 	"reflect"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/ctrlflow"
 	"honnef.co/go/tools/go/ir"
+	"honnef.co/go/tools/go/types/typeutil"
 	"honnef.co/go/tools/staticcheck/sa4006"
 )
 
@@ -35,7 +39,19 @@ var packagesField = func() reflect.StructField {
 	return f
 }()
 
+// syntaxField is the declaration ir.Function builds its body from.
+var syntaxField = func() reflect.StructField {
+	f, ok := reflect.TypeFor[ir.Function]().FieldByName("syntax")
+	if !ok || f.Type != reflect.TypeFor[ast.Node]() {
+		panic(fmt.Sprintf("staticcheck/buildir: ir.Function.syntax is %v; update skipGenerated for this version of honnef.co/go/tools", f.Type))
+	}
+	return f
+}()
+
 func init() { Analyzer.Run = run }
+
+// skipBodies turns skipGenerated off for the test that compares facts.
+var skipBodies = true
 
 // run is upstream's, except that an imported package's IR holds only the
 // package-level functions and variables the package refers to, and the
@@ -44,6 +60,8 @@ func init() { Analyzer.Run = run }
 // allocation on large repositories. Members are found only through the
 // objects the source refers to (see ir.Program.packageLevelMember), and a
 // method outside them is created on demand as for an indirect import.
+// And functions in generated files get no body, unless facts need one (see
+// skipGenerated).
 func run(pass *analysis.Pass) (any, error) {
 	cfgs := pass.ResultOf[ctrlflow.Analyzer].(*ctrlflow.CFGs)
 	prog := ir.NewProgram(pass.Fset, ir.GlobalDebug)
@@ -68,6 +86,9 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	irpkg := prog.CreatePackage(pass.Pkg, pass.Files, pass.TypesInfo, false)
+	if skipBodies {
+		skipGenerated(pass, irpkg)
+	}
 	irpkg.Build()
 
 	var addAnons func(f *ir.Function)
@@ -141,4 +162,88 @@ func SrcFuncs(pass *analysis.Pass) []*ir.Function {
 // Pkg returns the package's IR, as upstream's result holds it.
 func Pkg(pass *analysis.Pass) *ir.Package {
 	return reflect.ValueOf(pass.ResultOf[Analyzer]).Elem().FieldByName("Pkg").Interface().(*ir.Package)
+}
+
+// skipGenerated leaves the functions of generated files with their
+// parameters only, as for a function declared without a body. golt drops
+// every diagnostic in a file with the `// Code generated ... DO NOT EDIT.`
+// header (report.GeneratedStrict), so the checks need no IR there; a file
+// with line directives is kept, since its positions name other files. The
+// facts on the IR need some of these bodies: nilness reads the body of a
+// function with a pointer-like result, purity that of a function whose
+// results exist and whose receiver and parameters are all basic, and a
+// generic function's instances are built from its declaration. Everything
+// else both read only after deciding from the signature alone.
+func skipGenerated(pass *analysis.Pass, irpkg *ir.Package) {
+	gen := map[*token.File]bool{}
+	for _, f := range pass.Files {
+		if ast.IsGenerated(f) && !hasLineDirective(f) {
+			gen[pass.Fset.File(f.Pos())] = true
+		}
+	}
+	if len(gen) == 0 {
+		return
+	}
+	for _, fn := range irpkg.Functions {
+		fd, ok := fn.Syntax().(*ast.FuncDecl)
+		if !ok || fd.Body == nil || !gen[pass.Fset.File(fd.Pos())] || needsBody(fn.Signature) {
+			continue
+		}
+		bodiless := *fd
+		bodiless.Body = nil
+		f := reflect.ValueOf(fn).Elem().FieldByIndex(syntaxField.Index)
+		reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem().Set(reflect.ValueOf(ast.Node(&bodiless)))
+	}
+}
+
+func hasLineDirective(f *ast.File) bool {
+	for _, g := range f.Comments {
+		for _, c := range g.List {
+			if strings.HasPrefix(c.Text, "//line ") || strings.HasPrefix(c.Text, "/*line ") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// needsBody reports whether a fact may be computed from the body of a
+// function with signature sig.
+func needsBody(sig *types.Signature) bool {
+	if sig.TypeParams().Len() > 0 || sig.RecvTypeParams().Len() > 0 {
+		return true
+	}
+	for v := range sig.Results().Variables() {
+		if typeutil.MaybePointerLike(v.Type()) {
+			return true
+		}
+	}
+	if sig.Results().Len() == 0 {
+		return false
+	}
+	if r := sig.Recv(); r != nil && !isBasic(r.Type()) {
+		return false
+	}
+	for v := range sig.Params().Variables() {
+		if !isBasic(v.Type()) {
+			return false
+		}
+	}
+	return true
+}
+
+// isBasic is purity's test of a parameter's type.
+func isBasic(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return true
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !isBasic(f.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
