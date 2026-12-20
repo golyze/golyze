@@ -158,6 +158,11 @@ var IsWorker bool
 // SourceDir returns golyze's module root; golyzemain sets it.
 var SourceDir = func() string { return "" }
 
+// PrepareHeap readies the heap for a run that analyzes packages: golyze's
+// command sets it to mark the heap for huge pages. Run calls it only past
+// the no-change check, whose short runs it slowed by 12 to 14%.
+var PrepareHeap = func() {}
+
 // GoRuleDirs returns the rule directories holding a Go rule module, when the
 // configuration enables a local rule that no pattern rule defines and this
 // golyze does not carry Go rules yet: the run then needs a golyze built with
