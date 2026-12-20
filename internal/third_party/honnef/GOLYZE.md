@@ -17,7 +17,12 @@ Changes, all in `pattern/match.go`, keep what the pattern matcher matches:
 
 One package is added: `golyze/typeindex` exposes the type index analyzer the
 checks share, so that golyze can build it again from fewer files for them
-(driver.Options.Views).
+(driver.Options.Views), and to have it forward to the index of
+golang.org/x/tools' copy of the package, which govet's checks build
+(`Share`). The two copies differ only in a helper of `Calls` that x/tools
+has since moved to the inspector, so the index in
+`internal/xtools-internal/typesinternal/typeindex` gains a `shared` field
+its methods forward to when set, and `Shared`, which makes such an index.
 
 `go/ir` gains `Package.SkipInit`, which leaves chosen package-level
 initializers out of the package's init function; golyze sets it for those of
