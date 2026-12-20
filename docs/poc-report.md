@@ -154,6 +154,39 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: unused converts only the objects it reports
+
+The unused check (U1000) was 4.8% of golyze's CPU time on the Linux
+runners' dev-cold profile of the 19 repositories, 12% on
+opentelemetry-go. Each node of its graph held an `Object` built when the
+node was made: a formatted name with the receiver type, an object path,
+and two resolved positions, for every object the package declares or uses,
+though golyze reports only the unused ones and looks up used ones by name.
+The copy in `internal/third_party/unused` now keeps the `types.Object` and
+converts it when reporting; `Result.Used` holds only used objects that share
+a name with an unused one, all golyze's wrapper looks up.
+
+Local A/B (dev-cold, 4 cores, 5 samples): wall geomean 0.986, CPU 0.984,
+the same issues on all 19 repositories; opentelemetry-go 0.954, tailscale
+0.971. The hold-out diff is unchanged on all 69 repositories.
+
+Not adopted alongside it, each against the build before it at 4 cores, 5
+samples, issue counts identical:
+
+- A lower memory limit, so that collections start earlier: 1.5GiB instead of
+  3GiB gave wall 1.047 on the 19 repositories (prometheus 1.24, tailscale
+  1.31), at half the peak memory (1.6GB instead of 3.1GB). Between 1GiB and
+  2GiB the time hardly moves (single runs on opentelemetry-go, prometheus,
+  text, ebiten, lazygit).
+- A higher one: 6GiB gave wall 0.965 on the five largest repositories
+  (prometheus 0.942, opentelemetry-go 0.943) at 5.5 to 5.9GB of peak
+  memory. Left for a decision on memory, since the 3GiB limit is already
+  above design.md's target.
+- Presizing the maps of `types.Info` from the file sizes: wall 0.996.
+- Parsing roots with `parser.SkipObjectResolution`: wall 0.980 on six
+  repositories, but six issues changed, since ineffassign and others still
+  read `ast.Object`.
+
 ### 2026-12-21: checks that look at one file at a time skip generated files
 
 Diagnostics in generated files are always dropped, and on some
@@ -214,8 +247,6 @@ passes; before, only the copied checks and those on the IR ran theirs.
 Local A/B (dev-cold, 4 cores, 7 samples, interleaved): wall geomean 0.981,
 CPU 0.976, the same issues on all 19 repositories; staticcheck's analyzers
 on opentelemetry-go went from 812ms to 715ms.
-
-||||||| fec435b
 
 ### 2026-12-21: dependencies are checked against the imports their declarations use
 
@@ -296,8 +327,6 @@ repositories, issue counts identical:
 - Recording only `types.Info.Defs` for ModeDecl dependencies, which is all
   fact_deprecated reads: wall 0.996, CPU 0.996, within noise, for the same
   reason.
-
-||||||| c65879d
 
 ### 2026-12-21: dependencies with nothing to give facts are checked for their API alone
 
@@ -1348,3 +1377,4 @@ would mean the limit is reached.
 | 1 | 2026-12-20 | Fable | dev-cold misses guff on every repository (geomean 1.69x) because non-standard dependencies are type-checked with bodies and run every facts analyzer; declaration-only dependencies bring prometheus from 7.0s to 1.9s with the default linters' output unchanged, but lose 261 of 597,512 issues with all linters. Change the "dependencies get bodies when facts are needed" decision? | Yes, on the condition that the change may lose issues but never add any: make the dependency tier a per-analyzer declaration (none, declaration facts, body facts); keep exact facts only where the analyzer's precondition is syntactic (`//go:fix inline`, newexpr, printf); document contextcheck and IR-derived facts as differences; reject converging-over-runs and distributed facts. Measure added issues separately, the zero-analyzer floor, and root analysis (test-variant duplication, two IR builders, std type-checked from source). | Partly: per-analyzer dependency tiers, exact facts kept for `//go:fix inline` and newexpr by a syntactic test, contextcheck checks dependencies in full; added issues counted separately (none). |
 | 2 | 2026-12-20 | Codex (gpt-6.3-astra) | The same question as 1. | Keep exact facts as the default and offer declaration-only dependencies as an explicit fast mode until the differences are shown acceptable per check; if a narrower cut is wanted, drop only the facts that need staticcheck's IR. Selective bodies for newexpr and inline are sound; printf and noreturn have no exact syntactic test. The 77 lost exhaustive issues likely come from `enumerated` walking unchecked bodies and its error being dropped. The driver's per-phase times are summed elapsed time, not CPU; check with pprof. Stop on this architecture if a run with dependencies preloaded still misses guff. | Partly: the exhaustive diagnosis (bodies are now removed after a declaration-only check) and the syntactic tests. Not adopted: exact facts as the default, because on the corpus the facts dropped changed no diagnostic with the default linters, and a separate mode would split results between agents and CI. |
 | 3 | 2026-12-20 | Fable | dev-cold misses guff on six repositories by 6 to 18% (sys, tools, containerd, opentelemetry-go) and on the two cgo repositories; with every core idle during `go list` and the analyzers saturating the cores afterwards, what would cut the rest, and are the measured floors real? | Ranked by expected gain: a speculative pipeline that starts parsing and checking from an own package lister while `go list` runs, validated against it (about 100ms on opentelemetry-go, 150ms on containerd); cgo as a per-package future instead of a barrier; tail work (the manifest's directory walk, serial fact encoding) moved earlier; one pack file per run. The floors are not floors under the first: sys's 38ms of `go list` is overlappable. Doubted the measurements: task time is not on-CPU time, n of 7 to 9 cannot resolve under 10ms. | Partly: cgo files come in the background and only cgo packages wait for them (a simpler form of the per-package future). Not adopted: the own lister and the pack file, recorded as next steps; moving tail work earlier was not tried. |
+| 4 | 2026-12-21 | Fable | With dev-cold at a geomean of 1.07 to 1.09 against guff and opentelemetry-go and ebiten above 1.40, what closes the rest without changing diagnostics, and is 1.10 on every repository realistic in Go? | Geomean 1.00 is reachable; 1.10 on opentelemetry-go, ebiten and go-sqlite3 likely is not without faking `import "C"` or an own IR. Ranked: parse roots while `go list` runs, validated by its answer; `unused` on dense IDs instead of interface-keyed maps; cheaper IR construction in the owned copy (slices for per-function maps), checked by byte-equal IR dumps over the corpus; a node-kind index and one type index; measure memory, as span zeroing and the background mark worker show despite GC off. No own IR, no go/types fork, no single traversal for all checks. | Partly: unused converts only the objects it reports; memory limits measured (a higher limit is faster, left for a decision). |
