@@ -357,7 +357,10 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			check.Parse(copts, n.unit)
 			if n.unit.Mode == check.ModeDecl && deps.needsBodies(n.unit) {
+				// Parsed again: below ModeFull the bodies were blanked.
 				n.unit.Mode = check.ModeFull
+				n.unit.ParseErrors = nil
+				check.Parse(copts, n.unit)
 			}
 		})}
 		n.check = &task{priority: 3*h + 2, run: timed(p, "check", func() {
