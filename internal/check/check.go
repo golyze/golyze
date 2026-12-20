@@ -139,6 +139,9 @@ func parseUnit(o Options, u *Unit) {
 			u.ParseErrors = append(u.ParseErrors, err)
 			continue
 		}
+		if u.Mode != ModeFull {
+			src = blankBodies(src)
+		}
 		f, err := parser.ParseFile(o.Fset, name, src, mode)
 		if err != nil {
 			u.ParseErrors = append(u.ParseErrors, err)
