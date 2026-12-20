@@ -250,3 +250,49 @@ issues:
 		t.Errorf("report does not mention issues.fix: %q", res.Report)
 	}
 }
+
+// TestConvertDropsUnknownKeys checks that keys golangci-lint ignores, which
+// golt would reject, are dropped and reported: one inside a list entry and
+// the settings of a linter that takes none.
+func TestConvertDropsUnknownKeys(t *testing.T) {
+	g, err := migrate.Parse([]byte(`
+version: "2"
+linters:
+  default: none
+  enable: [forbidigo, ineffassign]
+  settings:
+    forbidigo:
+      forbid:
+        - pattern: ^fmt\.Println$
+          message: use the logger
+    ineffassign:
+      no-such-setting: true
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := migrate.Convert(g, migrate.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "golt.yaml")
+	if err := os.WriteFile(path, res.YAML, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path, engine.Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Checks(cfg); err != nil {
+		t.Fatalf("golt rejects the result: %v\n%s", err, res.YAML)
+	}
+	report := strings.Join(res.Report, "\n")
+	for _, want := range []string{`forbidigo: "message"`, `ineffassign: "no-such-setting"`} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %s: %q", want, res.Report)
+		}
+	}
+	if !strings.Contains(string(res.YAML), `pattern: ^fmt\.Println$`) {
+		t.Errorf("the pattern was dropped:\n%s", res.YAML)
+	}
+}

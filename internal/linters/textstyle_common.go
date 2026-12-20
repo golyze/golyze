@@ -39,10 +39,10 @@ func textFlagOptions(l *Linter, opts map[string]map[string]any) error {
 		}
 		for k, v := range o {
 			if c.Analyzer.Flags.Lookup(k) == nil {
-				return fmt.Errorf("%s: unknown option %q", c.ID(), k)
+				return unknownOption(k, "%s: unknown option %q", c.ID(), k)
 			}
 			if err := c.Analyzer.Flags.Set(k, flagValue(v)); err != nil {
-				return fmt.Errorf("%s: option %q: %v", c.ID(), k, err)
+				return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
 			}
 		}
 	}

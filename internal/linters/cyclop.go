@@ -23,7 +23,7 @@ func cyclopLinter() *Linter {
 		// golangci-lint leaves a zero setting to the analyzer's own default.
 		set := func(flag, v string) error {
 			if err := a.Flags.Set(flag, v); err != nil {
-				return fmt.Errorf("cyclop: %v", err)
+				return fmt.Errorf("cyclop: %w", err)
 			}
 			return nil
 		}

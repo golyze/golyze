@@ -103,7 +103,7 @@ func gomoddirectivesLinter() *Linter {
 				}
 				re, err := regexp.Compile(p.pattern)
 				if err != nil {
-					return fmt.Errorf("%s: option %q: %v", id, p.option, err)
+					return fmt.Errorf("%s: option %q: %w", id, p.option, err)
 				}
 				*p.dst = re
 			}

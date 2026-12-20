@@ -43,7 +43,7 @@ func allowPairs(v any) ([]errorlint.AllowPair, error) {
 		for k, v := range m {
 			s, err := stringOpt(v)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %v", k, err)
+				return nil, fmt.Errorf("%s: %w", k, err)
 			}
 			switch k {
 			case "err":
@@ -84,11 +84,11 @@ func errorlintLinter() *Linter {
 				switch k {
 				case "allowed-errors", "allowed-errors-wildcard":
 					if name == "errorf" {
-						return fmt.Errorf("errorlint/%s: unknown option %q", name, k)
+						return unknownOption(k, "errorlint/%s: unknown option %q", name, k)
 					}
 					pairs, err := allowPairs(v)
 					if err != nil {
-						return fmt.Errorf("errorlint/%s: option %q: %v", name, k, err)
+						return fmt.Errorf("errorlint/%s: option %q: %w", name, k, err)
 					}
 					if len(pairs) == 0 {
 						continue

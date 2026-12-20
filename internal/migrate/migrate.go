@@ -9,6 +9,7 @@ package migrate
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -153,6 +154,9 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
+		dropUnknown(l, checks, func(key string) {
+			note("linters.settings.%s: %q is not a setting golt reads; golangci-lint ignores keys it does not know, so it was dropped", name, key)
+		})
 		for _, check := range slices.Sorted(maps.Keys(checks)) {
 			id := name + "/" + check
 			if opts := checks[check]; len(opts) > 0 {
@@ -222,6 +226,64 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	}
 	res.YAML = buf.Bytes()
 	return res, nil
+}
+
+// dropUnknown removes from the checks' options the keys the linter rejects
+// as unknown, which golangci-lint ignores, reporting each.
+func dropUnknown(l *linters.Linter, checks map[string]map[string]any, dropped func(key string)) {
+	if l.Configure == nil {
+		keys := map[string]bool{}
+		for c, o := range checks {
+			for k := range o {
+				keys[k] = true
+			}
+			checks[c] = map[string]any{}
+		}
+		for _, k := range slices.Sorted(maps.Keys(keys)) {
+			dropped(k)
+		}
+		return
+	}
+	for range 100 {
+		opts := map[string]map[string]any{}
+		for c, o := range checks {
+			if len(o) > 0 {
+				opts[c] = o
+			}
+		}
+		var u *linters.UnknownOptionError
+		if len(opts) == 0 || !errors.As(l.Configure(opts), &u) {
+			return
+		}
+		found := false
+		for _, o := range checks {
+			found = dropKey(o, u.Key) || found
+		}
+		if !found {
+			return
+		}
+		dropped(u.Key)
+	}
+}
+
+// dropKey deletes key from every map in v, nested ones included.
+func dropKey(v any, key string) bool {
+	found := false
+	switch v := v.(type) {
+	case map[string]any:
+		if _, ok := v[key]; ok {
+			delete(v, key)
+			found = true
+		}
+		for _, x := range v {
+			found = dropKey(x, key) || found
+		}
+	case []any:
+		for _, x := range v {
+			found = dropKey(x, key) || found
+		}
+	}
+	return found
 }
 
 // placeholders returns a function that expands golangci-lint's

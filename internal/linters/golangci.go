@@ -62,7 +62,7 @@ func take[T any](s map[string]any, key string, dec func(any) (T, error), dst *T)
 	delete(s, key)
 	t, err := dec(v)
 	if err != nil {
-		return fmt.Errorf("%s: %v", key, err)
+		return fmt.Errorf("%s: %w", key, err)
 	}
 	*dst = t
 	return nil
@@ -100,14 +100,14 @@ func migrateTestifylint(l *Linter, s map[string]any) (map[string]map[string]any,
 		take(s, "disable", stringList, &sel.disable),
 	} {
 		if err != nil {
-			return nil, fmt.Errorf("testifylint: %v", err)
+			return nil, fmt.Errorf("testifylint: %w", err)
 		}
 	}
 	out := sel.pick(l)
 	for name, v := range s {
 		opts, err := mapOpt(v)
 		if err != nil {
-			return nil, fmt.Errorf("testifylint: %s: %v", name, err)
+			return nil, fmt.Errorf("testifylint: %s: %w", name, err)
 		}
 		if _, ok := testifylintOptions[name]; !ok {
 			return nil, fmt.Errorf("testifylint: unknown setting %q", name)
@@ -123,7 +123,7 @@ func migrateMnd(l *Linter, s map[string]any) (map[string]map[string]any, error) 
 	s = maps.Clone(s)
 	var checks []string
 	if err := take(s, "checks", stringList, &checks); err != nil {
-		return nil, fmt.Errorf("mnd: %v", err)
+		return nil, fmt.Errorf("mnd: %w", err)
 	}
 	sel := selection{}
 	if checks != nil {
@@ -140,7 +140,7 @@ func migrateErrorlint(l *Linter, s map[string]any) (map[string]map[string]any, e
 	for name := range on {
 		var b = true
 		if err := take(s, name, boolOpt, &b); err != nil {
-			return nil, fmt.Errorf("errorlint: %v", err)
+			return nil, fmt.Errorf("errorlint: %w", err)
 		}
 		on[name] = b
 	}
@@ -169,12 +169,12 @@ func migrateThelper(l *Linter, s map[string]any) (map[string]map[string]any, err
 		}
 		m, err := mapOpt(v)
 		if err != nil {
-			return nil, fmt.Errorf("thelper: %s: %v", key, err)
+			return nil, fmt.Errorf("thelper: %s: %w", key, err)
 		}
 		for what, b := range m {
 			on, err := boolOpt(b)
 			if err != nil {
-				return nil, fmt.Errorf("thelper: %s.%s: %v", key, what, err)
+				return nil, fmt.Errorf("thelper: %s.%s: %w", key, what, err)
 			}
 			if !on {
 				delete(out, prefix+"_"+what)
@@ -188,7 +188,7 @@ func migrateSpancheck(l *Linter, s map[string]any) (map[string]map[string]any, e
 	s = maps.Clone(s)
 	var checks []string
 	if err := take(s, "checks", stringList, &checks); err != nil {
-		return nil, fmt.Errorf("spancheck: %v", err)
+		return nil, fmt.Errorf("spancheck: %w", err)
 	}
 	sel := selection{}
 	if checks != nil {
@@ -213,7 +213,7 @@ func migrateLoggercheck(l *Linter, s map[string]any) (map[string]map[string]any,
 	for _, lib := range loggercheckLibs {
 		on := true
 		if err := take(s, lib, boolOpt, &on); err != nil {
-			return nil, fmt.Errorf("loggercheck: %v", err)
+			return nil, fmt.Errorf("loggercheck: %w", err)
 		}
 		if !on {
 			sel.disable = append(sel.disable, lib)
@@ -238,7 +238,7 @@ func migrateDecorder(l *Linter, s map[string]any) (map[string]map[string]any, er
 	} {
 		off := true
 		if err := take(s, key, boolOpt, &off); err != nil {
-			return nil, fmt.Errorf("decorder: %v", err)
+			return nil, fmt.Errorf("decorder: %w", err)
 		}
 		if !off {
 			sel.enable = append(sel.enable, check)
@@ -262,10 +262,10 @@ func migrateGosec(l *Linter, s map[string]any) (map[string]map[string]any, error
 	s = maps.Clone(s)
 	var sel selection
 	if err := take(s, "includes", stringList, &sel.enable); err != nil {
-		return nil, fmt.Errorf("gosec: %v", err)
+		return nil, fmt.Errorf("gosec: %w", err)
 	}
 	if err := take(s, "excludes", stringList, &sel.disable); err != nil {
-		return nil, fmt.Errorf("gosec: %v", err)
+		return nil, fmt.Errorf("gosec: %w", err)
 	}
 	// golangci-lint runs only the included rules when includes is set.
 	sel.none = len(sel.enable) > 0

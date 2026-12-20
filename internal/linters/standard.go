@@ -113,7 +113,7 @@ func govetLinter() *Linter {
 		for key, val := range map[string]bool{"enable": true, "disable": false} {
 			names, err := stringList(orEmpty(settings[key]))
 			if err != nil {
-				return nil, fmt.Errorf("govet: %s: %v", key, err)
+				return nil, fmt.Errorf("govet: %s: %w", key, err)
 			}
 			for _, n := range names {
 				if findCheck(l, n) == nil {
@@ -138,10 +138,10 @@ func govetLinter() *Linter {
 			c := findCheck(l, name)
 			for k, v := range o {
 				if c.Analyzer.Flags.Lookup(k) == nil {
-					return fmt.Errorf("govet/%s: unknown option %q", name, k)
+					return unknownOption(k, "govet/%s: unknown option %q", name, k)
 				}
 				if err := c.Analyzer.Flags.Set(k, flagValue(v)); err != nil {
-					return fmt.Errorf("govet/%s: option %q: %v", name, k, err)
+					return fmt.Errorf("govet/%s: option %q: %w", name, k, err)
 				}
 			}
 		}
@@ -198,7 +198,7 @@ func staticcheckLinter() *Linter {
 	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
 		checks, err := stringList(orEmpty(settings["checks"]))
 		if err != nil {
-			return nil, fmt.Errorf("staticcheck: checks: %v", err)
+			return nil, fmt.Errorf("staticcheck: checks: %w", err)
 		}
 		out := map[string]map[string]any{}
 		for _, c := range l.Checks {
@@ -222,7 +222,7 @@ func staticcheckLinter() *Linter {
 			for k, v := range o {
 				list, err := stringList(v)
 				if err != nil {
-					return fmt.Errorf("staticcheck/%s: option %q: %v", name, k, err)
+					return fmt.Errorf("staticcheck/%s: option %q: %w", name, k, err)
 				}
 				switch {
 				case name == "ST1003" && k == "initialisms":
@@ -232,7 +232,7 @@ func staticcheckLinter() *Linter {
 				case name == "ST1013" && k == "http-status-code-whitelist":
 					staticcheckConfig.HTTPStatusCodeWhitelist = list
 				default:
-					return fmt.Errorf("staticcheck/%s: unknown option %q", name, k)
+					return unknownOption(k, "staticcheck/%s: unknown option %q", name, k)
 				}
 			}
 		}
@@ -325,10 +325,10 @@ func errcheckLinter() *Linter {
 				case "exclude-functions":
 					errcheckOpts.excludeFunctions, err = stringList(v)
 				default:
-					err = fmt.Errorf("unknown option")
+					err = unknownOption(k, "unknown option")
 				}
 				if err != nil {
-					return fmt.Errorf("errcheck/%s: option %q: %v", name, k, err)
+					return fmt.Errorf("errcheck/%s: option %q: %w", name, k, err)
 				}
 			}
 		}
@@ -394,11 +394,11 @@ func unusedLinter() *Linter {
 					case "generated-is-used":
 						unusedOpts.GeneratedIsUsed = b
 					default:
-						err = fmt.Errorf("unknown option")
+						err = unknownOption(k, "unknown option")
 					}
 				}
 				if err != nil {
-					return fmt.Errorf("unused/%s: option %q: %v", name, k, err)
+					return fmt.Errorf("unused/%s: option %q: %w", name, k, err)
 				}
 			}
 		}

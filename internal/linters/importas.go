@@ -60,7 +60,7 @@ func importasLinter() *Linter {
 				}
 				byAlias[alias] = pkg
 				if err := flags.Set("alias", pkg+":"+alias); err != nil {
-					return fmt.Errorf("%s: %v", id, err)
+					return fmt.Errorf("%s: %w", id, err)
 				}
 			}
 		}

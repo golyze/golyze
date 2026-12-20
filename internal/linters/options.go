@@ -53,7 +53,7 @@ func setOptions(id string, opts map[string]any, dst map[string]any) error {
 	for k, v := range opts {
 		p, ok := dst[k]
 		if !ok {
-			return fmt.Errorf("%s: unknown option %q", id, k)
+			return unknownOption(k, "%s: unknown option %q", id, k)
 		}
 		var err error
 		switch p := p.(type) {
@@ -73,8 +73,21 @@ func setOptions(id string, opts map[string]any, dst map[string]any) error {
 			panic(fmt.Sprintf("setOptions: unsupported %T", p))
 		}
 		if err != nil {
-			return fmt.Errorf("%s: option %q: %v", id, k, err)
+			return fmt.Errorf("%s: option %q: %w", id, k, err)
 		}
 	}
 	return nil
+}
+
+// UnknownOptionError is an option key a linter does not read. golangci-lint
+// ignores such keys in its settings, so the migration drops them.
+type UnknownOptionError struct {
+	Key string
+	msg string
+}
+
+func (e *UnknownOptionError) Error() string { return e.msg }
+
+func unknownOption(key, format string, args ...any) error {
+	return &UnknownOptionError{Key: key, msg: fmt.Sprintf(format, args...)}
 }

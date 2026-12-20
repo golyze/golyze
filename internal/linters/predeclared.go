@@ -48,10 +48,10 @@ func predeclaredLinter() *Linter {
 					}
 					err = a.Flags.Set("mode", mode)
 				default:
-					return fmt.Errorf("%s: unknown option %q", id, k)
+					return unknownOption(k, "%s: unknown option %q", id, k)
 				}
 				if err != nil {
-					return fmt.Errorf("%s: option %q: %v", id, k, err)
+					return fmt.Errorf("%s: option %q: %w", id, k, err)
 				}
 			}
 		}

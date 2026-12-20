@@ -26,23 +26,23 @@ func exhaustiveLinter() *Linter {
 				case "only-types", "ignore-types", "ignore-constants":
 					list, err := stringList(v)
 					if err != nil {
-						return fmt.Errorf("%s: option %q: %v", c.ID(), k, err)
+						return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
 					}
 					// These upstream flags may repeat, one value each.
 					flag := map[string]string{"only-types": "typeonly", "ignore-types": "typeignore", "ignore-constants": "constignore"}[k]
 					for _, s := range list {
 						if err := exhaustive.Analyzer.Flags.Set(flag, s); err != nil {
-							return fmt.Errorf("%s: option %q: %v", c.ID(), k, err)
+							return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
 						}
 					}
 				case "package-scope-only", "only-iota-constants", "disregard-constants-bitwise":
 					b, err := boolOpt(v)
 					if err != nil {
-						return fmt.Errorf("%s: option %q: %v", c.ID(), k, err)
+						return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
 					}
 					flag := map[string]string{"package-scope-only": "p", "only-iota-constants": "i", "disregard-constants-bitwise": "B"}[k]
 					if err := enumerated.Analyzer.Flags.Set(flag, strconv.FormatBool(b)); err != nil {
-						return fmt.Errorf("%s: option %q: %v", c.ID(), k, err)
+						return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
 					}
 				default:
 					rest[k] = v

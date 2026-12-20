@@ -41,7 +41,7 @@ func newMisspellReplacer(s misspellSettings) (*misspell.Replacer, error) {
 	for _, w := range s.extraWords {
 		m, err := mapOpt(w)
 		if err != nil {
-			return nil, fmt.Errorf("extra-words: %v", err)
+			return nil, fmt.Errorf("extra-words: %w", err)
 		}
 		typo, _ := m["typo"].(string)
 		fix, _ := m["correction"].(string)

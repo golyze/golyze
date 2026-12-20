@@ -39,24 +39,24 @@ func g6FlagOptions(id string, a *analysis.Analyzer, opts map[string]any, keys ma
 	for k, v := range opts {
 		name, ok := keys[k]
 		if !ok {
-			return fmt.Errorf("%s: unknown option %q", id, k)
+			return unknownOption(k, "%s: unknown option %q", id, k)
 		}
 		f := a.Flags.Lookup(name)
 		if b, isBool := f.Value.(interface{ IsBoolFlag() bool }); isBool && b.IsBoolFlag() {
 			bv, err := boolOpt(v)
 			if err != nil {
-				return fmt.Errorf("%s: option %q: %v", id, k, err)
+				return fmt.Errorf("%s: option %q: %w", id, k, err)
 			}
 			v = bv
 		} else if _, ok := v.([]any); ok {
 			list, err := stringList(v)
 			if err != nil {
-				return fmt.Errorf("%s: option %q: %v", id, k, err)
+				return fmt.Errorf("%s: option %q: %w", id, k, err)
 			}
 			v = list
 		}
 		if err := a.Flags.Set(name, g6FlagValue(v)); err != nil {
-			return fmt.Errorf("%s: option %q: %v", id, k, err)
+			return fmt.Errorf("%s: option %q: %w", id, k, err)
 		}
 	}
 	return nil

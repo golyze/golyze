@@ -74,14 +74,14 @@ func setFlagOptions(a *analysis.Analyzer, linter string, opts map[string]map[str
 		for k, v := range o {
 			flag, ok := flagOf[k]
 			if !ok {
-				return fmt.Errorf("%s/%s: unknown option %q", linter, name, k)
+				return unknownOption(k, "%s/%s: unknown option %q", linter, name, k)
 			}
 			b, err := boolOpt(v)
 			if err != nil {
-				return fmt.Errorf("%s/%s: option %q: %v", linter, name, k, err)
+				return fmt.Errorf("%s/%s: option %q: %w", linter, name, k, err)
 			}
 			if err := a.Flags.Set(flag, boolString(b)); err != nil {
-				return fmt.Errorf("%s/%s: option %q: %v", linter, name, k, err)
+				return fmt.Errorf("%s/%s: option %q: %w", linter, name, k, err)
 			}
 		}
 	}

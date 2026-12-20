@@ -180,14 +180,14 @@ func setGocriticParams(name string, opts map[string]any) error {
 		param, ok := byLower[strings.ToLower(k)]
 		if !ok {
 			if len(info.Params) == 0 {
-				return fmt.Errorf("gocritic/%s: unknown option %q: the checker has no options", name, k)
+				return unknownOption(k, "gocritic/%s: unknown option %q: the checker has no options", name, k)
 			}
 			names := make([]string, 0, len(info.Params))
 			for p := range info.Params {
 				names = append(names, p)
 			}
 			sort.Strings(names)
-			return fmt.Errorf("gocritic/%s: unknown option %q (have %s)", name, k, strings.Join(names, ", "))
+			return unknownOption(k, "gocritic/%s: unknown option %q (have %s)", name, k, strings.Join(names, ", "))
 		}
 		p := info.Params[param]
 		var dst any
@@ -222,7 +222,7 @@ func gocriticAnalyzer(name, summary string) *analysis.Analyzer {
 		Doc:  summary,
 		Run: func(pass *analysis.Pass) (any, error) {
 			if err := gocriticInit(); err != nil {
-				return nil, fmt.Errorf("gocritic: %v", err)
+				return nil, fmt.Errorf("gocritic: %w", err)
 			}
 			info := gocriticInfo(name)
 			if info == nil {
@@ -278,7 +278,7 @@ func migrateGocritic(l *Linter, s map[string]any) (map[string]map[string]any, er
 		take(s, "settings", mapOpt, &perCheck),
 	} {
 		if err != nil {
-			return nil, fmt.Errorf("gocritic: %v", err)
+			return nil, fmt.Errorf("gocritic: %w", err)
 		}
 	}
 	if len(s) > 0 {
@@ -335,7 +335,7 @@ func migrateGocritic(l *Linter, s map[string]any) (map[string]map[string]any, er
 	for name, v := range perCheck {
 		opts, err := mapOpt(v)
 		if err != nil {
-			return nil, fmt.Errorf("gocritic: settings.%s: %v", name, err)
+			return nil, fmt.Errorf("gocritic: settings.%s: %w", name, err)
 		}
 		var c *Check
 		for _, cand := range l.Checks {

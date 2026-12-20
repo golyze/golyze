@@ -141,7 +141,7 @@ func setReviveOptions(id string, opts map[string]any, dst map[string]any) error 
 	if v, ok := opts["arguments"]; ok {
 		p, ok := dst["arguments"].(*[]any)
 		if !ok {
-			return fmt.Errorf("%s: unknown option %q", id, "arguments")
+			return unknownOption("arguments", "%s: unknown option %q", id, "arguments")
 		}
 		list, ok := v.([]any)
 		if !ok {
@@ -268,7 +268,7 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 		}
 		rc := lint.RuleConfig{Arguments: s.arguments, Exclude: s.exclude, Severity: lint.Severity(s.severity)}
 		if err := rc.Initialize(); err != nil {
-			return fmt.Errorf("revive/%s: %v", n, err)
+			return fmt.Errorf("revive/%s: %w", n, err)
 		}
 		conf.Rules[n] = rc
 		ruleNames = append(ruleNames, n)
@@ -276,7 +276,7 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 	if v := passGoVersion(pass); v != "" {
 		gv, err := hcversion.NewVersion(v)
 		if err != nil {
-			return fmt.Errorf("revive: go version %q: %v", v, err)
+			return fmt.Errorf("revive: go version %q: %w", v, err)
 		}
 		conf.GoVersion = gv
 	}
@@ -427,7 +427,7 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 		take(s, "max-open-files", intOpt, &ignored),
 	} {
 		if err != nil {
-			return nil, fmt.Errorf("revive: %v", err)
+			return nil, fmt.Errorf("revive: %w", err)
 		}
 	}
 	if len(s) > 0 {
@@ -448,11 +448,11 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 	for i, r := range rules {
 		m, err := mapOpt(r)
 		if err != nil {
-			return nil, fmt.Errorf("revive: rules[%d]: %v", i, err)
+			return nil, fmt.Errorf("revive: rules[%d]: %w", i, err)
 		}
 		name, err := stringOpt(m["name"])
 		if err != nil {
-			return nil, fmt.Errorf("revive: rules[%d]: name: %v", i, err)
+			return nil, fmt.Errorf("revive: rules[%d]: name: %w", i, err)
 		}
 		if name == "imports-blacklist" {
 			name = "imports-blocklist"
@@ -468,7 +468,7 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 			case "disabled":
 				off, err := boolOpt(v)
 				if err != nil {
-					return nil, fmt.Errorf("revive: rule %s: disabled: %v", name, err)
+					return nil, fmt.Errorf("revive: rule %s: disabled: %w", name, err)
 				}
 				if off {
 					delete(out, name)
@@ -500,7 +500,7 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 	for i, d := range directives {
 		m, err := mapOpt(d)
 		if err != nil {
-			return nil, fmt.Errorf("revive: directives[%d]: %v", i, err)
+			return nil, fmt.Errorf("revive: directives[%d]: %w", i, err)
 		}
 		name, err := stringOpt(m["name"])
 		if err != nil || !slices.Contains(reviveDirectives, name) {

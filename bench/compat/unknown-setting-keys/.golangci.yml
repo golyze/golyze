@@ -1,0 +1,14 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - forbidigo
+    - ineffassign
+  settings:
+    forbidigo:
+      forbid:
+        # golangci-lint reads msg; it ignores keys it does not know.
+        - pattern: ^fmt\.Println$
+          message: use the logger
+    ineffassign:
+      no-such-setting: true

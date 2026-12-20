@@ -38,10 +38,10 @@ func tagliatelleBase(id string, o map[string]any, dst *tagliatelle.Base) error {
 		case "ignore":
 			dst.Ignore, err = boolOpt(v)
 		default:
-			return fmt.Errorf("%s: unknown option %q", id, k)
+			return unknownOption(k, "%s: unknown option %q", id, k)
 		}
 		if err != nil {
-			return fmt.Errorf("%s: option %q: %v", id, k, err)
+			return fmt.Errorf("%s: option %q: %w", id, k, err)
 		}
 	}
 	return nil
@@ -82,7 +82,7 @@ func tagliatelleExtendedRules(v any) (map[string]tagliatelle.ExtendedRule, error
 				err = fmt.Errorf("unknown key %q", k)
 			}
 			if err != nil {
-				return nil, fmt.Errorf("extended rule %q: %v", name, err)
+				return nil, fmt.Errorf("extended rule %q: %w", name, err)
 			}
 		}
 		out[name] = rule
@@ -100,11 +100,11 @@ func tagliatelleLinter() *Linter {
 		err := configureChecks(l, opts, func(c *Check, o map[string]any) error {
 			for k, v := range o {
 				if k != "case" {
-					return fmt.Errorf("%s: unknown option %q", c.ID(), k)
+					return unknownOption(k, "%s: unknown option %q", c.ID(), k)
 				}
 				co, err := mapOpt(v)
 				if err != nil {
-					return fmt.Errorf("%s: option %q: %v", c.ID(), k, err)
+					return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
 				}
 				for ck, cv := range co {
 					if ck != "overrides" {
@@ -117,14 +117,14 @@ func tagliatelleLinter() *Linter {
 					for _, item := range list {
 						im, err := mapOpt(item)
 						if err != nil {
-							return fmt.Errorf("%s: option %q: overrides: %v", c.ID(), k, err)
+							return fmt.Errorf("%s: option %q: overrides: %w", c.ID(), k, err)
 						}
 						var ov tagliatelle.Overrides
 						rest := map[string]any{}
 						for ik, iv := range im {
 							if ik == "pkg" {
 								if ov.Package, err = stringOpt(iv); err != nil {
-									return fmt.Errorf("%s: option %q: overrides: pkg: %v", c.ID(), k, err)
+									return fmt.Errorf("%s: option %q: overrides: pkg: %w", c.ID(), k, err)
 								}
 								continue
 							}

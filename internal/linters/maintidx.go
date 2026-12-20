@@ -20,7 +20,7 @@ func maintidxLinter() *Linter {
 			}
 		}
 		if err := maintidx.Analyzer.Flags.Set("under", strconv.Itoa(under)); err != nil {
-			return fmt.Errorf("maintidx: %v", err)
+			return fmt.Errorf("maintidx: %w", err)
 		}
 		return nil
 	}

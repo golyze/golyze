@@ -94,7 +94,7 @@ func forbidigoLinter() *Linter {
 			for i, e := range list {
 				p, err := forbidigoParsePattern(e)
 				if err != nil {
-					return fmt.Errorf("%s: option %q: entry %d: %v", id, "forbid", i, err)
+					return fmt.Errorf("%s: option %q: entry %d: %w", id, "forbid", i, err)
 				}
 				o.forbid = append(o.forbid, p)
 			}

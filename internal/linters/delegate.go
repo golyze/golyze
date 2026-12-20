@@ -85,10 +85,10 @@ func setAnalyzerFlags(id string, a *analysis.Analyzer, opts map[string]any, flag
 	for k, v := range opts {
 		name, ok := flags[k]
 		if !ok {
-			return fmt.Errorf("%s: unknown option %q", id, k)
+			return unknownOption(k, "%s: unknown option %q", id, k)
 		}
 		if err := a.Flags.Set(name, flagValue(v)); err != nil {
-			return fmt.Errorf("%s: option %q: %v", id, k, err)
+			return fmt.Errorf("%s: option %q: %w", id, k, err)
 		}
 	}
 	return nil

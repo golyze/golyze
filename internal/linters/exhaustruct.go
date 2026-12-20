@@ -37,7 +37,7 @@ func exhaustructLinter() *Linter {
 			return err
 		}
 		if err := d.rebuild(); err != nil {
-			return fmt.Errorf("exhaustruct: %v", err)
+			return fmt.Errorf("exhaustruct: %w", err)
 		}
 		return nil
 	}
@@ -69,7 +69,7 @@ func exhaustructV5Linter() *Linter {
 			return err
 		}
 		if err := d.rebuild(); err != nil {
-			return fmt.Errorf("exhaustruct_v5: %v", err)
+			return fmt.Errorf("exhaustruct_v5: %w", err)
 		}
 		return nil
 	}

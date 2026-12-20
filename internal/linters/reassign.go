@@ -23,7 +23,7 @@ func reassignLinter() *Linter {
 				return nil
 			}
 			if err := a.Flags.Set(reassign.FlagPattern, fmt.Sprintf("^(%s)$", strings.Join(patterns, "|"))); err != nil {
-				return fmt.Errorf("%s: option %q: %v", c.ID(), "patterns", err)
+				return fmt.Errorf("%s: option %q: %w", c.ID(), "patterns", err)
 			}
 			return nil
 		})

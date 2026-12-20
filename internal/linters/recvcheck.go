@@ -27,7 +27,7 @@ func recvcheckLinter() *Linter {
 			return err
 		}
 		if err := d.rebuild(); err != nil {
-			return fmt.Errorf("recvcheck: %v", err)
+			return fmt.Errorf("recvcheck: %w", err)
 		}
 		return nil
 	}

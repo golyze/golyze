@@ -88,7 +88,7 @@ func unqueryvetLinter() *Linter {
 				case "sql-builders":
 					m, err := mapOpt(v)
 					if err != nil {
-						return fmt.Errorf("%s: option %q: %v", c.ID(), k, err)
+						return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
 					}
 					dst := map[string]*bool{
 						"squirrel": &opts.builders.Squirrel, "gorm": &opts.builders.GORM, "sqlx": &opts.builders.SQLx,
@@ -102,14 +102,14 @@ func unqueryvetLinter() *Linter {
 						}
 						b, err := boolOpt(bv)
 						if err != nil {
-							return fmt.Errorf("%s: option %q.%s: %v", c.ID(), k, bk, err)
+							return fmt.Errorf("%s: option %q.%s: %w", c.ID(), k, bk, err)
 						}
 						*p = b
 					}
 				case "custom-rules":
 					rules, err := unqueryvetCustomRules(v)
 					if err != nil {
-						return fmt.Errorf("%s: option %q: %v", c.ID(), k, err)
+						return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
 					}
 					opts.customRules = rules
 				default:
@@ -173,7 +173,7 @@ func unqueryvetCustomRules(v any) ([]uqconfig.CustomRule, error) {
 				err = fmt.Errorf("unknown key %q", k)
 			}
 			if err != nil {
-				return nil, fmt.Errorf("custom rule %q: %v", k, err)
+				return nil, fmt.Errorf("custom rule %q: %w", k, err)
 			}
 		}
 		rules = append(rules, r)

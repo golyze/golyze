@@ -72,7 +72,7 @@ func depguardRules(rules map[string]any) (depguard.LinterSettings, error) {
 	for name, v := range rules {
 		fields, err := mapOpt(v)
 		if err != nil {
-			return nil, fmt.Errorf("rule %q: %v", name, err)
+			return nil, fmt.Errorf("rule %q: %w", name, err)
 		}
 		list := &depguard.List{Deny: map[string]string{}}
 		var files []string
@@ -93,7 +93,7 @@ func depguardRules(rules map[string]any) (depguard.LinterSettings, error) {
 		for _, d := range deny {
 			entry, err := mapOpt(d)
 			if err != nil {
-				return nil, fmt.Errorf("rule %q: deny entry: %v", name, err)
+				return nil, fmt.Errorf("rule %q: deny entry: %w", name, err)
 			}
 			var pkg, desc string
 			if err := setOptions("rule "+name+" deny", entry, map[string]any{"pkg": &pkg, "desc": &desc}); err != nil {

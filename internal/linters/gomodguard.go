@@ -150,13 +150,13 @@ func gomodguardLinter() *Linter {
 func gomodguardEntry(id string, v any) (map[string]map[string]any, error) {
 	m, err := mapOpt(v)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %v", id, err)
+		return nil, fmt.Errorf("%s: %w", id, err)
 	}
 	out := map[string]map[string]any{}
 	for module, fields := range m {
 		f, err := mapOpt(fields)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %s: %v", id, module, err)
+			return nil, fmt.Errorf("%s: %s: %w", id, module, err)
 		}
 		out[module] = f
 	}

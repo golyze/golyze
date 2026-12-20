@@ -55,7 +55,7 @@ func testifylintLinter() *Linter {
 			for k, v := range o {
 				kind, ok := known[k]
 				if !ok {
-					return fmt.Errorf("testifylint/%s: unknown option %q", name, k)
+					return unknownOption(k, "testifylint/%s: unknown option %q", name, k)
 				}
 				var s string
 				var err error
@@ -71,7 +71,7 @@ func testifylintLinter() *Linter {
 					err = a.Flags.Set(name+"."+k, s)
 				}
 				if err != nil {
-					return fmt.Errorf("testifylint/%s: option %q: %v", name, k, err)
+					return fmt.Errorf("testifylint/%s: option %q: %w", name, k, err)
 				}
 			}
 		}

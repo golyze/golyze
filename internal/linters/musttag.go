@@ -31,7 +31,7 @@ func musttagLinter() *Linter {
 		for name, o := range opts {
 			for k, v := range o {
 				if k != "functions" {
-					return fmt.Errorf("musttag/%s: unknown option %q", name, k)
+					return unknownOption(k, "musttag/%s: unknown option %q", name, k)
 				}
 				list, ok := v.([]any)
 				if !ok {
