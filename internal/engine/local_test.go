@@ -149,6 +149,16 @@ func TestPGOCopies(t *testing.T) {
 	}
 }
 
+// TestIgnoredFiles checks that govet still reads a file the build leaves
+// out, which golt parses once for the analyzers that check such files.
+func TestIgnoredFiles(t *testing.T) {
+	got := runFixture(t, "ignored-files", "rules:\n  govet/directive: error\n")
+	want := []string{"debug_plan9.go:3 govet/directive"}
+	if !slices.Equal(got, want) {
+		t.Errorf("issues %q, want %q", got, want)
+	}
+}
+
 // TestResolvePaths checks that a path option is resolved against the
 // directory of the golt.yaml that sets it, element by element.
 func TestResolvePaths(t *testing.T) {
