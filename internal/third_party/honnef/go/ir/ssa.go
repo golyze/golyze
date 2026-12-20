@@ -81,6 +81,11 @@ type Package struct {
 	debug     bool                    // include full debug info in this package
 	syntax    bool                    // package was loaded from syntax
 
+	// SkipInit, when set before Build, leaves out of the package's init
+	// function the package-level variables whose initializer it matches
+	// (golyze).
+	SkipInit func(rhs ast.Expr) bool
+
 	// The following fields are set transiently, then cleared
 	// after building.
 	buildOnce   sync.Once           // ensures package building occurs once
