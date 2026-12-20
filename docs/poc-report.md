@@ -114,7 +114,11 @@ equal on all 19 repositories (see "staticcheck" under Linters).
 
 - Generated-file detection with golangci-lint's `lax` mode, and the
   `testing` variant resolution, then the hold-out again.
-- Native ports of gocritic and gosec (time x usage).
+- gocritic and gosec, past the work they repeated (see the improvement
+  log): gocritic's native checkers each walk the file on their own, about
+  100 walks per file with all of them enabled; gosec still builds its own
+  SSA of the package and, where a taint analysis reads it, the call graph
+  over the whole program.
 - staticcheck's IR: the 55 default checks that use it, with the builder,
   are 15% of dev-cold CPU time and 9% of wall time; what remains is the
   IR of the package's own function bodies, which every one of them reads,
@@ -130,6 +134,66 @@ equal on all 19 repositories (see "staticcheck" under Linters).
 Each entry is one adopted change with numbers from the CPU profiler
 (`golt run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-20: gocritic and gosec stop repeating work
+
+Changes in copies of upstream code under `internal/third_party`
+(go-critic MIT, gosec Apache-2.0, zxcvbn-go MIT), each measured on its
+own:
+
+- gocritic's embedded rules: each of the 40 rule groups has a ruleguard
+  engine, and each engine whose rules name a `fmt` or `io` type, plus
+  the engine that lists the groups, type-checked the package and its
+  dependencies from GOROOT's source in every process. The groups are now
+  listed from the precompiled rules, and every engine starts from `io`
+  and `fmt` read from the standard library's export data that golt
+  bundles (from one shared source import without it). The rules use the
+  packages only to look up interfaces whose methods use predeclared
+  types.
+- gocritic's embedded rules allocated a runner state, several MB of
+  matcher buffers, for every file and group; a pool per group now reuses
+  it, as ruleguard documents.
+- gosec G101's entropy check decoded zxcvbn-go's qwerty graph from
+  gzipped JSON for every spatial match (1GB of allocation in the five
+  repositories below); its size and degree are now computed once. G116
+  scans the file's bytes for the encodings of the bidirectional
+  characters instead of decoding every rune.
+- gosec's taint analyzers built the class hierarchy call graph of the
+  package's whole program in every package that calls a sink, though a
+  third of those never read it; the copy builds it on first read.
+
+Not adopted: handing G116 the source golt parsed instead of opening the
+file again showed 1s of `open` in the profile and nothing in the
+interleaved runs (wall time 1.001, CPU time 1.015).
+
+- Correctness: go-critic's test data of every embedded checker passes,
+  with and without the export data, and the test fails if a group imports
+  a package from source; gosec's samples of G116 and of every taint
+  analyzer pass on the copies, and the taint samples fail when the call
+  graph is withheld; the byte scan matches upstream's decoding on random
+  input; zxcvbn-go's entropy of 312,859 distinct string literals from
+  four repositories matches upstream. Output on the 19 speed repositories
+  is identical after each change, with gocritic's default checks, with all
+  of them, and with gosec; gosec's G602 column on two lines of prometheus
+  differs between runs of one build too, so gosec was also compared by
+  line.
+- CPU profile of five repositories (tools, containerd, prometheus,
+  tailscale, opentelemetry-go), one dev-cold run each, against
+  `d6adacb`: with all gocritic checks, CPU time 33.43s to 28.75s and the
+  embedded checkers' labeled time 9.44s to 4.55s; with gosec, CPU
+  time 48.08s to 42.31s and allocation 13.37GB to 11.45GB.
+- Speed group, dev-cold, interleaved, 5 samples, against `d6adacb`
+  (benchstat):
+
+  | Configuration | Wall time | CPU time | Peak RSS |
+  |---|---|---|---|
+  | gocritic's default checks | 0.654 (18 of 19 better) | 0.845 (17 better) | 0.697 |
+  | all gocritic checks | 0.511 (19 better) | 0.666 (18 better) | 0.465 |
+  | gosec | 0.954 (14 better) | 0.945 (12 better) | 0.926 |
+
+  No repository was worse. On small repositories the fixed cost was most
+  of gocritic's: cobra 0.254s to 0.098s with the default checks, 0.427s to
+  0.103s with all of them.
 
 ### 2026-12-20: staticcheck's checks on the IR share their work and build less
 
@@ -625,8 +689,8 @@ how many of the corpus's golangci-lint v2 configurations enable it:
 | revive | 275.9s | 40 | fixed without a port: it re-type-checked each package with `importer.Default()`; it now gets golt's standard library types (see the improvement log) |
 | unqueryvet | 115.0s | 6 | none: rarely enabled |
 | dupl | 65.0s | 11 | none: rarely enabled |
-| gocritic | 45.2s | 32 | none yet: next candidate |
-| gosec (shared) | 40.2s | 27 | none yet: next candidate |
+| gocritic | 45.2s | 32 | its embedded rules fixed in a copy: they no longer type-check the standard library from source, and reuse their matcher state (improvement log); the native checkers not ported |
+| gosec (shared) | 40.2s | 27 | three parts fixed in copies: G101's entropy check, G116, and the taint analyzers' call graph (improvement log); its own SSA not shared |
 | wastedassign | 38.0s | 17 | none |
 | staticcheck | 31.4s | 73 | the `directives` analyzer and six checks fixed in copies (improvement log); the IR builder and its 55 checks not ported (see below) |
 | varnamelen | 26.2s | 2 | none |
