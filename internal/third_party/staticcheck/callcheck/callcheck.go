@@ -54,8 +54,7 @@ type Check func(call *Call)
 // callee, once per check. golt: replaces Analyzer.
 func Install(a *analysis.Analyzer, rules map[string]Check) {
 	for name := range rules {
-		wanted[name] = true
-		wantedShort[shortName(name)] = true
+		Want(name)
 	}
 	a.Requires = append(a.Requires, Index)
 	a.Run = func(pass *analysis.Pass) (any, error) {
@@ -231,4 +230,32 @@ func index(pass *analysis.Pass) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+// Want adds names to those Index looks for, for a check that reads
+// Callers. golt: new.
+func Want(names ...string) {
+	for _, name := range names {
+		wanted[name] = true
+		wantedShort[shortName(name)] = true
+	}
+}
+
+// Callers returns the source functions with a static call to one of
+// names, which Want must have added, in the order of buildir's SrcFuncs.
+// golt: new.
+func Callers(pass *analysis.Pass, names ...string) []*ir.Function {
+	sites := pass.ResultOf[Index].(*Sites)
+	var todo []Site
+	for _, name := range names {
+		todo = append(todo, sites.byName[name]...)
+	}
+	slices.SortFunc(todo, func(a, b Site) int { return a.seq - b.seq })
+	var out []*ir.Function
+	for _, s := range todo {
+		if len(out) == 0 || out[len(out)-1] != s.Caller {
+			out = append(out, s.Caller)
+		}
+	}
+	return out
 }

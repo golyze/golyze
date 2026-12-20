@@ -137,3 +137,8 @@ func rekey(prog *ir.Program, from, to *types.Package) {
 func SrcFuncs(pass *analysis.Pass) []*ir.Function {
 	return reflect.ValueOf(pass.ResultOf[Analyzer]).Elem().FieldByName("SrcFuncs").Interface().([]*ir.Function)
 }
+
+// Pkg returns the package's IR, as upstream's result holds it.
+func Pkg(pass *analysis.Pass) *ir.Package {
+	return reflect.ValueOf(pass.ResultOf[Analyzer]).Elem().FieldByName("Pkg").Interface().(*ir.Package)
+}
