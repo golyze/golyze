@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"sync"
 )
 
 var tokensByString = map[string]Token{
@@ -97,6 +98,9 @@ type Matcher struct {
 }
 
 func (m *Matcher) set(b Binding, value any) {
+	if m.State == nil {
+		m.State = State{}
+	}
 	m.State[b.Name] = value
 	m.setBindings[len(m.setBindings)-1] |= 1 << b.idx
 }
@@ -124,7 +128,8 @@ func (m *Matcher) merge() {
 
 func (m *Matcher) Match(a Pattern, b ast.Node) bool {
 	m.bindingsMapping = a.Bindings
-	m.State = State{}
+	m.State = nil
+	m.setBindings = m.setBindings[:0]
 	m.push()
 	_, ok := match(m, a.Root, b)
 	m.merge()
@@ -350,17 +355,14 @@ func matchNodeAST(m *Matcher, a Node, b any) (any, bool) {
 		ra := reflect.ValueOf(a)
 		rb := reflect.ValueOf(b).Elem()
 
-		if ra.Type().Name() != rb.Type().Name() {
+		idx, ok := fieldMap(ra.Type(), rb.Type())
+		if !ok {
 			return nil, false
 		}
 
 		for i := 0; i < ra.NumField(); i++ {
 			af := ra.Field(i)
-			fieldName := ra.Type().Field(i).Name
-			bf := rb.FieldByName(fieldName)
-			if (bf == reflect.Value{}) {
-				panic(fmt.Sprintf("internal error: could not find field %s in type %t when comparing with %T", fieldName, b, a))
-			}
+			bf := rb.Field(idx[i])
 			ai := af.Interface()
 			bi := bf.Interface()
 			if ai == nil {
@@ -379,6 +381,35 @@ func matchNodeAST(m *Matcher, a Node, b any) (any, bool) {
 	default:
 		panic(fmt.Sprintf("unhandled type %T", b))
 	}
+}
+
+type typePair struct{ a, b reflect.Type }
+
+var fieldMaps sync.Map // typePair -> []int, or nil when the names differ
+
+// fieldMap gives, for each field of the pattern node type a, the index of
+// the field of the same name in the AST node type b; ok is false when the
+// type names differ.
+func fieldMap(a, b reflect.Type) ([]int, bool) {
+	k := typePair{a, b}
+	if v, ok := fieldMaps.Load(k); ok {
+		idx := v.([]int)
+		return idx, idx != nil
+	}
+	var idx []int
+	if a.Name() == b.Name() {
+		idx = make([]int, a.NumField())
+		for i := range idx {
+			name := a.Field(i).Name
+			f, ok := b.FieldByName(name)
+			if !ok {
+				panic(fmt.Sprintf("internal error: could not find field %s in type %s when comparing with %s", name, b, a))
+			}
+			idx[i] = f.Index[0]
+		}
+	}
+	fieldMaps.Store(k, idx)
+	return idx, idx != nil
 }
 
 // Match two AST nodes
@@ -545,27 +576,11 @@ func (obj Object) Match(m *Matcher, node any) (any, bool) {
 func (fn Symbol) Match(m *Matcher, node any) (any, bool) {
 	var name string
 	var obj types.Object
+	var ok bool
 
-	base := []Node{
-		Ident{Any{}},
-		SelectorExpr{Any{}, Any{}},
-	}
-	p := Or{
-		Nodes: append(base,
-			IndexExpr{Or{Nodes: base}, Any{}},
-			IndexListExpr{Or{Nodes: base}, Any{}})}
-
-	r, ok := match(m, p, node)
-	if !ok {
+	fun := symbolExpr(node)
+	if fun == nil {
 		return nil, false
-	}
-
-	fun := r.(ast.Expr)
-	switch idx := fun.(type) {
-	case *ast.IndexExpr:
-		fun = idx.X
-	case *ast.IndexListExpr:
-		fun = idx.X
 	}
 
 	switch fun := ast.Unparen(fun).(type) {
@@ -578,7 +593,9 @@ func (fn Symbol) Match(m *Matcher, node any) (any, bool) {
 	}
 	switch obj := obj.(type) {
 	case *types.Func:
-		// OPT(dh): optimize this similar to code.FuncName
+		if !nameCouldMatch(fn.Name, obj.Name()) {
+			return nil, false
+		}
 		name = obj.FullName()
 	case *types.Builtin:
 		name = obj.Name()
@@ -606,6 +623,9 @@ func (fn Symbol) Match(m *Matcher, node any) (any, bool) {
 			}
 		}
 	case *types.Const, *types.Var:
+		if !nameCouldMatch(fn.Name, obj.Name()) {
+			return nil, false
+		}
 		if obj.Pkg() == nil {
 			return nil, false
 		}
@@ -619,6 +639,88 @@ func (fn Symbol) Match(m *Matcher, node any) (any, bool) {
 
 	_, ok = match(m, fn.Name, name)
 	return obj, ok
+}
+
+// symbolExpr is the identifier or selector a Symbol names, under any
+// parentheses and one index expression, as the pattern
+// (Or (Ident _) (SelectorExpr _ _) (IndexExpr base _) (IndexListExpr base _))
+// matched it; nil when the node is none of these.
+func symbolExpr(node any) ast.Expr {
+	unparen := func(n any) any {
+		for {
+			switch x := n.(type) {
+			case *ast.ParenExpr:
+				n = x.X
+			case *ast.ExprStmt:
+				n = x.X
+			case *ast.LabeledStmt:
+				n = x.Stmt
+			case *ast.BlockStmt:
+				if x == nil {
+					return nil
+				}
+				n = x.List
+			case []ast.Stmt:
+				if len(x) != 1 {
+					return nil
+				}
+				n = x[0]
+			case []ast.Expr:
+				if len(x) != 1 {
+					return nil
+				}
+				n = x[0]
+			default:
+				return n
+			}
+		}
+	}
+	base := func(n any) ast.Expr {
+		switch x := unparen(n).(type) {
+		case *ast.Ident:
+			if x != nil {
+				return x
+			}
+		case *ast.SelectorExpr:
+			if x != nil {
+				return x
+			}
+		}
+		return nil
+	}
+	n := unparen(node)
+	if e := base(n); e != nil {
+		return e
+	}
+	switch x := n.(type) {
+	case *ast.IndexExpr:
+		if x != nil {
+			return base(x.X)
+		}
+	case *ast.IndexListExpr:
+		if x != nil {
+			return base(x.X)
+		}
+	}
+	return nil
+}
+
+// nameCouldMatch reports whether a name pattern of strings could match a
+// qualified name ending in the object's name; any other pattern could.
+func nameCouldMatch(p Node, name string) bool {
+	switch p := p.(type) {
+	case String:
+		s := string(p)
+		return len(s) > len(name) && s[len(s)-len(name)-1] == '.' && s[len(s)-len(name):] == name
+	case Or:
+		for _, n := range p.Nodes {
+			if nameCouldMatch(n, name) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 func (or Or) Match(m *Matcher, node any) (any, bool) {

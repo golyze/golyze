@@ -5,6 +5,16 @@ LICENSE and LICENSE-THIRD-PARTY), wired in with a `replace` in golyze's
 go.mod. The test data stays upstream: `go test ./internal/third_party/staticcheck`
 runs every check's test data from the upstream module in the module cache.
 
+Changes, all in `pattern/match.go`, keep what the pattern matcher matches:
+
+- The bindings map is made on the first binding, not for every node tried.
+- A pattern node's fields are found in the AST node's type through a table
+  built once per pair of types, in place of a lookup of each field by name
+  and a comparison of the types' names for every node tried.
+- `Symbol` tests the identifier or selector a call names without building an
+  `Or` pattern for every node, and rejects an object whose name is not the
+  last element of the names it accepts before building its qualified name.
+
 Update the copy by taking the upstream packages again (the list is
 `go list -deps -test ./...` filtered to the module) and reapplying these
 changes.
