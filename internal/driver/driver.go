@@ -310,6 +310,11 @@ func Run(g *load.Graph, o Options) *Result {
 			if n.export != nil {
 				return
 			}
+			if p.Cgo && !p.Standard {
+				// Without cgo's files the package is checked as written,
+				// with import "C" faked; the caller reports the error.
+				_ = g.WaitCgo()
+			}
 			check.Parse(copts, n.unit)
 			if n.unit.Mode == check.ModeDecl && deps.needsBodies(n.unit) {
 				n.unit.Mode = check.ModeFull

@@ -87,7 +87,7 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 
-	lopts := load.Options{Dir: o.Dir, Patterns: o.Patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags}
+	lopts := load.Options{Dir: o.Dir, Patterns: o.Patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags, AsyncCgo: true}
 	if store != nil {
 		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
 	}
@@ -302,6 +302,9 @@ func Run(o Options) (*Result, error) {
 				return nil, false
 			},
 		})
+		if err := g.WaitCgo(); err != nil {
+			return nil, err
+		}
 		logf("wave %d: computed %d packages (%d linted), checks done at %dms", waves, len(misses), len(wroots), dr.CheckDone.Milliseconds())
 		if o.Timing {
 			logTiming(o, dr)

@@ -176,12 +176,16 @@ func apply(g *Graph, files map[string][]string) {
 		}
 		p.GoFiles = append(gofiles, compiled...)
 		p.Compiled = true
-		// The files cgo writes import these packages, which the
-		// package's own Imports do not list.
-		for _, implicit := range []string{"runtime/cgo", "syscall"} {
-			if dep := g.ByID[implicit]; dep != nil && !slices.Contains(p.Imports, dep) {
-				p.Imports = append(p.Imports, dep)
-			}
+		addCgoImports(g, p)
+	}
+}
+
+// addCgoImports adds the packages the files cgo writes import, which the
+// package's own Imports do not list.
+func addCgoImports(g *Graph, p *Package) {
+	for _, implicit := range []string{"runtime/cgo", "syscall"} {
+		if dep := g.ByID[implicit]; dep != nil && !slices.Contains(p.Imports, dep) {
+			p.Imports = append(p.Imports, dep)
 		}
 	}
 }

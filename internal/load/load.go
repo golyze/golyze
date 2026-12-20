@@ -85,6 +85,40 @@ type Graph struct {
 	GoEnv map[string]string
 
 	listed []*listed
+	cgo    chan struct{} // closed when the cgo packages have their files
+	cgoErr error
+}
+
+// WaitCgo waits until the packages that use cgo have the files cgo
+// generates, which with Options.AsyncCgo may come after Load returns, and
+// returns the error that left them without.
+func (g *Graph) WaitCgo() error {
+	if g.cgo == nil {
+		return nil
+	}
+	<-g.cgo
+	return g.cgoErr
+}
+
+// startCgo produces the cgo packages' files, before returning or, with
+// AsyncCgo, in the background.
+func (g *Graph) startCgo(o Options) error {
+	if !o.AsyncCgo {
+		return compileCgo(g, o)
+	}
+	// The imports change the graph's order, which the caller reads at
+	// once; only the file lists wait.
+	for _, p := range g.Packages {
+		if p.Cgo && !p.Standard {
+			addCgoImports(g, p)
+		}
+	}
+	g.cgo = make(chan struct{})
+	go func() {
+		g.cgoErr = compileCgo(g, o)
+		close(g.cgo)
+	}()
+	return nil
 }
 
 // listing is what Reload needs to rebuild a graph without go list.
@@ -113,7 +147,7 @@ func Reload(b []byte, o Options) (*Graph, error) {
 	}
 	g := build(l.Packages, l.Tests)
 	g.GoEnv = l.GoEnv
-	return g, compileCgo(g, o)
+	return g, g.startCgo(o)
 }
 
 type listed struct {
@@ -162,6 +196,9 @@ type Options struct {
 	// CgoDir keeps cgo's output between runs; empty uses a directory in
 	// the system's temporary directory.
 	CgoDir string
+	// AsyncCgo returns before the cgo packages have their files; see
+	// Graph.WaitCgo.
+	AsyncCgo bool
 }
 
 // Load runs `go list -deps` and returns the package graph.
@@ -194,7 +231,7 @@ func Load(o Options) (*Graph, error) {
 		return nil, err
 	}
 	g.GoEnv = <-goEnv
-	return g, compileCgo(g, o)
+	return g, g.startCgo(o)
 }
 
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
