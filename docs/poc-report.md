@@ -167,6 +167,14 @@ allocate from it: the runtime keeps the mark on the mapping when it returns
 pages to the kernel, and allocates from the lowest addresses first.
 `TestHugePageHeap` (Linux) fails if the freed block loses the mark.
 
+The block is allocated as 4MiB blocks. The runtime zeroes a whole span
+when any of its pages was used before, so one block of 3GiB that began in
+freed memory was zeroed, and brought into memory, whole: in the first Bench
+tools run with it, 6 of 133 golyze runs had a peak RSS of 3.1GB and 1.4 to
+2.0s more system time (go-sqlite3 at 2.0s instead of 0.36s). In a Linux
+container, with 64MiB used and freed first, a 1GiB block raised RSS from
+2MB to 1027MB, and 4MiB blocks to 67MB; the test now checks that.
+
 It runs past the no-change check only: done at start-up, it made warm runs
 of small repositories 12 to 14% slower (cobra, lo, go-sqlite3). A 2GiB
 block left prometheus and tailscale, whose heaps pass 2GiB, 5.1% and 3.8%
