@@ -154,6 +154,25 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: dependency bodies are found without go/scanner
+
+Blanking the function bodies of a dependency before parsing it was 2.7%
+of golyze's CPU time on the Linux runners' dev-cold profile: it ran
+go/scanner over the declarations, and made a token.File again after each
+body. It now reads the bytes itself, as far as it looks: brackets,
+semicolons (inserted ones included), and the keywords func, struct and
+interface. A file with a byte that is not ASCII outside strings and
+comments, or anything else it does not read the scanner's way, goes to
+the scanner as before.
+
+`TestBlankBodiesBytes` compares the two on edge cases and, with
+`GOLYZE_SKIM_CORPUS`, on every Go file of a directory tree: on GOROOT's
+source, the bench's module cache and its repositories, 979,587 files gave
+the same bytes, and 1,194 (0.12%) went to the scanner.
+
+Local A/B (dev-cold, 4 cores, 5 samples): wall geomean 0.991, CPU 0.990,
+the same issues on all 19 repositories; prometheus 0.937.
+
 ### 2026-12-21: unused converts only the objects it reports
 
 The unused check (U1000) was 4.8% of golyze's CPU time on the Linux
