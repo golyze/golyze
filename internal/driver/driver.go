@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"go/ast"
 	"go/token"
 	"go/types"
 	"os"
@@ -82,6 +83,19 @@ type Options struct {
 	// nil. A package with export data, and no facts to compute, is read
 	// from it instead of being parsed and checked.
 	StdTypes func(p *load.Package) []byte
+	// Skip reports whether the diagnostics in a root's file are dropped
+	// whatever they are. Local analyzers do not see such a file, unless it
+	// holds a line directive.
+	Skip func(*ast.File) bool
+	// Local marks analyzers whose diagnostics in a file depend only on that
+	// file's syntax and the whole package's types and facts, so that run on
+	// fewer files they report the same in those files. One with facts or a
+	// result is not taken as local.
+	Local map[*analysis.Analyzer]bool
+	// Views marks analyzers whose result is made from the pass's files
+	// alone, such as inspect: a local analyzer takes the result of a copy
+	// run on the files it sees.
+	Views map[*analysis.Analyzer]bool
 }
 
 // Finished is one package whose check and analyzers are done.
@@ -199,6 +213,14 @@ type node struct {
 	given    []byte // facts from Options.Facts
 	hasGiven bool
 
+	// On roots, when Options.Skip is set: views holds the copy of each
+	// view, copyOf the reverse, and local the analyzers that take views'
+	// copies (the local ones and the copies). files are the files they
+	// see, when Skip matched some; nil means all of them.
+	views, copyOf map[*analysis.Analyzer]*analysis.Analyzer
+	local         map[*analysis.Analyzer]bool
+	files         []*ast.File
+
 	mu        sync.Mutex
 	results   map[*analysis.Analyzer]any
 	failed    map[*analysis.Analyzer]bool
@@ -250,6 +272,23 @@ func Run(g *load.Graph, o Options) *Result {
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(withFacts)
+	copies := views(all, o)
+	copyOf := map[*analysis.Analyzer]*analysis.Analyzer{}
+	local := map[*analysis.Analyzer]bool{}
+	rootRun := all
+	if len(copies) > 0 {
+		// Each copy right after its original, so that tasks are made
+		// after those they wait for.
+		rootRun = nil
+		for _, a := range all {
+			rootRun = append(rootRun, a)
+			local[a] = isLocal(o, a)
+			if c := copies[a]; c != nil {
+				rootRun = append(rootRun, c)
+				copyOf[c], local[c] = a, true
+			}
+		}
+	}
 	// Every package a root imports is needed for its types; with facts,
 	// the fact analyzers also run on all of them.
 	nodes := map[*load.Package]*node{}
@@ -264,7 +303,7 @@ func Run(g *load.Graph, o Options) *Result {
 		var given []byte
 		hasGiven := false
 		if roots[p] {
-			mode, run = check.ModeFull, all
+			mode, run = check.ModeFull, rootRun
 		} else if len(withFacts) > 0 {
 			if o.Facts != nil {
 				given, hasGiven = o.Facts(p)
@@ -290,6 +329,9 @@ func Run(g *load.Graph, o Options) *Result {
 		if mode == check.ModeDecl {
 			n.bodyOnly = deps.bodyOnly
 		}
+		if roots[p] && len(copies) > 0 {
+			n.views, n.copyOf, n.local = copies, copyOf, local
+		}
 		if p.Standard && !roots[p] && o.StdTypes != nil && (hasGiven || len(withFacts) == 0) {
 			n.export = o.StdTypes(p)
 		}
@@ -307,7 +349,10 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		for _, a := range run {
 			for _, r := range a.Requires {
-				n.consumers[r]++
+				n.consumers[n.requirement(a, r)]++
+			}
+			if orig := n.copyOf[a]; orig != nil {
+				n.consumers[orig]++
 			}
 		}
 		nodes[p] = n
@@ -408,6 +453,11 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			if n.prunable && n.unit.Mode != check.ModeFull && len(n.unit.ParseErrors) == 0 {
 				n.kept, n.pruned = keptImports(g, n.unit), true
+			}
+			if n.views != nil {
+				if kept := keptFiles(n.unit.Files, o.Skip); len(kept) < len(n.unit.Files) {
+					n.files = kept
+				}
 			}
 		})}
 		n.check = &task{priority: 3*h + 2, run: timed(p, "check", func() {
@@ -520,7 +570,10 @@ func Run(g *load.Graph, o Options) *Result {
 			})
 			t.after(n.check)
 			for _, r := range a.Requires {
-				t.after(n.actions[r])
+				t.after(n.actions[n.requirement(a, r)])
+			}
+			if orig := n.copyOf[a]; orig != nil {
+				t.after(n.actions[orig])
 			}
 			if len(a.FactTypes) > 0 {
 				t.after(behind.prereqs(p, a)...)
@@ -585,7 +638,15 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 	}
 	resultOf := make(map[*analysis.Analyzer]any, len(a.Requires))
 	for _, r := range a.Requires {
-		resultOf[r] = n.results[r]
+		resultOf[r] = n.results[n.requirement(a, r)]
+	}
+	// A copy on a root that sees all its files gives the original's result.
+	orig := n.copyOf[a]
+	alias := orig != nil && n.files == nil
+	var aliased any
+	if alias {
+		skip = skip || n.failed[orig]
+		aliased = n.results[orig]
 	}
 	n.mu.Unlock()
 	if !skip {
@@ -595,12 +656,17 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 			}
 		}
 		pass := newPass(o, n, a, byTypes, resultOf, report)
+		if n.local[a] && n.files != nil {
+			pass.Files = n.files
+		}
 		var t0 time.Time
 		if o.Timing {
 			t0 = time.Now()
 		}
 		var result any
-		if o.Labels {
+		if alias {
+			result = aliased
+		} else if o.Labels {
 			pprof.Do(context.Background(), pprof.Labels("analyzer", a.Name), func(context.Context) {
 				result, err = runAnalyzer(a, pass)
 			})
@@ -626,7 +692,14 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		}
 	}
 	n.mu.Lock()
-	for _, r := range a.Requires {
+	used := a.Requires
+	if orig != nil {
+		used = append(slices.Clone(used), orig)
+	}
+	for _, r := range used {
+		if r != orig {
+			r = n.requirement(a, r)
+		}
 		// The last consumer of a result releases it: IR in particular is
 		// large and nothing outside the package reads it.
 		if n.consumers[r]--; n.consumers[r] == 0 {

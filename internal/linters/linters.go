@@ -26,6 +26,10 @@ type Check struct {
 	// relative ones are resolved against the directory of the golyze.yaml
 	// that sets them, before Configure sees them.
 	PathOptions []string
+	// Local: the check's diagnostics in a file depend only on that file's
+	// syntax and the package's types and facts, so golyze runs it without
+	// the files whose diagnostics are dropped (driver.Options.Local).
+	Local bool
 }
 
 // ID is the rule ID.
@@ -140,6 +144,21 @@ func All() []*Linter {
 		out = append(out, l)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// Local lists the analyzers of local checks.
+func Local() map[*analysis.Analyzer]bool {
+	mu.Lock()
+	defer mu.Unlock()
+	out := map[*analysis.Analyzer]bool{}
+	for _, l := range registry {
+		for _, c := range l.Checks {
+			if c.Local {
+				out[c.Analyzer] = true
+			}
+		}
+	}
 	return out
 }
 

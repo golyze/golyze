@@ -154,6 +154,31 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: checks that look at one file at a time skip generated files
+
+Diagnostics in generated files are always dropped, and on some
+repositories most of the root code is generated (by bytes: ent 90%, text
+80%, sys 77%, protobuf-go 62%). Analyzers whose diagnostics in a file
+depend only on that file's syntax, the package's types and facts, and the
+IR now run on a root without its generated files, with `inspect` and
+staticcheck's type index built again from the files they see. Subagents
+read every default check for state that crosses files; ST1000, SA5008,
+testinggoroutine, hostport, and asmdecl do, and see every file, as do
+analyzers with facts or a result. A generated file with a line directive is
+kept (cgo's output points back to the user's files).
+
+Local A/B (dev-cold, 4 cores, 5 samples): wall geomean 0.994, CPU 0.993,
+the same issues on all 19 repositories; text 0.925, sys 0.981, the rest
+within noise. The functions of generated files already got no IR body
+unless a fact reads it, so the IR checks gained nothing more.
+
+A first estimate filtered the files of every analyzer except buildir and
+U1000 and gave opentelemetry-go 0.69; it was wrong, since analyzers whose
+shared inputs (tokenfile) then lacked files failed early and skipped their
+work. Also tried and dropped: errorsas and hostport on staticcheck's type
+index instead of x/tools' copy, so that one index is built (0.997, issues
+identical): inline still requires x/tools' index, so both were built.
+
 ### 2026-12-21: generated files' package-level initializers stay out of the init IR
 
 The functions of generated files already got no IR body unless a fact

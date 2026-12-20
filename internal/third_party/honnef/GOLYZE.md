@@ -15,6 +15,10 @@ Changes, all in `pattern/match.go`, keep what the pattern matcher matches:
   `Or` pattern for every node, and rejects an object whose name is not the
   last element of the names it accepts before building its qualified name.
 
+One package is added: `golyze/typeindex` exposes the type index analyzer the
+checks share, so that golyze can build it again from fewer files for them
+(driver.Options.Views).
+
 `go/ir` gains `Package.SkipInit`, which leaves chosen package-level
 initializers out of the package's init function; golyze sets it for those of
 generated files.
