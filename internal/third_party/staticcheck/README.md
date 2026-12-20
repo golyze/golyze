@@ -15,6 +15,14 @@ same:
 | S1008 | the statements are tested before the pattern match; the comment map is built for a candidate's file only |
 | QF1008 | the path that `astutil.PathEnclosingInterval` walked from the file's root for every selector comes from the inspector's cursor and the selector's own children |
 
+The checks on staticcheck's IR share two more changes, which keep the IR
+and the reports the same:
+
+| Package | Change |
+|---|---|
+| `buildir` | the IR of an imported package holds only the objects the package refers to, where upstream creates a member for every object in the import's scope and every method of its named types |
+| `callcheck` and the 24 checks on it | one pass over the IR finds the call sites whose callee a rule names, where each upstream check walked every instruction and built the name of every callee; the sites run in the upstream order |
+
 `go test ./internal/third_party/staticcheck` runs the upstream test data of
-each check against the copy. Update a copy by taking the upstream file
+each copy and of every check on the IR. Update a copy by taking the upstream file
 again and reapplying the lines marked `golt:`.
