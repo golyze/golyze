@@ -24,6 +24,11 @@ has since moved to the inspector, so the index in
 `internal/xtools-internal/typesinternal/typeindex` gains a `shared` field
 its methods forward to when set, and `Shared`, which makes such an index.
 
+The results of the `fact_purity`, `fact_deprecated` and `nilness` analyzers
+collect the facts the pass sees on first use, through methods (`Pure`,
+`Object`, `Package`, `Nilness`), instead of building maps of every fact of
+every dependency for each package: only checks of root packages read them.
+
 `go/ir` gains `Package.SkipInit`, which leaves chosen package-level
 initializers out of the package's init function; golyze sets it for those of
 generated files.

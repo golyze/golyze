@@ -154,6 +154,23 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: fact analyzers' results collect facts on first use
+
+`fact_purity`, `fact_deprecated` and `nilness` each ended their run by
+building maps of every fact of every package below the one analyzed, for
+the checks that read their results (S1011, SA4017, SA4018, SA1019,
+SA4023). Those checks run on root packages only, yet the maps were built
+for each dependency too: in the Linux runners' profile, the fact
+collection was a third of nilness's 2.3% of CPU time and most of the
+other two analyzers' time. The results now collect the facts the pass
+sees on first use, behind methods, so a dependency's results build
+nothing. The checks' upstream test data passes, and fails when any of the
+three results stops collecting.
+
+Local A/B against main (dev-cold, 4 cores, 5 samples, 19 repositories):
+geomean wall 0.997, CPU 0.992 (go-sqlite3 CPU 0.944, opentelemetry-go
+0.973); the same issues. The hold-out (69 repositories) is unchanged.
+
 ### 2026-12-21: buildtag and directive read only the start of C files
 
 On the Linux runners' profile of go-sqlite3, buildtag and directive took
