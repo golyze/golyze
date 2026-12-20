@@ -1,0 +1,200 @@
+name: Bench tools
+
+# Times golyze against guff and golangci-lint. Each repository is measured in
+# its own job with the three tools interleaved on that one runner; only the
+# ratios are compared between jobs and runs, since runners differ in CPU
+# model. A separate series from the darwin-arm64 baselines in bench/baseline.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/bench-tools.yaml
+  workflow_dispatch:
+    inputs:
+      head:
+        description: Commit to build golyze from; empty means the commit the workflow runs on.
+        type: string
+        default: ""
+      group:
+        description: Corpus group.
+        type: string
+        default: speed
+      repos:
+        description: Comma-separated repositories of the group; empty means all.
+        type: string
+        default: ""
+      scenarios:
+        description: Comma-separated scenarios.
+        type: string
+        default: ci-cold,dev-cold
+      samples:
+        description: Samples per tool and scenario (at least 6 for an interval).
+        type: string
+        default: "7"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      repos: ${{ steps.plan.outputs.repos }}
+      head: ${{ steps.plan.outputs.head }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GROUP: ${{ inputs.group || 'speed' }}
+          REPOS: ${{ inputs.repos }}
+          HEAD_INPUT: ${{ inputs.head }}
+        run: |
+          repos=$(jq -c --arg g "$GROUP" --arg only "$REPOS" '
+            ($only | split(",") | map(select(. != ""))) as $o
+            | [.repos[] | select(.groups | index($g)) | .name | select(($o | length) == 0 or (. as $n | $o | index($n)))]
+          ' bench/corpus.json)
+          if [ "$repos" = "[]" ]; then echo "no repository in group $GROUP matches '$REPOS'" >&2; exit 1; fi
+          {
+            echo "repos=$repos"
+            echo "head=$(git rev-parse "${HEAD_INPUT:-$GITHUB_SHA}")"
+          } >> "$GITHUB_OUTPUT"
+
+  measure:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: ${{ fromJSON(needs.plan.outputs.repos) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      REPO: ${{ matrix.repo }}
+      HEAD_REV: ${{ needs.plan.outputs.head }}
+      SCENARIOS: ${{ inputs.scenarios || 'ci-cold,dev-cold' }}
+      SAMPLES: ${{ inputs.samples || 7 }}
+      GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
+      GOLYZE_BENCH_MIN_FREE_GB: "5"
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}-${{ runner.arch }}
+      - name: Describe the runner
+        run: |
+          {
+            echo "GOLYZE_BENCH_GOLYZE=$RUNNER_TEMP/golyze-head"
+            echo "RUN_DIR=$RUNNER_TEMP/run"
+          } >> "$GITHUB_ENV"
+          nproc
+          grep -m1 'model name' /proc/cpuinfo
+          df -h "$GITHUB_WORKSPACE"
+      - name: Build golyze
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/src-head" "$HEAD_REV"
+          cd "$RUNNER_TEMP/src-head" && nix develop "$GITHUB_WORKSPACE" --command go build -o "$GOLYZE_BENCH_GOLYZE" ./cmd/golyze
+      # The compared tools are built at the revisions bench/corpus.json pins,
+      # with the dev shell's toolchains.
+      - id: tools
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: .bench/bin
+          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock', 'rust-toolchain.toml') }}
+      - if: steps.tools.outputs.cache-hit != 'true'
+        name: Build guff and golangci-lint
+        run: nix develop --command go run ./bench tools
+      - if: github.event_name != 'pull_request' && steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: .bench/bin
+          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock', 'rust-toolchain.toml') }}
+      # Only clones and downloaded modules are cached, under the Bench
+      # workflow's key: every scenario starts from the Go build cache and
+      # tool caches it defines.
+      - id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            .bench/gomodcache
+            .bench/repos/${{ matrix.repo }}
+          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
+      - name: Fetch the corpus
+        run: nix develop --command go run ./bench fetch -repo "$REPO"
+      - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            .bench/gomodcache
+            .bench/repos/${{ matrix.repo }}
+          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
+      - name: Measure
+        run: |
+          set -o pipefail
+          nix develop --command go run ./bench measure -repo "$REPO" -tools golyze,guff,golangci-lint \
+            -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
+          cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: tools-${{ matrix.repo }}
+          path: ${{ env.RUN_DIR }}
+          if-no-files-found: warn
+
+  summarize:
+    needs: [plan, measure]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HEAD_REV: ${{ needs.plan.outputs.head }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}-${{ runner.arch }}
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: tools-*
+          path: ${{ runner.temp }}/runs
+      - name: Summarize
+        run: |
+          all="$RUNNER_TEMP/all"
+          mkdir -p "$all"
+          echo "ALL=$all" >> "$GITHUB_ENV"
+          # With one artifact, download-artifact unpacks it without its
+          # directory, so the files are found wherever they landed.
+          find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
+          {
+            echo "## golyze against guff and golangci-lint"
+            echo
+            echo "golyze at \`$HEAD_REV\`. Each repository ran on its own runner:"
+            echo
+            find "$RUNNER_TEMP/runs" -name meta.json | while read -r m; do
+              echo "- $(head -1 "$(dirname "$m")/samples.jsonl" | jq -r .repo): $(jq -r .host.cpu "$m")"
+            done
+            echo
+            echo "### Goals"
+            echo
+            nix develop --command go run ./bench goals -run "$all"
+            echo
+            echo "### Ratios"
+            echo
+            nix develop --command go run ./bench ratios -run "$all"
+          } >> "$GITHUB_STEP_SUMMARY"
+          find "$RUNNER_TEMP/runs" -name meta.json -exec sh -c 'cp "$1" "$2/meta-$(head -1 "$(dirname "$1")/samples.jsonl" | jq -r .repo).json"' _ {} "$all" \;
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && env.ALL != ''
+        with:
+          name: tools-summary
+          path: ${{ env.ALL }}

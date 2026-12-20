@@ -32,6 +32,7 @@ commands:
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
   benchfmt  write a measure run's samples for benchstat, one file per tool
+  ratios    print golyze's time over guff's and golangci-lint's in a run that measured all three
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   goals     print golyze's status against the Goals (needs -run)
@@ -73,7 +74,7 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" {
+	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "ratios" && cmd != "goals" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
@@ -225,6 +226,11 @@ func run(args []string) error {
 			return fmt.Errorf("benchfmt needs -run")
 		}
 		return benchfmt(*runDir)
+	case "ratios":
+		if *runDir == "" {
+			return fmt.Errorf("ratios needs -run")
+		}
+		return ratiosCmd(*runDir, os.Stdout)
 	case "judge":
 		if *runDir == "" {
 			return fmt.Errorf("judge needs -run")
