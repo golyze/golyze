@@ -26,6 +26,7 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 - golangci-lint and guff are measured once per pinned revision and machine, and their results are kept as the baseline. Re-measuring them on every change would spend most of the loop on numbers that cannot move.
 - `admit` remembers what each result depended on (the repository pin and settings, the Go version and environment, the golangci-lint revision, the fixed rules) and rechecks only repositories where one of those changed. It checks repositories in parallel, since it judges correctness and not speed. `-force` rechecks everything.
 - Timing runs stay serial: two timed runs at once would measure each other.
+- To compare two golt builds, add `golt-base` to `-tools` and point `GOLT_BENCH_GOLT_BASE` at the other binary. Its samples are interleaved with golt's, so drift in the machine's speed during a run, which separate runs minutes apart do not cancel, falls on both alike.
 
 ## Groups
 

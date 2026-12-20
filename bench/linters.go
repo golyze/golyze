@@ -39,7 +39,7 @@ func (l linter) command(c *Corpus, w Workdir, r Repo, o runOpts) command {
 		if o.verbose {
 			args = append(args, "-v")
 		}
-	case "golt":
+	case "golt", "golt-base":
 		extra["GOLT_CACHE"] = o.cache
 		args = []string{l.bin, "run", "--format", "json", "--config", o.golt}
 	case "guff":
@@ -106,7 +106,7 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 		return res, err
 	}
 	// golt has no flag to change its exit code: 1 means it found issues.
-	if u.Exit != 0 && !(l.name == "golt" && u.Exit == 1) {
+	if u.Exit != 0 && !((l.name == "golt" || l.name == "golt-base") && u.Exit == 1) {
 		return res, fmt.Errorf("%s exit %d: %s", l.name, u.Exit, errorLines(res.Stderr))
 	}
 	raw := stdout.Bytes()
