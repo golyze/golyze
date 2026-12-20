@@ -131,13 +131,7 @@ func Run(o Options) (*Result, error) {
 		go func() { dirStamps <- stampDirs(g, o.Config.RuleDirs) }()
 	}
 
-	ft := &files{prev: map[string]fileStamp{}, seen: map[string]fileStamp{}}
-	if prev != nil {
-		ft.written = prev.Written
-		for _, st := range prev.Files {
-			ft.prev[st.Path] = st
-		}
-	}
+	ft := newFiles(prev)
 	factAnalyzers := driver.FactAnalyzers(analyzers)
 	needFacts := len(factAnalyzers) > 0
 	var stdTypes *stdfacts.Types
@@ -182,7 +176,7 @@ func Run(o Options) (*Result, error) {
 	state := make(map[*load.Package]*pkgState, len(order))
 	var lookups sync.WaitGroup
 	var mu sync.Mutex
-	sem := make(chan struct{}, 16)
+	sem := make(chan struct{}, lookupLimit)
 	for _, p := range order {
 		st := &pkgState{}
 		state[p] = st
@@ -658,9 +652,7 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs []dirStamp) 
 			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
 		}
 	}
-	for _, st := range ft.seen {
-		m.Files = append(m.Files, st)
-	}
+	m.Files = append(m.Files, ft.stamps()...)
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
 	m.Dirs = dirs
 }
