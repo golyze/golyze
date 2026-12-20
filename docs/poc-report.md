@@ -22,7 +22,8 @@ samples, against [the baseline](../bench/baseline/2026-12-19-darwin-arm64.md)
 (not measured again). Pass count and geometric mean of golt / target; the
 full tables are in the golt results of
 [`golt-speed-7`](../bench/baseline/2026-12-20-golt-darwin-arm64.md) and
-[`golt-speed-8`](../bench/baseline/2026-12-20-golt-2-darwin-arm64.md), with the interleaved comparison.
+[`golt-speed-8`](../bench/baseline/2026-12-20-golt-2-darwin-arm64.md) and
+[`golt-speed-9`](../bench/baseline/2026-12-20-golt-3-darwin-arm64.md), with the interleaved comparisons.
 
 | Run | CI cold (≥10x golangci-lint) | dev-cold (≤ guff) | No change (≤0.1s) | Edit, append (≤0.3s) | Edit, shift (≤0.3s) |
 |---|---|---|---|---|---|
@@ -30,7 +31,8 @@ full tables are in the golt results of
 | `golt-speed-4`, listing reuse | 9/19, 1.12 | 0/19, 1.69 | 19/19, 0.15 | 19/19, 0.33 | 19/19, 0.32 |
 | `golt-speed-5`, declaration-only dependencies | 12/19, 0.87 | 2/19, 1.22 | 19/19, 0.15 | 19/19, 0.32 | 19/19, 0.32 |
 | `golt-speed-7`, standard library types bundled | 15/19, 0.82 | 8/19, 1.07 | 19/19, 0.16 | 19/19, 0.22 | 19/19, 0.22 |
-| `golt-speed-8`, staticcheck copies, lighter dependencies (latest) | 14/19, 0.89 | 8/19, 1.08 | 19/19, 0.17 | 19/19, 0.26 | 19/19, 0.24 |
+| `golt-speed-8`, staticcheck copies, lighter dependencies | 14/19, 0.89 | 8/19, 1.08 | 19/19, 0.17 | 19/19, 0.26 | 19/19, 0.24 |
+| `golt-speed-9`, staticcheck's IR checks lighter (latest) | 13/19, 0.96 | 13/19, 1.17 | 19/19, 0.16 | 19/19, 0.22 | 19/19, 0.22 |
 
 `golt-speed-6`, the same code as `golt-speed-7` without the musttag fix,
 gave CI cold 17/19 (0.80); protobuf-go and ebiten sit at 0.94 to 1.04 of
@@ -43,6 +45,18 @@ touched, took 7% more CPU time. Timed in the same rotation
 6/19 (1.17) and the latest 8/19 (1.06): wall time geomean 0.902, CPU time
 0.869, better on all 19 repositories (see "staticcheck" under Linters).
 
+`golt-speed-9` cannot be read against `golt-speed-8` either. On its day
+two scenarios moved for the previous build as much as for the new one, in
+interleaved runs: ci-cold of the small repositories (cobra 389ms for the
+`golt-speed-8` build, 382ms for the latest, against 180ms in
+`golt-speed-8`; `go list` with an empty Go build cache took 236ms on
+cobra), which accounts for the lower ci-cold count, and dev-cold of
+go-sqlite3 and fyne (go-sqlite3 722ms and 734ms, against 198ms), which
+accounts for the dev-cold geomean. The cause was not investigated. Timed in
+the same rotation, the `golt-speed-8` build gave dev-cold 10/19 (1.24) and
+the latest 12/19 (1.18): wall time geomean 0.946, CPU time 0.919, better or
+equal on all 19 repositories (see "staticcheck" under Linters).
+
 - **No change, one-file edits: met** on every repository. No change takes
   13 to 24ms; it was 8ms before linters were added, and the extra time is
   process start-up (package initialization of 114 linters).
@@ -52,9 +66,10 @@ touched, took 7% more CPU time. Timed in the same rotation
   (1.57) spends most of its time on a few packages of large generated
   tables, each type-checked by one goroutine. protobuf-go and ebiten are
   within noise of the target.
-- **dev-cold: met on 8 of 19, geomean 1.07** (`golt-speed-7`; 1.06 for
-  the latest build on a day the same build gave 1.17). The rest are 1.02
-  to 1.58x guff. With every analyzer off (an empty configuration), golt itself is
+- **dev-cold: met on 13 of 19** (`golt-speed-9`, geomean 1.17, raised by
+  go-sqlite3 and fyne on that day; 12 of 19 in the interleaved run, 8 of
+  19 in `golt-speed-7`). The rest are 1.00 to 1.71x guff, apart from the
+  two cgo repositories. With every analyzer off (an empty configuration), golt itself is
   faster than guff on the large repositories (prometheus 1.04s against
   1.60s, tailscale 1.26s against 2.34s) but not on the smallest (sys 110ms
   against 97ms): there, `go list` (30 to 45ms; 441ms on containerd) and
@@ -65,8 +80,9 @@ touched, took 7% more CPU time. Timed in the same rotation
   collection took about 40% of its CPU profile (before the standard
   library types were bundled). With staticcheck off, dev-cold is met on
   16 of 19 (geomean 0.77); its pattern matcher is now mostly gone, and
-  what remains of it is the IR builder and the checks that use the IR
-  (see "staticcheck" under Linters).
+  what remains of it is the IR builder and the checks that use the IR,
+  15% of dev-cold CPU time and 9% of wall time (see "staticcheck" under
+  Linters).
 
 ### Limits
 
@@ -100,8 +116,10 @@ touched, took 7% more CPU time. Timed in the same rotation
   `testing` variant resolution, then the hold-out again.
 - Native ports of gocritic and gosec (time x usage).
 - staticcheck's IR: the 55 default checks that use it, with the builder,
-  are at most 20% of dev-cold CPU time; replacing them means an own IR or
-  dataflow layer (see "staticcheck" under Linters).
+  are 15% of dev-cold CPU time and 9% of wall time; what remains is the
+  IR of the package's own function bodies, which every one of them reads,
+  so the rest needs an own IR or dataflow layer under all 55 (see
+  "staticcheck" under Linters). A decision for the project.
 - Allocation: golt runs without proportional GC, so every allocated byte
   is new memory, and on macOS committing it (`madvise`) costs about 1s of
   CPU time per GB.
@@ -112,6 +130,52 @@ touched, took 7% more CPU time. Timed in the same rotation
 Each entry is one adopted change with numbers from the CPU profiler
 (`golt run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-20: staticcheck's checks on the IR share their work and build less
+
+Three changes to the 55 default checks on staticcheck's IR and its builder
+(buildir), in `internal/third_party/staticcheck` (MIT):
+
+- buildir created, for every direct import, a member for each object in
+  its scope and each method of its named types: 43% of its allocation.
+  It now creates the objects the package refers to, and the rest on
+  demand, as upstream does for an indirect import.
+- The 24 checks on callcheck each walked every instruction and built the
+  name of every callee. One pass now finds the call sites a rule names,
+  and each check visits them in upstream's order. Seven more checks
+  (SA1015, SA1025, SA2003, SA4012, SA5005, SA9007, ST1005) walk only the
+  functions that call their target.
+- golt drops the diagnostics in generated files, so their functions get
+  no IR body, except those whose body the nilness or purity facts read.
+
+`-cpuprofile` now labels samples with the analyzer's name (`pprof
+-tagfocus=analyzer=buildir`), which the numbers below are split by.
+
+- Correctness: the upstream test data of every check on the IR passes,
+  and fails under a mutation of each change (an empty call-site index, no
+  callers, the facts' bodies dropped as well); output on the 19 speed
+  repositories is identical after each change; the fact digests of eight
+  repositories are identical, and a test compares the facts of a
+  generated file with and without its bodies.
+- CPU profile of five repositories (tools, containerd, prometheus,
+  tailscale, opentelemetry-go), one dev-cold run each:
+
+  | | Before (`43d10cf`) | After |
+  |---|---|---|
+  | CPU time | 40.98s | 36.57s |
+  | buildir | 4.93s | 3.73s |
+  | Checks on the IR | 3.68s | 1.22s |
+  | nilness, purity and ctrlflow facts | 0.92s | 1.14s |
+  | Allocation | 14.66GB | 11.75GB |
+  | Allocation in buildir | 2.56GB | 1.21GB |
+
+- Speed group, dev-cold, interleaved, 5 samples: wall time and CPU time
+  geomean 0.988 and 0.988 for the imports, 0.955 and 0.956 for the call
+  sites, 0.984 and 0.991 for the seven checks, 0.998 and 0.996 for the
+  generated files (0.92 CPU time on opentelemetry-go, 0.97 on
+  protobuf-go). All three against `43d10cf`: wall time 0.946, CPU time
+  0.919, peak RSS 0.889 (benchstat, medians: wall time better on 11
+  repositories at p≤0.032, CPU time on 15, none worse).
 
 ### 2026-12-20: copies of six staticcheck checks test nodes before matching
 
@@ -607,14 +671,69 @@ The ways out compared, each tried on a prototype:
   SA9008 1), so not adopted.
 - **Build the IR lazily**: creating the imported packages is 20% of
   buildir's CPU time and the body build the rest; every check on the IR
-  walks every function, so only the first part could be deferred, and
-  that needs a fork of staticcheck's IR package. Not attempted.
+  walks every function, so only the first part could be deferred. Done
+  without a fork, with the generated files' bodies (see the improvement
+  log and below).
 - **Cache the IR**: dev-cold starts with an empty cache, so it cannot
   help there; edits already meet their target.
 - **Port the 55 checks on the IR**: at most a CPU time factor of 0.80 and
   a wall time factor of 0.88 on dev-cold, for an own IR or dataflow layer
   and checks such as SA4006 and SA5011 rewritten on it. Not attempted in
   the prototype.
+
+#### The checks on the IR
+
+Turning the 55 checks off, which also leaves buildir out, measured again
+in the same rotation as each build (speed group, dev-cold, 5 samples):
+
+| Build | IR-off / full, CPU time | IR-off / full, wall time |
+|---|---|---|
+| `43d10cf`, before | 0.778 | 0.847 |
+| Latest | 0.849 | 0.907 |
+
+So about a third of what the IR cost is gone (CPU time 22% to 15%, wall
+time 15% to 9%), and the rest is not within noise of the bound. The 55
+checks, by what they read (from the census of their uses of the IR):
+
+| What they need | Checks |
+|---|---|
+| Declarations only: signatures, members, method sets | 3 (ST1006, ST1008, S1025) |
+| Values and control flow inside a function | 47: the 24 on callcheck (constant arguments through phi nodes and conversions), the call checks above, SA4006, SA4031 and the other value-flow checks |
+| Facts across packages | 5 (S1011, SA4017, SA4018 through purity; SA4023 through nilness; SA5012's own) |
+
+On dependencies none of them runs: buildir is not computed there (the
+dependency tier), so the IR of dev-cold is the linted packages' own.
+
+What the latest build spends on the IR, in the CPU profile above (6.1s
+of 36.6s), and why it stops there:
+
+- **The bodies of the package's functions** (buildir, 3.7s and 1.2GB):
+  every check on the IR walks every function, and the narrow tests that
+  would let a function be skipped cover 87% of function bodies by size
+  (assignments for SA4006 alone 72%), before the checks with no narrow
+  test (SA9003 on every branch, SA4017 on every call to a pure
+  function). Two thirds of buildir's CPU time is committing new memory
+  (`madvise` and zeroing), so its cost follows the bytes; no allocation
+  in the IR package stands out (the largest is the expression-to-value
+  map of the debug information, 140MB, which SA4006, SA4031 and others
+  read, and which cannot be dropped without changing 8 diagnostics).
+- **Facts** (nilness 0.8s, purity 0.2s): computed for every function
+  whose signature allows a fact, and exported to importers, so skipping
+  any changes what a check in another package sees.
+- **The checks themselves** (1.2s over 23 checks, none above 0.4s, much
+  of it heap growth charged to whichever check grew the heap).
+
+The ways out that remain, and what an experiment showed:
+
+- **Build only the functions a check needs**: needs a fork of the IR
+  package (18,500 lines), and saves at most the 13% of bodies no check
+  touches, less once the broad checks count.
+- **Trim allocation inside the IR package**: also a fork; no single
+  allocation outside the debug information is above 1.2% of the total.
+- **An own IR or dataflow layer under all 55 checks, with the facts**:
+  the only way to the bound; it rewrites staticcheck's analyses, so
+  upstream's test data and the corpus become the only check that the
+  output stays the same.
 
 ## Type-check differential
 
