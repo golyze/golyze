@@ -3,6 +3,7 @@ package linters
 import (
 	"fmt"
 	gosecrules "github.com/wadackel/golt/internal/third_party/gosec"
+	gosectaint "github.com/wadackel/golt/internal/third_party/gosec/taint"
 	"go/token"
 	"io"
 	"log"
@@ -49,7 +50,13 @@ var gosecRun = &analysis.Analyzer{
 		builders, suppressed := rules.Generate(false).RulesInfo()
 		builders["G116"] = gosecrules.NewTrojanSource
 		a.LoadRules(builders, suppressed)
-		a.LoadAnalyzers(analyzers.Generate(false).AnalyzersInfo())
+		defs, suppressedAnalyzers := analyzers.Generate(false).AnalyzersInfo()
+		for id, create := range gosectaint.Analyzers() {
+			def := defs[id]
+			def.Create = create
+			defs[id] = def
+		}
+		a.LoadAnalyzers(defs, suppressedAnalyzers)
 		pkg := &packages.Package{Fset: pass.Fset, Syntax: pass.Files, Types: pass.Pkg, TypesInfo: pass.TypesInfo}
 		a.CheckRules(pkg)
 		a.CheckAnalyzers(pkg)
