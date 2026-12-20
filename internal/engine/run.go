@@ -90,6 +90,10 @@ func Run(o Options) (*Result, error) {
 	lopts := load.Options{Dir: o.Dir, Patterns: o.Patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags, AsyncCgo: true}
 	if store != nil {
 		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
+		// After a run of the same configuration, the cgo cache most likely
+		// holds the files already (an edit of go-sqlite3's plain Go files
+		// paid 6% wall time and 50% CPU time for the early listing).
+		lopts.EarlyCgo = prev == nil
 	}
 	var g *load.Graph
 	var listing cache.Key

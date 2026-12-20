@@ -39,7 +39,8 @@ type cgoInfo struct {
 // Go side, though it still runs the C compiler over the headers (4 seconds
 // for go-gl's OpenGL bindings). Whichever wins is stored, so the next run
 // does neither.
-func compileCgo(g *Graph, o Options) error {
+func compileCgo(g *Graph, o Options, spec *speculation) error {
+	defer spec.stop()
 	var pkgs []*Package
 	seen := map[string]bool{}
 	for _, p := range g.Packages {
@@ -93,7 +94,7 @@ func compileCgo(g *Graph, o Options) error {
 		for _, j := range missing {
 			ps = append(ps, j.p)
 		}
-		f, err := listCompiled(ctx, o, ps, func() { lim.set(len(missing)) })
+		f, err := listMissing(ctx, o, g, ps, spec, func() { lim.set(len(missing)) })
 		results <- result{f, err, true}
 	}()
 	var errs []error
@@ -190,19 +191,85 @@ func addCgoImports(g *Graph, p *Package) {
 	}
 }
 
+// listMissing lists the compiled files of the packages: those the
+// speculation covers from its listing, the others, and any it did not
+// produce, from a listing of their own.
+func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec *speculation, building func()) (map[string][]string, error) {
+	var covered, rest []*Package
+	reach := spec.reach(g)
+	for _, p := range pkgs {
+		if reach[p] {
+			covered = append(covered, p)
+		} else {
+			rest = append(rest, p)
+		}
+	}
+	var restFiles map[string][]string
+	var restErr error
+	var wg sync.WaitGroup
+	if len(rest) > 0 {
+		wg.Go(func() { restFiles, restErr = listCompiled(ctx, o, pkgPaths(rest), false, building) })
+	}
+	out := map[string][]string{}
+	var err error
+	if len(covered) > 0 {
+		go func() {
+			select {
+			case <-spec.building:
+				building()
+			case <-spec.done:
+			case <-ctx.Done():
+			}
+		}()
+		select {
+		case <-spec.done:
+			var again []*Package
+			for _, p := range covered {
+				if f, ok := spec.files[p.PkgPath]; ok && spec.err == nil {
+					out[p.PkgPath] = f
+				} else {
+					again = append(again, p)
+				}
+			}
+			if len(again) > 0 {
+				var f map[string][]string
+				f, err = listCompiled(ctx, o, pkgPaths(again), false, building)
+				maps.Copy(out, f)
+			}
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+	}
+	wg.Wait()
+	if err := errors.Join(err, restErr); err != nil {
+		return nil, err
+	}
+	maps.Copy(out, restFiles)
+	return out, nil
+}
+
+func pkgPaths(pkgs []*Package) []string {
+	out := make([]string, len(pkgs))
+	for i, p := range pkgs {
+		out[i] = p.PkgPath
+	}
+	return out
+}
+
 // listCompiled asks go list for the compiled files, and returns the files
 // that come from cgo (go list lists the plain Go files first).
-func listCompiled(ctx context.Context, o Options, pkgs []*Package, building func()) (map[string][]string, error) {
+func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, building func()) (map[string][]string, error) {
 	// -x prints each command go list runs: none when the build cache
 	// holds every package's cgo output.
 	args := []string{"list", "-e", "-x", "-compiled", "-json=ImportPath,Dir,GoFiles,CompiledGoFiles"}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
 	}
-	args = append(args, "--")
-	for _, p := range pkgs {
-		args = append(args, p.PkgPath)
+	if deps {
+		args = append(args, "-deps")
 	}
+	args = append(args, "--")
+	args = append(args, patterns...)
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
