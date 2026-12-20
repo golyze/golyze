@@ -18,5 +18,5 @@ runs:
           keep-outputs = true
     - uses: nix-community/cache-nix-action@v7.0.2
       with:
-        primary-key: ${{ inputs.cache-key-prefix }}-quick-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
+        primary-key: ${{ inputs.cache-key-prefix }}-quick-${{ hashFiles('flake.nix', 'flake.lock') }}
         restore-prefixes-first-match: ${{ inputs.cache-key-prefix }}-quick-

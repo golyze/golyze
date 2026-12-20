@@ -12,7 +12,7 @@
   // actions.lock holds the commits, so uses: lines stay on version tags.
   "ignorePresets": ["helpers:pinGitHubActionDigests"],
 
-  "enabledManagers": ["cargo", "gomod", "github-actions", "nix"],
+  "enabledManagers": ["gomod", "github-actions", "nix"],
 
   "prConcurrentLimit": 10,
   "dependencyDashboardAutoclose": true,
@@ -27,16 +27,10 @@
   "packageRules": [
     // Wait after a release to reduce supply-chain risk (security updates bypass this).
     {
-      "matchManagers": ["cargo", "gomod"],
+      "matchManagers": ["gomod"],
       "minimumReleaseAge": "3 days",
       "prCreation": "not-pending",
       "internalChecksFilter": "strict",
-    },
-    {
-      "matchManagers": ["cargo"],
-      "matchUpdateTypes": ["patch", "minor"],
-      "groupName": "cargo dependencies (patch & minor)",
-      "labels": ["dependencies", "cargo"],
     },
     {
       "matchManagers": ["gomod"],
@@ -45,7 +39,7 @@
       "labels": ["dependencies", "go"],
     },
     {
-      "matchManagers": ["cargo", "gomod"],
+      "matchManagers": ["gomod"],
       "matchUpdateTypes": ["major"],
       "labels": ["dependencies", "major"],
     },
