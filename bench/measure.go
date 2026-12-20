@@ -214,6 +214,13 @@ func runMeta(c *Corpus, w Workdir, tools []linter, o measureOpts) meta {
 	host := map[string]string{"goos": runtime.GOOS, "goarch": runtime.GOARCH, "cpus": fmt.Sprint(runtime.NumCPU())}
 	if b, err := output("", nil, "sysctl", "-n", "machdep.cpu.brand_string"); err == nil {
 		host["cpu"] = strings.TrimSpace(string(b))
+	} else if b, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+		for line := range strings.Lines(string(b)) {
+			if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "model name" {
+				host["cpu"] = strings.TrimSpace(v)
+				break
+			}
+		}
 	}
 	if b, err := output("", c.env(w, Repo{}, nil), "go", "version"); err == nil { // the pinned toolchain, not the host go
 		host["goVersion"] = strings.TrimSpace(string(b))

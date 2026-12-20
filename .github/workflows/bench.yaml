@@ -1,0 +1,120 @@
+name: Bench
+
+# Times golyze at the head against golyze at a base commit in one job, with
+# their samples interleaved, and judges the difference with benchstat.
+# Absolute times from shared runners are not compared across runs.
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Base commit; empty means the head itself (an A/A run).
+        type: string
+        default: ""
+      group:
+        description: Corpus group.
+        type: string
+        default: speed-short
+      scenarios:
+        description: Comma-separated scenarios.
+        type: string
+        default: dev-cold,warm,edit-append,ci-cold
+      samples:
+        description: Samples per tool and scenario.
+        type: number
+        default: 10
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+        rep: [1, 2, 3]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
+      GOLYZE_BENCH_MIN_FREE_GB: "5"
+      BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.sha }}
+      GROUP: ${{ inputs.group || 'speed-short' }}
+      SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,ci-cold' }}
+      SAMPLES: ${{ inputs.samples || 10 }}
+      BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}-${{ runner.arch }}
+      - name: Describe the runner
+        run: |
+          {
+            echo "GOLYZE_BENCH_GOLYZE=$RUNNER_TEMP/golyze-head"
+            echo "GOLYZE_BENCH_GOLYZE_BASE=$RUNNER_TEMP/golyze-base"
+            echo "RUN_DIR=$RUNNER_TEMP/run"
+          } >> "$GITHUB_ENV"
+          uname -a
+          nproc 2>/dev/null || sysctl -n hw.ncpu
+          grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string
+          df -h "$GITHUB_WORKSPACE"
+      - name: Build golyze at the head and at the base
+        run: |
+          nix develop --command go build -o "$GOLYZE_BENCH_GOLYZE" ./cmd/golyze
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          cd "$RUNNER_TEMP/base"
+          nix develop "$GITHUB_WORKSPACE" --command go build -o "$GOLYZE_BENCH_GOLYZE_BASE" ./cmd/golyze
+          "$GOLYZE_BENCH_GOLYZE" version || true
+      # Only clones and downloaded modules are restored: every scenario
+      # starts from the Go build cache and tool cache it defines.
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            .bench/gomodcache
+            .bench/repos
+          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ env.GROUP }}
+          restore-keys: bench-${{ runner.os }}-${{ runner.arch }}-
+      - name: Fetch the corpus
+        run: nix develop --command go run ./bench fetch -group "$GROUP"
+      - name: Measure
+        run: |
+          nix develop --command go run ./bench measure -group "$GROUP" -tools golyze,golyze-base \
+            -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUN_DIR.report.md"
+      - name: Compare with benchstat
+        run: |
+          nix develop --command go run ./bench benchfmt -run "$RUN_DIR"
+          nix develop --command go run "$BENCHSTAT" \
+            "golyze-base=$RUN_DIR/golyze-base.bench.txt" "golyze=$RUN_DIR/golyze.bench.txt" | tee "$RUN_DIR/benchstat.txt"
+          {
+            echo "## golyze against golyze-base ($GROUP, ${{ matrix.runner }}, rep ${{ matrix.rep }})"
+            echo
+            echo "Base: \`$BASE\`"
+            echo
+            echo '```'
+            cat "$RUN_DIR/benchstat.txt"
+            echo '```'
+            echo
+            cat "$RUN_DIR.report.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe hardware counters
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-generic >/dev/null
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          perf stat -e instructions:u,cycles:u -- "$GOLYZE_BENCH_GOLYZE" version
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bench-${{ runner.os }}-${{ runner.arch }}-${{ matrix.rep }}
+          path: ${{ runner.temp }}/run*
+          if-no-files-found: warn

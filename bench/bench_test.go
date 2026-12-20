@@ -116,3 +116,11 @@ func TestLookPathUsesChildPath(t *testing.T) {
 		t.Fatalf("absolute path changed to %q", got)
 	}
 }
+
+func TestBenchLine(t *testing.T) {
+	got := benchLine(Sample{Repo: "sys", Tool: "golyze", Scenario: "dev-cold", Procs: 2, WallSec: 0.097, UserSec: 0.2, SysSec: 0.05})
+	want := "BenchmarkDevCold/repo=sys/procs=2 1 97000000 ns/op 250000000 cpu-ns/op"
+	if got != want {
+		t.Fatalf("benchLine = %q, want %q", got, want)
+	}
+}
