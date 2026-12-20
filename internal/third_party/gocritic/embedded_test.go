@@ -26,7 +26,7 @@ import (
 // out of the module cache into a module of go-critic's path, since some
 // of it imports go-critic's importable test packages.
 func TestEmbedded(t *testing.T) {
-	fromExport := os.Getenv("GOLT_TEST_STD") == "export"
+	fromExport := os.Getenv("GOLYZE_TEST_STD") == "export"
 	if fromExport {
 		SetStdExport(goListExport(t))
 	}
@@ -78,21 +78,21 @@ func TestEmbedded(t *testing.T) {
 }
 
 // TestEmbeddedFromExport runs TestEmbedded again in a process whose
-// engines read the standard library from export data, as golt's runs do:
+// engines read the standard library from export data, as golyze's runs do:
 // the engines' packages are read once per process.
 func TestEmbeddedFromExport(t *testing.T) {
-	if os.Getenv("GOLT_TEST_STD") != "" {
+	if os.Getenv("GOLYZE_TEST_STD") != "" {
 		t.Skip("run by TestEmbedded's own process")
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestEmbedded$", "-test.count=1")
-	cmd.Env = append(os.Environ(), "GOLT_TEST_STD=export")
+	cmd.Env = append(os.Environ(), "GOLYZE_TEST_STD=export")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
 
 // goListExport returns the export data of standard library packages as
-// the go command builds it, in the form golt bundles.
+// the go command builds it, in the form golyze bundles.
 func goListExport(t *testing.T) func(string) []byte {
 	return func(path string) []byte {
 		out, err := exec.Command("go", "list", "-export", "-f", "{{.Export}}", path).Output()

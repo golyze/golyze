@@ -105,7 +105,7 @@ func (p *Package) Sortable() map[string]bool {
 	return p.sortable
 }
 
-// NewImporter makes the importer TypeCheck uses. golt sets it to one that
+// NewImporter makes the importer TypeCheck uses. golyze sets it to one that
 // returns the standard library packages it has already type-checked.
 var NewImporter = func() types.Importer { return importer.Default() }
 

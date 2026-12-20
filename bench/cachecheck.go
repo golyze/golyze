@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// cacheCheck verifies golt's cache: for each repository and each edit the
+// cacheCheck verifies golyze's cache: for each repository and each edit the
 // measured scenarios make, the issues of a run that reuses the cache of the
 // unedited tree must equal those of a run with an empty cache.
-func cacheCheck(c *Corpus, w Workdir, repos []Repo, golt linter, goltConfig string, out io.Writer) error {
+func cacheCheck(c *Corpus, w Workdir, repos []Repo, golyze linter, golyzeConfig string, out io.Writer) error {
 	fmt.Fprintln(out, "| Repo | Edit | Cached run | Issues (cached / fresh) | Result |")
 	fmt.Fprintln(out, "|---|---|---|---|---|")
 	failed := 0
@@ -35,9 +35,9 @@ func cacheCheck(c *Corpus, w Workdir, repos []Repo, golt linter, goltConfig stri
 			os.RemoveAll(warm)
 			os.RemoveAll(fresh)
 			opts := func(cache string) runOpts {
-				return runOpts{golt: goltConfig, cache: cache, gocache: w.gocache("warm", r)}
+				return runOpts{golyze: golyzeConfig, cache: cache, gocache: w.gocache("warm", r)}
 			}
-			if _, err := lint(c, w, golt, r, opts(warm)); err != nil {
+			if _, err := lint(c, w, golyze, r, opts(warm)); err != nil {
 				return err
 			}
 			edit := appendComment
@@ -48,8 +48,8 @@ func cacheCheck(c *Corpus, w Workdir, repos []Repo, golt linter, goltConfig stri
 			if err := os.WriteFile(target, edit(original, nonce), 0o644); err != nil {
 				return err
 			}
-			cached, cerr := lint(c, w, golt, r, opts(warm))
-			ref, ferr := lint(c, w, golt, r, opts(fresh))
+			cached, cerr := lint(c, w, golyze, r, opts(warm))
+			ref, ferr := lint(c, w, golyze, r, opts(fresh))
 			if err := os.WriteFile(target, original, 0o644); err != nil {
 				return err
 			}

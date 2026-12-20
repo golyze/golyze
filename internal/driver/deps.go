@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golt/internal/check"
+	"github.com/wadackel/golyze/internal/check"
 )
 
 // depTier says how a facts analyzer runs on a dependency outside the
@@ -17,7 +17,7 @@ type depTier int
 const (
 	// depBodies: the facts need every function body, so dependencies are
 	// checked in full. The default, which keeps facts exact for analyzers
-	// golt knows nothing about, such as Go rules.
+	// golyze knows nothing about, such as Go rules.
 	depBodies depTier = iota
 	// depDecl: the facts come from declarations, or from bodies a syntactic
 	// test finds before type checking (see needsBodies).

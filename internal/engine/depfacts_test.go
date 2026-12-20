@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golt/internal/config"
+	"github.com/wadackel/golyze/internal/config"
 )
 
 // TestDependencyFacts checks that facts a dependency outside the module
@@ -35,8 +35,8 @@ const (
 	B
 )
 `,
-		"m/go.mod":    "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n",
-		"m/golt.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/inline: error\n  modernize/newexpr: error\n  exhaustive/non-exhaustive: error\n",
+		"m/go.mod":      "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n",
+		"m/golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/inline: error\n  modernize/newexpr: error\n  exhaustive/non-exhaustive: error\n",
 		"m/r/r.go": `package r
 
 import d "example.com/dep"
@@ -52,7 +52,7 @@ func F(e d.E) int {
 `,
 	})
 	dir := filepath.Join(root, "m")
-	cfg, err := config.Load(filepath.Join(dir, "golt.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

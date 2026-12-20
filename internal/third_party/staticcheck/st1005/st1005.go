@@ -8,10 +8,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/stylecheck/st1005"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/buildir"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/buildir"
 	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/go/ir"
@@ -39,7 +39,7 @@ func run(pass *analysis.Pass) (any, error) {
 		objNames[fn.Package()][fn.Name()] = true
 	}
 
-	// golt: only the functions that call errors.New or fmt.Errorf.
+	// golyze: only the functions that call errors.New or fmt.Errorf.
 	for _, fn := range callcheck.Callers(pass, "errors.New", "fmt.Errorf") {
 		if code.IsInTest(pass, fn) {
 			// We don't care about malformed error messages in tests;

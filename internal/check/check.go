@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/wadackel/golt/internal/load"
+	"github.com/wadackel/golyze/internal/load"
 )
 
 // Mode says how much of a package to check.

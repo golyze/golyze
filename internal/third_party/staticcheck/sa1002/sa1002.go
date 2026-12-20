@@ -9,7 +9,7 @@ import (
 
 	upstream "honnef.co/go/tools/staticcheck/sa1002"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	"honnef.co/go/tools/knowledge"
 )
 

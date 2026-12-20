@@ -67,7 +67,7 @@ func appendComment(src []byte, nonce string) []byte {
 	if len(out) > 0 && out[len(out)-1] != '\n' {
 		out = append(out, '\n')
 	}
-	return append(out, "// golt-bench "+nonce+"\n"...)
+	return append(out, "// golyze-bench "+nonce+"\n"...)
 }
 
 // insertMiddle adds a comment line before the first top-level declaration in
@@ -93,7 +93,7 @@ func insertMiddle(src []byte, nonce string) []byte {
 	if at < 0 {
 		return appendComment(src, nonce)
 	}
-	out := slices.Concat(lines[:at], []string{"// golt-bench " + nonce + "\n"}, lines[at:])
+	out := slices.Concat(lines[:at], []string{"// golyze-bench " + nonce + "\n"}, lines[at:])
 	return []byte(strings.Join(out, ""))
 }
 

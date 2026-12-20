@@ -8,12 +8,12 @@ import (
 	"testing"
 )
 
-// TestBuild builds golt with a Go rule module and runs it on a module that
-// breaks the rule. It needs the Go toolchain and the modules golt requires
+// TestBuild builds golyze with a Go rule module and runs it on a module that
+// breaks the rule. It needs the Go toolchain and the modules golyze requires
 // in the module cache.
 func TestBuild(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds golt")
+		t.Skip("builds golyze")
 	}
 	src, err := filepath.Abs("../..")
 	if err != nil {
@@ -24,7 +24,7 @@ func TestBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	mod := t.TempDir()
-	rules := filepath.Join(mod, ".golt", "rules")
+	rules := filepath.Join(mod, ".golyze", "rules")
 	write := func(path, content string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -35,7 +35,7 @@ func TestBuild(t *testing.T) {
 		}
 	}
 	write(filepath.Join(mod, "go.mod"), "module example.com/m\n\ngo 1.27\n")
-	write(filepath.Join(mod, "golt.yaml"), "rules:\n  local/noprint: error\n")
+	write(filepath.Join(mod, "golyze.yaml"), "rules:\n  local/noprint: error\n")
 	write(filepath.Join(mod, "main.go"), "package main\n\nfunc main() { println(1) }\n")
 	write(filepath.Join(rules, "go.mod"), "module example.com/m/rules\n\ngo 1.27\n\nrequire golang.org/x/tools v0.54.0\n")
 	var lines []string

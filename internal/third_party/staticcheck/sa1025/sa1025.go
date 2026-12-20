@@ -5,7 +5,7 @@ package sa1025
 import (
 	"go/types"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa1025"
 
 	"honnef.co/go/tools/analysis/report"
@@ -22,7 +22,7 @@ func init() {
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	// golt: only the functions that call (*time.Timer).Reset.
+	// golyze: only the functions that call (*time.Timer).Reset.
 	for _, fn := range callcheck.Callers(pass, "(*time.Timer).Reset") {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {

@@ -92,7 +92,7 @@ func wslV5Linter() *Linter {
 
 // skipCgoFiles makes the analyzer ignore the files cgo generated. Run with
 // golangci-lint, wsl never reports in a package's cgo files, because the
-// unadjusted file name of cgo's output is not a .go file for it. golt
+// unadjusted file name of cgo's output is not a .go file for it. golyze
 // analyzes the same output, named *.cgo1.go, so it drops them to report the
 // same.
 func skipCgoFiles(a *analysis.Analyzer) {

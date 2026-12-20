@@ -1,4 +1,4 @@
-// Package report turns analyzer diagnostics into the issues golt prints:
+// Package report turns analyzer diagnostics into the issues golyze prints:
 // it drops what the configuration excludes, applies suppressions, and
 // formats the rest.
 package report
@@ -316,7 +316,7 @@ func (p *Processor) parseNolint(text string, g *ast.CommentGroup, fset *token.Fi
 }
 
 // WriteJSON writes issues in the shape of golangci-lint's JSON report, so
-// tools that read it read golt's too.
+// tools that read it read golyze's too.
 func WriteJSON(w io.Writer, issues []Issue) error {
 	type pos struct {
 		Filename string

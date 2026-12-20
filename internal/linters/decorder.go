@@ -12,7 +12,7 @@ import (
 func init() { register(decorderLinter()) }
 
 // decorder's analyzer runs its three checks from package-level options set
-// by flags. Each golt check runs the upstream analyzer with only its own
+// by flags. Each golyze check runs the upstream analyzer with only its own
 // check enabled, under a lock because the options are shared. In
 // golangci-lint's default settings all three are disabled.
 type decorderSettings struct {

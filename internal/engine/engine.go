@@ -20,13 +20,13 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
 
-	"github.com/wadackel/golt/internal/config"
-	"github.com/wadackel/golt/internal/driver"
-	"github.com/wadackel/golt/internal/linters"
-	"github.com/wadackel/golt/internal/load"
-	"github.com/wadackel/golt/internal/pattern"
-	"github.com/wadackel/golt/internal/report"
-	"github.com/wadackel/golt/internal/stdfacts"
+	"github.com/wadackel/golyze/internal/config"
+	"github.com/wadackel/golyze/internal/driver"
+	"github.com/wadackel/golyze/internal/linters"
+	"github.com/wadackel/golyze/internal/load"
+	"github.com/wadackel/golyze/internal/pattern"
+	"github.com/wadackel/golyze/internal/report"
+	"github.com/wadackel/golyze/internal/stdfacts"
 )
 
 // Options for one run.
@@ -58,9 +58,9 @@ type ConfigError struct{ Err error }
 
 func (e *ConfigError) Error() string { return e.Err.Error() }
 
-// Presets resolves golt's built-in presets.
+// Presets resolves golyze's built-in presets.
 func Presets(name string) (map[string]config.Rule, error) {
-	rest, ok := strings.CutPrefix(name, "golt:")
+	rest, ok := strings.CutPrefix(name, "golyze:")
 	if !ok {
 		return nil, fmt.Errorf("unknown preset %q", name)
 	}
@@ -148,19 +148,19 @@ func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[strin
 	return out
 }
 
-// GoRules are the analyzers of the repository's Go rules, set in a golt
-// built with them (see goltmain).
+// GoRules are the analyzers of the repository's Go rules, set in a golyze
+// built with them (see golyzemain).
 var GoRules []*analysis.Analyzer
 
-// IsWorker marks a golt built with Go rules, which never builds another.
+// IsWorker marks a golyze built with Go rules, which never builds another.
 var IsWorker bool
 
-// SourceDir returns golt's module root; goltmain sets it.
+// SourceDir returns golyze's module root; golyzemain sets it.
 var SourceDir = func() string { return "" }
 
 // GoRuleDirs returns the rule directories holding a Go rule module, when the
 // configuration enables a local rule that no pattern rule defines and this
-// golt does not carry Go rules yet: the run then needs a golt built with
+// golyze does not carry Go rules yet: the run then needs a golyze built with
 // them.
 func GoRuleDirs(c *config.Config) ([]string, error) {
 	if IsWorker {
@@ -290,7 +290,7 @@ func distance(a, b string) int {
 }
 
 // StdFacts computes the facts bundle of the standard library for the build
-// the go command in dir describes, with every analyzer golt has.
+// the go command in dir describes, with every analyzer golyze has.
 func StdFacts(dir string) (*stdfacts.Bundle, error) {
 	g, err := load.Load(load.Options{Dir: dir, Patterns: []string{"std"}})
 	if err != nil {

@@ -43,7 +43,7 @@ type measureOpts struct {
 	procs     []int
 	samples   int
 	config    string
-	golt      string
+	golyze    string
 	out       string
 }
 
@@ -106,8 +106,8 @@ type repoMeasurer struct {
 // macOS), so every scenario here reads source files from memory.
 func (m repoMeasurer) warmBuildCache() error {
 	// -export even when golangci-lint, the only tool that reads export
-	// data, is not measured: it also caches the cgo step, which golt reads
-	// back through go list -compiled, and without it a golt-only run starts
+	// data, is not measured: it also caches the cgo step, which golyze reads
+	// back through go list -compiled, and without it a golyze-only run starts
 	// from a colder cache than the run that measured the other tools.
 	args := append([]string{"go", "list", "-e", "-deps", "-test", "-export", "-f", "{{.ImportPath}}"}, m.r.patterns(m.w.repo(m.r))...)
 	env := m.c.env(m.w, m.r, map[string]string{"GOPROXY": "off"})
@@ -117,7 +117,7 @@ func (m repoMeasurer) warmBuildCache() error {
 	for _, t := range m.tools {
 		cache := m.w.toolcache(t.name, m.r) + "-prime"
 		os.RemoveAll(cache)
-		if _, err := lint(m.c, m.w, t, m.r, runOpts{config: m.o.config, golt: m.o.golt, cache: cache, gocache: m.w.gocache("warm", m.r)}); err != nil {
+		if _, err := lint(m.c, m.w, t, m.r, runOpts{config: m.o.config, golyze: m.o.golyze, cache: cache, gocache: m.w.gocache("warm", m.r)}); err != nil {
 			return err
 		}
 		os.RemoveAll(cache)
@@ -142,7 +142,7 @@ func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
 		defer os.WriteFile(target, original, 0o644)
 	}
 	opts := func(t linter, gocache string) runOpts {
-		return runOpts{config: m.o.config, golt: m.o.golt, procs: procs, cache: m.w.toolcache(t.name, m.r), gocache: gocache}
+		return runOpts{config: m.o.config, golyze: m.o.golyze, procs: procs, cache: m.w.toolcache(t.name, m.r), gocache: gocache}
 	}
 	if sc == scenarioWarm || target != "" {
 		for _, t := range m.tools {

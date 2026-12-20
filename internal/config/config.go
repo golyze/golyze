@@ -1,4 +1,4 @@
-// Package config reads golt.yaml.
+// Package config reads golyze.yaml.
 package config
 
 import (
@@ -98,7 +98,7 @@ type Config struct {
 	Overrides []Override
 	Ignores   []Glob
 	Tags      []string
-	// RuleDirs are the .golt/rules directories whose rules are visible,
+	// RuleDirs are the .golyze/rules directories whose rules are visible,
 	// nearest configuration first.
 	RuleDirs []string
 	// Files lists every configuration file read, extended ones included.
@@ -120,7 +120,7 @@ func Load(path string, presets Presets) (*Config, error) {
 
 // Default is the configuration used when no file exists.
 func Default(dir string, presets Presets) (*Config, error) {
-	rules, err := presets("golt:recommended")
+	rules, err := presets("golyze:recommended")
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 	for _, e := range f.Extends {
 		var base *Config
 		switch {
-		case strings.HasPrefix(e, "golt:"):
+		case strings.HasPrefix(e, "golyze:"):
 			rules, err := presets(e)
 			if err != nil {
 				return nil, fmt.Errorf("%s: extends: %v", path, err)
@@ -209,7 +209,7 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 	for _, b := range f.Builds {
 		c.Tags = b.Tags
 	}
-	rd := filepath.Join(dir, ".golt", "rules")
+	rd := filepath.Join(dir, ".golyze", "rules")
 	if fi, err := os.Stat(rd); err == nil && fi.IsDir() {
 		c.RuleDirs = append([]string{rd}, c.RuleDirs...)
 	}
@@ -238,10 +238,10 @@ func decodeStrict(n *yaml.Node, v any) error {
 	return dec.Decode(v)
 }
 
-// Find returns the nearest golt.yaml at or above dir, or "".
+// Find returns the nearest golyze.yaml at or above dir, or "".
 func Find(dir string) string {
 	for {
-		p := filepath.Join(dir, "golt.yaml")
+		p := filepath.Join(dir, "golyze.yaml")
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}

@@ -1,4 +1,4 @@
-// Package linters registers the linters golt runs and the rule IDs of their
+// Package linters registers the linters golyze runs and the rule IDs of their
 // checks. A linter is a set of go/analysis analyzers from upstream, run as
 // they are; a rule ID is `linter/check`.
 package linters
@@ -19,11 +19,11 @@ type Check struct {
 	Linter   *Linter
 	Name     string // the part after the slash in the rule ID
 	Analyzer *analysis.Analyzer
-	Default  bool // enabled by `golt:<linter>`
+	Default  bool // enabled by `golyze:<linter>`
 	Doc      string
 	Hint     string // what to do instead, for checks that carry one
 	// PathOptions name the options that hold comma-separated file paths;
-	// relative ones are resolved against the directory of the golt.yaml
+	// relative ones are resolved against the directory of the golyze.yaml
 	// that sets them, before Configure sees them.
 	PathOptions []string
 }
@@ -46,7 +46,7 @@ type Linter struct {
 	// checks they enable, each with its options. Nil means the default
 	// checks, each given every setting.
 	Migrate func(settings map[string]any) (map[string]map[string]any, error)
-	// Recommended marks the linters in `golt:recommended`, the same set as
+	// Recommended marks the linters in `golyze:recommended`, the same set as
 	// golangci-lint's default linters.
 	Recommended bool
 	// Reporter marks linters that golangci-lint runs through an issues

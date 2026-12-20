@@ -1,5 +1,5 @@
 {
-  description = "golt - a fast Go linter built for AI coding agents";
+  description = "golyze - a fast Go linter built for AI coding agents";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

@@ -10,7 +10,7 @@ import (
 func init() { register(errorlintLinter()) }
 
 // errorlint's analyzer runs its three sub-checks from one pass, selected
-// by flags; golt makes each one a check by running the analyzer with only
+// by flags; golyze makes each one a check by running the analyzer with only
 // that flag on. The names differ so the analyzers stay distinct.
 var errorlintKinds = []string{"errorf", "asserts", "comparison"}
 

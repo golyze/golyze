@@ -6,9 +6,9 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golt/internal/driver"
-	goltlinters "github.com/wadackel/golt/internal/linters"
-	"github.com/wadackel/golt/internal/stdfacts"
+	"github.com/wadackel/golyze/internal/driver"
+	golyzelinters "github.com/wadackel/golyze/internal/linters"
+	"github.com/wadackel/golyze/internal/stdfacts"
 )
 
 // TestStdFactsCoverCorpusGo checks the embedded bundle serves the Go release
@@ -23,7 +23,7 @@ func TestStdFactsCoverCorpusGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	var all []*analysis.Analyzer
-	for _, l := range goltlinters.All() {
+	for _, l := range golyzelinters.All() {
 		for _, chk := range l.Checks {
 			all = append(all, chk.Analyzer)
 		}

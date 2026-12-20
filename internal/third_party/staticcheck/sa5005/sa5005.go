@@ -5,7 +5,7 @@ package sa5005
 import (
 	"fmt"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa5005"
 
 	"honnef.co/go/tools/analysis/report"
@@ -53,7 +53,7 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 		}
 	}
-	// golt: only the functions that call runtime.SetFinalizer.
+	// golyze: only the functions that call runtime.SetFinalizer.
 	for _, fn := range callcheck.Callers(pass, "runtime.SetFinalizer") {
 		eachCall(fn, cb)
 	}

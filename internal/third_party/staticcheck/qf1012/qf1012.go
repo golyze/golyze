@@ -9,7 +9,7 @@ import (
 	"go/types"
 	"strings"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/match"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/match"
 	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/edit"
 	"honnef.co/go/tools/analysis/report"
@@ -65,7 +65,7 @@ func run(pass *analysis.Pass) (any, error) {
 			return recv, recvT
 		}
 
-		// golt: both patterns call a method named Write or WriteString.
+		// golyze: both patterns call a method named Write or WriteString.
 		sel, ok := match.Unwrap(node.(*ast.CallExpr).Fun).(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "Write" && sel.Sel.Name != "WriteString" {
 			return

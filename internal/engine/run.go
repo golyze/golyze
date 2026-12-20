@@ -21,15 +21,15 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golt/internal/cache"
-	"github.com/wadackel/golt/internal/check"
-	"github.com/wadackel/golt/internal/config"
-	"github.com/wadackel/golt/internal/driver"
-	"github.com/wadackel/golt/internal/linters"
-	"github.com/wadackel/golt/internal/load"
-	"github.com/wadackel/golt/internal/pattern"
-	"github.com/wadackel/golt/internal/report"
-	"github.com/wadackel/golt/internal/stdfacts"
+	"github.com/wadackel/golyze/internal/cache"
+	"github.com/wadackel/golyze/internal/check"
+	"github.com/wadackel/golyze/internal/config"
+	"github.com/wadackel/golyze/internal/driver"
+	"github.com/wadackel/golyze/internal/linters"
+	"github.com/wadackel/golyze/internal/load"
+	"github.com/wadackel/golyze/internal/pattern"
+	"github.com/wadackel/golyze/internal/report"
+	"github.com/wadackel/golyze/internal/stdfacts"
 )
 
 // manifest is what a no-change rerun compares and returns: every file and
@@ -54,7 +54,7 @@ func Run(o Options) (*Result, error) {
 	t0 := time.Now()
 	logf := func(format string, args ...any) {
 		if o.Log != nil {
-			fmt.Fprintf(o.Log, "golt: %6.0fms "+format+"\n", append([]any{float64(time.Since(t0).Microseconds()) / 1000}, args...)...)
+			fmt.Fprintf(o.Log, "golyze: %6.0fms "+format+"\n", append([]any{float64(time.Since(t0).Microseconds()) / 1000}, args...)...)
 		}
 	}
 	checks, err := Checks(o.Config)
@@ -131,7 +131,7 @@ func Run(o Options) (*Result, error) {
 	factAnalyzers := driver.FactAnalyzers(analyzers)
 	needFacts := len(factAnalyzers) > 0
 	var stdTypes *stdfacts.Types
-	if os.Getenv("GOLT_STDFACTS") != "off" {
+	if os.Getenv("GOLYZE_STDFACTS") != "off" {
 		key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags)
 		if stdTypes, err = stdfacts.LoadTypes(key); err != nil {
 			return nil, err
@@ -142,8 +142,8 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 	var bundle *stdfacts.Bundle
-	if needFacts && os.Getenv("GOLT_STDFACTS") != "off" {
-		// The bundle holds the facts of every analyzer golt has, so gob
+	if needFacts && os.Getenv("GOLYZE_STDFACTS") != "off" {
+		// The bundle holds the facts of every analyzer golyze has, so gob
 		// must know all their types, not only those of this run.
 		var every []*analysis.Analyzer
 		for _, l := range linters.All() {
@@ -244,7 +244,7 @@ func Run(o Options) (*Result, error) {
 				st.decided = true
 				st.api, st.digest, st.facts, st.issues = st.entry.API, st.entry.FactsDigest, st.entry.Facts, st.entry.Issues
 			case ready || st.entry == nil:
-				if os.Getenv("GOLT_DEBUG_CACHE") != "" {
+				if os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
 					why := "no entry"
 					if st.entry != nil {
 						why = fmt.Sprintf("deps changed: %v vs %v", st.entry.Deps, depRefs(p, state))
@@ -406,10 +406,10 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 	var issues []report.Issue
 	unadjust := unadjuster(u, fset)
 	for _, e := range u.ParseErrors {
-		issues = append(issues, report.Issue{Rule: "golt/syntax", Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
+		issues = append(issues, report.Issue{Rule: "golyze/syntax", Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
 	}
 	for _, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: "golt/typecheck", Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.Position(e.Pos))})
+		issues = append(issues, report.Issue{Rule: "golyze/typecheck", Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.Position(e.Pos))})
 	}
 	for _, d := range diags {
 		chk := linters.ForAnalyzer(d.Analyzer)
@@ -486,7 +486,7 @@ func unadjuster(u *check.Unit, fset *token.FileSet) func(token.Position) token.P
 
 func logTiming(o Options, dr *driver.Result) {
 	for _, kind := range []string{"root", "dep", "std"} {
-		fmt.Fprintf(o.Log, "golt:   %-5s parse %7.1fms  check %7.1fms  analyze %7.1fms\n", kind,
+		fmt.Fprintf(o.Log, "golyze:   %-5s parse %7.1fms  check %7.1fms  analyze %7.1fms\n", kind,
 			ms(dr.Spent[[2]string{kind, "parse"}]), ms(dr.Spent[[2]string{kind, "check"}]), ms(dr.Spent[[2]string{kind, "analyze"}]))
 	}
 	type at struct {
@@ -502,7 +502,7 @@ func logTiming(o Options, dr *driver.Result) {
 		if i == 15 {
 			break
 		}
-		fmt.Fprintf(o.Log, "golt:   %-24s %8.1fms\n", t.name, ms(t.d))
+		fmt.Fprintf(o.Log, "golyze:   %-24s %8.1fms\n", t.name, ms(t.d))
 	}
 	// Per linter, for choosing what to port: analyzers that belong to no
 	// check (inspect, buildssa, shared runs) are listed by name.
@@ -515,11 +515,11 @@ func logTiming(o Options, dr *driver.Result) {
 		byLinter[name] += d
 	}
 	for _, name := range slices.Sorted(maps.Keys(byLinter)) {
-		fmt.Fprintf(o.Log, "golt:   linter %-28s %8.1fms\n", name, ms(byLinter[name]))
+		fmt.Fprintf(o.Log, "golyze:   linter %-28s %8.1fms\n", name, ms(byLinter[name]))
 	}
 }
 
-// binaryID identifies the running golt build, since rules change with it.
+// binaryID identifies the running golyze build, since rules change with it.
 func binaryID() string {
 	exe, err := os.Executable()
 	if err != nil {
@@ -533,7 +533,7 @@ func binaryID() string {
 }
 
 // relevantEnv lists the environment that can change what go list reports
-// or how golt runs.
+// or how golyze runs.
 func relevantEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {
@@ -560,7 +560,7 @@ func runKey(o Options) cache.Key {
 }
 
 // configKey covers what decides the issues of a package besides its
-// sources: the golt build and the configuration.
+// sources: the golyze build and the configuration.
 func configKey(o Options) cache.Key {
 	h := cache.NewHasher("config").String(binaryID()).String(o.Config.Path)
 	for _, f := range configFiles(o.Config) {
@@ -570,7 +570,7 @@ func configKey(o Options) cache.Key {
 	return h.Sum()
 }
 
-// configFiles lists the files that make up the configuration: golt.yaml,
+// configFiles lists the files that make up the configuration: golyze.yaml,
 // the files it extends, and the visible rule files.
 func configFiles(c *config.Config) []string {
 	return append(slices.Clone(c.Files), pattern.Files(c.RuleDirs)...)

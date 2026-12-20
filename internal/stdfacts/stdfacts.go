@@ -1,11 +1,11 @@
-// Package stdfacts ships the facts of the standard library inside the golt
+// Package stdfacts ships the facts of the standard library inside the golyze
 // binary.
 //
 // Facts analyzers must run on every package a linted package imports, and
 // for small modules the standard library is most of that work: on
 // spf13/cobra it was 80% of the CPU time of a cold run. The standard
-// library is the same for every module built with one toolchain, so golt
-// computes its facts when golt is built, for each toolchain and target it
+// library is the same for every module built with one toolchain, so golyze
+// computes its facts when golyze is built, for each toolchain and target it
 // supports, and a run whose build matches one of them type-checks the
 // standard library without function bodies and reads the facts from here.
 // Any other build computes them as before.
@@ -68,7 +68,7 @@ func Flags(analyzers []*analysis.Analyzer) map[string]string {
 	return out
 }
 
-// Load returns the bundle for key, or nil when golt has none or it was
+// Load returns the bundle for key, or nil when golyze has none or it was
 // computed with other flags for one of analyzers.
 func Load(key string, analyzers []*analysis.Analyzer) (*Bundle, error) {
 	if key == "" {
@@ -132,7 +132,7 @@ func Write(w io.Writer, b *Bundle) error {
 	return zw.Close()
 }
 
-// Keys lists the bundles golt carries.
+// Keys lists the bundles golyze carries.
 func Keys() []string {
 	entries, _ := data.ReadDir("data")
 	var out []string
@@ -164,7 +164,7 @@ type typesWire struct {
 	}
 }
 
-// LoadTypes returns the export data for key, or nil when golt has none.
+// LoadTypes returns the export data for key, or nil when golyze has none.
 func LoadTypes(key string) (*Types, error) {
 	if key == "" {
 		return nil, nil

@@ -6,7 +6,7 @@ import (
 	"go/ast"
 	"go/types"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/match"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/match"
 	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/edit"
 	"honnef.co/go/tools/analysis/report"
@@ -47,7 +47,7 @@ var byteSlicePrintingQ = pattern.MustParse(`
 var byteSlicePrintingR = pattern.MustParse(`(CallExpr (Ident "string") [arg])`)
 
 func run(pass *analysis.Pass) (any, error) {
-	// golt: the names the pattern's symbols end in.
+	// golyze: the names the pattern's symbols end in.
 	printing := func(node ast.Node) bool {
 		return match.CallTo(node, "Print", "Println", "Sprint", "Sprintln", "Fatal", "Fatalln", "Panic", "Panicln", "Fprint", "Fprintln")
 	}

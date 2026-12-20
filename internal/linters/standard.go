@@ -11,10 +11,10 @@ import (
 	"github.com/gordonklaus/ineffassign/pkg/ineffassign"
 	"github.com/kisielk/errcheck/errcheck"
 	// Faster copies of some staticcheck checks; see its README.
-	_ "github.com/wadackel/golt/internal/third_party/staticcheck"
-	"github.com/wadackel/golt/internal/third_party/unused"
-	"github.com/wadackel/golt/internal/third_party/xtools/buildtag"
-	"github.com/wadackel/golt/internal/third_party/xtools/directive"
+	_ "github.com/wadackel/golyze/internal/third_party/staticcheck"
+	"github.com/wadackel/golyze/internal/third_party/unused"
+	"github.com/wadackel/golyze/internal/third_party/xtools/buildtag"
+	"github.com/wadackel/golyze/internal/third_party/xtools/directive"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/appends"
 	"golang.org/x/tools/go/analysis/passes/asmdecl"
@@ -172,7 +172,7 @@ func findCheck(l *Linter, name string) *Check {
 	return nil
 }
 
-// staticcheckConfig is what staticcheck's config analyzer returns. golt
+// staticcheckConfig is what staticcheck's config analyzer returns. golyze
 // enables checks itself, so only the per-check settings matter here.
 var staticcheckConfig = scconfig.Config{
 	Checks:                  []string{"all"},

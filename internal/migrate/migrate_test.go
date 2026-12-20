@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golt/internal/config"
-	"github.com/wadackel/golt/internal/engine"
-	"github.com/wadackel/golt/internal/migrate"
+	"github.com/wadackel/golyze/internal/config"
+	"github.com/wadackel/golyze/internal/engine"
+	"github.com/wadackel/golyze/internal/migrate"
 )
 
 // TestConvertLoads converts settings that select sub-checks or rename
-// options and checks golt accepts the result.
+// options and checks golyze accepts the result.
 func TestConvertLoads(t *testing.T) {
 	src := `
 version: "2"
@@ -71,7 +71,7 @@ formatters:
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	path := filepath.Join(dir, "golt.yaml")
+	path := filepath.Join(dir, "golyze.yaml")
 	if err := os.WriteFile(path, res.YAML, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ linters:
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "golt.yaml")
+	path := filepath.Join(t.TempDir(), "golyze.yaml")
 	if err := os.WriteFile(path, res.YAML, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ issues:
 		"ignores:\n  - sub/after.go\n  - sub/deep/d.go\n  - sub/lax.go\nrules:",
 	} {
 		if !strings.Contains(y, want) {
-			t.Errorf("golt.yaml lacks %q:\n%s", want, y)
+			t.Errorf("golyze.yaml lacks %q:\n%s", want, y)
 		}
 	}
 	if !strings.Contains(strings.Join(res.Report, "\n"), "issues.fix") {
@@ -252,7 +252,7 @@ issues:
 }
 
 // TestConvertDropsUnknownKeys checks that keys golangci-lint ignores, which
-// golt would reject, are dropped and reported: one inside a list entry and
+// golyze would reject, are dropped and reported: one inside a list entry and
 // the settings of a linter that takes none.
 func TestConvertDropsUnknownKeys(t *testing.T) {
 	g, err := migrate.Parse([]byte(`
@@ -275,7 +275,7 @@ linters:
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "golt.yaml")
+	path := filepath.Join(t.TempDir(), "golyze.yaml")
 	if err := os.WriteFile(path, res.YAML, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ linters:
 		t.Fatal(err)
 	}
 	if _, err := engine.Checks(cfg); err != nil {
-		t.Fatalf("golt rejects the result: %v\n%s", err, res.YAML)
+		t.Fatalf("golyze rejects the result: %v\n%s", err, res.YAML)
 	}
 	report := strings.Join(res.Report, "\n")
 	for _, want := range []string{`forbidigo: "message"`, `ineffassign: "no-such-setting"`} {

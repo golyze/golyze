@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	varPrefix  = "__golt_mv_"
-	listPrefix = "__golt_mvs_"
+	varPrefix  = "__golyze_mv_"
+	listPrefix = "__golyze_mvs_"
 )
 
 var metavar = regexp.MustCompile(`\$(\*?)([A-Za-z_][A-Za-z0-9_]*)`)

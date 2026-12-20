@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golt/internal/config"
+	"github.com/wadackel/golyze/internal/config"
 )
 
 // TestStdTypes checks that reading the standard library from the bundled
@@ -17,8 +17,8 @@ import (
 func TestStdTypes(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":    "module example.com/m\n\ngo 1.27\n",
-		"golt.yaml": "extends: [golt:recommended]\nrules:\n  musttag/missing-tag: error\n",
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  musttag/missing-tag: error\n",
 		"m.go": `package m
 
 import (
@@ -50,7 +50,7 @@ func (t text) MarshalText() ([]byte, error) { return []byte(t.V), nil }
 	})
 	run := func() ([]string, string) {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golt.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +73,7 @@ func (t text) MarshalText() ([]byte, error) { return []byte(t.V), nil }
 	if !strings.Contains(log, "standard library types") || !strings.Contains(log, ": true") {
 		t.Fatalf("no standard library types for this toolchain (run `just stdfacts`):\n%s", log)
 	}
-	t.Setenv("GOLT_STDFACTS", "off")
+	t.Setenv("GOLYZE_STDFACTS", "off")
 	want, _ := run()
 	if len(want) < 5 || !slices.Equal(got, want) {
 		t.Errorf("with bundled types:\n%s\nfrom source:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

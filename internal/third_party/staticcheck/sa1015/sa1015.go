@@ -6,7 +6,7 @@ import (
 	"go/token"
 	"go/version"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa1015"
 
 	"honnef.co/go/tools/analysis/code"
@@ -24,7 +24,7 @@ func init() {
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	// golt: only the functions that call time.Tick.
+	// golyze: only the functions that call time.Tick.
 	for _, fn := range callcheck.Callers(pass, "time.Tick") {
 		if fn.Pos() == token.NoPos || version.Compare(code.StdlibVersion(pass, fn), "go1.23") >= 0 {
 			// Beginning with Go 1.23, the GC is able to collect unreferenced, unclosed

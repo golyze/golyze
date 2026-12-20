@@ -15,7 +15,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildtag"
 
-	"github.com/wadackel/golt/internal/third_party/xtools/ignoredfiles"
+	"github.com/wadackel/golyze/internal/third_party/xtools/ignoredfiles"
 )
 
 var Analyzer = &analysis.Analyzer{

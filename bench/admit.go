@@ -152,7 +152,7 @@ func admitOne(c *Corpus, w Workdir, r Repo, gcl linter, fixedConfig string) Admi
 }
 
 func runOutcome(c *Corpus, w Workdir, r Repo, gcl linter, config string) *Outcome {
-	cache, err := os.MkdirTemp("", "golt-bench-admit-")
+	cache, err := os.MkdirTemp("", "golyze-bench-admit-")
 	if err != nil {
 		return &Outcome{Config: config, Error: err.Error()}
 	}

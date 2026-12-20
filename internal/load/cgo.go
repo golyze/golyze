@@ -53,7 +53,7 @@ func compileCgo(g *Graph, o Options) error {
 	}
 	root := o.CgoDir
 	if root == "" {
-		root = filepath.Join(os.TempDir(), "golt-cgo")
+		root = filepath.Join(os.TempDir(), "golyze-cgo")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

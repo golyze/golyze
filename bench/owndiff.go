@@ -13,7 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/wadackel/golt/internal/migrate"
+	"github.com/wadackel/golyze/internal/migrate"
 )
 
 // presets are golangci-lint's exclusion presets (pkg/result/processors/
@@ -42,32 +42,32 @@ var presets = map[string][]migrate.ExclusionRule{
 	},
 }
 
-// OwnDiff compares golt with golangci-lint under a repository's own
+// OwnDiff compares golyze with golangci-lint under a repository's own
 // configuration, at two stages.
 type OwnDiff struct {
 	Repo string
-	// Analyzers compares golt with golangci-lint run without exclusion
+	// Analyzers compares golyze with golangci-lint run without exclusion
 	// rules, presets and paths: what the analyzers report.
 	Analyzers RepoDiff
-	// Final compares golangci-lint's real output with golt's output after
+	// Final compares golangci-lint's real output with golyze's output after
 	// the same exclusions, applied here the way golangci-lint applies them
-	// (golt itself puts them in a baseline).
+	// (golyze itself puts them in a baseline).
 	Final RepoDiff
-	// NotPorted counts the analyzer-stage issues of linters golt lacks,
+	// NotPorted counts the analyzer-stage issues of linters golyze lacks,
 	// which both comparisons leave out.
 	NotPorted map[string]int
-	Report    []string // what `golt migrate golangci-lint` did not convert
+	Report    []string // what `golyze migrate golangci-lint` did not convert
 }
 
 // ownDiff runs the comparison for each repository.
-func ownDiff(c *Corpus, w Workdir, repos []Repo, golt, gl linter, out io.Writer) error {
+func ownDiff(c *Corpus, w Workdir, repos []Repo, golyze, gl linter, out io.Writer) error {
 	var all []OwnDiff
 	var skipped []string
 	for _, r := range repos {
 		if err := checkFreeSpace(w); err != nil {
 			return err
 		}
-		d, err := ownDiffOne(c, w, r, golt, gl)
+		d, err := ownDiffOne(c, w, r, golyze, gl)
 		if !slices.Contains(r.Groups, "speed") {
 			// Only the speed group is measured again; keeping every diag
 			// repository's build cache would not fit on the disk.
@@ -84,21 +84,21 @@ func ownDiff(c *Corpus, w Workdir, repos []Repo, golt, gl linter, out io.Writer)
 			return err
 		}
 		logf("owndiff %s: analyzers %d/%d/%d, final %d/%d/%d, not ported %d", r.Name,
-			d.Analyzers.Matched, len(d.Analyzers.OnlyGolt), len(d.Analyzers.OnlyOracl),
-			d.Final.Matched, len(d.Final.OnlyGolt), len(d.Final.OnlyOracl), sum(d.NotPorted))
+			d.Analyzers.Matched, len(d.Analyzers.OnlyGolyze), len(d.Analyzers.OnlyOracl),
+			d.Final.Matched, len(d.Final.OnlyGolyze), len(d.Final.OnlyOracl), sum(d.NotPorted))
 		all = append(all, *d)
 	}
-	fmt.Fprintln(out, "| Repo | Analyzers: matched / only golt / only golangci-lint | Final: matched / only golt / only golangci-lint | Not ported |")
+	fmt.Fprintln(out, "| Repo | Analyzers: matched / only golyze / only golangci-lint | Final: matched / only golyze / only golangci-lint | Not ported |")
 	fmt.Fprintln(out, "|---|---|---|---|")
 	var am, ag, ao, fm, fg, fo, np int
 	for _, d := range all {
 		fmt.Fprintf(out, "| %s | %d / %d / %d (%s) | %d / %d / %d (%s) | %d |\n", d.Repo,
-			d.Analyzers.Matched, len(d.Analyzers.OnlyGolt), len(d.Analyzers.OnlyOracl),
-			agreement(d.Analyzers.Matched, len(d.Analyzers.OnlyGolt), len(d.Analyzers.OnlyOracl)),
-			d.Final.Matched, len(d.Final.OnlyGolt), len(d.Final.OnlyOracl),
-			agreement(d.Final.Matched, len(d.Final.OnlyGolt), len(d.Final.OnlyOracl)), sum(d.NotPorted))
-		am, ag, ao = am+d.Analyzers.Matched, ag+len(d.Analyzers.OnlyGolt), ao+len(d.Analyzers.OnlyOracl)
-		fm, fg, fo = fm+d.Final.Matched, fg+len(d.Final.OnlyGolt), fo+len(d.Final.OnlyOracl)
+			d.Analyzers.Matched, len(d.Analyzers.OnlyGolyze), len(d.Analyzers.OnlyOracl),
+			agreement(d.Analyzers.Matched, len(d.Analyzers.OnlyGolyze), len(d.Analyzers.OnlyOracl)),
+			d.Final.Matched, len(d.Final.OnlyGolyze), len(d.Final.OnlyOracl),
+			agreement(d.Final.Matched, len(d.Final.OnlyGolyze), len(d.Final.OnlyOracl)), sum(d.NotPorted))
+		am, ag, ao = am+d.Analyzers.Matched, ag+len(d.Analyzers.OnlyGolyze), ao+len(d.Analyzers.OnlyOracl)
+		fm, fg, fo = fm+d.Final.Matched, fg+len(d.Final.OnlyGolyze), fo+len(d.Final.OnlyOracl)
 		np += sum(d.NotPorted)
 	}
 	fmt.Fprintf(out, "| **total** | %d / %d / %d (%s) | %d / %d / %d (%s) | %d |\n", am, ag, ao, agreement(am, ag, ao), fm, fg, fo, agreement(fm, fg, fo), np)
@@ -119,7 +119,7 @@ func sum(m map[string]int) int {
 	return n
 }
 
-func ownDiffOne(c *Corpus, w Workdir, r Repo, golt, gl linter) (*OwnDiff, error) {
+func ownDiffOne(c *Corpus, w Workdir, r Repo, golyze, gl linter) (*OwnDiff, error) {
 	if err := fetchOne(c, w, r); err != nil {
 		return nil, err
 	}
@@ -127,13 +127,13 @@ func ownDiffOne(c *Corpus, w Workdir, r Repo, golt, gl linter) (*OwnDiff, error)
 	if own == "" {
 		return nil, fmt.Errorf("no golangci-lint configuration")
 	}
-	return ownDiffAt(c, w, r, own, golt, func(config string) (*Report, error) { return oracleReport(c, w, r, gl, config) })
+	return ownDiffAt(c, w, r, own, golyze, func(config string) (*Report, error) { return oracleReport(c, w, r, gl, config) })
 }
 
-// ownDiffAt compares golt with golangci-lint under the configuration own,
+// ownDiffAt compares golyze with golangci-lint under the configuration own,
 // in the repository's directory; oracle runs golangci-lint with a variant
 // of it.
-func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golt linter, oracle func(config string) (*Report, error)) (*OwnDiff, error) {
+func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golyze linter, oracle func(config string) (*Report, error)) (*OwnDiff, error) {
 	data, err := os.ReadFile(own)
 	if err != nil {
 		return nil, err
@@ -145,11 +145,11 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golt linter, oracle fun
 	cfgDir := filepath.Dir(own)
 	// Both variants sit next to the original, since golangci-lint matches
 	// exclusion paths relative to the configuration file.
-	final, err := writeVariant(data, filepath.Join(cfgDir, ".golangci.golt-final.yml"), false)
+	final, err := writeVariant(data, filepath.Join(cfgDir, ".golangci.golyze-final.yml"), false)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := writeVariant(data, filepath.Join(cfgDir, ".golangci.golt-raw.yml"), true)
+	raw, err := writeVariant(data, filepath.Join(cfgDir, ".golangci.golyze-raw.yml"), true)
 	if err != nil {
 		return nil, err
 	}
@@ -161,37 +161,37 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golt linter, oracle fun
 	if err != nil {
 		return nil, fmt.Errorf("raw oracle: %w", err)
 	}
-	goltCfg := filepath.Join(cfgDir, ".golt-bench.yaml")
-	cmd := exec.Command(golt.bin, "migrate", "golangci-lint", "-config", own, "-o", goltCfg)
+	golyzeCfg := filepath.Join(cfgDir, ".golyze-bench.yaml")
+	cmd := exec.Command(golyze.bin, "migrate", "golangci-lint", "-config", own, "-o", golyzeCfg)
 	report, err := cmd.CombinedOutput()
 	if err != nil {
-		return nil, fmt.Errorf("golt migrate: %v: %s", err, report)
+		return nil, fmt.Errorf("golyze migrate: %v: %s", err, report)
 	}
-	cache, err := tempCache(w.toolcache("golt", r) + "-owndiff")
+	cache, err := tempCache(w.toolcache("golyze", r) + "-owndiff")
 	if err != nil {
 		return nil, err
 	}
-	res, err := lint(c, w, golt, r, runOpts{golt: goltCfg, cache: cache, gocache: w.gocache("warm", r)})
+	res, err := lint(c, w, golyze, r, runOpts{golyze: golyzeCfg, cache: cache, gocache: w.gocache("warm", r)})
 	os.RemoveAll(cache)
 	if err != nil {
-		return nil, fmt.Errorf("golt: %w", err)
+		return nil, fmt.Errorf("golyze: %w", err)
 	}
 	d := &OwnDiff{Repo: r.Name, NotPorted: map[string]int{}}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(report)), "\n") {
 		if line != "" {
-			d.Report = append(d.Report, strings.TrimPrefix(line, "golt: not converted: "))
+			d.Report = append(d.Report, strings.TrimPrefix(line, "golyze: not converted: "))
 		}
 	}
 	ported := map[string]bool{}
 	for _, is := range res.Report.Issues {
 		ported[is.FromLinter] = true
 	}
-	// A linter golt has but that reported nothing is ported too; the
-	// migration report names the ones golt lacks.
+	// A linter golyze has but that reported nothing is ported too; the
+	// migration report names the ones golyze lacks.
 	missing := map[string]bool{}
 	for _, line := range d.Report {
 		if name, ok := strings.CutPrefix(line, "linter "); ok {
-			missing[strings.TrimSuffix(name, ": golt does not have it")] = true
+			missing[strings.TrimSuffix(name, ": golyze does not have it")] = true
 		}
 	}
 	split := func(ks []issueKey, count bool) []issueKey {
@@ -208,16 +208,16 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golt linter, oracle fun
 		return out
 	}
 	repo := w.repo(r)
-	goltKeys := keys(res.Report, repo, cfgDir)
+	golyzeKeys := keys(res.Report, repo, cfgDir)
 	rawKeys := split(keys(rawRep, repo, cfgDir), true)
 	finalKeys := split(keys(finalRep, repo, cfgDir), false)
-	d.Analyzers = compare(r.Name, goltKeys, rawKeys)
+	d.Analyzers = compare(r.Name, golyzeKeys, rawKeys)
 	ex, err := newExcluder(g.Linters.Exclusions, repo, cfgDir)
 	if err != nil {
 		return nil, err
 	}
 	var kept []issueKey
-	for _, k := range goltKeys {
+	for _, k := range golyzeKeys {
 		if !ex.excluded(k) {
 			kept = append(kept, k)
 		}

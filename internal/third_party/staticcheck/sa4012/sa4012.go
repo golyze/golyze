@@ -3,7 +3,7 @@
 package sa4012
 
 import (
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/go/ir"
 	"honnef.co/go/tools/go/ir/irutil"
@@ -26,7 +26,7 @@ func run(pass *analysis.Pass) (any, error) {
 		}
 		return irutil.IsCallTo(call.Common(), "math.NaN")
 	}
-	// golt: only the functions that call math.NaN.
+	// golyze: only the functions that call math.NaN.
 	for _, fn := range callcheck.Callers(pass, "math.NaN") {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {

@@ -1,6 +1,6 @@
 // Package taint is a copy of gosec's taint package (v2.30.0, Apache-2.0, see
 // ../LICENSE.txt) whose analyzers build the call graph only when the analysis
-// first reads it; see ../README.md. The changed lines are marked golt:.
+// first reads it; see ../README.md. The changed lines are marked golyze:.
 //
 // Package taint provides a minimal taint analysis engine for gosec.
 // It tracks data flow from sources (user input) to sinks (dangerous functions)
@@ -60,7 +60,7 @@ func isContextType(t types.Type) bool {
 	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "context" && obj.Name() == "Context"
 }
 
-// golt: the configuration types are gosec's own, so gosec's analyzers'
+// golyze: the configuration types are gosec's own, so gosec's analyzers'
 // configurations serve the copy.
 type (
 	Source    = taint.Source
@@ -182,7 +182,7 @@ type Analyzer struct {
 	sinks           map[string]Sink     // keyed by full function string
 	sanitizers      map[string]struct{} // keyed by full function string
 	callGraph       *callgraph.Graph
-	lazyGraph       func() *callgraph.Graph // golt: builds callGraph on first use
+	lazyGraph       func() *callgraph.Graph // golyze: builds callGraph on first use
 	prog            *ssa.Program            // set at Analyze time for ArgTypeGuards resolution
 	paramTaintCache map[paramKey]bool       // caches true results from isParameterTainted
 }
@@ -193,7 +193,7 @@ func (a *Analyzer) SetCallGraph(cg *callgraph.Graph) {
 }
 
 // graph returns the call graph, building it from lazyGraph on first use.
-// golt: new.
+// golyze: new.
 func (a *Analyzer) graph() *callgraph.Graph {
 	if a.callGraph == nil && a.lazyGraph != nil {
 		a.callGraph = a.lazyGraph()
@@ -277,7 +277,7 @@ func (a *Analyzer) Analyze(prog *ssa.Program, srcFuncs []*ssa.Function) []Result
 
 	a.prog = prog
 
-	if a.callGraph == nil && a.lazyGraph == nil { // golt:
+	if a.callGraph == nil && a.lazyGraph == nil { // golyze:
 		// Build call graph using Class Hierarchy Analysis (CHA).
 		// CHA is fast and sound (no false negatives) but may have false positives.
 		// For more precision, use VTA (Variable Type Analysis) instead.
@@ -848,7 +848,7 @@ func (a *Analyzer) isParameterTainted(param *ssa.Parameter, fn *ssa.Function, vi
 	}
 
 	// Use call graph to find callers and check their arguments
-	if a.graph() == nil { // golt:
+	if a.graph() == nil { // golyze:
 		// No call graph: fall back to type-based auto-taint for source-typed params
 		// (conservative — may produce false positives, but we have no callee info).
 		if a.isSourceType(param.Type()) {
@@ -1504,7 +1504,7 @@ func traceToAllocImpl(v ssa.Value, seen map[ssa.Value]bool) *ssa.Alloc {
 
 // buildPath constructs the call path from entry point to the sink.
 func (a *Analyzer) buildPath(fn *ssa.Function) []*ssa.Function {
-	if a.graph() == nil { // golt:
+	if a.graph() == nil { // golyze:
 		return []*ssa.Function{fn}
 	}
 

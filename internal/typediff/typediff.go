@@ -1,4 +1,4 @@
-// Package typediff checks golt's type checking against the compiler. golt
+// Package typediff checks golyze's type checking against the compiler. golyze
 // type-checks every package from source, with its own handling of cgo,
 // build tags and test variants; the compiler's export data is the
 // reference. Every package is checked with function bodies, and its
@@ -21,8 +21,8 @@ import (
 
 	"golang.org/x/tools/go/gcexportdata"
 
-	"github.com/wadackel/golt/internal/check"
-	"github.com/wadackel/golt/internal/load"
+	"github.com/wadackel/golyze/internal/check"
+	"github.com/wadackel/golyze/internal/load"
 )
 
 // Result of one comparison.
@@ -30,8 +30,8 @@ type Result struct {
 	Packages   int      // packages type-checked from source
 	Compared   int      // packages whose API was compared with export data
 	Objects    int      // exported objects compared
-	TypeErrors []string // errors golt's checker reported: "<package>: <error>"
-	APIDiffs   []string // "<package>: <object>: golt <a>, compiler <b>"
+	TypeErrors []string // errors golyze's checker reported: "<package>: <error>"
+	APIDiffs   []string // "<package>: <object>: golyze <a>, compiler <b>"
 }
 
 // Options for Run.
@@ -159,14 +159,14 @@ func compare(id string, got, want *types.Package, diffs *[]string) int {
 		g, w := got.Scope().Lookup(name), want.Scope().Lookup(name)
 		switch {
 		case g == nil:
-			*diffs = append(*diffs, fmt.Sprintf("%s: %s: missing in golt, compiler %s", id, name, str(w)))
+			*diffs = append(*diffs, fmt.Sprintf("%s: %s: missing in golyze, compiler %s", id, name, str(w)))
 			continue
 		case w == nil:
-			*diffs = append(*diffs, fmt.Sprintf("%s: %s: golt %s, missing in compiler", id, name, str(g)))
+			*diffs = append(*diffs, fmt.Sprintf("%s: %s: golyze %s, missing in compiler", id, name, str(g)))
 			continue
 		}
 		if a, b := str(g), str(w); a != b {
-			*diffs = append(*diffs, fmt.Sprintf("%s: %s: golt %s, compiler %s", id, name, a, b))
+			*diffs = append(*diffs, fmt.Sprintf("%s: %s: golyze %s, compiler %s", id, name, a, b))
 			continue
 		}
 		if _, ok := g.(*types.TypeName); ok {
@@ -177,7 +177,7 @@ func compare(id string, got, want *types.Package, diffs *[]string) int {
 				}
 				a, b := methods(gt, qual), methods(wt, qual)
 				if a != b {
-					*diffs = append(*diffs, fmt.Sprintf("%s: %s: method set (pointer %v): golt %s, compiler %s", id, name, ptr, a, b))
+					*diffs = append(*diffs, fmt.Sprintf("%s: %s: method set (pointer %v): golyze %s, compiler %s", id, name, ptr, a, b))
 				}
 			}
 		}

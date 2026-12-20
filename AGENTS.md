@@ -4,13 +4,13 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project
 
-golt is a fast Go linter built for AI coding agents. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior, and update it when a decision changes the design.
+golyze is a fast Go linter built for AI coding agents. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior, and update it when a decision changes the design.
 
 The first prototype of the core is written in Go; whether the core stays in Go or moves to Rust is decided from its measurements (see "Open questions and risks" in the design doc). The repository therefore holds both:
 
-- `crates/golt`: the Rust core CLI, in a Cargo workspace (`crates/*`).
-- `cmd/golt`, `goltmain` and `internal/...`: the Go prototype of the core, in the Go module `github.com/wadackel/golt` at the repository root. A run with the repository's Go rules builds golt again with them through `goltmain` (see `internal/worker`).
-- `bench`: the benchmark corpus and the harness that measures golt, golangci-lint, and guff on it (see [bench/README.md](bench/README.md)).
+- `crates/golyze`: the Rust core CLI, in a Cargo workspace (`crates/*`).
+- `cmd/golyze`, `golyzemain` and `internal/...`: the Go prototype of the core, in the Go module `github.com/wadackel/golyze` at the repository root. A run with the repository's Go rules builds golyze again with them through `golyzemain` (see `internal/worker`).
+- `bench`: the benchmark corpus and the harness that measures golyze, golangci-lint, and guff on it (see [bench/README.md](bench/README.md)).
 
 ## Canonical workflow
 

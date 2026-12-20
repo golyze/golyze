@@ -1,4 +1,4 @@
-// Package cache stores golt's results on disk, addressed by content keys.
+// Package cache stores golyze's results on disk, addressed by content keys.
 package cache
 
 import (
@@ -64,16 +64,16 @@ func (h *Hasher) Sum() Key {
 // Store is a directory of entries.
 type Store struct{ dir string }
 
-// DefaultDir is GOLT_CACHE, or golt's directory in the user cache directory.
+// DefaultDir is GOLYZE_CACHE, or golyze's directory in the user cache directory.
 func DefaultDir() string {
-	if d := os.Getenv("GOLT_CACHE"); d != "" {
+	if d := os.Getenv("GOLYZE_CACHE"); d != "" {
 		return d
 	}
 	d, err := os.UserCacheDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(d, "golt")
+	return filepath.Join(d, "golyze")
 }
 
 // Open returns the store in dir, creating it.

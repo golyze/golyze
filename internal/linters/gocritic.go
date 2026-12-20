@@ -13,7 +13,7 @@ import (
 
 	_ "github.com/go-critic/go-critic/checkers"
 	gocriticlinter "github.com/go-critic/go-critic/linter"
-	"github.com/wadackel/golt/internal/third_party/gocritic"
+	"github.com/wadackel/golyze/internal/third_party/gocritic"
 	"golang.org/x/tools/go/analysis"
 )
 

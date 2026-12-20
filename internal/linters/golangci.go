@@ -6,9 +6,9 @@ import (
 	"slices"
 )
 
-// golangciMigrations translate a linter's golangci-lint settings into golt
+// golangciMigrations translate a linter's golangci-lint settings into golyze
 // checks and options, for linters whose settings select checks or are not
-// golt option names. A linter can also set Linter.Migrate itself.
+// golyze option names. A linter can also set Linter.Migrate itself.
 var golangciMigrations = map[string]func(l *Linter, s map[string]any) (map[string]map[string]any, error){
 	"modernize":   migrateModernize,
 	"testifylint": migrateTestifylint,

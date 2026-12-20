@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-// Module is the part of `go list`'s module record golt uses.
+// Module is the part of `go list`'s module record golyze uses.
 type Module struct {
 	Path      string
 	Version   string
@@ -80,7 +80,7 @@ type Graph struct {
 	Roots    []*Package // the packages whose diagnostics are reported
 	// Toolchain is the version of the Go installation, such as go1.27.5.
 	Toolchain string
-	// GoEnv holds the go command's settings that golt depends on, from
+	// GoEnv holds the go command's settings that golyze depends on, from
 	// `go env` (see readGoEnv).
 	GoEnv map[string]string
 

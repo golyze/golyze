@@ -1,5 +1,5 @@
 [package]
-name = "golt"
+name = "golyze"
 description = "A fast Go linter built for AI coding agents"
 version.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ repository.workspace = true
 publish = false
 
 [[bin]]
-name = "golt"
+name = "golyze"
 path = "src/main.rs"
 
 [dependencies]

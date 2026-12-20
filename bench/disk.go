@@ -12,7 +12,7 @@ import (
 // and running out takes the whole machine down with the run.
 func checkFreeSpace(w Workdir) error {
 	minGB := 40
-	if v, err := strconv.Atoi(os.Getenv("GOLT_BENCH_MIN_FREE_GB")); err == nil {
+	if v, err := strconv.Atoi(os.Getenv("GOLYZE_BENCH_MIN_FREE_GB")); err == nil {
 		minGB = v
 	}
 	if err := os.MkdirAll(string(w), 0o755); err != nil {
@@ -24,7 +24,7 @@ func checkFreeSpace(w Workdir) error {
 	}
 	freeGB := int(st.Bavail * uint64(st.Bsize) >> 30)
 	if freeGB < minGB {
-		return fmt.Errorf("only %d GB free under %s (need %d; GOLT_BENCH_MIN_FREE_GB changes it)", freeGB, w, minGB)
+		return fmt.Errorf("only %d GB free under %s (need %d; GOLYZE_BENCH_MIN_FREE_GB changes it)", freeGB, w, minGB)
 	}
 	return nil
 }

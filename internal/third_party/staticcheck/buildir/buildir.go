@@ -165,7 +165,7 @@ func Pkg(pass *analysis.Pass) *ir.Package {
 }
 
 // skipGenerated leaves the functions of generated files with their
-// parameters only, as for a function declared without a body. golt drops
+// parameters only, as for a function declared without a body. golyze drops
 // every diagnostic in a file with the `// Code generated ... DO NOT EDIT.`
 // header (report.GeneratedStrict), so the checks need no IR there; a file
 // with line directives is kept, since its positions name other files. The

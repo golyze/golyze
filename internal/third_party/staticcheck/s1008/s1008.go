@@ -9,7 +9,7 @@ import (
 	"go/token"
 	"strings"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/match"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/match"
 	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/pattern"
@@ -26,7 +26,7 @@ var (
 )
 
 func run(pass *analysis.Pass) (any, error) {
-	// golt: the comment map is built for a candidate's file only.
+	// golyze: the comment map is built for a candidate's file only.
 	var file *ast.File
 	var cm ast.CommentMap
 	fn := func(node ast.Node) {
@@ -48,7 +48,7 @@ func run(pass *analysis.Pass) (any, error) {
 				return
 			}
 		}
-		// golt: the shapes the two patterns require.
+		// golyze: the shapes the two patterns require.
 		if !ifReturnsBool(n1) || !returnsBool(n2) {
 			return
 		}
@@ -118,7 +118,7 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-// golt: ifReturnsBool and returnsBool accept every statement
+// golyze: ifReturnsBool and returnsBool accept every statement
 // checkIfReturnQIf and checkIfReturnQRet can match.
 func ifReturnsBool(n ast.Stmt) bool {
 	s, ok := match.Unwrap(n).(*ast.IfStmt)

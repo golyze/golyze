@@ -1,10 +1,10 @@
-// Package migrate converts a golangci-lint v2 configuration into a golt
+// Package migrate converts a golangci-lint v2 configuration into a golyze
 // configuration (see "Migration from .golangci.yml" in docs/design.md).
 //
 // Every enabled check is written out by its rule ID, so the result does not
-// change when a golt preset grows. What golt cannot express in golt.yaml
+// change when a golyze preset grows. What golyze cannot express in golyze.yaml
 // (exclusion rules by text or source, exclusion presets, formatters) is
-// listed in the report: in golt it belongs in the baseline.
+// listed in the report: in golyze it belongs in the baseline.
 package migrate
 
 import (
@@ -24,10 +24,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/wadackel/golt/internal/linters"
+	"github.com/wadackel/golyze/internal/linters"
 )
 
-// Golangci is the part of golangci-lint's v2 configuration golt reads.
+// Golangci is the part of golangci-lint's v2 configuration golyze reads.
 type Golangci struct {
 	Version string `yaml:"version"`
 	Run     struct {
@@ -107,12 +107,12 @@ type Options struct {
 	// base of its path placeholders and the tree whose generated files are
 	// listed. Empty leaves both out.
 	ConfigDir string
-	// OutDir is the directory golt.yaml goes to; the paths written into it
+	// OutDir is the directory golyze.yaml goes to; the paths written into it
 	// are relative to it.
 	OutDir string
 }
 
-// Convert builds golt.yaml from a golangci-lint configuration.
+// Convert builds golyze.yaml from a golangci-lint configuration.
 func Convert(g *Golangci, o Options) (*Result, error) {
 	res := &Result{}
 	note := func(format string, args ...any) { res.Report = append(res.Report, fmt.Sprintf(format, args...)) }
@@ -133,7 +133,7 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 				enabled[l.Name] = true
 			}
 		}
-		note("linters.default: all enables every linter golt has; golangci-lint's own list may differ")
+		note("linters.default: all enables every linter golyze has; golangci-lint's own list may differ")
 	default:
 		return nil, fmt.Errorf("linters.default: %q is not supported", g.Linters.Default)
 	}
@@ -147,7 +147,7 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	for _, name := range slices.Sorted(maps.Keys(enabled)) {
 		l := linters.Get(name)
 		if l == nil {
-			note("linter %s: golt does not have it", name)
+			note("linter %s: golyze does not have it", name)
 			continue
 		}
 		checks, err := l.FromGolangci(expand(g.Linters.Settings[name]))
@@ -155,7 +155,7 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 			return nil, err
 		}
 		dropUnknown(l, checks, func(key string) {
-			note("linters.settings.%s: %q is not a setting golt reads; golangci-lint ignores keys it does not know, so it was dropped", name, key)
+			note("linters.settings.%s: %q is not a setting golyze reads; golangci-lint ignores keys it does not know, so it was dropped", name, key)
 		})
 		for _, check := range slices.Sorted(maps.Keys(checks)) {
 			id := name + "/" + check
@@ -184,7 +184,7 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	case "", "strict":
 	case "lax":
 		if o.ConfigDir == "" {
-			note("linters.exclusions.generated: lax; golt excludes only files with the `// Code generated ... DO NOT EDIT.` header (strict); list other generated files in `ignores`")
+			note("linters.exclusions.generated: lax; golyze excludes only files with the `// Code generated ... DO NOT EDIT.` header (strict); list other generated files in `ignores`")
 			break
 		}
 		files, err := laxGenerated(o)
@@ -193,7 +193,7 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 		}
 		ignores = append(ignores, files...)
 	default:
-		note("linters.exclusions.generated: %s; golt always excludes files with the `// Code generated ... DO NOT EDIT.` header", ex.Generated)
+		note("linters.exclusions.generated: %s; golyze always excludes files with the `// Code generated ... DO NOT EDIT.` header", ex.Generated)
 	}
 	for _, p := range ex.Presets {
 		note("linters.exclusions.presets: %s belongs in the baseline", p)
@@ -208,17 +208,17 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 		note("linters.exclusions.paths-except: %q is a regular expression; write it as a `!` glob", p)
 	}
 	if g.Issues.Fix {
-		note("issues.fix: golt does not apply fixes; golangci-lint drops the issues it fixes")
+		note("issues.fix: golyze does not apply fixes; golangci-lint drops the issues it fixes")
 	}
 	if len(ignores) > 0 {
 		out["ignores"] = ignores
 	}
 	for _, f := range g.Formatters.Enable {
-		note("formatters: %s is a formatter; golt does not format code", f)
+		note("formatters: %s is a formatter; golyze does not format code", f)
 	}
 	sort.Strings(res.Report)
 	var buf bytes.Buffer
-	buf.WriteString("# Converted from .golangci.yml by `golt migrate golangci-lint`.\n")
+	buf.WriteString("# Converted from .golangci.yml by `golyze migrate golangci-lint`.\n")
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	if err := enc.Encode(out); err != nil {
@@ -288,7 +288,7 @@ func dropKey(v any, key string) bool {
 
 // placeholders returns a function that expands golangci-lint's
 // ${config-path} and ${base-path} in setting values, as paths relative to
-// golt.yaml. golt resolves the path options that hold them against the
+// golyze.yaml. golyze resolves the path options that hold them against the
 // configuration's directory.
 func placeholders(g *Golangci, o Options, note func(string, ...any)) (func(map[string]any) map[string]any, error) {
 	if o.ConfigDir == "" {
@@ -360,8 +360,8 @@ func placeholders(g *Golangci, o Options, note func(string, ...any)) (func(map[s
 // a file's comments up to its package clause, ignoring case.
 var laxMarkers = []string{"code generated", "do not edit", "autogenerated file", "* generated by: swagger codegen "}
 
-// laxGenerated lists, relative to golt.yaml, the Go files under the
-// configuration's directory that lax mode treats as generated and golt's
+// laxGenerated lists, relative to golyze.yaml, the Go files under the
+// configuration's directory that lax mode treats as generated and golyze's
 // strict detection does not. Directories go list skips are left out.
 func laxGenerated(o Options) ([]string, error) {
 	var out []string

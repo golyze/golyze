@@ -19,7 +19,7 @@ type linter struct {
 
 type runOpts struct {
 	config  string // path to a golangci-lint v2 configuration
-	golt    string // path to the equivalent golt.yaml
+	golyze  string // path to the equivalent golyze.yaml
 	report  string // where golangci-lint writes its JSON report
 	procs   int    // 0 leaves the tool's default
 	cache   string // tool cache directory
@@ -39,9 +39,9 @@ func (l linter) command(c *Corpus, w Workdir, r Repo, o runOpts) command {
 		if o.verbose {
 			args = append(args, "-v")
 		}
-	case "golt", "golt-base":
-		extra["GOLT_CACHE"] = o.cache
-		args = []string{l.bin, "run", "--format", "json", "--config", o.golt}
+	case "golyze", "golyze-base":
+		extra["GOLYZE_CACHE"] = o.cache
+		args = []string{l.bin, "run", "--format", "json", "--config", o.golyze}
 	case "guff":
 		extra["GUFF_CACHE"] = o.cache
 		args = []string{l.bin, "run", "-c", o.config,
@@ -91,7 +91,7 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 	if err := os.MkdirAll(o.cache, 0o755); err != nil {
 		return runResult{}, err
 	}
-	reportFile, err := os.CreateTemp("", "golt-bench-report-*.json")
+	reportFile, err := os.CreateTemp("", "golyze-bench-report-*.json")
 	if err != nil {
 		return runResult{}, err
 	}
@@ -105,8 +105,8 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 	if err != nil {
 		return res, err
 	}
-	// golt has no flag to change its exit code: 1 means it found issues.
-	if u.Exit != 0 && !((l.name == "golt" || l.name == "golt-base") && u.Exit == 1) {
+	// golyze has no flag to change its exit code: 1 means it found issues.
+	if u.Exit != 0 && !((l.name == "golyze" || l.name == "golyze-base") && u.Exit == 1) {
 		return res, fmt.Errorf("%s exit %d: %s", l.name, u.Exit, errorLines(res.Stderr))
 	}
 	raw := stdout.Bytes()
@@ -153,16 +153,16 @@ func linters(c *Corpus, w Workdir, names []string) ([]linter, error) {
 	var out []linter
 	for _, n := range names {
 		bin := w.bin(n)
-		if n == "golt" && os.Getenv("GOLT_BENCH_GOLT") == "" {
-			if err := buildGolt(c, w); err != nil {
+		if n == "golyze" && os.Getenv("GOLYZE_BENCH_GOLYZE") == "" {
+			if err := buildGolyze(c, w); err != nil {
 				return nil, err
 			}
 		}
-		if env := os.Getenv("GOLT_BENCH_" + envName(n)); env != "" {
+		if env := os.Getenv("GOLYZE_BENCH_" + envName(n)); env != "" {
 			bin = env
 		}
 		if !fileExists(bin) {
-			return nil, fmt.Errorf("%s not found at %s (run `go run ./bench tools`, or set GOLT_BENCH_%s)", n, bin, envName(n))
+			return nil, fmt.Errorf("%s not found at %s (run `go run ./bench tools`, or set GOLYZE_BENCH_%s)", n, bin, envName(n))
 		}
 		abs, err := filepath.Abs(bin)
 		if err != nil {

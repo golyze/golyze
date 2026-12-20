@@ -1,6 +1,6 @@
 // Package pattern runs pattern rules: rules written as a Go snippet with
 // metavariables, narrowed by type and object conditions, loaded from YAML
-// files in .golt/rules without a build.
+// files in .golyze/rules without a build.
 //
 //	message: "Do not call {f}."
 //	hint: Use clock.Now so tests can control time.
@@ -243,7 +243,7 @@ func (r *Rule) cond(cf condFile) (Cond, error) {
 	return c, nil
 }
 
-// Resolve applies options from golt.yaml over the rule's defaults.
+// Resolve applies options from golyze.yaml over the rule's defaults.
 func (r *Rule) Resolve(opts map[string]any) (map[string]any, error) {
 	out := map[string]any{}
 	for name, o := range r.Options {

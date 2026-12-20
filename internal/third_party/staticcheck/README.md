@@ -20,11 +20,11 @@ and the reports the same:
 
 | Package | Change |
 |---|---|
-| `buildir` | the IR of an imported package holds only the objects the package refers to, where upstream creates a member for every object in the import's scope and every method of its named types; a function in a generated file, whose diagnostics golt drops, gets its parameters only, unless the nilness or purity facts read its body |
+| `buildir` | the IR of an imported package holds only the objects the package refers to, where upstream creates a member for every object in the import's scope and every method of its named types; a function in a generated file, whose diagnostics golyze drops, gets its parameters only, unless the nilness or purity facts read its body |
 | `callcheck` and the 24 checks on it | one pass over the IR finds the call sites whose callee a rule names, where each upstream check walked every instruction and built the name of every callee; the sites run in the upstream order |
 | SA1015, SA1025, SA2003, SA4012, SA5005, SA9007, ST1005 | the same pass gives the functions that call the function the check looks for, and the check walks only those, where upstream walked every function |
 
 `go test ./internal/third_party/staticcheck` runs the upstream test data of
 each copy and of every check on the IR; `go test ./internal/third_party/staticcheck/buildir`
 compares the facts of a generated file with and without its bodies. Update a copy by taking the upstream file
-again and reapplying the lines marked `golt:`.
+again and reapplying the lines marked `golyze:`.

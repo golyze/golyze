@@ -1,0 +1,4 @@
+# golyze's equivalent of golangci-default.yml: golangci-lint's default linters
+# with their default checks, tests included.
+extends:
+  - golyze:recommended

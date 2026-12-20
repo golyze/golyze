@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golt/internal/config"
+	"github.com/wadackel/golyze/internal/config"
 )
 
 func writeTree(t *testing.T, root string, files map[string]string) {
@@ -25,7 +25,7 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// TestPatternRule runs a pattern rule with options from golt.yaml, through
+// TestPatternRule runs a pattern rule with options from golyze.yaml, through
 // the cache, and checks that a change to the rule file reaches the result.
 func TestPatternRule(t *testing.T) {
 	dir := t.TempDir()
@@ -38,15 +38,15 @@ where:
   f: { object: { in: $options.functions } }
 `
 	writeTree(t, dir, map[string]string{
-		"go.mod":                   "module example.com/m\n\ngo 1.27\n",
-		"golt.yaml":                "rules:\n  local/no-call:\n    level: error\n    options: { functions: [os.Getenv] }\n",
-		"m.go":                     "package m\n\nimport (\n\t\"os\"\n\t\"time\"\n)\n\nvar _ = time.Now()\nvar _ = os.Getenv(\"X\")\n",
-		".golt/rules/no-call.yaml": rule,
+		"go.mod":                     "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml":                "rules:\n  local/no-call:\n    level: error\n    options: { functions: [os.Getenv] }\n",
+		"m.go":                       "package m\n\nimport (\n\t\"os\"\n\t\"time\"\n)\n\nvar _ = time.Now()\nvar _ = os.Getenv(\"X\")\n",
+		".golyze/rules/no-call.yaml": rule,
 	})
 	cache := t.TempDir()
 	run := func() []string {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golt.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,17 +66,17 @@ where:
 			t.Fatalf("got %q, want [%q]", got, want)
 		}
 	}
-	writeTree(t, dir, map[string]string{".golt/rules/no-call.yaml": strings.Replace(rule, "Use the clock.", "Use a fake.", 1)})
+	writeTree(t, dir, map[string]string{".golyze/rules/no-call.yaml": strings.Replace(rule, "Use the clock.", "Use a fake.", 1)})
 	if got := run(); len(got) != 1 || got[0] != "Do not call os.Getenv. | Use a fake." {
 		t.Fatalf("after editing the rule: got %q", got)
 	}
 }
 
 // runFixture copies a fixture of bench/compat to a temporary directory and
-// lints it with the given golt.yaml, returning "file:line rule" per issue.
+// lints it with the given golyze.yaml, returning "file:line rule" per issue.
 // `go run ./bench compat` compares the same fixtures with golangci-lint; the
 // expectations below are its output.
-func runFixture(t *testing.T, name, golt string) []string {
+func runFixture(t *testing.T, name, golyze string) []string {
 	t.Helper()
 	dir := t.TempDir()
 	src := filepath.Join("..", "..", "bench", "compat", name)
@@ -95,8 +95,8 @@ func runFixture(t *testing.T, name, golt string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTree(t, dir, map[string]string{"golt.yaml": golt})
-	cfg, err := config.Load(filepath.Join(dir, "golt.yaml"), Presets)
+	writeTree(t, dir, map[string]string{"golyze.yaml": golyze})
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestPGOCopies(t *testing.T) {
 }
 
 // TestIgnoredFiles checks that govet still reads a file the build leaves
-// out, which golt parses once for the analyzers that check such files.
+// out, which golyze parses once for the analyzers that check such files.
 func TestIgnoredFiles(t *testing.T) {
 	got := runFixture(t, "ignored-files", "rules:\n  govet/directive: error\n")
 	want := []string{"debug_plan9.go:3 govet/directive"}
@@ -160,11 +160,11 @@ func TestIgnoredFiles(t *testing.T) {
 }
 
 // TestResolvePaths checks that a path option is resolved against the
-// directory of the golt.yaml that sets it, element by element.
+// directory of the golyze.yaml that sets it, element by element.
 func TestResolvePaths(t *testing.T) {
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"sub/golt.yaml": "rules:\n  gocritic/ruleguard:\n    level: error\n    options:\n      rules: \"r/a.go, /abs/b.go\"\n      failOn: dsl\n"})
-	cfg, err := config.Load(filepath.Join(dir, "sub", "golt.yaml"), Presets)
+	writeTree(t, dir, map[string]string{"sub/golyze.yaml": "rules:\n  gocritic/ruleguard:\n    level: error\n    options:\n      rules: \"r/a.go, /abs/b.go\"\n      failOn: dsl\n"})
+	cfg, err := config.Load(filepath.Join(dir, "sub", "golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,7 @@ members = ["crates/*"]
 version = "0.0.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/wadackel/golt"
+repository = "https://github.com/wadackel/golyze"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }

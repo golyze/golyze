@@ -31,11 +31,11 @@ commands:
   shapes    check that every required input shape has a repository
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
-  cachecheck  compare golt runs on a cache from before an edit with fresh runs
-  goals     print golt's status against the Goals (needs -run)
-  diff      compare golt's diagnostics with golangci-lint's
-  compat    compare golt with golangci-lint on the fixtures in bench/compat
-  typediff  compare golt's type checking with the compiler's export data
+  cachecheck  compare golyze runs on a cache from before an edit with fresh runs
+  goals     print golyze's status against the Goals (needs -run)
+  diff      compare golyze's diagnostics with golangci-lint's
+  compat    compare golyze with golangci-lint on the fixtures in bench/compat
+  typediff  compare golyze's type checking with the compiler's export data
 `
 
 func run(args []string) error {
@@ -46,7 +46,7 @@ func run(args []string) error {
 	cmd, args := args[0], args[1:]
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	corpusPath := fs.String("corpus", "bench/corpus.json", "corpus file")
-	workdir := fs.String("workdir", envOr("GOLT_BENCH_DIR", ".bench"), "clones, caches, tool builds, and results")
+	workdir := fs.String("workdir", envOr("GOLYZE_BENCH_DIR", ".bench"), "clones, caches, tool builds, and results")
 	groups := fs.String("group", "", "comma-separated groups (default: all)")
 	names := fs.String("repo", "", "comma-separated repository names")
 	toolNames := fs.String("tools", "golangci-lint,guff", "tools to measure")
@@ -138,12 +138,12 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		golt, err := filepath.Abs(filepath.Join(corpusDir, "golt-default.yaml"))
+		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
 		if err != nil {
 			return err
 		}
 		logf("results in %s", out)
-		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, golt: golt, out: out}); err != nil {
+		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, golyze: golyze, out: out}); err != nil {
 			return err
 		}
 		return report(out, os.Stdout)
@@ -152,7 +152,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(c, w, []string{"golt", "golangci-lint"})
+		ts, err := linters(c, w, []string{"golyze", "golangci-lint"})
 		if err != nil {
 			return err
 		}
@@ -160,7 +160,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		golt, err := filepath.Abs(filepath.Join(corpusDir, "golt-default.yaml"))
+		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
 		if err != nil {
 			return err
 		}
@@ -168,13 +168,13 @@ func run(args []string) error {
 			return ownDiff(c, w, repos, ts[0], ts[1], os.Stdout)
 		}
 		if *linterNames != "" {
-			if config, golt, err = linterConfigs(w, split(*linterNames)); err != nil {
+			if config, golyze, err = linterConfigs(w, split(*linterNames)); err != nil {
 				return err
 			}
 		}
-		return diffRepos(c, w, repos, ts[0], ts[1], config, golt, os.Stdout)
+		return diffRepos(c, w, repos, ts[0], ts[1], config, golyze, os.Stdout)
 	case "compat":
-		ts, err := linters(c, w, []string{"golt", "golangci-lint"})
+		ts, err := linters(c, w, []string{"golyze", "golangci-lint"})
 		if err != nil {
 			return err
 		}
@@ -184,7 +184,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(c, w, []string{"golt"})
+		ts, err := linters(c, w, []string{"golyze"})
 		if err != nil {
 			return err
 		}
@@ -194,18 +194,18 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(c, w, []string{"golt"})
+		ts, err := linters(c, w, []string{"golyze"})
 		if err != nil {
 			return err
 		}
-		golt, err := filepath.Abs(filepath.Join(corpusDir, "golt-default.yaml"))
+		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
 		if err != nil {
 			return err
 		}
-		return cacheCheck(c, w, repos, ts[0], golt, os.Stdout)
+		return cacheCheck(c, w, repos, ts[0], golyze, os.Stdout)
 	case "goals":
 		if *runDir == "" {
-			return fmt.Errorf("goals needs -run (a golt measure run)")
+			return fmt.Errorf("goals needs -run (a golyze measure run)")
 		}
 		base, err := filepath.Glob(filepath.Join(string(w), "results", "baseline-*"))
 		if err != nil {

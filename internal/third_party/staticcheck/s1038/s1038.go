@@ -7,7 +7,7 @@ import (
 	"go/ast"
 	"go/types"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/match"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/match"
 	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/go/types/typeutil"
@@ -165,7 +165,7 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	fn := func(node ast.Node) {
-		// golt: every pattern takes a call of Sprintf as the only argument,
+		// golyze: every pattern takes a call of Sprintf as the only argument,
 		// or as the second of two.
 		args := node.(*ast.CallExpr).Args
 		if !(len(args) == 1 && match.CallTo(args[0], "Sprintf") || len(args) == 2 && match.CallTo(args[1], "Sprintf")) {

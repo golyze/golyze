@@ -47,13 +47,13 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, b, 0o755)
 }
 
-// buildGolt builds golt from the working tree with the pinned toolchain,
+// buildGolyze builds golyze from the working tree with the pinned toolchain,
 // so every measurement uses the code as it is now.
-func buildGolt(c *Corpus, w Workdir) error {
+func buildGolyze(c *Corpus, w Workdir) error {
 	root, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	env := c.env(w, Repo{}, map[string]string{"GOCACHE": filepath.Join(string(w), "gocache", "golt-build")})
-	return mustRun(root, env, "go", "build", "-o", w.bin("golt"), "./cmd/golt")
+	env := c.env(w, Repo{}, map[string]string{"GOCACHE": filepath.Join(string(w), "gocache", "golyze-build")})
+	return mustRun(root, env, "go", "build", "-o", w.bin("golyze"), "./cmd/golyze")
 }

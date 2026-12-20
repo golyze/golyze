@@ -1,6 +1,6 @@
 package taint
 
-// golt: the analyzer reads gosec's internal SSA result through reflection
+// golyze: the analyzer reads gosec's internal SSA result through reflection
 // and gives the analysis the call graph as a function, called on first use.
 
 import (
@@ -49,7 +49,7 @@ func NewGosecAnalyzer(rule *RuleInfo, config *Config) *analysis.Analyzer {
 func makeAnalyzerRunner(rule *RuleInfo, config *Config) func(*analysis.Pass) (interface{}, error) {
 	return func(pass *analysis.Pass) (interface{}, error) {
 		// Get SSA result using shared helper (same as G602, G115, G407)
-		ssaResult, shared, err := ssaResultOf(pass) // golt:
+		ssaResult, shared, err := ssaResultOf(pass) // golyze:
 		if err != nil {
 			return nil, fmt.Errorf("taint analysis %s: failed to get SSA result: %w", rule.ID, err)
 		}
@@ -72,7 +72,7 @@ func makeAnalyzerRunner(rule *RuleInfo, config *Config) func(*analysis.Pass) (in
 			return nil, nil
 		}
 		if shared != nil {
-			analyzer.lazyGraph = shared.CallGraph // golt:
+			analyzer.lazyGraph = shared.CallGraph // golyze:
 		}
 		results := analyzer.Analyze(srcFuncs[0].Prog, srcFuncs)
 

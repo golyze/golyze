@@ -11,15 +11,15 @@ import (
 	"slices"
 )
 
-// goal is one condition of the Goals table in docs/design.md: golt's median
+// goal is one condition of the Goals table in docs/design.md: golyze's median
 // wall time on a scenario against a fixed bound or another tool's median.
 type goal struct {
 	name     string
 	scenario string
-	// against names the tool golt is compared with; empty compares with
+	// against names the tool golyze is compared with; empty compares with
 	// bound in seconds.
 	against string
-	factor  float64 // golt must be at most against's median / factor
+	factor  float64 // golyze must be at most against's median / factor
 	bound   float64
 }
 
@@ -69,22 +69,22 @@ func medians(dirs []string) (map[cellKey]float64, []string, error) {
 	return out, repos, nil
 }
 
-// goalsTable prints golt's status against each goal, per repository of the
-// golt run, with the geometric mean of the ratio to the target.
-func goalsTable(goltRun string, baselines []string, out io.Writer) error {
-	m, repos, err := medians(append([]string{goltRun}, baselines...))
+// goalsTable prints golyze's status against each goal, per repository of the
+// golyze run, with the geometric mean of the ratio to the target.
+func goalsTable(golyzeRun string, baselines []string, out io.Writer) error {
+	m, repos, err := medians(append([]string{golyzeRun}, baselines...))
 	if err != nil {
 		return err
 	}
-	var goltRepos []string
+	var golyzeRepos []string
 	for _, r := range repos {
 		for _, g := range goals {
-			if _, ok := m[cellKey{r, g.scenario, "golt", 0}]; ok && !slices.Contains(goltRepos, r) {
-				goltRepos = append(goltRepos, r)
+			if _, ok := m[cellKey{r, g.scenario, "golyze", 0}]; ok && !slices.Contains(golyzeRepos, r) {
+				golyzeRepos = append(golyzeRepos, r)
 			}
 		}
 	}
-	fmt.Fprintln(out, "Each cell: golt median / target (ratio, ✓ when ≤ 1).")
+	fmt.Fprintln(out, "Each cell: golyze median / target (ratio, ✓ when ≤ 1).")
 	fmt.Fprintln(out)
 	fmt.Fprint(out, "| Repo |")
 	for _, g := range goals {
@@ -98,10 +98,10 @@ func goalsTable(goltRun string, baselines []string, out io.Writer) error {
 	logSum := make([]float64, len(goals))
 	count := make([]int, len(goals))
 	pass := make([]int, len(goals))
-	for _, r := range goltRepos {
+	for _, r := range golyzeRepos {
 		fmt.Fprintf(out, "| %s |", r)
 		for i, g := range goals {
-			v, ok := m[cellKey{r, g.scenario, "golt", 0}]
+			v, ok := m[cellKey{r, g.scenario, "golyze", 0}]
 			target := g.bound
 			if g.against != "" {
 				base, bok := m[cellKey{r, g.scenario, g.against, 0}]

@@ -8,7 +8,7 @@ import (
 
 	upstream "honnef.co/go/tools/staticcheck/sa9005"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/go/types/typeutil"
 	"honnef.co/go/tools/knowledge"

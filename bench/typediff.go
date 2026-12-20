@@ -17,12 +17,12 @@ type typeDiffResult struct {
 	APIDiffs   []string
 }
 
-// typeDiff runs `golt internal-typediff` on each repository, tests
-// included, with cgo on whatever the repository sets: golt type-checks
+// typeDiff runs `golyze internal-typediff` on each repository, tests
+// included, with cgo on whatever the repository sets: golyze type-checks
 // cgo packages from the files cgo generates, the path most likely to
-// differ from the compiler. It prints how golt's type checking compares
+// differ from the compiler. It prints how golyze's type checking compares
 // with the compiler's export data.
-func typeDiff(c *Corpus, w Workdir, repos []Repo, golt linter, out io.Writer) error {
+func typeDiff(c *Corpus, w Workdir, repos []Repo, golyze linter, out io.Writer) error {
 	fmt.Fprintln(out, "| Repo | Packages | API compared | Exported objects | Type errors | API differences |")
 	fmt.Fprintln(out, "|---|---|---|---|---|---|")
 	var t typeDiffResult
@@ -31,7 +31,7 @@ func typeDiff(c *Corpus, w Workdir, repos []Repo, golt linter, out io.Writer) er
 		cmd := command{
 			dir:    w.repo(r),
 			env:    c.env(w, r, map[string]string{"GOCACHE": w.gocache("typediff", r), "GOPROXY": "off", "CGO_ENABLED": "1"}),
-			args:   append([]string{golt.bin, "internal-typediff"}, r.patterns(w.repo(r))...),
+			args:   append([]string{golyze.bin, "internal-typediff"}, r.patterns(w.repo(r))...),
 			stdout: &stdout, stderr: &stderr, timeout: 30 * time.Minute,
 		}
 		_, runErr := cmd.run()

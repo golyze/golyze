@@ -1,6 +1,6 @@
 // Package gocritic is a copy of go-critic's embedded ruleguard checkers
 // (github.com/go-critic/go-critic/checkers, v0.15.0, MIT, see LICENSE);
-// see README.md for the changes, marked golt:.
+// see README.md for the changes, marked golyze:.
 package gocritic
 
 import (
@@ -36,7 +36,7 @@ type cachedEngine struct {
 	fset      *token.FileSet
 	groupName string
 
-	// golt: the runners' states, for the engine.
+	// golyze: the runners' states, for the engine.
 	states sync.Pool
 	debug  bool
 }
@@ -53,7 +53,7 @@ func (ce *cachedEngine) get() (*ruleguard.Engine, error) {
 				fmt.Println("debug:", s)
 			},
 		}
-		// golt: the build context and the imported packages are shared by
+		// golyze: the build context and the imported packages are shared by
 		// all groups, so that each does not type-check them from source.
 		var sh sharedState
 		if sh, ce.err = shared(); ce.err != nil {
@@ -65,7 +65,7 @@ func (ce *cachedEngine) get() (*ruleguard.Engine, error) {
 		ce.err = engine.LoadFromIR(parseContext, "rules/rules.go", rulesdata.PrecompiledRules)
 		if ce.err == nil {
 			ce.engine = engine
-			ce.states.New = func() any { return ruleguard.NewRunnerState(engine) } // golt:
+			ce.states.New = func() any { return ruleguard.NewRunnerState(engine) } // golyze:
 		}
 	})
 	return ce.engine, ce.err
@@ -76,7 +76,7 @@ func InitEmbeddedRules() error {
 
 	ruleguardDebug := os.Getenv("GOCRITIC_RULEGUARD_DEBUG") != ""
 
-	// golt: the groups come from the precompiled rules themselves, as the
+	// golyze: the groups come from the precompiled rules themselves, as the
 	// engine of all rules would give them, so that registering the
 	// checkers loads no rules and imports no package.
 	var groups []ruleguard.GoRuleGroup
@@ -115,7 +115,7 @@ func InitEmbeddedRules() error {
 			groupName: g.Name,
 			debug:     ruleguardDebug,
 		}
-		cached = append(cached, cache) // golt:
+		cached = append(cached, cache) // golyze:
 
 		collection.AddChecker(info, func(ctx *linter.CheckerContext) (linter.FileWalker, error) {
 			engine, err := cache.get()
@@ -137,11 +137,11 @@ func InitEmbeddedRules() error {
 type embeddedRuleguardChecker struct {
 	ctx    *linter.CheckerContext
 	engine *ruleguard.Engine
-	states *sync.Pool // golt:
+	states *sync.Pool // golyze:
 }
 
 func (c *embeddedRuleguardChecker) WalkFile(f *ast.File) {
-	// golt: the runner's state is reused, as ruleguard documents, where
+	// golyze: the runner's state is reused, as ruleguard documents, where
 	// upstream allocated one for every file (several MB of matcher state).
 	state := c.states.Get().(*ruleguard.RunnerState)
 	defer c.states.Put(state)
@@ -202,24 +202,24 @@ func runRuleguardEngine(ctx *linter.CheckerContext, f *ast.File, e *ruleguard.En
 }
 
 // stdExport returns the export data of a standard library package for
-// the toolchain of the run, or nil; see SetStdExport. golt: new.
+// the toolchain of the run, or nil; see SetStdExport. golyze: new.
 var stdExport atomic.Pointer[func(path string) []byte]
 
 // SetStdExport gives the engines the export data of the standard library,
-// read once, when the first checker runs. golt: new.
+// read once, when the first checker runs. golyze: new.
 func SetStdExport(f func(path string) []byte) { stdExport.Store(&f) }
 
 // stdPreload names the packages the rules import while they load: with
 // their export data the engines need not type-check them, and their
 // dependencies, from GOROOT's source (150ms for fmt). Their types serve
 // only interface lookups whose methods use predeclared types, which are
-// the same whichever way the package was read. golt: new.
+// the same whichever way the package was read. golyze: new.
 var stdPreload = []string{"io", "fmt"}
 
 // shared is the build context of every group's engine and the packages
 // it starts from: those of stdPreload read from SetStdExport's data, or, without
 // their export data, those that loading all rules imports from source,
-// as upstream's engine of all rules did. golt: new.
+// as upstream's engine of all rules did. golyze: new.
 var shared = sync.OnceValues(func() (sharedState, error) {
 	e := ruleguard.NewEngine()
 	e.InferBuildContext()
@@ -262,7 +262,7 @@ func readStd() map[string]*types.Package {
 	return out
 }
 
-// cached holds the engine of every group, for the tests. golt: new.
+// cached holds the engine of every group, for the tests. golyze: new.
 var cached []*cachedEngine
 
 // collection is go-critic's: the checkers' documentation links point to it.
@@ -285,7 +285,7 @@ var pkgCacheField = func() []int {
 	panic("gocritic: ruleguard.Engine has no impl.state.pkgCache map; update pkgCache for this version of go-ruleguard")
 }()
 
-// pkgCache returns the map of e's cache of imported packages. golt: new.
+// pkgCache returns the map of e's cache of imported packages. golyze: new.
 func pkgCache(e *ruleguard.Engine) map[string]*types.Package {
 	v := reflect.ValueOf(e).Elem().Field(pkgCacheField[0]).Elem().Field(pkgCacheField[1]).Elem().Field(pkgCacheField[2])
 	return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem().Interface().(map[string]*types.Package)

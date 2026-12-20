@@ -1,8 +1,8 @@
-// Package goltmain is golt's command as a library, so that a build of golt
-// can carry a repository's Go rules: golt generates a main package that
+// Package golyzemain is golyze's command as a library, so that a build of golyze
+// can carry a repository's Go rules: golyze generates a main package that
 // calls Main with the rule modules' analyzers, builds it once per
 // combination of rule modules, and runs it in its own place.
-package goltmain
+package golyzemain
 
 import (
 	"io"
@@ -13,12 +13,12 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golt/internal/cli"
-	"github.com/wadackel/golt/internal/engine"
+	"github.com/wadackel/golyze/internal/cli"
+	"github.com/wadackel/golyze/internal/engine"
 )
 
-// Main runs golt with args and returns the exit code. goRules are the
-// analyzers of the repository's Go rules; golt's own command passes none.
+// Main runs golyze with args and returns the exit code. goRules are the
+// analyzers of the repository's Go rules; golyze's own command passes none.
 func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer) int {
 	tuneGC()
 	if goRules != nil {
@@ -28,8 +28,8 @@ func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer)
 	return cli.Main(args, stdout, stderr)
 }
 
-// SourceDir is the root of the golt module this binary was built from, or
-// empty when the build trimmed paths. Builds with Go rules import golt
+// SourceDir is the root of the golyze module this binary was built from, or
+// empty when the build trimmed paths. Builds with Go rules import golyze
 // from it.
 func SourceDir() string {
 	_, file, _, ok := runtime.Caller(0)

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"go/types"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa2003"
 
 	"honnef.co/go/tools/analysis/report"
@@ -23,7 +23,7 @@ func init() {
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	// golt: only the functions that call (*sync.Mutex).Lock or (*sync.RWMutex).RLock.
+	// golyze: only the functions that call (*sync.Mutex).Lock or (*sync.RWMutex).RLock.
 	for _, fn := range callcheck.Callers(pass, "(*sync.Mutex).Lock", "(*sync.RWMutex).RLock") {
 		for _, block := range fn.Blocks {
 			instrs := block.Instrs

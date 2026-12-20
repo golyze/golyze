@@ -6,7 +6,7 @@ import (
 	"go/ast"
 	"go/types"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/match"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/match"
 	"honnef.co/go/tools/analysis/edit"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/go/types/typeutil"
@@ -27,7 +27,7 @@ func run(pass *analysis.Pass) (any, error) {
 	bg := &ast.CallExpr{
 		Fun: edit.Selector("context", "Background"),
 	}
-	// golt: the pattern needs nil as the first argument.
+	// golyze: the pattern needs nil as the first argument.
 	nilFirst := func(node ast.Node) bool {
 		args := node.(*ast.CallExpr).Args
 		return len(args) > 0 && match.IsIdent(args[0], "nil")

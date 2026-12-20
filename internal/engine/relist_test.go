@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golt/internal/config"
+	"github.com/wadackel/golyze/internal/config"
 )
 
 // TestListingReuse checks that a content-only edit reuses the previous go
@@ -17,15 +17,15 @@ import (
 func TestListingReuse(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":    "module example.com/m\n\ngo 1.27\n",
-		"golt.yaml": "extends: [golt:recommended]\n",
-		"a/a.go":    "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n",
-		"b/b.go":    "package b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "extends: [golyze:recommended]\n",
+		"a/a.go":      "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n",
+		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
 	})
 	cache := t.TempDir()
 	run := func(cacheDir string) (issues []string, log string) {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golt.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}

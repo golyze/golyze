@@ -58,21 +58,21 @@ type fileLine struct {
 	line int
 }
 
-// RepoDiff compares golt with the oracle on one repository.
+// RepoDiff compares golyze with the oracle on one repository.
 type RepoDiff struct {
-	Repo      string
-	Matched   int
-	OnlyGolt  []issueKey
-	OnlyOracl []issueKey
+	Repo       string
+	Matched    int
+	OnlyGolyze []issueKey
+	OnlyOracl  []issueKey
 	// Collisions are differences on a line where both tools reported
 	// something: golangci-lint keeps one issue per line, and which one
 	// survives depends on its run order, not on the analysis.
 	Collisions int
-	ByLinter   map[string][3]int // matched, only golt, only oracle
+	ByLinter   map[string][3]int // matched, only golyze, only oracle
 }
 
 // keys normalizes paths to the repository root. golangci-lint prints paths
-// relative to its configuration file, golt prints absolute ones.
+// relative to its configuration file, golyze prints absolute ones.
 func keys(rep *Report, dir, configDir string) []issueKey {
 	out := make([]issueKey, 0, len(rep.Issues))
 	for _, is := range rep.Issues {
@@ -90,7 +90,7 @@ func keys(rep *Report, dir, configDir string) []issueKey {
 	return out
 }
 
-func compare(name string, golt, oracle []issueKey) RepoDiff {
+func compare(name string, golyze, oracle []issueKey) RepoDiff {
 	d := RepoDiff{Repo: name, ByLinter: map[string][3]int{}}
 	count := func(ks []issueKey) map[issueKey]int {
 		m := map[issueKey]int{}
@@ -99,7 +99,7 @@ func compare(name string, golt, oracle []issueKey) RepoDiff {
 		}
 		return m
 	}
-	g, o := count(golt), count(oracle)
+	g, o := count(golyze), count(oracle)
 	lines := func(ks []issueKey) map[fileLine]bool {
 		m := map[fileLine]bool{}
 		for _, k := range ks {
@@ -107,7 +107,7 @@ func compare(name string, golt, oracle []issueKey) RepoDiff {
 		}
 		return m
 	}
-	gl, ol := lines(golt), lines(oracle)
+	gl, ol := lines(golyze), lines(oracle)
 	add := func(linter string, i int) {
 		v := d.ByLinter[linter]
 		v[i]++
@@ -124,7 +124,7 @@ func compare(name string, golt, oracle []issueKey) RepoDiff {
 				d.Collisions++
 				continue
 			}
-			d.OnlyGolt = append(d.OnlyGolt, k)
+			d.OnlyGolyze = append(d.OnlyGolyze, k)
 			add(k.Linter, 1)
 		}
 	}
@@ -138,7 +138,7 @@ func compare(name string, golt, oracle []issueKey) RepoDiff {
 			add(k.Linter, 2)
 		}
 	}
-	sortKeys(d.OnlyGolt)
+	sortKeys(d.OnlyGolyze)
 	sortKeys(d.OnlyOracl)
 	return d
 }
@@ -156,8 +156,8 @@ func sortKeys(ks []issueKey) {
 	})
 }
 
-// diffRepos runs golt on each repository and compares it with the oracle.
-func diffRepos(c *Corpus, w Workdir, repos []Repo, golt, gl linter, config, goltConfig string, out io.Writer) error {
+// diffRepos runs golyze on each repository and compares it with the oracle.
+func diffRepos(c *Corpus, w Workdir, repos []Repo, golyze, gl linter, config, golyzeConfig string, out io.Writer) error {
 	dir := filepath.Join(w.results(), "diff")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -171,35 +171,35 @@ func diffRepos(c *Corpus, w Workdir, repos []Repo, golt, gl linter, config, golt
 		if err != nil {
 			return fmt.Errorf("%s: oracle: %w", r.Name, err)
 		}
-		cache, err := tempCache(w.toolcache("golt", r) + "-diff")
+		cache, err := tempCache(w.toolcache("golyze", r) + "-diff")
 		if err != nil {
 			return err
 		}
-		res, err := lint(c, w, golt, r, runOpts{golt: goltConfig, cache: cache, gocache: w.gocache("warm", r)})
+		res, err := lint(c, w, golyze, r, runOpts{golyze: golyzeConfig, cache: cache, gocache: w.gocache("warm", r)})
 		os.RemoveAll(cache)
 		if err != nil {
-			return fmt.Errorf("%s: golt: %w", r.Name, err)
+			return fmt.Errorf("%s: golyze: %w", r.Name, err)
 		}
 		d := compare(r.Name, keys(res.Report, w.repo(r), filepath.Dir(config)), keys(oracle, w.repo(r), filepath.Dir(config)))
 		if err := writeJSON(filepath.Join(dir, r.Name+".json"), d); err != nil {
 			return err
 		}
 		all = append(all, d)
-		logf("diff %s: matched %d, only golt %d, only golangci-lint %d, collisions %d (%.2fs)",
-			r.Name, d.Matched, len(d.OnlyGolt), len(d.OnlyOracl), d.Collisions, res.Usage.Wall.Seconds())
+		logf("diff %s: matched %d, only golyze %d, only golangci-lint %d, collisions %d (%.2fs)",
+			r.Name, d.Matched, len(d.OnlyGolyze), len(d.OnlyOracl), d.Collisions, res.Usage.Wall.Seconds())
 	}
 	writeDiffTable(out, all)
 	return nil
 }
 
 func writeDiffTable(out io.Writer, all []RepoDiff) {
-	fmt.Fprintln(out, "| Repo | Matched | Only golt | Only golangci-lint | Same-line collisions | Agreement |")
+	fmt.Fprintln(out, "| Repo | Matched | Only golyze | Only golangci-lint | Same-line collisions | Agreement |")
 	fmt.Fprintln(out, "|---|---|---|---|---|---|")
 	var tm, tg, to, tc int
 	byLinter := map[string][3]int{}
 	for _, d := range all {
-		tm, tg, to, tc = tm+d.Matched, tg+len(d.OnlyGolt), to+len(d.OnlyOracl), tc+d.Collisions
-		fmt.Fprintf(out, "| %s | %d | %d | %d | %d | %s |\n", d.Repo, d.Matched, len(d.OnlyGolt), len(d.OnlyOracl), d.Collisions, agreement(d.Matched, len(d.OnlyGolt), len(d.OnlyOracl)))
+		tm, tg, to, tc = tm+d.Matched, tg+len(d.OnlyGolyze), to+len(d.OnlyOracl), tc+d.Collisions
+		fmt.Fprintf(out, "| %s | %d | %d | %d | %d | %s |\n", d.Repo, d.Matched, len(d.OnlyGolyze), len(d.OnlyOracl), d.Collisions, agreement(d.Matched, len(d.OnlyGolyze), len(d.OnlyOracl)))
 		for l, v := range d.ByLinter {
 			b := byLinter[l]
 			for i := range v {
@@ -209,7 +209,7 @@ func writeDiffTable(out io.Writer, all []RepoDiff) {
 		}
 	}
 	fmt.Fprintf(out, "| **total** | %d | %d | %d | %d | %s |\n\n", tm, tg, to, tc, agreement(tm, tg, to))
-	fmt.Fprintln(out, "| Linter | Matched | Only golt | Only golangci-lint | Agreement |")
+	fmt.Fprintln(out, "| Linter | Matched | Only golyze | Only golangci-lint | Agreement |")
 	fmt.Fprintln(out, "|---|---|---|---|---|")
 	names := make([]string, 0, len(byLinter))
 	for l := range byLinter {
@@ -230,7 +230,7 @@ func agreement(m, g, o int) string {
 }
 
 // linterConfigs writes a golangci-lint configuration that enables only the
-// given linters with their default settings, and the golt configuration
+// given linters with their default settings, and the golyze configuration
 // that enables the same linters' default checks.
 func linterConfigs(w Workdir, names []string) (string, string, error) {
 	slices.Sort(names)
@@ -243,19 +243,19 @@ func linterConfigs(w Workdir, names []string) (string, string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err
 	}
-	var gl, golt strings.Builder
+	var gl, golyze strings.Builder
 	gl.WriteString("version: \"2\"\nrun:\n  tests: true\nlinters:\n  default: none\n  enable:\n")
-	golt.WriteString("extends:\n")
+	golyze.WriteString("extends:\n")
 	for _, n := range names {
 		fmt.Fprintf(&gl, "    - %s\n", n)
-		fmt.Fprintf(&golt, "  - golt:%s\n", n)
+		fmt.Fprintf(&golyze, "  - golyze:%s\n", n)
 	}
 	gl.WriteString("issues:\n  max-issues-per-linter: 0\n  max-same-issues: 0\n")
-	config, goltConfig := filepath.Join(dir, "golangci.yml"), filepath.Join(dir, "golt.yaml")
+	config, golyzeConfig := filepath.Join(dir, "golangci.yml"), filepath.Join(dir, "golyze.yaml")
 	if err := os.WriteFile(config, []byte(gl.String()), 0o644); err != nil {
 		return "", "", err
 	}
-	return config, goltConfig, os.WriteFile(goltConfig, []byte(golt.String()), 0o644)
+	return config, golyzeConfig, os.WriteFile(golyzeConfig, []byte(golyze.String()), 0o644)
 }
 
 // tempCache makes a fresh cache directory next to prefix.

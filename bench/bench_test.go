@@ -65,14 +65,14 @@ func C() {}
 
 func TestAppendCommentMovesNothing(t *testing.T) {
 	got := string(appendComment([]byte(editSrc), "n1"))
-	if !strings.HasPrefix(got, editSrc) || !strings.HasSuffix(got, "// golt-bench n1\n") {
+	if !strings.HasPrefix(got, editSrc) || !strings.HasSuffix(got, "// golyze-bench n1\n") {
 		t.Fatalf("unexpected result:\n%s", got)
 	}
 }
 
 func TestInsertMiddleShiftsLaterDeclarations(t *testing.T) {
 	got := string(insertMiddle([]byte(editSrc), "n2"))
-	before, after, ok := strings.Cut(got, "// golt-bench n2\n")
+	before, after, ok := strings.Cut(got, "// golyze-bench n2\n")
 	if !ok {
 		t.Fatalf("marker missing:\n%s", got)
 	}

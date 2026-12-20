@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa9007"
 
 	"honnef.co/go/tools/analysis/report"
@@ -23,7 +23,7 @@ func init() {
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	// golt: only the functions that call os.RemoveAll.
+	// golyze: only the functions that call os.RemoveAll.
 	for _, fn := range callcheck.Callers(pass, "os.RemoveAll") {
 		for _, b := range fn.Blocks {
 			for _, instr := range b.Instrs {

@@ -25,12 +25,12 @@ func init() {
 	lint.NewImporter = func() types.Importer { return reviveImporter{} }
 }
 
-// reviveStd holds the standard library packages golt type-checked, by
+// reviveStd holds the standard library packages golyze type-checked, by
 // path, for revive's own type check of a package.
 var reviveStd sync.Map
 
 // reviveImporter answers revive's type check as importer.Default does,
-// which finds only the standard library: it returns golt's packages for
+// which finds only the standard library: it returns golyze's packages for
 // those and fails for the rest, so the rules see the same partial types,
 // without importer.Default's `go list -export` per import and package.
 type reviveImporter struct{}
@@ -343,8 +343,8 @@ func goFilePosition(pass *analysis.Pass, p token.Pos) (token.Position, bool) {
 }
 
 // reviveLocator turns failure positions, in the files revive parsed from
-// disk, into positions in the files golt parsed. The two differ for cgo
-// files, which golt parses after cgo rewrote them: their lines map back
+// disk, into positions in the files golyze parsed. The two differ for cgo
+// files, which golyze parses after cgo rewrote them: their lines map back
 // to the original file through //line directives, and byte offsets do not
 // match at all, so positions go by line.
 type reviveLocator struct {
@@ -421,7 +421,7 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 		take(s, "severity", stringOpt, &severity),
 		take(s, "rules", anyList, &rules),
 		take(s, "directives", anyList, &directives),
-		// Exit codes and file handles have no meaning for golt.
+		// Exit codes and file handles have no meaning for golyze.
 		take(s, "error-code", intOpt, &ignored),
 		take(s, "warning-code", intOpt, &ignored),
 		take(s, "max-open-files", intOpt, &ignored),

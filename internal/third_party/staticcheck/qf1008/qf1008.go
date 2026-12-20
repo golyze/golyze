@@ -33,7 +33,7 @@ func run(pass *analysis.Pass) (any, error) {
 	// It returns nil if the provided selector expression is not the root of a set of sequences.
 	// For example, for a.b.c, if node is b.c, no selectors will be returned.
 	//
-	// golt: upstream takes path from astutil.PathEnclosingInterval at
+	// golyze: upstream takes path from astutil.PathEnclosingInterval at
 	// expr.Pos(), which walks the file from its root for each selector. That
 	// path is every ancestor of expr, expr, and the nodes below expr that
 	// start at expr.Pos(); upstream gives up when an ancestor is a selector.

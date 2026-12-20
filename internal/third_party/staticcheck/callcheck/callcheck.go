@@ -17,7 +17,7 @@ import (
 	"honnef.co/go/tools/go/ir/irutil"
 	"honnef.co/go/tools/go/types/typeutil"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/buildir"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/buildir"
 )
 
 type Call struct {
@@ -51,7 +51,7 @@ type Check func(call *Call)
 
 // Install makes a run its rules over the call sites Index found: the
 // upstream checks each walk every instruction and build the name of every
-// callee, once per check. golt: replaces Analyzer.
+// callee, once per check. golyze: replaces Analyzer.
 func Install(a *analysis.Analyzer, rules map[string]Check) {
 	for name := range rules {
 		Want(name)
@@ -130,7 +130,7 @@ func checkCalls(pass *analysis.Pass, rules map[string]Check) (any, error) {
 			report.Report(pass, call.Instr, e)
 		}
 	}
-	// golt: the sites Index found, in the order eachCall visited them.
+	// golyze: the sites Index found, in the order eachCall visited them.
 	sites := pass.ResultOf[Index].(*Sites)
 	var todo []Site
 	for name := range rules {
@@ -175,7 +175,7 @@ var wanted, wantedShort = map[string]bool{}, map[string]bool{}
 func shortName(name string) string { return name[strings.LastIndexAny(name, ".")+1:] }
 
 // Index collects the package's static call sites whose callee one of the
-// installed checks' rules names. golt: new.
+// installed checks' rules names. golyze: new.
 var Index = &analysis.Analyzer{
 	Name:       "callcheck_index",
 	Doc:        "find the call sites of the functions callcheck rules name",
@@ -233,7 +233,7 @@ func index(pass *analysis.Pass) (any, error) {
 }
 
 // Want adds names to those Index looks for, for a check that reads
-// Callers. golt: new.
+// Callers. golyze: new.
 func Want(names ...string) {
 	for _, name := range names {
 		wanted[name] = true
@@ -243,7 +243,7 @@ func Want(names ...string) {
 
 // Callers returns the source functions with a static call to one of
 // names, which Want must have added, in the order of buildir's SrcFuncs.
-// golt: new.
+// golyze: new.
 func Callers(pass *analysis.Pass, names ...string) []*ir.Function {
 	sites := pass.ResultOf[Index].(*Sites)
 	var todo []Site

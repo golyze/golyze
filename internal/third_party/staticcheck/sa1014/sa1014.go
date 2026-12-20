@@ -8,7 +8,7 @@ import (
 
 	upstream "honnef.co/go/tools/staticcheck/sa1014"
 
-	"github.com/wadackel/golt/internal/third_party/staticcheck/callcheck"
+	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
 )
 
 func init() { callcheck.Install(upstream.Analyzer, checkUnmarshalPointerRules) }

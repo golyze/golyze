@@ -12,7 +12,7 @@ import (
 )
 
 // TestSamples runs gosec's own samples of every taint analyzer against the
-// copy, which gosec loads in place of its analyzer as golt does.
+// copy, which gosec loads in place of its analyzer as golyze does.
 func TestSamples(t *testing.T) {
 	samples := map[string][]testutils.CodeSample{
 		"G120": testutils.SampleCodeG120,

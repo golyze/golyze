@@ -8,7 +8,7 @@ import (
 )
 
 func presets(name string) (map[string]Rule, error) {
-	if name == "golt:recommended" {
+	if name == "golyze:recommended" {
 		return map[string]Rule{"a/x": {Level: Error}, "a/y": {Level: Error}}, nil
 	}
 	return nil, os.ErrNotExist
@@ -28,8 +28,8 @@ func write(t *testing.T, dir, name, body string) string {
 
 func TestLoadComposition(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "base.yaml", "extends: [golt:recommended]\nrules:\n  a/y: warn\nignores: [\"gen/**\"]\n")
-	p := write(t, dir, "sub/golt.yaml", `extends: [../base.yaml]
+	write(t, dir, "base.yaml", "extends: [golyze:recommended]\nrules:\n  a/y: warn\nignores: [\"gen/**\"]\n")
+	p := write(t, dir, "sub/golyze.yaml", `extends: [../base.yaml]
 rules:
   a/x: off
   a/z:
@@ -87,7 +87,7 @@ func TestLoadErrors(t *testing.T) {
 
 func TestOffIsAString(t *testing.T) {
 	dir := t.TempDir()
-	p := write(t, dir, "golt.yaml", "rules:\n  a/x: off\n")
+	p := write(t, dir, "golyze.yaml", "rules:\n  a/x: off\n")
 	c, err := Load(p, presets)
 	if err != nil {
 		t.Fatal(err)

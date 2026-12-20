@@ -1,4 +1,4 @@
-module github.com/wadackel/golt
+module github.com/wadackel/golyze
 
 go 1.27
 
