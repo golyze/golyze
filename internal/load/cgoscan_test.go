@@ -181,3 +181,34 @@ func TestSpeculationStopsWhenBuilding(t *testing.T) {
 		t.Errorf("the speculation ran to the end: %q", s.files)
 	}
 }
+
+// TestSpeculateWhen checks that the early listing starts only on a run
+// that asks for it and has a build cache to read cgo's files from.
+func TestSpeculateWhen(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.21\n",
+		"a/a.go": cgoSource("a"),
+	})
+	cache := t.TempDir()
+	env := func(gocache string) []string {
+		return Env(map[string]string{"CGO_ENABLED": "1", "GOCACHE": gocache})
+	}
+	for _, tc := range []struct {
+		name  string
+		o     Options
+		start bool
+	}{
+		{"first run", Options{Dir: root, Env: env(cache), EarlyCgo: true}, true},
+		{"not asked", Options{Dir: root, Env: env(cache)}, false},
+		{"no build cache", Options{Dir: root, Env: env(filepath.Join(cache, "missing")), EarlyCgo: true}, false},
+		{"build cache off", Options{Dir: root, Env: env("off"), EarlyCgo: true}, false},
+		{"cgo off", Options{Dir: root, Env: Env(map[string]string{"CGO_ENABLED": "0", "GOCACHE": cache}), EarlyCgo: true}, false},
+	} {
+		s := speculate(tc.o, hasBuildCache(tc.o))
+		if (s != nil) != tc.start {
+			t.Errorf("%s: started %v, want %v", tc.name, s != nil, tc.start)
+		}
+		s.stop()
+	}
+}

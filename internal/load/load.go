@@ -199,6 +199,10 @@ type Options struct {
 	// AsyncCgo returns before the cgo packages have their files; see
 	// Graph.WaitCgo.
 	AsyncCgo bool
+	// EarlyCgo starts listing cgo's files beside the first listing, from a
+	// scan for `import "C"`. It pays only when CgoDir lacks them, as on
+	// the first run with a cache; otherwise it takes cores for nothing.
+	EarlyCgo bool
 }
 
 // Load runs `go list -deps` and returns the package graph.
@@ -216,13 +220,14 @@ func Load(o Options) (*Graph, error) {
 		patterns = []string{"./..."}
 	}
 	args = append(args, patterns...)
+	buildCache := hasBuildCache(o)
 	goEnv := make(chan map[string]string, 1)
 	go func() { goEnv <- readGoEnv(o) }()
 	// Started after this listing, the listing of cgo's files added its whole
 	// time to go-sqlite3's run; a scan for `import "C"` starts it now, and
 	// compileCgo checks it against this listing.
 	specs := make(chan *speculation, 1)
-	go func() { specs <- speculate(o) }()
+	go func() { specs <- speculate(o, buildCache) }()
 	cmd := exec.Command("go", args...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env

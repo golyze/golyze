@@ -170,7 +170,8 @@ stays the source of truth: compileCgo takes from the early listing only
 the packages the first one reports with cgo files, and lists any the scan
 missed, or that the early listing did not produce, on their own as
 before. With CGO_ENABLED=0 or a pattern that is not a directory, nothing
-is scanned.
+is scanned; nor after a run of the same configuration with the cache, or
+when the Go build cache directory does not exist yet (see below).
 
 Adopted, timed against the build before it in interleaved runs (15
 samples; golyze / golyze-base, wall-time medians, 95% bootstrap
@@ -201,6 +202,23 @@ sooner, but whether that accounts for all of it was not checked.
   go-sqlite3 1.009 (0.746–1.307, CPU 1.073), fyne 0.966 (0.903–1.063),
   ebiten 1.023 (0.994–1.044), 5 samples. The load average was 14 to 22
   from other sessions during the ci-cold runs.
+- CI's bench (ubuntu-24.04, 4 cores) found what these runs had not
+  measured: go-sqlite3 edit-append +7.56% wall and +18.48% CPU time, and
+  ci-cold +5.78% CPU time. go-sqlite3 is a cgo package, so an edit never
+  reuses the listing; the edit touched a plain Go file, the cgo cache
+  already held the package's files, and the early listing only ran beside
+  the first one (reproduced here: edit-append 1.059, CPU 1.506). On ci-cold
+  it ran until its first command. It now starts only when the engine finds
+  no manifest of the same configuration in the cache and the Go build
+  cache directory exists. Timed again in one interleaved run (9 samples):
+
+  | Scenario | go-sqlite3 | fyne |
+  |---|---|---|
+  | dev-cold | 0.756 (0.700–0.812), CPU 0.801 | 0.952 (0.906–0.981), CPU 1.027 |
+  | edit-append | 0.985 (0.969–1.013), CPU 0.996 | 1.000 (0.918–1.018), CPU 0.992 |
+  | edit-shift | 0.996 (0.952–1.049), CPU 0.998 | 0.989 (0.962–1.032), CPU 1.005 |
+  | warm | 1.007 (0.996–1.027), CPU 0.986 | 1.004 (0.991–1.046), CPU 1.001 |
+  | ci-cold | 1.008 (0.995–1.039), CPU 0.999 | 0.986 (0.934–1.017), CPU 0.998 |
 - The scan costs 6ms (sys) to 12ms (containerd, opentelemetry-go) of
   wall time with CGO_ENABLED=1, and 60ms on kubernetes, in a goroutine
   beside `go list`. The corpus runs the repositories without cgo with

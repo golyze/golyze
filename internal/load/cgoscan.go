@@ -33,13 +33,54 @@ type speculation struct {
 
 // speculate scans the directories of the patterns for packages that use
 // cgo and starts listing their compiled files. It returns nil when there is
-// nothing to list.
-func speculate(o Options) *speculation {
+// nothing to list. buildCache tells whether the Go build cache existed
+// before the go commands of this load started.
+func speculate(o Options, buildCache bool) *speculation {
+	// Without a build cache the listing has to build and stops at its
+	// first command, having only taken cores from the first listing
+	// (go-sqlite3's ci-cold CPU time, +6%).
+	if !o.EarlyCgo || !buildCache {
+		return nil
+	}
 	root, ctxt, ok := scanContext(o)
 	if !ok {
 		return nil
 	}
 	return startSpeculation(o, root, scanCgoDirs(root, o.Patterns, ctxt))
+}
+
+// hasBuildCache reports whether the go command's build cache directory
+// exists; a GOCACHE set in the go env file is not seen.
+func hasBuildCache(o Options) bool {
+	dir := envLookup(o)("GOCACHE")
+	if dir == "off" {
+		return false
+	}
+	if dir == "" {
+		ucd, err := os.UserCacheDir()
+		if err != nil {
+			return false
+		}
+		dir = filepath.Join(ucd, "go-build")
+	}
+	_, err := os.Stat(dir)
+	return err == nil
+}
+
+// envLookup reads the environment the go commands of the load run with.
+func envLookup(o Options) func(string) string {
+	if o.Env == nil {
+		return os.Getenv
+	}
+	return func(k string) string {
+		v := ""
+		for _, kv := range o.Env {
+			if key, val, ok := strings.Cut(kv, "="); ok && key == k {
+				v = val
+			}
+		}
+		return v
+	}
 }
 
 func startSpeculation(o Options, root string, dirs []string) *speculation {
@@ -131,18 +172,7 @@ func (s *speculation) stop() {
 // tells without asking it.
 func scanContext(o Options) (string, *gobuild.Context, bool) {
 	ctxt := gobuild.Default
-	getenv := os.Getenv
-	if o.Env != nil {
-		getenv = func(k string) string {
-			v := ""
-			for _, kv := range o.Env {
-				if key, val, ok := strings.Cut(kv, "="); ok && key == k {
-					v = val
-				}
-			}
-			return v
-		}
-	}
+	getenv := envLookup(o)
 	if v := getenv("GOOS"); v != "" {
 		ctxt.GOOS = v
 	}
