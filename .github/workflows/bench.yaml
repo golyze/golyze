@@ -1,26 +1,39 @@
 name: Bench
 
-# Times golyze at the head against golyze at a base commit in one job, with
-# their samples interleaved, and judges the difference with benchstat.
-# Absolute times from shared runners are not compared across runs.
+# Times golyze at a head commit against golyze at a base commit and judges
+# the difference with benchstat. Each repository is measured in its own job,
+# with the samples of the two builds interleaved on that one runner: runners
+# differ in CPU model from job to job, so absolute times are never compared
+# across jobs or runs. ubuntu-24.04 only: on macos-15 the noise of the same
+# A/A runs was about ten times larger (see bench/README.md, "CI").
 on:
   pull_request:
+  schedule:
+    - cron: "17 18 * * *"
   workflow_dispatch:
     inputs:
       base:
         description: Base commit; empty means the head itself (an A/A run).
         type: string
         default: ""
+      head:
+        description: Head commit; empty means the commit the workflow runs on.
+        type: string
+        default: ""
       group:
         description: Corpus group.
         type: string
         default: speed-short
+      repos:
+        description: Comma-separated repositories of the group; empty means all.
+        type: string
+        default: ""
       scenarios:
         description: Comma-separated scenarios.
         type: string
         default: dev-cold,warm,edit-append,ci-cold
       samples:
-        description: Samples per tool and scenario.
+        description: Samples per build and scenario.
         type: number
         default: 10
 
@@ -31,23 +44,66 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      repos: ${{ steps.plan.outputs.repos }}
+      head: ${{ steps.plan.outputs.head }}
+      base: ${{ steps.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP: ${{ inputs.group || (github.event_name == 'schedule' && 'speed') || 'speed-short' }}
+          REPOS: ${{ inputs.repos }}
+          HEAD_INPUT: ${{ inputs.head }}
+          BASE_INPUT: ${{ inputs.base }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          head=${HEAD_INPUT:-$GITHUB_SHA}
+          case "$EVENT" in
+            pull_request) base=$PR_BASE ;;
+            # Nightly: main against main a day earlier, an A/A run on a
+            # quiet day, which keeps measuring the noise.
+            schedule) base=$(git rev-list -1 --before='24 hours ago' "$head"); base=${base:-$head} ;;
+            *) base=${BASE_INPUT:-$head} ;;
+          esac
+          repos=$(jq -c --arg g "$GROUP" --arg only "$REPOS" '
+            ($only | split(",") | map(select(. != ""))) as $o
+            | [.repos[] | select(.groups | index($g)) | .name | select(($o | length) == 0 or (. as $n | $o | index($n)))]
+          ' bench/corpus.json)
+          if [ "$repos" = "[]" ]; then echo "no repository in group $GROUP matches '$REPOS'" >&2; exit 1; fi
+          {
+            echo "repos=$repos"
+            echo "head=$(git rev-parse "$head")"
+            echo "base=$(git rev-parse "$base")"
+          } >> "$GITHUB_OUTPUT"
+
   measure:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
-        rep: [1, 2, 3]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+        repo: ${{ fromJSON(needs.plan.outputs.repos) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
     env:
-      GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
-      GOLYZE_BENCH_MIN_FREE_GB: "5"
-      BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.sha }}
-      GROUP: ${{ inputs.group || 'speed-short' }}
+      REPO: ${{ matrix.repo }}
+      HEAD_REV: ${{ needs.plan.outputs.head }}
+      BASE_REV: ${{ needs.plan.outputs.base }}
       SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,ci-cold' }}
       SAMPLES: ${{ inputs.samples || 10 }}
-      BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+      GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
+      GOLYZE_BENCH_MIN_FREE_GB: "5"
     steps:
       - uses: actions/checkout@v6.0.2
         with:
@@ -63,58 +119,109 @@ jobs:
             echo "GOLYZE_BENCH_GOLYZE_BASE=$RUNNER_TEMP/golyze-base"
             echo "RUN_DIR=$RUNNER_TEMP/run"
           } >> "$GITHUB_ENV"
-          uname -a
-          nproc 2>/dev/null || sysctl -n hw.ncpu
-          grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string
+          nproc
+          grep -m1 'model name' /proc/cpuinfo
           df -h "$GITHUB_WORKSPACE"
       - name: Build golyze at the head and at the base
         run: |
-          nix develop --command go build -o "$GOLYZE_BENCH_GOLYZE" ./cmd/golyze
-          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
-          cd "$RUNNER_TEMP/base"
-          nix develop "$GITHUB_WORKSPACE" --command go build -o "$GOLYZE_BENCH_GOLYZE_BASE" ./cmd/golyze
-          "$GOLYZE_BENCH_GOLYZE" version || true
-      # Only clones and downloaded modules are restored: every scenario
+          build() {
+            git worktree add --detach "$RUNNER_TEMP/src-$1" "$2"
+            (cd "$RUNNER_TEMP/src-$1" && nix develop "$GITHUB_WORKSPACE" --command go build -o "$3" ./cmd/golyze)
+          }
+          build head "$HEAD_REV" "$GOLYZE_BENCH_GOLYZE"
+          build base "$BASE_REV" "$GOLYZE_BENCH_GOLYZE_BASE"
+      # Only clones and downloaded modules are cached: every scenario
       # starts from the Go build cache and tool cache it defines.
-      - uses: actions/cache/restore@v6.1.0
+      - id: cache
+        uses: actions/cache/restore@v6.1.0
         with:
           path: |
             .bench/gomodcache
-            .bench/repos
-          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ env.GROUP }}
-          restore-keys: bench-${{ runner.os }}-${{ runner.arch }}-
+            .bench/repos/${{ matrix.repo }}
+          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
       - name: Fetch the corpus
-        run: nix develop --command go run ./bench fetch -group "$GROUP"
+        run: nix develop --command go run ./bench fetch -repo "$REPO"
+      # Pull requests only read the cache, so a pull request from a fork
+      # cannot plant modules that later runs on main would measure.
+      - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            .bench/gomodcache
+            .bench/repos/${{ matrix.repo }}
+          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
       - name: Measure
         run: |
-          nix develop --command go run ./bench measure -group "$GROUP" -tools golyze,golyze-base \
-            -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUN_DIR.report.md"
-      - name: Compare with benchstat
-        run: |
-          nix develop --command go run ./bench benchfmt -run "$RUN_DIR"
-          nix develop --command go run "$BENCHSTAT" \
-            "golyze-base=$RUN_DIR/golyze-base.bench.txt" "golyze=$RUN_DIR/golyze.bench.txt" | tee "$RUN_DIR/benchstat.txt"
-          {
-            echo "## golyze against golyze-base ($GROUP, ${{ matrix.runner }}, rep ${{ matrix.rep }})"
-            echo
-            echo "Base: \`$BASE\`"
-            echo
-            echo '```'
-            cat "$RUN_DIR/benchstat.txt"
-            echo '```'
-            echo
-            cat "$RUN_DIR.report.md"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Probe hardware counters
-        if: runner.os == 'Linux'
-        continue-on-error: true
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq "linux-tools-$(uname -r)" linux-tools-generic >/dev/null
-          sudo sysctl -w kernel.perf_event_paranoid=-1
-          perf stat -e instructions:u,cycles:u -- "$GOLYZE_BENCH_GOLYZE" version
+          set -o pipefail
+          nix develop --command go run ./bench measure -repo "$REPO" -tools golyze,golyze-base \
+            -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
+          cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
+          grep -m1 'model name' /proc/cpuinfo > "$RUN_DIR/cpu.txt"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: bench-${{ runner.os }}-${{ runner.arch }}-${{ matrix.rep }}
-          path: ${{ runner.temp }}/run*
+          name: bench-${{ matrix.repo }}
+          path: ${{ env.RUN_DIR }}
           if-no-files-found: warn
+
+  compare:
+    needs: [plan, measure]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HEAD_REV: ${{ needs.plan.outputs.head }}
+      BASE_REV: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-nix-devshell
+        with:
+          cache-key-prefix: nix-ci-${{ runner.os }}-${{ runner.arch }}
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: bench-*
+          path: ${{ runner.temp }}/runs
+      - name: Compare with benchstat
+        run: |
+          all="$RUNNER_TEMP/all"
+          mkdir -p "$all"
+          cat "$RUNNER_TEMP"/runs/bench-*/samples.jsonl > "$all/samples.jsonl"
+          nix develop --command go run ./bench benchfmt -run "$all"
+          for format in text csv; do
+            nix develop --command go run "$BENCHSTAT" -format "$format" \
+              "golyze-base=$all/golyze-base.bench.txt" "golyze=$all/golyze.bench.txt" > "$all/benchstat.$format"
+          done
+          {
+            echo "## golyze against golyze-base"
+            echo
+            echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`. Each repository ran on its own runner:"
+            echo
+            for d in "$RUNNER_TEMP"/runs/bench-*; do echo "- ${d##*/bench-}: $(cut -d: -f2- "$d/cpu.txt" 2>/dev/null)"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "ALL=$all" >> "$GITHUB_ENV"
+      # Report only, until it is decided whether a slower row blocks a
+      # pull request.
+      - name: Judge
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          nix develop --command go run ./bench judge -run "$ALL" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Details
+        if: always()
+        run: |
+          {
+            echo
+            echo '<details><summary>benchstat</summary>'
+            echo
+            echo '```'
+            cat "$ALL/benchstat.text"
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: compare
+          path: ${{ env.ALL }}

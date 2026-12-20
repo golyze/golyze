@@ -79,3 +79,26 @@ Each sample records wall time, CPU time (user and system, including the `go list
 ## Compatibility fixtures
 
 Each directory under [`compat`](compat) is a small module with its own golangci-lint configuration that reproduces a difference once found between golyze and golangci-lint, such as `generated: lax`, `//line` directives, or the copies go list makes for a PGO profile. `go run ./bench compat` runs both tools on every fixture the way `diff -own` runs a repository's own configuration, and fails unless they agree at both stages with at least one issue. Fixtures stand in for the repositories where a difference was found, so those repositories are not used to tune golyze; golyze's own tests read the same fixtures.
+
+## CI
+
+The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.yaml)) times golyze at a head commit against golyze at a base commit, `golyze` against `golyze-base`, on GitHub's standard runners.
+
+| Trigger | Group | Head and base |
+|---|---|---|
+| Pull request | `speed-short` | the merge commit against the base branch |
+| Nightly | `speed` | main against main a day earlier (an A/A run when nothing merged) |
+| Manual | any, or chosen repositories | any two commits |
+
+- Each repository runs in its own job, both builds interleaved on that runner; the last job runs `benchstat` over all of them and `bench judge` on its CSV output. Absolute times are never compared: three runs of the same job got three CPU models (AMD EPYC 9V74, Intel Xeon Platinum 8573C, AMD EPYC 7763), and the same scenarios' geometric mean moved from 232ms to 293ms between them.
+- A row counts as changed when benchstat finds it significant (p < 0.05) and it moved by at least 3% (`-threshold`). In A/A runs benchstat finds about one row in 27 significant (8 of 216), each by at most 2.2%, so significance alone would flag a row in most pull requests.
+- The judgment only reports for now; a slower row does not fail the workflow.
+
+A/A runs on 2026-12-20, `speed-short`, all four scenarios, 10 samples, three runs per runner. The minimum detectable effect is 3.96 × CV / √n (two-sided α = 0.05, power 0.8), with a robust CV from the median absolute deviation.
+
+| Runner | Minimum detectable effect, wall time (median over cells, by scenario) | Same, CPU time | Ratio golyze / golyze-base across three runs |
+|---|---|---|---|
+| ubuntu-24.04 (4 cores) | 1.5% (dev-cold) to 2.3% (warm); worst cell 4.3% (go-sqlite3 ci-cold) | 1.0% to 2.1%; worst 5.2% (go-sqlite3 dev-cold) | geomean within ±0.5% |
+| macos-15 (3 cores) | 11.5% to 16.3%; worst 27.1% | | geomean within +1.5% |
+
+Hardware counters (`perf stat -e instructions:u`) are not available on the Linux runners ("event is not supported"), so CI measures wall and CPU time only.
