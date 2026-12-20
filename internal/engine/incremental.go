@@ -49,6 +49,20 @@ type pkgState struct {
 	digest  cache.Key
 	facts   []byte
 	issues  []report.Issue
+	// skipped: no package of the run refers to it in the source it checks,
+	// so it was neither taken from the cache nor computed.
+	skipped bool
+	// pruned: deps lists the imports the package was checked against, as
+	// its entry records them; otherwise it is checked against all.
+	pruned bool
+	deps   []*load.Package
+}
+
+func (st *pkgState) depList(p *load.Package) []*load.Package {
+	if st.pruned {
+		return st.deps
+	}
+	return deps(p)
 }
 
 func readEntry(store *cache.Store, k cache.Key) *pkgEntry {
@@ -298,12 +312,58 @@ func needed(g *load.Graph) []*load.Package {
 	return out
 }
 
+// skipUnreferenced takes each package's imports from its entry, which
+// records those its checked source refers to, and marks skipped the
+// packages that no root reaches through them. A package without an entry
+// reaches all its imports until it is computed.
+func skipUnreferenced(g *load.Graph, order []*load.Package, state map[*load.Package]*pkgState) {
+	for _, p := range order {
+		st := state[p]
+		if st.decided || st.entry == nil {
+			continue
+		}
+		ds := make([]*load.Package, 0, len(st.entry.Deps))
+		for _, r := range st.entry.Deps {
+			d := g.ByID[r.ID]
+			if d == nil || state[d] == nil {
+				ds = nil
+				break
+			}
+			ds = append(ds, d)
+		}
+		if ds != nil || len(st.entry.Deps) == 0 {
+			st.pruned, st.deps = true, ds
+		}
+	}
+	seen := map[*load.Package]bool{}
+	var visit func(p *load.Package)
+	visit = func(p *load.Package) {
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		for _, d := range state[p].depList(p) {
+			visit(d)
+		}
+	}
+	for _, r := range g.Roots {
+		if state[r] != nil {
+			visit(r)
+		}
+	}
+	for _, p := range order {
+		if st := state[p]; !seen[p] && !st.decided {
+			st.decided, st.skipped = true, true
+		}
+	}
+}
+
 func deps(p *load.Package) []*load.Package {
 	return slices.DeleteFunc(slices.Clone(p.Imports), func(d *load.Package) bool { return d.IsTestMain() })
 }
 
 func depRefs(p *load.Package, state map[*load.Package]*pkgState) []depRef {
-	ds := deps(p)
+	ds := state[p].depList(p)
 	out := make([]depRef, len(ds))
 	for i, d := range ds {
 		st := state[d]
