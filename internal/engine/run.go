@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -306,12 +307,24 @@ func Run(o Options) (*Result, error) {
 		for _, d := range dr.Diagnostics {
 			byPkg[d.Pkg] = append(byPkg[d.Pkg], d)
 		}
+		// Hashing every package's API one after another took tens of
+		// milliseconds on hundreds of packages, after the analyzers were done.
+		var hashes sync.WaitGroup
+		sem := make(chan struct{}, runtime.GOMAXPROCS(0))
+		for _, p := range misses {
+			if u := dr.Units[p]; u != nil && u.Types != nil {
+				st := state[p]
+				sem <- struct{}{}
+				hashes.Go(func() {
+					st.api = apiHash(u.Types)
+					<-sem
+				})
+			}
+		}
+		hashes.Wait()
 		for _, p := range misses {
 			st := state[p]
 			u := dr.Units[p]
-			if u != nil && u.Types != nil {
-				st.api = apiHash(u.Types)
-			}
 			st.facts = dr.Facts[p]
 			st.digest = dr.FactsDigest[p]
 			st.decided = true
