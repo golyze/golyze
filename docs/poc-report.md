@@ -154,6 +154,29 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: staticcheck's pattern matcher without per-node reflection lookups
+
+staticcheck's pattern matcher was 9.4% of golyze's CPU time on the Linux
+runners' dev-cold profile of the 19 repositories, 12% on
+opentelemetry-go. A third of it was reflection done again for every node
+tried: comparing the names of the pattern's and the AST node's types,
+finding each field by name, and a new bindings map per node. `Symbol`
+also built an `Or` pattern and the callee's qualified name for every call
+it looked at. golyze now carries a copy of the packages it uses from
+honnef.co/go/tools v0.8.2 (`internal/third_party/honnef`, as for revive),
+whose matcher looks fields up in a table built once per pair of types,
+makes the bindings map on the first binding, and rejects a callee whose
+name is not the last element of the names a `Symbol` accepts before
+building its qualified name.
+
+The upstream test data of every check (150-odd, run from the module cache)
+passes; before, only the copied checks and those on the IR ran theirs.
+Local A/B (dev-cold, 4 cores, 7 samples, interleaved): wall geomean 0.981,
+CPU 0.976, the same issues on all 19 repositories; staticcheck's analyzers
+on opentelemetry-go went from 812ms to 715ms.
+
+||||||| fec435b
+
 ### 2026-12-21: dependencies are checked against the imports their declarations use
 
 A dependency checked without function bodies still had every import
