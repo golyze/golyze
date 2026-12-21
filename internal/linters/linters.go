@@ -30,6 +30,11 @@ type Check struct {
 	// syntax and the package's types and facts, so golyze runs it without
 	// the files whose diagnostics are dropped (driver.Options.Local).
 	Local bool
+	// FindsByName: the check looks up objects of imported packages by
+	// name, so its diagnostics can depend on objects the source never
+	// refers to. While one is enabled, an importer's entry holds only
+	// while every API it sees does.
+	FindsByName bool
 }
 
 // ID is the rule ID.

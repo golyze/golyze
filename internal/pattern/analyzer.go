@@ -159,6 +159,24 @@ func typeIs(t types.Type, want string) bool {
 	return want == byPath || want == byName
 }
 
+// FindsByName reports whether a condition of the rule names a type of
+// another package, which lookupType finds among the imports by name.
+func (r *Rule) FindsByName() bool {
+	for _, c := range r.Where {
+		if c.findsByName() {
+			return true
+		}
+	}
+	return false
+}
+
+func (c Cond) findsByName() bool {
+	if strings.Contains(c.Implements, ".") || strings.Contains(c.Assignable, ".") {
+		return true
+	}
+	return c.Not != nil && c.Not.findsByName()
+}
+
 // lookupType resolves a type name: a predeclared name, or pkg.Name for a
 // package the linted package imports, directly or not.
 func lookupType(pkg *types.Package, name string) types.Type {

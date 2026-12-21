@@ -48,7 +48,10 @@ type Diagnostic struct {
 type Options struct {
 	Fset *token.FileSet
 	// Preparse holds root files parsed into Fset before the listing.
-	Preparse  *check.Preparse
+	Preparse *check.Preparse
+	// Refers, when set, says which packages record what they refer to in
+	// their dependencies (check.Unit.Refers).
+	Refers    func(*load.Package) bool
 	Sizes     types.Sizes
 	Procs     int
 	Analyzers []*analysis.Analyzer // whose diagnostics are reported
@@ -69,8 +72,9 @@ type Options struct {
 	// finished the last of them, so the caller can store a package while
 	// others are still analyzed. Its facts are encoded for it there.
 	Finished func(Finished)
-	// Roots, when not nil, replaces the graph's roots: the packages whose
-	// diagnostics are reported.
+	// Roots are the packages whose diagnostics are reported. A run that
+	// only computes facts passes none: an empty list is not the graph's
+	// roots.
 	Roots []*load.Package
 	// Compute lists more packages to run the facts analyzers on, as on a
 	// dependency without given facts, though no root imports them.
@@ -262,15 +266,12 @@ func Run(g *load.Graph, o Options) *Result {
 	for _, a := range o.Analyzers {
 		enabled[a] = true
 	}
-	rootList := g.Roots
-	if o.Roots != nil {
-		rootList = o.Roots
-	}
+	rootList := o.Roots
 	roots := map[*load.Package]bool{}
 	for _, r := range rootList {
 		roots[r] = true
 	}
-	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse}
+	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers}
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(withFacts)

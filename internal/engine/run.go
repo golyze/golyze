@@ -211,7 +211,7 @@ func Run(o Options) (*Result, error) {
 			if facts, ok := bundle.Packages[p.PkgPath]; ok && p.ForTest == "" {
 				// The bundle is fixed per toolchain, so its key stands for
 				// both the API and the facts.
-				st.decided = true
+				st.decided, st.bundled = true, true
 				st.facts = facts
 				st.api = cache.NewHasher("stdapi").String(bundle.Key).String(p.ID).Sum()
 				st.digest = st.api
@@ -255,6 +255,7 @@ func Run(o Options) (*Result, error) {
 	}
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
+	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), logf)
 	waves := 0
 	for {
 		var misses []*load.Package
@@ -270,14 +271,38 @@ func Run(o Options) (*Result, error) {
 				}
 			}
 			switch {
-			case ready && valid(st.entry, depRefs(p, state)):
+			case ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p)):
 				st.decided = true
 				st.api, st.digest, st.facts, st.issues = st.entry.API, st.entry.FactsDigest, st.entry.Facts, st.entry.Issues
+				if st.rewrite && store != nil {
+					e := *st.entry
+					e.Deps = depRefs(p, state)
+					e.Refs = st.refs
+					key := st.key
+					writes.Go(func() {
+						writeSem <- struct{}{}
+						writeEntry(store, key, &e)
+						<-writeSem
+					})
+				}
 			case ready || st.entry == nil:
 				if os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
 					why := "no entry"
 					if st.entry != nil {
-						why = fmt.Sprintf("deps changed: %v vs %v", st.entry.Deps, depRefs(p, state))
+						why = "deps changed:"
+						now := depRefs(p, state)
+						if len(now) != len(st.entry.Deps) {
+							why += " list"
+						} else {
+							for i := range now {
+								if now[i].API != st.entry.Deps[i].API {
+									why += " api:" + now[i].ID
+								}
+								if now[i].FactsDigest != st.entry.Deps[i].FactsDigest {
+									why += " facts:" + now[i].ID
+								}
+							}
+						}
 					}
 					logf("miss %s: %s", p.ID, why)
 				}
@@ -353,9 +378,7 @@ func Run(o Options) (*Result, error) {
 			st := state[p]
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
-			if f.Unit.Types != nil {
-				st.api = apiHash(f.Unit.Types)
-			}
+			cut.finish(p, f.Unit)
 			st.facts, st.digest = f.Facts, f.FactsDigest
 		}
 		w.filter = func(p *load.Package, f driver.Finished) {
@@ -380,9 +403,13 @@ func Run(o Options) (*Result, error) {
 				}
 			}
 			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
+			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
 				writeSem <- struct{}{}
+				if pr != nil {
+					e.Refs = cut.fillRefs(pr)
+				}
 				writeEntry(store, key, e)
 				<-writeSem
 			})
@@ -390,6 +417,7 @@ func Run(o Options) (*Result, error) {
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done, Prune: true,
+			Refers: cut.records,
 			// The processor drops every diagnostic in these files.
 			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
 			StdTypes: func(p *load.Package) []byte {
