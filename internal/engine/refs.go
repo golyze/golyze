@@ -1,8 +1,8 @@
 package engine
 
 import (
-	"bytes"
-	"encoding/gob"
+	"crypto/sha256"
+	"encoding/binary"
 	"go/types"
 	"slices"
 	"sort"
@@ -33,21 +33,71 @@ type refSet struct {
 
 // encodeRefs encodes rs for pkgEntry.Refs. The entry keeps the bytes
 // rather than the structure: a run with no change decodes every entry,
-// and copying bytes costs it less than decoding the lists.
+// and copying bytes costs it less than decoding the lists. A gob encoder
+// per package cost a cold run more than the rest of the encoding.
 func encodeRefs(rs *refSet) []byte {
-	var buf bytes.Buffer
-	if gob.NewEncoder(&buf).Encode(rs) != nil {
-		return nil
+	var b []byte
+	str := func(s string) {
+		b = binary.AppendUvarint(b, uint64(len(s)))
+		b = append(b, s...)
 	}
-	return buf.Bytes()
+	b = binary.AppendUvarint(b, uint64(len(rs.Deps)))
+	for _, d := range rs.Deps {
+		str(d.Pkg)
+		b = append(b, d.Hash[:]...)
+		b = binary.AppendUvarint(b, uint64(len(d.Names)))
+		for _, n := range d.Names {
+			str(n)
+		}
+	}
+	b = binary.AppendUvarint(b, uint64(len(rs.Dot)))
+	for _, d := range rs.Dot {
+		str(d)
+	}
+	return b
 }
 
 func decodeRefs(b []byte) *refSet {
 	if len(b) == 0 {
 		return nil
 	}
+	bad := false
+	num := func() int {
+		n, k := binary.Uvarint(b)
+		if k <= 0 || n > uint64(len(b)) {
+			bad = true
+			return 0
+		}
+		b = b[k:]
+		return int(n)
+	}
+	str := func() string {
+		n := num()
+		if bad || n > len(b) {
+			bad = true
+			return ""
+		}
+		s := string(b[:n])
+		b = b[n:]
+		return s
+	}
 	var rs refSet
-	if gob.NewDecoder(bytes.NewReader(b)).Decode(&rs) != nil {
+	for range num() {
+		d := depObjects{Pkg: str()}
+		if bad || len(b) < len(d.Hash) {
+			return nil
+		}
+		copy(d.Hash[:], b)
+		b = b[len(d.Hash):]
+		for range num() {
+			d.Names = append(d.Names, str())
+		}
+		rs.Deps = append(rs.Deps, d)
+	}
+	for range num() {
+		rs.Dot = append(rs.Dot, str())
+	}
+	if bad || len(b) != 0 {
 		return nil
 	}
 	return &rs
@@ -156,6 +206,27 @@ func (oh *objectHasher) strong(v types.Object) {
 	if oh.low[v] != oh.index[v] {
 		return
 	}
+	if top := oh.stack[len(oh.stack)-1]; top == v {
+		// Most components are one object that does not name itself.
+		d := oh.describe(v)
+		if !slices.Contains(d.succ, v) {
+			oh.stack = oh.stack[:len(oh.stack)-1]
+			delete(oh.index, v)
+			delete(oh.low, v)
+			delete(oh.onStack, v)
+			b := make([]byte, 0, 64+len(d.succ)*32)
+			b = append(b, objectID(v)...)
+			b = append(b, 0)
+			b = append(b, d.key[:]...)
+			for _, w := range d.succ {
+				k, _ := oh.deep.Load(w)
+				key := k.(cache.Key)
+				b = append(b, key[:]...)
+			}
+			oh.deep.Store(v, cache.Key(sha256.Sum256(b)))
+			return
+		}
+	}
 	var members []types.Object
 	for {
 		w := oh.stack[len(oh.stack)-1]
@@ -205,63 +276,235 @@ func (oh *objectHasher) describe(obj types.Object) objDesc {
 		return d.(objDesc)
 	}
 	var d objDesc
-	qual := func(p *types.Package) string { return p.Path() }
-	note := func(tn *types.TypeName) {
-		p := tn.Pkg()
-		if p == nil || tn == obj || tn.Parent() != p.Scope() || oh.isStd(p) {
-			return
+	e := encoders.Get().(*typeEncoder)
+	e.reset(func(tn *types.TypeName) {
+		if p := tn.Pkg(); tn != obj && !oh.isStd(p) {
+			d.succ = append(d.succ, tn)
 		}
-		d.succ = append(d.succ, tn)
-	}
-	walked := &walkState{}
-	var buf bytes.Buffer
-	h := cache.NewHasher("objdesc")
-	flush := func() {
-		h.Bytes(buf.Bytes())
-		buf.Reset()
-	}
-	writeObject(&buf, obj, qual)
-	flush()
-	switch obj := obj.(type) {
-	case *types.Const:
-		h.String(obj.Val().ExactString()).Int(int64(obj.Val().Kind()))
-		walkNamed(obj.Type(), walked, note)
-	case *types.TypeName:
-		if alias, ok := obj.Type().(*types.Alias); ok {
-			walkNamed(alias.Rhs(), walked, note)
-			if tps := alias.TypeParams(); tps != nil {
-				for i := range tps.Len() {
-					walkNamed(tps.At(i).Constraint(), walked, note)
-				}
-			}
-			break
-		}
-		types.WriteType(&buf, obj.Type().Underlying(), qual)
-		flush()
-		walkNamed(obj.Type().Underlying(), walked, note)
-		if named, ok := obj.Type().(*types.Named); ok {
-			for i := range named.NumMethods() {
-				m := named.Method(i)
-				writeObject(&buf, m, qual)
-				flush()
-				walkNamed(m.Type(), walked, note)
-			}
-			if tps := named.TypeParams(); tps != nil {
-				for i := range tps.Len() {
-					types.WriteType(&buf, tps.At(i).Constraint(), qual)
-					flush()
-					walkNamed(tps.At(i).Constraint(), walked, note)
-				}
-			}
-		}
-	default:
-		walkNamed(obj.Type(), walked, note)
-	}
+	})
+	e.object(obj)
+	d.key = sha256.Sum256(e.buf)
+	encoders.Put(e)
 	slices.SortFunc(d.succ, compareObjects)
 	d.succ = slices.Compact(d.succ)
-	d.key = h.Sum()
 	oh.descs.Store(obj, d)
 	return d
+}
+
+var encoders = sync.Pool{New: func() any { return new(typeEncoder) }}
+
+// typeEncoder writes a declaration's types as bytes, to hash. A defined
+// type or alias of package level is written by package path and name, and
+// passed to note; the hasher adds what it stands for. Formatting the
+// types as text (types.WriteType) made most of a cold run's cost of
+// hashing.
+type typeEncoder struct {
+	buf   []byte
+	note  func(*types.TypeName)
+	local []*types.Named // local defined types being written, which can recur
+}
+
+func (e *typeEncoder) reset(note func(*types.TypeName)) {
+	e.buf, e.note, e.local = e.buf[:0], note, e.local[:0]
+}
+
+func (e *typeEncoder) tag(b byte) { e.buf = append(e.buf, b) }
+
+func (e *typeEncoder) num(n int) { e.buf = binary.AppendVarint(e.buf, int64(n)) }
+
+func (e *typeEncoder) str(s string) {
+	e.num(len(s))
+	e.buf = append(e.buf, s...)
+}
+
+// object writes a package-level object, or a method, with its name.
+func (e *typeEncoder) object(obj types.Object) {
+	e.str(obj.Name())
+	switch obj := obj.(type) {
+	case *types.Func:
+		e.tag('f')
+		sig := obj.Signature()
+		if recv := sig.Recv(); recv != nil {
+			e.typ(recv.Type())
+		}
+		e.signature(sig)
+	case *types.Var:
+		e.tag('v')
+		e.typ(obj.Type())
+	case *types.Const:
+		e.tag('c')
+		e.typ(obj.Type())
+		e.num(int(obj.Val().Kind()))
+		e.str(obj.Val().ExactString())
+	case *types.TypeName:
+		switch t := obj.Type().(type) {
+		case *types.Alias:
+			e.tag('a')
+			e.typeParams(t.TypeParams())
+			e.typ(t.Rhs())
+		case *types.Named:
+			e.tag('t')
+			e.typeParams(t.TypeParams())
+			e.typ(t.Underlying())
+			e.num(t.NumMethods())
+			for i := range t.NumMethods() {
+				e.object(t.Method(i))
+			}
+		default: // a basic type's name, as in unsafe
+			e.tag('b')
+			e.typ(t)
+		}
+	default:
+		e.tag('o')
+		e.str(obj.String())
+	}
+}
+
+func (e *typeEncoder) typeParams(tps *types.TypeParamList) {
+	e.num(tps.Len())
+	for i := range tps.Len() {
+		e.str(tps.At(i).Obj().Name())
+		e.typ(tps.At(i).Constraint())
+	}
+}
+
+func (e *typeEncoder) signature(sig *types.Signature) {
+	e.typeParams(sig.TypeParams())
+	e.tuple(sig.Params())
+	e.tuple(sig.Results())
+	if sig.Variadic() {
+		e.tag(1)
+	} else {
+		e.tag(0)
+	}
+}
+
+func (e *typeEncoder) tuple(t *types.Tuple) {
+	e.num(t.Len())
+	for i := range t.Len() {
+		e.typ(t.At(i).Type())
+	}
+}
+
+func (e *typeEncoder) typeArgs(args *types.TypeList) {
+	e.num(args.Len())
+	for i := range args.Len() {
+		e.typ(args.At(i))
+	}
+}
+
+func (e *typeEncoder) ref(tn *types.TypeName) {
+	if p := tn.Pkg(); p != nil {
+		e.str(p.Path())
+	} else {
+		e.str("")
+	}
+	e.str(tn.Name())
+}
+
+func (e *typeEncoder) typ(t types.Type) {
+	switch t := t.(type) {
+	case nil:
+		e.tag(0)
+	case *types.Basic:
+		e.tag(1)
+		e.num(int(t.Kind()))
+	case *types.Named:
+		tn := t.Obj()
+		e.tag(2)
+		e.ref(tn)
+		e.typeArgs(t.TypeArgs())
+		if p := tn.Pkg(); p == nil || tn.Parent() == p.Scope() {
+			if p != nil {
+				e.note(tn)
+			}
+			return
+		}
+		// A type declared in a function: nothing hashes it but this.
+		if slices.Contains(e.local, t.Origin()) {
+			return
+		}
+		e.local = append(e.local, t.Origin())
+		e.typ(t.Underlying())
+	case *types.Alias:
+		tn := t.Obj()
+		if p := tn.Pkg(); p == nil || tn.Parent() != p.Scope() {
+			e.typ(types.Unalias(t))
+			return
+		}
+		e.tag(3)
+		e.ref(tn)
+		e.typeArgs(t.TypeArgs())
+		e.note(tn)
+	case *types.Pointer:
+		e.tag(4)
+		e.typ(t.Elem())
+	case *types.Slice:
+		e.tag(5)
+		e.typ(t.Elem())
+	case *types.Array:
+		e.tag(6)
+		e.num(int(t.Len()))
+		e.typ(t.Elem())
+	case *types.Chan:
+		e.tag(7)
+		e.num(int(t.Dir()))
+		e.typ(t.Elem())
+	case *types.Map:
+		e.tag(8)
+		e.typ(t.Key())
+		e.typ(t.Elem())
+	case *types.Signature:
+		e.tag(9)
+		e.signature(t)
+	case *types.Tuple:
+		e.tag(10)
+		e.tuple(t)
+	case *types.Struct:
+		e.tag(11)
+		e.num(t.NumFields())
+		for i := range t.NumFields() {
+			f := t.Field(i)
+			e.str(f.Name())
+			if f.Embedded() {
+				e.tag(1)
+			} else {
+				e.tag(0)
+			}
+			e.str(t.Tag(i))
+			e.typ(f.Type())
+		}
+	case *types.Interface:
+		e.tag(12)
+		e.num(t.NumExplicitMethods())
+		for i := range t.NumExplicitMethods() {
+			m := t.ExplicitMethod(i)
+			e.str(m.Name())
+			e.signature(m.Signature())
+		}
+		e.num(t.NumEmbeddeds())
+		for i := range t.NumEmbeddeds() {
+			e.typ(t.EmbeddedType(i))
+		}
+	case *types.TypeParam:
+		e.tag(13)
+		e.num(t.Index())
+		e.str(t.Obj().Name())
+	case *types.Union:
+		e.tag(14)
+		e.num(t.Len())
+		for i := range t.Len() {
+			if t.Term(i).Tilde() {
+				e.tag(1)
+			} else {
+				e.tag(0)
+			}
+			e.typ(t.Term(i).Type())
+		}
+	default:
+		e.tag(15)
+		e.str(t.String())
+	}
 }
 
 // compareObjects orders objects by package path and name.
@@ -270,77 +513,4 @@ func compareObjects(a, b types.Object) int {
 		return c
 	}
 	return strings.Compare(a.Name(), b.Name())
-}
-
-// walkState remembers the type parameters a walk entered: a constraint
-// can name its own parameter, the only way to cycle without passing a
-// defined type.
-type walkState struct{ tparams []*types.TypeParam }
-
-// walkNamed calls note for each defined type and alias that t names,
-// without looking into what they stand for.
-func walkNamed(t types.Type, walked *walkState, note func(*types.TypeName)) {
-	if t == nil {
-		return
-	}
-	switch t := t.(type) {
-	case *types.Named:
-		note(t.Obj())
-		if args := t.TypeArgs(); args != nil {
-			for i := range args.Len() {
-				walkNamed(args.At(i), walked, note)
-			}
-		}
-	case *types.Alias:
-		note(t.Obj())
-		if args := t.TypeArgs(); args != nil {
-			for i := range args.Len() {
-				walkNamed(args.At(i), walked, note)
-			}
-		}
-	case *types.Pointer:
-		walkNamed(t.Elem(), walked, note)
-	case *types.Slice:
-		walkNamed(t.Elem(), walked, note)
-	case *types.Array:
-		walkNamed(t.Elem(), walked, note)
-	case *types.Chan:
-		walkNamed(t.Elem(), walked, note)
-	case *types.Map:
-		walkNamed(t.Key(), walked, note)
-		walkNamed(t.Elem(), walked, note)
-	case *types.Signature:
-		walkNamed(t.Params(), walked, note)
-		walkNamed(t.Results(), walked, note)
-		if tps := t.TypeParams(); tps != nil {
-			for i := range tps.Len() {
-				walkNamed(tps.At(i).Constraint(), walked, note)
-			}
-		}
-	case *types.Tuple:
-		for i := range t.Len() {
-			walkNamed(t.At(i).Type(), walked, note)
-		}
-	case *types.Struct:
-		for i := range t.NumFields() {
-			walkNamed(t.Field(i).Type(), walked, note)
-		}
-	case *types.Interface:
-		for i := range t.NumExplicitMethods() {
-			walkNamed(t.ExplicitMethod(i).Type(), walked, note)
-		}
-		for i := range t.NumEmbeddeds() {
-			walkNamed(t.EmbeddedType(i), walked, note)
-		}
-	case *types.TypeParam:
-		if slices.Contains(walked.tparams, t) {
-			return
-		}
-		walked.tparams = append(walked.tparams, t)
-		walkNamed(t.Constraint(), walked, note)
-	case *types.Union:
-		for i := range t.Len() {
-			walkNamed(t.Term(i).Type(), walked, note)
-		}
-	}
 }

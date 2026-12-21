@@ -168,48 +168,6 @@ func pkgsByPath(p *load.Package) map[string]*load.Package {
 	return out
 }
 
-// writeObject writes what types.ObjectString tells of a package-level
-// object or method: its kind, name and type, a method's receiver, and
-// what an alias stands for.
-func writeObject(buf *bytes.Buffer, obj types.Object, qual types.Qualifier) {
-	switch obj := obj.(type) {
-	case *types.Func:
-		buf.WriteString("func ")
-		sig := obj.Signature()
-		if recv := sig.Recv(); recv != nil {
-			types.WriteType(buf, recv.Type(), qual)
-			buf.WriteByte(' ')
-		}
-		buf.WriteString(obj.Name())
-		types.WriteSignature(buf, sig, qual)
-		return
-	case *types.Var:
-		buf.WriteString("var ")
-	case *types.Const:
-		buf.WriteString("const ")
-	case *types.TypeName:
-		buf.WriteString("type ")
-		buf.WriteString(obj.Name())
-		if alias, ok := obj.Type().(*types.Alias); ok {
-			buf.WriteString(" = ")
-			if tps := alias.TypeParams(); tps != nil {
-				for i := range tps.Len() {
-					types.WriteType(buf, tps.At(i).Constraint(), qual)
-					buf.WriteByte(',')
-				}
-			}
-			types.WriteType(buf, alias.Rhs(), qual)
-		}
-		return
-	default:
-		buf.WriteString(obj.String())
-		return
-	}
-	buf.WriteString(obj.Name())
-	buf.WriteByte(' ')
-	types.WriteType(buf, obj.Type(), qual)
-}
-
 // fileStamp records a file as last seen, so an unchanged file is not read
 // again to hash it.
 type fileStamp struct {
