@@ -45,7 +45,7 @@ func cacheCheck(c *Corpus, w Workdir, repos []Repo, golyze linter, golyzeConfig 
 				edit = insertMiddle
 			}
 			nonce := fmt.Sprintf("cachecheck-%d", time.Now().UnixNano())
-			if err := os.WriteFile(target, edit(original, nonce), 0o644); err != nil {
+			if err := saveFile(target, edit(original, nonce)); err != nil {
 				return err
 			}
 			cached, cerr := lint(c, w, golyze, r, opts(warm))
