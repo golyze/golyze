@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"reflect"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -15,9 +16,43 @@ type IsDeprecated struct{ Msg string }
 func (*IsDeprecated) AFact()           {}
 func (d *IsDeprecated) String() string { return "Deprecated: " + d.Msg }
 
+// Result holds the deprecation facts the pass sees. It collects them on
+// first use: only checks of root packages ask, and collecting every fact of
+// every dependency for each package was most of the analyzer's time
+// (golyze).
 type Result struct {
-	Objects  map[types.Object]*IsDeprecated
-	Packages map[*types.Package]*IsDeprecated
+	once     sync.Once
+	objFacts func() []analysis.ObjectFact
+	pkgFacts func() []analysis.PackageFact
+	objects  map[types.Object]*IsDeprecated
+	packages map[*types.Package]*IsDeprecated
+}
+
+func (r *Result) collect() {
+	r.once.Do(func() {
+		r.objects = map[types.Object]*IsDeprecated{}
+		r.packages = map[*types.Package]*IsDeprecated{}
+		for _, fact := range r.objFacts() {
+			r.objects[fact.Object] = fact.Fact.(*IsDeprecated)
+		}
+		for _, fact := range r.pkgFacts() {
+			r.packages[fact.Package] = fact.Fact.(*IsDeprecated)
+		}
+	})
+}
+
+// Object returns obj's deprecation, if it is deprecated.
+func (r *Result) Object(obj types.Object) (*IsDeprecated, bool) {
+	r.collect()
+	d, ok := r.objects[obj]
+	return d, ok
+}
+
+// Package returns pkg's deprecation, if it is deprecated.
+func (r *Result) Package(pkg *types.Package) (*IsDeprecated, bool) {
+	r.collect()
+	d, ok := r.packages[pkg]
+	return d, ok
 }
 
 var Analyzer = &analysis.Analyzer{
@@ -25,7 +60,7 @@ var Analyzer = &analysis.Analyzer{
 	Doc:        "Mark deprecated objects",
 	Run:        deprecated,
 	FactTypes:  []analysis.Fact{(*IsDeprecated)(nil)},
-	ResultType: reflect.TypeFor[Result](),
+	ResultType: reflect.TypeFor[*Result](),
 }
 
 func deprecated(pass *analysis.Pass) (any, error) {
@@ -138,17 +173,5 @@ func deprecated(pass *analysis.Pass) (any, error) {
 		ast.Inspect(f, fn)
 	}
 
-	out := Result{
-		Objects:  map[types.Object]*IsDeprecated{},
-		Packages: map[*types.Package]*IsDeprecated{},
-	}
-
-	for _, fact := range pass.AllObjectFacts() {
-		out.Objects[fact.Object] = fact.Fact.(*IsDeprecated)
-	}
-	for _, fact := range pass.AllPackageFacts() {
-		out.Packages[fact.Package] = fact.Fact.(*IsDeprecated)
-	}
-
-	return out, nil
+	return &Result{objFacts: pass.AllObjectFacts, pkgFacts: pass.AllPackageFacts}, nil
 }

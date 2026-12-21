@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"honnef.co/go/tools/analysis/dfa"
 	"honnef.co/go/tools/analysis/dfa/dense"
@@ -51,8 +52,14 @@ type ValueNilness struct {
 	Outer Nilness
 }
 
+// Result holds the nilness facts the pass sees. It collects them on first
+// use: only a check of root packages asks, and collecting every fact of
+// every dependency for each package took a third of the analyzer's time
+// (golyze).
 type Result struct {
-	m map[*types.Func][]ValueNilness
+	once sync.Once
+	all  func() []analysis.ObjectFact
+	m    map[*types.Func][]ValueNilness
 }
 
 var Analysis = &analysis.Analyzer{
@@ -70,6 +77,12 @@ func (r *Result) Nilness(fn *types.Func, ret int) ValueNilness {
 	if !typeutil.MaybePointerLike(typ) {
 		return ValueNilness{Outer: NeverNil}
 	}
+	r.once.Do(func() {
+		r.m = map[*types.Func][]ValueNilness{}
+		for _, fact := range r.all() {
+			r.m[fact.Object.(*types.Func)] = fact.Fact.(*nilnessFact).Rets
+		}
+	})
 	if len(r.m[fn]) == 0 {
 		return ValueNilness{Inner: MaybeNil, Outer: MaybeNil}
 	}
@@ -89,9 +102,6 @@ func normalize(v ValueNilness, typ types.Type) ValueNilness {
 
 func run(pass *analysis.Pass) (any, error) {
 	seen := map[*ir.Function]struct{}{}
-	out := &Result{
-		m: map[*types.Func][]ValueNilness{},
-	}
 
 	// TODO(dh): instead of recursion and giving up on mutual recursion, we
 	// should compute the DFA over the call graph, at least until we have
@@ -100,11 +110,7 @@ func run(pass *analysis.Pass) (any, error) {
 		impl(pass, fn, seen)
 	}
 
-	for _, fact := range pass.AllObjectFacts() {
-		out.m[fact.Object.(*types.Func)] = fact.Fact.(*nilnessFact).Rets
-	}
-
-	return out, nil
+	return &Result{all: pass.AllObjectFacts}, nil
 }
 
 type Nilness uint8

@@ -24,6 +24,11 @@ has since moved to the inspector, so the index in
 `internal/xtools-internal/typesinternal/typeindex` gains a `shared` field
 its methods forward to when set, and `Shared`, which makes such an index.
 
+The results of the `fact_purity`, `fact_deprecated` and `nilness` analyzers
+collect the facts the pass sees on first use, through methods (`Pure`,
+`Object`, `Package`, `Nilness`), instead of building maps of every fact of
+every dependency for each package: only checks of root packages read them.
+
 `go/types/typeutil`'s `NewTypeSet` and `CoreType` answer for a type that is
 neither an interface, a type parameter, a union nor invalid without
 `typeparams.NormalTerms`, whose answer for such a type is the type alone.
