@@ -213,7 +213,9 @@ func replayCandidates(repoDir string, own map[string]bool, want int) ([]replayEd
 			slicesReverse(found)
 			return found, nil
 		}
-		if err := mustRun(repoDir, nil, "git", "fetch", "-q", fmt.Sprintf("--deepen=%d", replayDeepenStep)); err != nil {
+		// A fetch starts git gc --auto in the background, and the next
+		// deepening then fails on the shallow file it rewrote.
+		if err := mustRun(repoDir, nil, "git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", fmt.Sprintf("--deepen=%d", replayDeepenStep)); err != nil {
 			return nil, err
 		}
 		deepened += replayDeepenStep
@@ -237,9 +239,11 @@ func gitOut(dir string, args ...string) (string, error) {
 type commitFile struct{ commit, file string }
 
 // firstParentSingleFileEdits lists the commits, newest first, that modified
-// exactly one .go file and nothing else.
+// exactly one .go file and nothing else. A merge counts by its diff from the
+// first parent: repositories that merge every pull request have little else
+// on that line.
 func firstParentSingleFileEdits(repoDir string) ([]commitFile, error) {
-	out, err := gitOut(repoDir, "log", "--first-parent", "--no-merges", "--no-renames", "--name-status", "--format=%x00%H")
+	out, err := gitOut(repoDir, "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--name-status", "--format=%x00%H")
 	if err != nil {
 		return nil, err
 	}
