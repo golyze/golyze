@@ -29,6 +29,10 @@ collect the facts the pass sees on first use, through methods (`Pure`,
 `Object`, `Package`, `Nilness`), instead of building maps of every fact of
 every dependency for each package: only checks of root packages read them.
 
+`go/types/typeutil`'s `NewTypeSet` and `CoreType` answer for a type that is
+neither an interface, a type parameter, a union nor invalid without
+`typeparams.NormalTerms`, whose answer for such a type is the type alone.
+
 `go/ir` gains `Package.SkipInit`, which leaves chosen package-level
 initializers out of the package's init function; golyze sets it for those of
 generated files.
