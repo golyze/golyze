@@ -279,3 +279,31 @@ func TestLatencyTable(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveFileRenamesOverThePath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(path, []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveFile(path, []byte("package a\n\n// x\n")); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(before, after) {
+		t.Error("saveFile wrote in place; want a new file renamed over the path")
+	}
+	if b, _ := os.ReadFile(path); string(b) != "package a\n\n// x\n" {
+		t.Errorf("content %q", b)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("directory holds %d entries, want 1", len(entries))
+	}
+}

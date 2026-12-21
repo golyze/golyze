@@ -122,3 +122,19 @@ func addExportedFunc(src []byte, nonce string) []byte {
 	}
 	return append(out, "\n// "+name+" is a golyze bench edit.\nfunc "+name+"() {}\n"...)
 }
+
+// saveFile writes data to path the way Claude Code and many editors save:
+// to a temporary file in the same directory, renamed over path. The rename
+// changes the directory's modification time, which an in-place write does
+// not, and a linter's cache sees that.
+func saveFile(path string, data []byte) error {
+	tmp := path + ".golyze-bench-save"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}

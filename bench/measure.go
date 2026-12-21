@@ -186,7 +186,7 @@ func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
 					return out, err
 				}
 				nonce := fmt.Sprintf("%d-%d-%s", time.Now().UnixNano(), i, t.name)
-				if err := os.WriteFile(target, edit(original, nonce), 0o644); err != nil {
+				if err := saveFile(target, edit(original, nonce)); err != nil {
 					return out, err
 				}
 			}
