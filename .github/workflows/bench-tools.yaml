@@ -40,6 +40,10 @@ on:
         description: Samples of golyze and guff on dev-cold; 0 skips it.
         type: string
         default: "7"
+      latency_samples:
+        description: Samples of golyze alone on the no-change and edit scenarios, for their p95; 0 skips them.
+        type: string
+        default: "20"
 
 permissions:
   contents: read
@@ -91,6 +95,7 @@ jobs:
       HEAD_REV: ${{ needs.plan.outputs.head }}
       CI_COLD_SAMPLES: ${{ inputs.ci_cold_samples }}
       DEV_COLD_SAMPLES: ${{ inputs.dev_cold_samples }}
+      LATENCY_SAMPLES: ${{ inputs.latency_samples }}
       MODE: ${{ inputs.mode || 'measure' }}
       PROFILE_SCENARIO: ${{ inputs.profile_scenario || 'dev-cold' }}
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
@@ -111,6 +116,8 @@ jobs:
           } >> "$GITHUB_ENV"
           nproc
           grep -m1 'model name' /proc/cpuinfo
+          # Cores, threads per core and caches: the ratios depend on them.
+          lscpu | tee "$RUNNER_TEMP/lscpu.txt"
           df -h "$GITHUB_WORKSPACE"
       - name: Build golyze
         run: |
@@ -165,6 +172,7 @@ jobs:
           if [ "$MODE" = profile ]; then
             nix develop --command go run ./bench profile -repo "$REPO" -scenario "$PROFILE_SCENARIO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
             grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
+            cp "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
             exit 0
           fi
           run() {
@@ -173,8 +181,11 @@ jobs:
               -scenario "$2" -procs 0 -samples "$3" -run "$RUN_DIR" | tee -a "$RUNNER_TEMP/report.md"
           }
           run golyze,guff dev-cold "${DEV_COLD_SAMPLES:-7}"
+          # The Goals bound golyze's own time on these, so golyze runs
+          # alone; before ci-cold, which drops the warm Go build cache.
+          run golyze warm,edit-append,edit-shift,edit-api "${LATENCY_SAMPLES:-20}"
           run golyze,golangci-lint ci-cold "${CI_COLD_SAMPLES:-3}"
-          cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
+          cp "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
 
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -254,6 +265,12 @@ jobs:
             nix develop --command go run ./bench ratios -run "$all"
           } >> "$GITHUB_STEP_SUMMARY"
           find "$RUNNER_TEMP/runs" -name meta.json -exec sh -c 'cp "$1" "$2/meta-$(head -1 "$(dirname "$1")/samples.jsonl" | jq -r .repo).json"' _ {} "$all" \;
+          {
+            echo
+            echo "### No change and edits"
+            echo
+            nix develop --command go run ./bench latency -run "$all"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
         if: always() && env.ALL != ''
         with:

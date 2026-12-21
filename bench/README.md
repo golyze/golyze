@@ -67,6 +67,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 | `warm` | warm | warm | none |
 | `edit-append` | warm | warm | a comment appended to the most-imported own file |
 | `edit-shift` | warm | warm | a line inserted mid-file in that file, shifting later declarations |
+| `edit-api` | warm | warm | a documented exported function appended to that file: the package's API changes, so its importers are checked again (no Goals bound) |
 
 - Cold is split in two because golangci-lint asks `go list` for export data, which compiles every dependency when the Go build cache is empty. The two differ by an order of magnitude for golangci-lint and hardly at all for a tool that type-checks from source.
 - A warm Go build cache holds what `go list -deps -test -export` leaves in it, for every tool set: export data, and the output of cgo's step for the C compiler of the environment. Warming without `-export` left cgo's output out, and golyze then ran the cgo tool in every dev-cold sample (go-sqlite3 0.73s instead of 0.27s, fyne 6.0s instead of 1.0s).
@@ -110,6 +111,7 @@ Hardware counters (`perf stat -e instructions:u`) are not available on the Linux
 The Bench tools workflow ([`.github/workflows/bench-tools.yaml`](../.github/workflows/bench-tools.yaml)) times golyze against guff and golangci-lint, a series separate from the darwin-arm64 baselines in [baseline](baseline). It runs on manual dispatch and on pull requests that change it.
 
 - Only the pairs the Goals compare: ci-cold with golyze and golangci-lint (3 samples), dev-cold with golyze and guff (7 samples). Each repository runs in its own job with the tools interleaved; the summary prints `bench goals` and `bench ratios`, the median of golyze / tool over samples that ran next to each other, with the runner's CPU model.
+- golyze alone on `warm`, `edit-append`, `edit-shift` and `edit-api` (20 samples), since the Goals bound its own time there; the summary prints `bench latency`, the p50, p95 and maximum per repository with the p95 judged against the bound, and per CPU model the worst p95 over its bound. Each job also keeps the runner's `lscpu`.
 - Time: the longest job, tailscale, spends 24 minutes on golangci-lint's three ci-cold samples. With every pair and 7 samples it took 72 minutes.
 - Issue counts: golyze and golangci-lint report the same count on all 19 `speed` repositories. Six repositories report more on linux than on darwin, for all three tools alike (sys 88 to 135, containerd 1182 to 1599): files that build only for linux.
 

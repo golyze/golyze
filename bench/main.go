@@ -37,6 +37,7 @@ commands:
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   goals     print golyze's status against the Goals (needs -run)
+  latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
   diff      compare golyze's diagnostics with golangci-lint's
   compat    compare golyze with golangci-lint on the fixtures in bench/compat
   typediff  compare golyze's type checking with the compiler's export data
@@ -75,7 +76,7 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "ratios" && cmd != "goals" {
+	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "ratios" && cmd != "goals" && cmd != "latency" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
@@ -264,6 +265,11 @@ func run(args []string) error {
 		}
 		logf("results in %s", out)
 		return profile(c, w, repos, ts[0], ts[1], profileOpts{procs: ps[0], samples: *samples, scenario: scenario, config: config, golyze: golyze, out: out})
+	case "latency":
+		if *runDir == "" {
+			return fmt.Errorf("latency needs -run")
+		}
+		return latencyCmd(*runDir, os.Stdout)
 	case "ratios":
 		if *runDir == "" {
 			return fmt.Errorf("ratios needs -run")

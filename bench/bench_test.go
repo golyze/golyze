@@ -195,3 +195,58 @@ func TestRatios(t *testing.T) {
 		t.Fatalf("issues: got %v / %v", r.GolyzeIssues, r.AgainstIssues)
 	}
 }
+
+func TestAddExportedFuncChangesTheAPI(t *testing.T) {
+	got := string(addExportedFunc([]byte(editSrc), "12-0-golyze"))
+	want := "\n// GolyzeBench120golyze is a golyze bench edit.\nfunc GolyzeBench120golyze() {}\n"
+	if !strings.HasPrefix(got, editSrc) || !strings.HasSuffix(got, want) {
+		t.Fatalf("unexpected result:\n%s", got)
+	}
+}
+
+func TestPercentile(t *testing.T) {
+	xs := []float64{5, 1, 4, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
+	for p, want := range map[float64]float64{50: 10, 95: 19, 100: 20, 0: 1} {
+		if got := percentile(xs, p); got != want {
+			t.Errorf("percentile(%v) = %v, want %v", p, got, want)
+		}
+	}
+	if !math.IsNaN(percentile(nil, 95)) {
+		t.Error("percentile(nil) should be NaN")
+	}
+}
+
+func TestLatencyTable(t *testing.T) {
+	dir := t.TempDir()
+	var lines []string
+	for i, w := range []float64{0.05, 0.06, 0.2} {
+		for _, s := range []Sample{
+			{Repo: "r", Tool: "golyze", Scenario: "warm", Index: i, WallSec: w},
+			{Repo: "r", Tool: "golyze", Scenario: "edit-api", Index: i, WallSec: 1},
+			{Repo: "r", Tool: "guff", Scenario: "warm", Index: i, WallSec: 9},
+		} {
+			b, _ := json.Marshal(s)
+			lines = append(lines, string(b))
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "samples.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "meta-r.json"), []byte(`{"host":{"cpu":"M1"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	if err := latencyCmd(dir, &b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{
+		"| r | warm | 3 | 60ms | 200ms | 200ms | 100ms ✗ | M1 |",
+		"| r | edit-api | 3 | 1.00s | 1.00s | 1.00s | – | M1 |",
+		"| M1 | warm | 0/1 | 2.00 |",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
