@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 )
@@ -88,10 +89,49 @@ func profile(c *Corpus, w Workdir, repos []Repo, golyze, guff linter, o profileO
 				}
 			}
 		}
+		if err := gcTrace(c, w, r, golyze, opts(golyze), filepath.Join(out, r.Name+".gctrace")); err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		for _, t := range []linter{golyze, guff} {
+			if err := perfStat(c, w, r, t, opts(t), filepath.Join(out, r.Name+"."+t.name+".perf")); err != nil {
+				return fmt.Errorf("%s %s: %w", r.Name, t.name, err)
+			}
+		}
 		run := ProfileRun{Repo: r.Name, Scenario: o.scenario, Procs: procs, GolyzeWall: median(gw), GolyzeCPU: median(gc), GuffWall: median(tw), GuffCPU: median(tc)}
 		logf("profile %s %s: golyze %.3fs (CPU %.2fs), guff %.3fs (CPU %.2fs)", r.Name, o.scenario, run.GolyzeWall, run.GolyzeCPU, run.GuffWall, run.GuffCPU)
 		runs = append(runs, run)
 		w.dropGocaches(r)
 	}
 	return writeJSON(filepath.Join(out, "profile.json"), runs)
+}
+
+// gcTrace runs golyze once with the runtime's GC trace on, which tells how
+// much of its CPU time the collector takes on this machine.
+func gcTrace(c *Corpus, w Workdir, r Repo, golyze linter, o runOpts, path string) error {
+	cmd := golyze.command(c, w, r, o)
+	cmd.env = append(slices.Clone(cmd.env), "GODEBUG=gctrace=1")
+	var stderr bytes.Buffer
+	cmd.stdout, cmd.stderr = nil, &stderr
+	if _, err := cmd.run(); err != nil {
+		return err
+	}
+	return os.WriteFile(path, stderr.Bytes(), 0o644)
+}
+
+// perfEvents are counted for golyze and guff alike, so their CPU time can
+// be split into instructions and instructions per cycle.
+const perfEvents = "task-clock,cycles,instructions,cache-references,cache-misses,branch-misses"
+
+// perfStat counts perfEvents over one run of the tool and the processes it
+// starts, when perf is installed; without it, it does nothing.
+func perfStat(c *Corpus, w Workdir, r Repo, t linter, o runOpts, path string) error {
+	perf, err := exec.LookPath("perf")
+	if err != nil {
+		return nil
+	}
+	cmd := t.command(c, w, r, o)
+	cmd.args = slices.Concat([]string{perf, "stat", "-x", ",", "-e", perfEvents, "-o", path, "--"}, cmd.args)
+	cmd.stdout, cmd.stderr = nil, nil
+	_, err = cmd.run()
+	return err
 }
