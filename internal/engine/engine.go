@@ -315,6 +315,7 @@ func StdFacts(dir string) (*stdfacts.Bundle, error) {
 	fset := token.NewFileSet()
 	dr := driver.Run(g, driver.Options{
 		Fset:        fset,
+		Roots:       g.Roots,
 		Sizes:       types.SizesFor("gc", g.GoEnv["GOARCH"]),
 		Analyzers:   facts,
 		FactsOnly:   true,
