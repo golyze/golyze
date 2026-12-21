@@ -208,6 +208,7 @@ Local A/B against main (dev-cold, 4 cores, 5 samples, 19 repositories):
 geomean wall 0.978, CPU 0.981, with golang.org/x/text at 0.89 and
 protobuf-go at 0.94; the same issues, and the hold-out (69
 repositories) is unchanged.
+
 ### 2026-12-21: an edit below a build constraint keeps the package listing
 
 An edit that changes only a Go file's contents reuses the previous `go
