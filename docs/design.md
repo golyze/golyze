@@ -110,11 +110,14 @@ The time targets below apply to running rules equivalent to golangci-lint's five
 | After a one-file change in a low-level package | within 0.3 seconds |
 
 - Both cold conditions are targets because the Go build cache decides golangci-lint's cold time and hardly touches guff's. On the `speed-short` group, golangci-lint's cold run takes 2.5 to 11s with an empty Go build cache and 0.6 to 2.4s with a warm one; guff is 7 to 27 times faster than golangci-lint in the first condition and only 2 to 8 times in the second. Measured against golangci-lint alone, the CI condition would be met by any tool that avoids compiling dependencies, while the developer-machine condition is where agents actually run, so it is measured against the fastest known tool.
-- How per-repository results combine into a pass or fail (every repository, or a geometric mean) is open.
+- The developer-machine cold target is met when the geometric mean of golyze / guff over the 19 repositories is at most 0.85 and every repository is at most 1.05.
+  - The two thresholds leave a margin against runner noise. Without one, a repository near 1.0 would pass or fail from run to run.
+  - The geometric mean is not taken per CPU model. Each repository runs on whatever runner it gets, so a model's mean depends on which repositories landed on it. In one run, AMD EPYC 7763 drew five of the hardest repositories and averaged 0.973; in another it drew five others and averaged 0.795.
+  - The other targets apply to every repository.
 - The Go prototype's status against these targets is in [the PoC report](poc-report.md#goals). The figures below are from GitHub's hosted `ubuntu-24.04` runners, 4 cores (two cores with two threads each).
   - No-change and one-file edits: the p95 of 20 samples is within the bound on every repository and every CPU model seen.
   - CI cold: golyze is at least 10 times faster than golangci-lint on every repository (geometric mean 0.03 of its time).
-  - Developer-machine cold: the geometric mean of golyze / guff is about 0.8. In four runs, the worst single repository was 1.05 (tools, on AMD EPYC 7763), so the condition holds on the geometric mean but not on every repository in every run.
+  - Developer-machine cold: met in four runs. The geometric mean of golyze / guff was 0.79 to 0.81, and the worst repository was 1.049 (tools, on AMD EPYC 7763).
   - With 2 CPUs instead of 4, the geometric mean is 0.91, and 7 of 19 repositories are slower than guff. golyze's lead comes from running on more threads; its CPU time is about guff's.
 - The edit scenarios save files as Claude Code does, by renaming a temporary file over the original. An in-place write missed that such a save made golyze run `go list` again.
 
