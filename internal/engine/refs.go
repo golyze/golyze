@@ -171,6 +171,14 @@ func (oh *objectHasher) hash(obj types.Object) cache.Key {
 	if k, ok := oh.deep.Load(obj); ok {
 		return k.(cache.Key)
 	}
+	// An object whose successors are all hashed is a component of its
+	// own, unless it names itself: no lock is needed to hash it.
+	if d := oh.describe(obj); !slices.Contains(d.succ, obj) {
+		if k, ok := oh.single(obj, d); ok {
+			k, _ := oh.deep.LoadOrStore(obj, k)
+			return k.(cache.Key)
+		}
+	}
 	// Describe what obj reaches before taking the lock.
 	seen := map[types.Object]bool{obj: true}
 	queue := []types.Object{obj}
@@ -192,6 +200,24 @@ func (oh *objectHasher) hash(obj types.Object) cache.Key {
 	oh.strong(obj)
 	k, _ := oh.deep.Load(obj)
 	return k.(cache.Key)
+}
+
+// single hashes an object that is a component of its own, from its
+// successors' hashes, or reports that one of them has none yet.
+func (oh *objectHasher) single(v types.Object, d objDesc) (cache.Key, bool) {
+	b := make([]byte, 0, 64+len(d.succ)*32)
+	b = append(b, objectID(v)...)
+	b = append(b, 0)
+	b = append(b, d.key[:]...)
+	for _, w := range d.succ {
+		k, ok := oh.deep.Load(w)
+		if !ok {
+			return cache.Key{}, false
+		}
+		key := k.(cache.Key)
+		b = append(b, key[:]...)
+	}
+	return cache.Key(sha256.Sum256(b)), true
 }
 
 func objectID(o types.Object) string {
@@ -227,16 +253,8 @@ func (oh *objectHasher) strong(v types.Object) {
 			delete(oh.index, v)
 			delete(oh.low, v)
 			delete(oh.onStack, v)
-			b := make([]byte, 0, 64+len(d.succ)*32)
-			b = append(b, objectID(v)...)
-			b = append(b, 0)
-			b = append(b, d.key[:]...)
-			for _, w := range d.succ {
-				k, _ := oh.deep.Load(w)
-				key := k.(cache.Key)
-				b = append(b, key[:]...)
-			}
-			oh.deep.Store(v, cache.Key(sha256.Sum256(b)))
+			k, _ := oh.single(v, d)
+			oh.deep.Store(v, k)
 			return
 		}
 	}

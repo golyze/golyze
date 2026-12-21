@@ -72,8 +72,9 @@ type Options struct {
 	// finished the last of them, so the caller can store a package while
 	// others are still analyzed. Its facts are encoded for it there.
 	Finished func(Finished)
-	// Roots, when not nil, replaces the graph's roots: the packages whose
-	// diagnostics are reported.
+	// Roots are the packages whose diagnostics are reported. A run that
+	// only computes facts passes none: an empty list is not the graph's
+	// roots.
 	Roots []*load.Package
 	// Compute lists more packages to run the facts analyzers on, as on a
 	// dependency without given facts, though no root imports them.
@@ -265,10 +266,7 @@ func Run(g *load.Graph, o Options) *Result {
 	for _, a := range o.Analyzers {
 		enabled[a] = true
 	}
-	rootList := g.Roots
-	if o.Roots != nil {
-		rootList = o.Roots
-	}
+	rootList := o.Roots
 	roots := map[*load.Package]bool{}
 	for _, r := range rootList {
 		roots[r] = true

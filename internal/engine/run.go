@@ -255,193 +255,7 @@ func Run(o Options) (*Result, error) {
 	}
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
-	byPath := map[*load.Package]map[string]*load.Package{}
-	std := map[string]bool{}
-	for _, p := range order {
-		if p.Standard {
-			std[p.PkgPath] = true
-		}
-	}
-	hasCachedImporter := map[*load.Package]bool{}
-	for _, p := range order {
-		if state[p].entry != nil {
-			for _, d := range deps(p) {
-				hasCachedImporter[d] = true
-			}
-		}
-	}
-	frozen := frozenAPIs(order, state, g.GoEnv["GOMODCACHE"])
-	objects := newObjectHasher(func(p *types.Package) bool { return std[p.Path()] })
-	objects.fixed = map[string]cache.Key{}
-	for p, k := range frozen {
-		if !p.Standard {
-			objects.fixed[p.PkgPath] = k
-		}
-	}
-	// refsOf groups what a package computed in this run refers to by
-	// dependency, or returns nil when it refers to a package it cannot
-	// place. The hashes are left to fill, off the wave's lock.
-	type pendingRefs struct {
-		rs   *refSet
-		objs [][]types.Object
-	}
-	refsOf := func(p *load.Package) *pendingRefs {
-		st := state[p]
-		if !st.checked {
-			return nil
-		}
-		idx := byPath[p]
-		if idx == nil {
-			idx = pkgsByPath(p)
-			byPath[p] = idx
-		}
-		pr := &pendingRefs{rs: &refSet{}}
-		for _, path := range st.dot {
-			d := idx[path]
-			if d == nil {
-				return nil
-			}
-			pr.rs.Dot = append(pr.rs.Dot, d.ID)
-		}
-		byDep := map[string][]types.Object{}
-		depAPI := map[string]cache.Key{}
-		for _, obj := range st.used {
-			path := obj.Pkg().Path()
-			if path == "unsafe" || path == "C" { // no package to list, and fixed
-				continue
-			}
-			d := idx[path]
-			if d == nil {
-				return nil
-			}
-			if !d.Standard {
-				byDep[d.ID] = append(byDep[d.ID], obj)
-				depAPI[d.ID] = state[d].api
-			}
-		}
-		for _, id := range slices.Sorted(maps.Keys(byDep)) {
-			objs := byDep[id]
-			sort.Slice(objs, func(i, j int) bool { return objs[i].Name() < objs[j].Name() })
-			names := make([]string, len(objs))
-			for i, o := range objs {
-				names[i] = o.Name()
-			}
-			pr.rs.Deps = append(pr.rs.Deps, depObjects{Pkg: id, API: depAPI[id], Names: names})
-			pr.objs = append(pr.objs, objs)
-		}
-		return pr
-	}
-	fillRefs := func(pr *pendingRefs) []byte {
-		for i, objs := range pr.objs {
-			h := cache.NewHasher("objects")
-			for _, o := range objs {
-				h.String(o.Name()).Key(objects.hash(o))
-			}
-			pr.rs.Deps[i].Hash = h.Sum()
-		}
-		return encodeRefs(pr.rs)
-	}
-	// validThroughRefs reports whether p's entry still holds although the
-	// API of some dependencies changed: their facts are the same, none is
-	// imported with a dot, and the objects p refers to in them hash as
-	// they did. Such a dependency was computed in this run, so its types
-	// are at hand.
-	validThroughRefs := func(p *load.Package) bool {
-		st := state[p]
-		e := st.entry
-		if e == nil || len(e.Refs) == 0 {
-			return false
-		}
-		now := depRefs(p, state)
-		if len(now) != len(e.Deps) {
-			return false
-		}
-		changed := map[string]bool{}
-		for i := range now {
-			if now[i].ID != e.Deps[i].ID || now[i].FactsDigest != e.Deps[i].FactsDigest {
-				return false
-			}
-			if now[i].API != e.Deps[i].API {
-				changed[now[i].ID] = true
-			}
-		}
-		rs := decodeRefs(e.Refs)
-		if rs == nil {
-			return false
-		}
-		for _, id := range rs.Dot {
-			if changed[id] {
-				return false
-			}
-		}
-		byID := map[string]*load.Package{}
-		for _, d := range st.depList(p) {
-			byID[d.ID] = d
-		}
-		for _, r := range rs.Deps {
-			if !changed[r.Pkg] {
-				continue
-			}
-			d := byID[r.Pkg]
-			if d == nil {
-				return false
-			}
-			if state[d].api == r.API {
-				continue
-			}
-			if state[d].types == nil {
-				return false
-			}
-			if k, ok := objects.hashObjects(state[d].types.Scope(), r.Names); !ok || k != r.Hash {
-				if os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
-					logf("refs %s: objects of %s changed", p.ID, r.Pkg)
-				}
-				return false
-			}
-		}
-		// The objects are as recorded under each dependency's API now.
-		for i := range rs.Deps {
-			if d := byID[rs.Deps[i].Pkg]; d != nil {
-				rs.Deps[i].API = state[d].api
-			}
-		}
-		st.refs = encodeRefs(rs)
-		st.rewrite = true
-		return true
-	}
-	// needsTypes reports a package to compute although its entry holds: an
-	// importer's entry holds only if the objects it refers to in it are
-	// as recorded, and they were recorded under another API than the
-	// entry's, so only its types can tell. One package checked again
-	// costs less than its importers.
-	importers := map[*load.Package][]*load.Package{}
-	for _, p := range order {
-		for _, d := range deps(p) {
-			importers[d] = append(importers[d], p)
-		}
-	}
-	needsTypes := func(p *load.Package) bool {
-		api := state[p].entry.API
-		for _, i := range importers[p] {
-			ie := state[i].entry
-			if ie == nil || state[i].decided || len(ie.Refs) == 0 {
-				continue
-			}
-			for _, d := range ie.Deps {
-				if d.ID != p.ID || d.API == api {
-					continue
-				}
-				if rs := decodeRefs(ie.Refs); rs != nil {
-					for _, r := range rs.Deps {
-						if r.Pkg == p.ID && r.API != api {
-							return true
-						}
-					}
-				}
-			}
-		}
-		return false
-	}
+	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], logf)
 	waves := 0
 	for {
 		var misses []*load.Package
@@ -456,8 +270,8 @@ func Run(o Options) (*Result, error) {
 					ready = false
 				}
 			}
-			cached := ready && (valid(st.entry, depRefs(p, state)) || validThroughRefs(p))
-			if cached && needsTypes(p) {
+			cached := ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p))
+			if cached && cut.needsTypes(p) {
 				cached, st.forced = false, true
 			}
 			switch {
@@ -568,19 +382,7 @@ func Run(o Options) (*Result, error) {
 			st := state[p]
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
-			if k, ok := frozen[p]; ok {
-				st.api = k
-			} else if f.Unit.Types != nil {
-				st.checked = true
-				own, foreign := apiHash(f.Unit.Types, objects)
-				st.api = deepAPI(own, foreign, objects)
-				// An importer with an entry compares what it refers to
-				// only in a dependency whose API changed.
-				if hasCachedImporter[p] && (st.entry == nil || st.entry.API != st.api || st.forced) {
-					st.types = f.Unit.Types
-				}
-				st.used, st.dot = f.Unit.Refers, f.Unit.DotImports
-			}
+			cut.finish(p, f.Unit)
 			st.facts, st.digest = f.Facts, f.FactsDigest
 		}
 		w.filter = func(p *load.Package, f driver.Finished) {
@@ -605,12 +407,12 @@ func Run(o Options) (*Result, error) {
 				}
 			}
 			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
-			pr := refsOf(p)
+			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
 				writeSem <- struct{}{}
 				if pr != nil {
-					e.Refs = fillRefs(pr)
+					e.Refs = cut.fillRefs(pr)
 				}
 				writeEntry(store, key, e)
 				<-writeSem
@@ -619,10 +421,7 @@ func Run(o Options) (*Result, error) {
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done, Prune: true,
-			Refers: func(p *load.Package) bool {
-				_, ok := frozen[p]
-				return !ok
-			},
+			Refers: cut.records,
 			// The processor drops every diagnostic in these files.
 			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
 			StdTypes: func(p *load.Package) []byte {
