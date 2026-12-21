@@ -38,8 +38,8 @@ type manifest struct {
 	Written int64
 	// Listing is the cache key of the go list output the run used.
 	Listing cache.Key
-	// Headers is the cache key of the constraint headers of the files, or
-	// zero when no file has one. Kept apart from Files, which a run with
+	// Headers is the cache key of the listing texts of the files, or zero
+	// when no file has one. Kept apart from Files, which a run with
 	// no change decodes: a field more in each stamp cost such runs 2 to 4%.
 	Headers cache.Key
 	headers []headerStamp
@@ -105,7 +105,7 @@ func Run(o Options) (*Result, error) {
 		// paid 6% wall time and 50% CPU time for the early listing).
 		lopts.EarlyCgo = prev == nil
 	}
-	var prevHeaders map[string]cache.Key
+	var prevHeaders map[string]listingText
 	if prev != nil {
 		prevHeaders = readHeaders(store, prev.Headers)
 	}

@@ -363,6 +363,24 @@ dependency lists were the third. On the replay it was up to 19 times
 slower on API edits (fyne), as slow where the importers changed anyway,
 and it missed the deep field rename.
 
+### 2026-12-22: an edit in a package that embeds files keeps the package listing
+
+Replaying tailscale's recent single-file commits showed edits to test files
+taking about 1s each on the Linux runners. `prober` and
+`cmd/k8s-operator/e2e` embed files, and any edit in a package with a
+`//go:embed` directive ran `go list` again over all 3,540 packages. Only
+the directive lines decide what a package embeds, and the embedded files
+are already stamped like sources.
+
+Each run now records every Go file's `//go:embed` lines beside its
+constraint header, and an edit keeps the listing while they are the same.
+
+On tailscale (macOS, `CGO_ENABLED=0`), saving `prober/http_test.go` before
+and after commit daf82a50f0 took 0.56 to 0.74s with main and 0.07 to
+0.12s with the change. `TestListingReuse` covers a body edit beside an
+embed (listing kept) and a pattern edited, a line added and a line dropped
+(listed again).
+
 ### 2026-12-21: a save that renames over a file keeps the package listing
 
 A real agent edit loop timed golyze differently from the bench. In the
