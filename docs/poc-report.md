@@ -264,6 +264,41 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-22: on 2 CPUs, go list is most of the CPU golyze spends beyond guff
+
+On 2 CPUs (`cpus=0,1`), dev-cold against guff is 0.892 in geometric mean
+([run 50857914673](https://github.com/wadackel/golyze/actions/runs/50857914673)),
+down from 0.909, with six repositories above 1.0: tools 1.17, ebiten
+1.10, opentelemetry-go 1.08, containerd 1.06, lazygit 1.06 and
+prometheus 1.05. The `-v` log now gives the CPU time of `go list` and `go
+env`. Profiles of those six on 2 CPUs ([run
+50868855717](https://github.com/wadackel/golyze/actions/runs/50868855717)):
+
+| Repository | golyze CPU | guff CPU | gap | go list CPU | golyze without go list / guff |
+|---|---|---|---|---|---|
+| containerd | 4.81s | 4.57s | +0.24s | 0.62s | 0.917 |
+| prometheus | 18.63s | 17.00s | +1.62s | 1.28s | 1.020 |
+| tools | 4.93s | 4.34s | +0.59s | 0.51s | 1.016 |
+| lazygit | 2.99s | 2.69s | +0.30s | 0.26s | 1.015 |
+| opentelemetry-go | 7.10s | 6.43s | +0.67s | 0.46s | 1.032 |
+| ebiten | 3.17s | 2.85s | +0.31s | 0.29s | 1.006 |
+
+- `go list` takes 0.26 to 1.28s of CPU, 54 to 260% of the gap. On 2
+  CPUs it also holds the critical path: the listing ends at 217 to
+  1,044ms, and the cores do little else meanwhile.
+- GC is not part of it: golyze runs with GC off below its 3GiB limit,
+  and the GC trace shows only the collections before the heap is set up.
+- `perf stat` has no hardware counters on the hosted runners, so
+  instructions and cache misses could not be compared.
+- Locally, the standard library is 265 of containerd's 1,269 listed
+  packages and 0.11s of `go list`'s 0.9s CPU; `-test` adds about 20%.
+  `go list -debug-trace` spreads the rest over `load.loadPackageData`
+  and `modload.loadImport`, one call per package, with no phase to drop.
+
+Without `go list`, golyze would be within 1.03 of guff's CPU on all six.
+The lever is a lister of golyze's own as the source of truth, which the
+design leaves to the go command today.
+
 ### 2026-12-22: importers stay cached when the part of an API they use is unchanged
 
 An edit that changed a package's exported API recomputed every importer:
