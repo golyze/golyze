@@ -74,7 +74,7 @@ var checkLoopAppendQ = pattern.MustParse(`
 		(AssignStmt [lhs] "=" [(CallExpr (Builtin "append") [lhs val])])]))`)
 
 func run(pass *analysis.Pass) (any, error) {
-	pure := pass.ResultOf[purity.Analyzer].(purity.Result)
+	pure := pass.ResultOf[purity.Analyzer].(*purity.Result)
 
 	for node, m := range code.Matches(pass, checkLoopAppendQ) {
 		if val, ok := m.State["val"].(types.Object); ok && code.RefersTo(pass, m.State["lhs"].(ast.Expr), val) {

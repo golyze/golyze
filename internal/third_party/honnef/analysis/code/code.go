@@ -343,7 +343,7 @@ func Generator(pass *analysis.Pass, pos token.Pos) (generated.Generator, bool) {
 // syntactic check, meaning that any function call may have side
 // effects, regardless of the called function's body. Otherwise,
 // purity will be consulted to determine the purity of function calls.
-func MayHaveSideEffects(pass *analysis.Pass, expr ast.Expr, purity purity.Result) bool {
+func MayHaveSideEffects(pass *analysis.Pass, expr ast.Expr, purity *purity.Result) bool {
 	switch expr := expr.(type) {
 	case *ast.BadExpr:
 		return true
@@ -366,7 +366,7 @@ func MayHaveSideEffects(pass *analysis.Pass, expr ast.Expr, purity purity.Result
 		}
 		switch obj := typeutil.Callee(pass.TypesInfo, expr).(type) {
 		case *types.Func:
-			if _, ok := purity[obj]; !ok {
+			if !purity.Pure(obj) {
 				return true
 			}
 		case *types.Builtin:
