@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"encoding/gob"
 	"errors"
 	"go/parser"
 	"go/token"
@@ -52,12 +53,57 @@ func (m *manifest) editedFiles() (edited []string, ok bool) {
 	return edited, true
 }
 
+// constraintHeader hashes the text before the package clause of a Go file
+// that has a build constraint line: go list includes the file or not by
+// that text alone, under one environment. It is the zero key for a file
+// without such a line. Comparing only the constraint lines would miss a
+// "// +build" line that an edit moves out of the header, or the blank line
+// it needs after it.
+func constraintHeader(src []byte) cache.Key {
+	if !bytes.Contains(src, []byte("//go:build")) && !bytes.Contains(src, []byte("// +build")) {
+		return cache.Key{}
+	}
+	h := cache.NewHasher("header")
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, parser.PackageClauseOnly)
+	if err != nil {
+		return h.Bytes(src).Sum()
+	}
+	return h.Bytes(src[:fset.Position(f.Package).Offset]).Sum()
+}
+
+// headerStamp is the constraint header of one file.
+type headerStamp struct {
+	Path   string
+	Header cache.Key
+}
+
+// readHeaders returns the constraint headers stored under k, nonzero only.
+func readHeaders(store *cache.Store, k cache.Key) map[string]cache.Key {
+	if k == (cache.Key{}) {
+		return nil
+	}
+	b, ok := store.Get("headers", k)
+	if !ok {
+		return nil
+	}
+	var hs []headerStamp
+	if gob.NewDecoder(bytes.NewReader(b)).Decode(&hs) != nil {
+		return nil
+	}
+	m := make(map[string]cache.Key, len(hs))
+	for _, h := range hs {
+		m[h.Path] = h.Header
+	}
+	return m
+}
+
 // sameListing reports whether go list would still describe the graph after
 // the edits: each edited file belongs to a package that is not cgo and
-// embeds nothing, keeps its package name, has no build constraint line
-// whose old value is unknown, and the imports of each such package are the
-// listed ones.
-func sameListing(g *load.Graph, edited []string) bool {
+// embeds nothing, keeps its package name, has no build constraint line or
+// the text before its package clause that the previous run recorded in
+// headers, and the imports of each such package are the listed ones.
+func sameListing(g *load.Graph, edited []string, headers map[string]cache.Key) bool {
 	byFile := map[string][]*load.Package{}
 	for _, p := range g.Packages {
 		for _, f := range p.Sources {
@@ -88,8 +134,14 @@ func sameListing(g *load.Graph, edited []string) bool {
 			return false
 		}
 		src, err := os.ReadFile(path)
-		if err != nil || bytes.Contains(src, []byte("//go:build")) || bytes.Contains(src, []byte("// +build")) || bytes.Contains(src, []byte("//go:embed")) {
+		if err != nil || bytes.Contains(src, []byte("//go:embed")) {
 			return false
+		}
+		// The file was listed, so it stays in when it has no constraint now.
+		if h := constraintHeader(src); h != (cache.Key{}) {
+			if headers[path] != h {
+				return false
+			}
 		}
 		_, name, ok := parsed(path)
 		if !ok {

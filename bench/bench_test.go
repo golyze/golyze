@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMedian(t *testing.T) {
@@ -193,6 +194,34 @@ func TestRatios(t *testing.T) {
 	}
 	if !reflect.DeepEqual(r.GolyzeIssues, []int{7}) || !reflect.DeepEqual(r.AgainstIssues, []int{9}) {
 		t.Fatalf("issues: got %v / %v", r.GolyzeIssues, r.AgainstIssues)
+	}
+}
+
+func TestLintAddsTheHeadDelay(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "golyze")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 0.05\necho '{\"Issues\":[]}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := &Corpus{}
+	r := Repo{Name: "r"}
+	w := Workdir(dir)
+	if err := os.MkdirAll(w.repo(r), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(delay float64) time.Duration {
+		headDelay = delay
+		defer func() { headDelay = 0 }()
+		res, err := lint(c, w, linter{name: "golyze", bin: bin}, r, runOpts{cache: filepath.Join(dir, "cache")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Usage.Wall
+	}
+	run(0) // the first exec of the script is slower
+	plain, delayed := run(0), run(1)
+	if delayed < plain*3/2 {
+		t.Errorf("wall %v with the run's own time added, %v without", delayed, plain)
 	}
 }
 

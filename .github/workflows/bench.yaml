@@ -36,6 +36,10 @@ on:
         description: Samples per build and scenario.
         type: number
         default: 10
+      head_delay:
+        description: Fraction of each head run's wall time added to it by sleeping (0.03 is 3%), to see how small a slowdown the gate detects; empty adds none.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -104,6 +108,7 @@ jobs:
       BASE_REV: ${{ needs.plan.outputs.base }}
       SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,ci-cold' }}
       SAMPLES: ${{ inputs.samples || 10 }}
+      GOLYZE_BENCH_HEAD_DELAY: ${{ inputs.head_delay }}
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
       GOLYZE_BENCH_MIN_FREE_GB: "5"
     steps:

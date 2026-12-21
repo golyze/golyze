@@ -208,6 +208,28 @@ Local A/B against main (dev-cold, 4 cores, 5 samples, 19 repositories):
 geomean wall 0.978, CPU 0.981, with golang.org/x/text at 0.89 and
 protobuf-go at 0.94; the same issues, and the hold-out (69
 repositories) is unchanged.
+### 2026-12-21: an edit below a build constraint keeps the package listing
+
+An edit that changes only a Go file's contents reuses the previous `go
+list` output unless the edited file had a build constraint line, whose old
+value was unknown. On golang.org/x/tools the most imported package's first
+file (`go/analysis/alias.go`) has one, and every edit there listed again:
+of a 184ms edit run (macOS, 4 cores), 155ms was `go list`. On the Linux
+runners these edits took 302 to 311ms, past the Goals' 0.3s.
+
+Each run now records, apart from the manifest, a hash of the text before
+the package clause of every Go file with a constraint line. The listing
+stays when that text is unchanged, or when the file has no constraint line
+any more (a listed file without one is always in). The hashes live in
+their own cache entry, named by one key in the manifest: as a field of
+each file's stamp they made runs with no change 2 to 4% slower, since
+those runs decode every stamp.
+
+Local A/B against main (4 cores, 10 samples, 19 repositories): edits
+geomean wall 0.86 (append) and 0.88 (shift), with golang.org/x/tools at
+0.21 and samber/lo at 0.32; no change runs geomean CPU 0.997. The issues
+are the same, and `bench cachecheck` gives the issues of an uncached run
+for every edit on the 19 repositories.
 
 ### 2026-12-21: not adopted after the Linux profile of 109a0ad
 
