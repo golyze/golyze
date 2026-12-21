@@ -26,6 +26,10 @@ func TestListingReuse(t *testing.T) {
 		"golyze.yaml": "extends: [golyze:recommended]\n",
 		"a/a.go":      "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n",
 		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
+		"e/e.go":      "package e\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar D string\n",
+		"e/f.go":      "package e\n\nfunc F() int { return 1 }\n",
+		"e/data.txt":  "data\n",
+		"e/other.txt": "other\n",
 	})
 	cache := t.TempDir()
 	run := func(cacheDir string) (issues []string, log string) {
@@ -66,6 +70,10 @@ func TestListingReuse(t *testing.T) {
 		{"constraint dropped", map[string]string{"a/c.go": "package a\n\nfunc H() { _ = 1 }\n"}, true, false},
 		{"build constraint", map[string]string{"a/b.go": "//go:build ignore\n\npackage a\n"}, false, false},
 		{"package rename", map[string]string{"a/b.go": "package c\n"}, false, false},
+		{"body edit beside an embed", map[string]string{"e/f.go": "package e\n\nfunc F() int { return 2 }\n"}, true, true},
+		{"embed pattern edited", map[string]string{"e/e.go": "package e\n\nimport _ \"embed\"\n\n//go:embed other.txt\nvar D string\n"}, false, false},
+		{"embed line added", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar G string\n\nfunc F() int { return 2 }\n"}, false, false},
+		{"embed line dropped", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\nvar G string\n\nfunc F() int { return 2 }\n"}, false, false},
 	} {
 		if tc.rename {
 			for name, content := range tc.files {
