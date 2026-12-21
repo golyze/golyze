@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/gob"
 	"go/types"
 	"os"
@@ -109,30 +110,34 @@ func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
 // do not: importers cannot name them, and cgo gives its helpers names
 // derived from a hash of the package's files.
 //
-// Each object is hashed as objectHasher describes it, which the hasher
-// keeps for the hashes of objects that reach this one. Types of other
-// packages are written by name, so the hash leaves out what they are; it
-// also returns those that the API names, whose hashes deepAPI adds.
+// Types of other packages are written by name, so the hash leaves out
+// what they are; it also returns those outside the standard library that
+// the API names, whose hashes deepAPI adds. The objects are encoded as
+// objectHasher describes them, in one stream: describing each on its own
+// cost a cold run more than the rest of the cache, and importers ask for
+// few of them.
 func apiHash(pkg *types.Package, oh *objectHasher) (cache.Key, []*types.TypeName) {
-	h := cache.NewHasher("api").String(pkg.Path()).String(pkg.Name())
 	var foreign []*types.TypeName
 	seen := map[*types.TypeName]bool{}
+	e := encoders.Get().(*typeEncoder)
+	defer encoders.Put(e)
+	e.reset(func(tn *types.TypeName) {
+		if p := tn.Pkg(); p != pkg && !seen[tn] && !oh.isStd(p) {
+			seen[tn] = true
+			foreign = append(foreign, tn)
+		}
+	})
+	e.str(pkg.Path())
+	e.str(pkg.Name())
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		obj := scope.Lookup(name)
 		if _, isType := obj.(*types.TypeName); !isType && !obj.Exported() {
 			continue
 		}
-		d := oh.describe(obj)
-		h.String(name).Key(d.key)
-		for _, w := range d.succ {
-			if tn := w.(*types.TypeName); tn.Pkg() != pkg && !seen[tn] {
-				seen[tn] = true
-				foreign = append(foreign, tn)
-			}
-		}
+		e.object(obj)
 	}
-	return h.Sum(), foreign
+	return cache.Key(sha256.Sum256(e.buf)), foreign
 }
 
 // deepAPI is the API hash importers compare: the package's own, with the
