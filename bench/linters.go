@@ -101,6 +101,11 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 	cmd := l.command(c, w, r, o)
 	cmd.stdout, cmd.stderr = &stdout, &stderr
 	u, err := cmd.run()
+	if l.name == "golyze" && headDelay > 0 {
+		t := time.Now()
+		time.Sleep(time.Duration(float64(u.Wall) * headDelay))
+		u.Wall += time.Since(t)
+	}
 	res := runResult{Usage: u, Stderr: stderr.String()}
 	if err != nil {
 		return res, err
@@ -149,7 +154,20 @@ func lastJSON(b []byte) []byte {
 	return b
 }
 
+// headDelay, from GOLYZE_BENCH_HEAD_DELAY, adds this fraction of each
+// golyze run's wall time to it by sleeping after the run: a slowdown of known
+// size, which tells how small a change the Bench gate detects. golyze-base
+// and the other tools are not delayed.
+var headDelay float64
+
 func linters(c *Corpus, w Workdir, names []string) ([]linter, error) {
+	if v := os.Getenv("GOLYZE_BENCH_HEAD_DELAY"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || f < 0 || f > 1 {
+			return nil, fmt.Errorf("GOLYZE_BENCH_HEAD_DELAY=%q: want a fraction between 0 and 1", v)
+		}
+		headDelay = f
+	}
 	var out []linter
 	for _, n := range names {
 		bin := w.bin(n)
