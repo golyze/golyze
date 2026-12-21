@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: measure times the Goals pairs; profile takes golyze's CPU profile, trace and timings.
+        description: measure times the Goals pairs; profile takes golyze's CPU profile, trace and timings; replay replays recent single-file commits as edits.
         type: choice
-        options: [measure, profile]
+        options: [measure, profile, replay]
         default: measure
       profile_scenario:
         description: The scenario profile mode runs, with dev_cold_samples plain runs of golyze and guff.
@@ -174,6 +174,16 @@ jobs:
       - name: Measure
         run: |
           set -o pipefail
+          if [ "$MODE" = replay ]; then
+            pin=()
+            if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
+            status=0
+            nix develop --command "${pin[@]}" go run ./bench replay -repo "$REPO" -run "$RUN_DIR" | tee "$RUNNER_TEMP/replay.md" || status=$?
+            mkdir -p "$RUN_DIR"
+            cp "$RUNNER_TEMP/replay.md" "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
+            grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
+            exit "$status"
+          fi
           if [ "$MODE" = profile ]; then
             nix develop --command go run ./bench profile -repo "$REPO" -scenario "$PROFILE_SCENARIO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
             grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
@@ -246,6 +256,24 @@ jobs:
             # shellcheck disable=SC2016 # expanded by the inner shell
             nix develop --command bash -c 'go tool pprof -proto "$1"/*.pprof > "$1/merged.pb.gz" && go tool pprof -top -nodecount=40 "$1/merged.pb.gz"' _ "$all" 2>/dev/null
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarize the replays
+        if: env.MODE == 'replay'
+        run: |
+          all="$RUNNER_TEMP/all"
+          mkdir -p "$all"
+          echo "ALL=$all" >> "$GITHUB_ENV"
+          find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
+          {
+            echo "## golyze's edit latency on replayed history"
+            echo
+            echo "golyze at \`$HEAD_REV\`. Each repository ran on its own runner."
+            find "$RUNNER_TEMP/runs" -name replay.md | sort | while read -r m; do
+              echo
+              echo "### $(head -1 "$(dirname "$m")/replay/samples.jsonl" | jq -r .repo) ($(cat "$(dirname "$m")/cpu.txt"))"
+              echo
+              sed 's/^### /#### /' "$m"
+            done
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize
         if: env.MODE == 'measure'

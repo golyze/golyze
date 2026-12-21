@@ -79,6 +79,15 @@ Each sample records wall time, CPU time (user and system, including the `go list
 - Each table shows the median with a 95% bootstrap interval and a noise figure: the difference between the medians of odd and even samples, as a fraction of the median (an A/A' estimate). A difference smaller than the noise is not a result.
 - The speedup over golangci-lint is a result to report, not a pass/fail gate.
 
+## Replaying history
+
+`go run ./bench replay` replays the newest `-replay-commits` (default 20) real commits of each repository that changed exactly one own `.go` file (status `M`, not generated) to the file's content at HEAD, so the edit applies to today's tree. A shallow clone is deepened by 300 commits at a time, up to 3000, until there are enough; HEAD does not move.
+
+- Each edit is classified by parsing both versions: `test` (a `_test.go` file), `comment` (the tokens without comments are equal), `api` (an exported name was added or removed, or a declaration that introduces one changed as printed without its doc comment and body; an exported type counts whole, unexported fields included), `unexported` (any other declaration or import changed), and `body` (only function bodies changed).
+- Per repository, one golyze cache persists across the edits. For each edit the harness saves the file as it was before the commit and runs golyze (not timed), saves the file after it and runs golyze again (timed: the latency an agent would see), then runs golyze on an empty cache and compares the issues. The before state may not compile; its issues must still match.
+- The output is `replay/samples.jsonl` in the run directory (`-run`) and Markdown on stdout: p50, p95 and maximum of the cached run's wall time per kind, the share of each kind, the same per repository, and the mismatches. The command fails on any mismatch. The file is restored to HEAD afterwards.
+- The Bench tools workflow runs it with `mode: replay`.
+
 ## Compatibility fixtures
 
 Each directory under [`compat`](compat) is a small module with its own golangci-lint configuration that reproduces a difference once found between golyze and golangci-lint, such as `generated: lax`, `//line` directives, or the copies go list makes for a PGO profile. `go run ./bench compat` runs both tools on every fixture the way `diff -own` runs a repository's own configuration, and fails unless they agree at both stages with at least one issue. Fixtures stand in for the repositories where a difference was found, so those repositories are not used to tune golyze; golyze's own tests read the same fixtures.

@@ -36,6 +36,7 @@ commands:
   ratios    print golyze's time over guff's and golangci-lint's in a run that measured all three
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
+  replay    replay recent single-file commits of each repository as edits, timing golyze's cached run and checking it against a fresh one
   goals     print golyze's status against the Goals (needs -run)
   latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
   diff      compare golyze's diagnostics with golangci-lint's
@@ -64,6 +65,7 @@ func run(args []string) error {
 	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings")
 	threshold := fs.Float64("threshold", 3, "judge: smallest change in percent that counts")
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
+	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -209,6 +211,28 @@ func run(args []string) error {
 			return err
 		}
 		return cacheCheck(c, w, repos, ts[0], golyze, os.Stdout)
+	case "replay":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		ts, err := linters(c, w, []string{"golyze"})
+		if err != nil {
+			return err
+		}
+		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
+		if err != nil {
+			return err
+		}
+		out := *runDir
+		if out == "" {
+			out = filepath.Join(w.results(), "replay-"+time.Now().Format("20060102-150405"))
+		}
+		if out, err = filepath.Abs(out); err != nil {
+			return err
+		}
+		logf("results in %s", out)
+		return replay(c, w, repos, ts[0], replayOpts{commits: *replayCommits, golyze: golyze, out: out}, os.Stdout)
 	case "goals":
 		if *runDir == "" {
 			return fmt.Errorf("goals needs -run (a golyze measure run)")
