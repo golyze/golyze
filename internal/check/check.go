@@ -212,6 +212,11 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			FileVersions: map[*ast.File]string{},
 		}
 	}
+	if u.Mode == ModeAPI {
+		for _, f := range u.Files {
+			elideVarElements(f)
+		}
+	}
 	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, u.Info)
 	u.Types = pkg
 	if u.Mode == ModeDecl {
@@ -232,3 +237,44 @@ func (f importerFunc) Import(path string) (*types.Package, error) { return f(pat
 type importError struct{ path string }
 
 func (e *importError) Error() string { return "could not import " + e.path }
+
+// elideVarElements drops the elements of the composite literals that
+// initialize package-level variables, for a package checked for its API
+// alone: such a literal's type is the type it names, whatever its
+// elements. An array of `[...]` length is kept, as its elements set its
+// length. Tables (Unicode data, protobuf descriptors) made most of the
+// check time of some dependencies.
+func elideVarElements(f *ast.File) {
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.VAR {
+			continue
+		}
+		for _, s := range gd.Specs {
+			for _, v := range s.(*ast.ValueSpec).Values {
+				elideElements(v)
+			}
+		}
+	}
+}
+
+func elideElements(e ast.Expr) {
+	switch e := e.(type) {
+	case *ast.ParenExpr:
+		elideElements(e.X)
+	case *ast.UnaryExpr:
+		if e.Op == token.AND {
+			elideElements(e.X)
+		}
+	case *ast.CompositeLit:
+		if e.Type == nil {
+			return
+		}
+		if at, ok := e.Type.(*ast.ArrayType); ok {
+			if _, ok := at.Len.(*ast.Ellipsis); ok {
+				return
+			}
+		}
+		e.Elts = nil
+	}
+}
