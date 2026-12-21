@@ -25,17 +25,21 @@ type replayEdit struct {
 // after one edit. Only golyze's runs are compared with an empty-cache run;
 // golyze-base's are there to time against on the same machine.
 type ReplaySample struct {
-	Tool         string  `json:"tool"`
-	Repo         string  `json:"repo"`
-	Commit       string  `json:"commit"`
-	File         string  `json:"file"`
-	Kind         string  `json:"kind"`
-	WallSec      float64 `json:"wallSec"`
-	CPUSec       float64 `json:"cpuSec"`
-	CachedIssues int     `json:"cachedIssues"`
-	FreshIssues  int     `json:"freshIssues"`
-	Checked      bool    `json:"checked"`
-	Same         bool    `json:"same"`
+	Tool    string  `json:"tool"`
+	Repo    string  `json:"repo"`
+	Commit  string  `json:"commit"`
+	File    string  `json:"file"`
+	Kind    string  `json:"kind"`
+	WallSec float64 `json:"wallSec"`
+	CPUSec  float64 `json:"cpuSec"`
+	// BeforeTypeErrors counts the type errors of the state before the edit:
+	// a later commit to another file can use what this one adds, and the
+	// packages that fail to check then had no cache entry to reuse.
+	BeforeTypeErrors int  `json:"beforeTypeErrors"`
+	CachedIssues     int  `json:"cachedIssues"`
+	FreshIssues      int  `json:"freshIssues"`
+	Checked          bool `json:"checked"`
+	Same             bool `json:"same"`
 }
 
 type replayOpts struct {
@@ -144,8 +148,15 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 	}
 	// The state before the edit may not compile. Its issues, type errors
 	// included, are what the cache holds, so a failure here is not one.
-	if _, err := lint(c, w, golyze, r, warm); err != nil {
+	beforeTypeErrors := 0
+	if before, err := lint(c, w, golyze, r, warm); err != nil {
 		logf("replay %s %s: before state: %v", r.Name, e.Commit[:10], err)
+	} else {
+		for _, is := range before.Report.Issues {
+			if is.FromLinter == "typecheck" {
+				beforeTypeErrors++
+			}
+		}
 	}
 	if err := saveFile(path, e.after); err != nil {
 		return s, err
@@ -156,10 +167,11 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 	}
 	s = ReplaySample{
 		Tool: golyze.name, Repo: r.Name, Commit: e.Commit, File: e.File, Kind: e.Kind,
-		WallSec:      cached.Usage.Wall.Seconds(),
-		CPUSec:       (cached.Usage.User + cached.Usage.Sys).Seconds(),
-		CachedIssues: len(cached.Report.Issues),
-		Same:         true,
+		WallSec:          cached.Usage.Wall.Seconds(),
+		CPUSec:           (cached.Usage.User + cached.Usage.Sys).Seconds(),
+		BeforeTypeErrors: beforeTypeErrors,
+		CachedIssues:     len(cached.Report.Issues),
+		Same:             true,
 	}
 	if fresh == nil {
 		return s, nil
@@ -357,21 +369,33 @@ func writeReplayReport(out io.Writer, all []ReplaySample, repos []string) error 
 		return fmt.Sprintf(" | %s / %s | %.2f / %.2f", ms(percentile(bs, 50)), ms(percentile(bs, 95)),
 			percentile(xs, 50)/percentile(bs, 50), percentile(xs, 95)/percentile(bs, 95))
 	}
-	fmt.Fprintln(out, "### Edits by kind")
-	fmt.Fprintln(out)
-	fmt.Fprintln(out, "golyze's cached run after each edit. With golyze-base replayed too, its p50 / p95 on the same edits, and golyze's over it.")
-	fmt.Fprintln(out)
-	fmt.Fprintln(out, "| Kind | Edits | Share | p50 | p95 | Max | golyze-base p50 / p95 | Ratio p50 / p95 |")
-	fmt.Fprintln(out, "|---|---|---|---|---|---|---|---|")
-	for _, k := range editKinds {
-		xs, bs := walls(func(s ReplaySample) bool { return s.Kind == k })
-		if len(xs) == 0 {
-			continue
+	byKind := func(title string, match func(ReplaySample) bool) {
+		n := len(samples)
+		if match != nil {
+			n = 0
+			for _, s := range samples {
+				if match(s) {
+					n++
+				}
+			}
 		}
-		fmt.Fprintf(out, "| %s | %d | %.0f%% | %s | %s | %s%s |\n", k, len(xs), 100*float64(len(xs))/float64(len(samples)),
-			ms(percentile(xs, 50)), ms(percentile(xs, 95)), ms(percentile(xs, 100)), vsBase(xs, bs))
+		fmt.Fprintln(out, title)
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, "| Kind | Edits | Share | p50 | p95 | Max | golyze-base p50 / p95 | Ratio p50 / p95 |")
+		fmt.Fprintln(out, "|---|---|---|---|---|---|---|---|")
+		for _, k := range editKinds {
+			xs, bs := walls(func(s ReplaySample) bool { return s.Kind == k && (match == nil || match(s)) })
+			if len(xs) == 0 {
+				continue
+			}
+			fmt.Fprintf(out, "| %s | %d | %.0f%% | %s | %s | %s%s |\n", k, len(xs), 100*float64(len(xs))/float64(n),
+				ms(percentile(xs, 50)), ms(percentile(xs, 95)), ms(percentile(xs, 100)), vsBase(xs, bs))
+		}
+		fmt.Fprintln(out)
 	}
-	fmt.Fprintln(out)
+	byKind("### Edits by kind\n\ngolyze's cached run after each edit. With golyze-base replayed too, its p50 / p95 on the same edits, and golyze's over it.", nil)
+	byKind("### Edits whose state before type-checks\n\nThe edits above but those whose state before the edit had type errors, as when a later commit to another file uses what the edit adds.",
+		func(s ReplaySample) bool { return s.BeforeTypeErrors == 0 })
 	fmt.Fprintln(out, "### Edits by repository")
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "| Repo | Edits | API edits | p50 (all) | p95 (all) | p50 (API) | p95 (API) | golyze-base p50 / p95 (API) | Ratio p50 / p95 (API) |")
