@@ -193,11 +193,14 @@ type fileStamp struct {
 // the clock's resolution of the previous run is read again: an edit in the
 // same tick keeps the modification time.
 type files struct {
-	mu      sync.Mutex
-	prev    map[string]fileStamp
-	written int64
-	seen    map[string]*seenFile
-	sem     chan struct{} // bounds hashAll's reads across packages
+	mu   sync.Mutex
+	prev map[string]fileStamp
+	// prevHeaders holds the previous run's constraint headers, nonzero
+	// only.
+	prevHeaders map[string]cache.Key
+	written     int64
+	seen        map[string]*seenFile
+	sem         chan struct{} // bounds hashAll's reads across packages
 }
 
 // lookupLimit bounds the package lookups and, across them, the files
@@ -209,9 +212,10 @@ const lookupLimit = 16
 // seenFile is one file's stamp in this run, computed once even when
 // packages sharing the file (a package and its test variant) ask together.
 type seenFile struct {
-	once sync.Once
-	st   fileStamp
-	ok   bool
+	once   sync.Once
+	st     fileStamp
+	header cache.Key // constraintHeader of a Go file
+	ok     bool
 }
 
 const mtimeSlack = 2e9 // ns
@@ -243,13 +247,16 @@ func (f *files) hash(path string) (cache.Key, bool) {
 		}
 		st := fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano()}
 		if hadPrev && prev.Size == st.Size && prev.MTime == st.MTime && st.MTime < f.written-mtimeSlack {
-			st.Hash = prev.Hash
+			st.Hash, e.header = prev.Hash, f.prevHeaders[path]
 		} else {
 			b, err := os.ReadFile(path)
 			if err != nil {
 				return
 			}
 			st.Hash = cache.NewHasher("file").Bytes(b).Sum()
+			if strings.HasSuffix(path, ".go") {
+				e.header = constraintHeader(b)
+			}
 		}
 		e.st, e.ok = st, true
 	})
@@ -289,6 +296,20 @@ func (f *files) stamps() []fileStamp {
 	for _, e := range f.seen {
 		if e.ok {
 			out = append(out, e.st)
+		}
+	}
+	return out
+}
+
+// headers returns the nonzero constraint headers of the files hashed in
+// this run.
+func (f *files) headers() []headerStamp {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []headerStamp
+	for _, e := range f.seen {
+		if e.ok && e.header != (cache.Key{}) {
+			out = append(out, headerStamp{e.st.Path, e.header})
 		}
 	}
 	return out
