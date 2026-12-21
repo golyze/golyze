@@ -27,7 +27,10 @@ answers of `TooNewStdSymbols` (in `toonew.go`, from
 `internal/typesinternal`) for the standard library's packages for the whole
 run (`memo.go`), where upstream computes them again in every package's
 pass: 5.6% of the CPU time on golang.org/x/tools. `internal/stdlib` and
-`internal/versions` are upstream's internal packages it needs, unchanged.
+`internal/versions` are upstream's internal packages it needs, unchanged
+but for `PackageSymbols`, which is built on first use: golyze also links
+upstream's copy, and building a second one at start-up made warm runs,
+which analyze nothing in 16ms, 6 to 9% slower in CPU time on the runners.
 `TestUpstream` runs upstream's test data through it.
 
 Update by copying the upstream files again and reapplying the changes around

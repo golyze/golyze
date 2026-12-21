@@ -22,7 +22,7 @@ var tooNew sync.Map // memoKey -> map[types.Object]stdlib.Symbol
 // standard library packages. Other packages have no symbols in the
 // manifest, and keeping them would keep their type information alive.
 func tooNewStdSymbols(pkg *types.Package, version string) map[types.Object]stdlib.Symbol {
-	if _, ok := stdlib.PackageSymbols[pkg.Path()]; !ok {
+	if _, ok := stdlib.PackageSymbols()[pkg.Path()]; !ok {
 		return computeTooNewStdSymbols(pkg, version)
 	}
 	k := memoKey{pkg, version}

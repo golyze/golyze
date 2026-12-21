@@ -171,6 +171,12 @@ geomean CPU 0.976, wall 1.000 (tools 0.910 wall, go-sqlite3 0.775 CPU;
 the small repositories' wall moved by up to 11% both ways); the same
 issues. The hold-out (69 repositories) is unchanged.
 
+The copy of x/tools' symbol manifest is built on first use. Built at
+start-up, next to upstream's copy that golyze also links, it added 0.8MB
+and about 1ms to every run, which the Bench gate caught as warm runs 6 to
+9% slower in CPU time (warm runs take 16ms); built lazily, a local warm
+A/B on five repositories gives CPU 1.002.
+
 ### 2026-12-21: type sets of plain types skip NormalTerms
 
 staticcheck's `typeutil.CoreType` and `NewTypeSet`, which the IR builder

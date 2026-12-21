@@ -71,7 +71,7 @@ func init() {
 // HasPackage reports whether the specified package path is part of
 // the standard library's public API.
 func HasPackage(path string) bool {
-	_, ok := PackageSymbols[path]
+	_, ok := PackageSymbols()[path]
 	return ok
 }
 
