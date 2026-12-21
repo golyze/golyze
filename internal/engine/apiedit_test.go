@@ -191,6 +191,10 @@ func TestAPIEditSequences(t *testing.T) {
 			},
 			{"d/d.go": strings.Replace(d, "type I interface{ M() }", "type I interface {\n\tM()\n\tQ()\n}", 1)},
 		}},
+		{"a blank-imported dependency stops parsing", []map[string]string{
+			{"blank/blank.go": "package blank\n\nimport _ \"example.com/m/d\"\n\nfunc F(s []int) { s = append(s, 1) }\n"},
+			{"d/d.go": d + "\nfunc Broken(\n"},
+		}},
 		// An importer of a package that does not parse runs no analyzer
 		// that needs its dependencies sound.
 		{"the dependency stops parsing", []map[string]string{

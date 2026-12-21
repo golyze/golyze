@@ -101,7 +101,7 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	if (st.entry == nil || st.entry.API != st.api) && c.hasCachedImporter()[p] {
 		st.types = u.Types
 	}
-	st.used, st.dot = u.Refers, u.DotImports
+	st.used, st.dot, st.imports = u.Refers, u.DotImports, u.Types.Imports()
 }
 
 // pendingRefs is a package's references, grouped by dependency, with the
@@ -150,6 +150,25 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 			depAPI[d.ID] = c.state[d].api
 		}
 	}
+	// An import p refers to nothing of (a blank one) is recorded with no
+	// objects: its package's name and whether it is broken still count.
+	depPkg := map[string]*types.Package{}
+	for _, ip := range st.imports {
+		d := idx[ip.Path()]
+		if d == nil {
+			if ip.Path() == "unsafe" || ip.Path() == "C" {
+				continue
+			}
+			return nil
+		}
+		if !d.Standard {
+			depPkg[d.ID] = ip
+			if _, ok := byDep[d.ID]; !ok {
+				byDep[d.ID] = nil
+				depAPI[d.ID] = c.state[d].api
+			}
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(byDep)) {
 		objs := byDep[id]
 		slices.SortFunc(objs, func(a, b types.Object) int { return strings.Compare(a.Name(), b.Name()) })
@@ -158,7 +177,11 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 			names[i] = o.Name()
 		}
 		pr.rs.Deps = append(pr.rs.Deps, depObjects{Pkg: id, API: depAPI[id], Names: names})
-		pr.pkgs = append(pr.pkgs, objs[0].Pkg())
+		pkg := depPkg[id]
+		if pkg == nil {
+			pkg = objs[0].Pkg()
+		}
+		pr.pkgs = append(pr.pkgs, pkg)
 		pr.objs = append(pr.objs, objs)
 	}
 	return pr
