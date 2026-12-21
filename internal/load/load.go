@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Module is the part of `go list`'s module record golyze uses.
@@ -83,6 +84,8 @@ type Graph struct {
 	// GoEnv holds the go command's settings that golyze depends on, from
 	// `go env` (see readGoEnv).
 	GoEnv map[string]string
+	// ListCPU is the CPU time of the go list and go env processes.
+	ListCPU, EnvCPU time.Duration
 
 	listed []*listed
 	cgo    chan struct{} // closed when the cgo packages have their files
@@ -222,7 +225,8 @@ func Load(o Options) (*Graph, error) {
 	args = append(args, patterns...)
 	buildCache := hasBuildCache(o)
 	goEnv := make(chan map[string]string, 1)
-	go func() { goEnv <- readGoEnv(o) }()
+	var envCPU time.Duration
+	go func() { m, cpu := readGoEnv(o); envCPU = cpu; goEnv <- m }()
 	// Started after this listing, the listing of cgo's files added its whole
 	// time to go-sqlite3's run; a scan for `import "C"` starts it now, and
 	// compileCgo checks it against this listing.
@@ -243,12 +247,14 @@ func Load(o Options) (*Graph, error) {
 		return nil, err
 	}
 	g.GoEnv = <-goEnv
+	g.ListCPU = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+	g.EnvCPU = envCPU
 	return g, g.startCgo(o, <-specs)
 }
 
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
-func readGoEnv(o Options) map[string]string {
+func readGoEnv(o Options) (map[string]string, time.Duration) {
 	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOMODCACHE", "GOENV", "CC", "CGO_CFLAGS", "CGO_CPPFLAGS", "GOTOOLDIR", "PKG_CONFIG")
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
@@ -257,7 +263,11 @@ func readGoEnv(o Options) map[string]string {
 	if err == nil {
 		_ = json.Unmarshal(out, &m)
 	}
-	return m
+	var cpu time.Duration
+	if cmd.ProcessState != nil {
+		cpu = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+	}
+	return m, cpu
 }
 
 func parse(r io.Reader, tests bool) (*Graph, error) {

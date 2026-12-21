@@ -147,7 +147,7 @@ func Run(o Options) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		logf("listed %d packages, %d roots", len(g.Packages), len(g.Roots))
+		logf("listed %d packages, %d roots (go list %v cpu, go env %v cpu)", len(g.Packages), len(g.Roots), g.ListCPU.Round(time.Millisecond), g.EnvCPU.Round(time.Millisecond))
 	}
 	// At the end of the run the walk (30 to 60ms on large modules) delayed
 	// the exit. Stamped before the analysis, a file added during the run,
