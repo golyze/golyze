@@ -17,7 +17,8 @@ import (
 // through a field whose type another package declares, by a dot import, by
 // embedding, by asserting an interface, by comparing values of a type a
 // function returns, by a constant's value, and by inferring a type
-// argument.
+// argument. One importer also uses package unsafe, which go list gives no
+// package to place its objects in.
 var apiEditBase = map[string]string{
 	"go.mod":      "module example.com/m\n\ngo 1.27\n",
 	"golyze.yaml": "extends: [golyze:recommended]\n",
@@ -48,6 +49,7 @@ func New() T { return T{} }
 	"infer/infer.go":     "package infer\n\nimport \"example.com/m/d\"\n\nvar V int = d.Map(1)\n",
 	"compare/compare.go": "package compare\n\nimport \"example.com/m/d\"\n\nvar Same = d.New() == d.New()\n",
 	"unrelated/unrel.go": "package unrelated\n\nimport \"example.com/m/d\"\n\nvar _ d.S\n",
+	"unsafe/unsafe.go":   "package unsafe\n\nimport (\n\tgounsafe \"unsafe\"\n\n\t\"example.com/m/d\"\n)\n\nvar Size = gounsafe.Sizeof(d.S{})\n",
 }
 
 // TestAPIEditsMatchUncached edits the dependency's API in each way an
@@ -93,6 +95,28 @@ func TestAPIEditsMatchUncached(t *testing.T) {
 				t.Errorf("computed %d packages, want %d\n%s", n, tc.computed, log)
 			}
 		})
+	}
+}
+
+// TestAPIEditUndone adds an exported function and takes it out again: the
+// dependency's entry from before the edit then holds, but its importers'
+// entries recorded what they refer to under the edited API, so the run
+// checks the dependency again for its types rather than its importers.
+func TestAPIEditUndone(t *testing.T) {
+	dir, cache := t.TempDir(), t.TempDir()
+	writeTree(t, dir, apiEditBase)
+	lintTree(t, dir, cache)
+	writeTree(t, dir, map[string]string{"d/d.go": apiEditBase["d/d.go"] + "\nfunc Added() {}\n"})
+	lintTree(t, dir, cache)
+	writeTree(t, dir, map[string]string{"d/d.go": apiEditBase["d/d.go"]})
+	got, log := lintTree(t, dir, cache)
+	want, _ := lintTree(t, dir, "")
+	if !slices.Equal(got, want) {
+		t.Errorf("through the cache:\n%s\nwithout:\n%s\nlog:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), log)
+	}
+	// The dependency and its dot importer.
+	if n := computed(log); n != 2 {
+		t.Errorf("computed %d packages, want 2\n%s", n, log)
 	}
 }
 

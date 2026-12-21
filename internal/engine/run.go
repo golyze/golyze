@@ -304,13 +304,19 @@ func Run(o Options) (*Result, error) {
 			pr.rs.Dot = append(pr.rs.Dot, d.ID)
 		}
 		byDep := map[string][]types.Object{}
+		depAPI := map[string]cache.Key{}
 		for _, obj := range st.used {
-			d := idx[obj.Pkg().Path()]
+			path := obj.Pkg().Path()
+			if path == "unsafe" || path == "C" { // no package to list, and fixed
+				continue
+			}
+			d := idx[path]
 			if d == nil {
 				return nil
 			}
 			if !d.Standard {
 				byDep[d.ID] = append(byDep[d.ID], obj)
+				depAPI[d.ID] = state[d].api
 			}
 		}
 		for _, id := range slices.Sorted(maps.Keys(byDep)) {
@@ -320,7 +326,7 @@ func Run(o Options) (*Result, error) {
 			for i, o := range objs {
 				names[i] = o.Name()
 			}
-			pr.rs.Deps = append(pr.rs.Deps, depObjects{Pkg: id, Names: names})
+			pr.rs.Deps = append(pr.rs.Deps, depObjects{Pkg: id, API: depAPI[id], Names: names})
 			pr.objs = append(pr.objs, objs)
 		}
 		return pr
@@ -377,7 +383,13 @@ func Run(o Options) (*Result, error) {
 				continue
 			}
 			d := byID[r.Pkg]
-			if d == nil || state[d].types == nil {
+			if d == nil {
+				return false
+			}
+			if state[d].api == r.API {
+				continue
+			}
+			if state[d].types == nil {
 				return false
 			}
 			if k, ok := objects.hashObjects(state[d].types.Scope(), r.Names); !ok || k != r.Hash {
@@ -387,8 +399,48 @@ func Run(o Options) (*Result, error) {
 				return false
 			}
 		}
+		// The objects are as recorded under each dependency's API now.
+		for i := range rs.Deps {
+			if d := byID[rs.Deps[i].Pkg]; d != nil {
+				rs.Deps[i].API = state[d].api
+			}
+		}
+		st.refs = encodeRefs(rs)
 		st.rewrite = true
 		return true
+	}
+	// needsTypes reports a package to compute although its entry holds: an
+	// importer's entry holds only if the objects it refers to in it are
+	// as recorded, and they were recorded under another API than the
+	// entry's, so only its types can tell. One package checked again
+	// costs less than its importers.
+	importers := map[*load.Package][]*load.Package{}
+	for _, p := range order {
+		for _, d := range deps(p) {
+			importers[d] = append(importers[d], p)
+		}
+	}
+	needsTypes := func(p *load.Package) bool {
+		api := state[p].entry.API
+		for _, i := range importers[p] {
+			ie := state[i].entry
+			if ie == nil || state[i].decided || len(ie.Refs) == 0 {
+				continue
+			}
+			for _, d := range ie.Deps {
+				if d.ID != p.ID || d.API == api {
+					continue
+				}
+				if rs := decodeRefs(ie.Refs); rs != nil {
+					for _, r := range rs.Deps {
+						if r.Pkg == p.ID && r.API != api {
+							return true
+						}
+					}
+				}
+			}
+		}
+		return false
 	}
 	waves := 0
 	for {
@@ -404,13 +456,18 @@ func Run(o Options) (*Result, error) {
 					ready = false
 				}
 			}
+			cached := ready && (valid(st.entry, depRefs(p, state)) || validThroughRefs(p))
+			if cached && needsTypes(p) {
+				cached, st.forced = false, true
+			}
 			switch {
-			case ready && (valid(st.entry, depRefs(p, state)) || validThroughRefs(p)):
+			case cached:
 				st.decided = true
 				st.api, st.digest, st.facts, st.issues = st.entry.API, st.entry.FactsDigest, st.entry.Facts, st.entry.Issues
 				if st.rewrite && store != nil {
 					e := *st.entry
 					e.Deps = depRefs(p, state)
+					e.Refs = st.refs
 					key := st.key
 					writes.Go(func() {
 						writeSem <- struct{}{}
@@ -519,7 +576,7 @@ func Run(o Options) (*Result, error) {
 				st.api = deepAPI(own, foreign, objects)
 				// An importer with an entry compares what it refers to
 				// only in a dependency whose API changed.
-				if hasCachedImporter[p] && (st.entry == nil || st.entry.API != st.api) {
+				if hasCachedImporter[p] && (st.entry == nil || st.entry.API != st.api || st.forced) {
 					st.types = f.Unit.Types
 				}
 				st.used, st.dot = f.Unit.Refers, f.Unit.DotImports

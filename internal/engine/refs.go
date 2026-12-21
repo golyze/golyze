@@ -18,7 +18,11 @@ import (
 // the same, a change to the rest of the dependency's API leaves the
 // package's type check as it was.
 type depObjects struct {
-	Pkg   string // the dependency's load.Package ID
+	Pkg string // the dependency's load.Package ID
+	// API is the dependency's API hash when Hash was taken: while the API
+	// is that again, so are the objects, and a run that reuses the
+	// dependency's entry, without its types to hash, can tell.
+	API   cache.Key
 	Names []string
 	Hash  cache.Key
 }
@@ -44,6 +48,7 @@ func encodeRefs(rs *refSet) []byte {
 	b = binary.AppendUvarint(b, uint64(len(rs.Deps)))
 	for _, d := range rs.Deps {
 		str(d.Pkg)
+		b = append(b, d.API[:]...)
 		b = append(b, d.Hash[:]...)
 		b = binary.AppendUvarint(b, uint64(len(d.Names)))
 		for _, n := range d.Names {
@@ -84,9 +89,11 @@ func decodeRefs(b []byte) *refSet {
 	var rs refSet
 	for range num() {
 		d := depObjects{Pkg: str()}
-		if bad || len(b) < len(d.Hash) {
+		if bad || len(b) < len(d.API)+len(d.Hash) {
 			return nil
 		}
+		copy(d.API[:], b)
+		b = b[len(d.API):]
 		copy(d.Hash[:], b)
 		b = b[len(d.Hash):]
 		for range num() {

@@ -56,6 +56,8 @@ type pkgState struct {
 	// types when an importer may compare against them, and what its
 	// checked source refers to in its dependencies.
 	checked bool
+	refs    []byte // the entry's Refs, updated when they validated it
+	forced  bool   // computed for its types though its entry held
 	types   *types.Package
 	used    []types.Object
 	dot     []string
