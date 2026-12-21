@@ -17,6 +17,38 @@ advisor consultations allowed were used.
 
 ### Goals
 
+#### Linux runners, 4 cores (latest)
+
+The Goals pairs measured by the Bench tools workflow on GitHub's hosted
+`ubuntu-24.04` runners, each repository on its own 4-core runner, golyze
+built from main at 7d3b7a2. The ratio is the median wall time of golyze
+over the other tool's; runners differ in CPU model from job to job, so the
+geometric means are also taken per model, over the repositories that ran
+on it.
+
+| Run | dev-cold / guff, geomean (max) | Per CPU model, geomean | go-sqlite3 dev-cold / guff | ci-cold / golangci-lint, geomean (max; fyne) |
+|---|---|---|---|---|
+| [50717271407](https://github.com/wadackel/golyze/actions/runs/50717271407), 5 samples | 0.826 (lazygit 1.039) | EPYC 7763 0.861, EPYC 9V74 0.801, Xeon 8573C 0.659, Xeon 6973P-C 0.922, Xeon 6975P-C 0.916 | 0.948 | 0.030 (text 0.076; fyne 0.063) |
+| [50722107100](https://github.com/wadackel/golyze/actions/runs/50722107100), 7 samples | 0.820 (tools 1.078) | EPYC 7763 0.984, EPYC 9V45 0.817, EPYC 9V74 0.789, Xeon 8573C 0.740, Xeon 6975P-C 0.784, Xeon 8370C 0.651 | 0.976 | not run |
+
+- **dev-cold (≤ guff): met.** The geometric mean is 0.82 in both runs,
+  every repository is at most 1.08, and every CPU model is at most 0.98.
+  The margin is smallest on AMD EPYC 7763: tools came out at 1.08 and
+  ebiten at 1.01 there in the second run, and ebiten at 1.08 on 109a0ad. Before this round's last changes
+  (main at 109a0ad), the Xeon 8573C runners of one run averaged 1.031
+  over tools (1.058) and lazygit (1.005).
+- **cgo: met.** go-sqlite3's dev-cold is 0.95 and 0.98 of guff's, and
+  fyne's ci-cold 0.063 of golangci-lint's (0.054 on 109a0ad; the target
+  is 0.1).
+- **Same diagnostics as golangci-lint: met.** On 7d3b7a2 the 19
+  repositories give the same 16,840 issues as golangci-lint
+  (`bench diff -group speed`), the type-check differential finds no API
+  difference over 13,904 packages, `go test -race ./...` passes, and the
+  hold-out diff of 69 repositories is unchanged by every change of the
+  round.
+
+#### macOS, earlier rounds
+
 golyze with golangci-lint's five default linters on the `speed` group, 3
 samples, against [the baseline](../bench/baseline/2026-12-19-darwin-arm64.md)
 (not measured again). Pass count and geometric mean of golyze / target; the
@@ -153,6 +185,29 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-21: not adopted after the Linux profile of 109a0ad
+
+Measured or estimated from the Bench tools profile of main at 109a0ad
+(95.8s of CPU samples over the 19 repositories), and left out:
+
+- **Zeroing of reused heap memory.** `runtime.memclrNoHeapPointers` is
+  4.4% of CPU time on Linux (43% of it from `initHeapBits`), against 1.4%
+  on golang.org/x/tools on macOS, where golyze does not reserve the huge
+  page block. The runtime zeroes memory below an arena's `zeroedBase`,
+  which the block moves past its end; nothing short of the runtime's
+  internals moves it back. At most 1 to 2%.
+- **errcheck's exclusion names.** errcheck builds the names of every
+  call's function to look them up in its exclusion list
+  (`namesForExcludeCheck`, `types.WriteType`): 0.6% of CPU time, for a
+  copy of the linter.
+- **Parsing dependencies during `go list`.** About 200ms of `go list`
+  leaves the cores mostly idle on lazygit and ebiten, while their
+  dependencies take 140 to 230ms of parse time afterwards. Running the
+  roots' parse beside `go list` slowed it by as much as it saved until
+  dependencies cost less (1.5% then); parsing dependencies too would need
+  golyze to resolve modules itself (vendor, replace, workspaces) for an
+  estimated 2 to 4%.
 
 ### 2026-12-21: printf looks for interface implementations only when it needs them
 
