@@ -111,7 +111,12 @@ The time targets below apply to running rules equivalent to golangci-lint's five
 
 - Both cold conditions are targets because the Go build cache decides golangci-lint's cold time and hardly touches guff's. On the `speed-short` group, golangci-lint's cold run takes 2.5 to 11s with an empty Go build cache and 0.6 to 2.4s with a warm one; guff is 7 to 27 times faster than golangci-lint in the first condition and only 2 to 8 times in the second. Measured against golangci-lint alone, the CI condition would be met by any tool that avoids compiling dependencies, while the developer-machine condition is where agents actually run, so it is measured against the fastest known tool.
 - How per-repository results combine into a pass or fail (every repository, or a geometric mean) is open.
-- The Go prototype's status against these targets, with causes for those not met, is in [the PoC report](poc-report.md#goals): no-change and one-file edits are met on every repository, CI cold on 15 of 19, the developer-machine cold run on 8 of 19 (geometric mean 1.07x guff; the latest build is 10% faster in wall time than the one measured there, timed in the same rotation).
+- The Go prototype's status against these targets is in [the PoC report](poc-report.md#goals). The figures below are from GitHub's hosted `ubuntu-24.04` runners, 4 cores (two cores with two threads each).
+  - No-change and one-file edits: the p95 of 20 samples is within the bound on every repository and every CPU model seen.
+  - CI cold: golyze is at least 10 times faster than golangci-lint on every repository (geometric mean 0.03 of its time).
+  - Developer-machine cold: the geometric mean of golyze / guff is about 0.8. In four runs, the worst single repository was 1.05 (tools, on AMD EPYC 7763), so the condition holds on the geometric mean but not on every repository in every run.
+  - With 2 CPUs instead of 4, the geometric mean is 0.91, and 7 of 19 repositories are slower than guff. golyze's lead comes from running on more threads; its CPU time is about guff's.
+- The edit scenarios save files as Claude Code does, by renaming a temporary file over the original. An in-place write missed that such a save made golyze run `go list` again.
 
 The time targets are for built-in rules and pattern rules. For rules written in Go, the target is 0.3 seconds or less after a one-file change, in daemon mode.
 

@@ -96,6 +96,25 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 - Each repository runs in its own job, both builds interleaved on that runner; the last job runs `benchstat` over all of them and `bench judge` on its CSV output. Absolute times are never compared: three runs of the same job got three CPU models (AMD EPYC 9V74, Intel Xeon Platinum 8573C, AMD EPYC 7763), and the same scenarios' geometric mean moved from 232ms to 293ms between them.
 - A row counts as changed when benchstat finds it significant (p < 0.05) and it moved by at least 3% (`-threshold`). In A/A runs benchstat finds about one row in 27 significant (8 of 216), each by at most 2.2%, so significance alone would flag a row in most pull requests.
 - A row slower in wall time fails the run; CPU-time rows are reported only. The rows flagged without a cause so far were all CPU time (+3.3% on protobuf-go twice, once under a change that only slept), and some changes spend CPU time to cut wall time.
+- The gate's error rates, measured on 2026-12-21 (`speed-short`, four scenarios, 10 samples, 36 wall rows a run):
+  - **False failures.** 21 runs where golyze's code was the same on both sides failed once:
+    - 8 runs were dispatched with head = base.
+    - 12 were pull requests that changed only docs, `bench` or workflows, judged again from their samples.
+    - 1 was #41, the run that failed: go-sqlite3 dev-cold, +4.55%, p = 0.009.
+
+    That is about one run in 20, and one row in 756.
+  - **Detection.** The `head_delay` input adds a fraction of every head run's wall time to it. Each delay failed every run it was given:
+
+    | Delay | Runs failed | Wall rows flagged |
+    |---|---|---|
+    | 2% | 2 of 2 | 7 and 14 |
+    | 3% | 2 of 2 | 24 and 20 |
+    | 5% | 1 of 1 | 32 |
+
+    Multiplying golyze's wall times in the 12 pull request runs' samples gives the chance that one row is flagged: 11% at 2%, 42% at 3%, 75% at 4%, 91% at 5%. Every one of those runs failed from 2% on.
+  - **Conclusion.** A slowdown spread over every row fails the run from 2%. A slowdown confined to one row needs about 5% to be caught 9 times in 10.
+  - **Duration.** A pull request's run takes 7 minutes (median of 24), so the gate was not shortened.
+- Re-running only the failed jobs judges the same samples again. To measure again after a failure that looks like noise, re-run the whole run.
 - To accept a slower row, add the `bench-accept` label to the pull request and re-run the failed jobs: the judgment reads the label when it runs, so nothing is measured again.
 - A manual run needs at least 6 samples: with 5, benchstat gives no interval (`± ∞`) and finds nothing significant.
 

@@ -17,7 +17,85 @@ advisor consultations allowed were used.
 
 ### Goals
 
-#### Linux runners, 4 cores (latest)
+#### No change and one-file edits, Linux runners, 4 cores (latest)
+
+[50753733832](https://github.com/wadackel/golyze/actions/runs/50753733832),
+main at ce53748, 20 samples per scenario on each of the 19 repositories.
+The edits save as Claude Code does, by renaming a temporary file over
+the original (`bench latency` gives the full table).
+
+| CPU model | Repositories | Worst p95 / bound: no change | edit-append | edit-shift |
+|---|---|---|---|---|
+| AMD EPYC 7763 | 2 | 0.31 | 0.60 | 0.60 |
+| AMD EPYC 9V45 | 4 | 0.24 | 0.54 | 0.54 |
+| AMD EPYC 9V74 | 2 | 0.38 | 0.59 | 0.60 |
+| Xeon Platinum 8573C | 3 | 0.48 | 0.77 | 0.76 |
+| Xeon 6973P-C | 4 | 0.40 | 0.74 | 0.74 |
+| Xeon 6975P-C | 4 | 0.40 | 0.67 | 0.68 |
+
+- **Met on every repository and every CPU model.** The bounds are 0.1s
+  with no change and 0.3s after a one-file edit. The edited file is in
+  the most-imported package of the repository's own code.
+  - The slowest edits are lazygit (p95 232ms) and go-sqlite3 (223ms).
+  - The p95 of fyne's edit-shift is 129ms; one of its 20 samples took
+    1.51s.
+- **The edit-api scenario has no bound.** It adds an exported function,
+  so every importer is checked again. It takes 0.24s (cobra) to 2.6s
+  (lazygit).
+- **CI cold.** The same run gives golyze / golangci-lint a geometric
+  mean of 0.030; the worst is text at 0.072, against a target of 0.1.
+- **A real agent's edits.** `claude -p` made 15 edits in lazygit, with a
+  PostToolUse hook running golyze after each one (macOS, 4 cores).
+  - Main at 71068b0: p50 239ms, p95 334ms.
+  - With the rename fix below: p50 83ms, p95 264ms.
+  - The slowest run in the second loop was the first edit.
+
+#### Linux runners, 4 cores, main at 71068b0
+
+Three Bench tools runs of main at 71068b0, 7 dev-cold samples each. The
+runner's four CPUs are two cores with two threads each, on every model
+seen (`lscpu`).
+
+| Run | dev-cold / guff, geomean (max) | Per CPU model, geomean | CPU time / guff, geomean | go-sqlite3 |
+|---|---|---|---|---|
+| [50746288857](https://github.com/wadackel/golyze/actions/runs/50746288857) | 0.809 (tools 1.049, EPYC 7763) | EPYC 7763 0.973, EPYC 9V45 0.822, EPYC 9V74 0.795, Xeon 8573C 0.685, Xeon 6973P-C 0.606, Xeon 6975P-C 0.775 | 1.096 | 0.976 |
+| [50746298573](https://github.com/wadackel/golyze/actions/runs/50746298573) | 0.789 (tools 1.006, EPYC 9V74) | EPYC 7763 0.826, EPYC 9V45 0.848, EPYC 9V74 0.785, Xeon 8573C 0.876, Xeon 6975P-C 0.750 | 1.069 | 0.876 |
+| [50746309047](https://github.com/wadackel/golyze/actions/runs/50746309047) | 0.805 (opentelemetry-go 1.005, EPYC 9V74) | EPYC 7763 0.795, EPYC 9V45 0.657, EPYC 9V74 0.789, Xeon 8573C 0.885, Xeon 6973P-C 0.936, Xeon 6975P-C 0.829, Xeon 8370C 0.734 | 1.089 | 0.911 |
+
+- **Margin.** The provisional thresholds were a geometric mean of at most
+  0.95 for every CPU model and at most 1.05 for every repository.
+  - Every repository stayed at or below 1.05 in all three runs; the
+    worst was 1.049.
+  - Two runs kept every model at or below 0.95. The first did not:
+    EPYC 7763 came out at 0.973. Five of the hardest repositories ran on
+    it in that run (tools 1.049, lazygit 0.988, go-sqlite3 0.976,
+    protobuf-go 0.963, cobra 0.895). In the third run, EPYC 7763 drew
+    sentry-go, prometheus, ebiten, tailscale and golangci-lint, and came
+    out at 0.795.
+  - A model's mean depends on which repositories land on it, so a
+    threshold on it is decided by chance as much as by golyze's speed.
+  - On EPYC 7763, golyze takes 1.27 to 1.30 times guff's CPU time on
+    tools, lazygit, go-sqlite3 and ebiten. Its lower wall time comes from
+    running on more threads, which two cores with two threads each give
+    the least room for.
+- **CPU time.** Over the 19 repositories, golyze's CPU time was 1.12 of
+  guff's in the last runs before this round. It is 1.07 to 1.10 now.
+
+#### Linux runners, one core (2 CPUs), main at 71068b0
+
+[50746319178](https://github.com/wadackel/golyze/actions/runs/50746319178)
+ran with `cpus: 0,1`: the two threads of one core, as on a 2-CPU machine
+(`lscpu -e` shows CPUs 0 and 1 on core 0 on every runner).
+
+- dev-cold / guff: geometric mean 0.909, CPU time 1.010.
+- golyze is slower than guff on 7 of 19 repositories: opentelemetry-go
+  1.171, go-sqlite3 1.080, containerd 1.077, ebiten 1.074, tools 1.071,
+  fyne 1.024, lazygit 1.019.
+- With four CPUs the geometric mean is about 0.80. golyze gains its
+  margin by running on more threads, and one core leaves it only the
+  margin of its CPU time, which is about guff's.
+
+#### Linux runners, 4 cores, main at 7d3b7a2
 
 The Goals pairs measured by the Bench tools workflow on GitHub's hosted
 `ubuntu-24.04` runners, each repository on its own 4-core runner, golyze
@@ -253,6 +331,38 @@ geomean wall 0.86 (append) and 0.88 (shift), with golang.org/x/tools at
 0.21 and samber/lo at 0.32; no change runs geomean CPU 0.997. The issues
 are the same, and `bench cachecheck` gives the issues of an uncached run
 for every edit on the 19 repositories.
+
+### 2026-12-21: not adopted while widening the margin over guff
+
+Measured locally (macOS, 4 cores, 19 repositories, against main) and
+left out:
+
+- **Pre-sized `types.Info` maps.** Sizing `Types`, `Defs` and `Uses` from
+  the source size before checking: dev-cold geomean CPU 1.004 (wall 0.971,
+  within the run's noise), 5 samples.
+- **S1032 skipped in packages that never use `sort.Sort`.** The check
+  walks every function body for `sort.Sort` calls; the type index tells
+  whether the package uses the function at all. It was 0.8% of CPU time
+  in the Linux profile, but dev-cold geomean CPU was 0.999, 5 samples.
+  No other check that walks bodies looks for a single function this way.
+- **`GODEBUG=madvdontneed=1` on macOS.** `runtime.madvise` is 42% of CPU
+  samples in macOS profiles and sys time is 25 to 40% of golyze's CPU
+  time there. The setting skips `MADV_FREE_REUSE` but changed nothing:
+  geomean CPU 1.005 over dev-cold and warm on six repositories.
+- **Starting from golyze's own package listing.** `go list` is 25 to 35%
+  of a local dev-cold run's wall time (172 of 550ms on
+  golang.org/x/tools, 283 of 810ms on containerd) and 14 to 20% of its
+  CPU time, about half of it in a second pass over every package's files
+  (`load.loadPackageData`). A listing golyze makes itself still has to be
+  checked against `go list`, which keeps the CPU time. While `go list`
+  runs, the roots are already parsed on half the cores, so the wall time
+  left to gain was estimated at 2 to 4% (see the entry below). That is
+  less than the risk of reimplementing module resolution.
+- **IR left unbuilt for generated files.** `buildir` is 12% of CPU time on
+  Linux. Diagnostics in generated files are dropped, but facts computed
+  from the IR are not. For example, the purity of protobuf getters lets
+  SA4017 report an unused call in hand-written code, so skipping that IR
+  would change diagnostics.
 
 ### 2026-12-21: not adopted after the Linux profile of 109a0ad
 
