@@ -20,9 +20,20 @@ const (
 	scenarioWarm       = "warm"        // rerun with nothing changed
 	scenarioEditAppend = "edit-append" // comment appended to a widely imported file
 	scenarioEditShift  = "edit-shift"  // line inserted mid-file, shifting later declarations
+	// An exported function added to the same file: the package's API
+	// changes, so its importers are checked again; a comment changes no
+	// API and stops at the edited package.
+	scenarioEditAPI = "edit-api"
 )
 
-var allScenarios = []string{scenarioCICold, scenarioDevCold, scenarioWarm, scenarioEditAppend, scenarioEditShift}
+var allScenarios = []string{scenarioCICold, scenarioDevCold, scenarioWarm, scenarioEditAppend, scenarioEditShift, scenarioEditAPI}
+
+// editScenarios maps each edit scenario to the edit it applies.
+var editScenarios = map[string]func(src []byte, nonce string) []byte{
+	scenarioEditAppend: appendComment,
+	scenarioEditShift:  insertMiddle,
+	scenarioEditAPI:    addExportedFunc,
+}
 
 type Sample struct {
 	Repo     string  `json:"repo"`
@@ -128,7 +139,8 @@ func (m repoMeasurer) warmBuildCache() error {
 func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
 	var target string
 	var original []byte
-	if sc == scenarioEditAppend || sc == scenarioEditShift {
+	edit := editScenarios[sc]
+	if edit != nil {
 		pkgs, err := goList(m.c, m.w, m.r)
 		if err != nil {
 			return nil, err
@@ -164,7 +176,7 @@ func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
 				os.RemoveAll(m.w.toolcache(t.name, m.r))
 			case scenarioDevCold:
 				os.RemoveAll(m.w.toolcache(t.name, m.r))
-			case scenarioEditAppend, scenarioEditShift:
+			case scenarioEditAppend, scenarioEditShift, scenarioEditAPI:
 				if err := os.WriteFile(target, original, 0o644); err != nil {
 					return out, err
 				}
@@ -174,10 +186,6 @@ func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
 					return out, err
 				}
 				nonce := fmt.Sprintf("%d-%d-%s", time.Now().UnixNano(), i, t.name)
-				edit := appendComment
-				if sc == scenarioEditShift {
-					edit = insertMiddle
-				}
 				if err := os.WriteFile(target, edit(original, nonce), 0o644); err != nil {
 					return out, err
 				}
