@@ -154,6 +154,29 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: stdversion computes the standard library's new symbols once
+
+govet's stdversion asks, in every package's pass, which symbols of each
+imported standard library package are newer than the file's Go version
+(x/tools' `typesinternal.TooNewStdSymbols`). The answer depends only on
+the package and the version, and golyze type-checks the standard library
+once for the whole run, so every pass computed the same maps again. In the
+Linux runners' profile of golang.org/x/tools that was 5.6% of CPU time.
+A copy of the analyzer (`internal/third_party/xtools/stdversion`) keeps
+the answers for standard library packages for the run. It runs upstream's
+test data, and fails it when the memo ignores the version.
+
+Local A/B against main (dev-cold, 4 cores, 5 samples, 19 repositories):
+geomean CPU 0.976, wall 1.000 (tools 0.910 wall, go-sqlite3 0.775 CPU;
+the small repositories' wall moved by up to 11% both ways); the same
+issues. The hold-out (69 repositories) is unchanged.
+
+The copy of x/tools' symbol manifest is built on first use. Built at
+start-up, next to upstream's copy that golyze also links, it added 0.8MB
+and about 1ms to every run, which the Bench gate caught as warm runs 6 to
+9% slower in CPU time (warm runs take 16ms); built lazily, a local warm
+A/B on five repositories gives CPU 1.002.
+
 ### 2026-12-21: type sets of plain types skip NormalTerms
 
 staticcheck's `typeutil.CoreType` and `NewTypeSet`, which the IR builder
