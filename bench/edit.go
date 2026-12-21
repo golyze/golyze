@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // generatedHeader is the marker `go generate` tools write, per
@@ -104,4 +105,20 @@ func isTopLevelDecl(line string) bool {
 		}
 	}
 	return false
+}
+
+// addExportedFunc appends a documented exported function, named after the
+// nonce so that each edit gives the package a new API.
+func addExportedFunc(src []byte, nonce string) []byte {
+	name := "GolyzeBench" + strings.Map(func(r rune) rune {
+		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			return r
+		}
+		return -1
+	}, nonce)
+	out := slices.Clone(src)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return append(out, "\n// "+name+" is a golyze bench edit.\nfunc "+name+"() {}\n"...)
 }
