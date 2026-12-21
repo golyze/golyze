@@ -38,6 +38,11 @@ type manifest struct {
 	Written int64
 	// Listing is the cache key of the go list output the run used.
 	Listing cache.Key
+	// Headers is the cache key of the constraint headers of the files, or
+	// zero when no file has one. Kept apart from Files, which a run with
+	// no change decodes: a field more in each stamp cost such runs 2 to 4%.
+	Headers cache.Key
+	headers []headerStamp
 	Files   []fileStamp
 	Dirs    []dirStamp
 	Issues  []report.Issue
@@ -96,6 +101,10 @@ func Run(o Options) (*Result, error) {
 		// paid 6% wall time and 50% CPU time for the early listing).
 		lopts.EarlyCgo = prev == nil
 	}
+	var prevHeaders map[string]cache.Key
+	if prev != nil {
+		prevHeaders = readHeaders(store, prev.Headers)
+	}
 	var g *load.Graph
 	var listing cache.Key
 	if prev != nil && prev.Listing != (cache.Key{}) {
@@ -111,7 +120,7 @@ func Run(o Options) (*Result, error) {
 		default:
 			if rg, err := load.Reload(b, lopts); err != nil {
 				logf("listing: %v", err)
-			} else if sameListing(rg, edited) {
+			} else if sameListing(rg, edited, prevHeaders) {
 				g, listing = rg, prev.Listing
 				logf("reused the package listing (%d edited files)", len(edited))
 			} else {
@@ -145,6 +154,7 @@ func Run(o Options) (*Result, error) {
 	}
 
 	ft := newFiles(prev)
+	ft.prevHeaders = prevHeaders
 	factAnalyzers := driver.FactAnalyzers(analyzers)
 	needFacts := len(factAnalyzers) > 0
 	var stdTypes *stdfacts.Types
@@ -432,6 +442,15 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
+			if len(m.headers) > 0 {
+				var buf bytes.Buffer
+				if gob.NewEncoder(&buf).Encode(m.headers) == nil {
+					k := cache.NewHasher("headers").Bytes(buf.Bytes()).Sum()
+					if store.Put("headers", k, buf.Bytes()) == nil {
+						m.Headers = k
+					}
+				}
+			}
 			var buf bytes.Buffer
 			if gob.NewEncoder(&buf).Encode(m) == nil {
 				_ = store.Put("run", runKey, buf.Bytes())
@@ -708,6 +727,7 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs []dirStamp) 
 		}
 	}
 	m.Files = append(m.Files, ft.stamps()...)
+	m.headers = ft.headers()
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
 	m.Dirs = dirs
 }

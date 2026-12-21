@@ -54,6 +54,11 @@ func TestListingReuse(t *testing.T) {
 		{"body edit", map[string]string{"a/a.go": "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\"); os.Chdir(\"y\") }\n"}, true},
 		{"new import", map[string]string{"a/a.go": "package a\n\nimport (\n\t\"os\"\n\t\"strings\"\n)\n\nfunc F() { os.Remove(strings.ToLower(\"x\")) }\n"}, false},
 		{"import moved between files", map[string]string{"a/a.go": "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n", "a/b.go": "package a\n"}, false},
+		{"new file with a build constraint", map[string]string{"a/c.go": "// Header.\n\n//go:build !never\n\npackage a\n\nfunc H() {}\n"}, false},
+		{"body edit under a build constraint", map[string]string{"a/c.go": "// Header.\n\n//go:build !never\n\npackage a\n\nfunc H() { _ = 1 }\n"}, true},
+		{"header comment edit", map[string]string{"a/c.go": "// Header, edited.\n\n//go:build !never\n\npackage a\n\nfunc H() { _ = 1 }\n"}, false},
+		{"constraint edit", map[string]string{"a/c.go": "// Header, edited.\n\n//go:build !other\n\npackage a\n\nfunc H() { _ = 1 }\n"}, false},
+		{"constraint dropped", map[string]string{"a/c.go": "package a\n\nfunc H() { _ = 1 }\n"}, true},
 		{"build constraint", map[string]string{"a/b.go": "//go:build ignore\n\npackage a\n"}, false},
 		{"package rename", map[string]string{"a/b.go": "package c\n"}, false},
 	} {
