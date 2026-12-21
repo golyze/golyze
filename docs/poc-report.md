@@ -186,6 +186,28 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: a save that renames over a file keeps the package listing
+
+A real agent edit loop timed golyze differently from the bench. In the
+loop, `claude -p` made 15 edits in lazygit with a PostToolUse hook
+running golyze. Each hook run took 209 to 334ms (p50 239ms), while the
+bench's edits took about 80ms. The bench writes files in place. Claude
+Code saves a file by writing a temporary file and renaming it over the
+original, as many editors do. That changes the directory's modification
+time, and golyze then ran `go list` again (about 175ms of each run).
+
+Each run now records a hash of every module directory's entry names, in
+a cache entry of its own like the constraint headers. A directory whose
+modification time changed still counts as unchanged when its names are
+the same. A file left beside the saved one, such as a backup, still
+lists again.
+
+The same loop with the change took 61 to 264ms, p50 83ms (macOS, 4
+cores, 15 edits). Local A/B against main (19 repositories, 10 samples,
+in-place edits): edits geomean 1.004, no change runs 1.003 over 20
+samples on four repositories. The issues are the same, and `bench
+cachecheck` gives the issues of an uncached run for every edit.
+
 ### 2026-12-21: dependencies checked for their API skip the elements of package-level literals
 
 In the Linux runners' profile of 109a0ad, `go/types`' `compositeLit` was

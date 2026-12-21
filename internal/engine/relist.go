@@ -18,11 +18,31 @@ import (
 // editedFiles returns the Go files whose contents changed since the
 // manifest was written, when nothing else did: no directory gained or lost
 // a file, and no other input (go.mod, configuration, non-Go sources)
-// changed. ok is false otherwise.
-func (m *manifest) editedFiles() (edited []string, ok bool) {
+// changed. ok is false otherwise. A directory whose modification time
+// changed still counts as unchanged when it holds the names it held, as
+// after an editor or an agent saves a file by renaming a temporary file
+// over it; names returns the previous run's names of each directory.
+func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []string, ok bool) {
+	var prevNames map[string]cache.Key
 	for _, d := range m.Dirs {
 		fi, err := os.Stat(d.Path)
-		if err != nil || fi.ModTime().UnixNano() != d.MTime {
+		if err != nil {
+			return nil, false
+		}
+		if fi.ModTime().UnixNano() == d.MTime {
+			continue
+		}
+		if prevNames == nil {
+			if prevNames = names(); prevNames == nil {
+				return nil, false
+			}
+		}
+		k, ok := prevNames[d.Path]
+		if !ok {
+			return nil, false
+		}
+		entries, err := os.ReadDir(d.Path)
+		if err != nil || dirNamesKey(entries) != k {
 			return nil, false
 		}
 	}
@@ -70,6 +90,41 @@ func constraintHeader(src []byte) cache.Key {
 		return h.Bytes(src).Sum()
 	}
 	return h.Bytes(src[:fset.Position(f.Package).Offset]).Sum()
+}
+
+// nameStamp is the key of the names in one directory.
+type nameStamp struct {
+	Path  string
+	Names cache.Key
+}
+
+// dirNamesKey hashes the names and types of a directory's entries.
+func dirNamesKey(entries []fs.DirEntry) cache.Key {
+	h := cache.NewHasher("dir")
+	for _, e := range entries {
+		h.String(e.Name()).Int(int64(e.Type()))
+	}
+	return h.Sum()
+}
+
+// readDirNames returns the directory names stored under k, or nil.
+func readDirNames(store *cache.Store, k cache.Key) map[string]cache.Key {
+	if k == (cache.Key{}) {
+		return nil
+	}
+	b, ok := store.Get("dirnames", k)
+	if !ok {
+		return nil
+	}
+	var ns []nameStamp
+	if gob.NewDecoder(bytes.NewReader(b)).Decode(&ns) != nil {
+		return nil
+	}
+	m := make(map[string]cache.Key, len(ns))
+	for _, n := range ns {
+		m[n.Path] = n.Names
+	}
+	return m
 }
 
 // headerStamp is the constraint header of one file.
