@@ -43,10 +43,14 @@ type manifest struct {
 	// no change decodes: a field more in each stamp cost such runs 2 to 4%.
 	Headers cache.Key
 	headers []headerStamp
-	Files   []fileStamp
-	Dirs    []dirStamp
-	Issues  []report.Issue
-	Errors  []string
+	// DirNames is the cache key of the names in each directory of Dirs,
+	// apart from Dirs for the same reason as Headers.
+	DirNames cache.Key
+	dirNames []nameStamp
+	Files    []fileStamp
+	Dirs     []dirStamp
+	Issues   []report.Issue
+	Errors   []string
 }
 
 type dirStamp struct {
@@ -110,7 +114,7 @@ func Run(o Options) (*Result, error) {
 	if prev != nil && prev.Listing != (cache.Key{}) {
 		// A content-only edit leaves go list's answer as it was, and go
 		// list is most of an edit run's time on large modules.
-		edited, ok := prev.editedFiles()
+		edited, ok := prev.editedFiles(func() map[string]cache.Key { return readDirNames(store, prev.DirNames) })
 		b, stored := store.Get("listing", prev.Listing)
 		switch {
 		case !ok:
@@ -148,7 +152,7 @@ func Run(o Options) (*Result, error) {
 	// At the end of the run the walk (30 to 60ms on large modules) delayed
 	// the exit. Stamped before the analysis, a file added during the run,
 	// which the listing lacks, also makes the next run list again.
-	dirStamps := make(chan []dirStamp, 1)
+	dirStamps := make(chan stampedDirs, 1)
 	if store != nil {
 		go func() { dirStamps <- stampDirs(g, o.Config.RuleDirs) }()
 	}
@@ -451,6 +455,15 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
+			if len(m.dirNames) > 0 {
+				var buf bytes.Buffer
+				if gob.NewEncoder(&buf).Encode(m.dirNames) == nil {
+					k := cache.NewHasher("dirnames").Bytes(buf.Bytes()).Sum()
+					if store.Put("dirnames", k, buf.Bytes()) == nil {
+						m.DirNames = k
+					}
+				}
+			}
 			var buf bytes.Buffer
 			if gob.NewEncoder(&buf).Encode(m) == nil {
 				_ = store.Put("run", runKey, buf.Bytes())
@@ -700,7 +713,7 @@ func (m *manifest) unchanged() bool {
 // record fills the manifest with what the run depended on: the sources of
 // packages outside the module cache and the standard library, module and
 // workspace files, configuration, and the directories stampDirs found.
-func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs []dirStamp) {
+func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs stampedDirs) {
 	modcache := g.GoEnv["GOMODCACHE"]
 	for _, p := range g.Packages {
 		if immutable(p, modcache) {
@@ -729,7 +742,8 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs []dirStamp) 
 	m.Files = append(m.Files, ft.stamps()...)
 	m.headers = ft.headers()
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
-	m.Dirs = dirs
+	m.Dirs = dirs.stamps
+	m.dirNames = dirs.names
 }
 
 func mainModuleDirs(g *load.Graph) map[string]bool {
@@ -745,28 +759,42 @@ func mainModuleDirs(g *load.Graph) map[string]bool {
 // stampDirs records the rule directories and every directory of the main
 // modules, whose modification times change when files are added or
 // removed.
-func stampDirs(g *load.Graph, ruleDirs []string) []dirStamp {
-	var out []dirStamp
+// stampedDirs is what stampDirs found: each directory's modification time,
+// and the names in the module's directories.
+type stampedDirs struct {
+	stamps []dirStamp
+	names  []nameStamp
+}
+
+func stampDirs(g *load.Graph, ruleDirs []string) stampedDirs {
+	var out stampedDirs
 	// Rule directories start with a dot, so the walk below skips them.
 	for _, dir := range ruleDirs {
 		if fi, err := os.Stat(dir); err == nil {
-			out = append(out, dirStamp{dir, fi.ModTime().UnixNano()})
+			out.stamps = append(out.stamps, dirStamp{dir, fi.ModTime().UnixNano()})
+		}
+	}
+	var walk func(path string, top bool)
+	walk = func(path string, top bool) {
+		fi, err := os.Lstat(path)
+		if err != nil || !fi.IsDir() && !top {
+			return
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return
+		}
+		out.stamps = append(out.stamps, dirStamp{path, fi.ModTime().UnixNano()})
+		out.names = append(out.names, nameStamp{path, dirNamesKey(entries)})
+		for _, e := range entries {
+			name := e.Name()
+			if e.IsDir() && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && name != "testdata" {
+				walk(filepath.Join(path, name), false)
+			}
 		}
 	}
 	for dir := range mainModuleDirs(g) {
-		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || !d.IsDir() {
-				return nil
-			}
-			name := d.Name()
-			if path != dir && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata") {
-				return filepath.SkipDir
-			}
-			if fi, err := d.Info(); err == nil {
-				out = append(out, dirStamp{path, fi.ModTime().UnixNano()})
-			}
-			return nil
-		})
+		walk(dir, true)
 	}
 	return out
 }
