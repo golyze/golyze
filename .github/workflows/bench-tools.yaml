@@ -24,6 +24,10 @@ on:
         description: Commit to build golyze from; empty means the commit the workflow runs on.
         type: string
         default: ""
+      base:
+        description: In replay mode, a commit to build golyze-base from and time on the same edits; empty times golyze alone.
+        type: string
+        default: ""
       group:
         description: Corpus group.
         type: string
@@ -97,6 +101,7 @@ jobs:
     env:
       REPO: ${{ matrix.repo }}
       HEAD_REV: ${{ needs.plan.outputs.head }}
+      BASE_REV: ${{ inputs.base }}
       CI_COLD_SAMPLES: ${{ inputs.ci_cold_samples }}
       DEV_COLD_SAMPLES: ${{ inputs.dev_cold_samples }}
       LATENCY_SAMPLES: ${{ inputs.latency_samples }}
@@ -128,6 +133,11 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/src-head" "$HEAD_REV"
           cd "$RUNNER_TEMP/src-head" && nix develop "$GITHUB_WORKSPACE" --command go build -o "$GOLYZE_BENCH_GOLYZE" ./cmd/golyze
+          if [ "$MODE" = replay ] && [ -n "$BASE_REV" ]; then
+            git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/src-base" "$BASE_REV"
+            cd "$RUNNER_TEMP/src-base" && nix develop "$GITHUB_WORKSPACE" --command go build -o "$RUNNER_TEMP/golyze-base" ./cmd/golyze
+            echo "GOLYZE_BENCH_GOLYZE_BASE=$RUNNER_TEMP/golyze-base" >> "$GITHUB_ENV"
+          fi
       # Only clones and downloaded modules are cached, under the Bench
       # workflow's key: every scenario starts from the Go build cache and
       # tool caches it defines. Restored before the tools are built, which
@@ -178,7 +188,7 @@ jobs:
             pin=()
             if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
             status=0
-            nix develop --command "${pin[@]}" go run ./bench replay -repo "$REPO" -run "$RUN_DIR" | tee "$RUNNER_TEMP/replay.md" || status=$?
+            nix develop --command "${pin[@]}" go run ./bench replay -repo "$REPO" -replay-base="$([ -n "$BASE_REV" ] && echo true || echo false)" -run "$RUN_DIR" | tee "$RUNNER_TEMP/replay.md" || status=$?
             mkdir -p "$RUN_DIR"
             cp "$RUNNER_TEMP/replay.md" "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
             grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -20,8 +21,11 @@ type replayEdit struct {
 	before, after      []byte
 }
 
-// ReplaySample is one line of replay/samples.jsonl.
+// ReplaySample is one line of replay/samples.jsonl: one tool's cached run
+// after one edit. Only golyze's runs are compared with an empty-cache run;
+// golyze-base's are there to time against on the same machine.
 type ReplaySample struct {
+	Tool         string  `json:"tool"`
 	Repo         string  `json:"repo"`
 	Commit       string  `json:"commit"`
 	File         string  `json:"file"`
@@ -30,6 +34,7 @@ type ReplaySample struct {
 	CPUSec       float64 `json:"cpuSec"`
 	CachedIssues int     `json:"cachedIssues"`
 	FreshIssues  int     `json:"freshIssues"`
+	Checked      bool    `json:"checked"`
 	Same         bool    `json:"same"`
 }
 
@@ -43,7 +48,7 @@ type replayOpts struct {
 // today's tree, the way an agent edits: it times golyze on a cache that holds
 // the state before the edit, and compares the issues with a run on an empty
 // cache.
-func replay(c *Corpus, w Workdir, repos []Repo, golyze linter, o replayOpts, out io.Writer) error {
+func replay(c *Corpus, w Workdir, repos []Repo, tools []linter, o replayOpts, out io.Writer) error {
 	dir := filepath.Join(o.out, "replay")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -57,7 +62,7 @@ func replay(c *Corpus, w Workdir, repos []Repo, golyze linter, o replayOpts, out
 	var samples []ReplaySample
 	for _, r := range repos {
 		logf("replay %s", r.Name)
-		got, err := replayRepo(c, w, r, golyze, o, dir, enc)
+		got, err := replayRepo(c, w, r, tools, o, dir, enc)
 		samples = append(samples, got...)
 		if err != nil {
 			return fmt.Errorf("%s: %w", r.Name, err)
@@ -74,7 +79,7 @@ func repoNames(repos []Repo) []string {
 	return names
 }
 
-func replayRepo(c *Corpus, w Workdir, r Repo, golyze linter, o replayOpts, dir string, enc *json.Encoder) (samples []ReplaySample, err error) {
+func replayRepo(c *Corpus, w Workdir, r Repo, tools []linter, o replayOpts, dir string, enc *json.Encoder) (samples []ReplaySample, err error) {
 	pkgs, err := goList(c, w, r)
 	if err != nil {
 		return nil, err
@@ -89,30 +94,46 @@ func replayRepo(c *Corpus, w Workdir, r Repo, golyze linter, o replayOpts, dir s
 		return nil, err
 	}
 	logf("replay %s: %d edits", r.Name, len(edits))
-	cacheA := filepath.Join(dir, r.Name+"-cache-a")
-	cacheB := filepath.Join(dir, r.Name+"-cache-b")
-	os.RemoveAll(cacheA)
-	defer os.RemoveAll(cacheA)
-	defer os.RemoveAll(cacheB)
 	opts := func(cache string) runOpts {
 		return runOpts{golyze: o.golyze, cache: cache, gocache: w.gocache("warm", r)}
 	}
-	for _, e := range edits {
+	fresh := filepath.Join(dir, r.Name+"-cache-fresh")
+	defer os.RemoveAll(fresh)
+	warm := map[string]string{}
+	for _, t := range tools {
+		warm[t.name] = filepath.Join(dir, r.Name+"-cache-"+t.name)
+		os.RemoveAll(warm[t.name])
+		defer os.RemoveAll(warm[t.name])
+	}
+	for i, e := range edits {
 		path := filepath.Join(repoDir, filepath.FromSlash(e.File))
-		s, err := replayOne(c, w, r, golyze, e, path, opts(cacheA), opts(cacheB))
-		if err != nil {
-			return samples, fmt.Errorf("%s %s: %w", e.Commit[:10], e.File, err)
+		// Alternating which tool goes first keeps a drift in the machine's
+		// speed out of the comparison.
+		order := slices.Clone(tools)
+		if i%2 == 1 {
+			slices.Reverse(order)
 		}
-		samples = append(samples, s)
-		if err := enc.Encode(s); err != nil {
-			return samples, err
+		for _, t := range order {
+			var ref *runOpts
+			if t.name == "golyze" {
+				f := opts(fresh)
+				ref = &f
+			}
+			s, err := replayOne(c, w, r, t, e, path, opts(warm[t.name]), ref)
+			if err != nil {
+				return samples, fmt.Errorf("%s %s %s: %w", t.name, e.Commit[:10], e.File, err)
+			}
+			samples = append(samples, s)
+			if err := enc.Encode(s); err != nil {
+				return samples, err
+			}
 		}
 	}
 	return samples, nil
 }
 
 // replayOne leaves the file as it was found, whatever happens.
-func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path string, warm, fresh runOpts) (s ReplaySample, err error) {
+func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path string, warm runOpts, fresh *runOpts) (s ReplaySample, err error) {
 	defer func() {
 		if rerr := saveFile(path, e.after); err == nil {
 			err = rerr
@@ -133,19 +154,25 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 	if err != nil {
 		return s, err
 	}
-	os.RemoveAll(fresh.cache)
-	ref, err := lint(c, w, golyze, r, fresh)
-	if err != nil {
-		return s, err
-	}
-	return ReplaySample{
-		Repo: r.Name, Commit: e.Commit, File: e.File, Kind: e.Kind,
+	s = ReplaySample{
+		Tool: golyze.name, Repo: r.Name, Commit: e.Commit, File: e.File, Kind: e.Kind,
 		WallSec:      cached.Usage.Wall.Seconds(),
 		CPUSec:       (cached.Usage.User + cached.Usage.Sys).Seconds(),
 		CachedIssues: len(cached.Report.Issues),
-		FreshIssues:  len(ref.Report.Issues),
-		Same:         reflect.DeepEqual(cached.Report.Issues, ref.Report.Issues),
-	}, nil
+		Same:         true,
+	}
+	if fresh == nil {
+		return s, nil
+	}
+	os.RemoveAll(fresh.cache)
+	ref, err := lint(c, w, golyze, r, *fresh)
+	if err != nil {
+		return s, err
+	}
+	s.Checked = true
+	s.FreshIssues = len(ref.Report.Issues)
+	s.Same = reflect.DeepEqual(cached.Report.Issues, ref.Report.Issues)
+	return s, nil
 }
 
 // ownFiles lists, as slash paths from the repository root, the Go files of
@@ -296,49 +323,71 @@ func replayEditOf(repoDir string, cf commitFile) (e replayEdit, ok bool, err err
 	return replayEdit{Commit: cf.commit, File: cf.file, Kind: kind, before: []byte(before), after: []byte(after)}, true, nil
 }
 
-func writeReplayReport(out io.Writer, samples []ReplaySample, repos []string) error {
+func writeReplayReport(out io.Writer, all []ReplaySample, repos []string) error {
+	var samples []ReplaySample
+	base := map[[2]string]float64{}
+	for _, s := range all {
+		switch s.Tool {
+		case "golyze":
+			samples = append(samples, s)
+		case "golyze-base":
+			base[[2]string{s.Repo, s.Commit}] = s.WallSec
+		}
+	}
 	if len(samples) == 0 {
 		return fmt.Errorf("no edit to replay")
 	}
 	ms := func(x float64) string { return fmt.Sprintf("%.0fms", x*1000) }
-	walls := func(match func(ReplaySample) bool) []float64 {
-		var xs []float64
+	walls := func(match func(ReplaySample) bool) (xs, bs []float64) {
 		for _, s := range samples {
 			if match(s) {
 				xs = append(xs, s.WallSec)
+				if b, ok := base[[2]string{s.Repo, s.Commit}]; ok {
+					bs = append(bs, b)
+				}
 			}
 		}
-		return xs
+		return xs, bs
+	}
+	// vsBase is golyze's p50 and p95 over golyze-base's on the same edits.
+	vsBase := func(xs, bs []float64) string {
+		if len(bs) != len(xs) || len(xs) == 0 {
+			return " | | "
+		}
+		return fmt.Sprintf(" | %s / %s | %.2f / %.2f", ms(percentile(bs, 50)), ms(percentile(bs, 95)),
+			percentile(xs, 50)/percentile(bs, 50), percentile(xs, 95)/percentile(bs, 95))
 	}
 	fmt.Fprintln(out, "### Edits by kind")
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "| Kind | Edits | Share | p50 | p95 | Max |")
-	fmt.Fprintln(out, "|---|---|---|---|---|---|")
+	fmt.Fprintln(out, "golyze's cached run after each edit. With golyze-base replayed too, its p50 / p95 on the same edits, and golyze's over it.")
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "| Kind | Edits | Share | p50 | p95 | Max | golyze-base p50 / p95 | Ratio p50 / p95 |")
+	fmt.Fprintln(out, "|---|---|---|---|---|---|---|---|")
 	for _, k := range editKinds {
-		xs := walls(func(s ReplaySample) bool { return s.Kind == k })
+		xs, bs := walls(func(s ReplaySample) bool { return s.Kind == k })
 		if len(xs) == 0 {
 			continue
 		}
-		fmt.Fprintf(out, "| %s | %d | %.0f%% | %s | %s | %s |\n", k, len(xs), 100*float64(len(xs))/float64(len(samples)),
-			ms(percentile(xs, 50)), ms(percentile(xs, 95)), ms(percentile(xs, 100)))
+		fmt.Fprintf(out, "| %s | %d | %.0f%% | %s | %s | %s%s |\n", k, len(xs), 100*float64(len(xs))/float64(len(samples)),
+			ms(percentile(xs, 50)), ms(percentile(xs, 95)), ms(percentile(xs, 100)), vsBase(xs, bs))
 	}
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "### Edits by repository")
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "| Repo | Edits | API edits | p50 (all) | p95 (all) | p50 (API) | p95 (API) |")
-	fmt.Fprintln(out, "|---|---|---|---|---|---|---|")
+	fmt.Fprintln(out, "| Repo | Edits | API edits | p50 (all) | p95 (all) | p50 (API) | p95 (API) | golyze-base p50 / p95 (API) | Ratio p50 / p95 (API) |")
+	fmt.Fprintln(out, "|---|---|---|---|---|---|---|---|---|")
 	for _, name := range repos {
-		all := walls(func(s ReplaySample) bool { return s.Repo == name })
-		api := walls(func(s ReplaySample) bool { return s.Repo == name && s.Kind == kindAPI })
+		all, _ := walls(func(s ReplaySample) bool { return s.Repo == name })
+		api, apiBase := walls(func(s ReplaySample) bool { return s.Repo == name && s.Kind == kindAPI })
 		if len(all) == 0 {
-			fmt.Fprintf(out, "| %s | 0 | 0 | | | | |\n", name)
+			fmt.Fprintf(out, "| %s | 0 | 0 | | | | | | |\n", name)
 			continue
 		}
 		apiP50, apiP95 := "", ""
 		if len(api) > 0 {
 			apiP50, apiP95 = ms(percentile(api, 50)), ms(percentile(api, 95))
 		}
-		fmt.Fprintf(out, "| %s | %d | %d | %s | %s | %s | %s |\n", name, len(all), len(api), ms(percentile(all, 50)), ms(percentile(all, 95)), apiP50, apiP95)
+		fmt.Fprintf(out, "| %s | %d | %d | %s | %s | %s | %s%s |\n", name, len(all), len(api), ms(percentile(all, 50)), ms(percentile(all, 95)), apiP50, apiP95, vsBase(api, apiBase))
 	}
 	fmt.Fprintln(out)
 	var bad []ReplaySample
@@ -350,7 +399,7 @@ func writeReplayReport(out io.Writer, samples []ReplaySample, repos []string) er
 	fmt.Fprintln(out, "### Mismatches")
 	fmt.Fprintln(out)
 	if len(bad) == 0 {
-		fmt.Fprintf(out, "None: the cached run's issues equal an empty-cache run's on all %d edits.\n", len(samples))
+		fmt.Fprintf(out, "None: golyze's cached run's issues equal an empty-cache run's on all %d edits.\n", len(samples))
 		return nil
 	}
 	fmt.Fprintln(out, "| Repo | Commit | File | Kind | Issues (cached / fresh) |")

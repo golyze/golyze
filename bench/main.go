@@ -66,6 +66,7 @@ func run(args []string) error {
 	threshold := fs.Float64("threshold", 3, "judge: smallest change in percent that counts")
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
+	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -216,7 +217,11 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(c, w, []string{"golyze"})
+		names := []string{"golyze"}
+		if *replayBase {
+			names = append(names, "golyze-base")
+		}
+		ts, err := linters(c, w, names)
 		if err != nil {
 			return err
 		}
@@ -232,7 +237,7 @@ func run(args []string) error {
 			return err
 		}
 		logf("results in %s", out)
-		return replay(c, w, repos, ts[0], replayOpts{commits: *replayCommits, golyze: golyze, out: out}, os.Stdout)
+		return replay(c, w, repos, ts, replayOpts{commits: *replayCommits, golyze: golyze, out: out}, os.Stdout)
 	case "goals":
 		if *runDir == "" {
 			return fmt.Errorf("goals needs -run (a golyze measure run)")
