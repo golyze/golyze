@@ -48,7 +48,10 @@ type Diagnostic struct {
 type Options struct {
 	Fset *token.FileSet
 	// Preparse holds root files parsed into Fset before the listing.
-	Preparse  *check.Preparse
+	Preparse *check.Preparse
+	// Refers, when set, says which packages record what they refer to in
+	// their dependencies (check.Unit.Refers).
+	Refers    func(*load.Package) bool
 	Sizes     types.Sizes
 	Procs     int
 	Analyzers []*analysis.Analyzer // whose diagnostics are reported
@@ -268,7 +271,7 @@ func Run(g *load.Graph, o Options) *Result {
 	for _, r := range rootList {
 		roots[r] = true
 	}
-	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse}
+	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers}
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(withFacts)

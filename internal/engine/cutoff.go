@@ -1,0 +1,228 @@
+package engine
+
+import (
+	"go/types"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/wadackel/golyze/internal/cache"
+	"github.com/wadackel/golyze/internal/check"
+	"github.com/wadackel/golyze/internal/load"
+)
+
+// refCutoff keeps a package's entry when the API of a dependency changed
+// but nothing the package refers to in it did. A computed package records
+// the objects it refers to in each dependency with their hashes
+// (objectHasher); a later run that finds a dependency's API changed hashes
+// those objects again in the dependency's new types.
+type refCutoff struct {
+	state   map[*load.Package]*pkgState
+	objects *objectHasher
+	// frozen gives the API hash of each package no edit can change: it is
+	// not described, and records no references.
+	frozen *frozenAPIs
+	// hasCachedImporter marks the packages some importer has an entry for:
+	// only their types can be asked for. It and the cutoff's other indexes
+	// are built when first needed, as a run with no change needs none.
+	hasCachedImporter func() map[*load.Package]bool
+	byPath            map[*load.Package]map[string]*load.Package
+	logf              func(string, ...any)
+}
+
+func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, logf func(string, ...any)) *refCutoff {
+	c := &refCutoff{
+		state:  state,
+		frozen: newFrozenAPIs(order, state, modcache),
+		byPath: map[*load.Package]map[string]*load.Package{},
+		logf:   logf,
+	}
+	c.hasCachedImporter = sync.OnceValue(func() map[*load.Package]bool {
+		m := map[*load.Package]bool{}
+		for _, p := range order {
+			if state[p].entry != nil {
+				for _, d := range deps(p) {
+					m[d] = true
+				}
+			}
+		}
+		return m
+	})
+	std := sync.OnceValue(func() map[string]bool {
+		m := map[string]bool{}
+		for _, p := range order {
+			if p.Standard {
+				m[p.PkgPath] = true
+			}
+		}
+		return m
+	})
+	c.objects = newObjectHasher(func(p *types.Package) bool { return std()[p.Path()] })
+	c.objects.fixed = c.frozen.module
+	return c
+}
+
+// records reports whether p's check records what it refers to.
+func (c *refCutoff) records(p *load.Package) bool {
+	_, ok := c.frozen.key(p)
+	return !ok
+}
+
+// finish takes what a computed package's check gives the cutoff: its API
+// hash, its types when an importer may ask for them, and its references.
+func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
+	st := c.state[p]
+	if k, ok := c.frozen.key(p); ok {
+		st.api = k
+		return
+	}
+	if u.Types == nil {
+		return
+	}
+	st.checked = true
+	own, foreign := apiHash(u.Types, c.objects)
+	st.api = deepAPI(own, foreign, c.objects)
+	// An importer with an entry asks for the types of a dependency whose
+	// API changed.
+	if (st.entry == nil || st.entry.API != st.api) && c.hasCachedImporter()[p] {
+		st.types = u.Types
+	}
+	st.used, st.dot = u.Refers, u.DotImports
+}
+
+// pendingRefs is a package's references, grouped by dependency, with the
+// hashes left to fill off the wave's lock.
+type pendingRefs struct {
+	rs   *refSet
+	objs [][]types.Object
+}
+
+// refsOf groups what a package computed in this run refers to by
+// dependency, or returns nil when it refers to a package it cannot place.
+func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
+	st := c.state[p]
+	if !st.checked {
+		return nil
+	}
+	idx := c.byPath[p]
+	if idx == nil {
+		idx = pkgsByPath(p)
+		c.byPath[p] = idx
+	}
+	pr := &pendingRefs{rs: &refSet{}}
+	for _, path := range st.dot {
+		d := idx[path]
+		if d == nil {
+			return nil
+		}
+		pr.rs.Dot = append(pr.rs.Dot, d.ID)
+	}
+	byDep := map[string][]types.Object{}
+	depAPI := map[string]cache.Key{}
+	for _, obj := range st.used {
+		path := obj.Pkg().Path()
+		if path == "unsafe" || path == "C" { // no package to list, and fixed
+			continue
+		}
+		d := idx[path]
+		if d == nil {
+			return nil
+		}
+		if !d.Standard {
+			byDep[d.ID] = append(byDep[d.ID], obj)
+			depAPI[d.ID] = c.state[d].api
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(byDep)) {
+		objs := byDep[id]
+		slices.SortFunc(objs, func(a, b types.Object) int { return strings.Compare(a.Name(), b.Name()) })
+		names := make([]string, len(objs))
+		for i, o := range objs {
+			names[i] = o.Name()
+		}
+		pr.rs.Deps = append(pr.rs.Deps, depObjects{Pkg: id, API: depAPI[id], Names: names})
+		pr.objs = append(pr.objs, objs)
+	}
+	return pr
+}
+
+// fillRefs hashes the objects of pr and encodes it for pkgEntry.Refs.
+func (c *refCutoff) fillRefs(pr *pendingRefs) []byte {
+	for i, objs := range pr.objs {
+		h := cache.NewHasher("objects")
+		for _, o := range objs {
+			h.String(o.Name()).Key(c.objects.hash(o))
+		}
+		pr.rs.Deps[i].Hash = h.Sum()
+	}
+	return encodeRefs(pr.rs)
+}
+
+// validThroughRefs reports whether p's entry still holds although the API
+// of some dependencies changed: their facts are the same, none is imported
+// with a dot, and the objects p refers to in each hash as recorded, by the
+// hash recorded under the dependency's API now, or else by its types. On
+// success p's entry is to be written again with what holds now.
+func (c *refCutoff) validThroughRefs(p *load.Package) bool {
+	st := c.state[p]
+	e := st.entry
+	if e == nil || len(e.Refs) == 0 {
+		return false
+	}
+	now := depRefs(p, c.state)
+	if len(now) != len(e.Deps) {
+		return false
+	}
+	changed := map[string]bool{}
+	for i := range now {
+		if now[i].ID != e.Deps[i].ID || now[i].FactsDigest != e.Deps[i].FactsDigest {
+			return false
+		}
+		if now[i].API != e.Deps[i].API {
+			changed[now[i].ID] = true
+		}
+	}
+	rs := decodeRefs(e.Refs)
+	if rs == nil {
+		return false
+	}
+	for _, id := range rs.Dot {
+		if changed[id] {
+			return false
+		}
+	}
+	byID := map[string]*load.Package{}
+	for _, d := range st.depList(p) {
+		byID[d.ID] = d
+	}
+	for _, r := range rs.Deps {
+		if !changed[r.Pkg] {
+			continue
+		}
+		d := byID[r.Pkg]
+		if d == nil {
+			return false
+		}
+		ds := c.state[d]
+		k, ok := r.hashUnder(ds.api)
+		if !ok && ds.types != nil {
+			k, ok = c.objects.hashObjects(ds.types.Scope(), r.Names)
+		}
+		if !ok || k != r.Hash {
+			if os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
+				c.logf("refs %s: objects of %s changed", p.ID, r.Pkg)
+			}
+			return false
+		}
+	}
+	for i := range rs.Deps {
+		if d := byID[rs.Deps[i].Pkg]; d != nil {
+			rs.Deps[i].moveTo(c.state[d].api, rs.Deps[i].Hash)
+		}
+	}
+	st.refs = encodeRefs(rs)
+	st.rewrite = true
+	return true
+}
