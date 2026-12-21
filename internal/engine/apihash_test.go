@@ -55,8 +55,9 @@ func TestAPIHash(t *testing.T) {
 		{"embedded interface spelled out", "type I interface{ M() }\ntype J interface{ I }", "type I interface{ M() }\ntype J interface{ M() }", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ha, _ := apiHash(check(tc.a))
-			hb, _ := apiHash(check(tc.b))
+			notStd := func(*types.Package) bool { return false }
+			ha, _ := apiHash(check(tc.a), newObjectHasher(notStd))
+			hb, _ := apiHash(check(tc.b), newObjectHasher(notStd))
 			if (ha == hb) != tc.same {
 				t.Errorf("same hash: got %v, want %v", ha == hb, tc.same)
 			}

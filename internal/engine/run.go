@@ -255,28 +255,133 @@ func Run(o Options) (*Result, error) {
 	}
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
-	// deepen sets the API hash of a package computed in this run, once
-	// the packages its API names are decided or settled.
 	byPath := map[*load.Package]map[string]*load.Package{}
-	deepen := func(p *load.Package) {
+	std := map[string]bool{}
+	for _, p := range order {
+		if p.Standard {
+			std[p.PkgPath] = true
+		}
+	}
+	hasCachedImporter := map[*load.Package]bool{}
+	for _, p := range order {
+		if state[p].entry != nil {
+			for _, d := range deps(p) {
+				hasCachedImporter[d] = true
+			}
+		}
+	}
+	objects := newObjectHasher(func(p *types.Package) bool { return std[p.Path()] })
+	// refsOf groups what a package computed in this run refers to by
+	// dependency, or returns nil when it refers to a package it cannot
+	// place. The hashes are left to fill, off the wave's lock.
+	type pendingRefs struct {
+		rs   *refSet
+		objs [][]types.Object
+	}
+	refsOf := func(p *load.Package) *pendingRefs {
 		st := state[p]
-		if st.apiDone || st.apiOwn == (cache.Key{}) {
-			return
+		if !st.checked {
+			return nil
 		}
 		idx := byPath[p]
 		if idx == nil {
 			idx = pkgsByPath(p)
 			byPath[p] = idx
 		}
-		st.api = deepAPI(st.apiOwn, st.apiNamed, func(path string) (cache.Key, bool) {
+		pr := &pendingRefs{rs: &refSet{}}
+		for _, path := range st.dot {
 			d := idx[path]
-			if d == nil || state[d] == nil {
-				return cache.Key{}, false
+			if d == nil {
+				return nil
 			}
-			ds := state[d]
-			return ds.api, ds.decided || ds.apiDone
-		})
-		st.apiDone = true
+			pr.rs.Dot = append(pr.rs.Dot, d.ID)
+		}
+		byDep := map[string][]types.Object{}
+		for _, obj := range st.used {
+			d := idx[obj.Pkg().Path()]
+			if d == nil {
+				return nil
+			}
+			if !d.Standard {
+				byDep[d.ID] = append(byDep[d.ID], obj)
+			}
+		}
+		for _, id := range slices.Sorted(maps.Keys(byDep)) {
+			objs := byDep[id]
+			sort.Slice(objs, func(i, j int) bool { return objs[i].Name() < objs[j].Name() })
+			names := make([]string, len(objs))
+			for i, o := range objs {
+				names[i] = o.Name()
+			}
+			pr.rs.Deps = append(pr.rs.Deps, depObjects{Pkg: id, Names: names})
+			pr.objs = append(pr.objs, objs)
+		}
+		return pr
+	}
+	fillRefs := func(pr *pendingRefs) []byte {
+		for i, objs := range pr.objs {
+			h := cache.NewHasher("objects")
+			for _, o := range objs {
+				h.String(o.Name()).Key(objects.hash(o))
+			}
+			pr.rs.Deps[i].Hash = h.Sum()
+		}
+		return encodeRefs(pr.rs)
+	}
+	// validThroughRefs reports whether p's entry still holds although the
+	// API of some dependencies changed: their facts are the same, none is
+	// imported with a dot, and the objects p refers to in them hash as
+	// they did. Such a dependency was computed in this run, so its types
+	// are at hand.
+	validThroughRefs := func(p *load.Package) bool {
+		st := state[p]
+		e := st.entry
+		if e == nil || len(e.Refs) == 0 {
+			return false
+		}
+		now := depRefs(p, state)
+		if len(now) != len(e.Deps) {
+			return false
+		}
+		changed := map[string]bool{}
+		for i := range now {
+			if now[i].ID != e.Deps[i].ID || now[i].FactsDigest != e.Deps[i].FactsDigest {
+				return false
+			}
+			if now[i].API != e.Deps[i].API {
+				changed[now[i].ID] = true
+			}
+		}
+		rs := decodeRefs(e.Refs)
+		if rs == nil {
+			return false
+		}
+		for _, id := range rs.Dot {
+			if changed[id] {
+				return false
+			}
+		}
+		byID := map[string]*load.Package{}
+		for _, d := range st.depList(p) {
+			byID[d.ID] = d
+		}
+		for _, r := range rs.Deps {
+			if !changed[r.Pkg] {
+				continue
+			}
+			d := byID[r.Pkg]
+			if d == nil || state[d].types == nil {
+				return false
+			}
+			if k, ok := objects.hashObjects(state[d].types.Scope(), r.Names); !ok || k != r.Hash {
+				if os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
+					logf("refs %s: objects of %s changed", p.ID, r.Pkg)
+				}
+				return false
+			}
+		}
+		st.rewrite = true
+		return true
 	}
 	waves := 0
 	for {
@@ -293,14 +398,37 @@ func Run(o Options) (*Result, error) {
 				}
 			}
 			switch {
-			case ready && valid(st.entry, depRefs(p, state)):
+			case ready && (valid(st.entry, depRefs(p, state)) || validThroughRefs(p)):
 				st.decided = true
 				st.api, st.digest, st.facts, st.issues = st.entry.API, st.entry.FactsDigest, st.entry.Facts, st.entry.Issues
+				if st.rewrite && store != nil {
+					e := *st.entry
+					e.Deps = depRefs(p, state)
+					key := st.key
+					writes.Go(func() {
+						writeSem <- struct{}{}
+						writeEntry(store, key, &e)
+						<-writeSem
+					})
+				}
 			case ready || st.entry == nil:
 				if os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
 					why := "no entry"
 					if st.entry != nil {
-						why = fmt.Sprintf("deps changed: %v vs %v", st.entry.Deps, depRefs(p, state))
+						why = "deps changed:"
+						now := depRefs(p, state)
+						if len(now) != len(st.entry.Deps) {
+							why += " list"
+						} else {
+							for i := range now {
+								if now[i].API != st.entry.Deps[i].API {
+									why += " api:" + now[i].ID
+								}
+								if now[i].FactsDigest != st.entry.Deps[i].FactsDigest {
+									why += " facts:" + now[i].ID
+								}
+							}
+						}
 					}
 					logf("miss %s: %s", p.ID, why)
 				}
@@ -377,7 +505,15 @@ func Run(o Options) (*Result, error) {
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
 			if f.Unit.Types != nil {
-				st.apiOwn, st.apiNamed = apiHash(f.Unit.Types)
+				st.checked = true
+				own, foreign := apiHash(f.Unit.Types, objects)
+				st.api = deepAPI(own, foreign, objects)
+				// An importer with an entry compares what it refers to
+				// only in a dependency whose API changed.
+				if hasCachedImporter[p] && (st.entry == nil || st.entry.API != st.api) {
+					st.types = f.Unit.Types
+				}
+				st.used, st.dot = f.Unit.Refers, f.Unit.DotImports
 			}
 			st.facts, st.digest = f.Facts, f.FactsDigest
 		}
@@ -392,7 +528,6 @@ func Run(o Options) (*Result, error) {
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
 			st := state[p]
-			deepen(p)
 			if store == nil || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
@@ -404,9 +539,13 @@ func Run(o Options) (*Result, error) {
 				}
 			}
 			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
+			pr := refsOf(p)
 			key := st.key
 			writes.Go(func() {
 				writeSem <- struct{}{}
+				if pr != nil {
+					e.Refs = fillRefs(pr)
+				}
 				writeEntry(store, key, e)
 				<-writeSem
 			})
@@ -443,11 +582,6 @@ func Run(o Options) (*Result, error) {
 			logTiming(o, dr)
 		}
 		res.Errors = append(res.Errors, dr.Errors...)
-		for _, p := range order {
-			if inWave[p] {
-				deepen(p)
-			}
-		}
 		for _, p := range misses {
 			state[p].decided = true
 		}

@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/wadackel/golyze/internal/cache"
 	"github.com/wadackel/golyze/internal/load"
@@ -26,12 +25,16 @@ import (
 // have the same API hash and facts. That is the early cutoff: an edit that
 // leaves a package's API and facts alone leaves its importers' entries
 // valid.
+//
+// Refs, when set, holds what the package refers to in its dependencies:
+// with it, a dependency's API may change as long as those objects do not.
 type pkgEntry struct {
 	Deps        []depRef
 	API         cache.Key
 	FactsDigest cache.Key
 	Facts       []byte
 	Issues      []report.Issue
+	Refs        []byte // an encoded refSet
 }
 
 type depRef struct {
@@ -47,15 +50,19 @@ type pkgState struct {
 	decided bool      // api, digest and facts are final
 	miss    bool      // computed in this run
 	api     cache.Key
-	// apiOwn and apiNamed are apiHash's results for a package computed in
-	// this run; api combines them with deepAPI once the named packages'
-	// hashes are known (apiDone).
-	apiOwn   cache.Key
-	apiNamed []*types.Package
-	apiDone  bool
-	digest   cache.Key
-	facts    []byte
-	issues   []report.Issue
+	digest  cache.Key
+	// For a package computed in this run: whether it was type-checked, its
+	// types when an importer may compare against them, and what its
+	// checked source refers to in its dependencies.
+	checked bool
+	types   *types.Package
+	used    []types.Object
+	dot     []string
+	// rewrite: the entry was found valid through its refSet, so it is
+	// written again with the dependencies' new API hashes.
+	rewrite bool
+	facts   []byte
+	issues  []report.Issue
 	// skipped: no package of the run refers to it in the source it checks,
 	// so it was neither taken from the cache nor computed.
 	skipped bool
@@ -102,82 +109,47 @@ func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
 // do not: importers cannot name them, and cgo gives its helpers names
 // derived from a hash of the package's files.
 //
-// Each object is written into one buffer that goes to the hash, since
-// types.ObjectString's string per object was most of the hash's time
-// (4% of prometheus's CPU time).
-//
-// Types of other packages are written by name, so the hash leaves out
-// what they are; it also returns those packages, whose API hashes
-// deepAPI adds.
-func apiHash(pkg *types.Package) (cache.Key, []*types.Package) {
+// Each object is hashed as objectHasher describes it, which the hasher
+// keeps for the hashes of objects that reach this one. Types of other
+// packages are written by name, so the hash leaves out what they are; it
+// also returns those that the API names, whose hashes deepAPI adds.
+func apiHash(pkg *types.Package, oh *objectHasher) (cache.Key, []*types.TypeName) {
 	h := cache.NewHasher("api").String(pkg.Path()).String(pkg.Name())
-	var named []*types.Package
-	seen := map[*types.Package]bool{pkg: true}
-	qual := func(p *types.Package) string {
-		if !seen[p] {
-			seen[p] = true
-			named = append(named, p)
-		}
-		return p.Path()
-	}
-	var buf bytes.Buffer
-	flush := func() {
-		h.Bytes(buf.Bytes())
-		buf.Reset()
-	}
+	var foreign []*types.TypeName
+	seen := map[*types.TypeName]bool{}
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		obj := scope.Lookup(name)
 		if _, isType := obj.(*types.TypeName); !isType && !obj.Exported() {
 			continue
 		}
-		writeObject(&buf, obj, qual)
-		flush()
-		switch obj := obj.(type) {
-		case *types.Const:
-			h.String(obj.Val().ExactString()).Int(int64(obj.Val().Kind()))
-		case *types.TypeName:
-			types.WriteType(&buf, obj.Type().Underlying(), qual)
-			flush()
-			if named, ok := obj.Type().(*types.Named); ok {
-				for i := range named.NumMethods() {
-					writeObject(&buf, named.Method(i), qual)
-					flush()
-				}
-				if tps := named.TypeParams(); tps != nil {
-					for i := range tps.Len() {
-						types.WriteType(&buf, tps.At(i).Constraint(), qual)
-						flush()
-					}
-				}
+		d := oh.describe(obj)
+		h.String(name).Key(d.key)
+		for _, w := range d.succ {
+			if tn := w.(*types.TypeName); tn.Pkg() != pkg && !seen[tn] {
+				seen[tn] = true
+				foreign = append(foreign, tn)
 			}
 		}
 	}
-	sort.Slice(named, func(i, j int) bool { return named[i].Path() < named[j].Path() })
-	return h.Sum(), named
+	return h.Sum(), foreign
 }
 
 // deepAPI is the API hash importers compare: the package's own, with the
-// API hash of every package its API names. An importer can see through
-// such a type without importing its package (d.New().F.Y, where F's type
-// is another package's struct), so a change there must reach it. api
-// gives a named package's hash and whether it is known; an unknown one
-// makes the result match no other run.
-func deepAPI(own cache.Key, named []*types.Package, api func(path string) (cache.Key, bool)) cache.Key {
+// hash of every type of another package that its API names, outside the
+// standard library. An importer can see through such a type without
+// importing its package (d.New().F.Y, where F's type is another package's
+// struct), so a change to it must reach the importer; a change elsewhere
+// in that package need not.
+func deepAPI(own cache.Key, foreign []*types.TypeName, oh *objectHasher) cache.Key {
 	h := cache.NewHasher("deepapi").Key(own)
-	for _, p := range named {
-		k, ok := api(p.Path())
-		if !ok {
-			k = runNonce
-		}
-		h.String(p.Path()).Key(k)
+	sorted := slices.Clone(foreign)
+	sort.Slice(sorted, func(i, j int) bool { return objectID(sorted[i]) < objectID(sorted[j]) })
+	for _, tn := range sorted {
+		h.String(objectID(tn)).Key(oh.hash(tn))
 	}
 	return h.Sum()
 }
-
-// runNonce stands for what a run could not hash, so that it matches no
-// other run.
-var runNonce = cache.NewHasher("nonce").Int(time.Now().UnixNano()).Int(int64(os.Getpid())).Sum()
 
 // pkgsByPath indexes the packages p depends on, directly or not, by path:
 // the package a type of p's dependencies names is among them.

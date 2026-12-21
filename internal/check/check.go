@@ -9,6 +9,8 @@ import (
 	"go/types"
 	"os"
 	"runtime"
+	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/wadackel/golyze/internal/load"
@@ -41,6 +43,12 @@ type Unit struct {
 	TypeErrors  []types.Error
 	// DepErrors is set when an imported package failed to parse or check.
 	DepErrors bool
+	// Refers lists the package-level objects of other packages that the
+	// checked source names, and DotImports the paths the files import
+	// with a dot, recorded in every mode: an importer's cache entry holds
+	// while these keep their meaning.
+	Refers     []types.Object
+	DotImports []string
 }
 
 // Options control one check.
@@ -212,13 +220,17 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			FileVersions: map[*ast.File]string{},
 		}
 	}
+	info := u.Info
 	if u.Mode == ModeAPI {
 		for _, f := range u.Files {
 			elideVarElements(f)
 		}
 	}
-	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, u.Info)
+	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, info)
 	u.Types = pkg
+	if pkg != nil {
+		u.Refers, u.DotImports = referred(pkg, info, u.Files)
+	}
 	if u.Mode == ModeDecl {
 		for _, f := range u.Files {
 			for _, d := range f.Decls {
@@ -228,6 +240,73 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			}
 		}
 	}
+}
+
+// referred lists the package-level objects of other packages that the
+// checked source names, and the paths files import with a dot. A field
+// or method is left out: its value or type comes from such an object,
+// whose type names it. With info, the objects are those info.Uses
+// resolves identifiers to. Without it (ModeAPI, whose check records none,
+// as a map of every identifier cost more than the check), they are those
+// that pkg.Name selectors name; a local that shadows an import adds an
+// object at most, and a dot import is answered by dot.
+func referred(pkg *types.Package, info *types.Info, files []*ast.File) (objs []types.Object, dot []string) {
+	seen := map[types.Object]bool{}
+	add := func(obj types.Object) {
+		op := obj.Pkg()
+		if op == nil || op == pkg || obj.Parent() != op.Scope() || seen[obj] {
+			return
+		}
+		seen[obj] = true
+		objs = append(objs, obj)
+	}
+	if info != nil {
+		for _, obj := range info.Uses {
+			add(obj)
+		}
+	} else {
+		byPath := map[string]*types.Package{}
+		for _, ip := range pkg.Imports() {
+			byPath[ip.Path()] = ip
+		}
+		for _, f := range files {
+			names := map[string]*types.Package{}
+			for _, spec := range f.Imports {
+				path, err := strconv.Unquote(spec.Path.Value)
+				ip := byPath[path]
+				if err != nil || ip == nil {
+					continue
+				}
+				name := ip.Name()
+				if spec.Name != nil {
+					name = spec.Name.Name
+				}
+				names[name] = ip
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok {
+					if x, ok := sel.X.(*ast.Ident); ok {
+						if ip := names[x.Name]; ip != nil {
+							if obj := ip.Scope().Lookup(sel.Sel.Name); obj != nil {
+								add(obj)
+							}
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	for _, f := range files {
+		for _, spec := range f.Imports {
+			if spec.Name != nil && spec.Name.Name == "." {
+				if path, err := strconv.Unquote(spec.Path.Value); err == nil && !slices.Contains(dot, path) {
+					dot = append(dot, path)
+				}
+			}
+		}
+	}
+	return objs, dot
 }
 
 type importerFunc func(path string) (*types.Package, error)
