@@ -195,9 +195,8 @@ type fileStamp struct {
 type files struct {
 	mu   sync.Mutex
 	prev map[string]fileStamp
-	// prevHeaders holds the previous run's constraint headers, nonzero
-	// only.
-	prevHeaders map[string]cache.Key
+	// prevHeaders holds the previous run's listing texts, nonzero only.
+	prevHeaders map[string]listingText
 	written     int64
 	seen        map[string]*seenFile
 	sem         chan struct{} // bounds hashAll's reads across packages
@@ -212,10 +211,10 @@ const lookupLimit = 16
 // seenFile is one file's stamp in this run, computed once even when
 // packages sharing the file (a package and its test variant) ask together.
 type seenFile struct {
-	once   sync.Once
-	st     fileStamp
-	header cache.Key // constraintHeader of a Go file
-	ok     bool
+	once sync.Once
+	st   fileStamp
+	text listingText
+	ok   bool
 }
 
 const mtimeSlack = 2e9 // ns
@@ -247,16 +246,14 @@ func (f *files) hash(path string) (cache.Key, bool) {
 		}
 		st := fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano()}
 		if hadPrev && prev.Size == st.Size && prev.MTime == st.MTime && st.MTime < f.written-mtimeSlack {
-			st.Hash, e.header = prev.Hash, f.prevHeaders[path]
+			st.Hash, e.text = prev.Hash, f.prevHeaders[path]
 		} else {
 			b, err := os.ReadFile(path)
 			if err != nil {
 				return
 			}
 			st.Hash = cache.NewHasher("file").Bytes(b).Sum()
-			if strings.HasSuffix(path, ".go") {
-				e.header = constraintHeader(b)
-			}
+			e.text = readListingText(path, b)
 		}
 		e.st, e.ok = st, true
 	})
@@ -301,15 +298,15 @@ func (f *files) stamps() []fileStamp {
 	return out
 }
 
-// headers returns the nonzero constraint headers of the files hashed in
-// this run.
+// headers returns the nonzero listing texts of the files hashed in this
+// run.
 func (f *files) headers() []headerStamp {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []headerStamp
 	for _, e := range f.seen {
-		if e.ok && e.header != (cache.Key{}) {
-			out = append(out, headerStamp{e.st.Path, e.header})
+		if e.ok && e.text != (listingText{}) {
+			out = append(out, headerStamp{e.st.Path, e.text})
 		}
 	}
 	return out

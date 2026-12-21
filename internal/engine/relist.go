@@ -92,6 +92,36 @@ func constraintHeader(src []byte) cache.Key {
 	return h.Bytes(src[:fset.Position(f.Package).Offset]).Sum()
 }
 
+// embedLines hashes the //go:embed lines of a Go file, which name the
+// files go list embeds in its package, or is the zero key for a file
+// without one. A line inside a string or a comment counts too: that only
+// costs a listing.
+func embedLines(src []byte) cache.Key {
+	if !bytes.Contains(src, []byte("//go:embed")) {
+		return cache.Key{}
+	}
+	h := cache.NewHasher("embed")
+	for line := range bytes.Lines(src) {
+		if line = bytes.TrimSpace(line); bytes.HasPrefix(line, []byte("//go:embed")) {
+			h.Bytes(line)
+		}
+	}
+	return h.Sum()
+}
+
+// listingText is what go list reads of a Go file besides its imports and
+// package name: its constraint header and its //go:embed lines.
+type listingText struct {
+	Constraint, Embed cache.Key
+}
+
+func readListingText(path string, src []byte) listingText {
+	if !strings.HasSuffix(path, ".go") {
+		return listingText{}
+	}
+	return listingText{constraintHeader(src), embedLines(src)}
+}
+
 // nameStamp is the key of the names in one directory.
 type nameStamp struct {
 	Path  string
@@ -127,14 +157,14 @@ func readDirNames(store *cache.Store, k cache.Key) map[string]cache.Key {
 	return m
 }
 
-// headerStamp is the constraint header of one file.
+// headerStamp is the listing text of one file.
 type headerStamp struct {
-	Path   string
-	Header cache.Key
+	Path string
+	Text listingText
 }
 
-// readHeaders returns the constraint headers stored under k, nonzero only.
-func readHeaders(store *cache.Store, k cache.Key) map[string]cache.Key {
+// readHeaders returns the listing texts stored under k, nonzero only.
+func readHeaders(store *cache.Store, k cache.Key) map[string]listingText {
 	if k == (cache.Key{}) {
 		return nil
 	}
@@ -146,19 +176,20 @@ func readHeaders(store *cache.Store, k cache.Key) map[string]cache.Key {
 	if gob.NewDecoder(bytes.NewReader(b)).Decode(&hs) != nil {
 		return nil
 	}
-	m := make(map[string]cache.Key, len(hs))
+	m := make(map[string]listingText, len(hs))
 	for _, h := range hs {
-		m[h.Path] = h.Header
+		m[h.Path] = h.Text
 	}
 	return m
 }
 
 // sameListing reports whether go list would still describe the graph after
-// the edits: each edited file belongs to a package that is not cgo and
-// embeds nothing, keeps its package name, has no build constraint line or
-// the text before its package clause that the previous run recorded in
-// headers, and the imports of each such package are the listed ones.
-func sameListing(g *load.Graph, edited []string, headers map[string]cache.Key) bool {
+// the edits: each edited file belongs to a package that is not cgo, keeps
+// its package name and the //go:embed lines the previous run recorded in
+// headers, has no build constraint line or the text before its package
+// clause recorded there, and the imports of each such package are the
+// listed ones. The files a package embeds are stamped like its sources.
+func sameListing(g *load.Graph, edited []string, headers map[string]listingText) bool {
 	byFile := map[string][]*load.Package{}
 	for _, p := range g.Packages {
 		for _, f := range p.Sources {
@@ -189,21 +220,20 @@ func sameListing(g *load.Graph, edited []string, headers map[string]cache.Key) b
 			return false
 		}
 		src, err := os.ReadFile(path)
-		if err != nil || bytes.Contains(src, []byte("//go:embed")) {
+		if err != nil {
 			return false
 		}
+		now, was := readListingText(path, src), headers[path]
 		// The file was listed, so it stays in when it has no constraint now.
-		if h := constraintHeader(src); h != (cache.Key{}) {
-			if headers[path] != h {
-				return false
-			}
+		if now.Embed != was.Embed || now.Constraint != (cache.Key{}) && now.Constraint != was.Constraint {
+			return false
 		}
 		_, name, ok := parsed(path)
 		if !ok {
 			return false
 		}
 		for _, p := range pkgs {
-			if p.Cgo || len(p.Embed) > 0 || p.Name != name {
+			if p.Cgo || p.Name != name {
 				return false
 			}
 			var all []string
