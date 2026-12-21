@@ -44,6 +44,10 @@ on:
         description: Samples of golyze alone on the no-change and edit scenarios, for their p95; 0 skips them.
         type: string
         default: "20"
+      cpus:
+        description: CPUs the measured runs may use, as taskset takes them (0,1); empty means all four. lscpu -e in the artifacts shows which share a core.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -96,6 +100,7 @@ jobs:
       CI_COLD_SAMPLES: ${{ inputs.ci_cold_samples }}
       DEV_COLD_SAMPLES: ${{ inputs.dev_cold_samples }}
       LATENCY_SAMPLES: ${{ inputs.latency_samples }}
+      CPUS: ${{ inputs.cpus }}
       MODE: ${{ inputs.mode || 'measure' }}
       PROFILE_SCENARIO: ${{ inputs.profile_scenario || 'dev-cold' }}
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
@@ -117,7 +122,7 @@ jobs:
           nproc
           grep -m1 'model name' /proc/cpuinfo
           # Cores, threads per core and caches: the ratios depend on them.
-          lscpu | tee "$RUNNER_TEMP/lscpu.txt"
+          { lscpu; lscpu -e; } | tee "$RUNNER_TEMP/lscpu.txt"
           df -h "$GITHUB_WORKSPACE"
       - name: Build golyze
         run: |
@@ -175,9 +180,13 @@ jobs:
             cp "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
             exit 0
           fi
+          # taskset bounds everything the run starts (go list, cgo, the
+          # tools' threads), as a smaller machine would.
+          pin=()
+          if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
           run() {
             [ "$3" -gt 0 ] || return 0
-            nix develop --command go run ./bench measure -repo "$REPO" -tools "$1" \
+            nix develop --command "${pin[@]}" go run ./bench measure -repo "$REPO" -tools "$1" \
               -scenario "$2" -procs 0 -samples "$3" -run "$RUN_DIR" | tee -a "$RUNNER_TEMP/report.md"
           }
           run golyze,guff dev-cold "${DEV_COLD_SAMPLES:-7}"
