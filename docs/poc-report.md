@@ -299,31 +299,39 @@ What changed:
   root) made an edit take 11.1s instead of 1.3s. `driver.Options.Roots` no
   longer falls back to the graph's roots.
 
+A review found five ways an importer's issues depend on a dependency
+outside its references; each is now a test case that failed before its
+fix, and keeps the full API comparison: a name the importer failed to
+resolve, a dependency that stops parsing (the driver then skips the
+importer's analyzers), a blank import of one, a package name changed,
+and a check that finds types by name (Go rules, pattern rules naming
+another package's type in `implements` or `assignable-to`).
+
 Measured on the Linux runners against main (6da09ce), 4 CPUs, 10 samples,
 each repository on one runner ([run
-50853043086](https://github.com/wadackel/golyze/actions/runs/50853043086)):
+50866700436](https://github.com/wadackel/golyze/actions/runs/50866700436)):
 
 | Scenario | geomean | Notable |
 |---|---|---|
-| edit-api | 0.160 | tailscale 4,967 → 217ms, lazygit 1,835 → 165ms, prometheus 3,184 → 182ms, cobra 186 → 133ms, go-sqlite3 301 → 267ms |
-| dev-cold | 1.002 | containerd 1.032 (p=0.004); the rest within noise |
-| warm | 0.999 | |
-| edit-append | 1.006 | none significant |
+| edit-api | 0.162 | tailscale 6,416 → 267ms, text 2,460 → 126ms, prometheus 2,360 → 135ms, cobra 187 → 136ms, go-sqlite3 308 → 279ms |
+| dev-cold | 1.007 | golangci-lint 1.029, containerd 1.027; an earlier run had containerd at 1.032 (p=0.004) |
+| warm | 1.001 | |
+| edit-append | 1.005 | |
 
 The replay of the same 234 edits on one runner per repository ([run
-50853048998](https://github.com/wadackel/golyze/actions/runs/50853048998)),
+50866716689](https://github.com/wadackel/golyze/actions/runs/50866716689)),
 golyze and main alternating:
 
 | Kind | Share | golyze p50 / p95 | main p50 / p95 | geomean |
 |---|---|---|---|---|
-| API | 8% | 97 / 426ms | 186 / 1,820ms | 0.51 |
-| unexported declaration | 15% | 109 / 439ms | 139 / 439ms | 1.00 |
-| body | 29% | 68 / 197ms | 67 / 198ms | 1.02 |
-| comment | 16% | 52 / 142ms | 49 / 143ms | 1.06 |
-| test file | 32% | 68 / 845ms | 71 / 870ms | 0.98 |
+| API | 8% | 125 / 679ms | 277 / 2,259ms | 0.51 |
+| unexported declaration | 15% | 114 / 542ms | 140 / 659ms | 0.93 |
+| body | 29% | 71 / 312ms | 68 / 316ms | 1.02 |
+| comment | 16% | 60 / 139ms | 62 / 142ms | 1.00 |
+| test file | 32% | 87 / 1,136ms | 87 / 1,135ms | 0.99 |
 
-The comment and body ratios move by a few percent between runs, each time
-driven by one repository. Every cached run gave the issues of an uncached
+The body and comment ratios moved by a few percent between runs, each
+time driven by one repository. Every cached run gave the issues of an uncached
 one (234 of 234). One API edit is slower: tailscale's
 `util/backoff/backoff.go` (commit 019ab096f5, 1.4 → 3.2s) adds an
 unexported field to `Backoff`. The deep hash of `ipnlocal.LocalBackend`
