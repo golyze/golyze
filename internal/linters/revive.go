@@ -114,6 +114,9 @@ func reviveLinter() *Linter {
 		})
 	}
 	l.Configure = func(opts map[string]map[string]any) error {
+		reviveConfigMu.Lock()
+		clear(reviveConfigured)
+		reviveConfigMu.Unlock()
 		for name, o := range opts {
 			s := reviveOpts[name]
 			if s == nil {
@@ -319,17 +322,33 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 	return nil
 }
 
-// reviveRules configures the named rules. Revive keeps a rule's arguments
-// in the rule value, which is shared, so this is done under a lock.
-var reviveConfigMu sync.Mutex
+// reviveRules returns the named rules, configuring each once a run.
+// Revive keeps a rule's arguments in the rule value, which every package
+// shares, and Configure first resets them to the defaults: configuring a
+// rule again while another package's lint applies it let that lint see the
+// defaults (unused-parameter's allowRegex, now and then).
+var (
+	reviveConfigMu   sync.Mutex
+	reviveConfigured = map[string][]lint.Rule{} // by name; empty when disabled
+)
 
 func reviveRules(conf *lint.Config, names []string) ([]lint.Rule, error) {
 	reviveConfigMu.Lock()
 	defer reviveConfigMu.Unlock()
-	if len(names) == 0 {
-		return nil, nil
+	var out []lint.Rule
+	for _, n := range names {
+		rules, ok := reviveConfigured[n]
+		if !ok {
+			var err error
+			rules, err = reviveConfig.GetLintingRules(&lint.Config{Rules: lint.RulesConfig{n: conf.Rules[n]}}, nil)
+			if err != nil {
+				return nil, err
+			}
+			reviveConfigured[n] = rules
+		}
+		out = append(out, rules...)
 	}
-	return reviveConfig.GetLintingRules(conf, nil)
+	return out, nil
 }
 
 // goFilePosition mirrors golangci-lint's choice of file name: the position

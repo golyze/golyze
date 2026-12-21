@@ -2,9 +2,12 @@ package linters
 
 import (
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	reviveConfig "github.com/mgechev/revive/config"
+	"github.com/mgechev/revive/lint"
 )
 
 func TestReviveDefaults(t *testing.T) {
@@ -47,4 +50,57 @@ func TestReviveOptions(t *testing.T) {
 	}
 	*reviveOpts["argument-limit"] = reviveSettings{confidence: reviveConfig.DefaultConfidence}
 	*reviveOpts["exported"] = reviveSettings{confidence: reviveConfig.DefaultConfidence}
+}
+
+// TestReviveRulesConfigureOnce lints while other packages ask for the same
+// rule: a rule configured again in the meantime briefly has its default
+// arguments, which -race reports and which let unused-parameter report
+// names its allowRegex allows.
+func TestReviveRulesConfigureOnce(t *testing.T) {
+	l := Get("revive")
+	if err := l.Configure(map[string]map[string]any{
+		"unused-parameter": {"arguments": []any{map[string]any{"allowRegex": "^_"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		*reviveOpts["unused-parameter"] = reviveSettings{confidence: reviveConfig.DefaultConfidence}
+		_ = l.Configure(nil)
+	})
+	rc := lint.RuleConfig{Arguments: reviveOpts["unused-parameter"].arguments}
+	if err := rc.Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	conf := &lint.Config{Rules: lint.RulesConfig{"unused-parameter": rc}}
+	reviveConfig.Normalize(conf)
+	names := []string{"unused-parameter"}
+
+	src := []byte("package p\n\nfunc f(_m int) {}\n")
+	read := func(string) ([]byte, error) { return src, nil }
+	var wg sync.WaitGroup
+	var failures atomic.Int32
+	for range 8 {
+		wg.Go(func() {
+			for range 50 {
+				rules, err := reviveRules(conf, names)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				linter := lint.New(read, 0)
+				ch, err := linter.Lint([][]string{{"p.go"}}, rules, *conf)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for range ch {
+					failures.Add(1)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if n := failures.Load(); n > 0 {
+		t.Errorf("unused-parameter reported _m %d times; allowRegex ^_ allows it", n)
+	}
 }
