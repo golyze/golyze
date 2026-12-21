@@ -186,6 +186,29 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: dependencies checked for their API skip the elements of package-level literals
+
+In the Linux runners' profile of 109a0ad, `go/types`' `compositeLit` was
+7% of golyze's CPU time, and 37% on golang.org/x/text (its Unicode
+tables). Packages checked for their API alone still checked the elements
+of the composite literals that initialize package-level variables, such
+as protobuf descriptors and Unicode tables in dependencies. Before such a
+package is checked, the elements are now dropped: the literal's type is
+the type it names. An array of `[...]` length keeps them, as they set its
+length.
+
+A test checks six standard library packages and a fixture with and
+without the elements, and compares the type of every package-level
+object and the value of every constant. It fails if `[...]` arrays lose
+their elements. `bench typediff` with every package in API mode (a local
+build) matched the compiler's export data on 7 repositories (7,787
+packages, 297,174 objects).
+
+Local A/B against main (dev-cold, 4 cores, 5 samples, 19 repositories):
+geomean wall 0.978, CPU 0.981, with golang.org/x/text at 0.89 and
+protobuf-go at 0.94; the same issues, and the hold-out (69
+repositories) is unchanged.
+
 ### 2026-12-21: not adopted after the Linux profile of 109a0ad
 
 Measured or estimated from the Bench tools profile of main at 109a0ad
