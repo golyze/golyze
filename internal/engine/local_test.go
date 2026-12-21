@@ -25,6 +25,29 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 	}
 }
 
+// lintTree lints dir with its golyze.yaml through cacheDir ("" for no
+// cache) and returns "file:line:col rule text" per issue, sorted, and the
+// run's log.
+func lintTree(t *testing.T, dir, cacheDir string) ([]string, string) {
+	t.Helper()
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, is := range res.Issues {
+		rel, _ := filepath.Rel(dir, is.Pos.Filename)
+		out = append(out, fmt.Sprintf("%s:%d:%d %s %s", rel, is.Pos.Line, is.Pos.Column, is.Rule, is.Text))
+	}
+	slices.Sort(out)
+	return out, log.String()
+}
+
 // TestPatternRule runs a pattern rule with options from golyze.yaml, through
 // the cache, and checks that a change to the rule file reaches the result.
 func TestPatternRule(t *testing.T) {

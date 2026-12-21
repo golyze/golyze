@@ -255,6 +255,29 @@ func Run(o Options) (*Result, error) {
 	}
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
+	// deepen sets the API hash of a package computed in this run, once
+	// the packages its API names are decided or settled.
+	byPath := map[*load.Package]map[string]*load.Package{}
+	deepen := func(p *load.Package) {
+		st := state[p]
+		if st.apiDone || st.apiOwn == (cache.Key{}) {
+			return
+		}
+		idx := byPath[p]
+		if idx == nil {
+			idx = pkgsByPath(p)
+			byPath[p] = idx
+		}
+		st.api = deepAPI(st.apiOwn, st.apiNamed, func(path string) (cache.Key, bool) {
+			d := idx[path]
+			if d == nil || state[d] == nil {
+				return cache.Key{}, false
+			}
+			ds := state[d]
+			return ds.api, ds.decided || ds.apiDone
+		})
+		st.apiDone = true
+	}
 	waves := 0
 	for {
 		var misses []*load.Package
@@ -354,7 +377,7 @@ func Run(o Options) (*Result, error) {
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
 			if f.Unit.Types != nil {
-				st.api = apiHash(f.Unit.Types)
+				st.apiOwn, st.apiNamed = apiHash(f.Unit.Types)
 			}
 			st.facts, st.digest = f.Facts, f.FactsDigest
 		}
@@ -369,6 +392,7 @@ func Run(o Options) (*Result, error) {
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
 			st := state[p]
+			deepen(p)
 			if store == nil || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
@@ -419,6 +443,11 @@ func Run(o Options) (*Result, error) {
 			logTiming(o, dr)
 		}
 		res.Errors = append(res.Errors, dr.Errors...)
+		for _, p := range order {
+			if inWave[p] {
+				deepen(p)
+			}
+		}
 		for _, p := range misses {
 			state[p].decided = true
 		}
