@@ -1,13 +1,13 @@
 # xtools
 
-Copies of two `golang.org/x/tools` v0.54.0 analyzers (BSD-3-Clause, see
-LICENSE), `go/analysis/passes/directive` and `go/analysis/passes/buildtag`,
-with two changes each. The Go files the build ignores come from the
-`ignoredfiles` analyzer, which parses them once and in parallel, instead of
-each analyzer parsing every one of them again in turn. On
-`golang.org/x/sys/unix`, with hundreds of files for other platforms, the two
-analyzers were most of the run (dev-cold on x/sys: 187ms before, 138ms
-after).
+Copies of three `golang.org/x/tools` v0.54.0 analyzers (BSD-3-Clause, see
+LICENSE): `go/analysis/passes/directive`, `go/analysis/passes/buildtag` and
+`go/analysis/passes/stdversion`. directive and buildtag have two changes
+each. The Go files the build ignores come from the `ignoredfiles` analyzer,
+which parses them once and in parallel, instead of each analyzer parsing
+every one of them again in turn. On `golang.org/x/sys/unix`, with hundreds
+of files for other platforms, the two analyzers were most of the run
+(dev-cold on x/sys: 187ms before, 138ms after).
 
 The diagnostics are the same: directive still skips a file that does not
 parse, and buildtag still stops at the first one. The documentation and URL
@@ -22,5 +22,13 @@ whole file and computing all its lines. go-sqlite3's package holds a
 gets, on examples and, with `GOLYZE_HEADER_CORPUS`, on every C, C++,
 assembly, Objective-C, Fortran and SWIG file of a directory tree.
 
+`stdversion` is a copy of `go/analysis/passes/stdversion` that keeps the
+answers of `TooNewStdSymbols` (in `toonew.go`, from
+`internal/typesinternal`) for the standard library's packages for the whole
+run (`memo.go`), where upstream computes them again in every package's
+pass: 5.6% of the CPU time on golang.org/x/tools. `internal/stdlib` and
+`internal/versions` are upstream's internal packages it needs, unchanged.
+`TestUpstream` runs upstream's test data through it.
+
 Update by copying the upstream files again and reapplying the changes around
-`ignoredfiles` and `header`.
+`ignoredfiles`, `header` and the memo.
