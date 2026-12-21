@@ -62,6 +62,9 @@ type Options struct {
 	// Preparse, when set, holds files parsed for ModeFull units before
 	// go list answered.
 	Preparse *Preparse
+	// Refers, when set, says which packages record Unit.Refers; nil means
+	// all of them.
+	Refers func(*load.Package) bool
 }
 
 // Check parses and type-checks every package of g that some root
@@ -228,7 +231,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	}
 	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, info)
 	u.Types = pkg
-	if pkg != nil {
+	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
 		u.Refers, u.DotImports = referred(pkg, info, u.Files)
 	}
 	if u.Mode == ModeDecl {

@@ -270,7 +270,14 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 	}
+	frozen := frozenAPIs(order, state, g.GoEnv["GOMODCACHE"])
 	objects := newObjectHasher(func(p *types.Package) bool { return std[p.Path()] })
+	objects.fixed = map[string]cache.Key{}
+	for p, k := range frozen {
+		if !p.Standard {
+			objects.fixed[p.PkgPath] = k
+		}
+	}
 	// refsOf groups what a package computed in this run refers to by
 	// dependency, or returns nil when it refers to a package it cannot
 	// place. The hashes are left to fill, off the wave's lock.
@@ -504,7 +511,9 @@ func Run(o Options) (*Result, error) {
 			st := state[p]
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
-			if f.Unit.Types != nil {
+			if k, ok := frozen[p]; ok {
+				st.api = k
+			} else if f.Unit.Types != nil {
 				st.checked = true
 				own, foreign := apiHash(f.Unit.Types, objects)
 				st.api = deepAPI(own, foreign, objects)
@@ -553,6 +562,10 @@ func Run(o Options) (*Result, error) {
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done, Prune: true,
+			Refers: func(p *load.Package) bool {
+				_, ok := frozen[p]
+				return !ok
+			},
 			// The processor drops every diagnostic in these files.
 			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
 			StdTypes: func(p *load.Package) []byte {

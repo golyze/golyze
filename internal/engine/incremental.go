@@ -122,7 +122,12 @@ func apiHash(pkg *types.Package, oh *objectHasher) (cache.Key, []*types.TypeName
 	e := encoders.Get().(*typeEncoder)
 	defer encoders.Put(e)
 	e.reset(func(tn *types.TypeName) {
-		if p := tn.Pkg(); p != pkg && !seen[tn] && !oh.isStd(p) {
+		p := tn.Pkg()
+		if k, ok := oh.fixed[p.Path()]; ok && p != pkg {
+			e.buf = append(e.buf, k[:]...)
+			return
+		}
+		if p != pkg && !seen[tn] && !oh.isStd(p) {
 			seen[tn] = true
 			foreign = append(foreign, tn)
 		}
@@ -317,6 +322,51 @@ func immutable(p *load.Package, modcache string) bool {
 		return true
 	}
 	return p.Module != nil && modcache != "" && strings.HasPrefix(p.Dir, modcache+string(filepath.Separator))
+}
+
+// frozenAPIs gives the API hash of each package no edit can change: an
+// immutable one whose dependencies are all frozen too. The hash is its
+// key's with its dependencies' frozen hashes: its types change only with
+// one of those, so they need not be described, and what refers to them
+// needs no record either.
+func frozenAPIs(order []*load.Package, state map[*load.Package]*pkgState, modcache string) map[*load.Package]cache.Key {
+	out := map[*load.Package]cache.Key{}
+	visited := map[*load.Package]bool{}
+	var visit func(p *load.Package) bool
+	visit = func(p *load.Package) bool {
+		if visited[p] {
+			_, ok := out[p]
+			return ok
+		}
+		visited[p] = true
+		st := state[p]
+		var base cache.Key
+		switch {
+		case st == nil:
+			return false
+		case p.Standard && st.decided: // from the bundle, keyed by toolchain
+			base = st.api
+		case st.key != cache.Key{} && immutable(p, modcache):
+			base = st.key
+		default:
+			return false
+		}
+		ds := deps(p)
+		slices.SortFunc(ds, func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) })
+		h := cache.NewHasher("frozen").Key(base)
+		for _, d := range ds {
+			if !visit(d) {
+				return false
+			}
+			h.String(d.ID).Key(out[d])
+		}
+		out[p] = h.Sum()
+		return true
+	}
+	for _, p := range order {
+		visit(p)
+	}
+	return out
 }
 
 // sourceHash identifies a package's own inputs.
