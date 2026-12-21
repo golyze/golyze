@@ -87,7 +87,7 @@ func TestLocalSkip(t *testing.T) {
 			local, other := record("local"), record("other")
 			g := &load.Graph{ByID: map[string]*load.Package{"p": p}, Roots: []*load.Package{p}}
 			res := Run(g, Options{
-				Fset: token.NewFileSet(), Analyzers: []*analysis.Analyzer{local, other},
+				Fset: token.NewFileSet(), Roots: g.Roots, Analyzers: []*analysis.Analyzer{local, other},
 				Skip: ast.IsGenerated, Local: map[*analysis.Analyzer]bool{local: true}, Views: map[*analysis.Analyzer]bool{view: true},
 			})
 			if len(res.Errors) > 0 {
@@ -102,5 +102,30 @@ func TestLocalSkip(t *testing.T) {
 				t.Errorf("saw %v, want %v", saw, want)
 			}
 		})
+	}
+}
+
+// TestNoRoots checks that a run given no roots analyzes no package of the
+// graph's roots: a wave of the cache computes only dependencies at times,
+// and analyzing every root of the graph then cost seconds.
+func TestNoRoots(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(path, []byte("package p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := &load.Package{ID: "p", PkgPath: "p", Name: "p", ImportMap: map[string]string{}, GoFiles: []string{path}}
+	ran := false
+	a := &analysis.Analyzer{Name: "a", Run: func(*analysis.Pass) (any, error) {
+		ran = true
+		return nil, nil
+	}}
+	g := &load.Graph{ByID: map[string]*load.Package{"p": p}, Roots: []*load.Package{p}}
+	res := Run(g, Options{Fset: token.NewFileSet(), Analyzers: []*analysis.Analyzer{a}})
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	if ran {
+		t.Error("the analyzer ran on a root of the graph, though the run was given none")
 	}
 }

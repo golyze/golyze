@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/gob"
 	"go/types"
 	"os"
@@ -25,12 +26,16 @@ import (
 // have the same API hash and facts. That is the early cutoff: an edit that
 // leaves a package's API and facts alone leaves its importers' entries
 // valid.
+//
+// Refs, when set, holds what the package refers to in its dependencies:
+// with it, a dependency's API may change as long as those objects do not.
 type pkgEntry struct {
 	Deps        []depRef
 	API         cache.Key
 	FactsDigest cache.Key
 	Facts       []byte
 	Issues      []report.Issue
+	Refs        []byte // an encoded refSet
 }
 
 type depRef struct {
@@ -47,6 +52,22 @@ type pkgState struct {
 	miss    bool      // computed in this run
 	api     cache.Key
 	digest  cache.Key
+	// For a package computed in this run: whether it was type-checked, its
+	// types when an importer may compare against them, and what its
+	// checked source refers to in its dependencies.
+	checked bool
+	refs    []byte // the entry's Refs, updated when they validated it
+	bundled bool   // a standard library package decided from the bundle
+	// broken: computed, and failed to parse or check, or imports such a
+	// package. typeErrors: computed, with type errors.
+	broken, typeErrors bool
+	types              *types.Package
+	used               []types.Object
+	dot                []string
+	imports            []*types.Package
+	// rewrite: the entry was found valid through its refSet, so it is
+	// written again with the dependencies' new API hashes.
+	rewrite bool
 	facts   []byte
 	issues  []report.Issue
 	// skipped: no package of the run refers to it in the source it checks,
@@ -95,88 +116,72 @@ func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
 // do not: importers cannot name them, and cgo gives its helpers names
 // derived from a hash of the package's files.
 //
-// Each object is written into one buffer that goes to the hash, since
-// types.ObjectString's string per object was most of the hash's time
-// (4% of prometheus's CPU time).
-func apiHash(pkg *types.Package) cache.Key {
-	h := cache.NewHasher("api").String(pkg.Path()).String(pkg.Name())
-	qual := func(p *types.Package) string { return p.Path() }
-	var buf bytes.Buffer
-	flush := func() {
-		h.Bytes(buf.Bytes())
-		buf.Reset()
-	}
+// Types of other packages are written by name, so the hash leaves out
+// what they are; it also returns those outside the standard library that
+// the API names, whose hashes deepAPI adds. The objects are encoded as
+// objectHasher describes them, in one stream: describing each on its own
+// cost a cold run more than the rest of the cache, and importers ask for
+// few of them.
+func apiHash(pkg *types.Package, oh *objectHasher) (cache.Key, []*types.TypeName) {
+	var foreign []*types.TypeName
+	seen := map[*types.TypeName]bool{}
+	e := encoders.Get().(*typeEncoder)
+	defer encoders.Put(e)
+	e.reset(func(tn *types.TypeName) {
+		p := tn.Pkg()
+		if k, ok := oh.frozen(p.Path()); ok && p != pkg {
+			e.buf = append(e.buf, k[:]...)
+			return
+		}
+		if p != pkg && !seen[tn] && !oh.isStd(p) {
+			seen[tn] = true
+			foreign = append(foreign, tn)
+		}
+	})
+	e.str(pkg.Path())
+	e.str(pkg.Name())
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		obj := scope.Lookup(name)
 		if _, isType := obj.(*types.TypeName); !isType && !obj.Exported() {
 			continue
 		}
-		writeObject(&buf, obj, qual)
-		flush()
-		switch obj := obj.(type) {
-		case *types.Const:
-			h.String(obj.Val().ExactString()).Int(int64(obj.Val().Kind()))
-		case *types.TypeName:
-			types.WriteType(&buf, obj.Type().Underlying(), qual)
-			flush()
-			if named, ok := obj.Type().(*types.Named); ok {
-				for i := range named.NumMethods() {
-					writeObject(&buf, named.Method(i), qual)
-					flush()
-				}
-				if tps := named.TypeParams(); tps != nil {
-					for i := range tps.Len() {
-						types.WriteType(&buf, tps.At(i).Constraint(), qual)
-						flush()
-					}
-				}
-			}
-		}
+		e.object(obj)
+	}
+	return cache.Key(sha256.Sum256(e.buf)), foreign
+}
+
+// deepAPI is the API hash importers compare: the package's own, with the
+// hash of every type of another package that its API names, outside the
+// standard library. An importer can see through such a type without
+// importing its package (d.New().F.Y, where F's type is another package's
+// struct), so a change to it must reach the importer; a change elsewhere
+// in that package need not.
+func deepAPI(own cache.Key, foreign []*types.TypeName, oh *objectHasher) cache.Key {
+	h := cache.NewHasher("deepapi").Key(own)
+	sorted := slices.Clone(foreign)
+	sort.Slice(sorted, func(i, j int) bool { return objectID(sorted[i]) < objectID(sorted[j]) })
+	for _, tn := range sorted {
+		h.String(objectID(tn)).Key(oh.hash(tn))
 	}
 	return h.Sum()
 }
 
-// writeObject writes what types.ObjectString tells of a package-level
-// object or method: its kind, name and type, a method's receiver, and
-// what an alias stands for.
-func writeObject(buf *bytes.Buffer, obj types.Object, qual types.Qualifier) {
-	switch obj := obj.(type) {
-	case *types.Func:
-		buf.WriteString("func ")
-		sig := obj.Signature()
-		if recv := sig.Recv(); recv != nil {
-			types.WriteType(buf, recv.Type(), qual)
-			buf.WriteByte(' ')
-		}
-		buf.WriteString(obj.Name())
-		types.WriteSignature(buf, sig, qual)
-		return
-	case *types.Var:
-		buf.WriteString("var ")
-	case *types.Const:
-		buf.WriteString("const ")
-	case *types.TypeName:
-		buf.WriteString("type ")
-		buf.WriteString(obj.Name())
-		if alias, ok := obj.Type().(*types.Alias); ok {
-			buf.WriteString(" = ")
-			if tps := alias.TypeParams(); tps != nil {
-				for i := range tps.Len() {
-					types.WriteType(buf, tps.At(i).Constraint(), qual)
-					buf.WriteByte(',')
-				}
+// pkgsByPath indexes the packages p depends on, directly or not, by path:
+// the package a type of p's dependencies names is among them.
+func pkgsByPath(p *load.Package) map[string]*load.Package {
+	out := map[string]*load.Package{}
+	var walk func(q *load.Package)
+	walk = func(q *load.Package) {
+		for _, d := range deps(q) {
+			if _, ok := out[d.PkgPath]; !ok {
+				out[d.PkgPath] = d
+				walk(d)
 			}
-			types.WriteType(buf, alias.Rhs(), qual)
 		}
-		return
-	default:
-		buf.WriteString(obj.String())
-		return
 	}
-	buf.WriteString(obj.Name())
-	buf.WriteByte(' ')
-	types.WriteType(buf, obj.Type(), qual)
+	walk(p)
+	return out
 }
 
 // fileStamp records a file as last seen, so an unchanged file is not read
@@ -320,6 +325,109 @@ func immutable(p *load.Package, modcache string) bool {
 		return true
 	}
 	return p.Module != nil && modcache != "" && strings.HasPrefix(p.Dir, modcache+string(filepath.Separator))
+}
+
+// frozenAPIs gives the API hash of each package no edit can change: an
+// immutable one whose dependencies are all frozen too. The hash is its
+// key's with its dependencies' frozen hashes: its types change only with
+// one of those, so they need not be described, and what refers to them
+// needs no record either. Hashes are computed when asked for: an edit run
+// asks for few, and hashing every package's took tailscale's 2ms.
+type frozenAPIs struct {
+	state    map[*load.Package]*pkgState
+	modcache string
+	// modules finds a module cache package by path; only those, of the
+	// packages outside the standard library, can be frozen.
+	modules func() map[string]*load.Package
+	mu      sync.Mutex
+	keys    sync.Map // *load.Package → frozenKey
+}
+
+type frozenKey struct {
+	key cache.Key
+	ok  bool
+}
+
+func newFrozenAPIs(order []*load.Package, state map[*load.Package]*pkgState, modcache string) *frozenAPIs {
+	f := &frozenAPIs{state: state, modcache: modcache}
+	f.modules = sync.OnceValue(func() map[string]*load.Package {
+		// Hashes look a package up by path: a path with two variants (a
+		// module cache package rebuilt for a test of the main module that
+		// it imports) could take the frozen one's hash for the other's.
+		m := map[string]*load.Package{}
+		twice := map[string]bool{}
+		for _, p := range order {
+			if p.Standard {
+				continue
+			}
+			if _, ok := m[p.PkgPath]; ok || twice[p.PkgPath] {
+				delete(m, p.PkgPath)
+				twice[p.PkgPath] = true
+				continue
+			}
+			if immutable(p, modcache) {
+				m[p.PkgPath] = p
+			}
+		}
+		return m
+	})
+	return f
+}
+
+// key returns p's frozen API hash, or false when p is not frozen.
+func (f *frozenAPIs) key(p *load.Package) (cache.Key, bool) {
+	if v, ok := f.keys.Load(p); ok {
+		k := v.(frozenKey)
+		return k.key, k.ok
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := f.visit(p)
+	return k.key, k.ok
+}
+
+// module returns the frozen API hash of the module cache package at path.
+func (f *frozenAPIs) module(path string) (cache.Key, bool) {
+	if p := f.modules()[path]; p != nil {
+		return f.key(p)
+	}
+	return cache.Key{}, false
+}
+
+// visit computes p's hash with f.mu held.
+func (f *frozenAPIs) visit(p *load.Package) frozenKey {
+	if v, ok := f.keys.Load(p); ok {
+		return v.(frozenKey)
+	}
+	k := f.compute(p)
+	f.keys.Store(p, k)
+	return k
+}
+
+func (f *frozenAPIs) compute(p *load.Package) frozenKey {
+	st := f.state[p]
+	var base cache.Key
+	switch {
+	case st == nil:
+		return frozenKey{}
+	case st.bundled: // keyed by toolchain
+		base = st.api
+	case st.key != cache.Key{} && immutable(p, f.modcache):
+		base = st.key
+	default:
+		return frozenKey{}
+	}
+	ds := deps(p)
+	slices.SortFunc(ds, func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) })
+	h := cache.NewHasher("frozen").Key(base)
+	for _, d := range ds {
+		k := f.visit(d)
+		if !k.ok {
+			return frozenKey{}
+		}
+		h.String(d.ID).Key(k.key)
+	}
+	return frozenKey{h.Sum(), true}
 }
 
 // sourceHash identifies a package's own inputs.

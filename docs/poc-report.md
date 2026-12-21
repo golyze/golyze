@@ -264,6 +264,113 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-22: importers stay cached when the part of an API they use is unchanged
+
+An edit that changed a package's exported API recomputed every importer:
+edit-api took 0.19s on cobra and 5.0s on tailscale on the Linux runners.
+Replaying 234 recent single-file commits of the 19 repositories (`bench
+replay`) found such edits to be 8% of the edits (19), with a p95 of 1.8s.
+
+What changed:
+
+- **Deep API hash.** A package's API hash now covers the types of other
+  non-standard packages its API names, transitively. The shallow hash
+  missed a field renamed in `e.X` for an importer writing
+  `d.New().F.Y`: a stale cache result, now a test case.
+- **References.** A computed package records, per dependency, the
+  package-level objects its source refers to (`types.Info.Uses`, or the
+  selectors of the import names when only the API was checked) and one
+  hash over them. An object's hash covers its declaration and every
+  defined type it reaches, by strongly connected component. When a
+  dependency's API changes, the importer's entry holds if its facts
+  digest is the same, it is not dot-imported, and the objects hash the
+  same. Their hash is computed from the dependency's types when this run
+  checked it, or else taken from the hash the entry recorded under that
+  API. Each entry keeps hashes under up to three earlier APIs, which
+  covers an edit undone.
+- **Frozen packages.** Standard library and module cache packages whose
+  dependencies are all frozen get their API hash from their keys, without
+  describing their types (1,570 of prometheus's 1,786 packages), and
+  record no references.
+- **Driver roots.** A wave whose computed packages were all non-roots
+  passed no roots to the driver, which then analyzed every root of the
+  graph. The replay found it: a forced recompute of
+  `tailscale.com/tstest/natlab/vnet` (a non-root; its test variant is the
+  root) made an edit take 11.1s instead of 1.3s. `driver.Options.Roots` no
+  longer falls back to the graph's roots.
+
+A review found five ways an importer's issues depend on a dependency
+outside its references; each is now a test case that failed before its
+fix, and keeps the full API comparison: a name the importer failed to
+resolve, a dependency that stops parsing (the driver then skips the
+importer's analyzers), a blank import of one, a package name changed,
+and a check that finds types by name (Go rules, pattern rules naming
+another package's type in `implements` or `assignable-to`).
+
+Measured on the Linux runners against main (6da09ce), 4 CPUs, 10 samples,
+each repository on one runner ([run
+50866700436](https://github.com/wadackel/golyze/actions/runs/50866700436)):
+
+| Scenario | geomean | Notable |
+|---|---|---|
+| edit-api | 0.162 | tailscale 6,416 → 267ms, text 2,460 → 126ms, prometheus 2,360 → 135ms, cobra 187 → 136ms, go-sqlite3 308 → 279ms |
+| dev-cold | 1.007 | golangci-lint 1.029, containerd 1.027; an earlier run had containerd at 1.032 (p=0.004) |
+| warm | 1.001 | |
+| edit-append | 1.005 | |
+
+The replay of the same 234 edits on one runner per repository ([run
+50866716689](https://github.com/wadackel/golyze/actions/runs/50866716689)),
+golyze and main alternating:
+
+| Kind | Share | golyze p50 / p95 | main p50 / p95 | geomean |
+|---|---|---|---|---|
+| API | 8% | 125 / 679ms | 277 / 2,259ms | 0.51 |
+| unexported declaration | 15% | 114 / 542ms | 140 / 659ms | 0.93 |
+| body | 29% | 71 / 312ms | 68 / 316ms | 1.02 |
+| comment | 16% | 60 / 139ms | 62 / 142ms | 1.00 |
+| test file | 32% | 87 / 1,136ms | 87 / 1,135ms | 0.99 |
+
+The body and comment ratios moved by a few percent between runs, each
+time driven by one repository. Every cached run gave the issues of an uncached
+one (234 of 234). One API edit is slower: tailscale's
+`util/backoff/backoff.go` (commit 019ab096f5, 1.4 → 3.2s) adds an
+unexported field to `Backoff`. The deep hash of `ipnlocal.LocalBackend`
+reaches it, so 82 packages are checked again in 7 waves, where main
+checked 11. An unexported field of another package's type can change an
+importer's issues (copylocks), so the hash keeps it.
+
+Other checks at the same head: `bench diff` gives the 16,840 issues of
+golangci-lint on the 19 repositories, position for position; `bench
+typediff` finds no difference in 568,602 exported objects; dev-cold
+against guff on 4 CPUs ([run
+50857902631](https://github.com/wadackel/golyze/actions/runs/50857902631))
+is 0.810 in geometric mean, worst tools at 1.017.
+
+Tried and dropped:
+
+- Checking a cached dependency again for its types when an importer's
+  references were recorded under another API. It saved fyne's undone
+  edits (12 waves to 1), but cost a wave whenever the importer had
+  changed anyway, and with the roots bug above, 11s on tailscale. The
+  hashes kept under earlier APIs answer the same question without a
+  check.
+- Formatting types with `types.WriteType` for the hashes, and gob for the
+  references: dev-cold was 11.4% slower on prometheus, 9.9% on tailscale
+  and 6.4% on golangci-lint. A structural encoder and a binary encoding
+  of the references brought that to 4.9 to 6.0%, and frozen packages to
+  within noise but containerd.
+- Building the frozen hashes and the cutoff's indexes up front: 2.8ms of
+  every tailscale run, 4% of an edit. They are now built when first
+  asked for.
+
+Granularity: the candidates were a per-object API hash in the
+dependency, the set of objects an importer uses, and typerefs-like
+reachability. The change combines the first two: per-object hashes,
+compared only for the objects the importer uses. Main's pruned
+dependency lists were the third. On the replay it was up to 19 times
+slower on API edits (fyne), as slow where the importers changed anyway,
+and it missed the deep field rename.
+
 ### 2026-12-22: an edit in a package that embeds files keeps the package listing
 
 Replaying tailscale's recent single-file commits showed edits to test files
