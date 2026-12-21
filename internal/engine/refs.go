@@ -164,12 +164,18 @@ func decodeRefs(b []byte) *refSet {
 	return &rs
 }
 
-// hashObjects hashes the objects of names in scope, or reports that one
-// is missing.
-func (oh *objectHasher) hashObjects(scope *types.Scope, names []string) (cache.Key, bool) {
-	h := cache.NewHasher("objects")
+// objectsHasher starts the hash of some objects of pkg. The package's name
+// is in it: an importer names the objects through it.
+func objectsHasher(pkg *types.Package) *cache.Hasher {
+	return cache.NewHasher("objects").String(pkg.Name())
+}
+
+// hashObjects hashes the objects of names in pkg, or reports that one is
+// missing.
+func (oh *objectHasher) hashObjects(pkg *types.Package, names []string) (cache.Key, bool) {
+	h := objectsHasher(pkg)
 	for _, n := range names {
-		obj := scope.Lookup(n)
+		obj := pkg.Scope().Lookup(n)
 		if obj == nil {
 			return cache.Key{}, false
 		}
@@ -492,8 +498,10 @@ func (e *typeEncoder) typeArgs(args *types.TypeList) {
 }
 
 func (e *typeEncoder) ref(tn *types.TypeName) {
+	// Messages print a type with its package's name.
 	if p := tn.Pkg(); p != nil {
 		e.str(p.Path())
+		e.str(p.Name())
 	} else {
 		e.str("")
 	}

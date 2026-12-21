@@ -163,3 +163,52 @@ func F() A { return A{} }
 		}
 	}
 }
+
+// TestAPIEditSequences runs edits one after another through one cache and
+// compares each run with one without a cache. Each sequence starts from
+// the base.
+func TestAPIEditSequences(t *testing.T) {
+	d := apiEditBase["d/d.go"]
+	for _, tc := range []struct {
+		name  string
+		steps []map[string]string
+	}{
+		// The importer's entry records what it resolved; the name it
+		// failed to resolve is nowhere in it.
+		{"a name used before the dependency declares it", []map[string]string{
+			{"later/later.go": "package later\n\nimport \"example.com/m/d\"\n\nfunc F() { d.Later() }\n"},
+			{"d/d.go": d + "\nfunc Later() {}\n"},
+		}},
+		{"the dependency's package name changed", []map[string]string{
+			{"d/d.go": strings.Replace(d, "package d", "package dd", 1)},
+		}},
+		// The rule looks d.I up by name: the importer refers to d.S only.
+		{"a rule finds the dependency's interface by name", []map[string]string{
+			{
+				"golyze.yaml":             "extends: [golyze:recommended]\nrules:\n  local/impl:\n    level: error\n",
+				".golyze/rules/impl.yaml": "message: \"{x} implements I.\"\nhint: Pass something else.\npattern: use($x)\nwhere:\n  x: { implements: example.com/m/d.I }\n",
+				"rule/rule.go":            "package rule\n\nimport \"example.com/m/d\"\n\nfunc use(any) {}\n\nfunc F() { use(d.S{}) }\n",
+			},
+			{"d/d.go": strings.Replace(d, "type I interface{ M() }", "type I interface {\n\tM()\n\tQ()\n}", 1)},
+		}},
+		// An importer of a package that does not parse runs no analyzer
+		// that needs its dependencies sound.
+		{"the dependency stops parsing", []map[string]string{
+			{"d/d.go": d + "\nfunc Broken(\n"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, cache := t.TempDir(), t.TempDir()
+			writeTree(t, dir, apiEditBase)
+			lintTree(t, dir, cache)
+			for i, step := range tc.steps {
+				writeTree(t, dir, step)
+				got, log := lintTree(t, dir, cache)
+				want, _ := lintTree(t, dir, "")
+				if !slices.Equal(got, want) {
+					t.Errorf("step %d, through the cache:\n%s\nwithout:\n%s\nlog:\n%s", i, strings.Join(got, "\n"), strings.Join(want, "\n"), log)
+				}
+			}
+		})
+	}
+}

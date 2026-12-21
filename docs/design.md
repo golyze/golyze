@@ -287,6 +287,13 @@ The module version is used only as a shortcut to avoid computing source hashes. 
   - the objects hash as recorded. The run computes the hash from the dependency's types when it checked the dependency, or takes the one the entry recorded under the dependency's current API. The entry keeps them under up to three earlier APIs of each dependency, so an edit and its undoing need no check.
 
   The entry is then written again with the dependency's current API. Edits that add a declaration, or change one the importer does not reach, check only the edited package and its dot importers.
+
+  Records leave out what an importer finds without naming it, so in these cases the importer keeps its entry only while every API it sees is the same:
+  - The importer has type or parse errors: a name it failed to resolve is in no record, and declaring that name later must clear the error.
+  - The importer, or a dependency, failed to parse or check, or imports such a package: the driver then skips the analyzers that need sound dependencies, so that state is part of the package's API.
+  - An enabled check finds objects of imported packages by name (`linters.Check.FindsByName`): a Go rule, or a pattern rule whose `implements` or `assignable-to` names another package's type. No importer records references.
+
+  A hash over objects includes their package's name, and a type of another package is described with its package's name, since messages print types with it.
 - Facts are stored per package with the entry, and their digest takes part in the validity check, so a change that keeps the API but changes facts still recomputes importers.
 - Entries are written while the rest of the graph is analyzed: a package's entry goes out once its analyzers and those of the computed packages it imports are done. Linted packages are filtered (`//nolint`, generated files) in a fixed order first, since a directive in a file two variants share is judged unused by the first. A run that records an error writes no entry for packages that finish after it. The manifest's directory stamps are taken right after the listing, before the analysis.
 - The facts of the standard library ship inside the binary for known builds (toolchain, GOOS, GOARCH, `CGO_ENABLED`, no build tags or experiments), so a cold run computes facts only for non-standard dependencies.

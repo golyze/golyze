@@ -58,9 +58,12 @@ type pkgState struct {
 	checked bool
 	refs    []byte // the entry's Refs, updated when they validated it
 	bundled bool   // a standard library package decided from the bundle
-	types   *types.Package
-	used    []types.Object
-	dot     []string
+	// broken: computed, and failed to parse or check, or imports such a
+	// package. typeErrors: computed, with type errors.
+	broken, typeErrors bool
+	types              *types.Package
+	used               []types.Object
+	dot                []string
 	// rewrite: the entry was found valid through its refSet, so it is
 	// written again with the dependencies' new API hashes.
 	rewrite bool
@@ -350,9 +353,21 @@ type frozenKey struct {
 func newFrozenAPIs(order []*load.Package, state map[*load.Package]*pkgState, modcache string) *frozenAPIs {
 	f := &frozenAPIs{state: state, modcache: modcache}
 	f.modules = sync.OnceValue(func() map[string]*load.Package {
+		// Hashes look a package up by path: a path with two variants (a
+		// module cache package rebuilt for a test of the main module that
+		// it imports) could take the frozen one's hash for the other's.
 		m := map[string]*load.Package{}
+		twice := map[string]bool{}
 		for _, p := range order {
-			if !p.Standard && immutable(p, modcache) {
+			if p.Standard {
+				continue
+			}
+			if _, ok := m[p.PkgPath]; ok || twice[p.PkgPath] {
+				delete(m, p.PkgPath)
+				twice[p.PkgPath] = true
+				continue
+			}
+			if immutable(p, modcache) {
 				m[p.PkgPath] = p
 			}
 		}

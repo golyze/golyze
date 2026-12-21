@@ -30,10 +30,14 @@ type refCutoff struct {
 	hasCachedImporter func() map[*load.Package]bool
 	byPath            map[*load.Package]map[string]*load.Package
 	logf              func(string, ...any)
+	// off: an enabled check finds objects by name; no references are
+	// recorded.
+	off bool
 }
 
-func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, logf func(string, ...any)) *refCutoff {
+func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, off bool, logf func(string, ...any)) *refCutoff {
 	c := &refCutoff{
+		off:    off,
 		state:  state,
 		frozen: newFrozenAPIs(order, state, modcache),
 		byPath: map[*load.Package]map[string]*load.Package{},
@@ -78,12 +82,20 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 		st.api = k
 		return
 	}
+	// An importer of a package that failed to parse or check, or that
+	// imports one that did, skips the analyzers that need sound
+	// dependencies: that counts as API.
+	st.broken = u.Types == nil || len(u.ParseErrors) > 0 || u.DepErrors
 	if u.Types == nil {
 		return
 	}
 	st.checked = true
+	st.typeErrors = len(u.TypeErrors) > 0
 	own, foreign := apiHash(u.Types, c.objects)
 	st.api = deepAPI(own, foreign, c.objects)
+	if st.broken {
+		st.api = cache.NewHasher("broken").Key(st.api).Sum()
+	}
 	// An importer with an entry asks for the types of a dependency whose
 	// API changed.
 	if (st.entry == nil || st.entry.API != st.api) && c.hasCachedImporter()[p] {
@@ -97,13 +109,16 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 type pendingRefs struct {
 	rs   *refSet
 	objs [][]types.Object
+	pkgs []*types.Package
 }
 
 // refsOf groups what a package computed in this run refers to by
 // dependency, or returns nil when it refers to a package it cannot place.
 func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 	st := c.state[p]
-	if !st.checked {
+	// A name the source fails to resolve is in no record, so a package
+	// with errors keeps its entry only while every API it sees holds.
+	if c.off || !st.checked || st.broken || st.typeErrors {
 		return nil
 	}
 	idx := c.byPath[p]
@@ -143,6 +158,7 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 			names[i] = o.Name()
 		}
 		pr.rs.Deps = append(pr.rs.Deps, depObjects{Pkg: id, API: depAPI[id], Names: names})
+		pr.pkgs = append(pr.pkgs, objs[0].Pkg())
 		pr.objs = append(pr.objs, objs)
 	}
 	return pr
@@ -151,7 +167,7 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 // fillRefs hashes the objects of pr and encodes it for pkgEntry.Refs.
 func (c *refCutoff) fillRefs(pr *pendingRefs) []byte {
 	for i, objs := range pr.objs {
-		h := cache.NewHasher("objects")
+		h := objectsHasher(pr.pkgs[i])
 		for _, o := range objs {
 			h.String(o.Name()).Key(c.objects.hash(o))
 		}
@@ -206,9 +222,12 @@ func (c *refCutoff) validThroughRefs(p *load.Package) bool {
 			return false
 		}
 		ds := c.state[d]
+		if ds.broken {
+			return false
+		}
 		k, ok := r.hashUnder(ds.api)
 		if !ok && ds.types != nil {
-			k, ok = c.objects.hashObjects(ds.types.Scope(), r.Names)
+			k, ok = c.objects.hashObjects(ds.types, r.Names)
 		}
 		if !ok || k != r.Hash {
 			if os.Getenv("GOLYZE_DEBUG_CACHE") != "" {

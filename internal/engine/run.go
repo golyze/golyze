@@ -255,7 +255,7 @@ func Run(o Options) (*Result, error) {
 	}
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
-	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], logf)
+	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), logf)
 	waves := 0
 	for {
 		var misses []*load.Package

@@ -215,10 +215,11 @@ func registerLocal(c *config.Config) error {
 		resolved[r.Name] = def
 		name := r.Name
 		l.Checks = append(l.Checks, &linters.Check{
-			Name:     r.Name,
-			Analyzer: r.Analyzer(func() map[string]any { return resolved[name] }),
-			Doc:      r.Message,
-			Hint:     r.Hint,
+			Name:        r.Name,
+			Analyzer:    r.Analyzer(func() map[string]any { return resolved[name] }),
+			FindsByName: r.FindsByName(),
+			Doc:         r.Message,
+			Hint:        r.Hint,
 		})
 	}
 	byName := map[string]*pattern.Rule{}
@@ -231,7 +232,7 @@ func registerLocal(c *config.Config) error {
 			return fmt.Errorf("rule local/%s is defined twice (a pattern rule or another Go rule has the name)", a.Name)
 		}
 		goRules[a.Name] = a
-		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a})
+		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: true})
 	}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {
