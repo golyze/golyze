@@ -270,12 +270,8 @@ func Run(o Options) (*Result, error) {
 					ready = false
 				}
 			}
-			cached := ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p))
-			if cached && cut.needsTypes(p) {
-				cached, st.forced = false, true
-			}
 			switch {
-			case cached:
+			case ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p)):
 				st.decided = true
 				st.api, st.digest, st.facts, st.issues = st.entry.API, st.entry.FactsDigest, st.entry.Facts, st.entry.Issues
 				if st.rewrite && store != nil {

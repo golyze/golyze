@@ -25,6 +25,45 @@ type depObjects struct {
 	API   cache.Key
 	Names []string
 	Hash  cache.Key
+	// Seen holds the hash of the same objects under other APIs the
+	// dependency had, newest first: an edit undone brings one back, and
+	// the package's entry then holds or not without the types.
+	Seen []apiObjects
+}
+
+// apiObjects is the hash of some objects of a dependency under one API.
+type apiObjects struct{ API, Hash cache.Key }
+
+// maxSeen bounds depObjects.Seen: an edit and its undoing need one.
+const maxSeen = 3
+
+// hashUnder returns the hash of the objects under the dependency's API
+// api, if it was recorded.
+func (d *depObjects) hashUnder(api cache.Key) (cache.Key, bool) {
+	if d.API == api {
+		return d.Hash, true
+	}
+	for _, s := range d.Seen {
+		if s.API == api {
+			return s.Hash, true
+		}
+	}
+	return cache.Key{}, false
+}
+
+// moveTo records hash as the objects' hash under api, keeping the one it
+// replaces in Seen.
+func (d *depObjects) moveTo(api, hash cache.Key) {
+	if d.API != api {
+		seen := []apiObjects{{d.API, d.Hash}}
+		for _, s := range d.Seen {
+			if s.API != api && len(seen) < maxSeen {
+				seen = append(seen, s)
+			}
+		}
+		d.Seen = seen
+	}
+	d.API, d.Hash = api, hash
 }
 
 // refSet is what a package refers to. Dot lists dependencies imported
@@ -50,6 +89,11 @@ func encodeRefs(rs *refSet) []byte {
 		str(d.Pkg)
 		b = append(b, d.API[:]...)
 		b = append(b, d.Hash[:]...)
+		b = binary.AppendUvarint(b, uint64(len(d.Seen)))
+		for _, s := range d.Seen {
+			b = append(b, s.API[:]...)
+			b = append(b, s.Hash[:]...)
+		}
 		b = binary.AppendUvarint(b, uint64(len(d.Names)))
 		for _, n := range d.Names {
 			str(n)
@@ -96,6 +140,16 @@ func decodeRefs(b []byte) *refSet {
 		b = b[len(d.API):]
 		copy(d.Hash[:], b)
 		b = b[len(d.Hash):]
+		for range num() {
+			var s apiObjects
+			if bad || len(b) < len(s.API)+len(s.Hash) {
+				return nil
+			}
+			copy(s.API[:], b)
+			copy(s.Hash[:], b[len(s.API):])
+			b = b[len(s.API)+len(s.Hash):]
+			d.Seen = append(d.Seen, s)
+		}
 		for range num() {
 			d.Names = append(d.Names, str())
 		}

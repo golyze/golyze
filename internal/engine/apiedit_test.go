@@ -54,29 +54,32 @@ func New() T { return T{} }
 
 // TestAPIEditsMatchUncached edits the dependency's API in each way an
 // importer's type check can see and checks that a run through the cache
-// gives the issues of a run without one. Each edit starts from the base.
+// gives the issues of a run without one, after the edit and after it is
+// undone. Each edit starts from the base.
 func TestAPIEditsMatchUncached(t *testing.T) {
 	d := apiEditBase["d/d.go"]
 	// computed, when set, is how many packages the run through the cache
 	// computes: an exported name added computes the edited package and its
 	// dot importer, whose names it can collide with, but no other importer.
+	// Undone, the edited package's entry from the base holds without its
+	// types, and its importers hold by the hashes they kept from the base.
 	for _, tc := range []struct {
-		name     string
-		files    map[string]string
-		computed int
+		name             string
+		files            map[string]string
+		computed, undone int
 	}{
-		{"exported function added", map[string]string{"d/d.go": d + "\nfunc Added() {}\n"}, 2},
-		{"exported type added", map[string]string{"d/d.go": d + "\ntype Added struct{ A int }\n"}, 2},
-		{"unrelated method added", map[string]string{"d/d.go": d + "\ntype U struct{}\n\nfunc (U) M() {}\n"}, 2},
-		{"name a dot importer declares", map[string]string{"d/d.go": d + "\nfunc Extra() int { return 2 }\n"}, 0},
-		{"field of another package's type renamed", map[string]string{"e/e.go": "package e\n\ntype X struct{ Z int }\n"}, 0},
-		{"method that makes a promoted one ambiguous", map[string]string{"d/d.go": d + "\nfunc (S) Z() int { return 2 }\n"}, 0},
-		{"method an interface needs removed", map[string]string{"d/d.go": strings.Replace(d, "func (S) M() {}\n", "", 1)}, 0},
-		{"type a function returns made incomparable", map[string]string{"d/d.go": strings.Replace(d, "type T struct{ F e.X }", "type T struct {\n\tF e.X\n\tS []int\n}", 1)}, 0},
-		{"constant changed", map[string]string{"d/d.go": strings.Replace(d, "const N = 3", "const N = 4", 1)}, 0},
-		{"type parameter constrained", map[string]string{"d/d.go": strings.Replace(d, "Map[V any]", "Map[V ~string]", 1)}, 0},
-		{"function's result changed", map[string]string{"d/d.go": strings.Replace(d, "func New() T { return T{} }", "func New() *T { return &T{} }", 1)}, 0},
-		{"unexported function added", map[string]string{"d/d.go": d + "\nfunc added() {}\n"}, 1},
+		{"exported function added", map[string]string{"d/d.go": d + "\nfunc Added() {}\n"}, 2, 1},
+		{"exported type added", map[string]string{"d/d.go": d + "\ntype Added struct{ A int }\n"}, 2, 1},
+		{"unrelated method added", map[string]string{"d/d.go": d + "\ntype U struct{}\n\nfunc (U) M() {}\n"}, 2, 1},
+		{"name a dot importer declares", map[string]string{"d/d.go": d + "\nfunc Extra() int { return 2 }\n"}, 0, 0},
+		{"field of another package's type renamed", map[string]string{"e/e.go": "package e\n\ntype X struct{ Z int }\n"}, 0, 0},
+		{"method that makes a promoted one ambiguous", map[string]string{"d/d.go": d + "\nfunc (S) Z() int { return 2 }\n"}, 0, 0},
+		{"method an interface needs removed", map[string]string{"d/d.go": strings.Replace(d, "func (S) M() {}\n", "", 1)}, 0, 0},
+		{"type a function returns made incomparable", map[string]string{"d/d.go": strings.Replace(d, "type T struct{ F e.X }", "type T struct {\n\tF e.X\n\tS []int\n}", 1)}, 0, 0},
+		{"constant changed", map[string]string{"d/d.go": strings.Replace(d, "const N = 3", "const N = 4", 1)}, 0, 0},
+		{"type parameter constrained", map[string]string{"d/d.go": strings.Replace(d, "Map[V any]", "Map[V ~string]", 1)}, 0, 0},
+		{"function's result changed", map[string]string{"d/d.go": strings.Replace(d, "func New() T { return T{} }", "func New() *T { return &T{} }", 1)}, 0, 0},
+		{"unexported function added", map[string]string{"d/d.go": d + "\nfunc added() {}\n"}, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, cache := t.TempDir(), t.TempDir()
@@ -85,38 +88,26 @@ func TestAPIEditsMatchUncached(t *testing.T) {
 				t.Fatalf("the base does not type-check: %q", base)
 			}
 			lintTree(t, dir, cache)
-			writeTree(t, dir, tc.files)
-			got, log := lintTree(t, dir, cache)
-			want, _ := lintTree(t, dir, "")
-			if !slices.Equal(got, want) {
-				t.Errorf("through the cache:\n%s\nwithout:\n%s\nlog:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), log)
+			base := map[string]string{}
+			for name := range tc.files {
+				base[name] = apiEditBase[name]
 			}
-			if n := computed(log); tc.computed != 0 && n != tc.computed {
-				t.Errorf("computed %d packages, want %d\n%s", n, tc.computed, log)
+			for _, step := range []struct {
+				name     string
+				files    map[string]string
+				computed int
+			}{{"edited", tc.files, tc.computed}, {"undone", base, tc.undone}} {
+				writeTree(t, dir, step.files)
+				got, log := lintTree(t, dir, cache)
+				want, _ := lintTree(t, dir, "")
+				if !slices.Equal(got, want) {
+					t.Errorf("%s, through the cache:\n%s\nwithout:\n%s\nlog:\n%s", step.name, strings.Join(got, "\n"), strings.Join(want, "\n"), log)
+				}
+				if n := computed(log); step.computed != 0 && n != step.computed {
+					t.Errorf("%s: computed %d packages, want %d\n%s", step.name, n, step.computed, log)
+				}
 			}
 		})
-	}
-}
-
-// TestAPIEditUndone adds an exported function and takes it out again: the
-// dependency's entry from before the edit then holds, but its importers'
-// entries recorded what they refer to under the edited API, so the run
-// checks the dependency again for its types rather than its importers.
-func TestAPIEditUndone(t *testing.T) {
-	dir, cache := t.TempDir(), t.TempDir()
-	writeTree(t, dir, apiEditBase)
-	lintTree(t, dir, cache)
-	writeTree(t, dir, map[string]string{"d/d.go": apiEditBase["d/d.go"] + "\nfunc Added() {}\n"})
-	lintTree(t, dir, cache)
-	writeTree(t, dir, map[string]string{"d/d.go": apiEditBase["d/d.go"]})
-	got, log := lintTree(t, dir, cache)
-	want, _ := lintTree(t, dir, "")
-	if !slices.Equal(got, want) {
-		t.Errorf("through the cache:\n%s\nwithout:\n%s\nlog:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), log)
-	}
-	// The dependency and its dot importer.
-	if n := computed(log); n != 2 {
-		t.Errorf("computed %d packages, want 2\n%s", n, log)
 	}
 }
 

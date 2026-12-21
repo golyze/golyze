@@ -26,7 +26,6 @@ type refCutoff struct {
 	// hasCachedImporter marks the packages some importer has an entry for:
 	// only their types can be asked for.
 	hasCachedImporter map[*load.Package]bool
-	importers         map[*load.Package][]*load.Package
 	byPath            map[*load.Package]map[string]*load.Package
 	logf              func(string, ...any)
 }
@@ -36,7 +35,6 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 		state:             state,
 		frozen:            frozenAPIs(order, state, modcache),
 		hasCachedImporter: map[*load.Package]bool{},
-		importers:         map[*load.Package][]*load.Package{},
 		byPath:            map[*load.Package]map[string]*load.Package{},
 		logf:              logf,
 	}
@@ -46,7 +44,6 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 			std[p.PkgPath] = true
 		}
 		for _, d := range deps(p) {
-			c.importers[d] = append(c.importers[d], p)
 			if state[p].entry != nil {
 				c.hasCachedImporter[d] = true
 			}
@@ -83,8 +80,8 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	own, foreign := apiHash(u.Types, c.objects)
 	st.api = deepAPI(own, foreign, c.objects)
 	// An importer with an entry asks for the types of a dependency whose
-	// API changed, or of one computed for them (needsTypes).
-	if c.hasCachedImporter[p] && (st.entry == nil || st.entry.API != st.api || st.forced) {
+	// API changed.
+	if c.hasCachedImporter[p] && (st.entry == nil || st.entry.API != st.api) {
 		st.types = u.Types
 	}
 	st.used, st.dot = u.Refers, u.DotImports
@@ -160,9 +157,9 @@ func (c *refCutoff) fillRefs(pr *pendingRefs) []byte {
 
 // validThroughRefs reports whether p's entry still holds although the API
 // of some dependencies changed: their facts are the same, none is imported
-// with a dot, and the objects p refers to in each are as recorded: its API
-// is the one they were recorded under, or its types hash them the same.
-// On success p's entry is to be written again with what holds now.
+// with a dot, and the objects p refers to in each hash as recorded, by the
+// hash recorded under the dependency's API now, or else by its types. On
+// success p's entry is to be written again with what holds now.
 func (c *refCutoff) validThroughRefs(p *load.Package) bool {
 	st := c.state[p]
 	e := st.entry
@@ -204,13 +201,11 @@ func (c *refCutoff) validThroughRefs(p *load.Package) bool {
 			return false
 		}
 		ds := c.state[d]
-		if ds.api == r.API {
-			continue
+		k, ok := r.hashUnder(ds.api)
+		if !ok && ds.types != nil {
+			k, ok = c.objects.hashObjects(ds.types.Scope(), r.Names)
 		}
-		if ds.types == nil {
-			return false
-		}
-		if k, ok := c.objects.hashObjects(ds.types.Scope(), r.Names); !ok || k != r.Hash {
+		if !ok || k != r.Hash {
 			if os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
 				c.logf("refs %s: objects of %s changed", p.ID, r.Pkg)
 			}
@@ -219,38 +214,10 @@ func (c *refCutoff) validThroughRefs(p *load.Package) bool {
 	}
 	for i := range rs.Deps {
 		if d := byID[rs.Deps[i].Pkg]; d != nil {
-			rs.Deps[i].API = c.state[d].api
+			rs.Deps[i].moveTo(c.state[d].api, rs.Deps[i].Hash)
 		}
 	}
 	st.refs = encodeRefs(rs)
 	st.rewrite = true
 	return true
-}
-
-// needsTypes reports a package to compute although its entry holds: an
-// importer's entry recorded what it refers to in the package under another
-// API than the entry's, so only the package's types can tell whether the
-// importer's entry holds. One package checked again costs less than its
-// importers.
-func (c *refCutoff) needsTypes(p *load.Package) bool {
-	api := c.state[p].entry.API
-	for _, i := range c.importers[p] {
-		is := c.state[i]
-		if is.entry == nil || is.decided || len(is.entry.Refs) == 0 {
-			continue
-		}
-		for _, d := range is.entry.Deps {
-			if d.ID != p.ID || d.API == api {
-				continue
-			}
-			if rs := decodeRefs(is.entry.Refs); rs != nil {
-				for _, r := range rs.Deps {
-					if r.Pkg == p.ID && r.API != api {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
 }
