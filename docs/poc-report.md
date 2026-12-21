@@ -154,6 +154,26 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-21: printf looks for interface implementations only when it needs them
+
+printf finds the implementations of the package's interface methods with
+a `satisfy.Finder` walk over every expression, and reads them only for an
+interface method whose signature makes it a printf wrapper candidate, which
+it considers in files at go1.26 or later. In the Linux runners' profile
+the walk was 2.3% of CPU time. A copy of the analyzer
+(`internal/third_party/xtools/printf`) walks only when such a method
+exists. Upstream's test data passes, and fails when the walk never runs.
+Its fact type keeps gob's name `*printf.isWrapper`, so the embedded
+standard library facts still decode.
+
+Local profiles (dev-cold, 4 cores): printf went from 6.0% of CPU time to
+nothing measurable on golang.org/x/tools, 1.9% to 0.3% on tailscale and
+1.6% to 0.2% on prometheus. Local A/B against the stdversion change
+(dev-cold, 4 cores, 5 samples, 19 repositories): geomean CPU 0.995, wall
+0.998; the same issues. The hold-out (69 repositories) is unchanged but
+for one revive diagnostic on coredns that came from a race in golyze's
+revive configuration, fixed apart.
+
 ### 2026-12-21: stdversion computes the standard library's new symbols once
 
 govet's stdversion asks, in every package's pass, which symbols of each

@@ -1,8 +1,8 @@
 # xtools
 
-Copies of three `golang.org/x/tools` v0.54.0 analyzers (BSD-3-Clause, see
-LICENSE): `go/analysis/passes/directive`, `go/analysis/passes/buildtag` and
-`go/analysis/passes/stdversion`. directive and buildtag have two changes
+Copies of four `golang.org/x/tools` v0.54.0 analyzers (BSD-3-Clause, see
+LICENSE): `go/analysis/passes/directive`, `go/analysis/passes/buildtag`,
+`go/analysis/passes/stdversion` and `go/analysis/passes/printf`. directive and buildtag have two changes
 each. The Go files the build ignores come from the `ignoredfiles` analyzer,
 which parses them once and in parallel, instead of each analyzer parsing
 every one of them again in turn. On `golang.org/x/sys/unix`, with hundreds
@@ -33,5 +33,19 @@ upstream's copy, and building a second one at start-up made warm runs,
 which analyze nothing in 16ms, 6 to 9% slower in CPU time on the runners.
 `TestUpstream` runs upstream's test data through it.
 
+`printf` finds the implementations of the package's interface methods
+(`methodImplementations`, a `satisfy.Finder` walk over every expression)
+only when an interface method is a wrapper candidate, the one case that
+reads them: 2.3% of the CPU time in the Linux runners' profile, for
+packages that almost never have such a method. Its fact type keeps the
+name `*printf.isWrapper`, under which gob reads the standard library's
+embedded facts. `TestUpstream` runs upstream's test data through it, and
+fails when the walk never runs.
+
+The other packages under `internal` hold upstream's internal code these
+copies need: whole files where a package is copied as is, and in
+`astutil`, `typesinternal` and `typeparams/common.go` only the functions
+they call.
+
 Update by copying the upstream files again and reapplying the changes around
-`ignoredfiles`, `header` and the memo.
+`ignoredfiles` and `header`, stdversion's memo and printf's guard.
