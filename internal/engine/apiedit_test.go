@@ -50,6 +50,7 @@ func New() T { return T{} }
 	"compare/compare.go": "package compare\n\nimport \"example.com/m/d\"\n\nvar Same = d.New() == d.New()\n",
 	"unrelated/unrel.go": "package unrelated\n\nimport \"example.com/m/d\"\n\nvar _ d.S\n",
 	"unsafe/unsafe.go":   "package unsafe\n\nimport (\n\tgounsafe \"unsafe\"\n\n\t\"example.com/m/d\"\n)\n\nvar Size = gounsafe.Sizeof(d.S{})\n",
+	"copy/copy.go":       "package copy\n\nimport \"example.com/m/d\"\n\nfunc Take(t d.T) d.T { return t }\n",
 }
 
 // TestAPIEditsMatchUncached edits the dependency's API in each way an
@@ -73,6 +74,7 @@ func TestAPIEditsMatchUncached(t *testing.T) {
 		{"unrelated method added", map[string]string{"d/d.go": d + "\ntype U struct{}\n\nfunc (U) M() {}\n"}, 2, 1},
 		{"name a dot importer declares", map[string]string{"d/d.go": d + "\nfunc Extra() int { return 2 }\n"}, 0, 0},
 		{"field of another package's type renamed", map[string]string{"e/e.go": "package e\n\ntype X struct{ Z int }\n"}, 0, 0},
+		{"lock added to an unexported field of another package's type", map[string]string{"e/e.go": "package e\n\nimport \"sync\"\n\ntype X struct {\n\tY  int\n\tmu sync.Mutex\n}\n"}, 0, 0},
 		{"method that makes a promoted one ambiguous", map[string]string{"d/d.go": d + "\nfunc (S) Z() int { return 2 }\n"}, 0, 0},
 		{"method an interface needs removed", map[string]string{"d/d.go": strings.Replace(d, "func (S) M() {}\n", "", 1)}, 0, 0},
 		{"type a function returns made incomparable", map[string]string{"d/d.go": strings.Replace(d, "type T struct{ F e.X }", "type T struct {\n\tF e.X\n\tS []int\n}", 1)}, 0, 0},

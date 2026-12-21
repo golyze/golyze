@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/wadackel/golyze/internal/cache"
 	"github.com/wadackel/golyze/internal/check"
@@ -20,48 +21,52 @@ import (
 type refCutoff struct {
 	state   map[*load.Package]*pkgState
 	objects *objectHasher
-	// frozen holds the API hash of each package no edit can change
-	// (frozenAPIs): it is not described, and records no references.
-	frozen map[*load.Package]cache.Key
+	// frozen gives the API hash of each package no edit can change: it is
+	// not described, and records no references.
+	frozen *frozenAPIs
 	// hasCachedImporter marks the packages some importer has an entry for:
-	// only their types can be asked for.
-	hasCachedImporter map[*load.Package]bool
+	// only their types can be asked for. It and the cutoff's other indexes
+	// are built when first needed, as a run with no change needs none.
+	hasCachedImporter func() map[*load.Package]bool
 	byPath            map[*load.Package]map[string]*load.Package
 	logf              func(string, ...any)
 }
 
 func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, logf func(string, ...any)) *refCutoff {
 	c := &refCutoff{
-		state:             state,
-		frozen:            frozenAPIs(order, state, modcache),
-		hasCachedImporter: map[*load.Package]bool{},
-		byPath:            map[*load.Package]map[string]*load.Package{},
-		logf:              logf,
+		state:  state,
+		frozen: newFrozenAPIs(order, state, modcache),
+		byPath: map[*load.Package]map[string]*load.Package{},
+		logf:   logf,
 	}
-	std := map[string]bool{}
-	for _, p := range order {
-		if p.Standard {
-			std[p.PkgPath] = true
-		}
-		for _, d := range deps(p) {
+	c.hasCachedImporter = sync.OnceValue(func() map[*load.Package]bool {
+		m := map[*load.Package]bool{}
+		for _, p := range order {
 			if state[p].entry != nil {
-				c.hasCachedImporter[d] = true
+				for _, d := range deps(p) {
+					m[d] = true
+				}
 			}
 		}
-	}
-	c.objects = newObjectHasher(func(p *types.Package) bool { return std[p.Path()] })
-	c.objects.fixed = map[string]cache.Key{}
-	for p, k := range c.frozen {
-		if !p.Standard {
-			c.objects.fixed[p.PkgPath] = k
+		return m
+	})
+	std := sync.OnceValue(func() map[string]bool {
+		m := map[string]bool{}
+		for _, p := range order {
+			if p.Standard {
+				m[p.PkgPath] = true
+			}
 		}
-	}
+		return m
+	})
+	c.objects = newObjectHasher(func(p *types.Package) bool { return std()[p.Path()] })
+	c.objects.fixed = c.frozen.module
 	return c
 }
 
 // records reports whether p's check records what it refers to.
 func (c *refCutoff) records(p *load.Package) bool {
-	_, ok := c.frozen[p]
+	_, ok := c.frozen.key(p)
 	return !ok
 }
 
@@ -69,7 +74,7 @@ func (c *refCutoff) records(p *load.Package) bool {
 // hash, its types when an importer may ask for them, and its references.
 func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	st := c.state[p]
-	if k, ok := c.frozen[p]; ok {
+	if k, ok := c.frozen.key(p); ok {
 		st.api = k
 		return
 	}
@@ -81,7 +86,7 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	st.api = deepAPI(own, foreign, c.objects)
 	// An importer with an entry asks for the types of a dependency whose
 	// API changed.
-	if c.hasCachedImporter[p] && (st.entry == nil || st.entry.API != st.api) {
+	if (st.entry == nil || st.entry.API != st.api) && c.hasCachedImporter()[p] {
 		st.types = u.Types
 	}
 	st.used, st.dot = u.Refers, u.DotImports

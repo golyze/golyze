@@ -57,6 +57,7 @@ type pkgState struct {
 	// checked source refers to in its dependencies.
 	checked bool
 	refs    []byte // the entry's Refs, updated when they validated it
+	bundled bool   // a standard library package decided from the bundle
 	types   *types.Package
 	used    []types.Object
 	dot     []string
@@ -124,7 +125,7 @@ func apiHash(pkg *types.Package, oh *objectHasher) (cache.Key, []*types.TypeName
 	defer encoders.Put(e)
 	e.reset(func(tn *types.TypeName) {
 		p := tn.Pkg()
-		if k, ok := oh.fixed[p.Path()]; ok && p != pkg {
+		if k, ok := oh.frozen(p.Path()); ok && p != pkg {
 			e.buf = append(e.buf, k[:]...)
 			return
 		}
@@ -329,45 +330,91 @@ func immutable(p *load.Package, modcache string) bool {
 // immutable one whose dependencies are all frozen too. The hash is its
 // key's with its dependencies' frozen hashes: its types change only with
 // one of those, so they need not be described, and what refers to them
-// needs no record either.
-func frozenAPIs(order []*load.Package, state map[*load.Package]*pkgState, modcache string) map[*load.Package]cache.Key {
-	out := map[*load.Package]cache.Key{}
-	visited := map[*load.Package]bool{}
-	var visit func(p *load.Package) bool
-	visit = func(p *load.Package) bool {
-		if visited[p] {
-			_, ok := out[p]
-			return ok
-		}
-		visited[p] = true
-		st := state[p]
-		var base cache.Key
-		switch {
-		case st == nil:
-			return false
-		case p.Standard && st.decided: // from the bundle, keyed by toolchain
-			base = st.api
-		case st.key != cache.Key{} && immutable(p, modcache):
-			base = st.key
-		default:
-			return false
-		}
-		ds := deps(p)
-		slices.SortFunc(ds, func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) })
-		h := cache.NewHasher("frozen").Key(base)
-		for _, d := range ds {
-			if !visit(d) {
-				return false
+// needs no record either. Hashes are computed when asked for: an edit run
+// asks for few, and hashing every package's took tailscale's 2ms.
+type frozenAPIs struct {
+	state    map[*load.Package]*pkgState
+	modcache string
+	// modules finds a module cache package by path; only those, of the
+	// packages outside the standard library, can be frozen.
+	modules func() map[string]*load.Package
+	mu      sync.Mutex
+	keys    sync.Map // *load.Package → frozenKey
+}
+
+type frozenKey struct {
+	key cache.Key
+	ok  bool
+}
+
+func newFrozenAPIs(order []*load.Package, state map[*load.Package]*pkgState, modcache string) *frozenAPIs {
+	f := &frozenAPIs{state: state, modcache: modcache}
+	f.modules = sync.OnceValue(func() map[string]*load.Package {
+		m := map[string]*load.Package{}
+		for _, p := range order {
+			if !p.Standard && immutable(p, modcache) {
+				m[p.PkgPath] = p
 			}
-			h.String(d.ID).Key(out[d])
 		}
-		out[p] = h.Sum()
-		return true
+		return m
+	})
+	return f
+}
+
+// key returns p's frozen API hash, or false when p is not frozen.
+func (f *frozenAPIs) key(p *load.Package) (cache.Key, bool) {
+	if v, ok := f.keys.Load(p); ok {
+		k := v.(frozenKey)
+		return k.key, k.ok
 	}
-	for _, p := range order {
-		visit(p)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := f.visit(p)
+	return k.key, k.ok
+}
+
+// module returns the frozen API hash of the module cache package at path.
+func (f *frozenAPIs) module(path string) (cache.Key, bool) {
+	if p := f.modules()[path]; p != nil {
+		return f.key(p)
 	}
-	return out
+	return cache.Key{}, false
+}
+
+// visit computes p's hash with f.mu held.
+func (f *frozenAPIs) visit(p *load.Package) frozenKey {
+	if v, ok := f.keys.Load(p); ok {
+		return v.(frozenKey)
+	}
+	k := f.compute(p)
+	f.keys.Store(p, k)
+	return k
+}
+
+func (f *frozenAPIs) compute(p *load.Package) frozenKey {
+	st := f.state[p]
+	var base cache.Key
+	switch {
+	case st == nil:
+		return frozenKey{}
+	case st.bundled: // keyed by toolchain
+		base = st.api
+	case st.key != cache.Key{} && immutable(p, f.modcache):
+		base = st.key
+	default:
+		return frozenKey{}
+	}
+	ds := deps(p)
+	slices.SortFunc(ds, func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) })
+	h := cache.NewHasher("frozen").Key(base)
+	for _, d := range ds {
+		k := f.visit(d)
+		if !k.ok {
+			return frozenKey{}
+		}
+		h.String(d.ID).Key(k.key)
+	}
+	return frozenKey{h.Sum(), true}
 }
 
 // sourceHash identifies a package's own inputs.

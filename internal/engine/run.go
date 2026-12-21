@@ -211,7 +211,7 @@ func Run(o Options) (*Result, error) {
 			if facts, ok := bundle.Packages[p.PkgPath]; ok && p.ForTest == "" {
 				// The bundle is fixed per toolchain, so its key stands for
 				// both the API and the facts.
-				st.decided = true
+				st.decided, st.bundled = true, true
 				st.facts = facts
 				st.api = cache.NewHasher("stdapi").String(bundle.Key).String(p.ID).Sum()
 				st.digest = st.api

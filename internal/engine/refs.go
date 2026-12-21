@@ -194,9 +194,10 @@ func (oh *objectHasher) hashObjects(scope *types.Scope, names []string) (cache.K
 // walk over components takes the lock.
 type objectHasher struct {
 	isStd func(*types.Package) bool
-	// fixed holds, by path, the API hash of each frozen package (see
+	// fixed returns, by path, the API hash of a frozen package (see
 	// frozenAPIs): its objects are hashed by it, without describing them.
-	fixed map[string]cache.Key
+	// Nil means none is frozen.
+	fixed func(path string) (cache.Key, bool)
 	descs sync.Map // types.Object → objDesc
 	deep  sync.Map // types.Object → cache.Key
 
@@ -219,7 +220,7 @@ func newObjectHasher(isStd func(*types.Package) bool) *objectHasher {
 }
 
 func (oh *objectHasher) hash(obj types.Object) cache.Key {
-	if k, ok := oh.fixed[obj.Pkg().Path()]; ok {
+	if k, ok := oh.frozen(obj.Pkg().Path()); ok {
 		return cache.NewHasher("fixed").Key(k).String(obj.Name()).Sum()
 	}
 	if k, ok := oh.deep.Load(obj); ok {
@@ -272,6 +273,13 @@ func (oh *objectHasher) single(v types.Object, d objDesc) (cache.Key, bool) {
 		b = append(b, key[:]...)
 	}
 	return cache.Key(sha256.Sum256(b)), true
+}
+
+func (oh *objectHasher) frozen(path string) (cache.Key, bool) {
+	if oh.fixed == nil {
+		return cache.Key{}, false
+	}
+	return oh.fixed(path)
 }
 
 func objectID(o types.Object) string {
@@ -364,7 +372,7 @@ func (oh *objectHasher) describe(obj types.Object) objDesc {
 	e := encoders.Get().(*typeEncoder)
 	e.reset(func(tn *types.TypeName) {
 		p := tn.Pkg()
-		if k, ok := oh.fixed[p.Path()]; ok {
+		if k, ok := oh.frozen(p.Path()); ok {
 			e.buf = append(e.buf, k[:]...)
 			return
 		}
