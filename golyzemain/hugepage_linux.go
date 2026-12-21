@@ -2,6 +2,7 @@ package golyzemain
 
 import (
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -14,13 +15,20 @@ import (
 // spent a sixth of its CPU time in the kernel on the Linux runners. The
 // runtime then allocates from the freed block, lowest addresses first, and
 // keeps the mark when it returns pages to the kernel. It returns the
-// block's address.
-func hugePageHeap(n int) uintptr {
-	b := make([]byte, n)
-	_ = syscall.Madvise(b, syscall.MADV_HUGEPAGE)
-	addr := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
-	runtime.KeepAlive(b)
-	b = nil
+// block's address range.
+//
+// strings.Builder.Grow allocates without zeroing: a []byte block was zeroed
+// whole when it began in pages used before, which brought all n bytes into
+// memory (3GiB, 1.5s of system time, in one run of twenty), and blocks
+// small enough to keep that cheap cost 3 to 12% on short runs.
+func hugePageHeap(n int) (lo, hi uintptr) {
+	var b strings.Builder
+	b.Grow(n)
+	b.WriteByte(0)
+	lo = uintptr(unsafe.Pointer(unsafe.StringData(b.String())))
+	syscall.Syscall(syscall.SYS_MADVISE, lo, uintptr(n), syscall.MADV_HUGEPAGE)
+	runtime.KeepAlive(&b)
+	b = strings.Builder{}
 	runtime.GC()
-	return addr
+	return lo, lo + uintptr(n)
 }

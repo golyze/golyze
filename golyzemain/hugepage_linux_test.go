@@ -3,6 +3,7 @@ package golyzemain
 import (
 	"bufio"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,13 +13,48 @@ import (
 // marked for huge pages: a runtime that remapped freed heap memory would
 // drop the mark, and the heap would take a page fault per 4KiB again.
 func TestHugePageHeap(t *testing.T) {
-	const n = 64 << 20
-	addr := hugePageHeap(n)
-	for _, a := range []uintptr{addr, addr + n - 1} {
+	const n = 256 << 20
+	// Memory used and freed before, which the runtime zeroes when it
+	// allocates it again.
+	for range 64 {
+		sink = append(sink, make([]byte, 1<<20))
+	}
+	sink = nil
+	runtime.GC()
+	before := rss(t)
+	lo, hi := hugePageHeap(n)
+	if hi-lo < n {
+		t.Fatalf("hugePageHeap(%d) spans %d bytes", n, hi-lo)
+	}
+	for _, a := range []uintptr{lo, lo + (hi-lo)/2, hi - 1} {
 		if flags := vmFlags(t, a); !strings.Contains(" "+flags+" ", " hg ") {
 			t.Errorf("the mapping holding %#x has VmFlags %q, without hg (MADV_HUGEPAGE)", a, flags)
 		}
 	}
+	if grown := rss(t) - before; grown > n/4 {
+		t.Errorf("hugePageHeap(%d) brought %d bytes into memory", n, grown)
+	}
+}
+
+var sink [][]byte
+
+// rss returns the process's resident set size in bytes.
+func rss(t *testing.T) int {
+	b, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		t.Skip(err)
+	}
+	for line := range strings.Lines(string(b)) {
+		if v, ok := strings.CutPrefix(line, "VmRSS:"); ok {
+			kb, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(v), " kB"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return kb << 10
+		}
+	}
+	t.Fatal("no VmRSS in /proc/self/status")
+	return 0
 }
 
 // vmFlags returns the VmFlags line of the mapping in /proc/self/smaps that

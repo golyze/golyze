@@ -2,4 +2,4 @@
 
 package golyzemain
 
-func hugePageHeap(int) uintptr { return 0 }
+func hugePageHeap(int) (lo, hi uintptr) { return 0, 0 }
