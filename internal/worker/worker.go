@@ -109,6 +109,13 @@ func main() {
 	if os.Getenv("GOLYZE_EXP_NODWARF") != "" {
 		args = append(args, "-ldflags=-w")
 	}
+	if os.Getenv("GOLYZE_EXP_SLIM") != "" {
+		ov, err := slimOverlay(o.SourceDir, real)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, "-overlay="+ov)
+	}
 	cmd := exec.Command("go", append(args, ".")...)
 	cmd.Dir = real
 	cmd.Env = append(envOrCurrent(o.Env), "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS=-mod=readonly")

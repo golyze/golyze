@@ -192,6 +192,16 @@ func Run(o Options) (*Result, error) {
 		}
 		logf("standard library facts %q: %v", key, bundle != nil)
 	}
+	var slimFacts map[string][]byte
+	if key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags); slimWorker() && bundle != nil {
+		slimFacts = readSlimFacts(o, key, analyzers)
+	} else if os.Getenv("GOLYZE_EXP_SLIM") != "" && !IsWorker {
+		if _, err := os.Stat(slimFactsPath(o, key)); err != nil {
+			if b, err := stdfacts.Load(key, nil); err == nil && b != nil {
+				writeSlimFacts(o, key, b)
+			}
+		}
+	}
 
 	// Decide which packages need computing. A package is computed when it
 	// has no entry; one with an entry waits for its dependencies, and its
@@ -231,6 +241,9 @@ func Run(o Options) (*Result, error) {
 				// both the API and the facts.
 				st.decided, st.bundled = true, true
 				st.facts = facts
+				if slimWorker() {
+					st.facts = slimFacts[p.PkgPath]
+				}
 				st.api = cache.NewHasher("stdapi").String(bundle.Key).String(p.ID).Sum()
 				st.digest = st.api
 				continue
@@ -706,7 +719,7 @@ func binaryIDReal() string {
 func relevantEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GOLYZE_EXP_PKGS=") {
+		if strings.HasPrefix(kv, "GOLYZE_EXP_PKGS=") || strings.HasPrefix(kv, "GOLYZE_EXP_OUT=") {
 			continue
 		}
 		if strings.HasPrefix(kv, "GO") || strings.HasPrefix(kv, "CGO_") || strings.HasPrefix(kv, "PATH=") {

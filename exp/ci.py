@@ -2,7 +2,7 @@
 import sys,os,re,json,time,shutil,statistics as st,collections
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));import meas,gen,fuzz
 BIN=meas.S+'/golyze-rx';OUT=meas.S+'/results.jsonl';sh=meas.sh
-P={'GOLYZE_EXP_PURE':'1'};W={'GOLYZE_EXP_NODWARF':'1'};C={'GOLYZE_EXP_RULECACHE':'1'}
+P={'GOLYZE_EXP_PURE':'1'};W={'GOLYZE_EXP_NODWARF':'1'};C={'GOLYZE_EXP_RULECACHE':'1'};L={'GOLYZE_EXP_SLIM':'1'}
 def emit(**k):
     open(OUT,'a').write(json.dumps(k)+'\n')
     print(' '.join('%s=%s'%(a,round(st.median(x[0] for x in b),3) if a=='raw' else b) for a,b in k.items()),flush=True)
@@ -42,7 +42,7 @@ def build(R):
     """Warms the Go build cache with golyze's packages."""
     setup(R,'facts',1,True);R.run();setup(R,'mix',10,True);R.run()
 def ab(repo,ns,reps):
-    V={'main':{},'main-again':{},'cutoffs':P,'light-link':W,'rule-cache':C,'all':{**P,**W,**C}}
+    V={'main':{},'main-again':{},'cutoffs':P,'cutoffs+cache':{**P,**W,**C},'cutoffs+small':{**P,**W,**L},'cutoffs+cache+small':{**P,**W,**C,**L}}
     Rs=[]
     for v,e in V.items():R=meas.Repo(repo,BIN);R.env.update(e);R.v=v;Rs.append(R)
     build(Rs[0])
@@ -65,7 +65,7 @@ def ab(repo,ns,reps):
 def nocache(repo):
     """Everything cold: empty golyze cache, no binary, empty Go build cache."""
     for n in(0,10):
-        for v,e in(('main',{}),('light-link',W)):
+        for v,e in(('main',{}),('light-link',W),('small',{**P,**W,**L})):
             if n==0 and e:continue
             R=meas.Repo(repo,BIN);R.env.update(e);setup(R,'mix',n,True)
             for gc in('empty','rules-only'):
@@ -171,8 +171,8 @@ if __name__=='__main__':
     elif mode=='tools':tools(repo,(1,) if small else(1,10,50,100,200),3,True)
     elif mode=='fuzz':
         n=6 if small else 40;f=0
-        for s in((1,) if small else range(1,5)):
-            f+=fuzz.main('cache','',True,n,s);f+=fuzz.main('cache+pure','',False,n,10+s);f+=fuzz.main('pure','',False,n,20+s)
+        for v,y in(('cache',True),('cache+pure',False),('slim+pure',False),('slim+cache+pure',False)):
+            for s in((1,) if small else range(1,4)):f+=fuzz.main(v,'',y,n,s+10*len(v))
         print('correct variants: %d mismatches'%f)
         for b,v,y in(('level','cache',False),('closure','cache',False),('deps','cache',True),('','cache+pure',True)):
             print('broken on purpose (%s): %s'%(b or 'by-name rule declared local','detected' if any(fuzz.main(v,b,y,n,30+s) for s in range(3)) else 'NOT DETECTED'),flush=True)

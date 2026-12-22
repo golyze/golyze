@@ -272,6 +272,13 @@ func migrateOptions(in, out string) (migrate.Options, error) {
 }
 
 func loadConfig(path, dir string) (*config.Config, error) {
+	if slimOut() != "" {
+		none := func(string) (map[string]config.Rule, error) { return nil, nil }
+		if path == "" {
+			path = config.Find(dir)
+		}
+		return config.Load(path, none)
+	}
 	switch {
 	case path != "":
 		return config.Load(path, engine.Presets)
@@ -356,7 +363,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "golyze:", err)
 		return 2
 	}
-	if code, delegated := runWithGoRules(cfg, args, stdout, stderr); delegated {
+	var mergeSlim func(*engine.Result) error
+	if slimOut() != "" {
+		keepGoRules(cfg)
+	} else if slimOn() && !engine.IsWorker {
+		if mergeSlim, err = startSlim(cfg, args, stderr); err != nil {
+			fmt.Fprintln(stderr, "golyze:", err)
+			return 2
+		}
+	} else if code, delegated := runWithGoRules(cfg, args, stdout, stderr); delegated {
 		return code
 	}
 	var log io.Writer
@@ -376,6 +391,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case err != nil:
 		fmt.Fprintln(stderr, "golyze:", err)
 		return 3
+	}
+	if p := slimOut(); p != "" {
+		if err := writeSlim(p, res); err != nil {
+			fmt.Fprintln(stderr, "golyze:", err)
+			return 3
+		}
+		return 0
+	}
+	if mergeSlim != nil {
+		if err := mergeSlim(res); err != nil {
+			fmt.Fprintln(stderr, "golyze:", err)
+			return 3
+		}
 	}
 	for _, e := range res.Errors {
 		fmt.Fprintln(stderr, "golyze:", e)

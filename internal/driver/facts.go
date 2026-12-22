@@ -155,3 +155,20 @@ func decodeFacts(n *node, data []byte, byName map[string]*analysis.Analyzer) err
 	}
 	return nil
 }
+
+// OnlyFacts keeps the facts of one analyzer. Prototype.
+func OnlyFacts(data []byte, analyzer string) []byte {
+	var in []gobFact
+	if len(data) == 0 || gob.NewDecoder(bytes.NewReader(data)).Decode(&in) != nil {
+		return nil
+	}
+	in = slices.DeleteFunc(in, func(f gobFact) bool { return f.Analyzer != analyzer })
+	if len(in) == 0 {
+		return nil
+	}
+	var buf bytes.Buffer
+	if gob.NewEncoder(&buf).Encode(in) != nil {
+		return nil
+	}
+	return buf.Bytes()
+}

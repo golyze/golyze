@@ -1,6 +1,6 @@
 """Random rule, configuration and Go file edits; every step must match an uncached run."""
 import sys,os,random,json,time;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));import meas,gen
-E={'pure':{'GOLYZE_EXP_PURE':'1'},'cache':{'GOLYZE_EXP_RULECACHE':'1'}}
+E={'pure':{'GOLYZE_EXP_PURE':'1'},'cache':{'GOLYZE_EXP_RULECACHE':'1'},'slim':{'GOLYZE_EXP_SLIM':'1'}}
 BYNAME='''package r90
 
 import "golang.org/x/tools/go/analysis"
