@@ -234,7 +234,7 @@ func writeFixture(work, modcache string, ar *txtar.Archive) error {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		if _, err := f.WriteString(strings.Join(sums, "")); err != nil {
 			return err
 		}

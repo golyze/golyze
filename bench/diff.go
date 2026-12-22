@@ -35,7 +35,7 @@ func oracleReport(c *Corpus, w Workdir, r Repo, gl linter, config string) (*Repo
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(cache)
+	defer func() { _ = os.RemoveAll(cache) }()
 	res, err := lint(c, w, gl, r, runOpts{config: config, cache: cache, gocache: w.gocache("warm", r)})
 	if err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func diffRepos(c *Corpus, w Workdir, repos []Repo, golyze, gl linter, config, go
 			return err
 		}
 		res, err := lint(c, w, golyze, r, runOpts{golyze: golyzeConfig, cache: cache, gocache: w.gocache("warm", r)})
-		os.RemoveAll(cache)
+		_ = os.RemoveAll(cache)
 		if err != nil {
 			return fmt.Errorf("%s: golyze: %w", r.Name, err)
 		}

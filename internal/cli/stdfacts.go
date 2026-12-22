@@ -35,7 +35,7 @@ func genStdFacts(inv invocation) int {
 		return 3
 	}
 	if err := stdfacts.Write(f, b); err != nil {
-		f.Close()
+		_ = f.Close()
 		fmt.Fprintln(stderr, "golyze:", err)
 		return 3
 	}
@@ -50,7 +50,7 @@ func genStdFacts(inv invocation) int {
 		return 3
 	}
 	if err := stdfacts.WriteTypes(tf, b.Key, b.Types); err != nil {
-		tf.Close()
+		_ = tf.Close()
 		fmt.Fprintln(stderr, "golyze:", err)
 		return 3
 	}

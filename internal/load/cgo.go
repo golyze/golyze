@@ -169,7 +169,7 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 			out[j.p.PkgPath] = j.files
 			continue
 		}
-		os.RemoveAll(tmp)
+		_ = os.RemoveAll(tmp)
 	}
 	return out
 }
@@ -438,7 +438,7 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	args := slices.Clone(j.args)
 	args[1], args[6] = tmp+string(filepath.Separator), tmp+string(filepath.Separator)
 	probe := filepath.Join(tmp, "golyze-probe.h")

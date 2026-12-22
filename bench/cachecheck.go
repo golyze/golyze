@@ -32,8 +32,9 @@ func cacheCheck(c *Corpus, w Workdir, repos []Repo, golyze linter, golyzeConfig 
 		for _, mode := range []string{scenarioEditAppend, scenarioEditShift} {
 			warm := filepath.Join(w.results(), "cachecheck", r.Name, "warm")
 			fresh := filepath.Join(w.results(), "cachecheck", r.Name, "fresh")
-			os.RemoveAll(warm)
-			os.RemoveAll(fresh)
+			if err := removeAll(warm, fresh); err != nil {
+				return err
+			}
 			opts := func(cache string) runOpts {
 				return runOpts{golyze: golyzeConfig, cache: cache, gocache: w.gocache("warm", r)}
 			}

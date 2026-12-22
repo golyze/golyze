@@ -46,6 +46,7 @@ type Options struct {
 // building it when the cache has none.
 func Build(o Options) (string, error) {
 	if o.SourceDir == "" {
+		//golyze:ignore staticcheck/ST1005 Go is the name of the language
 		return "", fmt.Errorf("Go rules need a golyze built from source with paths kept (not -trimpath); the prototype imports golyze from it")
 	}
 	h := sha256.New()

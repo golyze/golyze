@@ -10,11 +10,14 @@ format:
 format-check:
     test -z "$(gofmt -l cmd bench internal golyzemain)" || (gofmt -l cmd bench internal golyzemain && exit 1)
 
-# A merge resolved in an editor can leave diff3's base marker behind, which
+# golyze is built rather than run with `go run`, which turns every exit code
+# into 1. A merge resolved in an editor can leave diff3's base marker behind, which
 # neither the Go tools nor Markdown complain about. `=======` is left out
 # because Markdown uses it for headings.
 lint:
     go vet ./...
+    go build -o dist/golyze ./cmd/golyze
+    dist/golyze run ./...
     ! git grep -n -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)'
 
 test *args:

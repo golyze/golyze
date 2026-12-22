@@ -64,7 +64,7 @@ func vmFlags(t *testing.T, addr uintptr) string {
 	if err != nil {
 		t.Skip(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	in := false
 	s := bufio.NewScanner(f)
 	for s.Scan() {

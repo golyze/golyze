@@ -84,6 +84,7 @@ func TestBlankBodies(t *testing.T) {
 func TestBlankBodiesKeepsTypes(t *testing.T) {
 	srcs := map[string]string{"skim": skimSrc}
 	for _, dir := range []string{"strings", "go/ast", "net/http", "encoding/json"} {
+		//golyze:ignore staticcheck/SA1019 a test binary runs on the machine that built it
 		files, _ := filepath.Glob(filepath.Join(runtime.GOROOT(), "src", dir, "*.go"))
 		for _, name := range files {
 			if strings.HasSuffix(name, "_test.go") {

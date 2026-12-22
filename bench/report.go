@@ -23,7 +23,7 @@ func report(dir string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	cells := map[cellKey][]Sample{}
 	var order []cellKey
 	sc := bufio.NewScanner(f)

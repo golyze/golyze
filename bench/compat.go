@@ -43,7 +43,7 @@ func compat(c *Corpus, w Workdir, dir string, names []string, golyze, gl linter,
 			if err != nil {
 				return nil, err
 			}
-			defer os.RemoveAll(cache)
+			defer func() { _ = os.RemoveAll(cache) }()
 			res, err := lint(c, w, gl, r, runOpts{config: config, cache: cache, gocache: w.gocache("warm", Repo{Name: "compat"})})
 			return res.Report, err
 		}

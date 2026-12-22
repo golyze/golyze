@@ -45,7 +45,7 @@ func medians(dirs []string) (map[cellKey]float64, []string, error) {
 		for sc.Scan() {
 			var s Sample
 			if err := json.Unmarshal(sc.Bytes(), &s); err != nil {
-				f.Close()
+				_ = f.Close()
 				return nil, nil, err
 			}
 			if s.Procs != 0 || s.Error != "" {
@@ -57,7 +57,7 @@ func medians(dirs []string) (map[cellKey]float64, []string, error) {
 				repos = append(repos, s.Repo)
 			}
 		}
-		f.Close()
+		_ = f.Close()
 		if err := sc.Err(); err != nil {
 			return nil, nil, err
 		}

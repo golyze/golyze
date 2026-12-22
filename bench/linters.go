@@ -95,8 +95,10 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 	if err != nil {
 		return runResult{}, err
 	}
-	reportFile.Close()
-	defer os.Remove(reportFile.Name())
+	defer func() { _ = os.Remove(reportFile.Name()) }()
+	if err := reportFile.Close(); err != nil {
+		return runResult{}, err
+	}
 	o.report = reportFile.Name()
 	cmd := l.command(c, w, r, o)
 	cmd.stdout, cmd.stderr = &stdout, &stderr
@@ -111,7 +113,7 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 		return res, err
 	}
 	// golyze has no flag to change its exit code: 1 means it found issues.
-	if u.Exit != 0 && !((l.name == "golyze" || l.name == "golyze-base") && u.Exit == 1) {
+	if u.Exit != 0 && (l.name != "golyze" && l.name != "golyze-base" || u.Exit != 1) {
 		return res, fmt.Errorf("%s exit %d: %s", l.name, u.Exit, errorLines(res.Stderr))
 	}
 	raw := stdout.Bytes()

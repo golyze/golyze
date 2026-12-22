@@ -188,7 +188,7 @@ func (c Cond) check(pass *analysis.Pass, m *matcher, n ast.Node, opts map[string
 		if iface != nil {
 			it, ok = iface.Underlying().(*types.Interface)
 		}
-		if t == nil || !ok || !(types.Implements(t, it) || types.Implements(types.NewPointer(t), it)) {
+		if t == nil || !ok || !types.Implements(t, it) && !types.Implements(types.NewPointer(t), it) {
 			return false
 		}
 	}

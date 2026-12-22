@@ -324,7 +324,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		changes, geomeans, err := judge(f, *threshold)
 		if err != nil {
 			return err

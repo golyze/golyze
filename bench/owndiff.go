@@ -190,7 +190,7 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golyze linter, oracle f
 		if err != nil {
 			return nil, nil, err
 		}
-		defer os.RemoveAll(cache)
+		defer func() { _ = os.RemoveAll(cache) }()
 		res, err := lint(c, w, golyze, r, runOpts{golyze: to, cache: cache, gocache: w.gocache("warm", r)})
 		if err != nil {
 			return nil, nil, fmt.Errorf("golyze: %w", err)
@@ -395,7 +395,7 @@ func (e *excluder) line(path string, n int) string {
 			for sc.Scan() {
 				lines = append(lines, sc.Text())
 			}
-			f.Close()
+			_ = f.Close()
 		}
 		e.lines[path] = lines
 	}

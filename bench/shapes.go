@@ -178,7 +178,7 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	bw := bufio.NewWriter(f)
 	enc := json.NewEncoder(bw)
 	enc.SetIndent("", "  ")

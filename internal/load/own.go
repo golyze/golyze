@@ -270,7 +270,7 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 		if pat == "..." {
 			rel, wild = ".", true
 		}
-		if !(rel == "." || strings.HasPrefix(rel, "./")) || strings.ContainsAny(rel, "*?[\\") || strings.Contains(rel, "...") || slices.Contains(strings.Split(rel, "/"), "vendor") {
+		if rel != "." && !strings.HasPrefix(rel, "./") || strings.ContainsAny(rel, "*?[\\") || strings.Contains(rel, "...") || slices.Contains(strings.Split(rel, "/"), "vendor") {
 			return nil, decline("pattern %s", pat)
 		}
 		start := filepath.Join(l.cwd, filepath.FromSlash(rel))

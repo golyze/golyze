@@ -50,7 +50,9 @@ func listDiff(c *Corpus, w Workdir, repos []Repo, out io.Writer) error {
 			// its own PATH, not on the one in env.
 			for _, kv := range env {
 				if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-					os.Setenv("PATH", v)
+					if err := os.Setenv("PATH", v); err != nil {
+						return err
+					}
 				}
 			}
 			d, err := load.CompareListings(load.Options{Dir: w.repo(r), Patterns: r.patterns(w.repo(r)), Tests: true, Tags: e.tags, Env: env})
@@ -91,7 +93,9 @@ func listCost(c *Corpus, w Workdir, repos []Repo, runs int, out io.Writer) error
 		env := c.env(w, r, map[string]string{"GOCACHE": w.gocache("warm", r), "GOPROXY": "off"})
 		for _, kv := range env {
 			if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-				os.Setenv("PATH", v)
+				if err := os.Setenv("PATH", v); err != nil {
+					return err
+				}
 			}
 		}
 		o := load.Options{Dir: w.repo(r), Patterns: r.patterns(w.repo(r)), Tests: true, Env: env}
@@ -103,7 +107,9 @@ func listCost(c *Corpus, w Workdir, repos []Repo, runs int, out io.Writer) error
 				if err != nil {
 					return err
 				}
-				pprof.StartCPUProfile(f)
+				if err := pprof.StartCPUProfile(f); err != nil {
+					return err
+				}
 			}
 			g, own, err := load.MeasureListers(o)
 			pprof.StopCPUProfile()

@@ -15,7 +15,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 )
 
 // Issue is one diagnostic as printed.
@@ -77,7 +76,6 @@ type Processor struct {
 	// //nolint covers it, so it learns which comments are used.
 	Ignore func(Issue) bool
 
-	mu        sync.Mutex
 	generated map[string]bool
 	ranges    map[string][]nolintRange
 }
@@ -99,7 +97,7 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 	var candidates []Issue
 	for _, is := range issues {
 		// go.mod is the one file besides Go sources whose issues golangci-lint keeps.
-		if is.Pos.Filename == "" || !(strings.HasSuffix(is.Pos.Filename, ".go") || filepath.Base(is.Pos.Filename) == "go.mod") {
+		if is.Pos.Filename == "" || !strings.HasSuffix(is.Pos.Filename, ".go") && filepath.Base(is.Pos.Filename) != "go.mod" {
 			continue
 		}
 		if p.Generated != GeneratedOff && p.isGenerated(is.Pos.Filename) {

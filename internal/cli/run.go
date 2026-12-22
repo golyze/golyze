@@ -41,7 +41,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				fmt.Fprintln(stderr, "golyze:", err)
 				return 2
 			}
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			if err := pprof.StartCPUProfile(f); err != nil {
 				fmt.Fprintln(stderr, "golyze:", err)
 				return 2
@@ -53,7 +53,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				f, err := os.Create(*memProfile)
 				if err == nil {
 					_ = pprof.Lookup("allocs").WriteTo(f, 0)
-					f.Close()
+					_ = f.Close()
 				}
 			}()
 		}
@@ -63,7 +63,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				fmt.Fprintln(stderr, "golyze:", err)
 				return 2
 			}
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			if err := trace.Start(f); err != nil {
 				fmt.Fprintln(stderr, "golyze:", err)
 				return 2

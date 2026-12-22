@@ -26,7 +26,8 @@ func hugePageHeap(n int) (lo, hi uintptr) {
 	b.Grow(n)
 	b.WriteByte(0)
 	lo = uintptr(unsafe.Pointer(unsafe.StringData(b.String())))
-	syscall.Syscall(syscall.SYS_MADVISE, lo, uintptr(n), syscall.MADV_HUGEPAGE)
+	// A kernel that refuses the advice only leaves the pages small.
+	_, _, _ = syscall.Syscall(syscall.SYS_MADVISE, lo, uintptr(n), syscall.MADV_HUGEPAGE)
 	runtime.KeepAlive(&b)
 	b = strings.Builder{}
 	runtime.GC()

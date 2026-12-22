@@ -155,7 +155,7 @@ func declEntries(src []byte) ([]declEntry, error) {
 			key := "func " + d.Name.Name
 			if d.Recv != nil && len(d.Recv.List) > 0 {
 				var buf bytes.Buffer
-				printer.Fprint(&buf, fset, d.Recv.List[0].Type)
+				_ = printer.Fprint(&buf, fset, d.Recv.List[0].Type)
 				key = "method " + buf.String() + "." + d.Name.Name
 			}
 			if err := add(key, d.Name.IsExported(), d); err != nil {

@@ -127,7 +127,8 @@ func readExport(file, path string) (*types.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
+	//golyze:ignore staticcheck/SA1019 Read cannot read compiler export data of Go 1.27 and earlier
 	r, err := gcexportdata.NewReader(bufio.NewReader(f))
 	if err != nil {
 		return nil, err

@@ -247,7 +247,7 @@ func (s *scan) use(id *ast.Ident, obj types.Object) {
 	if recv != "" {
 		name = recv + "." + name
 	}
-	if deny[name] || allow != nil && !allow[name] && !(recv != "" && allow[recv+".*"]) {
+	if deny[name] || allow != nil && !allow[name] && (recv == "" || !allow[recv+".*"]) {
 		s.report(id.Pos(), "uses %s.%s", path, name)
 	}
 }
