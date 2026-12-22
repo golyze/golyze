@@ -107,7 +107,7 @@ A rule that looks beyond the package it checks, for example by reading a file or
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run` builds and runs Go code from the repository without asking, as `go test` does. Pattern rules run no code.
+> With analyzers enabled, `golyze run` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. Pattern rules run no code.
 
 ## Pattern rules
 

@@ -1,6 +1,7 @@
 package linters
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"maps"
@@ -8,6 +9,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // OptionType is the type of an option's value in golyze.yaml. The names are
@@ -42,6 +45,9 @@ type Option struct {
 	Reset func()
 	// anyCase: the name matches without regard to case.
 	anyCase bool
+	// store tells where the value is kept: copies of one Option, in several
+	// checks, share it.
+	store *byte
 }
 
 // Options are the options the check takes.
@@ -124,6 +130,52 @@ func (l *Linter) Configure(opts map[string]map[string]any) error {
 	return nil
 }
 
+// Changed is an option that a check runs with at another value than its
+// default.
+type Changed struct {
+	Name  string
+	Value any
+	// From is the check whose entry set the value, under Key.
+	From, Key string
+}
+
+// Changed lists, by name, what the check runs with after Configure(opts),
+// which must have succeeded: an entry of another check can set an option
+// they share, and of several the last by check name wins.
+func (l *Linter) Changed(opts map[string]map[string]any, check string) []Changed {
+	declared := l.options()[check]
+	set := map[string]Changed{}
+	for _, name := range slices.Sorted(maps.Keys(opts)) {
+		for _, k := range slices.Sorted(maps.Keys(opts[name])) {
+			from, ok := findOption(l.options()[name], k)
+			if !ok {
+				continue
+			}
+			i := slices.IndexFunc(declared, func(o Option) bool {
+				return name == check && o.Name == from.Name || o.store != nil && o.store == from.store
+			})
+			if i >= 0 {
+				set[declared[i].Name] = Changed{Name: declared[i].Name, Value: opts[name][k], From: name, Key: k}
+			}
+		}
+	}
+	var out []Changed
+	for _, name := range slices.Sorted(maps.Keys(set)) {
+		if o, _ := findOption(declared, name); !sameValue(o.Default, set[name].Value) {
+			out = append(out, set[name])
+		}
+	}
+	return out
+}
+
+// sameValue compares a default with a value as YAML decodes it: a []string
+// with a []any of the same texts, or an int with a float64 of its value.
+func sameValue(def, v any) bool {
+	a, errA := yaml.Marshal(def)
+	b, errB := yaml.Marshal(v)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
+}
+
 func optionNames(opts []Option) string {
 	if len(opts) == 0 {
 		return "the rule has no options"
@@ -150,7 +202,7 @@ func sameOptions(l *Linter, declare func() []Option) func() map[string][]Option 
 // option declares an option kept in the variable p points to (*bool, *int,
 // *float64, *string or *[]string). Its default is what the variable holds.
 func option(name string, p any) Option {
-	o := Option{Name: name, Set: func(v any) error { return decodeInto(p, v) }}
+	o := Option{Name: name, store: new(byte), Set: func(v any) error { return decodeInto(p, v) }}
 	switch p := p.(type) {
 	case *bool:
 		o.Type, o.Default, o.Reset = BoolType, *p, keep(p)
@@ -180,7 +232,7 @@ func keep[T any](p *T) func() {
 // what p holds now, written as in golyze.yaml.
 func parsedOption[T any](name string, typ OptionType, def any, p *T, parse func(v any) (T, error)) Option {
 	return Option{
-		Name: name, Type: typ, Default: def, Reset: keep(p),
+		Name: name, Type: typ, Default: def, Reset: keep(p), store: new(byte),
 		Set: func(v any) error {
 			t, err := parse(v)
 			if err == nil {
@@ -201,7 +253,7 @@ func FlagOption(name string, fs *flag.FlagSet, flagName string) Option {
 		panic(fmt.Sprintf("option %s: no flag %s", name, flagName))
 	}
 	o := Option{
-		Name: name, Type: StringType, Default: f.Value.String(), Reset: keepFlag(f.Value),
+		Name: name, Type: StringType, Default: f.Value.String(), Reset: keepFlag(f.Value), store: new(byte),
 		Set: func(v any) error { return fs.Set(flagName, flagValue(v)) },
 	}
 	if g, ok := f.Value.(flag.Getter); ok {

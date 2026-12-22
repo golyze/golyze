@@ -402,6 +402,26 @@ func ignored(m *mainModule, dir string) bool {
 	return false
 }
 
+// IgnoredByGoMod reports whether an ignore directive of the go.mod in root
+// keeps dir out of patterns such as ./...; an unreadable go.mod ignores
+// nothing.
+func IgnoredByGoMod(root, dir string) bool {
+	path := filepath.Join(root, "go.mod")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	f, err := modfile.Parse(path, data, nil)
+	if err != nil {
+		return false
+	}
+	m := &mainModule{Module: Module{Dir: root}}
+	for _, ig := range f.Ignore {
+		m.ignore = append(m.ignore, ig.Path)
+	}
+	return ignored(m, dir)
+}
+
 func within(dir, root string) bool {
 	rel, err := filepath.Rel(root, dir)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))

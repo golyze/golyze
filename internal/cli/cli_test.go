@@ -5,9 +5,12 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/engine"
 )
 
 func TestParse(t *testing.T) {
@@ -98,9 +101,10 @@ func TestCommandNames(t *testing.T) {
 		line string
 		want string
 	}{
-		{"", "usage: golyze <command>\n\ncommands: run, rules, rule, migrate, version\n"},
+		{"", "usage: golyze <command>\n\ncommands: run, rules, config, rule, migrate, version\n"},
 		{"rule", "usage: golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go>\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},
+		{"config", "usage: golyze config show [--config FILE] <file.go>\n"},
 		{"migrate", "usage: golyze migrate golangci-lint [-config .golangci.yml] [-o golyze.yaml]\n"},
 		{"lint ./...", "golyze: there is no \"lint\" command; use `golyze run` to lint\n"},
 		{"frob", "golyze: unknown command \"frob\"; use `golyze run` to lint\n"},
@@ -123,6 +127,9 @@ func module(t *testing.T, files map[string]string) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GOLYZE_CACHE", t.TempDir())
 	for name, src := range files {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(name, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -171,5 +178,58 @@ func TestMigrateLeavesAnExistingFile(t *testing.T) {
 	}
 	if code, _, stderr := run("migrate", "golangci-lint", "-o", "other.yaml"); code != 0 {
 		t.Errorf("with -o: exit %d, stderr %q", code, stderr)
+	}
+}
+
+// config show from the command line: without a golyze.yaml, with --config,
+// and on what exits 2.
+func TestConfigShow(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":          "module example.com/m\n\ngo 1.25\n",
+		"a.go":            "package m\n",
+		"other.yaml":      "rules:\n  govet/printf: warn\n",
+		"wrong.yaml":      "rules:\n  govet/prinft: warn\n",
+		"testdata/x/f.go": "package x\n",
+	})
+	for _, tc := range []struct {
+		args string
+		code int
+		want []string
+	}{
+		{"a.go", 0, []string{"configuration: golyze:recommended (there is no golyze.yaml)", "golyze:recommended\n"}},
+		{"--config other.yaml a.go", 0, []string{"configuration: other.yaml", "govet/printf                warn    other.yaml:2"}},
+		{"testdata/x/f.go", 0, []string{"note: it is under testdata/"}},
+		{"--config wrong.yaml a.go", 2, []string{"did you mean govet/printf?"}},
+		{"nothing.go", 2, []string{"nothing.go: no such file"}},
+		{"testdata", 2, []string{"is a directory"}},
+	} {
+		code, stdout, stderr := run(append([]string{"config", "show"}, strings.Fields(tc.args)...)...)
+		for _, want := range tc.want {
+			if code != tc.code || !strings.Contains(stdout+stderr, want) {
+				t.Errorf("config show %s: exit %d, want %d with %q:\n%s%s", tc.args, code, tc.code, want, stdout, stderr)
+			}
+		}
+	}
+	// Run from inside testdata, ./... lints the files there.
+	t.Chdir("testdata/x")
+	if code, stdout, stderr := run("config", "show", "f.go"); code != 0 || strings.Contains(stdout, "note:") {
+		t.Errorf("from testdata: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// A file of the repository is quoted even without a line.
+func TestFormatPlace(t *testing.T) {
+	quote := func(s string) string { return printable(s) }
+	for _, tc := range []struct {
+		place engine.Place
+		want  string
+	}{
+		{engine.Place{Source: "golyze:recommended"}, "golyze:recommended"},
+		{engine.Place{Source: "a\nb", Extended: true}, `"a\nb" (extends)`},
+		{engine.Place{Source: "a.yaml", Line: 2}, "a.yaml:2"},
+	} {
+		if got := formatPlace(tc.place, quote); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.place, got, tc.want)
+		}
 	}
 }

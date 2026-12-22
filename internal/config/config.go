@@ -48,8 +48,10 @@ func parseLevel(s string) (Level, error) {
 type Rule struct {
 	Level   Level
 	Options map[string]any
-	// Source is the file that set the value.
+	// Source is the file or preset that set the value.
 	Source string
+	// Line is the line of the rule's entry in Source; 0 for a preset.
+	Line int
 }
 
 type ruleValue struct {
@@ -142,6 +144,10 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%s: %v", path, err)
 	}
+	lines, err := readLines(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
 	dir := filepath.Dir(path)
 	c := &Config{Path: path, Dir: dir, Rules: map[string]Rule{}, Files: []string{path}}
 	for _, e := range f.Extends {
@@ -177,7 +183,7 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 		c.RuleDirs = append(c.RuleDirs, base.RuleDirs...)
 		c.Files = append(c.Files, base.Files...)
 	}
-	rules, err := convertRules(f.Rules, path)
+	rules, err := convertRules(f.Rules, path, lines.rules)
 	if err != nil {
 		return nil, err
 	}
@@ -188,18 +194,22 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 		if len(o.Files) == 0 {
 			return nil, fmt.Errorf("%s: overrides[%d]: files is required", path, i)
 		}
-		globs, err := CompileGlobs(o.Files)
+		globs, err := compileGlobs(o.Files, path, nil)
 		if err != nil {
 			return nil, fmt.Errorf("%s: overrides[%d]: %v", path, i, err)
 		}
-		rules, err := convertRules(o.Rules, path)
+		var at map[string]int
+		if i < len(lines.overrides) {
+			at = lines.overrides[i]
+		}
+		rules, err := convertRules(o.Rules, path, at)
 		if err != nil {
 			return nil, err
 		}
 		c.Overrides = append(c.Overrides, Override{Files: globs, Rules: rules})
 	}
 	if f.Ignores != nil {
-		if c.Ignores, err = CompileGlobs(f.Ignores); err != nil {
+		if c.Ignores, err = compileGlobs(f.Ignores, path, lines.ignores); err != nil {
 			return nil, fmt.Errorf("%s: ignores: %v", path, err)
 		}
 	}
@@ -216,14 +226,14 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 	return c, nil
 }
 
-func convertRules(in map[string]ruleValue, path string) (map[string]Rule, error) {
+func convertRules(in map[string]ruleValue, path string, lines map[string]int) (map[string]Rule, error) {
 	out := make(map[string]Rule, len(in))
 	for id, v := range in {
 		lvl, err := parseLevel(v.Level)
 		if err != nil {
 			return nil, fmt.Errorf("%s: rules: %s: %v", path, id, err)
 		}
-		out[id] = Rule{Level: lvl, Options: v.Options, Source: path}
+		out[id] = Rule{Level: lvl, Options: v.Options, Source: path, Line: lines[id]}
 	}
 	return out, nil
 }
@@ -255,17 +265,42 @@ func Find(dir string) string {
 
 // LevelFor returns the level of a rule in a file, overrides applied.
 func (c *Config) LevelFor(id, file string) Level {
-	lvl := c.Rules[id].Level
+	r, _ := c.RuleFor(id, file)
+	return r.Level
+}
+
+// RuleFor returns the entry that decides a rule's level in a file, and the
+// override it is in, or nil when no override applies. The entry's options
+// have no effect in an override: a run takes those of c.Rules.
+func (c *Config) RuleFor(id, file string) (Rule, *Override) {
+	rule := c.Rules[id]
 	if len(c.Overrides) == 0 {
-		return lvl
+		return rule, nil
 	}
+	var by *Override
 	rel := c.rel(file)
-	for _, o := range c.Overrides {
+	for i := range c.Overrides {
+		o := &c.Overrides[i]
 		if r, ok := o.Rules[id]; ok && MatchAny(o.Files, rel) {
-			lvl = r.Level
+			rule, by = r, o
 		}
 	}
-	return lvl
+	return rule, by
+}
+
+// IgnoredBy returns the glob of ignores that drops the diagnostics in file.
+func (c *Config) IgnoredBy(file string) (Glob, bool) {
+	if !c.Ignored(file) {
+		return Glob{}, false
+	}
+	rel := c.rel(file)
+	var by Glob
+	for _, g := range c.Ignores {
+		if !g.Negate && g.re.MatchString(rel) {
+			by = g
+		}
+	}
+	return by, true
 }
 
 // Ignored reports whether diagnostics in file are dropped.
@@ -339,14 +374,25 @@ func (c *Config) ids(keep func(Level) bool) []string {
 type Glob struct {
 	Pattern string
 	Negate  bool
-	re      *regexp.Regexp
+	// Source and Line say where the pattern is written; Line is 0 for a
+	// glob of overrides.
+	Source string
+	Line   int
+	re     *regexp.Regexp
 }
 
 // CompileGlobs reads the globs of a `files` or `ignores` list.
 func CompileGlobs(patterns []string) ([]Glob, error) {
+	return compileGlobs(patterns, "", nil)
+}
+
+func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error) {
 	out := make([]Glob, 0, len(patterns))
-	for _, p := range patterns {
-		g := Glob{Pattern: p}
+	for i, p := range patterns {
+		g := Glob{Pattern: p, Source: source}
+		if i < len(lines) {
+			g.Line = lines[i]
+		}
 		if strings.HasPrefix(p, "!") {
 			g.Negate, p = true, p[1:]
 		}

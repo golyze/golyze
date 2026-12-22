@@ -15,7 +15,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`; an existing one is left alone |
 | `golyze version` | Print the version |
 | `golyze explain <rule>` *(planned)* | What a rule checks and what to do instead |
-| `golyze config show <file>` *(planned)* | The configuration in effect for a file, and where each value comes from |
+| `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze init` *(planned)* | Write `golyze.yaml` and the instructions for agents |
 | `golyze skill get <name>` *(planned)* | Print instructions for agents that match the installed version |
 
@@ -58,6 +58,29 @@ internal/ghrepo/list.go:18:15: errcheck/unchecked-error: Error return value of `
 cmd/list.go:42:9: errcheck/unchecked-error: Error return value of `ghrepo.Load` is not checked
 2 new since origin/main (1925 existing not shown)
 ```
+
+## `golyze config show`
+
+```console
+$ golyze config show internal/db/client_test.go
+configuration: golyze.yaml
+
+errcheck/unchecked-error    off     golyze.yaml:9 (overrides: **/*_test.go)
+gocyclo/high-complexity     error   lint/base.yaml:2 (extends)
+    min-complexity: 15
+golyze/invalid-suppression  error   always on
+local/no-time-now           warn    golyze.yaml:5
+    defined in .golyze/rules/no-time-now.yaml
+staticcheck/SA4006          error   golyze:recommended
+```
+
+It prints the rules in effect for one Go file, as `golyze run` applies them from the same directory, with `--config` as there. Under each rule are the options that differ from the default. An option is followed by its own place when another entry than the level's sets it, such as a level from `overrides`.
+
+A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off.
+
+For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
+
+It exits 0, 2 for a file that does not exist or a mistake in the configuration, or 3 when go cannot list the package. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
 
 ## Output formats
 

@@ -74,6 +74,8 @@ extends:
   - github.com/acme/go-lint-config@v1.4.0
 ```
 
+To see what applies to one file, and the file and line that set each value, run [`golyze config show <file>`](cli.md#golyze-config-show).
+
 ## Files
 
 - **`overrides`** changes the level of rules in the files its globs match. Options in `overrides` have no effect yet *(planned)*.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
@@ -14,9 +15,9 @@ import (
 	"github.com/golyze/golyze/internal/worker"
 )
 
-// runWithGoRules runs the golyze built with the repository's Go rules in
-// place of this one, when the configuration enables any.
-func runWithGoRules(cfg *config.Config, args []string, stdout, stderr io.Writer) (int, bool) {
+// runWithGoRules runs the command in the golyze built with the repository's
+// Go rules in place of this one, when the configuration enables any.
+func runWithGoRules(cfg *config.Config, command string, args []string, stdout, stderr io.Writer) (int, bool) {
 	dirs, err := engine.GoRuleDirs(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, "golyze:", err)
@@ -39,7 +40,7 @@ func runWithGoRules(cfg *config.Config, args []string, stdout, stderr io.Writer)
 		fmt.Fprintln(stderr, "golyze:", err)
 		return 2, true
 	}
-	cmd := exec.Command(bin, append([]string{"run"}, args...)...)
+	cmd := exec.Command(bin, append(strings.Fields(command), args...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError

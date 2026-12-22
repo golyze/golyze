@@ -343,6 +343,55 @@ func Dirs(o Options) ([]string, error) {
 	return dirs, nil
 }
 
+// FileStatus tells what go makes of the Go file name in the directory
+// o.Patterns names: excluded by the build, or not loaded at all, with go's
+// reason.
+func FileStatus(o Options, name string) (excluded bool, problem string, err error) {
+	// Quoted: a file name can hold a line break, and forge a line.
+	const format = `{{range .IgnoredGoFiles}}ignored {{printf "%q" .}}
+{{end}}{{range .GoFiles}}built {{printf "%q" .}}
+{{end}}{{range .CgoFiles}}built {{printf "%q" .}}
+{{end}}{{range .TestGoFiles}}built {{printf "%q" .}}
+{{end}}{{range .XTestGoFiles}}built {{printf "%q" .}}
+{{end}}{{range .InvalidGoFiles}}built {{printf "%q" .}}
+{{end}}{{with .Error}}error {{printf "%q" .Err}}
+{{end}}`
+	args := []string{"list", "-e", "-find", "-f", format}
+	if len(o.Tags) > 0 {
+		args = append(args, "-tags", strings.Join(o.Tags, ","))
+	}
+	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
+	cmd.Dir = o.Dir
+	cmd.Env = o.Env
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	// With -e a package's own problem is in .Error, so a failed command is
+	// the environment's, as it is for a run.
+	if err != nil {
+		return false, "", fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	for line := range strings.Lines(string(out)) {
+		kind, quoted, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+		value, err := strconv.Unquote(quoted)
+		if err != nil {
+			continue
+		}
+		switch {
+		case value == name && kind == "ignored":
+			return true, "", nil
+		case value == name && kind == "built":
+			return false, "", nil
+		case kind == "error":
+			problem, _, _ = strings.Cut(value, "\n")
+		}
+	}
+	if problem == "" {
+		problem = "go list does not name it"
+	}
+	return false, problem, nil
+}
+
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) (map[string]string, time.Duration) {

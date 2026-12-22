@@ -435,7 +435,7 @@ Repository rules have IDs of the form `local/<name>`, and a rule runs only when 
 
   - A file in `services/billing` sees the shared rules and billing's own. A file in `services/search` sees neither. Listing a shared rule there is an unknown rule ID, and the error names the configuration that defines it.
   - Two visible rules with the same ID are a configuration error, so a module cannot silently replace a shared rule.
-  - `golyze config show` prints, for each rule, the file that defines it and the file that sets its level.
+  - `golyze config show` prints, for each rule, the file that sets its level and, for a rule of the repository, what defines it: the file of a pattern rule, the module directory of a Go rule.
 - Remote shared configurations still carry no rules (see [Shared configurations](#shared-configurations)). Sharing pattern rules across repositories is open.
 - `go list ./...` skips directories starting with `.`, so the project never lints or builds `.golyze/rules/` as its own code.
 
@@ -524,7 +524,7 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
 
 #### Running repository code
 
-- With Go rules, `golyze run` builds and runs code from the repository, without asking. The documentation says so. Pattern rules run no code.
+- With Go rules, `golyze run` and `golyze config show` build and run code from the repository, without asking. The documentation says so. Pattern rules run no code.
 - The paths that start golyze automatically already ask for consent. Claude Code asks the user to trust a folder before running the hooks it defines, and editors gate extensions behind workspace trust (vscode-go does not run in untrusted workspaces). Developers also run `go test` and `make` in the repositories they lint.
 - A trust step in golyze, like `direnv allow`, would add a step for every developer and CI job, and an agent can run that step itself.
 - The Go team chose differently for `go.vet` files (golang/go#82464, see [go.vet files](#govet-files)): workspace analyzers run only under `go test`, and `go vet` and gopls would need explicit consent.
