@@ -30,7 +30,7 @@ const version = "0.0.0-poc"
 // Main runs golyze and returns the exit code.
 func Main(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golyze <command>\n\ncommands: run, rules, version")
+		fmt.Fprintln(stderr, "usage: golyze <command>\n\ncommands: run, rules, rule, migrate, version")
 		return 2
 	}
 	switch args[0] {
