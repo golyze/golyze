@@ -183,7 +183,7 @@ They are listed in priority order. Features that close loopholes and features th
 
 When an agent gets stuck, it silences lint with suppression comments or slips past checks. The NCDC case and research such as ImpossibleBench show this.
 
-- Report these as diagnostics in their own right: a newly added suppression comment, a suppression without a reason, a change that weakens rules in the configuration file, and a change to what a repository rule detects (see [Changing a rule](#changing-a-rule)). New and weaker are judged against the baseline, and a person approves by adding an approval file that shows in the pull request (see [Baseline](#baseline)).
+- Report these as diagnostics in their own right: a newly added suppression comment, a suppression without a reason (off by default), a change that weakens rules in the configuration file, and a change to what a repository rule detects (see [Changing a rule](#changing-a-rule)). New and weaker are judged against the baseline, and a person approves by adding an approval file that shows in the pull request (see [Baseline](#baseline)).
 - Optionally, run the final check in CI with a configuration the agent cannot rewrite (`--config`; see [Explicit configuration](#explicit-configuration)).
 
 #### Keep measuring rule precision
@@ -218,9 +218,9 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 
 - A pattern written in `.golyze/rules/` and listed in `golyze.yaml` takes effect with no build. The intended workflow is that the agent writes new rules itself.
 - Provide commands that run the AST dump, trying a rule on a code snippet, and fixing the rule as one loop (`golyze rule`).
-- Start a new rule in shadow mode (record only) or as a warning, measure its precision, and then make it an error. Require a reason for suppressions.
+- Start a new rule in shadow mode (record only) or as a warning, measure its precision, and then make it an error. A team can require a reason for suppressions.
 - A rule changes freely while it is `shadow`. Changing what a `warn` or `error` rule detects needs approval.
-- Propose rule candidates from the conventions written in AGENTS.md, and conversely propose removing from the document the conventions that were moved into rules. In the research done, no tool that actually ships this was found.
+- Through a skill for writing rules ([#106](https://github.com/golyze/golyze/issues/106)), propose rule candidates from the conventions written in AGENTS.md, and conversely propose removing from the document the conventions that were moved into rules. In the research done, no tool that actually ships this was found.
 - Do not turn every fixed bug into a rule by default.
   - Agents write such rules cheaply, but rules written from a single bug rarely caught anything later.
   - Offer this for bug classes that recur, such as a timer allocated on every iteration of a loop.
@@ -441,7 +441,7 @@ Repository rules have IDs of the form `local/<name>`, and a rule runs only when 
 
 #### Pattern rules
 
-Write the pattern as a snippet of Go code, and combine it with relational operators (`inside`, `has`, `not`) and type conditions. Use ast-grep's syntax and ruleguard's type conditions (type match, assignability) as references.
+Write the pattern as a snippet of Go code, and combine it with relational operators (`inside`, `not-inside`, and later `has` and `not-has`, [#105](https://github.com/golyze/golyze/issues/105)) and type conditions. Use ast-grep's syntax and ruleguard's type conditions (type match, assignability) as references.
 
 `subscribe` is determined from the kind of the pattern's root node, so pattern rules can run in the same traversal as built-in rules.
 
@@ -508,7 +508,7 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
 #### Changing a rule
 
 - A change to what a rule detects needs approval when the rule runs as `warn` or `error` in any configuration. golyze reports the change as a diagnostic, and `golyze approve` approves it, as for a weakened configuration. Otherwise an agent stuck on a rule could add one exclusion to the rule file and pass, with no change to `golyze.yaml` for `golyze/weakened-config` to see.
-  - What counts: `pattern`, `where`, option defaults, and `fix` in a pattern rule, and the source of a Go rule module.
+  - What counts: `pattern`, `inside`, `not-inside`, `where`, option defaults, `fix`, and `premise` in a pattern rule, and the source of a Go rule module except its tests.
   - What does not count: changes to only `message`, `hint`, or `examples`, which do not change what is detected, and dependency updates in `go.mod` and `go.sum`. A dependency bot cannot run `golyze approve`, and its pull requests are reviewed as usual.
   - A rule that is `shadow` in every configuration changes freely, so writing and refining a rule happens in `shadow`. Lowering a rule to `shadow` in order to edit it is itself a weakened configuration.
   - Adding a rule needs no approval.
@@ -612,7 +612,7 @@ builds:
   - Ignored files are still type-checked as dependencies. Only their diagnostics are dropped.
   - `.gitignore` is not read, so the linted files match the files Go builds. `go list ./...` already skips `testdata`, `vendor`, and directories starting with `_` or `.`.
 - Test files are always loaded. To skip them, add `**/*_test.go` to `ignores`; golyze then skips loading test variants of packages. A rule for test files only is enabled in an `overrides` entry for `**/*_test.go`.
-- `builds` names build conditions (tags, GOOS). golyze loads packages once per build and merges the diagnostics, labeling those that appear only in some builds.
+- `builds` names build conditions (tags, GOOS). With several, golyze would load packages once per build and merge the diagnostics, labeling those that appear only in some builds.
   - A single load cannot cover every file: pairs such as `wireinject` and `!wireinject` define the same names.
   - Packages whose files do not depend on the conditions should be able to share cache entries across builds (not yet measured).
   - golyze implements one build. For another, run it again with `GOFLAGS=-tags=...` or `GOOS=...`.
@@ -663,7 +663,7 @@ builds:
 | `linters.exclusions.generated: lax` | the files only lax mode treats as generated, listed in `ignores` (it reads every comment up to and just past the package clause) |
 | `${config-path}` and `${base-path}` in settings | paths relative to `golyze.yaml`; options that hold paths, such as gocritic's ruleguard `rules`, resolve against the directory of the `golyze.yaml` that sets them |
 | `issues.fix` | reported, with `golyze run --fix` as the replacement ([#81](https://github.com/golyze/golyze/issues/81)) |
-| `issues.new-from-rev` and related settings | `--changed`, with a baseline for the existing violations in changed files |
+| `issues.new-from-rev` and related settings | `--changed` |
 | `//nolint`, `//lint:ignore`, and `#nosec` comments | `//golyze:ignore` comments (see [Migrating suppression comments](#migrating-suppression-comments)) |
 | other `run`, `output`, and `issues` settings | reported as CLI flags to use instead |
 
@@ -701,7 +701,7 @@ package foo
 - `//golyze:ignore <rule-id>[,<rule-id>...] <reason>` and `//golyze:ignore-file <rule-id>[,<rule-id>...] <reason>`. The shared prefix lets one search (`golyze:ignore`) find every suppression. staticcheck's `lint:ignore` and `lint:file-ignore` need two.
 - Rule IDs are required, separated by commas without spaces. There is no form that suppresses every rule, no wildcard, and no linter-wide form such as `staticcheck`. golangci-lint accepts a bare `//nolint`, `//nolint:all`, and linter names, each of which can cover many checks.
 - The reason is the text after the first space following the rule IDs. There is no separator such as `//` or `--`: the rule IDs are always present, so the boundary is clear. Go tools disagree on the separator anyway (`//nolint:x // reason`, `//lint:ignore X reason`, `#nosec G101 -- reason`).
-- A malformed comment (a space after `//`, no rule ID) and an unknown rule ID are errors, and the comment suppresses nothing. golyze suggests the nearest valid ID, as it does in the configuration. golangci-lint's documentation calls `// nolint` invalid, but its code still honors it (checked with golangci-lint 2.16).
+- A malformed comment (a space after `//`, no rule ID) and an unknown rule ID are errors, and the comment suppresses nothing. They are diagnostics (exit code 1), so one mistake does not hide the other findings ([#77](https://github.com/golyze/golyze/issues/77)). golyze suggests the nearest valid ID, as it does in the configuration. golangci-lint's documentation calls `// nolint` invalid, but its code still honors it (checked with golangci-lint 2.16).
   - A space inside the list of rule IDs makes the rest read as the reason. The rule after the space stays reported, so the mistake shows.
 
 #### Scope
@@ -752,7 +752,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 - A person approves with `golyze approve` ([#88](https://github.com/golyze/golyze/issues/88) for suppressions, [#89](https://github.com/golyze/golyze/issues/89) for the configuration), which adds one approval file to the pull request. CODEOWNERS can require review of `.golyze/` and of `golyze.yaml`. The skill tells agents to ask the user before running it.
   - Comparing with the merge base in git gives no way to approve: the diagnostic repeats on every run until the change merges, and moved or renamed files look new. It also stops reporting on branches that agents push to directly (see [Why this layout](#why-this-layout)).
   - Moving a suppression to another package still looks new until `golyze baseline move` moves its allowance.
-- Without a configuration summary for a `golyze.yaml`, weakened configuration cannot be judged, so `golyze/missing-baseline` is reported instead. Deleting `.golyze/` therefore fails the run rather than switching the checks off. A package without a snapshot has no allowance, so every suppression in it is new. `golyze init` and `golyze migrate golangci-lint` write the baseline last.
+- When a module has no configuration summary at all, weakened configuration cannot be judged, so `golyze/missing-baseline` is reported instead. A new `golyze.yaml` next to recorded ones is reported as weakened configuration. Deleting `.golyze/` therefore fails the run rather than switching the checks off. A package without a snapshot has no allowance, so every suppression in it is new. `golyze init` and `golyze migrate golangci-lint` write the baseline last.
 - `golyze/new-suppression`, `golyze/weakened-config`, and `golyze/missing-baseline` are `error` in `golyze:recommended`.
 - The rules about suppressions (`golyze/suppression-reason`, `golyze/unused-suppression`, and the three above) cannot be suppressed inline. Turning one off in the configuration is itself a weakening change.
 - Approving together with the change passes these checks, and the approval file stays in the diff. A team that wants more runs CI with `--config`.
@@ -787,7 +787,7 @@ Everything follows from one rule: a pull request never edits the record, the fil
 
 ```text
 .golyze/                                    at the module root
-  baseline/<package directory>/snapshot   counts per entry; written by golyze baseline compact, golyze init, and golyze migrate
+  baseline/<package directory>/snapshot   counts per entry; written only by golyze baseline compact
   config/<directory of golyze.yaml>         summary of the configuration in effect for that golyze.yaml
   approvals/<random id>.yaml              one file per approval
 ```
@@ -806,9 +806,9 @@ Everything follows from one rule: a pull request never edits the record, the fil
 |---|---|---|---|
 | `golyze run [--fix]` | anyone | code only, with `--fix` | none |
 | `golyze approve '<entry>' --reason "..."` | a person, or an agent after the user agrees | one approval file | one more suppression for that entry, or one configuration weakening accepted |
-| `golyze baseline record [--rules <ids> \| <paths>]` | a person | one approval file with the violations above the allowance | grows to the actual counts |
+| `golyze baseline record [--rules <ids> \| <paths>]` | a person | one approval file with the violations above the allowance. With `--rules golyze/new-suppression` or `--rules golyze/weakened-config`, the existing suppressions or the first configuration summary | grows to the actual counts |
 | `golyze baseline move '<old entry>' '<new entry>'` | anyone | one approval file that moves allowance from a declaration that no longer exists | total unchanged |
-| `golyze baseline compact` | a scheduled job, or a person in a repository without one | snapshots and summaries; deletes the approval files it folds in | never grows |
+| `golyze baseline compact` | a scheduled job, or a person in a repository without one | snapshots and summaries, but never the first summary; deletes the approval files it folds in | never grows |
 
 - A single violation cannot be approved. A violation above the allowance is fixed, or suppressed inline and the suppression approved, so every approval points at a line of source with a reason.
 - `golyze baseline record` is for changes that add violations without anyone writing new code: adopting a rule, a golyze upgrade that adds rules or makes one find more, a path removed from `ignores`, a dependency upgrade that deprecates an API. Diagnostics never suggest it. Run after an agent added a violation, it would record that violation too.
@@ -825,13 +825,13 @@ Everything follows from one rule: a pull request never edits the record, the fil
 
 #### Compaction
 
-- `golyze baseline compact` lints the whole module with every configured build. It does four things:
+- `golyze baseline compact` lints the whole module. It does four things:
   - For each entry, it sets the count to the smaller of the allowance and the actual count.
   - It folds the approval files into the snapshots.
   - It deletes the approval files it folded in.
   - It tightens each configuration summary to the configuration in effect.
 - It never raises a count and never records a rule that was not recorded, so an agent can run it safely.
-- It shrinks only rules that ran. An entry for a rule that is `off` in the configuration used stays as it is, as with `golyze/unused-suppression`.
+- It shrinks only what the run could see. Entries stay as they are for a rule that is `off` in the configuration used, a package that does not type-check, and a declaration in a file that the build leaves out.
 - A team runs it from one scheduled job on the default branch, which opens a pull request. The owner of `.golyze/` reviews it: it only shrinks counts and removes folded files. Two compactions at once conflict with each other, so they run from that one job. In a repository without a job, the person or the agent runs it.
 - An entry whose violations were fixed is not a failure: it waits for the next compaction. Until then, one more violation of the same rule in the same declaration passes.
 
@@ -1006,7 +1006,7 @@ These were considered and left out on 2026-12-22 and 23. Each has a condition fo
 | `sarif` output | No one has asked for it | someone does |
 | Several `builds` in one run | Separate runs with `GOFLAGS` or `GOOS` work | separate runs cause a reported problem |
 | Sharing state between the packages a Go rule sees | Packages are checked in parallel and come from the cache, so a rule cannot rely on it. Facts do this | — |
-| A process of its own for Go rules, and a cache per rule | They speed up editing a rule, which has no target | a team that edits Go rules often reports the wait as a problem |
+| A process of its own for Go rules, a cache per rule, and a check of their speed on pull requests | The first two speed up editing a rule, which has no target | a team that edits Go rules often reports the wait as a problem |
 | Fewer cases where golyze asks `go list` instead of its own lister | The results are right, only slower. A go line below 1.17 occurs in 2 of 655 repositories | such a repository reports the time as a problem |
 | An own IR layer for staticcheck's checks | It could save up to 24% of a cold run, but is large and may change findings. The targets are met without it | the cold targets are no longer met |
 
@@ -1023,7 +1023,6 @@ These were considered and left out on 2026-12-22 and 23. Each has a condition fo
   - Detecting option changes that loosen a rule. Whether a change loosens depends on the rule (raising `max` from 15 to 30 loosens `gocyclo/complexity`).
   - The final file name.
 - **Suppressions:** See [Suppressions](#suppressions) for what is decided. Still open:
-  - Whether a malformed suppression comment or an unknown rule ID in one is a diagnostic (exit code 1) or a configuration error (exit code 2).
   - How suppressed diagnostics appear in JSON output.
 - **Baseline:** See [Baseline](#baseline) for what is decided. Still open:
   - The exact format of snapshots, configuration summaries, and approval files, and the syntax of entry IDs.
@@ -1032,7 +1031,7 @@ These were considered and left out on 2026-12-22 and 23. Each has a condition fo
 - **Custom rules:** See [Custom rules](#custom-rules) for what is decided. Still open:
   - How pattern rules are shared across repositories. A candidate: a Go module ships them, the rule module requires it, and golyze reads them from there.
   - The pattern syntax and the form of `where` conditions.
-  - The form of the exported analyzer list, and of golyze's Go package for hints and fix safety levels.
+  - The form of the exported analyzer list, and of golyze's Go package for hints.
   - The format of the record of approved rule contents.
 - **Repository rules for agents:** See [Repository rules next to go.vet files](#repository-rules-next-to-govet-files-2026-12-22) for what was measured. Still open:
   - How much a gate on changed files reduces violations beyond the one rule measured, and whether it works in CI as well as at the end of an agent's turn.
