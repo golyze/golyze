@@ -2,480 +2,147 @@
 package cli
 
 import (
-	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime/pprof"
-	"runtime/trace"
-
-	"github.com/golyze/golyze/internal/cache"
-	"github.com/golyze/golyze/internal/config"
-	"github.com/golyze/golyze/internal/engine"
-	"github.com/golyze/golyze/internal/linters"
-	"github.com/golyze/golyze/internal/migrate"
-	"github.com/golyze/golyze/internal/pattern"
-	"github.com/golyze/golyze/internal/report"
-	"github.com/golyze/golyze/internal/stdfacts"
-	"github.com/golyze/golyze/internal/typediff"
-	"github.com/golyze/golyze/internal/worker"
+	"slices"
+	"strings"
 )
 
-const version = "0.0.0-poc"
+// command is one golyze command, declared in a file of its own.
+type command struct {
+	// name is the words that select the command, such as "rule try".
+	name  string
+	usage string
+	// hidden leaves the command out of the usage message.
+	hidden bool
+	// minArgs and maxArgs bound the arguments that are not flags.
+	minArgs, maxArgs int
+	// setup declares the command's flags on fs and returns what runs once
+	// they are parsed.
+	setup func(fs *flag.FlagSet) runFunc
+}
+
+// runFunc runs a command and returns the exit code.
+type runFunc func(inv invocation) int
+
+// invocation is what one run of a command was given.
+type invocation struct {
+	// args are the arguments that are not flags.
+	args []string
+	// line is everything after the command's name, flags included, for
+	// handing the command on to another golyze.
+	line           []string
+	stdout, stderr io.Writer
+}
+
+const anyArgs = int(^uint(0) >> 1)
+
+// commands lists every command, in the order the usage message names them.
+var commands = []command{
+	runCommand,
+	rulesCommand,
+	ruleTestCommand,
+	ruleTryCommand,
+	migrateCommand,
+	versionCommand,
+	stdFactsCommand,
+	typeDiffCommand,
+}
 
 // Main runs golyze and returns the exit code.
 func Main(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golyze <command>\n\ncommands: run, rules, rule, migrate, version")
+		var names []string
+		for _, c := range commands {
+			first, _, _ := strings.Cut(c.name, " ")
+			if !c.hidden && !slices.Contains(names, first) {
+				names = append(names, first)
+			}
+		}
+		fmt.Fprintf(stderr, "usage: golyze <command>\n\ncommands: %s\n", strings.Join(names, ", "))
 		return 2
 	}
-	switch args[0] {
-	case "version", "--version":
-		fmt.Fprintln(stdout, "golyze", version)
-		return 0
-	case "run":
-		return run(args[1:], stdout, stderr)
-	case "rules":
-		return rules(stdout)
-	case "rule":
-		return rule(args[1:], stdout, stderr)
-	case "migrate":
-		return migrateCmd(args[1:], stdout, stderr)
-	case "internal-stdfacts":
-		return genStdFacts(args[1:], stderr)
-	case "internal-typediff":
-		return typeDiff(args[1:], stdout, stderr)
-	case "check", "lint":
-		fmt.Fprintf(stderr, "golyze: there is no %q command; use `golyze run` to lint\n", args[0])
-		return 2
-	default:
-		fmt.Fprintf(stderr, "golyze: unknown command %q; use `golyze run` to lint\n", args[0])
-		return 2
+	if args[0] == "--version" {
+		args = append([]string{"version"}, args[1:]...)
 	}
+	for _, c := range commands {
+		words := strings.Fields(c.name)
+		if len(args) >= len(words) && slices.Equal(args[:len(words)], words) {
+			return c.execute(args[len(words):], stdout, stderr)
+		}
+	}
+	return unknown(args, stderr)
 }
 
-// rule is `golyze rule test [rule.yaml...]`, which runs the examples of the
-// given rules or of every rule visible from the configuration, and `golyze
-// rule try <rule.yaml> <file.go>`, which prints what a rule reports on a
-// file, for writing a rule in a loop.
-func rule(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go>")
-		return 2
-	}
-	switch args[0] {
-	case "test":
-		var rs []*pattern.Rule
-		if len(args) > 1 {
-			for _, f := range args[1:] {
-				r, err := pattern.LoadFile(f)
-				if err != nil {
-					fmt.Fprintln(stderr, "golyze:", err)
-					return 2
-				}
-				rs = append(rs, r)
-			}
-		} else {
-			dir, _ := os.Getwd()
-			cfg, err := loadConfig("", dir)
-			if err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
-				return 2
-			}
-			if rs, err = pattern.Load(cfg.RuleDirs); err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
-				return 2
-			}
-		}
-		if len(rs) == 0 {
-			fmt.Fprintln(stderr, "golyze: no rules to test")
-			return 2
-		}
-		failed := 0
-		for _, r := range rs {
-			errs := r.Test()
-			for _, err := range errs {
-				fmt.Fprintln(stdout, "FAIL", err)
-			}
-			if len(errs) > 0 {
-				failed++
-				continue
-			}
-			fmt.Fprintf(stdout, "ok   local/%s (%d invalid, %d valid)\n", r.Name, len(r.Invalid), len(r.Valid))
-		}
-		if failed > 0 {
-			return 1
-		}
-		return 0
-	case "try":
-		if len(args) != 3 {
-			fmt.Fprintln(stderr, "usage: golyze rule try <rule.yaml> <file.go>")
-			return 2
-		}
-		r, err := pattern.LoadFile(args[1])
-		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		src, err := os.ReadFile(args[2])
-		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		opts, err := r.Resolve(nil)
-		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		msgs, err := r.Run(string(src), opts)
-		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		for _, m := range msgs {
-			fmt.Fprintln(stdout, m)
-		}
-		if len(msgs) > 0 {
-			return 1
-		}
-		return 0
-	}
-	fmt.Fprintf(stderr, "golyze: unknown rule command %q\n", args[0])
-	return 2
-}
-
-// runWithGoRules runs the golyze built with the repository's Go rules in
-// place of this one, when the configuration enables any.
-func runWithGoRules(cfg *config.Config, args []string, stdout, stderr io.Writer) (int, bool) {
-	dirs, err := engine.GoRuleDirs(cfg)
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2, true
-	}
-	if len(dirs) == 0 {
-		return 0, false
-	}
-	cacheDir := cache.DefaultDir()
-	if cacheDir == "" {
-		cacheDir = filepath.Join(os.TempDir(), "golyze")
-	}
-	exe, _ := os.Executable()
-	id := exe
-	if fi, err := os.Stat(exe); err == nil {
-		id = fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
-	}
-	bin, err := worker.Build(worker.Options{CacheDir: cacheDir, RuleDirs: dirs, SourceDir: engine.SourceDir(), BuildID: id})
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2, true
-	}
-	cmd := exec.Command(bin, append([]string{"run"}, args...)...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return exit.ExitCode(), true
-		}
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3, true
-	}
-	return 0, true
-}
-
-// typeDiff is the hidden `golyze internal-typediff [patterns]`: it
-// type-checks every package from source and compares the exported API with
-// the compiler's export data (see internal/typediff).
-func typeDiff(args []string, stdout, stderr io.Writer) int {
-	dir, _ := os.Getwd()
-	if len(args) == 0 {
-		args = []string{"./..."}
-	}
-	res, err := typediff.Run(typediff.Options{Dir: dir, Patterns: args})
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	enc := json.NewEncoder(stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(res); err != nil {
-		return 3
-	}
-	if len(res.TypeErrors)+len(res.APIDiffs) > 0 {
-		return 1
-	}
-	return 0
-}
-
-// migrateCmd is `golyze migrate golangci-lint [-config .golangci.yml]
-// [-o golyze.yaml]`: it writes golyze.yaml (stdout with -o -) and prints what
-// it did not convert.
-func migrateCmd(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "golangci-lint" {
-		fmt.Fprintln(stderr, "usage: golyze migrate golangci-lint [-config .golangci.yml] [-o golyze.yaml]")
-		return 2
-	}
-	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+func (c command) execute(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	in := fs.String("config", ".golangci.yml", "golangci-lint configuration to read")
-	out := fs.String("o", "golyze.yaml", "file to write; - for stdout")
-	if err := fs.Parse(args[1:]); err != nil {
-		return 2
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "usage:", c.usage)
+		fs.PrintDefaults()
 	}
-	data, err := os.ReadFile(*in)
+	run := c.setup(fs)
+	targets, err := parse(fs, args)
 	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
 		return 2
 	}
-	g, err := migrate.Parse(data)
-	if err == nil {
-		var res *migrate.Result
-		var o migrate.Options
-		if o, err = migrateOptions(*in, *out); err == nil {
-			res, err = migrate.Convert(g, o)
-		}
-		if err == nil {
-			if *out == "-" {
-				_, err = stdout.Write(res.YAML)
-			} else {
-				err = os.WriteFile(*out, res.YAML, 0o644)
-			}
-			for _, line := range res.Report {
-				fmt.Fprintln(stderr, "golyze: not converted:", line)
-			}
-		}
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
+	if len(targets) < c.minArgs || len(targets) > c.maxArgs {
+		fs.Usage()
 		return 2
 	}
-	return 0
+	return run(invocation{args: targets, line: args, stdout: stdout, stderr: stderr})
 }
 
-func migrateOptions(in, out string) (migrate.Options, error) {
-	cfgDir, err := filepath.Abs(filepath.Dir(in))
-	if err != nil {
-		return migrate.Options{}, err
-	}
-	outDir := "."
-	if out != "-" {
-		outDir = filepath.Dir(out)
-	}
-	outDir, err = filepath.Abs(outDir)
-	return migrate.Options{ConfigDir: cfgDir, OutDir: outDir}, err
-}
-
-func loadConfig(path, dir string) (*config.Config, error) {
-	switch {
-	case path != "":
-		return config.Load(path, engine.Presets)
-	case config.Find(dir) != "":
-		return config.Load(config.Find(dir), engine.Presets)
-	default:
-		return config.Default(dir, engine.Presets)
-	}
-}
-
-func rules(stdout io.Writer) int {
-	for _, l := range linters.All() {
-		for _, c := range l.Checks {
-			def := ""
-			if c.Default {
-				def = " (default)"
-			}
-			fmt.Fprintf(stdout, "%s%s\t%s\n", c.ID(), def, c.Doc)
+// parse parses the flags wherever they are among args and returns the other
+// arguments, which FlagSet.Parse alone stops at. After "--" everything is an
+// argument, and so is "-".
+func parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	var flags, rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			rest = append(rest, args[i+1:]...)
+			break
 		}
-	}
-	return 0
-}
-
-func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	verbose := fs.Bool("v", false, "print phase timings to stderr")
-	timing := fs.Bool("timing", false, "with -v, print time per analyzer")
-	procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
-	cfgPath := fs.String("config", "", "use this configuration for every file")
-	format := fs.String("format", "", "output format: text, agent, json")
-	maxDiag := fs.Int("max-diagnostics", 20, "cap for the agent format (0: no cap)")
-	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile to this file")
-	traceFile := fs.String("trace", "", "write an execution trace to this file")
-	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
-	noCache := fs.Bool("no-cache", false, "neither read nor write the cache")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if *cpuProfile != "" {
-		f, err := os.Create(*cpuProfile)
-		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		defer f.Close()
-		if err := pprof.StartCPUProfile(f); err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		defer pprof.StopCPUProfile()
-	}
-	if *memProfile != "" {
-		defer func() {
-			f, err := os.Create(*memProfile)
-			if err == nil {
-				_ = pprof.Lookup("allocs").WriteTo(f, 0)
-				f.Close()
-			}
-		}()
-	}
-	if *traceFile != "" {
-		f, err := os.Create(*traceFile)
-		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		defer f.Close()
-		if err := trace.Start(f); err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		defer trace.Stop()
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	cfg, err := loadConfig(*cfgPath, dir)
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2
-	}
-	if code, delegated := runWithGoRules(cfg, args, stdout, stderr); delegated {
-		return code
-	}
-	var log io.Writer
-	if *verbose {
-		log = stderr
-	}
-	cacheDir := cache.DefaultDir()
-	if *noCache {
-		cacheDir = ""
-	}
-	res, err := engine.Run(engine.Options{Dir: dir, Patterns: fs.Args(), Config: cfg, Procs: *procs, Log: log, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir})
-	var ce *engine.ConfigError
-	switch {
-	case errors.As(err, &ce):
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2
-	case err != nil:
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	for _, e := range res.Errors {
-		fmt.Fprintln(stderr, "golyze:", e)
-	}
-	rel := func(p string) string {
-		if r, err := filepath.Rel(dir, p); err == nil && !filepath.IsAbs(r) && len(r) < len(p) {
-			return r
-		}
-		return p
-	}
-	f := *format
-	if f == "" {
-		f = "text"
-		if agentDetected() {
-			f = "agent"
-		}
-	}
-	var shown []report.Issue
-	failed := false
-	for _, is := range res.Issues {
-		if is.Level == "shadow" && f != "json" {
+		if len(a) < 2 || a[0] != '-' {
+			rest = append(rest, a)
 			continue
 		}
-		if is.Level == "error" {
-			failed = true
+		flags = append(flags, a)
+		name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		if f := fs.Lookup(name); f != nil && !isBool(f) && i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
 		}
-		shown = append(shown, is)
 	}
-	switch f {
-	case "json":
-		if err := report.WriteJSON(stdout, shown); err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 3
+	return rest, fs.Parse(flags)
+}
+
+// isBool reports whether f takes no value from the next argument, as the flag
+// package decides it.
+func isBool(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
+}
+
+// unknown says what to do about arguments that name no command.
+func unknown(args []string, stderr io.Writer) int {
+	var usages []string
+	for _, c := range commands {
+		if strings.HasPrefix(c.name, args[0]+" ") {
+			usages = append(usages, c.usage)
 		}
-	case "agent":
-		report.WriteAgent(stdout, shown, rel, *maxDiag)
-	case "text":
-		report.WriteText(stdout, shown, rel)
+	}
+	switch {
+	case len(usages) > 0 && len(args) > 1 && !strings.HasPrefix(args[1], "-"):
+		fmt.Fprintf(stderr, "golyze: unknown %s command %q\n", args[0], args[1])
+	case len(usages) > 0:
+		fmt.Fprintln(stderr, "usage:", strings.Join(usages, " | "))
+	case args[0] == "check" || args[0] == "lint":
+		fmt.Fprintf(stderr, "golyze: there is no %q command; use `golyze run` to lint\n", args[0])
 	default:
-		fmt.Fprintf(stderr, "golyze: unknown format %q\n", f)
-		return 2
+		fmt.Fprintf(stderr, "golyze: unknown command %q; use `golyze run` to lint\n", args[0])
 	}
-	if len(res.Errors) > 0 {
-		return 3
-	}
-	if failed {
-		return 1
-	}
-	return 0
-}
-
-// agentDetected reads the variables coding agents set, as Oxlint does.
-func agentDetected() bool {
-	for _, k := range []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"} {
-		if os.Getenv(k) != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// genStdFacts writes the standard library facts bundle for the current go
-// environment into dir, for `just stdfacts`.
-func genStdFacts(args []string, stderr io.Writer) int {
-	if len(args) != 1 {
-		fmt.Fprintln(stderr, "usage: golyze internal-stdfacts <dir>")
-		return 2
-	}
-	b, err := engine.StdFacts(".")
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	path := filepath.Join(args[0], b.Key+".gob.gz")
-	f, err := os.Create(path)
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	if err := stdfacts.Write(f, b); err != nil {
-		f.Close()
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	if err := f.Close(); err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	tpath := filepath.Join(args[0], b.Key+".types.gob")
-	tf, err := os.Create(tpath)
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	if err := stdfacts.WriteTypes(tf, b.Key, b.Types); err != nil {
-		tf.Close()
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	if err := tf.Close(); err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 3
-	}
-	fmt.Fprintf(stderr, "golyze: wrote %s and %s (%d packages)\n", path, tpath, len(b.Packages))
-	return 0
+	return 2
 }

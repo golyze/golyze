@@ -4,6 +4,8 @@
 golyze <command> [flags] [arguments]
 ```
 
+Flags can come before, between or after the arguments of a command. After `--`, everything is an argument, and `-` on its own is one too. An unknown flag, or an argument a command does not take, is a usage error.
+
 | Command | What it does |
 |---|---|
 | `golyze run [packages]` | Lint. With no arguments, `./...` |
