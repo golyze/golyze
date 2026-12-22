@@ -114,7 +114,7 @@ func gocriticLinter() *Linter {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
 
-	l := &Linter{Name: "gocritic", Recommended: false}
+	l := &Linter{Name: "gocritic", Recommended: false, Independent: true}
 	for _, e := range entries {
 		c := &Check{
 			Name:     e.name,

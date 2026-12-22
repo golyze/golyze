@@ -5,6 +5,7 @@ package linters
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -66,6 +67,11 @@ type Linter struct {
 	Apply func() error
 	// Forget drops what the analyzers remember of the packages of a run.
 	Forget func()
+	// Independent: the options of a check change no finding of another check,
+	// unless both declare them. Unset is the safe default: one run of an
+	// analyzer can serve several checks, and what it reports for one can
+	// depend on the options of another.
+	Independent bool
 	// Migrate turns golangci-lint's settings for the linter into the
 	// checks they enable, each with its options. Nil means the default
 	// checks, each given every setting.
@@ -184,6 +190,34 @@ func Local() map[*analysis.Analyzer]bool {
 		}
 	}
 	return out
+}
+
+// OwnRequirements lists the analyzers that only checks of the linter require,
+// but for those with facts: the options of the linter can change their
+// results, while an analyzer that several linters require reads none.
+func (l *Linter) OwnRequirements() map[*analysis.Analyzer]bool {
+	own, others := map[*analysis.Analyzer]bool{}, map[*analysis.Analyzer]bool{}
+	for _, other := range All() {
+		set := others
+		if other == l {
+			set = own
+		}
+		for _, c := range other.Checks {
+			addRequired(set, c.Analyzer)
+		}
+	}
+	maps.DeleteFunc(own, func(a *analysis.Analyzer, _ bool) bool { return others[a] || len(a.FactTypes) > 0 })
+	return own
+}
+
+// addRequired adds what a requires, directly or not, to set.
+func addRequired(set map[*analysis.Analyzer]bool, a *analysis.Analyzer) {
+	for _, r := range a.Requires {
+		if !set[r] {
+			set[r] = true
+			addRequired(set, r)
+		}
+	}
 }
 
 // Get returns a linter by name. It takes no aliases: rule IDs and presets

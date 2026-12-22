@@ -66,10 +66,11 @@ func Run(o Options) (*Result, error) {
 			fmt.Fprintf(o.Log, "golyze: %6.0fms "+format+"\n", append([]any{float64(time.Since(t0).Microseconds()) / 1000}, args...)...)
 		}
 	}
-	checks, err := Checks(o.Config)
+	options, err := configure(o.Config)
 	if err != nil {
 		return nil, err
 	}
+	checks := options.checks
 	analyzers := make([]*analysis.Analyzer, 0, len(checks))
 	for _, c := range checks {
 		analyzers = append(analyzers, c.Analyzer)
@@ -214,6 +215,11 @@ func Run(o Options) (*Result, error) {
 		roots[r] = true
 	}
 	order := needed(g)
+	again := newReruns(options, g.Roots)
+	reruns, rerunRequired := again.driver()
+	if len(reruns) > 0 {
+		logf("options differ between files: checks run with up to %d sets of options", len(reruns)+1)
+	}
 	state := make(map[*load.Package]*pkgState, len(order))
 	goModInKey := slices.ContainsFunc(checks, func(c *linters.Check) bool { return !c.IgnoresGoMod })
 	var lookups sync.WaitGroup
@@ -410,7 +416,7 @@ func Run(o Options) (*Result, error) {
 				fileMap[fset.PositionFor(file.Package, false).Filename] = file
 			}
 			proc.Files, proc.Ignore = fileMap, st.suppressions.covers
-			st.issues = proc.Filter(unitIssues(o, f.Unit, fset, f.Diagnostics, st.suppressions))
+			st.issues = proc.Filter(unitIssues(o, f.Unit, fset, f.Diagnostics, st.suppressions, again))
 			st.uses = st.suppressions.uses()
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
@@ -446,6 +452,7 @@ func Run(o Options) (*Result, error) {
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
+			Reruns: reruns, RerunRequired: rerunRequired,
 			// A Go rule that may look any name up must not find a package empty.
 			Prune:  !cut.wide,
 			Refers: cut.records,
@@ -466,6 +473,12 @@ func Run(o Options) (*Result, error) {
 		})
 		if err := g.WaitCgo(); err != nil {
 			return nil, err
+		}
+		if len(reruns) > 0 {
+			again.configure(0)
+			if again.err != nil {
+				return nil, &ConfigError{again.err}
+			}
 		}
 		skipped := 0
 		for _, p := range misses {
@@ -545,7 +558,7 @@ func Run(o Options) (*Result, error) {
 // unitIssues turns one linted package's errors and diagnostics into issues
 // at their configured levels, with the findings about its suppression
 // comments.
-func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions) []report.Issue {
+func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns) []report.Issue {
 	issues := sup.findings()
 	unadjust := unadjuster(u, fset)
 	for _, e := range u.ParseErrors {
@@ -560,6 +573,9 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 			continue
 		}
 		pos := diagPosition(fset, d.Pos, chk.Linter.PhysicalPos, unadjust)
+		if !again.applies(u.Pkg, chk, d, pos.Filename, fset.PositionFor(d.Pos, false).Filename) {
+			continue
+		}
 		lvl := o.Config.LevelFor(chk.ID(), pos.Filename)
 		if lvl == config.Off {
 			continue

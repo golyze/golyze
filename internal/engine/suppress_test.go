@@ -11,7 +11,6 @@ import (
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/golyze/golyze/internal/config"
-	"github.com/golyze/golyze/internal/linters"
 )
 
 // identRule reports the identifiers that start with prefix, in packages that
@@ -43,7 +42,7 @@ func useIdentRules(t *testing.T) {
 		})
 	}
 	GoRules, IsWorker = []*analysis.Analyzer{identRule("bad", "bad", always), identRule("worse", "worse", always), identRule("intest", "intest", withTests)}, true
-	t.Cleanup(func() { GoRules, IsWorker, linters.SuppressionReasonPattern = nil, false, nil })
+	t.Cleanup(func() { GoRules, IsWorker = nil, false })
 }
 
 const (
@@ -304,7 +303,6 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", yaml, got, want)
 		}
 	}
-	linters.SuppressionReasonPattern = nil
 	for _, preset := range []string{"golyze:recommended", "golyze:golyze"} {
 		rules, err := Presets(preset)
 		if err != nil {

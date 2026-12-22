@@ -584,6 +584,9 @@ builds:
 
 - Order: the entries of `extends` from left to right, then the file's own `rules`, then the matching `overrides`. Later entries win.
 - A redefined value replaces the earlier one entirely. This covers a rule's level and options, and the `ignores` and `builds` lists. The file alone then shows the full value. The cost: overriding one option of a rule from a shared configuration resets the other options set there to the rule's defaults.
+- A finding follows the options in effect for the file it is in. Linters keep their options in variables, and some rules look at several files, so golyze runs a rule on the whole package once for each set of options its files have, and keeps the findings in the files that have that set. The runs with other options start when every analyzer of the run before is done, and share its parsing and type checking.
+  - Facts are computed once, for all packages. An option that facts depend on, and every option of a Go rule, whose code may read a flag only once, must have one value in all entries that turn the rule on. Otherwise golyze exits with code 2 and names the rule. The check looks at the entries and not at the files they match, so that the same configuration does not fail for some targets only.
+  - An entry that turns a rule `off` does not count. Rules that share a setting with it, as those of gosec do, keep the setting.
 - Rules are enabled in groups through presets:
 
   | Preset | Contents |

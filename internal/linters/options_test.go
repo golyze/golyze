@@ -3,7 +3,9 @@ package linters
 import (
 	"flag"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +53,51 @@ func TestOptionDeclarations(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestOptionsAndFacts lists the checks with options whose own analyzers export
+// facts, with the options that decide them. An override can give files other
+// options, but the facts are computed once: mark an option that changes them
+// with uniform, and add the check here.
+func TestOptionsAndFacts(t *testing.T) {
+	want := map[string][]string{
+		"exhaustive/non-exhaustive":             {"disregard-constants-bitwise", "only-iota-constants", "package-scope-only"},
+		"gochecksumtype/non-exhaustive-sumtype": nil, // the definitions, whatever the options
+		"govet/findcall":                        nil, // nothing reads them
+		"govet/inline":                          nil, // what can be inlined, not how
+		"govet/printf":                          {"funcs"},
+	}
+	got := map[string][]string{}
+	for _, l := range All() {
+		// The analyzers other linters require too read no options.
+		others := map[*analysis.Analyzer]bool{}
+		for _, other := range All() {
+			if other != l {
+				for _, c := range other.Checks {
+					addRequired(others, c.Analyzer)
+				}
+			}
+		}
+		for _, c := range l.Checks {
+			analyzers := map[*analysis.Analyzer]bool{c.Analyzer: true}
+			addRequired(analyzers, c.Analyzer)
+			var uniform []string
+			for _, o := range c.Options() {
+				if o.Uniform {
+					uniform = append(uniform, o.Name)
+				}
+			}
+			for a := range analyzers {
+				if len(c.Options()) > 0 && len(a.FactTypes) > 0 && !others[a] || len(uniform) > 0 {
+					got[c.ID()] = uniform
+				}
+			}
+			slices.Sort(got[c.ID()])
+		}
+	}
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

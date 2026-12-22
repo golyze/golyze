@@ -47,6 +47,7 @@ overrides:
       errcheck/unchecked-error: off
       ineffassign/ineffectual-assignment: error
       local/now: shadow
+      gocyclo/high-complexity: { level: warn, options: { min-complexity: 0 } }
 ignores: [gen/**]
 `,
 		"lint/base.yaml": `rules:
@@ -74,7 +75,7 @@ ignores: [gen/**]
 		},
 		"a_test.go": {
 			"errcheck/unchecked-error":           "golyze.yaml:10 **/*_test.go",
-			"gocyclo/high-complexity":            "lint/base.yaml:2 extended",
+			"gocyclo/high-complexity":            "golyze.yaml:13 **/*_test.go",
 			"govet/printf":                       "lint/base.yaml:5 extended",
 			"ineffassign/ineffectual-assignment": "golyze.yaml:11 **/*_test.go",
 			"local/now":                          "golyze.yaml:12 **/*_test.go",
@@ -112,8 +113,11 @@ ignores: [gen/**]
 				t.Errorf("%s: %s shown at %q, reported at %q", file, r.ID, r.Level, reported[r.ID])
 			}
 			delete(reported, r.ID)
-			if r.ID == "gocyclo/high-complexity" && (len(r.Options) != 1 || r.Options[0].Value != 1) {
-				t.Errorf("%s: gocyclo options %+v", file, r.Options)
+			if r.ID == "gocyclo/high-complexity" {
+				limit := map[string]int{"a.go": 1, "a_test.go": 0}[file]
+				if len(r.Options) != 1 || r.Options[0].Value != limit || placeText(dir, r.Options[0].Place) != p {
+					t.Errorf("%s: gocyclo options %+v", file, r.Options)
+				}
 			}
 		}
 		if len(want) > 0 || len(reported) > 0 {
@@ -124,7 +128,7 @@ ignores: [gen/**]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `ignores "gen/**" (golyze.yaml:13)`; shown.NotLinted != want || len(shown.Rules) > 0 {
+	if want := `ignores "gen/**" (golyze.yaml:14)`; shown.NotLinted != want || len(shown.Rules) > 0 {
 		t.Errorf("ignored file: %q with %d rules, want %q", shown.NotLinted, len(shown.Rules), want)
 	}
 }

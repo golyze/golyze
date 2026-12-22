@@ -36,8 +36,15 @@ func views(all []*analysis.Analyzer, o Options) map[*analysis.Analyzer]*analysis
 }
 
 // requirement is the analyzer whose result a, run on a root, takes for r:
-// the view of r for a local analyzer or a view.
+// the view of r for a local analyzer or a view, and the copy of r in the same
+// rerun when it has one.
 func (n *node) requirement(a, r *analysis.Analyzer) *analysis.Analyzer {
+	if rc := n.reruns[a]; rc != nil {
+		if c := rc.required[r]; c != nil {
+			return c
+		}
+		a = rc.orig
+	}
 	if n.local[a] {
 		if v := n.views[r]; v != nil {
 			return v

@@ -23,7 +23,7 @@ builds:
   default: { tags: [integration] }
 ```
 
-Unknown keys, rule IDs and options are errors, and golyze suggests the nearest rule ID, so a typo does not leave a rule off without notice. An unknown rule ID is an error at every level, `off` included, under `rules`, under `overrides` and in extended files.
+Unknown keys, rule IDs and options are errors, and golyze suggests the nearest rule ID, so a typo does not leave a rule off without notice. An unknown rule ID is an error at every level, `off` included, under `rules`, under `overrides` and in extended files. The options of a rule that is on in no file are not checked.
 
 There is one exception. golyze learns the names of [Go rules](custom-rules.md#analyzers) by building them, and does not build them only to check a name. When a Go rule module is visible and no Go rule is enabled, an unknown `local/` ID set to `off` passes.
 
@@ -56,7 +56,7 @@ Every rule in a preset is an `error`.
 
 ## Order
 
-`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options included.
+`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options included: a value that gives only a level puts the options back to the rule's defaults.
 
 `extends` takes presets and other `golyze.yaml` files by relative path:
 
@@ -78,13 +78,36 @@ To see what applies to one file, and the file and line that set each value, run 
 
 ## Files
 
-- **`overrides`** changes the level of rules in the files its globs match. Options in `overrides` have no effect yet *(planned)*.
+- **`overrides`** changes the level and the options of rules in the files its globs match. See [Options per file](#options-per-file).
 - **`ignores`** drops the issues in the files its globs match. They are still type-checked.
 - **Globs** support `*`, `**` and `?`, and are relative to the directory of the `golyze.yaml`. A glob that starts with `!` takes files out again.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.
 
 In a repository with several `golyze.yaml` files, one run uses one of them. Applying the nearest one to each file is *(planned)* ([#107](https://github.com/golyze/golyze/issues/107)).
+
+### Options per file
+
+```yaml
+rules:
+  gocyclo/high-complexity: { level: error, options: { min-complexity: 15 } }
+
+overrides:
+  - files: ["cmd/**"]
+    rules:
+      gocyclo/high-complexity: { level: error, options: { min-complexity: 30 } }
+```
+
+An issue follows the options for the file it is in. A rule that compares files, such as `goconst` or `dupl`, still looks at the whole package.
+
+An override replaces the whole value. With `gocyclo/high-complexity: warn` above, files under `cmd` would get the default limit, not 15.
+
+A few options must be the same in every file where the rule is on, or golyze exits with code 2 and names the rule and the option:
+
+- all options of [Go rules](custom-rules.md#analyzers), since such a rule may read them only once
+- `funcs` of `govet/printf`, and `package-scope-only`, `only-iota-constants` and `disregard-constants-bitwise` of `exhaustive/non-exhaustive`, since what the rule finds in one package decides what it reports in others
+
+Repeat these options in the override when you only want another level. Turning a rule `off` in an override always works.
 
 ## Suppressions
 

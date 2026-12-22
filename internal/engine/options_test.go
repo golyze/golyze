@@ -16,18 +16,16 @@ import (
 	"github.com/golyze/golyze/internal/linters"
 )
 
-// TestOptionsStayInTheirRun lints a module with the default options, with
-// others, and with the defaults again. The linters are the ones that keep
-// more than a variable an analyzer reads: analyzers that compile their
-// options on first use, flags that add to what they hold, and state kept
-// from one package to the next.
-func TestOptionsStayInTheirRun(t *testing.T) {
-	options := map[string]map[string]any{
+// testOptions are options that change the findings in testdata/options. The
+// linters are the ones that keep more than a variable an analyzer reads:
+// analyzers that compile their options on first use, flags that add to what
+// they hold, and state kept from one package to the next.
+func testOptions() map[string]map[string]any {
+	return map[string]map[string]any{
 		"depguard/import-not-allowed":          {"rules": map[string]any{"main": map[string]any{"deny": []any{map[string]any{"pkg": "net/http", "desc": "no"}}}}},
 		"dupword/duplicate-word":               {"keywords": []any{"foo"}},
 		"errorlint/comparison":                 {"allowed-errors": []any{map[string]any{"err": "io.EOF", "fun": "example.com/dep.Read"}}},
-		"exhaustive/non-exhaustive":            {"ignore-constants": []any{"example.com/m.Green"}},
-		"exhaustruct/missing-struct-fields":    {"exclude": []any{".*point$"}},
+		"exhaustruct/missing-struct-fields":    {"exclude": []any{".*point2?$"}},
 		"funcorder/constructor":                {"alphabetical": true},
 		"gocritic/captLocal":                   {"paramsOnly": false},
 		"godoclint/max-len":                    {"length": 200},
@@ -62,7 +60,16 @@ func TestOptionsStayInTheirRun(t *testing.T) {
 		"cyclop/high-complexity":               {"max-complexity": 1},
 		"errchkjson/unchecked-json-error":      {"check-error-free-encoding": true},
 		"decorder/dec-order":                   {"dec-order": []any{"const", "type"}},
+		"exhaustive/non-exhaustive":            {"ignore-constants": []any{"example.com/m.Green"}},
+		"goconst/repeated-string":              {"min-occurrences": 2, "min-len": 1},
+		"govet/shadow":                         {"strict": true},
+		"staticcheck/ST1003":                   {"initialisms": []any{"LONG"}},
 	}
+}
+
+// useOptionsModule prepares linting testdata/options with a configuration,
+// given as in golyze.yaml, and returns the findings by rule.
+func useOptionsModule(t *testing.T) func(cfg map[string]any) map[string][]string {
 	// In the source tree, because godoclint skips files outside the directory
 	// the process starts in, and gomoddirectives other modules than the
 	// working directory's.
@@ -87,17 +94,9 @@ func TestOptionsStayInTheirRun(t *testing.T) {
 	GoRules = []*analysis.Analyzer{rule}
 	t.Cleanup(func() { GoRules = nil })
 
-	lint := func(with bool) map[string][]string {
+	return func(content map[string]any) map[string][]string {
 		t.Helper()
-		rules := map[string]any{}
-		for id, o := range options {
-			r := map[string]any{"level": "error"}
-			if with {
-				r["options"] = o
-			}
-			rules[id] = r
-		}
-		data, err := yaml.Marshal(map[string]any{"rules": rules})
+		data, err := yaml.Marshal(content)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,13 +122,89 @@ func TestOptionsStayInTheirRun(t *testing.T) {
 		}
 		return out
 	}
-	before, other, after := lint(false), lint(true), lint(false)
+}
+
+// ruleValues turns rules on, with or without the options given for them.
+func ruleValues(options map[string]map[string]any, with bool) map[string]any {
+	rules := map[string]any{}
+	for id, o := range options {
+		r := map[string]any{"level": "error"}
+		if with {
+			r["options"] = o
+		}
+		rules[id] = r
+	}
+	return rules
+}
+
+// TestOptionsStayInTheirRun lints a module with the default options, with
+// others, and with the defaults again.
+func TestOptionsStayInTheirRun(t *testing.T) {
+	options := testOptions()
+	lint := useOptionsModule(t)
+	without := map[string]any{"rules": ruleValues(options, false)}
+	before, other, after := lint(without), lint(map[string]any{"rules": ruleValues(options, true)}), lint(without)
 	for _, id := range slices.Sorted(maps.Keys(options)) {
 		if slices.Equal(before[id], other[id]) {
 			t.Errorf("%s: %v change nothing, so the test shows nothing: %q", id, options[id], before[id])
 		}
 		if !slices.Equal(before[id], after[id]) {
 			t.Errorf("%s: got %q after a run with options, want %q", id, after[id], before[id])
+		}
+	}
+}
+
+// TestOptionsFollowFiles lints a module with other options in some of its
+// files, and compares each file with the runs that have one set of options
+// everywhere. The rules of every linter whose options can differ take part.
+func TestOptionsFollowFiles(t *testing.T) {
+	options := testOptions()
+	lint := useOptionsModule(t)
+	for _, id := range []string{"govet/printf", "local/go-rule"} {
+		delete(options, id) // refused, see TestUniformOptions
+	}
+	plain, changed := ruleValues(options, false), ruleValues(options, true)
+	before, other := lint(map[string]any{"rules": plain}), lint(map[string]any{"rules": changed})
+	files := []any{"**/m.go", "**/go.mod"}
+	in := func(found []string, listed bool) []string {
+		var out []string
+		for _, f := range found {
+			name, _, _ := strings.Cut(f, ":")
+			if slices.Contains([]string{"m.go", "go.mod"}, name) == listed {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	for id := range options {
+		if id == "gomoddirectives/go-mod-directive" || id == "testpackage/external-test-package" {
+			continue // one file only
+		}
+		for _, listed := range []bool{true, false} {
+			if slices.Equal(in(before[id], listed), in(other[id], listed)) {
+				t.Errorf("%s: the options change nothing in the files listed (%v), so the test shows nothing", id, listed)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name           string
+		config         map[string]any
+		listed, others map[string][]string
+	}{
+		{"options in an override", map[string]any{
+			"rules": plain, "overrides": []any{map[string]any{"files": files, "rules": changed}},
+		}, other, before},
+		{"only a level in an override", map[string]any{
+			"rules": changed, "overrides": []any{map[string]any{"files": files, "rules": plain}},
+		}, before, other},
+	} {
+		got := lint(tc.config)
+		for _, id := range slices.Sorted(maps.Keys(options)) {
+			want := append(in(tc.listed[id], true), in(tc.others[id], false)...)
+			slices.Sort(want)
+			if !slices.Equal(got[id], want) {
+				t.Errorf("%s: %s: got %q, want %q", tc.name, id, got[id], want)
+			}
 		}
 	}
 }

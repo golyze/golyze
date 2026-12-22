@@ -72,7 +72,7 @@ token/token.go:13:9: local/clock: use Clock instead of time.Now
 ```
 
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer.
-- **Options:** `options` in `golyze.yaml` set the analyzer's flags. An unknown option is an error.
+- **Options:** `options` in `golyze.yaml` set the analyzer's flags. An unknown option is an error, and so are [different options in some files](configuration.md#options-per-file).
 - **Facts:** golyze stores an analyzer's facts in its cache, so the fact types must be encodable with `encoding/gob`.
 - **No state between packages:** do not collect anything in package variables. golyze runs an analyzer on several packages at once, and skips packages whose results are in the cache. Pass what another package needs as a fact.
 
