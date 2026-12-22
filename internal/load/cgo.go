@@ -85,7 +85,20 @@ func compileCgo(g *Graph, o Options, spec *speculation) error {
 	// when go list only had to read the build cache, so the tool runs one
 	// package at a time until go list starts building.
 	lim := newLimiter(1)
+	// While an early listing that reaches every package may still finish
+	// from the build cache, the cgo tool only burns cores on C compilers
+	// whose output is thrown away (go-sqlite3's dev-cold, +15% CPU once the
+	// listing before it got faster); it starts once that listing builds.
+	reach := spec.reach(g)
+	wait := spec != nil && !slices.ContainsFunc(missing, func(j *cgoJob) bool { return !reach[j.p] })
 	go func() {
+		if wait {
+			select {
+			case <-spec.building:
+			case <-spec.done:
+			case <-ctx.Done():
+			}
+		}
 		f, err := cgoTool(ctx, g, o, root, missing, lim)
 		results <- result{f, err, false}
 	}()
