@@ -160,14 +160,15 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | Migration of linters and settings from golangci-lint | Done |
 | Your own `go/analysis` analyzers, and pattern rules | Done |
 | Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Next |
+| A committed [baseline](https://github.com/golyze/golyze/issues/85) of old violations | Planned |
 | Published analyzers that do not run yet, such as [NilAway](https://github.com/golyze/golyze/issues/61) | Planned |
 | Migration of exclusions from golangci-lint | Planned |
 | First release | Planned |
-| Safe fixes: `--fix` | Planned |
-| `golyze explain`, `golyze init` and shared configurations | Planned |
-| `sarif` and `github` output | Planned |
+| Safe fixes: [`--fix`](https://github.com/golyze/golyze/issues/81) | Planned |
+| [`golyze explain`](https://github.com/golyze/golyze/issues/87) and [`golyze init`](https://github.com/golyze/golyze/issues/92) | Planned |
 | Analyzers enabled in `go.vet` files | Later |
-| A committed baseline, and approval of new suppressions | Later |
+| [Shared configurations](https://github.com/golyze/golyze/issues/84) | Later |
+| Approval of [new suppressions](https://github.com/golyze/golyze/issues/88) and [weaker configuration](https://github.com/golyze/golyze/issues/89) | Later |
 
 ## Documentation
 
