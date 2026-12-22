@@ -7,6 +7,7 @@ import (
 	"regexp/syntax"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/golyze/golyze/internal/linters"
 )
@@ -135,8 +136,14 @@ func selectConversions(a alternative) selection {
 	return selectAmong(a.regexp(), linters.ConversionMessages())
 }
 
+// lazyRegexp compiles an expression when it is first used, because every start
+// of golyze initializes this package and only migrate uses it.
+func lazyRegexp(expr string) func() *regexp.Regexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })
+}
+
 // calledFunction finds the function in a message of noctx.
-var calledFunction = regexp.MustCompile(`(\w[\w./]*\.\w+|\(\*?\w[\w./]*\.\w+\)\.\w+) must not be called`)
+var calledFunction = lazyRegexp(`(\w[\w./]*\.\w+|\(\*?\w[\w./]*\.\w+\)\.\w+) must not be called`)
 
 func selectFunctions(a alternative) selection {
 	messages := map[string][]string{}
@@ -144,7 +151,7 @@ func selectFunctions(a alternative) selection {
 		messages[name] = []string{msg}
 	}
 	s := selectAmong(a.regexp(), messages)
-	if m := calledFunction.FindStringSubmatch(a.text); len(s.values) == 0 && m != nil && a.regexp().MatchString(m[0]+". use") {
+	if m := calledFunction().FindStringSubmatch(a.text); len(s.values) == 0 && m != nil && a.regexp().MatchString(m[0]+". use") {
 		s.values = []string{m[1]}
 		s.note("the rule reports no call of %s, so nothing confirms it", m[1])
 	}
@@ -154,7 +161,7 @@ func selectFunctions(a alternative) selection {
 // probeNames are names that a text about every shadowed variable matches: those
 // of one and two letters, since [^e] leaves out only names with an e, and the
 // ones that a text is likely to leave out.
-var probeNames = func() []string {
+var probeNames = sync.OnceValue(func() []string {
 	const letters = "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	names := []string{"err", "ctx", "cfg", "req", "res", "log", "buf", "a1", "zqZq_9" + strings.Repeat("zq", 20)}
 	for _, a := range letters {
@@ -164,18 +171,18 @@ var probeNames = func() []string {
 		}
 	}
 	return names
-}()
+})
 
 // probeExported are the exported names among them.
-var probeExported = func() []string {
+var probeExported = sync.OnceValue(func() []string {
 	names := []string{"A1", "Zq_9", "ZqZq_9" + strings.Repeat("zq", 20)}
-	for _, name := range probeNames {
+	for _, name := range probeNames() {
 		if name[0] >= 'A' && name[0] <= 'Z' {
 			names = append(names, name)
 		}
 	}
 	return names
-}()
+})
 
 // These have characters that a text about every name can miss, by what stands
 // in the message: an identifier, a word of a comment or an expression.
@@ -191,7 +198,7 @@ func every(names []string, says func(name string) bool) bool {
 	return !slices.ContainsFunc(names, func(name string) bool { return !says(name) })
 }
 
-var identifier = regexp.MustCompile(`^[\pL_][\pL_\pN]*$`)
+var identifier = lazyRegexp(`^[\pL_][\pL_\pN]*$`)
 
 func selectNames(a alternative) selection {
 	re := a.regexp()
@@ -200,7 +207,7 @@ func selectNames(a alternative) selection {
 	}
 	always := func(name string) bool { return says(name, 7) && says(name, 1289) }
 	var s selection
-	if every(probeNames, always) {
+	if every(probeNames(), always) {
 		s.all, s.tried = true, !always(oddName)
 		return s
 	}
@@ -211,7 +218,7 @@ func selectNames(a alternative) selection {
 	}
 	name, _, _ = strings.Cut(name, " shadows")
 	name = strings.Trim(name, `".`+gap)
-	if !identifier.MatchString(name) || !always(name) {
+	if !identifier().MatchString(name) || !always(name) {
 		return s
 	}
 	s.values = []string{name}
@@ -238,8 +245,8 @@ const (
 )
 
 var (
-	fullSymbol  = regexp.MustCompile(`^(?:` + importPath + `|\(\*?` + importPath + upperName + `\))` + upperName + `$`)
-	fullPackage = regexp.MustCompile(`^` + importPath + `$`)
+	fullSymbol  = lazyRegexp(`^(?:` + importPath + `|\(\*?` + importPath + upperName + `\))` + upperName + `$`)
+	fullPackage = lazyRegexp(`^` + importPath + `$`)
 )
 
 // selectSymbols finds the names in SA1019's messages, which are `name is
@@ -305,7 +312,7 @@ func selectSymbols(a alternative) selection {
 func (s *selection) addWord(word string, says func(name string) bool) {
 	symbol := false
 	for _, name := range []string{word, "(" + word, "(*" + word} {
-		if !fullSymbol.MatchString(name) || !says(name) {
+		if !fullSymbol().MatchString(name) || !says(name) {
 			continue
 		}
 		symbol = true
@@ -318,7 +325,7 @@ func (s *selection) addWord(word string, says func(name string) bool) {
 		return
 	}
 	pkg := strings.TrimRight(strings.TrimLeft(word, "(*"), ".")
-	if !fullPackage.MatchString(pkg) || fullSymbol.MatchString(pkg) {
+	if !fullPackage().MatchString(pkg) || fullSymbol().MatchString(pkg) {
 		return
 	}
 	names := []string{pkg, pkg + ".Zq", "(" + pkg + ".Zq).Zq", "(*" + pkg + ".Zq).Zq"}

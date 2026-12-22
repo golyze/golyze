@@ -380,7 +380,7 @@ func matchText(expr string, of func(*linters.Check) bool, options func(id string
 				if whole.MatchString(c.TextPrefix()) {
 					named = true
 					// A word, such as exported, is in other messages too.
-					m.rest = m.rest || commonWord.MatchString(whole.FindString(c.TextPrefix()))
+					m.rest = m.rest || commonWord().MatchString(whole.FindString(c.TextPrefix()))
 				}
 			}
 		}
@@ -438,7 +438,7 @@ func (m *textMatch) addOptions(alt alternative, checks []*linters.Check, options
 	return found
 }
 
-var commonWord = regexp.MustCompile(`^[a-z]+$`)
+var commonWord = lazyRegexp(`^[a-z]+$`)
 
 // everyContinuation returns an expression that, if it matches the start of a
 // text, means that re matches the text whatever follows, or nil when re looks

@@ -13,6 +13,7 @@ linters:
         - pattern: 'time\.Now'
         - pattern: '^log\.Print(# use slog)?$'
         - pattern: '^context\.(Background|TODO)$'
+        - pattern: '\.Fatal$'
     revive:
       rules:
         - name: exported
@@ -62,6 +63,9 @@ linters:
       - path: words/
         text: 'Error return value of `.+\.Flush` is not checked'
         linters: [errcheck]
+      - path: words/
+        text: 'use of `[^l].*Fatal` forbidden'
+        linters: [forbidigo]
       # The pattern has its own explanation.
       - text: 'forbidden by pattern `\^log'
         linters: [forbidigo]
@@ -139,6 +143,13 @@ overrides:
             - (*encoding/xml.Encoder).Flush
             - (*net/http.ResponseController).Flush
             - (*text/tabwriter.Writer).Flush
+      forbidigo/forbidden-identifier:
+        level: error
+        options:
+          forbid:
+            - pattern: time\.Now
+            - pattern: ^log\.Print(# use slog)?$
+            - pattern: ^context\.(Background|TODO)$
   - files:
       - '**/*_test.go'
     rules:
@@ -269,16 +280,20 @@ please check: linters.exclusions.rules: path "words/", text "Duplicate words \\(
 please check: linters.exclusions.rules: path "words/", text "Error return value of `.+\\.Flush` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it also leaves out calls on the result of another call, such as open().Close() or open().Body.Close(), which the text does not match
 please check: linters.exclusions.rules: path "words/", text "Error return value of `.+\\.Flush` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it lists the functions of the standard library; those of other packages that the text matches are still reported
 please check: linters.exclusions.rules: path "words/", text "Error return value of `.+\\.Flush` is not checked", linters errcheck: no Go file here matches "words/", so nothing confirms its globs
+please check: linters.exclusions.rules: path "words/", text "use of `[^l].*Fatal` forbidden", linters forbidigo: became forbid of forbidigo/forbidden-identifier; without the pattern \.Fatal$, longer names than the text matches are allowed too
+please check: linters.exclusions.rules: path "words/", text "use of `[^l].*Fatal` forbidden", linters forbidigo: no Go file here matches "words/", so nothing confirms its globs
 please check: linters.exclusions.rules: text "Duplicate words \\((nil,|the|and,or)\\) found", linters dupword: became ignore of dupword/duplicate-word; nil is ignored with and without a comma after it
 please check: linters.exclusions.rules: text "Duplicate words \\((nil,|the|and,or)\\) found", linters dupword: became ignore of dupword/duplicate-word; the is ignored with and without a comma after it
 please check: linters.exclusions.rules: text "Error return value of `(os\\.Remove(All)?|(\\w+\\.)?stdout\\..*|resp\\.Body\\.Close)` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it leaves out a function also in files that import its package by another name
 please check: linters.exclusions.rules: text "Error return value of `[\\w.]+\\.Encode` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it also leaves out calls on the result of another call, such as open().Close() or open().Body.Close(), which the text does not match
 please check: linters.exclusions.rules: text "Error return value of `[\\w.]+\\.Encode` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it leaves out a function also in files that import its package by another name
 please check: linters.exclusions.rules: text "Error return value of `[\\w.]+\\.Encode` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it lists the functions of the standard library; those of other packages that the text matches are still reported
+please check: linters.exclusions.rules: text "Error return value of `[\\w.]+\\.Encode` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; the text matches every example message golyze tried it on; a finding with an unusual name or word that it does not match is hidden too
 please check: linters.exclusions.rules: text "`CANCELLED` is a misspelling of `CANCELED`", linters misspell: became ignore-rules of misspell/misspelling; cancelled is ignored in upper and lower case
 please check: linters.exclusions.rules: text "recieve", linters misspell: became ignore-rules of misspell/misspelling; a longer word that contains recieve is still reported
 please check: linters.exclusions.rules: text "recieve", linters misspell: became ignore-rules of misspell/misspelling; recieve is ignored in upper and lower case
 please check: linters.exclusions.rules: text "string `(foo|bar` has)", linters goconst: became ignore-string-values of goconst/repeated-string; a longer string that contains "foo" is still reported
 please check: linters.exclusions.rules: text "string `go\\.mod` has 3 occurrences, make it a constant", linters goconst: became ignore-string-values of goconst/repeated-string; "go.mod" is ignored however often it occurs, and whether or not a constant has the value
 please check: linters.exclusions.rules: text "unused-parameter.*ctx", linters revive: became arguments of revive/unused-parameter; a longer name that contains ctx is still reported
+please check: linters.exclusions.rules: text "use of `[^clot].*` forbidden", linters forbidigo: became forbid of forbidigo/forbidden-identifier; without the pattern \.Fatal$, longer names than the text matches are allowed too
 please check: linters.exclusions.rules: the texts for revive/exported became disableChecksOnConstants in its arguments, which also leaves out several exported names in one declaration

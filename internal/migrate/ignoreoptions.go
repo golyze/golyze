@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // An ignoreOption is an option of a rule that can leave out what a text names.
@@ -72,15 +73,15 @@ var stdErrorsText string
 
 // stdErrors are the functions and methods of the standard library that return
 // an error. (io.Closer).Close stands for every interface that embeds it.
-var stdErrors = strings.Fields(stdErrorsText)
+var stdErrors = sync.OnceValue(func() []string { return strings.Fields(stdErrorsText) })
 
 // majorVersion is the end of an import path that a package's name leaves out.
-var majorVersion = regexp.MustCompile("/v[0-9]+$")
+var majorVersion = lazyRegexp("/v[0-9]+$")
 
 // stdErrorHandling are those that the preset std-error-handling names.
 func stdErrorHandling() []string {
 	preset := regexp.MustCompile(`^os\.(Remove|RemoveAll|Setenv|Unsetenv)$|(Close|Flush|[Pp]rint(f|ln)?)$`)
-	return slices.DeleteFunc(slices.Clone(stdErrors), func(name string) bool { return !preset.MatchString(name) })
+	return slices.DeleteFunc(slices.Clone(stdErrors()), func(name string) bool { return !preset.MatchString(name) })
 }
 
 // selectUnchecked finds the functions in errcheck's messages, which give a
@@ -93,7 +94,7 @@ func selectUnchecked(a alternative, opts map[string]any) selection {
 	var s selection
 	if says("q.Zq") && says("zq.zqZq_9.Zqzqzq") {
 		// The first message is about calls without a selector.
-		s.all = re.MatchString("Error return value is not checked") && every(probeNames, func(name string) bool {
+		s.all = re.MatchString("Error return value is not checked") && every(probeNames(), func(name string) bool {
 			return says(name+".Zq") && says("q."+name) && says("(*q.Zq)."+name)
 		})
 		s.tried = !says("(*q."+oddName+")."+oddName) || !says("."+oddName)
@@ -103,7 +104,7 @@ func selectUnchecked(a alternative, opts map[string]any) selection {
 	onAny := func(method string) bool {
 		matches, ok := methods[method]
 		if !ok {
-			matches = says("zq.Zq"+method) && every(probeNames, func(name string) bool {
+			matches = says("zq.Zq"+method) && every(probeNames(), func(name string) bool {
 				return says(name+method) && says("q."+name+method)
 			})
 			methods[method] = matches
@@ -113,7 +114,7 @@ func selectUnchecked(a alternative, opts map[string]any) selection {
 	functions := false
 	open := false     // whether it does not spell out what it matches
 	onResults := true // whether it matches calls such as open().Close(), which have the full name
-	for _, name := range stdErrors {
+	for _, name := range stdErrors() {
 		i := strings.LastIndex(name, ".")
 		matches := false
 		switch {
@@ -121,8 +122,9 @@ func selectUnchecked(a alternative, opts map[string]any) selection {
 			matches = says(name)
 		case name[0] == '(':
 			matches = onAny(name[i:])
+			s.tried = s.tried || matches && !says(oddName+name[i:])
 		default:
-			matches = says(path.Base(majorVersion.ReplaceAllString(name[:i], "")) + name[i:])
+			matches = says(path.Base(majorVersion().ReplaceAllString(name[:i], "")) + name[i:])
 		}
 		if !matches {
 			continue
@@ -144,7 +146,7 @@ func selectUnchecked(a alternative, opts map[string]any) selection {
 	}
 	if opts["verbose"] == true {
 		for _, word := range strings.FieldsFunc(a.text, func(r rune) bool { return strings.ContainsRune(gap+" `", r) }) {
-			if fullSymbol.MatchString(word) && says(word) {
+			if fullSymbol().MatchString(word) && says(word) {
 				s.values = append(s.values, word)
 			}
 		}
@@ -192,7 +194,7 @@ func selectForbidden(a alternative, opts map[string]any) selection {
 		says := func(name string) bool { return whole.MatchString(message(name)) }
 		names, ok := alternatives(forbidden.Simplify())
 		names = slices.DeleteFunc(names, func(n alternative) bool { return strings.Contains(n.text, "#") })
-		if every(probeNames, func(name string) bool {
+		if every(probeNames(), func(name string) bool {
 			return re.MatchString(message(name)) && re.MatchString(message("q."+name))
 		}) && !slices.ContainsFunc(names, func(n alternative) bool {
 			return !strings.Contains(n.text, gap) && !re.MatchString(message(n.text))
@@ -215,10 +217,13 @@ func selectForbidden(a alternative, opts map[string]any) selection {
 			s.note("without the pattern %s, what it forbids by type is allowed too, by whatever name the source has for it", pattern)
 		}
 		for _, n := range names {
-			for _, longer := range []string{"zq" + n.text, n.text + "zq"} {
-				if n.regexp().MatchString(longer) && !says(longer) {
-					s.note("without the pattern %s, longer names than the text matches are allowed too", pattern)
-				}
+			forbids := n.regexp()
+			if !every(probeNames(), func(more string) bool {
+				return !slices.ContainsFunc([]string{more + n.text, n.text + more}, func(longer string) bool {
+					return forbids.MatchString(longer) && !says(longer)
+				})
+			}) {
+				s.note("without the pattern %s, longer names than the text matches are allowed too", pattern)
 			}
 		}
 	}
@@ -321,7 +326,7 @@ func sameArgument(v any, name string) bool {
 }
 
 func exportedParts(value string) (count, rest []string) {
-	for _, part := range slices.Sorted(maps.Keys(exportedChecks(nil, probeExported[:1])[value])) {
+	for _, part := range slices.Sorted(maps.Keys(exportedChecks(nil, probeExported()[:1])[value])) {
 		if part == severalNames {
 			rest = append(rest, part)
 		} else {
@@ -336,7 +341,7 @@ const severalNames = "several exported names in one declaration"
 func selectExported(a alternative, opts map[string]any) selection {
 	re := a.regexp()
 	var s selection
-	checks, odd := exportedChecks(opts, probeExported), exportedChecks(opts, []string{oddExported})
+	checks, odd := exportedChecks(opts, probeExported()), exportedChecks(opts, []string{oddExported})
 	for _, arg := range slices.Sorted(maps.Keys(checks)) {
 		found := false
 		for _, part := range slices.Sorted(maps.Keys(checks[arg])) {
@@ -364,7 +369,7 @@ func selectCommentForm(check string, kinds ...string) func(alternative, map[stri
 		all, some, tried := true, false, false
 		for _, kind := range kinds {
 			tried = tried || !whole.MatchString(check+": "+commentForm(kind, oddExported, oddExported))
-			for _, name := range probeExported {
+			for _, name := range probeExported() {
 				msg := check + ": " + commentForm(kind, name, name)
 				all, some = all && whole.MatchString(msg), some || re.MatchString(msg)
 			}
@@ -378,7 +383,7 @@ func partOf(value, part string) string { return value + ": " + part }
 // nameIn finds the name that messages have between two texts, if the text
 // matches them. A text that matches the messages about every name has none.
 func (a alternative) nameIn(before, after string, says func(name string) bool) (name string, all bool) {
-	if every(probeNames, says) {
+	if every(probeNames(), says) {
 		return "", true
 	}
 	name, ok := a.between(before, after)
@@ -404,13 +409,13 @@ func selectParameters(a alternative, opts map[string]any) selection {
 		return re.MatchString("unused-parameter: parameter '" + name + "' seems to be unused, consider removing or renaming it " + as)
 	}
 	var s selection
-	if every(probeNames, says) {
+	if every(probeNames(), says) {
 		s.all, s.tried = true, !says(oddName)
 		return s
 	}
 	message := []string{"parameter", "seems", "to", "be", "unused", "consider", "removing", "or", "renaming", "it", "as", "match"}
 	for _, word := range strings.FieldsFunc(a.text, func(r rune) bool { return strings.ContainsRune(gap+" .:-,'", r) }) {
-		if !identifier.MatchString(word) || slices.Contains(message, word) || !says(word) {
+		if !identifier().MatchString(word) || slices.Contains(message, word) || !says(word) {
 			continue
 		}
 		s.values = append(s.values, word)
@@ -464,10 +469,10 @@ func selectMisspellings(a alternative, _ map[string]any) selection {
 		s.all = every([]string{"co-incided", "coca cola"}, says) &&
 			every([]string{"all-time", "1990s", "gardaí"}, func(corrected string) bool { return pair("q", corrected) })
 		s.tried = !pair(oddWord, oddWord)
-	} else if name == "" && identifier.MatchString(a.text) && says(a.text) {
+	} else if name == "" && identifier().MatchString(a.text) && says(a.text) {
 		name = a.text
 	}
-	if s.all || !identifier.MatchString(name) {
+	if s.all || !identifier().MatchString(name) {
 		return s
 	}
 	word := strings.ToLower(name)
