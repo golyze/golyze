@@ -202,6 +202,7 @@ func Run(o Options) (*Result, error) {
 	}
 	order := needed(g)
 	state := make(map[*load.Package]*pkgState, len(order))
+	goModInKey := slices.ContainsFunc(checks, func(c *linters.Check) bool { return !c.IgnoresGoMod })
 	var lookups sync.WaitGroup
 	var mu sync.Mutex
 	sem := make(chan struct{}, lookupLimit)
@@ -222,7 +223,7 @@ func Run(o Options) (*Result, error) {
 		lookups.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			src, ok := sourceHash(p, g, ft)
+			src, ok := sourceHash(p, g, ft, goModInKey)
 			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Sum()
 			var e *pkgEntry
 			if ok {

@@ -35,6 +35,12 @@ type Check struct {
 	// refers to. While one is enabled, an importer's entry holds only
 	// while every API it sees does.
 	FindsByName bool
+	// IgnoresGoMod: the check takes nothing from go.mod but what go/types
+	// and analysis.Pass.Module tell it. While every enabled check does,
+	// an edit of go.mod keeps the results of the packages whose module
+	// path, version and go line stay the same. Unset is the safe default:
+	// a check that reads the file itself would report from the old one.
+	IgnoresGoMod bool
 }
 
 // ID is the rule ID.

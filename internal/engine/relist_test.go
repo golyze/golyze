@@ -121,7 +121,7 @@ func TestSourceHash(t *testing.T) {
 	g := &load.Graph{GoEnv: map[string]string{}}
 	key := func(f *files) cache.Key {
 		t.Helper()
-		k, ok := sourceHash(p, g, f)
+		k, ok := sourceHash(p, g, f, true)
 		if !ok {
 			t.Fatal("sourceHash failed")
 		}
@@ -149,13 +149,38 @@ func TestSourceHash(t *testing.T) {
 		writeTree(t, dir, base)
 	}
 
+	// Without checks that read go.mod, only the module's identity and go
+	// version count.
+	bare := func() cache.Key {
+		k, _ := sourceHash(p, g, newFiles(nil), false)
+		return k
+	}
+	b0 := bare()
+	writeTree(t, dir, map[string]string{"go.mod": base["go.mod"] + "// edited\n"})
+	if bare() != b0 {
+		t.Error("go.mod edited, no check reads it: key changed")
+	}
+	writeTree(t, dir, base)
+	module := *p.Module
+	for _, edit := range []func(m *load.Module){
+		func(m *load.Module) { m.Path = "example.com/n" },
+		func(m *load.Module) { m.Version = "v1.0.0" },
+		func(m *load.Module) { m.GoVersion = "1.21" },
+	} {
+		edit(p.Module)
+		if bare() == b0 {
+			t.Errorf("module now %+v: key unchanged", *p.Module)
+		}
+		*p.Module = module
+	}
+
 	// Packages that share files and hash them together, as a package and
 	// its test variant do, get the key of a run that hashes them alone.
 	f := newFiles(nil)
 	keys := make([]cache.Key, 8)
 	var wg sync.WaitGroup
 	for i := range keys {
-		wg.Go(func() { keys[i], _ = sourceHash(p, g, f) })
+		wg.Go(func() { keys[i], _ = sourceHash(p, g, f, true) })
 	}
 	wg.Wait()
 	for i, k := range keys {
@@ -238,5 +263,71 @@ func TestEditInvalidates(t *testing.T) {
 		if strings.Contains(log, "no change since the last run") {
 			t.Errorf("%s: served the previous run's result", tc.name)
 		}
+	}
+}
+
+// TestGoModEdit edits go.mod and checks that a run through the cache gives
+// the issues of a run without one, and that an edit nothing depends on
+// keeps every package's result unless an enabled check may read the file.
+func TestGoModEdit(t *testing.T) {
+	const (
+		head = "module example.com/m\n\ngo 1.27\n\nrequire example.com/d v0.0.0\n\n"
+		v1   = "replace example.com/d => ./d1\n"
+	)
+	files := map[string]string{
+		"go.mod":      head + v1,
+		"golyze.yaml": "extends: [golyze:recommended]\n",
+		"d1/go.mod":   "module example.com/d\n\ngo 1.27\n",
+		"d1/d.go":     "package d\n\nfunc F() {}\n",
+		"d2/go.mod":   "module example.com/d\n\ngo 1.27\n",
+		"d2/d.go":     "package d\n\nfunc F() error { return nil }\n",
+		"a/a.go": "package a\n\nimport \"example.com/d\"\n\nfunc A(xs []int) {\n\td.F()\n" +
+			"\tfor _, x := range xs {\n\t\tgo func() { println(x) }()\n\t}\n}\n",
+	}
+	for _, tc := range []struct {
+		name, config, goMod string
+		changes, keeps      bool
+	}{
+		{name: "comment", goMod: head + v1 + "// edited\n", keeps: true},
+		{name: "comment, with a check that reads go.mod", config: "rules:\n  gomoddirectives/go-mod-directive: error\n", goMod: head + v1 + "// edited\n"},
+		{name: "go line", goMod: strings.Replace(head, "go 1.27", "go 1.21", 1) + v1, changes: true},
+		{name: "dependency", goMod: head + "replace example.com/d => ./d2\n", changes: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTree(t, dir, files)
+			writeTree(t, dir, map[string]string{"golyze.yaml": files["golyze.yaml"] + tc.config})
+			cacheDir := t.TempDir()
+			run := func(cacheDir string) (issues []string, log string) {
+				t.Helper()
+				cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var buf bytes.Buffer
+				res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Log: &buf})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, is := range res.Issues {
+					issues = append(issues, fmt.Sprintf("%s %s %s", is.Pos, is.Rule, is.Text))
+				}
+				slices.Sort(issues)
+				return issues, buf.String()
+			}
+			before, _ := run(cacheDir)
+			writeTree(t, dir, map[string]string{"go.mod": tc.goMod})
+			got, log := run(cacheDir)
+			want, _ := run("")
+			if !slices.Equal(got, want) {
+				t.Errorf("issues %q, want %q\n%s", got, want, log)
+			}
+			if changed := !slices.Equal(before, want); changed != tc.changes {
+				t.Errorf("the edit changed the issues: %v, want %v (%q, then %q)", changed, tc.changes, before, want)
+			}
+			if computed := strings.Contains(log, "computed "); computed == tc.keeps {
+				t.Errorf("computed packages: %v, want %v\n%s", computed, !tc.keeps, log)
+			}
+		})
 	}
 }
