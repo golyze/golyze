@@ -136,7 +136,11 @@ func (m *matcher) text(n ast.Node) string {
 		for _, name := range f.Names {
 			names = append(names, name.Name)
 		}
-		return strings.TrimSpace(strings.Join(names, ", ") + " " + m.text(f.Type))
+		text := strings.TrimSpace(strings.Join(names, ", ") + " " + m.text(f.Type))
+		if f.Tag != nil {
+			text += " " + f.Tag.Value
+		}
+		return text
 	}
 	var buf bytes.Buffer
 	printer.Fprint(&buf, m.fset, n)

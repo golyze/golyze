@@ -112,10 +112,23 @@ func matchInside(fset *token.FileSet, patterns []*compiled, n ast.Node, stmts []
 			return !found
 		})
 	}
+	// A sequence also matches in statements that are not an ast.BlockStmt: a
+	// case body, and the statements the match itself spans.
+	sequences := func(list []ast.Stmt) {
+		for _, c := range patterns {
+			if c.root == nil {
+				try(c, &ast.BlockStmt{List: list})
+			}
+		}
+	}
 	visit := func(d ast.Node) bool {
-		switch d.(type) {
+		switch clause := d.(type) {
 		case nil, *ast.CommentGroup:
 			return false
+		case *ast.CaseClause:
+			sequences(clause.Body)
+		case *ast.CommClause:
+			sequences(clause.Body)
 		}
 		if d != n || stmts != nil {
 			for _, c := range patterns {
@@ -128,12 +141,7 @@ func matchInside(fset *token.FileSet, patterns []*compiled, n ast.Node, stmts []
 		ast.Inspect(n, visit)
 		return found
 	}
-	// The matched statements are a block of their own for a sequence in them.
-	for _, c := range patterns {
-		if c.root == nil {
-			try(c, &ast.BlockStmt{List: stmts})
-		}
-	}
+	sequences(stmts)
 	for _, s := range stmts {
 		ast.Inspect(s, visit)
 	}

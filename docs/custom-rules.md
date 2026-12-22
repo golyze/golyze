@@ -158,7 +158,8 @@ examples:
 ```
 
 - In `has` and `not-has`, a metavariable that `pattern` also uses must be the same source text in both. With `pattern: "func($db *sql.DB) { $*_ }"`, `has: ["$db.Ping()"]` looks for a `Ping` on that parameter only. `inside` and `not-inside` do not tie names to `pattern`.
-- What a match contains is everything below it, function literals included. When `pattern` is several statements, it is those statements, not the rest of their block.
+- What a match contains is everything below it, function literals included. When `pattern` is several statements, it is those statements, not the rest of their block. A pattern in `has` or `not-has` can match those statements themselves.
+- A `$*_` in a list takes as many elements as it can. `where` is checked on that one binding, so `log.Printf($*_, $e, $*_)` with a condition on `$e` looks at one argument only.
 - `where` can also narrow a metavariable that only `has` uses, but not one that `not-has` uses without `pattern`. `message` takes the metavariables of `pattern`.
 
 ### Conditions and options

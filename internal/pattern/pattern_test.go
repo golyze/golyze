@@ -156,6 +156,18 @@ func TestMatching(t *testing.T) {
 			want: []string{"a"},
 		},
 		{
+			name: "a statement sequence of has is found in a case body",
+			rule: "message: '{f}'\nhint: h\npattern: 'func $f() { $*_ }'\nhas: [\"a()\\nb()\"]\n",
+			src:  "func a() {}\nfunc b() {}\nfunc s(c bool) {}\nfunc t() { switch { case true: a(); b() } }\nfunc u(c chan int) {}\nfunc v() { var c chan int; select { case <-c: a(); b() } }",
+			want: []string{"t", "v"},
+		},
+		{
+			name: "struct tags are part of a shared field",
+			rule: "message: 'same'\nhint: h\npattern: 'f(struct{ $*s }{}, struct{ $*s }{})'\n",
+			src:  "func f(any, any) {}\nfunc g() { f(struct{ X int `a` }{}, struct{ X int `b` }{}); f(struct{ Y int `a` }{}, struct{ Y int `a` }{}) }",
+			want: []string{"same"},
+		},
+		{
 			name: "method object",
 			rule: "message: 'do'\nhint: h\npattern: $c.Do($_)\nwhere:\n  c: { not: { text: '^ok$' } }\n",
 			src:  "func f(c, ok *http.Client, r *http.Request) { c.Do(r); ok.Do(r) }",
