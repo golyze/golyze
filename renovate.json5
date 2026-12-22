@@ -7,12 +7,14 @@
     ":semanticCommits",
     ":separateMajorReleases",
     ":automergeDisabled",
+    // Reads the versions marked with a renovate comment in workflows.
+    "customManagers:githubActionsVersions",
   ],
 
   // actions.lock holds the commits, so uses: lines stay on version tags.
   "ignorePresets": ["helpers:pinGitHubActionDigests"],
 
-  "enabledManagers": ["gomod", "github-actions", "nix"],
+  "enabledManagers": ["gomod", "github-actions", "nix", "custom.regex"],
 
   "prConcurrentLimit": 10,
   "dependencyDashboardAutoclose": true,

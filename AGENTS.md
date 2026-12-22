@@ -13,7 +13,7 @@ The core is written in Go (see "Alternatives considered" in the design doc for w
 
 ## Canonical workflow
 
-All commands run inside the Nix dev shell. Use the `just` recipes, which are what CI runs.
+Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too, with the Go release that the `toolchain` line in `go.mod` names instead of the dev shell.
 
 - `nix develop --command just check`: format check, lint, test, and workflow lint. Run this before declaring work complete.
 - `nix develop --command just format`: `gofmt`.

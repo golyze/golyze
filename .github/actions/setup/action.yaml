@@ -1,0 +1,16 @@
+name: setup
+description: Install the Go release go.mod names and just. Caller must run actions/checkout first.
+inputs:
+  cache:
+    description: Restore and save the Go module and build caches. Every job shares one key and the first to save fills it, so only jobs that compile the whole module turn it on.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: ${{ inputs.cache }}
+    - uses: extractions/setup-just@v4.0.0
+      with:
+        just-version: "1.59.0"

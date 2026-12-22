@@ -24,10 +24,8 @@ jobs:
       - uses: actions/checkout@v6.0.2
         with:
           persist-credentials: false
-      - uses: $/.github/actions/setup-nix-devshell
-        with:
-          cache-key-prefix: nix-ci-${{ runner.os }}-${{ runner.arch }}
-      - run: nix develop --command just stdfacts
+      - uses: $/.github/actions/setup
+      - run: just stdfacts
       # A committed bundle that differs from a fresh one means the
       # generation is not reproducible, which this job exists to catch.
       - run: git status --porcelain internal/stdfacts/data && git diff --stat internal/stdfacts/data
