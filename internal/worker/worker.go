@@ -5,9 +5,9 @@
 // main package that passes them to golyzemain.Main, builds it in a workspace
 // with golyze's own module and every rule module in effect (minimal version
 // selection combines their requirements, as go.work does), and keeps the
-// binary by a key over golyze's build, the toolchain, and the go.mod, go.sum
-// and Go sources of each rule module. The rules then run in the same
-// process, driver and cache as built-in rules.
+// binary by a key over golyze's build and the files of each rule module and
+// of what it uses outside the module cache (see hashInputs). The rules then
+// run in the same process, driver and cache as built-in rules.
 package worker
 
 import (
@@ -21,7 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"runtime"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -56,6 +56,7 @@ func Build(o Options) (string, error) {
 	}
 	files := []*modfile.File{source}
 	var mods []string
+	replaced := map[string]string{}
 	for _, dir := range o.RuleDirs {
 		mf, err := readMod(dir)
 		if err != nil {
@@ -63,9 +64,20 @@ func Build(o Options) (string, error) {
 		}
 		files = append(files, mf)
 		mods = append(mods, mf.Module.Mod.Path)
-		if err := hashTree(h, dir); err != nil {
-			return "", err
+		for _, r := range mf.Replace {
+			if r.New.Version == "" { // a directory
+				to := filepath.FromSlash(r.New.Path)
+				if !filepath.IsAbs(to) {
+					to = filepath.Join(dir, to)
+				}
+				replaced[r.Old.Path] = to
+			}
 		}
+	}
+	// The binary runs here, whatever system the run is about.
+	env := append(envOrCurrent(o.Env), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	if err := hashInputs(h, o.RuleDirs, replaced, env); err != nil {
+		return "", err
 	}
 	key := hex.EncodeToString(h.Sum(nil))[:32]
 	dir := filepath.Join(o.CacheDir, "worker", key)
@@ -115,7 +127,7 @@ func main() {
 	}
 	// The worker module requires nothing itself: the workspace provides
 	// golyze and the rule modules, whose own go.sum files pin the rest.
-	env := append(envOrCurrent(o.Env), "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS=-mod=readonly")
+	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS=-mod=readonly")
 	scanned := make(chan []string, 1)
 	go func() {
 		reasons, err := rulescan.Scan(load.Options{Dir: real, Patterns: mods, Env: env})
@@ -154,7 +166,8 @@ func readMod(dir string) (*modfile.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	mf, err := modfile.ParseLax(path, data, nil)
+	// ParseLax leaves out the replace directives.
+	mf, err := modfile.Parse(path, data, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -204,10 +217,10 @@ func useLines(dirs []string) string {
 	return b.String()
 }
 
-// hashTree hashes go.mod, go.sum and every Go file under dir. golangci-lint
+// ruleFiles lists go.mod, go.sum and every Go file under dir. golangci-lint
 // module plugins returned stale results when their key missed the source
 // in subdirectories.
-func hashTree(h interface{ Write([]byte) (int, error) }, dir string) error {
+func ruleFiles(dir string) ([]string, error) {
 	var names []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -224,19 +237,7 @@ func hashTree(h interface{ Write([]byte) (int, error) }, dir string) error {
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		b, err := os.ReadFile(n)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(h, "%s\x00%d\x00", n, len(b))
-		h.Write(b)
-	}
-	return nil
+	return names, err
 }
 
 func envOrCurrent(env []string) []string {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"go/ast"
 	"go/token"
+	"reflect"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -30,20 +31,42 @@ const (
 	depSkip
 )
 
+// depTiers goes by an analyzer's fact type. A repository's Go rule can have
+// the name of one of these analyzers, but not its fact type.
 var depTiers = map[string]depTier{
-	"fact_deprecated": depDecl,
-	"enumerated":      depDecl,
-	"finder":          depDecl,
-	"gochecksumtype":  depDecl,
-	"inline":          depDecl,
-	"newexpr":         depDecl,
-	"contextcheck":    depBodies,
-	"printf":          depSkip,
-	"ctrlflow":        depSkip,
-	"fact_purity":     depSkip,
-	"nilness":         depSkip,
-	"SA5012":          depSkip,
-	"findcall":        depSkip,
+	"honnef.co/go/tools/analysis/facts/deprecated.IsDeprecated":               depDecl,
+	"github.com/nishanths/exhaustive/passes/enumerated.isEnumeratedFact":      depDecl,
+	"github.com/nishanths/exhaustive/internal/passes/finder.isTypeDecl":       depDecl,
+	"github.com/alecthomas/go-check-sumtype.sumTypeFact":                      depDecl,
+	"golang.org/x/tools/go/analysis/passes/inline.goFixInlineFuncFact":        depDecl,
+	"golang.org/x/tools/go/analysis/passes/modernize.newLike":                 depDecl,
+	"github.com/kkHAIKE/contextcheck.ctxFact":                                 depBodies,
+	"github.com/wadackel/golyze/internal/third_party/xtools/printf.isWrapper": depSkip,
+	"golang.org/x/tools/go/analysis/passes/ctrlflow.noReturn":                 depSkip,
+	"honnef.co/go/tools/analysis/facts/purity.IsPure":                         depSkip,
+	"honnef.co/go/tools/analysis/facts/nilness.nilnessFact":                   depSkip,
+	"honnef.co/go/tools/staticcheck/sa5012.evenElements":                      depSkip,
+	"golang.org/x/tools/go/analysis/passes/findcall.foundFact":                depSkip,
+}
+
+// factType names the type of an analyzer's first fact, by which golyze knows
+// the analyzer.
+func factType(a *analysis.Analyzer) string {
+	t := reflect.TypeOf(a.FactTypes[0])
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.PkgPath() + "." + t.Name()
+}
+
+// KnownFacts reports whether golyze comes with the analyzer whose facts a
+// exports, whatever a's name. It holds for an analyzer without facts.
+func KnownFacts(a *analysis.Analyzer) bool {
+	if len(a.FactTypes) == 0 {
+		return true
+	}
+	_, ok := depTiers[factType(a)]
+	return ok
 }
 
 // depPlan is how non-standard dependencies without cached facts are checked
@@ -65,7 +88,8 @@ type depPlan struct {
 	markers [][]byte
 }
 
-// depMarkers are the texts each ModeDecl analyzer's facts start from.
+// depMarkers are the texts each ModeDecl analyzer's facts start from, by
+// the analyzer's name: depTiers let only golyze's own through.
 var depMarkers = map[string]string{
 	"fact_deprecated": "Deprecated:",
 	"inline":          "//go:fix inline",
@@ -93,7 +117,7 @@ func planDeps(withFacts []*analysis.Analyzer) depPlan {
 		if len(a.FactTypes) == 0 {
 			continue
 		}
-		switch depTiers[a.Name] {
+		switch depTiers[factType(a)] {
 		case depBodies:
 			return depPlan{mode: check.ModeFull, run: withFacts}
 		case depDecl:

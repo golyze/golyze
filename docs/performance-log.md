@@ -473,7 +473,7 @@ Maximum RSS on lazygit's dev-cold grows from 1.55GB to 2.85GB at 200 rules;
 | Many pattern rules | dev-cold 0.65s, 1.0s, 4.9s and 8.9s at 1, 10, 100 and 200 rules on lazygit; the same conventions as Go rules take 1.7s at 200 | Each rule matches every call, and each attempt allocates a map |
 | A rule that never returns | The run hangs and names nothing. kuma's `apilinter` recurses forever on lazygit | No limit and no progress output |
 | A rule with unsynchronized package state | The whole process dies, built-in results included. gVisor's `checklinkname` did | Packages are analyzed in parallel. The stack trace names the rule |
-| A rule with facts named like a built-in analyzer | No findings and no error for `ctrlflow` and `nilness`; 29 under another name | `depTiers` is looked up by name. A defect, not fixed here |
+| A rule with facts named like a built-in analyzer | No findings and no error for `ctrlflow` and `nilness`; 29 under another name | `depTiers` was looked up by name. Fixed since |
 
 A panic or an error in a rule is reported with the rule and the package. A
 slow rule shows only with `-v -timing`.
@@ -662,9 +662,9 @@ Found on the way and not fixed, all on main before this change:
 - A finding goes stale when a fact changes in an indirect dependency and the
   API does not (fixed since, see the entry above).
 - The binary with the rules is not built again when a module that `replace`
-  names by path changes, or an embedded file.
+  names by path changes, or an embedded file (fixed since).
 - A run with `GOOS` set builds the binary for that system, and later runs
-  fail to start it.
+  fail to start it (fixed since).
 - A fact type with unexported fields loses them in the cache, and a rule
   that keeps state between packages reports from old state.
 

@@ -13,12 +13,12 @@ import (
 	"golang.org/x/mod/module"
 )
 
-// resolveEmbed finds the files //go:embed patterns name in dir, following
+// ResolveEmbed finds the files //go:embed patterns name in dir, following
 // the rules the go command documents for embed: patterns are relative
 // slash paths, a directory embeds its tree but for names starting with .
 // or _ (unless the pattern has the all: prefix), and files may not be in
 // another module, in version control directories, or be irregular.
-func resolveEmbed(dir string, patterns []string) ([]string, error) {
+func ResolveEmbed(dir string, patterns []string) ([]string, error) {
 	if len(patterns) == 0 {
 		return nil, nil
 	}
