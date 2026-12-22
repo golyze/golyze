@@ -28,6 +28,7 @@ func makezeroLinter() *Linter {
 			return nil, nil
 		},
 	}
+	readsComments("makezero", a)
 	l := &Linter{Name: "makezero"}
 	l.Checks = []*Check{{Name: "non-zero-length-append", Analyzer: a, Default: true}}
 	l.Declare = sameOptions(l, func() []Option { return []Option{option("always", &always)} })

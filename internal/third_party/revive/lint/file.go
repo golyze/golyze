@@ -124,6 +124,9 @@ func (f *File) lint(rules []Rule, config Config, failures chan Failure) error {
 	_, mustSpecifyDisableReason := config.Directives[directiveSpecifyDisableReason]
 	_, mustSpecifyDisableRules := config.Directives[directiveSpecifyDisableRule]
 	disabledIntervals := f.disabledIntervals(rules, mustSpecifyDisableReason, mustSpecifyDisableRules, failures)
+	if config.DisregardComments {
+		disabledIntervals = nil
+	}
 	for _, currentRule := range rules {
 		ruleConfig := rulesConfig[currentRule.Name()]
 		if ruleConfig.MustExclude(f.Name) {

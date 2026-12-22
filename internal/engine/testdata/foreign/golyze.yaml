@@ -1,0 +1,56 @@
+# Each directory holds the comments that one linter reads by itself, or
+# //nolint, next to findings without a comment.
+overrides:
+  - files: ["nolint/**"]
+    rules:
+      errcheck/unchecked-error: error
+  - files: ["contextcheck/**"]
+    rules:
+      contextcheck/non-inherited-context: error
+  - files: ["exhaustive/**"]
+    rules:
+      exhaustive/non-exhaustive:
+        level: error
+        options:
+          check: [switch, mapliteral]
+          default-case-required: true
+          ignore-types: ['\.Other$']
+  - files: ["exhaustruct/**"]
+    rules:
+      exhaustruct/missing-struct-fields: error
+  - files: ["exhaustruct_v5/**"]
+    rules:
+      exhaustruct_v5/missing-struct-fields: error
+  - files: ["ginkgolinter/**"]
+    rules:
+      ginkgolinter/ginkgo-gomega-usage: error
+  - files: ["gocognit/**"]
+    rules:
+      gocognit/high-complexity: { level: error, options: { min-complexity: 1 } }
+  - files: ["gocyclo/**"]
+    rules:
+      gocyclo/high-complexity: { level: error, options: { min-complexity: 2 } }
+  - files: ["godoclint/**"]
+    rules:
+      godoclint/max-len: { level: error, options: { length: 60 } }
+      godoclint/start-with-name: error
+  - files: ["gosec/**"]
+    rules:
+      gosec/G304: error
+  - files: ["iface/**"]
+    rules:
+      iface/identical: error
+      iface/unusedmethod: error
+  - files: ["makezero/**"]
+    rules:
+      makezero/non-zero-length-append: error
+  - files: ["nilerr/**"]
+    rules:
+      nilerr/nil-error-return: error
+  - files: ["revive/**"]
+    rules:
+      revive/exported: error
+      revive/var-naming: error
+  - files: ["unused/**"]
+    rules:
+      unused/unused-object: error

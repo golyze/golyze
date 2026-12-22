@@ -242,6 +242,8 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 		Severity:   lint.SeverityWarning,
 		Rules:      lint.RulesConfig{},
 		Directives: lint.DirectivesConfig{},
+
+		DisregardComments: disregarded["revive"],
 	}
 	var ruleNames []string
 	for _, n := range names {

@@ -18,6 +18,7 @@ func exhaustructLinter() *Linter {
 	d := newDelegate("exhaustruct", nil, func() (*analysis.Analyzer, error) {
 		return exhaustruct4.NewAnalyzer(cfg)
 	})
+	readsComments("exhaustruct", d.Analyzer)
 	l := &Linter{Name: "exhaustruct"}
 	l.Checks = []*Check{{Name: "missing-struct-fields", Analyzer: d.Analyzer, Default: true, Doc: "Report struct literals that leave fields uninitialized."}}
 	l.Declare = sameOptions(l, func() []Option {
@@ -37,6 +38,7 @@ func exhaustructLinter() *Linter {
 func exhaustructV5Linter() *Linter {
 	var cfg exhaustruct5.Config
 	d := newDelegate("exhaustruct_v5", nil, func() (*analysis.Analyzer, error) {
+		cfg.DisregardIgnore = disregarded["exhaustruct_v5"]
 		return exhaustruct5.NewAnalyzerWithConfig(cfg)
 	})
 	l := &Linter{Name: "exhaustruct_v5"}

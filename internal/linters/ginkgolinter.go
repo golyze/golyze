@@ -27,6 +27,7 @@ var ginkgolinterFlags = map[string]string{
 func ginkgolinterLinter() *Linter {
 	a := ginkgolinter.NewAnalyzer()
 	a.Doc = "enforces standards of using ginkgo and gomega"
+	readsComments("ginkgolinter", a)
 	l := &Linter{Name: "ginkgolinter", Checks: []*Check{{Name: "ginkgo-gomega-usage", Analyzer: a, Default: true}}}
 	l.Declare = sameOptions(l, func() []Option { return boolFlagOptions(&a.Flags, ginkgolinterFlags) })
 	return l

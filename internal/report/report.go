@@ -11,10 +11,11 @@ import (
 	"go/token"
 	"io"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/golyze/golyze/internal/suppress"
 )
 
 // Issue is one diagnostic as printed.
@@ -59,7 +60,8 @@ const (
 // differential tests compare like with like.
 type Processor struct {
 	Generated Generated
-	// Nolint honors golangci-lint's //nolint comments.
+	// Nolint honors golangci-lint's //nolint comments. Without it, nolintlint's
+	// candidates for unused ones are dropped, as nothing shows which are used.
 	Nolint bool
 	// UniqByLine keeps one issue per line, as golangci-lint does by default.
 	UniqByLine bool
@@ -103,8 +105,10 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		if p.Generated != GeneratedOff && p.isGenerated(is.Pos.Filename) {
 			continue
 		}
-		if p.Nolint && is.ExpectNoLint {
-			candidates = append(candidates, is)
+		if is.ExpectNoLint {
+			if p.Nolint {
+				candidates = append(candidates, is)
+			}
 			continue
 		}
 		// Not short-circuited: a comment counts as used also when one of the
@@ -233,8 +237,6 @@ type nolintRange struct {
 	matched map[string]bool
 }
 
-var nolintRe = regexp.MustCompile(`^nolint( |:|$)`)
-
 func (p *Processor) suppressed(is Issue) bool {
 	if is.Linter == OwnLinter {
 		return false
@@ -324,22 +326,14 @@ func (p *Processor) buildRanges(name string) []nolintRange {
 }
 
 func (p *Processor) parseNolint(text string, g *ast.CommentGroup, fset *token.FileSet) (nolintRange, bool) {
-	text = strings.TrimLeft(text, "/ ")
-	if !nolintRe.MatchString(text) {
+	names, ok := suppress.ParseNolint(text)
+	if !ok {
 		return nolintRange{}, false
 	}
 	pos := fset.Position(g.Pos())
 	r := nolintRange{from: pos.Line, to: fset.Position(g.End()).Line, col: pos.Column, matched: map[string]bool{}}
-	if strings.HasPrefix(text, "nolint:all") || !strings.HasPrefix(text, "nolint:") {
-		return r, true
-	}
-	text, _, _ = strings.Cut(text, "//")
-	for item := range strings.SplitSeq(strings.TrimPrefix(text, "nolint:"), ",") {
-		name := strings.ToLower(strings.TrimSpace(item))
-		if name == "all" {
-			r.linters = nil
-			return r, true
-		}
+	for _, name := range names {
+		name = strings.ToLower(name)
 		if a, ok := p.Aliases[name]; ok {
 			name = a
 		}

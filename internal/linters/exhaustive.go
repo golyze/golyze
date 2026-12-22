@@ -11,6 +11,7 @@ func exhaustiveLinter() *Linter {
 	flags := &exhaustive.Analyzer.Flags
 	// golangci-lint leaves generated files to its own exclusions.
 	mustSetFlag(exhaustive.Analyzer, "g", "true")
+	readsComments("exhaustive", exhaustive.Analyzer)
 	l := &Linter{Name: "exhaustive"}
 	l.Checks = []*Check{{
 		Name: "non-exhaustive", Analyzer: exhaustive.Analyzer, Default: true,

@@ -44,6 +44,9 @@ type Options struct {
 	Labels bool
 	// CacheDir holds results between runs; empty runs without a cache.
 	CacheDir string
+	// Disregard names the readers of other tools' suppression comments, of
+	// suppress.Readers, that report what the comments hide.
+	Disregard []string
 }
 
 // Result of one run.

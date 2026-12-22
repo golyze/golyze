@@ -806,6 +806,8 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 | `#nosec G104 -- reason` | `//golyze:ignore gosec/G104 reason` |
 
 - [#78](https://github.com/golyze/golyze/issues/78) has the full list of comments and cases. Few comments cover a body: 28 of 2,070 in 33 repositories.
+- The comments of other tools are those that golyze honors today: golangci-lint's `//nolint`, and those that a bundled linter reads by itself, such as `#nosec`, `//revive:disable`, and `//exhaustruct:ignore` (`internal/suppress` holds the list). A run can make a linter disregard its own, which shows the diagnostics they suppress.
+- Comments that tell a linter what the code does or what to check stay as they are and keep working: `//exhaustive:enforce`, `//exhaustruct:optional`, `//bodyclose:handled`, and contextcheck's `// @contextcheck(req_has_ctx)`. They correct what the linter knows, so there is no diagnostic to put a rule ID on.
 - Comments that suppress nothing stay because they may be needed under other build tags or on another OS.
 - In the same release, golyze stops honoring the comments of other tools, and `golyze/foreign-suppression` reports those that are left ([#79](https://github.com/golyze/golyze/issues/79)).
 - `//nolint:staticcheck` names a linter, not a rule, so the diagnostics that fire decide the rule IDs.
