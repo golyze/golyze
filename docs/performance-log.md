@@ -221,10 +221,10 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
   staticcheck's IR facts of other modules are not seen. On the corpus this
   changed no diagnostic of any linter; in principle it can lose an issue
   or add one.
-- **`go list` is a fixed cost** that a cold run cannot avoid, and the
-  cores sit idle while it runs (125 to 260ms on the larger repositories);
-  an own package lister that starts the pipeline is the remaining lever
-  for sys, containerd and opentelemetry-go (see the dev-cold table).
+- **`go list` is a fixed cost** of a cold run that needs it, and the cores
+  sit idle while it runs (125 to 260ms on the larger repositories). Since
+  2026-12-22 golyze lists packages itself and needs it only for what its
+  lister does not cover (see the improvement log).
 - **cgo**: in a cold Go build cache it costs what the C preprocessor
   costs; in a warm one, the second listing with `-compiled` is what keeps
   go-sqlite3 above guff, which fakes `import "C"`. It now runs beside the
@@ -251,7 +251,6 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
   is new memory (3.3GB on opentelemetry-go). Turning off the runtime's
   `madvise` reuse gained 2 to 4% of wall time; the CPU profile, which
   put far more there, over-attributes system calls on macOS.
-- The package lister: adopted (see the improvement log, 2026-12-22).
 - cgo: what remains on go-sqlite3 is the `-compiled` listing itself,
   started at once from a scan for `import "C"`; faking `import "C"` like
   guff would skip it, which golyze rejected for its lost constants.
