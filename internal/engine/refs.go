@@ -483,9 +483,12 @@ func (e *typeEncoder) signature(sig *types.Signature) {
 	}
 }
 
+// tuple writes the names too: a message that prints a signature has them,
+// and a rule can go by them.
 func (e *typeEncoder) tuple(t *types.Tuple) {
 	e.num(t.Len())
 	for i := range t.Len() {
+		e.str(t.At(i).Name())
 		e.typ(t.At(i).Type())
 	}
 }
@@ -591,6 +594,12 @@ func (e *typeEncoder) typ(t types.Type) {
 		e.num(t.NumEmbeddeds())
 		for i := range t.NumEmbeddeds() {
 			e.typ(t.EmbeddedType(i))
+		}
+		// [T int|string] prints without the interface around it.
+		if t.IsImplicit() {
+			e.tag(1)
+		} else {
+			e.tag(0)
 		}
 	case *types.TypeParam:
 		e.tag(13)

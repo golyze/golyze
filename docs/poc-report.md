@@ -538,7 +538,8 @@ API edit on tailscale went from 2.10s to 0.14 to 0.17s, and a rule edit from
 | 5 | Cache results per rule, by the hash of the rule's packages | rule edits | one rule alone: 0.27s of analysis on lazygit (macOS) | lazygit 2.48s to 1.24s | Medium: the key must hold options, levels, shared packages and dependencies | nothing | Medium |
 | 6 | Keep the standard library's built-in facts when a rule has its own, and run only that rule on dependency bodies | rules with facts | not known | none | Medium | nothing | Medium |
 
-Start with candidate 1: it has the largest effect on what happens most, Go
+Candidate 1 came first, and is adopted (see the [improvement
+log](#improvement-log)): it has the largest effect on what happens most, Go
 edits, and changes neither the process layout nor what authors write.
 
 Not worth doing now:
@@ -597,6 +598,58 @@ raise that to 0.3 to 1.6% per scenario.
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-22: API and go.mod edits stay fast with Go rules
+
+One Go rule used to switch off the cutoff by referenced objects and to put
+go.mod into every key, since a rule may look objects up by name or read the
+file. golyze now scans the source of the rules while it builds them and
+keeps both cutoffs when it finds neither.
+
+Main and this change interleaved, 3 samples, macOS, 4 CPUs, five default
+linters plus the rules, the same findings in every sample:
+
+| Repo, rules | API edit | go.mod edit |
+|---|---|---|
+| lazygit, 100 synthetic | 0.97s to 0.10s | 0.71s to 0.14s |
+| lazygit, 27 collected | 0.84s to 0.10s | 0.55s to 0.14s |
+| tailscale, 27 collected | 2.06s to 0.12s | 2.33s to 0.42s |
+
+On lazygit with 100 rules a body edit (0.10s) and dev-cold (0.71s) stay as
+they were. Editing a rule takes 1.94s against 1.91s and 9% more CPU time,
+for the scan. A second copy of main differed by at most 0.01s.
+
+With a rule the scan does not accept (one that lists the names of its
+imports, among 11), an API edit on lazygit takes 1.17s against 0.85s. That is
+the price of a correction: such a rule kept stale findings when a dependency
+gained an unexported name or an import, or when the change was in an
+indirect dependency, and could find a package it reached empty.
+
+Of the 36 collected packages of rules, the scan accepts 28. The others look
+through the scope of an object or a package, or read files. One of them in a
+repository switches the cutoffs off for all its Go rules.
+
+A review that tried to break the scan found rules it accepted wrongly: one
+that printed the line of a dependency's function, and one that put another
+package into a copy of its Pass. Both are refused now. It also found that no
+hash held parameter names, which a message that prints a signature shows;
+now the hashes do.
+
+Checked with random sequences of edits on zap, two of 30 with rules the scan
+accepts and two of 30 with a rule that lists the names of its imports and
+of theirs: every step matched an uncached run.
+
+Found on the way and not fixed, all on main before this change:
+
+- A finding goes stale when a fact changes in an indirect dependency and the
+  API does not. With `staticcheck/SA1019`, marking `e.X.Old` as deprecated is
+  not reported in a package that calls it through `d.New().F.Old()`.
+- The binary with the rules is not built again when a module that `replace`
+  names by path changes, or an embedded file.
+- A run with `GOOS` set builds the binary for that system, and later runs
+  fail to start it.
+- A fact type with unexported fields loses them in the cache, and a rule
+  that keeps state between packages reports from old state.
 
 ### 2026-12-22: an edit of go.mod keeps the results of packages it does not affect
 
