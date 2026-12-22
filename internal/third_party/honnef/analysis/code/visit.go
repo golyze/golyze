@@ -25,7 +25,10 @@ func Cursor(pass *analysis.Pass) inspector.Cursor {
 }
 
 func Preorder(pass *analysis.Pass, fn func(ast.Node), types ...ast.Node) {
-	pass.ResultOf[inspect.Analyzer].(*inspector.Inspector).Preorder(types, fn)
+	ins := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
+	if len(types) == 0 || !indexOf(ins).visit(types, func(n ast.Node) bool { fn(n); return true }) {
+		ins.Preorder(types, fn)
+	}
 }
 
 func PreorderStack(pass *analysis.Pass, fn func(ast.Node, []ast.Node), types ...ast.Node) {
@@ -85,7 +88,9 @@ func Matches(pass *analysis.Pass, qs ...pattern.Pattern) iter.Seq2[ast.Node, *pa
 					}
 					return true
 				}
-				ins.Nodes(q.EntryNodes, fn)
+				if len(q.EntryNodes) == 0 || !indexOf(ins).visit(q.EntryNodes, func(n ast.Node) bool { return fn(n, true) }) {
+					ins.Nodes(q.EntryNodes, fn)
+				}
 			}
 		}
 	}
