@@ -1,0 +1,34 @@
+golangci-lint matches paths from its own directory, golyze from golyze.yaml's.
+
+-- .github/.golangci.yml --
+version: "2"
+linters:
+  default: none
+  enable: [ineffassign]
+  exclusions:
+    paths:
+      - ^\.\./pkg/
+      - ^pkg/
+      - _gen\.go$
+    rules:
+      - path: ^\.\./pkg/
+        linters: [ineffassign]
+-- pkg/a.go --
+package pkg
+-- x/a_gen.go --
+package x
+-- golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+ignores:
+  - pkg/**
+  - .github/pkg/**
+  - '**/*_gen.go'
+overrides:
+  - files:
+      - pkg/**
+    rules:
+      ineffassign/ineffectual-assignment: off
+rules:
+  ineffassign/ineffectual-assignment: error
+-- messages --
+please check: linters.exclusions.paths: "^pkg/" matches no Go file here, so nothing confirms its globs

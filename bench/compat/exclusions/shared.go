@@ -1,0 +1,3 @@
+package exclusions
+
+func usedByTestsOnly() {}

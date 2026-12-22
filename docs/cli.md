@@ -12,7 +12,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rules` | List every built-in rule with a one-line description |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
-| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml` |
+| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`; an existing one is left alone |
 | `golyze version` | Print the version |
 | `golyze explain <rule>` *(planned)* | What a rule checks and what to do instead |
 | `golyze config show <file>` *(planned)* | The configuration in effect for a file, and where each value comes from |

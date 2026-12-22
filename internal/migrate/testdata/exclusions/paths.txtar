@@ -1,0 +1,65 @@
+Paths become ignores: with the files here, without any of them, never matching,
+and without a glob that is the same.
+
+-- .golangci.yml --
+version: "2"
+run:
+  tests: false
+linters:
+  default: none
+  enable: [ineffassign]
+  exclusions:
+    paths:
+      - pkg/client
+      - zz_generated.+\.go$
+      - ^cmd/old/
+      - (^|/)mocks?/
+      - examples$
+      - third_party$
+      - builtin
+      - not_here\.go
+      - api/v[12]/types\.go
+      - \.(pb|pb\.gw)\.go$
+      - w\b
+-- go.mod --
+module example.com/m
+-- main.go --
+package m
+-- pkg/client/a.go --
+package client
+-- pkg/client/deep/b.go --
+package deep
+-- pkg/zz_generated.x.go --
+package pkg
+-- cmd/old/main.go --
+package main
+-- x/mock/m.go --
+package mock
+-- api/v1/types.go --
+package v1
+-- api/v3/types.go --
+package v3
+-- api/a.pb.go --
+package api
+-- golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+ignores:
+  - '**/pkg/client/**'
+  - '**/zz_generated?*.go'
+  - cmd/old/**
+  - '**/mock/**'
+  - '**/mocks/**'
+  - '**/*builtin**'
+  - '**/*not_here.go'
+  - '**/api/v1/types.go'
+  - '**/*api/v2/types.go'
+  - '**/*.pb.go'
+  - '**/*.pb.gw.go'
+  - '**/*_test.go'
+rules:
+  ineffassign/ineffectual-assignment: error
+-- messages --
+not converted: linters.exclusions.paths: "examples$", "third_party$" can match no Go file, because a path ends with the file's name; golangci-lint excludes nothing for them either
+not converted: linters.exclusions.paths: no glob is the same as "w\\b"; its files are linted
+please check: linters.exclusions.paths: "builtin" matches no Go file here, so nothing confirms its globs
+please check: linters.exclusions.paths: "not_here\\.go" matches no Go file here, so nothing confirms its globs

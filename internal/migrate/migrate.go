@@ -2,9 +2,10 @@
 // configuration (see "Migration from .golangci.yml" in docs/design.md).
 //
 // Every enabled check is written out by its rule ID, so the result does not
-// change when a golyze preset grows. What golyze cannot express in golyze.yaml
-// (exclusion rules by text or source, exclusion presets, formatters) is
-// listed in the report: in golyze it belongs in the baseline.
+// change when a golyze preset grows. Exclusions become `ignores`, `overrides`,
+// rules that are off, and rule options. What golyze.yaml cannot express, such
+// as an exclusion by message text, is listed in the report, and its rules stay
+// on.
 package migrate
 
 import (
@@ -14,7 +15,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -24,6 +24,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 )
 
@@ -69,12 +70,15 @@ type ExclusionRule struct {
 	Source     string     `yaml:"source"`
 }
 
-// StringList is a list that golangci-lint also accepts as one string.
+// StringList is a list that golangci-lint also accepts as one string with
+// commas.
 type StringList []string
 
 func (l *StringList) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
-		*l = StringList{n.Value}
+		if n.Value != "" {
+			*l = strings.Split(n.Value, ",")
+		}
 		return nil
 	}
 	return n.Decode((*[]string)(l))
@@ -82,12 +86,19 @@ func (l *StringList) UnmarshalYAML(n *yaml.Node) error {
 
 // Parse reads a golangci-lint configuration.
 func Parse(data []byte) (*Golangci, error) {
+	// The version comes first: keys of version 1 can have other types.
+	var v struct {
+		Version string `yaml:"version"`
+	}
+	if err := yaml.Unmarshal(data, &v); err != nil {
+		return nil, err
+	}
+	if v.Version != "2" {
+		return nil, fmt.Errorf("golangci-lint configuration version %q: only version 2 is supported (run `golangci-lint migrate` first)", v.Version)
+	}
 	var g Golangci
 	if err := yaml.Unmarshal(data, &g); err != nil {
 		return nil, err
-	}
-	if g.Version != "2" {
-		return nil, fmt.Errorf("golangci-lint configuration version %q: only version 2 is supported (run `golangci-lint migrate` first)", g.Version)
 	}
 	return &g, nil
 }
@@ -99,13 +110,17 @@ var standard = []string{"errcheck", "govet", "ineffassign", "staticcheck", "unus
 type Result struct {
 	YAML   []byte
 	Report []string // what was not converted, one line each
+	// Check lists what was converted but hides something else than before, or
+	// matches nothing here that would confirm it.
+	Check []string
 }
 
 // Options says where the configuration is read from and written to.
 type Options struct {
 	// ConfigDir is the directory of the golangci-lint configuration: the
-	// base of its path placeholders and the tree whose generated files are
-	// listed. Empty leaves both out.
+	// base of its paths and placeholders, and part of the tree whose files
+	// decide how a path is written and which count as generated. Empty
+	// leaves the placeholders and the files out.
 	ConfigDir string
 	// OutDir is the directory golyze.yaml goes to; the paths written into it
 	// are relative to it.
@@ -116,7 +131,12 @@ type Options struct {
 func Convert(g *Golangci, o Options) (*Result, error) {
 	res := &Result{}
 	note := func(format string, args ...any) { res.Report = append(res.Report, fmt.Sprintf(format, args...)) }
-	expand, err := placeholders(g, o, note)
+	base := basePath(g, o, note)
+	expand, err := placeholders(o, base)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := newPathGlobs(o, base)
 	if err != nil {
 		return nil, err
 	}
@@ -186,14 +206,28 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 		}
 	}
 	out := map[string]any{"rules": rules}
-	var ignores []string
+	ex := g.Linters.Exclusions
+	e := &exclusions{rules: rules, paths: paths, dropped: note, check: func(format string, args ...any) {
+		res.Check = append(res.Check, fmt.Sprintf(format, args...))
+	}}
+	if err := e.convert(ex); err != nil {
+		return nil, err
+	}
+	if overrides := e.merged(); len(overrides) > 0 {
+		out["overrides"] = overrides
+	}
+	// The globs with "!" that paths-except needs are the first of these.
+	ignores := e.ignores
 	if g.Run.Tests != nil && !*g.Run.Tests {
-		ignores = append(ignores, "**/*_test.go")
+		ignores = append(ignores, config.TestFiles)
+	} else if globs, err := config.CompileGlobs(ignores); err != nil {
+		return nil, err
+	} else if (&config.Config{Ignores: globs}).IgnoresTests() {
+		e.check("linters.exclusions.paths: with %s in ignores, golyze does not load the tests either, so unused also reports what only tests use", config.TestFiles)
 	}
 	if len(g.Run.BuildTags) > 0 {
 		out["builds"] = map[string]any{"default": map[string]any{"tags": g.Run.BuildTags}}
 	}
-	ex := g.Linters.Exclusions
 	switch ex.Generated {
 	case "", "strict":
 	case "lax":
@@ -201,25 +235,9 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 			note("linters.exclusions.generated: lax; golyze excludes only files with the `// Code generated ... DO NOT EDIT.` header (strict); list other generated files in `ignores`")
 			break
 		}
-		files, err := laxGenerated(o)
-		if err != nil {
-			return nil, err
-		}
-		ignores = append(ignores, files...)
+		ignores = append(ignores, laxGenerated(paths.files)...)
 	default:
 		note("linters.exclusions.generated: %s; golyze always excludes files with the `// Code generated ... DO NOT EDIT.` header", ex.Generated)
-	}
-	for _, p := range ex.Presets {
-		note("linters.exclusions.presets: %s belongs in the baseline", p)
-	}
-	for _, r := range ex.Rules {
-		note("linters.exclusions.rules: %s belongs in the baseline", r.describe())
-	}
-	for _, p := range ex.Paths {
-		note("linters.exclusions.paths: %q is a regular expression; write it as an `ignores` glob", p)
-	}
-	for _, p := range ex.PathsExcept {
-		note("linters.exclusions.paths-except: %q is a regular expression; write it as a `!` glob", p)
 	}
 	if g.Issues.Fix {
 		note("issues.fix: golyze does not apply fixes; golangci-lint drops the issues it fixes")
@@ -231,6 +249,7 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 		note("formatters: %s is a formatter; golyze does not format code", f)
 	}
 	sort.Strings(res.Report)
+	sort.Strings(res.Check)
 	var buf bytes.Buffer
 	buf.WriteString("# Converted from .golangci.yml by `golyze migrate golangci-lint`.\n")
 	enc := yaml.NewEncoder(&buf)
@@ -287,15 +306,13 @@ func dropKey(v any, key string) bool {
 	return found
 }
 
-// placeholders returns a function that expands golangci-lint's
-// ${config-path} and ${base-path} in setting values, as paths relative to
-// golyze.yaml. golyze resolves the path options that hold them against the
-// configuration's directory.
-func placeholders(g *Golangci, o Options, note func(string, ...any)) (func(map[string]any) map[string]any, error) {
-	if o.ConfigDir == "" {
-		return func(m map[string]any) map[string]any { return m }, nil
-	}
+// basePath is the directory golangci-lint matches paths from, and
+// ${base-path}.
+func basePath(g *Golangci, o Options, note func(string, ...any)) string {
 	base := o.ConfigDir
+	if base == "" {
+		return ""
+	}
 	switch g.Run.RelativePathMode {
 	case "", "cfg":
 	case "gomod", "gitroot":
@@ -310,7 +327,18 @@ func placeholders(g *Golangci, o Options, note func(string, ...any)) (func(map[s
 			}
 		}
 	default:
-		note("run.relative-path-mode: %s; ${base-path} is taken as the configuration's directory", g.Run.RelativePathMode)
+		note("run.relative-path-mode: %s; ${base-path} and the paths of exclusions are taken from the configuration's directory", g.Run.RelativePathMode)
+	}
+	return base
+}
+
+// placeholders returns a function that expands golangci-lint's
+// ${config-path} and ${base-path} in setting values, as paths relative to
+// golyze.yaml. golyze resolves the path options that hold them against the
+// configuration's directory.
+func placeholders(o Options, base string) (func(map[string]any) map[string]any, error) {
+	if o.ConfigDir == "" {
+		return func(m map[string]any) map[string]any { return m }, nil
 	}
 	rel := func(dir string) (string, error) { return filepath.Rel(o.OutDir, dir) }
 	cfgRel, err := rel(o.ConfigDir)
@@ -361,48 +389,31 @@ func placeholders(g *Golangci, o Options, note func(string, ...any)) (func(map[s
 // a file's comments up to its package clause, ignoring case.
 var laxMarkers = []string{"code generated", "do not edit", "autogenerated file", "* generated by: swagger codegen "}
 
-// laxGenerated lists, relative to golyze.yaml, the Go files under the
-// configuration's directory that lax mode treats as generated and golyze's
-// strict detection does not. Directories go list skips are left out.
-func laxGenerated(o Options) ([]string, error) {
+// laxGenerated lists, relative to golyze.yaml, the Go files that lax mode
+// treats as generated and golyze's strict detection does not.
+func laxGenerated(files []goFile) []string {
 	var out []string
-	err := filepath.WalkDir(o.ConfigDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != o.ConfigDir && (name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || !d.Type().IsRegular() {
-			return nil
+	for _, file := range files {
+		if !strings.HasSuffix(file.path, ".go") {
+			continue
 		}
 		// golangci-lint parses up to the package clause; the comments read
 		// on the way, which may include ones after it, decide.
-		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly|parser.ParseComments)
+		f, err := parser.ParseFile(token.NewFileSet(), file.path, nil, parser.PackageClauseOnly|parser.ParseComments)
 		if err != nil || ast.IsGenerated(f) {
-			return nil
+			continue
 		}
 		var doc []string
 		for _, c := range f.Comments {
 			doc = append(doc, strings.TrimSpace(c.Text()))
 		}
 		text := strings.ToLower(strings.Join(doc, "\n"))
-		if !slices.ContainsFunc(laxMarkers, func(m string) bool { return strings.Contains(text, m) }) {
-			return nil
+		if slices.ContainsFunc(laxMarkers, func(m string) bool { return strings.Contains(text, m) }) {
+			out = append(out, file.out)
 		}
-		rel, err := filepath.Rel(o.OutDir, path)
-		if err != nil {
-			return err
-		}
-		out = append(out, filepath.ToSlash(rel))
-		return nil
-	})
+	}
 	sort.Strings(out)
-	return out, err
+	return out
 }
 
 func (r ExclusionRule) describe() string {

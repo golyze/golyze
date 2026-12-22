@@ -91,7 +91,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 
 ## Compatibility fixtures
 
-Each directory under [`compat`](compat) is a small module with its own golangci-lint configuration that reproduces a difference once found between golyze and golangci-lint, such as `generated: lax`, `//line` directives, or the copies go list makes for a PGO profile. `go run ./bench compat` runs both tools on every fixture the way `diff -own` runs a repository's own configuration, and fails unless they agree at both stages with at least one issue. Fixtures stand in for the repositories where a difference was found, so those repositories are not used to tune golyze; golyze's own tests read the same fixtures.
+Each directory under [`compat`](compat) is a small module with its own golangci-lint configuration that reproduces a difference once found between golyze and golangci-lint, such as `generated: lax`, `//line` directives, or the copies go list makes for a PGO profile. `go run ./bench compat` runs both tools on every fixture the way `diff -own` runs a repository's own configuration, and fails unless they agree without the exclusions and with the migrated ones, with at least one issue. Fixtures stand in for the repositories where a difference was found, so those repositories are not used to tune golyze; golyze's own tests read the same fixtures.
 
 ## CI
 

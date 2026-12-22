@@ -101,7 +101,7 @@ func Run(o Options) (*Result, error) {
 	}
 	PrepareHeap()
 
-	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags, AsyncCgo: true}
+	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: !o.Config.IgnoresTests(), Tags: o.Config.Tags, AsyncCgo: true}
 	if store != nil {
 		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
 		// After a run of the same configuration, the cgo cache most likely

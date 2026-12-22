@@ -1,0 +1,22 @@
+A path for every test file, which golangci-lint still loads.
+
+-- .golangci.yml --
+version: "2"
+linters:
+  default: none
+  enable: [unused]
+  exclusions:
+    paths:
+      - _test\.go$
+-- main.go --
+package m
+-- main_test.go --
+package m
+-- golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+ignores:
+  - '**/*_test.go'
+rules:
+  unused/unused-object: error
+-- messages --
+please check: linters.exclusions.paths: with **/*_test.go in ignores, golyze does not load the tests either, so unused also reports what only tests use

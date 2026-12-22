@@ -109,12 +109,36 @@ func TestGlob(t *testing.T) {
 		{"*.go", "x/a.go", false},
 		{"x/?.go", "x/a.go", true},
 	} {
-		gs, err := compileGlobs([]string{tc.glob}, "")
+		gs, err := CompileGlobs([]string{tc.glob})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := matchAny(gs, tc.path); got != tc.want {
+		if got := MatchAny(gs, tc.path); got != tc.want {
 			t.Errorf("%s ~ %s = %v, want %v", tc.glob, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestIgnoresTests(t *testing.T) {
+	for _, tc := range []struct {
+		ignores []string
+		want    bool
+	}{
+		{nil, false},
+		{[]string{"**/*_test.go"}, true},
+		{[]string{"**/*test**"}, false},
+		{[]string{"*_test.go"}, false},
+		{[]string{"x_test.go"}, false},
+		{[]string{"**/*_test.go", "!e2e/**"}, false},
+		{[]string{"**", "!pkg/**"}, false},
+		{[]string{"**", "!pkg/**", "**/*_test.go"}, true},
+	} {
+		globs, err := CompileGlobs(tc.ignores)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (&Config{Ignores: globs}).IgnoresTests(); got != tc.want {
+			t.Errorf("%q: %v, want %v", tc.ignores, got, tc.want)
 		}
 	}
 }

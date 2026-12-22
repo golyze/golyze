@@ -612,7 +612,7 @@ builds:
   - Files with the `// Code generated ... DO NOT EDIT.` header are excluded by default.
   - Ignored files are still type-checked as dependencies. Only their diagnostics are dropped.
   - `.gitignore` is not read, so the linted files match the files Go builds. `go list ./...` already skips `testdata`, `vendor`, and directories starting with `_` or `.`.
-- Test files are always loaded. To skip them, add `**/*_test.go` to `ignores`; golyze then skips loading test variants of packages. A rule for test files only is enabled in an `overrides` entry for `**/*_test.go`.
+- Test files are always loaded. To skip them, add `**/*_test.go` to `ignores`; golyze then skips loading test variants of packages. Any other glob that covers test files only drops what is reported in them. A rule for test files only is enabled in an `overrides` entry for `**/*_test.go`.
 - `builds` names build conditions (tags, GOOS). With several, golyze would load packages once per build and merge the diagnostics, labeling those that appear only in some builds.
   - A single load cannot cover every file: pairs such as `wireinject` and `!wireinject` define the same names.
   - Packages whose files do not depend on the conditions should be able to share cache entries across builds (not yet measured).
@@ -657,10 +657,13 @@ builds:
 | `staticcheck.checks: ["all", "-ST1000"]` | `extends: [golyze:staticcheck/all]` and `staticcheck/ST1000: off` |
 | `govet.enable-all: true` | `extends: [golyze:govet/all]` |
 | `linters.settings.<linter>.*` | options of the rules that read them |
-| `linters.exclusions.rules` with `path` and `linters` | `overrides` |
+| `linters.exclusions.paths` and `paths-except` | `ignores` |
+| `linters.exclusions.rules` with `path` and `linters` | `overrides`; `off` under `rules` when the path matches every Go file, as `(.+)\.go$` does |
 | `path-except` | a `!` glob |
-| exclusion presets and `text` conditions | rule options where a mapping exists (for example, `std-error-handling` becomes errcheck's excluded functions) |
-| other exclusions (`text`, `source`) | the rule stays on, and the migration report lists the exclusion ([#67](https://github.com/golyze/golyze/issues/67)) |
+| exclusion presets | rules that are `off`, and rule options: `std-error-handling` becomes errcheck's excluded functions, `comments` the arguments of revive's `exported` |
+| `text` that matches every message of a rule, such as `SA1019: ` | the rule is `off`, for the rule's `path` if it has one |
+| `text` that selects some messages of a rule | rule options where a mapping exists *(planned, [#67](https://github.com/golyze/golyze/issues/67))* |
+| other exclusions (`text`, `source`) | the rule stays on, and the migration report lists the exclusion |
 | `run.tests: false` | `ignores: ["**/*_test.go"]` |
 | `run.build-tags` | `builds` |
 | `linters.exclusions.generated: lax` | the files only lax mode treats as generated, listed in `ignores` (it reads every comment up to and just past the package clause) |
@@ -669,6 +672,10 @@ builds:
 | `issues.new-from-rev` and related settings | `--changed` |
 | `//nolint`, `//lint:ignore`, and `#nosec` comments | `//golyze:ignore` comments (see [Migrating suppression comments](#migrating-suppression-comments)) |
 | other `run`, `output`, and `issues` settings | reported as CLI flags to use instead |
+
+golangci-lint selects paths with regular expressions, and `golyze.yaml` with globs. The conversion compares the two on the Go files of the repository, and reports an expression that no glob matches the same files as; it writes no approximation. A glob can select less than the expression only among paths that no file has yet: `pkg/client` becomes `**/pkg/client/**`, which leaves out a later `mypkg/clients`. An expression that matches no file here is converted literally and reported as not confirmed.
+
+Where the converted exclusion also hides something golangci-lint reported, as when a preset hides some messages of a rule and the rule is now `off`, the command says so in a `converted, please check` line.
 
 `golyze run` does not read `.golangci.yml`. Only `golyze migrate golangci-lint` does.
 

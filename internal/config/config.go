@@ -188,7 +188,7 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 		if len(o.Files) == 0 {
 			return nil, fmt.Errorf("%s: overrides[%d]: files is required", path, i)
 		}
-		globs, err := compileGlobs(o.Files, dir)
+		globs, err := CompileGlobs(o.Files)
 		if err != nil {
 			return nil, fmt.Errorf("%s: overrides[%d]: %v", path, i, err)
 		}
@@ -199,7 +199,7 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 		c.Overrides = append(c.Overrides, Override{Files: globs, Rules: rules})
 	}
 	if f.Ignores != nil {
-		if c.Ignores, err = compileGlobs(f.Ignores, dir); err != nil {
+		if c.Ignores, err = CompileGlobs(f.Ignores); err != nil {
 			return nil, fmt.Errorf("%s: ignores: %v", path, err)
 		}
 	}
@@ -261,7 +261,7 @@ func (c *Config) LevelFor(id, file string) Level {
 	}
 	rel := c.rel(file)
 	for _, o := range c.Overrides {
-		if r, ok := o.Rules[id]; ok && matchAny(o.Files, rel) {
+		if r, ok := o.Rules[id]; ok && MatchAny(o.Files, rel) {
 			lvl = r.Level
 		}
 	}
@@ -270,7 +270,26 @@ func (c *Config) LevelFor(id, file string) Level {
 
 // Ignored reports whether diagnostics in file are dropped.
 func (c *Config) Ignored(file string) bool {
-	return len(c.Ignores) > 0 && matchAny(c.Ignores, c.rel(file))
+	return len(c.Ignores) > 0 && MatchAny(c.Ignores, c.rel(file))
+}
+
+// TestFiles is the glob that, in `ignores`, also keeps test files from being
+// loaded.
+const TestFiles = "**/*_test.go"
+
+// IgnoresTests reports whether `ignores` has the glob TestFiles. Another one
+// that covers every test file, such as **/*test**, only drops what is reported
+// in them: without the tests, unused would report what only they use.
+func (c *Config) IgnoresTests() bool {
+	for _, g := range slices.Backward(c.Ignores) {
+		if g.Negate {
+			return false
+		}
+		if g.Pattern == TestFiles {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Config) rel(file string) string {
@@ -323,7 +342,8 @@ type Glob struct {
 	re      *regexp.Regexp
 }
 
-func compileGlobs(patterns []string, _ string) ([]Glob, error) {
+// CompileGlobs reads the globs of a `files` or `ignores` list.
+func CompileGlobs(patterns []string) ([]Glob, error) {
 	out := make([]Glob, 0, len(patterns))
 	for _, p := range patterns {
 		g := Glob{Pattern: p}
@@ -369,9 +389,10 @@ func globRegexp(p string) (*regexp.Regexp, error) {
 	return regexp.Compile(b.String())
 }
 
-// matchAny applies globs in order; a later negated match removes an earlier
+// MatchAny applies globs in order to a slash-separated path relative to the
+// configuration's directory; a later negated match removes an earlier
 // positive one.
-func matchAny(globs []Glob, rel string) bool {
+func MatchAny(globs []Glob, rel string) bool {
 	matched := false
 	for _, g := range globs {
 		if g.re.MatchString(rel) {

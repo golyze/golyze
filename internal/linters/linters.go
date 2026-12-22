@@ -53,6 +53,9 @@ type Linter struct {
 	// Message rewrites a diagnostic message, when the linter's output is
 	// built by a wrapper rather than reported by the analyzer.
 	Message func(c *Check, msg string) string
+	// NamesCheck says that the messages Message returns start with the
+	// check's name and a colon.
+	NamesCheck bool
 	// Declare lists the options of each check, by check name; nil means the
 	// linter takes none. It is the only list of them: Configure rejects any
 	// other option, and puts these back to their defaults for each run.
@@ -240,6 +243,18 @@ func (c *Check) Text(msg string) string {
 		return msg
 	}
 	return c.Analyzer.Name + ": " + msg
+}
+
+// TextPrefix is what every message of the check starts with, such as
+// "SA1019: ", or "" when its messages do not name it.
+func (c *Check) TextPrefix() string {
+	switch {
+	case c.Linter.NamesCheck:
+		return c.Name + ": "
+	case c.Linter.Message != nil || c.Analyzer.Name == c.Linter.Name:
+		return ""
+	}
+	return c.Analyzer.Name + ": "
 }
 
 // FromGolangci returns the checks golangci-lint's settings for the linter

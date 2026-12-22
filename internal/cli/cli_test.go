@@ -136,3 +136,40 @@ func TestRunTargetThatMatchesNothing(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
+
+func TestMigrateFindsTheConfiguration(t *testing.T) {
+	module(t, map[string]string{".golangci.yaml": "version: \"2\"\n"})
+	code, _, stderr := run("migrate", "golangci-lint")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	b, err := os.ReadFile("golyze.yaml")
+	if err != nil || !strings.Contains(string(b), "rules:") {
+		t.Errorf("golyze.yaml: %q, %v", b, err)
+	}
+}
+
+func TestMigrateWithoutConfiguration(t *testing.T) {
+	module(t, map[string]string{"go.mod": "module example.com/m\n"})
+	code, _, stderr := run("migrate", "golangci-lint")
+	if code != 2 || !strings.Contains(stderr, "-config") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+	if _, err := os.Stat("golyze.yaml"); err == nil {
+		t.Error("golyze.yaml was written")
+	}
+}
+
+func TestMigrateLeavesAnExistingFile(t *testing.T) {
+	module(t, map[string]string{".golangci.yml": "version: \"2\"\n", "golyze.yaml": "# mine\n"})
+	code, stdout, stderr := run("migrate", "golangci-lint")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "golyze.yaml already exists") || !strings.Contains(stderr, "-o") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if b, err := os.ReadFile("golyze.yaml"); err != nil || string(b) != "# mine\n" {
+		t.Errorf("golyze.yaml: %q, %v", b, err)
+	}
+	if code, _, stderr := run("migrate", "golangci-lint", "-o", "other.yaml"); code != 0 {
+		t.Errorf("with -o: exit %d, stderr %q", code, stderr)
+	}
+}
