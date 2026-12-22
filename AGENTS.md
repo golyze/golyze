@@ -20,6 +20,11 @@ All commands run inside the Nix dev shell. Use the `just` recipes, which are wha
 - `nix develop --command just lint`: `go vet`.
 - `nix develop --command just test`: `go test`.
 
+## Documentation
+
+- `README.md` and the pages in `docs` describe the target product. What does not work yet is marked *(planned)*. A pull request that implements a feature removes its marks and updates the roadmap in `README.md`.
+- `internal/doctest` loads the YAML examples and the complete Go files. An example of something planned starts with a comment that contains `(planned)`, which skips it.
+
 ## GitHub Actions
 
 - Workflow files use the `.yaml` extension.

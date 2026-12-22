@@ -1,4 +1,4 @@
-# Go PoC report
+# Performance log
 
 Status of the Go prototype against the Goals in [design.md](design.md),
 measured on the corpus in [bench](../bench/README.md). Machine: Apple M-series

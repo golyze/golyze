@@ -1,0 +1,18 @@
+# golyze documentation
+
+These pages describe the golyze we are building toward. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
+
+## Using golyze
+
+- [Command line](cli.md): commands, flags, exit codes and output formats
+- [Configuration](configuration.md): `golyze.yaml`, suppression comments, and moving from golangci-lint
+- [Custom rules](custom-rules.md): `go/analysis` analyzers and pattern rules of your own
+- [Benchmarks](benchmarks.md): how fast golyze is, and how that was measured
+
+## Building golyze
+
+- [Design](design.md): goals, architecture, decisions and open questions
+- [Performance log](performance-log.md): what was measured and tried, and what came of it
+- [Benchmark corpus](../bench/README.md): the repositories and the harness behind the numbers
+- [Contributing](../CONTRIBUTING.md): the development setup
+- [Brand](brand/README.md): the logo and how to use it
