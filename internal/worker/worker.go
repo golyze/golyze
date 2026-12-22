@@ -6,8 +6,8 @@
 // with golyze's own module and every rule module in effect (minimal version
 // selection combines their requirements, as go.work does), and keeps the
 // binary by a key over golyze's build and the files of each rule module and
-// of what it uses outside the module cache (see hashInputs). The rules then run in the same
-// process, driver and cache as built-in rules.
+// of what it uses outside the module cache (see hashInputs). The rules then
+// run in the same process, driver and cache as built-in rules.
 package worker
 
 import (
@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"go/version"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -49,18 +50,19 @@ func Build(o Options) (string, error) {
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "worker\x00%s\x00%s\x00", o.BuildID, o.SourceDir)
+	source, err := readMod(o.SourceDir)
+	if err != nil {
+		return "", err
+	}
+	files := []*modfile.File{source}
 	var mods []string
 	replaced := map[string]string{}
 	for _, dir := range o.RuleDirs {
-		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		mf, err := readMod(dir)
 		if err != nil {
 			return "", err
 		}
-		// ParseLax leaves out the replace directives.
-		mf, err := modfile.Parse(filepath.Join(dir, "go.mod"), data, nil)
-		if err != nil || mf.Module == nil {
-			return "", fmt.Errorf("%s: %v", filepath.Join(dir, "go.mod"), err)
-		}
+		files = append(files, mf)
 		mods = append(mods, mf.Module.Mod.Path)
 		for _, r := range mf.Replace {
 			if r.New.Version == "" { // a directory
@@ -112,12 +114,13 @@ func main() {
 	os.Exit(golyzemain.Main(os.Args[1:], os.Stdout, os.Stderr, slices.Concat(%s)))
 }
 `, imports.String(), lists.String())
-	files := map[string]string{
+	goLine := "go " + goVersion(files) + "\n\n"
+	generated := map[string]string{
 		"main.go": main,
-		"go.mod":  "module golyze.local/worker\n\ngo 1.27\n",
-		"go.work": "go 1.27\n\nuse (\n\t" + quote(real) + "\n\t" + quote(o.SourceDir) + "\n" + useLines(o.RuleDirs) + ")\n",
+		"go.mod":  "module golyze.local/worker\n\n" + goLine,
+		"go.work": goLine + "use (\n\t" + quote(real) + "\n\t" + quote(o.SourceDir) + "\n" + useLines(o.RuleDirs) + ")\n",
 	}
-	for name, content := range files {
+	for name, content := range generated {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			return "", err
 		}
@@ -155,6 +158,35 @@ func main() {
 		return "", err
 	}
 	return bin, nil
+}
+
+func readMod(dir string) (*modfile.File, error) {
+	path := filepath.Join(dir, "go.mod")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	// ParseLax leaves out the replace directives.
+	mf, err := modfile.Parse(path, data, nil)
+	if err != nil {
+		return nil, err
+	}
+	if mf.Module == nil {
+		return nil, fmt.Errorf("%s: no module line", path)
+	}
+	return mf, nil
+}
+
+// goVersion returns the highest go line of the modules. The go command
+// refuses a workspace whose go line is below that of a module it uses.
+func goVersion(mods []*modfile.File) string {
+	highest := "1.16" // what the go command assumes without a go line
+	for _, m := range mods {
+		if m.Go != nil && version.Compare("go"+m.Go.Version, "go"+highest) > 0 {
+			highest = m.Go.Version
+		}
+	}
+	return highest
 }
 
 // Scanned returns what rulescan.Scan found in the Go rules of the binary
