@@ -42,7 +42,7 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 golyze run                    # the whole module
 golyze run ./internal/...     # some packages
 golyze run internal/api/a.go  # one file
-golyze run --changed          # only what your change added (planned)
+golyze run --changed          # only what your change added
 golyze run --fix              # apply safe fixes (planned)
 ```
 
@@ -55,7 +55,7 @@ golyze run --fix              # apply safe fixes (planned)
 | `-j N` | Parallelism. The default is the number of CPUs |
 | `-v` | Print the time of each phase to stderr |
 | `--deny-warnings` | Exit with 1 for an issue at the `warn` level too. See [Exit codes](#exit-codes) |
-| `--changed[=REV]` *(planned)* | Report only what was added since the merge base with the default branch, or since `REV` |
+| `--changed[=REV]` | Report only what was added since the merge base with the default branch, or since `REV` |
 | `--fix` *(planned)* | Apply safe fixes. `--fix-suggestions` goes further |
 
 ### Targets
@@ -66,9 +66,9 @@ For a file, golyze loads the file's whole package and reports the issues of that
 
 A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or a pattern that matches no packages, such as `./empty/...`, is a usage error (exit code 2). So is a file that go cannot load from the current module, such as one of a nested module: run golyze in that module.
 
-### Only what a change added *(planned)*
+### Only what a change added
 
-`golyze run --changed` compares the working tree with the merge base and reports only the issues the change added. It looks at the whole module, so it also reports an issue that the change caused in a file it did not touch.
+`golyze run --changed` reports only the issues that a change added. The change is the difference between the working tree, uncommitted and untracked files included, and the merge base with the default branch of the remote. `--changed=REV` compares with the revision `REV` itself.
 
 ```console
 $ golyze run --changed
@@ -76,6 +76,22 @@ internal/ghrepo/list.go:18:15: errcheck/unchecked-error: Error return value of `
 cmd/list.go:42:9: errcheck/unchecked-error: Error return value of `ghrepo.Load` is not checked
 2 new since origin/main (1925 existing not shown)
 ```
+
+golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --changed ./internal/...`, only narrow what is reported.
+
+- **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same file, and one that moved with its code to another file. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported.
+- **Configuration:** both sides use the current one. The old violations of a rule that the change turns on are not new.
+- **The last line** is printed in the `text` and `agent` formats, also when nothing is new.
+- **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warn` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 3 even if the targets leave that package out.
+- **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--changed=REV`.
+- **Submodules** are not compared: both sides use the files that are checked out.
+
+These parts are still missing *(planned)*:
+
+- one line for each suppression comment that the change added
+- one line for each changed file that the build leaves out, such as one behind `//go:build integration`
+- one line for each package that did not type-check before the change, whose issues all count as new until then
+- the reference and the number of existing issues in the `json` format
 
 ## `golyze config show`
 
@@ -165,5 +181,7 @@ With `golyze run --deny-warnings`, an issue at the `warn` level also exits with 
 ## Cache
 
 Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs. That saves the most with rules written in Go: the binary that golyze builds with them is kept there too.
+
+`--changed` keeps a copy of the repository there, in `changed`, for each working tree it has run in. The copy has the files as they were before the change, and the ignored files that the build reads, such as generated code. Files that a git filter such as git-crypt decrypts are decrypted in the copy too. Leave `changed` out of a cache that others can read.
 
 See [Command line in the design doc](design.md#command-line) for the reasoning behind the names and flags.

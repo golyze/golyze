@@ -17,12 +17,12 @@
 </p>
 
 > [!IMPORTANT]
-> golyze is pre-release software. This README describes the golyze we are building toward: anything marked *(planned)* does not work yet, and neither does `--changed` in the picture above. The [roadmap](#roadmap) shows where each part stands.
+> golyze is pre-release software. This README describes the golyze we are building toward: anything marked *(planned)* does not work yet. The [roadmap](#roadmap) shows where each part stands.
 
 ## Highlights
 
 - **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file, and 16 to 76 times faster than golangci-lint in CI with empty caches ([benchmarks](docs/benchmarks.md)).
-- **Reports what your change added.** Old violations stay out of the way, so a rule can be turned on before the code is clean. *(planned)*
+- **Reports what your change added.** Old violations stay out of the way, so a rule can be turned on before the code is clean.
 - **The linters you already use.** 114 of golangci-lint's linters, and a command that converts the ones you enabled and their settings. With the default linters, the results are the same on 19 open source repositories.
 - **Says what to do next.** One line per issue, with a hint on what to use instead when the rule has one.
 - **Built on `go/analysis`.** Your own analyzers and published ones run next to the built-in linters, with no golyze-specific API to learn.
@@ -45,7 +45,7 @@ What differs is how it runs. golangci-lint compiles every dependency to learn it
 
 ### Coding agents
 
-An agent runs a linter far more often than a person does, and acts on everything it prints. So golyze answers in a fraction of a second, keeps each issue to one line, and leaves out the violations that were there before *(planned)*. It detects that an agent is calling and switches to this output by itself.
+An agent runs a linter far more often than a person does, and acts on everything it prints. So golyze answers in a fraction of a second, keeps each issue to one line and, with `--changed`, leaves out the violations that were there before. It detects that an agent is calling and switches to this output by itself.
 
 ## Installation
 
@@ -69,7 +69,7 @@ Then lint your module:
 
 ```sh
 golyze run             # everything
-golyze run --changed   # only what your change added (planned)
+golyze run --changed   # only what your change added
 golyze run --fix       # apply safe fixes (planned)
 ```
 
@@ -78,10 +78,10 @@ golyze run --fix       # apply safe fixes (planned)
 Add one line to `AGENTS.md` or `CLAUDE.md`:
 
 ```md
-Before you finish, run `golyze run` and fix what it reports.
+Before you finish, run `golyze run --changed` and fix what it reports.
 ```
 
-Once `--changed` works *(planned)*, use `golyze run --changed` here, so that the agent sees only its own issues.
+With `--changed`, the agent sees only the issues it added, not the ones that were there before.
 
 ## Configuration
 
@@ -161,7 +161,7 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | Your own and published `go/analysis` analyzers, and pattern rules | Done |
 | [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
 | [`golyze explain`](docs/cli.md#golyze-explain): what a rule checks, its options and its level | Done |
-| Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Next |
+| Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Done, except listing added suppressions and files outside the build |
 | A committed [baseline](https://github.com/golyze/golyze/issues/85) of old violations | Planned |
 | First release | Planned |
 | Safe fixes: [`--fix`](https://github.com/golyze/golyze/issues/81) | Planned |

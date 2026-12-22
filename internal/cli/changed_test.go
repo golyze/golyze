@@ -1,0 +1,863 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/golyze/golyze/internal/engine"
+)
+
+// The test binary stands in for golyze when a comparison starts it.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == findingsCommand.name {
+		if os.Getenv("TEST_SLOW_RULE") != "" {
+			carrySlowRule()
+		}
+		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+const oldViolation = "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\")\n}\n\nfunc Load() {}\n"
+
+// changedRepo makes the clone of a repository the working directory, on a
+// branch of its own.
+func changedRepo(t *testing.T) {
+	t.Helper()
+	for k, v := range map[string]string{
+		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "GOWORK": "", "GOLYZE_CACHE": t.TempDir(),
+	} {
+		t.Setenv(k, v)
+	}
+	for _, k := range []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"} {
+		t.Setenv(k, "")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	git(t, "init", "-q", "-b", "main", "origin")
+	t.Chdir("origin")
+	put(t, map[string]string{
+		".gitignore": "*.gen.go\n",
+		"go.mod":     "module example.com/m\n\ngo 1.25\n",
+		"lib/lib.go": oldViolation,
+		"app/app.go": "package app\n\nimport \"example.com/m/lib\"\n\nfunc Run() {\n\tlib.Load()\n\tgenerated()\n}\n",
+	})
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "base")
+	t.Chdir(dir)
+	git(t, "clone", "-q", "origin", "work")
+	t.Chdir("work")
+	git(t, "switch", "-q", "-c", "feature")
+	put(t, map[string]string{"app/x.gen.go": "package app\n\nfunc generated() {}\n"})
+}
+
+func git(t *testing.T, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func put(t *testing.T, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// message matches what follows the position and precedes the rule.
+var message = regexp.MustCompile(`(?m)(:\d+):\d+: .* \(([a-z/-]+)\)$`)
+
+// wantChanged runs golyze run --changed and compares its output, with
+// findings shortened to file:line rule.
+func wantChanged(t *testing.T, code int, want string, args ...string) {
+	t.Helper()
+	args = append([]string{"run", "--changed"}, args...)
+	got, stdout, stderr := run(args...)
+	if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
+		t.Errorf("golyze %s: exit %d, want %d\n%swant\n%sstderr: %s", strings.Join(args, " "), got, code, out, want, stderr)
+	}
+}
+
+func TestRunChanged(t *testing.T) {
+	changedRepo(t)
+	wantChanged(t, 0, "0 new since origin/main (1 existing not shown)\n")
+
+	added := strings.Replace(oldViolation, "func Load", "func New() {\n\tos.Remove(\"b\")\n}\n\nfunc Load", 1)
+	put(t, map[string]string{"lib/lib.go": added})
+	const one = "lib/lib.go:10 errcheck/unchecked-error\n1 new since origin/main (1 existing not shown)\n"
+	wantChanged(t, 1, one)
+	wantChanged(t, 1, one, "--no-cache")
+	git(t, "commit", "-q", "-a", "-m", "new")
+	wantChanged(t, 1, one)
+	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" {
+		t.Errorf("--changed=HEAD: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, stdout, _ := run("run", "--changed", "--format", "json")
+	if code != 1 || strings.Count(stdout, "FromLinter") != 1 || strings.Contains(stdout, "new since") {
+		t.Errorf("json: exit %d, %s", code, stdout)
+	}
+	put(t, map[string]string{"lib/lib.go": strings.Replace(added, "os.Remove(\"b\")", "_ = os.Remove(\"b\")", 1)})
+	wantChanged(t, 0, "0 new since origin/main (1 existing not shown)\n")
+}
+
+func TestRunChangedDeniesOnlyAddedWarnings(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/unchecked-error: warn\n"})
+	const none, one = "0 new since origin/main (1 existing not shown)\n", "lib/lib.go:10 errcheck/unchecked-error\n1 new since origin/main (1 existing not shown)\n"
+	wantChanged(t, 0, none, "--deny-warnings")
+	put(t, map[string]string{"lib/lib.go": strings.Replace(oldViolation, "func Load", "func New() {\n\tos.Remove(\"b\")\n}\n\nfunc Load", 1)})
+	wantChanged(t, 0, one)
+	wantChanged(t, 1, one, "--deny-warnings")
+}
+
+// carrySlowRule makes this process a golyze built with the Go rule
+// local/slow, which is slow where the package has a file named slow and
+// prints to standard output.
+func carrySlowRule() {
+	engine.IsWorker, engine.SlowAfter = true, 200*time.Millisecond
+	engine.GoRules = []*analysis.Analyzer{{Name: "slow", Doc: "slow", Run: func(pass *analysis.Pass) (any, error) {
+		file := pass.Fset.Position(pass.Files[0].Pos()).Filename
+		if _, err := os.Stat(filepath.Join(filepath.Dir(file), "slow")); err == nil {
+			time.Sleep(time.Second)
+		}
+		if len(os.Args) > 1 && os.Args[1] == findingsCommand.name {
+			fmt.Println("{}")
+		}
+		pass.Reportf(pass.Files[0].Name.Pos(), "found")
+		return nil, nil
+	}}}
+}
+
+func TestRunChangedNamesASlowRuleOnce(t *testing.T) {
+	after := engine.SlowAfter
+	t.Cleanup(func() { engine.GoRules, engine.IsWorker, engine.SlowAfter = nil, false, after })
+	carrySlowRule()
+	changedRepo(t)
+	t.Setenv("TEST_SLOW_RULE", "1")
+	put(t, map[string]string{"lib/slow": "", "golyze.yaml": "rules:\n  local/slow: warn\n"})
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "slow")
+	const slow = "local/slow has been running on example.com/m/lib for 200ms\n"
+	want := func(want string) {
+		t.Helper()
+		code, stdout, stderr := run("run", "--changed=HEAD", "--no-cache")
+		if code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" || stderr != want {
+			t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
+		}
+	}
+	want("golyze: " + slow)
+	if err := os.Remove("lib/slow"); err != nil {
+		t.Fatal(err)
+	}
+	want("golyze: at HEAD: " + slow)
+}
+
+func TestRunChangedReportsACallerInAnUntouchedFile(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"lib/lib.go": strings.Replace(oldViolation, "Load() {}", "Load() error { return nil }", 1)})
+	const caller = "app/app.go:6 errcheck/unchecked-error\n"
+	wantChanged(t, 1, caller+"1 new since origin/main (1 existing not shown)\n")
+	wantChanged(t, 1, caller+"1 new since origin/main (0 existing not shown)\n", "./app")
+	wantChanged(t, 1, caller+"1 new since origin/main (0 existing not shown)\n", "app/app.go")
+	wantChanged(t, 0, "0 new since origin/main (1 existing not shown)\n", "lib/lib.go")
+	t.Chdir("lib")
+	wantChanged(t, 1, "../"+caller+"1 new since origin/main (1 existing not shown)\n")
+}
+
+func TestRunChangedKnowsWhatMoved(t *testing.T) {
+	changedRepo(t)
+	if err := os.Rename("lib/lib.go", "lib/renamed.go"); err != nil {
+		t.Fatal(err)
+	}
+	const none = "0 new since origin/main (1 existing not shown)\n"
+	wantChanged(t, 0, none)
+	put(t, map[string]string{
+		"lib/renamed.go": "package lib\n\nfunc Load() {}\n",
+		"other/o.go":     "package other\n\nimport \"os\"\n\nfunc Moved() {\n\tos.Remove(\"a\")\n}\n",
+	})
+	wantChanged(t, 0, none)
+	// Only what is reported is narrowed, so the old place is known.
+	wantChanged(t, 0, none, "./other")
+}
+
+func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		"lib/old.go":  "package lib\n\nvar Old = 1\n",
+		"golyze.yaml": "ignores: [\"lib/**\"]\n",
+	})
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "ignored")
+	put(t, map[string]string{
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n  gochecknoglobals/global-variable: error\noverrides:\n  - files: [\"app/**\"]\n    rules:\n      gochecknoglobals/global-variable: off\n",
+		"lib/new.go":  "package lib\n\nvar New = 1\n",
+		"app/new.go":  "package app\n\nvar New = 1\n",
+	})
+	wantConfigured := "lib/new.go:3 gochecknoglobals/global-variable\n1 new since HEAD (2 existing not shown)\n"
+	code, stdout, stderr := run("run", "--changed=HEAD")
+	if out := message.ReplaceAllString(stdout, "$1 $2"); code != 1 || out != wantConfigured {
+		t.Errorf("exit %d\n%swant\n%sstderr: %s", code, out, wantConfigured, stderr)
+	}
+}
+
+func TestRunChangedUsesTheOptionsOfOverrides(t *testing.T) {
+	changedRepo(t)
+	const branch = "(a bool) {\n\tif a {\n\t\tprintln(a)\n\t}\n}\n"
+	put(t, map[string]string{
+		"golyze.yaml":  "rules:\n  gocyclo/high-complexity: error\noverrides:\n  - files: [\"lib/**\"]\n    rules:\n      gocyclo/high-complexity: {level: error, options: {min-complexity: 1}}\n",
+		"lib/old.go":   "package lib\n\nfunc Was" + branch,
+		"app/other.go": "package app\n\nfunc Was" + branch,
+	})
+	commitAll(t)
+	put(t, map[string]string{"lib/new.go": "package lib\n\nfunc New" + branch, "app/new.go": "package app\n\nfunc New" + branch})
+	wantSinceHead(t, 1, "lib/new.go:3 gocyclo/high-complexity\n1 new since HEAD (1 existing not shown)\n")
+}
+
+func TestRunChangedInNewPackagesAndModules(t *testing.T) {
+	changedRepo(t)
+	const bad = "\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"
+	put(t, map[string]string{"np/n.go": "package np" + bad, "nm/go.mod": "module example.com/nm\n\ngo 1.25\n", "nm/n.go": "package nm" + bad})
+	wantChanged(t, 1, "np/n.go:5 errcheck/unchecked-error\n1 new since origin/main (0 existing not shown)\n", "./np")
+	t.Chdir("nm")
+	wantChanged(t, 1, "n.go:5 errcheck/unchecked-error\n1 new since origin/main (0 existing not shown)\n")
+}
+
+func TestRunChangedErrors(t *testing.T) {
+	changedRepo(t)
+	for _, tc := range []struct{ arg, want string }{
+		{"--changed=nosuch", "unknown revision"},
+		{"--changed=", "needs a revision"},
+		{"--changed ./nosuch", "matches no packages"},
+	} {
+		code, stdout, stderr := run(append([]string{"run"}, strings.Fields(tc.arg)...)...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", tc.arg, code, stdout, stderr)
+		}
+	}
+	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n\nnonsense\n"})
+	git(t, "commit", "-q", "-a", "-m", "broken")
+	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n"})
+	code, stdout, stderr := run("run", "--changed=HEAD")
+	if code != 3 || stdout != "" || !strings.Contains(stderr, "cannot lint the code at HEAD") {
+		t.Errorf("a reference that go cannot load: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// Modules and workspaces outside the repository are found from the state
+// before the change too.
+func TestRunChangedWithModulesOutsideTheRepository(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		"../ext/go.mod":  "module example.com/ext\n\ngo 1.25\n",
+		"../ext/ext.go":  "package ext\n\nfunc E() error { return nil }\n",
+		"app/ext.go":     "package app\n\nimport \"example.com/ext\"\n\nfunc e() { ext.E() }\n\nvar _ = e\n",
+		"go.mod":         "module example.com/m\n\ngo 1.25\n\nrequire example.com/ext v0.0.0\n\nreplace example.com/ext => ../ext\n",
+		"../ws/README":   "",
+		"../ws/go.work":  "go 1.25\n\nuse (\n\t../work\n\t../ext\n)\n",
+		"../ws/use/x.go": "package use\n",
+	})
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "ext")
+	check := func(what string) {
+		t.Helper()
+		if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", what, code, stdout, stderr)
+		}
+	}
+	check("replace")
+	work, err := filepath.Abs("../ws/go.work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n"})
+	git(t, "commit", "-q", "-a", "-m", "no replace")
+	t.Setenv("GOWORK", work)
+	check("GOWORK")
+	t.Setenv("GOWORK", "")
+	put(t, map[string]string{"../go.work": "go 1.25\n\nuse (\n\t./work\n\t./ext\n)\n"})
+	check("go.work above")
+}
+
+const badF = "\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"
+
+// commitAll makes the working tree what HEAD holds.
+func commitAll(t *testing.T) {
+	t.Helper()
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "all")
+}
+
+func wantSinceHead(t *testing.T, code int, want string, args ...string) {
+	t.Helper()
+	got, stdout, stderr := run(append([]string{"run", "--changed=HEAD"}, args...)...)
+	if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
+		t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
+	}
+}
+
+// A syntax error's message holds the path, as the user spells it.
+func TestRunChangedThroughASymbolicLink(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"bad/b.go": "package bad\n\nvar X = = 1\n"})
+	commitAll(t)
+	put(t, map[string]string{"bad/b.go": "package bad\n\nvar Y = = 2\n"})
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(top, link); err != nil {
+		t.Skip(err)
+	}
+	const none = "0 new since HEAD (1 existing not shown)\n"
+	t.Chdir(link)
+	wantSinceHead(t, 0, none, "./bad")
+	t.Chdir("bad")
+	wantSinceHead(t, 0, none, ".")
+}
+
+func TestRunChangedWhereTheReferenceHasNoDirectory(t *testing.T) {
+	changedRepo(t)
+	target := t.TempDir()
+	if err := os.Symlink(target, "link"); err != nil {
+		t.Skip(err)
+	}
+	put(t, map[string]string{"file": "x\n"})
+	commitAll(t)
+	for _, name := range []string{"link", "file"} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+		put(t, map[string]string{name + "/sub/s.go": "package sub" + badF})
+	}
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"link", "file"} {
+		t.Chdir(filepath.Join(top, name, "sub"))
+		wantSinceHead(t, 1, "s.go:5 errcheck/unchecked-error\n1 new since HEAD (0 existing not shown)\n", ".")
+	}
+	if left, err := os.ReadDir(target); err != nil || len(left) > 0 {
+		t.Errorf("written outside the copy: %v, %v", left, err)
+	}
+}
+
+// Modules outside the repository can contain each other and the repository.
+func TestRunChangedWithNestedModulesOutsideTheRepository(t *testing.T) {
+	changedRepo(t)
+	const e = "\n\nfunc E() error { return nil }\n"
+	put(t, map[string]string{
+		"../go.mod": "module example.com/up\n\ngo 1.25\n", "../up.go": "package up" + e,
+		"../go.work":      "go 1.25\n\nuse (\n\t.\n\t./work\n)\n",
+		"../ext/go.mod":   "module example.com/ext\n\ngo 1.25\n",
+		"../ext/e.go":     "package ext" + e,
+		"../ext/s/go.mod": "module example.com/ext/s\n\ngo 1.25\n",
+		"../ext/s/s.go":   "package s" + e,
+		"go.mod": "module example.com/m\n\ngo 1.25\n\nrequire (\n\texample.com/ext v0.0.0\n\texample.com/ext/s v0.0.0\n)\n\n" +
+			"replace (\n\texample.com/ext/s => ../ext/s\n\texample.com/ext => ../ext\n)\n",
+		"app/ext.go": "package app\n\nimport (\n\t\"example.com/ext\"\n\t\"example.com/ext/s\"\n\t\"example.com/up\"\n)\n\nfunc E() {\n\text.E()\n\ts.E()\n\tup.E()\n}\n",
+	})
+	commitAll(t)
+	wantSinceHead(t, 0, "0 new since HEAD (4 existing not shown)\n")
+}
+
+func TestRunChangedWithAnIgnoredWorkspace(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		".gitignore": "*.gen.go\ngo.work\n",
+		"go.work":    "go 1.25\n\nuse (\n\t.\n\t./b\n\t./new\n)\n",
+		"b/go.mod":   "module example.com/b\n\ngo 1.25\n",
+		"b/b.go":     "package b" + badF,
+	})
+	commitAll(t)
+	put(t, map[string]string{"new/go.mod": "module example.com/new\n\ngo 1.25\n", "new/n.go": "package new" + badF})
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+	b, err := filepath.Abs("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./b")
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", b+"/...")
+	t.Chdir("new")
+	wantSinceHead(t, 1, "n.go:5 errcheck/unchecked-error\n1 new since HEAD (0 existing not shown)\n")
+}
+
+// The vendor directory holds what the current code imports, which is less
+// than the code before the change needs, whether or not the go.mod changed.
+func TestRunChangedWithAnIgnoredVendorDirectory(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		".gitignore": "*.gen.go\nvendor\n",
+		"ext/go.mod": "module example.com/ext\n\ngo 1.25\n",
+		"ext/e.go":   "package ext\n",
+		"ext/p/p.go": "package p\n\nfunc P() {}\n",
+		"app/ext.go": "package app\n\nimport _ \"example.com/ext\"\n",
+		"app/bad.go": "package app" + badF,
+		"app/p.go":   "package app\n\nimport \"example.com/ext/p\"\n\nfunc UseP() { p.P() }\n",
+	})
+	vendor := func(version string, packages ...string) {
+		t.Helper()
+		if err := os.RemoveAll("vendor"); err != nil {
+			t.Fatal(err)
+		}
+		put(t, map[string]string{
+			"go.mod":                      "module example.com/m\n\ngo 1.25\n\nrequire example.com/ext " + version + "\n\nreplace example.com/ext => ./ext\n",
+			"vendor/modules.txt":          "# example.com/ext " + version + " => ./ext\n## explicit; go 1.25\n" + strings.Join(packages, "\n") + "\n# example.com/ext => ./ext\n",
+			"vendor/example.com/ext/e.go": "package ext\n",
+		})
+	}
+	vendor("v1.0.0", "example.com/ext", "example.com/ext/p")
+	put(t, map[string]string{"vendor/example.com/ext/p/p.go": "package p\n\nfunc P() {}\n"})
+	commitAll(t)
+	const none = "0 new since HEAD (2 existing not shown)\n"
+	wantSinceHead(t, 0, none)
+	if err := os.Remove("app/p.go"); err != nil {
+		t.Fatal(err)
+	}
+	vendor("v1.0.0", "example.com/ext")
+	wantSinceHead(t, 0, none)
+	vendor("v1.1.0", "example.com/ext")
+	wantSinceHead(t, 0, none)
+	t.Setenv("GOFLAGS", "-mod=vendor")
+	wantSinceHead(t, 0, none)
+}
+
+func TestRunChangedFollowsAMovedModule(t *testing.T) {
+	for _, work := range []string{"", "go 1.25\n\nuse ./new\n", "go 1.25\n\nuse (\n\t.\n\t./new\n)\n"} {
+		t.Run(work, func(t *testing.T) {
+			changedRepo(t)
+			put(t, map[string]string{
+				".gitignore":      "*.gen.go\ngo.work\n",
+				"old/go.mod":      "module example.com/mod\n\ngo 1.25\n",
+				"old/p/p.go":      "package p\n\nvar V = 1" + "\n",
+				"old/golyze.yaml": "overrides:\n  - files: [\"p/**\"]\n    rules:\n      gochecknoglobals/global-variable: error\n",
+			})
+			commitAll(t)
+			git(t, "mv", "old", "new")
+			if work != "" {
+				put(t, map[string]string{"go.work": work})
+			}
+			t.Chdir("new/p")
+			wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+		})
+	}
+}
+
+func TestRunChangedReadsTheCurrentHeaderTemplate(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  goheader/header-mismatch:\n    level: error\n    options:\n      template-path: header.txt\n",
+		"header.txt":  "Copyright 2025 Me\n",
+		"lib/lib.go":  "// Copyright 2025 Me\n\npackage lib\n\nfunc Load() {}\n",
+		"app/app.go":  "// Copyright 2025 Me\n\npackage app\n",
+	})
+	commitAll(t)
+	put(t, map[string]string{"header.txt": "Copyright 2026 Me\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (3 existing not shown)\n")
+}
+
+func TestRunChangedWithTheCacheInTheRepository(t *testing.T) {
+	changedRepo(t)
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOLYZE_CACHE", filepath.Join(dir, "cache"))
+	put(t, map[string]string{"lib/lib.go": oldViolation + strings.Repeat("// more\n", 20)})
+	commitAll(t)
+	const none = "0 new since HEAD (1 existing not shown)\n"
+	wantSinceHead(t, 0, none)
+	if err := os.Remove("lib/lib.go"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"lib/moved.go": strings.Replace(oldViolation, `"a"`, `"b"`, 1) + strings.Repeat("// more\n", 20)})
+	wantSinceHead(t, 0, none)
+}
+
+func TestRunChangedOutsideTheRepositoryOfTheModule(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"../go.mod": "module example.com/up\n\ngo 1.25\n"})
+	if err := os.Remove("go.mod"); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := run("run", "--changed")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "outside the git repository") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+func TestRunChangedWithAnIgnoredModFile(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{".gitignore": "*.gen.go\nlocal.*\n", "local.mod": "module example.com/m\n\ngo 1.25\n"})
+	commitAll(t)
+	t.Setenv("GOFLAGS", "-modfile=local.mod")
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+}
+
+// A finding outside the checkout must not stand for a new one inside it.
+func TestRunChangedInASparseCheckout(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"out/o.go": "package out" + badF})
+	commitAll(t)
+	git(t, "sparse-checkout", "set", "--cone", "lib", "app")
+	put(t, map[string]string{"lib/new.go": "package lib" + badF})
+	wantSinceHead(t, 1, "lib/new.go:5 errcheck/unchecked-error\n1 new since HEAD (1 existing not shown)\n")
+}
+
+// The ignored files that a package needs move with it, and are looked for
+// where the package was.
+func TestRunChangedMovesGeneratedFilesBack(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		"app/bad.go":     "package app" + badF,
+		"mod/go.mod":     "module example.com/mod\n\ngo 1.25\n",
+		"mod/p/p.go":     "package p" + badF + "\nfunc G() { generated() }\n",
+		"mod/p/x.gen.go": "package p\n\nfunc generated() {}\n",
+	})
+	commitAll(t)
+	for _, names := range [][2]string{{"app", "svc"}, {"mod", "moved"}} {
+		if err := os.Rename(names[0], names[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, map[string]string{"svc/sub/README": "", "svc/x.gen.go": "package app\n\nfunc generated() {}\n"})
+	const none = "0 new since HEAD (2 existing not shown)\n"
+	wantSinceHead(t, 0, none)
+	// The package has a new name too, also in what is generated again.
+	for _, name := range []string{"app.go", "bad.go", "x.gen.go"} {
+		b, err := os.ReadFile(filepath.Join("svc", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, map[string]string{"svc/" + name: strings.Replace(string(b), "package app", "package svc", 1)})
+	}
+	wantSinceHead(t, 0, none)
+	t.Chdir("moved")
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+}
+
+func TestRunChangedWithAWorkspaceOfNewModules(t *testing.T) {
+	changedRepo(t)
+	git(t, "rm", "-q", "go.mod")
+	put(t, map[string]string{".gitignore": "*.gen.go\ngo.work\n"})
+	commitAll(t)
+	put(t, map[string]string{"go.work": "go 1.25\n\nuse ./new\n", "new/go.mod": "module example.com/new\n\ngo 1.25\n", "new/n.go": "package new" + badF})
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gowork := range []string{"", filepath.Join(top, "go.work")} {
+		t.Setenv("GOWORK", gowork)
+		t.Chdir(filepath.Join(top, "new"))
+		wantSinceHead(t, 1, "n.go:5 errcheck/unchecked-error\n1 new since HEAD (0 existing not shown)\n")
+	}
+}
+
+// A run in the middle of a move leaves copies at the new place.
+func TestRunChangedDuringAMove(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"app/bad.go": "package app" + badF, "svc/README": ""})
+	commitAll(t)
+	for _, name := range []string{"app.go", "bad.go", "x.gen.go"} {
+		b, err := os.ReadFile(filepath.Join("app", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, map[string]string{"svc/" + name: string(b)})
+	}
+	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 1 {
+		t.Errorf("a copied package: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if err := os.RemoveAll("app"); err != nil {
+		t.Fatal(err)
+	}
+	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+}
+
+func TestRunChangedMovesAnIgnoredWorkspaceBack(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		".gitignore":  "*.gen.go\ngo.work\n",
+		"mod/go.mod":  "module example.com/mod\n\ngo 1.25\n",
+		"mod/m.go":    "package mod" + badF,
+		"libs/go.mod": "module example.com/libs\n\ngo 1.25\n",
+	})
+	commitAll(t)
+	if err := os.MkdirAll("services", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("mod", "services/mod"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"services/mod/go.work": "go 1.25\n\nuse (\n\t.\n\t../../libs\n)\n"})
+	t.Chdir("services/mod")
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+}
+
+// The directory of a workspace need not be a module.
+func TestRunChangedAboveTheModulesOfAWorkspace(t *testing.T) {
+	changedRepo(t)
+	git(t, "rm", "-qr", "go.mod", "app", "lib")
+	put(t, map[string]string{
+		"go.work":       "go 1.25\n\nuse (\n\t./a\n\t./b\n\t./.tools\n\t./none\n)\n",
+		".tools/go.mod": "module example.com/tools\n\ngo 1.25\n", ".tools/t.go": "package tools\n",
+		"none/go.mod": "module example.com/none\n\ngo 1.25\n", "none/n.go": "//go:build never\n\npackage none\n",
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n  gomoddirectives/go-mod-directive: error\n",
+		"a/go.mod":    "module example.com/a\n\ngo 1.25\n", "a/a.go": "package a" + badF,
+		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b" + badF + "\nfunc Moved() { os.Remove(\"m\") }\n",
+	})
+	commitAll(t)
+	put(t, map[string]string{
+		"a/n.go": "package a\n\nimport \"os\"\n\nfunc Moved() { os.Remove(\"m\") }\n\nfunc G() { os.Remove(\"new\") }\n",
+		"b/b.go": "package b" + badF,
+	})
+	const one = "a/n.go:7 errcheck/unchecked-error\n"
+	wantSinceHead(t, 1, one+"1 new since HEAD (2 existing not shown)\n", "./a/...")
+	wantSinceHead(t, 1, one+"1 new since HEAD (3 existing not shown)\n", "./a", "./b")
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "b/b.go")
+	// Another module's go.mod is outside the target.
+	put(t, map[string]string{"b/go.mod": "module example.com/b\n\ngo 1.25\n\nreplace example.com/x => ../none\n"})
+	wantSinceHead(t, 1, one+"1 new since HEAD (2 existing not shown)\n", "./a/...")
+	put(t, map[string]string{"b/go.mod": "module example.com/b\n\ngo 1.25\n"})
+	git(t, "mv", "b", "c")
+	put(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t./a\n\t./c\n)\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./c/...")
+	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 2 || stdout != "" {
+		t.Errorf("as without the flag, there must be a target: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	put(t, map[string]string{"new/go.mod": "module example.com/new\n\ngo 1.25\n", "new/n.go": "package new" + badF, "only.work": "go 1.25\n\nuse ./new\n", ".gitignore": "*.work\n"})
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", filepath.Join(top, "only.work"))
+	wantSinceHead(t, 1, "new/n.go:5 errcheck/unchecked-error\n1 new since HEAD (0 existing not shown)\n", "./new")
+}
+
+func TestRunChangedAddsTheWorkspace(t *testing.T) {
+	changedRepo(t)
+	git(t, "rm", "-qr", "go.mod", "app", "lib")
+	put(t, map[string]string{"a/go.mod": "module example.com/a\n\ngo 1.25\n", "a/a.go": "package a" + badF})
+	commitAll(t)
+	put(t, map[string]string{"go.work": "go 1.25\n\nuse ./a\n", "go.work.sum": "", "other.work": "go 1.25\n\nuse ./a\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./a")
+	other, err := filepath.Abs("other.work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", other)
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./a")
+}
+
+// The workspace stays where it is when a package moves to or from its
+// directory.
+func TestRunChangedMovesAPackageToTheTop(t *testing.T) {
+	for _, work := range []string{"go.work", "other.work"} {
+		t.Run(work, func(t *testing.T) { movePackageToTheTop(t, work) })
+	}
+}
+
+func movePackageToTheTop(t *testing.T, work string) {
+	changedRepo(t)
+	if work != "go.work" {
+		dir, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("GOWORK", filepath.Join(dir, work))
+	}
+	put(t, map[string]string{
+		".gitignore":     "*.gen.go\n*.work\n",
+		work:             "go 1.25\n\nuse (\n\t.\n\t./b\n)\n",
+		"b/go.mod":       "module example.com/b\n\ngo 1.25\n",
+		"b/b.go":         "package b\n\nfunc B() error { return nil }\n",
+		"app/b.go":       "package app\n\nimport \"example.com/b\"\n\nfunc B() { b.B() }\n",
+		"cmd/m/main.go":  "package main" + badF + "\nfunc main() { generated() }\n",
+		"cmd/m/m.gen.go": "package main\n\nfunc generated() {}\n",
+	})
+	commitAll(t)
+	for _, name := range []string{"main.go", "m.gen.go"} {
+		if err := os.Rename(filepath.Join("cmd", "m", name), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantSinceHead(t, 0, "0 new since HEAD (3 existing not shown)\n")
+}
+
+func TestRunChangedRenamesAPackageInPlace(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"app/bad.go": "package app" + badF})
+	commitAll(t)
+	// A run when only the generated file has the new name must leave no copy
+	// that the next one trusts.
+	for i, name := range []string{"app/x.gen.go", "app/app.go", "app/bad.go"} {
+		if i == 1 {
+			run("run", "--changed=HEAD")
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, map[string]string{name: strings.Replace(string(b), "package app", "package svc", 1)})
+	}
+	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+}
+
+// A file that joins a package says nothing about the name of the package.
+func TestRunChangedAddsFilesToAPackage(t *testing.T) {
+	changedRepo(t)
+	const extra = "package lib\n\nfunc Extra() {}\n"
+	put(t, map[string]string{
+		"app/bad.go":   "package app" + badF,
+		"lib/extra.go": extra,
+		"app/gen.go":   "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+	})
+	commitAll(t)
+	put(t, map[string]string{"app/gen.go": "package app\n\nfunc Gen() {}\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+	git(t, "checkout", "-q", ".")
+	if err := os.Remove("lib/extra.go"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"app/extra.go": strings.Replace(extra, "package lib", "package app", 1)})
+	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+}
+
+// As ent has it: git has a generator and little else of the package.
+func TestRunChangedKeepsGeneratedPackages(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		".gitignore":      "*.gen.go\n",
+		"ent/entc.go":     "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+		"ent/generate.go": "package ent\n",
+		"ent/a.gen.go":    "package ent\n\nfunc E() error { return nil }\n",
+		"data/gen.go":     "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+		"data/a.gen.go":   "package data\n\nfunc D() error { return nil }\n",
+		"app/use.go":      "package app\n\nimport (\n\t\"example.com/m/data\"\n\t\"example.com/m/ent\"\n)\n\nfunc Use() {\n\tent.E()\n\tdata.D()\n}\n",
+	})
+	commitAll(t)
+	put(t, map[string]string{"ent/generate.go": "package ent\n\n// changed\n", "data/gen.go": "//go:build ignore\n\n// changed\n\npackage main\n\nfunc main() {}\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (3 existing not shown)\n")
+}
+
+func TestRunChangedAfterAllCodeLeftAModule(t *testing.T) {
+	changedRepo(t)
+	git(t, "rm", "-qr", "go.mod", "app", "lib")
+	put(t, map[string]string{
+		"go.work":  "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n",
+		"a/go.mod": "module example.com/a\n\ngo 1.25\n", "a/a.go": "package a\n",
+		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/p/p.go": "package p" + badF,
+	})
+	commitAll(t)
+	if err := os.Rename("b/p", "a/p"); err != nil {
+		t.Fatal(err)
+	}
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./a/...")
+}
+
+// With a module of its own, a run can still name packages of another one.
+func TestRunChangedInAnotherModuleOfTheWorkspace(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b" + badF})
+	commitAll(t)
+	put(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t.\n\t./b\n)\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./b/...")
+	if err := os.Rename("b", "c"); err != nil {
+		t.Fatal(err)
+	}
+	// Too short for git to see a rename in it.
+	put(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t.\n\t./c\n)\n", "c/go.mod": "module example.com/c\n\ngo 1.25\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./c/...")
+}
+
+// Everything that an ignored go.work names moves with it, or away from it.
+func TestRunChangedMovesAWorkspace(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		".gitignore":  "go.work\n*.gen.go\n",
+		"ws/go.work":  "go 1.25\n\nuse ./a\n\nreplace example.com/x => ./x\n",
+		"ws/a/go.mod": "module example.com/a\n\ngo 1.25\n\nrequire example.com/x v0.0.0\n",
+		"ws/a/a.go":   "package a\n\nimport \"example.com/x\"\n\nfunc A() { x.E() }\n",
+		"ws/x/go.mod": "module example.com/x\n\ngo 1.25\n",
+		"ws/x/x.go":   "package x\n\nfunc E() error { return nil }\n",
+	})
+	commitAll(t)
+	if err := os.MkdirAll("ws/libs", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("ws/x", "ws/libs/x"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"ws/go.work": "go 1.25\n\nuse ./a\n\nreplace example.com/x => ./libs/x\n"})
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const none = "0 new since HEAD (1 existing not shown)\n"
+	t.Chdir("ws")
+	wantSinceHead(t, 0, none, "./a/...")
+	t.Chdir("..")
+	if err := os.Rename("ws", "srv"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("srv")
+	wantSinceHead(t, 0, none, "./a/...")
+	t.Chdir("a")
+	wantSinceHead(t, 0, none)
+	t.Setenv("GOWORK", filepath.Join(top, "srv", "go.work"))
+	wantSinceHead(t, 0, none)
+}
+
+func TestRunChangedFromAModuleWithoutPackages(t *testing.T) {
+	changedRepo(t)
+	git(t, "rm", "-qr", "app", "lib")
+	put(t, map[string]string{
+		"go.work":  "go 1.25\n\nuse (\n\t.\n\t./b\n)\n",
+		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b" + badF,
+	})
+	commitAll(t)
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./b/...")
+}
+
+func TestRunChangedNamesAnotherModuleAfterAMove(t *testing.T) {
+	changedRepo(t)
+	git(t, "rm", "-qr", "go.mod", "app", "lib")
+	put(t, map[string]string{
+		".gitignore":  "*.gen.go\ngo.work\n",
+		"back/go.mod": "module example.com/back\n\ngo 1.25\n", "back/p.go": "package back" + badF,
+		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b" + badF,
+	})
+	commitAll(t)
+	for _, name := range []string{"go.mod", "p.go"} {
+		if err := os.Rename(filepath.Join("back", name), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t.\n\t./b\n)\n"})
+	const one, two = "0 new since HEAD (1 existing not shown)\n", "0 new since HEAD (2 existing not shown)\n"
+	wantSinceHead(t, 0, one, "./b/...")
+	wantSinceHead(t, 0, two)
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", filepath.Join(top, "go.work"))
+	wantSinceHead(t, 0, one, "./b/...")
+	wantSinceHead(t, 0, two)
+}

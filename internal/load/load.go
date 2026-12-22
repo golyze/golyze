@@ -322,8 +322,10 @@ func unmatched(stderr string) []string {
 }
 
 // Dirs returns the directories of the packages o's patterns match.
+// Without -buildvcs=false, go would run git or hg, with the repository's hooks,
+// for each main package.
 func Dirs(o Options) ([]string, error) {
-	args := []string{"list", "-e", "-find", "-f", "{{.Dir}}"}
+	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", "{{.Dir}}"}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
 	}
@@ -356,7 +358,7 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 {{end}}{{range .InvalidGoFiles}}built {{printf "%q" .}}
 {{end}}{{with .Error}}error {{printf "%q" .Err}}
 {{end}}`
-	args := []string{"list", "-e", "-find", "-f", format}
+	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", format}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
 	}

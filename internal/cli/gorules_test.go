@@ -198,3 +198,70 @@ Defined in: .golyze/rules
 		t.Errorf("%v:\n%s", err, out)
 	}
 }
+
+// Nor may the golyze that lints the state before the change.
+func TestKilledDuringAComparison(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import (
+	"os"
+	"strconv"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+	pass.Reportf(pass.Files[0].Name.Pos(), "found")
+	if _, err := os.Stat("before"); err != nil {
+		return nil, nil
+	}
+	pid := os.Getenv("TEST_PID")
+	if err := os.WriteFile(pid+".tmp", []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(pid+".tmp", pid); err != nil {
+		return nil, err
+	}
+	for {
+	}
+}}}
+`)
+	t.Setenv("GOLYZE_CACHE", t.TempDir())
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_PID", filepath.Join(dir, "pid"))
+	put(t, map[string]string{"before": "", ".gitignore": "pid*\n"})
+	git(t, "init", "-q")
+	git(t, "add", "-A")
+	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	if err := os.Remove("before"); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd := exec.Command(bin, "run", "--changed=HEAD")
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := waitForPID(t, cmd, &stderr)
+	if pid == cmd.Process.Pid {
+		t.Error("the rule ran on the state before the change in golyze itself")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); p.Signal(syscall.Signal(0)) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = p.Kill()
+			t.Fatal("the process running the rule outlived golyze")
+		}
+	}
+}

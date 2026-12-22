@@ -107,14 +107,21 @@ func Run(o Options) (*Result, error) {
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
+			if o.Compare {
+				for _, st := range prev.Files {
+					res.Files = append(res.Files, st.Path)
+				}
+			}
 			return res, nil
 		}
 	}
 	PrepareHeap()
-	if n, err := checkExamples(o.Config, store); err != nil {
-		return nil, &ConfigError{err}
-	} else if n > 0 {
-		logf("checked the examples of %d pattern rules", n)
+	if !o.ExamplesHold {
+		if n, err := checkExamples(o.Config, store); err != nil {
+			return nil, &ConfigError{err}
+		} else if n > 0 {
+			logf("checked the examples of %d pattern rules", n)
+		}
 	}
 
 	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: !o.Config.IgnoresTests(), Tags: o.Config.Tags, AsyncCgo: true}
@@ -472,7 +479,7 @@ func Run(o Options) (*Result, error) {
 		}
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
-			Slow: slowWarning(o.Warn), SlowAfter: slowAfter,
+			Slow: slowWarning(o.Warn), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
 			// A Go rule that may look any name up must not find a package empty.
@@ -533,8 +540,14 @@ func Run(o Options) (*Result, error) {
 	}
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
-	res.Issues, res.All = proc.Finish(all), all
+	res.All = all
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
+	if o.Compare {
+		sources, others := dependedOn(g, o)
+		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
+	} else {
+		res.Issues = proc.Finish(all)
+	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
 		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues}
@@ -760,8 +773,11 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, p := range t.whole {
 		h.String(p)
 	}
-	h.String(o.Config.Path)
 	h.String(disregardKey(o))
+	h.Int(boolInt(o.Compare))
+	// The files of a comparison's earlier side lie in another directory than
+	// the configuration.
+	h.String(o.Config.Path).String(o.Config.Dir)
 	// A directory of rules that appears makes IDs in suppression comments
 	// known, and no file of the last run shows it.
 	for _, dir := range o.Config.RuleDirs {
@@ -863,31 +879,46 @@ func (m *manifest) unchanged() bool {
 	return true
 }
 
-// record fills the manifest with what the run depended on: the sources of
-// packages outside the module cache and the standard library, module and
-// workspace files, configuration, and the directories stampDirs found.
-func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs stampedDirs) {
+// dependedOn lists the files a run depends on: the sources of packages
+// outside the module cache and the standard library, and the module and
+// workspace files and configuration, of which some may not exist.
+func dependedOn(g *load.Graph, o Options) (sources, others []string) {
 	modcache := g.GoEnv["GOMODCACHE"]
+	replaced := map[string]bool{}
 	for _, p := range g.Packages {
 		if immutable(p, modcache) {
 			continue
 		}
 		for _, l := range [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed} {
-			for _, name := range l {
-				ft.hash(name)
-			}
+			sources = append(sources, l...)
+		}
+		if m := p.Module; m != nil && !m.Main && m.Dir != "" {
+			replaced[m.Dir] = true
 		}
 	}
-	extra := configFiles(o.Config)
+	others = configFiles(o.Config)
+	for dir := range replaced {
+		others = append(others, filepath.Join(dir, "go.mod"))
+	}
 	if env := g.GoEnv["GOENV"]; env != "" && env != "off" {
-		extra = append(extra, env)
+		others = append(others, env)
 	}
 	for dir := range mainModuleDirs(g) {
 		for _, name := range []string{"go.mod", "go.sum", "go.work", "go.work.sum", filepath.Join("vendor", "modules.txt")} {
-			extra = append(extra, filepath.Join(dir, name))
+			others = append(others, filepath.Join(dir, name))
 		}
 	}
-	for _, name := range extra {
+	return sources, others
+}
+
+// record fills the manifest with what the run depended on and the
+// directories stampDirs found.
+func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs stampedDirs) {
+	sources, others := dependedOn(g, o)
+	for _, name := range sources {
+		ft.hash(name)
+	}
+	for _, name := range others {
 		if _, ok := ft.hash(name); !ok {
 			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
 		}
@@ -1000,9 +1031,9 @@ func procs(n int) int {
 	return runtime.GOMAXPROCS(0)
 }
 
-// slowAfter is how long an analyzer runs on one package before the run says
-// so: far longer than one takes unless something is wrong.
-const slowAfter = 10 * time.Second
+// SlowAfter is how long an analyzer runs on one package before the run says
+// so: far longer than one takes unless something is wrong. Only tests change it.
+var SlowAfter = 10 * time.Second
 
 // slowWarning names on w the rule of an analyzer that is slow on a package,
 // or the analyzer itself when it only serves rules.
@@ -1015,6 +1046,6 @@ func slowWarning(w io.Writer) func(*analysis.Analyzer, *load.Package) {
 		if c := linters.ForAnalyzer(a); c != nil {
 			name = c.ID()
 		}
-		fmt.Fprintf(w, "golyze: %s has been running on %s for %s\n", name, p.ID, slowAfter)
+		fmt.Fprintf(w, "golyze: %s has been running on %s for %s\n", name, p.ID, SlowAfter)
 	}
 }

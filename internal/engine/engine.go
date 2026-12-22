@@ -50,6 +50,12 @@ type Options struct {
 	// Disregard names the readers of other tools' suppression comments, of
 	// suppress.Readers, that report what the comments hide.
 	Disregard []string
+	// Compare makes a result that can be compared with another run's: every
+	// finding, since the one shown for a line can hide others, and Files.
+	Compare bool
+	// ExamplesHold tells that a run with this configuration has checked the
+	// examples of its pattern rules.
+	ExamplesHold bool
 }
 
 // Result of one run.
@@ -64,6 +70,10 @@ type Result struct {
 	// an unsaved configuration.
 	All   []report.Issue
 	Build Build
+	// Files are the files the run depended on outside the module cache and
+	// the standard library, set only with Options.Compare. Some may not
+	// exist.
+	Files []string
 }
 
 // Build is what a run linted.
