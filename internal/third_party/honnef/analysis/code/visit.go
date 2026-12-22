@@ -39,6 +39,17 @@ func PreorderStack(pass *analysis.Pass, fn func(ast.Node, []ast.Node), types ...
 
 func Matches(pass *analysis.Pass, qs ...pattern.Pattern) iter.Seq2[ast.Node, *pattern.Matcher] {
 	return func(yield func(ast.Node, *pattern.Matcher) bool) {
+		// Most nodes do not match: one matcher serves them all, and a match
+		// hands it over.
+		m := &pattern.Matcher{TypesInfo: pass.TypesInfo}
+		match := func(q pattern.Pattern, node ast.Node) (*pattern.Matcher, bool) {
+			if !m.Match(q, node) {
+				return nil, false
+			}
+			got := m
+			m = &pattern.Matcher{TypesInfo: pass.TypesInfo}
+			return got, true
+		}
 		for _, q := range qs {
 			if !CouldMatchAny(pass, q) {
 				continue
@@ -55,7 +66,7 @@ func Matches(pass *analysis.Pass, qs ...pattern.Pattern) iter.Seq2[ast.Node, *pa
 					}
 					for c := range index.Calls(obj) {
 						node := c.Node()
-						if m, ok := Match(pass, q, node); ok {
+						if m, ok := match(q, node); ok {
 							if !yield(node, m) {
 								return
 							}
@@ -69,7 +80,7 @@ func Matches(pass *analysis.Pass, qs ...pattern.Pattern) iter.Seq2[ast.Node, *pa
 						return true
 					}
 
-					if m, ok := Match(pass, q, node); ok {
+					if m, ok := match(q, node); ok {
 						return yield(node, m)
 					}
 					return true
