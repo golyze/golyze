@@ -123,10 +123,15 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 
 // formatPlace writes a place as file:line, or the name of a preset.
 func formatPlace(p engine.Place, rel func(string) string) string {
-	if p.Line == 0 {
-		return p.Source
+	// Not by the line: a file of the repository must be quoted even when its
+	// line is unknown.
+	if p.Source == "" || strings.HasPrefix(p.Source, "golyze:") {
+		return printable(p.Source)
 	}
-	out := fmt.Sprintf("%s:%d", rel(p.Source), p.Line)
+	out := rel(p.Source)
+	if p.Line > 0 {
+		out += fmt.Sprintf(":%d", p.Line)
+	}
 	var how []string
 	if p.Extended {
 		how = append(how, "extends")

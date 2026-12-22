@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/engine"
 )
 
 func TestParse(t *testing.T) {
@@ -212,5 +214,22 @@ func TestConfigShow(t *testing.T) {
 	t.Chdir("testdata/x")
 	if code, stdout, stderr := run("config", "show", "f.go"); code != 0 || strings.Contains(stdout, "note:") {
 		t.Errorf("from testdata: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// A file of the repository is quoted even without a line.
+func TestFormatPlace(t *testing.T) {
+	quote := func(s string) string { return printable(s) }
+	for _, tc := range []struct {
+		place engine.Place
+		want  string
+	}{
+		{engine.Place{Source: "golyze:recommended"}, "golyze:recommended"},
+		{engine.Place{Source: "a\nb", Extended: true}, `"a\nb" (extends)`},
+		{engine.Place{Source: "a.yaml", Line: 2}, "a.yaml:2"},
+	} {
+		if got := formatPlace(tc.place, quote); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.place, got, tc.want)
+		}
 	}
 }

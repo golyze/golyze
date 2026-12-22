@@ -347,13 +347,14 @@ func Dirs(o Options) ([]string, error) {
 // o.Patterns names: excluded by the build, or not loaded at all, with go's
 // reason.
 func FileStatus(o Options, name string) (excluded bool, problem string, err error) {
-	const format = `{{range .IgnoredGoFiles}}ignored {{.}}
-{{end}}{{range .GoFiles}}built {{.}}
-{{end}}{{range .CgoFiles}}built {{.}}
-{{end}}{{range .TestGoFiles}}built {{.}}
-{{end}}{{range .XTestGoFiles}}built {{.}}
-{{end}}{{range .InvalidGoFiles}}built {{.}}
-{{end}}{{with .Error}}error {{.Err}}
+	// Quoted: a file name can hold a line break, and forge a line.
+	const format = `{{range .IgnoredGoFiles}}ignored {{printf "%q" .}}
+{{end}}{{range .GoFiles}}built {{printf "%q" .}}
+{{end}}{{range .CgoFiles}}built {{printf "%q" .}}
+{{end}}{{range .TestGoFiles}}built {{printf "%q" .}}
+{{end}}{{range .XTestGoFiles}}built {{printf "%q" .}}
+{{end}}{{range .InvalidGoFiles}}built {{printf "%q" .}}
+{{end}}{{with .Error}}error {{printf "%q" .Err}}
 {{end}}`
 	args := []string{"list", "-e", "-find", "-f", format}
 	if len(o.Tags) > 0 {
@@ -371,14 +372,18 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 		return false, "", fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	for line := range strings.Lines(string(out)) {
-		kind, value, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+		kind, quoted, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+		value, err := strconv.Unquote(quoted)
+		if err != nil {
+			continue
+		}
 		switch {
 		case value == name && kind == "ignored":
 			return true, "", nil
 		case value == name && kind == "built":
 			return false, "", nil
 		case kind == "error":
-			problem = value
+			problem, _, _ = strings.Cut(value, "\n")
 		}
 	}
 	if problem == "" {

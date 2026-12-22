@@ -147,7 +147,7 @@ func definitions(c *config.Config) (map[string]string, error) {
 }
 
 func placeOf(c *config.Config, r config.Rule, o *config.Override) Place {
-	p := Place{Source: r.Source, Line: r.Line, Extended: r.Line > 0 && r.Source != c.Path}
+	p := Place{Source: r.Source, Line: r.Line, Extended: r.Source != "" && !strings.HasPrefix(r.Source, "golyze:") && r.Source != c.Path}
 	if o != nil {
 		for _, g := range o.Files {
 			p.Overrides = append(p.Overrides, g.Pattern)

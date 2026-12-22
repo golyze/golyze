@@ -28,10 +28,10 @@ func readLines(data []byte) (lines, error) {
 	}
 	top := mapping(doc.Content[0])
 	out.rules = keyLines(top["rules"].value)
-	for _, o := range sequence(top["overrides"].value) {
+	for _, o := range elements(top["overrides"].value) {
 		out.overrides = append(out.overrides, keyLines(mapping(o)["rules"].value))
 	}
-	for _, g := range sequence(top["ignores"].value) {
+	for _, g := range elements(top["ignores"].value) {
 		out.ignores = append(out.ignores, g.Line)
 	}
 	return out, nil
@@ -58,8 +58,13 @@ func mapping(n *yaml.Node) map[string]entry {
 			}
 			continue
 		}
-		// A key can be an alias, whose own value is the anchor's name.
-		out[resolve(k).Value] = entry{k, v}
+		// Decoded: an alias's own value is the anchor's name, and a
+		// !!binary key's is not the string it stands for.
+		var name string
+		if err := resolve(k).Decode(&name); err != nil {
+			continue
+		}
+		out[name] = entry{k, v}
 	}
 	// A key of the mapping itself wins, then that of the earlier merge.
 	for _, m := range merged {
@@ -80,11 +85,19 @@ func keyLines(n *yaml.Node) map[string]int {
 	return out
 }
 
-func sequence(n *yaml.Node) []*yaml.Node {
+// elements returns the items of a sequence that decoding keeps: it drops
+// the null ones.
+func elements(n *yaml.Node) []*yaml.Node {
 	if n = resolve(n); n == nil || n.Kind != yaml.SequenceNode {
 		return nil
 	}
-	return n.Content
+	var out []*yaml.Node
+	for _, c := range n.Content {
+		if resolve(c).ShortTag() != "!!null" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func resolve(n *yaml.Node) *yaml.Node {

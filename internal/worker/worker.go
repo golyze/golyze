@@ -74,6 +74,9 @@ func Build(o Options) (string, error) {
 			}
 		}
 	}
+	// The binary numbers the modules in this order, which hashInputs does
+	// not tell apart.
+	fmt.Fprintf(h, "modules\x00%q\x00", mods)
 	// The binary runs here, whatever system the run is about.
 	env := append(envOrCurrent(o.Env), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 	if err := hashInputs(h, o.RuleDirs, replaced, env); err != nil {

@@ -435,7 +435,7 @@ Repository rules have IDs of the form `local/<name>`, and a rule runs only when 
 
   - A file in `services/billing` sees the shared rules and billing's own. A file in `services/search` sees neither. Listing a shared rule there is an unknown rule ID, and the error names the configuration that defines it.
   - Two visible rules with the same ID are a configuration error, so a module cannot silently replace a shared rule.
-  - `golyze config show` prints, for each rule, the file that defines it and the file that sets its level.
+  - `golyze config show` prints, for each rule, the file that sets its level and, for a rule of the repository, what defines it: the file of a pattern rule, the module directory of a Go rule.
 - Remote shared configurations still carry no rules (see [Shared configurations](#shared-configurations)). Sharing pattern rules across repositories is open.
 - `go list ./...` skips directories starting with `.`, so the project never lints or builds `.golyze/rules/` as its own code.
 

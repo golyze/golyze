@@ -189,3 +189,31 @@ ignores:
 		t.Error("gen/keep.go is ignored")
 	}
 }
+
+// Decoding drops null items and decodes !!binary keys; the lines follow.
+func TestLinesOfNullAndBinary(t *testing.T) {
+	p := write(t, t.TempDir(), "golyze.yaml", `rules:
+  !!binary YS94: error
+overrides:
+  - ~
+  - files: [a.go]
+    rules:
+      a/y: off
+ignores:
+  - ~
+  - gen/**
+`)
+	cfg, err := Load(p, presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Rules["a/x"].Line; got != 2 {
+		t.Errorf("a/x: line %d, want 2", got)
+	}
+	if r, _ := cfg.RuleFor("a/y", filepath.Join(cfg.Dir, "a.go")); r.Line != 7 {
+		t.Errorf("a/y: %+v", r)
+	}
+	if g, ok := cfg.IgnoredBy(filepath.Join(cfg.Dir, "gen", "a.go")); !ok || g.Line != 10 {
+		t.Errorf("ignores: %+v", g)
+	}
+}
