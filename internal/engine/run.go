@@ -281,7 +281,8 @@ func Run(o Options) (*Result, error) {
 			switch {
 			case ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p)):
 				st.decided = true
-				st.api, st.digest, st.facts, st.issues = st.entry.API, st.entry.FactsDigest, st.entry.Facts, st.entry.Issues
+				st.api, st.digest, st.facts = st.entry.API, st.entry.FactsDigest, st.entry.Facts
+				st.issues, st.uses = st.entry.Issues, st.entry.Uses
 				if st.rewrite && store != nil {
 					e := *st.entry
 					e.Deps = depRefs(p, state)
@@ -388,6 +389,9 @@ func Run(o Options) (*Result, error) {
 			st.pruned, st.deps = f.Pruned, f.Kept
 			cut.finish(p, f.Unit)
 			st.facts, st.digest = f.Facts, f.FactsDigest
+			if roots[p] {
+				st.suppressions = readSuppressions(o.Config, f.Unit, fset)
+			}
 		}
 		w.filter = func(p *load.Package, f driver.Finished) {
 			st := state[p]
@@ -395,23 +399,29 @@ func Run(o Options) (*Result, error) {
 			for _, file := range f.Unit.Files {
 				fileMap[fset.PositionFor(file.Package, false).Filename] = file
 			}
-			proc.Files = fileMap
-			st.issues = proc.Filter(unitIssues(o, f.Unit, fset, f.Diagnostics))
+			proc.Files, proc.Ignore = fileMap, st.suppressions.covers
+			st.issues = proc.Filter(unitIssues(o, f.Unit, fset, f.Diagnostics, st.suppressions))
+			st.uses = st.suppressions.uses()
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
 			st := state[p]
+			sup := st.suppressions
+			st.suppressions = nil // holds the package's syntax
 			cut.settle(p, f.Unit)
 			if store == nil || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
 			if roots[p] {
+				if sup.foreign {
+					return
+				}
 				for _, is := range st.issues {
 					if !slices.Contains(p.Sources, is.Pos.Filename) {
 						return
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Uses: st.uses}
 			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
@@ -462,11 +472,19 @@ func Run(o Options) (*Result, error) {
 			state[p].decided = true
 		}
 	}
+	var uses []ruleUse
 	for _, p := range order {
 		if roots[p] {
 			all = append(all, state[p].issues...)
+			uses = append(uses, state[p].uses...)
 		}
 	}
+	// After an error some analyzers may not have run.
+	if len(res.Errors) == 0 {
+		all = append(all, unusedSuppressions(o.Config, uses)...)
+	}
+	// Whatever hides findings of the whole run does so here, before Finish
+	// keeps one per line.
 	res.Issues = proc.Finish(all)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if store != nil {
@@ -514,15 +532,16 @@ func Run(o Options) (*Result, error) {
 }
 
 // unitIssues turns one linted package's errors and diagnostics into issues
-// at their configured levels.
-func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic) []report.Issue {
-	var issues []report.Issue
+// at their configured levels, with the findings about its suppression
+// comments.
+func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions) []report.Issue {
+	issues := sup.findings()
 	unadjust := unadjuster(u, fset)
 	for _, e := range u.ParseErrors {
-		issues = append(issues, report.Issue{Rule: "golyze/syntax", Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
+		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
 	}
 	for _, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: "golyze/typecheck", Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.Position(e.Pos))})
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.Position(e.Pos))})
 	}
 	for _, d := range diags {
 		chk := linters.ForAnalyzer(d.Analyzer)
@@ -535,7 +554,7 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 			continue
 		}
 		order := [3]int{chk.Rank(), d.Seq, 0}
-		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: chk.Hint, Pos: pos, Order: order}
+		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: chk.Hint, Pos: pos, Source: sup.source(d.Pos), Order: order}
 		if linter, ok := strings.CutPrefix(d.Category, linters.NolintExpectPrefix); ok {
 			is.ExpectNoLint, is.ExpectedLinter = true, linter
 		}
@@ -543,12 +562,12 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 		// Related information becomes issues of its own, as golangci-lint
 		// prints it, so suppressions and the baseline can address it.
 		for i, rel := range d.Related {
-			rpos := unadjust(fset.Position(rel.Pos))
+			rpos, source := unadjust(fset.Position(rel.Pos)), sup.source(rel.Pos)
 			if rpos.Filename != pos.Filename {
-				rpos = pos
+				rpos, source = pos, is.Source
 			}
 			issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
-				Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Order: [3]int{order[0], order[1], i + 1}})
+				Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Source: source, Order: [3]int{order[0], order[1], i + 1}})
 		}
 	}
 	kept := issues[:0]
@@ -666,6 +685,11 @@ func runKey(o Options) cache.Key {
 		h.String(p)
 	}
 	h.String(o.Config.Path)
+	// A directory of rules that appears makes IDs in suppression comments
+	// known, and no file of the last run shows it.
+	for _, dir := range o.Config.RuleDirs {
+		h.String(dir)
+	}
 	for _, kv := range relevantEnv() {
 		h.String(kv)
 	}
@@ -680,6 +704,8 @@ func configKey(o Options) cache.Key {
 		b, _ := os.ReadFile(f)
 		h.String(f).Bytes(b)
 	}
+	// Decides whether an unknown local rule ID in a comment is a mistake.
+	h.Int(boolInt(unbuiltGoRules(o.Config)))
 	return h.Sum()
 }
 

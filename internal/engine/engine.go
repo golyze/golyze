@@ -67,7 +67,7 @@ func Presets(name string) (map[string]config.Rule, error) {
 	out := map[string]config.Rule{}
 	add := func(l *linters.Linter, all bool) {
 		for _, c := range l.Checks {
-			if all || c.Default {
+			if (all || c.Default) && !c.AlwaysOn {
 				out[c.ID()] = config.Rule{Level: config.Error, Source: name}
 			}
 		}
@@ -106,6 +106,9 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 		chk, err := lookupRule(c, id)
 		if err != nil {
 			return nil, &ConfigError{err}
+		}
+		if chk != nil && chk.AlwaysOn {
+			return nil, &ConfigError{fmt.Errorf("%s cannot be set: it is always an error", id)}
 		}
 		if _, on := slices.BinarySearch(enabled, id); !on {
 			continue
@@ -243,10 +246,16 @@ func lookupRule(c *config.Config, id string) (*linters.Check, error) {
 	switch {
 	case err == nil:
 		return chk, nil
-	case strings.HasPrefix(id, "local/") && !IsWorker && len(goModules(c.RuleDirs)) > 0:
+	case strings.HasPrefix(id, "local/") && unbuiltGoRules(c):
 		return nil, nil
 	}
 	return nil, fmt.Errorf("%s%s", err, suggest(id))
+}
+
+// unbuiltGoRules reports whether the configuration sees Go rules that this
+// golyze was not built with.
+func unbuiltGoRules(c *config.Config) bool {
+	return !IsWorker && len(goModules(c.RuleDirs)) > 0
 }
 
 // registerLocal registers the pattern rules visible from the configuration
