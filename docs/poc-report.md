@@ -256,6 +256,127 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
   started at once from a scan for `import "C"`; faking `import "C"` like
   guff would skip it, which golyze rejected for its lost constants.
 
+## What to speed up next (2026-12-22)
+
+Measured on main at 7ad3dbb. Nothing here is adopted: the prototypes are
+the branches `exp/match-speed`, `exp/parallel-std`, `exp/gomod-key`
+and `exp/combined`.
+
+### Where users wait
+
+The history of coding sessions at hand is thin: 139 Go edits in 8 sessions,
+mostly on golyze itself, 1 direct edit of a go.mod, and 14 `go get` or
+`go mod tidy` commands. The mix of edits below is therefore from the replay
+of 234 single-file commits of the corpus (Linux runners, 4 CPUs).
+
+| Edit | Share of edits | p50 | p95 | Mean | Share of the wait on edits |
+|---|---|---|---|---|---|
+| comment | 16% | 0.066s | 0.100s | 0.070s | 9% |
+| body | 29% | 0.068s | 0.168s | 0.100s | 24% |
+| test file | 32% | 0.102s | 0.265s | 0.117s | 31% |
+| unexported declaration | 15% | 0.070s | 0.301s | 0.134s | 16% |
+| exported API | 8% | 0.120s | 0.497s | 0.311s | 20% |
+
+A run without changes takes 0.02s and dev-cold 0.94s (median repository).
+The bench has no scenario that edits go.mod, and such an edit costs most of
+a cold run (below).
+
+### Where the time goes on dev-cold
+
+[Profiles on 4 CPUs](https://github.com/wadackel/golyze/actions/runs/50995920164)
+and [on 2](https://github.com/wadackel/golyze/actions/runs/50996181889), mean
+share over the 19 repositories:
+
+| CPU time | 4 CPUs | 2 CPUs |
+|---|---|---|
+| staticcheck's checks | 21.9% | 22.0% |
+| Type checking | 17.5% | 16.8% |
+| IR build | 13.9% | 14.2% |
+| Parsing | 10.0% | 10.2% |
+| govet and facts | 8.5% | 8.7% |
+| Package listing | 7.5% | 7.0% |
+| unused | 3.9% | 4.0% |
+| GC | 1.6% | 1.4% |
+
+On 4 CPUs the listing is 16% of wall time, with 2 to 3 CPUs busy because
+files are parsed ahead meanwhile. The analysis is 82% and keeps 90% of the
+CPUs busy.
+
+Against guff on 2 CPUs, CPU time is 0.961 in geometric mean and maximum RSS
+1.9. Which of guff's stages the difference comes from was not measured. The
+memory follows from running without proportional GC. opentelemetry-go is
+above 1.0 in wall time on every CPU model it met (1.045 to 1.126), so that
+is the code. ebiten is 0.98 to 1.02 except on AMD EPYC 7763 (1.06 and 1.07),
+so that is mostly the CPU model.
+
+### Candidates
+
+Changes are against main on the same runner, 4 CPUs, dev-cold, 10 samples,
+unless noted. An A/A run gave +0.4% wall and CPU time, neither significant.
+The prototypes report the same issues as main on the 19 repositories.
+
+| Order | Candidate | Helps | Upper bound | Prototype | Risk and size |
+|---|---|---|---|---|---|
+| 1 | Leave go.mod's bytes out of the package keys unless a check reads the file | go.mod edits | about the time of an ordinary edit plus a listing | 0.60 to 0.62s became 0.18 to 0.21s on three repositories, 0.18 to 0.10s on zap (macOS, loaded machine) | Small. A stale result if a check that reads go.mod is missed |
+| 2 | Reject pattern nodes by type in staticcheck's matcher, and reuse the matcher | dev-cold, edits | 8.8% of CPU time (profile share, six repositories) | [wall -1.4%, CPU -1.6%](https://github.com/wadackel/golyze/actions/runs/50997858410) (six repositories) | Small, in the honnef copy |
+| 3 | Decompress the standard library's types in the parallel tasks | dev-cold on small repositories | about 4% of wall time (estimate from idle CPUs) | [wall -0.6%, CPU +0.25%](https://github.com/wadackel/golyze/actions/runs/51001268839) (19 repositories); zap -3.5% | Small |
+| 4 | An own IR or dataflow layer under staticcheck's checks | dev-cold, edits | [wall -24%, CPU -25%](https://github.com/wadackel/golyze/actions/runs/51001327788) without the checks that use IR (six repositories) | none | Large: all those checks change, and their issues may |
+
+Without staticcheck at all, [wall time is 43% and CPU time 44%
+lower](https://github.com/wadackel/golyze/actions/runs/50997989353) on the
+six repositories. No other linter comes near that, but the only way found to
+a large part of it is candidate 4.
+
+The estimate for candidate 3 was several times the result: it counted the
+whole stretch after the listing in which one or two CPUs work, and most of
+that is building the task graph and reading types under one lock, which the
+prototype leaves as they are.
+
+Not worth doing now:
+
+- One index of nodes by type for staticcheck's checks: [no gain over
+  candidate 2](https://github.com/wadackel/golyze/actions/runs/50997872408),
+  and 1.3 to 1.6% more CPU time on opentelemetry-go and prometheus.
+- A higher memory limit: GC is under 2% of CPU time.
+- Fewer allocations: about 20% of CPU time, spread over many callers, none
+  above 1%.
+- A daemon: a run without changes already takes 0.02s, which bounds what it
+  saves on startup.
+- gocritic's and gosec's repeated walks: neither is on by default.
+- Embedding the standard library's listing: the whole listing is about 7% of
+  CPU time.
+- Rust: not measured, and it would replace every check in the table above.
+
+Stopping here is close to candidates 2 and 3: they save about 0.02s of a
+1s run. Candidate 1 saves about 0.4s on each go.mod edit.
+
+### A target for 2 CPUs
+
+Six runs of the same commit gave a geometric mean of golyze / guff (wall
+time, dev-cold) of 0.847 to 0.868, mean 0.862, standard deviation 0.008.
+Resampling each repository's ratio over the six runs puts 95% of runs
+between 0.844 and 0.880, and gives the chance that main misses a target:
+
+| Geometric mean at most | Missed | Every repository at most | Missed |
+|---|---|---|---|
+| 0.85 | 91% | 1.05 | 94% |
+| 0.86 | 58% | 1.10 | 17% |
+| 0.87 | 20% | 1.15 | 0% |
+| 0.88 | 3% | | |
+
+The worst ratio seen is 1.126. Six runs say little about rarer ones, so the
+0% is an estimate.
+
+With candidates 1 to 3 together, two runs gave 0.854 and 0.839
+([1](https://github.com/wadackel/golyze/actions/runs/51002514399),
+[2](https://github.com/wadackel/golyze/actions/runs/51002518660)), CPU time
+0.960 and 0.944. That is lower than main on average, but one of main's runs
+is as low.
+
+As targets, CPU time at most guff's in geometric mean would hold in all six
+runs (0.947 to 0.970), though 9 to 11 of the 19 repositories are above 1.0.
+Maximum RSS is 1.89 to 1.92 times guff's.
+
 ## Improvement log
 
 Each entry is one adopted change with numbers from the CPU profiler
