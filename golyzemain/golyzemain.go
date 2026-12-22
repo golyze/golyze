@@ -16,6 +16,7 @@ import (
 
 	"github.com/wadackel/golyze/internal/cli"
 	"github.com/wadackel/golyze/internal/engine"
+	"github.com/wadackel/golyze/internal/worker"
 )
 
 // Main runs golyze with args and returns the exit code. goRules are the
@@ -25,6 +26,8 @@ func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer)
 	if goRules != nil {
 		engine.GoRules = goRules
 		engine.IsWorker = true
+		exe, _ := os.Executable()
+		engine.GoRulesHeld = worker.Scanned(exe)
 	}
 	return cli.Main(args, stdout, stderr)
 }
