@@ -599,6 +599,24 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-22: facts of indirect dependencies reach cached importers
+
+A correction. With the cache, `staticcheck/SA1019` did not report a call of
+`d.New().F.Old()` after `Old`, a method of `e.X`, was marked as deprecated,
+until something else had the caller checked again: an entry recorded the
+facts of direct dependencies only. The hash of a type now covers the facts
+of its package, so the change reaches every importer that reaches the type.
+
+Random edits on lazygit and zap, aimed at methods called where their package
+is not imported, with the presets for staticcheck, exhaustive and govet: in
+25 steps on lazygit, main lost two findings at one step, and the fix matched
+an uncached run at every step, as it did in a second sequence and in two of
+40 on zap.
+
+The time does not change: dev-cold 0.49s on lazygit and 2.07s on tailscale,
+an API edit 0.08s and 0.10s, as on main (macOS, interleaved, the same
+findings).
+
 ### 2026-12-22: API and go.mod edits stay fast with Go rules
 
 One Go rule used to switch off the cutoff by referenced objects and to put
@@ -642,8 +660,7 @@ of theirs: every step matched an uncached run.
 Found on the way and not fixed, all on main before this change:
 
 - A finding goes stale when a fact changes in an indirect dependency and the
-  API does not. With `staticcheck/SA1019`, marking `e.X.Old` as deprecated is
-  not reported in a package that calls it through `d.New().F.Old()`.
+  API does not (fixed since, see the entry above).
 - The binary with the rules is not built again when a module that `replace`
   names by path changes, or an embedded file.
 - A run with `GOOS` set builds the binary for that system, and later runs
