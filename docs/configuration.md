@@ -78,7 +78,7 @@ extends:
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.
 
-In a repository with several `golyze.yaml` files, one run uses one of them. Applying the nearest one to each file is *(planned)*.
+In a repository with several `golyze.yaml` files, one run uses one of them. Applying the nearest one to each file is *(planned)* ([#107](https://github.com/golyze/golyze/issues/107)).
 
 ## Suppressions
 
@@ -97,7 +97,7 @@ os.Remove(tmp)
 
 - **Rule IDs are required.** No form suppresses every rule.
 - **Scope:** the line it ends, or the next statement without the blocks inside it. `//golyze:ignore-file` before the `package` clause covers the file.
-- **Checked by rules:** `golyze/suppression-reason` requires a reason, and `golyze/unused-suppression` reports comments that suppress nothing.
+- **Checked by rules:** `golyze/suppression-reason` requires a reason, and `golyze/unused-suppression` reports comments that suppress nothing. Both are off by default.
 
 See [Suppressions in the design doc](design.md#suppressions).
 
@@ -116,6 +116,6 @@ This reads `.golangci.yml` (version 2) and writes `golyze.yaml`, replacing an ex
 ## Old violations *(planned)*
 
 - **While you work:** [`golyze run --changed`](cli.md#only-what-a-change-added-planned) reports only what a change added, and needs no file in the repository.
-- **Baseline:** later, golyze will also keep a committed record of old violations per declaration and rule, so that a full run fails only on new ones. New suppressions and weaker configuration will need `golyze approve`.
+- **Baseline** ([#85](https://github.com/golyze/golyze/issues/85)): after that, golyze will also keep a committed record of old violations per declaration and rule, so that a full run fails only on new ones. New suppressions and weaker configuration will need `golyze approve`.
 
 See [Baseline in the design doc](design.md#baseline).

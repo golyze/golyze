@@ -14,8 +14,7 @@ golyze <command> [flags] [arguments]
 | `golyze version` | Print the version |
 | `golyze explain <rule>` *(planned)* | What a rule checks and what to do instead |
 | `golyze config show <file>` *(planned)* | The configuration in effect for a file, and where each value comes from |
-| `golyze init` *(planned)* | Write `golyze.yaml`, agent hooks and the agent skill |
-| `golyze hook <agent>` *(planned)* | Lint the files in an agent hook's input |
+| `golyze init` *(planned)* | Write `golyze.yaml` and the instructions for agents |
 | `golyze skill get <name>` *(planned)* | Print instructions for agents that match the installed version |
 
 ## `golyze run`
@@ -29,14 +28,14 @@ golyze run --fix              # apply safe fixes (planned)
 
 | Flag | Meaning |
 |---|---|
-| `--format text\|agent\|json` | Output format. `sarif` and `github` are *(planned)* |
+| `--format text\|agent\|json` | Output format |
 | `--max-diagnostics N` | Cap for the `agent` format. The default is 20, and `0` removes the cap |
 | `--config FILE` | Use this configuration instead of the nearest `golyze.yaml` |
 | `--no-cache` | Neither read nor write the cache |
 | `-j N` | Parallelism. The default is the number of CPUs |
 | `-v` | Print the time of each phase to stderr |
 | `--changed[=REV]` *(planned)* | Report only what was added since the merge base with the default branch, or since `REV` |
-| `--fix` *(planned)* | Apply safe fixes. `--fix-suggestions` and `--fix-dangerously` go further |
+| `--fix` *(planned)* | Apply safe fixes. `--fix-suggestions` goes further |
 
 Pass packages rather than single files for now. Given one file, golyze does not load the rest of its package and can report names from there as undefined. Linting a file with its whole package is *(planned)*, as is an error for a path that does not exist ([#59](https://github.com/golyze/golyze/issues/59)).
 
@@ -75,6 +74,6 @@ An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 
 ## Cache
 
-Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs.
+Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs. That saves the most with rules written in Go: the binary that golyze builds with them is kept there too.
 
 See [Command line in the design doc](design.md#command-line) for the reasoning behind the names and flags.
