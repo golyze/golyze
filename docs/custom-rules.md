@@ -1,0 +1,181 @@
+# Custom rules
+
+Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `golyze.yaml` lists it.
+
+| | Use it for | Needs a build |
+|---|---|---|
+| [Analyzers](#analyzers) | Anything: types, control flow, several files, published analyzers | Yes, done by golyze and cached |
+| [Pattern rules](#pattern-rules) | Banning a call or a simple shape of code | No |
+
+## Analyzers
+
+An analyzer for golyze is a plain [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer. It needs no golyze package, so the same code also works in other drivers, such as `go vet -vettool` and a golangci-lint plugin.
+
+### Write one
+
+`.golyze/rules/` is a Go module of its own, which keeps the rules' dependencies out of your project:
+
+```sh
+mkdir -p .golyze/rules && cd .golyze/rules
+go mod init example.com/shop/rules
+```
+
+List the analyzers in a variable named `Analyzers`:
+
+```go
+// .golyze/rules/rules.go
+package rules
+
+import (
+	"go/ast"
+
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/types/typeutil"
+)
+
+var Analyzers = []*analysis.Analyzer{Clock}
+
+var Clock = &analysis.Analyzer{
+	Name: "clock",
+	Doc:  "use Clock instead of time.Now",
+	Run: func(pass *analysis.Pass) (any, error) {
+		for _, file := range pass.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if fn := typeutil.StaticCallee(pass.TypesInfo, call); fn != nil && fn.FullName() == "time.Now" {
+					pass.Reportf(call.Pos(), "use Clock instead of time.Now")
+				}
+				return true
+			})
+		}
+		return nil, nil
+	},
+}
+```
+
+Run `go mod tidy` there, and enable the rule in `golyze.yaml`. The ID is `local/` and the analyzer's `Name`:
+
+```yaml
+extends:
+  - golyze:recommended
+
+rules:
+  local/clock: error
+```
+
+```console
+$ golyze run
+token/token.go:13:9: local/clock: use Clock instead of time.Now
+```
+
+- **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer.
+- **Options:** `options` in `golyze.yaml` set the analyzer's flags. An unknown option is an error.
+- **Facts:** golyze stores an analyzer's facts in its cache, so the fact types must be encodable with `encoding/gob`.
+
+### Use a published one
+
+Import it in the same module. `go.mod` pins its version, so Dependabot and Renovate can update it:
+
+```go
+// .golyze/rules/rules.go
+package rules
+
+import (
+	"example.com/shop/rules/ctxfirst" // your own
+	"go.uber.org/nilaway"             // published; does not run yet (planned)
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{
+	ctxfirst.Analyzer,
+	nilaway.Analyzer,
+}
+```
+
+Some published analyzers do not run yet *(planned)*. [NilAway](https://github.com/wadackel/golyze/issues/61) is one of them.
+
+### How they run
+
+golyze builds itself once more with your analyzers in it, and keeps the binary until a rule, a dependency or golyze changes. The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
+
+A rule that looks beyond the package it checks, for example by reading a file or listing what an import declares, makes golyze check more packages again after an edit. `golyze run -v` names the line that causes it.
+
+Building needs the source tree that golyze was built from, so keep the clone where it was.
+
+> [!WARNING]
+> With analyzers enabled, `golyze run` builds and runs Go code from the repository without asking, as `go test` does. Pattern rules run no code.
+
+## Pattern rules
+
+A pattern rule is one YAML file. The file name is the rule's ID, here `local/no-time-now`:
+
+```yaml
+# .golyze/rules/no-time-now.yaml
+message: Do not call time.Now.
+hint: Use clock.Now so tests can control time.
+pattern: time.Now()
+examples:
+  invalid: ["func f() { _ = time.Now() }"]
+  valid: ["func f() { _ = time.Unix(0, 0) }"]
+```
+
+`message`, `hint` and `pattern` are required. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it.
+
+### Patterns
+
+A pattern is a snippet of Go with metavariables:
+
+| | Matches |
+|---|---|
+| `$x` | One expression, statement or type. Used twice, both must be the same source text |
+| `$*args` | Any number of arguments or statements |
+| `$_`, `$*_` | The same, without a name |
+
+`inside` and `not-inside` take lists of patterns that must, or must not, enclose the match.
+
+### Conditions and options
+
+`where` narrows what a metavariable may match, and `options` lets `golyze.yaml` change the rule without editing it:
+
+```yaml
+# .golyze/rules/no-banned-call.yaml
+options:
+  functions: { type: "[]string", default: [time.Now] }
+message: "Do not call {f}."
+hint: Use clock.Now so tests can control time.
+pattern: $f($*_)
+where:
+  f: { object: { in: $options.functions } }
+examples:
+  invalid: ["func f() { _ = time.Now() }"]
+  valid: ["func f() { _ = time.Unix(0, 0) }"]
+```
+
+| Condition | Holds when |
+|---|---|
+| `type: T` | The expression has type `T` |
+| `implements: I` | Its type implements the interface `I` |
+| `assignable-to: T` | It can be assigned to `T` |
+| `object: { in: [...] }` | It refers to one of the named functions, methods, types or variables, such as `time.Now` or `(net/http.Client).Do` |
+| `text: REGEXP` | Its source text matches |
+| `not: {...}` | The condition inside does not hold |
+
+An option's type is `string`, `int`, `bool` or `[]string`.
+
+Fixes in pattern rules are *(planned)*.
+
+## Sharing rules in a monorepo
+
+Rules belong to the `golyze.yaml` next to them. A configuration that extends another one by path gets its rules too:
+
+```yaml
+extends:
+  - ../../golyze.yaml
+```
+
+Two rules with the same ID are an error, so a module cannot replace a shared rule by accident.
+
+See [Custom rules in the design doc](design.md#custom-rules) for the reasoning and the open questions.

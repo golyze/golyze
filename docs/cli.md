@@ -1,0 +1,80 @@
+# Command line
+
+```sh
+golyze <command> [flags] [arguments]
+```
+
+| Command | What it does |
+|---|---|
+| `golyze run [packages]` | Lint. With no arguments, `./...` |
+| `golyze rules` | List every built-in rule with a one-line description |
+| `golyze rule test [rule.yaml...]` | Run the examples in pattern rules |
+| `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
+| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml` |
+| `golyze version` | Print the version |
+| `golyze explain <rule>` *(planned)* | What a rule checks and what to do instead |
+| `golyze config show <file>` *(planned)* | The configuration in effect for a file, and where each value comes from |
+| `golyze init` *(planned)* | Write `golyze.yaml`, agent hooks and the agent skill |
+| `golyze hook <agent>` *(planned)* | Lint the files in an agent hook's input |
+| `golyze skill get <name>` *(planned)* | Print instructions for agents that match the installed version |
+
+## `golyze run`
+
+```sh
+golyze run                    # the whole module
+golyze run ./internal/...     # some packages
+golyze run --changed          # only what your change added (planned)
+golyze run --fix              # apply safe fixes (planned)
+```
+
+| Flag | Meaning |
+|---|---|
+| `--format text\|agent\|json` | Output format. `sarif` and `github` are *(planned)* |
+| `--max-diagnostics N` | Cap for the `agent` format. The default is 20, and `0` removes the cap |
+| `--config FILE` | Use this configuration instead of the nearest `golyze.yaml` |
+| `--no-cache` | Neither read nor write the cache |
+| `-j N` | Parallelism. The default is the number of CPUs |
+| `-v` | Print the time of each phase to stderr |
+| `--changed[=REV]` *(planned)* | Report only what was added since the merge base with the default branch, or since `REV` |
+| `--fix` *(planned)* | Apply safe fixes. `--fix-suggestions` and `--fix-dangerously` go further |
+
+Pass packages rather than single files for now. Given one file, golyze does not load the rest of its package and can report names from there as undefined. Linting a file with its whole package is *(planned)*, as is an error for a path that does not exist ([#59](https://github.com/wadackel/golyze/issues/59)).
+
+### Only what a change added *(planned)*
+
+`golyze run --changed` compares the working tree with the merge base and reports only the issues the change added. It looks at the whole module, so it also reports an issue that the change caused in a file it did not touch.
+
+```console
+$ golyze run --changed
+internal/ghrepo/list.go:18:15: errcheck/unchecked-error: Error return value of `f.Close` is not checked
+cmd/list.go:42:9: errcheck/unchecked-error: Error return value of `ghrepo.Load` is not checked
+2 new since origin/main (1925 existing not shown)
+```
+
+## Output formats
+
+- **`agent`**: one line per issue with the location, the rule, the message and a hint when the rule has one. After 20 issues, one line says how many are left. This is the default when golyze detects a coding agent, from `CLAUDECODE`, `AI_AGENT`, `CODEX_SANDBOX`, `CURSOR_AGENT` or `GEMINI_CLI` in the environment.
+
+  ```text
+  token/token.go:13:9: local/no-time-now: Do not call time.Now. (hint: Use clock.Now so tests can control time.)
+  ```
+
+- **`text`**: the default everywhere else, with the hint on a line of its own.
+- **`json`**: every issue, including those of rules at the `shadow` level.
+
+An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | No issue at the `error` level |
+| 1 | At least one issue at the `error` level, or code that does not parse or type-check |
+| 2 | Wrong usage or configuration: an unknown flag, rule ID or option |
+| 3 | golyze could not analyze the code |
+
+## Cache
+
+Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs.
+
+See [Command line in the design doc](design.md#command-line) for the reasoning behind the names and flags.

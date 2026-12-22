@@ -146,7 +146,7 @@ The time targets below apply to running rules equivalent to golangci-lint's five
   - The thresholds leave a margin against runner noise. Without one, a repository near 1.0 would pass or fail from run to run.
   - The geometric mean is not taken per CPU model. Each repository runs on whatever runner it gets, so a model's mean depends on which repositories landed on it. In one run, AMD EPYC 7763 drew five of the hardest repositories and averaged 0.973; in another it drew five others and averaged 0.795.
   - The other targets apply to every repository.
-- The Go prototype's status against these targets is in [the PoC report](poc-report.md#goals). The figures below are from GitHub's hosted `ubuntu-24.04` runners, 4 cores (two cores with two threads each).
+- The Go prototype's status against these targets is in [the performance log](performance-log.md#goals). The figures below are from GitHub's hosted `ubuntu-24.04` runners, 4 cores (two cores with two threads each).
   - No-change and one-file edits: the p95 of 20 samples is within the bound on every repository and every CPU model seen.
   - CI cold: golyze is at least 10 times faster than golangci-lint on every repository (geometric mean 0.03 of its time).
   - Developer-machine cold: met in four runs. The geometric mean of golyze / guff was 0.79 to 0.81, and the worst repository was 1.049 (tools, on AMD EPYC 7763).
@@ -282,7 +282,7 @@ The files the lister reads whole (the Go files of non-standard packages) go to t
   - `go list -compiled` produces these files, but compiles and links all of the package's C code when the Go build cache lacks it (8.4s for go-sqlite3). Running the cgo tool alone writes only the Go side (0.32s there, 4.6s for go-gl's OpenGL headers). The prototype races the two and keeps the winner's files in its cache by the hash of the cgo inputs, so a later run does neither. While `go list -x` prints no command, it is reading the build cache, and the cgo tool runs one package at a time so that its C compilers do not slow it down (threefold on fyne); the first command it prints lifts the limit. The cgo tool gets one extra header, which declares the variable of cgo's not-type probe (`name *__cgo_undefined__2;`) with an incomplete struct type: undeclared, it made gcc search every identifier for a spelling suggestion once per C function or variable, 81 of the 86 seconds of go-gl/gl's cgo step on a Linux runner. Declared, the line is still an error for anything but a type, and cgo writes the same files. The cgo files come in the background: only the cgo packages wait for them, and the rest of the graph is parsed and checked meanwhile.
   - The `-compiled` listing does not wait for the first: a scan of the patterns' directories for Go files that import "C" under the environment's build constraints starts `go list -compiled -deps` on them alongside `go list -deps -test`. The first listing stays the source of truth: only the packages it reports with cgo files are taken, and any the scan missed, or that the early listing did not produce, are listed after it as before. The early listing stops at its first `-x` command, since a build cache without cgo's output leaves the race to the cgo tool. When the early listing reaches every cgo package, the cgo tool waits until that listing ends or starts building: read from the build cache, the listing finishes first, and the C compilers' work would be thrown away (go-sqlite3's dev-cold CPU time, +15% once the package listing got faster). It starts only on the first run of a configuration with the cache and when the Go build cache directory exists: after that the cgo cache most likely holds the files, and without a build cache the listing would only stop at its first command.
 
-The own lister replaced `go list` because, on 2 CPUs, `go list` was 54 to 260% of the CPU golyze spent beyond guff on the six repositories where golyze was slower (see the PoC report's improvement log).
+The own lister replaced `go list` because, on 2 CPUs, `go list` was 54 to 260% of the CPU golyze spent beyond guff on the six repositories where golyze was slower (see the improvement log in [the performance log](performance-log.md)).
 
 ### Type checking
 
@@ -351,7 +351,7 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - Entries are written while the rest of the graph is analyzed: a package's entry goes out once its analyzers and those of the computed packages it imports are done. Linted packages are filtered (`//nolint`, generated files) in a fixed order first, since a directive in a file two variants share is judged unused by the first. A run that records an error writes no entry for packages that finish after it. The manifest's directory stamps are taken right after the listing, before the analysis.
 - The facts of the standard library ship inside the binary for known builds (toolchain, GOOS, GOARCH, `CGO_ENABLED`, no build tags or experiments), so a cold run computes facts only for non-standard dependencies.
 - So do the standard library's types, as export data (`go/gcexportdata`, about 1.8MB per build, each package compressed alone): a run of a known build reads the packages it needs instead of parsing and checking them, which took 40 to 110ms of every cold run's critical path. Export data holds only what importers can reach, so facts about other objects in the bundle are skipped.
-- Measured results are in [docs/poc-report.md](poc-report.md).
+- Measured results are in [docs/performance-log.md](performance-log.md).
 
 ### Coverage of built-in linters
 
@@ -364,7 +364,7 @@ All of golangci-lint's linters (the 119 under `pkg/golinters`) are go/analysis a
 
 Start with broad coverage through the Go worker, and move to native ports step by step while measuring usage and run time.
 
-- Between the two, a check can keep the original implementation's logic in a copy that skips, with a cheaper syntactic test, the nodes it cannot report on; the original's own test data then checks the copy. The prototype does this for six staticcheck checks whose time went into its pattern matcher (see [the PoC report](poc-report.md#staticcheck)).
+- Between the two, a check can keep the original implementation's logic in a copy that skips, with a cheaper syntactic test, the nodes it cannot report on; the original's own test data then checks the copy. The prototype does this for six staticcheck checks whose time went into its pattern matcher (see [the performance log](performance-log.md#staticcheck)).
 - Checks that share an expensive input can share the work of reading it while keeping their logic. The prototype does this for the checks on staticcheck's IR: one pass finds the call sites 31 of them look for, the IR of imports holds only what the package refers to, and the functions of generated files, whose diagnostics golyze drops, get no body unless a fact reads it, and their package-level initializers stay out of the init function. The upstream test data of every check on the IR checks the result, and the facts are compared with and without the skipped bodies. On roots the same holds for syntax: a check whose diagnostics in a file depend only on that file's syntax, the package's types and facts, and the IR runs without the generated files, with the inspector and the type index built again from the files it sees. Which checks qualify was established by reading each one: of the default linters, ST1000, SA5008, testinggoroutine, hostport, and asmdecl look across files and see every file, as do analyzers with facts or a result. A generated file with a line directive is kept, since its diagnostics may land in another file (cgo's output). gocritic's embedded rule groups likewise share the standard library types their engines import, read from golyze's bundled export data, and gosec's taint analyzers share a call graph built only when one reads it.
 
 - 17 linters (contextcheck, depguard, dupl, errcheck, gocognit, goconst, gocritic, gocyclo, gomoddirectives, gomodguard, gosec, importas, nolintlint, promlinter, revive, unconvert, unused) depend on golangci-lint's own mechanisms (`WithContextSetter` / `WithIssuesReporter`). To run them in the Go worker too, golyze needs a layer that plays the same role.
@@ -439,7 +439,7 @@ Write the pattern as a snippet of Go code, and combine it with relational operat
 `subscribe` is determined from the kind of the pattern's root node, so pattern rules can run in the same traversal as built-in rules.
 
 ```yaml
-# .golyze/rules/no-banned-call.yaml (syntax illustrative)
+# .golyze/rules/no-banned-call.yaml
 options:
   functions: { type: "[]string", default: [time.Now] }
 message: "Do not call {f}."
@@ -449,7 +449,7 @@ where:
   f: { object: { in: $options.functions } }
 examples:
   invalid: ["func f() { _ = time.Now() }"]
-  valid: ["func f(c clock.Clock) { _ = c.Now() }"]
+  valid: ["func f() { _ = time.Unix(0, 0) }"]
 ```
 
 - One rule per YAML file. The ID comes from the file name: `no-banned-call.yaml` is `local/no-banned-call`. `message` and `hint` are required.
@@ -478,13 +478,21 @@ examples:
   - A rule module reuses another module's helpers through an ordinary import with `replace`. This is independent of `extends`.
   - A configuration that enables no Go rule runs the golyze it was started as. One that does runs the cached binary in its place: the measured overhead is one process start.
   - The prototype imports golyze from the source tree it was built from. A released golyze has to carry its own module source (or fetch it by version) to rebuild itself; that is open.
-- A separate worker process is still the plan if the core moves to Rust. It would hand the worker the packages that missed the cache in dependency order, and the worker would type-check every dependency again from source, since the core writes no export data go/types can read. With a Go core, the in-process build avoids that second type check entirely: the rules see the core's own `types.Info` and facts, the cache stores their facts with the built-in rules' facts, and early cutoff covers them. The measurements are in [docs/poc-report.md](poc-report.md#go-rules).
+- A separate worker process is still the plan if the core moves to Rust. It would hand the worker the packages that missed the cache in dependency order, and the worker would type-check every dependency again from source, since the core writes no export data go/types can read. With a Go core, the in-process build avoids that second type check entirely: the rules see the core's own `types.Info` and facts, the cache stores their facts with the built-in rules' facts, and early cutoff covers them. The measurements are in [docs/performance-log.md](performance-log.md#go-rules).
 - golyze scans the source of the rule modules while it builds them, to know whether the rules' findings in a package depend only on what the cache tracks: the objects the package's source refers to, its facts, and its module's path, version and go line. If so, Go rules take part in both cutoffs, the one by referenced objects and the one for go.mod. If not, the whole combination of modules takes part in neither, and `golyze run -v` says which line is the reason.
   - The scan type-checks the rules and goes by permission. A rule may use a list of standard library packages, a few packages of golang.org/x/tools (the analysis API, inspect, ctrlflow, buildssa), and any package whose own source passes. Within these, a rule must not take the scope or the import list of a package other than the one analyzed, ask for the file or line of anything but its own syntax, list all facts, type-check source again, look up members of an SSA program, or read files. Anything unknown fails the scan, which costs time and never a finding.
   - While a Go rule that fails the scan is enabled, a package's API hash also covers its unexported names, what it imports, and the APIs of its dependencies, and no dependency is left out of the type check. Such a rule can still go stale when it depends on where a dependency declares something, on another file it reads (except go.mod), or on state it shares between packages.
   - Rule authors declare nothing. A wrong declaration would lose findings without a message.
   - A test lists the API of go/types and x/tools that leads from one package to another, so that a new Go or x/tools version that adds to it fails until someone decides whether rules may use it.
 - The facts of Go rules are gob-encoded like those of built-in rules, so a rule's fact types must be gob-encodable. A fact type that is not fails the run with the analyzer's name.
+
+#### go.vet files
+
+golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers they enable, once the proposal lands. It is under review, and the implementation sits behind `GOEXPERIMENT=vetfiles`. This comes after `--changed` and the first release.
+
+- A go.vet file has no baseline, so a rule enabled there fails `go test` until every old violation is fixed. golyze would report only what a change adds, so the rule can start working before that.
+- A repository then lists its analyzers once, in the standard place, and golyze stays an addition to `go vet` rather than a replacement for it.
+- Open: how a rule enabled in both a go.vet file and `golyze.yaml` gets its level.
 
 #### Changing a rule
 
@@ -508,13 +516,14 @@ examples:
 - With Go rules, `golyze run` builds and runs code from the repository, without asking. The documentation says so. Pattern rules run no code.
 - The paths that start golyze automatically already ask for consent. Claude Code asks the user to trust a folder before running the hooks it defines, and editors gate extensions behind workspace trust (vscode-go does not run in untrusted workspaces). Developers also run `go test` and `make` in the repositories they lint.
 - A trust step in golyze, like `direnv allow`, would add a step for every developer and CI job, and an agent can run that step itself.
-- The Go team chose differently for `go.vet` files (golang/go#82464): workspace analyzers run only under `go test`, and `go vet` and gopls would need explicit consent.
+- The Go team chose differently for `go.vet` files (golang/go#82464, see [go.vet files](#govet-files)): workspace analyzers run only under `go test`, and `go vet` and gopls would need explicit consent.
 
 ### Configuration
 
 golyze reads `golyze.yaml`: a table of rules keyed by check-level rule IDs. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
 
 ```yaml
+# Shared configurations from modules and several builds do not work yet (planned).
 extends:
   - golyze:recommended
   - github.com/acme/go-lint-config@v1.4.0
@@ -526,7 +535,7 @@ rules:
     level: error
     options:
       initialisms: [ID, URL, HTTP, GRPC]
-  gocyclo/complexity: { level: warn, options: { max: 15 } }
+  gocyclo/high-complexity: { level: warn, options: { min-complexity: 15 } }
   local/no-direct-sql: shadow
 
 overrides:
@@ -698,6 +707,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 - `golyze/suppression-reason` requires a reason. Its `pattern` option can require a form, such as an issue reference. Without `pattern`, any non-empty reason passes.
 
   ```yaml
+  # (planned)
   rules:
     golyze/suppression-reason:
       level: error
@@ -976,9 +986,9 @@ golyze version                   print the version (also --version)             
   - Rust takes on the risk that its own type checker diverges from go/types, and the burden of tracking new language features.
   - Go may have a lower speed ceiling: the developer-machine cold target (no slower than guff) leaves little time after loading and type checking.
   - Decide after the first stage of the prototype, from its loading and type-checking time on the benchmark corpus against the targets.
-  - Measured in the Go prototype (see [the PoC report](poc-report.md#goals)): loading and type checking with no analyzer beat guff's whole run on the large repositories of the `speed` group (prometheus 1.04s against 1.60s, tailscale 1.26s against 2.34s) but not on the smallest (sys 110ms against 97ms, where `go list` and process start-up dominate). What keeps 11 of 19 repositories above guff is the analyzers themselves, which a Rust core would still run in Go or replace with ports. So the measurements give no reason to move the core to Rust; the remaining levers are an own package lister and ports of the costliest analyzers.
-- **staticcheck's IR:** The 55 default checks on it, with its builder, remain 15% of dev-cold CPU time and 9% of wall time in the prototype. What is left is the IR of the package's own function bodies, which every one of those checks reads, and the nilness and purity facts. Going further means either a maintained fork of staticcheck's IR package (18,500 lines), which the measurements put at a few percent at most, or an own IR or dataflow layer under all 55 checks, which rewrites staticcheck's analyses and leaves upstream's test data and the corpus as the only check that the output stays the same (see [the PoC report](poc-report.md#the-checks-on-the-ir)).
-- **Own package lister and cgo on dev-cold:** Settled for the lister: golyze lists packages in process (see Package resolution). On the Linux runners, dev-cold against guff is 0.743 in geometric mean on 4 CPUs (no repository above 1.0) and 0.847 on 2 CPUs (opentelemetry-go and ebiten above 1.0 on AMD EPYC 7763); see the PoC report's improvement log. cgo: go-sqlite3 waits on `go list -compiled` for cgo's output, started beside the listing from a scan for `import "C"`; guff fakes `import "C"`, which golyze rejected because it lost C constants' values.
+  - Measured in the Go prototype (see [the performance log](performance-log.md#goals)): loading and type checking with no analyzer beat guff's whole run on the large repositories of the `speed` group (prometheus 1.04s against 1.60s, tailscale 1.26s against 2.34s) but not on the smallest (sys 110ms against 97ms, where `go list` and process start-up dominate). What keeps 11 of 19 repositories above guff is the analyzers themselves, which a Rust core would still run in Go or replace with ports. So the measurements give no reason to move the core to Rust; the remaining levers are an own package lister and ports of the costliest analyzers.
+- **staticcheck's IR:** The 55 default checks on it, with its builder, remain 15% of dev-cold CPU time and 9% of wall time in the prototype. What is left is the IR of the package's own function bodies, which every one of those checks reads, and the nilness and purity facts. Going further means either a maintained fork of staticcheck's IR package (18,500 lines), which the measurements put at a few percent at most, or an own IR or dataflow layer under all 55 checks, which rewrites staticcheck's analyses and leaves upstream's test data and the corpus as the only check that the output stays the same (see [the performance log](performance-log.md#the-checks-on-the-ir)).
+- **Own package lister and cgo on dev-cold:** Settled for the lister: golyze lists packages in process (see Package resolution). On the Linux runners, dev-cold against guff is 0.743 in geometric mean on 4 CPUs (no repository above 1.0) and 0.847 on 2 CPUs (opentelemetry-go and ebiten above 1.0 on AMD EPYC 7763); see the improvement log in [the performance log](performance-log.md). cgo: go-sqlite3 waits on `go list -compiled` for cgo's output, started beside the listing from a scan for `import "C"`; guff fakes `import "C"`, which golyze rejected because it lost C constants' values.
 - **Relation to guff:** It is a prior implementation in the same direction, but it is GPL-3.0-only. Decide whether to reuse its code together with golyze's license.
 - **Type judgment mismatch:** If the core is written in Rust, the core and the Go worker may disagree on type judgments. Within one rule the result is consistent, but built-in rules and custom rules can appear to decide differently. It can also cause stale caches for Go rules.
 - **Declaration positions and the cache:** Settled in the prototype: the public API hash leaves out positions, and an entry whose issues point outside its own package is not written (see [What the prototype does](#what-the-prototype-does)). Facts that hold positions of another package would still go stale; none of the analyzers measured so far keeps one.
@@ -1000,9 +1010,6 @@ golyze version                   print the version (also --version)             
   - Which [possible extensions](#possible-extensions) to build, once the prototype shows where the manual steps cost the most.
 - **Custom rules:** See [Custom rules](#custom-rules) for what is decided. Still open:
   - How pattern rules are shared across repositories. A candidate: a Go module ships them, the rule module requires it, and golyze reads them from there.
-  - Whether golyze also reads the `go.vet` files of golang/go#82464, if they land.
-    - The proposal is under review, and the implementation sits behind `GOEXPERIMENT=vetfiles`.
-    - A go.vet file has no baseline, so a rule enabled there fails `go test` until every old violation is fixed. A rule with old violations would stay in golyze's baseline until then.
   - The pattern syntax and the form of `where` conditions.
   - The form of the exported analyzer list, and of golyze's Go package for hints and fix safety levels.
   - The format of the record of approved rule contents.
