@@ -83,24 +83,37 @@ func Presets(name string) (map[string]config.Rule, error) {
 	ln, all := strings.CutSuffix(rest, "/all")
 	l := linters.Get(ln)
 	if l == nil {
-		return nil, fmt.Errorf("unknown preset %q", name)
+		var hint string
+		if c := linters.Canonical(ln); c != ln {
+			hint = fmt.Sprintf(" (did you mean golyze:%s%s?)", c, strings.TrimPrefix(rest, ln))
+		}
+		return nil, fmt.Errorf("unknown preset %q%s", name, hint)
 	}
 	add(l, all)
 	return out, nil
 }
 
 // Checks resolves the enabled rules of a configuration and applies their
-// options to the linters.
+// options to the linters. An unknown rule ID is an error at every level.
 func Checks(c *config.Config) ([]*linters.Check, error) {
 	if err := registerLocal(c); err != nil {
 		return nil, &ConfigError{err}
 	}
 	var checks []*linters.Check
 	opts := map[*linters.Linter]map[string]map[string]any{}
-	for _, id := range c.Enabled() {
-		chk, err := linters.Lookup(id)
+	enabled := c.Enabled()
+	for _, id := range c.IDs() {
+		chk, err := lookupRule(c, id)
 		if err != nil {
-			return nil, &ConfigError{fmt.Errorf("%s%s", err, suggest(id))}
+			return nil, &ConfigError{err}
+		}
+		if _, on := slices.BinarySearch(enabled, id); !on {
+			continue
+		}
+		if chk == nil {
+			// GoRuleDirs sends such a configuration to a golyze built with
+			// the Go rules, so this one was not.
+			return nil, &ConfigError{fmt.Errorf("unknown rule %q%s", id, suggest(id))}
 		}
 		checks = append(checks, chk)
 		if o := c.Rules[id].Options; len(o) > 0 {
@@ -191,12 +204,7 @@ func GoRuleDirs(c *config.Config) ([]string, error) {
 	if IsWorker {
 		return nil, nil
 	}
-	var mods []string
-	for _, d := range c.RuleDirs {
-		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
-			mods = append(mods, d)
-		}
-	}
+	mods := goModules(c.RuleDirs)
 	if len(mods) == 0 {
 		return nil, nil
 	}
@@ -214,6 +222,31 @@ func GoRuleDirs(c *config.Config) ([]string, error) {
 		}
 	}
 	return nil, nil
+}
+
+// goModules returns the rule directories that hold a Go rule module.
+func goModules(dirs []string) []string {
+	var mods []string
+	for _, d := range dirs {
+		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
+			mods = append(mods, d)
+		}
+	}
+	return mods
+}
+
+// lookupRule finds the check of a rule ID, after registerLocal. Nil with no
+// error is a local ID that may name a Go rule this golyze was not built
+// with: the names are known only by building the rules.
+func lookupRule(c *config.Config, id string) (*linters.Check, error) {
+	chk, err := linters.Lookup(id)
+	switch {
+	case err == nil:
+		return chk, nil
+	case strings.HasPrefix(id, "local/") && !IsWorker && len(goModules(c.RuleDirs)) > 0:
+		return nil, nil
+	}
+	return nil, fmt.Errorf("%s%s", err, suggest(id))
 }
 
 // registerLocal registers the pattern rules visible from the configuration
@@ -283,6 +316,9 @@ func registerLocal(c *config.Config) error {
 }
 
 func suggest(id string) string {
+	if ln, cn, ok := strings.Cut(id, "/"); ok {
+		id = linters.Canonical(ln) + "/" + cn
+	}
 	best, bestD := "", 4
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {

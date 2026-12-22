@@ -296,3 +296,44 @@ linters:
 		t.Errorf("the pattern was dropped:\n%s", res.YAML)
 	}
 }
+
+func TestConvertOlderLinterNames(t *testing.T) {
+	g, err := migrate.Parse([]byte(`version: "2"
+linters:
+  default: standard
+  enable: [stylecheck, vet, gosimple]
+  disable: [vetshadow]
+  settings:
+    stylecheck:
+      checks: [ST1000]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := migrate.Convert(g, migrate.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "golyze.yaml")
+	if err := os.WriteFile(path, res.YAML, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path, engine.Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Checks(cfg); err != nil {
+		t.Fatalf("golyze rejects the result: %v\n%s", err, res.YAML)
+	}
+	for _, id := range []string{"staticcheck/S1000", "staticcheck/SA1000", "govet/printf"} {
+		if _, ok := cfg.Rules[id]; !ok {
+			t.Errorf("%s is missing:\n%s", id, res.YAML)
+		}
+	}
+	report := strings.Join(res.Report, "\n")
+	for _, want := range []string{"linters.disable: vetshadow", "linters.settings.stylecheck"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %q:\n%s", want, report)
+		}
+	}
+}

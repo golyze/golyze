@@ -19,7 +19,6 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
-	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/pattern"
 )
 
@@ -161,11 +160,6 @@ func checkConfig(t *testing.T, e example) error {
 	for id := range ids {
 		if name, ok := strings.CutPrefix(id, "local/"); ok {
 			write(t, filepath.Join(dir, ".golyze", "rules", name+".yaml"), "message: m\nhint: h\npattern: time.Now()\n")
-			continue
-		}
-		// engine.Checks looks up only the rules that are not off.
-		if _, err := linters.Lookup(id); err != nil {
-			return err
 		}
 	}
 	if c, err = config.Load(path, engine.Presets); err != nil {

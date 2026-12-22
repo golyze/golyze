@@ -140,11 +140,23 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	for _, n := range g.Linters.Enable {
 		enabled[n] = true
 	}
+	off := map[string]bool{}
 	for _, n := range g.Linters.Disable {
+		off[n] = true
 		delete(enabled, n)
+		if c := linters.Canonical(n); c != n {
+			note("linters.disable: %s is part of %s; only %s under linters.enable was undone", n, c, n)
+		}
+	}
+	// golangci-lint's older names have no rule IDs of their own.
+	names := map[string]bool{}
+	for n := range enabled {
+		if c := linters.Canonical(n); !off[c] {
+			names[c] = true
+		}
 	}
 	rules := map[string]any{}
-	for _, name := range slices.Sorted(maps.Keys(enabled)) {
+	for _, name := range slices.Sorted(maps.Keys(names)) {
 		l := linters.Get(name)
 		if l == nil {
 			note("linter %s: golyze does not have it", name)
@@ -167,7 +179,9 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 		}
 	}
 	for name := range g.Linters.Settings {
-		if !enabled[name] {
+		if c := linters.Canonical(name); c != name {
+			note("linters.settings.%s: golangci-lint reads these settings under %s; dropped", name, c)
+		} else if !names[name] {
 			note("linters.settings.%s: the linter is not enabled; settings dropped", name)
 		}
 	}

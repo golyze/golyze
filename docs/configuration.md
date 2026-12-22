@@ -23,11 +23,15 @@ builds:
   default: { tags: [integration] }
 ```
 
-Unknown keys, rule IDs and options are errors, and golyze suggests the nearest rule ID, so a typo does not leave a rule off without notice. An unknown ID set to `off` is not reported yet *(planned)*.
+Unknown keys, rule IDs and options are errors, and golyze suggests the nearest rule ID, so a typo does not leave a rule off without notice. An unknown rule ID is an error at every level, `off` included, under `rules`, under `overrides` and in extended files.
+
+There is one exception. golyze learns the names of [Go rules](custom-rules.md#analyzers) by building them, and does not build them only to check a name. When a Go rule module is visible and no Go rule is enabled, an unknown `local/` ID set to `off` passes.
 
 ## Rules
 
 A rule ID has the form `linter/check`: `govet/printf`, `staticcheck/SA4006`. `golyze rules` lists all of them. Rules under `local/` are [your own](custom-rules.md).
+
+A linter's older golangci-lint names, `vet`, `vetshadow`, `gosimple` and `stylecheck`, are unknown in rule IDs and presets. They work in `//nolint` comments and in the `.golangci.yml` that `golyze migrate golangci-lint` reads, which writes `govet/...` and `staticcheck/...` for them.
 
 The value is a level, or a level with options:
 

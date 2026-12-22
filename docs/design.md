@@ -632,6 +632,8 @@ builds:
 
 - A `local/` rule runs only when `golyze.yaml` lists it. The configuration then lists every active rule with its level, and lowering a rule's level always shows up as a configuration change.
 - Unknown rule IDs, unknown keys, and wrong option types are configuration errors. golyze suggests the nearest valid ID and exits with a code distinct from the one for diagnostics. Otherwise, a typo such as `govet/prinft: error` would leave the rule off while the configuration looks stricter.
+- An unknown rule ID is an error at every level: `govet/prinft: off` would otherwise leave the rule on. The same goes for a linter's older names (`vet`, `gosimple`), which are valid only in `//nolint` comments and golangci-lint's configuration.
+- One exception: the names of Go rules are known only by building them, and golyze does not build them only for this check. When a Go rule module is visible and no Go rule is enabled, an unknown `local/` ID at `off` passes.
 - Rules renamed or removed by a golyze upgrade are errors as well. `golyze migrate` rewrites them in `golyze.yaml` and in suppression comments ([#98](https://github.com/golyze/golyze/issues/98)).
 
 #### Tooling
