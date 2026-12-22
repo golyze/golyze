@@ -434,9 +434,12 @@ repository ran on its own runner.
 
 The API edit adds an exported function to the package most packages import.
 
+The chart shows lazygit; at every N the lines are, from the top, rule edit,
+API edit, dev-cold and body edit. The steps on the x-axis are not to scale.
+
 ```mermaid
 xychart-beta
-    title "lazygit: seconds against Go rules (top to bottom at 200: rule edit, API edit, dev-cold, body edit)"
+    title "lazygit: time against the number of Go rules"
     x-axis "Go rules" [1, 10, 50, 100, 200]
     y-axis "seconds" 0 --> 3.5
     line [2.25, 2.39, 2.57, 2.80, 3.15]
