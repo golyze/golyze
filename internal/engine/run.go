@@ -421,11 +421,11 @@ func Run(o Options) (*Result, error) {
 			Refers: cut.records,
 			// The processor drops every diagnostic in these files.
 			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
-			StdTypes: func(p *load.Package) []byte {
-				if stdTypes == nil || p.ForTest != "" {
+			StdTypes: func(p *load.Package) func() []byte {
+				if stdTypes == nil || p.ForTest != "" || !stdTypes.Has(p.PkgPath) {
 					return nil
 				}
-				return stdTypes.Package(p.PkgPath)
+				return func() []byte { return stdTypes.Package(p.PkgPath) }
 			},
 			Facts: func(p *load.Package) ([]byte, bool) {
 				if st := state[p]; st != nil && st.decided && !st.skipped {

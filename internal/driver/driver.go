@@ -85,10 +85,10 @@ type Options struct {
 	// Prune checks a dependency against only the imports its checked
 	// source refers to, and leaves out packages only such imports reach.
 	Prune bool
-	// StdTypes returns the export data of a standard library package, or
-	// nil. A package with export data, and no facts to compute, is read
+	// StdTypes returns a function that reads the export data of a standard
+	// library package, or nil. A package with export data, and no facts to compute, is read
 	// from it instead of being parsed and checked.
-	StdTypes func(p *load.Package) []byte
+	StdTypes func(p *load.Package) func() []byte
 	// Skip reports whether the diagnostics in a root's file are dropped
 	// whatever they are. Local analyzers do not see such a file, unless it
 	// holds a line directive.
@@ -190,7 +190,9 @@ func factAnalyzers(all []*analysis.Analyzer) []*analysis.Analyzer {
 }
 
 type node struct {
-	export     []byte // see Options.StdTypes
+	export     func() []byte // see Options.StdTypes
+	exported   []byte
+	fromStd    bool
 	fromExport bool
 	unit       *check.Unit
 	root       bool
@@ -337,6 +339,7 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		if p.Standard && !roots[p] && o.StdTypes != nil && (hasGiven || len(withFacts) == 0) {
 			n.export = o.StdTypes(p)
+			n.fromStd = n.export != nil
 		}
 		facts := run
 		if hasGiven {
@@ -431,7 +434,8 @@ func Run(g *load.Graph, o Options) *Result {
 				n.skipped = true
 				return
 			}
-			if n.export != nil {
+			if n.fromStd {
+				n.exported = n.export()
 				return
 			}
 			if p.Cgo && !p.Standard {
@@ -476,7 +480,7 @@ func Run(g *load.Graph, o Options) *Result {
 					u.DepErrors = true
 				}
 			}
-			if n.export != nil {
+			if n.fromStd {
 				// Export data of one package also declares what it uses of
 				// the packages it imports, so all reads share one map and
 				// one lock; dependencies are read first, as they finish
@@ -488,7 +492,7 @@ func Run(g *load.Graph, o Options) *Result {
 				pkg := stdImports[p.PkgPath]
 				var err error
 				if pkg == nil || !pkg.Complete() {
-					pkg, err = gcexportdata.Read(bytes.NewReader(n.export), o.Fset, stdImports, p.PkgPath)
+					pkg, err = gcexportdata.Read(bytes.NewReader(n.exported), o.Fset, stdImports, p.PkgPath)
 					if pkg != nil {
 						// Export data lists as imports only the packages its
 						// API refers to; analyzers that walk Imports (musttag)
@@ -506,7 +510,7 @@ func Run(g *load.Graph, o Options) *Result {
 					}
 				}
 				stdMu.Unlock()
-				n.export, n.fromExport = nil, true
+				n.exported, n.fromExport = nil, true
 				if err != nil {
 					resMu.Lock()
 					res.Errors = append(res.Errors, fmt.Errorf("%s: reading standard library types: %w", p.ID, err))
