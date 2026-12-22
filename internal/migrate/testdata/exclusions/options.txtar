@@ -1,0 +1,189 @@
+Texts that name what an option of a rule can ignore.
+
+-- .golangci.yml --
+version: "2"
+linters:
+  default: none
+  enable: [gosec, govet, noctx, staticcheck]
+  settings:
+    gosec:
+      includes: [G115, G404]
+      config: {G115: {x: y}}
+    govet:
+      disable-all: true
+      enable: [shadow, printf]
+      settings: {shadow: {strict: true}}
+    staticcheck:
+      checks: [SA1019, ST1005]
+  exclusions:
+    rules:
+      # For every file.
+      - text: 'declaration of "(err|ctx)" shadows declaration at'
+        path: (.+)\.go$
+      - text: 'shadow: declaration of "ok" shadows declaration at line \d+'
+        linters: [govet]
+      - text: 'SA1019: google.golang.org/grpc.(Dial|DialContext) is deprecated: use NewClient instead'
+        linters: [staticcheck]
+      - text: 'SA1019: .*\.Xattrs has been deprecated since Go 1.10: Use PAXRecords instead'
+        linters: [staticcheck]
+      - text: 'G115: integer overflow conversion int -> uint32|G404: '
+        linters: [gosec]
+      - text: '(net/http.Get|net.Dial) must not be called'
+        linters: [noctx]
+      # Reported as unlike the text.
+      - text: 'SA1019: golang.org/x/crypto/openpgp is deprecated'
+        linters: [staticcheck]
+      - text: 'SA1019: .*golang.org/x/net/http2.Transport'
+        linters: [staticcheck]
+      - text: 'SA1019: "?github.com/golang/protobuf/proto"? is deprecated'
+        linters: [staticcheck]
+      - text: 'log/slog.Info must not be called'
+        linters: [noctx]
+      # Nothing says what to ignore.
+      - text: 'SA1019: grpc.Dial is deprecated'
+        linters: [staticcheck]
+      - text: 'SA1019: .*GetEventRecorderFor is deprecated'
+        linters: [staticcheck]
+      - text: 'SA1019: .* is deprecated: Use Composition Functions instead.'
+        linters: [staticcheck]
+      - text: 'SA1019: io/ioutil has been deprecated since Go 1.19'
+        linters: [staticcheck]
+      - text: 'SA1019: .*NewClient'
+        linters: [staticcheck]
+      - text: 'declaration of "[a-z]+" shadows'
+        linters: [govet]
+      # In some files, with the options above. Of two overrides that match a
+      # file, the last one decides.
+      - path: ^internal/legacy/
+        text: 'declaration of "n" shadows'
+      - path: ^internal/
+        text: 'declaration of "v" shadows'
+      - path: ^internal/
+        text: 'SA1019: \(sigs\.k8s\.io/controller-runtime\.Result\)\.Requeue is deprecated'
+      - path: _test\.go
+        text: 'declaration of "t" shadows'
+      - path: ^cmd/
+        text: G115
+      - path: ^cmd/
+        text: 'G115: integer overflow conversion int64 -> int32'
+        linters: [gosec]
+-- main.go --
+package m
+-- cmd/tool/main.go --
+package main
+-- internal/a.go --
+package internal
+-- internal/a_test.go --
+package internal
+-- internal/legacy/a.go --
+package legacy
+-- golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+overrides:
+  - files:
+      - internal/**
+    rules:
+      govet/shadow:
+        level: error
+        options:
+          ignore-names:
+            - err
+            - ctx
+            - ok
+            - v
+          strict: true
+      staticcheck/SA1019:
+        level: error
+        options:
+          ignore-symbols:
+            - google.golang.org/grpc.Dial
+            - google.golang.org/grpc.DialContext
+            - (archive/tar.Header).Xattrs
+            - golang.org/x/crypto/openpgp
+            - golang.org/x/net/http2.Transport
+            - github.com/golang/protobuf/proto
+            - io/ioutil
+            - (sigs.k8s.io/controller-runtime.Result).Requeue
+  - files:
+      - '**/*_test.go'
+    rules:
+      govet/shadow:
+        level: error
+        options:
+          ignore-names:
+            - err
+            - ctx
+            - ok
+            - t
+          strict: true
+  - files:
+      - internal/legacy/**
+    rules:
+      govet/shadow:
+        level: error
+        options:
+          ignore-names:
+            - err
+            - ctx
+            - ok
+            - "n"
+            - v
+          strict: true
+  - files:
+      - cmd/**
+    rules:
+      gosec/G115: off
+rules:
+  gosec/G115:
+    level: error
+    options:
+      config:
+        G115:
+          x: "y"
+      ignore-conversions:
+        - int -> uint32
+  gosec/G404: off
+  govet/printf: error
+  govet/shadow:
+    level: error
+    options:
+      ignore-names:
+        - err
+        - ctx
+        - ok
+      strict: true
+  noctx/missing-context:
+    level: error
+    options:
+      ignore-functions:
+        - net/http.Get
+        - net.Dial
+        - log/slog.Info
+  staticcheck/SA1019:
+    level: error
+    options:
+      ignore-symbols:
+        - google.golang.org/grpc.Dial
+        - google.golang.org/grpc.DialContext
+        - (archive/tar.Header).Xattrs
+        - golang.org/x/crypto/openpgp
+        - golang.org/x/net/http2.Transport
+        - github.com/golang/protobuf/proto
+        - io/ioutil
+  staticcheck/ST1005: error
+-- messages --
+not converted: linters.exclusions.rules: text "SA1019: .* is deprecated: Use Composition Functions instead.", linters staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on; ignore-symbols of staticcheck/SA1019 takes full names, such as google.golang.org/grpc.Dial
+not converted: linters.exclusions.rules: text "SA1019: .*GetEventRecorderFor is deprecated", linters staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on; ignore-symbols of staticcheck/SA1019 takes full names, such as google.golang.org/grpc.Dial
+not converted: linters.exclusions.rules: text "SA1019: .*NewClient", linters staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on; ignore-symbols of staticcheck/SA1019 takes full names, such as google.golang.org/grpc.Dial
+not converted: linters.exclusions.rules: text "SA1019: \"?github.com/golang/protobuf/proto\"? is deprecated", linters staticcheck: only the part that names what an option can ignore, or matches every message of a rule, was converted; other messages it matches are still reported
+not converted: linters.exclusions.rules: text "SA1019: grpc.Dial is deprecated", linters staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on; ignore-symbols of staticcheck/SA1019 takes full names, such as google.golang.org/grpc.Dial
+not converted: linters.exclusions.rules: text "declaration of \"[a-z]+\" shadows", linters govet: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+please check: linters.exclusions.rules: files that both ["internal/**"] and ["**/*_test.go"] match follow the latter, so ignore-names of govet/shadow lacks there what the former ignores
+please check: linters.exclusions.rules: path "^cmd/", text "G115: integer overflow conversion int64 -> int32", linters gosec: became ignore-conversions of gosec/G115; int64 -> int32 also covers what the text does not match: G115: integer overflow conversion int64 -> rune
+please check: linters.exclusions.rules: text "SA1019: .*\\.Xattrs has been deprecated since Go 1.10: Use PAXRecords instead", linters staticcheck: became ignore-symbols of staticcheck/SA1019; (archive/tar.Header).Xattrs is ignored whatever the reason in the message, which the text gives as well
+please check: linters.exclusions.rules: text "SA1019: .*golang.org/x/net/http2.Transport", linters staticcheck: became ignore-symbols of staticcheck/SA1019; a longer name that contains golang.org/x/net/http2.Transport is still reported
+please check: linters.exclusions.rules: text "SA1019: \"?github.com/golang/protobuf/proto\"? is deprecated", linters staticcheck: became ignore-symbols of staticcheck/SA1019; github.com/golang/protobuf/proto covers every deprecated symbol of the package too, more than the text matches
+please check: linters.exclusions.rules: text "SA1019: golang.org/x/crypto/openpgp is deprecated", linters staticcheck: became ignore-symbols of staticcheck/SA1019; golang.org/x/crypto/openpgp covers every deprecated symbol of the package too, more than the text matches
+please check: linters.exclusions.rules: text "SA1019: google.golang.org/grpc.(Dial|DialContext) is deprecated: use NewClient instead", linters staticcheck: became ignore-symbols of staticcheck/SA1019; google.golang.org/grpc.Dial is ignored whatever the reason in the message, which the text gives as well
+please check: linters.exclusions.rules: text "SA1019: google.golang.org/grpc.(Dial|DialContext) is deprecated: use NewClient instead", linters staticcheck: became ignore-symbols of staticcheck/SA1019; google.golang.org/grpc.DialContext is ignored whatever the reason in the message, which the text gives as well
+please check: linters.exclusions.rules: text "log/slog.Info must not be called", linters noctx: became ignore-functions of noctx/missing-context; the rule reports no call of log/slog.Info, so nothing confirms it

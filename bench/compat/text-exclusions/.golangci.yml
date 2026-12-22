@@ -1,0 +1,41 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - gosec
+    - govet
+    - noctx
+    - staticcheck
+  settings:
+    gosec:
+      includes: [G115]
+    govet:
+      disable-all: true
+      enable: [shadow]
+    staticcheck:
+      checks: [SA1019]
+  exclusions:
+    rules:
+      - path: (.+)\.go$
+        text: 'declaration of "err" shadows declaration at'
+      - text: 'SA1019: .*\.Xattrs has been deprecated since Go 1.10: Use PAXRecords instead'
+        linters: [staticcheck]
+      - text: 'SA1019: example.com/texts/old is deprecated'
+        linters: [staticcheck]
+      - text: 'SA1019: \(\*example\.com/texts/api\.T\)\.(M|N) is deprecated'
+        linters: [staticcheck]
+      # Also matches uint64 -> int8 and the like.
+      - text: 'G115: integer overflow conversion uint64 -> int'
+        linters: [gosec]
+      - text: net/http.(Get|Head) must not be called
+        linters: [noctx]
+      - path: ^other\.go$
+        text: 'declaration of "(user|ok)" shadows'
+        linters: [govet]
+      - path: ^other\.go$
+        text: 'strings.Title has been deprecated'
+        linters: [staticcheck]
+      - path: ^other\.go$
+        text: 'os/exec.Command must not be called'
+      - path: ^other\.go$
+        text: 'integer overflow conversion int -> uint8'

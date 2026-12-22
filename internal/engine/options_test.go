@@ -62,7 +62,10 @@ func testOptions() map[string]map[string]any {
 		"decorder/dec-order":                   {"dec-order": []any{"const", "type"}},
 		"exhaustive/non-exhaustive":            {"ignore-constants": []any{"example.com/m.Green"}},
 		"goconst/repeated-string":              {"min-occurrences": 2, "min-len": 1},
-		"govet/shadow":                         {"strict": true},
+		"govet/shadow":                         {"strict": true, "ignore-names": []any{"kept"}},
+		"staticcheck/SA1019":                   {"ignore-symbols": []any{"strings.Title", "example.com/dep"}},
+		"noctx/missing-context":                {"ignore-functions": []any{"net/http.NewRequest"}},
+		"gosec/G115":                           {"ignore-conversions": []any{"int -> int32"}},
 		"staticcheck/ST1003":                   {"initialisms": []any{"LONG"}},
 	}
 }

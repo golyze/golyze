@@ -1,0 +1,59 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - dupword
+    - errcheck
+    - forbidigo
+    - goconst
+    - misspell
+    - revive
+    - staticcheck
+  settings:
+    forbidigo:
+      forbid:
+        - pattern: ^os\.Getenv$
+          msg: read the configuration
+        - pattern: ^time\.Now$
+        - pattern: ^(print|println)$
+    revive:
+      rules:
+        - name: exported
+        - name: unused-parameter
+    staticcheck:
+      checks: [ST1020, ST1021, ST1022]
+  exclusions:
+    rules:
+      - text: 'Error return value of .((os\.)?std(out|err)\..*|.*Close|os\.Remove(All)?). is not checked'
+        linters: [errcheck]
+      - text: read the configuration
+        linters: [forbidigo]
+      - text: 'string `needle` has \d+ occurrences, make it a constant'
+        linters: [goconst]
+      - text: '`(langauge|LANGAUGE|Langauge)` is a misspelling'
+        linters: [misspell]
+      - text: 'Duplicate words \(the\) found'
+        linters: [dupword]
+      - text: "unused-parameter: parameter 'ctx' seems to be unused"
+        linters: [revive]
+      - text: 'exported (function|method|type) (.+) should have comment or be unexported'
+        linters: [revive]
+      - text: 'comment on exported (function|method|type) \S+ should be of the form ".+"'
+        linters: [revive, staticcheck]
+      - text: and that stutters
+        linters: [revive]
+      - path: ^other\.go$
+        text: 'Error return value of `.*\.WriteString` is not checked'
+        linters: [errcheck]
+      - path: ^other\.go$
+        text: 'use of `(print|println)` forbidden'
+        linters: [forbidigo]
+      - path: ^other\.go$
+        text: 'use of `time.Now` forbidden'
+        linters: [forbidigo]
+      - path: ^other\.go$
+        text: "parameter 'req' seems to be unused"
+        linters: [revive]
+      - path: ^other\.go$
+        text: 'exported var \S+ (should have comment or be unexported|should be of the form)'
+        linters: [revive]

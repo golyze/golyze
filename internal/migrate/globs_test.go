@@ -102,3 +102,29 @@ func TestGlobsRelativeToGolyzeYAML(t *testing.T) {
 		}
 	}
 }
+
+func TestWithin(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"internal/legacy/**", "internal/**", true},
+		{"internal/**", "internal/legacy/**", false},
+		{"internal2/**", "internal/**", false},
+		{"internal/a.go", "**", true},
+		{"internal/a_test.go", "**/*_test.go", true},
+		{"a_test.go", "**/*_test.go", true},
+		{"internal/**/*_test.go", "**/*_test.go", true},
+		{"internal/**", "**/*_test.go", false},
+		{"cmd/x/main.go", "**/main.go", true},
+		{"main.go", "**/main.go", true},
+		{"cmd/domain.go", "**/main.go", false},
+		{"x/pkg/a/**", "**/pkg/**", false}, // it is, but this is not found out
+		{"internal/**", "internal/** !internal/a/**", false},
+		{"internal/** !internal/a/**", "internal/** !internal/a/**", true},
+	} {
+		if got := within(strings.Fields(tc.a), strings.Fields(tc.b)); got != tc.want {
+			t.Errorf("within(%s, %s) = %v", tc.a, tc.b, got)
+		}
+	}
+}

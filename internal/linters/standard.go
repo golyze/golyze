@@ -186,6 +186,7 @@ func govetLinter() *Linter {
 		}
 		// They decide which functions printf exports as wrappers.
 		uniform(out["printf"])
+		out["shadow"] = append(out["shadow"], ignoreNames)
 		return out
 	}
 	return l
@@ -248,6 +249,7 @@ func staticcheckLinter() *Linter {
 	l.Declare = func() map[string][]Option {
 		c := &staticcheckConfig
 		return map[string][]Option{
+			"SA1019": {ignoreSymbols},
 			"ST1003": {option("initialisms", &c.Initialisms)},
 			"ST1001": {option("dot-import-whitelist", &c.DotImportWhitelist)},
 			"ST1013": {option("http-status-code-whitelist", &c.HTTPStatusCodeWhitelist)},

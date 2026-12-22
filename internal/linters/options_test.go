@@ -67,6 +67,7 @@ func TestOptionsAndFacts(t *testing.T) {
 		"govet/findcall":                        nil, // nothing reads them
 		"govet/inline":                          nil, // what can be inlined, not how
 		"govet/printf":                          {"funcs"},
+		"staticcheck/SA1019":                    nil, // what is deprecated, not what to report
 	}
 	got := map[string][]string{}
 	for _, l := range All() {
@@ -115,6 +116,7 @@ var optionSamples = map[string]any{
 	"goheader/header-mismatch values":              map[string]any{"const": map[string]any{"a": "b"}},
 	"gomodguard/blocked-import allowed":            map[string]any{"modules": []any{"a/b"}},
 	"gomodguard/blocked-import blocked":            map[string]any{"local-replace-directives": true},
+	"gosec/G115 ignore-conversions":                []any{"int -> uint8"},
 	"gosmopolitan/non-cosmopolitan escape-hatches": []any{"a/b.C"},
 	"importas/import-alias alias":                  []any{map[string]any{"pkg": "a/b", "alias": "c"}},
 	"misspell/misspelling extra-words":             []any{map[string]any{"typo": "abc", "correction": "xyz"}},

@@ -101,6 +101,7 @@ func gosecLinter() *Linter {
 				config, concurrency,
 			}
 		}
+		out["G115"] = append(out["G115"], parsedOption("ignore-conversions", StringsType, []string{}, &ignoredConversions, parseConversions))
 		return out
 	}
 	return l
@@ -114,7 +115,7 @@ func gosecCheckAnalyzer(id, doc string) *analysis.Analyzer {
 		Run: func(pass *analysis.Pass) (any, error) {
 			scores := gosecScores[id]
 			for _, i := range pass.ResultOf[gosecRun].(gosecResult)[id] {
-				if i.Severity < scores.severity || i.Confidence < scores.confidence {
+				if i.Severity < scores.severity || i.Confidence < scores.confidence || id == "G115" && ignoresConversion(i.What) {
 					continue
 				}
 				// A range is reported at its first line.

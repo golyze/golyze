@@ -1,0 +1,299 @@
+Texts that name what an option golangci-lint has as well can leave out.
+
+-- .golangci.yml --
+version: "2"
+linters:
+  default: none
+  enable: [dupword, errcheck, forbidigo, goconst, misspell, revive, staticcheck]
+  settings:
+    forbidigo:
+      forbid:
+        - {pattern: '^os\.Getenv$', msg: read the configuration}
+        - pattern: '^(print|println)$'
+        - pattern: 'time\.Now'
+        - pattern: '^log\.Print(# use slog)?$'
+        - pattern: '^context\.(Background|TODO)$'
+        - pattern: '\.Fatal$'
+    revive:
+      rules:
+        - name: exported
+          arguments: [checkPrivateReceivers]
+        - name: unused-parameter
+          arguments: [{allowRegex: ^unused}]
+    staticcheck: {checks: [ST1020, ST1021, ST1022]}
+  exclusions:
+    rules:
+      - text: 'Error return value of `(os\.Remove(All)?|(\w+\.)?stdout\..*|resp\.Body\.Close)` is not checked'
+        linters: [errcheck]
+      - text: 'Error return value of `\(github\.com/go-kit/log\.Logger\)\.Log` is not checked'
+        linters: [errcheck]
+      - text: 'Error return value of `[\w.]+\.Encode` is not checked'
+        linters: [errcheck]
+      - text: Error return value of
+        linters: [errcheck]
+      - text: read the configuration
+        linters: [forbidigo]
+      - text: 'use of `(print|println|context\.TODO)` forbidden'
+        linters: [forbidigo]
+      - text: 'string `go\.mod` has 3 occurrences, make it a constant'
+        linters: [goconst]
+      - text: '`CANCELLED` is a misspelling of `CANCELED`'
+        linters: [misspell]
+      - text: 'Duplicate words \((nil,|the|and,or)\) found'
+        linters: [dupword]
+      - text: 'string `(foo|bar` has)'
+        linters: [goconst]
+      - text: recieve
+        linters: [misspell]
+      # Each leaves out some names, or some words.
+      - text: 'Error return value of `[^r].*\.Flush` is not checked'
+        linters: [errcheck]
+      - text: 'use of `[^clot].*` forbidden'
+        linters: [forbidigo]
+      - text: 'comment on exported (const|var) [^N]\S* should be of the form'
+        linters: [staticcheck]
+      - text: 'Duplicate words \(\w+\) found'
+        linters: [dupword]
+      - text: '`\w+` is a misspelling of `\w+`'
+        linters: [misspell]
+      # What stands in for the name can miss some.
+      - path: words/
+        text: 'Duplicate words \([^)]+\) found'
+        linters: [dupword]
+      - path: words/
+        text: 'Error return value of `.+\.Flush` is not checked'
+        linters: [errcheck]
+      - path: words/
+        text: 'use of `[^l].*Fatal` forbidden'
+        linters: [forbidigo]
+      # The pattern has its own explanation.
+      - text: 'forbidden by pattern `\^log'
+        linters: [forbidigo]
+      # No message starts or ends like these.
+      - text: '^comment on exported (function|method)'
+        linters: [staticcheck]
+      - text: 'comment on exported type \S+ should be of the form ".+"$'
+        linters: [revive, staticcheck]
+      - text: "parameter 'req' seems to be unused, consider removing or renaming it to match .unused"
+        linters: [revive]
+      - text: unused-parameter.*ctx
+        linters: [revive]
+      - text: and that stutters
+        linters: [revive]
+      # Texts that together match what an argument leaves out, for functions
+      # and constants, and that do not, for types.
+      - text: 'exported (function|const|type) (.+) should have comment or be unexported'
+        linters: [revive]
+      - text: 'should have comment \(or a comment on this block\)'
+        linters: [revive]
+      - text: 'comment on exported (function|method|const) \S+ should be of the form ".+"'
+        linters: [revive, staticcheck]
+      # In some files.
+      - path: _test\.go
+        text: 'use of `time.Now` forbidden'
+        linters: [forbidigo]
+      - path: _test\.go
+        text: 'Error return value of `.*\.Rollback` is not checked'
+        linters: [errcheck]
+      - path: _test\.go
+        text: 'comment on exported type'
+        linters: [revive]
+      - path: _test\.go
+        text: 'comment on exported var'
+        linters: [revive]
+      - path: ^cmd/
+        text: 'use of `.*` forbidden'
+        linters: [forbidigo]
+      - path: ^cmd/
+        text: 'Error return value.*is not checked'
+        linters: [errcheck]
+-- main.go --
+package m
+-- main_test.go --
+package m
+-- cmd/tool/main.go --
+package main
+-- golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+overrides:
+  - files:
+      - '**/*words/**'
+    rules:
+      errcheck/unchecked-error:
+        level: error
+        options:
+          exclude-functions:
+            - os.Remove
+            - os.RemoveAll
+            - (*encoding/gob.Encoder).Encode
+            - (*encoding/json.Encoder).Encode
+            - (*encoding/xml.Encoder).Encode
+            - (*image/png.Encoder).Encode
+            - encoding/binary.Encode
+            - encoding/pem.Encode
+            - image/gif.Encode
+            - image/jpeg.Encode
+            - image/png.Encode
+            - (*archive/tar.Writer).Flush
+            - (*archive/zip.Writer).Flush
+            - (*bufio.Writer).Flush
+            - (*compress/flate.Writer).Flush
+            - (*compress/gzip.Writer).Flush
+            - (*compress/zlib.Writer).Flush
+            - (*encoding/xml.Encoder).Flush
+            - (*net/http.ResponseController).Flush
+            - (*text/tabwriter.Writer).Flush
+      forbidigo/forbidden-identifier:
+        level: error
+        options:
+          forbid:
+            - pattern: time\.Now
+            - pattern: ^log\.Print(# use slog)?$
+            - pattern: ^context\.(Background|TODO)$
+  - files:
+      - '**/*_test.go'
+    rules:
+      errcheck/unchecked-error:
+        level: error
+        options:
+          exclude-functions:
+            - os.Remove
+            - os.RemoveAll
+            - (*encoding/gob.Encoder).Encode
+            - (*encoding/json.Encoder).Encode
+            - (*encoding/xml.Encoder).Encode
+            - (*image/png.Encoder).Encode
+            - encoding/binary.Encode
+            - encoding/pem.Encode
+            - image/gif.Encode
+            - image/jpeg.Encode
+            - image/png.Encode
+            - (*database/sql.Tx).Rollback
+            - (database/sql/driver.Tx).Rollback
+      forbidigo/forbidden-identifier:
+        level: error
+        options:
+          forbid:
+            - pattern: ^log\.Print(# use slog)?$
+            - pattern: ^context\.(Background|TODO)$
+      revive/exported:
+        level: error
+        options:
+          arguments:
+            - checkPrivateReceivers
+            - disableStutteringCheck
+            - disableChecksOnFunctions
+            - disableChecksOnConstants
+            - disableChecksOnTypes
+  - files:
+      - cmd/**
+    rules:
+      forbidigo/forbidden-identifier: off
+  - files:
+      - '**/*words/**'
+    rules:
+      dupword/duplicate-word: off
+  - files:
+      - cmd/**
+    rules:
+      errcheck/unchecked-error: off
+rules:
+  dupword/duplicate-word:
+    level: error
+    options:
+      ignore:
+        - nil
+        - the
+  errcheck/unchecked-error:
+    level: error
+    options:
+      exclude-functions:
+        - os.Remove
+        - os.RemoveAll
+        - (*encoding/gob.Encoder).Encode
+        - (*encoding/json.Encoder).Encode
+        - (*encoding/xml.Encoder).Encode
+        - (*image/png.Encoder).Encode
+        - encoding/binary.Encode
+        - encoding/pem.Encode
+        - image/gif.Encode
+        - image/jpeg.Encode
+        - image/png.Encode
+  forbidigo/forbidden-identifier:
+    level: error
+    options:
+      forbid:
+        - pattern: time\.Now
+        - pattern: ^log\.Print(# use slog)?$
+        - pattern: ^context\.(Background|TODO)$
+  goconst/repeated-string:
+    level: error
+    options:
+      ignore-string-values:
+        - ^go\.mod$
+        - ^foo$
+        - ^bar$
+  misspell/misspelling:
+    level: error
+    options:
+      ignore-rules:
+        - cancelled
+        - recieve
+  revive/exported:
+    level: error
+    options:
+      arguments:
+        - checkPrivateReceivers
+        - disableStutteringCheck
+        - disableChecksOnFunctions
+        - disableChecksOnConstants
+  revive/unused-parameter:
+    level: error
+    options:
+      arguments:
+        - allowRegex: (?:(?:^unused)|^(req)$)|^(ctx)$
+  staticcheck/ST1020: off
+  staticcheck/ST1021: error
+  staticcheck/ST1022: error
+-- messages --
+not converted: linters.exclusions.rules: text "Duplicate words \\((nil,|the|and,or)\\) found", linters dupword: only the part that names what an option can ignore, or matches every message of a rule, was converted; other messages it matches are still reported
+not converted: linters.exclusions.rules: text "Duplicate words \\(\\w+\\) found", linters dupword: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "Error return value of `(os\\.Remove(All)?|(\\w+\\.)?stdout\\..*|resp\\.Body\\.Close)` is not checked", linters errcheck: only the part that names what an option can ignore, or matches every message of a rule, was converted; other messages it matches are still reported
+not converted: linters.exclusions.rules: text "Error return value of `[^r].*\\.Flush` is not checked", linters errcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "Error return value of `\\(github\\.com/go-kit/log\\.Logger\\)\\.Log` is not checked", linters errcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "Error return value of", linters errcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "^comment on exported (function|method)", linters staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "`\\w+` is a misspelling of `\\w+`", linters misspell: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "comment on exported (const|var) [^N]\\S* should be of the form", linters staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "comment on exported (function|method|const) \\S+ should be of the form \".+\"", linters revive,staticcheck: only the part that names what an option can ignore, or matches every message of a rule, was converted; other messages it matches are still reported
+not converted: linters.exclusions.rules: text "comment on exported type \\S+ should be of the form \".+\"$", linters revive,staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "forbidden by pattern `\\^log", linters forbidigo: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+not converted: linters.exclusions.rules: text "use of `(print|println|context\\.TODO)` forbidden", linters forbidigo: only the part that names what an option can ignore, or matches every message of a rule, was converted; other messages it matches are still reported
+not converted: linters.exclusions.rules: the texts for revive/exported for ["**/*_test.go"]: disableChecksOnVariables in its arguments would also leave out what no text matches: a missing comment; it is not set, so what they match is still reported
+not converted: linters.exclusions.rules: the texts for revive/exported: disableChecksOnMethods in its arguments would also leave out what no text matches: a missing comment; it is not set, so what they match is still reported
+not converted: linters.exclusions.rules: the texts for revive/exported: disableChecksOnTypes in its arguments would also leave out what no text matches: a comment of another form; it is not set, so what they match is still reported
+please check: linters.exclusions.rules: path "^cmd/", text "use of `.*` forbidden", linters forbidigo: became forbid of forbidigo/forbidden-identifier; the text matches every example message golyze tried it on; a finding with an unusual name or word that it does not match is hidden too
+please check: linters.exclusions.rules: path "_test\\.go", text "Error return value of `.*\\.Rollback` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it lists the functions of the standard library; those of other packages that the text matches are still reported
+please check: linters.exclusions.rules: path "_test\\.go", text "use of `time.Now` forbidden", linters forbidigo: became forbid of forbidigo/forbidden-identifier; without the pattern time\.Now, longer names than the text matches are allowed too
+please check: linters.exclusions.rules: path "words/", text "Duplicate words \\([^)]+\\) found", linters dupword: dupword/duplicate-word is off; the text matches every example message golyze tried it on; a finding with an unusual name or word that it does not match is hidden too
+please check: linters.exclusions.rules: path "words/", text "Duplicate words \\([^)]+\\) found", linters dupword: no Go file here matches "words/", so nothing confirms its globs
+please check: linters.exclusions.rules: path "words/", text "Error return value of `.+\\.Flush` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it also leaves out calls on the result of another call, such as open().Close() or open().Body.Close(), which the text does not match
+please check: linters.exclusions.rules: path "words/", text "Error return value of `.+\\.Flush` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it lists the functions of the standard library; those of other packages that the text matches are still reported
+please check: linters.exclusions.rules: path "words/", text "Error return value of `.+\\.Flush` is not checked", linters errcheck: no Go file here matches "words/", so nothing confirms its globs
+please check: linters.exclusions.rules: path "words/", text "use of `[^l].*Fatal` forbidden", linters forbidigo: became forbid of forbidigo/forbidden-identifier; without the pattern \.Fatal$, longer names than the text matches are allowed too
+please check: linters.exclusions.rules: path "words/", text "use of `[^l].*Fatal` forbidden", linters forbidigo: no Go file here matches "words/", so nothing confirms its globs
+please check: linters.exclusions.rules: text "Duplicate words \\((nil,|the|and,or)\\) found", linters dupword: became ignore of dupword/duplicate-word; nil is ignored with and without a comma after it
+please check: linters.exclusions.rules: text "Duplicate words \\((nil,|the|and,or)\\) found", linters dupword: became ignore of dupword/duplicate-word; the is ignored with and without a comma after it
+please check: linters.exclusions.rules: text "Error return value of `(os\\.Remove(All)?|(\\w+\\.)?stdout\\..*|resp\\.Body\\.Close)` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it leaves out a function also in files that import its package by another name
+please check: linters.exclusions.rules: text "Error return value of `[\\w.]+\\.Encode` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it also leaves out calls on the result of another call, such as open().Close() or open().Body.Close(), which the text does not match
+please check: linters.exclusions.rules: text "Error return value of `[\\w.]+\\.Encode` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it leaves out a function also in files that import its package by another name
+please check: linters.exclusions.rules: text "Error return value of `[\\w.]+\\.Encode` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; it lists the functions of the standard library; those of other packages that the text matches are still reported
+please check: linters.exclusions.rules: text "Error return value of `[\\w.]+\\.Encode` is not checked", linters errcheck: became exclude-functions of errcheck/unchecked-error; the text matches every example message golyze tried it on; a finding with an unusual name or word that it does not match is hidden too
+please check: linters.exclusions.rules: text "`CANCELLED` is a misspelling of `CANCELED`", linters misspell: became ignore-rules of misspell/misspelling; cancelled is ignored in upper and lower case
+please check: linters.exclusions.rules: text "recieve", linters misspell: became ignore-rules of misspell/misspelling; a longer word that contains recieve is still reported
+please check: linters.exclusions.rules: text "recieve", linters misspell: became ignore-rules of misspell/misspelling; recieve is ignored in upper and lower case
+please check: linters.exclusions.rules: text "string `(foo|bar` has)", linters goconst: became ignore-string-values of goconst/repeated-string; a longer string that contains "foo" is still reported
+please check: linters.exclusions.rules: text "string `go\\.mod` has 3 occurrences, make it a constant", linters goconst: became ignore-string-values of goconst/repeated-string; "go.mod" is ignored however often it occurs, and whether or not a constant has the value
+please check: linters.exclusions.rules: text "unused-parameter.*ctx", linters revive: became arguments of revive/unused-parameter; a longer name that contains ctx is still reported
+please check: linters.exclusions.rules: text "use of `[^clot].*` forbidden", linters forbidigo: became forbid of forbidigo/forbidden-identifier; without the pattern \.Fatal$, longer names than the text matches are allowed too
+please check: linters.exclusions.rules: the texts for revive/exported became disableChecksOnConstants in its arguments, which also leaves out several exported names in one declaration
