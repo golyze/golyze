@@ -82,7 +82,11 @@ func Run(o Options) (*Result, error) {
 			store = nil
 		}
 	}
-	runKey := runKey(o)
+	t := resolveTargets(o.Dir, o.Config, o.Patterns)
+	if t.none() {
+		return &Result{}, nil
+	}
+	runKey := runKey(o, t)
 	var prev *manifest
 	if store != nil {
 		prev = readManifest(store, runKey)
@@ -97,7 +101,7 @@ func Run(o Options) (*Result, error) {
 	}
 	PrepareHeap()
 
-	lopts := load.Options{Dir: o.Dir, Patterns: o.Patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags, AsyncCgo: true}
+	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: !o.Config.Ignored(filepath.Join(o.Config.Dir, "x_test.go")), Tags: o.Config.Tags, AsyncCgo: true}
 	if store != nil {
 		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
 		// After a run of the same configuration, the cgo cache most likely
@@ -148,6 +152,12 @@ func Run(o Options) (*Result, error) {
 			return nil, err
 		}
 		logf("listed %d packages, %d roots (go list %v cpu, go env %v cpu, own lister %v wall%s)", len(g.Packages), len(g.Roots), g.ListCPU.Round(time.Millisecond), g.EnvCPU.Round(time.Millisecond), g.OwnWall.Round(time.Millisecond), map[bool]string{true: ", own lister declined: " + g.OwnFallback}[g.OwnFallback != ""])
+	}
+	if err := t.unmatched(lopts, g); err != nil {
+		return nil, err
+	}
+	if err := t.narrow(lopts, g); err != nil {
+		return nil, err
 	}
 	// At the end of the run the walk (30 to 60ms on large modules) delayed
 	// the exit. Stamped before the analysis, a file added during the run,
@@ -475,8 +485,9 @@ func Run(o Options) (*Result, error) {
 	var uses []ruleUse
 	for _, p := range order {
 		if roots[p] {
-			all = append(all, state[p].issues...)
-			uses = append(uses, state[p].uses...)
+			is, us := t.report(p, state[p].issues, state[p].uses)
+			all = append(all, is...)
+			uses = append(uses, us...)
 		}
 	}
 	// After an error some analyzers may not have run.
@@ -677,11 +688,21 @@ func relevantEnv() []string {
 	return out
 }
 
-func runKey(o Options) cache.Key {
+func runKey(o Options, t *targets) cache.Key {
 	h := cache.NewHasher("run").String(binaryID())
 	dir, _ := filepath.Abs(o.Dir)
 	h.String(dir).Int(int64(len(o.Patterns)))
 	for _, p := range o.Patterns {
+		h.String(p)
+	}
+	// An argument that is a file at one run and not at the next, or a file
+	// that becomes generated, changes what is reported.
+	h.Int(int64(len(t.files)))
+	for _, f := range t.files {
+		h.String(f.path)
+	}
+	h.Int(int64(len(t.whole)))
+	for _, p := range t.whole {
 		h.String(p)
 	}
 	h.String(o.Config.Path)
@@ -860,6 +881,28 @@ func stampDirs(g *load.Graph, ruleDirs []string) stampedDirs {
 	}
 	for dir := range mainModuleDirs(g) {
 		walk(dir, true)
+	}
+	// A package under testdata or a "_" directory is not walked, and a file
+	// added to it changes what its importers or a named file of it refer to.
+	walked := make(map[string]bool, len(out.stamps))
+	for _, d := range out.stamps {
+		walked[d.Path] = true
+	}
+	for _, p := range g.Packages {
+		if p.Module == nil || !p.Module.Main || walked[p.Dir] {
+			continue
+		}
+		walked[p.Dir] = true
+		fi, err := os.Stat(p.Dir)
+		if err != nil {
+			continue
+		}
+		entries, err := os.ReadDir(p.Dir)
+		if err != nil {
+			continue
+		}
+		out.stamps = append(out.stamps, dirStamp{p.Dir, fi.ModTime().UnixNano()})
+		out.names = append(out.names, nameStamp{p.Dir, dirNamesKey(entries)})
 	}
 	return out
 }

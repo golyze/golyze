@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -79,6 +80,8 @@ type Graph struct {
 	Packages []*Package // dependency order: every package after its imports
 	ByID     map[string]*Package
 	Roots    []*Package // the packages whose diagnostics are reported
+	// Unmatched are the patterns go warned that no package matched.
+	Unmatched []string
 	// Toolchain is the version of the Go installation, such as go1.27.5.
 	Toolchain string
 	// GoEnv holds the go command's settings that golyze depends on, from
@@ -292,11 +295,52 @@ func Load(o Options) (*Graph, error) {
 		return nil, err
 	}
 	g := build(all, o.Tests)
+	g.Unmatched = unmatched(stderr.String())
 	g.GoEnv = <-goEnv
 	g.ListCPU = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 	g.EnvCPU = envCPU
 	g.OwnFallback = ownFallback
 	return g, g.startCgo(o, <-specs)
+}
+
+// unmatched reads the patterns go warns of, which `go list -e` otherwise
+// accepts in silence.
+func unmatched(stderr string) []string {
+	var out []string
+	for line := range strings.Lines(stderr) {
+		s, ok := strings.CutPrefix(strings.TrimSpace(line), "go: warning: ")
+		if !ok {
+			continue
+		}
+		if s, ok = strings.CutSuffix(s, " matched no packages"); ok {
+			if p, err := strconv.Unquote(s); err == nil {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// Dirs returns the directories of the packages o's patterns match.
+func Dirs(o Options) ([]string, error) {
+	args := []string{"list", "-e", "-find", "-f", "{{.Dir}}"}
+	if len(o.Tags) > 0 {
+		args = append(args, "-tags", strings.Join(o.Tags, ","))
+	}
+	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
+	cmd.Dir = o.Dir
+	cmd.Env = o.Env
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go list: %w", err)
+	}
+	var dirs []string
+	for line := range strings.Lines(string(out)) {
+		if line = strings.TrimRight(line, "\r\n"); line != "" {
+			dirs = append(dirs, line)
+		}
+	}
+	return dirs, nil
 }
 
 // readGoEnv runs alongside go list; a failure leaves the map empty, which

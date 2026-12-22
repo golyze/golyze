@@ -930,7 +930,9 @@ golyze version                   print the version (also --version)
   - golangci-lint, staticcheck, and `go vet` load a lone file as a package of its own, so symbols from the package's other files are reported as undefined (golangci-lint issue #1574). An agent passes exactly that: the edited file.
   - ESLint with typescript-eslint and `oxlint --type-aware` behave the same way: given one file, they resolve types across the project and report diagnostics for that file only (checked locally).
   - Problems that an edit causes elsewhere, such as a broken caller in another package, are not shown. `golyze run --changed` reports them.
-- A named file that is ignored, generated, or not a Go file produces no output and exit code 0, so a hook can pass every edited file. A path that does not exist, or a pattern that matches no packages, is a usage error.
+- A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules`, or not a Go file produces no output and exit code 0, so a hook can pass every edited file. A path that does not exist, or a pattern that matches no packages, is a usage error.
+  - A named file that go cannot load from the current module, such as one of a nested module, is a usage error.
+  - Type and syntax errors elsewhere in a named file's package are reported too. The package's analyzers are skipped, so hiding them would make the file look clean.
 - Each file uses its nearest configuration, as described under [Lookup](#lookup).
 
 #### Exit codes

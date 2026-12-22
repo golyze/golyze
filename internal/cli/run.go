@@ -17,7 +17,7 @@ import (
 
 var runCommand = command{
 	name:    "run",
-	usage:   "golyze run [flags] [packages]",
+	usage:   "golyze run [flags] [packages or files]",
 	maxArgs: anyArgs,
 	setup:   setupRun,
 }
@@ -93,8 +93,9 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		}
 		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: cfg, Procs: *procs, Log: log, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir})
 		var ce *engine.ConfigError
+		var ue *engine.UsageError
 		switch {
-		case errors.As(err, &ce):
+		case errors.As(err, &ce), errors.As(err, &ue):
 			fmt.Fprintln(stderr, "golyze:", err)
 			return 2
 		case err != nil:

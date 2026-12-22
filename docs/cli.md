@@ -8,7 +8,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 
 | Command | What it does |
 |---|---|
-| `golyze run [packages]` | Lint. With no arguments, `./...` |
+| `golyze run [packages or files]` | Lint. With no arguments, `./...` |
 | `golyze rules` | List every built-in rule with a one-line description |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
@@ -24,6 +24,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 ```sh
 golyze run                    # the whole module
 golyze run ./internal/...     # some packages
+golyze run internal/api/a.go  # one file
 golyze run --changed          # only what your change added (planned)
 golyze run --fix              # apply safe fixes (planned)
 ```
@@ -39,7 +40,13 @@ golyze run --fix              # apply safe fixes (planned)
 | `--changed[=REV]` *(planned)* | Report only what was added since the merge base with the default branch, or since `REV` |
 | `--fix` *(planned)* | Apply safe fixes. `--fix-suggestions` goes further |
 
-Pass packages rather than single files for now. Given one file, golyze does not load the rest of its package and can report names from there as undefined. Linting a file with its whole package is *(planned)*, as is an error for a path that does not exist ([#59](https://github.com/golyze/golyze/issues/59)).
+### Targets
+
+`golyze run` takes Go package patterns and file paths, also together.
+
+For a file, golyze loads the file's whole package and reports the issues of that file only, so names declared in its other files resolve. What the file breaks elsewhere, such as a caller in another package, is not reported. When the package does not type-check, golyze reports those errors even where they are in another of its files, since they keep the named file from being checked.
+
+A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or a pattern that matches no packages, such as `./empty/...`, is a usage error (exit code 2). So is a file that go cannot load from the current module, such as one of a nested module: run golyze in that module.
 
 ### Only what a change added *(planned)*
 
@@ -71,7 +78,7 @@ An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 |---|---|
 | 0 | No issue at the `error` level |
 | 1 | At least one issue at the `error` level, or code that does not parse or type-check |
-| 2 | Wrong usage or configuration: an unknown flag, rule ID or option |
+| 2 | Wrong usage or configuration: an unknown flag, rule ID or option, or a target that matches nothing |
 | 3 | golyze could not analyze the code |
 
 ## Cache
