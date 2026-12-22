@@ -1,0 +1,210 @@
+// Package doctest checks that the examples in the documentation load.
+package doctest
+
+import (
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/wadackel/golyze/internal/config"
+	"github.com/wadackel/golyze/internal/engine"
+	"github.com/wadackel/golyze/internal/linters"
+	"github.com/wadackel/golyze/internal/pattern"
+)
+
+const root = "../.."
+
+type example struct {
+	file string
+	line int
+	lang string
+	text string
+}
+
+var fence = regexp.MustCompile("^( *)```([a-z]*)$")
+
+// examples returns the fenced blocks of a Markdown file.
+func examples(path string) ([]example, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out []example
+	var cur *example
+	var indent string
+	for i, line := range strings.Split(string(data), "\n") {
+		m := fence.FindStringSubmatch(line)
+		switch {
+		case cur != nil && m != nil:
+			out = append(out, *cur)
+			cur = nil
+		case cur != nil:
+			cur.text += strings.TrimPrefix(line, indent) + "\n"
+		case m != nil:
+			indent = m[1]
+			cur = &example{file: path, line: i + 1, lang: m[2]}
+		}
+	}
+	if cur != nil {
+		return nil, fmt.Errorf("%s:%d: the block does not end", path, cur.line)
+	}
+	return out, nil
+}
+
+// planned reports whether the example starts with a comment that marks it as
+// not working yet.
+func (e example) planned() bool {
+	first, _, _ := strings.Cut(e.text, "\n")
+	return (strings.HasPrefix(first, "#") || strings.HasPrefix(first, "//")) && strings.Contains(first, "(planned)")
+}
+
+func TestExamples(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(root, "docs", "*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, f := range files {
+		es, err := examples(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range es {
+			var check func(*testing.T, example) error
+			switch {
+			case e.planned():
+				continue
+			case e.lang == "yaml":
+				check = checkYAML
+			case e.lang == "go" && strings.Contains(e.text, "\npackage "):
+				check = checkGo
+			default:
+				continue
+			}
+			checked++
+			t.Run(fmt.Sprintf("%s:%d", filepath.Base(e.file), e.line), func(t *testing.T) {
+				if err := check(t, e); err != nil {
+					t.Errorf("%s:%d: %v\nFix the example, or start it with a comment that contains (planned) if it does not work yet.", e.file, e.line, err)
+				}
+			})
+		}
+	}
+	if checked == 0 {
+		t.Fatal("found no examples")
+	}
+}
+
+func checkYAML(t *testing.T, e example) error {
+	var keys map[string]any
+	if err := yaml.Unmarshal([]byte(e.text), &keys); err != nil {
+		return err
+	}
+	if _, ok := keys["pattern"]; ok {
+		return checkRule(t, e)
+	}
+	return checkConfig(t, e)
+}
+
+// ruleFile is the comment that names a rule's file, which is also its ID.
+var ruleFile = regexp.MustCompile(`^# \.golyze/rules/([a-z0-9-]+\.yaml)\n`)
+
+func checkRule(t *testing.T, e example) error {
+	m := ruleFile.FindStringSubmatch(e.text)
+	if m == nil {
+		return errors.New("a pattern rule starts with the comment `# .golyze/rules/<name>.yaml`")
+	}
+	path := filepath.Join(t.TempDir(), m[1])
+	write(t, path, e.text)
+	r, err := pattern.LoadFile(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(r.Test()...)
+}
+
+// checkConfig loads the example from two directories down, where a relative
+// `extends` finds an empty golyze.yaml, with a stand-in for each local rule.
+func checkConfig(t *testing.T, e example) error {
+	top := t.TempDir()
+	write(t, filepath.Join(top, "golyze.yaml"), "")
+	dir := filepath.Join(top, "services", "billing")
+	path := filepath.Join(dir, "golyze.yaml")
+	write(t, path, e.text)
+	c, err := config.Load(path, engine.Presets)
+	if err != nil {
+		return err
+	}
+	ids := map[string]bool{}
+	for id := range c.Rules {
+		ids[id] = true
+	}
+	for _, o := range c.Overrides {
+		for id := range o.Rules {
+			ids[id] = true
+		}
+	}
+	for id := range ids {
+		if name, ok := strings.CutPrefix(id, "local/"); ok {
+			write(t, filepath.Join(dir, ".golyze", "rules", name+".yaml"), "message: m\nhint: h\npattern: time.Now()\n")
+			continue
+		}
+		// engine.Checks looks up only the rules that are not off.
+		if _, err := linters.Lookup(id); err != nil {
+			return err
+		}
+	}
+	if c, err = config.Load(path, engine.Presets); err != nil {
+		return err
+	}
+	_, err = engine.Checks(c)
+	return err
+}
+
+// checkGo type-checks the example. A path under example.com, or one the
+// repository does not require, stands for a package the reader has.
+func checkGo(_ *testing.T, e example) error {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "example.go", e.text, parser.SkipObjectResolution)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	conf := types.Config{
+		Importer: importer.ForCompiler(fset, "source", nil),
+		Error: func(err error) {
+			if m := missing.FindStringSubmatch(err.Error()); m == nil || !readersPackage[m[1]] {
+				errs = append(errs, err)
+			}
+		},
+	}
+	_, _ = conf.Check("example", fset, []*ast.File{f}, nil)
+	return errors.Join(errs...)
+}
+
+var missing = regexp.MustCompile(`could not import (\S+) `)
+
+var readersPackage = map[string]bool{
+	"example.com/shop/rules/ctxfirst": true,
+	"go.uber.org/nilaway":             true,
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
