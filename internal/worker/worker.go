@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"go/version"
 	"io/fs"
@@ -24,7 +25,13 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+
+	"github.com/wadackel/golyze/internal/load"
+	"github.com/wadackel/golyze/internal/rulescan"
 )
+
+// scanFile holds, next to a binary, what rulescan found in its rules.
+const scanFile = "scan.json"
 
 // Options for a build.
 type Options struct {
@@ -108,14 +115,32 @@ func main() {
 	}
 	// The worker module requires nothing itself: the workspace provides
 	// golyze and the rule modules, whose own go.sum files pin the rest.
+	env := append(envOrCurrent(o.Env), "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS=-mod=readonly")
+	scanned := make(chan []string, 1)
+	go func() {
+		reasons, err := rulescan.Scan(load.Options{Dir: real, Patterns: mods, Env: env})
+		if err != nil {
+			reasons = []string{fmt.Sprintf("the source could not be checked: %v", err)}
+		}
+		scanned <- reasons
+	}()
 	tmp := bin + ".tmp"
 	cmd := exec.Command("go", "build", "-o", tmp, ".")
 	cmd.Dir = real
-	cmd.Env = append(envOrCurrent(o.Env), "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS=-mod=readonly")
+	cmd.Env = env
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()))
+	}
+	// Written before the binary takes its name, so that a binary found in
+	// the cache has it.
+	scan, err := json.Marshal(append([]string{}, <-scanned...))
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, scanFile), scan, 0o644); err != nil {
+		return "", err
 	}
 	if err := os.Rename(tmp, bin); err != nil {
 		return "", err
@@ -149,6 +174,21 @@ func goVersion(mods []*modfile.File) string {
 		}
 	}
 	return highest
+}
+
+// Scanned returns what rulescan.Scan found in the Go rules of the binary
+// bin: why their findings may depend on more than the cutoffs know, or
+// nothing when they do not.
+func Scanned(bin string) []string {
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(bin), scanFile))
+	reasons := []string{}
+	if err == nil {
+		err = json.Unmarshal(b, &reasons)
+	}
+	if err != nil {
+		return []string{fmt.Sprintf("the result of checking the source is missing: %v", err)}
+	}
+	return reasons
 }
 
 func quote(s string) string { return fmt.Sprintf("%q", s) }

@@ -101,6 +101,8 @@ Some published analyzers do not run yet *(planned)*. [NilAway](https://github.co
 
 golyze builds itself once more with your analyzers in it, and keeps the binary until a rule, a dependency or golyze changes. The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
+A rule that looks beyond the package it checks, for example by reading a file or listing what an import declares, makes golyze check more packages again after an edit. `golyze run -v` names the line that causes it.
+
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]

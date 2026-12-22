@@ -122,7 +122,9 @@ func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
 // objectHasher describes them, in one stream: describing each on its own
 // cost a cold run more than the rest of the cache, and importers ask for
 // few of them.
-func apiHash(pkg *types.Package, oh *objectHasher) (cache.Key, []*types.TypeName) {
+//
+// all adds the unexported ones, for a rule that may look any name up.
+func apiHash(pkg *types.Package, oh *objectHasher, all bool) (cache.Key, []*types.TypeName) {
 	var foreign []*types.TypeName
 	seen := map[*types.TypeName]bool{}
 	e := encoders.Get().(*typeEncoder)
@@ -143,7 +145,7 @@ func apiHash(pkg *types.Package, oh *objectHasher) (cache.Key, []*types.TypeName
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		obj := scope.Lookup(name)
-		if _, isType := obj.(*types.TypeName); !isType && !obj.Exported() {
+		if _, isType := obj.(*types.TypeName); !isType && !obj.Exported() && !all {
 			continue
 		}
 		e.object(obj)
