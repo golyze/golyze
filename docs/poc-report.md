@@ -538,7 +538,8 @@ API edit on tailscale went from 2.10s to 0.14 to 0.17s, and a rule edit from
 | 5 | Cache results per rule, by the hash of the rule's packages | rule edits | one rule alone: 0.27s of analysis on lazygit (macOS) | lazygit 2.48s to 1.24s | Medium: the key must hold options, levels, shared packages and dependencies | nothing | Medium |
 | 6 | Keep the standard library's built-in facts when a rule has its own, and run only that rule on dependency bodies | rules with facts | not known | none | Medium | nothing | Medium |
 
-Start with candidate 1: it has the largest effect on what happens most, Go
+Candidate 1 came first, and is adopted (see the [improvement
+log](#improvement-log)): it has the largest effect on what happens most, Go
 edits, and changes neither the process layout nor what authors write.
 
 Not worth doing now:
@@ -597,6 +598,34 @@ raise that to 0.3 to 1.6% per scenario.
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-22: API and go.mod edits stay fast with Go rules
+
+One Go rule used to switch off the cutoff by referenced objects and to put
+go.mod into every key, since a rule may look objects up by name or read the
+file. golyze now scans the source of the rules while it builds them and
+keeps both cutoffs when it finds neither.
+
+Main and this change interleaved, 3 samples, macOS, 4 CPUs, five default
+linters plus the rules, the same findings in every sample:
+
+| Repo, rules | API edit | go.mod edit |
+|---|---|---|
+| lazygit, 100 synthetic | 0.97s to 0.10s | 0.71s to 0.14s |
+| lazygit, 27 collected | 0.84s to 0.10s | 0.55s to 0.14s |
+| tailscale, 27 collected | 2.06s to 0.12s | 2.33s to 0.42s |
+
+On lazygit with 100 rules a body edit (0.10s) and dev-cold (0.71s) stay as
+they were. Editing a rule takes 1.94s against 1.91s and 9% more CPU time,
+for the scan. A second copy of main differed by at most 0.01s.
+
+Of the 36 collected packages of rules, the scan accepts 28. The others look
+through the scope of an object or a package, or read files. One of them in a repository switches the cutoffs off for
+all its Go rules.
+
+Checked with random sequences of 40 edits on zap, three with rules the scan
+accepts and one with a rule that lists the names of its imports: every step
+matched an uncached run.
 
 ### 2026-12-22: an edit of go.mod keeps the results of packages it does not affect
 
