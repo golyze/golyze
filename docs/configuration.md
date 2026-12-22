@@ -78,7 +78,7 @@ extends:
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.
 
-In a repository with several `golyze.yaml` files, one run uses one of them. Applying the nearest one to each file is *(planned)*.
+In a repository with several `golyze.yaml` files, one run uses one of them. Applying the nearest one to each file is *(planned)* ([#107](https://github.com/golyze/golyze/issues/107)).
 
 ## Suppressions
 

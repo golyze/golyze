@@ -596,7 +596,7 @@ builds:
 
 #### Lookup
 
-- Each file uses its nearest `golyze.yaml`. Configurations are not merged with their ancestors. A nested configuration that wants its parent's settings extends it by relative path: `extends: [../../golyze.yaml]`.
+- Each file uses its nearest `golyze.yaml` ([#107](https://github.com/golyze/golyze/issues/107); today one run uses one file for everything). Configurations are not merged with their ancestors. A nested configuration that wants its parent's settings extends it by relative path: `extends: [../../golyze.yaml]`.
   - ESLint's flat-config posts say that "in hindsight", they would have removed the configuration cascade. Users did not notice configuration files in ancestor directories.
 - There is no root configuration and no `root` flag. Every key, `builds` included, can appear in any `golyze.yaml`. A nested configuration with no `extends` stands alone. golyze loads packages separately for each distinct set of builds.
 - `files`, `ignores`, and local `extends` paths resolve relative to the directory of the configuration file.
