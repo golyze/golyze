@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -280,6 +281,12 @@ func Run(o Options) (*Result, error) {
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
 	}
+	if store != nil {
+		// Entries are written while facts are encoded, and gob numbers a type
+		// when it first encodes it. Numbered here, theirs cannot shift those of
+		// the types a fact's own GobEncode uses (inline's), whose bytes are digested.
+		_ = gob.NewEncoder(io.Discard).Encode(&pkgEntry{})
+	}
 	waves := 0
 	for {
 		var misses []*load.Package
@@ -458,8 +465,10 @@ func Run(o Options) (*Result, error) {
 			Refers: cut.records,
 			// The processor drops every diagnostic in these files.
 			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
+			// Export data leaves out what importers cannot reach, and a rule that
+			// lists all facts would miss those about it.
 			StdTypes: func(p *load.Package) []byte {
-				if stdTypes == nil || p.ForTest != "" {
+				if stdTypes == nil || p.ForTest != "" || unknown && cut.wide {
 					return nil
 				}
 				return stdTypes.Package(p.PkgPath)

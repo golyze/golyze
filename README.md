@@ -115,7 +115,7 @@ package rules
 
 import (
 	"example.com/shop/rules/ctxfirst" // your own
-	"go.uber.org/nilaway"             // published; does not run yet (planned)
+	"go.uber.org/nilaway"             // published
 	"golang.org/x/tools/go/analysis"
 )
 
@@ -137,8 +137,6 @@ rules:
 - **Versions live in `go.mod`.** The directory is a Go module of its own, so Dependabot and Renovate can update it.
 - **No second pass.** golyze builds the analyzers in, and they share its type checking and cache.
 
-Some published analyzers do not run yet, [NilAway](https://github.com/golyze/golyze/issues/61) among them *(planned)*.
-
 ### Pattern rules
 
 For a simple ban, a few lines of YAML are enough:
@@ -159,11 +157,10 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | golangci-lint's linters, with the same results | Done |
 | Migration of linters and settings from golangci-lint | Done |
 | Migration of exclusions from golangci-lint by path, rule and preset | Done |
-| Your own `go/analysis` analyzers, and pattern rules | Done |
+| Your own and published `go/analysis` analyzers, and pattern rules | Done |
 | [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
 | Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Next |
 | A committed [baseline](https://github.com/golyze/golyze/issues/85) of old violations | Planned |
-| Published analyzers that do not run yet, such as [NilAway](https://github.com/golyze/golyze/issues/61) | Planned |
 | Migration of exclusions from golangci-lint by message text | Planned |
 | First release | Planned |
 | Safe fixes: [`--fix`](https://github.com/golyze/golyze/issues/81) | Planned |
