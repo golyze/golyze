@@ -104,7 +104,7 @@ formatters:
 		}
 	}
 	report := strings.Join(res.Report, "\n")
-	for _, want := range []string{"linter notalinter", "std-error-handling", "gofmt", `path "_test\\.go"`} {
+	for _, want := range []string{"linter notalinter", "gofmt"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
 		}

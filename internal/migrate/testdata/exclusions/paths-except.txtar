@@ -1,0 +1,30 @@
+Only what paths-except names is linted, less what paths excludes.
+
+-- .golangci.yml --
+version: "2"
+linters:
+  default: none
+  enable: [ineffassign]
+  exclusions:
+    paths-except:
+      - ^internal/
+      - ^gone/
+    paths:
+      - _gen\.go$
+-- main.go --
+package m
+-- internal/a.go --
+package internal
+-- internal/a_gen.go --
+package internal
+-- golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+ignores:
+  - '**'
+  - '!internal/**'
+  - '!gone/**'
+  - '**/*_gen.go'
+rules:
+  ineffassign/ineffectual-assignment: error
+-- messages --
+please check: linters.exclusions.paths-except: "^gone/" matches no Go file here, so nothing confirms its globs

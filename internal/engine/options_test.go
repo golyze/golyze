@@ -113,6 +113,10 @@ func TestOptionsStayInTheirRun(t *testing.T) {
 		out := map[string][]string{}
 		for _, is := range res.Issues {
 			out[is.Rule] = append(out[is.Rule], fmt.Sprintf("%s:%d %s", filepath.Base(is.Pos.Filename), is.Pos.Line, is.Text))
+			// The migration of exclusions relies on it.
+			if c, err := linters.Lookup(is.Rule); err != nil || !strings.HasPrefix(is.Text, c.TextPrefix()) {
+				t.Errorf("%s: %q does not start with the check's prefix (%v)", is.Rule, is.Text, err)
+			}
 		}
 		for _, found := range out {
 			slices.Sort(found)

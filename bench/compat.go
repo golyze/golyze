@@ -12,16 +12,19 @@ import (
 // compat runs the fixtures under dir: each is a module with its own
 // golangci-lint configuration that reproduces a difference once found
 // between golyze and golangci-lint. They run through the same comparison as
-// a repository's own configuration (see ownDiffAt), and every stage must
-// agree, with at least one issue at the analyzer stage so a fixture cannot
-// pass by reporting nothing.
+// a repository's own configuration (see ownDiffAt). The analyzers and golyze
+// under the migrated configuration must agree with golangci-lint, with at
+// least one issue at the analyzer stage so a fixture cannot pass by reporting
+// nothing. The final stage is only printed: it drops excluded issues after
+// golyze kept one per line, so it lacks the ones golangci-lint shows in their
+// place.
 func compat(c *Corpus, w Workdir, dir string, names []string, golyze, gl linter, out io.Writer) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "| Fixture | Analyzers: matched / only golyze / only golangci-lint | Final: matched / only golyze / only golangci-lint |")
-	fmt.Fprintln(out, "|---|---|---|")
+	fmt.Fprintln(out, "| Fixture | Analyzers: matched / only golyze / only golangci-lint | Final: matched / only golyze / only golangci-lint | Migrated: matched / only golyze / only golangci-lint |")
+	fmt.Fprintln(out, "|---|---|---|---|")
 	var failed []string
 	for _, e := range entries {
 		if !e.IsDir() || len(names) > 0 && !slices.Contains(names, e.Name()) {
@@ -47,19 +50,19 @@ func compat(c *Corpus, w Workdir, dir string, names []string, golyze, gl linter,
 		d, err := ownDiffAt(c, w, r, own, golyze, oracle)
 		if err != nil {
 			logf("compat %s: %v", e.Name(), err)
-			fmt.Fprintf(out, "| %s | error | error |\n", e.Name())
+			fmt.Fprintf(out, "| %s | error | error | error |\n", e.Name())
 			failed = append(failed, e.Name())
 			continue
 		}
-		fmt.Fprintf(out, "| %s | %d / %d / %d | %d / %d / %d |\n", e.Name(),
-			d.Analyzers.Matched, len(d.Analyzers.OnlyGolyze), len(d.Analyzers.OnlyOracl),
-			d.Final.Matched, len(d.Final.OnlyGolyze), len(d.Final.OnlyOracl))
-		if d.Analyzers.Matched == 0 || len(d.Analyzers.OnlyGolyze)+len(d.Analyzers.OnlyOracl)+len(d.Final.OnlyGolyze)+len(d.Final.OnlyOracl) > 0 {
+		fmt.Fprintf(out, "| %s | %s | %s | %s |\n", e.Name(), d.Analyzers.counts(), d.Final.counts(), d.Migrated.counts())
+		onlyGolyze := slices.Concat(d.Analyzers.OnlyGolyze, d.Migrated.OnlyGolyze)
+		onlyGolangci := slices.Concat(d.Analyzers.OnlyOracl, d.Migrated.OnlyOracl)
+		if d.Analyzers.Matched == 0 || len(onlyGolyze)+len(onlyGolangci) > 0 {
 			failed = append(failed, e.Name())
-			for _, k := range append(d.Analyzers.OnlyGolyze, d.Final.OnlyGolyze...) {
+			for _, k := range onlyGolyze {
 				logf("compat %s: only golyze: %s:%d %s: %s", e.Name(), k.File, k.Line, k.Linter, k.Text)
 			}
-			for _, k := range append(d.Analyzers.OnlyOracl, d.Final.OnlyOracl...) {
+			for _, k := range onlyGolangci {
 				logf("compat %s: only golangci-lint: %s:%d %s: %s", e.Name(), k.File, k.Line, k.Linter, k.Text)
 			}
 		}

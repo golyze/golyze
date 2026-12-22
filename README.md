@@ -58,7 +58,7 @@ go install ./cmd/golyze
 
 ## Getting started
 
-Coming from golangci-lint, convert your configuration first. This writes `golyze.yaml`, leaves `.golangci.yml` as it is, and lists what it did not convert. Exclusions are among that *(planned)*, so expect some issues that golangci-lint hid:
+Coming from golangci-lint, convert your configuration first. This writes `golyze.yaml`, leaves `.golangci.yml` as it is, and lists what it did not convert. Exclusions by message text are mostly among that *(planned)*, so expect some issues that golangci-lint hid:
 
 ```sh
 golyze migrate golangci-lint
@@ -158,12 +158,13 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 |---|---|
 | golangci-lint's linters, with the same results | Done |
 | Migration of linters and settings from golangci-lint | Done |
+| Migration of exclusions from golangci-lint by path, rule and preset | Done |
 | Your own `go/analysis` analyzers, and pattern rules | Done |
 | [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
 | Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Next |
 | A committed [baseline](https://github.com/golyze/golyze/issues/85) of old violations | Planned |
 | Published analyzers that do not run yet, such as [NilAway](https://github.com/golyze/golyze/issues/61) | Planned |
-| Migration of exclusions from golangci-lint | Planned |
+| Migration of exclusions from golangci-lint by message text | Planned |
 | First release | Planned |
 | Safe fixes: [`--fix`](https://github.com/golyze/golyze/issues/81) | Planned |
 | [`golyze explain`](https://github.com/golyze/golyze/issues/87) and [`golyze init`](https://github.com/golyze/golyze/issues/92) | Planned |

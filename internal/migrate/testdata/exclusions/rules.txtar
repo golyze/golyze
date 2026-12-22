@@ -1,0 +1,500 @@
+Rules become overrides, or rules that are off when they are for every file.
+
+-- .golangci.yml --
+version: "2"
+linters:
+  default: standard
+  enable: [gosec, revive]
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [errcheck, gosec]
+      - path: ^internal/legacy/
+        linters: [errcheck, gosec]
+      - path: (.+)\.go$
+        linters: [unused]
+      - path-except: ^cmd/
+        linters: [ineffassign]
+      - path: _test\.go
+        path-except: ^internal/
+        linters: [govet]
+      - path: examples$
+        linters: [govet]
+      - path: ^gone/
+        linters: [govet]
+      - text: "SA1019: "
+        linters: [staticcheck]
+      - text: "^(G101|G404):"
+        linters: [gosec]
+      - text: "G115: integer overflow"
+        linters: [gosec]
+      - text: "ST1005: |should not be capitalized"
+        linters: [staticcheck]
+      - path: main\.go
+        text: "package-comments: "
+      - path: _test\.go
+        text: G104
+      - source: "^//go:generate "
+        linters: [revive]
+      - path: main\.go
+        linters: [dupl]
+      - text: "SA4006: "
+        linters: [gosimple, staticcheck]
+      - path: main\.go
+        linters: [typecheck]
+      - path: main\.go
+-- main.go --
+package m
+-- m_test.go --
+package m
+-- cmd/tool/main.go --
+package main
+-- internal/legacy/a.go --
+package legacy
+-- internal/a_test.go --
+package internal
+-- golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+overrides:
+  - files:
+      - '**/*_test.go'
+      - internal/legacy/**
+    rules:
+      errcheck/unchecked-error: off
+      gosec/G102: off
+      gosec/G103: off
+      gosec/G104: off
+      gosec/G106: off
+      gosec/G107: off
+      gosec/G108: off
+      gosec/G109: off
+      gosec/G110: off
+      gosec/G111: off
+      gosec/G112: off
+      gosec/G113: off
+      gosec/G114: off
+      gosec/G115: off
+      gosec/G116: off
+      gosec/G117: off
+      gosec/G118: off
+      gosec/G119: off
+      gosec/G120: off
+      gosec/G121: off
+      gosec/G122: off
+      gosec/G123: off
+      gosec/G124: off
+      gosec/G125: off
+      gosec/G201: off
+      gosec/G202: off
+      gosec/G203: off
+      gosec/G204: off
+      gosec/G301: off
+      gosec/G302: off
+      gosec/G303: off
+      gosec/G304: off
+      gosec/G305: off
+      gosec/G306: off
+      gosec/G307: off
+      gosec/G401: off
+      gosec/G402: off
+      gosec/G403: off
+      gosec/G405: off
+      gosec/G406: off
+      gosec/G407: off
+      gosec/G408: off
+      gosec/G501: off
+      gosec/G502: off
+      gosec/G503: off
+      gosec/G504: off
+      gosec/G505: off
+      gosec/G506: off
+      gosec/G507: off
+      gosec/G601: off
+      gosec/G602: off
+      gosec/G701: off
+      gosec/G702: off
+      gosec/G703: off
+      gosec/G704: off
+      gosec/G705: off
+      gosec/G706: off
+      gosec/G707: off
+      gosec/G708: off
+      gosec/G709: off
+      gosec/G710: off
+  - files:
+      - '**'
+      - '!cmd/**'
+    rules:
+      ineffassign/ineffectual-assignment: off
+  - files:
+      - '**/*_test.go'
+      - '!internal/**'
+    rules:
+      govet/appends: off
+      govet/asmdecl: off
+      govet/assign: off
+      govet/atomic: off
+      govet/bools: off
+      govet/buildtag: off
+      govet/cgocall: off
+      govet/composites: off
+      govet/copylocks: off
+      govet/defers: off
+      govet/directive: off
+      govet/errorsas: off
+      govet/framepointer: off
+      govet/hostport: off
+      govet/httpresponse: off
+      govet/ifaceassert: off
+      govet/inline: off
+      govet/loopclosure: off
+      govet/lostcancel: off
+      govet/nilfunc: off
+      govet/printf: off
+      govet/shift: off
+      govet/sigchanyzer: off
+      govet/slog: off
+      govet/stdmethods: off
+      govet/stdversion: off
+      govet/stringintconv: off
+      govet/structtag: off
+      govet/testinggoroutine: off
+      govet/tests: off
+      govet/timeformat: off
+      govet/unmarshal: off
+      govet/unreachable: off
+      govet/unsafeptr: off
+      govet/unusedresult: off
+      govet/waitgroup: off
+  - files:
+      - gone/**
+    rules:
+      govet/appends: off
+      govet/asmdecl: off
+      govet/assign: off
+      govet/atomic: off
+      govet/bools: off
+      govet/buildtag: off
+      govet/cgocall: off
+      govet/composites: off
+      govet/copylocks: off
+      govet/defers: off
+      govet/directive: off
+      govet/errorsas: off
+      govet/framepointer: off
+      govet/hostport: off
+      govet/httpresponse: off
+      govet/ifaceassert: off
+      govet/inline: off
+      govet/loopclosure: off
+      govet/lostcancel: off
+      govet/nilfunc: off
+      govet/printf: off
+      govet/shift: off
+      govet/sigchanyzer: off
+      govet/slog: off
+      govet/stdmethods: off
+      govet/stdversion: off
+      govet/stringintconv: off
+      govet/structtag: off
+      govet/testinggoroutine: off
+      govet/tests: off
+      govet/timeformat: off
+      govet/unmarshal: off
+      govet/unreachable: off
+      govet/unsafeptr: off
+      govet/unusedresult: off
+      govet/waitgroup: off
+  - files:
+      - '**/main.go'
+    rules:
+      revive/package-comments: off
+rules:
+  errcheck/unchecked-error: error
+  gosec/G101: off
+  gosec/G102: error
+  gosec/G103: error
+  gosec/G104: error
+  gosec/G106: error
+  gosec/G107: error
+  gosec/G108: error
+  gosec/G109: error
+  gosec/G110: error
+  gosec/G111: error
+  gosec/G112: error
+  gosec/G113: error
+  gosec/G114: error
+  gosec/G115: error
+  gosec/G116: error
+  gosec/G117: error
+  gosec/G118: error
+  gosec/G119: error
+  gosec/G120: error
+  gosec/G121: error
+  gosec/G122: error
+  gosec/G123: error
+  gosec/G124: error
+  gosec/G125: error
+  gosec/G201: error
+  gosec/G202: error
+  gosec/G203: error
+  gosec/G204: error
+  gosec/G301: error
+  gosec/G302: error
+  gosec/G303: error
+  gosec/G304: error
+  gosec/G305: error
+  gosec/G306: error
+  gosec/G307: error
+  gosec/G401: error
+  gosec/G402: error
+  gosec/G403: error
+  gosec/G404: off
+  gosec/G405: error
+  gosec/G406: error
+  gosec/G407: error
+  gosec/G408: error
+  gosec/G501: error
+  gosec/G502: error
+  gosec/G503: error
+  gosec/G504: error
+  gosec/G505: error
+  gosec/G506: error
+  gosec/G507: error
+  gosec/G601: error
+  gosec/G602: error
+  gosec/G701: error
+  gosec/G702: error
+  gosec/G703: error
+  gosec/G704: error
+  gosec/G705: error
+  gosec/G706: error
+  gosec/G707: error
+  gosec/G708: error
+  gosec/G709: error
+  gosec/G710: error
+  govet/appends: error
+  govet/asmdecl: error
+  govet/assign: error
+  govet/atomic: error
+  govet/bools: error
+  govet/buildtag: error
+  govet/cgocall: error
+  govet/composites: error
+  govet/copylocks: error
+  govet/defers: error
+  govet/directive: error
+  govet/errorsas: error
+  govet/framepointer: error
+  govet/hostport: error
+  govet/httpresponse: error
+  govet/ifaceassert: error
+  govet/inline: error
+  govet/loopclosure: error
+  govet/lostcancel: error
+  govet/nilfunc: error
+  govet/printf: error
+  govet/shift: error
+  govet/sigchanyzer: error
+  govet/slog: error
+  govet/stdmethods: error
+  govet/stdversion: error
+  govet/stringintconv: error
+  govet/structtag: error
+  govet/testinggoroutine: error
+  govet/tests: error
+  govet/timeformat: error
+  govet/unmarshal: error
+  govet/unreachable: error
+  govet/unsafeptr: error
+  govet/unusedresult: error
+  govet/waitgroup: error
+  ineffassign/ineffectual-assignment: error
+  revive/blank-imports: error
+  revive/context-as-argument: error
+  revive/context-keys-type: error
+  revive/dot-imports: error
+  revive/empty-block: error
+  revive/error-naming: error
+  revive/error-return: error
+  revive/error-strings: error
+  revive/errorf: error
+  revive/exported: error
+  revive/increment-decrement: error
+  revive/indent-error-flow: error
+  revive/package-comments: error
+  revive/range: error
+  revive/receiver-naming: error
+  revive/redefines-builtin-id: error
+  revive/superfluous-else: error
+  revive/time-naming: error
+  revive/unexported-return: error
+  revive/unreachable-code: error
+  revive/unused-parameter: error
+  revive/var-declaration: error
+  revive/var-naming: error
+  staticcheck/QF1001: error
+  staticcheck/QF1002: error
+  staticcheck/QF1003: error
+  staticcheck/QF1004: error
+  staticcheck/QF1005: error
+  staticcheck/QF1006: error
+  staticcheck/QF1007: error
+  staticcheck/QF1008: error
+  staticcheck/QF1009: error
+  staticcheck/QF1010: error
+  staticcheck/QF1011: error
+  staticcheck/QF1012: error
+  staticcheck/S1000: error
+  staticcheck/S1001: error
+  staticcheck/S1002: error
+  staticcheck/S1003: error
+  staticcheck/S1004: error
+  staticcheck/S1005: error
+  staticcheck/S1006: error
+  staticcheck/S1007: error
+  staticcheck/S1008: error
+  staticcheck/S1009: error
+  staticcheck/S1010: error
+  staticcheck/S1011: error
+  staticcheck/S1012: error
+  staticcheck/S1016: error
+  staticcheck/S1017: error
+  staticcheck/S1018: error
+  staticcheck/S1019: error
+  staticcheck/S1020: error
+  staticcheck/S1021: error
+  staticcheck/S1023: error
+  staticcheck/S1024: error
+  staticcheck/S1025: error
+  staticcheck/S1028: error
+  staticcheck/S1029: error
+  staticcheck/S1030: error
+  staticcheck/S1031: error
+  staticcheck/S1032: error
+  staticcheck/S1033: error
+  staticcheck/S1034: error
+  staticcheck/S1035: error
+  staticcheck/S1036: error
+  staticcheck/S1037: error
+  staticcheck/S1038: error
+  staticcheck/S1039: error
+  staticcheck/S1040: error
+  staticcheck/SA1000: error
+  staticcheck/SA1001: error
+  staticcheck/SA1002: error
+  staticcheck/SA1003: error
+  staticcheck/SA1004: error
+  staticcheck/SA1005: error
+  staticcheck/SA1006: error
+  staticcheck/SA1007: error
+  staticcheck/SA1008: error
+  staticcheck/SA1010: error
+  staticcheck/SA1011: error
+  staticcheck/SA1012: error
+  staticcheck/SA1013: error
+  staticcheck/SA1014: error
+  staticcheck/SA1015: error
+  staticcheck/SA1016: error
+  staticcheck/SA1017: error
+  staticcheck/SA1018: error
+  staticcheck/SA1019: off
+  staticcheck/SA1020: error
+  staticcheck/SA1021: error
+  staticcheck/SA1023: error
+  staticcheck/SA1024: error
+  staticcheck/SA1025: error
+  staticcheck/SA1026: error
+  staticcheck/SA1027: error
+  staticcheck/SA1028: error
+  staticcheck/SA1029: error
+  staticcheck/SA1030: error
+  staticcheck/SA1031: error
+  staticcheck/SA1032: error
+  staticcheck/SA2000: error
+  staticcheck/SA2001: error
+  staticcheck/SA2002: error
+  staticcheck/SA2003: error
+  staticcheck/SA3000: error
+  staticcheck/SA3001: error
+  staticcheck/SA4000: error
+  staticcheck/SA4001: error
+  staticcheck/SA4003: error
+  staticcheck/SA4004: error
+  staticcheck/SA4005: error
+  staticcheck/SA4006: off
+  staticcheck/SA4008: error
+  staticcheck/SA4009: error
+  staticcheck/SA4010: error
+  staticcheck/SA4011: error
+  staticcheck/SA4012: error
+  staticcheck/SA4013: error
+  staticcheck/SA4014: error
+  staticcheck/SA4015: error
+  staticcheck/SA4016: error
+  staticcheck/SA4017: error
+  staticcheck/SA4018: error
+  staticcheck/SA4019: error
+  staticcheck/SA4020: error
+  staticcheck/SA4021: error
+  staticcheck/SA4022: error
+  staticcheck/SA4023: error
+  staticcheck/SA4024: error
+  staticcheck/SA4025: error
+  staticcheck/SA4026: error
+  staticcheck/SA4027: error
+  staticcheck/SA4028: error
+  staticcheck/SA4029: error
+  staticcheck/SA4030: error
+  staticcheck/SA4031: error
+  staticcheck/SA4032: error
+  staticcheck/SA5000: error
+  staticcheck/SA5001: error
+  staticcheck/SA5002: error
+  staticcheck/SA5003: error
+  staticcheck/SA5004: error
+  staticcheck/SA5005: error
+  staticcheck/SA5007: error
+  staticcheck/SA5008: error
+  staticcheck/SA5009: error
+  staticcheck/SA5010: error
+  staticcheck/SA5012: error
+  staticcheck/SA6000: error
+  staticcheck/SA6001: error
+  staticcheck/SA6002: error
+  staticcheck/SA6003: error
+  staticcheck/SA6005: error
+  staticcheck/SA6006: error
+  staticcheck/SA9001: error
+  staticcheck/SA9002: error
+  staticcheck/SA9003: error
+  staticcheck/SA9004: error
+  staticcheck/SA9005: error
+  staticcheck/SA9006: error
+  staticcheck/SA9007: error
+  staticcheck/SA9008: error
+  staticcheck/SA9009: error
+  staticcheck/SA9010: error
+  staticcheck/ST1001: error
+  staticcheck/ST1005: off
+  staticcheck/ST1006: error
+  staticcheck/ST1008: error
+  staticcheck/ST1011: error
+  staticcheck/ST1012: error
+  staticcheck/ST1013: error
+  staticcheck/ST1015: error
+  staticcheck/ST1017: error
+  staticcheck/ST1018: error
+  staticcheck/ST1019: error
+  staticcheck/ST1023: error
+  unused/unused-object: off
+-- messages --
+not converted: linters.exclusions.rules: path "examples$", linters govet: the path can match no Go file, because a path ends with the file's name; golangci-lint excludes nothing for it either
+not converted: linters.exclusions.rules: path "main\\.go", linters dupl: no rule it names is still on, so it hides nothing more
+not converted: linters.exclusions.rules: path "main\\.go", linters typecheck: golyze always reports code that does not compile
+not converted: linters.exclusions.rules: path "main\\.go": golangci-lint takes no rule with only a path
+not converted: linters.exclusions.rules: source "^//go:generate ", linters revive: golyze cannot exclude by source text; the rules stay on
+not converted: linters.exclusions.rules: text "G115: integer overflow", linters gosec: the text matches every message of no rule golyze has, and golyze cannot exclude only some; the rules stay on
+not converted: linters.exclusions.rules: text "SA4006: ", linters gosimple,staticcheck: golangci-lint reports the issues of gosimple as staticcheck, so the rule hides none of them
+not converted: linters.exclusions.rules: text "ST1005: |should not be capitalized", linters staticcheck: golyze turns off only the rules whose every message the text matches; other messages it matches are still reported
+please check: linters.exclusions.rules: path "^gone/", linters govet: no Go file here matches "^gone/", so nothing confirms its globs

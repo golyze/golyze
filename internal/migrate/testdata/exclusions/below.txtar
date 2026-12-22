@@ -1,0 +1,35 @@
+golyze.yaml below the directory golangci-lint matches paths from.
+
+-- .git --
+-- sub/.golangci.yml --
+version: "2"
+run:
+  relative-path-mode: gitroot
+linters:
+  default: none
+  enable: [errcheck, ineffassign]
+  exclusions:
+    paths:
+      - ^other/x
+      - ^sub/gen/
+    rules:
+      - path: ^other/
+        linters: [errcheck]
+      - path-except: ^other/
+        linters: [ineffassign]
+-- sub/gen/a.go --
+package gen
+-- sub/a.go --
+package sub
+-- other/a.go --
+package other
+-- sub/golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+ignores:
+  - gen/**
+rules:
+  errcheck/unchecked-error: error
+  ineffassign/ineffectual-assignment: off
+-- messages --
+not converted: linters.exclusions.paths: "^other/x" is not below the directory of golyze.yaml, so golyze reports nothing there
+not converted: linters.exclusions.rules: path "^other/", linters errcheck: the path is not below the directory of golyze.yaml, so golyze reports nothing there

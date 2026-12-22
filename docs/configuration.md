@@ -134,11 +134,18 @@ See [Suppressions in the design doc](design.md#suppressions).
 golyze migrate golangci-lint
 ```
 
-This reads `.golangci.yml` (version 2) and writes `golyze.yaml`, replacing an existing one. `.golangci.yml` stays as it is, so you can run both while you compare. `-config` and `-o` choose other files.
+This reads `.golangci.yml` or `.golangci.yaml` (version 2) and writes `golyze.yaml`. The golangci-lint file stays as it is, so you can run both while you compare. `-config` and `-o` choose other files. If the file to write exists, golyze leaves it alone and exits with 2.
 
-- **Converted:** the enabled linters and their settings, and build tags.
-- **Not converted yet** *(planned)*: exclusions, both presets and rules. Expect issues that golangci-lint hid. golyze prints one `not converted` line for each setting it left out, and an `overrides` or `ignores` entry often replaces it.
+- **Converted:** the enabled linters and their settings, build tags, and exclusions by path, by rule and by preset. Paths become globs in `ignores` and `overrides`, checked against the Go files you have.
+- **Not converted:** exclusions by `source`, and by a `text` that matches only some messages of a rule (more of these are *(planned)*, see [#67](https://github.com/golyze/golyze/issues/67)). The rule stays on, so expect issues that golangci-lint hid.
 - **Out of scope:** formatters.
+
+Read what it prints:
+
+| Line | Meaning |
+|---|---|
+| `golyze: not converted: ...` | The setting was left out. golyze can report more than golangci-lint did |
+| `golyze: converted, please check: ...` | The result can hide more or less than golangci-lint did, as the line says, or matches no file here that would confirm it |
 
 ## Old violations *(planned)*
 
