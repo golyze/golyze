@@ -35,6 +35,7 @@ type pkgEntry struct {
 	FactsDigest cache.Key
 	Facts       []byte
 	Issues      []report.Issue
+	Uses        []ruleUse
 	Refs        []byte // an encoded refSet
 }
 
@@ -71,6 +72,10 @@ type pkgState struct {
 	rewrite bool
 	facts   []byte
 	issues  []report.Issue
+	// suppressions holds the comments of a linted package computed in this
+	// run, and uses what they were found to cover.
+	suppressions *suppressions
+	uses         []ruleUse
 	// skipped: no package of the run refers to it in the source it checks,
 	// so it was neither taken from the cache nor computed.
 	skipped bool

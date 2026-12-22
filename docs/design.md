@@ -401,7 +401,7 @@ The constraints on the Go worker path that this showed are:
 - **Duplicated type checking:** The Go worker type-checks by itself, so the same work is done twice, once in the Rust core and once in the worker.
 - **The AST cannot be shared:** musttag depends on the deprecated `ast.Ident.Obj`. When parsing without producing it, 6 of 8 diagnostics disappeared with no error. The Go worker has to parse again by itself, and the Rust core's AST cannot be handed over.
 - **Reproducing go/packages information:** Without `pass.Module`, musttag runs `go list` by itself and produced false positives. The information that go/packages provides must be reproduced exactly, including old specifications. This kind of drift is found only by comparing against golangci-lint, so always run it as a regression test against real repositories.
-- **Surrounding processing:** golyze reimplements the exclusion of generated code and the merging of duplicates on the same line. Suppression comments are golyze's own (see [Suppressions](#suppressions)).
+- **Surrounding processing:** golyze reimplements the exclusion of generated code and the merging of duplicates on the same line. Suppression comments are golyze's own (see [Suppressions](#suppressions)); what they cover is dropped before the merging, so that it does not hide another diagnostic.
 - **Not measured:** with tests and cgo included, the 17 linters that depend on golangci-lint's own mechanisms, and repositories larger than 1,251 packages.
 
 ### Memory
@@ -702,17 +702,27 @@ package foo
 
 - `//golyze:ignore <rule-id>[,<rule-id>...] <reason>` and `//golyze:ignore-file <rule-id>[,<rule-id>...] <reason>`. The shared prefix lets one search (`golyze:ignore`) find every suppression. staticcheck's `lint:ignore` and `lint:file-ignore` need two.
 - Rule IDs are required, separated by commas without spaces. There is no form that suppresses every rule, no wildcard, and no linter-wide form such as `staticcheck`. golangci-lint accepts a bare `//nolint`, `//nolint:all`, and linter names, each of which can cover many checks.
-- The reason is the text after the first space following the rule IDs. There is no separator such as `//` or `--`: the rule IDs are always present, so the boundary is clear. Go tools disagree on the separator anyway (`//nolint:x // reason`, `//lint:ignore X reason`, `#nosec G101 -- reason`).
-- A malformed comment (a space after `//`, no rule ID) and an unknown rule ID are errors, and the comment suppresses nothing. They are diagnostics (exit code 1), so one mistake does not hide the other findings ([#77](https://github.com/golyze/golyze/issues/77)). golyze suggests the nearest valid ID, as it does in the configuration. golangci-lint's documentation calls `// nolint` invalid, but its code still honors it (checked with golangci-lint 2.16).
-  - A space inside the list of rule IDs makes the rest read as the reason. The rule after the space stays reported, so the mistake shows.
+- The reason is the text after the first space following the rule IDs, and is optional. There is no separator such as `//` or `--`: the rule IDs are always present, so the boundary is clear. Go tools disagree on the separator anyway (`//nolint:x // reason`, `//lint:ignore X reason`, `#nosec G101 -- reason`).
+- A mistake in a comment is a diagnostic of `golyze/invalid-suppression`, and the comment suppresses nothing:
+  - a space after `//`, no rule ID, an empty one (`a/b,,c/d`), or another word that starts with `//golyze:ignore`, such as `//golyze:ignore-next-line`. golangci-lint's documentation calls `// nolint` invalid, but its code still honors it (checked with golangci-lint 2.16).
+  - an unknown rule ID, with the nearest valid ID as a suggestion, as in the configuration. The exception for Go rules that are not built applies too (see [Errors and upgrades](#errors-and-upgrades)).
+  - the ID of something that cannot be suppressed (see [Checks on suppressions](#checks-on-suppressions))
+  - a comment on its own line with no code directly below it, `//golyze:ignore` above the `package` clause, and `//golyze:ignore-file` after it
+- `golyze/invalid-suppression` is always an `error`, and naming it in `golyze.yaml` is a configuration error. It is a diagnostic (exit code 1), since exit code 2 would hide the other findings behind a mistake in one comment.
+- A space inside the list of rule IDs is no mistake: it makes the rest read as the reason. The rule after the space stays reported, so the slip shows.
 
 #### Scope
 
+Scope is counted in lines of the file as written, whatever `//line` directives say.
+
 - A comment at the end of a line covers that line.
-- A comment on its own line covers the next statement or declaration with all of its lines, but not the blocks nested in it: function bodies, the bodies of `if`, `for`, `switch`, and `select`, and function literals. Above a function, it covers the signature only.
+- A comment on its own line covers the code that starts on the next line, with all of its lines: the outermost declaration, spec, struct field, interface method, parameter, statement, `case` clause, element of a literal or argument list, or other expression that starts there.
+  - The lines between the one with a block's opening brace and the one with its closing brace are left out, for function bodies, function literals, and the blocks of statements. For a `case` clause, these are the lines after the one with its colon. A comment above a function therefore covers its signature, and one above `defer func() { os.Remove(p) }()` covers the whole line.
+  - Other comment lines may stand between the comment and the code, and are covered too. A blank line may not.
+  - In a doc comment, it covers all lines of the doc comment, where `revive/exported` and `godot` report. gofmt moves the directive to the end of the doc comment.
   - golangci-lint's `//nolint` on its own line covers the whole next node, so one comment above a function silences its whole body (checked with golangci-lint 2.16).
   - Covering only the next line, as staticcheck does, leaves diagnostics on later lines of a multi-line expression impossible to suppress. Ruff covers the logical line, and RuboCop's `disable-next` covers the next statement.
-- `//golyze:ignore-file` must come before the `package` clause, and is an error elsewhere. staticcheck accepts `//lint:file-ignore` anywhere in the file, where it is easy to miss. Before `package` it joins the package doc comment as a directive, so it does not show in documentation.
+- `//golyze:ignore-file` covers the file. It must come before the `package` clause, blank lines in between or not, and is an error elsewhere. staticcheck accepts `//lint:file-ignore` anywhere in the file, where it is easy to miss. Before `package` it joins the package doc comment as a directive, so it does not show in documentation.
 - There are no range comments (start and end). A range works as a small file-level exclusion, and Ruff warns about ranges left open (RUF104).
 - `//golyze:ignore-file` is for the circumstances of one file. `overrides` is for a pattern across files.
 
@@ -723,7 +733,6 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 - `golyze/suppression-reason` requires a reason. Its `pattern` option can require a form, such as an issue reference. Without `pattern`, any non-empty reason passes.
 
   ```yaml
-  # (planned)
   rules:
     golyze/suppression-reason:
       level: error
@@ -734,12 +743,15 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   Go tools disagree on what a reason looks like, so golyze does not fix one. ESLint checks descriptions in a separate rule (`eslint-comments/require-description`), and revive and gosec make reasons configurable.
 - `golyze/unused-suppression` reports a rule ID that suppressed nothing.
   - Only rules that ran are judged. A rule that is `off` for the file, a package whose analysis was skipped, and a file in `ignores` are not. A rule that is `off` locally may be `error` in a CI configuration passed with `--config`, and removing its suppression would then fail CI. RuboCop does not judge cops that were not loaded, for the same reason.
+  - A rule ID counts as used when it covers a diagnostic of its rule, also when another comment covers the same one, and in any variant of the package (with or without its tests) that holds the file. While the rule is on, each package's cache entry therefore keeps, for every rule ID in its files, whether it was used, and the run combines them.
   - With several builds, a suppression used in any build counts as used.
   - Suppressions also apply to `shadow` diagnostics and count as used. When the rule is raised to `error`, the suppressed places stay suppressed, and precision metrics count them as suppressed.
   - In a comment with several rule IDs, only the unused ones are reported, as with Rust's `#[expect]`.
   - `--fix` removes unused rule IDs as a safe fix, and the whole comment when none is left.
 - Both rules are off by default, also in `golyze:recommended` ([#77](https://github.com/golyze/golyze/issues/77)). golangci-lint's defaults check neither, so they would fail a repository right after it migrates, and a comment may be needed only under other build tags. A team that wants reasons turns the rule on later, and `golyze run --changed` then fails only new comments.
-- Syntax errors and type errors cannot be suppressed. They have no rule ID.
+- Syntax errors and type errors cannot be suppressed, and neither can golyze's own rules about suppressions.
+- golyze keeps one diagnostic per line. Those of its own rules about suppressions are left out of the limit: all of them are shown, next to the one about the code.
+- Like other diagnostics, these are not reported in generated files and files under `ignores`. In a package with syntax errors they wait until those are fixed, since the scopes depend on the syntax tree.
 - A rule renamed by a golyze upgrade makes the comments that name it errors. `golyze migrate` rewrites the comments along with `golyze.yaml`.
 - Suppressions have no expiry date.
   - No linter surveyed (ESLint, Biome, Ruff, RuboCop, staticcheck, golangci-lint) expires suppression comments, and golangci-lint declined to add it (#6962).

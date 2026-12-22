@@ -28,6 +28,9 @@ type Issue struct {
 	Pos    token.Position
 	// Order decides which issue survives when only one per line is kept.
 	Order [3]int
+	// Source is where the finding stands in its file as written; a //line
+	// directive moves Pos. Filter clears it, to keep it out of the cache.
+	Source token.Position
 	// ExpectNoLint marks a nolintlint candidate for an unused //nolint
 	// directive, kept only if no issue fell under the directive:
 	// ExpectedLinter is the linter it names, or empty for a bare one.
@@ -37,6 +40,11 @@ type Issue struct {
 
 // NolintLinter is the linter whose issues a bare //nolint does not cover.
 const NolintLinter = "nolintlint"
+
+// OwnLinter is the linter of the rules about golyze's suppression comments.
+// No comment suppresses their issues, and all of them are shown, however many
+// share a line.
+const OwnLinter = "golyze"
 
 // Generated says which files count as generated.
 type Generated int
@@ -64,6 +72,10 @@ type Processor struct {
 	// Enabled says whether a linter runs; a //nolint naming a linter that
 	// does not is not reported as unused. Nil means every linter runs.
 	Enabled func(linter string) bool
+	// Ignore says whether a //golyze:ignore comment covers an issue. It is
+	// asked about every issue such a comment could hide, also when a
+	// //nolint covers it, so it learns which comments are used.
+	Ignore func(Issue) bool
 
 	mu        sync.Mutex
 	generated map[string]bool
@@ -76,7 +88,7 @@ func (p *Processor) Process(issues []Issue) []Issue {
 }
 
 // Filter drops issues outside Go files and go.mod, in generated files, and under
-// nolint comments. It works per issue, so the issues of one package can be
+// suppression comments. It works per issue, so the issues of one package can be
 // filtered alone and kept.
 func (p *Processor) Filter(issues []Issue) []Issue {
 	if p.generated == nil {
@@ -97,26 +109,45 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 			candidates = append(candidates, is)
 			continue
 		}
-		if p.Nolint && p.suppressed(is) {
+		// Not short-circuited: a comment counts as used also when one of the
+		// other kind covers the same issue.
+		ignored := p.ignored(is)
+		if p.Nolint && p.suppressed(is) || ignored {
 			continue
 		}
+		is.Source = token.Position{}
 		out = append(out, is)
 	}
 	// Whether a directive is unused depends on the other issues, so the
 	// candidates wait until all of them have been matched against it.
 	for _, is := range candidates {
-		if !p.unusedDirective(is) {
+		if !p.unusedDirective(is) || p.ignored(is) {
 			continue
 		}
-		is.ExpectNoLint = false
+		is.ExpectNoLint, is.Source = false, token.Position{}
 		out = append(out, is)
 	}
 	return out
 }
 
+func (p *Processor) ignored(is Issue) bool {
+	return p.Ignore != nil && is.Linter != OwnLinter && p.Ignore(is)
+}
+
 // Finish keeps one issue per line when UniqByLine, across all packages, and
-// sorts.
-func (p *Processor) Finish(out []Issue) []Issue {
+// sorts. Issues to hide must be gone before, or they hide others on their
+// lines.
+func (p *Processor) Finish(issues []Issue) []Issue {
+	var own, out []Issue
+	seen := map[Issue]bool{}
+	for _, is := range issues {
+		if is.Linter != OwnLinter {
+			out = append(out, is)
+		} else if !seen[is] { // variants of a package share files
+			seen[is] = true
+			own = append(own, is)
+		}
+	}
 	if p.UniqByLine {
 		type fl struct {
 			file string
@@ -137,6 +168,7 @@ func (p *Processor) Finish(out []Issue) []Issue {
 		}
 		out = uniq
 	}
+	out = append(out, own...)
 	Sort(out)
 	return out
 }
@@ -206,6 +238,9 @@ type nolintRange struct {
 var nolintRe = regexp.MustCompile(`^nolint( |:|$)`)
 
 func (p *Processor) suppressed(is Issue) bool {
+	if is.Linter == OwnLinter {
+		return false
+	}
 	rs, ok := p.ranges[is.Pos.Filename]
 	if !ok {
 		rs = p.buildRanges(is.Pos.Filename)

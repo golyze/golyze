@@ -92,16 +92,39 @@ golyze honors golangci-lint's `//nolint` comments with the same rules:
 os.Remove(tmp) //nolint:errcheck // best-effort cleanup
 ```
 
-golyze's own comment names the exact rule and gives the reason *(planned)*:
+golyze's own comment names the exact rule and can give the reason:
 
 ```go
-//golyze:ignore errcheck/unchecked-error best-effort cleanup, see #123 (planned)
+//golyze:ignore errcheck/unchecked-error,gosec/G104 best-effort cleanup, see #123
 os.Remove(tmp)
+
+os.Remove(tmp) //golyze:ignore errcheck/unchecked-error
 ```
 
-- **Rule IDs are required.** No form suppresses every rule.
-- **Scope:** the line it ends, or the next statement without the blocks inside it. `//golyze:ignore-file` before the `package` clause covers the file.
-- **Checked by rules:** `golyze/suppression-reason` requires a reason, and `golyze/unused-suppression` reports comments that suppress nothing. Both are off by default.
+```go
+//golyze:ignore-file staticcheck/ST1003 names mirror the C API in libfoo.h
+package foo
+```
+
+- **Rule IDs are required**, separated by commas without spaces. No form suppresses every rule or a whole linter. What follows the first space is the reason.
+- **At the end of a line**, the comment covers that line.
+- **On a line of its own**, it covers the code that starts on the next line, with all of its lines: a statement, a declaration, a struct field, a `case` clause, an argument. The blocks inside that code are left out, so a comment above a function covers its signature and not its body. In a doc comment, it covers the doc comment too.
+- **`//golyze:ignore-file`** before the `package` clause covers the file.
+
+A mistake in a comment, such as an unknown rule ID, a space after `//`, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
+
+Two more rules check the comments. Both are off by default:
+
+| Rule | Reports |
+|---|---|
+| `golyze/suppression-reason` | A comment without a reason, or with one that does not match the regular expression in the option `pattern` |
+| `golyze/unused-suppression` | A rule ID that suppressed nothing. A comment can still be needed under other build tags |
+
+```yaml
+rules:
+  golyze/unused-suppression: warn
+  golyze/suppression-reason: { level: error, options: { pattern: "#\\d+" } }
+```
 
 See [Suppressions in the design doc](design.md#suppressions).
 

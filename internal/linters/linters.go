@@ -41,6 +41,9 @@ type Check struct {
 	// path, version and go line stay the same. Unset is the safe default:
 	// a check that reads the file itself would report from the old one.
 	IgnoresGoMod bool
+	// AlwaysOn: the check runs at the level error, and a configuration that
+	// names it is an error.
+	AlwaysOn bool
 }
 
 // ID is the rule ID.

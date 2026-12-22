@@ -159,6 +159,7 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | golangci-lint's linters, with the same results | Done |
 | Migration of linters and settings from golangci-lint | Done |
 | Your own `go/analysis` analyzers, and pattern rules | Done |
+| [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
 | Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Next |
 | A committed [baseline](https://github.com/golyze/golyze/issues/85) of old violations | Planned |
 | Published analyzers that do not run yet, such as [NilAway](https://github.com/golyze/golyze/issues/61) | Planned |

@@ -129,7 +129,7 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	case "none":
 	case "all":
 		for _, l := range linters.All() {
-			if l.Name != "local" {
+			if l.Name != "local" && l.Name != "golyze" {
 				enabled[l.Name] = true
 			}
 		}
