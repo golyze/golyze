@@ -70,9 +70,9 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 		}
 		printShown(stdout, shown, cfg.Path, func(p string) string {
 			if r, err := filepath.Rel(dir, p); err == nil {
-				return filepath.ToSlash(r)
+				return printable(filepath.ToSlash(r))
 			}
-			return p
+			return printable(p)
 		})
 		return 0
 	}
@@ -88,11 +88,11 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 	}
 	fmt.Fprintln(w)
 	if s.NotLinted != "" {
-		fmt.Fprintln(w, "not linted:", s.NotLinted)
+		fmt.Fprintln(w, "not linted:", printable(s.NotLinted))
 		return
 	}
 	if s.Note != "" {
-		fmt.Fprintf(w, "note: %s\n\n", s.Note)
+		fmt.Fprintf(w, "note: %s\n\n", printable(s.Note))
 	}
 	width := 0
 	for _, r := range s.Rules {
@@ -160,7 +160,8 @@ func formatValue(v any) string {
 	if err != nil {
 		return fmt.Sprint(v)
 	}
-	return strings.TrimSuffix(string(b), "\n")
+	// YAML leaves characters such as the bidirectional controls as they are.
+	return printable(strings.TrimSuffix(string(b), "\n"))
 }
 
 // flow puts every collection and multi-line string of n on one line.

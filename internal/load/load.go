@@ -365,11 +365,10 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	// With -e a package's own problem is in .Error, so a failed command is
+	// the environment's, as it is for a run.
 	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return false, msg, nil
-		}
-		return false, "", fmt.Errorf("go list: %w", err)
+		return false, "", fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	for line := range strings.Lines(string(out)) {
 		kind, value, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")

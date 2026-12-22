@@ -143,6 +143,18 @@ func TestIgnoresTests(t *testing.T) {
 	}
 }
 
+// A rule ID can be written as an alias of an earlier key.
+func TestAliasKeyLine(t *testing.T) {
+	p := write(t, t.TempDir(), "golyze.yaml", "rules: {&e a/x: error}\noverrides:\n  - files: [a.go]\n    rules:\n      *e : off\n")
+	c, err := Load(p, presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := c.RuleFor("a/x", filepath.Join(c.Dir, "a.go")); r.Line != 5 || r.Level != Off {
+		t.Errorf("%+v", r)
+	}
+}
+
 func TestLines(t *testing.T) {
 	p := write(t, t.TempDir(), "golyze.yaml", `rules:
   a/x: &e error

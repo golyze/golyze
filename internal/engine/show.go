@@ -69,7 +69,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	if out.NotLinted, err = notLinted(dir, c, file); err != nil || out.NotLinted != "" {
 		return out, err
 	}
-	out.Note = skippedDir(file)
+	out.Note = skippedDir(dir, file)
 	defined, err := definitions(c)
 	if err != nil {
 		return nil, &ConfigError{err}
@@ -89,7 +89,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 		if chk != nil && r.Level != config.Off {
 			for _, o := range chk.Linter.Changed(opts[chk.Linter], chk.Name) {
 				from := c.Rules[chk.Linter.Name+"/"+o.From]
-				s.Options = append(s.Options, ShownOption{Name: o.Name, Value: asWritten(from.Options, o.Name, o.Value), Place: placeOf(c, from, nil)})
+				s.Options = append(s.Options, ShownOption{Name: o.Name, Value: from.Options[o.Key], Place: placeOf(c, from, nil)})
 			}
 		}
 		out.Rules = append(out.Rules, s)
@@ -146,17 +146,6 @@ func definitions(c *config.Config) (map[string]string, error) {
 	return out, nil
 }
 
-// asWritten returns the option as golyze.yaml has it, before its paths were
-// resolved.
-func asWritten(written map[string]any, name string, resolved any) any {
-	for k, v := range written {
-		if strings.EqualFold(k, name) {
-			return v
-		}
-	}
-	return resolved
-}
-
 func placeOf(c *config.Config, r config.Rule, o *config.Override) Place {
 	p := Place{Source: r.Source, Line: r.Line, Extended: r.Line > 0 && r.Source != c.Path}
 	if o != nil {
@@ -194,16 +183,19 @@ func notLinted(dir string, c *config.Config, file string) (string, error) {
 }
 
 // skippedDir says which directory above file keeps it out of patterns such
-// as ./..., or "". go skips these only below a module's root.
-func skippedDir(file string) string {
+// as ./..., or "". go skips names only below a module's root, and only below
+// the directory such a pattern starts in.
+func skippedDir(dir, file string) string {
 	const lints = "a run lints it when it names the file or its package"
-	var below []string
 	root := filepath.Dir(file)
 	for ; root != filepath.Dir(root); root = filepath.Dir(root) {
 		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
 			break
 		}
-		below = append(below, filepath.Base(root))
+	}
+	var below []string
+	for d := filepath.Dir(file); d != root && !sameDir(d, dir); d = filepath.Dir(d) {
+		below = append(below, filepath.Base(d))
 	}
 	for _, name := range slices.Backward(below) {
 		if name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {

@@ -199,3 +199,12 @@ func TestChangedPartlyShared(t *testing.T) {
 		t.Errorf("loggercheck: %+v", got)
 	}
 }
+
+// TestChangedKey: the key that set a value is told, for a checker whose
+// option names ignore case.
+func TestChangedKey(t *testing.T) {
+	got := Get("gocritic").Changed(map[string]map[string]any{"hugeParam": {"SizeThreshold": 1, "sizethreshold": 2}}, "hugeParam")
+	if len(got) != 1 || got[0].Name != "sizeThreshold" || got[0].Key != "sizethreshold" {
+		t.Errorf("%+v", got)
+	}
+}

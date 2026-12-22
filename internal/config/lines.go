@@ -58,7 +58,8 @@ func mapping(n *yaml.Node) map[string]entry {
 			}
 			continue
 		}
-		out[k.Value] = entry{k, v}
+		// A key can be an alias, whose own value is the anchor's name.
+		out[resolve(k).Value] = entry{k, v}
 	}
 	// A key of the mapping itself wins, then that of the earlier merge.
 	for _, m := range merged {

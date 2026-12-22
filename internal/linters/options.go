@@ -135,8 +135,8 @@ func (l *Linter) Configure(opts map[string]map[string]any) error {
 type Changed struct {
 	Name  string
 	Value any
-	// From is the check whose entry set the value.
-	From string
+	// From is the check whose entry set the value, under Key.
+	From, Key string
 }
 
 // Changed lists, by name, what the check runs with after Configure(opts),
@@ -155,7 +155,7 @@ func (l *Linter) Changed(opts map[string]map[string]any, check string) []Changed
 				return name == check && o.Name == from.Name || o.store != nil && o.store == from.store
 			})
 			if i >= 0 {
-				set[declared[i].Name] = Changed{Name: declared[i].Name, Value: opts[name][k], From: name}
+				set[declared[i].Name] = Changed{Name: declared[i].Name, Value: opts[name][k], From: name, Key: k}
 			}
 		}
 	}
