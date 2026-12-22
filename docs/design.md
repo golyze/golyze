@@ -6,7 +6,13 @@ Status: Draft (2026-12-19)
 
 golyze is a linter for Go. It supports type-aware rules and custom rules, and it aims to run an order of magnitude faster than golangci-lint on a cold run (empty cache). It does package loading, type checking, analysis, and caching in one process. Custom rules whose logic is written in Go run in a separate Go worker process.
 
-Its selling point is a design that assumes an AI agent calls it after every file edit. Speed is a precondition for that. The differentiators are output that shows the agent its next step, repository-specific rules that need no build, and an easy path into large existing repositories.
+Its selling point is a design that assumes an AI agent calls it after every file edit. Speed is a precondition for that. The differentiators are output that shows the agent its next step, repository-specific rules that need no build, and an easy path into large existing repositories. For a repository's own rules, go/analysis analyzers included, golyze does three things:
+
+- It lets the repository enable them while their existing violations stay in the baseline.
+- It reports to an agent only what the agent's change added.
+- It proposes removing a rule whose declared premise no longer holds.
+
+See [Repository rules next to go.vet files](#repository-rules-next-to-govet-files-2026-12-22).
 
 golyze puts weight on letting golangci-lint users move over as they are. It aims to cover, in principle, all of golangci-lint's built-in linters.
 
@@ -98,6 +104,29 @@ golangci-lint and guff on the 19 repositories of the `speed` group of the [bench
   - Custom rules are Rust crates only. Go plugins are not supported.
 - **gopls**: It type-checks dependency packages while skipping function bodies, and caches the result as shallow export data. The cache key includes all the dependency information reachable through typerefs, plus the hash of the dependencies' facts.
 
+### Repository rules next to go.vet files (2026-12-22)
+
+The go.vet files of golang/go#82464 (`GOEXPERIMENT=vetfiles` in Go 1.28) let a repository enable its own go/analysis analyzers in `go test`. They have no baseline: every finding fails the build. Two rounds of experiments measured what that means for agents. They ran on corpus repositories with prototypes kept outside this repository.
+
+- **A go.vet file without a baseline taught agents to turn vet off.**
+  - Setup: 11 tasks taken from kubo, spire and temporal, each given a rule the repository states in prose. Claude Sonnet ran each task four ways.
+  - **Prose only:** 3 of 11 runs added violations.
+  - **A gate at the end of the turn that reported only findings in changed files beyond a baseline:** 0 of 11. All three times the gate fired, the agent fixed the code.
+  - **The rule enabled in go.vet:** 2 of 11. Of the 7 runs that saw go.vet's output, 5 switched to `go test -vet=off`. The output mixed the agent's own findings with the package's old ones, and the agents took them for existing lint. One agent copied the old pattern "to match the surrounding code".
+  - Limits: every violation came from one rule (temporal's `errors.AsType`) and one model, on tasks chosen to touch the rule. Both differences have 95% intervals that touch 0.
+- **Rules written from one past bug rarely caught anything later.**
+  - Agents turned 12 fixed bugs from corpus repositories into analyzers, at a median of 56 seconds and $0.11 each. All 12 built, and 8 flagged the commit that had introduced the bug.
+  - Run over each repository's later history, 11 of the 12 caught nothing real. Of the 24 new findings, 2 were real, both from one rule (`time.After` inside a loop).
+- **Rules from written conventions kept gaining violations, and every one started with old violations.** Four conventions from AGENTS.md and similar files were checked after they were written down. All four gained new violations, at 1.8 to 64 commits a year, and had 1 to 124 violations at HEAD. Only temporal's sample is large.
+- **Agent commits did not introduce more violations than others.** The risk ratio was 0.57 (95% interval 0.30 to 1.07). Agent trailers on squashed commits show only that an agent was used somewhere in the pull request.
+- **A rule can become wrong when its premise changes.** A rule that flags closures capturing loop variables is a false positive once a module's go directive reaches 1.22. In cli, etcd and argo-cd:
+  - before the bump, 0 of 161 commits introduced such a capture;
+  - after it, 25 of 424 did, and they were reviewed and merged.
+- **Not measured:**
+  - cleaning up old violations once and then using go.vet;
+  - whether the conventions that recur are worth enforcing;
+  - whether maintainers accept rules an agent wrote.
+
 ## Goals
 
 The time targets below apply to running rules equivalent to golangci-lint's five default linters, including `*_test.go`. They are measured on the `speed` group of the [benchmark corpus](../bench/README.md), which pins the repositories, the Go toolchain, and the golangci-lint and guff revisions.
@@ -149,6 +178,9 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 - Provide a path for an agent to report "this diagnostic is not useful" with the rule, a code snippet, and a reason (the equivalent of Tricorder's "Not useful" button).
 - Record, per rule, the rate of fixes, the rate of suppressions, and the number of iterations until resolution, and detect rules that are not effective.
 - Automatically weaken style rules that keep being ignored. Do not weaken rules about correctness or security (Greptile's approach).
+- Let a rule declare the premise it depends on, such as a Go version below 1.22 or a required module.
+  - Where the premise no longer holds, stop reporting the rule and propose removing it.
+  - A prototype that reads each module's `go.mod` proposed removal exactly in the modules past the premise. It was checked on cli, etcd and argo-cd before and after their go 1.22 bump.
 
 #### Output that shows the next step
 
@@ -157,6 +189,9 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 - Also report what was fixed automatically. If the agent cannot see a violation that an autofix removed, problems arise when it writes an import and its use in separate edits: the lint between the two edits can remove the import.
 - When golyze detects that an agent called it, print only the failures, briefly (the same as Vitest's reporter for agents). Cap the number of diagnostics and explain how to narrow them down. Make detailed explanations available later through `golyze explain <rule>`.
 - Report syntax errors and type errors first, and state explicitly when analysis was skipped.
+- Show the agent only the violations its change added.
+  - Existing violations stay in the baseline and out of the agent's view.
+  - When a newly enabled rule reported every old violation alongside the agent's own, agents treated the output as noise and turned the check off (see [Repository rules next to go.vet files](#repository-rules-next-to-govet-files-2026-12-22)).
 
 #### Fit into the agent's work loop
 
@@ -171,6 +206,9 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 - Start a new rule in shadow mode (record only) or as a warning, measure its precision, and then make it an error. Require a reason for suppressions.
 - A rule changes freely while it is `shadow`. Changing what a `warn` or `error` rule detects needs approval.
 - Propose rule candidates from the conventions written in AGENTS.md, and conversely propose removing from the document the conventions that were moved into rules. In the research done, no tool that actually ships this was found.
+- Do not turn every fixed bug into a rule by default.
+  - Agents write such rules cheaply, but rules written from a single bug rarely caught anything later.
+  - Offer this for bug classes that recur, such as a timer allocated on every iteration of a loop.
 
 ### Adoption features (required)
 
@@ -942,11 +980,20 @@ golyze version                   print the version (also --version)             
   - Which [possible extensions](#possible-extensions) to build, once the prototype shows where the manual steps cost the most.
 - **Custom rules:** See [Custom rules](#custom-rules) for what is decided. Still open:
   - How pattern rules are shared across repositories. A candidate: a Go module ships them, the rule module requires it, and golyze reads them from there.
-  - Whether golyze also reads the `go.vet` files of golang/go#82464, if they land. The proposal is under review, and the implementation sits behind `GOEXPERIMENT=vetfiles`.
+  - Whether golyze also reads the `go.vet` files of golang/go#82464, if they land.
+    - The proposal is under review, and the implementation sits behind `GOEXPERIMENT=vetfiles`.
+    - A go.vet file has no baseline, so a rule enabled there fails `go test` until every old violation is fixed. A rule with old violations would stay in golyze's baseline until then.
   - The pattern syntax and the form of `where` conditions.
   - The form of the exported analyzer list, and of golyze's Go package for hints and fix safety levels.
   - The format of the record of approved rule contents.
   - Whether examples are required and checked by `golyze run` (see [Examples](#examples-proposal)).
+- **Repository rules for agents:** See [Repository rules next to go.vet files](#repository-rules-next-to-govet-files-2026-12-22) for what was measured. Still open:
+  - How much a gate on changed files reduces violations beyond the one rule measured, and whether it works in CI as well as at the end of an agent's turn.
+  - Whether cleaning up old violations once and then using go.vet works as well, for rules whose violations can be fixed mechanically.
+  - Whether the conventions that keep recurring are worth enforcing. Shadow mode and per-rule precision (see [Keep measuring rule precision](#keep-measuring-rule-precision)) are the planned way to decide, rule by rule.
+  - Whether the agent should get a summary of its new findings or the raw checker output. Too few gate firings were measured to tell.
+  - Whether the history signal for premise changes can be computed from the gate's own counts over time: a rule whose new findings start being merged at a steady rate after being rare.
+  - Whether maintainers accept rules an agent wrote.
 - **Command line:** See [Command line](#command-line) for what is decided. Still open:
   - Whether `golyze run` uses a running daemon. Its results would have to match a run without the daemon, and how to guarantee that is not decided.
   - The shape of the JSON output, and whether golyze writes several formats in one run (golangci-lint can write text to the log and SARIF to a file at once).
