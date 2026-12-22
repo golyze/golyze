@@ -38,7 +38,7 @@ golyze run --fix              # apply safe fixes (planned)
 | `--changed[=REV]` *(planned)* | Report only what was added since the merge base with the default branch, or since `REV` |
 | `--fix` *(planned)* | Apply safe fixes. `--fix-suggestions` and `--fix-dangerously` go further |
 
-Pass packages rather than single files for now. Given one file, golyze does not load the rest of its package and can report names from there as undefined. Linting a file with its whole package is *(planned)*, as is an error for a path that does not exist ([#59](https://github.com/wadackel/golyze/issues/59)).
+Pass packages rather than single files for now. Given one file, golyze does not load the rest of its package and can report names from there as undefined. Linting a file with its whole package is *(planned)*, as is an error for a path that does not exist ([#59](https://github.com/golyze/golyze/issues/59)).
 
 ### Only what a change added *(planned)*
 

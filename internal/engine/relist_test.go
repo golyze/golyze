@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wadackel/golyze/internal/cache"
-	"github.com/wadackel/golyze/internal/config"
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // TestListingReuse checks that a content-only edit reuses the previous go

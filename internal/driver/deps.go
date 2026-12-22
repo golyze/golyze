@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golyze/internal/check"
+	"github.com/golyze/golyze/internal/check"
 )
 
 // depTier says how a facts analyzer runs on a dependency outside the
@@ -34,19 +34,19 @@ const (
 // depTiers goes by an analyzer's fact type. A repository's Go rule can have
 // the name of one of these analyzers, but not its fact type.
 var depTiers = map[string]depTier{
-	"honnef.co/go/tools/analysis/facts/deprecated.IsDeprecated":               depDecl,
-	"github.com/nishanths/exhaustive/passes/enumerated.isEnumeratedFact":      depDecl,
-	"github.com/nishanths/exhaustive/internal/passes/finder.isTypeDecl":       depDecl,
-	"github.com/alecthomas/go-check-sumtype.sumTypeFact":                      depDecl,
-	"golang.org/x/tools/go/analysis/passes/inline.goFixInlineFuncFact":        depDecl,
-	"golang.org/x/tools/go/analysis/passes/modernize.newLike":                 depDecl,
-	"github.com/kkHAIKE/contextcheck.ctxFact":                                 depBodies,
-	"github.com/wadackel/golyze/internal/third_party/xtools/printf.isWrapper": depSkip,
-	"golang.org/x/tools/go/analysis/passes/ctrlflow.noReturn":                 depSkip,
-	"honnef.co/go/tools/analysis/facts/purity.IsPure":                         depSkip,
-	"honnef.co/go/tools/analysis/facts/nilness.nilnessFact":                   depSkip,
-	"honnef.co/go/tools/staticcheck/sa5012.evenElements":                      depSkip,
-	"golang.org/x/tools/go/analysis/passes/findcall.foundFact":                depSkip,
+	"honnef.co/go/tools/analysis/facts/deprecated.IsDeprecated":             depDecl,
+	"github.com/nishanths/exhaustive/passes/enumerated.isEnumeratedFact":    depDecl,
+	"github.com/nishanths/exhaustive/internal/passes/finder.isTypeDecl":     depDecl,
+	"github.com/alecthomas/go-check-sumtype.sumTypeFact":                    depDecl,
+	"golang.org/x/tools/go/analysis/passes/inline.goFixInlineFuncFact":      depDecl,
+	"golang.org/x/tools/go/analysis/passes/modernize.newLike":               depDecl,
+	"github.com/kkHAIKE/contextcheck.ctxFact":                               depBodies,
+	"github.com/golyze/golyze/internal/third_party/xtools/printf.isWrapper": depSkip,
+	"golang.org/x/tools/go/analysis/passes/ctrlflow.noReturn":               depSkip,
+	"honnef.co/go/tools/analysis/facts/purity.IsPure":                       depSkip,
+	"honnef.co/go/tools/analysis/facts/nilness.nilnessFact":                 depSkip,
+	"honnef.co/go/tools/staticcheck/sa5012.evenElements":                    depSkip,
+	"golang.org/x/tools/go/analysis/passes/findcall.foundFact":              depSkip,
 }
 
 // factType names the type of an analyzer's first fact, by which golyze knows

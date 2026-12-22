@@ -8,8 +8,8 @@ import (
 	"go/ast"
 	"strings"
 
-	"github.com/wadackel/golyze/internal/third_party/xtools/internal/stdlib"
-	"github.com/wadackel/golyze/internal/third_party/xtools/internal/versions"
+	"github.com/golyze/golyze/internal/third_party/xtools/internal/stdlib"
+	"github.com/golyze/golyze/internal/third_party/xtools/internal/versions"
 	"golang.org/x/tools/go/analysis"
 )
 

@@ -19,7 +19,7 @@ advisor consultations allowed were used.
 
 #### No change and one-file edits, Linux runners, 4 cores (latest)
 
-[50753733832](https://github.com/wadackel/golyze/actions/runs/50753733832),
+[50753733832](https://github.com/golyze/golyze/actions/runs/50753733832),
 main at ce53748, 20 samples per scenario on each of the 19 repositories.
 The edits save as Claude Code does, by renaming a temporary file over
 the original (`bench latency` gives the full table).
@@ -58,9 +58,9 @@ seen (`lscpu`).
 
 | Run | dev-cold / guff, geomean (max) | Per CPU model, geomean | CPU time / guff, geomean | go-sqlite3 |
 |---|---|---|---|---|
-| [50746288857](https://github.com/wadackel/golyze/actions/runs/50746288857) | 0.809 (tools 1.049, EPYC 7763) | EPYC 7763 0.973, EPYC 9V45 0.822, EPYC 9V74 0.795, Xeon 8573C 0.685, Xeon 6973P-C 0.606, Xeon 6975P-C 0.775 | 1.096 | 0.976 |
-| [50746298573](https://github.com/wadackel/golyze/actions/runs/50746298573) | 0.789 (tools 1.006, EPYC 9V74) | EPYC 7763 0.826, EPYC 9V45 0.848, EPYC 9V74 0.785, Xeon 8573C 0.876, Xeon 6975P-C 0.750 | 1.069 | 0.876 |
-| [50746309047](https://github.com/wadackel/golyze/actions/runs/50746309047) | 0.805 (opentelemetry-go 1.005, EPYC 9V74) | EPYC 7763 0.795, EPYC 9V45 0.657, EPYC 9V74 0.789, Xeon 8573C 0.885, Xeon 6973P-C 0.936, Xeon 6975P-C 0.829, Xeon 8370C 0.734 | 1.089 | 0.911 |
+| [50746288857](https://github.com/golyze/golyze/actions/runs/50746288857) | 0.809 (tools 1.049, EPYC 7763) | EPYC 7763 0.973, EPYC 9V45 0.822, EPYC 9V74 0.795, Xeon 8573C 0.685, Xeon 6973P-C 0.606, Xeon 6975P-C 0.775 | 1.096 | 0.976 |
+| [50746298573](https://github.com/golyze/golyze/actions/runs/50746298573) | 0.789 (tools 1.006, EPYC 9V74) | EPYC 7763 0.826, EPYC 9V45 0.848, EPYC 9V74 0.785, Xeon 8573C 0.876, Xeon 6975P-C 0.750 | 1.069 | 0.876 |
+| [50746309047](https://github.com/golyze/golyze/actions/runs/50746309047) | 0.805 (opentelemetry-go 1.005, EPYC 9V74) | EPYC 7763 0.795, EPYC 9V45 0.657, EPYC 9V74 0.789, Xeon 8573C 0.885, Xeon 6973P-C 0.936, Xeon 6975P-C 0.829, Xeon 8370C 0.734 | 1.089 | 0.911 |
 
 - **Margin.** The provisional thresholds were a geometric mean of at most
   0.95 for every CPU model and at most 1.05 for every repository.
@@ -83,7 +83,7 @@ seen (`lscpu`).
 
 #### Linux runners, one core (2 CPUs), main at 71068b0
 
-[50746319178](https://github.com/wadackel/golyze/actions/runs/50746319178)
+[50746319178](https://github.com/golyze/golyze/actions/runs/50746319178)
 ran with `cpus: 0,1`: the two threads of one core, as on a 2-CPU machine
 (`lscpu -e` shows CPUs 0 and 1 on core 0 on every runner).
 
@@ -106,8 +106,8 @@ on it.
 
 | Run | dev-cold / guff, geomean (max) | Per CPU model, geomean | go-sqlite3 dev-cold / guff | ci-cold / golangci-lint, geomean (max; fyne) |
 |---|---|---|---|---|
-| [50717271407](https://github.com/wadackel/golyze/actions/runs/50717271407), 5 samples | 0.826 (lazygit 1.039) | EPYC 7763 0.861, EPYC 9V74 0.801, Xeon 8573C 0.659, Xeon 6973P-C 0.922, Xeon 6975P-C 0.916 | 0.948 | 0.030 (text 0.076; fyne 0.063) |
-| [50722107100](https://github.com/wadackel/golyze/actions/runs/50722107100), 7 samples | 0.820 (tools 1.078) | EPYC 7763 0.984, EPYC 9V45 0.817, EPYC 9V74 0.789, Xeon 8573C 0.740, Xeon 6975P-C 0.784, Xeon 8370C 0.651 | 0.976 | not run |
+| [50717271407](https://github.com/golyze/golyze/actions/runs/50717271407), 5 samples | 0.826 (lazygit 1.039) | EPYC 7763 0.861, EPYC 9V74 0.801, Xeon 8573C 0.659, Xeon 6973P-C 0.922, Xeon 6975P-C 0.916 | 0.948 | 0.030 (text 0.076; fyne 0.063) |
+| [50722107100](https://github.com/golyze/golyze/actions/runs/50722107100), 7 samples | 0.820 (tools 1.078) | EPYC 7763 0.984, EPYC 9V45 0.817, EPYC 9V74 0.789, Xeon 8573C 0.740, Xeon 6975P-C 0.784, Xeon 8370C 0.651 | 0.976 | not run |
 
 - **dev-cold (≤ guff): met.** The geometric mean is 0.82 in both runs,
   every repository is at most 1.08, and every CPU model is at most 0.98.
@@ -283,8 +283,8 @@ a cold run (below).
 
 ### Where the time goes on dev-cold
 
-[Profiles on 4 CPUs](https://github.com/wadackel/golyze/actions/runs/50995920164)
-and [on 2](https://github.com/wadackel/golyze/actions/runs/50996181889), mean
+[Profiles on 4 CPUs](https://github.com/golyze/golyze/actions/runs/50995920164)
+and [on 2](https://github.com/golyze/golyze/actions/runs/50996181889), mean
 share over the 19 repositories:
 
 | CPU time | 4 CPUs | 2 CPUs |
@@ -318,12 +318,12 @@ The prototypes report the same issues as main on the 19 repositories.
 | Order | Candidate | Helps | Upper bound | Prototype | Risk and size |
 |---|---|---|---|---|---|
 | 1 | Leave go.mod's bytes out of the package keys unless a check reads the file | go.mod edits | about the time of an ordinary edit plus a listing | 0.60 to 0.62s became 0.18 to 0.21s on three repositories, 0.18 to 0.10s on zap (macOS, loaded machine) | Small. A stale result if a check that reads go.mod is missed |
-| 2 | Reject pattern nodes by type in staticcheck's matcher, and reuse the matcher | dev-cold, edits | 8.8% of CPU time (profile share, six repositories) | [wall -1.4%, CPU -1.6%](https://github.com/wadackel/golyze/actions/runs/50997858410) (six repositories) | Small, in the honnef copy |
-| 3 | Decompress the standard library's types in the parallel tasks | dev-cold on small repositories | about 4% of wall time (estimate from idle CPUs) | [wall -0.6%, CPU +0.25%](https://github.com/wadackel/golyze/actions/runs/51001268839) (19 repositories); zap -3.5% | Small |
-| 4 | An own IR or dataflow layer under staticcheck's checks | dev-cold, edits | [wall -24%, CPU -25%](https://github.com/wadackel/golyze/actions/runs/51001327788) without the checks that use IR (six repositories) | none | Large: all those checks change, and their issues may |
+| 2 | Reject pattern nodes by type in staticcheck's matcher, and reuse the matcher | dev-cold, edits | 8.8% of CPU time (profile share, six repositories) | [wall -1.4%, CPU -1.6%](https://github.com/golyze/golyze/actions/runs/50997858410) (six repositories) | Small, in the honnef copy |
+| 3 | Decompress the standard library's types in the parallel tasks | dev-cold on small repositories | about 4% of wall time (estimate from idle CPUs) | [wall -0.6%, CPU +0.25%](https://github.com/golyze/golyze/actions/runs/51001268839) (19 repositories); zap -3.5% | Small |
+| 4 | An own IR or dataflow layer under staticcheck's checks | dev-cold, edits | [wall -24%, CPU -25%](https://github.com/golyze/golyze/actions/runs/51001327788) without the checks that use IR (six repositories) | none | Large: all those checks change, and their issues may |
 
 Without staticcheck at all, [wall time is 43% and CPU time 44%
-lower](https://github.com/wadackel/golyze/actions/runs/50997989353) on the
+lower](https://github.com/golyze/golyze/actions/runs/50997989353) on the
 six repositories. No other linter comes near that, but the only way found to
 a large part of it is candidate 4.
 
@@ -335,7 +335,7 @@ prototype leaves as they are.
 Not worth doing now:
 
 - One index of nodes by type for staticcheck's checks: [no gain over
-  candidate 2](https://github.com/wadackel/golyze/actions/runs/50997872408),
+  candidate 2](https://github.com/golyze/golyze/actions/runs/50997872408),
   and 1.3 to 1.6% more CPU time on opentelemetry-go and prometheus.
 - A higher memory limit: GC is under 2% of CPU time.
 - Fewer allocations: about 20% of CPU time, spread over many callers, none
@@ -368,8 +368,8 @@ The worst ratio seen is 1.126. Six runs say little about rarer ones, so the
 0% is an estimate.
 
 With candidates 1 to 3 together, two runs gave 0.854 and 0.839
-([1](https://github.com/wadackel/golyze/actions/runs/51002514399),
-[2](https://github.com/wadackel/golyze/actions/runs/51002518660)), CPU time
+([1](https://github.com/golyze/golyze/actions/runs/51002514399),
+[2](https://github.com/golyze/golyze/actions/runs/51002518660)), CPU time
 0.960 and 0.944. That is lower than main on average, but one of main's runs
 is as low.
 
@@ -408,7 +408,7 @@ this repository.
 
 Linux runners with 4 CPUs, five default linters plus N synthetic Go rules,
 median of 3, warm Go build cache
-([run](https://github.com/wadackel/golyze/actions/runs/51023308294)). Each
+([run](https://github.com/golyze/golyze/actions/runs/51023308294)). Each
 repository ran on its own runner.
 
 | Repo | Scenario | 0 | 1 | 10 | 50 | 100 | 200 |
@@ -481,7 +481,7 @@ slow rule shows only with `-v -timing`.
 ### Other runners
 
 The same synthetic rules without built-in linters
-([run](https://github.com/wadackel/golyze/actions/runs/51025229819)).
+([run](https://github.com/golyze/golyze/actions/runs/51025229819)).
 multichecker keeps no cache of findings, and golangci-lint v2.16.0 runs the
 rules as a module plugin.
 
@@ -504,7 +504,7 @@ lazygit, 37 collected analyzers without facts on lazygit and tailscale, and
 
 Three prototypes ran interleaved with main on the same runner, 5 to 7
 samples, with the same output in every sample
-([run](https://github.com/wadackel/golyze/actions/runs/51025229819)). Two
+([run](https://github.com/golyze/golyze/actions/runs/51025229819)). Two
 copies of main differ by 0.9% (median) and 3.2% (maximum).
 
 | Repo, rules | Scenario | main | cutoffs | + per-rule cache | cutoffs + small worker | all three |
@@ -522,7 +522,7 @@ copies of main differ by 0.9% (median) and 3.2% (maximum).
 
 The columns with the cache or the small worker also link without DWARF, which
 alone made rule edits 11 to 23% faster
-([run](https://github.com/wadackel/golyze/actions/runs/51023308294)). The
+([run](https://github.com/golyze/golyze/actions/runs/51023308294)). The
 tailscale rule edited here uses SSA, for which the per-rule cache computes
 the standard library's control flow facts again; on zap with 10 rules that
 made it no faster than main. The 37 collected analyzers agree on macOS: an
@@ -534,7 +534,7 @@ API edit on tailscale went from 2.10s to 0.14 to 0.17s, and a rule edit from
 | 1 | Keep the cutoffs for Go rules whose source never looks objects up by name or reads files, found by scanning it | API and go.mod edits | the time without Go rules | lazygit 2.00s to 0.19s and 1.39s to 0.16s | A lookup the scan misses loses findings, as a rule wrongly treated this way did. 84% of the surveyed analyzers show no such lookup in a text search; the scan itself is not written | nothing | Small to medium |
 | 2 | Bind pattern variables without maps | many pattern rules | not known | lazygit at 200 rules 6.5s to 3.0s (macOS, loaded machine) | none | nothing | Small |
 | 3 | Link the binary without DWARF | rule edits | the link's share of the build | rule edits 11 to 23% faster | none | nothing | One flag |
-| 4 | Run Go rules in a small worker process without the built-in linters | rule edits, CI, crashes of rules | on macOS, build and first start 0.85s to 0.29s | lazygit 2.48s to 1.17s; [CI with an empty Go cache](https://github.com/wadackel/golyze/actions/runs/51025241124) 31s to 11s (zap), 50s to 17s (lazygit) | Low | nothing | Medium. Type checks twice: dev-cold 22 to 35% slower, and up to about 3GB more memory (estimate) |
+| 4 | Run Go rules in a small worker process without the built-in linters | rule edits, CI, crashes of rules | on macOS, build and first start 0.85s to 0.29s | lazygit 2.48s to 1.17s; [CI with an empty Go cache](https://github.com/golyze/golyze/actions/runs/51025241124) 31s to 11s (zap), 50s to 17s (lazygit) | Low | nothing | Medium. Type checks twice: dev-cold 22 to 35% slower, and up to about 3GB more memory (estimate) |
 | 5 | Cache results per rule, by the hash of the rule's packages | rule edits | one rule alone: 0.27s of analysis on lazygit (macOS) | lazygit 2.48s to 1.24s | Medium: the key must hold options, levels, shared packages and dependencies | nothing | Medium |
 | 6 | Keep the standard library's built-in facts when a rule has its own, and run only that rule on dependency bodies | rules with facts | not known | none | Medium | nothing | Medium |
 
@@ -703,22 +703,22 @@ resolution"). Measured on b985985 against the runs of the previous entry
 
 | CPUs | Run | Geometric mean | Above 1.0 | Highest |
 |---|---|---|---|---|
-| 2 | [before](https://github.com/wadackel/golyze/actions/runs/50857914673) | 0.892 | 6 | tools 1.167 |
-| 2 | [after](https://github.com/wadackel/golyze/actions/runs/50968912482) | 0.847 | 2 | opentelemetry-go 1.126 |
-| 4 | [before](https://github.com/wadackel/golyze/actions/runs/50857902631) | 0.810 | 2 | opentelemetry-go 1.017 |
-| 4 | [after](https://github.com/wadackel/golyze/actions/runs/50968923821) | 0.743 | 0 | opentelemetry-go 0.971 |
+| 2 | [before](https://github.com/golyze/golyze/actions/runs/50857914673) | 0.892 | 6 | tools 1.167 |
+| 2 | [after](https://github.com/golyze/golyze/actions/runs/50968912482) | 0.847 | 2 | opentelemetry-go 1.126 |
+| 4 | [before](https://github.com/golyze/golyze/actions/runs/50857902631) | 0.810 | 2 | opentelemetry-go 1.017 |
+| 4 | [after](https://github.com/golyze/golyze/actions/runs/50968923821) | 0.743 | 0 | opentelemetry-go 0.971 |
 
 - The two repositories above 1.0 on 2 CPUs, opentelemetry-go (1.126) and
   ebiten (1.057), ran on AMD EPYC 7763. ebiten on that model was 1.101
   before. opentelemetry-go's earlier run was on a Xeon 6975P-C (1.079),
   so the two values are not comparable.
 - The A/B gate on 4 CPUs ([run
-  50968909185](https://github.com/wadackel/golyze/actions/runs/50968909185)),
+  50968909185](https://github.com/golyze/golyze/actions/runs/50968909185)),
   over 9 repositories and 4 scenarios: wall time −3.3% and CPU time −4.5%
   in geometric mean. ci-cold CPU time is down by up to 29% (wireguard-go),
   and no scenario is slower.
 - Edits replayed against main ([run
-  50952679709](https://github.com/wadackel/golyze/actions/runs/50952679709)):
+  50952679709](https://github.com/golyze/golyze/actions/runs/50952679709)):
   p50 0.992 and p95 0.887 in geometric mean over 19 repositories. An edit
   that has to list again costs less (tools p95 0.54). The cached and fresh
   results agree on all 234 edits checked.
@@ -768,12 +768,12 @@ are now released on their first read.
 ### 2026-12-22: on 2 CPUs, go list is most of the CPU golyze spends beyond guff
 
 On 2 CPUs (`cpus=0,1`), dev-cold against guff is 0.892 in geometric mean
-([run 50857914673](https://github.com/wadackel/golyze/actions/runs/50857914673)),
+([run 50857914673](https://github.com/golyze/golyze/actions/runs/50857914673)),
 down from 0.909, with six repositories above 1.0: tools 1.17, ebiten
 1.10, opentelemetry-go 1.08, containerd 1.06, lazygit 1.06 and
 prometheus 1.05. The `-v` log now gives the CPU time of `go list` and `go
 env`. Profiles of those six on 2 CPUs ([run
-50868855717](https://github.com/wadackel/golyze/actions/runs/50868855717)):
+50868855717](https://github.com/golyze/golyze/actions/runs/50868855717)):
 
 | Repository | golyze CPU | guff CPU | gap | go list CPU | golyze without go list / guff |
 |---|---|---|---|---|---|
@@ -845,7 +845,7 @@ another package's type in `implements` or `assignable-to`).
 
 Measured on the Linux runners against main (6da09ce), 4 CPUs, 10 samples,
 each repository on one runner ([run
-50866700436](https://github.com/wadackel/golyze/actions/runs/50866700436)):
+50866700436](https://github.com/golyze/golyze/actions/runs/50866700436)):
 
 | Scenario | geomean | Notable |
 |---|---|---|
@@ -855,7 +855,7 @@ each repository on one runner ([run
 | edit-append | 1.005 | |
 
 The replay of the same 234 edits on one runner per repository ([run
-50866716689](https://github.com/wadackel/golyze/actions/runs/50866716689)),
+50866716689](https://github.com/golyze/golyze/actions/runs/50866716689)),
 golyze and main alternating:
 
 | Kind | Share | golyze p50 / p95 | main p50 / p95 | geomean |
@@ -879,7 +879,7 @@ Other checks at the same head: `bench diff` gives the 16,840 issues of
 golangci-lint on the 19 repositories, position for position; `bench
 typediff` finds no difference in 568,602 exported objects; dev-cold
 against guff on 4 CPUs ([run
-50857902631](https://github.com/wadackel/golyze/actions/runs/50857902631))
+50857902631](https://github.com/golyze/golyze/actions/runs/50857902631))
 is 0.810 in geometric mean, worst tools at 1.017.
 
 Tried and dropped:

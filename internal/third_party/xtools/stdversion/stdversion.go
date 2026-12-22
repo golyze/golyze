@@ -15,8 +15,8 @@ import (
 	"golang.org/x/tools/go/analysis/passes/stdversion"
 	"golang.org/x/tools/go/ast/inspector"
 
-	"github.com/wadackel/golyze/internal/third_party/xtools/internal/stdlib"
-	"github.com/wadackel/golyze/internal/third_party/xtools/internal/versions"
+	"github.com/golyze/golyze/internal/third_party/xtools/internal/stdlib"
+	"github.com/golyze/golyze/internal/third_party/xtools/internal/versions"
 )
 
 var Analyzer = &analysis.Analyzer{

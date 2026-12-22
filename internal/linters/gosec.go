@@ -2,8 +2,8 @@ package linters
 
 import (
 	"fmt"
-	gosecrules "github.com/wadackel/golyze/internal/third_party/gosec"
-	gosectaint "github.com/wadackel/golyze/internal/third_party/gosec/taint"
+	gosecrules "github.com/golyze/golyze/internal/third_party/gosec"
+	gosectaint "github.com/golyze/golyze/internal/third_party/gosec/taint"
 	"go/token"
 	"io"
 	"log"

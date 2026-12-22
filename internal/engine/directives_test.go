@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golyze/internal/config"
+	"github.com/golyze/golyze/internal/config"
 )
 
 // TestLintDirectives checks that staticcheck's `//lint:ignore` directives

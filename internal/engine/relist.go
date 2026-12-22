@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/wadackel/golyze/internal/cache"
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // editedFiles returns the Go files whose contents changed since the

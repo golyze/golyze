@@ -13,7 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/wadackel/golyze/internal/migrate"
+	"github.com/golyze/golyze/internal/migrate"
 )
 
 // presets are golangci-lint's exclusion presets (pkg/result/processors/

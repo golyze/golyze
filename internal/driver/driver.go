@@ -31,8 +31,8 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
 
-	"github.com/wadackel/golyze/internal/check"
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // Diagnostic is one analyzer report on a root package.

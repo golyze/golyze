@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/wadackel/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/cache"
 )
 
 // depObjects records the package-level objects of one dependency that a

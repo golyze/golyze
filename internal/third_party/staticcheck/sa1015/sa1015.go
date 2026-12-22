@@ -6,7 +6,7 @@ import (
 	"go/token"
 	"go/version"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa1015"
 
 	"honnef.co/go/tools/analysis/code"

@@ -3,8 +3,8 @@ package engine
 import (
 	"sync"
 
-	"github.com/wadackel/golyze/internal/driver"
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/driver"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // wave settles the packages one driver run computes as they finish, so

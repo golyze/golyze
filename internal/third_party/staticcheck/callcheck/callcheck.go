@@ -17,7 +17,7 @@ import (
 	"honnef.co/go/tools/go/ir/irutil"
 	"honnef.co/go/tools/go/types/typeutil"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/buildir"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/buildir"
 )
 
 type Call struct {

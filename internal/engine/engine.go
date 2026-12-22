@@ -20,13 +20,13 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
 
-	"github.com/wadackel/golyze/internal/config"
-	"github.com/wadackel/golyze/internal/driver"
-	"github.com/wadackel/golyze/internal/linters"
-	"github.com/wadackel/golyze/internal/load"
-	"github.com/wadackel/golyze/internal/pattern"
-	"github.com/wadackel/golyze/internal/report"
-	"github.com/wadackel/golyze/internal/stdfacts"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/driver"
+	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pattern"
+	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/stdfacts"
 )
 
 // Options for one run.

@@ -9,7 +9,7 @@ import (
 	"go/token"
 	"strings"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/match"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/match"
 	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/pattern"

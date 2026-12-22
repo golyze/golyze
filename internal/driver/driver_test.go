@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // TestFactPrereqs checks that a run of a fact analyzer waits for the runs

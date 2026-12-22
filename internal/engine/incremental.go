@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/wadackel/golyze/internal/cache"
-	"github.com/wadackel/golyze/internal/load"
-	"github.com/wadackel/golyze/internal/report"
+	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // pkgEntry is what the cache keeps per package: what dependents need (the

@@ -9,7 +9,7 @@ import (
 	"go/ast"
 	"go/types"
 
-	"github.com/wadackel/golyze/internal/third_party/xtools/internal/typeparams"
+	"github.com/golyze/golyze/internal/third_party/xtools/internal/typeparams"
 	"golang.org/x/tools/go/analysis"
 )
 

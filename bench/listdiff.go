@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // listEnv is one build configuration the own lister is compared under.

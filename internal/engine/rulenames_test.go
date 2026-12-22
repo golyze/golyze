@@ -11,9 +11,9 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golyze/internal/config"
-	"github.com/wadackel/golyze/internal/driver"
-	"github.com/wadackel/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/driver"
+	"github.com/golyze/golyze/internal/linters"
 )
 
 type prints struct{ Yes bool }

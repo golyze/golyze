@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"go/types"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa2003"
 
 	"honnef.co/go/tools/analysis/report"

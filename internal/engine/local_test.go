@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golyze/internal/config"
+	"github.com/golyze/golyze/internal/config"
 )
 
 func writeTree(t *testing.T, root string, files map[string]string) {

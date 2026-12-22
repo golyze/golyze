@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golyze/internal/config"
+	"github.com/golyze/golyze/internal/config"
 )
 
 // TestStdTypes checks that reading the standard library from the bundled
