@@ -30,7 +30,7 @@ Read the relevant section of the [design doc](docs/design.md) before you change 
 
 The README and the pages in `docs` describe the golyze we are building toward, and mark what does not work yet as *(planned)*. A pull request that implements a feature also removes its *(planned)* marks and updates the roadmap in the README.
 
-A test loads the YAML examples and the complete Go files in `docs`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
+A test loads the YAML examples and the complete Go files in the README and `docs`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 
 ## Pull requests
 

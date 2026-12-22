@@ -74,6 +74,7 @@ func TestExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	files = append(files, filepath.Join(root, "README.md"))
 	checked := 0
 	for _, f := range files {
 		es, err := examples(f)
@@ -129,6 +130,9 @@ func checkRule(t *testing.T, e example) error {
 	r, err := pattern.LoadFile(path)
 	if err != nil {
 		return err
+	}
+	if len(r.Invalid)+len(r.Valid) == 0 {
+		return nil // golyze run accepts a rule without examples
 	}
 	return errors.Join(r.Test()...)
 }

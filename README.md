@@ -1,61 +1,98 @@
-<h1>
-  <img alt="golyze" src="docs/brand/golyze-wordmark.svg#gh-light-mode-only" height="64">
-  <img alt="golyze" src="docs/brand/golyze-wordmark-white.svg#gh-dark-mode-only" height="64">
-</h1>
+<p align="center">
+  <img alt="" src="docs/brand/golyze-icon.svg#gh-light-mode-only" width="112" height="112">
+  <img alt="" src="docs/brand/golyze-icon-dark.svg#gh-dark-mode-only" width="112" height="112">
+</p>
 
-A fast Go linter built for AI coding agents. The name joins *Go* and *analyze*.
+<h1 align="center">golyze</h1>
 
-> [!WARNING]
-> golyze is at the design and prototype stage. It does not lint anything yet.
+<p align="center"><strong>A fast Go linter built for AI coding agents.</strong></p>
 
-## Goals
+<p align="center"><a href="#why-golyze">Why golyze?</a> · <a href="#installation">Installation</a> · <a href="#getting-started">Getting started</a> · <a href="docs/README.md">Documentation</a> · <a href="#roadmap">Roadmap</a></p>
 
-- **Fast enough to run on every edit.** A cold run in CI (empty caches) at least 10 times faster than golangci-lint, and a cold run on a developer machine (warm Go build cache) no slower than guff, by type-checking dependencies from source instead of compiling export data, and by caching with early cutoff. Both are measured on a [pinned corpus of real repositories](bench/README.md).
-- **Output that tells an agent what to do next.** Every rule carries why the code is wrong and what to use instead. Fixes are labeled by how safe they are to apply.
-- **Close the loopholes.** New suppression comments, suppressions without a reason, config changes that weaken rules, and changes to what a repository rule detects are reported as diagnostics until a person approves them.
-- **Repository-specific rules without a build.** Pattern rules with type conditions under `.golyze/rules/`. Go-authored rules and third-party go/analysis analyzers, imported in a Go module there, run in a Go worker.
-- **Easy adoption.** Covers golangci-lint's built-in linters, migrates `.golangci.yml`, and supports per-file overrides, shared configs, and a baseline of existing violations.
+<p align="center">
+  <picture>
+    <source media="(max-width: 767px)" srcset="docs/assets/agent-loop-phone.svg">
+    <img alt="An agent edits token.go, golyze reports a call that breaks the repository's own rule, the agent fixes it, and the next run reports nothing new" src="docs/assets/agent-loop.svg" width="100%">
+  </picture>
+</p>
 
-See [docs/design.md](docs/design.md) for the design, the measurements behind it, and the open questions.
+> [!IMPORTANT]
+> golyze is pre-release software. This README describes the golyze we are building toward: anything marked *(planned)* does not work yet, and neither does `--changed` in the picture above. The [roadmap](#roadmap) shows where each part stands.
 
-## Usage
+## Highlights
 
-> [!NOTE]
-> The command line is a draft and is not implemented yet.
+- **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file, and 16 to 76 times faster than golangci-lint in CI with empty caches ([benchmarks](docs/benchmarks.md)).
+- **Reports what your change added.** Old violations stay out of the way, so a rule can be turned on before the code is clean. *(planned)*
+- **The linters you already use.** 114 of golangci-lint's linters, and a command that converts the ones you enabled and their settings. With the default linters, the results are the same on 19 open source repositories.
+- **Says what to do next.** One line per issue, with a hint on what to use instead when the rule has one.
+- **Built on `go/analysis`.** Your own analyzers and published ones run next to the built-in linters, with no golyze-specific API to learn.
+
+## Why golyze?
+
+Coding agents write Go in a loop: edit, check, fix. A linter helps most inside that loop, where a mistake costs one more edit instead of a review comment. Go already has good checks. golyze exists to make them work there.
+
+### go vet
+
+`go vet` comes with Go, and you should keep it. golyze runs vet's analyzers too, next to many others.
+
+The Go team is also working on [`go.vet` files](https://github.com/golang/go/issues/82464), which let a repository add its own analyzers to `go test`. Every finding there fails the test, so old violations have to be fixed first. golyze will read the same files and report only what a change adds *(planned)*, so a rule can start working before the code is clean.
+
+### golangci-lint
+
+golangci-lint brought Go's linters together, and golyze builds on that work. It runs the same linters and reads the same `//nolint` comments, and it is meant to replace golangci-lint in your setup.
+
+What differs is how it runs. golangci-lint compiles every dependency to learn its types. golyze type-checks from source in one process, and after an edit it checks again only what the edit can affect. Linting lazygit in CI with empty caches takes 1.1 seconds instead of 36.8.
+
+### Coding agents
+
+An agent runs a linter far more often than a person does, and acts on everything it prints. So golyze answers in a fraction of a second, keeps each issue to one line, and leaves out the violations that were there before *(planned)*. It detects that an agent is calling and switches to this output by itself.
+
+## Installation
+
+There is no release yet. Until the first one, build golyze from source with Go 1.27 or later:
 
 ```sh
-golyze run ./...                    # lint packages; with no arguments, ./...
-golyze run internal/order/price.go  # lint one file (its whole package is loaded)
-golyze run --fix                    # apply safe fixes (also --fix-suggestions, --fix-dangerously)
-golyze run --changed                # lint the files changed since the merge base
-golyze explain govet/printf         # what a rule checks and what to do instead
-golyze migrate golangci-lint        # create golyze.yaml from .golangci.yml
-golyze init                         # golyze.yaml, agent hook configuration, and the agent skill
+git clone https://github.com/wadackel/golyze && cd golyze
+go install ./cmd/golyze
 ```
 
-- **Exit codes:** `0` no `error` diagnostics, `1` `error` diagnostics, `2` usage or configuration error, `3` golyze could not analyze.
-- **Output:** `--format text|agent|json|sarif|github`. When an AI agent runs golyze, the default is `agent`: one line per diagnostic, with a hint and a cap on the count.
-- **Instructions for agents:** `golyze skill get <name>` prints usage instructions that match the installed version. `golyze init` adds a skill that points agents to it.
+## Getting started
 
-See [Command line in the design doc](docs/design.md#command-line) for the full list of commands and the reasoning.
+Coming from golangci-lint, convert your configuration first. This writes `golyze.yaml`, leaves `.golangci.yml` as it is, and lists what it did not convert. Exclusions are among that *(planned)*, so expect some issues that golangci-lint hid:
+
+```sh
+golyze migrate golangci-lint
+```
+
+Then lint your module:
+
+```sh
+golyze run             # everything
+golyze run --changed   # only what your change added (planned)
+golyze run --fix       # apply safe fixes (planned)
+```
+
+### With a coding agent
+
+Add one line to `AGENTS.md` or `CLAUDE.md`:
+
+```md
+Before you finish, run `golyze run` and fix what it reports.
+```
+
+Once `--changed` works *(planned)*, use `golyze run --changed` here, so that the agent sees only its own issues.
 
 ## Configuration
 
-> [!NOTE]
-> The configuration format is a draft and is not implemented yet.
-
-golyze reads `golyze.yaml`. Rules are keyed by rule IDs of the form `linter/check`.
+golyze reads `golyze.yaml`. Every rule has an ID of the form `linter/check`.
 
 ```yaml
 extends:
-  - golyze:recommended                       # golangci-lint's default linters
-  - github.com/acme/go-lint-config@v1.4.0  # a shared config from a Go module
+  - golyze:recommended          # golangci-lint's default linters
 
 rules:
-  govet/printf: error
-  staticcheck/ST1000: off
-  gocyclo/complexity: { level: warn, options: { max: 15 } }
-  local/no-direct-sql: shadow              # a rule in .golyze/rules/, recorded but not shown
+  gocyclo/high-complexity: { level: warn, options: { min-complexity: 15 } }
+  local/ctxfirst: error         # a rule of your own
 
 overrides:
   - files: ["**/*_test.go"]
@@ -66,85 +103,81 @@ ignores:
   - "internal/gen/**"
 ```
 
-- **Levels:** `off`, `shadow` (record only), `warn`, `error`.
-- **Order:** `extends` from left to right, then `rules`, then matching `overrides`. A later value replaces an earlier one entirely, so a file shows the full value of every rule it sets.
-- **Presets instead of categories:** `golyze:recommended`, `golyze:<linter>`, and `golyze:<linter>/all` enable rules in groups.
-- **Nested configs:** each file uses its nearest `golyze.yaml`. Nothing is inherited from parent directories unless the nested config extends the parent by path.
-- **Strict:** unknown rule IDs and keys are errors, and changes that weaken the config (lowering a level, adding to `ignores`, adding a config file) are reported as diagnostics.
-- **Migration:** `.golangci.yml` is converted to `golyze.yaml`. Exclusions that cannot be expressed go into a baseline of existing violations.
-
-See [Configuration in the design doc](docs/design.md#configuration) for the reasoning and the open questions.
-
-## Suppressions
-
-> [!NOTE]
-> Suppression comments are a draft and are not implemented yet.
-
-```go
-//golyze:ignore errcheck/unchecked-error best-effort cleanup, see #123
-os.Remove(tmp)
-```
-
-- **Rule IDs required:** there is no form that suppresses every rule, and no wildcard. A malformed comment or an unknown rule ID is an error.
-- **Scope:** the line the comment ends, or the next statement without the blocks inside it. `//golyze:ignore-file` before the `package` clause covers the file. There are no range comments and no expiry dates.
-- **Checked by rules:** `golyze/suppression-reason` requires a reason, optionally in a set form such as an issue reference. `golyze/unused-suppression` reports suppressions that suppress nothing.
-- **New ones need approval:** suppressions beyond the baseline and weaker configuration are diagnostics until a person approves them with `golyze approve`, which adds one file under `.golyze/approvals/` to the pull request.
-- **Migration:** `//nolint`, `//lint:ignore`, and `#nosec` are rewritten to match the diagnostics they actually suppress.
-
-See [Suppressions in the design doc](docs/design.md#suppressions) for the reasoning and the open questions.
-
-## Baseline
-
-> [!NOTE]
-> The baseline is a draft and is not implemented yet.
-
-The baseline records existing violations per declaration and rule, so that only new ones fail.
-
-- **Pull requests never edit the record:** approvals are new files under `.golyze/approvals/`, so concurrent pull requests do not conflict. `golyze run` and `--fix` never write under `.golyze/`.
-- **One command rewrites the record:** `golyze baseline compact`, run by a scheduled job or by hand, shrinks counts to what remains and folds in the approvals. It never grows a count.
-- **Growth is explicit:** `golyze approve` for one suppression or configuration weakening, `golyze baseline record` for violations that a rule or an upgrade adds, and `golyze baseline move` for renamed declarations.
-
-See [Baseline in the design doc](docs/design.md#baseline) for the reasoning and the open questions.
+See [Configuration](docs/configuration.md) for levels, presets and shared configurations.
 
 ## Custom rules
 
-> [!NOTE]
-> Custom rules are a draft and are not implemented yet.
+A golyze rule is a [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, the same kind that `go vet`, gopls and golangci-lint run. Write one for your repository or import a published one, and list it in `.golyze/rules/`:
+
+```go
+// .golyze/rules/rules.go
+package rules
+
+import (
+	"example.com/shop/rules/ctxfirst" // your own
+	"go.uber.org/nilaway"             // published; does not run yet (planned)
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{
+	ctxfirst.Analyzer,
+	nilaway.Analyzer,
+}
+```
+
+Then turn them on in `golyze.yaml`:
 
 ```yaml
-# .golyze/rules/no-banned-call.yaml: the rule local/no-banned-call
-options:
-  functions: { type: "[]string", default: [time.Now] }
-message: "Do not call {f}."
+rules:
+  local/ctxfirst: error
+  local/nilaway: warn
+```
+
+- **Nothing to rewrite.** An analyzer has no golyze code in it, so it also works in other `go/analysis` drivers, and you test it with `analysistest`.
+- **Versions live in `go.mod`.** The directory is a Go module of its own, so Dependabot and Renovate can update it.
+- **No second pass.** golyze builds the analyzers in, and they share its type checking and cache.
+
+Some published analyzers do not run yet, [NilAway](https://github.com/wadackel/golyze/issues/61) among them *(planned)*.
+
+### Pattern rules
+
+For a simple ban, a few lines of YAML are enough:
+
+```yaml
+# .golyze/rules/no-time-now.yaml
+message: Do not call time.Now.
 hint: Use clock.Now so tests can control time.
-pattern: $f($*_)
-where:
-  f: { object: { in: $options.functions } }
+pattern: time.Now()
 ```
 
-- **Two kinds:** pattern rules in YAML need no build and run in the same pass as built-in rules. Go rules and third-party go/analysis analyzers live in a Go module under `.golyze/rules/` and run in a Go worker that golyze builds and caches.
-- **Shared through `extends`:** rules belong to the `golyze.yaml` next to them. A config that extends it by path gets its rules too, so a monorepo keeps shared rules in one place.
-- **Changes need approval:** changing what a `warn` or `error` rule detects needs `golyze approve`. A rule changes freely while it is `shadow`.
-- **Runs repository code:** with Go rules, `golyze run` builds and runs code from the repository without asking. Pattern rules run no code.
+See [Custom rules](docs/custom-rules.md) for conditions on types, options and tests.
 
-See [Custom rules in the design doc](docs/design.md#custom-rules) for the reasoning and the open questions.
+## Roadmap
 
-## Repository layout
-
-| Path | Contents |
+| Step | Status |
 |---|---|
-| `cmd/golyze`, `golyzemain`, `internal` | The Go prototype of the core: loading, type checking, the analysis driver, the cache, built-in and local rules |
-| `bench` | The benchmark corpus and the harness that measures golyze, golangci-lint, and guff on it |
-| `docs` | Design documents |
+| golangci-lint's linters, with the same results | Done |
+| Migration of linters and settings from golangci-lint | Done |
+| Your own `go/analysis` analyzers, and pattern rules | Done |
+| Report only what a change added: [`--changed`](https://github.com/wadackel/golyze/issues/59) | Next |
+| Published analyzers that do not run yet, such as [NilAway](https://github.com/wadackel/golyze/issues/61) | Planned |
+| Migration of exclusions from golangci-lint | Planned |
+| First release | Planned |
+| Safe fixes: `--fix` | Planned |
+| `golyze explain`, `golyze init` and shared configurations | Planned |
+| `sarif` and `github` output | Planned |
+| Analyzers enabled in `go.vet` files | Later |
+| A committed baseline, and approval of new suppressions | Later |
 
-## Development
+## Documentation
 
-Tools come from the Nix dev shell, and tasks run through [just](https://github.com/casey/just).
+- [Command line](docs/cli.md), [Configuration](docs/configuration.md), [Custom rules](docs/custom-rules.md) and [Benchmarks](docs/benchmarks.md)
+- [Design](docs/design.md): goals, architecture and open questions
+- [Everything else](docs/README.md)
 
-```sh
-nix develop --command just check   # format check, lint, test, and workflow lint (same as CI)
-nix develop --command just format  # format Go sources
-```
+## Contributing
+
+Bug reports and issues are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup.
 
 ## License
 
