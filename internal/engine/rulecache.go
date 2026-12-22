@@ -161,10 +161,13 @@ func (c *ruleCache) complete(roots []*load.Package, state map[*load.Package]*pkg
 	var wg sync.WaitGroup
 	need := map[*linters.Check]bool{}
 	var todo []*load.Package
+	var absent []*load.Package
 	for _, p := range roots {
-		if c.blobs[p] != nil {
-			continue
+		if c.blobs[p] == nil {
+			absent = append(absent, p)
 		}
+	}
+	for _, p := range absent {
 		wg.Go(func() {
 			r := c.read(c.key(p, state))
 			c.mu.Lock()
