@@ -35,6 +35,19 @@ func setupRun(fs *flag.FlagSet) runFunc {
 	noCache := fs.Bool("no-cache", false, "neither read nor write the cache")
 	return func(inv invocation) int {
 		stdout, stderr := inv.stdout, inv.stderr
+		dir, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, "golyze:", err)
+			return 3
+		}
+		cfg, err := loadConfig(*cfgPath, dir)
+		if err != nil {
+			fmt.Fprintln(stderr, "golyze:", err)
+			return 2
+		}
+		if code, failed := runWithGoRules(cfg, "run", inv.line, stderr); failed {
+			return code
+		}
 		if *cpuProfile != "" {
 			f, err := os.Create(*cpuProfile)
 			if err != nil {
@@ -69,19 +82,6 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				return 2
 			}
 			defer trace.Stop()
-		}
-		dir, err := os.Getwd()
-		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 3
-		}
-		cfg, err := loadConfig(*cfgPath, dir)
-		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
-			return 2
-		}
-		if code, delegated := runWithGoRules(cfg, "run", inv.line, stdout, stderr); delegated {
-			return code
 		}
 		var log io.Writer
 		if *verbose {
