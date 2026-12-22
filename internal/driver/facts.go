@@ -121,9 +121,16 @@ func encodeFacts(n *node) ([]byte, [32]byte, error) {
 	return buf.Bytes(), sum, nil
 }
 
+// factOwner finds the analyzer of an encoded fact. A name alone can be that
+// of two analyzers: a check's requirement and a repository's Go rule.
+type factOwner struct {
+	analyzer string
+	fact     reflect.Type
+}
+
 // decodeFacts fills a package's fact maps from encodeFacts output, for the
-// analyzers in byName.
-func decodeFacts(n *node, data []byte, byName map[string]*analysis.Analyzer) error {
+// analyzers in owners.
+func decodeFacts(n *node, data []byte, owners map[factOwner]*analysis.Analyzer) error {
 	if len(data) == 0 {
 		return nil
 	}
@@ -132,7 +139,7 @@ func decodeFacts(n *node, data []byte, byName map[string]*analysis.Analyzer) err
 		return fmt.Errorf("decoding facts of %s: %w", n.unit.Pkg.ID, err)
 	}
 	for _, gf := range in {
-		a := byName[gf.Analyzer]
+		a := owners[factOwner{gf.Analyzer, reflect.TypeOf(gf.Fact)}]
 		if a == nil || n.objFacts[a] == nil {
 			continue
 		}

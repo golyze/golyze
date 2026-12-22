@@ -174,7 +174,10 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 	var bundle *stdfacts.Bundle
-	if needFacts && os.Getenv("GOLYZE_STDFACTS") != "off" {
+	// The bundle has no facts of a repository's Go rule, whose name can be
+	// that of an analyzer it has.
+	unknown := slices.ContainsFunc(factAnalyzers, func(a *analysis.Analyzer) bool { return !driver.KnownFacts(a) })
+	if needFacts && !unknown && os.Getenv("GOLYZE_STDFACTS") != "off" {
 		// The bundle holds the facts of every analyzer golyze has, so gob
 		// must know all their types, not only those of this run.
 		var every []*analysis.Analyzer

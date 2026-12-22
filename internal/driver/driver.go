@@ -258,9 +258,11 @@ func Run(g *load.Graph, o Options) *Result {
 		all = withFacts
 	}
 	registerFacts(withFacts)
-	byName := map[string]*analysis.Analyzer{}
+	owners := map[factOwner]*analysis.Analyzer{}
 	for _, a := range withFacts {
-		byName[a.Name] = a
+		for _, f := range a.FactTypes {
+			owners[factOwner{a.Name, reflect.TypeOf(f)}] = a
+		}
 	}
 	enabled := map[*analysis.Analyzer]bool{}
 	for _, a := range o.Analyzers {
@@ -530,7 +532,7 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			if u.Types != nil {
 				if n.hasGiven {
-					if err := decodeFacts(n, n.given, byName); err != nil {
+					if err := decodeFacts(n, n.given, owners); err != nil {
 						resMu.Lock()
 						res.Errors = append(res.Errors, err)
 						resMu.Unlock()

@@ -612,7 +612,7 @@ func (l *ownLister) resolveImports(p *ownPkg) error {
 		}
 		p.deps = append(p.deps, q)
 	}
-	if p.embed, err = resolveEmbed(p.dir, bp.EmbedPatterns); err != nil {
+	if p.embed, err = ResolveEmbed(p.dir, bp.EmbedPatterns); err != nil {
 		return decline("%s: %v", p.path, err)
 	}
 	if !p.matched {
@@ -624,10 +624,10 @@ func (l *ownLister) resolveImports(p *ownPkg) error {
 	if p.xtestImports, err = res(bp.XTestImports); err != nil {
 		return err
 	}
-	if p.testEmbed, err = resolveEmbed(p.dir, bp.TestEmbedPatterns); err != nil {
+	if p.testEmbed, err = ResolveEmbed(p.dir, bp.TestEmbedPatterns); err != nil {
 		return decline("%s: %v", p.path, err)
 	}
-	if p.xtestEmbed, err = resolveEmbed(p.dir, bp.XTestEmbedPatterns); err != nil {
+	if p.xtestEmbed, err = ResolveEmbed(p.dir, bp.XTestEmbedPatterns); err != nil {
 		return decline("%s: %v", p.path, err)
 	}
 	return nil
