@@ -456,7 +456,7 @@ from 1 to 200 rules:
 | dev-cold | 0.20s + 0.03s + 0.5ms | 1.16s + 0 + 4.6ms | 4.67s + 0.13s + 17ms |
 
 Maximum RSS on lazygit's dev-cold grows from 1.55GB to 2.85GB at 200 rules;
-100 syntax rules add nothing to it. The binary is 62MB whatever N is.
+100 syntax rules add nothing to it. The binary is 62MB whatever N is, and golyze never removes old ones.
 
 ### Where it breaks
 
