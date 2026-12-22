@@ -2,11 +2,11 @@ package load
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	gobuild "go/build"
-
-	"golang.org/x/mod/module"
+	"go/version"
 	"io"
 	"io/fs"
 	"os"
@@ -17,6 +17,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 )
 
 // unsupported is the own lister declining an input it does not reproduce
@@ -84,7 +87,13 @@ type found struct {
 // listOwn lists o's packages as `go list -e -deps [-test] -json` would,
 // in dependency order, or returns *unsupported.
 func listOwn(o Options, env map[string]string) ([]*listed, *Sources, error) {
-	l, err := newOwnLister(o, env)
+	c := startOwnContext(o)
+	defer c.stop()
+	return listOwnWith(o, env, c)
+}
+
+func listOwnWith(o Options, env map[string]string, c *ownContextCall) ([]*listed, *Sources, error) {
+	l, err := newOwnLister(o, env, c)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -103,7 +112,7 @@ func listOwn(o Options, env map[string]string) ([]*listed, *Sources, error) {
 // can change what go list reports.
 var allowedGoFlags = map[string]bool{"-tags": true, "-mod": true, "-buildvcs": true, "-trimpath": true, "-p": true}
 
-func newOwnLister(o Options, env map[string]string) (*ownLister, error) {
+func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownLister, error) {
 	for _, k := range []string{"GOROOT", "GOVERSION", "GOOS", "GOARCH", "GOMODCACHE"} {
 		if env[k] == "" {
 			return nil, decline("go env %s is empty", k)
@@ -144,16 +153,20 @@ func newOwnLister(o Options, env map[string]string) (*ownLister, error) {
 			}
 		}
 	}
-	ctx, err := ownContext(o, env)
+	mod, err := loadModuleSet(env, modFlag)
 	if err != nil {
 		return nil, err
 	}
+	<-c.done
+	if c.err != nil {
+		return nil, c.err
+	}
+	ctx := c.ctxt
+	ctx.GOROOT = env["GOROOT"]
+	ctx.GOOS = env["GOOS"]
+	ctx.GOARCH = env["GOARCH"]
 	ctx.BuildTags = tags
-	l := &ownLister{o: o, env: env, ctxt: ctx, pkgs: map[string]*ownPkg{}, folds: map[string]string{}, found: map[foundKey]found{}, src: &Sources{m: map[string]source{}}}
-	l.mod, err = loadModuleSet(env, modFlag)
-	if err != nil {
-		return nil, err
-	}
+	l := &ownLister{o: o, env: env, ctxt: ctx, mod: mod, pkgs: map[string]*ownPkg{}, folds: map[string]string{}, found: map[foundKey]found{}, src: &Sources{m: map[string]source{}}}
 	if l.cwd, err = goCwd(o); err != nil {
 		return nil, decline("working directory: %v", err)
 	}
@@ -176,11 +189,37 @@ func sameMinor(a, b string) bool {
 	return minor(a) == minor(b)
 }
 
+// ownContextCall reads the build context beside go env, which it does not
+// need, so neither waits for the other.
+type ownContextCall struct {
+	done   chan struct{}
+	cancel context.CancelFunc
+	ctxt   gobuild.Context
+	err    error
+}
+
+func startOwnContext(o Options) *ownContextCall {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &ownContextCall{done: make(chan struct{}), cancel: cancel}
+	go func() {
+		defer close(c.done)
+		c.ctxt, c.err = ownContext(ctx, o)
+	}()
+	return c
+}
+
+// stop ends the call, which a decline leaves unread, and waits for the go
+// command to exit.
+func (c *ownContextCall) stop() {
+	c.cancel()
+	<-c.done
+}
+
 // ownContext asks the go command for the parts of its build context that
 // go env does not show: the tool tags (experiments on by default, the
 // architecture level) and the release tags.
-func ownContext(o Options, env map[string]string) (gobuild.Context, error) {
-	cmd := exec.Command("go", "list", "-e", "-f", "{{context.CgoEnabled}}|{{join context.ToolTags \",\"}}|{{join context.ReleaseTags \",\"}}", "unsafe")
+func ownContext(ctx context.Context, o Options) (gobuild.Context, error) {
+	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-f", "{{context.CgoEnabled}}|{{join context.ToolTags \",\"}}|{{join context.ReleaseTags \",\"}}", "unsafe")
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	out, err := cmd.Output()
@@ -192,10 +231,7 @@ func ownContext(o Options, env map[string]string) (gobuild.Context, error) {
 		return gobuild.Context{}, decline("build context %q", out)
 	}
 	c := gobuild.Default
-	c.GOROOT = env["GOROOT"]
 	c.GOPATH = ""
-	c.GOOS = env["GOOS"]
-	c.GOARCH = env["GOARCH"]
 	c.CgoEnabled = parts[0] == "true"
 	c.ToolTags = splitNonEmpty(parts[1])
 	c.ReleaseTags = splitNonEmpty(parts[2])
@@ -804,4 +840,53 @@ func goCwd(o Options) (string, error) {
 		}
 	}
 	return filepath.EvalSymlinks(dir)
+}
+
+// quickDecline finds, from the files alone, a main module the own lister
+// declines for its go line, so that go list starts without waiting for go
+// env. It looks only where go env would: GOWORK, a go.work above the
+// directory, else the nearest go.mod. A wrong guess (a go env file that
+// sets GOWORK) only sends a run to go list, which lists it correctly.
+func quickDecline(o Options) error {
+	look := envLookup(o)
+	if look("GO111MODULE") == "off" {
+		return nil
+	}
+	dir := o.Dir
+	if dir == "" {
+		dir = "."
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil
+	}
+	if w := look("GOWORK"); w != "" && w != "off" {
+		return nil
+	}
+	for d := dir; ; {
+		if look("GOWORK") != "off" {
+			if _, err := os.Stat(filepath.Join(d, "go.work")); err == nil {
+				return nil
+			}
+		}
+		gomod := filepath.Join(d, "go.mod")
+		if data, err := os.ReadFile(gomod); err == nil {
+			f, err := modfile.ParseLax(gomod, data, nil)
+			if err != nil {
+				return nil
+			}
+			if f.Go == nil {
+				return decline("%s has no go line", gomod)
+			}
+			if version.Compare("go"+f.Go.Version, "go1.17") < 0 {
+				return decline("go %s: module graph is not pruned", f.Go.Version)
+			}
+			return nil
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return nil
+		}
+		d = parent
+	}
 }

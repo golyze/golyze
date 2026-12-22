@@ -245,11 +245,19 @@ func Load(o Options) (*Graph, error) {
 	specs := make(chan *speculation, 1)
 	go func() { specs <- speculate(o, buildCache) }()
 	// GOLYZE_LISTER=go lists with go list alone, to compare the two.
+	var quick error
 	if os.Getenv("GOLYZE_LISTER") != "go" {
+		quick = quickDecline(o)
+	}
+	if os.Getenv("GOLYZE_LISTER") != "go" && quick == nil {
+		ctxc := startOwnContext(o)
 		env := <-goEnv
 		goEnv <- env
 		start := time.Now()
-		all, src, err := listOwn(o, env)
+		all, src, err := listOwnWith(o, env, ctxc)
+		// A decline before the context is read leaves the go command
+		// running; it is cancelled without waiting, as go list starts now.
+		ctxc.cancel()
 		var u *unsupported
 		switch {
 		case err == nil:
@@ -265,6 +273,9 @@ func Load(o Options) (*Graph, error) {
 			(<-specs).stop()
 			return nil, err
 		}
+	}
+	if u, ok := quick.(*unsupported); ok {
+		ownFallback = u.reason
 	}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = o.Dir
