@@ -272,7 +272,7 @@ func (m *matcher) save() binding {
 
 // matchAt returns the first of the candidates at node n.
 func (c *compiled) matchAt(fset *token.FileSet, n ast.Node, bound binding) (b binding, ok bool) {
-	c.candidates(fset, n, bound, func(first binding, _ []ast.Stmt) bool {
+	c.candidates(fset, n, bound, false, func(first binding, _ []ast.Stmt) bool {
 		b, ok = first, true
 		return false
 	})
@@ -282,9 +282,10 @@ func (c *compiled) matchAt(fset *token.FileSet, n ast.Node, bound binding) (b bi
 // candidates calls yield with the matches of the pattern at node n until it
 // returns false. The names in bound must match the same source text as they
 // did there. A node matches at most once. A statement sequence gives the
-// longest match from each statement of a block, with the statements it spans;
-// a shorter one from the same statement would hide what not-has looks for.
-func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, yield func(binding, []ast.Stmt) bool) {
+// longest match from each statement of a block, with the statements it spans, as
+// a shorter one would hide what not-has looks for. With every, it gives the
+// shorter matches too, for has, which asks whether any match will do.
+func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, every bool, yield func(binding, []ast.Stmt) bool) {
 	start := func() *matcher {
 		m := &matcher{fset: fset, b: binding{}}
 		maps.Copy(m.b, bound)
@@ -311,7 +312,13 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, yi
 	for first := range block.List {
 		for end := len(block.List); end > first; end-- {
 			if m := start(); m.slice(pl, nl.Slice(first, end), 0, 0) {
-				if !yield(m.b, block.List[first:end]) || open {
+				if !yield(m.b, block.List[first:end]) {
+					return
+				}
+				if every {
+					continue
+				}
+				if open {
 					return
 				}
 				break

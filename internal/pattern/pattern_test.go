@@ -150,6 +150,12 @@ func TestMatching(t *testing.T) {
 			want: []string{"a"},
 		},
 		{
+			name: "has tries a shorter statement sequence",
+			rule: "message: '{f}'\nhint: h\npattern: 'func $f() { $*_ }'\nhas: [\"begin()\\n$*_\\n$x.Close()\"]\nwhere:\n  x: { type: '*os.File' }\n",
+			src:  "var file *os.File\nvar conn net.Conn\nfunc begin() {}\nfunc a() { begin(); file.Close(); conn.Close() }\nfunc b() { begin(); conn.Close() }",
+			want: []string{"a"},
+		},
+		{
 			name: "method object",
 			rule: "message: 'do'\nhint: h\npattern: $c.Do($_)\nwhere:\n  c: { not: { text: '^ok$' } }\n",
 			src:  "func f(c, ok *http.Client, r *http.Request) { c.Do(r); ok.Do(r) }",

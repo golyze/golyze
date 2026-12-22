@@ -39,7 +39,7 @@ func (r *Rule) run(pass *analysis.Pass, opts map[string]any) {
 			return true
 		}
 		ancestors := stack[:len(stack)-1]
-		r.pattern.candidates(pass.Fset, n, nil, func(b binding, stmts []ast.Stmt) bool {
+		r.pattern.candidates(pass.Fset, n, nil, false, func(b binding, stmts []ast.Stmt) bool {
 			m := &matcher{fset: pass.Fset, b: b}
 			if r.accepts(pass, m, n, stmts, ancestors, opts) {
 				pass.Report(analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)})
@@ -107,7 +107,7 @@ func matchInside(fset *token.FileSet, patterns []*compiled, n ast.Node, stmts []
 	}
 	found := false
 	try := func(c *compiled, d ast.Node) {
-		c.candidates(fset, d, bound, func(b binding, _ []ast.Stmt) bool {
+		c.candidates(fset, d, bound, true, func(b binding, _ []ast.Stmt) bool {
 			found = found || accept(c, b)
 			return !found
 		})
