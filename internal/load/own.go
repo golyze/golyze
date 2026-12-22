@@ -255,13 +255,17 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 	}
 	var dirs []string
 	seen := map[string]bool{}
+	perPattern := make([][]string, len(patterns))
+	n := 0
 	add := func(d string) {
+		perPattern[n] = append(perPattern[n], d)
 		if !seen[d] {
 			seen[d] = true
 			dirs = append(dirs, d)
 		}
 	}
-	for _, pat := range patterns {
+	for i, pat := range patterns {
+		n = i
 		rel, wild := strings.CutSuffix(pat, "/...")
 		if pat == "..." {
 			rel, wild = ".", true
@@ -321,6 +325,7 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 		}
 	}
 	var out []*ownPkg
+	held := map[string]bool{}
 	for _, dir := range dirs {
 		m := l.mod.mainFor(dir)
 		if m == nil {
@@ -352,9 +357,13 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 			}
 		}
 		out = append(out, p)
+		held[dir] = true
 	}
-	if len(out) == 0 {
-		return nil, decline("no packages matched")
+	// go says which pattern matched nothing.
+	for i, pat := range patterns {
+		if !slices.ContainsFunc(perPattern[i], func(d string) bool { return held[d] }) {
+			return nil, decline("pattern %s matched no packages", pat)
+		}
 	}
 	return out, nil
 }

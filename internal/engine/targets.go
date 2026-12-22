@@ -1,0 +1,279 @@
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
+)
+
+// UsageError is a target that names nothing to lint (exit code 2).
+type UsageError struct{ Err error }
+
+func (e *UsageError) Error() string { return e.Err.Error() }
+
+// targets is what a run was asked to lint. go loads a named file as a
+// package of its own, where the names of its siblings are undefined, so the
+// file's directory is loaded and the findings are narrowed to the file.
+type targets struct {
+	// patterns is what is loaded: the package patterns and the directories
+	// of the named files.
+	patterns []string
+	// whole holds the package patterns, whose findings are all reported.
+	whole []string
+	// files are the named Go files to report on.
+	files []namedFile
+	// narrowed is set when a file was named, even one that is skipped.
+	narrowed bool
+
+	// partial holds the packages loaded only for named files.
+	partial map[*load.Package]bool
+	named   map[string]bool // filename → whether it is a named file
+}
+
+type namedFile struct {
+	arg, path, dir string
+	info           fs.FileInfo
+}
+
+// resolveTargets splits the arguments of a run into package patterns and
+// files. An argument that is no file is left to go, which knows what it
+// matches.
+func resolveTargets(dir string, c *config.Config, args []string) *targets {
+	t := &targets{partial: map[*load.Package]bool{}, named: map[string]bool{}}
+	var dirs []string
+	for _, arg := range args {
+		file := arg
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(dir, file)
+		}
+		info, err := os.Stat(file)
+		if err != nil || info.IsDir() {
+			t.whole = append(t.whole, arg)
+			continue
+		}
+		t.narrowed = true
+		// go never builds names starting with "." or "_".
+		name := filepath.Base(file)
+		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || c.Ignored(file) || generatedFile(file) {
+			continue
+		}
+		d := filepath.Dir(file)
+		t.files = append(t.files, namedFile{arg: arg, path: file, dir: d, info: info})
+		if p := dirPattern(dir, d); !slices.Contains(dirs, p) {
+			dirs = append(dirs, p)
+		}
+	}
+	if !t.narrowed {
+		t.patterns = args
+		return t
+	}
+	t.patterns = append(slices.Clone(t.whole), dirs...)
+	return t
+}
+
+// none reports that only skipped files were named. Loading no pattern would
+// lint ./... instead.
+func (t *targets) none() bool { return t.narrowed && len(t.patterns) == 0 }
+
+func generatedFile(file string) bool {
+	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments|parser.PackageClauseOnly)
+	return err == nil && ast.IsGenerated(f)
+}
+
+// dirPattern is the pattern that names the package in d, from dir.
+func dirPattern(dir, d string) string {
+	rel, err := filepath.Rel(dir, d)
+	if err != nil || outside(rel) {
+		// The two may reach the module through different symlinks.
+		a, errA := filepath.EvalSymlinks(dir)
+		b, errB := filepath.EvalSymlinks(d)
+		if errA == nil && errB == nil {
+			if r, err2 := filepath.Rel(a, b); err2 == nil && !outside(r) {
+				rel, err = r, nil
+			}
+		}
+	}
+	if err != nil {
+		return d
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || outside(rel) {
+		return rel
+	}
+	return "./" + rel
+}
+
+func outside(rel string) bool {
+	rel = filepath.ToSlash(rel)
+	return rel == ".." || strings.HasPrefix(rel, "../")
+}
+
+// unmatched returns a usage error when a pattern matched no package.
+func (t *targets) unmatched(o load.Options, g *load.Graph) error {
+	dir := o.Dir
+	patterns := t.patterns
+	if len(patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	var msgs []string
+	for _, p := range g.Unmatched {
+		msgs = append(msgs, p+" matches no packages")
+	}
+	// go lists a target it cannot find as a package with an error and no
+	// files, under the pattern itself.
+	for _, p := range g.Packages {
+		if !p.Target || len(p.Errors) == 0 || len(p.Sources)+len(p.Ignored)+len(p.OtherFiles) > 0 {
+			continue
+		}
+		for _, pat := range patterns {
+			if path.Clean(p.ID) != path.Clean(pat) {
+				continue
+			}
+			// go adds such a package also for a wildcard that matched
+			// others, when a directory below it could not be read or
+			// named.
+			if severalPackages(pat) {
+				o.Patterns = []string{pat}
+				dirs, err := load.Dirs(o)
+				if err != nil {
+					return err
+				}
+				if len(dirs) > 0 {
+					continue
+				}
+			}
+			msg := fmt.Sprintf("%s matches no packages: %s", pat, strings.Join(p.Errors, "; "))
+			if fi, err := os.Stat(filepath.Join(dir, pat)); err == nil && fi.IsDir() && !strings.HasPrefix(pat, ".") {
+				msg += fmt.Sprintf(" (for the directory, use ./%s)", path.Clean(pat))
+			}
+			// go takes a missing file for an import path and suggests
+			// "go get".
+			if _, err := os.Stat(filepath.Join(dir, pat)); strings.HasSuffix(pat, ".go") && errors.Is(err, fs.ErrNotExist) {
+				msg = pat + ": no such file or package"
+			}
+			msgs = append(msgs, msg)
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	return &UsageError{errors.New(strings.Join(msgs, "\n"))}
+}
+
+// severalPackages reports whether pattern is a wildcard or one of go's
+// names for a set of packages.
+func severalPackages(pattern string) bool {
+	return strings.Contains(pattern, "...") || slices.Contains([]string{"all", "std", "cmd", "work", "tool"}, pattern)
+}
+
+// narrow drops the packages that hold neither a named file nor a package a
+// pattern matched.
+func (t *targets) narrow(o load.Options, g *load.Graph) error {
+	if !t.narrowed {
+		return nil
+	}
+	var wholeDirs []string
+	if len(t.whole) > 0 {
+		o.Patterns = t.whole
+		var err error
+		if wholeDirs, err = load.Dirs(o); err != nil {
+			return err
+		}
+	}
+	// A file that no root holds and go did not exclude, such as one with
+	// another package clause, must not look clean.
+	var unbuilt []string
+	for _, f := range t.files {
+		holds := func(files []string) bool {
+			return slices.ContainsFunc(files, func(name string) bool { return sameFile(name, f.info) })
+		}
+		if slices.ContainsFunc(g.Roots, func(p *load.Package) bool { return holds(p.Sources) }) ||
+			slices.ContainsFunc(g.Packages, func(p *load.Package) bool { return holds(p.Ignored) }) {
+			continue
+		}
+		var errs []string
+		covered := false
+		for _, p := range g.Packages {
+			if p.Target && sameDir(p.Dir, f.dir) {
+				errs = append(errs, p.Errors...)
+				covered = covered || slices.Contains(g.Roots, p)
+			}
+		}
+		switch {
+		case covered:
+			unbuilt = append(unbuilt, f.dir)
+		case len(errs) > 0:
+			return fmt.Errorf("%s: go does not build this file: %s", f.arg, strings.Join(errs, "; "))
+		}
+	}
+	var roots []*load.Package
+	for _, p := range g.Roots {
+		inDir := func(d string) bool { return sameDir(p.Dir, d) }
+		switch {
+		// The strings differ only across symlinks, and comparing every
+		// root with every directory by stat grows with their product.
+		case slices.Contains(wholeDirs, p.Dir) || slices.ContainsFunc(wholeDirs, inDir):
+		// Not GoFiles, which cgo replaces in the background.
+		case slices.ContainsFunc(p.Sources, t.isNamed) || slices.ContainsFunc(unbuilt, inDir):
+			t.partial[p] = true
+		default:
+			continue
+		}
+		roots = append(roots, p)
+	}
+	g.Roots = roots
+	return nil
+}
+
+func sameDir(a, b string) bool {
+	fi, err := os.Stat(b)
+	return err == nil && sameFile(a, fi)
+}
+
+func sameFile(name string, info fs.FileInfo) bool {
+	fi, err := os.Stat(name)
+	return err == nil && os.SameFile(fi, info)
+}
+
+func (t *targets) isNamed(name string) bool {
+	named, ok := t.named[name]
+	if !ok {
+		named = slices.ContainsFunc(t.files, func(f namedFile) bool { return sameFile(name, f.info) })
+		t.named[name] = named
+	}
+	return named
+}
+
+// report returns what of a root's findings and suppressions is reported.
+// Type errors elsewhere in a named file's package stay: they are why the
+// file was not fully checked.
+func (t *targets) report(p *load.Package, issues []report.Issue, uses []ruleUse) ([]report.Issue, []ruleUse) {
+	if !t.partial[p] {
+		return issues, uses
+	}
+	var is []report.Issue
+	for _, i := range issues {
+		if i.Linter == "typecheck" || t.isNamed(i.Pos.Filename) {
+			is = append(is, i)
+		}
+	}
+	var us []ruleUse
+	for _, u := range uses {
+		if t.isNamed(u.Pos.Filename) {
+			us = append(us, u)
+		}
+	}
+	return is, us
+}

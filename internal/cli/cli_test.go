@@ -128,3 +128,11 @@ func module(t *testing.T, files map[string]string) {
 		}
 	}
 }
+
+func TestRunTargetThatMatchesNothing(t *testing.T) {
+	module(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n", "n.go": "package m\n"})
+	code, stdout, stderr := run("run", "./nosuch/...", "--no-cache")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "matches no packages") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
