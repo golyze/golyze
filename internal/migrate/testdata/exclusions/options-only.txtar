@@ -61,5 +61,5 @@ not converted: linters.exclusions.rules: text "declaration of \"(err|x\\d)\" sha
 not converted: linters.exclusions.rules: text "declaration of \"[^e]", linters govet: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
 please check: linters.exclusions.rules: text "G115: integer overflow conversion int -> uint8", linters gosec: became ignore-conversions of gosec/G115; int -> uint8 also covers what the text does not match: G115: integer overflow conversion int -> byte
 please check: linters.exclusions.rules: text "SA1019: .*elliptic\\.Unmarshal", linters staticcheck: became ignore-symbols of staticcheck/SA1019; other names that contain elliptic.Unmarshal are still reported
-please check: linters.exclusions.rules: text "declaration of \"(ok\".*|n\\d*\"|v[2-9]*\")", linters govet: became ignore-names of govet/shadow; other names that contain n are still reported
-please check: linters.exclusions.rules: text "declaration of \"(ok\".*|n\\d*\"|v[2-9]*\")", linters govet: became ignore-names of govet/shadow; other names that contain v are still reported
+please check: linters.exclusions.rules: text "declaration of \"(ok\".*|n\\d*\"|v[2-9]*\")", linters govet: became ignore-names of govet/shadow; a longer name that contains n is still reported
+please check: linters.exclusions.rules: text "declaration of \"(ok\".*|n\\d*\"|v[2-9]*\")", linters govet: became ignore-names of govet/shadow; a longer name that contains v is still reported

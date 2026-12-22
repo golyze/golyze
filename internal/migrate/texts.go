@@ -18,6 +18,8 @@ type alternative struct {
 	// text is what the expression spells out: a . as itself, since most mean
 	// the character, and gap for whatever has no single text.
 	text string
+	// whole is the expression that it is an alternative of.
+	whole string
 }
 
 const gap = "\x00"
@@ -27,7 +29,7 @@ func (a alternative) regexp() *regexp.Regexp { return regexp.MustCompile(a.src) 
 // alternatives lists the alternatives of an expression, and reports false
 // when there are more than maxGlobs.
 func alternatives(re *syntax.Regexp) ([]alternative, bool) {
-	opaque := func(text string) ([]alternative, bool) { return []alternative{{re.String(), text}}, true }
+	opaque := func(text string) ([]alternative, bool) { return []alternative{{src: re.String(), text: text}}, true }
 	switch re.Op {
 	case syntax.OpNoMatch:
 		return nil, true
@@ -36,7 +38,7 @@ func alternatives(re *syntax.Regexp) ([]alternative, bool) {
 		if re.Flags&syntax.FoldCase != 0 && strings.ToLower(s) != strings.ToUpper(s) {
 			return opaque(gap)
 		}
-		return []alternative{{regexp.QuoteMeta(s), s}}, true
+		return []alternative{{src: regexp.QuoteMeta(s), text: s}}, true
 	case syntax.OpEmptyMatch, syntax.OpBeginText, syntax.OpBeginLine, syntax.OpEndText, syntax.OpEndLine, syntax.OpWordBoundary:
 		return opaque("")
 	case syntax.OpAnyChar, syntax.OpAnyCharNotNL:
@@ -48,7 +50,7 @@ func alternatives(re *syntax.Regexp) ([]alternative, bool) {
 				if len(out) == 8 {
 					return opaque(gap)
 				}
-				out = append(out, alternative{regexp.QuoteMeta(string(r)), string(r)})
+				out = append(out, alternative{src: regexp.QuoteMeta(string(r)), text: string(r)})
 			}
 		}
 		return out, true
@@ -77,7 +79,7 @@ func alternatives(re *syntax.Regexp) ([]alternative, bool) {
 			var next []alternative
 			for _, head := range out {
 				for _, tail := range alts {
-					next = append(next, alternative{head.src + tail.src, head.text + tail.text})
+					next = append(next, alternative{src: head.src + tail.src, text: head.text + tail.text})
 				}
 			}
 			out = next
@@ -91,28 +93,19 @@ func alternatives(re *syntax.Regexp) ([]alternative, bool) {
 type selection struct {
 	all    bool     // every message
 	values []string // or those about these, as entries of the rule's option
+	partly bool     // or some that nothing can leave out
+	// tried: it matches every message it was tried on, but looks at the
+	// characters of the names, so there can be others it does not match.
+	tried bool
 	// notes say how the entries differ from the text.
 	notes []string
+	// parts are what the text matches of the values that leave out several
+	// kinds of findings.
+	parts []string
 }
 
 func (s *selection) note(format string, args ...any) {
 	s.notes = append(s.notes, fmt.Sprintf(format, args...))
-}
-
-// An ignoreOption is an option of a rule that lists what not to report.
-type ignoreOption struct {
-	id, name string
-	// marks are the texts by which an alternative is known to be about the
-	// rule, when the exclusion names other rules as well.
-	marks   []string
-	selects func(alternative) selection
-}
-
-var ignoreOptions = []ignoreOption{
-	{"gosec/G115", "ignore-conversions", []string{"G115", "integer overflow"}, selectConversions},
-	{"govet/shadow", "ignore-names", []string{"declaration of", "shadows declaration"}, selectNames},
-	{"noctx/missing-context", "ignore-functions", []string{"must not be called"}, selectFunctions},
-	{"staticcheck/SA1019", "ignore-symbols", []string{"SA1019", "deprecated"}, selectSymbols},
 }
 
 // selectAmong selects among all the messages a rule has, by entry.
@@ -173,6 +166,31 @@ var probeNames = func() []string {
 	return names
 }()
 
+// probeExported are the exported names among them.
+var probeExported = func() []string {
+	names := []string{"A1", "Zq_9", "ZqZq_9" + strings.Repeat("zq", 20)}
+	for _, name := range probeNames {
+		if name[0] >= 'A' && name[0] <= 'Z' {
+			names = append(names, name)
+		}
+	}
+	return names
+}()
+
+// These have characters that a text about every name can miss, by what stands
+// in the message: an identifier, a word of a comment or an expression.
+const (
+	oddName       = "é"
+	oddExported   = "É"
+	oddWord       = "é.,;:)('\"`-"
+	oddExpression = "é(1,\n\t2).É"
+)
+
+// every reports whether says holds for all the names.
+func every(names []string, says func(name string) bool) bool {
+	return !slices.ContainsFunc(names, func(name string) bool { return !says(name) })
+}
+
 var identifier = regexp.MustCompile(`^[\pL_][\pL_\pN]*$`)
 
 func selectNames(a alternative) selection {
@@ -182,8 +200,8 @@ func selectNames(a alternative) selection {
 	}
 	always := func(name string) bool { return says(name, 7) && says(name, 1289) }
 	var s selection
-	if !slices.ContainsFunc(probeNames, func(name string) bool { return !always(name) }) {
-		s.all = true
+	if every(probeNames, always) {
+		s.all, s.tried = true, !always(oddName)
 		return s
 	}
 	// What stands where the message has the name; the quotes can be dots.
@@ -197,11 +215,19 @@ func selectNames(a alternative) selection {
 		return s
 	}
 	s.values = []string{name}
-	longer := []string{name + "q", name + "Q", name + "1", name + "_", "q" + name, "Q" + name, "_" + name}
-	if strings.Contains(a.text, name+gap) || strings.Contains(a.text, gap+name) || slices.ContainsFunc(longer, always) {
-		s.note("other names that contain %s are still reported", name)
+	if a.extends(name) || slices.ContainsFunc(longerNames(name), always) {
+		s.note("a longer name that contains %s is still reported", name)
 	}
 	return s
+}
+
+func longerNames(name string) []string {
+	return []string{name + "q", name + "Q", name + "1", name + "_", "q" + name, "Q" + name, "_" + name}
+}
+
+// extends reports whether something open touches the name.
+func (a alternative) extends(name string) bool {
+	return strings.Contains(a.text, name+gap) || strings.Contains(a.text, gap+name)
 }
 
 const (
@@ -285,7 +311,7 @@ func (s *selection) addWord(word string, says func(name string) bool) {
 		symbol = true
 		s.values = append(s.values, name)
 		if says(name+"q") || says("("+name+").Zq") || says("(*"+name+").Zq") {
-			s.note("other names that contain %s are still reported", name)
+			s.note("a longer name that contains %s is still reported", name)
 		}
 	}
 	if symbol {

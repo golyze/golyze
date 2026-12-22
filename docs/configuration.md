@@ -177,8 +177,8 @@ golyze migrate golangci-lint
 
 This reads `.golangci.yml` or `.golangci.yaml` (version 2) and writes `golyze.yaml`. The golangci-lint file stays as it is, so you can run both while you compare. `-config` and `-o` choose other files. If the file to write exists, golyze leaves it alone and exits with 2.
 
-- **Converted:** the enabled linters and their settings, build tags, and exclusions by path, by rule and by preset. Paths become globs in `ignores` and `overrides`, checked against the Go files you have. A `text` turns a rule off when it matches every message of it, and becomes one of the [options that leave code out](#rules) when it names a deprecated symbol, a function called without a context, a shadowed variable or an integer conversion.
-- **Not converted:** exclusions by `source`, and by any other `text`, such as `SA1019: .*NewClient`, which does not give the full name of the symbol. The rule stays on, so expect issues that golangci-lint hid.
+- **Converted:** the enabled linters and their settings, build tags, and exclusions by path, by rule and by preset. Paths become globs in `ignores` and `overrides`, checked against the Go files you have. A `text` turns a rule off when it matches every message of it, and becomes one of the [options that leave code out](#rules) when it names a deprecated symbol, a function called without a context, a shadowed variable or an integer conversion. Texts about errcheck, forbidigo, goconst, misspell, dupword and revive's `exported` and `unused-parameter` become options of those rules, such as errcheck's `exclude-functions`.
+- **Not converted:** exclusions by `source`, and by any other `text`, such as `SA1019: .*NewClient`, which does not give the full name of the symbol. For errcheck, a text such as `.*Close` covers the standard library only: `Close` of other packages is still reported. The rule stays on, so expect issues that golangci-lint hid.
 - **Out of scope:** formatters.
 
 Read what it prints:

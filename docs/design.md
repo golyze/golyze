@@ -669,6 +669,7 @@ builds:
 | exclusion presets | rules that are `off`, and rule options: `std-error-handling` becomes errcheck's excluded functions, `comments` the arguments of revive's `exported` |
 | `text` that matches every message of a rule, such as `SA1019: ` | the rule is `off`, for the rule's `path` if it has one |
 | `text` that names what `SA1019`, `noctx`, `shadow` or `G115` report | `ignore-symbols`, `ignore-functions`, `ignore-names` or `ignore-conversions` of the rule, under `overrides` when the exclusion has a path |
+| `text` that fits an option golangci-lint has too | errcheck's `exclude-functions`, forbidigo's `forbid` without the pattern, goconst's `ignore-string-values`, misspell's `ignore-rules`, dupword's `ignore`, and the arguments of revive's `exported` and `unused-parameter` |
 | other exclusions (`text`, `source`) | the rule stays on, and the migration report lists the exclusion |
 | `run.tests: false` | `ignores: ["**/*_test.go"]` |
 | `run.build-tags` | `builds` |
@@ -688,6 +689,8 @@ Where the converted exclusion also hides something golangci-lint reported, as wh
 golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching. Some rules have an option that lists the code to leave out instead, by symbol, function, variable or conversion.
 
 The migration turns a `text` into such an option when the expression, tried on the messages the rule can give, selects them by those names. It reports where the two differ: an expression that is open at the end of a name matches longer names too, and the entry for a deprecated package also covers the deprecated symbols in it. An expression that gives only part of a name, or selects by the reason in the message, is not converted.
+
+errcheck's messages show a call as the source writes it, `resp.Body.Close`, and its option takes functions, `(io.Closer).Close`. An expression that matches whatever stands before the name, such as `.*Close`, therefore becomes the functions of the standard library with that name, from a list golyze embeds. One about a certain variable is not converted. An argument of revive's `exported` turns off several messages at once, so it is set only when the expressions together match them all.
 
 ### Suppressions
 

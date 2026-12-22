@@ -105,37 +105,16 @@ func TestTextsHide(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// lint returns the findings as "file: message".
 	lint := func(cfg string) []string {
 		t.Helper()
 		g, err := migrate.Parse([]byte(cfg))
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := migrate.Convert(g, migrate.Options{ConfigDir: dir, OutDir: dir})
-		if err != nil {
-			t.Fatal(err)
+		lines, report := lintMigrated(t, dir, g)
+		if len(report) > 0 {
+			t.Errorf("not converted: %q", report)
 		}
-		if len(res.Report) > 0 {
-			t.Errorf("not converted: %q", res.Report)
-		}
-		out := filepath.Join(dir, "golyze.yaml")
-		if err := os.WriteFile(out, res.YAML, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		c, err := config.Load(out, engine.Presets)
-		if err != nil {
-			t.Fatal(err)
-		}
-		found, err := engine.Run(engine.Options{Dir: dir, Patterns: []string{"./..."}, Config: c})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var lines []string
-		for _, is := range found.Issues {
-			lines = append(lines, fmt.Sprintf("%s: %s", filepath.Base(is.Pos.Filename), is.Text))
-		}
-		slices.Sort(lines)
 		return lines
 	}
 	all := lint(textsConfig)
@@ -165,5 +144,68 @@ func TestTextsHide(t *testing.T) {
 	}
 	if len(seen) != 14 {
 		t.Errorf("%d different messages, want 14: %q", len(seen), all)
+	}
+}
+
+// lintMigrated lints the module in dir with the converted configuration. It
+// returns the findings as "file: message", and what was not converted.
+func lintMigrated(t *testing.T, dir string, g *migrate.Golangci) (lines, report []string) {
+	t.Helper()
+	res, err := migrate.Convert(g, migrate.Options{ConfigDir: dir, OutDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "golyze.yaml")
+	if err := os.WriteFile(out, res.YAML, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(out, engine.Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := engine.Run(engine.Options{Dir: dir, Patterns: []string{"./..."}, Config: c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, is := range found.Issues {
+		lines = append(lines, fmt.Sprintf("%s: %s", filepath.Base(is.Pos.Filename), is.Text))
+	}
+	slices.Sort(lines)
+	return lines, res.Report
+}
+
+// TestTextsOfExistingOptions converts the texts of a fixture, which options
+// that golangci-lint has as well can leave out, and expects the findings that
+// no text matches. `bench compat` compares them with golangci-lint's.
+func TestTextsOfExistingOptions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "..", "bench", "compat", "text-exclusions-options"))); err != nil {
+		t.Fatal(err)
+	}
+	g, err := migrate.Read(filepath.Join(dir, ".golangci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The end of this message says how the rule is configured.
+	advice := regexp.MustCompile(`(seems to be unused), .*`)
+	lint := func() []string {
+		lines, _ := lintMigrated(t, dir, g)
+		for i, l := range lines {
+			lines[i] = advice.ReplaceAllString(l, "$1")
+		}
+		return lines
+	}
+	got := lint()
+	rules := g.Linters.Exclusions.Rules
+	g.Linters.Exclusions.Rules = nil
+	all := lint()
+	want := slices.DeleteFunc(slices.Clone(all), func(finding string) bool {
+		file, msg, _ := strings.Cut(finding, ": ")
+		return slices.ContainsFunc(rules, func(r migrate.ExclusionRule) bool {
+			return regexp.MustCompile(r.Text).MatchString(msg) && regexp.MustCompile(r.Path).MatchString(file)
+		})
+	})
+	if len(all) < 2*len(want) || !slices.Equal(got, want) {
+		t.Errorf("of\n%s\ngot\n%s\nwant\n%s", strings.Join(all, "\n"), strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
