@@ -64,10 +64,7 @@ func resolveTargets(dir string, c *config.Config, args []string) *targets {
 			continue
 		}
 		t.narrowed = true
-		// go never builds names starting with "." or "_". A Go rule is
-		// golyze's own module, which `./...` never reaches.
-		name := filepath.Base(file)
-		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || c.Ignored(file) || generatedFile(file) || ruleFile(file) {
+		if skipReason(dir, c, file) != "" {
 			continue
 		}
 		d := filepath.Dir(file)
@@ -87,6 +84,27 @@ func resolveTargets(dir string, c *config.Config, args []string) *targets {
 // none reports that only skipped files were named. Loading no pattern would
 // lint ./... instead.
 func (t *targets) none() bool { return t.narrowed && len(t.patterns) == 0 }
+
+// skipReason says why a run does not lint a file that was named, or "".
+func skipReason(dir string, c *config.Config, file string) string {
+	// go never builds names starting with "." or "_". A Go rule is golyze's
+	// own module, which `./...` never reaches.
+	name := filepath.Base(file)
+	switch {
+	case !strings.HasSuffix(name, ".go"):
+		return "it is not a Go file"
+	case strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_"):
+		return `go skips files whose name starts with "." or "_"`
+	case c.Ignored(file):
+		g, _ := c.IgnoredBy(file)
+		return "ignores " + globPlace(dir, g)
+	case generatedFile(file):
+		return "it is a generated file"
+	case ruleFile(file):
+		return "it is part of a rule under .golyze/rules"
+	}
+	return ""
+}
 
 func generatedFile(file string) bool {
 	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments|parser.PackageClauseOnly)

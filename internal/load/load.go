@@ -343,6 +343,51 @@ func Dirs(o Options) ([]string, error) {
 	return dirs, nil
 }
 
+// FileStatus tells what go makes of the Go file name in the directory
+// o.Patterns names: excluded by the build, or not loaded at all, with go's
+// reason.
+func FileStatus(o Options, name string) (excluded bool, problem string, err error) {
+	const format = `{{range .IgnoredGoFiles}}ignored {{.}}
+{{end}}{{range .GoFiles}}built {{.}}
+{{end}}{{range .CgoFiles}}built {{.}}
+{{end}}{{range .TestGoFiles}}built {{.}}
+{{end}}{{range .XTestGoFiles}}built {{.}}
+{{end}}{{range .InvalidGoFiles}}built {{.}}
+{{end}}{{with .Error}}error {{.Err}}
+{{end}}`
+	args := []string{"list", "-e", "-find", "-f", format}
+	if len(o.Tags) > 0 {
+		args = append(args, "-tags", strings.Join(o.Tags, ","))
+	}
+	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
+	cmd.Dir = o.Dir
+	cmd.Env = o.Env
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return false, msg, nil
+		}
+		return false, "", fmt.Errorf("go list: %w", err)
+	}
+	for line := range strings.Lines(string(out)) {
+		kind, value, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+		switch {
+		case value == name && kind == "ignored":
+			return true, "", nil
+		case value == name && kind == "built":
+			return false, "", nil
+		case kind == "error":
+			problem = value
+		}
+	}
+	if problem == "" {
+		problem = "go list does not name it"
+	}
+	return false, problem, nil
+}
+
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) (map[string]string, time.Duration) {

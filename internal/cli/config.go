@@ -5,6 +5,10 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 )
 
+// fileConfig is the configuration that a run from dir applies to a file:
+// today the one it applies to every file.
+func fileConfig(path, dir, _ string) (*config.Config, error) { return loadConfig(path, dir) }
+
 func loadConfig(path, dir string) (*config.Config, error) {
 	switch {
 	case path != "":

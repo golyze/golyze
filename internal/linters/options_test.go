@@ -164,3 +164,38 @@ func TestDupwordKeywords(t *testing.T) {
 		t.Errorf("got keyword %q, want %q", got, "and")
 	}
 }
+
+// TestChanged: the checks of a linter whose options are shared run with what
+// another check's entry sets, the last by name winning. A default is not a
+// change.
+func TestChanged(t *testing.T) {
+	if got := Get("gocyclo").Changed(map[string]map[string]any{"high-complexity": {"min-complexity": 30}}, "high-complexity"); len(got) != 0 {
+		t.Errorf("a default is listed: %+v", got)
+	}
+	opts := map[string]map[string]any{"argument": {"ignored-numbers": []any{"1"}}, "return": {"ignored-numbers": []any{"2"}}}
+	got := Get("mnd").Changed(opts, "case")
+	if len(got) != 1 || got[0].From != "return" {
+		t.Errorf("shared option: %+v", got)
+	}
+}
+
+// TestChangedPartlyShared: linters that declare their own options can still
+// keep one of them in the same place for several checks.
+func TestChangedPartlyShared(t *testing.T) {
+	opts := map[string]map[string]any{
+		"dec-num":   {"ignore-underscore-vars": true, "disable-type-dec-num-check": true},
+		"dec-order": {"ignore-underscore-vars": false},
+	}
+	l := Get("decorder")
+	// The later entry put the shared option back to its default.
+	if got := l.Changed(opts, "dec-num"); len(got) != 1 || got[0].Name != "disable-type-dec-num-check" {
+		t.Errorf("dec-num: %+v", got)
+	}
+	if got := l.Changed(opts, "dec-order"); len(got) != 0 {
+		t.Errorf("dec-order: %+v", got)
+	}
+	got := Get("loggercheck").Changed(map[string]map[string]any{"slog": {"require-string-key": true}}, "zap")
+	if len(got) != 1 || got[0].From != "slog" {
+		t.Errorf("loggercheck: %+v", got)
+	}
+}

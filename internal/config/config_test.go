@@ -142,3 +142,38 @@ func TestIgnoresTests(t *testing.T) {
 		}
 	}
 }
+
+func TestLines(t *testing.T) {
+	p := write(t, t.TempDir(), "golyze.yaml", `rules:
+  a/x: &e error
+  a/y:
+    level: warn
+    options: {max: 3}
+  a/z: *e
+  <<: {a/merged: warn}
+overrides:
+  - files: ["a.go"]
+    rules: {a/x: off}
+ignores:
+  - gen/**
+  - "!gen/keep.go"
+`)
+	c, err := Load(p, presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, line := range map[string]int{"a/x": 2, "a/y": 3, "a/z": 6, "a/merged": 7} {
+		if got := c.Rules[id].Line; got != line {
+			t.Errorf("%s: line %d, want %d", id, got, line)
+		}
+	}
+	if r, o := c.RuleFor("a/x", filepath.Join(c.Dir, "a.go")); o == nil || r.Line != 10 || r.Level != Off {
+		t.Errorf("override: %+v, %v", r, o)
+	}
+	if g, ok := c.IgnoredBy(filepath.Join(c.Dir, "gen", "a.go")); !ok || g.Line != 12 {
+		t.Errorf("ignores: %+v, %v", g, ok)
+	}
+	if _, ok := c.IgnoredBy(filepath.Join(c.Dir, "gen", "keep.go")); ok {
+		t.Error("gen/keep.go is ignored")
+	}
+}

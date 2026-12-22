@@ -75,5 +75,12 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		if !strings.Contains(string(out), want+" (local/r)") {
 			t.Errorf("want %q, got %v:\n%s", want, err, out)
 		}
+		// Only the built golyze knows which module a Go rule comes from.
+		cmd = exec.Command(bin, "config", "show", "main.go")
+		cmd.Dir = mod
+		out, err = cmd.CombinedOutput()
+		if !strings.Contains(string(out), "defined in .golyze/rules\n") {
+			t.Errorf("config show: %v:\n%s", err, out)
+		}
 	}
 }

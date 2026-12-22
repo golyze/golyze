@@ -97,8 +97,15 @@ func Presets(name string) (map[string]config.Rule, error) {
 // Checks resolves the enabled rules of a configuration and applies their
 // options to the linters. An unknown rule ID is an error at every level.
 func Checks(c *config.Config) ([]*linters.Check, error) {
+	checks, _, err := configure(c)
+	return checks, err
+}
+
+// configure is Checks that also returns the options it gave each linter, by
+// check name, as golyze.yaml writes them but for resolved paths.
+func configure(c *config.Config) ([]*linters.Check, map[*linters.Linter]map[string]map[string]any, error) {
 	if err := registerLocal(c); err != nil {
-		return nil, &ConfigError{err}
+		return nil, nil, &ConfigError{err}
 	}
 	var checks []*linters.Check
 	opts := map[*linters.Linter]map[string]map[string]any{}
@@ -107,10 +114,10 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 	for _, id := range c.IDs() {
 		chk, err := lookupRule(c, id)
 		if err != nil {
-			return nil, &ConfigError{err}
+			return nil, nil, &ConfigError{err}
 		}
 		if chk != nil && chk.AlwaysOn {
-			return nil, &ConfigError{fmt.Errorf("%s cannot be set: it is always an error", id)}
+			return nil, nil, &ConfigError{fmt.Errorf("%s cannot be set: it is always an error", id)}
 		}
 		if _, on := slices.BinarySearch(enabled, id); !on {
 			continue
@@ -118,7 +125,7 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 		if chk == nil {
 			// GoRuleDirs sends such a configuration to a golyze built with
 			// the Go rules, so this one was not.
-			return nil, &ConfigError{fmt.Errorf("unknown rule %q%s", id, suggest(id))}
+			return nil, nil, &ConfigError{fmt.Errorf("unknown rule %q%s", id, suggest(id))}
 		}
 		checks = append(checks, chk)
 		if opts[chk.Linter] == nil {
@@ -131,10 +138,10 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 	}
 	for _, l := range order {
 		if err := l.Configure(opts[l]); err != nil {
-			return nil, &ConfigError{err}
+			return nil, nil, &ConfigError{err}
 		}
 	}
-	return checks, nil
+	return checks, opts, nil
 }
 
 // resolvePaths returns the options with the check's path options resolved
@@ -165,6 +172,10 @@ func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[strin
 // GoRules are the analyzers of the repository's Go rules, set in a golyze
 // built with them (see golyzemain).
 var GoRules []*analysis.Analyzer
+
+// GoRuleCounts is the number of GoRules of each Go rule module, in the order
+// GoRuleDirs returned their directories.
+var GoRuleCounts []int
 
 // GoRulesHeld says why the source of GoRules does not show that their
 // findings depend only on what the cutoffs know (see package rulescan).

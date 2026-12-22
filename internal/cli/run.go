@@ -80,7 +80,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(stderr, "golyze:", err)
 			return 2
 		}
-		if code, delegated := runWithGoRules(cfg, inv.line, stdout, stderr); delegated {
+		if code, delegated := runWithGoRules(cfg, "run", inv.line, stdout, stderr); delegated {
 			return code
 		}
 		var log io.Writer

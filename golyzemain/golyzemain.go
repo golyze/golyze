@@ -32,6 +32,14 @@ func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer)
 	return cli.Main(args, stdout, stderr)
 }
 
+// RuleModules tells golyze how many of the analyzers given to Main come from
+// each rule module, in the order golyze named their directories.
+func RuleModules(analyzers ...int) {
+	// Also when the modules list no analyzer, where a golyze that takes itself
+	// for one without Go rules would build another, and so on.
+	engine.IsWorker, engine.GoRuleCounts = true, analyzers
+}
+
 // SourceDir is the root of the golyze module this binary was built from, or
 // empty when the build trimmed paths. Builds with Go rules import golyze
 // from it.
