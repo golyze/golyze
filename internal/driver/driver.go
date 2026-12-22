@@ -41,6 +41,9 @@ type Diagnostic struct {
 	Analyzer *analysis.Analyzer
 	// Seq is the report order within the analyzer's pass.
 	Seq int
+	// Rerun is 0 for the first run of the analyzer on the package, and i+1
+	// for Options.Reruns[i].
+	Rerun int
 	analysis.Diagnostic
 }
 
@@ -102,6 +105,14 @@ type Options struct {
 	// alone, such as inspect: a local analyzer takes the result of a copy
 	// run on the files it sees.
 	Views map[*analysis.Analyzer]bool
+	// Reruns run some of Analyzers again on roots, in this order, each with
+	// other settings of the same analyzers.
+	Reruns []Rerun
+	// RerunRequired marks the analyzers that run again before an analyzer
+	// of a rerun that requires them, because the settings change their
+	// results too. An analyzer with facts never is: importers and reruns
+	// read the facts of the first run.
+	RerunRequired map[*analysis.Analyzer]bool
 }
 
 // Finished is one package whose check and analyzers are done.
@@ -239,6 +250,8 @@ type node struct {
 	// outer map concurrently.
 	objFacts map[*analysis.Analyzer]map[objKey]analysis.Fact
 	pkgFacts map[*analysis.Analyzer]map[reflect.Type]analysis.Fact
+
+	reruns map[*analysis.Analyzer]*rerunCopy
 }
 
 type objKey struct {
@@ -294,6 +307,10 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 		}
 	}
+	copied := newRerunCopies(o)
+	for c, rc := range copied.byCopy {
+		enabled[c] = enabled[rc.orig]
+	}
 	// Every package a root imports is needed for its types; with facts,
 	// the fact analyzers also run on all of them.
 	nodes := map[*load.Package]*node{}
@@ -308,7 +325,7 @@ func Run(g *load.Graph, o Options) *Result {
 		var given []byte
 		hasGiven := false
 		if roots[p] {
-			mode, run = check.ModeFull, rootRun
+			mode, run = check.ModeFull, append(slices.Clip(rootRun), copied.run[p]...)
 		} else if len(withFacts) > 0 {
 			if o.Facts != nil {
 				given, hasGiven = o.Facts(p)
@@ -330,6 +347,7 @@ func Run(g *load.Graph, o Options) *Result {
 			consumers: map[*analysis.Analyzer]int{},
 			objFacts:  map[*analysis.Analyzer]map[objKey]analysis.Fact{},
 			pkgFacts:  map[*analysis.Analyzer]map[reflect.Type]analysis.Fact{},
+			reruns:    copied.byCopy,
 		}
 		if mode == check.ModeDecl {
 			n.bodyOnly = deps.bodyOnly
@@ -422,6 +440,9 @@ func Run(g *load.Graph, o Options) *Result {
 		fixFactTypeIDs(withFacts)
 	}
 	var tasks []*task
+	// actionTasks holds the analyzer tasks of the first run, then those of
+	// each rerun.
+	actionTasks := make([][]*task, len(o.Reruns)+1)
 	behind := newFactRuns(nodes)
 	t0 := time.Now()
 	for _, p := range order {
@@ -566,7 +587,7 @@ func Run(g *load.Graph, o Options) *Result {
 					res.Errors = append(res.Errors, err)
 				}
 				if o.Timing {
-					res.Time[a] += d
+					res.Time[n.original(a)] += d
 				}
 				resMu.Unlock()
 				if n.done(diags) {
@@ -585,6 +606,13 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			n.actions[a] = t
 			tasks = append(tasks, t)
+			if len(o.Reruns) > 0 {
+				i := 0
+				if rc := n.reruns[a]; rc != nil {
+					i = rc.rerun
+				}
+				actionTasks[i] = append(actionTasks[i], t)
+			}
 		}
 	}
 	for _, p := range order {
@@ -592,7 +620,7 @@ func Run(g *load.Graph, o Options) *Result {
 			nodes[p].parse.after(nodes[d].parse)
 		}
 	}
-	execute(tasks, procs)
+	execute(append(tasks, separateReruns(o.Reruns, actionTasks)...), procs)
 	if o.ExportFacts {
 		res.Facts = map[*load.Package][]byte{}
 		res.FactsDigest = map[*load.Package][32]byte{}
@@ -636,8 +664,14 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		return nil, nil, 0
 	}
 	hasErrors := u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
+	// The analyzer itself for a copy of a rerun: its Run may be another one
+	// than when the copy was made, and its facts are kept under it.
+	self, rerun := a, 0
+	if rc := n.reruns[a]; rc != nil {
+		self, rerun = rc.orig, rc.rerun
+	}
 	n.mu.Lock()
-	skip := (hasErrors && !a.RunDespiteErrors) || slices.ContainsFunc(a.Requires, func(r *analysis.Analyzer) bool { return n.failed[r] })
+	skip := (hasErrors && !a.RunDespiteErrors) || slices.ContainsFunc(a.Requires, func(r *analysis.Analyzer) bool { return n.failed[n.requirement(a, r)] })
 	if skip {
 		n.failed[a] = true
 	}
@@ -657,11 +691,15 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 	if !skip {
 		report := func(d analysis.Diagnostic) {
 			if n.root && enabled[a] {
-				diags = append(diags, Diagnostic{Pkg: u.Pkg, Analyzer: a, Seq: len(diags), Diagnostic: d})
+				diags = append(diags, Diagnostic{Pkg: u.Pkg, Analyzer: self, Seq: len(diags), Rerun: rerun, Diagnostic: d})
 			}
 		}
-		pass := newPass(o, n, a, byTypes, resultOf, report)
-		if n.local[a] && n.files != nil {
+		pass := newPass(o, n, self, byTypes, resultOf, report)
+		if rerun > 0 {
+			pass.ExportObjectFact = func(types.Object, analysis.Fact) {}
+			pass.ExportPackageFact = func(analysis.Fact) {}
+		}
+		if n.local[self] && n.files != nil {
 			pass.Files = n.files
 		}
 		var t0 time.Time
@@ -673,10 +711,10 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 			result = aliased
 		} else if o.Labels {
 			pprof.Do(context.Background(), pprof.Labels("analyzer", a.Name), func(context.Context) {
-				result, err = runAnalyzer(a, pass)
+				result, err = runAnalyzer(self, pass)
 			})
 		} else {
-			result, err = runAnalyzer(a, pass)
+			result, err = runAnalyzer(self, pass)
 		}
 		if o.Timing {
 			d = time.Since(t0)

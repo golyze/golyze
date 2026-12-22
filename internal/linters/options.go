@@ -39,6 +39,10 @@ type Option struct {
 	// resolved against the directory of the golyze.yaml that sets them,
 	// before Configure sees them.
 	Path bool
+	// Uniform: the option must have the same value in every file, because
+	// the facts that other packages read depend on it, or because nobody can
+	// tell what the analyzer keeps of it.
+	Uniform bool
 	// Set takes a value as YAML decodes it.
 	Set func(v any) error
 	// Reset returns to the default.
@@ -168,6 +172,19 @@ func (l *Linter) Changed(opts map[string]map[string]any, check string) []Changed
 	return out
 }
 
+// Signature identifies the values the check runs with after Configure(opts).
+func (l *Linter) Signature(opts map[string]map[string]any, check string) string {
+	values := map[string]any{}
+	for _, c := range l.Changed(opts, check) {
+		values[c.Name] = c.Value
+	}
+	b, err := yaml.Marshal(values)
+	if err != nil {
+		return fmt.Sprintf("%#v", values)
+	}
+	return string(b)
+}
+
 // sameValue compares a default with a value as YAML decodes it: a []string
 // with a []any of the same texts, or an int with a float64 of its value.
 func sameValue(def, v any) bool {
@@ -197,6 +214,14 @@ func sameOptions(l *Linter, declare func() []Option) func() map[string][]Option 
 		}
 		return out
 	}
+}
+
+// uniform marks options that must have the same value in every file.
+func uniform(opts []Option) []Option {
+	for i := range opts {
+		opts[i].Uniform = true
+	}
+	return opts
 }
 
 // option declares an option kept in the variable p points to (*bool, *int,

@@ -270,8 +270,7 @@ func (c *Config) LevelFor(id, file string) Level {
 }
 
 // RuleFor returns the entry that decides a rule's level in a file, and the
-// override it is in, or nil when no override applies. The entry's options
-// have no effect in an override: a run takes those of c.Rules.
+// override it is in, or nil when no override applies.
 func (c *Config) RuleFor(id, file string) (Rule, *Override) {
 	rule := c.Rules[id]
 	if len(c.Overrides) == 0 {
@@ -286,6 +285,43 @@ func (c *Config) RuleFor(id, file string) (Rule, *Override) {
 		}
 	}
 	return rule, by
+}
+
+// Matching lists, by index in Overrides, the overrides that apply to a file.
+func (c *Config) Matching(file string) []int {
+	var out []int
+	rel := c.rel(file)
+	for i, o := range c.Overrides {
+		if MatchAny(o.Files, rel) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// LevelIn returns the level of a rule in a file that these overrides apply to.
+func (c *Config) LevelIn(id string, overrides []int) Level {
+	rule := c.Rules[id]
+	for _, i := range overrides {
+		if r, ok := c.Overrides[i].Rules[id]; ok {
+			rule = r
+		}
+	}
+	return rule.Level
+}
+
+// OptionsIn returns the entry whose options a rule runs with in a file that
+// these overrides apply to, and the override it is in: the last entry that
+// does not turn the rule off. It is false when there is none.
+func (c *Config) OptionsIn(id string, overrides []int) (Rule, *Override, bool) {
+	rule := c.Rules[id]
+	var by *Override
+	for _, i := range overrides {
+		if r := c.Overrides[i].Rules[id]; r.Level != Off {
+			rule, by = r, &c.Overrides[i]
+		}
+	}
+	return rule, by, rule.Level != Off
 }
 
 // IgnoredBy returns the glob of ignores that drops the diagnostics in file.

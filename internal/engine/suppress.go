@@ -161,7 +161,13 @@ func (s *suppressions) findings() []report.Issue {
 	}
 	var out []report.Issue
 	for name, f := range s.files {
-		reason := s.config.LevelFor(linters.SuppressionReason, name)
+		if len(f.comments) == 0 {
+			continue
+		}
+		entry, _ := s.config.RuleFor(linters.SuppressionReason, name)
+		reason := entry.Level
+		// Checks has read the same option without an error.
+		pattern, _ := linters.ReasonPattern(entry.Options)
 		for _, c := range f.comments {
 			for _, p := range c.Problems {
 				out = append(out, ownIssue(linters.InvalidSuppression, config.Error, c.Pos, p+"; this comment suppresses nothing"))
@@ -169,7 +175,7 @@ func (s *suppressions) findings() []report.Issue {
 			if len(c.Problems) > 0 || reason == config.Off {
 				continue
 			}
-			if pattern := linters.SuppressionReasonPattern; c.Reason == "" {
+			if c.Reason == "" {
 				out = append(out, ownIssue(linters.SuppressionReason, reason, c.Pos, "this comment gives no reason; write why after the rule IDs"))
 			} else if pattern != nil && !pattern.MatchString(c.Reason) {
 				out = append(out, ownIssue(linters.SuppressionReason, reason, c.Pos, fmt.Sprintf("the reason %q does not match the pattern %q", c.Reason, pattern)))

@@ -97,27 +97,27 @@ func Presets(name string) (map[string]config.Rule, error) {
 // Checks resolves the enabled rules of a configuration and applies their
 // options to the linters. An unknown rule ID is an error at every level.
 func Checks(c *config.Config) ([]*linters.Check, error) {
-	checks, _, err := configure(c)
-	return checks, err
+	f, err := configure(c)
+	if err != nil {
+		return nil, err
+	}
+	return f.checks, nil
 }
 
-// configure is Checks that also returns the options it gave each linter, by
-// check name, as golyze.yaml writes them but for resolved paths.
-func configure(c *config.Config) ([]*linters.Check, map[*linters.Linter]map[string]map[string]any, error) {
+// configure is Checks that also returns the options of the rules.
+func configure(c *config.Config) (*fileOptions, error) {
 	if err := registerLocal(c); err != nil {
-		return nil, nil, &ConfigError{err}
+		return nil, &ConfigError{err}
 	}
 	var checks []*linters.Check
-	opts := map[*linters.Linter]map[string]map[string]any{}
-	var order []*linters.Linter
 	enabled := c.Enabled()
 	for _, id := range c.IDs() {
 		chk, err := lookupRule(c, id)
 		if err != nil {
-			return nil, nil, &ConfigError{err}
+			return nil, &ConfigError{err}
 		}
 		if chk != nil && chk.AlwaysOn {
-			return nil, nil, &ConfigError{fmt.Errorf("%s cannot be set: it is always an error", id)}
+			return nil, &ConfigError{fmt.Errorf("%s cannot be set: it is always an error", id)}
 		}
 		if _, on := slices.BinarySearch(enabled, id); !on {
 			continue
@@ -125,23 +125,15 @@ func configure(c *config.Config) ([]*linters.Check, map[*linters.Linter]map[stri
 		if chk == nil {
 			// GoRuleDirs sends such a configuration to a golyze built with
 			// the Go rules, so this one was not.
-			return nil, nil, &ConfigError{fmt.Errorf("unknown rule %q%s", id, suggest(id))}
+			return nil, &ConfigError{fmt.Errorf("unknown rule %q%s", id, suggest(id))}
 		}
 		checks = append(checks, chk)
-		if opts[chk.Linter] == nil {
-			opts[chk.Linter] = map[string]map[string]any{}
-			order = append(order, chk.Linter)
-		}
-		if o := c.Rules[id].Options; len(o) > 0 {
-			opts[chk.Linter][chk.Name] = resolvePaths(chk, o, filepath.Dir(c.Rules[id].Source))
-		}
 	}
-	for _, l := range order {
-		if err := l.Configure(opts[l]); err != nil {
-			return nil, nil, &ConfigError{err}
-		}
+	f, err := configureLinters(c, checks)
+	if err != nil {
+		return nil, &ConfigError{err}
 	}
-	return checks, opts, nil
+	return f, nil
 }
 
 // resolvePaths returns the options with the check's path options resolved
@@ -276,7 +268,7 @@ func registerLocal(c *config.Config) error {
 	if err != nil {
 		return err
 	}
-	l := &linters.Linter{Name: "local", Message: func(_ *linters.Check, msg string) string { return msg }}
+	l := &linters.Linter{Name: "local", Independent: true, Message: func(_ *linters.Check, msg string) string { return msg }}
 	resolved := map[string]map[string]any{}
 	for _, r := range rules {
 		def, err := r.Resolve(nil)
@@ -351,6 +343,8 @@ func goRuleOptions(a *analysis.Analyzer) []linters.Option {
 	a.Flags.VisitAll(func(f *flag.Flag) {
 		o := linters.FlagOption(f.Name, &a.Flags, f.Name)
 		o.Set = func(v any) error { return a.Flags.Set(f.Name, fmt.Sprint(v)) }
+		// The analyzer may read its flags once and keep what it made of them.
+		o.Uniform = true
 		out = append(out, o)
 	})
 	return out

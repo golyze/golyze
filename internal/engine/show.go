@@ -60,7 +60,7 @@ type Shown struct {
 // which must exist. Like a run, it rejects a mistake anywhere in the
 // configuration.
 func Show(dir string, c *config.Config, file string) (*Shown, error) {
-	_, opts, err := configure(c)
+	options, err := configure(c)
 	if err != nil {
 		return nil, err
 	}
@@ -74,6 +74,8 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	if err != nil {
 		return nil, &ConfigError{err}
 	}
+	overrides := c.Matching(file)
+	here := map[*linters.Linter]checkOptions{}
 	for _, id := range c.IDs() {
 		r, override := c.RuleFor(id, file)
 		// A preset turns nothing off, so an off rule without a file is one
@@ -87,9 +89,14 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 		}
 		s := ShownRule{ID: id, Level: r.Level, Place: placeOf(c, r, override), DefinedIn: defined[id], Unchecked: chk == nil && defined[id] == ""}
 		if chk != nil && r.Level != config.Off {
-			for _, o := range chk.Linter.Changed(opts[chk.Linter], chk.Name) {
-				from := c.Rules[chk.Linter.Name+"/"+o.From]
-				s.Options = append(s.Options, ShownOption{Name: o.Name, Value: from.Options[o.Key], Place: placeOf(c, from, nil)})
+			opts, ok := here[chk.Linter]
+			if !ok {
+				opts = options.in(chk.Linter, overrides)
+				here[chk.Linter] = opts
+			}
+			for _, o := range chk.Linter.Changed(opts, chk.Name) {
+				from, by, _ := c.OptionsIn(chk.Linter.Name+"/"+o.From, overrides)
+				s.Options = append(s.Options, ShownOption{Name: o.Name, Value: from.Options[o.Key], Place: placeOf(c, from, by)})
 			}
 		}
 		out.Rules = append(out.Rules, s)

@@ -74,7 +74,7 @@ local/no-time-now           warn    golyze.yaml:5
 staticcheck/SA4006          error   golyze:recommended
 ```
 
-It prints the rules in effect for one Go file, as `golyze run` applies them from the same directory, with `--config` as there. Under each rule are the options that differ from the default. An option is followed by its own place when another entry than the level's sets it, such as a level from `overrides`.
+It prints the rules in effect for one Go file, as `golyze run` applies them from the same directory, with `--config` as there. Under each rule are the options that differ from the default. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
 
 A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off.
 

@@ -137,7 +137,7 @@ func govetLinter() *Linter {
 		reflectvaluecompare.Analyzer: true, shadow.Analyzer: true, sortslice.Analyzer: true,
 		unusedwrite.Analyzer: true,
 	}
-	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Recommended: true}
+	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Recommended: true, Independent: true}
 	for _, a := range all {
 		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a], Local: !notLocal[a.Name], IgnoresGoMod: true})
 	}
@@ -184,6 +184,8 @@ func govetLinter() *Linter {
 				out[c.Name] = append(out[c.Name], declare(f.Name, flags, f.Name))
 			})
 		}
+		// They decide which functions printf exports as wrappers.
+		uniform(out["printf"])
 		return out
 	}
 	return l
@@ -211,7 +213,7 @@ func staticcheckLinter() *Linter {
 	scconfig.Analyzer.Run = func(*analysis.Pass) (any, error) { return &staticcheckConfig, nil }
 	// golangci-lint's default check list for staticcheck.
 	off := map[string]bool{"ST1000": true, "ST1003": true, "ST1016": true, "ST1020": true, "ST1021": true, "ST1022": true}
-	l := &Linter{Name: "staticcheck", Aliases: []string{"gosimple", "stylecheck"}, Recommended: true}
+	l := &Linter{Name: "staticcheck", Aliases: []string{"gosimple", "stylecheck"}, Recommended: true, Independent: true}
 	for _, set := range [][]*lint.Analyzer{staticcheck.Analyzers, stylecheck.Analyzers, simple.Analyzers, quickfix.Analyzers} {
 		for _, a := range set {
 			doc := ""

@@ -130,3 +130,15 @@ func cuddles() {
 	}
 	_ = b
 }
+
+func shadows() {
+	err := dep.Read()
+	_ = err
+	if err := dep.Read(); err != nil {
+		_ = err
+	}
+}
+
+func repeats(s string) bool {
+	return s == "again" || s != "again"
+}

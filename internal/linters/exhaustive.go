@@ -47,11 +47,12 @@ func exhaustiveLinter() *Linter {
 			"default-case-required":        "defrequire",
 			"case-nil-required":            "casenil",
 		})...)
-		return append(opts, boolFlagOptions(&enumerated.Analyzer.Flags, map[string]string{
+		// These decide which facts a package exports.
+		return append(opts, uniform(boolFlagOptions(&enumerated.Analyzer.Flags, map[string]string{
 			"package-scope-only":          "p",
 			"only-iota-constants":         "i",
 			"disregard-constants-bitwise": "B",
-		})...)
+		}))...)
 	})
 	return l
 }
