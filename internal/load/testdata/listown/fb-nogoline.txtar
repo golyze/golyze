@@ -1,0 +1,7 @@
+No go line (mod_go_version_missing).
+want: fallback: no go line
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+-- m.go --
+package m

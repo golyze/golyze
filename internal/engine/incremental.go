@@ -205,6 +205,7 @@ type files struct {
 	written     int64
 	seen        map[string]*seenFile
 	sem         chan struct{} // bounds hashAll's reads across packages
+	sources     *load.Sources // the own lister's reads; nil reads from disk
 }
 
 // lookupLimit bounds the package lookups and, across them, the files
@@ -245,17 +246,24 @@ func (f *files) hash(path string) (cache.Key, bool) {
 	prev, hadPrev := f.prev[path]
 	f.mu.Unlock()
 	e.once.Do(func() {
-		fi, err := os.Stat(path)
-		if err != nil {
-			return
+		read, fi, listed := f.sources.Stamped(path)
+		if !listed || fi == nil {
+			var err error
+			if fi, err = os.Stat(path); err != nil {
+				return
+			}
+			read = nil
 		}
 		st := fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano()}
 		if hadPrev && prev.Size == st.Size && prev.MTime == st.MTime && st.MTime < f.written-mtimeSlack {
 			st.Hash, e.text = prev.Hash, f.prevHeaders[path]
 		} else {
-			b, err := os.ReadFile(path)
-			if err != nil {
-				return
+			b := read
+			if b == nil {
+				var err error
+				if b, err = os.ReadFile(path); err != nil {
+					return
+				}
 			}
 			st.Hash = cache.NewHasher("file").Bytes(b).Sum()
 			e.text = readListingText(path, b)

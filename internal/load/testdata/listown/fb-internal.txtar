@@ -1,0 +1,13 @@
+An import of another tree's internal package (mod_internal).
+want: fallback: internal package
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- a/internal/x/x.go --
+package x
+-- b/b.go --
+package b
+
+import _ "example.com/m/a/internal/x"

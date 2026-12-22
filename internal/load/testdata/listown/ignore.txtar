@@ -1,0 +1,20 @@
+The go.mod ignore directive: ./ paths under the module root, other
+paths anywhere (list_ignore, list_ignore_dependency).
+want: same
+-- go.mod --
+module example.com/i
+
+go 1.25
+
+ignore (
+	./web
+	node_modules
+)
+-- a/a.go --
+package a
+-- web/w.go --
+package w
+-- a/node_modules/n.go --
+package n
+-- web2/w2.go --
+package w2

@@ -1,0 +1,12 @@
+A directory with a malformed import path but no Go files is not a
+package, and go does not check its path.
+want: same
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- m.go --
+package m
+-- data/а/README --
+not Go

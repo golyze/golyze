@@ -1,0 +1,54 @@
+Embedded files of a package, its internal test and its external test:
+files, directories, hidden files with and without all:, a glob, and a
+module directory whose name holds glob characters (embed,
+embed_brackets).
+want: same
+workdir: mod[1]
+-- go.mod --
+module example.com/e
+
+go 1.22
+-- e.go --
+package e
+
+import "embed"
+
+//go:embed static data/*.txt
+var fs embed.FS
+
+//go:embed all:hidden
+var all embed.FS
+-- e_test.go --
+package e
+
+import _ "embed"
+
+//go:embed testdata/t.txt
+var t string
+-- x_test.go --
+package e_test
+
+import _ "embed"
+
+//go:embed x.txt
+var x string
+-- x.txt --
+x
+-- testdata/t.txt --
+t
+-- static/a.txt --
+a
+-- static/.hidden --
+h
+-- static/_under --
+u
+-- static/sub/b.txt --
+b
+-- data/1.txt --
+1
+-- data/2.md --
+2
+-- hidden/.dot --
+d
+-- hidden/_u --
+u

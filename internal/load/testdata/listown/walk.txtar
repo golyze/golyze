@@ -1,0 +1,35 @@
+./... skips nested modules, testdata, _ and . directories, and vendor
+(mod_fs_patterns, list_wildcard_skip_nonmatching, mod_in_testdata_dir,
+build_no_go). A directory named x.go and a directory named go.mod are
+directories (mod_symlink_dotgo, mod_dir).
+want: same
+-- go.mod --
+module example.com/w
+
+go 1.22
+-- a/a.go --
+package a
+-- a/testdata/t/t.go --
+package t
+-- _skip/s.go --
+package s
+-- .dot/d.go --
+package d
+-- nested/go.mod --
+module example.com/w/nested
+
+go 1.22
+-- nested/n.go --
+package n
+-- onlyignored/i.go --
+//go:build ignore
+
+package i
+-- onlytests/x_test.go --
+package onlytests
+-- empty/README --
+nothing
+-- dirgo/x.go/y.go --
+package y
+-- dirmod/go.mod/z.go --
+package z

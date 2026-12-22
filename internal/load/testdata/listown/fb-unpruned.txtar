@@ -1,0 +1,9 @@
+A go line before 1.17: the module graph is not pruned.
+want: fallback: not pruned
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.16
+-- m.go --
+package m

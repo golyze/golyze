@@ -86,6 +86,12 @@ type Graph struct {
 	GoEnv map[string]string
 	// ListCPU is the CPU time of the go list and go env processes.
 	ListCPU, EnvCPU time.Duration
+	// OwnWall is the wall time of golyze's own lister when it listed the
+	// packages, and OwnFallback why it declined when it did not.
+	OwnWall     time.Duration
+	OwnFallback string
+	// Sources holds the files the own lister read; nil after go list.
+	Sources *Sources
 
 	listed []*listed
 	cgo    chan struct{} // closed when the cgo packages have their files
@@ -208,8 +214,8 @@ type Options struct {
 	EarlyCgo bool
 }
 
-// Load runs `go list -deps` and returns the package graph.
-func Load(o Options) (*Graph, error) {
+// goListArgs are the arguments of the listing golyze runs.
+func goListArgs(o Options) []string {
 	args := []string{"list", "-e", "-deps", "-json=" + listFields}
 	if o.Tests {
 		args = append(args, "-test")
@@ -222,7 +228,13 @@ func Load(o Options) (*Graph, error) {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
-	args = append(args, patterns...)
+	return append(args, patterns...)
+}
+
+// Load runs `go list -deps` and returns the package graph.
+func Load(o Options) (*Graph, error) {
+	args := goListArgs(o)
+	var ownFallback string
 	buildCache := hasBuildCache(o)
 	goEnv := make(chan map[string]string, 1)
 	var envCPU time.Duration
@@ -232,6 +244,28 @@ func Load(o Options) (*Graph, error) {
 	// compileCgo checks it against this listing.
 	specs := make(chan *speculation, 1)
 	go func() { specs <- speculate(o, buildCache) }()
+	// GOLYZE_LISTER=go lists with go list alone, to compare the two.
+	if os.Getenv("GOLYZE_LISTER") != "go" {
+		env := <-goEnv
+		goEnv <- env
+		start := time.Now()
+		all, src, err := listOwn(o, env)
+		var u *unsupported
+		switch {
+		case err == nil:
+			g := build(all, o.Tests)
+			g.Sources = src
+			g.GoEnv = <-goEnv
+			g.EnvCPU = envCPU
+			g.OwnWall = time.Since(start)
+			return g, g.startCgo(o, <-specs)
+		case errors.As(err, &u):
+			ownFallback = u.reason
+		default:
+			(<-specs).stop()
+			return nil, err
+		}
+	}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
@@ -241,21 +275,23 @@ func Load(o Options) (*Graph, error) {
 		(<-specs).stop()
 		return nil, fmt.Errorf("go list: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	g, err := parse(&stdout, o.Tests)
+	all, err := decodeListing(&stdout)
 	if err != nil {
 		(<-specs).stop()
 		return nil, err
 	}
+	g := build(all, o.Tests)
 	g.GoEnv = <-goEnv
 	g.ListCPU = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 	g.EnvCPU = envCPU
+	g.OwnFallback = ownFallback
 	return g, g.startCgo(o, <-specs)
 }
 
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) (map[string]string, time.Duration) {
-	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOMODCACHE", "GOENV", "CC", "CGO_CFLAGS", "CGO_CPPFLAGS", "GOTOOLDIR", "PKG_CONFIG")
+	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOMODCACHE", "GOENV", "CC", "CGO_CFLAGS", "CGO_CPPFLAGS", "GOTOOLDIR", "PKG_CONFIG", "GOROOT", "GOVERSION", "GOMOD", "GOWORK", "GO111MODULE", "GOFIPS140")
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	out, err := cmd.Output()
@@ -270,7 +306,8 @@ func readGoEnv(o Options) (map[string]string, time.Duration) {
 	return m, cpu
 }
 
-func parse(r io.Reader, tests bool) (*Graph, error) {
+// decodeListing reads the JSON objects `go list -json` prints.
+func decodeListing(r io.Reader) ([]*listed, error) {
 	dec := json.NewDecoder(r)
 	var all []*listed
 	for {
@@ -282,7 +319,7 @@ func parse(r io.Reader, tests bool) (*Graph, error) {
 		}
 		all = append(all, &l)
 	}
-	return build(all, tests), nil
+	return all, nil
 }
 
 func build(all []*listed, tests bool) *Graph {

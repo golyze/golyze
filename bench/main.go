@@ -188,6 +188,18 @@ func run(args []string) error {
 			return err
 		}
 		return compat(c, w, filepath.Join(corpusDir, "compat"), split(*names), ts[0], ts[1], os.Stdout)
+	case "listcost":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		return listCost(c, w, repos, 5, os.Stdout)
+	case "listdiff":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		return listDiff(c, w, repos, os.Stdout)
 	case "typediff":
 		repos, err := selected()
 		if err != nil {

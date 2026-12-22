@@ -1,0 +1,25 @@
+A local replacement (mod_replace, mod_list_replace_dir).
+want: same
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/dep v1.2.3
+
+replace example.com/dep => ./third_party/dep
+-- m.go --
+package m
+
+import (
+	_ "example.com/dep"
+	_ "example.com/dep/sub"
+)
+-- third_party/dep/go.mod --
+module example.com/dep
+
+go 1.20
+-- third_party/dep/d.go --
+package dep
+-- third_party/dep/sub/s.go --
+package sub

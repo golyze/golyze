@@ -1,0 +1,148 @@
+package load
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/mod/module"
+)
+
+// resolveEmbed finds the files //go:embed patterns name in dir, following
+// the rules the go command documents for embed: patterns are relative
+// slash paths, a directory embeds its tree but for names starting with .
+// or _ (unless the pattern has the all: prefix), and files may not be in
+// another module, in version control directories, or be irregular.
+func resolveEmbed(dir string, patterns []string) ([]string, error) {
+	if len(patterns) == 0 {
+		return nil, nil
+	}
+	set := map[string]bool{}
+	for _, pattern := range patterns {
+		glob, all := strings.CutPrefix(pattern, "all:")
+		if _, err := path.Match(glob, ""); err != nil || !validEmbedPattern(glob) {
+			return nil, fmt.Errorf("invalid embed pattern %s", pattern)
+		}
+		matches, err := filepath.Glob(filepath.Join(globQuote(dir), filepath.FromSlash(glob)))
+		if err != nil {
+			return nil, err
+		}
+		count := 0
+		for _, match := range matches {
+			rel := filepath.ToSlash(strings.TrimPrefix(match, dir+string(filepath.Separator)))
+			if err := checkEmbedPath(dir, rel); err != nil {
+				return nil, err
+			}
+			info, err := os.Lstat(match)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case info.Mode().IsRegular():
+				set[rel] = true
+				count++
+			case info.IsDir():
+				n := 0
+				err := filepath.WalkDir(match, func(p string, d fs.DirEntry, err error) error {
+					if err != nil {
+						return err
+					}
+					r := filepath.ToSlash(strings.TrimPrefix(p, dir+string(filepath.Separator)))
+					name := d.Name()
+					if p != match {
+						if err := checkEmbedPath(dir, r); err != nil {
+							if d.IsDir() {
+								return filepath.SkipDir
+							}
+							return nil
+						}
+						if !all && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+							if d.IsDir() {
+								return filepath.SkipDir
+							}
+							return nil
+						}
+					}
+					if d.IsDir() {
+						if p != match {
+							if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil {
+								return filepath.SkipDir
+							}
+						}
+						return nil
+					}
+					if !d.Type().IsRegular() {
+						return nil
+					}
+					set[r] = true
+					n++
+					return nil
+				})
+				if err != nil {
+					return nil, err
+				}
+				if n == 0 {
+					return nil, fmt.Errorf("pattern %s: cannot embed directory %s: contains no embeddable files", pattern, rel)
+				}
+				count++
+			default:
+				return nil, fmt.Errorf("pattern %s: cannot embed irregular file %s", pattern, rel)
+			}
+		}
+		if count == 0 {
+			return nil, fmt.Errorf("pattern %s: no matching files found", pattern)
+		}
+	}
+	out := make([]string, 0, len(set))
+	for f := range set {
+		out = append(out, f)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func validEmbedPattern(p string) bool {
+	return p != "." && fs.ValidPath(p)
+}
+
+// checkEmbedPath rejects a file go would not embed: in another module, in
+// a version control directory, or with a name module zips cannot hold.
+func checkEmbedPath(dir, rel string) error {
+	elems := strings.Split(rel, "/")
+	for i, e := range elems {
+		switch e {
+		case ".git", ".hg", ".svn", ".bzr":
+			return fmt.Errorf("cannot embed %s: in version control directory", rel)
+		}
+		if i < len(elems)-1 {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(strings.Join(elems[:i+1], "/")), "go.mod")); err == nil {
+				return fmt.Errorf("cannot embed %s: in different module", rel)
+			}
+		}
+	}
+	if err := module.CheckFilePath(rel); err != nil {
+		return fmt.Errorf("cannot embed %s: invalid name", rel)
+	}
+	return nil
+}
+
+func globQuote(dir string) string {
+	if !strings.ContainsAny(dir, `*?[\`) {
+		return dir
+	}
+	var b strings.Builder
+	for _, r := range dir {
+		if strings.ContainsRune(`*?[\`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+var _ = errors.New

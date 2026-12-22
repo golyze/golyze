@@ -271,7 +271,7 @@ func Run(g *load.Graph, o Options) *Result {
 	for _, r := range rootList {
 		roots[r] = true
 	}
-	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers}
+	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers, ReadFile: g.Sources.ReadFile}
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(withFacts)
@@ -441,7 +441,7 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			popts := copts
 			if n.unit.Mode == check.ModeDecl && deps.markers != nil {
-				srcs, read := readSources(p.GoFiles)
+				srcs, read := readSources(p.GoFiles, g.Sources.ReadFile)
 				if deps.factless(srcs) {
 					n.unit.Mode, n.factless = check.ModeAPI, true
 				}
@@ -903,11 +903,11 @@ func (n *node) visible(owner func(*types.Package) *node) []*node {
 // readSources reads files once for a test before parsing, and returns
 // their contents with a ReadFile that serves them to the parser; a file
 // that fails to read is left to the parser to report.
-func readSources(names []string) ([][]byte, func(string) ([]byte, error)) {
+func readSources(names []string, readFile func(string) ([]byte, error)) ([][]byte, func(string) ([]byte, error)) {
 	srcs := make([][]byte, 0, len(names))
 	byName := make(map[string][]byte, len(names))
 	for _, name := range names {
-		if b, err := os.ReadFile(name); err == nil {
+		if b, err := readFile(name); err == nil {
 			srcs = append(srcs, b)
 			byName[name] = b
 		}
@@ -916,6 +916,6 @@ func readSources(names []string) ([][]byte, func(string) ([]byte, error)) {
 		if b, ok := byName[name]; ok {
 			return b, nil
 		}
-		return os.ReadFile(name)
+		return readFile(name)
 	}
 }

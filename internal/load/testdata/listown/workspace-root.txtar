@@ -1,0 +1,46 @@
+A workspace whose root is a module, with a nested workspace module that
+./... does not walk into, and a dependency both modules require at
+different versions: the workspace selects the higher.
+want: same
+gowork: on
+-- go.work --
+go 1.22
+
+use (
+	.
+	./tools
+)
+-- go.mod --
+module example.com/root
+
+go 1.22
+
+require example.com/lib v1.0.0
+-- root.go --
+package root
+
+import _ "example.com/lib"
+-- tools/go.mod --
+module example.com/root/tools
+
+go 1.22
+
+require example.com/lib v1.1.0
+-- tools/t.go --
+package tools
+
+import _ "example.com/lib/sub"
+-- modcache/example.com/lib@v1.0.0/go.mod --
+module example.com/lib
+
+go 1.21
+-- modcache/example.com/lib@v1.0.0/lib.go --
+package lib
+-- modcache/example.com/lib@v1.1.0/go.mod --
+module example.com/lib
+
+go 1.21
+-- modcache/example.com/lib@v1.1.0/lib.go --
+package lib
+-- modcache/example.com/lib@v1.1.0/sub/sub.go --
+package sub

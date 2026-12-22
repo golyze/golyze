@@ -1,0 +1,15 @@
+An import of a main package.
+want: fallback: main package
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- cmd/c/main.go --
+package main
+
+func main() {}
+-- lib/lib.go --
+package lib
+
+import _ "example.com/m/cmd/c"

@@ -1,0 +1,11 @@
+An import no module provides (mod_list_bad_import, mod_lazy_new_import).
+want: fallback: no module provides
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- m.go --
+package m
+
+import _ "example.com/nowhere"

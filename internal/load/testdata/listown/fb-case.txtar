@@ -1,0 +1,18 @@
+Import paths that differ only in case (list_case_collision).
+want: fallback: case-insensitive
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- a/a.go --
+package a
+
+import (
+	_ "example.com/m/b"
+	_ "example.com/m/B"
+)
+-- b/b.go --
+package b
+-- B/b.go --
+package b
