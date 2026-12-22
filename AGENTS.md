@@ -6,9 +6,9 @@ This file provides guidance to coding agents when working with code in this repo
 
 golyze is a fast Go linter built for AI coding agents. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior, and update it when a decision changes the design.
 
-The first prototype of the core is written in Go; whether the core stays in Go or moves to Rust is decided from its measurements (see "Open questions and risks" in the design doc). The repository holds:
+The core is written in Go (see "Alternatives considered" in the design doc for why not Rust). The repository holds:
 
-- `cmd/golyze`, `golyzemain` and `internal/...`: the Go prototype of the core, in the Go module `github.com/golyze/golyze` at the repository root. A run with the repository's Go rules builds golyze again with them through `golyzemain` (see `internal/worker`).
+- `cmd/golyze`, `golyzemain` and `internal/...`: the core, in the Go module `github.com/golyze/golyze` at the repository root. A run with the repository's Go rules builds golyze again with them through `golyzemain` (see `internal/worker`).
 - `bench`: the benchmark corpus and the harness that measures golyze, golangci-lint, and guff on it (see [bench/README.md](bench/README.md)).
 
 ## Canonical workflow

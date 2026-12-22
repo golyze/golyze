@@ -214,8 +214,8 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
   language.** The analyzers golyze is measured against are Go code that
   runs the same in any host; a core in Rust would still run them in a Go
   worker, or would replace them with ports whose output differs from
-  golangci-lint's. The core language was not changed (by the goal's rule),
-  and the measurements give no reason to.
+  golangci-lint's. The measurements gave no reason to change the language,
+  and the core stays in Go (decided on 2026-12-22).
 - **Facts from dependency bodies are not computed** (design.md, "Facts and
   dependency packages"): printf wrappers, functions that never return and
   staticcheck's IR facts of other modules are not seen. On the corpus this
