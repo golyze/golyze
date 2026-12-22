@@ -24,7 +24,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/wadackel/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/linters"
 )
 
 // Golangci is the part of golangci-lint's v2 configuration golyze reads.

@@ -14,7 +14,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
 
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/load"
 )
 
 const head = `package rule

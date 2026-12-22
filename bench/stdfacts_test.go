@@ -6,9 +6,9 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golyze/internal/driver"
-	golyzelinters "github.com/wadackel/golyze/internal/linters"
-	"github.com/wadackel/golyze/internal/stdfacts"
+	"github.com/golyze/golyze/internal/driver"
+	golyzelinters "github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/stdfacts"
 )
 
 // TestStdFactsCoverCorpusGo checks the embedded bundle serves the Go release

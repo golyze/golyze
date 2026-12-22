@@ -26,8 +26,8 @@ import (
 
 	"golang.org/x/mod/modfile"
 
-	"github.com/wadackel/golyze/internal/load"
-	"github.com/wadackel/golyze/internal/rulescan"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/rulescan"
 )
 
 // scanFile holds, next to a binary, what rulescan found in its rules.
@@ -107,7 +107,7 @@ import (
 	"os"
 	"slices"
 
-	"github.com/wadackel/golyze/golyzemain"
+	"github.com/golyze/golyze/golyzemain"
 %s)
 
 func main() {

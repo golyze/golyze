@@ -5,7 +5,7 @@ package sa1025
 import (
 	"go/types"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa1025"
 
 	"honnef.co/go/tools/analysis/report"

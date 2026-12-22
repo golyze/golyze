@@ -8,7 +8,7 @@ import (
 
 	upstream "honnef.co/go/tools/staticcheck/sa1027"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/callcheck"
 	"honnef.co/go/tools/go/ir"
 	"honnef.co/go/tools/go/ir/irutil"
 )

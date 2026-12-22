@@ -8,10 +8,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/stylecheck/st1005"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/buildir"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/buildir"
 	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/go/ir"

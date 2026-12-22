@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // hashInputs hashes what a build of the rule modules in ruleDirs reads

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golyze/internal/config"
-	"github.com/wadackel/golyze/internal/engine"
-	"github.com/wadackel/golyze/internal/migrate"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/migrate"
 )
 
 // TestConvertLoads converts settings that select sub-checks or rename

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golyze/internal/config"
+	"github.com/golyze/golyze/internal/config"
 )
 
 // TestIndirectFactsMatchUncached changes the facts of a package the callers

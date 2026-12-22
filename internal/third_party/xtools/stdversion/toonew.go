@@ -7,8 +7,8 @@ package stdversion
 import (
 	"go/types"
 
-	"github.com/wadackel/golyze/internal/third_party/xtools/internal/stdlib"
-	"github.com/wadackel/golyze/internal/third_party/xtools/internal/versions"
+	"github.com/golyze/golyze/internal/third_party/xtools/internal/stdlib"
+	"github.com/golyze/golyze/internal/third_party/xtools/internal/versions"
 )
 
 // computeTooNewStdSymbols computes the set of package-level symbols

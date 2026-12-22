@@ -4,7 +4,7 @@ import (
 	"go/types"
 	"sync"
 
-	"github.com/wadackel/golyze/internal/third_party/xtools/internal/stdlib"
+	"github.com/golyze/golyze/internal/third_party/xtools/internal/stdlib"
 )
 
 type memoKey struct {

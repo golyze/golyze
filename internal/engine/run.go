@@ -21,15 +21,15 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golyze/internal/cache"
-	"github.com/wadackel/golyze/internal/check"
-	"github.com/wadackel/golyze/internal/config"
-	"github.com/wadackel/golyze/internal/driver"
-	"github.com/wadackel/golyze/internal/linters"
-	"github.com/wadackel/golyze/internal/load"
-	"github.com/wadackel/golyze/internal/pattern"
-	"github.com/wadackel/golyze/internal/report"
-	"github.com/wadackel/golyze/internal/stdfacts"
+	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/driver"
+	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pattern"
+	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/stdfacts"
 )
 
 // manifest is what a no-change rerun compares and returns: every file and

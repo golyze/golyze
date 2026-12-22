@@ -1,6 +1,6 @@
 # Benchmarks
 
-Times on 19 open source Go repositories, from 9 to about 2,800 packages with dependencies and tests. All of them ran in [one workflow run](https://github.com/wadackel/golyze/actions/runs/51032102421) on 2026-12-22.
+Times on 19 open source Go repositories, from 9 to about 2,800 packages with dependencies and tests. All of them ran in [one workflow run](https://github.com/golyze/golyze/actions/runs/51032102421) on 2026-12-22.
 
 - **CI with empty caches:** 16 to 76 times faster than golangci-lint, 38 times in geometric mean.
 - **After an edit to one file:** 0.03 to 0.29 seconds.
@@ -104,6 +104,6 @@ The two are close: golyze took 0.76 of guff's time in geometric mean, between 0.
 
 - **Machine:** GitHub's hosted `ubuntu-24.04` runners with 4 CPUs. Each repository ran on one runner with the tools taking turns. CPU models differ between runners, so compare tools within a row, not times between rows.
 - **Rules:** golangci-lint's five default linters (errcheck, govet, ineffassign, staticcheck and unused), with tests included.
-- **Versions:** golyze [`90e046c`](https://github.com/wadackel/golyze/commit/90e046c99493cac48bedc89733713809cd39c9e5), golangci-lint [`a6dc024`](https://github.com/golangci/golangci-lint/commit/a6dc024d78db02da42e6ded2fe2ec910e88322c4), guff [`e41112e`](https://github.com/dakimura/guff/commit/e41112eac6d207690728bf0f5d432d58bf52a89c), Go 1.27.5 with `CGO_ENABLED=0`.
+- **Versions:** golyze [`90e046c`](https://github.com/golyze/golyze/commit/90e046c99493cac48bedc89733713809cd39c9e5), golangci-lint [`a6dc024`](https://github.com/golangci/golangci-lint/commit/a6dc024d78db02da42e6ded2fe2ec910e88322c4), guff [`e41112e`](https://github.com/dakimura/guff/commit/e41112eac6d207690728bf0f5d432d58bf52a89c), Go 1.27.5 with `CGO_ENABLED=0`.
 
 To run it yourself, see the [benchmark corpus and harness](../bench/README.md). The history of measurements is in the [performance log](performance-log.md).

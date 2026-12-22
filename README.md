@@ -52,7 +52,7 @@ An agent runs a linter far more often than a person does, and acts on everything
 There is no release yet. Until the first one, build golyze from source with Go 1.27 or later:
 
 ```sh
-git clone https://github.com/wadackel/golyze && cd golyze
+git clone https://github.com/golyze/golyze && cd golyze
 go install ./cmd/golyze
 ```
 
@@ -137,7 +137,7 @@ rules:
 - **Versions live in `go.mod`.** The directory is a Go module of its own, so Dependabot and Renovate can update it.
 - **No second pass.** golyze builds the analyzers in, and they share its type checking and cache.
 
-Some published analyzers do not run yet, [NilAway](https://github.com/wadackel/golyze/issues/61) among them *(planned)*.
+Some published analyzers do not run yet, [NilAway](https://github.com/golyze/golyze/issues/61) among them *(planned)*.
 
 ### Pattern rules
 
@@ -159,8 +159,8 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | golangci-lint's linters, with the same results | Done |
 | Migration of linters and settings from golangci-lint | Done |
 | Your own `go/analysis` analyzers, and pattern rules | Done |
-| Report only what a change added: [`--changed`](https://github.com/wadackel/golyze/issues/59) | Next |
-| Published analyzers that do not run yet, such as [NilAway](https://github.com/wadackel/golyze/issues/61) | Planned |
+| Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Next |
+| Published analyzers that do not run yet, such as [NilAway](https://github.com/golyze/golyze/issues/61) | Planned |
 | Migration of exclusions from golangci-lint | Planned |
 | First release | Planned |
 | Safe fixes: `--fix` | Planned |

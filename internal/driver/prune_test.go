@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/wadackel/golyze/internal/check"
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // TestKeptImports checks which imports a dependency checked at ModeAPI is

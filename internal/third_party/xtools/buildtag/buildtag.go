@@ -5,7 +5,7 @@
 package buildtag
 
 import (
-	"github.com/wadackel/golyze/internal/third_party/xtools/header"
+	"github.com/golyze/golyze/internal/third_party/xtools/header"
 	"go/ast"
 	"go/build/constraint"
 	"go/token"
@@ -15,7 +15,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildtag"
 
-	"github.com/wadackel/golyze/internal/third_party/xtools/ignoredfiles"
+	"github.com/golyze/golyze/internal/third_party/xtools/ignoredfiles"
 )
 
 var Analyzer = &analysis.Analyzer{

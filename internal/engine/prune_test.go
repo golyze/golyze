@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/wadackel/golyze/internal/config"
+	"github.com/golyze/golyze/internal/config"
 )
 
 // TestPrunedDependencies checks that a package that dependencies import

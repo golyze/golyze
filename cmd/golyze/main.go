@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/wadackel/golyze/golyzemain"
+	"github.com/golyze/golyze/golyzemain"
 )
 
 func main() {

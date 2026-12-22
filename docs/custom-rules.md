@@ -95,7 +95,7 @@ var Analyzers = []*analysis.Analyzer{
 }
 ```
 
-Some published analyzers do not run yet *(planned)*. [NilAway](https://github.com/wadackel/golyze/issues/61) is one of them.
+Some published analyzers do not run yet *(planned)*. [NilAway](https://github.com/golyze/golyze/issues/61) is one of them.
 
 ### How they run
 

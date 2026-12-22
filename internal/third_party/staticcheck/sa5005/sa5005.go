@@ -5,7 +5,7 @@ package sa5005
 import (
 	"fmt"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/callcheck"
 	upstream "honnef.co/go/tools/staticcheck/sa5005"
 
 	"honnef.co/go/tools/analysis/report"

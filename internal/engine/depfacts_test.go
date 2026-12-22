@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wadackel/golyze/internal/config"
+	"github.com/golyze/golyze/internal/config"
 )
 
 // TestDependencyFacts checks that facts a dependency outside the module

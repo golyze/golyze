@@ -17,10 +17,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/wadackel/golyze/internal/config"
-	"github.com/wadackel/golyze/internal/engine"
-	"github.com/wadackel/golyze/internal/linters"
-	"github.com/wadackel/golyze/internal/pattern"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/pattern"
 )
 
 const root = "../.."

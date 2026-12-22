@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // Mode says how much of a package to check.

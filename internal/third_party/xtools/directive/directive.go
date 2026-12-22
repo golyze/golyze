@@ -5,7 +5,7 @@
 package directive
 
 import (
-	"github.com/wadackel/golyze/internal/third_party/xtools/header"
+	"github.com/golyze/golyze/internal/third_party/xtools/header"
 	"go/ast"
 	"go/token"
 	"strings"
@@ -15,7 +15,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/directive"
 
-	"github.com/wadackel/golyze/internal/third_party/xtools/ignoredfiles"
+	"github.com/golyze/golyze/internal/third_party/xtools/ignoredfiles"
 )
 
 var Analyzer = &analysis.Analyzer{

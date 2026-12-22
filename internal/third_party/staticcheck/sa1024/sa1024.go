@@ -8,7 +8,7 @@ import (
 
 	upstream "honnef.co/go/tools/staticcheck/sa1024"
 
-	"github.com/wadackel/golyze/internal/third_party/staticcheck/callcheck"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/callcheck"
 )
 
 func init() { callcheck.Install(upstream.Analyzer, rules) }

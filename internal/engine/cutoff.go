@@ -9,9 +9,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/wadackel/golyze/internal/cache"
-	"github.com/wadackel/golyze/internal/check"
-	"github.com/wadackel/golyze/internal/load"
+	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // refCutoff keeps a package's entry when the API of a dependency changed

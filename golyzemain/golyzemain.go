@@ -14,9 +14,9 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/wadackel/golyze/internal/cli"
-	"github.com/wadackel/golyze/internal/engine"
-	"github.com/wadackel/golyze/internal/worker"
+	"github.com/golyze/golyze/internal/cli"
+	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/worker"
 )
 
 // Main runs golyze with args and returns the exit code. goRules are the
