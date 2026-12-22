@@ -152,6 +152,20 @@ func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[strin
 // built with them (see golyzemain).
 var GoRules []*analysis.Analyzer
 
+// GoRulesHeld says why the source of GoRules does not show that their
+// findings depend only on what the cutoffs know (see package rulescan).
+// Empty, the Go rules take part in both cutoffs.
+var GoRulesHeld []string
+
+// heldReasons shortens GoRulesHeld for the log.
+func heldReasons() string {
+	const limit = 3
+	if n := len(GoRulesHeld) - limit; n > 0 {
+		return fmt.Sprintf("%s; and %d more", strings.Join(GoRulesHeld[:limit], "; "), n)
+	}
+	return strings.Join(GoRulesHeld, "; ")
+}
+
 // IsWorker marks a golyze built with Go rules, which never builds another.
 var IsWorker bool
 
@@ -234,7 +248,7 @@ func registerLocal(c *config.Config) error {
 			return fmt.Errorf("rule local/%s is defined twice (a pattern rule or another Go rule has the name)", a.Name)
 		}
 		goRules[a.Name] = a
-		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: true})
+		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: len(GoRulesHeld) > 0, IgnoresGoMod: len(GoRulesHeld) == 0})
 	}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {

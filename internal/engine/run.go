@@ -258,6 +258,9 @@ func Run(o Options) (*Result, error) {
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), logf)
+	if len(GoRulesHeld) > 0 && cut.off {
+		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
+	}
 	waves := 0
 	for {
 		var misses []*load.Package
