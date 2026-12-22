@@ -1,0 +1,62 @@
+File names with GOOS and GOARCH, //go:build and // +build lines, cgo
+files, and the implicit imports of cgo (list_constraints,
+cgo_depends_on_syscall, list_compiled_imports, import_unix_tag).
+want: same
+-- go.mod --
+module example.com/c
+
+go 1.22
+-- a.go --
+package c
+-- a_linux.go --
+package c
+
+import _ "os"
+-- a_windows_amd64.go --
+package c
+
+import _ "syscall"
+-- a_darwin.go --
+package c
+-- b.go --
+//go:build unix && !linux
+
+package c
+
+import _ "net"
+-- old.go --
+// +build linux,amd64 windows
+
+package c
+-- tagged.go --
+//go:build foo
+
+package c
+-- release.go --
+//go:build go1.99
+
+package c
+-- cgo.go --
+package c
+
+// int f(void) { return 1; }
+import "C"
+
+func F() int { return int(C.f()) }
+-- x.c --
+int g(void) { return 2; }
+-- x.h --
+int g(void);
+-- asm_amd64.s --
+TEXT ·h(SB),0,$0
+	RET
+-- stub.go --
+package c
+
+func h()
+-- data.syso --
+not really an object
+-- ignored.go --
+//go:build ignore
+
+package main

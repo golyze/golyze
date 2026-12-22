@@ -1,0 +1,20 @@
+Build tags from Options.Tags select files (build_tags_no_comma).
+want: same
+envs: linux/amd64/0 windows/amd64/1
+tags: foo,bar
+-- go.mod --
+module example.com/t
+
+go 1.21
+-- a.go --
+package t
+-- foo.go --
+//go:build foo && !baz
+
+package t
+
+import _ "strings"
+-- notfoo.go --
+//go:build !foo
+
+package t

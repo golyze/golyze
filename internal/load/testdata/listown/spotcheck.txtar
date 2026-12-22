@@ -1,0 +1,33 @@
+A module that provides a package requires a newer version of a module
+than go.mod does: go loads the whole graph, and here fails
+(mod_lazy_consistency).
+golist: error
+want: fallback: newer than go.mod
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require (
+	example.com/a v1.0.0
+	example.com/lib v1.0.0
+)
+-- m.go --
+package m
+
+import _ "example.com/a"
+-- modcache/example.com/a@v1.0.0/go.mod --
+module example.com/a
+
+go 1.21
+
+require example.com/lib v1.1.0
+-- modcache/example.com/a@v1.0.0/a.go --
+package a
+-- modcache/example.com/lib@v1.0.0/go.mod --
+module example.com/lib
+
+go 1.21
+-- modcache/example.com/lib@v1.0.0/lib.go --
+package lib

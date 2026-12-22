@@ -1,0 +1,21 @@
+A vendored package modules.txt does not list (mod_import_vendor).
+want: fallback: no module provides
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.23
+
+require example.com/vv v1.0.0
+-- m.go --
+package m
+
+import _ "example.com/vv/other"
+-- vendor/modules.txt --
+# example.com/vv v1.0.0
+## explicit; go 1.18
+example.com/vv/pkg
+-- vendor/example.com/vv/pkg/p.go --
+package pkg
+-- vendor/example.com/vv/other/o.go --
+package other

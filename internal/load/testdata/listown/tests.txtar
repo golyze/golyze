@@ -1,0 +1,67 @@
+Test variants: an internal test, an external test that imports the
+package and a package that imports it, the copies recompiled for the
+test, an external-test-only package, and a main package with an external
+test (list_test, list_test_imports, list_split_main,
+test_xtestonly_works, list_dedup_packages, list_importmap).
+want: same
+-- go.mod --
+module example.com/v
+
+go 1.22
+-- p/p.go --
+package p
+
+import _ "example.com/v/q"
+-- p/p_test.go --
+package p
+
+import (
+	"testing"
+	_ "example.com/v/r"
+)
+
+func TestP(t *testing.T) {}
+-- p/x_test.go --
+package p_test
+
+import (
+	"testing"
+	_ "example.com/v/p"
+	_ "example.com/v/s"
+)
+
+func TestX(t *testing.T) {}
+-- q/q.go --
+package q
+
+import _ "fmt"
+-- r/r.go --
+package r
+-- s/s.go --
+package s
+
+import _ "example.com/v/p"
+-- xonly/doc.go --
+package xonly
+-- xonly/x_test.go --
+package xonly_test
+
+import (
+	"testing"
+	_ "example.com/v/xonly"
+)
+
+func TestY(t *testing.T) {}
+-- cmd/tool/main.go --
+package main
+
+func main() {}
+-- cmd/tool/main_test.go --
+package main_test
+
+import (
+	"testing"
+	_ "example.com/v/cmd/tool"
+)
+
+func TestZ(t *testing.T) {}

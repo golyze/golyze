@@ -1,0 +1,17 @@
+A main package with a default.pgo: go lists copies built for it
+(list_pgo_issue66218).
+want: fallback: PGO profile
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- cmd/a/main.go --
+package main
+
+import _ "example.com/m/lib"
+
+func main() {}
+-- cmd/a/default.pgo --
+-- lib/lib.go --
+package lib

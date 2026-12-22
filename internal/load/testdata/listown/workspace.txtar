@@ -1,0 +1,36 @@
+A workspace: two modules, one requiring the other at a version go.work
+replaces, both replacing it in their go.mod files.
+want: same
+gowork: on
+patterns: ./a/... ./b/...
+-- go.work --
+go 1.22
+
+use (
+	./a
+	./b
+)
+-- a/go.mod --
+module example.com/a
+
+go 1.22
+
+require example.com/b v1.0.0
+
+replace example.com/b => ../b
+-- a/a.go --
+package a
+
+import _ "example.com/b"
+-- b/go.mod --
+module example.com/b
+
+go 1.22
+-- b/b.go --
+package b
+-- b/b_test.go --
+package b
+
+import "testing"
+
+func TestB(t *testing.T) {}

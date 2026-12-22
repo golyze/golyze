@@ -1,0 +1,892 @@
+package load
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	gobuild "go/build"
+	"go/version"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
+)
+
+// unsupported is the own lister declining an input it does not reproduce
+// `go list` on; the run lists with `go list` instead.
+type unsupported struct{ reason string }
+
+func (u *unsupported) Error() string { return "own lister: " + u.reason }
+
+func decline(format string, args ...any) error {
+	return &unsupported{fmt.Sprintf(format, args...)}
+}
+
+// ownPkg is one package the own lister loaded, before test variants.
+type ownPkg struct {
+	path     string // import path, the vendor/ path for std's vendored packages
+	dir      string
+	bp       *gobuild.Package
+	module   *Module
+	standard bool
+	matched  bool
+	// imports are the resolved packages of bp.Imports, in that order,
+	// and deps the implicit ones (cgo's runtime/cgo, a main package's
+	// linker dependencies) that are not in Imports.
+	imports []*ownPkg
+	deps    []*ownPkg
+	// importMap maps an import as written to the path it resolved to,
+	// where they differ.
+	importMap map[string]string
+	embed     []string
+
+	testImports, xtestImports []*ownPkg
+	testEmbed, xtestEmbed     []string
+}
+
+// ownLister holds one run of the own lister.
+type ownLister struct {
+	o    Options
+	env  map[string]string
+	ctxt gobuild.Context
+	mod  *moduleSet
+
+	mu    sync.Mutex
+	pkgs  map[string]*ownPkg
+	err   error
+	folds map[string]string // lower-cased import path → import path
+	found map[foundKey]found
+	src   *Sources
+	cwd   string // the go command's working directory, see goCwd
+}
+
+// An import path resolves the same way from every importer but std,
+// which sees GOROOT/src/vendor.
+type foundKey struct {
+	imp string
+	std bool
+}
+
+type found struct {
+	ip, dir string
+	m       *Module
+	std     bool
+	err     error
+}
+
+// listOwn lists o's packages as `go list -e -deps [-test] -json` would,
+// in dependency order, or returns *unsupported.
+func listOwn(o Options, env map[string]string) ([]*listed, *Sources, error) {
+	c := startOwnContext(o)
+	defer c.stop()
+	return listOwnWith(o, env, c)
+}
+
+func listOwnWith(o Options, env map[string]string, c *ownContextCall) ([]*listed, *Sources, error) {
+	l, err := newOwnLister(o, env, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	matched, err := l.match()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := l.loadAll(matched); err != nil {
+		return nil, nil, err
+	}
+	all, err := l.output(matched)
+	return all, l.src, err
+}
+
+// allowedGoFlags are the GOFLAGS the own lister reproduces; any other flag
+// can change what go list reports.
+var allowedGoFlags = map[string]bool{"-tags": true, "-mod": true, "-buildvcs": true, "-trimpath": true, "-p": true}
+
+func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownLister, error) {
+	for _, k := range []string{"GOROOT", "GOVERSION", "GOOS", "GOARCH", "GOMODCACHE"} {
+		if env[k] == "" {
+			return nil, decline("go env %s is empty", k)
+		}
+	}
+	workspace := env["GOWORK"] != "" && env["GOWORK"] != "off"
+	if env["GO111MODULE"] == "off" || !workspace && env["GOMOD"] == os.DevNull {
+		return nil, decline("not in module mode")
+	}
+	if f := env["GOFIPS140"]; f != "" && f != "off" && f != "latest" {
+		return nil, decline("GOFIPS140=%s", f)
+	}
+	if !sameMinor(env["GOVERSION"], runtime.Version()) {
+		return nil, decline("toolchain %s, golyze built with %s", env["GOVERSION"], runtime.Version())
+	}
+	switch env["GOOS"] + "/" + env["GOARCH"] {
+	case "linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64":
+	default:
+		return nil, decline("platform %s/%s", env["GOOS"], env["GOARCH"])
+	}
+	tags := o.Tags
+	modFlag := ""
+	for _, f := range strings.Fields(env["GOFLAGS"]) {
+		name, val, _ := strings.Cut(f, "=")
+		name = "-" + strings.TrimLeft(name, "-")
+		if !allowedGoFlags[name] {
+			return nil, decline("GOFLAGS %s", f)
+		}
+		switch name {
+		case "-mod":
+			if val != "vendor" && val != "readonly" {
+				return nil, decline("GOFLAGS %s", f)
+			}
+			modFlag = val
+		case "-tags":
+			if len(o.Tags) == 0 {
+				tags = strings.Split(val, ",")
+			}
+		}
+	}
+	mod, err := loadModuleSet(env, modFlag)
+	if err != nil {
+		return nil, err
+	}
+	<-c.done
+	if c.err != nil {
+		return nil, c.err
+	}
+	ctx := c.ctxt
+	ctx.GOROOT = env["GOROOT"]
+	ctx.GOOS = env["GOOS"]
+	ctx.GOARCH = env["GOARCH"]
+	ctx.BuildTags = tags
+	l := &ownLister{o: o, env: env, ctxt: ctx, mod: mod, pkgs: map[string]*ownPkg{}, folds: map[string]string{}, found: map[foundKey]found{}, src: &Sources{m: map[string]source{}}}
+	if l.cwd, err = goCwd(o); err != nil {
+		return nil, decline("working directory: %v", err)
+	}
+	return l, nil
+}
+
+func sameMinor(a, b string) bool {
+	minor := func(v string) string {
+		v = strings.TrimPrefix(v, "go")
+		parts := strings.SplitN(v, ".", 3)
+		if len(parts) < 2 {
+			return v
+		}
+		n := parts[1]
+		if i := strings.IndexAny(n, "-+abcdefghijklmnopqrstuvwxyz "); i >= 0 {
+			n = n[:i]
+		}
+		return parts[0] + "." + n
+	}
+	return minor(a) == minor(b)
+}
+
+// ownContextCall reads the build context beside go env, which it does not
+// need, so neither waits for the other.
+type ownContextCall struct {
+	done   chan struct{}
+	cancel context.CancelFunc
+	ctxt   gobuild.Context
+	err    error
+}
+
+func startOwnContext(o Options) *ownContextCall {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &ownContextCall{done: make(chan struct{}), cancel: cancel}
+	go func() {
+		defer close(c.done)
+		c.ctxt, c.err = ownContext(ctx, o)
+	}()
+	return c
+}
+
+// stop ends the call, which a decline leaves unread, and waits for the go
+// command to exit.
+func (c *ownContextCall) stop() {
+	c.cancel()
+	<-c.done
+}
+
+// ownContext asks the go command for the parts of its build context that
+// go env does not show: the tool tags (experiments on by default, the
+// architecture level) and the release tags.
+func ownContext(ctx context.Context, o Options) (gobuild.Context, error) {
+	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-f", "{{context.CgoEnabled}}|{{join context.ToolTags \",\"}}|{{join context.ReleaseTags \",\"}}", "unsafe")
+	cmd.Dir = o.Dir
+	cmd.Env = o.Env
+	out, err := cmd.Output()
+	if err != nil {
+		return gobuild.Context{}, decline("reading the build context: %v", err)
+	}
+	parts := strings.Split(strings.TrimSpace(string(out)), "|")
+	if len(parts) != 3 {
+		return gobuild.Context{}, decline("build context %q", out)
+	}
+	c := gobuild.Default
+	c.GOPATH = ""
+	c.CgoEnabled = parts[0] == "true"
+	c.ToolTags = splitNonEmpty(parts[1])
+	c.ReleaseTags = splitNonEmpty(parts[2])
+	c.Dir = o.Dir
+	return c, nil
+}
+
+func splitNonEmpty(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
+}
+
+// match finds the packages the patterns name: the walk `go list` does for
+// ./... and its relatives within the main modules.
+func (l *ownLister) match() ([]*ownPkg, error) {
+	patterns := l.o.Patterns
+	if len(patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	var dirs []string
+	seen := map[string]bool{}
+	add := func(d string) {
+		if !seen[d] {
+			seen[d] = true
+			dirs = append(dirs, d)
+		}
+	}
+	for _, pat := range patterns {
+		rel, wild := strings.CutSuffix(pat, "/...")
+		if pat == "..." {
+			rel, wild = ".", true
+		}
+		if !(rel == "." || strings.HasPrefix(rel, "./")) || strings.ContainsAny(rel, "*?[\\") || strings.Contains(rel, "...") || slices.Contains(strings.Split(rel, "/"), "vendor") {
+			return nil, decline("pattern %s", pat)
+		}
+		start := filepath.Join(l.cwd, filepath.FromSlash(rel))
+		if !wild {
+			add(start)
+			continue
+		}
+		// go takes the ignore directives of the last main module, in
+		// go.work's order, whose tree holds the pattern's directory.
+		var root *mainModule
+		for _, m := range l.mod.mains {
+			if within(start, m.Dir) {
+				root = m
+			}
+		}
+		if root == nil {
+			return nil, decline("pattern %s outside the main modules", pat)
+		}
+		err := filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() {
+				return nil
+			}
+			if p != start {
+				name := d.Name()
+				if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" {
+					return filepath.SkipDir
+				}
+			}
+			if ignored(root, p) {
+				return filepath.SkipDir
+			}
+			if p != start {
+				if fi, err := os.Stat(filepath.Join(p, "go.mod")); err == nil && !fi.IsDir() {
+					return filepath.SkipDir
+				}
+				// A wildcard never matches a vendor element.
+				if d.Name() == "vendor" {
+					return nil
+				}
+				if r, _ := filepath.Rel(start, p); slices.Contains(strings.Split(filepath.ToSlash(r), "/"), "vendor") {
+					return nil
+				}
+			}
+			add(p)
+			return nil
+		})
+		if err != nil {
+			return nil, decline("walking %s: %v", start, err)
+		}
+	}
+	var out []*ownPkg
+	for _, dir := range dirs {
+		m := l.mod.mainFor(dir)
+		if m == nil {
+			return nil, decline("%s is outside the main modules", dir)
+		}
+		rel, _ := filepath.Rel(m.Dir, dir)
+		ip := m.Path
+		if rel != "." {
+			ip += "/" + filepath.ToSlash(rel)
+		}
+		mod := m.Module
+		p, err := l.load(ip, dir, &mod, false, true)
+		if err != nil {
+			var noGo *gobuild.NoGoError
+			if errors.As(err, &noGo) {
+				continue
+			}
+			return nil, err
+		}
+		// go checks the path only of a directory that holds a package.
+		if err := module.CheckImportPath(ip); err != nil {
+			return nil, decline("%v", err)
+		}
+		// go -pgo=auto builds a main package with a default.pgo, and
+		// its dependencies, apart; go list shows those copies.
+		if p.bp.Name == "main" {
+			if _, err := os.Stat(filepath.Join(dir, "default.pgo")); err == nil {
+				return nil, decline("%s has a PGO profile", ip)
+			}
+		}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return nil, decline("no packages matched")
+	}
+	return out, nil
+}
+
+// ignored reports whether a go.mod ignore directive of m covers dir: one
+// starting with ./ covers that directory under the module root, any other
+// a directory of that name anywhere in the module.
+func ignored(m *mainModule, dir string) bool {
+	if len(m.ignore) == 0 {
+		return false
+	}
+	rel, err := filepath.Rel(m.Dir, dir)
+	if err != nil || rel == "." {
+		return false
+	}
+	norm := func(p string) string {
+		p = filepath.ToSlash(p)
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		if !strings.HasSuffix(p, "/") {
+			p += "/"
+		}
+		return p
+	}
+	d := norm(rel)
+	for _, pat := range m.ignore {
+		if r, ok := strings.CutPrefix(pat, "./"); ok {
+			if strings.HasPrefix(d, norm(r)) {
+				return true
+			}
+		} else if strings.Contains(d, norm(pat)) {
+			return true
+		}
+	}
+	return false
+}
+
+func within(dir, root string) bool {
+	rel, err := filepath.Rel(root, dir)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// load reads the package at dir once; matched packages keep their test
+// files.
+func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg, error) {
+	l.mu.Lock()
+	if p := l.pkgs[ip]; p != nil {
+		l.mu.Unlock()
+		if matched {
+			p.matched = true
+		}
+		return p, nil
+	}
+	l.mu.Unlock()
+	ctxt := l.ctxt
+	if !matched {
+		// The tests of a dependency are not listed: skip reading them.
+		ctxt.ReadDir = func(d string) ([]fs.FileInfo, error) {
+			es, err := os.ReadDir(d)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]fs.FileInfo, 0, len(es))
+			for _, e := range es {
+				if strings.HasSuffix(e.Name(), "_test.go") {
+					continue
+				}
+				out = append(out, entryInfo{e})
+			}
+			return out, nil
+		}
+	}
+	if !std {
+		// Read whole once: the parser and the hasher take these bytes.
+		mutable := m == nil || m.Version == ""
+		ctxt.OpenFile = func(name string) (io.ReadCloser, error) {
+			if !strings.HasSuffix(name, ".go") {
+				return os.Open(name)
+			}
+			var info fs.FileInfo
+			if mutable {
+				fi, err := os.Stat(name)
+				if err != nil {
+					return nil, err
+				}
+				info = fi
+			}
+			b, err := os.ReadFile(name)
+			if err != nil {
+				return nil, err
+			}
+			l.src.put(name, b, info)
+			return io.NopCloser(bytes.NewReader(b)), nil
+		}
+	}
+	bp, err := ctxt.ImportDir(dir, 0)
+	if err != nil {
+		var noGo *gobuild.NoGoError
+		if errors.As(err, &noGo) && matched {
+			return nil, err
+		}
+		return nil, decline("%s: %v", ip, err)
+	}
+	if len(bp.InvalidGoFiles) > 0 {
+		return nil, decline("%s: invalid files %v", ip, bp.InvalidGoFiles)
+	}
+	if err := checkFiles(ip, bp); err != nil {
+		return nil, err
+	}
+	p := &ownPkg{path: ip, dir: dir, bp: bp, module: m, standard: std, matched: matched, importMap: map[string]string{}}
+	if !l.ctxt.CgoEnabled {
+		// go clears these rather than ignore them when cgo is off.
+		bp.CFiles, bp.CXXFiles, bp.MFiles, bp.SwigFiles, bp.SwigCXXFiles = nil, nil, nil, nil, nil
+	}
+	if len(bp.CFiles)+len(bp.CXXFiles)+len(bp.MFiles)+len(bp.FFiles) > 0 && len(bp.CgoFiles) == 0 {
+		return nil, decline("%s: C sources without cgo", ip)
+	}
+	if len(bp.SwigFiles)+len(bp.SwigCXXFiles) > 0 {
+		return nil, decline("%s: SWIG", ip)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if q := l.pkgs[ip]; q != nil {
+		return q, nil
+	}
+	low := strings.ToLower(ip)
+	if other, ok := l.folds[low]; ok && other != ip {
+		return nil, decline("case-insensitive import collision %s and %s", ip, other)
+	}
+	l.folds[low] = ip
+	l.pkgs[ip] = p
+	return p, nil
+}
+
+// checkFiles declines the file names go rejects.
+func checkFiles(ip string, bp *gobuild.Package) error {
+	seen := map[string]string{}
+	for _, list := range [][]string{bp.GoFiles, bp.CgoFiles, bp.TestGoFiles, bp.XTestGoFiles, bp.CFiles, bp.CXXFiles, bp.MFiles, bp.HFiles, bp.FFiles, bp.SFiles, bp.SysoFiles, bp.SwigFiles, bp.SwigCXXFiles} {
+		for _, f := range list {
+			if strings.HasPrefix(f, "_cgo_") || strings.HasPrefix(f, "-") || strings.ContainsAny(f, "\r\n") {
+				return decline("%s: file name %s", ip, f)
+			}
+			low := strings.ToLower(f)
+			if other, ok := seen[low]; ok && other != f {
+				return decline("%s: case-insensitive file collision", ip)
+			}
+			seen[low] = f
+		}
+	}
+	return nil
+}
+
+// loadAll loads the dependencies of the matched packages, their tests'
+// dependencies included.
+func (l *ownLister) loadAll(matched []*ownPkg) error {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var visit func(p *ownPkg)
+	done := map[*ownPkg]bool{}
+	var mu sync.Mutex
+	fail := func(err error) {
+		l.mu.Lock()
+		if l.err == nil {
+			l.err = err
+		}
+		l.mu.Unlock()
+	}
+	visit = func(p *ownPkg) {
+		mu.Lock()
+		if done[p] {
+			mu.Unlock()
+			return
+		}
+		done[p] = true
+		mu.Unlock()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			err := l.resolveImports(p)
+			<-sem
+			if err != nil {
+				fail(err)
+				return
+			}
+			for _, q := range p.imports {
+				visit(q)
+			}
+			for _, q := range p.deps {
+				visit(q)
+			}
+			for _, q := range p.testImports {
+				visit(q)
+			}
+			for _, q := range p.xtestImports {
+				visit(q)
+			}
+		}()
+	}
+	for _, p := range matched {
+		visit(p)
+	}
+	if l.o.Tests {
+		for _, ip := range append(slices.Clone(testMainDeps), "runtime") {
+			q, err := l.stdPackage(ip)
+			if err != nil {
+				fail(err)
+				break
+			}
+			visit(q)
+		}
+	}
+	wg.Wait()
+	return l.err
+}
+
+// resolveImports resolves p's imports, and its tests' when it is matched.
+func (l *ownLister) resolveImports(p *ownPkg) error {
+	bp := p.bp
+	res := func(imps []string) ([]*ownPkg, error) {
+		var out []*ownPkg
+		for _, imp := range imps {
+			if imp == "C" {
+				continue
+			}
+			q, err := l.resolve(p, imp)
+			if err != nil {
+				return nil, err
+			}
+			if q.path != imp {
+				p.importMap[imp] = q.path
+			}
+			out = append(out, q)
+		}
+		return out, nil
+	}
+	var err error
+	if p.imports, err = res(bp.Imports); err != nil {
+		return err
+	}
+	if len(bp.CgoFiles) > 0 {
+		for _, imp := range cgoDeps(p.path) {
+			q, err := l.resolve(p, imp)
+			if err != nil {
+				return err
+			}
+			p.deps = append(p.deps, q)
+		}
+	}
+	if bp.Name == "main" && p.matched {
+		q, err := l.resolve(p, "runtime")
+		if err != nil {
+			return err
+		}
+		p.deps = append(p.deps, q)
+	}
+	if p.embed, err = resolveEmbed(p.dir, bp.EmbedPatterns); err != nil {
+		return decline("%s: %v", p.path, err)
+	}
+	if !p.matched {
+		return nil
+	}
+	if p.testImports, err = res(bp.TestImports); err != nil {
+		return err
+	}
+	if p.xtestImports, err = res(bp.XTestImports); err != nil {
+		return err
+	}
+	if p.testEmbed, err = resolveEmbed(p.dir, bp.TestEmbedPatterns); err != nil {
+		return decline("%s: %v", p.path, err)
+	}
+	if p.xtestEmbed, err = resolveEmbed(p.dir, bp.XTestEmbedPatterns); err != nil {
+		return decline("%s: %v", p.path, err)
+	}
+	return nil
+}
+
+// cgoDeps are the packages go adds to a cgo package's dependencies.
+func cgoDeps(ip string) []string {
+	deps := []string{"unsafe"}
+	if ip != "runtime/cgo" {
+		deps = append(deps, "runtime/cgo")
+	}
+	switch ip {
+	case "runtime/cgo", "runtime/race", "runtime/msan", "runtime/asan":
+	default:
+		deps = append(deps, "syscall")
+	}
+	return deps
+}
+
+// resolve finds the package imp names in importer.
+func (l *ownLister) resolve(importer *ownPkg, imp string) (*ownPkg, error) {
+	if imp == "" || strings.HasPrefix(imp, ".") || strings.HasPrefix(imp, "/") || strings.Contains(imp, "@") ||
+		imp == "all" || imp == "std" || imp == "cmd" || strings.HasPrefix(imp, "mod/") ||
+		imp == "appengine" || strings.HasPrefix(imp, "appengine/") || strings.HasPrefix(imp, "appengine_internal") {
+		return nil, decline("import %q", imp)
+	}
+	if imp == "simd" || strings.HasPrefix(imp, "simd/") {
+		return nil, decline("import %q", imp)
+	}
+	if strings.Contains("/"+imp+"/", "/vendor/") {
+		return nil, decline("import %q", imp)
+	}
+	if err := module.CheckImportPath(imp); err != nil {
+		return nil, decline("%v", err)
+	}
+	f := l.find(imp, importer.standard)
+	if f.err != nil {
+		return nil, f.err
+	}
+	if err := checkInternal(importer, f.ip); err != nil {
+		return nil, err
+	}
+	p, err := l.load(f.ip, f.dir, f.m, f.std, false)
+	if err != nil {
+		return nil, err
+	}
+	if p.bp.Name == "main" && p.dir != importer.dir {
+		return nil, decline("import of main package %s", f.ip)
+	}
+	return p, nil
+}
+
+// find locates the directory of imp, once per import path.
+func (l *ownLister) find(imp string, fromStd bool) found {
+	k := foundKey{imp, fromStd}
+	l.mu.Lock()
+	f, ok := l.found[k]
+	l.mu.Unlock()
+	if ok {
+		return f
+	}
+	f = l.locate(imp, fromStd)
+	l.mu.Lock()
+	l.found[k] = f
+	l.mu.Unlock()
+	return f
+}
+
+func (l *ownLister) locate(imp string, fromStd bool) found {
+	var (
+		ip  = imp
+		dir string
+		m   *Module
+		std bool
+	)
+	first, _, _ := strings.Cut(imp, "/")
+	if fromStd && strings.Contains(first, ".") {
+		// std vendors golang.org/x/... under GOROOT/src/vendor.
+		vd := filepath.Join(l.ctxt.GOROOT, "src", "vendor", filepath.FromSlash(imp))
+		if isGoDir(vd) {
+			ip, dir, std = "vendor/"+imp, vd, true
+		}
+	}
+	if dir == "" && !strings.Contains(first, ".") && first != "testdata" {
+		if d := filepath.Join(l.ctxt.GOROOT, "src", filepath.FromSlash(imp)); isGoDir(d) {
+			dir, std = d, true
+		}
+	}
+	if dir == "" {
+		var err error
+		dir, m, err = l.mod.locate(imp)
+		if err != nil {
+			return found{err: err}
+		}
+	}
+	return found{ip: ip, dir: dir, m: m, std: std}
+}
+
+// checkInternal declines an import that breaks the internal rule.
+func checkInternal(importer *ownPkg, ip string) error {
+	i := strings.LastIndex("/"+ip+"/", "/internal/")
+	if i < 0 {
+		return nil
+	}
+	parent := ""
+	if i > 0 {
+		parent = ip[:i-1]
+	}
+	from := importer.path
+	if parent == "" || from == parent || strings.HasPrefix(from, parent+"/") {
+		return nil
+	}
+	return decline("%s imports internal package %s", from, ip)
+}
+
+// isGoDir reports whether dir holds a .go file, which is what go asks of
+// a directory to provide a package.
+func isGoDir(dir string) bool {
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range es {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+			return true
+		}
+	}
+	return false
+}
+
+var testMainDeps = []string{"os", "reflect", "testing", "testing/internal/testdeps"}
+
+// record is go list's record of p with the given files and imports.
+func (l *ownLister) record(p *ownPkg, goFiles []string, embed []string) *listed {
+	bp := p.bp
+	r := &listed{
+		ImportPath:        p.path,
+		Name:              bp.Name,
+		Dir:               p.dir,
+		GoFiles:           goFiles,
+		CgoFiles:          bp.CgoFiles,
+		CFiles:            bp.CFiles,
+		CXXFiles:          bp.CXXFiles,
+		MFiles:            bp.MFiles,
+		HFiles:            bp.HFiles,
+		FFiles:            bp.FFiles,
+		SFiles:            bp.SFiles,
+		SwigFiles:         bp.SwigFiles,
+		SwigCXXFiles:      bp.SwigCXXFiles,
+		SysoFiles:         bp.SysoFiles,
+		IgnoredGoFiles:    bp.IgnoredGoFiles,
+		IgnoredOtherFiles: bp.IgnoredOtherFiles,
+		EmbedFiles:        embed,
+		Module:            p.module,
+		Standard:          p.standard,
+		CgoCFLAGS:         bp.CgoCFLAGS,
+		CgoCPPFLAGS:       bp.CgoCPPFLAGS,
+		CgoPkgConfig:      bp.CgoPkgConfig,
+	}
+	return r
+}
+
+// entryInfo is a directory entry as the fs.FileInfo go/build's ReadDir
+// hook returns: go/build reads only its name and type, and DirEntry.Info
+// would cost a stat for each file.
+type entryInfo struct{ fs.DirEntry }
+
+func (e entryInfo) Size() int64        { return 0 }
+func (e entryInfo) Mode() fs.FileMode  { return e.Type() }
+func (e entryInfo) ModTime() time.Time { return time.Time{} }
+func (e entryInfo) Sys() any           { return nil }
+
+// goCwd is the working directory go sees, which its paths start from: on
+// Unix, $PWD when it names the directory (exec sets it only when it builds
+// the environment itself), otherwise the directory with symbolic links
+// resolved, as getcwd reports it.
+func goCwd(o Options) (string, error) {
+	dir := o.Dir
+	if dir == "" {
+		d, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		dir = d
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "plan9" {
+		return dir, nil
+	}
+	pwd := dir
+	if o.Env != nil {
+		pwd = ""
+		for _, kv := range o.Env {
+			if v, ok := strings.CutPrefix(kv, "PWD="); ok {
+				pwd = v
+			}
+		}
+		if o.Dir == "" {
+			pwd = os.Getenv("PWD")
+		}
+	}
+	if filepath.IsAbs(pwd) {
+		a, errA := os.Stat(pwd)
+		b, errB := os.Stat(dir)
+		if errA == nil && errB == nil && os.SameFile(a, b) {
+			return pwd, nil
+		}
+	}
+	return filepath.EvalSymlinks(dir)
+}
+
+// quickDecline finds, from the files alone, a main module the own lister
+// declines for its go line, so that go list starts without waiting for go
+// env. It looks only where go env would: GOWORK, a go.work above the
+// directory, else the nearest go.mod. A wrong guess (a go env file that
+// sets GOWORK) only sends a run to go list, which lists it correctly.
+func quickDecline(o Options) error {
+	look := envLookup(o)
+	if look("GO111MODULE") == "off" {
+		return nil
+	}
+	dir := o.Dir
+	if dir == "" {
+		dir = "."
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil
+	}
+	if w := look("GOWORK"); w != "" && w != "off" {
+		return nil
+	}
+	for d := dir; ; {
+		if look("GOWORK") != "off" {
+			if _, err := os.Stat(filepath.Join(d, "go.work")); err == nil {
+				return nil
+			}
+		}
+		gomod := filepath.Join(d, "go.mod")
+		if data, err := os.ReadFile(gomod); err == nil {
+			f, err := modfile.ParseLax(gomod, data, nil)
+			if err != nil {
+				return nil
+			}
+			if f.Go == nil {
+				return decline("%s has no go line", gomod)
+			}
+			if version.Compare("go"+f.Go.Version, "go1.17") < 0 {
+				return decline("go %s: module graph is not pruned", f.Go.Version)
+			}
+			return nil
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return nil
+		}
+		d = parent
+	}
+}

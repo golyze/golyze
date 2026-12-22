@@ -1,0 +1,11 @@
+Two packages in one directory (gb:TestMultiplePackageImport).
+want: fallback: found packages
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- a/a.go --
+package a
+-- a/b.go --
+package b

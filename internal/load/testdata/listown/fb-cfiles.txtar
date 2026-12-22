@@ -1,0 +1,11 @@
+C files in a package without cgo files.
+want: fallback: C sources without cgo
+envs: linux/amd64/1
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- a.go --
+package m
+-- a.c --
+int x;

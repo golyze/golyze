@@ -1,0 +1,36 @@
+Modules from the module cache, one with upper case in its path (mod_case).
+want: same
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require (
+	example.com/Upper v1.0.0
+	example.com/lib v1.1.0
+)
+-- m.go --
+package m
+
+import (
+	_ "example.com/Upper/u"
+	_ "example.com/lib"
+)
+-- modcache/example.com/Upper@v1.0.0/go.mod --
+module example.com/Upper
+
+go 1.21
+-- modcache/example.com/Upper@v1.0.0/u/u.go --
+package u
+
+import _ "example.com/lib"
+-- modcache/example.com/lib@v1.1.0/go.mod --
+module example.com/lib
+
+go 1.21
+-- modcache/example.com/lib@v1.1.0/lib.go --
+package lib
+-- modcache/example.com/lib@v1.1.0/lib_test.go --
+package lib
+
+import _ "example.com/notthere"

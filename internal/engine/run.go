@@ -147,7 +147,7 @@ func Run(o Options) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		logf("listed %d packages, %d roots (go list %v cpu, go env %v cpu)", len(g.Packages), len(g.Roots), g.ListCPU.Round(time.Millisecond), g.EnvCPU.Round(time.Millisecond))
+		logf("listed %d packages, %d roots (go list %v cpu, go env %v cpu, own lister %v wall%s)", len(g.Packages), len(g.Roots), g.ListCPU.Round(time.Millisecond), g.EnvCPU.Round(time.Millisecond), g.OwnWall.Round(time.Millisecond), map[bool]string{true: ", own lister declined: " + g.OwnFallback}[g.OwnFallback != ""])
 	}
 	// At the end of the run the walk (30 to 60ms on large modules) delayed
 	// the exit. Stamped before the analysis, a file added during the run,
@@ -159,6 +159,7 @@ func Run(o Options) (*Result, error) {
 
 	ft := newFiles(prev)
 	ft.prevHeaders = prevHeaders
+	ft.sources = g.Sources
 	factAnalyzers := driver.FactAnalyzers(analyzers)
 	needFacts := len(factAnalyzers) > 0
 	var stdTypes *stdfacts.Types

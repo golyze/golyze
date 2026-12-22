@@ -1,0 +1,9 @@
+A directory whose import path is malformed.
+want: fallback: malformed import path
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- br[x]/b.go --
+package b
