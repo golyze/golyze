@@ -377,6 +377,218 @@ As targets, CPU time at most guff's in geometric mean would hold in all six
 runs (0.947 to 0.970), though 9 to 11 of the 19 repositories are above 1.0.
 Maximum RSS is 1.89 to 1.92 times guff's.
 
+## Custom rules at scale (2026-12-22)
+
+How golyze behaves as a repository adds its own rules, measured on main at
+90e046c. Nothing here is adopted: the prototypes and the scripts are the
+branch `exp/go-rules`.
+
+Up to 200 Go rules, the number of rules is not what hurts. The first one is:
+it switches off two cutoffs, so an API edit on lazygit goes from 0.17 to
+2.0s. Editing a rule costs a build and a full cold run. A rule with facts
+and a CI job without a Go build cache cost most.
+
+### Rules repositories write
+
+A survey of 39 public repositories with their own `go/analysis` analyzers
+found 296. One repository holds 108, so the numbers leave it out: 188
+analyzers, a median of 2 per repository and a maximum of 27.
+
+- Kinds: 34% syntax only, 60% types, 6% facts, 1% SSA or CFG. The kind comes
+  from a text search of the analyzer's package.
+- 54% use the shared inspector and 44% walk the files themselves.
+- Commits to rules in the last 12 months: a median of 5.5 per repository. 44
+  commits added an analyzer.
+
+The synthetic rules below are 40% syntax, 50% types and 10% SSA, one package
+each. The collected analyzers ran only on a local machine and are not in
+this repository.
+
+### Time against the number of rules
+
+Linux runners with 4 CPUs, five default linters plus N synthetic Go rules,
+median of 3, warm Go build cache
+([run](https://github.com/wadackel/golyze/actions/runs/51023308294)). Each
+repository ran on its own runner.
+
+| Repo | Scenario | 0 | 1 | 10 | 50 | 100 | 200 |
+|---|---|---|---|---|---|---|---|
+| zap | no change | 0.02s | 0.05s | 0.05s | 0.05s | 0.05s | 0.05s |
+| | body edit | 0.10s | 0.13s | 0.13s | 0.14s | 0.14s | 0.15s |
+| | API edit | 0.16s | 0.35s | 0.36s | 0.37s | 0.39s | 0.42s |
+| | go.mod edit | 0.08s | 0.23s | 0.26s | 0.27s | 0.28s | 0.32s |
+| | rule edit | | 1.46s | 1.49s | 1.51s | 1.57s | 1.64s |
+| | dev-cold | 0.20s | 0.23s | 0.24s | 0.26s | 0.28s | 0.32s |
+| lazygit | no change | 0.04s | 0.06s | 0.05s | 0.06s | 0.06s | 0.06s |
+| | body edit | 0.17s | 0.19s | 0.19s | 0.20s | 0.21s | 0.22s |
+| | API edit | 0.17s | 2.00s | 2.08s | 2.20s | 2.40s | 2.71s |
+| | go.mod edit | 0.14s | 1.10s | 1.27s | 1.42s | 1.62s | 2.00s |
+| | rule edit | | 2.25s | 2.39s | 2.57s | 2.80s | 3.15s |
+| | dev-cold | 1.16s | 1.13s | 1.27s | 1.43s | 1.63s | 2.04s |
+| tailscale | no change | 0.04s | 0.06s | 0.06s | 0.07s | 0.07s | 0.07s |
+| | body edit | 0.17s | 0.19s | 0.18s | 0.19s | 0.19s | 0.20s |
+| | API edit | 0.17s | 4.28s | 5.00s | 5.27s | 5.52s | 6.10s |
+| | go.mod edit | 0.42s | 4.81s | 6.01s | 6.50s | 6.86s | 8.27s |
+| | rule edit | | 6.04s | 6.98s | 7.68s | 8.36s | 8.98s |
+| | dev-cold | 4.67s | 4.80s | 5.81s | 6.26s | 6.69s | 8.14s |
+
+The API edit adds an exported function to the package most packages import.
+
+```mermaid
+xychart-beta
+    title "lazygit: seconds against Go rules (top to bottom at 200: rule edit, API edit, dev-cold, body edit)"
+    x-axis "Go rules" [1, 10, 50, 100, 200]
+    y-axis "seconds" 0 --> 3.5
+    line [2.25, 2.39, 2.57, 2.80, 3.15]
+    line [2.00, 2.08, 2.20, 2.40, 2.71]
+    line [1.13, 1.27, 1.43, 1.63, 2.04]
+    line [0.19, 0.19, 0.20, 0.21, 0.22]
+```
+
+Split into the time without rules, the step at the first rule, and the slope
+from 1 to 200 rules:
+
+| Scenario | zap | lazygit | tailscale |
+|---|---|---|---|
+| body edit | 0.10s + 0.03s + 0.1ms per rule | 0.17s + 0.02s + 0.2ms | 0.17s + 0.02s + 0.1ms |
+| API edit | 0.16s + 0.19s + 0.4ms | 0.17s + 1.83s + 3.6ms | 0.17s + 4.11s + 9.1ms |
+| go.mod edit | 0.08s + 0.15s + 0.5ms | 0.14s + 0.96s + 4.5ms | 0.42s + 4.39s + 17ms |
+| dev-cold | 0.20s + 0.03s + 0.5ms | 1.16s + 0 + 4.6ms | 4.67s + 0.13s + 17ms |
+
+Maximum RSS on lazygit's dev-cold grows from 1.55GB to 2.85GB at 200 rules;
+100 syntax rules add nothing to it. The binary is 62MB whatever N is.
+
+### Where it breaks
+
+| What | Observed | Cause |
+|---|---|---|
+| API edit with any Go rule | 0.17s to 2.0s (lazygit), to 4.3s (tailscale) | Go rules count as `FindsByName`, which turns off the cutoff by referenced objects. The packages are then recomputed one import level at a time (over 12 waves on lazygit), each wave checking the same dependencies again, which is why it can exceed dev-cold |
+| go.mod edit with any Go rule | 0.14s to 1.1s, 0.42s to 4.8s | `IgnoresGoMod` is unset, so go.mod's bytes are in every key |
+| Adding or editing a rule | 1.5s, 2.3s, 6.0s | A new binary, whose identity is in every key, so the built-in checks run again too. On macOS the build takes 0.5 to 1.1s and the first start of the new binary another 0.33s |
+| CI with an empty Go build cache | 0.3s to 37s (zap), 0.9s to 29s (lazygit), 7.5s to 53s (tailscale) at 10 rules | The binary links every built-in linter, so all of them are compiled |
+| One rule with facts | dev-cold 1.13s to 2.61s and 1.5GB to 3.1GB (lazygit); 28s on tailscale, on a runner where 100 rules without facts take 9.7s | The standard library's facts are dropped when one analyzer is unknown, and every dependency is checked with its function bodies. The memory limit is not the main cause: 8GiB gave 9.9s against 11.1s (macOS) |
+| Many pattern rules | dev-cold 0.65s, 1.0s, 4.9s and 8.9s at 1, 10, 100 and 200 rules on lazygit; the same conventions as Go rules take 1.7s at 200 | Each rule matches every call, and each attempt allocates a map |
+| A rule that never returns | The run hangs and names nothing. kuma's `apilinter` recurses forever on lazygit | No limit and no progress output |
+| A rule with unsynchronized package state | The whole process dies, built-in results included. gVisor's `checklinkname` did | Packages are analyzed in parallel. The stack trace names the rule |
+| A rule with facts named like a built-in analyzer | No findings and no error for `ctrlflow` and `nilness`; 29 under another name | `depTiers` is looked up by name. A defect, not fixed here |
+
+A panic or an error in a rule is reported with the rule and the package. A
+slow rule shows only with `-v -timing`.
+
+### Other runners
+
+The same synthetic rules without built-in linters
+([run](https://github.com/wadackel/golyze/actions/runs/51025229819)).
+multichecker keeps no cache of findings, and golangci-lint v2.16.0 runs the
+rules as a module plugin.
+
+| lazygit | multichecker, 1 to 200 rules | golangci-lint, 1 to 200 rules |
+|---|---|---|
+| body edit | 1.9s to 7.0s | 1.9s to 3.7s |
+| API edit | not measured | 26s to 28s |
+| rule edit, build included | 1.5s to 7.5s | 12s to 16s |
+
+golangci-lint reads compiled export data, so an API edit recompiles the
+packages that import the edited one.
+
+Findings: every difference from multichecker is by design. golyze leaves out
+generated files, keeps one issue per line, and reads a package only together
+with its tests. That was checked with 1 to 200 synthetic rules on zap and
+lazygit, 37 collected analyzers without facts on lazygit and tailscale, and
+5 with facts on lazygit.
+
+### Candidates
+
+Three prototypes ran interleaved with main on the same runner, 5 to 7
+samples, with the same output in every sample
+([run](https://github.com/wadackel/golyze/actions/runs/51025229819)). Two
+copies of main differ by 0.9% (median) and 3.2% (maximum).
+
+| Repo, rules | Scenario | main | cutoffs | + per-rule cache | cutoffs + small worker | all three |
+|---|---|---|---|---|---|---|
+| lazygit, 100 | API edit | 2.00s | 0.19s | 0.19s | 0.21s | 0.22s |
+| | go.mod edit | 1.39s | 0.16s | 0.16s | 0.18s | 0.18s |
+| | rule edit | 2.48s | 2.58s | 1.24s | 1.17s | 0.66s |
+| | body edit | 0.19s | 0.18s | 0.19s | 0.21s | 0.22s |
+| | dev-cold | 1.40s | 1.41s | 1.40s | 1.82s | 1.85s |
+| tailscale, 10 | API edit | 7.65s | 0.29s | 0.31s | 0.36s | 0.37s |
+| | go.mod edit | 8.93s | 0.63s | 0.64s | 0.92s | 0.93s |
+| | rule edit | 10.85s | 10.90s | 5.78s | 4.79s | 5.14s |
+| | body edit | 0.27s | 0.27s | 0.29s | 0.33s | 0.34s |
+| | dev-cold | 8.83s | 8.92s | 8.86s | 11.50s | 11.45s |
+
+The columns with the cache or the small worker also link without DWARF, which
+alone made rule edits 11 to 23% faster
+([run](https://github.com/wadackel/golyze/actions/runs/51023308294)). The
+tailscale rule edited here uses SSA, for which the per-rule cache computes
+the standard library's control flow facts again; on zap with 10 rules that
+made it no faster than main. The 37 collected analyzers agree on macOS: an
+API edit on tailscale went from 2.10s to 0.14 to 0.17s, and a rule edit from
+3.65s to 1.32s with all three.
+
+| Order | Candidate | Helps | Upper bound | Prototype | Risk of stale results | Asked of rule authors | Size |
+|---|---|---|---|---|---|---|---|
+| 1 | Keep the cutoffs for Go rules whose source never looks objects up by name or reads files, found by scanning it | API and go.mod edits | the time without Go rules | lazygit 2.00s to 0.19s and 1.39s to 0.16s | A lookup the scan misses loses findings, as a rule wrongly treated this way did. 84% of the surveyed analyzers show no such lookup in a text search; the scan itself is not written | nothing | Small to medium |
+| 2 | Bind pattern variables without maps | many pattern rules | not known | lazygit at 200 rules 6.5s to 3.0s (macOS, loaded machine) | none | nothing | Small |
+| 3 | Link the binary without DWARF | rule edits | the link's share of the build | rule edits 11 to 23% faster | none | nothing | One flag |
+| 4 | Run Go rules in a small worker process without the built-in linters | rule edits, CI, crashes of rules | on macOS, build and first start 0.85s to 0.29s | lazygit 2.48s to 1.17s; [CI with an empty Go cache](https://github.com/wadackel/golyze/actions/runs/51025241124) 31s to 11s (zap), 50s to 17s (lazygit) | Low | nothing | Medium. Type checks twice: dev-cold 22 to 35% slower, and up to about 3GB more memory (estimate) |
+| 5 | Cache results per rule, by the hash of the rule's packages | rule edits | one rule alone: 0.27s of analysis on lazygit (macOS) | lazygit 2.48s to 1.24s | Medium: the key must hold options, levels, shared packages and dependencies | nothing | Medium |
+| 6 | Keep the standard library's built-in facts when a rule has its own, and run only that rule on dependency bodies | rules with facts | not known | none | Medium | nothing | Medium |
+
+Start with candidate 1: it has the largest effect on what happens most, Go
+edits, and changes neither the process layout nor what authors write.
+
+Not worth doing now:
+
+- Sharing one walk among rules, with a helper API: a rule costs 0.5 to 17ms
+  on a cold run, and most repositories have a few.
+- A daemon: body edits meet the 0.3s target without one, and it would still
+  have to build an edited rule.
+- Declarations by authors: a wrong one loses findings silently. They could
+  add to the scan for the analyzers it rejects.
+- Steering authors to pattern rules: they need no build, but from about 10
+  rules on lazygit they are slower than Go rules on dev-cold until candidate 2 is done.
+- Doing nothing: every API edit in a repository with one Go rule costs about
+  a cold run.
+
+Correctness of the prototypes: random sequences of 40 edits on zap (rules
+added, edited and removed, a shared rule package, options, levels, Go files,
+and go.mod for the cutoffs) matched an uncached run after every step, 18
+sequences in all. Four variants broken on purpose were all caught. The first
+version of the sequences missed one of them, because the rules using the
+shared package reported nothing on zap; they do now, and one sequence each
+of the three prototype combinations and three of the cutoffs alone ran
+after that change.
+
+### Targets to decide
+
+Proposed for up to 100 Go rules without facts, on 4 CPUs. That is about four
+times the largest rule set surveyed. Status is main at 100 rules on zap,
+lazygit and tailscale.
+
+| Scenario | Proposed | Main | Prototypes |
+|---|---|---|---|
+| no change | 0.1s | met: 0.05s, 0.06s, 0.07s | met |
+| body edit | 0.3s | met: 0.14s, 0.21s, 0.19s | met without the small worker; 0.33s on tailscale with it |
+| API edit | 0.3s | missed: 0.39s, 2.40s, 5.52s | met: 0.27s, 0.19s, 0.29s (tailscale at 10 rules) |
+| go.mod edit | 0.3s, or twice the time without rules | met on zap, missed on the others: 0.28s, 1.62s, 6.86s | met: 0.13s, 0.16s, 0.63s (tailscale at 10 rules) |
+| rule edit | 1s on repositories the size of lazygit | missed: 1.57s, 2.80s, 8.36s | met with all three: 0.63s, 0.66s; tailscale 4.8s at best |
+| dev-cold | 1.5 times the time without rules | met: 1.40, 1.41, 1.43 | met by candidates 1 and 5, missed with the small worker |
+
+The present goal gives Go rules 0.3s after a one-file change in daemon mode.
+Body edits meet it without a daemon, and with candidate 1 API edits would
+too, so the condition can go.
+
+### A check on pull requests
+
+Proposed: one more job in the bench, on lazygit with synthetic rules. It
+times API, go.mod and rule edits at 10 rules and dev-cold at 10 and at 100,
+base and head interleaved, 5 samples, and fails when a median is over 10%
+slower. It would take about 6 minutes next to the existing jobs (estimate
+from the times above). Resampling the A/A runs gives a false alarm in 0 to
+0.5% of the scenarios at 5 samples, so about 1% of the runs. A 5% limit would
+raise that to 0.3 to 1.6% per scenario.
+
 ## Improvement log
 
 Each entry is one adopted change with numbers from the CPU profiler
@@ -1912,6 +2124,9 @@ golyze cache, warm Go build cache), median of 5:
   change of golyze or the rule module. The binary sits in the golyze cache
   directory, so a CI job that does not keep that directory pays it on
   every run.
+
+How this grows with the number of rules is in [Custom rules at
+scale](#custom-rules-at-scale-2026-12-22).
 
 Adopted: the in-process build. Open: how a released golyze, which has no
 source tree to import, rebuilds itself.
