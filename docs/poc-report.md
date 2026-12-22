@@ -251,9 +251,7 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
   is new memory (3.3GB on opentelemetry-go). Turning off the runtime's
   `madvise` reuse gained 2 to 4% of wall time; the CPU profile, which
   put far more there, over-attributes system calls on macOS.
-- An own package lister that starts parsing and checking while `go list`
-  runs, validated against it (containerd, opentelemetry-go, sys); a
-  decision for the project (design.md, "Open questions and risks").
+- The package lister: adopted (see the improvement log, 2026-12-22).
 - cgo: what remains on go-sqlite3 is the `-compiled` listing itself,
   started at once from a scan for `import "C"`; faking `import "C"` like
   guff would skip it, which golyze rejected for its lost constants.
@@ -263,6 +261,77 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-22: packages are listed in process; go list only where the lister declines
+
+golyze resolves the package graph itself and runs `go list` only for
+inputs the lister does not reproduce exactly (design.md, "Package
+resolution"). Measured on b985985 against the runs of the previous entry
+(dev-cold, golyze / guff, wall time, median of 7):
+
+| CPUs | Run | Geometric mean | Above 1.0 | Highest |
+|---|---|---|---|---|
+| 2 | [before](https://github.com/wadackel/golyze/actions/runs/50857914673) | 0.892 | 6 | tools 1.167 |
+| 2 | [after](https://github.com/wadackel/golyze/actions/runs/50968912482) | 0.847 | 2 | opentelemetry-go 1.126 |
+| 4 | [before](https://github.com/wadackel/golyze/actions/runs/50857902631) | 0.810 | 2 | opentelemetry-go 1.017 |
+| 4 | [after](https://github.com/wadackel/golyze/actions/runs/50968923821) | 0.743 | 0 | opentelemetry-go 0.971 |
+
+- The two repositories above 1.0 on 2 CPUs, opentelemetry-go (1.126) and
+  ebiten (1.057), ran on AMD EPYC 7763. ebiten on that model was 1.101
+  before. opentelemetry-go's earlier run was on a Xeon 6975P-C (1.079),
+  so the two values are not comparable.
+- The A/B gate on 4 CPUs ([run
+  50968909185](https://github.com/wadackel/golyze/actions/runs/50968909185)),
+  over 9 repositories and 4 scenarios: wall time −3.3% and CPU time −4.5%
+  in geometric mean. ci-cold CPU time is down by up to 29% (wireguard-go),
+  and no scenario is slower.
+- Edits replayed against main ([run
+  50952679709](https://github.com/wadackel/golyze/actions/runs/50952679709)):
+  p50 0.992 and p95 0.887 in geometric mean over 19 repositories. An edit
+  that has to list again costs less (tools p95 0.54). The cached and fresh
+  results agree on all 234 edits checked.
+- The lister alone against `go list -deps -test` (`bench listcost`,
+  macOS, GOMAXPROCS=2, median of 5) uses 0.25 (containerd) to 0.85
+  (wireguard-go) of its CPU time on the 18 repositories it lists. Its wall
+  time is longer on some (prometheus 0.33s against 0.22s), but the Go
+  files it reads go to the parser and the hasher and are not read again.
+- Correctness: `bench listdiff` compares the listings field by field on
+  the 77 repositories of `speed` and `diag`, each under five
+  configurations (linux/amd64 with cgo off, on, and with `-tags
+  integration`, darwin/arm64, windows/amd64). Of 385 listings, 362 are
+  identical and 23 fall back to `go list`; none differ.
+
+  | Fallback | Repositories | Listings |
+  |---|---|---|
+  | go line before 1.17 | cobra, pflag | 10 |
+  | `exclude` in a workspace module | grafana | 5 |
+  | main package with `default.pgo` | go-ethereum | 5 |
+  | a package go reports with an error | fyne with cgo off | 3 |
+
+  `bench diff` gives golangci-lint's 16,840 issues on the 19 `speed`
+  repositories, position for position. The hold-out diff of 69
+  repositories is identical to main's, and `bench typediff` finds no API
+  difference over 13,904 packages.
+
+Two changes came out of the first gate run, which failed:
+
+- cobra falls back, and the fallback waited for `go env` and the
+  build-context call before `go list` started: +27% ci-cold and +4%
+  dev-cold wall time. The go line is now checked from the go.mod alone
+  before `go env`, and the build-context call runs beside `go env`.
+  cobra is now level with main.
+- go-sqlite3's dev-cold took +10% wall time and +15% CPU time. The cgo
+  tool started its C compilers as soon as the listing ended, and they
+  were cancelled when the early `go list -compiled` came back from the
+  build cache. With `go list`, that listing had usually finished before
+  the package listing did. The cgo tool now waits until the early
+  listing either ends or starts building. go-sqlite3's dev-cold is now
+  −5.4% wall time and −8.1% CPU time against main.
+
+Tried and dropped: sharing the lister's file reads with the parser
+without releasing them at parse time kept prometheus's heap near the 3GiB
+limit and tripled its GC time (0.25s against 0.08s); each file's bytes
+are now released on their first read.
 
 ### 2026-12-22: on 2 CPUs, go list is most of the CPU golyze spends beyond guff
 
