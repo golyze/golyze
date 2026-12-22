@@ -3,6 +3,7 @@ package pattern
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"regexp"
 	"slices"
@@ -37,39 +38,114 @@ func (r *Rule) run(pass *analysis.Pass, opts map[string]any) {
 		if !push {
 			return true
 		}
-		b, ok := r.pattern.matchAt(pass.Fset, n)
-		if !ok {
-			return true
-		}
-		m := &matcher{fset: pass.Fset, b: b}
-		for mv, c := range r.Where {
-			if !c.holds(pass, m, b[mv], opts) {
-				return true
-			}
-		}
 		ancestors := stack[:len(stack)-1]
-		for _, in := range r.inside {
-			if !anyMatch(pass, in, ancestors) {
-				return true
+		r.pattern.candidates(pass.Fset, n, nil, false, func(b binding, stmts []ast.Stmt) bool {
+			m := &matcher{fset: pass.Fset, b: b}
+			if r.accepts(pass, m, n, stmts, ancestors, opts) {
+				pass.Report(analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)})
+				return false
 			}
-		}
-		for _, out := range r.outside {
-			if anyMatch(pass, out, ancestors) {
-				return true
-			}
-		}
-		pass.Report(analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)})
+			// What a match contains differs between the statements of a
+			// block, so one that has or not-has drops does not settle it.
+			return len(r.has)+len(r.notHas) > 0
+		})
 		return true
 	})
 }
 
-func anyMatch(pass *analysis.Pass, c *compiled, nodes []ast.Node) bool {
-	for _, a := range nodes {
-		if _, ok := c.matchAt(pass.Fset, a); ok {
+// accepts applies the conditions and the surrounding patterns to a match of
+// the rule's pattern.
+func (r *Rule) accepts(pass *analysis.Pass, m *matcher, n ast.Node, stmts []ast.Stmt, ancestors []ast.Node, opts map[string]any) bool {
+	for mv, c := range r.Where {
+		// A name of has alone is checked on what has matches.
+		if slices.Contains(r.pattern.vars, mv) && !c.holds(pass, m, m.b[mv], opts) {
+			return false
+		}
+	}
+	for _, in := range r.inside {
+		if !enclosedBy(pass, in, ancestors) {
+			return false
+		}
+	}
+	for _, out := range r.outside {
+		if enclosedBy(pass, out, ancestors) {
+			return false
+		}
+	}
+	// whereHas applies the conditions on the names a pattern of has adds.
+	whereHas := func(c *compiled, b binding) bool {
+		hm := &matcher{fset: pass.Fset, b: b}
+		for _, mv := range c.vars {
+			cond, ok := r.Where[mv]
+			if ok && !slices.Contains(r.pattern.vars, mv) && !cond.holds(pass, hm, b[mv], opts) {
+				return false
+			}
+		}
+		return true
+	}
+	if len(r.has) > 0 && !matchInside(pass.Fset, r.has, n, stmts, m.b, whereHas) {
+		return false
+	}
+	return !matchInside(pass.Fset, r.notHas, n, stmts, m.b, func(*compiled, binding) bool { return true })
+}
+
+func enclosedBy(pass *analysis.Pass, c *compiled, ancestors []ast.Node) bool {
+	for _, a := range ancestors {
+		if _, ok := c.matchAt(pass.Fset, a, nil); ok {
 			return true
 		}
 	}
 	return false
+}
+
+// matchInside reports whether one of patterns has a match that accept takes
+// inside the match of n: below n, or in stmts, the statements of n that a
+// statement sequence matched.
+func matchInside(fset *token.FileSet, patterns []*compiled, n ast.Node, stmts []ast.Stmt, bound binding, accept func(*compiled, binding) bool) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+	found := false
+	try := func(c *compiled, d ast.Node) {
+		c.candidates(fset, d, bound, true, func(b binding, _ []ast.Stmt) bool {
+			found = found || accept(c, b)
+			return !found
+		})
+	}
+	// A sequence also matches in statements that are not an ast.BlockStmt: a
+	// case body, and the statements the match itself spans.
+	sequences := func(list []ast.Stmt) {
+		for _, c := range patterns {
+			if c.root == nil {
+				try(c, &ast.BlockStmt{List: list})
+			}
+		}
+	}
+	visit := func(d ast.Node) bool {
+		switch clause := d.(type) {
+		case nil, *ast.CommentGroup:
+			return false
+		case *ast.CaseClause:
+			sequences(clause.Body)
+		case *ast.CommClause:
+			sequences(clause.Body)
+		}
+		if d != n || stmts != nil {
+			for _, c := range patterns {
+				try(c, d)
+			}
+		}
+		return !found
+	}
+	if stmts == nil {
+		ast.Inspect(n, visit)
+		return found
+	}
+	sequences(stmts)
+	for _, s := range stmts {
+		ast.Inspect(s, visit)
+	}
+	return found
 }
 
 var ref = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)

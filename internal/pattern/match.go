@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"maps"
 	"reflect"
 	"regexp"
 	"strings"
@@ -129,6 +130,17 @@ func (m *matcher) text(n ast.Node) string {
 			parts = append(parts, m.text(e))
 		}
 		return strings.Join(parts, ", ")
+	}
+	if f, ok := n.(*ast.Field); ok {
+		var names []string
+		for _, name := range f.Names {
+			names = append(names, name.Name)
+		}
+		text := strings.TrimSpace(strings.Join(names, ", ") + " " + m.text(f.Type))
+		if f.Tag != nil {
+			text += " " + f.Tag.Value
+		}
+		return text
 	}
 	var buf bytes.Buffer
 	printer.Fprint(&buf, m.fset, n)
@@ -259,37 +271,64 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 }
 
 func (m *matcher) save() binding {
-	c := make(binding, len(m.b))
-	for k, v := range m.b {
-		c[k] = v
-	}
-	return c
+	return maps.Clone(m.b)
 }
 
-// find reports the bindings of each match of a compiled pattern at node n.
-func (c *compiled) matchAt(fset *token.FileSet, n ast.Node) (binding, bool) {
-	m := &matcher{fset: fset, b: binding{}}
+// matchAt returns the first of the candidates at node n.
+func (c *compiled) matchAt(fset *token.FileSet, n ast.Node, bound binding) (b binding, ok bool) {
+	c.candidates(fset, n, bound, false, func(first binding, _ []ast.Stmt) bool {
+		b, ok = first, true
+		return false
+	})
+	return b, ok
+}
+
+// candidates calls yield with the matches of the pattern at node n until it
+// returns false. The names in bound must match the same source text as they
+// did there. A node matches at most once. A statement sequence gives the
+// longest match from each statement of a block, with the statements it spans, as
+// a shorter one would hide what not-has looks for. With every, it gives the
+// shorter matches too, for has, which asks whether any match will do.
+func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, every bool, yield func(binding, []ast.Stmt) bool) {
+	start := func() *matcher {
+		m := &matcher{fset: fset, b: binding{}}
+		maps.Copy(m.b, bound)
+		return m
+	}
 	if c.root != nil {
-		if m.match(c.root, n) {
-			return m.b, true
+		// has tries every node inside a match, so other types leave early.
+		if _, isVar := varName(c.root); !isVar && reflect.TypeOf(c.root) != reflect.TypeOf(n) {
+			return
 		}
-		return nil, false
+		if m := start(); m.match(c.root, n) {
+			yield(m.b, nil)
+		}
+		return
 	}
 	block, ok := n.(*ast.BlockStmt)
 	if !ok {
-		return nil, false
+		return
 	}
 	pl := reflect.ValueOf(c.list)
 	nl := reflect.ValueOf(block.List)
-	for start := range block.List {
-		for end := len(block.List); end > start; end-- {
-			m.b = binding{}
-			if m.slice(pl, nl.Slice(start, end), 0, 0) {
-				return m.b, true
+	// After a leading $*x, a later start would only cut statements off the match.
+	_, open := listName(c.list[0])
+	for first := range block.List {
+		for end := len(block.List); end > first; end-- {
+			if m := start(); m.slice(pl, nl.Slice(first, end), 0, 0) {
+				if !yield(m.b, block.List[first:end]) {
+					return
+				}
+				if every {
+					continue
+				}
+				if open {
+					return
+				}
+				break
 			}
 		}
 	}
-	return nil, false
 }
 
 // subscribe returns a value of the node type the pattern starts at.
