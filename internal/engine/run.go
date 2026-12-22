@@ -706,6 +706,9 @@ func binaryIDReal() string {
 func relevantEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GOLYZE_EXP_PKGS=") {
+			continue
+		}
 		if strings.HasPrefix(kv, "GO") || strings.HasPrefix(kv, "CGO_") || strings.HasPrefix(kv, "PATH=") {
 			out = append(out, kv)
 		}
