@@ -65,6 +65,7 @@ type pkgState struct {
 	used               []types.Object
 	dot                []string
 	imports            []*types.Package
+	foreign            []*types.TypeName // the types of other packages its API names, until settled
 	// rewrite: the entry was found valid through its refSet, so it is
 	// written again with the dependencies' new API hashes.
 	rewrite bool

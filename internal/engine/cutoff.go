@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"crypto/rand"
 	"go/types"
 	"maps"
 	"os"
@@ -30,6 +31,9 @@ type refCutoff struct {
 	hasCachedImporter func() map[*load.Package]bool
 	byPath            map[*load.Package]map[string]*load.Package
 	logf              func(string, ...any)
+	// placed maps the packages of the type checks to those of the graph,
+	// for the facts their objects are hashed with (place).
+	placed sync.Map // *types.Package → *load.Package
 	// off: an enabled check finds objects by name; no references are
 	// recorded.
 	off bool
@@ -69,6 +73,17 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 	})
 	c.objects = newObjectHasher(func(p *types.Package) bool { return std()[p.Path()] })
 	c.objects.fixed = c.frozen.module
+	c.objects.facts = func(p *types.Package) cache.Key {
+		if d, ok := c.placed.Load(p); ok {
+			return c.state[d.(*load.Package)].digest
+		}
+		// Not reached through the imports of a settled package. No case is
+		// known; a hash that never repeats has the importer checked again.
+		c.logf("facts of %s: package not found in the graph", p.Path())
+		var k cache.Key
+		_, _ = rand.Read(k[:])
+		return k
+	}
 	return c
 }
 
@@ -78,8 +93,9 @@ func (c *refCutoff) records(p *load.Package) bool {
 	return !ok
 }
 
-// finish takes what a computed package's check gives the cutoff: its API
-// hash, its types when an importer may ask for them, and its references.
+// finish takes what a computed package's check gives the cutoff, as soon as
+// the package is done: the parts of its API hash that need nothing from
+// other packages, and its references. settle does the rest.
 func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	st := c.state[p]
 	if k, ok := c.frozen.key(p); ok {
@@ -95,31 +111,62 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	}
 	st.checked = true
 	st.typeErrors = len(u.TypeErrors) > 0
-	own, foreign := apiHash(u.Types, c.objects, c.wide)
-	st.api = deepAPI(own, foreign, c.objects)
+	st.api, st.foreign = apiHash(u.Types, c.objects, c.wide)
+	for _, tn := range st.foreign {
+		c.objects.prepare(tn)
+	}
+	st.used, st.dot, st.imports = u.Refers, u.DotImports, u.Types.Imports()
+}
+
+// settle completes the API hash of a computed package once its
+// dependencies are settled, since the types it names of theirs are hashed
+// with their facts, and keeps its types when an importer may ask for them.
+func (c *refCutoff) settle(p *load.Package, u *check.Unit) {
+	st := c.state[p]
+	if !st.checked || !c.records(p) {
+		return
+	}
+	c.place(u.Types, p)
+	st.api = deepAPI(st.api, st.foreign, c.objects)
+	st.foreign = nil
 	if st.broken {
 		st.api = cache.NewHasher("broken").Key(st.api).Sum()
+	}
+	if c.wide {
+		c.widen(p)
 	}
 	// An importer with an entry asks for the types of a dependency whose
 	// API changed.
 	if (st.entry == nil || st.entry.API != st.api) && c.hasCachedImporter()[p] {
 		st.types = u.Types
 	}
-	st.used, st.dot, st.imports = u.Refers, u.DotImports, u.Types.Imports()
 }
 
-// widen adds to the API of a computed package what it imports and the APIs
-// of its dependencies, which are settled, when a Go rule may follow them.
-func (c *refCutoff) widen(p *load.Package) {
-	if !c.wide || !c.records(p) {
+// place records which package of the graph t, the types of p, and all it
+// imports are. A path is not enough: a test variant has its package's.
+func (c *refCutoff) place(t *types.Package, p *load.Package) {
+	if _, done := c.placed.LoadOrStore(t, p); done || p.Standard {
 		return
 	}
+	for _, ip := range t.Imports() {
+		for _, d := range p.Imports {
+			if d.PkgPath == ip.Path() {
+				c.place(ip, d)
+				break
+			}
+		}
+	}
+}
+
+// widen adds to the API of a computed package what it imports, and the APIs
+// and facts of its dependencies, when a Go rule may follow them.
+func (c *refCutoff) widen(p *load.Package) {
 	h := cache.NewHasher("wideapi").Key(c.state[p].api)
 	for _, path := range slices.Sorted(slices.Values(p.SrcImports)) {
 		h.String(path)
 	}
 	for _, d := range depRefs(p, c.state) {
-		h.String(d.ID).Key(d.API)
+		h.String(d.ID).Key(d.API).Key(d.FactsDigest)
 	}
 	c.state[p].api = h.Sum()
 }
