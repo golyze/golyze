@@ -40,7 +40,7 @@ jobs:
         repo: ${{ fromJSON(needs.plan.outputs.repos) }}
         mode: ${{ fromJSON(needs.plan.outputs.modes) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       REPO: ${{ matrix.repo }}
       MODE: ${{ matrix.mode }}

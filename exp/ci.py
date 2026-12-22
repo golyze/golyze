@@ -75,6 +75,10 @@ def nocache(repo):
                     if gc=='empty':R.env['GOCACHE']=R.d+f'/gc{i}'
                     raw.append(R.run()[:3])
                 emit(repo=repo,tool='golyze',mode='nocache',variant=v,n=n,sc='ci-'+gc,raw=raw)
+            if n and not e:
+                rd=R.r+'/.golyze/rules';os.makedirs(rd+'/cmd');open(rd+'/cmd/main.go','w').write(MC);raw=[]
+                for i in range(3):raw.append(sh(['go','build','-ldflags=-w','-o',R.d+'/mc','./cmd'],rd,dict(R.env,GOCACHE=R.d+f'/gm{i}'))[:3])
+                emit(repo=repo,tool='multichecker',mode='nocache',n=n,sc='build-empty',raw=raw)
             R.close()
 MC='package main\n\nimport (\n\t"golang.org/x/tools/go/analysis/multichecker"\n\n\trules "example.com/rules"\n)\n\nfunc main() { multichecker.Main(rules.Analyzers...) }\n'
 PLUG='package plugin\n\nimport (\n\t"github.com/golangci/plugin-module-register/register"\n\t"golang.org/x/tools/go/analysis"\n\n\trules "example.com/rules"\n)\n\nfunc init() { register.Plugin("rules", New) }\n\ntype plugin struct{}\n\nfunc New(any) (register.LinterPlugin, error) { return plugin{}, nil }\n\nfunc (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) { return rules.Analyzers, nil }\nfunc (plugin) GetLoadMode() string                            { return register.LoadModeTypesInfo }\n'
@@ -92,7 +96,8 @@ def tools(repo,ns,reps,gcl):
         def b():
             r=sh(['go','build','-ldflags=-w','-o',mcb,'./cmd'],rd,R.env);assert r[3]==0;return r
         b();raw=[];sh([mcb,'./...'],R.r,R.env)
-        for i in range(reps):raw.append(sh([mcb,'-json','./...'],R.r,R.env))
+        for i in range(reps):R.save(R.target,R.orig+f'\n// a{time.time_ns()}\n');raw.append(sh([mcb,'-json','./...'],R.r,R.env))
+        R.save(R.target,R.orig)
         emit(repo=repo,tool='multichecker',n=n,sc='any-edit',raw=[x[:3] for x in raw])
         M=set();o=raw[-1][4].decode();i=0
         while i<len(o.rstrip()):
@@ -116,7 +121,7 @@ def tools(repo,ns,reps,gcl):
             setup(R,'types',n if kind=='go' else 0,False)
             if kind=='pattern':
                 os.makedirs(rd)
-                for i in range(n):open(f'{rd}/p{i}.yaml','w').write('options:\n  functions: { type: "[]string", default: [%s] }\nmessage: "rule %d: do not call {f}"\npattern: $f($*_)\nwhere:\n  f: { object: { in: $options.functions } }\n'%(gen.CALLEES[i%16],i))
+                for i in range(n):open(f'{rd}/p{i}.yaml','w').write('options:\n  functions: { type: "[]string", default: [%s] }\nmessage: "rule %d: do not call {f}"\nhint: use something else\npattern: $f($*_)\nwhere:\n  f: { object: { in: $options.functions } }\n'%(gen.CALLEES[i%16],i))
                 open(R.r+'/golyze.yaml','w').write('rules:\n'+''.join(f'  local/p{i}: error\n' for i in range(n)))
             R.run()
             for sc in SC[:-1]:
@@ -159,8 +164,9 @@ if __name__=='__main__':
     mode,repo=sys.argv[1:3];small=os.environ.get('EXP_QUICK')=='1'
     if mode=='scale':
         series(repo,[('mix',n,True) for n in((0,1,10) if small else(0,1,10,50,100,200))],3)
-        if not small:series(repo,[('mix',n,False) for n in(1,50,200)]+[(c,n,True) for c in('syntax','types','ssa') for n in(100,)]+[('facts',n,True) for n in(1,10,50)],3)
-    elif mode=='ab':ab(repo,(1,) if small else (1,10,100),2 if small else 7)
+    elif mode=='classes':
+        series(repo,[('mix',n,False) for n in(1,50,200)]+[(c,n,True) for c in('syntax','types','ssa') for n in(100,)]+[('facts',n,True) for n in(1,10,50)],3)
+    elif mode=='ab':ab(repo,(1,) if small else (10,) if repo=='tailscale' else (10,100),2 if small else 5 if repo=='tailscale' else 7)
     elif mode=='nocache':nocache(repo)
     elif mode=='tools':tools(repo,(1,) if small else(1,10,50,100,200),3,True)
     elif mode=='fuzz':
