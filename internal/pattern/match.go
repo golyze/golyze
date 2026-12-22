@@ -88,7 +88,21 @@ func contains(xs []string, x string) bool {
 }
 
 // binding is what metavariables matched.
-type binding map[string]ast.Node
+type binding []bound
+
+type bound struct {
+	name string
+	node ast.Node
+}
+
+func (b binding) get(name string) (ast.Node, bool) {
+	for _, e := range b {
+		if e.name == name {
+			return e.node, true
+		}
+	}
+	return nil, false
+}
 
 type listMatch []ast.Node // the elements a $*x matched
 
@@ -139,10 +153,10 @@ func (m *matcher) bind(name string, n ast.Node) bool {
 	if strings.HasPrefix(name, "_") {
 		return true
 	}
-	if prev, ok := m.b[name]; ok {
+	if prev, ok := m.b.get(name); ok {
 		return m.text(prev) == m.text(n)
 	}
-	m.b[name] = n
+	m.b = append(m.b, bound{name, n})
 	return true
 }
 
@@ -235,13 +249,13 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 				for k := n.Len(); k >= j; k-- {
 					saved := m.save()
 					var elems listMatch
-					for x := j; x < k; x++ {
+					for x := j; x < k && !strings.HasPrefix(name, "_"); x++ {
 						elems = append(elems, n.Index(x).Interface().(ast.Node))
 					}
 					if m.bind(name, elems) && m.slice(p, n, i+1, k) {
 						return true
 					}
-					m.b = saved
+					m.b = m.b[:saved]
 				}
 				return false
 			}
@@ -254,21 +268,16 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 	if m.value(pe, n.Index(j)) && m.slice(p, n, i+1, j+1) {
 		return true
 	}
-	m.b = saved
+	m.b = m.b[:saved]
 	return false
 }
 
-func (m *matcher) save() binding {
-	c := make(binding, len(m.b))
-	for k, v := range m.b {
-		c[k] = v
-	}
-	return c
-}
+// save marks the bindings so far: matching only appends to them.
+func (m *matcher) save() int { return len(m.b) }
 
 // find reports the bindings of each match of a compiled pattern at node n.
 func (c *compiled) matchAt(fset *token.FileSet, n ast.Node) (binding, bool) {
-	m := &matcher{fset: fset, b: binding{}}
+	m := &matcher{fset: fset, b: nil}
 	if c.root != nil {
 		if m.match(c.root, n) {
 			return m.b, true
@@ -283,7 +292,7 @@ func (c *compiled) matchAt(fset *token.FileSet, n ast.Node) (binding, bool) {
 	nl := reflect.ValueOf(block.List)
 	for start := range block.List {
 		for end := len(block.List); end > start; end-- {
-			m.b = binding{}
+			m.b = nil
 			if m.slice(pl, nl.Slice(start, end), 0, 0) {
 				return m.b, true
 			}

@@ -1,5 +1,5 @@
 """Random rule, configuration and Go file edits; every step must match an uncached run."""
-import sys,os,random,json,time;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));import meas,gen
+import sys,os,re,random,json,time;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));import meas,gen
 E={'pure':{'GOLYZE_EXP_PURE':'1'},'cache':{'GOLYZE_EXP_RULECACHE':'1'},'slim':{'GOLYZE_EXP_SLIM':'1'}}
 BYNAME='''package r90
 
@@ -22,6 +22,8 @@ def helper(v): return f'package helper\n\nfunc Suffix() string {{ return "v{v}" 
 def usesh(i):
     s=gen.types(i).replace('"golang.org/x/tools/go/types/typeutil"\n','"golang.org/x/tools/go/types/typeutil"\n\n\t"example.com/rules/helper"\n')
     s=s.replace(f'"rule {i}: do not call','"rule %d: "+helper.Suffix()+prefix+" do not call'%i)
+    # a callee zap does call, so that the helper's text shows in findings
+    s=s.replace(gen.CALLEES[i%16],'fmt.Sprintf' if i==1 else 'fmt.Errorf').replace(f'len(call.Args) > {i%3} && ','')
     return s+'\nvar prefix string\n\nfunc init() { Analyzer.Flags.StringVar(&prefix, "prefix", "", "") }\n'
 def main(variant,brk,byname,steps,seed):
     rnd=random.Random(seed);env={'GOLYZE_EXP_NODWARF':'1'}
@@ -42,7 +44,7 @@ def main(variant,brk,byname,steps,seed):
             l=st['lvl'].get(i,'error');s+=f'  local/r{i}:\n    level: {l}\n'+(f'    options:\n      prefix: "{st["pre"]}"\n' if i==1 and st['pre'] else '')
         open(A.r+'/golyze.yaml','w').write(s)
     def op():
-        k=rnd.choice(['rule','rule','add','del','helper','level','option','body','body','api','api','builtin','call','revert','none']);st['n']+=1;n=st['n']
+        k=rnd.choice(['rule','rule','add','del','helper','level','option','body','body','api','api','builtin','call','revert','gomod','gomod','none']);st['n']+=1;n=st['n']
         ids=[i for i in st['ids'] if i not in(90,)]
         if k=='rule':i=rnd.choice(ids);gen.rule(rd,'mix',i,src(i,n));k+=str(i)
         elif k=='add':i=max(ids)+1;gen.rule(rd,'mix',i,src(i));st['ids'].append(i)
@@ -55,6 +57,8 @@ def main(variant,brk,byname,steps,seed):
         elif k=='builtin':st['built']=not st['built']
         elif k=='call':
             q=A.d+'/r/fuzzcall.go';open(q,'w').write(f'package zap\n\nimport "fmt"\n\nfunc fuzzCall{n}() {{\n\tfmt.Println({n})\n\tfmt.Printf("%d", {n}, {n})\n}}\n')
+        elif k=='gomod':
+            q=A.r+'/go.mod';t=open(q).read();A.save(q,t+f'\n// g{n}\n' if rnd.random()<.5 else re.sub(r'(?m)^go 1\.\d+.*$','go 1.%d'%rnd.choice([23,24,25]),t))
         elif k=='revert':A.save(A.target,orig)
         return k
     cur=lambda:open(A.target).read()

@@ -43,7 +43,8 @@ func (r *Rule) run(pass *analysis.Pass, opts map[string]any) {
 		}
 		m := &matcher{fset: pass.Fset, b: b}
 		for mv, c := range r.Where {
-			if !c.holds(pass, m, b[mv], opts) {
+			n, _ := b.get(mv)
+			if !c.holds(pass, m, n, opts) {
 				return true
 			}
 		}
@@ -77,7 +78,7 @@ var ref = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 func (r *Rule) message(m *matcher, b binding) string {
 	return ref.ReplaceAllStringFunc(r.Message, func(s string) string {
 		name := s[1 : len(s)-1]
-		if n, ok := b[name]; ok {
+		if n, ok := b.get(name); ok {
 			return m.text(n)
 		}
 		return s
