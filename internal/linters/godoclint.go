@@ -9,6 +9,8 @@ import (
 	glinspect "github.com/godoc-lint/godoc-lint/pkg/inspect"
 	"github.com/godoc-lint/godoc-lint/pkg/model"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/golyze/golyze/internal/suppress"
 )
 
 func init() { register(godoclintLinter()) }
@@ -37,6 +39,7 @@ func godoclintLinter() *Linter {
 	}
 	inspectorConfig := glconfig.NewOnceConfigBuilder(glconfig.NewConfigBuilder(baseDir).WithBaseDirPlainConfig(&glconfig.PlainConfig{Options: newOptions()}))
 	inspector := glinspect.NewInspector(inspectorConfig, noExit)
+	inspector.GetAnalyzer().Run = godoclintInspect(inspector.GetAnalyzer().Run)
 	registry := glcheck.NewPopulatedRegistry()
 
 	rules := []struct {
@@ -92,4 +95,32 @@ func godoclintLinter() *Linter {
 		return nil
 	}
 	return l
+}
+
+// godoclintInspect hides godoclint's own comments from its inspector, which
+// reads them for every rule, while they are disregarded. The rules look its
+// result up by the files of their own pass.
+func godoclintInspect(run func(*analysis.Pass) (any, error)) func(*analysis.Pass) (any, error) {
+	return func(pass *analysis.Pass) (any, error) {
+		view, originals := withoutComments(pass, "godoclint")
+		if len(originals) == 0 {
+			return run(pass)
+		}
+		view.ReadFile = func(name string) ([]byte, error) {
+			src, err := pass.ReadFile(name)
+			return suppress.WithoutGodoclint(src), err
+		}
+		res, err := run(view)
+		if err != nil {
+			return nil, err
+		}
+		files := res.(*model.InspectorResult).Files
+		for f, original := range originals {
+			if inspection, ok := files[f]; ok {
+				delete(files, f)
+				files[original] = inspection
+			}
+		}
+		return res, nil
+	}
 }

@@ -7,6 +7,20 @@ import (
 	"testing"
 )
 
+// Without //nolint, nothing tells whether a directive is used, so none is
+// reported as unused.
+func TestNolintNotHonored(t *testing.T) {
+	pos := token.Position{Filename: "a.go", Line: 1, Column: 1}
+	p := &Processor{Generated: GeneratedOff}
+	got := p.Process([]Issue{
+		{Linter: NolintLinter, Pos: pos, ExpectNoLint: true, ExpectedLinter: "errcheck"},
+		{Linter: NolintLinter, Pos: pos, Text: "kept"},
+	})
+	if len(got) != 1 || got[0].Text != "kept" {
+		t.Errorf("got %+v", got)
+	}
+}
+
 func TestUnusedNolintCandidates(t *testing.T) {
 	src := "package p\n\nfunc f() {\n\tg() //nolint:errcheck\n\tg() //nolint:errcheck\n\tg() //nolint:govet\n\tg() //nolint\n}\n"
 	file := filepath.Join(t.TempDir(), "p.go")

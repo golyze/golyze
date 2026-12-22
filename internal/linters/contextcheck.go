@@ -24,6 +24,7 @@ func contextcheckLinter() *Linter {
 		}
 		return run(pass)
 	}
+	readsComments("contextcheck", a)
 	return &Linter{
 		Name:   "contextcheck",
 		Checks: []*Check{{Name: "non-inherited-context", Analyzer: a, Default: true, Doc: "Report functions that use a non-inherited context."}},

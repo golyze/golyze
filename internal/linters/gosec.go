@@ -48,7 +48,7 @@ var gosecRun = &analysis.Analyzer{
 	Doc:        "Inspects source code for security problems",
 	ResultType: reflect.TypeOf(gosecResult(nil)),
 	Run: func(pass *analysis.Pass) (any, error) {
-		a := gosec.NewAnalyzer(gosecSettings.config, true, false, false, gosecSettings.concurrency, log.New(io.Discard, "", 0))
+		a := gosec.NewAnalyzer(gosecRunConfig(), true, false, false, gosecSettings.concurrency, log.New(io.Discard, "", 0))
 		builders, suppressed := rules.Generate(false).RulesInfo()
 		builders["G116"] = gosecrules.NewTrojanSource
 		a.LoadRules(builders, suppressed)

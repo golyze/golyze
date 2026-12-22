@@ -31,6 +31,7 @@ import (
 	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/stdfacts"
+	"github.com/golyze/golyze/internal/suppress"
 )
 
 // manifest is what a no-change rerun compares and returns: every file and
@@ -66,6 +67,10 @@ func Run(o Options) (*Result, error) {
 		if o.Log != nil {
 			fmt.Fprintf(o.Log, "golyze: %6.0fms "+format+"\n", append([]any{float64(time.Since(t0).Microseconds()) / 1000}, args...)...)
 		}
+	}
+	ownComments := slices.DeleteFunc(slices.Clone(o.Disregard), func(reader string) bool { return reader == suppress.Nolint })
+	if err := linters.DisregardComments(ownComments); err != nil {
+		return nil, err
 	}
 	options, err := configure(o.Config)
 	if err != nil {
@@ -275,7 +280,7 @@ func Run(o Options) (*Result, error) {
 			enabledLinters[chk.Linter.Name] = true
 		}
 	}
-	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
+	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: !slices.Contains(o.Disregard, suppress.Nolint), UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), logf)
 	if cut.wide {
@@ -731,6 +736,7 @@ func runKey(o Options, t *targets) cache.Key {
 		h.String(p)
 	}
 	h.String(o.Config.Path)
+	h.String(disregardKey(o))
 	// A directory of rules that appears makes IDs in suppression comments
 	// known, and no file of the last run shows it.
 	for _, dir := range o.Config.RuleDirs {
@@ -752,7 +758,15 @@ func configKey(o Options) cache.Key {
 	}
 	// Decides whether an unknown local rule ID in a comment is a mistake.
 	h.Int(boolInt(unbuiltGoRules(o.Config)))
+	h.String(disregardKey(o))
 	return h.Sum()
+}
+
+// disregardKey is o.Disregard whatever its order.
+func disregardKey(o Options) string {
+	names := slices.Clone(o.Disregard)
+	slices.Sort(names)
+	return strings.Join(slices.Compact(names), ",")
 }
 
 // configFiles lists the files that make up the configuration: golyze.yaml,

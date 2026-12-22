@@ -60,6 +60,7 @@ func gocycloLinter() *Linter {
 			return nil, nil
 		},
 	}
+	readsComments("gocyclo", a)
 	l := &Linter{Name: "gocyclo", Reporter: true}
 	l.Checks = []*Check{{Name: "high-complexity", Analyzer: a, Default: true, Doc: "Report functions whose cyclomatic complexity is above the limit."}}
 	l.Declare = sameOptions(l, func() []Option { return []Option{option("min-complexity", &minComplexity)} })
@@ -90,6 +91,7 @@ func gocognitLinter() *Linter {
 			return nil, nil
 		},
 	}
+	readsComments("gocognit", a)
 	l := &Linter{Name: "gocognit", Reporter: true}
 	l.Checks = []*Check{{Name: "high-complexity", Analyzer: a, Default: true, Doc: "Report functions whose cognitive complexity is above the limit."}}
 	l.Declare = sameOptions(l, func() []Option { return []Option{option("min-complexity", &minComplexity)} })

@@ -15,6 +15,10 @@ import (
 // a comment contribute nothing, so only the others are passed on.
 func init() {
 	directives.Analyzer.Run = func(pass *analysis.Pass) (any, error) {
+		// Only unused looks at the result, for U1000.
+		if disregarded["unused"] {
+			return []lint.Directive(nil), nil
+		}
 		var files []*ast.File
 		for _, f := range pass.Files {
 			if hasLintDirective(f) {

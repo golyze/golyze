@@ -69,4 +69,7 @@ type Config struct {
 	// If set, overrides the go language version specified in go.mod of
 	// packages being linted, and assumes this specific language version.
 	GoVersion *goversion.Version `toml:"go-version"`
+	// DisregardComments reports what //revive:disable comments hide (added by
+	// golyze, see GOLYZE.md).
+	DisregardComments bool `toml:"-"`
 }

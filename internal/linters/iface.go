@@ -15,6 +15,7 @@ func init() { register(ifaceLinter()) }
 func ifaceLinter() *Linter {
 	l := &Linter{Name: "iface"}
 	for _, a := range []*analysis.Analyzer{identical.Analyzer, unused.Analyzer, opaque.Analyzer, unexported.Analyzer, unusedmethod.Analyzer} {
+		readsComments("iface", a)
 		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: a == identical.Analyzer})
 	}
 	l.Declare = func() map[string][]Option {
