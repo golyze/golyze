@@ -1,0 +1,65 @@
+Texts of which options cannot ignore all, where the rules that have the
+options are the only ones on.
+
+-- .golangci.yml --
+version: "2"
+linters:
+  default: none
+  enable: [gosec, govet, staticcheck]
+  settings:
+    gosec: {includes: [G115]}
+    govet: {disable-all: true, enable: [shadow]}
+    staticcheck: {checks: [SA1019]}
+  exclusions:
+    rules:
+      - text: 'declaration of "(err|x\d)" shadows'
+        linters: [govet]
+      # All but the names that start with an e.
+      - text: 'declaration of "[^e]'
+        linters: [govet]
+      - text: 'declaration of "(ok".*|n\d*"|v[2-9]*")'
+        linters: [govet]
+      - text: 'SA1019: (example.com/p.F|.*GetEventRecorderFor) is deprecated'
+        linters: [staticcheck]
+      # Both kinds of receiver.
+      - text: 'SA1019: .*example.com/p.T\)\.M is deprecated'
+        linters: [staticcheck]
+      - text: 'SA1019: .*elliptic\.Unmarshal'
+        linters: [staticcheck]
+      # gosec can print the conversion with byte as well.
+      - text: 'G115: integer overflow conversion int -> uint8'
+        linters: [gosec]
+-- main.go --
+package m
+-- golyze.yaml --
+# Converted from .golangci.yml by `golyze migrate golangci-lint`.
+rules:
+  gosec/G115:
+    level: error
+    options:
+      ignore-conversions:
+        - int -> uint8
+  govet/shadow:
+    level: error
+    options:
+      ignore-names:
+        - err
+        - ok
+        - "n"
+        - v
+  staticcheck/SA1019:
+    level: error
+    options:
+      ignore-symbols:
+        - example.com/p.F
+        - (example.com/p.T).M
+        - (*example.com/p.T).M
+        - crypto/elliptic.Unmarshal
+-- messages --
+not converted: linters.exclusions.rules: text "SA1019: (example.com/p.F|.*GetEventRecorderFor) is deprecated", linters staticcheck: only the part that names what an option can ignore, or matches every message of a rule, was converted; other messages it matches are still reported
+not converted: linters.exclusions.rules: text "declaration of \"(err|x\\d)\" shadows", linters govet: only the part that names what an option can ignore, or matches every message of a rule, was converted; other messages it matches are still reported
+not converted: linters.exclusions.rules: text "declaration of \"[^e]", linters govet: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
+please check: linters.exclusions.rules: text "G115: integer overflow conversion int -> uint8", linters gosec: became ignore-conversions of gosec/G115; int -> uint8 also covers what the text does not match: G115: integer overflow conversion int -> byte
+please check: linters.exclusions.rules: text "SA1019: .*elliptic\\.Unmarshal", linters staticcheck: became ignore-symbols of staticcheck/SA1019; other names that contain elliptic.Unmarshal are still reported
+please check: linters.exclusions.rules: text "declaration of \"(ok\".*|n\\d*\"|v[2-9]*\")", linters govet: became ignore-names of govet/shadow; other names that contain n are still reported
+please check: linters.exclusions.rules: text "declaration of \"(ok\".*|n\\d*\"|v[2-9]*\")", linters govet: became ignore-names of govet/shadow; other names that contain v are still reported

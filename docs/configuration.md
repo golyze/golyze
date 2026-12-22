@@ -42,7 +42,23 @@ The value is a level, or a level with options:
 | `shadow` | Recorded in the `json` output only, to try a rule out |
 | `off` | Does not run |
 
-Options have the names of golangci-lint's settings.
+Options have the names of golangci-lint's settings. Four rules have one more, which lists code to leave out:
+
+| Rule | Option | Entries | Example |
+|---|---|---|---|
+| `staticcheck/SA1019` | `ignore-symbols` | Deprecated symbols, or import paths for a package and every symbol in it | `google.golang.org/grpc.WithBlock`, `golang.org/x/crypto/openpgp` |
+| `noctx/missing-context` | `ignore-functions` | Functions and methods | `net/http.Get`, `(*net/http.Client).Get` |
+| `govet/shadow` | `ignore-names` | Names of variables | `err` |
+| `gosec/G115` | `ignore-conversions` | Pairs of integer types | `int -> uint32` |
+
+An entry is written as the rule's message writes it, methods and fields included: `(*net/http.Transport).CancelRequest`. A package entry does not cover the packages below it.
+
+```yaml
+rules:
+  staticcheck/SA1019: { level: error, options: { ignore-symbols: [google.golang.org/grpc.WithBlock] } }
+  govet/shadow: { level: error, options: { ignore-names: [err, ctx] } }
+  gosec/G115: { level: error, options: { ignore-conversions: ["int -> uint32"] } }
+```
 
 ## Presets
 
@@ -161,8 +177,8 @@ golyze migrate golangci-lint
 
 This reads `.golangci.yml` or `.golangci.yaml` (version 2) and writes `golyze.yaml`. The golangci-lint file stays as it is, so you can run both while you compare. `-config` and `-o` choose other files. If the file to write exists, golyze leaves it alone and exits with 2.
 
-- **Converted:** the enabled linters and their settings, build tags, and exclusions by path, by rule and by preset. Paths become globs in `ignores` and `overrides`, checked against the Go files you have.
-- **Not converted:** exclusions by `source`, and by a `text` that matches only some messages of a rule (more of these are *(planned)*, see [#67](https://github.com/golyze/golyze/issues/67)). The rule stays on, so expect issues that golangci-lint hid.
+- **Converted:** the enabled linters and their settings, build tags, and exclusions by path, by rule and by preset. Paths become globs in `ignores` and `overrides`, checked against the Go files you have. A `text` turns a rule off when it matches every message of it, and becomes one of the [options that leave code out](#rules) when it names a deprecated symbol, a function called without a context, a shadowed variable or an integer conversion.
+- **Not converted:** exclusions by `source`, and by any other `text`, such as `SA1019: .*NewClient`, which does not give the full name of the symbol. The rule stays on, so expect issues that golangci-lint hid.
 - **Out of scope:** formatters.
 
 Read what it prints:

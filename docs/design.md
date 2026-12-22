@@ -668,7 +668,7 @@ builds:
 | `path-except` | a `!` glob |
 | exclusion presets | rules that are `off`, and rule options: `std-error-handling` becomes errcheck's excluded functions, `comments` the arguments of revive's `exported` |
 | `text` that matches every message of a rule, such as `SA1019: ` | the rule is `off`, for the rule's `path` if it has one |
-| `text` that selects some messages of a rule | rule options where a mapping exists *(planned, [#67](https://github.com/golyze/golyze/issues/67))* |
+| `text` that names what `SA1019`, `noctx`, `shadow` or `G115` report | `ignore-symbols`, `ignore-functions`, `ignore-names` or `ignore-conversions` of the rule, under `overrides` when the exclusion has a path |
 | other exclusions (`text`, `source`) | the rule stays on, and the migration report lists the exclusion |
 | `run.tests: false` | `ignores: ["**/*_test.go"]` |
 | `run.build-tags` | `builds` |
@@ -685,7 +685,9 @@ Where the converted exclusion also hides something golangci-lint reported, as wh
 
 `golyze run` does not read `.golangci.yml`. Only `golyze migrate golangci-lint` does.
 
-golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching.
+golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching. Some rules have an option that lists the code to leave out instead, by symbol, function, variable or conversion.
+
+The migration turns a `text` into such an option when the expression, tried on the messages the rule can give, selects them by those names. It reports where the two differ: an expression that is open at the end of a name matches longer names too, and the entry for a deprecated package also covers the deprecated symbols in it. An expression that gives only part of a name, or selects by the reason in the message, is not converted.
 
 ### Suppressions
 

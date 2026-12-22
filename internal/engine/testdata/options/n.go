@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"example.com/dep"
@@ -141,4 +142,19 @@ func shadows2() {
 
 func repeats2(s string) bool {
 	return s == "again" || s != "again"
+}
+
+func ignored2(n int) {
+	kept := n
+	if n > 1 {
+		kept := n + 1
+		_ = kept
+	}
+	_ = kept
+	_ = strings.Title("x")
+	dep.Old()
+	_ = os.SEEK_SET
+	_, _ = http.NewRequest("GET", "http://localhost", nil)
+	_, _ = http.Get("http://localhost")
+	_, _ = int32(n), int8(n)
 }

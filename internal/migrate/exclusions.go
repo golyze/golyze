@@ -29,14 +29,16 @@ type override struct {
 }
 
 func (o override) MarshalYAML() (any, error) {
-	rules := map[string]off{}
+	rules := map[string]any{}
 	for _, id := range o.ids {
 		rules[id] = off{}
 	}
-	return struct {
-		Files []string       `yaml:"files"`
-		Rules map[string]off `yaml:"rules"`
-	}{o.files, rules}, nil
+	return overrideEntry{o.files, rules}, nil
+}
+
+type overrideEntry struct {
+	Files []string       `yaml:"files"`
+	Rules map[string]any `yaml:"rules"`
 }
 
 // exclusions converts `linters.exclusions`.
@@ -51,6 +53,7 @@ type exclusions struct {
 
 	ignores   []string
 	overrides []override
+	ignored   []ignoredIn
 }
 
 // outside is why a path that has no globs hides nothing.
@@ -157,39 +160,54 @@ func (e *exclusions) addRule(r ExclusionRule) error {
 		return nil
 	}
 	of := func(c *linters.Check) bool { return len(names) == 0 || slices.Contains(names, c.Linter.Name) }
-	named, rest := of, false
+	named, values, rest := of, map[string]selection{}, false
 	if r.Text != "" {
-		covers, others, err := textCovers(r.Text, of)
+		m, err := matchText(r.Text, of)
 		if err != nil {
 			return err
 		}
-		named, rest = func(c *linters.Check) bool { return of(c) && covers(c) }, others
+		named, values, rest = func(c *linters.Check) bool { return of(c) && m.covers(c) }, m.values, m.rest
 	}
 	var ids []string
-	runs, covered, left := false, false, false
+	runs, covered, left, some := false, false, false, false
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {
-			runs = runs || of(c) && e.enabled(c.ID())
-			left = left || of(c) && e.enabled(c.ID()) && !named(c)
-			if named(c) {
+			on := e.enabled(c.ID())
+			_, option := values[c.ID()]
+			switch {
+			case !of(c):
+			case named(c):
 				covered = true
-				if e.enabled(c.ID()) {
+				if on {
 					ids = append(ids, c.ID())
 				}
+			case option:
+				covered = true
+				some = some || on
+				left = left || on
+			default:
+				left = left || on
 			}
+			runs = runs || of(c) && on
 		}
 	}
 	rest = rest && left
 	switch {
-	case !runs || covered && len(ids) == 0 && !rest:
+	case !runs || covered && len(ids) == 0 && !some && !rest:
 		dropped("no rule it names is still on, so it hides nothing more")
 		return nil
 	case r.Source != "":
 		dropped("golyze cannot exclude by source text; the rules stay on")
 		return nil
 	case !covered:
-		dropped("the text matches every message of no rule golyze has, and golyze cannot exclude only some; the rules stay on")
+		how := ""
+		if strings.Contains(r.Text, "deprecated") || strings.Contains(r.Text, "SA1019") {
+			how = "; ignore-symbols of staticcheck/SA1019 takes full names, such as google.golang.org/grpc.Dial"
+		}
+		dropped("the text neither matches every message of a rule nor names what an option can ignore; the rules stay on" + how)
 		return nil
+	case rest && some:
+		dropped("only the part that names what an option can ignore, or matches every message of a rule, was converted; other messages it matches are still reported")
 	case rest:
 		dropped("golyze turns off only the rules whose every message the text matches; other messages it matches are still reported")
 	}
@@ -197,8 +215,24 @@ func (e *exclusions) addRule(r ExclusionRule) error {
 	if err != nil || !ok {
 		return err
 	}
+	for _, o := range ignoreOptions {
+		s, ok := values[o.id]
+		if !ok || !e.enabled(o.id) {
+			continue
+		}
+		for _, n := range s.notes {
+			e.check("linters.exclusions.rules: %s: became %s of %s; %s", r.describe(), o.name, o.id, n)
+		}
+		if everywhere {
+			e.appendOption(o.id, o.name, s.values)
+		} else {
+			e.ignored = append(e.ignored, ignoredIn{files, o, s.values})
+		}
+	}
 	if !everywhere {
-		e.overrides = append(e.overrides, override{files, ids})
+		if len(ids) > 0 {
+			e.overrides = append(e.overrides, override{files, ids})
+		}
 		return nil
 	}
 	for _, id := range ids {
@@ -264,52 +298,108 @@ func (e *exclusions) files(r ExclusionRule, dropped func(string, ...any)) (files
 	return files, everywhere, true, nil
 }
 
-// textCovers returns a function that says whether the expression matches
-// every message of a check, which takes one that names the check or matches
-// anything. rest is true when the expression can match messages of the other
-// checks given as well.
-func textCovers(expr string, of func(*linters.Check) bool) (covers func(*linters.Check) bool, rest bool, err error) {
+// textMatch is what the text of an exclusion matches.
+type textMatch struct {
+	// whole match the start of the messages they match, whatever follows.
+	whole []*regexp.Regexp
+	all   map[string]bool // more rules it matches every message of
+	// values are what it matches of other rules, by rule ID.
+	values map[string]selection
+	// rest: it can match messages of the other checks given as well.
+	rest bool
+}
+
+// covers says whether the text matches every message of a check, which takes
+// one that names the check, matches anything, or matches all that the check
+// can say.
+func (m *textMatch) covers(c *linters.Check) bool {
+	return m.all[c.ID()] || slices.ContainsFunc(m.whole, func(re *regexp.Regexp) bool { return re.MatchString(c.TextPrefix()) })
+}
+
+// matchText finds what an expression matches among the messages of the checks
+// that of accepts.
+func matchText(expr string, of func(*linters.Check) bool) (*textMatch, error) {
 	parsed, err := syntax.Parse(expr, syntax.Perl)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	var alts []*regexp.Regexp
-	add := func(re *syntax.Regexp) {
-		if whole := everyContinuation(re); whole != nil {
-			alts = append(alts, whole)
-		} else {
-			rest = true
-		}
-	}
-	if list, ok := expand(parsed.Simplify()); ok {
-		for _, alt := range list {
-			re, err := syntax.Parse(alt.source(), syntax.Perl)
-			if err != nil {
-				return nil, false, err
+	var checks []*linters.Check
+	for _, l := range linters.All() {
+		for _, c := range l.Checks {
+			if of(c) {
+				checks = append(checks, c)
 			}
-			add(re)
 		}
-	} else {
-		rest = hasOp(parsed, syntax.OpAlternate)
-		add(parsed)
 	}
-	for _, re := range alts {
+	m := &textMatch{all: map[string]bool{}, values: map[string]selection{}}
+	list, ok := alternatives(parsed.Simplify())
+	if !ok {
+		m.rest = true
+		list = []alternative{{src: expr}}
+	}
+	for _, alt := range list {
+		re, err := syntax.Parse(alt.src, syntax.Perl)
+		if err != nil {
+			return nil, err
+		}
 		named := false
-		for _, l := range linters.All() {
-			for _, c := range l.Checks {
-				if of(c) && re.MatchString(c.TextPrefix()) {
+		if whole := everyContinuation(re); whole != nil {
+			m.whole = append(m.whole, whole)
+			for _, c := range checks {
+				if whole.MatchString(c.TextPrefix()) {
 					named = true
 					// A word, such as exported, is in other messages too.
-					rest = rest || commonWord.MatchString(re.FindString(c.TextPrefix()))
+					m.rest = m.rest || commonWord.MatchString(whole.FindString(c.TextPrefix()))
 				}
 			}
 		}
-		rest = rest || !named
+		if !named && ok {
+			named = m.addOptions(alt, checks)
+		}
+		m.rest = m.rest || !named
 	}
-	covers = func(c *linters.Check) bool {
-		return slices.ContainsFunc(alts, func(re *regexp.Regexp) bool { return re.MatchString(c.TextPrefix()) })
+	maps.DeleteFunc(m.values, func(id string, _ selection) bool {
+		return slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.ID() == id && m.covers(c) })
+	})
+	return m, nil
+}
+
+// appendNew appends the elements that list does not hold yet.
+func appendNew(list, more []string) []string {
+	for _, s := range more {
+		if !slices.Contains(list, s) {
+			list = append(list, s)
+		}
 	}
-	return covers, rest, nil
+	return list
+}
+
+// addOptions adds what an alternative matches that options can ignore, and
+// reports false when it finds nothing.
+func (m *textMatch) addOptions(alt alternative, checks []*linters.Check) bool {
+	found := false
+	for _, o := range ignoreOptions {
+		if !slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.ID() == o.id }) {
+			continue
+		}
+		about := func(mark string) bool { return strings.Contains(alt.text, mark) }
+		if len(checks) > 1 && !slices.ContainsFunc(o.marks, about) {
+			continue
+		}
+		s := o.selects(alt)
+		switch {
+		case s.all:
+			m.all[o.id] = true
+		case len(s.values) > 0:
+			v := m.values[o.id]
+			v.values, v.notes = appendNew(v.values, s.values), appendNew(v.notes, s.notes)
+			m.values[o.id] = v
+		default:
+			continue
+		}
+		found = true
+	}
+	return found
 }
 
 var commonWord = regexp.MustCompile(`^[a-z]+$`)
@@ -426,6 +516,12 @@ func (e *exclusions) appendOption(id, name string, values []string) bool {
 	if !e.enabled(id) {
 		return false
 	}
+	e.rules[id] = e.withValues(id, name, values)
+	return true
+}
+
+// withValues is the entry of a rule with values added to a list option.
+func (e *exclusions) withValues(id, name string, values []string) map[string]any {
 	// The checks of a linter can share one map of options.
 	opts := maps.Clone(e.options(id))
 	if opts == nil {
@@ -444,8 +540,68 @@ func (e *exclusions) appendOption(id, name string, values []string) bool {
 		}
 	}
 	opts[name] = list
-	e.rules[id] = map[string]any{"level": "error", "options": opts}
-	return true
+	return map[string]any{"level": "error", "options": opts}
+}
+
+// ignoredIn is what an exclusion with a path makes an option ignore.
+type ignoredIn struct {
+	files  []string
+	option ignoreOption
+	values []string
+}
+
+// ignoredByFiles returns the overrides that set options. Of the overrides
+// that match a file, only the last one decides, so files that are part of
+// others come later and repeat what those ignore.
+func (e *exclusions) ignoredByFiles() []overrideEntry {
+	var in []ignoredIn
+	for _, x := range e.ignored {
+		off := func(o override) bool { return slices.Contains(o.ids, x.option.id) && within(x.files, o.files) }
+		if e.enabled(x.option.id) && !slices.ContainsFunc(e.overrides, off) {
+			in = append(in, x)
+		}
+	}
+	var blocks [][]string
+	for _, x := range in {
+		if !slices.ContainsFunc(blocks, func(files []string) bool { return slices.Equal(files, x.files) }) {
+			blocks = append(blocks, x.files)
+		}
+	}
+	around := func(files []string) (n int) {
+		for _, b := range blocks {
+			if within(files, b) {
+				n++
+			}
+		}
+		return n
+	}
+	slices.SortStableFunc(blocks, func(a, b []string) int { return around(a) - around(b) })
+	var out []overrideEntry
+	for i, files := range blocks {
+		rules := map[string]any{}
+		for _, o := range ignoreOptions {
+			var values []string
+			here := false
+			for _, x := range in {
+				if x.option.id == o.id && within(files, x.files) {
+					values = append(values, x.values...)
+					here = here || slices.Equal(files, x.files)
+				}
+			}
+			if !here {
+				continue
+			}
+			rules[o.id] = e.withValues(o.id, o.name, values)
+			for _, other := range blocks[:i] {
+				set := func(x ignoredIn) bool { return x.option.id == o.id && slices.Equal(x.files, other) }
+				if slices.ContainsFunc(in, set) && !within(files, other) && e.paths.overlap(files, other) {
+					e.check("linters.exclusions.rules: files that both %q and %q match follow the latter, so %s of %s lacks there what the former ignores", other, files, o.name, o.id)
+				}
+			}
+		}
+		out = append(out, overrideEntry{files, rules})
+	}
+	return out
 }
 
 // merged returns the overrides with one entry for the same files and one for

@@ -4,7 +4,7 @@
 // Every enabled check is written out by its rule ID, so the result does not
 // change when a golyze preset grows. Exclusions become `ignores`, `overrides`,
 // rules that are off, and rule options. What golyze.yaml cannot express, such
-// as an exclusion by message text, is listed in the report, and its rules stay
+// as an exclusion by source text, is listed in the report, and its rules stay
 // on.
 package migrate
 
@@ -213,7 +213,16 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	if err := e.convert(ex); err != nil {
 		return nil, err
 	}
-	if overrides := e.merged(); len(overrides) > 0 {
+	// Rules that are off come last, so that an entry with options does not
+	// turn one on again.
+	var overrides []any
+	for _, o := range e.ignoredByFiles() {
+		overrides = append(overrides, o)
+	}
+	for _, o := range e.merged() {
+		overrides = append(overrides, o)
+	}
+	if len(overrides) > 0 {
 		out["overrides"] = overrides
 	}
 	// The globs with "!" that paths-except needs are the first of these.

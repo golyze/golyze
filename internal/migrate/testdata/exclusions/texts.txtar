@@ -94,7 +94,7 @@ rules:
   staticcheck/ST1005: off
 -- messages --
 not converted: linters.exclusions.rules: path-except "^x/", text "comment", linters revive: golyze turns off only the rules whose every message the text matches; other messages it matches are still reported
-not converted: linters.exclusions.rules: text "SA1019: [^g]", linters staticcheck: the text matches every message of no rule golyze has, and golyze cannot exclude only some; the rules stay on
-not converted: linters.exclusions.rules: text "SA5008$", linters staticcheck: the text matches every message of no rule golyze has, and golyze cannot exclude only some; the rules stay on
+not converted: linters.exclusions.rules: text "SA1019: [^g]", linters staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on; ignore-symbols of staticcheck/SA1019 takes full names, such as google.golang.org/grpc.Dial
+not converted: linters.exclusions.rules: text "SA5008$", linters staticcheck: the text neither matches every message of a rule nor names what an option can ignore; the rules stay on
 not converted: linters.exclusions.rules: text "exported", linters revive: golyze turns off only the rules whose every message the text matches; other messages it matches are still reported
 please check: linters.exclusions.rules: path-except "^x/", text "comment", linters revive: no Go file here matches "^x/", so nothing confirms its globs

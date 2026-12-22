@@ -216,6 +216,46 @@ func (t *pathGlobs) same(globs []string, match func(goFile) bool) bool {
 	})
 }
 
+// overlap reports whether a file here matches both lists of globs.
+func (t *pathGlobs) overlap(a, b []string) bool {
+	x, errA := config.CompileGlobs(a)
+	y, errB := config.CompileGlobs(b)
+	return errA == nil && errB == nil && slices.ContainsFunc(t.files, func(f goFile) bool {
+		return config.MatchAny(x, f.out) && config.MatchAny(y, f.out)
+	})
+}
+
+// within reports whether every path that the globs a match is one that b
+// match, whatever files there are. It finds this out for a directory and for
+// the end of a name, and says false otherwise.
+func within(a, b []string) bool {
+	if slices.Equal(a, b) {
+		return true
+	}
+	if slices.ContainsFunc(slices.Concat(a, b), func(g string) bool { return g[0] == '!' }) {
+		return false
+	}
+	literal := func(s string) bool { return !strings.ContainsAny(s, "*?") }
+	return !slices.ContainsFunc(a, func(g string) bool {
+		return !slices.ContainsFunc(b, func(wide string) bool {
+			if g == wide || wide == "**" {
+				return true
+			}
+			if dir, ok := strings.CutSuffix(wide, "**"); ok && literal(dir) && strings.HasSuffix(dir, "/") {
+				return strings.HasPrefix(g, dir)
+			}
+			name, ok := strings.CutPrefix(wide, "**/")
+			if !ok {
+				return false
+			}
+			if end, ok := strings.CutPrefix(name, "*"); ok {
+				return literal(end) && strings.HasSuffix(g, end)
+			}
+			return literal(name) && (g == name || strings.HasSuffix(g, "/"+name))
+		})
+	})
+}
+
 // rebase turns a path relative to golangci-lint's directory into one relative
 // to golyze.yaml; not possible means that no file below golyze.yaml has it.
 // A path that can start anywhere stays as it is: the comparison with the
