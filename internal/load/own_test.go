@@ -336,3 +336,37 @@ func randomFile(r *rand.Rand, i int) (string, string) {
 	}
 	return name, b.String()
 }
+
+// TestQuickDecline checks that the go.mod check made before go env runs
+// declines the fixtures the lister declines for their go line, and no
+// fixture the lister lists.
+func TestQuickDecline(t *testing.T) {
+	names, _ := filepath.Glob("testdata/listown/*.txtar")
+	for _, name := range names {
+		ar, err := txtar.ParseFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hdr := header(string(ar.Comment))
+		dir := realTempDir(t)
+		work := filepath.Join(dir, "work")
+		if w := hdr["workdir"]; w != "" {
+			work = filepath.Join(dir, w)
+		}
+		if err := writeFixture(work, filepath.Join(dir, "modcache"), ar); err != nil {
+			t.Fatal(err)
+		}
+		o := fixtureOptions(work, filepath.Join(dir, "modcache"), dir, listEnvs[0], hdr)
+		got := quickDecline(o)
+		want := hdr["want"]
+		goLine := strings.Contains(want, "not pruned") || strings.Contains(want, "no go line")
+		switch {
+		case goLine && got == nil:
+			t.Errorf("%s: no quick decline, want %s", name, want)
+		case goLine && !strings.Contains(got.Error(), strings.TrimSpace(strings.TrimPrefix(want, "fallback:"))):
+			t.Errorf("%s: quick decline %v, want %s", name, got, want)
+		case !goLine && got != nil:
+			t.Errorf("%s: quick decline %v, want none", name, got)
+		}
+	}
+}
