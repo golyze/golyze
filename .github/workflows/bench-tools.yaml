@@ -184,9 +184,11 @@ jobs:
       - name: Measure
         run: |
           set -o pipefail
+          # taskset bounds everything the run starts (go list, cgo, the
+          # tools' threads), as a smaller machine would.
+          pin=()
+          if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
           if [ "$MODE" = replay ]; then
-            pin=()
-            if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
             status=0
             nix develop --command "${pin[@]}" go run ./bench replay -repo "$REPO" -replay-base="$([ -n "$BASE_REV" ] && echo true || echo false)" -run "$RUN_DIR" | tee "$RUNNER_TEMP/replay.md" || status=$?
             mkdir -p "$RUN_DIR"
@@ -195,15 +197,11 @@ jobs:
             exit "$status"
           fi
           if [ "$MODE" = profile ]; then
-            nix develop --command go run ./bench profile -repo "$REPO" -scenario "$PROFILE_SCENARIO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
+            nix develop --command "${pin[@]}" go run ./bench profile -repo "$REPO" -scenario "$PROFILE_SCENARIO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
             grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
             cp "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
             exit 0
           fi
-          # taskset bounds everything the run starts (go list, cgo, the
-          # tools' threads), as a smaller machine would.
-          pin=()
-          if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
           run() {
             [ "$3" -gt 0 ] || return 0
             nix develop --command "${pin[@]}" go run ./bench measure -repo "$REPO" -tools "$1" \
@@ -231,6 +229,7 @@ jobs:
     env:
       HEAD_REV: ${{ needs.plan.outputs.head }}
       MODE: ${{ inputs.mode || 'measure' }}
+      CPUS: ${{ inputs.cpus }}
       PROFILE_SCENARIO: ${{ inputs.profile_scenario || 'dev-cold' }}
     steps:
       - uses: actions/checkout@v6.0.2
@@ -256,7 +255,7 @@ jobs:
           {
             echo "## golyze's $PROFILE_SCENARIO profile"
             echo
-            echo "golyze at \`$HEAD_REV\`, all cores of each runner."
+            echo "golyze at \`$HEAD_REV\`, CPUs: ${CPUS:-all of each runner}."
             echo
             echo "| Repo | golyze | CPU | guff | CPU | Machine |"
             echo "|---|---|---|---|---|---|"
