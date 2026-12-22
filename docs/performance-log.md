@@ -598,6 +598,28 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-23: Go rules read the same facts with and without the cache
+
+A correction. A Go rule read the facts of a package analyzed in the same run
+as they were exported, and those of a cached package as gob had left them. An
+importer also kept its entry when a fact changed only in what its type's
+`GobEncode` writes. The facts of analyzers golyze does not know are now
+encoded and decoded in every run, and the digest covers what gob sends.
+golyze also no longer panics on a fact type whose empty value cannot be
+encoded (NilAway), or on two fact types with the same package and type name.
+
+- One rule with a fact on every function next to the default linters, on
+  lazygit (macOS, `GOMAXPROCS=4`, median of 5, interleaved with main):
+  dev-cold 1074ms to 1084ms, a comment edit 127ms to 127ms. With a rule that
+  lists all facts, dev-cold 1085ms to 1082ms and the edit 105ms to 134ms,
+  since the standard library is then checked from source.
+- The findings of the default linters, and of every check of the 16 linters
+  that use facts, are the same as main's on the nine `speed-short` repositories,
+  and cached runs after an edit match uncached ones.
+- NilAway on cobra and zap reports what its own driver does in the module's
+  packages, cached or not. After the first edit of a package, its importers
+  are checked again although its facts are the same (see design.md, "Cache").
+
 ### 2026-12-22: facts of indirect dependencies reach cached importers
 
 A correction. With the cache, `staticcheck/SA1019` did not report a call of
@@ -664,8 +686,9 @@ Found on the way and not fixed, all on main before this change:
   names by path changes, or an embedded file (fixed since).
 - A run with `GOOS` set builds the binary for that system, and later runs
   fail to start it (fixed since).
-- A fact type with unexported fields loses them in the cache, and a rule
-  that keeps state between packages reports from old state.
+- A fact type with unexported fields loses them in the cache (fixed since:
+  they are lost on every run), and a rule that keeps state between packages
+  reports from old state.
 
 ### 2026-12-22: an edit of go.mod keeps the results of packages it does not affect
 

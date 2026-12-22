@@ -73,7 +73,7 @@ token/token.go:13:9: local/clock: use Clock instead of time.Now
 
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer.
 - **Options:** `options` in `golyze.yaml` set the analyzer's flags. An unknown option is an error, and so are [different options in some files](configuration.md#options-per-file).
-- **Facts:** golyze stores an analyzer's facts in its cache, so the fact types must be encodable with `encoding/gob`.
+- **Facts:** golyze encodes an analyzer's facts with `encoding/gob`, as `go vet` does. A package that imports another reads only what the encoding keeps of its facts: an unexported field is empty there, unless the type has a `GobEncode` method that writes it. A fact that cannot be encoded fails the run, with the analyzer's name.
 - **No state between packages:** do not collect anything in package variables. golyze runs an analyzer on several packages at once, and skips packages whose results are in the cache. Pass what another package needs as a fact.
 
 ### Use a published one
@@ -86,7 +86,7 @@ package rules
 
 import (
 	"example.com/shop/rules/ctxfirst" // your own
-	"go.uber.org/nilaway"             // published; does not run yet (planned)
+	"go.uber.org/nilaway"             // published
 	"golang.org/x/tools/go/analysis"
 )
 
@@ -95,8 +95,6 @@ var Analyzers = []*analysis.Analyzer{
 	nilaway.Analyzer,
 }
 ```
-
-Some published analyzers do not run yet *(planned)*. [NilAway](https://github.com/golyze/golyze/issues/61) is one of them.
 
 ### How they run
 

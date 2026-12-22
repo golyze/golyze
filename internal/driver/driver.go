@@ -10,7 +10,10 @@
 //
 // Every package comes from one type-checking universe, so a types.Object
 // is the same pointer in the package that declares it and in its
-// importers, and facts are kept as plain values keyed by object.
+// importers, and facts are kept as plain values keyed by object. Those of an
+// analyzer golyze does not know are encoded and decoded once on the way to
+// importers, which then read the same whether the package is analyzed in
+// this run or comes from the cache.
 package driver
 
 import (
@@ -245,11 +248,10 @@ type node struct {
 	diags     []Diagnostic
 	consumers map[*analysis.Analyzer]int
 
-	// facts exported by this package's passes, one map per fact analyzer,
-	// allocated up front so passes on the same package never write the
-	// outer map concurrently.
-	objFacts map[*analysis.Analyzer]map[objKey]analysis.Fact
-	pkgFacts map[*analysis.Analyzer]map[reflect.Type]analysis.Fact
+	// facts exported by this package's passes, one entry per fact analyzer,
+	// allocated up front so passes on the same package never write the map
+	// concurrently.
+	facts map[*analysis.Analyzer]*exports
 
 	reruns map[*analysis.Analyzer]*rerunCopy
 }
@@ -345,8 +347,7 @@ func Run(g *load.Graph, o Options) *Result {
 			failed:    map[*analysis.Analyzer]bool{},
 			remaining: len(run),
 			consumers: map[*analysis.Analyzer]int{},
-			objFacts:  map[*analysis.Analyzer]map[objKey]analysis.Fact{},
-			pkgFacts:  map[*analysis.Analyzer]map[reflect.Type]analysis.Fact{},
+			facts:     map[*analysis.Analyzer]*exports{},
 			reruns:    copied.byCopy,
 		}
 		if mode == check.ModeDecl {
@@ -366,8 +367,7 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		for _, a := range facts {
 			if len(a.FactTypes) > 0 {
-				n.objFacts[a] = map[objKey]analysis.Fact{}
-				n.pkgFacts[a] = map[reflect.Type]analysis.Fact{}
+				n.facts[a] = newExports()
 			}
 		}
 		for _, a := range run {
@@ -399,6 +399,8 @@ func Run(g *load.Graph, o Options) *Result {
 	var byTypes sync.Map // *types.Package -> *node, filled as packages are checked
 	height := heights(order, nodes)
 	var resMu sync.Mutex
+	// unshared: some facts could not be encoded, reported once the run is over.
+	unshared := false
 	res := &Result{Units: map[*load.Package]*check.Unit{}, Time: map[*analysis.Analyzer]time.Duration{}, Spent: map[[2]string]time.Duration{}}
 	timed := func(p *load.Package, phase string, f func()) func() {
 		if !o.Timing {
@@ -432,7 +434,8 @@ func Run(g *load.Graph, o Options) *Result {
 		if err != nil {
 			res.Errors = append(res.Errors, err)
 		}
-		f.Clean = len(res.Errors) == 0
+		unshared = unshared || n.hasFactError()
+		f.Clean = len(res.Errors) == 0 && !unshared
 		resMu.Unlock()
 		o.Finished(f)
 	}
@@ -621,6 +624,7 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 	}
 	execute(append(tasks, separateReruns(o.Reruns, actionTasks)...), procs)
+	res.Errors = append(res.Errors, factErrors(order, nodes)...)
 	if o.ExportFacts {
 		res.Facts = map[*load.Package][]byte{}
 		res.FactsDigest = map[*load.Package][32]byte{}
@@ -719,6 +723,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		if o.Timing {
 			d = time.Since(t0)
 		}
+		n.share(a)
 		n.mu.Lock()
 		if err != nil {
 			n.failed[a] = true
@@ -818,7 +823,7 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		if on == nil {
 			return false
 		}
-		f, ok := on.objFacts[a][objKey{obj, reflect.TypeOf(fact)}]
+		f, ok := on.readFacts(n, a).obj[objKey{obj, reflect.TypeOf(fact)}]
 		if ok {
 			reflect.ValueOf(fact).Elem().Set(reflect.ValueOf(f).Elem())
 		}
@@ -828,26 +833,26 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		if obj.Pkg() != u.Types {
 			panic(fmt.Sprintf("%s: exporting a fact for %s, which belongs to another package", a.Name, obj))
 		}
-		n.objFacts[a][objKey{obj, reflect.TypeOf(fact)}] = fact
+		n.facts[a].own.obj[objKey{obj, reflect.TypeOf(fact)}] = fact
 	}
 	pass.ImportPackageFact = func(pkg *types.Package, fact analysis.Fact) bool {
 		on := owner(pkg)
 		if on == nil {
 			return false
 		}
-		f, ok := on.pkgFacts[a][reflect.TypeOf(fact)]
+		f, ok := on.readFacts(n, a).pkg[reflect.TypeOf(fact)]
 		if ok {
 			reflect.ValueOf(fact).Elem().Set(reflect.ValueOf(f).Elem())
 		}
 		return ok
 	}
 	pass.ExportPackageFact = func(fact analysis.Fact) {
-		n.pkgFacts[a][reflect.TypeOf(fact)] = fact
+		n.facts[a].own.pkg[reflect.TypeOf(fact)] = fact
 	}
 	pass.AllObjectFacts = func() []analysis.ObjectFact {
 		var out []analysis.ObjectFact
 		for _, on := range n.visible(owner) {
-			for k, f := range on.objFacts[a] {
+			for k, f := range on.readFacts(n, a).obj {
 				out = append(out, analysis.ObjectFact{Object: k.obj, Fact: f})
 			}
 		}
@@ -856,13 +861,25 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 	pass.AllPackageFacts = func() []analysis.PackageFact {
 		var out []analysis.PackageFact
 		for _, on := range n.visible(owner) {
-			for _, f := range on.pkgFacts[a] {
+			for _, f := range on.readFacts(n, a).pkg {
 				out = append(out, analysis.PackageFact{Package: on.unit.Types, Fact: f})
 			}
 		}
 		return out
 	}
 	return pass
+}
+
+// readFacts returns the facts about n that a run of a on reader reads.
+func (n *node) readFacts(reader *node, a *analysis.Analyzer) factSet {
+	e := n.facts[a]
+	switch {
+	case e == nil:
+		return factSet{}
+	case n == reader:
+		return e.own
+	}
+	return *e.shared
 }
 
 // prereqs returns the runs of a that a run on p waits for. A pass
