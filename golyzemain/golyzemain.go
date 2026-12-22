@@ -21,6 +21,8 @@ import (
 
 // Main runs golyze with args and returns the exit code. goRules are the
 // analyzers of the repository's Go rules; golyze's own command passes none.
+// Without them, a configuration that enables Go rules makes Main replace the
+// process with the golyze that has them; Main then does not return.
 func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer) int {
 	tuneGC()
 	if goRules != nil {

@@ -55,7 +55,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 			return 2
 		}
 		// Only that golyze knows the Go rules' options and their defaults.
-		if code, delegated := runWithGoRules(cfg, "config show", inv.line, stdout, stderr); delegated {
+		if code, failed := runWithGoRules(cfg, "config show", inv.line, stderr); failed {
 			return code
 		}
 		shown, err := engine.Show(dir, cfg, file)
