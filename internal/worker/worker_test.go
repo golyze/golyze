@@ -4,8 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"golang.org/x/mod/modfile"
 )
 
 // TestBuild builds golyze with a Go rule module and runs it on a module that
@@ -25,6 +28,8 @@ func TestBuild(t *testing.T) {
 	}
 	mod := t.TempDir()
 	rules := filepath.Join(mod, ".golyze", "rules")
+	// `go mod init` writes the toolchain's full version, patch included.
+	goLine := strings.TrimPrefix(runtime.Version(), "go")
 	write := func(path, content string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -37,7 +42,7 @@ func TestBuild(t *testing.T) {
 	write(filepath.Join(mod, "go.mod"), "module example.com/m\n\ngo 1.27\n")
 	write(filepath.Join(mod, "golyze.yaml"), "rules:\n  local/noprint: error\n")
 	write(filepath.Join(mod, "main.go"), "package main\n\nfunc main() { println(1) }\n")
-	write(filepath.Join(rules, "go.mod"), "module example.com/m/rules\n\ngo 1.27\n\nrequire golang.org/x/tools v0.54.0\n")
+	write(filepath.Join(rules, "go.mod"), "module example.com/m/rules\n\ngo "+goLine+"\n\nrequire golang.org/x/tools v0.54.0\n")
 	var lines []string
 	for _, l := range strings.Split(string(sum), "\n") {
 		if strings.HasPrefix(l, "golang.org/x/") {
@@ -80,5 +85,30 @@ var Analyzers = []*analysis.Analyzer{{
 	out, _ := cmd.CombinedOutput()
 	if !strings.Contains(string(out), "do not use println (local/noprint)") {
 		t.Fatalf("output:\n%s", out)
+	}
+}
+
+func TestGoVersion(t *testing.T) {
+	for _, tt := range []struct {
+		lines []string // go lines; "" is a module without one
+		want  string
+	}{
+		{[]string{"1.27", "1.27.4"}, "1.27.4"},
+		{[]string{"1.27.4", "1.27"}, "1.27.4"},
+		{[]string{"1.27.4", "1.27.10"}, "1.27.10"},
+		{[]string{"1.27", "1.21", ""}, "1.27"},
+		{[]string{"1.27", "1.28rc1"}, "1.28rc1"},
+	} {
+		var mods []*modfile.File
+		for _, l := range tt.lines {
+			f := &modfile.File{}
+			if l != "" {
+				f.Go = &modfile.Go{Version: l}
+			}
+			mods = append(mods, f)
+		}
+		if got := goVersion(mods); got != tt.want {
+			t.Errorf("goVersion(%q) = %s, want %s", tt.lines, got, tt.want)
+		}
 	}
 }

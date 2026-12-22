@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"go/version"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -42,16 +43,18 @@ func Build(o Options) (string, error) {
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "worker\x00%s\x00%s\x00", o.BuildID, o.SourceDir)
+	source, err := readMod(o.SourceDir)
+	if err != nil {
+		return "", err
+	}
+	files := []*modfile.File{source}
 	var mods []string
 	for _, dir := range o.RuleDirs {
-		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		mf, err := readMod(dir)
 		if err != nil {
 			return "", err
 		}
-		mf, err := modfile.ParseLax(filepath.Join(dir, "go.mod"), data, nil)
-		if err != nil || mf.Module == nil {
-			return "", fmt.Errorf("%s: %v", filepath.Join(dir, "go.mod"), err)
-		}
+		files = append(files, mf)
 		mods = append(mods, mf.Module.Mod.Path)
 		if err := hashTree(h, dir); err != nil {
 			return "", err
@@ -92,12 +95,13 @@ func main() {
 	os.Exit(golyzemain.Main(os.Args[1:], os.Stdout, os.Stderr, slices.Concat(%s)))
 }
 `, imports.String(), lists.String())
-	files := map[string]string{
+	goLine := "go " + goVersion(files) + "\n\n"
+	generated := map[string]string{
 		"main.go": main,
-		"go.mod":  "module golyze.local/worker\n\ngo 1.27\n",
-		"go.work": "go 1.27\n\nuse (\n\t" + quote(real) + "\n\t" + quote(o.SourceDir) + "\n" + useLines(o.RuleDirs) + ")\n",
+		"go.mod":  "module golyze.local/worker\n\n" + goLine,
+		"go.work": goLine + "use (\n\t" + quote(real) + "\n\t" + quote(o.SourceDir) + "\n" + useLines(o.RuleDirs) + ")\n",
 	}
-	for name, content := range files {
+	for name, content := range generated {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			return "", err
 		}
@@ -117,6 +121,34 @@ func main() {
 		return "", err
 	}
 	return bin, nil
+}
+
+func readMod(dir string) (*modfile.File, error) {
+	path := filepath.Join(dir, "go.mod")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	mf, err := modfile.ParseLax(path, data, nil)
+	if err != nil {
+		return nil, err
+	}
+	if mf.Module == nil {
+		return nil, fmt.Errorf("%s: no module line", path)
+	}
+	return mf, nil
+}
+
+// goVersion returns the highest go line of the modules. The go command
+// refuses a workspace whose go line is below that of a module it uses.
+func goVersion(mods []*modfile.File) string {
+	highest := "1.16" // what the go command assumes without a go line
+	for _, m := range mods {
+		if m.Go != nil && version.Compare("go"+m.Go.Version, "go"+highest) > 0 {
+			highest = m.Go.Version
+		}
+	}
+	return highest
 }
 
 func quote(s string) string { return fmt.Sprintf("%q", s) }
