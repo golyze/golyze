@@ -137,7 +137,7 @@ func govetLinter() *Linter {
 	}
 	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Recommended: true}
 	for _, a := range all {
-		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a], Local: !notLocal[a.Name]})
+		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a], Local: !notLocal[a.Name], IgnoresGoMod: true})
 	}
 	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
 		on := map[string]bool{}
@@ -228,7 +228,7 @@ func staticcheckLinter() *Linter {
 			if a.Doc != nil {
 				doc = a.Doc.Title
 			}
-			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Doc: doc, Local: !notLocal[a.Analyzer.Name]})
+			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Doc: doc, Local: !notLocal[a.Analyzer.Name], IgnoresGoMod: true})
 		}
 	}
 	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
@@ -343,7 +343,7 @@ func errcheckLinter() *Linter {
 		return nil, nil
 	}
 	l := &Linter{Name: "errcheck", Recommended: true, Reporter: true}
-	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked.", Local: true}}
+	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked.", Local: true, IgnoresGoMod: true}}
 	l.Message = func(_ *Check, msg string) string { return msg }
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {
@@ -375,7 +375,7 @@ func errcheckLinter() *Linter {
 
 func ineffassignLinter() *Linter {
 	l := &Linter{Name: "ineffassign", Recommended: true}
-	l.Checks = []*Check{{Name: "ineffectual-assignment", Analyzer: ineffassign.Analyzer, Default: true, Local: true}}
+	l.Checks = []*Check{{Name: "ineffectual-assignment", Analyzer: ineffassign.Analyzer, Default: true, Local: true, IgnoresGoMod: true}}
 	return l
 }
 
@@ -410,7 +410,7 @@ var unusedAnalyzer = &analysis.Analyzer{
 
 func unusedLinter() *Linter {
 	l := &Linter{Name: "unused", Recommended: true, Reporter: true, PhysicalPos: true}
-	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, Default: true}}
+	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, Default: true, IgnoresGoMod: true}}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {
 			for k, v := range o {

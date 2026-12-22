@@ -220,6 +220,8 @@ func registerLocal(c *config.Config) error {
 			FindsByName: r.FindsByName(),
 			Doc:         r.Message,
 			Hint:        r.Hint,
+			// A pattern rule sees syntax and types only.
+			IgnoresGoMod: true,
 		})
 	}
 	byName := map[string]*pattern.Rule{}
