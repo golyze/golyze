@@ -10,7 +10,6 @@ import (
 	"go/types"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -67,7 +66,7 @@ func Presets(name string) (map[string]config.Rule, error) {
 	out := map[string]config.Rule{}
 	add := func(l *linters.Linter, all bool) {
 		for _, c := range l.Checks {
-			if (all || c.Default) && !ablated(l.Name, c.ID()) {
+			if (all || c.Default) && !usesIR(c.Analyzer) {
 				out[c.ID()] = config.Rule{Level: config.Error, Source: name}
 			}
 		}
@@ -372,11 +371,6 @@ func goarch() string {
 	return runtime.GOARCH
 }
 
-func ablated(l, id string) bool {
-	for _, x := range strings.Split("staticcheck", ",") {
-		if x == l || x == id {
-			return true
-		}
-	}
-	return false
+func usesIR(a *analysis.Analyzer) bool {
+	return a.Name == "buildir" || slices.ContainsFunc(a.Requires, usesIR)
 }
