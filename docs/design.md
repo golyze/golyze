@@ -587,7 +587,7 @@ builds:
 
   | Preset | Contents |
   |---|---|
-  | `golyze:recommended` | golangci-lint's default linters |
+  | `golyze:recommended` | golangci-lint's default linters, and golyze's own rules about [new suppressions and weakened configuration](#new-suppressions-and-weakened-configuration) |
   | `golyze:<linter>` | the checks the linter enables by default |
   | `golyze:<linter>/all` | all checks of the linter |
 
@@ -752,8 +752,11 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 - A person approves with `golyze approve` ([#88](https://github.com/golyze/golyze/issues/88) for suppressions, [#89](https://github.com/golyze/golyze/issues/89) for the configuration), which adds one approval file to the pull request. CODEOWNERS can require review of `.golyze/` and of `golyze.yaml`. The skill tells agents to ask the user before running it.
   - Comparing with the merge base in git gives no way to approve: the diagnostic repeats on every run until the change merges, and moved or renamed files look new. It also stops reporting on branches that agents push to directly (see [Why this layout](#why-this-layout)).
   - Moving a suppression to another package still looks new until `golyze baseline move` moves its allowance.
-- When a module has no configuration summary at all, weakened configuration cannot be judged, so `golyze/missing-baseline` is reported instead. A new `golyze.yaml` next to recorded ones is reported as weakened configuration. Deleting `.golyze/` therefore fails the run rather than switching the checks off. A package without a snapshot has no allowance, so every suppression in it is new. `golyze init` and `golyze migrate golangci-lint` write the baseline last.
-- `golyze/new-suppression`, `golyze/weakened-config`, and `golyze/missing-baseline` are `error` in `golyze:recommended`.
+- When a module has no configuration summary at all, weakened configuration cannot be judged, so `golyze/missing-baseline` is reported instead. A new `golyze.yaml` next to recorded ones is reported as weakened configuration. Deleting `.golyze/` therefore fails the run rather than switching the checks off. A package without a snapshot has no allowance, so every suppression in it is new. `golyze init` writes the baseline last. `golyze migrate golangci-lint` records only the violations.
+- `golyze/new-suppression`, `golyze/weakened-config`, and `golyze/missing-baseline` are `error` in `golyze:recommended`, so a repository is protected without having to find these rules first.
+  - `golyze migrate golangci-lint` turns them off in the `golyze.yaml` it writes, and says how to turn them on. Moving over should not change how a team works with suppressions. The skill for migrating ([#106](https://github.com/golyze/golyze/issues/106)) has the agent ask the user whether to turn them on.
+  - They do not run without a `golyze.yaml`, so golyze can be tried without a record.
+  - A `golyze.yaml` written by hand gives one `golyze/missing-baseline` finding on the first run, which names the command that writes the record.
 - The rules about suppressions (`golyze/suppression-reason`, `golyze/unused-suppression`, and the three above) cannot be suppressed inline. Turning one off in the configuration is itself a weakening change.
 - Approving together with the change passes these checks, and the approval file stays in the diff. A team that wants more runs CI with `--config`.
 
@@ -948,7 +951,7 @@ golyze version                   print the version (also --version)
 #### Changed files
 
 - `--changed[=REV]` lints the whole module before and after the change, with the current configuration, and reports the findings that the change added ([#59](https://github.com/golyze/golyze/issues/59)). They can be in files the change did not touch. Without `REV`, the base is the merge base with the remote's default branch.
-  - Added suppression comments are listed and do not fail the run.
+  - Added suppression comments are listed. They fail the run only where `golyze/new-suppression` is on and they are not approved.
   - The last line counts the existing findings that are not shown, also in the `agent` format.
 - There is no line-level filtering like golangci-lint's `--new-from-rev` family.
   - Issues against it include an unknown revision not being fatal (#3320), misbehavior after code removal (#4622), moved files (#4349), and requests for a baseline file (#3356). Line filtering stands in for a baseline, and golyze has one.
