@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,6 +34,8 @@ func TestTargets(t *testing.T) {
 		"excl/e.go":       "//go:build never\n\npackage excl\n",
 		"brk/a.go":        "package brk\n\nvar badA int\n",
 		"brk/b.go":        "package brk\n\nvar _ = missing\n",
+		"xt/a.go":         "package xt\n\nfunc {\n",
+		"xt/x_test.go":    "package xt_test\n\nimport _ \"example.com/m/xt\"\n\nvar badX int\n",
 		"two/a.go":        "package two\n\nvar badA int\n",
 		"two/b.go":        "package other\n",
 		"empty/README":    "no Go here\n",
@@ -61,6 +64,7 @@ func TestTargets(t *testing.T) {
 		{args: "testdata/t/t.go", want: []string{"testdata/t/t.go:3 local/bad"}},
 		// The type error is why a.go was not fully checked.
 		{args: "brk/a.go", want: []string{"brk/b.go:3 golyze/typecheck"}},
+		{args: "xt/x_test.go", want: []string{"xt/a.go:3 golyze/syntax"}},
 		{args: "two/b.go", want: []string{"two/b.go:1 golyze/typecheck"}},
 		{args: "other/o.go ./sub/...", want: []string{"other/o.go:3 local/bad", "sub/deep/d.go:3 local/bad", "sub/s.go:3 local/bad"}},
 		{args: "sub/s.go ./sub", want: []string{"sub/s.go:3 local/bad"}},
@@ -103,6 +107,33 @@ func TestTargets(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Arguments that are skipped or missing must not share a cached run.
+func TestSkippedFileRemoved(t *testing.T) {
+	useIdentRules(t)
+	dir, cache := t.TempDir(), t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.25\n",
+		"golyze.yaml": identRules,
+		"a.go":        "package m\n",
+		"_web/app.ts": "",
+	})
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Dir: dir, Patterns: []string{"a.go", "./_web/app.ts"}, Config: cfg, CacheDir: cache}
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "_web", "app.ts")); err != nil {
+		t.Fatal(err)
+	}
+	var ue *UsageError
+	if _, err := Run(o); !errors.As(err, &ue) {
+		t.Errorf("error %v, want a usage error", err)
 	}
 }
 

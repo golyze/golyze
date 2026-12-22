@@ -701,6 +701,10 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, f := range t.files {
 		h.String(f.path)
 	}
+	h.Int(int64(len(t.whole)))
+	for _, p := range t.whole {
+		h.String(p)
+	}
 	h.String(o.Config.Path)
 	// A directory of rules that appears makes IDs in suppression comments
 	// known, and no file of the last run shows it.

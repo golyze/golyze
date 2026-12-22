@@ -67,7 +67,7 @@ func resolveTargets(dir string, c *config.Config, args []string) *targets {
 		// go never builds names starting with "." or "_". A Go rule is
 		// golyze's own module, which `./...` never reaches.
 		name := filepath.Base(file)
-		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || c.Ignored(file) || generatedFile(file) || ruleFile(c, file) {
+		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || c.Ignored(file) || generatedFile(file) || ruleFile(file) {
 			continue
 		}
 		d := filepath.Dir(file)
@@ -93,13 +93,10 @@ func generatedFile(file string) bool {
 	return err == nil && ast.IsGenerated(f)
 }
 
-func ruleFile(c *config.Config, file string) bool {
-	for d := filepath.Dir(file); d != filepath.Dir(d); d = filepath.Dir(d) {
-		if slices.ContainsFunc(c.RuleDirs, func(rules string) bool { return sameDir(rules, d) }) {
-			return true
-		}
-	}
-	return false
+// ruleFile goes by the path alone: the rules of a nested golyze.yaml are not
+// among those of the configuration this run uses.
+func ruleFile(file string) bool {
+	return strings.Contains(filepath.ToSlash(filepath.Clean(file)), "/.golyze/rules/")
 }
 
 // dirPattern is the pattern that names the package in d, from dir.
@@ -228,6 +225,14 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 			return fmt.Errorf("%s: go does not build this file: %s", f.arg, strings.Join(errs, "; "))
 		}
 	}
+	// An external test imports the package beside it, whose errors skip the
+	// analyzers of the test and so must be reported with it.
+	var external []string
+	for _, p := range g.Roots {
+		if strings.HasSuffix(p.Name, "_test") && slices.ContainsFunc(p.Sources, t.isNamed) {
+			external = append(external, p.Dir)
+		}
+	}
 	var roots []*load.Package
 	for _, p := range g.Roots {
 		inDir := func(d string) bool { return sameDir(p.Dir, d) }
@@ -236,7 +241,7 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 		// root with every directory by stat grows with their product.
 		case slices.Contains(wholeDirs, p.Dir) || slices.ContainsFunc(wholeDirs, inDir):
 		// Not GoFiles, which cgo replaces in the background.
-		case slices.ContainsFunc(p.Sources, t.isNamed) || slices.ContainsFunc(unbuilt, inDir):
+		case slices.ContainsFunc(p.Sources, t.isNamed) || slices.ContainsFunc(unbuilt, inDir) || slices.ContainsFunc(external, inDir):
 			t.partial[p] = true
 		default:
 			continue
