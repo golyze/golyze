@@ -175,6 +175,9 @@ func runWithGoRules(cfg *config.Config, args []string, stdout, stderr io.Writer)
 	}
 	cmd := exec.Command(bin, append([]string{"run"}, args...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+	if os.Getenv("GOLYZE_EXP_RULECACHE") != "" {
+		cmd.Env = append(os.Environ(), "GOLYZE_EXP_BASE="+id, "GOLYZE_EXP_PKGS="+filepath.Join(filepath.Dir(bin), "pkgs.json"))
+	}
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {

@@ -234,7 +234,7 @@ func registerLocal(c *config.Config) error {
 			return fmt.Errorf("rule local/%s is defined twice (a pattern rule or another Go rule has the name)", a.Name)
 		}
 		goRules[a.Name] = a
-		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: true})
+		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: os.Getenv("GOLYZE_EXP_PURE") == "", IgnoresGoMod: os.Getenv("GOLYZE_EXP_PURE") != ""})
 	}
 	l.Configure = func(opts map[string]map[string]any) error {
 		for name, o := range opts {

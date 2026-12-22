@@ -105,13 +105,20 @@ func main() {
 	// The worker module requires nothing itself: the workspace provides
 	// golyze and the rule modules, whose own go.sum files pin the rest.
 	tmp := bin + ".tmp"
-	cmd := exec.Command("go", "build", "-o", tmp, ".")
+	args := []string{"build", "-o", tmp}
+	if os.Getenv("GOLYZE_EXP_NODWARF") != "" {
+		args = append(args, "-ldflags=-w")
+	}
+	cmd := exec.Command("go", append(args, ".")...)
 	cmd.Dir = real
 	cmd.Env = append(envOrCurrent(o.Env), "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS=-mod=readonly")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()))
+	}
+	if err := writePkgHashes(filepath.Join(dir, "pkgs.json"), o.RuleDirs, mods); err != nil {
+		return "", err
 	}
 	if err := os.Rename(tmp, bin); err != nil {
 		return "", err

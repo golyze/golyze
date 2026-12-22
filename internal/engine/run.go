@@ -51,6 +51,7 @@ type manifest struct {
 	Dirs     []dirStamp
 	Issues   []report.Issue
 	Errors   []string
+	RuleSet  string
 }
 
 type dirStamp struct {
@@ -60,6 +61,7 @@ type dirStamp struct {
 
 // Run lints.
 func Run(o Options) (*Result, error) {
+	expConfig = o.Config
 	t0 := time.Now()
 	logf := func(format string, args ...any) {
 		if o.Log != nil {
@@ -86,7 +88,7 @@ func Run(o Options) (*Result, error) {
 	var prev *manifest
 	if store != nil {
 		prev = readManifest(store, runKey)
-		if prev != nil && prev.unchanged() {
+		if prev != nil && prev.RuleSet == ruleSet() && prev.unchanged() {
 			logf("no change since the last run")
 			res := &Result{Issues: prev.Issues}
 			for _, e := range prev.Errors {
@@ -202,7 +204,21 @@ func Run(o Options) (*Result, error) {
 	}
 	order := needed(g)
 	state := make(map[*load.Package]*pkgState, len(order))
-	goModInKey := slices.ContainsFunc(checks, func(c *linters.Check) bool { return !c.IgnoresGoMod })
+	baseChecks := checks
+	var rc *ruleCache
+	if expRuleCache() && store != nil {
+		set := goRuleSet()
+		rc = &ruleCache{store: store, blobs: map[*load.Package]ruleBlob{}}
+		baseChecks = nil
+		for _, c := range checks {
+			if set[c.Analyzer] {
+				rc.checks = append(rc.checks, c)
+			} else {
+				baseChecks = append(baseChecks, c)
+			}
+		}
+	}
+	goModInKey := slices.ContainsFunc(baseChecks, func(c *linters.Check) bool { return !c.IgnoresGoMod })
 	var lookups sync.WaitGroup
 	var mu sync.Mutex
 	sem := make(chan struct{}, lookupLimit)
@@ -257,7 +273,7 @@ func Run(o Options) (*Result, error) {
 	}
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
-	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), logf)
+	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(baseChecks, func(c *linters.Check) bool { return c.FindsByName }), logf)
 	waves := 0
 	for {
 		var misses []*load.Package
@@ -391,6 +407,11 @@ func Run(o Options) (*Result, error) {
 			}
 			proc.Files = fileMap
 			st.issues = proc.Filter(unitIssues(o, f.Unit, fset, f.Diagnostics))
+			if rc != nil {
+				r := ruleBlob{}
+				st.issues = fill(r, rc.checks, st.issues)
+				rc.blobs[p] = r
+			}
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
 			st := state[p]
@@ -403,6 +424,9 @@ func Run(o Options) (*Result, error) {
 						return
 					}
 				}
+			}
+			if rc != nil && rc.blobs[p] != nil {
+				rc.write(rc.key(p, state), rc.blobs[p])
 			}
 			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues}
 			pr := cut.refsOf(p)
@@ -458,10 +482,44 @@ func Run(o Options) (*Result, error) {
 			all = append(all, state[p].issues...)
 		}
 	}
+	if rc != nil {
+		var rs []*load.Package
+		for _, p := range order {
+			if roots[p] {
+				rs = append(rs, p)
+			}
+		}
+		all = append(all, rc.complete(rs, state, func(rs []*load.Package, as []*analysis.Analyzer, done func(driver.Finished)) {
+			dr := driver.Run(g, driver.Options{
+				Fset: fset, Sizes: sizes, Procs: o.Procs, Analyzers: as, Roots: rs, Finished: done, Prune: true,
+				Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
+				StdTypes: func(p *load.Package) []byte {
+					if stdTypes == nil || p.ForTest != "" {
+						return nil
+					}
+					return stdTypes.Package(p.PkgPath)
+				},
+			})
+			res.Errors = append(res.Errors, dr.Errors...)
+		}, func(f driver.Finished) []report.Issue {
+			fileMap := map[string]*ast.File{}
+			for _, file := range f.Unit.Files {
+				fileMap[fset.PositionFor(file.Package, false).Filename] = file
+			}
+			proc.Files = fileMap
+			is := unitIssues(o, f.Unit, fset, f.Diagnostics)
+			return proc.Filter(slices.DeleteFunc(is, func(i report.Issue) bool { return i.Linter == "typecheck" }))
+		}, logf)...)
+		for i := range all {
+			if chk, err := linters.Lookup(all[i].Rule); err == nil {
+				all[i].Order[0] = chk.Rank()
+			}
+		}
+	}
 	res.Issues = proc.Finish(all)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if store != nil {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, RuleSet: ruleSet()}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -625,6 +683,13 @@ func logTiming(o Options, dr *driver.Result) {
 
 // binaryID identifies the running golyze build, since rules change with it.
 func binaryID() string {
+	if expRuleCache() {
+		return baseID()
+	}
+	return binaryIDReal()
+}
+
+func binaryIDReal() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
@@ -667,7 +732,18 @@ func runKey(o Options) cache.Key {
 // sources: the golyze build and the configuration.
 func configKey(o Options) cache.Key {
 	h := cache.NewHasher("config").String(binaryID()).String(o.Config.Path)
-	for _, f := range configFiles(o.Config) {
+	files := configFiles(o.Config)
+	if expRuleCache() {
+		// Prototype: options and levels of other checks are not watched.
+		files = pattern.Files(o.Config.RuleDirs)
+		for _, id := range o.Config.Enabled() {
+			if !strings.HasPrefix(id, "local/") {
+				h.String(id)
+			}
+		}
+		h.String(expBaseConfig())
+	}
+	for _, f := range files {
 		b, _ := os.ReadFile(f)
 		h.String(f).Bytes(b)
 	}
