@@ -32,6 +32,8 @@ func TestAPIHash(t *testing.T) {
 		{"unexported function", "func f(int) {}", "func f(string) {}", true},
 		{"unexported variable", "var v int", "var v string", true},
 		{"function parameter", "func F(int) {}", "func F(string) {}", false},
+		{"function parameter's name", "func F(on bool) {}", "func F(enabled bool) {}", false},
+		{"constraint spelled as an interface", "func F[T int | string]() {}", "func F[T interface{ int | string }]() {}", false},
 		{"function result", "func F() int { return 0 }", "func F() {}", false},
 		{"variadic", "func F(...int) {}", "func F([]int) {}", false},
 		{"function name", "func F() {}", "func G() {}", false},
@@ -56,8 +58,8 @@ func TestAPIHash(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			notStd := func(*types.Package) bool { return false }
-			ha, _ := apiHash(check(tc.a), newObjectHasher(notStd))
-			hb, _ := apiHash(check(tc.b), newObjectHasher(notStd))
+			ha, _ := apiHash(check(tc.a), newObjectHasher(notStd), false)
+			hb, _ := apiHash(check(tc.b), newObjectHasher(notStd), false)
 			if (ha == hb) != tc.same {
 				t.Errorf("same hash: got %v, want %v", ha == hb, tc.same)
 			}

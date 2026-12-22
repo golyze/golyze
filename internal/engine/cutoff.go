@@ -33,11 +33,15 @@ type refCutoff struct {
 	// off: an enabled check finds objects by name; no references are
 	// recorded.
 	off bool
+	// wide: a Go rule may look at anything a package an importer reaches
+	// declares or imports, so its API stands for all of that.
+	wide bool
 }
 
-func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, off bool, logf func(string, ...any)) *refCutoff {
+func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, off, wide bool, logf func(string, ...any)) *refCutoff {
 	c := &refCutoff{
 		off:    off,
+		wide:   wide,
 		state:  state,
 		frozen: newFrozenAPIs(order, state, modcache),
 		byPath: map[*load.Package]map[string]*load.Package{},
@@ -91,7 +95,7 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	}
 	st.checked = true
 	st.typeErrors = len(u.TypeErrors) > 0
-	own, foreign := apiHash(u.Types, c.objects)
+	own, foreign := apiHash(u.Types, c.objects, c.wide)
 	st.api = deepAPI(own, foreign, c.objects)
 	if st.broken {
 		st.api = cache.NewHasher("broken").Key(st.api).Sum()
@@ -102,6 +106,22 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 		st.types = u.Types
 	}
 	st.used, st.dot, st.imports = u.Refers, u.DotImports, u.Types.Imports()
+}
+
+// widen adds to the API of a computed package what it imports and the APIs
+// of its dependencies, which are settled, when a Go rule may follow them.
+func (c *refCutoff) widen(p *load.Package) {
+	if !c.wide || !c.records(p) {
+		return
+	}
+	h := cache.NewHasher("wideapi").Key(c.state[p].api)
+	for _, path := range slices.Sorted(slices.Values(p.SrcImports)) {
+		h.String(path)
+	}
+	for _, d := range depRefs(p, c.state) {
+		h.String(d.ID).Key(d.API)
+	}
+	c.state[p].api = h.Sum()
 }
 
 // pendingRefs is a package's references, grouped by dependency, with the
