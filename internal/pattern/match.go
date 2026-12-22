@@ -7,9 +7,9 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
-	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -88,8 +88,25 @@ func contains(xs []string, x string) bool {
 	return false
 }
 
-// binding is what metavariables matched.
-type binding map[string]ast.Node
+// binding is what metavariables matched, in the order they did. The matcher
+// undoes the bindings of a failed attempt by cutting the list: a map per
+// attempt cost most of the time of a run with many rules.
+type binding []boundVar
+
+type boundVar struct {
+	name string
+	node ast.Node
+}
+
+// get returns what the metavariable name matched, or nil.
+func (b binding) get(name string) ast.Node {
+	for _, v := range b {
+		if v.name == name {
+			return v.node
+		}
+	}
+	return nil
+}
 
 type listMatch []ast.Node // the elements a $*x matched
 
@@ -147,14 +164,46 @@ func (m *matcher) text(n ast.Node) string {
 	return buf.String()
 }
 
+// sameText reports whether a and b print as the same source text. Printing
+// allocates kilobytes, so names that differ settle most comparisons without.
+func (m *matcher) sameText(a, b ast.Node) bool {
+	if namesDiffer(a, b) || namesDiffer(b, a) {
+		return false
+	}
+	if _, ok := a.(*ast.Ident); ok {
+		if _, ok := b.(*ast.Ident); ok {
+			return true
+		}
+	}
+	return m.text(a) == m.text(b)
+}
+
+// namesDiffer reports whether a is a name, plain or selected, and b an
+// expression that is not one or has another name in it. When it is false the
+// texts can still differ, as in line breaks.
+func namesDiffer(a, b ast.Node) bool {
+	if _, ok := b.(ast.Expr); !ok {
+		return false
+	}
+	switch a := a.(type) {
+	case *ast.Ident:
+		b, ok := b.(*ast.Ident)
+		return !ok || a.Name != b.Name
+	case *ast.SelectorExpr:
+		b, ok := b.(*ast.SelectorExpr)
+		return !ok || a.Sel.Name != b.Sel.Name || namesDiffer(a.X, b.X)
+	}
+	return false
+}
+
 func (m *matcher) bind(name string, n ast.Node) bool {
 	if strings.HasPrefix(name, "_") {
 		return true
 	}
-	if prev, ok := m.b[name]; ok {
-		return m.text(prev) == m.text(n)
+	if prev := m.b.get(name); prev != nil {
+		return m.sameText(prev, n)
 	}
-	m.b[name] = n
+	m.b = append(m.b, boundVar{name, n})
 	return true
 }
 
@@ -216,8 +265,7 @@ func (m *matcher) value(p, n reflect.Value) bool {
 		return m.value(p.Elem(), n.Elem())
 	case reflect.Struct:
 		for i := range p.NumField() {
-			f := p.Type().Field(i)
-			switch f.Type {
+			switch p.Field(i).Type() {
 			case posType, objType, scopeType, cgType:
 				continue
 			}
@@ -247,16 +295,23 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 	if pe.CanInterface() {
 		if pn, ok := pe.Interface().(ast.Node); ok && pe.Type().Implements(nodeType) {
 			if name, ok := listName(pn); ok {
-				for k := n.Len(); k >= j; k-- {
-					saved := m.save()
+				// The elements after this one take at least one each, and
+				// exactly one each when none of them is a $*x.
+				rest, lists := restLen(p, i+1)
+				shortest := j
+				if !lists {
+					shortest = max(j, n.Len()-rest)
+				}
+				bound := len(m.b)
+				for k := n.Len() - rest; k >= shortest; k-- {
 					var elems listMatch
-					for x := j; x < k; x++ {
+					for x := j; x < k && !strings.HasPrefix(name, "_"); x++ {
 						elems = append(elems, n.Index(x).Interface().(ast.Node))
 					}
 					if m.bind(name, elems) && m.slice(p, n, i+1, k) {
 						return true
 					}
-					m.b = saved
+					m.b = m.b[:bound]
 				}
 				return false
 			}
@@ -265,16 +320,27 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 	if j == n.Len() {
 		return false
 	}
-	saved := m.save()
+	bound := len(m.b)
 	if m.value(pe, n.Index(j)) && m.slice(p, n, i+1, j+1) {
 		return true
 	}
-	m.b = saved
+	m.b = m.b[:bound]
 	return false
 }
 
-func (m *matcher) save() binding {
-	return maps.Clone(m.b)
+// restLen counts the elements of p from i on that match exactly one element,
+// and reports whether the others, the $*x, exist.
+func restLen(p reflect.Value, i int) (single int, lists bool) {
+	for ; i < p.Len(); i++ {
+		if pn, ok := p.Index(i).Interface().(ast.Node); ok {
+			if _, ok := listName(pn); ok {
+				lists = true
+				continue
+			}
+		}
+		single++
+	}
+	return single, lists
 }
 
 // matchAt returns the first of the candidates at node n.
@@ -287,23 +353,21 @@ func (c *compiled) matchAt(fset *token.FileSet, n ast.Node, bound binding) (b bi
 }
 
 // candidates calls yield with the matches of the pattern at node n until it
-// returns false. The names in bound must match the same source text as they
-// did there. A node matches at most once. A statement sequence gives the
-// longest match from each statement of a block, with the statements it spans, as
-// a shorter one would hide what not-has looks for. With every, it gives the
-// shorter matches too, for has, which asks whether any match will do.
+// returns false; the binding is overwritten when it returns true. The names in
+// bound must match the same source text as they did there.
+//
+// A node matches at most once. A statement sequence gives the longest match
+// from each statement of a block, with the statements it spans, as a shorter
+// one would hide what not-has looks for. With every, it gives the shorter
+// matches too, for has, which asks whether any match will do.
 func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, every bool, yield func(binding, []ast.Stmt) bool) {
-	start := func() *matcher {
-		m := &matcher{fset: fset, b: binding{}}
-		maps.Copy(m.b, bound)
-		return m
-	}
 	if c.root != nil {
 		// has tries every node inside a match, so other types leave early.
 		if _, isVar := varName(c.root); !isVar && reflect.TypeOf(c.root) != reflect.TypeOf(n) {
 			return
 		}
-		if m := start(); m.match(c.root, n) {
+		m := &matcher{fset: fset, b: slices.Clone(bound)}
+		if m.match(c.root, n) {
 			yield(m.b, nil)
 		}
 		return
@@ -312,13 +376,30 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 	if !ok {
 		return
 	}
+	m := &matcher{fset: fset, b: slices.Clone(bound)}
 	pl := reflect.ValueOf(c.list)
 	nl := reflect.ValueOf(block.List)
 	// After a leading $*x, a later start would only cut statements off the match.
 	_, open := listName(c.list[0])
+	last := c.list[len(c.list)-1]
+	_, openEnd := listName(last)
 	for first := range block.List {
+		// The first statement binds the same for every end.
+		m.b = m.b[:len(bound)]
+		matched := 0
+		if !open {
+			if !m.value(pl.Index(0), nl.Index(first)) {
+				continue
+			}
+			matched = 1
+		}
+		head := len(m.b)
 		for end := len(block.List); end > first; end-- {
-			if m := start(); m.slice(pl, nl.Slice(first, end), 0, 0) {
+			if !openEnd && reflect.TypeOf(last) != reflect.TypeOf(block.List[end-1]) {
+				continue
+			}
+			m.b = m.b[:head]
+			if m.slice(pl, nl.Slice(first, end), matched, matched) {
 				if !yield(m.b, block.List[first:end]) {
 					return
 				}

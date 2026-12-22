@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"iter"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ func (r *Rule) Analyzer(opts func() map[string]any) *analysis.Analyzer {
 	a := &analysis.Analyzer{
 		Name:     "local/" + r.Name,
 		Doc:      r.Message,
-		Requires: []*analysis.Analyzer{inspect.Analyzer},
+		Requires: []*analysis.Analyzer{inspect.Analyzer, indexAnalyzer},
 	}
 	a.Run = func(pass *analysis.Pass) (any, error) {
 		r.run(pass, opts())
@@ -30,18 +31,17 @@ func (r *Rule) Analyzer(opts func() map[string]any) *analysis.Analyzer {
 
 func (r *Rule) run(pass *analysis.Pass, opts map[string]any) {
 	ins := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
-	var filter []ast.Node
-	if root := r.pattern.subscribe(); root != nil {
-		filter = []ast.Node{root}
-	}
-	ins.WithStack(filter, func(n ast.Node, push bool, stack []ast.Node) bool {
-		if !push {
-			return true
-		}
-		ancestors := stack[:len(stack)-1]
+	index := pass.ResultOf[indexAnalyzer].(callIndex)
+	r.runAt(pass, r.starts(ins, index, opts), opts)
+}
+
+// runAt reports the matches that start at one of the nodes of starts.
+func (r *Rule) runAt(pass *analysis.Pass, starts iter.Seq[inspector.Cursor], opts map[string]any) {
+	for at := range starts {
+		n := at.Node()
 		r.pattern.candidates(pass.Fset, n, nil, false, func(b binding, stmts []ast.Stmt) bool {
 			m := &matcher{fset: pass.Fset, b: b}
-			if r.accepts(pass, m, n, stmts, ancestors, opts) {
+			if r.accepts(pass, m, at, stmts, opts) {
 				pass.Report(analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)})
 				return false
 			}
@@ -49,26 +49,26 @@ func (r *Rule) run(pass *analysis.Pass, opts map[string]any) {
 			// block, so one that has or not-has drops does not settle it.
 			return len(r.has)+len(r.notHas) > 0
 		})
-		return true
-	})
+	}
 }
 
 // accepts applies the conditions and the surrounding patterns to a match of
 // the rule's pattern.
-func (r *Rule) accepts(pass *analysis.Pass, m *matcher, n ast.Node, stmts []ast.Stmt, ancestors []ast.Node, opts map[string]any) bool {
+func (r *Rule) accepts(pass *analysis.Pass, m *matcher, at inspector.Cursor, stmts []ast.Stmt, opts map[string]any) bool {
+	n := at.Node()
 	for mv, c := range r.Where {
 		// A name of has alone is checked on what has matches.
-		if slices.Contains(r.pattern.vars, mv) && !c.holds(pass, m, m.b[mv], opts) {
+		if slices.Contains(r.pattern.vars, mv) && !c.holds(pass, m, m.b.get(mv), opts) {
 			return false
 		}
 	}
 	for _, in := range r.inside {
-		if !enclosedBy(pass, in, ancestors) {
+		if !enclosedBy(pass, in, at) {
 			return false
 		}
 	}
 	for _, out := range r.outside {
-		if enclosedBy(pass, out, ancestors) {
+		if enclosedBy(pass, out, at) {
 			return false
 		}
 	}
@@ -77,7 +77,7 @@ func (r *Rule) accepts(pass *analysis.Pass, m *matcher, n ast.Node, stmts []ast.
 		hm := &matcher{fset: pass.Fset, b: b}
 		for _, mv := range c.vars {
 			cond, ok := r.Where[mv]
-			if ok && !slices.Contains(r.pattern.vars, mv) && !cond.holds(pass, hm, b[mv], opts) {
+			if ok && !slices.Contains(r.pattern.vars, mv) && !cond.holds(pass, hm, b.get(mv), opts) {
 				return false
 			}
 		}
@@ -89,9 +89,12 @@ func (r *Rule) accepts(pass *analysis.Pass, m *matcher, n ast.Node, stmts []ast.
 	return !matchInside(pass.Fset, r.notHas, n, stmts, m.b, func(*compiled, binding) bool { return true })
 }
 
-func enclosedBy(pass *analysis.Pass, c *compiled, ancestors []ast.Node) bool {
-	for _, a := range ancestors {
-		if _, ok := c.matchAt(pass.Fset, a, nil); ok {
+func enclosedBy(pass *analysis.Pass, c *compiled, at inspector.Cursor) bool {
+	for a := range at.Enclosing() {
+		if a == at {
+			continue
+		}
+		if _, ok := c.matchAt(pass.Fset, a.Node(), nil); ok {
 			return true
 		}
 	}
@@ -153,7 +156,7 @@ var ref = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 func (r *Rule) message(m *matcher, b binding) string {
 	return ref.ReplaceAllStringFunc(r.Message, func(s string) string {
 		name := s[1 : len(s)-1]
-		if n, ok := b[name]; ok {
+		if n := b.get(name); n != nil {
 			return m.text(n)
 		}
 		return s
