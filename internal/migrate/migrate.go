@@ -245,19 +245,6 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 // dropUnknown removes from the checks' options the keys the linter rejects
 // as unknown, which golangci-lint ignores, reporting each.
 func dropUnknown(l *linters.Linter, checks map[string]map[string]any, dropped func(key string)) {
-	if l.Configure == nil {
-		keys := map[string]bool{}
-		for c, o := range checks {
-			for k := range o {
-				keys[k] = true
-			}
-			checks[c] = map[string]any{}
-		}
-		for _, k := range slices.Sorted(maps.Keys(keys)) {
-			dropped(k)
-		}
-		return
-	}
 	for range 100 {
 		opts := map[string]map[string]any{}
 		for c, o := range checks {

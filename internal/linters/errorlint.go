@@ -64,50 +64,31 @@ func errorlintLinter() *Linter {
 	for _, k := range errorlintKinds {
 		l.Checks = append(l.Checks, &Check{Name: k, Analyzer: newErrorlintAnalyzer(k, true), Default: true})
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			c := findCheck(l, name)
-			if c == nil {
-				return fmt.Errorf("errorlint: unknown check %q", name)
+	errorfMulti := true
+	type allowed struct{ errors, wildcard []errorlint.AllowPair }
+	allow := map[string]*allowed{"asserts": {}, "comparison": {}}
+	l.Declare = func() map[string][]Option {
+		out := map[string][]Option{"errorf": {option("errorf-multi", &errorfMulti)}}
+		for kind, a := range allow {
+			out[kind] = []Option{
+				parsedOption("allowed-errors", ListType, []any{}, &a.errors, allowPairs),
+				parsedOption("allowed-errors-wildcard", ListType, []any{}, &a.wildcard, allowPairs),
 			}
-			var errorfMulti = true
-			var eopts []errorlint.Option
-			dst := map[string]any{}
-			if name == "errorf" {
-				dst["errorf-multi"] = &errorfMulti
-			} else {
-				dst["allowed-errors"] = new(any)
-				dst["allowed-errors-wildcard"] = new(any)
-			}
-			rest := map[string]any{}
-			for k, v := range o {
-				switch k {
-				case "allowed-errors", "allowed-errors-wildcard":
-					if name == "errorf" {
-						return unknownOption(k, "errorlint/%s: unknown option %q", name, k)
-					}
-					pairs, err := allowPairs(v)
-					if err != nil {
-						return fmt.Errorf("errorlint/%s: option %q: %w", name, k, err)
-					}
-					if len(pairs) == 0 {
-						continue
-					}
-					if k == "allowed-errors" {
-						eopts = append(eopts, errorlint.WithAllowedErrors(pairs))
-					} else {
-						eopts = append(eopts, errorlint.WithAllowedWildcard(pairs))
-					}
-				default:
-					rest[k] = v
+		}
+		return out
+	}
+	l.Apply = func() error {
+		for _, c := range l.Checks {
+			var opts []errorlint.Option
+			if a := allow[c.Name]; a != nil {
+				if len(a.errors) > 0 {
+					opts = append(opts, errorlint.WithAllowedErrors(a.errors))
+				}
+				if len(a.wildcard) > 0 {
+					opts = append(opts, errorlint.WithAllowedWildcard(a.wildcard))
 				}
 			}
-			delete(dst, "allowed-errors")
-			delete(dst, "allowed-errors-wildcard")
-			if err := setOptions("errorlint/"+name, rest, dst); err != nil {
-				return err
-			}
-			c.Analyzer.Run = newErrorlintAnalyzer(name, errorfMulti, eopts...).Run
+			c.Analyzer.Run = newErrorlintAnalyzer(c.Name, errorfMulti, opts...).Run
 		}
 		return nil
 	}

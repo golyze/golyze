@@ -65,42 +65,30 @@ func forbidigoLinter() *Linter {
 	}
 	l := &Linter{Name: "forbidigo"}
 	l.Checks = []*Check{{Name: "forbidden-identifier", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, c := range opts {
-			id := "forbidigo/" + name
-			var forbid any
-			rest := map[string]any{}
-			for k, v := range c {
-				if k == "forbid" {
-					forbid = v
-				} else {
-					rest[k] = v
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			parsedOption("forbid", ListType, []any{}, &o.forbid, func(v any) ([]forbidigoPattern, error) {
+				if v == nil {
+					return nil, nil // `forbid:` without a value
 				}
-			}
-			err := setOptions(id, rest, map[string]any{
-				"exclude-godoc-examples": &o.excludeGodocExamples, "analyze-types": &o.analyzeTypes,
-			})
-			if err != nil {
-				return err
-			}
-			if forbid == nil {
-				continue
-			}
-			list, ok := forbid.([]any)
-			if !ok {
-				return fmt.Errorf("%s: option %q: want a list", id, "forbid")
-			}
-			o.forbid = nil
-			for i, e := range list {
-				p, err := forbidigoParsePattern(e)
+				list, err := listOpt(v)
 				if err != nil {
-					return fmt.Errorf("%s: option %q: entry %d: %w", id, "forbid", i, err)
+					return nil, err
 				}
-				o.forbid = append(o.forbid, p)
-			}
+				var out []forbidigoPattern
+				for i, e := range list {
+					p, err := forbidigoParsePattern(e)
+					if err != nil {
+						return nil, fmt.Errorf("entry %d: %w", i, err)
+					}
+					out = append(out, p)
+				}
+				return out, nil
+			}),
+			option("exclude-godoc-examples", &o.excludeGodocExamples),
+			option("analyze-types", &o.analyzeTypes),
 		}
-		return nil
-	}
+	})
 	return l
 }
 

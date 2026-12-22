@@ -28,8 +28,6 @@ func ginkgolinterLinter() *Linter {
 	a := ginkgolinter.NewAnalyzer()
 	a.Doc = "enforces standards of using ginkgo and gomega"
 	l := &Linter{Name: "ginkgolinter", Checks: []*Check{{Name: "ginkgo-gomega-usage", Analyzer: a, Default: true}}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return setFlagOptions(a, "ginkgolinter", opts, ginkgolinterFlags)
-	}
+	l.Declare = sameOptions(l, func() []Option { return boolFlagOptions(&a.Flags, ginkgolinterFlags) })
 	return l
 }

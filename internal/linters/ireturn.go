@@ -1,19 +1,29 @@
 package linters
 
-import "github.com/butuzov/ireturn/analyzer"
+import (
+	"github.com/butuzov/ireturn/analyzer"
+	"golang.org/x/tools/go/analysis"
+)
 
 func init() { register(ireturnLinter()) }
 
 func ireturnLinter() *Linter {
-	a := analyzer.NewAnalyzer()
+	flags := analyzer.NewAnalyzer().Flags
 	// golangci-lint handles //nolint itself.
-	mustSetFlag(a, "nonolint", "true")
-	l := &Linter{Name: "ireturn"}
-	l.Checks = []*Check{{Name: "returns-interface", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			return setAnalyzerFlags(c.ID(), a, o, map[string]string{"allow": "allow", "reject": "reject"})
-		})
+	if err := flags.Set("nonolint", "true"); err != nil {
+		panic(err)
 	}
+	// An analyzer reads its flags once, on the first package.
+	d := newDelegate("ireturn", nil, func() (*analysis.Analyzer, error) {
+		a := analyzer.NewAnalyzer()
+		a.Flags = flags
+		return a, nil
+	})
+	l := &Linter{Name: "ireturn"}
+	l.Checks = []*Check{{Name: "returns-interface", Analyzer: d.Analyzer, Default: true}}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{listFlagOption("allow", &flags, "allow"), listFlagOption("reject", &flags, "reject")}
+	})
+	l.Apply = d.rebuild
 	return l
 }

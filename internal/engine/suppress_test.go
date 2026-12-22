@@ -286,7 +286,7 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		"rules:\n  golyze/invalid-suppression: error\n":                                         always,
 		"overrides:\n  - files: [\"**\"]\n    rules:\n      golyze/invalid-suppression: warn\n": always,
 		"extends: [\"golyze:golyze/all\"]\n":                                                    "",
-		"rules:\n  golyze/unused-suppression: { level: warn, options: { x: 1 } }\n":             `golyze/unused-suppression: unknown option "x"`,
+		"rules:\n  golyze/unused-suppression: { level: warn, options: { x: 1 } }\n":             `golyze/unused-suppression: unknown option "x" (the rule has no options)`,
 		"rules:\n  golyze/suppression-reason: { level: warn, options: { pattern: \"(\" } }\n":   "golyze/suppression-reason: option \"pattern\": error parsing regexp: missing closing ): `(`",
 		"rules:\n  golyze/suppression-reason: { level: warn, options: { pattern: x } }\n":       "",
 	} {

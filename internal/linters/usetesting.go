@@ -28,13 +28,6 @@ func usetestingLinter() *Linter {
 	})
 	l := &Linter{Name: "usetesting"}
 	l.Checks = []*Check{{Name: "testing-helper", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := g6FlagOptions("usetesting/"+name, a, o, keys); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option { return boolFlagOptions(&a.Flags, keys) })
 	return l
 }

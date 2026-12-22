@@ -18,28 +18,25 @@ var (
 
 func spancheckLinter() *Linter {
 	var ignoreSignatures, extraStartSignatures []string
-	var once sync.Once
-	var inst *analysis.Analyzer
+	build := func() *analysis.Analyzer {
+		cfg := spancheck.NewDefaultConfig()
+		cfg.EnabledChecks = []string{"end", "set-status", "record-error"}
+		cfg.IgnoreChecksSignaturesSlice = ignoreSignatures
+		cfg.StartSpanMatchersSlice = append(cfg.StartSpanMatchersSlice, extraStartSignatures...)
+		return spancheck.NewAnalyzerWithConfig(cfg)
+	}
+	inst := sync.OnceValue(build)
 	upstream := &analysis.Analyzer{
-		Name:     "spancheck",
-		Doc:      "Checks for mistakes with OpenTelemetry/Census spans.",
-		Requires: nil,
+		Name: "spancheck",
+		Doc:  "Checks for mistakes with OpenTelemetry/Census spans.",
+		// The upstream analyzer needs the control-flow and inspect results,
+		// which its instance names as requirements.
+		Requires: inst().Requires,
 		Run: func(pass *analysis.Pass) (any, error) {
-			once.Do(func() {
-				cfg := spancheck.NewDefaultConfig()
-				cfg.EnabledChecks = []string{"end", "set-status", "record-error"}
-				cfg.IgnoreChecksSignaturesSlice = ignoreSignatures
-				cfg.StartSpanMatchersSlice = append(cfg.StartSpanMatchersSlice, extraStartSignatures...)
-				inst = spancheck.NewAnalyzerWithConfig(cfg)
-			})
 			p := *pass
-			return inst.Run(&p)
+			return inst().Run(&p)
 		},
 	}
-	// The upstream analyzer needs the control-flow and inspect results, which
-	// its instance names as requirements; the wrapper must require them too.
-	probe := spancheck.NewAnalyzerWithConfig(spancheck.NewDefaultConfig())
-	upstream.Requires = probe.Requires
 	base := splitBase(upstream)
 
 	l := &Linter{Name: "spancheck", Message: identityMessage}
@@ -52,10 +49,17 @@ func spancheckLinter() *Linter {
 	add("record-error", "Report error returns that do not record the error on the span.", false, func(m string) bool { return spanRecordError.MatchString(m) })
 	add("unassigned-span", "Report spans that are started and dropped.", true, func(m string) bool { return m == "span is unassigned, probable memory leak" })
 
-	all := map[string]any{"extra-start-span-signatures": &extraStartSignatures}
-	withIgnore := map[string]any{"extra-start-span-signatures": &extraStartSignatures, "ignore-check-signatures": &ignoreSignatures}
-	l.Configure = checkOptions("spancheck", map[string]map[string]any{
-		"end": all, "unassigned-span": all, "set-status": withIgnore, "record-error": withIgnore,
-	})
+	l.Declare = func() map[string][]Option {
+		extra := option("extra-start-span-signatures", &extraStartSignatures)
+		ignore := option("ignore-check-signatures", &ignoreSignatures)
+		return map[string][]Option{
+			"end": {extra}, "unassigned-span": {extra},
+			"set-status": {extra, ignore}, "record-error": {extra, ignore},
+		}
+	}
+	l.Apply = func() error {
+		inst = sync.OnceValue(build)
+		return nil
+	}
 	return l
 }

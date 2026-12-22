@@ -53,20 +53,14 @@ func nolintlintLinter() *Linter {
 	}
 	l := &Linter{Name: "nolintlint", Reporter: true}
 	l.Checks = []*Check{{Name: "directive", Analyzer: a, Default: true, Doc: "Report ill-formed, unspecific, unexplained or unused //nolint directives."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			err := setOptions("nolintlint/"+name, o, map[string]any{
-				"require-explanation":  &requireExplanation,
-				"require-specific":     &requireSpecific,
-				"allow-no-explanation": &allowNoExplanation,
-				"allow-unused":         &allowUnused,
-			})
-			if err != nil {
-				return err
-			}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("require-explanation", &requireExplanation),
+			option("require-specific", &requireSpecific),
+			option("allow-no-explanation", &allowNoExplanation),
+			option("allow-unused", &allowUnused),
 		}
-		return nil
-	}
+	})
 	return l
 }
 

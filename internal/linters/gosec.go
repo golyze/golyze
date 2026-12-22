@@ -2,8 +2,6 @@ package linters
 
 import (
 	"fmt"
-	gosecrules "github.com/golyze/golyze/internal/third_party/gosec"
-	gosectaint "github.com/golyze/golyze/internal/third_party/gosec/taint"
 	"go/token"
 	"io"
 	"log"
@@ -13,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	gosecrules "github.com/golyze/golyze/internal/third_party/gosec"
+	gosectaint "github.com/golyze/golyze/internal/third_party/gosec/taint"
 	"github.com/securego/gosec/v2"
 	"github.com/securego/gosec/v2/analyzers"
 	"github.com/securego/gosec/v2/issue"
@@ -35,7 +35,9 @@ var gosecSettings = struct {
 }{config: gosec.NewConfig()}
 
 // gosecScores are the per-check severity and confidence thresholds.
-var gosecScores = map[string]struct{ severity, confidence issue.Score }{}
+var gosecScores = map[string]*gosecScore{}
+
+type gosecScore struct{ severity, confidence issue.Score }
 
 // gosecRun runs every gosec rule and analyzer once per package, as
 // golangci-lint does; the checks only pick their rule's issues from the
@@ -79,6 +81,7 @@ func gosecLinter() *Linter {
 	}
 	l := &Linter{Name: "gosec", Reporter: true}
 	for _, id := range slices.Sorted(maps.Keys(descriptions)) {
+		gosecScores[id] = &gosecScore{}
 		l.Checks = append(l.Checks, &Check{
 			Name:     id,
 			Analyzer: gosecCheckAnalyzer(id, descriptions[id]),
@@ -87,30 +90,18 @@ func gosecLinter() *Linter {
 		})
 	}
 	l.Message = func(_ *Check, msg string) string { return msg }
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			id := "gosec/" + name
-			var severity, confidence string
-			var config map[string]any
-			if err := setOptions(id, o, map[string]any{
-				"severity": &severity, "confidence": &confidence, "config": &config, "concurrency": &gosecSettings.concurrency,
-			}); err != nil {
-				return err
-			}
-			s, err := gosecScore(severity)
-			if err != nil {
-				return fmt.Errorf("%s: option \"severity\": %v", id, err)
-			}
-			c, err := gosecScore(confidence)
-			if err != nil {
-				return fmt.Errorf("%s: option \"confidence\": %v", id, err)
-			}
-			gosecScores[name] = struct{ severity, confidence issue.Score }{s, c}
-			if _, ok := o["config"]; ok {
-				gosecSettings.config = gosecConfig(config)
+	l.Declare = func() map[string][]Option {
+		config := parsedOption("config", MapType, map[string]any{}, &gosecSettings.config, gosecConfig)
+		concurrency := option("concurrency", &gosecSettings.concurrency)
+		out := map[string][]Option{}
+		for name, s := range gosecScores {
+			out[name] = []Option{
+				parsedOption("severity", StringType, "low", &s.severity, gosecLevel),
+				parsedOption("confidence", StringType, "low", &s.confidence, gosecLevel),
+				config, concurrency,
 			}
 		}
-		return nil
+		return out
 	}
 	return l
 }
@@ -153,7 +144,11 @@ func gosecCheckAnalyzer(id, doc string) *analysis.Analyzer {
 	}
 }
 
-func gosecScore(s string) (issue.Score, error) {
+func gosecLevel(v any) (issue.Score, error) {
+	s, err := stringOpt(v)
+	if err != nil {
+		return issue.Low, err
+	}
 	switch strings.ToLower(s) {
 	case "", "low":
 		return issue.Low, nil
@@ -168,7 +163,11 @@ func gosecScore(s string) (issue.Score, error) {
 // gosecConfig builds gosec's configuration from the `config` setting: its
 // `global` section holds the global options and every other key a rule's
 // section, named in upper case.
-func gosecConfig(settings map[string]any) gosec.Config {
+func gosecConfig(v any) (gosec.Config, error) {
+	settings, err := mapOpt(v)
+	if err != nil {
+		return nil, err
+	}
 	conf := gosec.NewConfig()
 	for k, v := range settings {
 		if k != gosec.Globals {
@@ -189,7 +188,7 @@ func gosecConfig(settings map[string]any) gosec.Config {
 			conf.SetGlobal(option, fmt.Sprintf("%v", val))
 		}
 	}
-	return conf
+	return conf, nil
 }
 
 // lineColumn turns a file name, line and byte column into a position of

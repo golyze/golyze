@@ -1,7 +1,6 @@
 package linters
 
 import (
-	"fmt"
 	"go/ast"
 	"go/token"
 	"path/filepath"
@@ -27,38 +26,4 @@ func endOfLine(f *token.File, line int) token.Pos {
 		return f.Pos(f.Size())
 	}
 	return f.LineStart(line+1) - 1
-}
-
-// textFlagOptions applies each option as a flag of the check's analyzer, which
-// is how these analyzers take their settings.
-func textFlagOptions(l *Linter, opts map[string]map[string]any) error {
-	for name, o := range opts {
-		c := findCheck(l, name)
-		if c == nil {
-			return fmt.Errorf("%s: unknown check %q", l.Name, name)
-		}
-		for k, v := range o {
-			if c.Analyzer.Flags.Lookup(k) == nil {
-				return unknownOption(k, "%s: unknown option %q", c.ID(), k)
-			}
-			if err := c.Analyzer.Flags.Set(k, flagValue(v)); err != nil {
-				return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
-			}
-		}
-	}
-	return nil
-}
-
-// textCheckOptions runs setOptions for each check's options with the variables
-// that check owns; checks absent from vars take no options.
-func textCheckOptions(l *Linter, opts map[string]map[string]any, vars map[string]map[string]any) error {
-	for name, o := range opts {
-		if findCheck(l, name) == nil {
-			return fmt.Errorf("%s: unknown check %q", l.Name, name)
-		}
-		if err := setOptions(l.Name+"/"+name, o, vars[name]); err != nil {
-			return err
-		}
-	}
-	return nil
 }

@@ -33,13 +33,6 @@ func nestifLinter() *Linter {
 	}
 	l := &Linter{Name: "nestif"}
 	l.Checks = []*Check{{Name: "nested-if", Analyzer: a, Default: true, Doc: "Report deeply nested if statements."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := setOptions("nestif/"+name, o, map[string]any{"min-complexity": &minComplexity}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option { return []Option{option("min-complexity", &minComplexity)} })
 	return l
 }

@@ -1,6 +1,7 @@
 package linters
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -16,46 +17,48 @@ func predeclaredLinter() *Linter {
 	g6SetFlags(a, map[string]any{"ignore": "", "q": false, "pkglevel": false, "mode": "s"})
 	l := &Linter{Name: "predeclared"}
 	l.Checks = []*Check{{Name: "shadows-predeclared", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			id := "predeclared/" + name
-			for k, v := range o {
-				var err error
-				switch k {
-				case "ignore":
-					err = g6FlagOptions(id, a, map[string]any{k: v}, map[string]string{k: "ignore"})
-				case "qualified-name":
-					err = g6FlagOptions(id, a, map[string]any{k: v}, map[string]string{k: "q"})
-				case "mode":
-					var modes []string
-					if modes, err = stringList(v); err != nil {
-						break
-					}
-					var sb strings.Builder
-					for _, m := range modes {
-						switch m {
-						case "declare":
-							sb.WriteString("d")
-						case "shadow":
-							sb.WriteString("s")
-						default:
-							return fmt.Errorf("%s: option %q: unsupported mode %q", id, k, m)
-						}
-					}
-					mode := sb.String()
-					if mode == "" {
-						mode = "s"
-					}
-					err = a.Flags.Set("mode", mode)
-				default:
-					return unknownOption(k, "%s: unknown option %q", id, k)
-				}
-				if err != nil {
-					return fmt.Errorf("%s: option %q: %w", id, k, err)
+	l.Declare = sameOptions(l, func() []Option {
+		ignore := listFlagOption("ignore", &a.Flags, "ignore")
+		setIgnore := ignore.Set
+		ignore.Set = func(v any) error {
+			if _, ok := v.([]any); ok {
+				if _, err := stringList(v); err != nil {
+					return err
 				}
 			}
+			return setIgnore(v)
 		}
-		return nil
-	}
+		// The flag adds to the modes it holds, so "shadow" stays on.
+		mode := FlagOption("mode", &a.Flags, "mode")
+		mode.Type, mode.Default = StringsType, []string{"shadow"}
+		mode.Set = func(v any) error {
+			flags, err := predeclaredModes(v)
+			if err != nil {
+				return err
+			}
+			return a.Flags.Set("mode", cmp.Or(flags, "s"))
+		}
+		return append(boolFlagOptions(&a.Flags, map[string]string{"qualified-name": "q"}), ignore, mode)
+	})
 	return l
+}
+
+// predeclaredModes turns the `mode` option into the value of the flag.
+func predeclaredModes(v any) (string, error) {
+	modes, err := stringList(v)
+	if err != nil {
+		return "", err
+	}
+	var sb strings.Builder
+	for _, m := range modes {
+		switch m {
+		case "declare":
+			sb.WriteString("d")
+		case "shadow":
+			sb.WriteString("s")
+		default:
+			return "", fmt.Errorf("unsupported mode %q", m)
+		}
+	}
+	return sb.String(), nil
 }

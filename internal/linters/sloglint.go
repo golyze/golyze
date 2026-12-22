@@ -11,53 +11,45 @@ func init() { register(sloglintLinter()) }
 func sloglintLinter() *Linter {
 	opts := &sloglint.Options{NoMixedArguments: true}
 	l := &Linter{Name: "sloglint", Checks: []*Check{{Name: "slog-style", Analyzer: sloglint.New(opts), Default: true}}}
-	l.Configure = func(all map[string]map[string]any) error {
-		rest := map[string]map[string]any{}
-		var customFuncs []any
-		for name, o := range all {
-			rest[name] = map[string]any{}
-			for k, v := range o {
-				if k != "custom-funcs" {
-					rest[name][k] = v
-					continue
-				}
-				list, ok := v.([]any)
-				if !ok {
-					return fmt.Errorf("sloglint/%s: option %q: want a list", name, k)
-				}
-				customFuncs = list
-			}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("no-global", &opts.NoGlobalLogger),
+			option("context", &opts.ContextOnly),
+			option("static-msg", &opts.StaticMessage),
+			option("msg-style", &opts.MessageStyle),
+			option("no-mixed-args", &opts.NoMixedArguments),
+			option("kv-only", &opts.KeyValuePairsOnly),
+			option("attr-only", &opts.AttributesOnly),
+			option("args-on-sep-lines", &opts.ArgumentsOnSeparateLines),
+			option("no-raw-keys", &opts.ConstantKeys),
+			option("allowed-keys", &opts.AllowedKeys),
+			option("forbidden-keys", &opts.ForbiddenKeys),
+			option("key-naming-case", &opts.KeyNamingCase),
+			parsedOption("custom-funcs", ListType, []any{}, &opts.CustomFuncs, sloglintFuncs),
 		}
-		err := checkOptions("sloglint", map[string]map[string]any{"slog-style": {
-			"no-global":         &opts.NoGlobalLogger,
-			"context":           &opts.ContextOnly,
-			"static-msg":        &opts.StaticMessage,
-			"msg-style":         &opts.MessageStyle,
-			"no-mixed-args":     &opts.NoMixedArguments,
-			"kv-only":           &opts.KeyValuePairsOnly,
-			"attr-only":         &opts.AttributesOnly,
-			"args-on-sep-lines": &opts.ArgumentsOnSeparateLines,
-			"no-raw-keys":       &opts.ConstantKeys,
-			"allowed-keys":      &opts.AllowedKeys,
-			"forbidden-keys":    &opts.ForbiddenKeys,
-			"key-naming-case":   &opts.KeyNamingCase,
-		}})(rest)
-		if err != nil {
-			return err
-		}
-		for i, e := range customFuncs {
-			m, ok := e.(map[string]any)
-			if !ok {
-				return fmt.Errorf("sloglint/slog-style: option \"custom-funcs\": entry %d: want a map", i)
-			}
-			fn := sloglint.Func{}
-			dst := map[string]any{"name": &fn.FullName, "msg-pos": &fn.MessagePos, "args-pos": &fn.ArgumentsPos}
-			if err := setOptions(fmt.Sprintf("sloglint/slog-style: custom-funcs[%d]", i), m, dst); err != nil {
-				return err
-			}
-			opts.CustomFuncs = append(opts.CustomFuncs, fn)
-		}
-		return nil
-	}
+	})
 	return l
+}
+
+// sloglintFuncs reads the `custom-funcs` option: a list of name, msg-pos and
+// args-pos entries.
+func sloglintFuncs(v any) ([]sloglint.Func, error) {
+	list, err := listOpt(v)
+	if err != nil {
+		return nil, err
+	}
+	var out []sloglint.Func
+	for i, e := range list {
+		m, err := mapOpt(e)
+		if err != nil {
+			return nil, fmt.Errorf("entry %d: %w", i, err)
+		}
+		var fn sloglint.Func
+		dst := map[string]any{"name": &fn.FullName, "msg-pos": &fn.MessagePos, "args-pos": &fn.ArgumentsPos}
+		if err := setOptions(fmt.Sprintf("entry %d", i), m, dst); err != nil {
+			return nil, err
+		}
+		out = append(out, fn)
+	}
+	return out, nil
 }

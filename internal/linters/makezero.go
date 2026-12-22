@@ -30,13 +30,6 @@ func makezeroLinter() *Linter {
 	}
 	l := &Linter{Name: "makezero"}
 	l.Checks = []*Check{{Name: "non-zero-length-append", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := setOptions("makezero/"+name, o, map[string]any{"always": &always}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option { return []Option{option("always", &always)} })
 	return l
 }

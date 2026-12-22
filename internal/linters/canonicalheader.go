@@ -1,6 +1,7 @@
 package linters
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/lasiar/canonicalheader"
@@ -13,26 +14,14 @@ func canonicalheaderLinter() *Linter {
 	exclusions := []string{}
 	useDefault := true
 	l := &Linter{Name: "canonicalheader", Checks: []*Check{{Name: "non-canonical-header", Analyzer: a, Default: true}}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		err := checkOptions("canonicalheader", map[string]map[string]any{
-			"non-canonical-header": {"exclusions": &exclusions, "use-default-exclusions": &useDefault},
-		})(opts)
-		if err != nil {
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{option("exclusions", &exclusions), option("use-default-exclusions", &useDefault)}
+	})
+	l.Apply = func() error {
+		if err := a.Flags.Set("exclusions", strings.Join(exclusions, ",")); err != nil {
 			return err
 		}
-		if len(exclusions) > 0 {
-			if err := a.Flags.Set("exclusions", strings.Join(exclusions, ",")); err != nil {
-				return err
-			}
-		}
-		return a.Flags.Set("useDefaultExclusion", boolString(useDefault))
+		return a.Flags.Set("useDefaultExclusion", strconv.FormatBool(useDefault))
 	}
 	return l
-}
-
-func boolString(b bool) string {
-	if b {
-		return "true"
-	}
-	return "false"
 }

@@ -1,12 +1,332 @@
 package linters
 
 import (
+	"flag"
 	"fmt"
+	"maps"
 	"math"
+	"reflect"
+	"slices"
+	"strings"
 )
+
+// OptionType is the type of an option's value in golyze.yaml. The names are
+// the ones pattern rules declare their options with, and those of the types
+// only built-in rules have.
+type OptionType string
+
+const (
+	BoolType    OptionType = "bool"
+	IntType     OptionType = "int"
+	FloatType   OptionType = "float"
+	StringType  OptionType = "string"
+	StringsType OptionType = "[]string"
+	ListType    OptionType = "list" // elements other than strings
+	MapType     OptionType = "map"
+)
+
+// Option declares one option of a check.
+type Option struct {
+	Name string
+	Type OptionType
+	// Default is the value without the option: a bool, int, float64, string,
+	// []string, []any or map[string]any, as Type says.
+	Default any
+	// Path: the value holds comma-separated file paths; relative ones are
+	// resolved against the directory of the golyze.yaml that sets them,
+	// before Configure sees them.
+	Path bool
+	// Set takes a value as YAML decodes it.
+	Set func(v any) error
+	// Reset returns to the default.
+	Reset func()
+	// anyCase: the name matches without regard to case.
+	anyCase bool
+}
+
+// Options are the options the check takes.
+func (c *Check) Options() []Option { return c.Linter.options()[c.Name] }
+
+// Option finds an option of the check by its name in golyze.yaml.
+func (c *Check) Option(name string) (Option, bool) { return findOption(c.Options(), name) }
+
+func findOption(opts []Option, name string) (Option, bool) {
+	i := slices.IndexFunc(opts, func(o Option) bool {
+		return o.Name == name || o.anyCase && strings.EqualFold(o.Name, name)
+	})
+	if i < 0 {
+		return Option{}, false
+	}
+	return opts[i], true
+}
+
+// options runs Declare on first use, before anything can change an option,
+// so a run that sets none does not pay for the declarations.
+func (l *Linter) options() map[string][]Option {
+	l.declare.Do(func() {
+		if l.Declare != nil {
+			l.declared = l.Declare()
+		}
+	})
+	return l.declared
+}
+
+// Configure prepares the linter for a run with these options, by check name.
+// An option they leave out has its default whatever an earlier call set, and
+// nothing an earlier run left behind stays. After an error the linter needs
+// another call before it runs. It must not be called during a run.
+func (l *Linter) Configure(opts map[string]map[string]any) error {
+	if l.Forget != nil {
+		l.Forget()
+	}
+	if len(opts) == 0 && !l.configured {
+		return nil
+	}
+	l.configured = true
+	declared := l.options()
+	for _, options := range declared {
+		for _, o := range options {
+			o.Reset()
+		}
+	}
+	// Unknown options come before wrong values, because the migration drops
+	// them; and all in order, so that of several checks that share a setting
+	// the same one wins every time.
+	var set []func() error
+	for _, name := range slices.Sorted(maps.Keys(opts)) {
+		id := l.Name + "/" + name
+		if findCheck(l, name) == nil {
+			return fmt.Errorf("%s: unknown check", id)
+		}
+		for _, k := range slices.Sorted(maps.Keys(opts[name])) {
+			o, ok := findOption(declared[name], k)
+			if !ok {
+				return unknownOption(k, "%s: unknown option %q (%s)", id, k, optionNames(declared[name]))
+			}
+			set = append(set, func() error {
+				if err := o.Set(opts[name][k]); err != nil {
+					return fmt.Errorf("%s: option %q: %w", id, k, err)
+				}
+				return nil
+			})
+		}
+	}
+	for _, f := range set {
+		if err := f(); err != nil {
+			return err
+		}
+	}
+	if l.Apply != nil {
+		if err := l.Apply(); err != nil {
+			return fmt.Errorf("%s: %w", l.Name, err)
+		}
+	}
+	return nil
+}
+
+func optionNames(opts []Option) string {
+	if len(opts) == 0 {
+		return "the rule has no options"
+	}
+	names := make([]string, len(opts))
+	for i, o := range opts {
+		names[i] = o.Name
+	}
+	slices.Sort(names)
+	return "have " + strings.Join(names, ", ")
+}
+
+// sameOptions declares the same options for every check of l.
+func sameOptions(l *Linter, declare func() []Option) func() map[string][]Option {
+	return func() map[string][]Option {
+		opts, out := declare(), map[string][]Option{}
+		for _, c := range l.Checks {
+			out[c.Name] = opts
+		}
+		return out
+	}
+}
+
+// option declares an option kept in the variable p points to (*bool, *int,
+// *float64, *string or *[]string). Its default is what the variable holds.
+func option(name string, p any) Option {
+	o := Option{Name: name, Set: func(v any) error { return decodeInto(p, v) }}
+	switch p := p.(type) {
+	case *bool:
+		o.Type, o.Default, o.Reset = BoolType, *p, keep(p)
+	case *int:
+		o.Type, o.Default, o.Reset = IntType, *p, keep(p)
+	case *float64:
+		o.Type, o.Default, o.Reset = FloatType, *p, keep(p)
+	case *string:
+		o.Type, o.Default, o.Reset = StringType, *p, keep(p)
+	case *[]string:
+		// Copies, because an analyzer may sort or extend the list it is given.
+		def := slices.Clone(*p)
+		o.Type, o.Default, o.Reset = StringsType, slices.Clone(def), func() { *p = slices.Clone(def) }
+	default:
+		panic(fmt.Sprintf("option %s: unsupported %T", name, p))
+	}
+	return o
+}
+
+// keep returns a function that puts back what p holds now.
+func keep[T any](p *T) func() {
+	v := *p
+	return func() { *p = v }
+}
+
+// parsedOption declares an option that parse turns into what p holds. def is
+// what p holds now, written as in golyze.yaml.
+func parsedOption[T any](name string, typ OptionType, def any, p *T, parse func(v any) (T, error)) Option {
+	return Option{
+		Name: name, Type: typ, Default: def, Reset: keep(p),
+		Set: func(v any) error {
+			t, err := parse(v)
+			if err == nil {
+				*p = t
+			}
+			return err
+		},
+	}
+}
+
+// FlagOption declares an option kept in a flag. It takes every value whose
+// text the flag accepts, and a list as its elements joined by commas. The
+// default comes back only if the flag.Value holds its state itself, which a
+// flag.Func does not.
+func FlagOption(name string, fs *flag.FlagSet, flagName string) Option {
+	f := fs.Lookup(flagName)
+	if f == nil {
+		panic(fmt.Sprintf("option %s: no flag %s", name, flagName))
+	}
+	o := Option{
+		Name: name, Type: StringType, Default: f.Value.String(), Reset: keepFlag(f.Value),
+		Set: func(v any) error { return fs.Set(flagName, flagValue(v)) },
+	}
+	if g, ok := f.Value.(flag.Getter); ok {
+		switch v := g.Get().(type) {
+		case bool:
+			o.Type, o.Default = BoolType, v
+		case int:
+			o.Type, o.Default = IntType, v
+		case int64:
+			o.Type, o.Default = IntType, int(v)
+		case uint:
+			o.Type, o.Default = IntType, int(v)
+		case uint64:
+			o.Type, o.Default = IntType, int(v)
+		case float64:
+			o.Type, o.Default = FloatType, v
+		}
+	}
+	return o
+}
+
+// flagOptions declares an option for each flag; flags maps option names to
+// flag names.
+func flagOptions(fs *flag.FlagSet, flags map[string]string) []Option {
+	var out []Option
+	for _, name := range slices.Sorted(maps.Keys(flags)) {
+		out = append(out, FlagOption(name, fs, flags[name]))
+	}
+	return out
+}
+
+// boolFlagOptions is flagOptions for flags whose options take true and false
+// only, not their text.
+func boolFlagOptions(fs *flag.FlagSet, flags map[string]string) []Option {
+	out := flagOptions(fs, flags)
+	for i, o := range out {
+		out[i].Set = func(v any) error {
+			if _, err := boolOpt(v); err != nil {
+				return err
+			}
+			return o.Set(v)
+		}
+	}
+	return out
+}
+
+// listFlagOption is FlagOption for a flag that holds a comma-separated list.
+func listFlagOption(name string, fs *flag.FlagSet, flagName string) Option {
+	o := FlagOption(name, fs, flagName)
+	list := []string{}
+	if s := fs.Lookup(flagName).Value.String(); s != "" {
+		list = strings.Split(s, ",")
+	}
+	o.Type, o.Default = StringsType, list
+	return o
+}
+
+// flagValue is the text of an option value for a flag.
+func flagValue(v any) string {
+	switch v := v.(type) {
+	case []any:
+		parts := make([]string, len(v))
+		for i, e := range v {
+			parts[i] = fmt.Sprint(e)
+		}
+		return strings.Join(parts, ",")
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+// keepFlag returns a function that puts back what the flag holds now. Setting
+// the flag to its old text is not enough: some flags add to what they hold,
+// and some ignore an empty text.
+func keepFlag(v flag.Value) func() {
+	text := v.String()
+	state := reflect.ValueOf(v)
+	if state.Kind() == reflect.Pointer && !state.IsNil() {
+		state = state.Elem()
+	}
+	saved := shallowCopy(state)
+	return func() {
+		switch {
+		case state.Kind() == reflect.Map && !state.IsNil() && !saved.IsNil():
+			// In place, because the analyzer may hold the map and not the flag.
+			state.Clear()
+			for it := saved.MapRange(); it.Next(); {
+				state.SetMapIndex(it.Key(), it.Value())
+			}
+		case state.CanSet():
+			state.Set(shallowCopy(saved))
+		}
+		// A flag can also point to a value elsewhere.
+		if v.String() != text {
+			_ = v.Set(text)
+		}
+	}
+}
+
+func shallowCopy(v reflect.Value) reflect.Value {
+	out := reflect.New(v.Type()).Elem()
+	switch {
+	case v.Kind() == reflect.Slice && !v.IsNil():
+		out.Set(reflect.AppendSlice(reflect.MakeSlice(v.Type(), 0, v.Len()), v))
+	case v.Kind() == reflect.Map && !v.IsNil():
+		out.Set(reflect.MakeMapWithSize(v.Type(), v.Len()))
+		for it := v.MapRange(); it.Next(); {
+			out.SetMapIndex(it.Key(), it.Value())
+		}
+	default:
+		out.Set(v)
+	}
+	return out
+}
 
 // Option values arrive from YAML: integers as int, other numbers as
 // float64, lists as []any, maps as map[string]any.
+
+func boolOpt(v any) (bool, error) {
+	b, ok := v.(bool)
+	if !ok {
+		return false, fmt.Errorf("want a boolean")
+	}
+	return b, nil
+}
 
 func intOpt(v any) (int, error) {
 	switch v := v.(type) {
@@ -18,6 +338,17 @@ func intOpt(v any) (int, error) {
 		}
 	}
 	return 0, fmt.Errorf("want an integer")
+}
+
+func uintOpt(v any) (uint, error) {
+	i, err := intOpt(v)
+	if err != nil {
+		return 0, err
+	}
+	if i < 0 {
+		return 0, fmt.Errorf("must not be negative")
+	}
+	return uint(i), nil
 }
 
 func floatOpt(v any) (float64, error) {
@@ -38,6 +369,32 @@ func stringOpt(v any) (string, error) {
 	return s, nil
 }
 
+func stringList(v any) ([]string, error) {
+	switch v := v.(type) {
+	case []string:
+		return v, nil
+	case []any:
+		out := make([]string, len(v))
+		for i, e := range v {
+			s, ok := e.(string)
+			if !ok {
+				return nil, fmt.Errorf("want a list of strings")
+			}
+			out[i] = s
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("want a list of strings")
+}
+
+func listOpt(v any) ([]any, error) {
+	l, ok := v.([]any)
+	if !ok {
+		return nil, fmt.Errorf("want a list")
+	}
+	return l, nil
+}
+
 func mapOpt(v any) (map[string]any, error) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -46,37 +403,41 @@ func mapOpt(v any) (map[string]any, error) {
 	return m, nil
 }
 
-// setOptions assigns each option of one check to the variable dst holds
-// for its key (*bool, *int, *float64, *string, *[]string or *map[string]any),
-// and fails on unknown keys and wrong types.
+// setOptions reads a map inside an option's value: each key is assigned to
+// the variable dst holds for it, and unknown keys and wrong types fail.
 func setOptions(id string, opts map[string]any, dst map[string]any) error {
-	for k, v := range opts {
+	for _, k := range slices.Sorted(maps.Keys(opts)) {
 		p, ok := dst[k]
 		if !ok {
 			return unknownOption(k, "%s: unknown option %q", id, k)
 		}
-		var err error
-		switch p := p.(type) {
-		case *bool:
-			*p, err = boolOpt(v)
-		case *int:
-			*p, err = intOpt(v)
-		case *float64:
-			*p, err = floatOpt(v)
-		case *string:
-			*p, err = stringOpt(v)
-		case *[]string:
-			*p, err = stringList(v)
-		case *map[string]any:
-			*p, err = mapOpt(v)
-		default:
-			panic(fmt.Sprintf("setOptions: unsupported %T", p))
-		}
-		if err != nil {
+		if err := decodeInto(p, opts[k]); err != nil {
 			return fmt.Errorf("%s: option %q: %w", id, k, err)
 		}
 	}
 	return nil
+}
+
+// decodeInto decodes v into the variable p points to (*bool, *int, *float64,
+// *string, *[]string or *map[string]any).
+func decodeInto(p, v any) (err error) {
+	switch p := p.(type) {
+	case *bool:
+		*p, err = boolOpt(v)
+	case *int:
+		*p, err = intOpt(v)
+	case *float64:
+		*p, err = floatOpt(v)
+	case *string:
+		*p, err = stringOpt(v)
+	case *[]string:
+		*p, err = stringList(v)
+	case *map[string]any:
+		*p, err = mapOpt(v)
+	default:
+		panic(fmt.Sprintf("decodeInto: unsupported %T", p))
+	}
+	return err
 }
 
 // UnknownOptionError is an option key a linter does not read. golangci-lint

@@ -1,7 +1,6 @@
 package linters
 
 import (
-	"fmt"
 	"reflect"
 
 	"golang.org/x/tools/go/analysis"
@@ -50,40 +49,3 @@ func splitView(base *analysis.Analyzer, name, doc string, keep func(analysis.Dia
 // identityMessage is the Linter.Message of linters whose analyzers are split
 // views: golangci-lint prints the upstream message as it is.
 func identityMessage(_ *Check, msg string) string { return msg }
-
-// checkOptions builds a Configure from the option variables of each check.
-func checkOptions(linter string, perCheck map[string]map[string]any) func(map[string]map[string]any) error {
-	return func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			dst, ok := perCheck[name]
-			if !ok {
-				return fmt.Errorf("%s/%s: takes no options", linter, name)
-			}
-			if err := setOptions(linter+"/"+name, o, dst); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-}
-
-// setFlagOptions sets the analyzer's flags from options of its only check;
-// flagOf maps an option key to its flag.
-func setFlagOptions(a *analysis.Analyzer, linter string, opts map[string]map[string]any, flagOf map[string]string) error {
-	for name, o := range opts {
-		for k, v := range o {
-			flag, ok := flagOf[k]
-			if !ok {
-				return unknownOption(k, "%s/%s: unknown option %q", linter, name, k)
-			}
-			b, err := boolOpt(v)
-			if err != nil {
-				return fmt.Errorf("%s/%s: option %q: %w", linter, name, k, err)
-			}
-			if err := a.Flags.Set(flag, boolString(b)); err != nil {
-				return fmt.Errorf("%s/%s: option %q: %w", linter, name, k, err)
-			}
-		}
-	}
-	return nil
-}

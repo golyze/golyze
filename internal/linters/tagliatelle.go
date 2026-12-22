@@ -91,72 +91,63 @@ func tagliatelleExtendedRules(v any) (map[string]tagliatelle.ExtendedRule, error
 }
 
 func tagliatelleLinter() *Linter {
-	defaultRules := map[string]string{"json": "camel", "yaml": "camel", "header": "header"}
-	cfg := tagliatelle.Config{Base: tagliatelle.Base{Rules: maps.Clone(defaultRules)}}
+	cfg := tagliatelle.Config{Base: tagliatelle.Base{Rules: maps.Clone(tagliatelleRules)}}
 	d := newDelegate("tagliatelle", nil, func() (*analysis.Analyzer, error) { return tagliatelle.New(cfg), nil })
 	l := &Linter{Name: "tagliatelle"}
 	l.Checks = []*Check{{Name: "tag-case", Analyzer: d.Analyzer, Default: true, Doc: "Report struct tag names that do not follow the configured case."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		err := configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			for k, v := range o {
-				if k != "case" {
-					return unknownOption(k, "%s: unknown option %q", c.ID(), k)
-				}
-				co, err := mapOpt(v)
-				if err != nil {
-					return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
-				}
-				for ck, cv := range co {
-					if ck != "overrides" {
-						continue
-					}
-					list, ok := cv.([]any)
-					if !ok {
-						return fmt.Errorf("%s: option %q: overrides: want a list", c.ID(), k)
-					}
-					for _, item := range list {
-						im, err := mapOpt(item)
-						if err != nil {
-							return fmt.Errorf("%s: option %q: overrides: %w", c.ID(), k, err)
-						}
-						var ov tagliatelle.Overrides
-						rest := map[string]any{}
-						for ik, iv := range im {
-							if ik == "pkg" {
-								if ov.Package, err = stringOpt(iv); err != nil {
-									return fmt.Errorf("%s: option %q: overrides: pkg: %w", c.ID(), k, err)
-								}
-								continue
-							}
-							rest[ik] = iv
-						}
-						if err := tagliatelleBase(c.ID(), rest, &ov.Base); err != nil {
-							return err
-						}
-						cfg.Overrides = append(cfg.Overrides, ov)
-					}
-				}
-				rest := map[string]any{}
-				for ck, cv := range co {
-					if ck != "overrides" {
-						rest[ck] = cv
-					}
-				}
-				var base tagliatelle.Base
-				if err := tagliatelleBase(c.ID(), rest, &base); err != nil {
-					return err
-				}
-				maps.Copy(cfg.Rules, base.Rules)
-				cfg.ExtendedRules = base.ExtendedRules
-				cfg.UseFieldName = base.UseFieldName
-				cfg.IgnoredFields = base.IgnoredFields
-			}
-			return nil
-		})
-		if err != nil {
-			return err
+	l.Declare = sameOptions(l, func() []Option {
+		rules := map[string]any{}
+		for tag, c := range tagliatelleRules {
+			rules[tag] = c
 		}
-		return d.rebuild()
-	}
+		return []Option{parsedOption("case", MapType, map[string]any{"rules": rules}, &cfg, tagliatelleCase)}
+	})
+	l.Apply = d.rebuild
 	return l
+}
+
+var tagliatelleRules = map[string]string{"json": "camel", "yaml": "camel", "header": "header"}
+
+// tagliatelleCase reads the `case` option. Its rules add to the default ones.
+func tagliatelleCase(v any) (tagliatelle.Config, error) {
+	cfg := tagliatelle.Config{Base: tagliatelle.Base{Rules: maps.Clone(tagliatelleRules)}}
+	settings, err := mapOpt(v)
+	if err != nil {
+		return cfg, err
+	}
+	rest := maps.Clone(settings)
+	if v, ok := rest["overrides"]; ok {
+		delete(rest, "overrides")
+		list, err := listOpt(v)
+		if err != nil {
+			return cfg, fmt.Errorf("overrides: %w", err)
+		}
+		for _, item := range list {
+			m, err := mapOpt(item)
+			if err != nil {
+				return cfg, fmt.Errorf("overrides: %w", err)
+			}
+			var o tagliatelle.Overrides
+			fields := maps.Clone(m)
+			if pkg, ok := fields["pkg"]; ok {
+				delete(fields, "pkg")
+				if o.Package, err = stringOpt(pkg); err != nil {
+					return cfg, fmt.Errorf("overrides: pkg: %w", err)
+				}
+			}
+			if err := tagliatelleBase("overrides", fields, &o.Base); err != nil {
+				return cfg, err
+			}
+			cfg.Overrides = append(cfg.Overrides, o)
+		}
+	}
+	var base tagliatelle.Base
+	if err := tagliatelleBase("case", rest, &base); err != nil {
+		return cfg, err
+	}
+	maps.Copy(cfg.Rules, base.Rules)
+	cfg.ExtendedRules = base.ExtendedRules
+	cfg.UseFieldName = base.UseFieldName
+	cfg.IgnoredFields = base.IgnoredFields
+	return cfg, nil
 }

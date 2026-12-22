@@ -2,6 +2,7 @@ package linters
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -78,70 +79,13 @@ func gomodguardLinter() *Linter {
 		Name: "blocked-import", Analyzer: gomodguardAnalyzer, Default: true,
 		Doc: "Report imports of modules that are blocked or not allowed.",
 	}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			id := "gomodguard/" + name
-			var allowed, blocked map[string]any
-			if err := setOptions(id, o, map[string]any{"allowed": &allowed, "blocked": &blocked}); err != nil {
-				return err
-			}
-			var c gomodguard.Configuration
-			if err := setOptions(id+" allowed", allowed, map[string]any{
-				"modules": &c.Allowed.Modules, "domains": &c.Allowed.Domains,
-			}); err != nil {
-				return err
-			}
-			var modules, versions []any
-			rest := map[string]any{}
-			for k, v := range blocked {
-				switch k {
-				case "modules", "versions":
-					list, ok := v.([]any)
-					if !ok {
-						return fmt.Errorf("%s blocked: option %q: want a list", id, k)
-					}
-					if k == "modules" {
-						modules = list
-					} else {
-						versions = list
-					}
-				default:
-					rest[k] = v
-				}
-			}
-			if err := setOptions(id+" blocked", rest, map[string]any{"local-replace-directives": &c.Blocked.LocalReplaceDirectives}); err != nil {
-				return err
-			}
-			for _, m := range modules {
-				entry, err := gomodguardEntry(id+" blocked modules", m)
-				if err != nil {
-					return err
-				}
-				for module, v := range entry {
-					var b gomodguard.BlockedModule
-					if err := setOptions(id+" blocked module "+module, v, map[string]any{"recommendations": &b.Recommendations, "reason": &b.Reason}); err != nil {
-						return err
-					}
-					c.Blocked.Modules = append(c.Blocked.Modules, map[string]gomodguard.BlockedModule{module: b})
-				}
-			}
-			for _, m := range versions {
-				entry, err := gomodguardEntry(id+" blocked versions", m)
-				if err != nil {
-					return err
-				}
-				for module, v := range entry {
-					var b gomodguard.BlockedVersion
-					if err := setOptions(id+" blocked version "+module, v, map[string]any{"version": &b.Version, "reason": &b.Reason}); err != nil {
-						return err
-					}
-					c.Blocked.Versions = append(c.Blocked.Versions, map[string]gomodguard.BlockedVersion{module: b})
-				}
-			}
-			gomodguardConfig = c
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			parsedOption("allowed", MapType, map[string]any{}, &gomodguardConfig.Allowed, gomodguardAllowed),
+			parsedOption("blocked", MapType, map[string]any{}, &gomodguardConfig.Blocked, gomodguardBlocked),
 		}
-		return nil
-	}
+	})
+	l.Forget = gomodguardProcessors.Clear
 	return l
 }
 
@@ -159,6 +103,62 @@ func gomodguardEntry(id string, v any) (map[string]map[string]any, error) {
 			return nil, fmt.Errorf("%s: %s: %w", id, module, err)
 		}
 		out[module] = f
+	}
+	return out, nil
+}
+
+func gomodguardAllowed(v any) (gomodguard.Allowed, error) {
+	var out gomodguard.Allowed
+	m, err := mapOpt(v)
+	if err != nil {
+		return out, err
+	}
+	err = setOptions("allowed", m, map[string]any{"modules": &out.Modules, "domains": &out.Domains})
+	return out, err
+}
+
+func gomodguardBlocked(v any) (gomodguard.Blocked, error) {
+	var out gomodguard.Blocked
+	m, err := mapOpt(v)
+	if err != nil {
+		return out, err
+	}
+	rest := maps.Clone(m)
+	var modules, versions []any
+	if err := take(rest, "modules", listOpt, &modules); err != nil {
+		return out, err
+	}
+	if err := take(rest, "versions", listOpt, &versions); err != nil {
+		return out, err
+	}
+	if err := setOptions("blocked", rest, map[string]any{"local-replace-directives": &out.LocalReplaceDirectives}); err != nil {
+		return out, err
+	}
+	for _, e := range modules {
+		entry, err := gomodguardEntry("blocked modules", e)
+		if err != nil {
+			return out, err
+		}
+		for module, fields := range entry {
+			var b gomodguard.BlockedModule
+			if err := setOptions("blocked module "+module, fields, map[string]any{"recommendations": &b.Recommendations, "reason": &b.Reason}); err != nil {
+				return out, err
+			}
+			out.Modules = append(out.Modules, map[string]gomodguard.BlockedModule{module: b})
+		}
+	}
+	for _, e := range versions {
+		entry, err := gomodguardEntry("blocked versions", e)
+		if err != nil {
+			return out, err
+		}
+		for module, fields := range entry {
+			var b gomodguard.BlockedVersion
+			if err := setOptions("blocked version "+module, fields, map[string]any{"version": &b.Version, "reason": &b.Reason}); err != nil {
+				return out, err
+			}
+			out.Versions = append(out.Versions, map[string]gomodguard.BlockedVersion{module: b})
+		}
 	}
 	return out, nil
 }

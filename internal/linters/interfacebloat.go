@@ -8,10 +8,8 @@ func interfacebloatLinter() *Linter {
 	a := analyzer.New()
 	l := &Linter{Name: "interfacebloat"}
 	l.Checks = []*Check{{Name: "bloated-interface", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			return setAnalyzerFlags(c.ID(), a, o, map[string]string{"max": analyzer.InterfaceMaxMethodsFlag})
-		})
-	}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{FlagOption("max", &a.Flags, analyzer.InterfaceMaxMethodsFlag)}
+	})
 	return l
 }

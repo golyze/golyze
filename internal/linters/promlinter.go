@@ -31,15 +31,8 @@ func promlinterLinter() *Linter {
 		Name: "metric-naming", Analyzer: promlinterAnalyzer, Default: true,
 		Doc: "Check Prometheus metric names with promlint.",
 	}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := setOptions("promlinter/"+name, o, map[string]any{
-				"strict": &promlinterSettings.Strict, "disabled-linters": &promlinterSettings.DisabledLintFuncs,
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{option("strict", &promlinterSettings.Strict), option("disabled-linters", &promlinterSettings.DisabledLintFuncs)}
+	})
 	return l
 }

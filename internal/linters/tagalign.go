@@ -29,16 +29,12 @@ func tagalignLinter() *Linter {
 	d := newDelegate("tagalign", nil, func() (*analysis.Analyzer, error) { return cfg.analyzer(), nil })
 	l := &Linter{Name: "tagalign"}
 	l.Checks = []*Check{{Name: "tag-alignment", Analyzer: d.Analyzer, Default: true, Doc: "Report struct tags that are not aligned or sorted."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		err := configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			return setOptions(c.ID(), o, map[string]any{
-				"align": &cfg.align, "sort": &cfg.sort, "order": &cfg.order, "strict": &cfg.strict,
-			})
-		})
-		if err != nil {
-			return err
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("align", &cfg.align), option("sort", &cfg.sort),
+			option("order", &cfg.order), option("strict", &cfg.strict),
 		}
-		return d.rebuild()
-	}
+	})
+	l.Apply = d.rebuild
 	return l
 }

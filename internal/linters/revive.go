@@ -113,57 +113,38 @@ func reviveLinter() *Linter {
 			Doc:      "revive rule " + e.name,
 		})
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
+	l.Declare = func() map[string][]Option {
+		out := map[string][]Option{}
+		for name, s := range reviveOpts {
+			out[name] = []Option{option("severity", &s.severity)}
+			if !slices.Contains(reviveDirectives, name) {
+				out[name] = append(out[name],
+					parsedOption("arguments", ListType, []any{}, &s.arguments, reviveArguments),
+					option("exclude", &s.exclude),
+					option("confidence", &s.confidence),
+				)
+			}
+		}
+		return out
+	}
+	l.Forget = func() {
+		reviveRuns.Clear()
 		reviveConfigMu.Lock()
 		clear(reviveConfigured)
 		reviveConfigMu.Unlock()
-		for name, o := range opts {
-			s := reviveOpts[name]
-			if s == nil {
-				return fmt.Errorf("revive/%s: unknown rule", name)
-			}
-			dst := map[string]any{"severity": &s.severity}
-			if !slices.Contains(reviveDirectives, name) {
-				dst["arguments"] = &s.arguments
-				dst["exclude"] = &s.exclude
-				dst["confidence"] = &s.confidence
-			}
-			if err := setReviveOptions("revive/"+name, o, dst); err != nil {
-				return err
-			}
-		}
-		return nil
 	}
 	return l
 }
 
-// setReviveOptions is setOptions plus the list-of-anything option
-// `arguments`, whose elements revive's rules type-assert as TOML decodes
-// them (int64, float64, string, []any, map[string]any).
-func setReviveOptions(id string, opts map[string]any, dst map[string]any) error {
-	if v, ok := opts["arguments"]; ok {
-		p, ok := dst["arguments"].(*[]any)
-		if !ok {
-			return unknownOption("arguments", "%s: unknown option %q", id, "arguments")
-		}
-		list, ok := v.([]any)
-		if !ok {
-			return fmt.Errorf("%s: option %q: want a list", id, "arguments")
-		}
-		*p = make([]any, len(list))
-		for i, e := range list {
-			(*p)[i] = tomlValue(e)
-		}
-		rest := make(map[string]any, len(opts))
-		for k, v := range opts {
-			if k != "arguments" {
-				rest[k] = v
-			}
-		}
-		delete(dst, "arguments")
-		opts = rest
+// reviveArguments reads the `arguments` option, whose elements revive's rules
+// type-assert as TOML decodes them (int64, float64, string, []any,
+// map[string]any).
+func reviveArguments(v any) ([]any, error) {
+	list, err := listOpt(v)
+	if err != nil {
+		return nil, err
 	}
-	return setOptions(id, opts, dst)
+	return tomlValue(list).([]any), nil
 }
 
 // tomlValue converts a YAML value to the Go type TOML decoding gives it,
@@ -438,8 +419,8 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 		take(s, "enable-default-rules", boolOpt, &defaults),
 		take(s, "confidence", floatOpt, &confidence),
 		take(s, "severity", stringOpt, &severity),
-		take(s, "rules", anyList, &rules),
-		take(s, "directives", anyList, &directives),
+		take(s, "rules", listOpt, &rules),
+		take(s, "directives", listOpt, &directives),
 		// Exit codes and file handles have no meaning for golyze.
 		take(s, "error-code", intOpt, &ignored),
 		take(s, "warning-code", intOpt, &ignored),
@@ -534,12 +515,4 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 		out[name] = opts
 	}
 	return out, nil
-}
-
-func anyList(v any) ([]any, error) {
-	l, ok := v.([]any)
-	if !ok {
-		return nil, fmt.Errorf("want a list")
-	}
-	return l, nil
 }

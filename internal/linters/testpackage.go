@@ -13,13 +13,10 @@ func testpackageLinter() *Linter {
 	allowPackages := []string{"main"}
 	skipRegexp := testpackage.SkipRegexpFlagDefault
 	l := &Linter{Name: "testpackage", Checks: []*Check{{Name: "external-test-package", Analyzer: a, Default: true}}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		err := checkOptions("testpackage", map[string]map[string]any{
-			"external-test-package": {"skip-regexp": &skipRegexp, "allow-packages": &allowPackages},
-		})(opts)
-		if err != nil {
-			return err
-		}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{option("skip-regexp", &skipRegexp), option("allow-packages", &allowPackages)}
+	})
+	l.Apply = func() error {
 		if err := a.Flags.Set(testpackage.SkipRegexpFlagName, skipRegexp); err != nil {
 			return err
 		}

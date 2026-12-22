@@ -570,6 +570,7 @@ builds:
   - golangci-lint selects whole linters, and each linter has its own vocabulary for its checks: `checks: ["all", "-ST1000"]` in staticcheck, `enable` in govet, tags in gocritic, a `rules` list in revive.
 - A value is either a level, or `{ level, options }`. Levels are `off`, `shadow` (record only), `warn`, and `error`.
 - Options belong to rules. There are no linter-wide settings: staticcheck's `dot-import-whitelist`, `initialisms`, and `http-status-code-whitelist` are each read by a single check (ST1001, ST1003, ST1013).
+- A linter declares every option in code with its name, type and default (`linters.Option`), and nothing else defines options: the checks on `golyze.yaml`, and the output that lists options, read the declarations. Each run starts from the defaults, so one process can run a linter with several sets of options.
 - The top-level keys are `extends`, `rules`, `overrides`, `ignores`, and `builds`.
 
 #### Format

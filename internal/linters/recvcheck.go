@@ -1,8 +1,6 @@
 package linters
 
 import (
-	"fmt"
-
 	"github.com/raeperd/recvcheck"
 	"golang.org/x/tools/go/analysis"
 )
@@ -16,20 +14,9 @@ func recvcheckLinter() *Linter {
 	})
 	l := &Linter{Name: "recvcheck"}
 	l.Checks = []*Check{{Name: "mixed-receivers", Analyzer: d.Analyzer, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		err := configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			return setOptions(c.ID(), o, map[string]any{
-				"disable-builtin": &cfg.DisableBuiltin,
-				"exclusions":      &cfg.Exclusions,
-			})
-		})
-		if err != nil {
-			return err
-		}
-		if err := d.rebuild(); err != nil {
-			return fmt.Errorf("recvcheck: %w", err)
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{option("disable-builtin", &cfg.DisableBuiltin), option("exclusions", &cfg.Exclusions)}
+	})
+	l.Apply = d.rebuild
 	return l
 }

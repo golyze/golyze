@@ -41,12 +41,9 @@ func TestTextStyleOptions(t *testing.T) {
 		{"godox", "todo-comment", map[string]any{"keywords": []any{"NOTE"}}, false},
 	}
 	for _, tc := range cases {
-		err := Get(tc.linter).Configure(map[string]map[string]any{tc.check: tc.opts})
+		err := configure(t, Get(tc.linter), map[string]map[string]any{tc.check: tc.opts})
 		if (err != nil) != tc.wantErr {
 			t.Errorf("%s/%s %v: err = %v", tc.linter, tc.check, tc.opts, err)
 		}
 	}
-	// restore defaults for other tests in the package
-	_ = Get("godot").Configure(map[string]map[string]any{"comment-period": {"scope": "declarations"}})
-	_ = Get("godox").Configure(map[string]map[string]any{"todo-comment": {"keywords": []any{}}})
 }

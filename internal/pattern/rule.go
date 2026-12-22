@@ -50,6 +50,9 @@ type Option struct {
 	Default any
 }
 
+// Convert checks a value as YAML decodes it against the option's type.
+func (o Option) Convert(v any) (any, error) { return convert(o.Type, v) }
+
 // Cond is a condition on what a metavariable matched.
 type Cond struct {
 	Type        string   // the type, printed with package paths or names
@@ -272,7 +275,7 @@ func (r *Rule) Resolve(opts map[string]any) (map[string]any, error) {
 		if !ok {
 			return nil, fmt.Errorf("local/%s: unknown option %q", r.Name, name)
 		}
-		cv, err := convert(o.Type, v)
+		cv, err := o.Convert(v)
 		if err != nil {
 			return nil, fmt.Errorf("local/%s: option %s: %v", r.Name, name, err)
 		}

@@ -32,36 +32,6 @@ func g6FlagValue(v any) string {
 	}
 }
 
-// g6FlagOptions applies the options of one check to analyzer flags. keys
-// maps a golangci-lint settings key to a flag name; bool flags take
-// booleans, the others strings or lists of strings (joined by commas).
-func g6FlagOptions(id string, a *analysis.Analyzer, opts map[string]any, keys map[string]string) error {
-	for k, v := range opts {
-		name, ok := keys[k]
-		if !ok {
-			return unknownOption(k, "%s: unknown option %q", id, k)
-		}
-		f := a.Flags.Lookup(name)
-		if b, isBool := f.Value.(interface{ IsBoolFlag() bool }); isBool && b.IsBoolFlag() {
-			bv, err := boolOpt(v)
-			if err != nil {
-				return fmt.Errorf("%s: option %q: %w", id, k, err)
-			}
-			v = bv
-		} else if _, ok := v.([]any); ok {
-			list, err := stringList(v)
-			if err != nil {
-				return fmt.Errorf("%s: option %q: %w", id, k, err)
-			}
-			v = list
-		}
-		if err := a.Flags.Set(name, g6FlagValue(v)); err != nil {
-			return fmt.Errorf("%s: option %q: %w", id, k, err)
-		}
-	}
-	return nil
-}
-
 // g6RootGoVersion is the Go version golangci-lint judges a run by: the
 // toolchain line of the go.mod enclosing the working directory, else its
 // go line, else golangci-lint's default of 1.22.

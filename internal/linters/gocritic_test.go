@@ -9,7 +9,7 @@ import (
 )
 
 func TestGocriticEmbeddedTable(t *testing.T) {
-	if err := gocriticInit(); err != nil {
+	if _, err := gocriticInfos(); err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]string{}
@@ -51,19 +51,23 @@ func TestGocriticDefaults(t *testing.T) {
 
 func TestGocriticParams(t *testing.T) {
 	l := Get("gocritic")
-	if err := l.Configure(map[string]map[string]any{"captLocal": {"paramsonly": false}}); err != nil {
+	if err := configure(t, l, map[string]map[string]any{"captLocal": {"paramsonly": false}}); err != nil {
 		t.Fatal(err)
 	}
-	if v := gocriticInfo("captLocal").Params["paramsOnly"].Value; v != false {
+	infos, err := gocriticInfos()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := infos["captLocal"].Params["paramsOnly"].Value; v != false {
 		t.Errorf("paramsOnly = %v", v)
 	}
-	if err := l.Configure(map[string]map[string]any{"captLocal": {"nope": 1}}); err == nil {
+	if err := configure(t, l, map[string]map[string]any{"captLocal": {"nope": 1}}); err == nil {
 		t.Error("unknown option accepted")
 	}
-	if err := l.Configure(map[string]map[string]any{"hugeParam": {"sizeThreshold": "x"}}); err == nil {
+	if err := configure(t, l, map[string]map[string]any{"hugeParam": {"sizeThreshold": "x"}}); err == nil {
 		t.Error("wrong type accepted")
 	}
-	if err := l.Configure(map[string]map[string]any{"captLocal": {"paramsOnly": true}}); err != nil {
+	if err := configure(t, l, map[string]map[string]any{"captLocal": {"paramsOnly": true}}); err != nil {
 		t.Fatal(err)
 	}
 }

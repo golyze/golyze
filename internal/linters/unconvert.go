@@ -1,8 +1,9 @@
 package linters
 
 import (
-	"github.com/golangci/unconvert"
 	"go/token"
+
+	"github.com/golangci/unconvert"
 	"golang.org/x/tools/go/analysis"
 )
 
@@ -24,12 +25,10 @@ func unconvertLinter() *Linter {
 	}
 	l := &Linter{Name: "unconvert", Reporter: true}
 	l.Checks = []*Check{{Name: "unnecessary-conversion", Analyzer: a, Default: true, Doc: "Report type conversions that do not change the type."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := setOptions("unconvert/"+name, o, map[string]any{"fast-math": &fastMath, "safe": &safe}); err != nil {
-				return err
-			}
-		}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{option("fast-math", &fastMath), option("safe", &safe)}
+	})
+	l.Apply = func() error {
 		unconvert.SetFastMath(fastMath)
 		unconvert.SetSafe(safe)
 		return nil

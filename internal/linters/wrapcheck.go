@@ -5,38 +5,34 @@ import "github.com/tomarrell/wrapcheck/v2/wrapcheck"
 func init() { register(wrapcheckLinter()) }
 
 func wrapcheckLinter() *Linter {
-	a := wrapcheck.NewAnalyzer(wrapcheck.NewDefaultConfig())
+	cfg := wrapcheck.NewDefaultConfig()
+	a := wrapcheck.NewAnalyzer(cfg)
 	l := &Linter{Name: "wrapcheck"}
 	l.Checks = []*Check{{Name: "unwrapped-error", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			cfg := wrapcheck.NewDefaultConfig()
-			var ignoreSigs, ignoreRegexps, globs, ifaces []string
-			if err := setOptions("wrapcheck/"+name, o, map[string]any{
-				"extra-ignore-sigs":        &cfg.ExtraIgnoreSigs,
-				"ignore-sigs":              &ignoreSigs,
-				"ignore-sig-regexps":       &ignoreRegexps,
-				"ignore-package-globs":     &globs,
-				"ignore-interface-regexps": &ifaces,
-				"report-internal-errors":   &cfg.ReportInternalErrors,
-			}); err != nil {
-				return err
-			}
-			// An empty list keeps the default, as in golangci-lint.
-			if len(ignoreSigs) != 0 {
-				cfg.IgnoreSigs = ignoreSigs
-			}
-			if len(ignoreRegexps) != 0 {
-				cfg.IgnoreSigRegexps = ignoreRegexps
-			}
-			if len(globs) != 0 {
-				cfg.IgnorePackageGlobs = globs
-			}
-			if len(ifaces) != 0 {
-				cfg.IgnoreInterfaceRegexps = ifaces
-			}
-			a.Run = wrapcheck.NewAnalyzer(cfg).Run
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("extra-ignore-sigs", &cfg.ExtraIgnoreSigs),
+			option("ignore-sigs", &cfg.IgnoreSigs),
+			option("ignore-sig-regexps", &cfg.IgnoreSigRegexps),
+			option("ignore-package-globs", &cfg.IgnorePackageGlobs),
+			option("ignore-interface-regexps", &cfg.IgnoreInterfaceRegexps),
+			option("report-internal-errors", &cfg.ReportInternalErrors),
 		}
+	})
+	l.Apply = func() error {
+		// An empty list keeps the default, as in golangci-lint.
+		set, def := cfg, wrapcheck.NewDefaultConfig()
+		for _, f := range []struct{ list, def *[]string }{
+			{&set.IgnoreSigs, &def.IgnoreSigs},
+			{&set.IgnoreSigRegexps, &def.IgnoreSigRegexps},
+			{&set.IgnorePackageGlobs, &def.IgnorePackageGlobs},
+			{&set.IgnoreInterfaceRegexps, &def.IgnoreInterfaceRegexps},
+		} {
+			if len(*f.list) == 0 {
+				*f.list = *f.def
+			}
+		}
+		a.Run = wrapcheck.NewAnalyzer(set).Run
 		return nil
 	}
 	return l

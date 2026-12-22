@@ -16,7 +16,7 @@ func TestGroup4Configure(t *testing.T) {
 		},
 	}
 	for name, opts := range ok {
-		if err := Get(name).Configure(opts); err != nil {
+		if err := configure(t, Get(name), opts); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -26,7 +26,7 @@ func TestGroup4Configure(t *testing.T) {
 		"nilnil":    {"nil-nil-return": {"only-two": "yes"}},
 	}
 	for name, opts := range bad {
-		if err := Get(name).Configure(opts); err == nil {
+		if err := configure(t, Get(name), opts); err == nil {
 			t.Errorf("%s: want an error for %v", name, opts)
 		}
 	}

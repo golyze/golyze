@@ -32,13 +32,6 @@ func perfsprintLinter() *Linter {
 	}
 	l := &Linter{Name: "perfsprint"}
 	l.Checks = []*Check{{Name: "faster-alternative", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := g6FlagOptions("perfsprint/"+name, a, o, keys); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option { return boolFlagOptions(&a.Flags, keys) })
 	return l
 }
