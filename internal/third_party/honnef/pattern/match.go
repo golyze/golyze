@@ -352,6 +352,9 @@ func matchNodeAST(m *Matcher, a Node, b any) (any, bool) {
 		}
 		return match(m, a, b[0])
 	case ast.Node:
+		if same, known := sameKind(a, b); known && !same {
+			return nil, false
+		}
 		ra := reflect.ValueOf(a)
 		rb := reflect.ValueOf(b).Elem()
 
@@ -812,3 +815,100 @@ var (
 	_ matcher = IntegerLiteral{}
 	_ matcher = TrulyConstantExpression{}
 )
+
+// sameKind reports whether the AST node is of the type the pattern node
+// matches, without the table fieldMap keeps; known is false for a pattern
+// node it does not list.
+func sameKind(a Node, b ast.Node) (same, known bool) {
+	switch a.(type) {
+	case ArrayType:
+		_, same = b.(*ast.ArrayType)
+	case AssignStmt:
+		_, same = b.(*ast.AssignStmt)
+	case BasicLit:
+		_, same = b.(*ast.BasicLit)
+	case BinaryExpr:
+		_, same = b.(*ast.BinaryExpr)
+	case BranchStmt:
+		_, same = b.(*ast.BranchStmt)
+	case CallExpr:
+		_, same = b.(*ast.CallExpr)
+	case CaseClause:
+		_, same = b.(*ast.CaseClause)
+	case ChanType:
+		_, same = b.(*ast.ChanType)
+	case CommClause:
+		_, same = b.(*ast.CommClause)
+	case CompositeLit:
+		_, same = b.(*ast.CompositeLit)
+	case DeferStmt:
+		_, same = b.(*ast.DeferStmt)
+	case Ellipsis:
+		_, same = b.(*ast.Ellipsis)
+	case EmptyStmt:
+		_, same = b.(*ast.EmptyStmt)
+	case Field:
+		_, same = b.(*ast.Field)
+	case ForStmt:
+		_, same = b.(*ast.ForStmt)
+	case FuncDecl:
+		_, same = b.(*ast.FuncDecl)
+	case FuncLit:
+		_, same = b.(*ast.FuncLit)
+	case FuncType:
+		_, same = b.(*ast.FuncType)
+	case GenDecl:
+		_, same = b.(*ast.GenDecl)
+	case GoStmt:
+		_, same = b.(*ast.GoStmt)
+	case Ident:
+		_, same = b.(*ast.Ident)
+	case IfStmt:
+		_, same = b.(*ast.IfStmt)
+	case ImportSpec:
+		_, same = b.(*ast.ImportSpec)
+	case IncDecStmt:
+		_, same = b.(*ast.IncDecStmt)
+	case IndexExpr:
+		_, same = b.(*ast.IndexExpr)
+	case IndexListExpr:
+		_, same = b.(*ast.IndexListExpr)
+	case InterfaceType:
+		_, same = b.(*ast.InterfaceType)
+	case KeyValueExpr:
+		_, same = b.(*ast.KeyValueExpr)
+	case MapType:
+		_, same = b.(*ast.MapType)
+	case RangeStmt:
+		_, same = b.(*ast.RangeStmt)
+	case ReturnStmt:
+		_, same = b.(*ast.ReturnStmt)
+	case SelectStmt:
+		_, same = b.(*ast.SelectStmt)
+	case SelectorExpr:
+		_, same = b.(*ast.SelectorExpr)
+	case SendStmt:
+		_, same = b.(*ast.SendStmt)
+	case SliceExpr:
+		_, same = b.(*ast.SliceExpr)
+	case StarExpr:
+		_, same = b.(*ast.StarExpr)
+	case StructType:
+		_, same = b.(*ast.StructType)
+	case SwitchStmt:
+		_, same = b.(*ast.SwitchStmt)
+	case TypeAssertExpr:
+		_, same = b.(*ast.TypeAssertExpr)
+	case TypeSpec:
+		_, same = b.(*ast.TypeSpec)
+	case TypeSwitchStmt:
+		_, same = b.(*ast.TypeSwitchStmt)
+	case UnaryExpr:
+		_, same = b.(*ast.UnaryExpr)
+	case ValueSpec:
+		_, same = b.(*ast.ValueSpec)
+	default:
+		return false, false
+	}
+	return same, true
+}
