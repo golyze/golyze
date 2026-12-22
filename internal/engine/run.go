@@ -397,7 +397,7 @@ func Run(o Options) (*Result, error) {
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
 			st := state[p]
-			cut.widen(p)
+			cut.settle(p, f.Unit)
 			if store == nil || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}

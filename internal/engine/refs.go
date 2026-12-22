@@ -190,6 +190,10 @@ func (oh *objectHasher) hashObjects(pkg *types.Package, names []string) (cache.K
 // library, which only changes with the toolchain. An edit that adds a
 // declaration or changes one the object does not reach keeps the hash.
 //
+// The hash of each object also covers the facts of its package: an importer
+// that reaches e.X through d alone records nothing about e, though an
+// analyzer reads the facts on e.X's methods there (a deprecated one).
+//
 // Types can name each other in cycles, so the objects are hashed by
 // strongly connected component (Tarjan): a component's hash covers its
 // members and the hashes of the components it reaches, which keeps the
@@ -204,8 +208,15 @@ type objectHasher struct {
 	// frozenAPIs): its objects are hashed by it, without describing them.
 	// Nil means none is frozen.
 	fixed func(path string) (cache.Key, bool)
+	// facts returns the digest of a package's facts, which must be final
+	// when hash is called on an object that reaches the package. Nil
+	// leaves facts out.
+	facts func(*types.Package) cache.Key
 	descs sync.Map // types.Object → objDesc
 	deep  sync.Map // types.Object → cache.Key
+	// prepared holds the objects whose description, and that of all they
+	// reach, is done or under way.
+	prepared sync.Map
 
 	mu sync.Mutex // guards the component walk below
 
@@ -241,18 +252,7 @@ func (oh *objectHasher) hash(obj types.Object) cache.Key {
 		}
 	}
 	// Describe what obj reaches before taking the lock.
-	seen := map[types.Object]bool{obj: true}
-	queue := []types.Object{obj}
-	for len(queue) > 0 {
-		o := queue[len(queue)-1]
-		queue = queue[:len(queue)-1]
-		for _, w := range oh.describe(o).succ {
-			if _, done := oh.deep.Load(w); !done && !seen[w] {
-				seen[w] = true
-				queue = append(queue, w)
-			}
-		}
-	}
+	oh.prepare(obj)
 	oh.mu.Lock()
 	defer oh.mu.Unlock()
 	if k, ok := oh.deep.Load(obj); ok {
@@ -263,6 +263,19 @@ func (oh *objectHasher) hash(obj types.Object) cache.Key {
 	return k.(cache.Key)
 }
 
+// prepare describes obj and what it reaches, most of the work of hashing
+// it, and needs no facts.
+func (oh *objectHasher) prepare(obj types.Object) {
+	queue := []types.Object{obj}
+	for len(queue) > 0 {
+		o := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		if _, done := oh.prepared.LoadOrStore(o, true); !done {
+			queue = append(queue, oh.describe(o).succ...)
+		}
+	}
+}
+
 // single hashes an object that is a component of its own, from its
 // successors' hashes, or reports that one of them has none yet.
 func (oh *objectHasher) single(v types.Object, d objDesc) (cache.Key, bool) {
@@ -270,6 +283,7 @@ func (oh *objectHasher) single(v types.Object, d objDesc) (cache.Key, bool) {
 	b = append(b, objectID(v)...)
 	b = append(b, 0)
 	b = append(b, d.key[:]...)
+	b = oh.appendFacts(b, v)
 	for _, w := range d.succ {
 		k, ok := oh.deep.Load(w)
 		if !ok {
@@ -279,6 +293,14 @@ func (oh *objectHasher) single(v types.Object, d objDesc) (cache.Key, bool) {
 		b = append(b, key[:]...)
 	}
 	return cache.Key(sha256.Sum256(b)), true
+}
+
+func (oh *objectHasher) appendFacts(b []byte, obj types.Object) []byte {
+	if oh.facts == nil {
+		return b
+	}
+	k := oh.facts(obj.Pkg())
+	return append(b, k[:]...)
 }
 
 func (oh *objectHasher) frozen(path string) (cache.Key, bool) {
@@ -346,6 +368,9 @@ func (oh *objectHasher) strong(v types.Object) {
 	for _, m := range members {
 		d := oh.describe(m)
 		h.String(objectID(m)).Key(d.key)
+		if oh.facts != nil {
+			h.Key(oh.facts(m.Pkg()))
+		}
 		for _, w := range d.succ {
 			if !in[w] {
 				k, _ := oh.deep.Load(w)
