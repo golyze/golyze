@@ -67,16 +67,12 @@ func mndLinter() *Linter {
 	}
 	// golangci-lint reports the analyzer under the linter's name.
 	l.Message = func(_ *Check, msg string) string { return msg }
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, c := range opts {
-			err := setOptions("mnd/"+name, c, map[string]any{
-				"ignored-numbers": &o.ignoredNumbers, "ignored-files": &o.ignoredFiles, "ignored-functions": &o.ignoredFunctions,
-			})
-			if err != nil {
-				return err
-			}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("ignored-numbers", &o.ignoredNumbers),
+			option("ignored-files", &o.ignoredFiles),
+			option("ignored-functions", &o.ignoredFunctions),
 		}
-		return nil
-	}
+	})
 	return l
 }

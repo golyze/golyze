@@ -9,15 +9,15 @@ func TestConfigureRejectsUnknownOptions(t *testing.T) {
 		"grouper", "gosmopolitan", "iotamixing", "asasalint", "godoclint", "unqueryvet", "funcorder",
 	} {
 		l := Get(name)
-		if l == nil || l.Configure == nil {
-			t.Errorf("%s: no Configure", name)
+		if l == nil {
+			t.Errorf("%s: not registered", name)
 			continue
 		}
-		err := l.Configure(map[string]map[string]any{l.Checks[0].Name: {"no-such-option": true}})
+		err := configure(t, l, map[string]map[string]any{l.Checks[0].Name: {"no-such-option": true}})
 		if err == nil {
 			t.Errorf("%s: unknown option accepted", name)
 		}
-		if err := l.Configure(map[string]map[string]any{"no-such-check": {}}); err == nil {
+		if err := configure(t, l, map[string]map[string]any{"no-such-check": {}}); err == nil {
 			t.Errorf("%s: unknown check accepted", name)
 		}
 	}
@@ -25,7 +25,7 @@ func TestConfigureRejectsUnknownOptions(t *testing.T) {
 
 func TestTagliatelleCaseOption(t *testing.T) {
 	l := Get("tagliatelle")
-	err := l.Configure(map[string]map[string]any{"tag-case": {"case": map[string]any{
+	err := configure(t, l, map[string]map[string]any{"tag-case": {"case": map[string]any{
 		"rules":     map[string]any{"json": "snake"},
 		"overrides": []any{map[string]any{"pkg": "x/y", "ignore": true}},
 	}}})

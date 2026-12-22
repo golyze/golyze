@@ -65,14 +65,7 @@ func duplLinter() *Linter {
 	}
 	l := &Linter{Name: "dupl", Reporter: true}
 	l.Checks = []*Check{{Name: "duplicate-code", Analyzer: a, Default: true, Doc: "Report code fragments duplicated across the package."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := setOptions("dupl/"+name, o, map[string]any{"threshold": &threshold}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option { return []Option{option("threshold", &threshold)} })
 	return l
 }
 

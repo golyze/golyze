@@ -22,13 +22,11 @@ func gochecksumtypeLinter() *Linter {
 		return msg
 	}
 	l.Checks = []*Check{{Name: "non-exhaustive-sumtype", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			return setAnalyzerFlags(c.ID(), a, o, map[string]string{
-				"default-signifies-exhaustive": "default-signifies-exhaustive",
-				"include-shared-interfaces":    "include-shared-interfaces",
-			})
+	l.Declare = sameOptions(l, func() []Option {
+		return flagOptions(&a.Flags, map[string]string{
+			"default-signifies-exhaustive": "default-signifies-exhaustive",
+			"include-shared-interfaces":    "include-shared-interfaces",
 		})
-	}
+	})
 	return l
 }

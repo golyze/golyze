@@ -2,6 +2,7 @@ package linters
 
 import (
 	"cmp"
+	"flag"
 	"fmt"
 	"go/token"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/gordonklaus/ineffassign/pkg/ineffassign"
 	"github.com/kisielk/errcheck/errcheck"
+
 	// Faster copies of some staticcheck checks; see its README.
 	_ "github.com/golyze/golyze/internal/third_party/staticcheck"
 	"github.com/golyze/golyze/internal/third_party/unused"
@@ -169,34 +171,22 @@ func govetLinter() *Linter {
 		}
 		return out, nil
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			c := findCheck(l, name)
-			for k, v := range o {
-				if c.Analyzer.Flags.Lookup(k) == nil {
-					return unknownOption(k, "govet/%s: unknown option %q", name, k)
+	l.Declare = func() map[string][]Option {
+		lists := map[string]bool{"printf/funcs": true, "unusedresult/funcs": true, "unusedresult/stringmethods": true}
+		out := map[string][]Option{}
+		for _, c := range l.Checks {
+			flags := &c.Analyzer.Flags
+			flags.VisitAll(func(f *flag.Flag) {
+				declare := FlagOption
+				if lists[c.Name+"/"+f.Name] {
+					declare = listFlagOption
 				}
-				if err := c.Analyzer.Flags.Set(k, flagValue(v)); err != nil {
-					return fmt.Errorf("govet/%s: option %q: %w", name, k, err)
-				}
-			}
+				out[c.Name] = append(out[c.Name], declare(f.Name, flags, f.Name))
+			})
 		}
-		return nil
+		return out
 	}
 	return l
-}
-
-func flagValue(v any) string {
-	switch v := v.(type) {
-	case []any:
-		parts := make([]string, len(v))
-		for i, e := range v {
-			parts[i] = fmt.Sprint(e)
-		}
-		return strings.Join(parts, ",")
-	default:
-		return fmt.Sprint(v)
-	}
 }
 
 func findCheck(l *Linter, name string) *Check {
@@ -253,54 +243,15 @@ func staticcheckLinter() *Linter {
 		}
 		return out, nil
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			for k, v := range o {
-				list, err := stringList(v)
-				if err != nil {
-					return fmt.Errorf("staticcheck/%s: option %q: %w", name, k, err)
-				}
-				switch {
-				case name == "ST1003" && k == "initialisms":
-					staticcheckConfig.Initialisms = list
-				case name == "ST1001" && k == "dot-import-whitelist":
-					staticcheckConfig.DotImportWhitelist = list
-				case name == "ST1013" && k == "http-status-code-whitelist":
-					staticcheckConfig.HTTPStatusCodeWhitelist = list
-				default:
-					return unknownOption(k, "staticcheck/%s: unknown option %q", name, k)
-				}
-			}
+	l.Declare = func() map[string][]Option {
+		c := &staticcheckConfig
+		return map[string][]Option{
+			"ST1003": {option("initialisms", &c.Initialisms)},
+			"ST1001": {option("dot-import-whitelist", &c.DotImportWhitelist)},
+			"ST1013": {option("http-status-code-whitelist", &c.HTTPStatusCodeWhitelist)},
 		}
-		return nil
 	}
 	return l
-}
-
-func stringList(v any) ([]string, error) {
-	switch v := v.(type) {
-	case []string:
-		return v, nil
-	case []any:
-		out := make([]string, len(v))
-		for i, e := range v {
-			s, ok := e.(string)
-			if !ok {
-				return nil, fmt.Errorf("want a list of strings")
-			}
-			out[i] = s
-		}
-		return out, nil
-	}
-	return nil, fmt.Errorf("want a list of strings")
-}
-
-func boolOpt(v any) (bool, error) {
-	b, ok := v.(bool)
-	if !ok {
-		return false, fmt.Errorf("want a boolean")
-	}
-	return b, nil
 }
 
 // errcheck has no analyzer upstream; this one wraps its checker.
@@ -345,31 +296,16 @@ func errcheckLinter() *Linter {
 	l := &Linter{Name: "errcheck", Recommended: true, Reporter: true}
 	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked.", Local: true, IgnoresGoMod: true}}
 	l.Message = func(_ *Check, msg string) string { return msg }
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			for k, v := range o {
-				var err error
-				switch k {
-				case "check-blank":
-					errcheckOpts.checkBlank, err = boolOpt(v)
-				case "check-type-assertions":
-					errcheckOpts.checkTypeAssertions, err = boolOpt(v)
-				case "disable-default-exclusions":
-					errcheckOpts.disableDefaultExclusions, err = boolOpt(v)
-				case "verbose":
-					errcheckOpts.verbose, err = boolOpt(v)
-				case "exclude-functions":
-					errcheckOpts.excludeFunctions, err = stringList(v)
-				default:
-					err = unknownOption(k, "unknown option")
-				}
-				if err != nil {
-					return fmt.Errorf("errcheck/%s: option %q: %w", name, k, err)
-				}
-			}
+	l.Declare = sameOptions(l, func() []Option {
+		o := &errcheckOpts
+		return []Option{
+			option("check-blank", &o.checkBlank),
+			option("check-type-assertions", &o.checkTypeAssertions),
+			option("disable-default-exclusions", &o.disableDefaultExclusions),
+			option("verbose", &o.verbose),
+			option("exclude-functions", &o.excludeFunctions),
 		}
-		return nil
-	}
+	})
 	return l
 }
 
@@ -411,35 +347,16 @@ var unusedAnalyzer = &analysis.Analyzer{
 func unusedLinter() *Linter {
 	l := &Linter{Name: "unused", Recommended: true, Reporter: true, PhysicalPos: true}
 	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, Default: true, IgnoresGoMod: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			for k, v := range o {
-				b, err := boolOpt(v)
-				if err == nil {
-					switch k {
-					case "field-writes-are-uses":
-						unusedOpts.FieldWritesAreUses = b
-					case "post-statements-are-reads":
-						unusedOpts.PostStatementsAreReads = b
-					case "exported-fields-are-used":
-						unusedOpts.ExportedFieldsAreUsed = b
-					case "parameters-are-used":
-						unusedOpts.ParametersAreUsed = b
-					case "local-variables-are-used":
-						unusedOpts.LocalVariablesAreUsed = b
-					case "generated-is-used":
-						unusedOpts.GeneratedIsUsed = b
-					default:
-						err = unknownOption(k, "unknown option")
-					}
-				}
-				if err != nil {
-					return fmt.Errorf("unused/%s: option %q: %w", name, k, err)
-				}
-			}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("field-writes-are-uses", &unusedOpts.FieldWritesAreUses),
+			option("post-statements-are-reads", &unusedOpts.PostStatementsAreReads),
+			option("exported-fields-are-used", &unusedOpts.ExportedFieldsAreUsed),
+			option("parameters-are-used", &unusedOpts.ParametersAreUsed),
+			option("local-variables-are-used", &unusedOpts.LocalVariablesAreUsed),
+			option("generated-is-used", &unusedOpts.GeneratedIsUsed),
 		}
-		return nil
-	}
+	})
 	return l
 }
 

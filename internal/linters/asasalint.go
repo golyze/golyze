@@ -16,14 +16,9 @@ func asasalintLinter() *Linter {
 	})
 	l := &Linter{Name: "asasalint"}
 	l.Checks = []*Check{{Name: "slice-as-variadic-any", Analyzer: d.Analyzer, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		err := configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			return setOptions(c.ID(), o, map[string]any{"exclude": &exclude, "use-builtin-exclusions": &builtin})
-		})
-		if err != nil {
-			return err
-		}
-		return d.rebuild()
-	}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{option("exclude", &exclude), option("use-builtin-exclusions", &builtin)}
+	})
+	l.Apply = d.rebuild
 	return l
 }

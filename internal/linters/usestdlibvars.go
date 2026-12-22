@@ -29,13 +29,6 @@ func usestdlibvarsLinter() *Linter {
 	g6SetFlags(a, defaults)
 	l := &Linter{Name: "usestdlibvars"}
 	l.Checks = []*Check{{Name: "stdlib-variable", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := g6FlagOptions("usestdlibvars/"+name, a, o, keys); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option { return boolFlagOptions(&a.Flags, keys) })
 	return l
 }

@@ -1,7 +1,6 @@
 package linters
 
 import (
-	"fmt"
 	"os"
 
 	glanalysis "github.com/godoc-lint/godoc-lint/pkg/analysis"
@@ -9,6 +8,7 @@ import (
 	glconfig "github.com/godoc-lint/godoc-lint/pkg/config"
 	glinspect "github.com/godoc-lint/godoc-lint/pkg/inspect"
 	"github.com/godoc-lint/godoc-lint/pkg/model"
+	"golang.org/x/tools/go/analysis"
 )
 
 func init() { register(godoclintLinter()) }
@@ -55,50 +55,41 @@ func godoclintLinter() *Linter {
 		{model.NoUnusedLinkRule, false, "Godoc link definitions must be used."},
 	}
 	l := &Linter{Name: "godoclint", Message: func(_ *Check, msg string) string { return msg }}
-	options := map[string]*glconfig.PlainRuleOptions{}
+	// Upstream's defaults.
+	length, ignoreUnexported := uint(77), true
+	var ignoreExported, includeUnexported bool
+	var delegates []*delegate
 	for _, r := range rules {
-		pc := &glconfig.PlainConfig{Default: new(string(model.DefaultSetNone)), Enable: []string{string(r.rule)}, Options: newOptions()}
-		options[string(r.rule)] = pc.Options
-		cb := glconfig.NewOnceConfigBuilder(glconfig.NewConfigBuilder(baseDir).WithBaseDirPlainConfig(pc))
-		a := glanalysis.NewAnalyzer(baseDir, cb, registry, inspector, noExit).GetAnalyzer()
-		a.Name = "godoclint/" + string(r.rule)
-		l.Checks = append(l.Checks, &Check{Name: string(r.rule), Analyzer: a, Default: r.def, Doc: r.doc})
+		// An analyzer reads its configuration once, on the first package.
+		d := newDelegate("godoclint/"+string(r.rule), nil, func() (*analysis.Analyzer, error) {
+			o := newOptions()
+			o.MaxLenLength = &length
+			o.RequireDocIgnoreExported = &ignoreExported
+			o.RequireDocIgnoreUnexported = &ignoreUnexported
+			o.StartWithNameIncludeUnexported = &includeUnexported
+			pc := &glconfig.PlainConfig{Default: new(string(model.DefaultSetNone)), Enable: []string{string(r.rule)}, Options: o}
+			cb := glconfig.NewOnceConfigBuilder(glconfig.NewConfigBuilder(baseDir).WithBaseDirPlainConfig(pc))
+			return glanalysis.NewAnalyzer(baseDir, cb, registry, inspector, noExit).GetAnalyzer(), nil
+		})
+		delegates = append(delegates, d)
+		l.Checks = append(l.Checks, &Check{Name: string(r.rule), Analyzer: d.Analyzer, Default: r.def, Doc: r.doc})
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			po := options[c.Name]
-			dst := map[string]any{}
-			var length int
-			var ignoreExported, ignoreUnexported, includeUnexported bool
-			switch c.Name {
-			case "max-len":
-				dst["length"] = &length
-			case "require-doc":
-				dst["ignore-exported"] = &ignoreExported
-				dst["ignore-unexported"] = &ignoreUnexported
-			case "start-with-name":
-				dst["include-unexported"] = &includeUnexported
-			}
-			if err := setOptions(c.ID(), o, dst); err != nil {
+	l.Declare = func() map[string][]Option {
+		return map[string][]Option{
+			string(model.MaxLenRule): {parsedOption("length", IntType, int(length), &length, uintOpt)},
+			string(model.RequireDocRule): {
+				option("ignore-exported", &ignoreExported), option("ignore-unexported", &ignoreUnexported),
+			},
+			string(model.StartWithNameRule): {option("include-unexported", &includeUnexported)},
+		}
+	}
+	l.Apply = func() error {
+		for _, d := range delegates {
+			if err := d.rebuild(); err != nil {
 				return err
 			}
-			for k := range o {
-				switch k {
-				case "length":
-					if length < 0 {
-						return fmt.Errorf("%s: option %q: want a non-negative integer", c.ID(), k)
-					}
-					po.MaxLenLength = new(uint(length))
-				case "ignore-exported":
-					po.RequireDocIgnoreExported = &ignoreExported
-				case "ignore-unexported":
-					po.RequireDocIgnoreUnexported = &ignoreUnexported
-				case "include-unexported":
-					po.StartWithNameIncludeUnexported = &includeUnexported
-				}
-			}
-			return nil
-		})
+		}
+		return nil
 	}
 	return l
 }

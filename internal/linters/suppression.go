@@ -1,7 +1,6 @@
 package linters
 
 import (
-	"fmt"
 	"regexp"
 
 	"golang.org/x/tools/go/analysis"
@@ -33,29 +32,14 @@ func suppressionLinter() *Linter {
 	reason := check("suppression-reason", "Report a //golyze:ignore comment without a reason.")
 	unused := check("unused-suppression", "Report a rule ID in a //golyze:ignore comment that suppressed nothing.")
 	l := &Linter{Name: "golyze", Checks: []*Check{invalid, reason, unused}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if name != reason.Name {
-				if err := setOptions("golyze/"+name, o, nil); err != nil {
-					return err
-				}
-				continue
+	l.Declare = func() map[string][]Option {
+		return map[string][]Option{reason.Name: {parsedOption("pattern", StringType, "", &SuppressionReasonPattern, func(v any) (*regexp.Regexp, error) {
+			pattern, err := stringOpt(v)
+			if err != nil || pattern == "" {
+				return nil, err
 			}
-			var pattern string
-			if err := setOptions(SuppressionReason, o, map[string]any{"pattern": &pattern}); err != nil {
-				return err
-			}
-			SuppressionReasonPattern = nil
-			if pattern == "" {
-				continue
-			}
-			re, err := regexp.Compile(pattern)
-			if err != nil {
-				return fmt.Errorf("%s: option %q: %w", SuppressionReason, "pattern", err)
-			}
-			SuppressionReasonPattern = re
-		}
-		return nil
+			return regexp.Compile(pattern)
+		})}}
 	}
 	return l
 }

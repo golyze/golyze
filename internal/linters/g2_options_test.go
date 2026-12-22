@@ -32,13 +32,9 @@ func TestG2Configure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = chk.Linter.Configure(map[string]map[string]any{chk.Name: c.opts})
+		err = configure(t, chk.Linter, map[string]map[string]any{chk.Name: c.opts})
 		if (err == nil) != c.ok {
 			t.Errorf("%s %v: err = %v, want ok=%v", c.id, c.opts, err, c.ok)
 		}
 	}
-	// Leave global state as a plain run would find it.
-	depguardState.settings = nil
-	gomodguardConfig.Allowed.Modules, gomodguardConfig.Blocked.Modules, gomodguardConfig.Blocked.Versions = nil, nil, nil
-	gomodguardConfig.Blocked.LocalReplaceDirectives = false
 }

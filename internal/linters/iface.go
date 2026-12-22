@@ -17,10 +17,16 @@ func ifaceLinter() *Linter {
 	for _, a := range []*analysis.Analyzer{identical.Analyzer, unused.Analyzer, opaque.Analyzer, unexported.Analyzer, unusedmethod.Analyzer} {
 		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: a == identical.Analyzer})
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			return setAnalyzerFlags(c.ID(), c.Analyzer, o, map[string]string{"nerd": "nerd", "exclude": "exclude"})
-		})
+	l.Declare = func() map[string][]Option {
+		out := map[string][]Option{}
+		for _, c := range l.Checks {
+			flags := &c.Analyzer.Flags
+			out[c.Name] = []Option{FlagOption("nerd", flags, "nerd")}
+			if flags.Lookup("exclude") != nil {
+				out[c.Name] = append(out[c.Name], listFlagOption("exclude", flags, "exclude"))
+			}
+		}
+		return out
 	}
 	return l
 }

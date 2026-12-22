@@ -1,0 +1,166 @@
+package linters
+
+import (
+	"flag"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+// configure sets options for one test; the next one starts from the defaults.
+func configure(t *testing.T, l *Linter, opts map[string]map[string]any) error {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := l.Configure(nil); err != nil {
+			t.Errorf("%s: reset: %v", l.Name, err)
+		}
+	})
+	return l.Configure(opts)
+}
+
+// TestOptionDeclarations checks what listing the options relies on: each has
+// a name, a type and a default of that type.
+func TestOptionDeclarations(t *testing.T) {
+	want := map[OptionType]reflect.Type{
+		BoolType: reflect.TypeFor[bool](), IntType: reflect.TypeFor[int](), FloatType: reflect.TypeFor[float64](),
+		StringType: reflect.TypeFor[string](), StringsType: reflect.TypeFor[[]string](),
+		ListType: reflect.TypeFor[[]any](), MapType: reflect.TypeFor[map[string]any](),
+	}
+	for _, l := range All() {
+		for name := range l.options() {
+			if findCheck(l, name) == nil {
+				t.Errorf("%s: options declared for %q, which is no check", l.Name, name)
+			}
+		}
+		for _, c := range l.Checks {
+			seen := map[string]bool{}
+			for _, o := range c.Options() {
+				id := c.ID() + " " + o.Name
+				if o.Name == "" || seen[o.Name] {
+					t.Errorf("%s: no name, or declared twice", id)
+				}
+				seen[o.Name] = true
+				if typ := want[o.Type]; typ == nil || reflect.TypeOf(o.Default) != typ {
+					t.Errorf("%s: type %q with the default %#v", id, o.Type, o.Default)
+				}
+				if o.Set == nil || o.Reset == nil {
+					t.Errorf("%s: Set or Reset is missing", id)
+				}
+			}
+		}
+	}
+}
+
+// optionSamples are values for the options that do not take an arbitrary one
+// of their type.
+var optionSamples = map[string]any{
+	"decorder/dec-order dec-order":                 []any{"var"},
+	"depguard/import-not-allowed rules":            map[string]any{"main": map[string]any{"deny": []any{map[string]any{"pkg": "os"}}}},
+	"errorlint/asserts allowed-errors":             []any{map[string]any{"err": "io.EOF", "fun": "os.Open"}},
+	"errorlint/asserts allowed-errors-wildcard":    []any{map[string]any{"err": "io.EOF", "fun": "os.Open"}},
+	"errorlint/comparison allowed-errors":          []any{map[string]any{"err": "io.EOF", "fun": "os.Open"}},
+	"errorlint/comparison allowed-errors-wildcard": []any{map[string]any{"err": "io.EOF", "fun": "os.Open"}},
+	"exhaustive/non-exhaustive check":              []any{"mapliteral"},
+	"forbidigo/forbidden-identifier forbid":        []any{"^x$"},
+	"goheader/header-mismatch values":              map[string]any{"const": map[string]any{"a": "b"}},
+	"gomodguard/blocked-import allowed":            map[string]any{"modules": []any{"a/b"}},
+	"gomodguard/blocked-import blocked":            map[string]any{"local-replace-directives": true},
+	"gosmopolitan/non-cosmopolitan escape-hatches": []any{"a/b.C"},
+	"importas/import-alias alias":                  []any{map[string]any{"pkg": "a/b", "alias": "c"}},
+	"misspell/misspelling extra-words":             []any{map[string]any{"typo": "abc", "correction": "xyz"}},
+	"musttag/missing-tag functions":                []any{map[string]any{"name": "a/b.C", "tag": "json", "arg-pos": 0}},
+	"nilnil/nil-nil-return checked-types":          []any{"ptr"},
+	"predeclared/shadows-predeclared mode":         []any{"declare"},
+	"sloglint/slog-style custom-funcs":             []any{map[string]any{"name": "a/b.C", "msg-pos": 0, "args-pos": 1}},
+	"spancheck/end extra-start-span-signatures":    []any{"a/b.C:opentelemetry"},
+	"tagliatelle/tag-case case":                    map[string]any{"rules": map[string]any{"json": "snake"}},
+	"testifylint/suite-extra-assert-call mode":     "require",
+	"unqueryvet/select-star sql-builders":          map[string]any{"gorm": false},
+	"unqueryvet/select-star custom-rules":          []any{map[string]any{"id": "x", "pattern": "$x"}},
+	"varnamelen/short-variable-name ignore-decls":  []any{"c context.Context"},
+	"wsl_v5/whitespace default":                    "none",
+	"wsl_v5/whitespace enable":                     []any{"if"},
+	"wsl_v5/whitespace disable":                    []any{"if"},
+}
+
+// flagState describes what the flags of l's analyzers hold, beyond the text
+// they print: some add to a list or a map.
+func flagState(l *Linter) string {
+	var sb strings.Builder
+	seen := map[*analysis.Analyzer]bool{}
+	var add func(a *analysis.Analyzer)
+	add = func(a *analysis.Analyzer) {
+		if seen[a] {
+			return
+		}
+		seen[a] = true
+		a.Flags.VisitAll(func(f *flag.Flag) {
+			fmt.Fprintf(&sb, "%s.%s = %s %+v\n", a.Name, f.Name, f.Value, reflect.Indirect(reflect.ValueOf(f.Value)))
+		})
+		for _, r := range a.Requires {
+			add(r)
+		}
+	}
+	for _, c := range l.Checks {
+		add(c.Analyzer)
+	}
+	return sb.String()
+}
+
+// TestOptionsReset sets every option to a value that is not its default and
+// checks that the flags are as before once it is left out again. The engine's
+// TestOptionsStayInTheirRun checks the findings.
+func TestOptionsReset(t *testing.T) {
+	for _, l := range All() {
+		initial := flagState(l)
+		for _, c := range l.Checks {
+			for _, o := range c.Options() {
+				id := c.ID() + " " + o.Name
+				v, ok := optionSamples[id]
+				if !ok {
+					switch d := o.Default.(type) {
+					case bool:
+						v = !d
+					case int:
+						v = d + 1
+					case float64:
+						v = d + 1
+					case string:
+						v = "high"
+					case []string:
+						v = []any{"x"}
+					case []any:
+						v = []any{"x"}
+					case map[string]any:
+						v = map[string]any{}
+					}
+				}
+				if err := l.Configure(map[string]map[string]any{c.Name: {o.Name: v}}); err != nil {
+					t.Errorf("%s: %v", id, err)
+				}
+				if err := l.Configure(nil); err != nil {
+					t.Fatalf("%s: %v", id, err)
+				}
+				if got := flagState(l); got != initial {
+					t.Fatalf("%s: after a reset\n%s\nwant\n%s", id, got, initial)
+				}
+			}
+		}
+	}
+}
+
+// TestDupwordKeywords checks that keywords, golangci-lint's name, wins over
+// keyword, though both set a flag that adds to what it holds.
+func TestDupwordKeywords(t *testing.T) {
+	l := Get("dupword")
+	opts := map[string]any{"keyword": []any{"the"}, "keywords": []any{"and"}}
+	if err := configure(t, l, map[string]map[string]any{"duplicate-word": opts}); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Checks[0].Analyzer.Flags.Lookup("keyword").Value.String(); got != "and" {
+		t.Errorf("got keyword %q, want %q", got, "and")
+	}
+}

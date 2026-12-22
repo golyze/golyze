@@ -2,6 +2,7 @@ package linters
 
 import (
 	"go/version"
+	"strconv"
 
 	"github.com/kunwardeep/paralleltest/pkg/paralleltest"
 	"golang.org/x/tools/go/analysis"
@@ -25,7 +26,7 @@ func paralleltestLinter() *Linter {
 				"checkcleanup":          checkCleanup,
 				"ignoreloopVar":         pass.Module != nil && pass.Module.GoVersion != "" && version.Compare("go"+pass.Module.GoVersion, "go1.22") >= 0,
 			} {
-				if err := inst.Flags.Set(flag, boolString(v)); err != nil {
+				if err := inst.Flags.Set(flag, strconv.FormatBool(v)); err != nil {
 					return nil, err
 				}
 			}
@@ -33,12 +34,12 @@ func paralleltestLinter() *Linter {
 		},
 	}
 	l := &Linter{Name: "paralleltest", Checks: []*Check{{Name: "missing-parallel", Analyzer: a, Default: true}}}
-	l.Configure = checkOptions("paralleltest", map[string]map[string]any{
-		"missing-parallel": {
-			"ignore-missing":          &ignoreMissing,
-			"ignore-missing-subtests": &ignoreMissingSubtests,
-			"check-cleanup":           &checkCleanup,
-		},
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("ignore-missing", &ignoreMissing),
+			option("ignore-missing-subtests", &ignoreMissingSubtests),
+			option("check-cleanup", &checkCleanup),
+		}
 	})
 	return l
 }

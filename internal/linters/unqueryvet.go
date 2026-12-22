@@ -77,60 +77,22 @@ func unqueryvetLinter() *Linter {
 		delegates[m.name] = d
 		l.Checks = append(l.Checks, &Check{Name: m.name, Analyzer: d.Analyzer, Default: m.def, Doc: m.doc})
 	}
-	l.Configure = func(opts2 map[string]map[string]any) error {
-		err := configureChecks(l, opts2, func(c *Check, o map[string]any) error {
-			if c.Name != "select-star" {
-				return setOptions(c.ID(), o, map[string]any{})
-			}
-			rest := map[string]any{}
-			for k, v := range o {
-				switch k {
-				case "sql-builders":
-					m, err := mapOpt(v)
-					if err != nil {
-						return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
-					}
-					dst := map[string]*bool{
-						"squirrel": &opts.builders.Squirrel, "gorm": &opts.builders.GORM, "sqlx": &opts.builders.SQLx,
-						"ent": &opts.builders.Ent, "pgx": &opts.builders.PGX, "bun": &opts.builders.Bun,
-						"sqlboiler": &opts.builders.SQLBoiler, "jet": &opts.builders.Jet,
-					}
-					for bk, bv := range m {
-						p, ok := dst[bk]
-						if !ok {
-							return fmt.Errorf("%s: option %q: unknown builder %q", c.ID(), k, bk)
-						}
-						b, err := boolOpt(bv)
-						if err != nil {
-							return fmt.Errorf("%s: option %q.%s: %w", c.ID(), k, bk, err)
-						}
-						*p = b
-					}
-				case "custom-rules":
-					rules, err := unqueryvetCustomRules(v)
-					if err != nil {
-						return fmt.Errorf("%s: option %q: %w", c.ID(), k, err)
-					}
-					opts.customRules = rules
-				default:
-					rest[k] = v
-				}
-			}
-			return setOptions(c.ID(), rest, map[string]any{
-				"check-sql-builders":     &opts.sqlBuilders,
-				"allowed-patterns":       &opts.allowedPatterns,
-				"ignored-functions":      &opts.ignoredFunctions,
-				"check-aliased-wildcard": &opts.aliasedWildcard,
-				"check-string-concat":    &opts.stringConcat,
-				"check-format-strings":   &opts.formatStrings,
-				"check-string-builder":   &opts.stringBuilder,
-				"check-subqueries":       &opts.subqueries,
-				"allow":                  &opts.allow,
-			})
-		})
-		if err != nil {
-			return err
-		}
+	l.Declare = func() map[string][]Option {
+		return map[string][]Option{"select-star": {
+			option("check-sql-builders", &opts.sqlBuilders),
+			option("allowed-patterns", &opts.allowedPatterns),
+			option("ignored-functions", &opts.ignoredFunctions),
+			option("check-aliased-wildcard", &opts.aliasedWildcard),
+			option("check-string-concat", &opts.stringConcat),
+			option("check-format-strings", &opts.formatStrings),
+			option("check-string-builder", &opts.stringBuilder),
+			option("check-subqueries", &opts.subqueries),
+			option("allow", &opts.allow),
+			unqueryvetBuilders(&opts.builders),
+			parsedOption("custom-rules", ListType, []any{}, &opts.customRules, unqueryvetCustomRules),
+		}}
+	}
+	l.Apply = func() error {
 		for _, d := range delegates {
 			if err := d.rebuild(); err != nil {
 				return err
@@ -139,6 +101,38 @@ func unqueryvetLinter() *Linter {
 		return nil
 	}
 	return l
+}
+
+// unqueryvetBuilders declares the `sql-builders` option: a map that turns the
+// checks of single SQL builders on and off.
+func unqueryvetBuilders(b *uqconfig.SQLBuildersConfig) Option {
+	fields := func(b *uqconfig.SQLBuildersConfig) map[string]*bool {
+		return map[string]*bool{
+			"squirrel": &b.Squirrel, "gorm": &b.GORM, "sqlx": &b.SQLx, "ent": &b.Ent,
+			"pgx": &b.PGX, "bun": &b.Bun, "sqlboiler": &b.SQLBoiler, "jet": &b.Jet,
+		}
+	}
+	initial, def := *b, map[string]any{}
+	for name, on := range fields(b) {
+		def[name] = *on
+	}
+	return parsedOption("sql-builders", MapType, def, b, func(v any) (uqconfig.SQLBuildersConfig, error) {
+		set := initial
+		m, err := mapOpt(v)
+		if err != nil {
+			return set, err
+		}
+		for name, on := range m {
+			p, ok := fields(&set)[name]
+			if !ok {
+				return set, fmt.Errorf("unknown builder %q", name)
+			}
+			if *p, err = boolOpt(on); err != nil {
+				return set, fmt.Errorf("%s: %w", name, err)
+			}
+		}
+		return set, nil
+	})
 }
 
 func unqueryvetCustomRules(v any) ([]uqconfig.CustomRule, error) {

@@ -46,8 +46,6 @@ var dogsledAnalyzer = &analysis.Analyzer{
 func dogsledLinter() *Linter {
 	l := &Linter{Name: "dogsled"}
 	l.Checks = []*Check{{Name: "blank-identifiers", Analyzer: dogsledAnalyzer, Default: true, Doc: "Report assignments with too many blank identifiers."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return textCheckOptions(l, opts, map[string]map[string]any{"blank-identifiers": {"max-blank-identifiers": &dogsledMaxBlanks}})
-	}
+	l.Declare = sameOptions(l, func() []Option { return []Option{option("max-blank-identifiers", &dogsledMaxBlanks)} })
 	return l
 }

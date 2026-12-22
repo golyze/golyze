@@ -35,13 +35,6 @@ func unparamLinter() *Linter {
 	}
 	l := &Linter{Name: "unparam"}
 	l.Checks = []*Check{{Name: "unused-param", Analyzer: a, Default: true}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := setOptions("unparam/"+name, o, map[string]any{"check-exported": &checkExported}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option { return []Option{option("check-exported", &checkExported)} })
 	return l
 }

@@ -79,38 +79,19 @@ func gomoddirectivesLinter() *Linter {
 		Name: "go-mod-directive", Analyzer: gomoddirectivesAnalyzer, Default: true,
 		Doc: "Report replace, retract, exclude and other go.mod directives that are not allowed.",
 	}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, given := range opts {
-			id := "gomoddirectives/" + name
-			var toolchainPattern, goVersionPattern string
-			o := gomoddirectivesOpts
-			if err := setOptions(id, given, map[string]any{
-				"replace-allow-list": &o.ReplaceAllowList, "replace-local": &o.ReplaceAllowLocal,
-				"replace-allow-all": &o.ReplaceAllowAll, "exclude-forbidden": &o.ExcludeForbidden,
-				"ignore-forbidden": &o.IgnoreForbidden, "retract-allow-no-explanation": &o.RetractAllowNoExplanation,
-				"toolchain-forbidden": &o.ToolchainForbidden, "toolchain-pattern": &toolchainPattern,
-				"tool-forbidden": &o.ToolForbidden, "go-debug-forbidden": &o.GoDebugForbidden,
-				"go-version-pattern": &goVersionPattern, "check-module-path": &o.CheckModulePath,
-			}); err != nil {
-				return err
-			}
-			for _, p := range []struct {
-				option, pattern string
-				dst             **regexp.Regexp
-			}{{"toolchain-pattern", toolchainPattern, &o.ToolchainPattern}, {"go-version-pattern", goVersionPattern, &o.GoVersionPattern}} {
-				if p.pattern == "" {
-					continue
-				}
-				re, err := regexp.Compile(p.pattern)
-				if err != nil {
-					return fmt.Errorf("%s: option %q: %w", id, p.option, err)
-				}
-				*p.dst = re
-			}
-			gomoddirectivesOpts = o
+	l.Declare = sameOptions(l, func() []Option {
+		o := &gomoddirectivesOpts
+		return []Option{
+			option("replace-allow-list", &o.ReplaceAllowList), option("replace-local", &o.ReplaceAllowLocal),
+			option("replace-allow-all", &o.ReplaceAllowAll), option("exclude-forbidden", &o.ExcludeForbidden),
+			option("ignore-forbidden", &o.IgnoreForbidden), option("retract-allow-no-explanation", &o.RetractAllowNoExplanation),
+			option("toolchain-forbidden", &o.ToolchainForbidden), option("tool-forbidden", &o.ToolForbidden),
+			option("go-debug-forbidden", &o.GoDebugForbidden), option("check-module-path", &o.CheckModulePath),
+			parsedOption("toolchain-pattern", StringType, "", &o.ToolchainPattern, optionalPattern),
+			parsedOption("go-version-pattern", StringType, "", &o.GoVersionPattern, optionalPattern),
 		}
-		return nil
-	}
+	})
+	l.Forget = moduleReported.Clear
 	return l
 }
 
@@ -145,4 +126,13 @@ func runeColumn(tf *token.File, data []byte, line, col int) token.Pos {
 		off += size
 	}
 	return tf.Pos(off)
+}
+
+// optionalPattern reads a regular expression; the empty one is none.
+func optionalPattern(v any) (*regexp.Regexp, error) {
+	s, err := stringOpt(v)
+	if err != nil || s == "" {
+		return nil, err
+	}
+	return regexp.Compile(s)
 }

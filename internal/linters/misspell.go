@@ -21,10 +21,13 @@ type misspellSettings struct {
 
 var (
 	misspellOpts     misspellSettings
-	misspellReplacer *misspell.Replacer
-	misspellOnce     sync.Once
-	misspellErr      error
+	misspellReplacer = compileMisspell()
 )
+
+// compileMisspell compiles the word lists on the first use of the result.
+func compileMisspell() func() (*misspell.Replacer, error) {
+	return sync.OnceValues(func() (*misspell.Replacer, error) { return newMisspellReplacer(misspellOpts) })
+}
 
 func newMisspellReplacer(s misspellSettings) (*misspell.Replacer, error) {
 	r := &misspell.Replacer{Replacements: misspell.DictMain}
@@ -69,13 +72,13 @@ var misspellAnalyzer = &analysis.Analyzer{
 	Name: "misspell",
 	Doc:  "Finds commonly misspelled English words",
 	Run: func(pass *analysis.Pass) (any, error) {
-		misspellOnce.Do(func() { misspellReplacer, misspellErr = newMisspellReplacer(misspellOpts) })
-		if misspellErr != nil {
-			return nil, misspellErr
+		r, err := misspellReplacer()
+		if err != nil {
+			return nil, err
 		}
-		replace := misspellReplacer.Replace
+		replace := r.Replace
 		if strings.ToLower(misspellOpts.mode) == "restricted" {
-			replace = misspellReplacer.ReplaceGo
+			replace = r.ReplaceGo
 		}
 		for _, file := range pass.Files {
 			if _, ok := goSourceFile(pass, file); !ok {
@@ -104,28 +107,16 @@ var misspellAnalyzer = &analysis.Analyzer{
 func misspellLinter() *Linter {
 	l := &Linter{Name: "misspell"}
 	l.Checks = []*Check{{Name: "misspelling", Analyzer: misspellAnalyzer, Default: true, Doc: "Find commonly misspelled English words."}}
-	l.Configure = func(opts map[string]map[string]any) error {
+	l.Declare = sameOptions(l, func() []Option {
 		s := &misspellOpts
-		rest := map[string]map[string]any{}
-		for name, o := range opts {
-			rest[name] = map[string]any{}
-			for k, v := range o {
-				if k != "extra-words" {
-					rest[name][k] = v
-					continue
-				}
-				list, ok := v.([]any)
-				if !ok {
-					return fmt.Errorf("misspell/%s: option %q: want a list", name, k)
-				}
-				s.extraWords = list
-			}
+		return []Option{
+			option("mode", &s.mode), option("locale", &s.locale), option("ignore-rules", &s.ignoreRules),
+			parsedOption("extra-words", ListType, []any{}, &s.extraWords, listOpt),
 		}
-		err := textCheckOptions(l, rest, map[string]map[string]any{"misspelling": {
-			"mode": &s.mode, "locale": &s.locale, "ignore-rules": &s.ignoreRules,
-		}})
-		misspellOnce = sync.Once{}
-		return err
+	})
+	l.Apply = func() error {
+		misspellReplacer = compileMisspell()
+		return nil
 	}
 	return l
 }

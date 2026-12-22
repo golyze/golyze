@@ -38,14 +38,12 @@ var godotAnalyzer = &analysis.Analyzer{
 func godotLinter() *Linter {
 	l := &Linter{Name: "godot"}
 	l.Checks = []*Check{{Name: "comment-period", Analyzer: godotAnalyzer, Default: true, Doc: "Check if comments end in a period."}}
-	l.Configure = func(opts map[string]map[string]any) error {
+	l.Declare = sameOptions(l, func() []Option {
 		s := &godotSettings
-		scope := string(s.Scope)
-		err := textCheckOptions(l, opts, map[string]map[string]any{"comment-period": {
-			"scope": &scope, "exclude": &s.Exclude, "capital": &s.Capital, "period": &s.Period,
-		}})
-		s.Scope = godot.Scope(scope)
-		return err
-	}
+		return []Option{
+			option("scope", (*string)(&s.Scope)), option("exclude", &s.Exclude),
+			option("capital", &s.Capital), option("period", &s.Period),
+		}
+	})
 	return l
 }

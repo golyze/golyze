@@ -65,35 +65,6 @@ func (d *delegate) rebuild() error {
 	return nil
 }
 
-// configureChecks hands each check's options to fn and fails on a check
-// the linter does not have.
-func configureChecks(l *Linter, opts map[string]map[string]any, fn func(c *Check, o map[string]any) error) error {
-	for name, o := range opts {
-		c := findCheck(l, name)
-		if c == nil {
-			return fmt.Errorf("%s/%s: unknown check", l.Name, name)
-		}
-		if err := fn(c, o); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// setAnalyzerFlags sets the analyzer flag that each option key maps to.
-func setAnalyzerFlags(id string, a *analysis.Analyzer, opts map[string]any, flags map[string]string) error {
-	for k, v := range opts {
-		name, ok := flags[k]
-		if !ok {
-			return unknownOption(k, "%s: unknown option %q", id, k)
-		}
-		if err := a.Flags.Set(name, flagValue(v)); err != nil {
-			return fmt.Errorf("%s: option %q: %w", id, k, err)
-		}
-	}
-	return nil
-}
-
 // mustSetFlag sets an analyzer flag to a default that golangci-lint passes.
 func mustSetFlag(a *analysis.Analyzer, name, value string) {
 	if err := a.Flags.Set(name, value); err != nil {

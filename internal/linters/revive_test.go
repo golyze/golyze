@@ -28,7 +28,7 @@ func TestReviveDefaults(t *testing.T) {
 
 func TestReviveOptions(t *testing.T) {
 	l := Get("revive")
-	err := l.Configure(map[string]map[string]any{
+	err := configure(t, l, map[string]map[string]any{
 		"argument-limit": {"arguments": []any{3, map[string]any{"n": 2}}, "confidence": 0.5},
 		"exported":       {"exclude": []any{"foo.go"}},
 	})
@@ -42,14 +42,12 @@ func TestReviveOptions(t *testing.T) {
 	if s.confidence != 0.5 || !reflect.DeepEqual(reviveOpts["exported"].exclude, []string{"foo.go"}) {
 		t.Errorf("options not applied: %+v %+v", s, reviveOpts["exported"])
 	}
-	if err := l.Configure(map[string]map[string]any{"exported": {"nope": 1}}); err == nil {
+	if err := configure(t, l, map[string]map[string]any{"exported": {"nope": 1}}); err == nil {
 		t.Error("unknown option accepted")
 	}
-	if err := l.Configure(map[string]map[string]any{"specify-disable-reason": {"arguments": []any{}}}); err == nil {
+	if err := configure(t, l, map[string]map[string]any{"specify-disable-reason": {"arguments": []any{}}}); err == nil {
 		t.Error("arguments accepted on a directive")
 	}
-	*reviveOpts["argument-limit"] = reviveSettings{confidence: reviveConfig.DefaultConfidence}
-	*reviveOpts["exported"] = reviveSettings{confidence: reviveConfig.DefaultConfidence}
 }
 
 // TestReviveRulesConfigureOnce lints while other packages ask for the same
@@ -58,15 +56,11 @@ func TestReviveOptions(t *testing.T) {
 // names its allowRegex allows.
 func TestReviveRulesConfigureOnce(t *testing.T) {
 	l := Get("revive")
-	if err := l.Configure(map[string]map[string]any{
+	if err := configure(t, l, map[string]map[string]any{
 		"unused-parameter": {"arguments": []any{map[string]any{"allowRegex": "^_"}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		*reviveOpts["unused-parameter"] = reviveSettings{confidence: reviveConfig.DefaultConfidence}
-		_ = l.Configure(nil)
-	})
 	rc := lint.RuleConfig{Arguments: reviveOpts["unused-parameter"].arguments}
 	if err := rc.Initialize(); err != nil {
 		t.Fatal(err)

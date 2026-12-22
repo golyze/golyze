@@ -16,14 +16,15 @@ func init() { register(decorderLinter()) }
 // check enabled, under a lock because the options are shared. In
 // golangci-lint's default settings all three are disabled.
 type decorderSettings struct {
-	decOrder                              string
+	decOrder                              []string // the default when empty
 	ignoreUnderscoreVars                  bool
 	disableType, disableConst, disableVar bool
 }
 
 var (
-	decorderMu   sync.Mutex
-	decorderOpts = decorderSettings{decOrder: "type,const,var,func"}
+	decorderMu    sync.Mutex
+	decorderOrder = []string{"type", "const", "var", "func"}
+	decorderOpts  = decorderSettings{decOrder: decorderOrder}
 )
 
 func decorderAnalyzer(name, doc string, flags func(s decorderSettings) map[string]string) *analysis.Analyzer {
@@ -33,10 +34,14 @@ func decorderAnalyzer(name, doc string, flags func(s decorderSettings) map[strin
 		Run: func(pass *analysis.Pass) (any, error) {
 			decorderMu.Lock()
 			defer decorderMu.Unlock()
+			order := decorderOpts.decOrder
+			if len(order) == 0 {
+				order = decorderOrder
+			}
 			base := map[string]string{
 				decorder.FlagDdnc: "true", decorder.FlagDdoc: "true", decorder.FlagDiffc: "true",
 				decorder.FlagDtdnc: "false", decorder.FlagDcdnc: "false", decorder.FlagDvdnc: "false",
-				decorder.FlagIuv: fmt.Sprint(decorderOpts.ignoreUnderscoreVars), decorder.FlagDo: decorderOpts.decOrder,
+				decorder.FlagIuv: fmt.Sprint(decorderOpts.ignoreUnderscoreVars), decorder.FlagDo: strings.Join(order, ","),
 			}
 			for k, v := range flags(decorderOpts) {
 				base[k] = v
@@ -69,20 +74,16 @@ func decorderLinter() *Linter {
 			return map[string]string{decorder.FlagDiffc: "false"}
 		})},
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
+	l.Declare = func() map[string][]Option {
 		s := &decorderOpts
-		var order []string
-		err := textCheckOptions(l, opts, map[string]map[string]any{
+		underscore := option("ignore-underscore-vars", &s.ignoreUnderscoreVars)
+		return map[string][]Option{
 			"dec-num": {
-				"ignore-underscore-vars": &s.ignoreUnderscoreVars, "disable-type-dec-num-check": &s.disableType,
-				"disable-const-dec-num-check": &s.disableConst, "disable-var-dec-num-check": &s.disableVar,
+				underscore, option("disable-type-dec-num-check", &s.disableType),
+				option("disable-const-dec-num-check", &s.disableConst), option("disable-var-dec-num-check", &s.disableVar),
 			},
-			"dec-order": {"dec-order": &order, "ignore-underscore-vars": &s.ignoreUnderscoreVars},
-		})
-		if len(order) > 0 {
-			s.decOrder = strings.Join(order, ",")
+			"dec-order": {option("dec-order", &s.decOrder), underscore},
 		}
-		return err
 	}
 	return l
 }

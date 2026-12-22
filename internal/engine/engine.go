@@ -4,6 +4,7 @@ package engine
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
 	"go/scanner"
 	"go/token"
@@ -101,6 +102,7 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 	}
 	var checks []*linters.Check
 	opts := map[*linters.Linter]map[string]map[string]any{}
+	var order []*linters.Linter
 	enabled := c.Enabled()
 	for _, id := range c.IDs() {
 		chk, err := lookupRule(c, id)
@@ -119,19 +121,16 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 			return nil, &ConfigError{fmt.Errorf("unknown rule %q%s", id, suggest(id))}
 		}
 		checks = append(checks, chk)
+		if opts[chk.Linter] == nil {
+			opts[chk.Linter] = map[string]map[string]any{}
+			order = append(order, chk.Linter)
+		}
 		if o := c.Rules[id].Options; len(o) > 0 {
-			o = resolvePaths(chk, o, filepath.Dir(c.Rules[id].Source))
-			if opts[chk.Linter] == nil {
-				opts[chk.Linter] = map[string]map[string]any{}
-			}
-			opts[chk.Linter][chk.Name] = o
+			opts[chk.Linter][chk.Name] = resolvePaths(chk, o, filepath.Dir(c.Rules[id].Source))
 		}
 	}
-	for l, o := range opts {
-		if l.Configure == nil {
-			return nil, &ConfigError{fmt.Errorf("linter %s takes no options", l.Name)}
-		}
-		if err := l.Configure(o); err != nil {
+	for _, l := range order {
+		if err := l.Configure(opts[l]); err != nil {
 			return nil, &ConfigError{err}
 		}
 	}
@@ -139,16 +138,15 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 }
 
 // resolvePaths returns the options with the check's path options resolved
-// against dir. Option names match without regard to case, as the linters'
-// own do.
+// against dir.
 func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[string]any {
-	if len(chk.PathOptions) == 0 || dir == "" {
+	if dir == "" {
 		return opts
 	}
 	out := maps.Clone(opts)
 	for k, v := range opts {
 		s, ok := v.(string)
-		if !ok || !slices.ContainsFunc(chk.PathOptions, func(p string) bool { return strings.EqualFold(p, k) }) {
+		if o, known := chk.Option(k); !ok || !known || !o.Path {
 			continue
 		}
 		parts := strings.Split(s, ",")
@@ -286,42 +284,65 @@ func registerLocal(c *config.Config) error {
 			IgnoresGoMod: true,
 		})
 	}
-	byName := map[string]*pattern.Rule{}
-	for _, r := range rules {
-		byName[r.Name] = r
-	}
 	goRules := map[string]*analysis.Analyzer{}
 	for _, a := range GoRules {
-		if byName[a.Name] != nil || goRules[a.Name] != nil {
+		if resolved[a.Name] != nil || goRules[a.Name] != nil {
 			return fmt.Errorf("rule local/%s is defined twice (a pattern rule or another Go rule has the name)", a.Name)
 		}
 		goRules[a.Name] = a
 		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: len(GoRulesHeld) > 0, IgnoresGoMod: len(GoRulesHeld) == 0})
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if a := goRules[name]; a != nil {
-				// Options of Go rules are the analyzer's flags.
-				for k, v := range o {
-					if a.Flags.Lookup(k) == nil {
-						return fmt.Errorf("local/%s: unknown option %q", name, k)
-					}
-					if err := a.Flags.Set(k, fmt.Sprint(v)); err != nil {
-						return fmt.Errorf("local/%s: option %s: %v", name, k, err)
-					}
-				}
-				continue
-			}
-			v, err := byName[name].Resolve(o)
-			if err != nil {
-				return err
-			}
-			resolved[name] = v
+	l.Declare = func() map[string][]linters.Option {
+		out := map[string][]linters.Option{}
+		for _, r := range rules {
+			out[r.Name] = patternOptions(r, resolved[r.Name])
 		}
-		return nil
+		for name, a := range goRules {
+			out[name] = goRuleOptions(a)
+		}
+		return out
+	}
+	// The Go rules are the same analyzers in every run, so an earlier run's
+	// options must be gone before Declare takes their flags as the defaults.
+	if old := linters.Get(l.Name); old != nil {
+		if err := old.Configure(nil); err != nil {
+			return err
+		}
 	}
 	linters.Replace(l)
 	return nil
+}
+
+// patternOptions declares the options of a pattern rule, whose analyzer reads
+// them from values.
+func patternOptions(r *pattern.Rule, values map[string]any) []linters.Option {
+	var out []linters.Option
+	for _, name := range slices.Sorted(maps.Keys(r.Options)) {
+		o := r.Options[name]
+		out = append(out, linters.Option{
+			Name: name, Type: linters.OptionType(o.Type), Default: o.Default,
+			Set: func(v any) error {
+				cv, err := o.Convert(v)
+				if err == nil {
+					values[name] = cv
+				}
+				return err
+			},
+			Reset: func() { values[name] = o.Default },
+		})
+	}
+	return out
+}
+
+// goRuleOptions declares the flags of a Go rule's analyzer as its options.
+func goRuleOptions(a *analysis.Analyzer) []linters.Option {
+	var out []linters.Option
+	a.Flags.VisitAll(func(f *flag.Flag) {
+		o := linters.FlagOption(f.Name, &a.Flags, f.Name)
+		o.Set = func(v any) error { return a.Flags.Set(f.Name, fmt.Sprint(v)) }
+		out = append(out, o)
+	})
+	return out
 }
 
 func suggest(id string) string {

@@ -8,8 +8,8 @@ import (
 func init() { register(funlenLinter()) }
 
 func funlenLinter() *Linter {
-	// A zero limit means funlen's own default (60 lines, 40 statements).
-	lines, statements, ignoreComments := 0, 0, true
+	// A zero limit means these defaults too.
+	lines, statements, ignoreComments := 60, 40, true
 	a := &analysis.Analyzer{
 		Name: "funlen",
 		Doc:  "Checks for long functions.",
@@ -19,14 +19,8 @@ func funlenLinter() *Linter {
 	}
 	l := &Linter{Name: "funlen"}
 	l.Checks = []*Check{{Name: "long-function", Analyzer: a, Default: true, Doc: "Report functions with too many lines or statements."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			err := setOptions("funlen/"+name, o, map[string]any{"lines": &lines, "statements": &statements, "ignore-comments": &ignoreComments})
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{option("lines", &lines), option("statements", &statements), option("ignore-comments", &ignoreComments)}
+	})
 	return l
 }

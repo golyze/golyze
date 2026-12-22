@@ -22,10 +22,6 @@ type Check struct {
 	Default  bool // enabled by `golyze:<linter>`
 	Doc      string
 	Hint     string // what to do instead, for checks that carry one
-	// PathOptions name the options that hold comma-separated file paths;
-	// relative ones are resolved against the directory of the golyze.yaml
-	// that sets them, before Configure sees them.
-	PathOptions []string
 	// Local: the check's diagnostics in a file depend only on that file's
 	// syntax and the package's types and facts, so golyze runs it without
 	// the files whose diagnostics are dropped (driver.Options.Local).
@@ -57,9 +53,16 @@ type Linter struct {
 	// Message rewrites a diagnostic message, when the linter's output is
 	// built by a wrapper rather than reported by the analyzer.
 	Message func(c *Check, msg string) string
-	// Configure applies rule options before a run; nil means the linter
-	// takes no options.
-	Configure func(opts map[string]map[string]any) error
+	// Declare lists the options of each check, by check name; nil means the
+	// linter takes none. It is the only list of them: Configure rejects any
+	// other option, and puts these back to their defaults for each run.
+	Declare func() map[string][]Option
+	// Apply hands the options to analyzers that do not read them where
+	// Declare keeps them, such as one built from its settings. Configure
+	// calls it after setting them.
+	Apply func() error
+	// Forget drops what the analyzers remember of the packages of a run.
+	Forget func()
 	// Migrate turns golangci-lint's settings for the linter into the
 	// checks they enable, each with its options. Nil means the default
 	// checks, each given every setting.
@@ -74,6 +77,10 @@ type Linter struct {
 	// PhysicalPos marks linters whose golangci-lint wrapper reports the
 	// position as written in the file, ignoring //line directives.
 	PhysicalPos bool
+
+	declare    sync.Once
+	declared   map[string][]Option
+	configured bool
 }
 
 // Rank orders checks the way golangci-lint orders their issues before it

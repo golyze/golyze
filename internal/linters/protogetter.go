@@ -17,13 +17,13 @@ func protogetterLinter() *Linter {
 		},
 	}
 	l := &Linter{Name: "protogetter", Checks: []*Check{{Name: "use-getter", Analyzer: a, Default: true}}}
-	l.Configure = checkOptions("protogetter", map[string]map[string]any{
-		"use-getter": {
-			"skip-generated-by":           &cfg.SkipGeneratedBy,
-			"skip-files":                  &cfg.SkipFiles,
-			"skip-any-generated":          &cfg.SkipAnyGenerated,
-			"replace-first-arg-in-append": &cfg.ReplaceFirstArgInAppend,
-		},
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("skip-generated-by", &cfg.SkipGeneratedBy),
+			option("skip-files", &cfg.SkipFiles),
+			option("skip-any-generated", &cfg.SkipAnyGenerated),
+			option("replace-first-arg-in-append", &cfg.ReplaceFirstArgInAppend),
+		}
 	})
 	return l
 }

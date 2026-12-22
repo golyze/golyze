@@ -12,10 +12,8 @@ func iotamixingLinter() *Linter {
 	flags.SetupFlags(&a.Flags)
 	l := &Linter{Name: "iotamixing"}
 	l.Checks = []*Check{{Name: "iota-mixing", Analyzer: a, Default: true, Doc: "Report const blocks that mix iota with explicit values."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			return setAnalyzerFlags(c.ID(), a, o, map[string]string{"report-individual": flags.ReportIndividualFlagName})
-		})
-	}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{FlagOption("report-individual", &a.Flags, flags.ReportIndividualFlagName)}
+	})
 	return l
 }

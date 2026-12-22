@@ -78,30 +78,24 @@ func goconstLinter() *Linter {
 	}
 	l := &Linter{Name: "goconst", Reporter: true}
 	l.Checks = []*Check{{Name: "repeated-string", Analyzer: a, Default: true, Doc: "Report repeated strings that could be replaced by a constant."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			err := setOptions("goconst/"+name, o, map[string]any{
-				"ignore-string-values":   &ignoreStrings,
-				"match-constant":         &matchConstants,
-				"min-len":                &minLen,
-				"min-occurrences":        &minOccurrences,
-				"numbers":                &parseNumbers,
-				"min":                    &numberMin,
-				"max":                    &numberMax,
-				"exclude-types":          &excludeTypes,
-				"find-duplicates":        &findDuplicates,
-				"eval-const-expressions": &evalConst,
-				"ignore-functions":       &ignoreFunctions,
-				"ignore-map-keys":        &ignoreMapKeys,
-				"ignore-tests":           &ignoreTests,
-				"ignore-calls":           &ignoreCalls,
-			})
-			if err != nil {
-				return err
-			}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("ignore-string-values", &ignoreStrings),
+			option("match-constant", &matchConstants),
+			option("min-len", &minLen),
+			option("min-occurrences", &minOccurrences),
+			option("numbers", &parseNumbers),
+			option("min", &numberMin),
+			option("max", &numberMax),
+			option("exclude-types", &excludeTypes),
+			option("find-duplicates", &findDuplicates),
+			option("eval-const-expressions", &evalConst),
+			option("ignore-functions", &ignoreFunctions),
+			option("ignore-map-keys", &ignoreMapKeys),
+			option("ignore-tests", &ignoreTests),
+			option("ignore-calls", &ignoreCalls),
 		}
-		return nil
-	}
+	})
 	return l
 }
 

@@ -77,13 +77,8 @@ func lllLinter() *Linter {
 	}
 	l := &Linter{Name: "lll"}
 	l.Checks = []*Check{{Name: "long-line", Analyzer: a, Default: true, Doc: "Report lines longer than the limit."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if err := setOptions("lll/"+name, o, map[string]any{"line-length": &lineLength, "tab-width": &tabWidth}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{option("line-length", &lineLength), option("tab-width", &tabWidth)}
+	})
 	return l
 }

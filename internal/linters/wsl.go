@@ -31,24 +31,24 @@ func wslV4Linter() *Linter {
 	skipCgoFiles(a)
 	l := &Linter{Name: "wsl"}
 	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Add or remove empty lines."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return textCheckOptions(l, opts, map[string]map[string]any{"whitespace": {
-			"strict-append":                   &conf.StrictAppend,
-			"allow-assign-and-call":           &conf.AllowAssignAndCallCuddle,
-			"allow-assign-and-anything":       &conf.AllowAssignAndAnythingCuddle,
-			"allow-multiline-assign":          &conf.AllowMultiLineAssignCuddle,
-			"force-case-trailing-whitespace":  &conf.ForceCaseTrailingWhitespaceLimit,
-			"allow-trailing-comment":          &conf.AllowTrailingComment,
-			"allow-separated-leading-comment": &conf.AllowSeparatedLeadingComment,
-			"allow-cuddle-declarations":       &conf.AllowCuddleDeclaration,
-			"allow-cuddle-with-calls":         &conf.AllowCuddleWithCalls,
-			"allow-cuddle-with-rhs":           &conf.AllowCuddleWithRHS,
-			"allow-cuddle-used-in-block":      &conf.AllowCuddleUsedInBlock,
-			"force-err-cuddling":              &conf.ForceCuddleErrCheckAndAssign,
-			"error-variable-names":            &conf.ErrorVariableNames,
-			"force-short-decl-cuddling":       &conf.ForceExclusiveShortDeclarations,
-		}})
-	}
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("strict-append", &conf.StrictAppend),
+			option("allow-assign-and-call", &conf.AllowAssignAndCallCuddle),
+			option("allow-assign-and-anything", &conf.AllowAssignAndAnythingCuddle),
+			option("allow-multiline-assign", &conf.AllowMultiLineAssignCuddle),
+			option("force-case-trailing-whitespace", &conf.ForceCaseTrailingWhitespaceLimit),
+			option("allow-trailing-comment", &conf.AllowTrailingComment),
+			option("allow-separated-leading-comment", &conf.AllowSeparatedLeadingComment),
+			option("allow-cuddle-declarations", &conf.AllowCuddleDeclaration),
+			option("allow-cuddle-with-calls", &conf.AllowCuddleWithCalls),
+			option("allow-cuddle-with-rhs", &conf.AllowCuddleWithRHS),
+			option("allow-cuddle-used-in-block", &conf.AllowCuddleUsedInBlock),
+			option("force-err-cuddling", &conf.ForceCuddleErrCheckAndAssign),
+			option("error-variable-names", &conf.ErrorVariableNames),
+			option("force-short-decl-cuddling", &conf.ForceExclusiveShortDeclarations),
+		}
+	})
 	return l
 }
 
@@ -66,25 +66,22 @@ func wslV5Linter() *Linter {
 	skipCgoFiles(a)
 	l := &Linter{Name: "wsl_v5"}
 	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Add or remove empty lines."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		var preset string
-		var enable, disable []string
-		err := textCheckOptions(l, opts, map[string]map[string]any{"whitespace": {
-			"allow-first-in-block":  &conf.AllowFirstInBlock,
-			"allow-whole-block":     &conf.AllowWholeBlock,
-			"branch-max-lines":      &conf.BranchMaxLines,
-			"case-max-lines":        &conf.CaseMaxLines,
-			"cuddle-max-statements": &conf.CuddleMaxStatements,
-			"default":               &preset,
-			"enable":                &enable,
-			"disable":               &disable,
-		}})
-		if err != nil {
-			return err
+	preset := "default"
+	var enable, disable []string
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("allow-first-in-block", &conf.AllowFirstInBlock),
+			option("allow-whole-block", &conf.AllowWholeBlock),
+			option("branch-max-lines", &conf.BranchMaxLines),
+			option("case-max-lines", &conf.CaseMaxLines),
+			option("cuddle-max-statements", &conf.CuddleMaxStatements),
+			option("default", &preset),
+			option("enable", &enable),
+			option("disable", &disable),
 		}
-		if o, ok := opts["whitespace"]; ok && (o["default"] != nil || o["enable"] != nil || o["disable"] != nil) {
-			conf.Checks, err = wslv5.NewCheckSet(preset, enable, disable)
-		}
+	})
+	l.Apply = func() (err error) {
+		conf.Checks, err = wslv5.NewCheckSet(preset, enable, disable)
 		return err
 	}
 	return l

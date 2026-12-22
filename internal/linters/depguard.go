@@ -13,29 +13,33 @@ import (
 
 func init() { register(depguardLinter()) }
 
-// depguard compiles its settings once, on first use: with no rules it
-// allows the standard library only, and expanding `$gostd` runs `go list`.
-var depguardState struct {
-	settings depguard.LinterSettings
-	once     sync.Once
-	run      func(*analysis.Pass) (any, error)
-	err      error
+var (
+	depguardSettings depguard.LinterSettings
+	depguardCompiled = depguardCompile()
+)
+
+// depguardCompile compiles the settings on the first use of the result: with
+// no rules it allows the standard library only, and expanding `$gostd` runs
+// `go list`.
+func depguardCompile() func() (*analysis.Analyzer, error) {
+	return sync.OnceValues(func() (*analysis.Analyzer, error) {
+		ua := depguard.NewUncompiledAnalyzer(&depguardSettings)
+		if err := ua.Compile(); err != nil {
+			return nil, fmt.Errorf("depguard: %w", err)
+		}
+		return ua.Analyzer, nil
+	})
 }
 
 var depguardAnalyzer = &analysis.Analyzer{
 	Name: "depguard",
 	Doc:  "Go linter that checks if package imports are in a list of acceptable packages",
 	Run: func(pass *analysis.Pass) (any, error) {
-		s := &depguardState
-		s.once.Do(func() {
-			ua := depguard.NewUncompiledAnalyzer(&s.settings)
-			s.err = ua.Compile()
-			s.run = ua.Analyzer.Run
-		})
-		if s.err != nil {
-			return nil, fmt.Errorf("depguard: %w", s.err)
+		a, err := depguardCompiled()
+		if err != nil {
+			return nil, err
 		}
-		return s.run(pass)
+		return a.Run(pass)
 	},
 }
 
@@ -45,19 +49,17 @@ func depguardLinter() *Linter {
 		Name: "import-not-allowed", Analyzer: depguardAnalyzer, Default: true,
 		Doc: "Report imports that are not in a list of acceptable packages.",
 	}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			id := "depguard/" + name
-			var rules map[string]any
-			if err := setOptions(id, o, map[string]any{"rules": &rules}); err != nil {
-				return err
-			}
-			settings, err := depguardRules(rules)
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{parsedOption("rules", MapType, map[string]any{}, &depguardSettings, func(v any) (depguard.LinterSettings, error) {
+			rules, err := mapOpt(v)
 			if err != nil {
-				return fmt.Errorf("%s: option \"rules\": %v", id, err)
+				return nil, err
 			}
-			depguardState.settings = settings
-		}
+			return depguardRules(rules)
+		})}
+	})
+	l.Apply = func() error {
+		depguardCompiled = depguardCompile()
 		return nil
 	}
 	return l

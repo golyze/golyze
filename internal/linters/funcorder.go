@@ -45,16 +45,19 @@ func funcorderLinter() *Linter {
 		delegates[f.name] = d
 	}
 	l.Message = func(_ *Check, msg string) string { return msg }
-	l.Configure = func(opts map[string]map[string]any) error {
-		return configureChecks(l, opts, func(c *Check, o map[string]any) error {
-			if c.Name == "function" {
-				return setOptions(c.ID(), o, map[string]any{})
-			}
-			if err := setOptions(c.ID(), o, map[string]any{"alphabetical": alphabetical[c.Name]}); err != nil {
+	l.Declare = func() map[string][]Option {
+		return map[string][]Option{
+			"constructor":   {option("alphabetical", alphabetical["constructor"])},
+			"struct-method": {option("alphabetical", alphabetical["struct-method"])},
+		}
+	}
+	l.Apply = func() error {
+		for _, d := range delegates {
+			if err := d.rebuild(); err != nil {
 				return err
 			}
-			return delegates[c.Name].rebuild()
-		})
+		}
+		return nil
 	}
 	return l
 }

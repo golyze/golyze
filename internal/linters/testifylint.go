@@ -19,15 +19,15 @@ var testifylintCheckers = []string{
 	"suite-subtest-run", "suite-thelper",
 }
 
-// testifylintOptions are the options each checker takes; the value is the
-// type of the option.
-var testifylintOptions = map[string]map[string]string{
-	"bool-compare":            {"ignore-custom-types": "bool"},
-	"expected-actual":         {"pattern": "string"},
-	"formatter":               {"check-format-string": "bool", "require-f-funcs": "bool", "require-string-msg": "bool"},
-	"go-require":              {"ignore-http-handlers": "bool"},
-	"require-error":           {"fn-pattern": "string"},
-	"suite-extra-assert-call": {"mode": "string"},
+// testifylintOptions are the options each checker takes, which upstream has
+// as the flags <checker>.<option>.
+var testifylintOptions = map[string][]string{
+	"bool-compare":            {"ignore-custom-types"},
+	"expected-actual":         {"pattern"},
+	"formatter":               {"check-format-string", "require-f-funcs", "require-string-msg"},
+	"go-require":              {"ignore-http-handlers"},
+	"require-error":           {"fn-pattern"},
+	"suite-extra-assert-call": {"mode"},
 }
 
 func testifylintLinter() *Linter {
@@ -49,33 +49,29 @@ func testifylintLinter() *Linter {
 		view := splitView(base, "testifylint_"+name, "testifylint "+name, func(d analysis.Diagnostic) bool { return d.Category == name })
 		l.Checks = append(l.Checks, &Check{Name: name, Analyzer: view, Default: name != "suite-thelper", Doc: "testifylint: " + name + " checker"})
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			known := testifylintOptions[name]
-			for k, v := range o {
-				kind, ok := known[k]
-				if !ok {
-					return unknownOption(k, "testifylint/%s: unknown option %q", name, k)
-				}
-				var s string
-				var err error
-				if kind == "bool" {
-					var b bool
-					if b, err = boolOpt(v); err == nil {
-						s = boolString(b)
+	l.Declare = func() map[string][]Option {
+		out := map[string][]Option{}
+		for name, options := range testifylintOptions {
+			for _, k := range options {
+				o := FlagOption(k, &a.Flags, name+"."+k)
+				set := o.Set
+				o.Set = func(v any) error {
+					if o.Type == BoolType {
+						if _, err := boolOpt(v); err != nil {
+							return err
+						}
+						return set(v)
 					}
-				} else if s, err = stringOpt(v); err == nil && s == "" {
-					continue // golangci-lint leaves an empty string at the default
+					s, err := stringOpt(v)
+					if err != nil || s == "" {
+						return err // golangci-lint leaves an empty string at the default
+					}
+					return set(s)
 				}
-				if err == nil {
-					err = a.Flags.Set(name+"."+k, s)
-				}
-				if err != nil {
-					return fmt.Errorf("testifylint/%s: option %q: %w", name, k, err)
-				}
+				out[name] = append(out[name], o)
 			}
 		}
-		return nil
+		return out
 	}
 	return l
 }

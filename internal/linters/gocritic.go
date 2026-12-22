@@ -67,20 +67,11 @@ var embeddedGocritic = []struct{ name, tags, summary string }{
 	{"zeroByteRepeat", "performance", "Detects bytes.Repeat with 0 value"},
 }
 
-var (
-	gocriticInitOnce sync.Once
-	gocriticInitErr  error
-	gocriticSizes    = types.SizesFor("gc", runtime.GOARCH)
-)
+var gocriticSizes = types.SizesFor("gc", runtime.GOARCH)
 
 // SetStdExport gives gocritic's rules the export data of the standard
 // library, so that loading them does not type-check it from source.
 func SetStdExport(f func(path string) []byte) { gocritic.SetStdExport(f) }
-
-func gocriticInit() error {
-	gocriticInitOnce.Do(func() { gocriticInitErr = gocritic.InitEmbeddedRules() })
-	return gocriticInitErr
-}
 
 // gocriticDefault is golangci-lint's choice of default checkers: those
 // without the experimental, opinionated, performance and security tags.
@@ -131,89 +122,50 @@ func gocriticLinter() *Linter {
 			Default:  e.def,
 			Doc:      e.summary,
 		}
-		if e.name == "ruleguard" {
-			c.PathOptions = []string{"rules"}
-		}
 		l.Checks = append(l.Checks, c)
 	}
-	l.Configure = func(opts map[string]map[string]any) error {
-		for name, o := range opts {
-			if len(o) == 0 {
-				continue
-			}
-			if err := gocriticInit(); err != nil {
-				return err
-			}
-			if err := setGocriticParams(name, o); err != nil {
-				return err
+	l.Declare = func() map[string][]Option {
+		out := map[string][]Option{}
+		// The embedded checkers, not registered yet, have no parameters.
+		for _, info := range gocriticlinter.GetCheckersInfo() {
+			for _, name := range slices.Sorted(maps.Keys(info.Params)) {
+				out[info.Name] = append(out[info.Name], gocriticOption(name, info.Params[name]))
 			}
 		}
-		return nil
+		return out
 	}
 	return l
 }
 
-var gocriticInfos = sync.OnceValue(func() map[string]*gocriticlinter.CheckerInfo {
+// gocriticInfos are the checkers by name, the embedded ones included, which it
+// loads.
+var gocriticInfos = sync.OnceValues(func() (map[string]*gocriticlinter.CheckerInfo, error) {
+	if err := gocritic.InitEmbeddedRules(); err != nil {
+		return nil, err
+	}
 	m := map[string]*gocriticlinter.CheckerInfo{}
 	for _, info := range gocriticlinter.GetCheckersInfo() {
 		m[info.Name] = info
 	}
-	return m
+	return m, nil
 })
 
-// gocriticInfo looks a checker up after gocriticInit, so embedded checkers
-// are registered.
-func gocriticInfo(name string) *gocriticlinter.CheckerInfo { return gocriticInfos()[name] }
-
-// setGocriticParams sets the parameters of one checker. Keys match the
-// checker's parameter names without regard to case, as in golangci-lint.
-func setGocriticParams(name string, opts map[string]any) error {
-	info := gocriticInfo(name)
-	if info == nil {
-		return fmt.Errorf("gocritic/%s: unknown checker", name)
+// gocriticOption declares a checker's parameter as an option.
+func gocriticOption(name string, p *gocriticlinter.CheckerParam) Option {
+	var o Option
+	switch p.Value.(type) {
+	case int:
+		o = parsedOption(name, IntType, p.Value, &p.Value, func(v any) (any, error) { return intOpt(v) })
+	case bool:
+		o = parsedOption(name, BoolType, p.Value, &p.Value, func(v any) (any, error) { return boolOpt(v) })
+	case string:
+		o = parsedOption(name, StringType, p.Value, &p.Value, func(v any) (any, error) { return stringOpt(v) })
+	default:
+		panic(fmt.Sprintf("gocritic: parameter %s has unsupported type %T", name, p.Value))
 	}
-	byLower := map[string]string{}
-	for k := range info.Params {
-		byLower[strings.ToLower(k)] = k
-	}
-	for k, v := range opts {
-		param, ok := byLower[strings.ToLower(k)]
-		if !ok {
-			if len(info.Params) == 0 {
-				return unknownOption(k, "gocritic/%s: unknown option %q: the checker has no options", name, k)
-			}
-			names := make([]string, 0, len(info.Params))
-			for p := range info.Params {
-				names = append(names, p)
-			}
-			sort.Strings(names)
-			return unknownOption(k, "gocritic/%s: unknown option %q (have %s)", name, k, strings.Join(names, ", "))
-		}
-		p := info.Params[param]
-		var dst any
-		switch p.Value.(type) {
-		case int:
-			dst = new(int)
-		case bool:
-			dst = new(bool)
-		case string:
-			dst = new(string)
-		default:
-			return fmt.Errorf("gocritic/%s: option %q has unsupported type %T", name, k, p.Value)
-		}
-		if err := setOptions("gocritic/"+name, map[string]any{k: v}, map[string]any{k: dst}); err != nil {
-			return err
-		}
-		switch d := dst.(type) {
-		case *int:
-			p.Value = *d
-		case *bool:
-			p.Value = *d
-		case *string:
-			p.Value = *d
-		}
-	}
-	return nil
+	o.anyCase = true         // as in golangci-lint
+	o.Path = name == "rules" // ruleguard's, the only parameter that names files
+	return o
 }
 
 func gocriticAnalyzer(name, summary string) *analysis.Analyzer {
@@ -221,10 +173,11 @@ func gocriticAnalyzer(name, summary string) *analysis.Analyzer {
 		Name: name,
 		Doc:  summary,
 		Run: func(pass *analysis.Pass) (any, error) {
-			if err := gocriticInit(); err != nil {
+			infos, err := gocriticInfos()
+			if err != nil {
 				return nil, fmt.Errorf("gocritic: %w", err)
 			}
-			info := gocriticInfo(name)
+			info := infos[name]
 			if info == nil {
 				return nil, fmt.Errorf("gocritic: checker %s is not registered", name)
 			}
@@ -249,12 +202,15 @@ func gocriticAnalyzer(name, summary string) *analysis.Analyzer {
 }
 
 func gocriticTags(name string) []string {
-	if info := gocriticInfo(name); info != nil {
-		return info.Tags
-	}
 	for _, e := range embeddedGocritic {
 		if e.name == name {
 			return strings.Fields(e.tags)
+		}
+	}
+	// Not gocriticInfos, which loads the embedded rules.
+	for _, info := range gocriticlinter.GetCheckersInfo() {
+		if info.Name == name {
+			return info.Tags
 		}
 	}
 	return nil

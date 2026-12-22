@@ -10,7 +10,8 @@ import (
 
 func init() { register(godoxLinter()) }
 
-var godoxKeywords []string
+// godox uses these keywords too when the list is empty.
+var godoxKeywords = []string{"TODO", "BUG", "FIXME"}
 
 var godoxAnalyzer = &analysis.Analyzer{
 	Name: "godox",
@@ -43,8 +44,6 @@ var godoxAnalyzer = &analysis.Analyzer{
 func godoxLinter() *Linter {
 	l := &Linter{Name: "godox"}
 	l.Checks = []*Check{{Name: "todo-comment", Analyzer: godoxAnalyzer, Default: true, Doc: "Report TODO, BUG and FIXME style keywords in comments."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		return textCheckOptions(l, opts, map[string]map[string]any{"todo-comment": {"keywords": &godoxKeywords}})
-	}
+	l.Declare = sameOptions(l, func() []Option { return []Option{option("keywords", &godoxKeywords)} })
 	return l
 }

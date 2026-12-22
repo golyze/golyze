@@ -64,32 +64,34 @@ var goheaderAnalyzer = &analysis.Analyzer{
 func goheaderLinter() *Linter {
 	l := &Linter{Name: "goheader"}
 	l.Checks = []*Check{{Name: "header-mismatch", Analyzer: goheaderAnalyzer, Default: true, Doc: "Report files whose header does not match the configured template."}}
-	l.Configure = func(opts map[string]map[string]any) error {
-		var values map[string]any
-		err := textCheckOptions(l, opts, map[string]map[string]any{"header-mismatch": {
-			"template": &goheaderConf.Template, "template-path": &goheaderConf.TemplatePath, "values": &values,
-		}})
-		if err != nil {
-			return err
+	l.Declare = sameOptions(l, func() []Option {
+		return []Option{
+			option("template", &goheaderConf.Template),
+			option("template-path", &goheaderConf.TemplatePath),
+			parsedOption("values", MapType, map[string]any{}, &goheaderConf.Values, goheaderValues),
 		}
-		if values != nil {
-			goheaderConf.Values = map[string]map[string]string{}
-			for kind, v := range values {
-				m, err := mapOpt(v)
-				if err != nil {
-					return fmt.Errorf("goheader/header-mismatch: option \"values\": %q: %v", kind, err)
-				}
-				goheaderConf.Values[kind] = map[string]string{}
-				for k, e := range m {
-					s, err := stringOpt(e)
-					if err != nil {
-						return fmt.Errorf("goheader/header-mismatch: option \"values\": %q.%q: %v", kind, k, err)
-					}
-					goheaderConf.Values[kind][k] = s
-				}
+	})
+	return l
+}
+
+// goheaderValues reads the `values` option: maps of named values, by kind.
+func goheaderValues(v any) (map[string]map[string]string, error) {
+	kinds, err := mapOpt(v)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]string{}
+	for kind, v := range kinds {
+		m, err := mapOpt(v)
+		if err != nil {
+			return nil, fmt.Errorf("%q: %w", kind, err)
+		}
+		out[kind] = map[string]string{}
+		for k, e := range m {
+			if out[kind][k], err = stringOpt(e); err != nil {
+				return nil, fmt.Errorf("%q.%q: %w", kind, k, err)
 			}
 		}
-		return nil
 	}
-	return l
+	return out, nil
 }
