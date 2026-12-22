@@ -135,7 +135,31 @@ A pattern is a snippet of Go with metavariables:
 | `$*args` | Any number of arguments or statements |
 | `$_`, `$*_` | The same, without a name |
 
-`inside` and `not-inside` take lists of patterns that must, or must not, enclose the match.
+Four keys take lists of patterns that look around the match:
+
+| Key | The finding is reported only when |
+|---|---|
+| `inside` | Each pattern encloses the match |
+| `not-inside` | No pattern encloses the match |
+| `has` | The match contains at least one of the patterns, at any depth |
+| `not-has` | The match contains none of them |
+
+This rule reports a loop that defers, at the loop:
+
+```yaml
+# .golyze/rules/no-defer-in-loop.yaml
+message: Do not defer in a loop.
+hint: Move the body into a named function.
+pattern: "for $_, $_ := range $_ { $*_ }"
+has: ["defer $_($*_)"]
+examples:
+  invalid: ["func f(fs []*os.File) { for _, f := range fs { if f != nil { defer f.Close() } } }"]
+  valid: ["func f(fs []*os.File) { for _, f := range fs { f.Close() } }"]
+```
+
+- In `has` and `not-has`, a metavariable that `pattern` also uses must be the same source text in both. With `pattern: "func($db *sql.DB) { $*_ }"`, `has: ["$db.Ping()"]` looks for a `Ping` on that parameter only. `inside` and `not-inside` do not tie names to `pattern`.
+- What a match contains is everything below it, function literals included. When `pattern` is several statements, it is those statements, not the rest of their block.
+- `where` can also narrow a metavariable that only `has` uses, but not one that `not-has` uses without `pattern`. `message` takes the metavariables of `pattern`.
 
 ### Conditions and options
 

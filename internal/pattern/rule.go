@@ -38,6 +38,8 @@ type Rule struct {
 	pattern *compiled
 	inside  []*compiled
 	outside []*compiled
+	has     []*compiled
+	notHas  []*compiled
 	// Examples must match (Invalid) or not match (Valid).
 	Invalid, Valid []string
 }
@@ -70,6 +72,8 @@ type file struct {
 	Pattern   string               `yaml:"pattern"`
 	Inside    []string             `yaml:"inside"`
 	NotInside []string             `yaml:"not-inside"`
+	Has       []string             `yaml:"has"`
+	NotHas    []string             `yaml:"not-has"`
 	Where     map[string]yaml.Node `yaml:"where"`
 	Options   map[string]struct {
 		Type    string `yaml:"type"`
@@ -161,19 +165,23 @@ func LoadFile(path string) (*Rule, error) {
 	if r.pattern, err = compile(f.Pattern); err != nil {
 		return nil, errf("pattern: %v", err)
 	}
-	for _, p := range f.Inside {
-		c, err := compile(p)
-		if err != nil {
-			return nil, errf("inside: %v", err)
+	for _, k := range []struct {
+		key      string
+		patterns []string
+		into     *[]*compiled
+	}{
+		{"inside", f.Inside, &r.inside},
+		{"not-inside", f.NotInside, &r.outside},
+		{"has", f.Has, &r.has},
+		{"not-has", f.NotHas, &r.notHas},
+	} {
+		for _, p := range k.patterns {
+			c, err := compile(p)
+			if err != nil {
+				return nil, errf("%s: %v", k.key, err)
+			}
+			*k.into = append(*k.into, c)
 		}
-		r.inside = append(r.inside, c)
-	}
-	for _, p := range f.NotInside {
-		c, err := compile(p)
-		if err != nil {
-			return nil, errf("not-inside: %v", err)
-		}
-		r.outside = append(r.outside, c)
 	}
 	for name, o := range f.Options {
 		switch o.Type {
@@ -189,7 +197,13 @@ func LoadFile(path string) (*Rule, error) {
 	}
 	for mv, node := range f.Where {
 		if !slices.Contains(r.pattern.vars, mv) {
-			return nil, errf("where: $%s does not occur in the pattern", mv)
+			if !uses(r.has, mv) {
+				return nil, errf("where: $%s does not occur in pattern or has", mv)
+			}
+			// Skipping the condition in not-has would hide findings silently.
+			if uses(r.notHas, mv) {
+				return nil, errf("where: $%s of has also occurs in not-has, which takes no conditions; rename one", mv)
+			}
 		}
 		var cf condFile
 		if err := node.Decode(&cf); err != nil {
@@ -207,6 +221,10 @@ func LoadFile(path string) (*Rule, error) {
 		}
 	}
 	return r, nil
+}
+
+func uses(patterns []*compiled, mv string) bool {
+	return slices.ContainsFunc(patterns, func(c *compiled) bool { return slices.Contains(c.vars, mv) })
 }
 
 func (r *Rule) cond(cf condFile) (Cond, error) {

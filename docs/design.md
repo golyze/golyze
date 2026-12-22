@@ -441,7 +441,7 @@ Repository rules have IDs of the form `local/<name>`, and a rule runs only when 
 
 #### Pattern rules
 
-Write the pattern as a snippet of Go code, and combine it with relational operators (`inside`, `not-inside`, and later `has` and `not-has`, [#105](https://github.com/golyze/golyze/issues/105)) and type conditions. Use ast-grep's syntax and ruleguard's type conditions (type match, assignability) as references.
+Write the pattern as a snippet of Go code, and combine it with relational operators (`inside`, `not-inside`, `has` and `not-has`) and type conditions. Use ast-grep's syntax and ruleguard's type conditions (type match, assignability) as references.
 
 `subscribe` is determined from the kind of the pattern's root node, so pattern rules can run in the same traversal as built-in rules.
 
@@ -508,7 +508,7 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
 #### Changing a rule
 
 - A change to what a rule detects needs approval when the rule runs as `warn` or `error` in any configuration. golyze reports the change as a diagnostic, and `golyze approve` approves it, as for a weakened configuration. Otherwise an agent stuck on a rule could add one exclusion to the rule file and pass, with no change to `golyze.yaml` for `golyze/weakened-config` to see.
-  - What counts: `pattern`, `inside`, `not-inside`, `where`, option defaults, `fix`, and `premise` in a pattern rule, and the source of a Go rule module except its tests.
+  - What counts: `pattern`, `inside`, `not-inside`, `has`, `not-has`, `where`, option defaults, `fix`, and `premise` in a pattern rule, and the source of a Go rule module except its tests.
   - What does not count: changes to only `message`, `hint`, or `examples`, which do not change what is detected, and dependency updates in `go.mod` and `go.sum`. A dependency bot cannot run `golyze approve`, and its pull requests are reviewed as usual.
   - A rule that is `shadow` in every configuration changes freely, so writing and refining a rule happens in `shadow`. Lowering a rule to `shadow` in order to edit it is itself a weakened configuration.
   - Adding a rule needs no approval.
