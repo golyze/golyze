@@ -46,7 +46,7 @@ golyze run --fix              # apply safe fixes (planned)
 
 For a file, golyze loads the file's whole package and reports the issues of that file only, so names declared in its other files resolve. What the file breaks elsewhere, such as a caller in another package, is not reported. When the package does not type-check, golyze reports those errors even where they are in another of its files, since they keep the named file from being checked.
 
-A named file that is ignored, generated, excluded from the build or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or a pattern that matches no packages, such as `./empty/...`, is a usage error (exit code 2). So is a file that go cannot load from the current module, such as one of a nested module: run golyze in that module.
+A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or a pattern that matches no packages, such as `./empty/...`, is a usage error (exit code 2). So is a file that go cannot load from the current module, such as one of a nested module: run golyze in that module.
 
 ### Only what a change added *(planned)*
 

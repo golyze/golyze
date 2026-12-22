@@ -17,6 +17,9 @@ func TestTargets(t *testing.T) {
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.25\n",
 		"golyze.yaml": "ignores: [skip.go]\n" + identRules,
+		// A Go rule module.
+		".golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.25\n",
+		".golyze/rules/r.go":   "package rules\n",
 		// b.go declares what a.go uses, and the other way around.
 		"a.go":            "package m\n\nfunc badA() { badB() }\n",
 		"b.go":            "package m\n\nfunc badB() { badA() }\n",
@@ -53,7 +56,7 @@ func TestTargets(t *testing.T) {
 		{args: "b.go ./a.go", want: []string{"a.go:3 local/bad", "b.go:3 local/bad"}},
 		{args: "a_test.go", want: []string{"a_test.go:3 local/bad"}},
 		{args: "x_test.go", want: []string{"x_test.go:3 local/bad"}},
-		{args: "skip.go gen.go linux_only.go notes.txt _draft.go excl/e.go"},
+		{args: "skip.go gen.go linux_only.go notes.txt _draft.go excl/e.go .golyze/rules/r.go"},
 		{args: "skip.go sub/s.go", want: []string{"sub/s.go:3 local/bad"}},
 		{args: "testdata/t/t.go", want: []string{"testdata/t/t.go:3 local/bad"}},
 		// The type error is why a.go was not fully checked.

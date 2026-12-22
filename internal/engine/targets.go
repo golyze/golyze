@@ -64,9 +64,10 @@ func resolveTargets(dir string, c *config.Config, args []string) *targets {
 			continue
 		}
 		t.narrowed = true
-		// go never builds names starting with "." or "_".
+		// go never builds names starting with "." or "_". A Go rule is
+		// golyze's own module, which `./...` never reaches.
 		name := filepath.Base(file)
-		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || c.Ignored(file) || generatedFile(file) {
+		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || c.Ignored(file) || generatedFile(file) || ruleFile(c, file) {
 			continue
 		}
 		d := filepath.Dir(file)
@@ -90,6 +91,15 @@ func (t *targets) none() bool { return t.narrowed && len(t.patterns) == 0 }
 func generatedFile(file string) bool {
 	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments|parser.PackageClauseOnly)
 	return err == nil && ast.IsGenerated(f)
+}
+
+func ruleFile(c *config.Config, file string) bool {
+	for d := filepath.Dir(file); d != filepath.Dir(d); d = filepath.Dir(d) {
+		if slices.ContainsFunc(c.RuleDirs, func(rules string) bool { return sameDir(rules, d) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // dirPattern is the pattern that names the package in d, from dir.
