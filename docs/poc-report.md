@@ -383,6 +383,32 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-22: an edit of go.mod keeps the results of packages it does not affect
+
+Any edit of go.mod computed every package of the module again, as the key
+of each held the file's contents. Few checks read the file. The key now
+holds the module's path, version and go line, and the contents only while
+an enabled check may read go.mod. Checks are taken to read it unless marked
+otherwise; the five default linters and pattern rules are marked. With
+`revive`, `gomodguard`, `gomoddirectives`, a Go rule or any other linter
+enabled, go.mod edits cost what they did.
+
+A comment added to go.mod (macOS, `GOMAXPROCS=4`, median of 3):
+
+| Repository | Before | After |
+|---|---|---|
+| zap | 0.119s | 0.065s |
+| lazygit | 0.510s | 0.128s |
+| ebiten | 0.519s | 0.114s |
+| tools | 0.506s | 0.118s |
+
+What remains is mostly the listing, which a go.mod edit still runs again.
+Runs through the cache gave the issues of uncached runs of main after the go
+line was set to 1.21 and 1.18 (lazygit, ebiten, tools) and after four
+dependencies were moved to another version (golangci-lint, ebiten).
+`TestGoModEdit` covers a comment, the go line, a replaced dependency, and a
+comment with `gomoddirectives` enabled.
+
 ### 2026-12-22: packages are listed in process; go list only where the lister declines
 
 golyze resolves the package graph itself and runs `go list` only for

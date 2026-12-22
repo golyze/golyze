@@ -438,8 +438,9 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 	return frozenKey{h.Sum(), true}
 }
 
-// sourceHash identifies a package's own inputs.
-func sourceHash(p *load.Package, g *load.Graph, f *files) (cache.Key, bool) {
+// sourceHash identifies a package's own inputs. goMod adds the contents of
+// its module's go.mod, for checks that may read the file.
+func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key, bool) {
 	h := cache.NewHasher("src").String(p.ID)
 	lists := [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed}
 	switch {
@@ -463,10 +464,12 @@ func sourceHash(p *load.Package, g *load.Graph, f *files) (cache.Key, bool) {
 		for _, e := range p.Errors {
 			h.String(e)
 		}
-		// Linters that read go.mod (gomodguard, gomoddirectives) report from it.
-		if p.Module != nil && p.Module.Dir != "" {
-			k, _ := f.hash(filepath.Join(p.Module.Dir, "go.mod"))
-			h.Key(k)
+		if m := p.Module; m != nil {
+			h.String(m.Path).String(m.Version).String(m.GoVersion)
+			if goMod && m.Dir != "" {
+				k, _ := f.hash(filepath.Join(m.Dir, "go.mod"))
+				h.Key(k)
+			}
 		}
 		return h.Sum(), true
 	}
