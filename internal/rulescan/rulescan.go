@@ -83,7 +83,7 @@ var denied = map[string]map[string]bool{
 	// These type-check source given as text, or a package again.
 	"go/types": set("CheckExpr", "Checker", "Config", "Eval", "Importer", "ImporterFrom", "NewChecker"),
 	// An SSA program holds every member of each imported package.
-	ssaPath: set(".Members", "NewProgram", "Package.Const", "Package.Func", "Package.Type", "Package.Var", "Package.WriteTo",
+	ssaPath: set(".Members", "NewProgram", "Package.Const", "Package.Func", "Package.Type", "Package.Var", "Package.WriteTo", "Function.WriteTo", "WriteFunction",
 		"Program.AllPackages", "Program.CreatePackage", "Program.ImportedPackage", "Program.Package", "Program.RuntimeTypes", "WritePackage"),
 }
 
@@ -200,6 +200,10 @@ func (s *scan) unit(u *check.Unit) {
 				}
 			case *ast.SelectorExpr:
 				s.accessor(u.Info, n, stack)
+				s.position(u.Info, n, stack)
+				s.passPackage(u.Info, n, stack)
+			case *ast.CompositeLit:
+				s.passLiteral(u.Info, n)
 			}
 			return true
 		})
@@ -257,15 +261,109 @@ func (s *scan) accessor(info *types.Info, sel *ast.SelectorExpr, stack []ast.Nod
 		return
 	}
 	version := fn.Name() == "GoVersion"
-	if !version && !givesScope(fn.Signature().Results()) || ownPackage(info, sel.X) {
+	results := fn.Signature().Results()
+	if !version && !givesScope(results) || ownPackage(info, sel.X) {
 		return
 	}
 	// Every scope was looked at where it came from, and a scope of the
 	// analyzed package leads only to its own and the universe.
-	if !version && (isType(info.Types[sel.X].Type, "go/types", "Scope") || compared(sel, stack)) {
+	if !version && (isType(info.Types[sel.X].Type, "go/types", "Scope") || results.Len() == 1 && isType(results.At(0).Type(), "go/types", "Scope") && compared(sel, stack)) {
 		return
 	}
 	s.report(sel.Sel.Pos(), "looks through %s.%s", types.ExprString(sel.X), sel.Sel.Name)
+}
+
+// position reports a position in a file asked for something other than the
+// analyzed syntax: an object of a dependency moves without a change that
+// the cache tracks.
+func (s *scan) position(info *types.Info, sel *ast.SelectorExpr, stack []ast.Node) {
+	fn, ok := info.Uses[sel.Sel].(*types.Func)
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "go/token" {
+		return
+	}
+	switch fn.Name() {
+	case "Position", "PositionFor", "File":
+	default:
+		return
+	}
+	if r := fn.Signature().Recv(); r == nil || typeName(r.Type()) != "FileSet" {
+		return
+	}
+	if len(stack) > 0 {
+		if call, ok := stack[len(stack)-1].(*ast.CallExpr); ok && call.Fun == sel && len(call.Args) > 0 && ownSyntax(info, call.Args[0]) {
+			return
+		}
+	}
+	s.report(sel.Sel.Pos(), "asks for the %s of what may be another package's", fn.Name())
+}
+
+// ownSyntax reports whether e is a position taken from a go/ast node, as
+// n.Pos() or file.FileStart: a rule has the syntax of its package only.
+func ownSyntax(info *types.Info, e ast.Expr) bool {
+	e = ast.Unparen(e)
+	if call, ok := e.(*ast.CallExpr); ok {
+		e = ast.Unparen(call.Fun)
+	}
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	obj := info.Uses[sel.Sel]
+	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "go/ast"
+}
+
+// passPackage reports a use of an analysis.Pass's Pkg field that can make
+// it another package, on which ownPackage relies: an assignment to it, or
+// its address.
+func (s *scan) passPackage(info *types.Info, sel *ast.SelectorExpr, stack []ast.Node) {
+	if !ownPackage(info, sel) {
+		return
+	}
+	var n ast.Node = sel
+	i := len(stack) - 1
+	for ; i >= 0; i-- {
+		if _, ok := stack[i].(*ast.ParenExpr); !ok {
+			break
+		}
+		n = stack[i]
+	}
+	if i < 0 {
+		return
+	}
+	switch p := stack[i].(type) {
+	case *ast.AssignStmt:
+		if !slices.ContainsFunc(p.Lhs, func(e ast.Expr) bool { return e == n }) {
+			return
+		}
+	case *ast.RangeStmt:
+		if p.Key != n && p.Value != n {
+			return
+		}
+	case *ast.UnaryExpr:
+		if p.Op != token.AND {
+			return
+		}
+	default:
+		return
+	}
+	s.report(sel.Pos(), "gives a Pass another package")
+}
+
+// passLiteral reports an analysis.Pass made with a package that is not
+// another Pass's.
+func (s *scan) passLiteral(info *types.Info, lit *ast.CompositeLit) {
+	if !isType(info.Types[lit].Type, analysisPath, "Pass") {
+		return
+	}
+	for _, e := range lit.Elts {
+		kv, ok := e.(*ast.KeyValueExpr)
+		if ok {
+			if id, isID := kv.Key.(*ast.Ident); !isID || id.Name != "Pkg" || ownPackage(info, kv.Value) {
+				continue
+			}
+		}
+		s.report(e.Pos(), "gives a Pass another package")
+	}
 }
 
 // ownPackage reports whether e is the Pkg field of an analysis.Pass.
@@ -301,7 +399,8 @@ func compared(sel *ast.SelectorExpr, stack []ast.Node) bool {
 	return false
 }
 
-// givesScope reports whether t holds a *types.Scope or a list of packages.
+// givesScope reports whether t holds a *types.Scope or a list of packages,
+// or of a type parameter, which can stand for a package.
 func givesScope(t types.Type) bool {
 	seen := map[types.Type]bool{}
 	var in func(t types.Type, many bool) bool
@@ -328,6 +427,8 @@ func givesScope(t types.Type) bool {
 			return in(t.Key(), true) || in(t.Elem(), true)
 		case *types.Signature:
 			return in(t.Results(), many) || in(t.Params(), many)
+		case *types.TypeParam:
+			return many
 		case *types.Named:
 			if isType(t, "go/types", "Scope") || many && isType(t, "go/types", "Package") {
 				return true

@@ -157,6 +157,12 @@ var GoRules []*analysis.Analyzer
 // Empty, the Go rules take part in both cutoffs.
 var GoRulesHeld []string
 
+// goRuleHeld reports whether a Go rule is among checks and GoRulesHeld
+// applies to it.
+func goRuleHeld(checks []*linters.Check) bool {
+	return len(GoRulesHeld) > 0 && slices.ContainsFunc(checks, func(c *linters.Check) bool { return slices.Contains(GoRules, c.Analyzer) })
+}
+
 // heldReasons shortens GoRulesHeld for the log.
 func heldReasons() string {
 	const limit = 3

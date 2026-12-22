@@ -35,19 +35,25 @@ func TestCutoffsWithGoRules(t *testing.T) {
 				return true
 			})
 		}`
-		names = `for _, p := range pass.Pkg.Imports() {
-			pass.Reportf(pass.Files[0].Name.Pos(), "%s declares %v", p.Name(), p.Scope().Names())
+		names = `var reach func(p *types.Package)
+		reach = func(p *types.Package) {
+			for _, d := range p.Imports() {
+				text += d.Name() + " " + strings.Join(d.Scope().Names(), " ") + "; "
+				reach(d)
+			}
 		}
+		text = ""
+		reach(pass.Pkg)
+		pass.Reportf(pass.Files[0].Name.Pos(), "reaches %s", text)
 		_ = ast.Inspect`
 	)
 	computed := regexp.MustCompile(`computed (\d+) packages`)
-	// computes is how many packages an edit of the API, and one of go.mod,
-	// computes out of the two.
+	// computes is how many packages of the four each edit computes.
 	for _, tc := range []struct {
 		name, body string
 		held       bool
-		computes   [2]int
-	}{{"calls", calls, false, [2]int{1, 0}}, {"names", names, true, [2]int{2, 2}}} {
+		computes   []int
+	}{{"calls", calls, false, []int{1, 0, 1, 1, 2}}, {"names", names, true, []int{2, 4, 2, 3, 2}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			mod, cache := t.TempDir(), t.TempDir()
 			rules := filepath.Join(mod, ".golyze", "rules")
@@ -64,11 +70,14 @@ func TestCutoffsWithGoRules(t *testing.T) {
 			write(filepath.Join(mod, "go.mod"), goMod)
 			write(filepath.Join(mod, "golyze.yaml"), "rules:\n  local/r: error\n")
 			d := filepath.Join(mod, "d", "d.go")
-			write(d, "package d\n\nfunc New() int { return 1 }\n")
-			write(filepath.Join(mod, "p", "p.go"), "package p\n\nimport \"example.com/m/d\"\n\nvar V = d.New()\n")
+			write(d, "package d\n\nimport \"example.com/m/e\"\n\nfunc New(on bool) int { return e.V }\n")
+			write(filepath.Join(mod, "p", "p.go"), "package p\n\nimport \"example.com/m/d\"\n\nvar V = d.New(true)\n")
+			e := filepath.Join(mod, "e", "e.go")
+			write(e, "package e\n\nconst V = 1\n")
+			write(filepath.Join(mod, "f", "f.go"), "package f\n\nconst F = 1\n")
 			write(filepath.Join(rules, "go.mod"), "module example.com/m/rules\n\ngo 1.27\n\nrequire golang.org/x/tools v0.54.0\n")
 			write(filepath.Join(rules, "go.sum"), string(sum))
-			write(filepath.Join(rules, "rules.go"), "package rules\n\nimport (\n\t\"go/ast\"\n\n\t\"golang.org/x/tools/go/analysis\"\n)\n\nvar Analyzers = []*analysis.Analyzer{{Name: \"r\", Doc: \"r\", Run: func(pass *analysis.Pass) (any, error) {\n"+tc.body+"\n\treturn nil, nil\n}}}\n")
+			write(filepath.Join(rules, "rules.go"), "package rules\n\nimport (\n\t\"go/ast\"\n\t\"go/types\"\n\t\"strings\"\n\n\t\"golang.org/x/tools/go/analysis\"\n)\n\nvar _ types.Type\nvar _ = strings.Join\n\nvar Analyzers = []*analysis.Analyzer{{Name: \"r\", Doc: \"r\", Run: func(pass *analysis.Pass) (any, error) {\nvar text string\n_ = text\n"+tc.body+"\n\treturn nil, nil\n}}}\n")
 			bin, err := Build(Options{CacheDir: t.TempDir(), RuleDirs: []string{rules}, SourceDir: src, BuildID: "test"})
 			if err != nil {
 				t.Fatal(err)
@@ -91,8 +100,11 @@ func TestCutoffsWithGoRules(t *testing.T) {
 			}
 			run()
 			for i, edit := range []struct{ what, path, content string }{
-				{"API", d, "package d\n\nfunc New() int { return 1 }\n\nfunc Added() {}\n"},
+				{"API", d, "package d\n\nimport \"example.com/m/e\"\n\nfunc New(on bool) int { return e.V }\n\nfunc Added() {}\n"},
 				{"go.mod", filepath.Join(mod, "go.mod"), goMod + "\n// edited\n"},
+				{"unexported name", d, "package d\n\nimport \"example.com/m/e\"\n\nfunc New(on bool) int { return e.V }\n\nfunc added() {}\n"},
+				{"import of an import", e, "package e\n\nimport _ \"example.com/m/f\"\n\nconst V = 1\n"},
+				{"parameter name", d, "package d\n\nimport \"example.com/m/e\"\n\nfunc New(enabled bool) int { return e.V }\n\nfunc added() {}\n"},
 			} {
 				write(edit.path, edit.content)
 				got, log := run("-v")

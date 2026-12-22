@@ -104,6 +104,14 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 `},
+	"positions": {src: head + `func f(pass *analysis.Pass, n ast.Node) bool {
+	_ = pass.Fset.Position(n.Pos()).Line + pass.Fset.PositionFor((n.End()), false).Line
+	copied := *pass
+	copied.Report = nil
+	_ = analysis.Pass{Analyzer: pass.Analyzer, Pkg: pass.Pkg}
+	return pass.Fset.File(pass.Files[0].FileStart).Name() == "x"
+}
+`},
 	"usesclean": {src: "package rule\n\nimport \"example.com/rules/syntax\"\n\nvar _ = rule.X\n"},
 
 	"importscope":     {src: head + "func f(pass *analysis.Pass) any { return pass.Pkg.Imports()[0].Scope() }\n", want: "looks through pass.Pkg.Imports()[0].Scope"},
@@ -120,6 +128,14 @@ func run(pass *analysis.Pass) (any, error) {
 	"comparedelement": {src: head + "func f(p *types.Package) bool { return p.Scope().Lookup(\"X\") == nil }\n", want: "looks through p.Scope"},
 	"ssamember":       {src: ssaHead + "func f(fn *ssa.Function) any { return fn.Pkg.Members[\"X\"] }\n\nvar _ *analysis.Pass\nvar _ buildssa.SSA\n", want: "ssa, field Members"},
 	"ssaimported":     {src: ssaHead + "func f(fn *ssa.Function) any { return fn.Prog.ImportedPackage(\"d\").Func(\"X\") }\n\nvar _ *analysis.Pass\nvar _ buildssa.SSA\n", want: "ssa.Program.ImportedPackage"},
+	"objectposition":  {src: head + "func f(pass *analysis.Pass, o types.Object) any { return pass.Fset.Position(o.Pos()).Filename }\n", want: "asks for the Position"},
+	"posvariable":     {src: head + "func f(pass *analysis.Pass, o types.Object) any { p := o.Pos(); return pass.Fset.File(p) }\n", want: "asks for the File"},
+	"positionvalue":   {src: head + "func f(pass *analysis.Pass) any { return pass.Fset.PositionFor }\n", want: "asks for the PositionFor"},
+	"passcopy":        {src: head + "func f(pass *analysis.Pass, o types.Object) any { sub := *pass; sub.Pkg = o.Pkg(); return sub.Pkg.Scope() }\n", want: "gives a Pass another package"},
+	"passaddress":     {src: head + "func f(pass *analysis.Pass) any { return &(pass.Pkg) }\n", want: "gives a Pass another package"},
+	"passliteral":     {src: head + "func f(o types.Object) any { return (&analysis.Pass{Pkg: o.Pkg()}).Pkg.Scope() }\n", want: "gives a Pass another package"},
+	"comparedimports": {src: head + "func f(o types.Object) bool { return o.Pkg().Imports() != nil }\n", want: "looks through o.Pkg().Imports"},
+	"generic":         {src: head + "func f[T interface{ Imports() []T }](p T) int { return len(p.Imports()) }\n\nvar _ = f[*types.Package]\n", want: "looks through p.Imports"},
 	"eval":            {src: head + "func f(pass *analysis.Pass) { types.Eval(pass.Fset, nil, 0, \"d.X\") }\n", want: "uses go/types.Eval"},
 	"config":          {src: head + "var c types.Config\n", want: "uses go/types.Config"},
 	"objectfacts":     {src: head + "func f(pass *analysis.Pass) any { return pass.AllObjectFacts() }\n", want: "field AllObjectFacts"},

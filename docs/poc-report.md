@@ -619,13 +619,37 @@ On lazygit with 100 rules a body edit (0.10s) and dev-cold (0.71s) stay as
 they were. Editing a rule takes 1.94s against 1.91s and 9% more CPU time,
 for the scan. A second copy of main differed by at most 0.01s.
 
-Of the 36 collected packages of rules, the scan accepts 28. The others look
-through the scope of an object or a package, or read files. One of them in a repository switches the cutoffs off for
-all its Go rules.
+With a rule the scan does not accept (one that lists the names of its
+imports, among 11), an API edit on lazygit takes 1.17s against 0.85s. That is
+the price of a correction: such a rule kept stale findings when a dependency
+gained an unexported name or an import, or when the change was in an
+indirect dependency, and could find a package it reached empty.
 
-Checked with random sequences of 40 edits on zap, three with rules the scan
-accepts and one with a rule that lists the names of its imports: every step
-matched an uncached run.
+Of the 36 collected packages of rules, the scan accepts 28. The others look
+through the scope of an object or a package, or read files. One of them in a
+repository switches the cutoffs off for all its Go rules.
+
+A review that tried to break the scan found rules it accepted wrongly: one
+that printed the line of a dependency's function, and one that put another
+package into a copy of its Pass. Both are refused now. It also found that no
+hash held parameter names, which a message that prints a signature shows;
+now the hashes do.
+
+Checked with random sequences of edits on zap, two of 30 with rules the scan
+accepts and two of 30 with a rule that lists the names of its imports and
+of theirs: every step matched an uncached run.
+
+Found on the way and not fixed, all on main before this change:
+
+- A finding goes stale when a fact changes in an indirect dependency and the
+  API does not. With `staticcheck/SA1019`, marking `e.X.Old` as deprecated is
+  not reported in a package that calls it through `d.New().F.Old()`.
+- The binary with the rules is not built again when a module that `replace`
+  names by path changes, or an embedded file.
+- A run with `GOOS` set builds the binary for that system, and later runs
+  fail to start it.
+- A fact type with unexported fields loses them in the cache, and a rule
+  that keeps state between packages reports from old state.
 
 ### 2026-12-22: an edit of go.mod keeps the results of packages it does not affect
 

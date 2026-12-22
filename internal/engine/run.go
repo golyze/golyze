@@ -257,8 +257,8 @@ func Run(o Options) (*Result, error) {
 	}
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: true, UniqByLine: true, Fset: fset, Aliases: aliases(),
 		Enabled: func(linter string) bool { return enabledLinters[linter] }}
-	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), logf)
-	if len(GoRulesHeld) > 0 && cut.off {
+	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), logf)
+	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
 	}
 	waves := 0
@@ -397,6 +397,7 @@ func Run(o Options) (*Result, error) {
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
 			st := state[p]
+			cut.widen(p)
 			if store == nil || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
@@ -421,7 +422,9 @@ func Run(o Options) (*Result, error) {
 		}
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
-			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done, Prune: true,
+			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
+			// A Go rule that may look any name up must not find a package empty.
+			Prune:  !cut.wide,
 			Refers: cut.records,
 			// The processor drops every diagnostic in these files.
 			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
