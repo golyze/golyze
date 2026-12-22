@@ -69,7 +69,7 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
 	for _, r := range repos {
 		if err := checkFreeSpace(w); err != nil {
@@ -127,23 +127,28 @@ func (m repoMeasurer) warmBuildCache() error {
 	}
 	for _, t := range m.tools {
 		cache := m.w.toolcache(t.name, m.r) + "-prime"
-		os.RemoveAll(cache)
+		if err := removeAll(cache); err != nil {
+			return err
+		}
 		if _, err := lint(m.c, m.w, t, m.r, runOpts{config: m.o.config, golyze: m.o.golyze, cache: cache, gocache: m.w.gocache("warm", m.r)}); err != nil {
 			return err
 		}
-		os.RemoveAll(cache)
+		if err := removeAll(cache); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
+func (m repoMeasurer) scenario(sc string, procs int) (out []Sample, err error) {
 	var target string
 	var original []byte
 	edit := editScenarios[sc]
 	if edit != nil {
-		pkgs, err := goList(m.c, m.w, m.r)
-		if err != nil {
-			return nil, err
+		// lerr: a new err here would hide the result the deferred restore sets.
+		pkgs, lerr := goList(m.c, m.w, m.r)
+		if lerr != nil {
+			return nil, lerr
 		}
 		if target, err = editTarget(pkgs); err != nil {
 			return nil, err
@@ -151,20 +156,25 @@ func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
 		if original, err = os.ReadFile(target); err != nil {
 			return nil, err
 		}
-		defer os.WriteFile(target, original, 0o644)
+		defer func() {
+			if rerr := os.WriteFile(target, original, 0o644); err == nil {
+				err = rerr
+			}
+		}()
 	}
 	opts := func(t linter, gocache string) runOpts {
 		return runOpts{config: m.o.config, golyze: m.o.golyze, procs: procs, cache: m.w.toolcache(t.name, m.r), gocache: gocache}
 	}
 	if sc == scenarioWarm || target != "" {
 		for _, t := range m.tools {
-			os.RemoveAll(m.w.toolcache(t.name, m.r))
+			if err := removeAll(m.w.toolcache(t.name, m.r)); err != nil {
+				return nil, err
+			}
 			if _, err := lint(m.c, m.w, t, m.r, opts(t, m.w.gocache("warm", m.r))); err != nil {
 				return nil, err
 			}
 		}
 	}
-	var out []Sample
 	for i := range m.o.samples {
 		for k := range m.tools {
 			t := m.tools[(i+k)%len(m.tools)] // rotate so drift does not favor one tool
@@ -172,10 +182,13 @@ func (m repoMeasurer) scenario(sc string, procs int) ([]Sample, error) {
 			switch sc {
 			case scenarioCICold:
 				gocache = m.w.gocache("cold", m.r)
-				os.RemoveAll(gocache)
-				os.RemoveAll(m.w.toolcache(t.name, m.r))
+				if err := removeAll(gocache, m.w.toolcache(t.name, m.r)); err != nil {
+					return out, err
+				}
 			case scenarioDevCold:
-				os.RemoveAll(m.w.toolcache(t.name, m.r))
+				if err := removeAll(m.w.toolcache(t.name, m.r)); err != nil {
+					return out, err
+				}
 			case scenarioEditAppend, scenarioEditShift, scenarioEditAPI:
 				if err := os.WriteFile(target, original, 0o644); err != nil {
 					return out, err

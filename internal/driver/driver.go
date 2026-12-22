@@ -583,7 +583,7 @@ func Run(g *load.Graph, o Options) *Result {
 		for _, a := range n.run {
 			t := &task{priority: 3 * h}
 			t.run = timed(p, "analyze", func() {
-				diags, err, d := runAction(o, n, a, &byTypes, enabled)
+				diags, d, err := runAction(o, n, a, &byTypes, enabled)
 				resMu.Lock()
 				res.Diagnostics = append(res.Diagnostics, diags...)
 				if err != nil {
@@ -662,10 +662,10 @@ func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Pac
 	return h
 }
 
-func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool) (diags []Diagnostic, err error, d time.Duration) {
+func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool) (diags []Diagnostic, d time.Duration, err error) {
 	u := n.unit
 	if n.factless || n.skipped || u.Mode == check.ModeDecl && n.bodyOnly[a] {
-		return nil, nil, 0
+		return nil, 0, nil
 	}
 	hasErrors := u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
 	// The analyzer itself for a copy of a rerun: its Run may be another one
@@ -755,7 +755,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		}
 	}
 	n.mu.Unlock()
-	return diags, err, d
+	return diags, d, err
 }
 
 // done records an analyzer task as finished, and reports whether it was

@@ -61,7 +61,7 @@ func replay(c *Corpus, w Workdir, repos []Repo, tools []linter, o replayOpts, ou
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
 	var samples []ReplaySample
 	for _, r := range repos {
@@ -102,12 +102,14 @@ func replayRepo(c *Corpus, w Workdir, r Repo, tools []linter, o replayOpts, dir 
 		return runOpts{golyze: o.golyze, cache: cache, gocache: w.gocache("warm", r)}
 	}
 	fresh := filepath.Join(dir, r.Name+"-cache-fresh")
-	defer os.RemoveAll(fresh)
+	defer func() { _ = os.RemoveAll(fresh) }()
 	warm := map[string]string{}
 	for _, t := range tools {
 		warm[t.name] = filepath.Join(dir, r.Name+"-cache-"+t.name)
-		os.RemoveAll(warm[t.name])
-		defer os.RemoveAll(warm[t.name])
+		if err := removeAll(warm[t.name]); err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.RemoveAll(warm[t.name]) }()
 	}
 	for i, e := range edits {
 		path := filepath.Join(repoDir, filepath.FromSlash(e.File))
@@ -176,7 +178,9 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 	if fresh == nil {
 		return s, nil
 	}
-	os.RemoveAll(fresh.cache)
+	if err := removeAll(fresh.cache); err != nil {
+		return s, err
+	}
 	ref, err := lint(c, w, golyze, r, *fresh)
 	if err != nil {
 		return s, err

@@ -153,7 +153,7 @@ func ratiosCmd(dir string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	rs, err := ratios(f, []string{"guff", "golangci-lint"})
 	if err != nil {
 		return err

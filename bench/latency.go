@@ -48,7 +48,7 @@ func latencyCells(dir string) ([]latencyCell, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	type key struct {
 		repo, scenario string
 		procs          int

@@ -57,8 +57,9 @@ func Old() sig.T { body.Do(); return 0 }
 		slices.Sort(issues)
 		for _, m := range wave.FindAllStringSubmatch(buf.String(), -1) {
 			var c, s int
-			fmt.Sscan(m[1], &c)
-			fmt.Sscan(m[2], &s)
+			if _, err := fmt.Sscan(m[1]+" "+m[2], &c, &s); err != nil {
+				t.Fatal(err)
+			}
 			computed += c
 			skipped += s
 		}

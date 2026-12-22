@@ -24,8 +24,8 @@ func TestCommandLog(t *testing.T) {
 		l := &commandLog{onCommand: func() { calls++ }}
 		// Written in two pieces, as a pipe may split a line.
 		half := len(tc.out) / 2
-		l.Write([]byte(tc.out[:half]))
-		l.Write([]byte(tc.out[half:]))
+		_, _ = l.Write([]byte(tc.out[:half]))
+		_, _ = l.Write([]byte(tc.out[half:]))
 		if (calls > 0) != tc.called || calls > 1 {
 			t.Errorf("%s: onCommand called %d times", tc.name, calls)
 		}

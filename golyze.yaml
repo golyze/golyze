@@ -1,0 +1,15 @@
+# golyze lints its own code; `just lint` and CI run it.
+extends:
+  - golyze:recommended
+
+rules:
+  errcheck/unchecked-error:
+    level: error
+    options:
+      # What golyze and its benchmark print goes to stdout, stderr or a
+      # buffer, so a failed write has nowhere to be reported.
+      exclude-functions: [fmt.Fprint, fmt.Fprintf, fmt.Fprintln]
+
+ignores:
+  # Copies of upstream code, kept close to the originals.
+  - "internal/third_party/**"

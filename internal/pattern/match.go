@@ -143,7 +143,7 @@ func (m *matcher) text(n ast.Node) string {
 		return text
 	}
 	var buf bytes.Buffer
-	printer.Fprint(&buf, m.fset, n)
+	_ = printer.Fprint(&buf, m.fset, n)
 	return buf.String()
 }
 
@@ -158,6 +158,9 @@ func (m *matcher) bind(name string, n ast.Node) bool {
 	return true
 }
 
+// The matcher skips these fields, so it has to name their deprecated types.
+//
+//golyze:ignore staticcheck/SA1019
 var (
 	posType   = reflect.TypeOf(token.NoPos)
 	objType   = reflect.TypeOf((*ast.Object)(nil))

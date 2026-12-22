@@ -156,7 +156,7 @@ func runOutcome(c *Corpus, w Workdir, r Repo, gcl linter, config string) *Outcom
 	if err != nil {
 		return &Outcome{Config: config, Error: err.Error()}
 	}
-	defer os.RemoveAll(cache)
+	defer func() { _ = os.RemoveAll(cache) }()
 	o := &Outcome{Config: relTo(w.repo(r), config)}
 	res, err := lint(c, w, gcl, r, runOpts{config: config, cache: cache, gocache: w.gocache("warm", r), verbose: true})
 	o.WallSec = res.Usage.Wall.Seconds()

@@ -48,17 +48,22 @@ func profile(c *Corpus, w Workdir, repos []Repo, golyze, guff linter, o profileO
 		} else if err := m.warmBuildCache(); err != nil {
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
-		opts := func(t linter) runOpts {
-			os.RemoveAll(w.toolcache(t.name, r))
+		// opts empties what a run must not find before the next one.
+		opts := func(t linter) (runOpts, error) {
+			stale := []string{w.toolcache(t.name, r)}
 			if o.scenario == scenarioCICold {
-				os.RemoveAll(gocache)
+				stale = append(stale, gocache)
 			}
-			return runOpts{config: m.o.config, golyze: m.o.golyze, procs: procs, cache: w.toolcache(t.name, r), gocache: gocache}
+			return runOpts{config: m.o.config, golyze: m.o.golyze, procs: procs, cache: w.toolcache(t.name, r), gocache: gocache}, removeAll(stale...)
 		}
 		var gw, gc, tw, tc []float64
 		for range samples {
 			for _, t := range []linter{golyze, guff} {
-				res, err := lint(c, w, t, r, opts(t))
+				ro, err := opts(t)
+				if err != nil {
+					return err
+				}
+				res, err := lint(c, w, t, r, ro)
 				if err != nil {
 					return fmt.Errorf("%s %s: %w", r.Name, t.name, err)
 				}
@@ -74,7 +79,11 @@ func profile(c *Corpus, w Workdir, repos []Repo, golyze, guff linter, o profileO
 			{"-v", "-timing", "-cpuprofile", filepath.Join(out, r.Name+".pprof")},
 			{"-trace", filepath.Join(out, r.Name+".trace")},
 		} {
-			cmd := golyze.command(c, w, r, opts(golyze))
+			ro, err := opts(golyze)
+			if err != nil {
+				return err
+			}
+			cmd := golyze.command(c, w, r, ro)
 			i := slices.Index(cmd.args, "run") + 1
 			cmd.args = slices.Concat(cmd.args[:i], extra, cmd.args[i:])
 			var stderr bytes.Buffer

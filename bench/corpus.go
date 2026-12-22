@@ -171,9 +171,21 @@ func (w Workdir) gocache(kind string, r Repo) string {
 
 func (w Workdir) dropGocaches(r Repo) {
 	for _, kind := range []string{"warm", "cold"} {
-		os.RemoveAll(w.gocache(kind, r))
+		_ = os.RemoveAll(w.gocache(kind, r))
 	}
 }
+
+// removeAll empties the caches a measurement must start without: one left
+// behind would turn a cold run into a warm one.
+func removeAll(paths ...string) error {
+	for _, p := range paths {
+		if err := os.RemoveAll(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (w Workdir) toolcache(tool string, r Repo) string {
 	return filepath.Join(string(w), "toolcache", tool, r.Name)
 }

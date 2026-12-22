@@ -78,7 +78,7 @@ func Load(key string, analyzers []*analysis.Analyzer) (*Bundle, error) {
 	if err != nil {
 		return nil, nil
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	zr, err := gzip.NewReader(f)
 	if err != nil {
 		return nil, err
@@ -173,7 +173,7 @@ func LoadTypes(key string) (*Types, error) {
 	if err != nil {
 		return nil, nil
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var w typesWire
 	if err := gob.NewDecoder(f).Decode(&w); err != nil {
 		return nil, fmt.Errorf("standard library types %s: %w", key, err)

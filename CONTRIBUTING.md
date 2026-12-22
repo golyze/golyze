@@ -11,6 +11,7 @@ The design still changes often. Before a large pull request, open an issue so th
 ```sh
 go test ./...
 go vet ./...
+go run ./cmd/golyze run ./...             # golyze lints itself with golyze.yaml
 gofmt -l cmd bench internal golyzemain    # lists files that need formatting
 ```
 

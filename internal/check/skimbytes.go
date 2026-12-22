@@ -139,7 +139,6 @@ func findBody(src []byte, start int) (int, bool) {
 			break
 		}
 		if insertSemi && (newline || i >= n) {
-			insertSemi = false
 			if next := handle(skimSemicolon, i); next >= 0 {
 				return next, true
 			}
