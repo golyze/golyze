@@ -115,9 +115,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: $/.github/actions/setup-nix-devshell
+      - uses: actions/setup-go@v7.1.0
         with:
-          cache-key-prefix: nix-ci-${{ runner.os }}-${{ runner.arch }}
+          go-version-file: go.mod
+          cache: false
+      # fyne and ebiten run cgo over OpenGL, EGL, X11 and Wayland, whose
+      # headers the runner does not have. A missing one leaves packages with
+      # type errors.
+      - if: matrix.repo == 'fyne' || matrix.repo == 'ebiten'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl-dev libegl-dev libgles-dev libx11-dev libxcursor-dev libxext-dev libxi-dev \
+            libxinerama-dev libxrandr-dev libxxf86vm-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols
       - name: Describe the runner
         run: |
           {
@@ -132,10 +143,10 @@ jobs:
       - name: Build golyze
         run: |
           git worktree add --detach "$RUNNER_TEMP/src-head" "$HEAD_REV"
-          cd "$RUNNER_TEMP/src-head" && nix develop "$GITHUB_WORKSPACE" --command go build -o "$GOLYZE_BENCH_GOLYZE" ./cmd/golyze
+          cd "$RUNNER_TEMP/src-head" && go build -o "$GOLYZE_BENCH_GOLYZE" ./cmd/golyze
           if [ "$MODE" = replay ] && [ -n "$BASE_REV" ]; then
             git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/src-base" "$BASE_REV"
-            cd "$RUNNER_TEMP/src-base" && nix develop "$GITHUB_WORKSPACE" --command go build -o "$RUNNER_TEMP/golyze-base" ./cmd/golyze
+            cd "$RUNNER_TEMP/src-base" && go build -o "$RUNNER_TEMP/golyze-base" ./cmd/golyze
             echo "GOLYZE_BENCH_GOLYZE_BASE=$RUNNER_TEMP/golyze-base" >> "$GITHUB_ENV"
           fi
       # Only clones and downloaded modules are cached, under the Bench
@@ -151,22 +162,23 @@ jobs:
             .bench/repos/${{ matrix.repo }}
           key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
       # The compared tools are built at the revisions bench/corpus.json pins,
-      # with the dev shell's toolchains.
+      # golangci-lint with the Go release pinned there and guff with the
+      # runner's Rust.
       - id: tools
         uses: actions/cache/restore@v6.1.0
         with:
           path: .bench/bin
-          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock') }}
+          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}
       - if: steps.tools.outputs.cache-hit != 'true'
         name: Build guff and golangci-lint
-        run: nix develop --command go run ./bench tools
+        run: go run ./bench tools
       - if: github.event_name != 'pull_request' && steps.tools.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: .bench/bin
-          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json', 'flake.lock') }}
+          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}
       - name: Fetch the corpus
-        run: nix develop --command go run ./bench fetch -repo "$REPO"
+        run: go run ./bench fetch -repo "$REPO"
       - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
@@ -190,21 +202,21 @@ jobs:
           if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
           if [ "$MODE" = replay ]; then
             status=0
-            nix develop --command "${pin[@]}" go run ./bench replay -repo "$REPO" -replay-base="$([ -n "$BASE_REV" ] && echo true || echo false)" -run "$RUN_DIR" | tee "$RUNNER_TEMP/replay.md" || status=$?
+            "${pin[@]}" go run ./bench replay -repo "$REPO" -replay-base="$([ -n "$BASE_REV" ] && echo true || echo false)" -run "$RUN_DIR" | tee "$RUNNER_TEMP/replay.md" || status=$?
             mkdir -p "$RUN_DIR"
             cp "$RUNNER_TEMP/replay.md" "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
             grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
             exit "$status"
           fi
           if [ "$MODE" = profile ]; then
-            nix develop --command "${pin[@]}" go run ./bench profile -repo "$REPO" -scenario "$PROFILE_SCENARIO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
+            "${pin[@]}" go run ./bench profile -repo "$REPO" -scenario "$PROFILE_SCENARIO" -procs 0 -samples "${DEV_COLD_SAMPLES:-7}" -run "$RUN_DIR"
             grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
             cp "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
             exit 0
           fi
           run() {
             [ "$3" -gt 0 ] || return 0
-            nix develop --command "${pin[@]}" go run ./bench measure -repo "$REPO" -tools "$1" \
+            "${pin[@]}" go run ./bench measure -repo "$REPO" -tools "$1" \
               -scenario "$2" -procs 0 -samples "$3" -run "$RUN_DIR" | tee -a "$RUNNER_TEMP/report.md"
           }
           run golyze,guff dev-cold "${DEV_COLD_SAMPLES:-7}"
@@ -235,9 +247,10 @@ jobs:
       - uses: actions/checkout@v6.0.2
         with:
           persist-credentials: false
-      - uses: $/.github/actions/setup-nix-devshell
+      - uses: actions/setup-go@v7.1.0
         with:
-          cache-key-prefix: nix-ci-${{ runner.os }}-${{ runner.arch }}
+          go-version-file: go.mod
+          cache: false
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: tools-*
@@ -262,8 +275,8 @@ jobs:
             jq -r '"| \(.repo) | \(.golyzeWall*1000|round)ms | \(.golyzeCPU*100|round/100)s | \(.guffWall*1000|round)ms | \(.guffCPU*100|round/100)s | \(.cpu) |"' "$all/profile.jsonl"
             echo
             echo '```'
-            # shellcheck disable=SC2016 # expanded by the inner shell
-            nix develop --command bash -c 'go tool pprof -proto "$1"/*.pprof > "$1/merged.pb.gz" && go tool pprof -top -nodecount=40 "$1/merged.pb.gz"' _ "$all" 2>/dev/null
+            go tool pprof -proto "$all"/*.pprof > "$all/merged.pb.gz" 2>/dev/null
+            go tool pprof -top -nodecount=40 "$all/merged.pb.gz" 2>/dev/null
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize the replays
@@ -304,18 +317,18 @@ jobs:
             echo
             echo "### Goals"
             echo
-            nix develop --command go run ./bench goals -run "$all"
+            go run ./bench goals -run "$all"
             echo
             echo "### Ratios"
             echo
-            nix develop --command go run ./bench ratios -run "$all"
+            go run ./bench ratios -run "$all"
           } >> "$GITHUB_STEP_SUMMARY"
           find "$RUNNER_TEMP/runs" -name meta.json -exec sh -c 'cp "$1" "$2/meta-$(head -1 "$(dirname "$1")/samples.jsonl" | jq -r .repo).json"' _ {} "$all" \;
           {
             echo
             echo "### No change and edits"
             echo
-            nix develop --command go run ./bench latency -run "$all"
+            go run ./bench latency -run "$all"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
         if: always() && env.ALL != ''

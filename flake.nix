@@ -26,7 +26,7 @@
           # The bench's fyne runs cgo over go-gl, GLFW and its own Wayland
           # code, which need the OpenGL, X11 and Wayland headers through
           # pkg-config; Nix's C compiler does not look in /usr/include, so
-          # the runner's packages would not do.
+          # the system's packages would not do.
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (with pkgs; [
             pkg-config
             libGL
@@ -41,6 +41,9 @@
             wayland
             wayland-protocols
           ]);
+          # A GOROOT from outside (mise sets one) would make this Go use
+          # another release's standard library.
+          shellHook = "unset GOROOT";
         };
       });
 }

@@ -17,21 +17,25 @@ lint:
     go vet ./...
     ! git grep -n -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)'
 
-test:
-    go test ./...
+test *args:
+    go test {{ args }} ./...
 
 build:
     go build ./...
 
-# Regenerate the standard library facts golyze embeds, for the go command on
-# PATH and both CGO_ENABLED values. Rebuild golyze afterwards.
-# Bundles for the dev shell's Go and for the Go release the bench corpus pins.
+# Regenerate the standard library facts golyze embeds, for both CGO_ENABLED
+# values. Rebuild golyze afterwards.
+# Covers the Go release golyze is built with, the one the bench corpus pins,
+# and every release that already has a bundle: a change to an analyzer makes
+# all of them stale. Each release is downloaded rather than taken from PATH,
+# because Nix patches the standard library of its Go.
 stdfacts:
     #!/usr/bin/env bash
     set -euo pipefail
     go build -o /tmp/golyze-stdfacts ./cmd/golyze
-    pinned=$(env -u GOROOT GOTOOLCHAIN=go$(jq -r .go bench/corpus.json) GOFLAGS= GOWORK=off go env GOROOT)
-    for goroot in "$(go env GOROOT)" "$pinned"; do
+    releases=$({ go env GOVERSION; jq -r '"go" + .go' bench/corpus.json; ls internal/stdfacts/data | grep '^go' | cut -d- -f1; } | sort -u)
+    for release in $releases; do
+        goroot=$(go mod download -json "golang.org/toolchain@v0.0.1-$release.$(go env GOOS)-$(go env GOARCH)" | jq -r .Dir)
         for cgo in 0 1; do
             PATH="$goroot/bin:$PATH" GOROOT="$goroot" GOTOOLCHAIN=local CGO_ENABLED=$cgo /tmp/golyze-stdfacts internal-stdfacts internal/stdfacts/data
         done
@@ -39,7 +43,9 @@ stdfacts:
 
 # actionlint does not know the `uses: $/...` form that actions.lock needs
 # to cover same-repository actions, so only that error is ignored.
-
-lint-actions:
+actionlint:
     actionlint -ignore 'specifying action "\$/'
+
+# CI runs zizmor through its action instead, with the same options.
+lint-actions: actionlint
     zizmor --offline .github

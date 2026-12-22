@@ -6,13 +6,23 @@ The design still changes often. Before a large pull request, open an issue so th
 
 ## Set up
 
-Tools come from a [Nix](https://nixos.org) dev shell, and tasks run through [just](https://github.com/casey/just):
+[Go](https://go.dev/doc/install) 1.27 or later and a C compiler are enough to change Go code. `go.mod` names the Go release that CI uses, and an older `go` command downloads it by itself:
 
 ```sh
-nix develop --command just check    # format check, lint, tests and workflow lint, as in CI
+go test ./...
+go vet ./...
+gofmt -l cmd bench internal golyzemain    # lists files that need formatting
+```
+
+Tasks run through [just](https://github.com/casey/just), and CI runs the same recipes. A [Nix](https://nixos.org) dev shell provides just and every other tool the repository uses:
+
+```sh
+nix develop --command just check    # format check, lint, tests and workflow lint
 nix develop --command just format   # format Go sources
 nix develop --command just test     # tests only
 ```
+
+Without Nix, install just yourself, and [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://github.com/zizmorcore/zizmor) if you change a workflow.
 
 To try a change on another module, install your build with `go install ./cmd/golyze`.
 
