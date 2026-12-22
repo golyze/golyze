@@ -85,7 +85,7 @@ package rules
 
 import (
 	"example.com/shop/rules/ctxfirst" // your own
-	"go.uber.org/nilaway"             // published
+	"go.uber.org/nilaway"             // published; does not run yet (planned)
 	"golang.org/x/tools/go/analysis"
 )
 
