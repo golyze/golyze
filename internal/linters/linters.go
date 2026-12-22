@@ -49,7 +49,7 @@ func (c *Check) ID() string { return c.Linter.Name + "/" + c.Name }
 // Linter groups checks under one name, the name golangci-lint uses.
 type Linter struct {
 	Name    string
-	Aliases []string // older golangci-lint names, accepted in //nolint
+	Aliases []string // older golangci-lint names, accepted in //nolint and by migrate
 	Checks  []*Check
 	// Message rewrites a diagnostic message, when the linter's output is
 	// built by a wrapper rather than reported by the analyzer.
@@ -173,19 +173,26 @@ func Local() map[*analysis.Analyzer]bool {
 	return out
 }
 
-// Get returns a linter by name or alias.
+// Get returns a linter by name. It takes no aliases: rule IDs and presets
+// with one are unknown.
 func Get(name string) *Linter {
 	mu.Lock()
 	defer mu.Unlock()
-	if l := registry[name]; l != nil {
-		return l
-	}
+	return registry[name]
+}
+
+// Canonical returns the name of the linter that has name as an alias, or
+// name itself. Only //nolint comments and golangci-lint's configuration may
+// use aliases.
+func Canonical(name string) string {
+	mu.Lock()
+	defer mu.Unlock()
 	for _, l := range registry {
 		if slices.Contains(l.Aliases, name) {
-			return l
+			return l.Name
 		}
 	}
-	return nil
+	return name
 }
 
 // Lookup finds a check by rule ID.

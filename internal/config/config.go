@@ -284,17 +284,26 @@ func (c *Config) rel(file string) string {
 	return filepath.ToSlash(r)
 }
 
-// Enabled lists the rule IDs that are not off anywhere.
+// IDs lists, sorted, the rule IDs the configuration names, at any level.
+func (c *Config) IDs() []string {
+	return c.ids(func(Level) bool { return true })
+}
+
+// Enabled lists, sorted, the rule IDs that are not off everywhere.
 func (c *Config) Enabled() []string {
+	return c.ids(func(l Level) bool { return l != Off })
+}
+
+func (c *Config) ids(keep func(Level) bool) []string {
 	set := map[string]bool{}
 	for id, r := range c.Rules {
-		if r.Level != Off {
+		if keep(r.Level) {
 			set[id] = true
 		}
 	}
 	for _, o := range c.Overrides {
 		for id, r := range o.Rules {
-			if r.Level != Off {
+			if keep(r.Level) {
 				set[id] = true
 			}
 		}
