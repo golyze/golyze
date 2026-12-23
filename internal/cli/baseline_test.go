@@ -29,7 +29,7 @@ func wantRun(t *testing.T, what string, code int, want string, args ...string) {
 	}
 }
 
-var approval = regexp.MustCompile(`\.golyze/approvals/[0-9a-f]{6}\.yaml`)
+var approval = regexp.MustCompile(`\.golyze/approvals/[0-9a-f]{12}\.yaml`)
 
 // record runs golyze baseline record and returns the entries it wrote.
 func record(t *testing.T, code int, want string, args ...string) string {
@@ -79,7 +79,7 @@ func TestBaseline(t *testing.T) {
 	}
 
 	put(t, map[string]string{"b.go": "package m\n\nimport \"os\"\n\nfunc C() {\n\tos.Remove(\"c\")\n}\n"})
-	wantRun(t, "renamed", 1, "b.go:6 errcheck/unchecked-error\n1 finding (1 in the baseline not shown)\n")
+	wantRun(t, "renamed", 1, "b.go:6 errcheck/unchecked-error\n"+gone(".", "B", "C")+"1 finding (1 in the baseline not shown)\n")
 	wantRun(t, "another file of the package", 0, "0 findings (1 in the baseline not shown)\n", "a.go")
 }
 
@@ -309,18 +309,6 @@ func TestBaselineMerges(t *testing.T) {
 	branch("add-last", "\tprintln()\n}", "\tprintln()\n\tos.Remove(\"last\")\n}", true)
 	git(t, "merge", "-q", "--no-edit", "add-first")
 	wantRun(t, "both approvals", 0, "0 findings (4 in the baseline not shown)\n")
-}
-
-// For now --changed compares alone: it never hides what a change added, also
-// where the baseline has room for it.
-func TestRunChangedDisregardsTheBaseline(t *testing.T) {
-	changedRepo(t)
-	put(t, map[string]string{".golyze/approvals/1.yaml": "violations:\n  \"lib:Old:errcheck/unchecked-error\": 2\n"})
-	wantRun(t, "the whole module", 0, "0 findings (1 in the baseline not shown)\n")
-	wantChanged(t, 0, "0 new since origin/main (1 existing not shown)\n")
-	put(t, map[string]string{"lib/lib.go": strings.Replace(oldViolation, "\tos.Remove(\"a\")\n", "\tos.Remove(\"a\")\n\tos.Remove(\"b\")\n", 1)})
-	wantRun(t, "within the allowance", 0, "0 findings (2 in the baseline not shown)\n")
-	wantChanged(t, 1, "lib/lib.go:7 errcheck/unchecked-error\n1 new since origin/main (1 existing not shown)\n")
 }
 
 // The findings in a file that cgo rewrites have the path without symbolic links.

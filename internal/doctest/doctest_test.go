@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -117,10 +118,35 @@ func checkYAML(t *testing.T, e example) error {
 	if _, ok := keys["pattern"]; ok {
 		return checkRule(t, e)
 	}
+	if _, ok := keys["jobs"]; ok {
+		return checkWorkflow(e)
+	}
 	if _, ok := keys["violations"]; ok {
 		return checkBaseline(t, e)
 	}
 	return checkConfig(t, e)
+}
+
+// golyzeCommand is a call of golyze in a workflow, with up to two words after it.
+var golyzeCommand = regexp.MustCompile(`(?m)^\s*(?:- )?(?:run: )?golyze ([a-z]+(?: [a-z]+)?)`)
+
+// checkWorkflow checks that the commands of a GitHub Actions workflow exist.
+func checkWorkflow(e example) error {
+	if !strings.HasPrefix(e.text, "# .github/workflows/") {
+		return errors.New("a workflow starts with the comment `# .github/workflows/<name>.yaml`")
+	}
+	calls := golyzeCommand.FindAllStringSubmatch(e.text, -1)
+	if len(calls) == 0 {
+		return errors.New("the workflow does not run golyze")
+	}
+	for _, c := range calls {
+		var stderr strings.Builder
+		// No flag has this name, so nothing but a known command says so.
+		if cli.Main(append(strings.Fields(c[1]), "--no-such-flag"), io.Discard, &stderr); !strings.Contains(stderr.String(), "no-such-flag") {
+			return errors.New(stderr.String())
+		}
+	}
+	return nil
 }
 
 // checkBaseline reads a file of a baseline, which the first line names.

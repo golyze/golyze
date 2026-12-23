@@ -1,0 +1,104 @@
+package cli
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"slices"
+	"syscall"
+
+	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/engine"
+)
+
+var baselineCompactCommand = command{
+	name:  "baseline compact",
+	usage: "golyze baseline compact [--config FILE]",
+	setup: setupBaselineCompact,
+}
+
+// setupBaselineCompact is `golyze baseline compact`: it lowers the numbers in
+// the baseline to those in the code, and folds the approval files into one
+// snapshot for each package.
+func setupBaselineCompact(fs *flag.FlagSet) runFunc {
+	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
+	return func(inv invocation) int {
+		fail := func(code int, err error) int {
+			fmt.Fprintln(inv.stderr, "golyze:", err)
+			return code
+		}
+		dir, err := os.Getwd()
+		if err != nil {
+			return fail(3, err)
+		}
+		module, err := moduleRoot(dir)
+		if err != nil {
+			return fail(2, err)
+		}
+		lookup, err := configs(*cfgPath)
+		if err != nil {
+			return fail(2, err)
+		}
+		if code, failed := lintWithGoRules(lookup, module, "baseline compact", inv.line, inv.stderr); failed {
+			return code
+		}
+		// Read before the code is linted, so that an approval that comes with new
+		// code in the meantime is not folded in.
+		record, err := baseline.Load(module)
+		if err != nil {
+			return fail(2, err)
+		}
+		if len(record.Files) == 0 {
+			fmt.Fprintln(inv.stdout, "nothing to compact: there is no baseline")
+			return 0
+		}
+		// From the module's root, whatever directory this is.
+		res, err := engine.Run(engine.Options{Dir: dir, Patterns: []string{below(dir, module)}, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Fresh: true, Golyzes: &golyzes{stderr: inv.stderr}})
+		if err != nil {
+			return fail(exitCodeOf(err), err)
+		}
+		if len(res.Errors) > 0 {
+			for _, e := range res.Errors {
+				fmt.Fprintln(inv.stderr, "golyze:", e)
+			}
+			fmt.Fprintln(inv.stderr, "golyze: the baseline is as it was, because findings can be missing")
+			return 3
+		}
+		// go can spell the directory without its symbolic links.
+		i := slices.IndexFunc(res.ModuleDirs, func(d string) bool { return sameFile(d, module) })
+		if i < 0 {
+			return fail(3, fmt.Errorf("go did not list the module in %s", module))
+		}
+		c, err := res.Compact(res.ModuleDirs[i], record)
+		if err != nil {
+			return fail(2, err)
+		}
+		if c.Changes() {
+			// An interrupt would leave half of it.
+			interrupts := make(chan os.Signal, 1)
+			signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
+			defer signal.Stop(interrupts)
+			if err := c.Write(); err != nil {
+				return fail(3, err)
+			}
+			fmt.Fprintf(inv.stdout, "folded in %s; the baseline has %s, %d fewer than before\n", count(c.Folded, "approval file"), count(c.After, "finding"), c.Before-c.After)
+		} else {
+			fmt.Fprintf(inv.stdout, "nothing to compact: the baseline has %s\n", count(c.After, "finding"))
+		}
+		if c.Unseen > 0 {
+			fmt.Fprintf(inv.stdout, "kept %s that this run could not check: the rule is off or not needed, the package or one that it imports does not type-check, or the file is ignored or not in this build\n", count(c.Unseen, "finding"))
+		}
+		return 0
+	}
+}
+
+func sameFile(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}

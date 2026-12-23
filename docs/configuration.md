@@ -277,10 +277,10 @@ See [Suppressions in the design doc](design.md#suppressions).
 
 ```sh
 golyze migrate golangci-lint --dry-run  # try golyze; writes nothing
-golyze migrate golangci-lint            # write golyze.yaml, rewrite //nolint
+golyze migrate golangci-lint            # write golyze.yaml, rewrite //nolint, record the rest
 ```
 
-This reads `.golangci.yml` or `.golangci.yaml` (version 2), which stays as it is. To compare the two, use `--dry-run`: once the comments are rewritten, golangci-lint no longer sees your suppressions. See [the command](cli.md#golyze-migrate-golangci-lint) for its flags and exit codes.
+This reads `.golangci.yml` or `.golangci.yaml` (version 2), which stays as it is. The findings that remain go into the [baseline](#old-violations), so `golyze run` passes right after it. To compare the two, use `--dry-run`: once the comments are rewritten, golangci-lint no longer sees your suppressions. See [the command](cli.md#golyze-migrate-golangci-lint) for its flags and exit codes.
 
 - **Converted:** the enabled linters and their settings, build tags, and exclusions by path, by rule and by preset. Paths become globs in `ignores` and `overrides`, checked against the Go files you have. A `text` turns a rule off when it matches every message of it, and becomes one of the [options that leave code out](#rules) when it names a deprecated symbol, a function called without a context, a shadowed variable or an integer conversion. Texts about errcheck, forbidigo, goconst, misspell, dupword and revive's `exported` and `unused-parameter` become options of those rules, such as errcheck's `exclude-functions`.
 - **Names from your code:** a `text` such as `SA1019: .*NewClient` or `.*Close` gives only part of a name. The option then lists the matching symbols and functions that your code uses now, and for errcheck also those of the standard library.
@@ -307,7 +307,7 @@ os.Remove(tmp) //golyze:ignore errcheck/unchecked-error,gosec/G104 best-effort c
 - **A comment that stays** has no effect in golyze. Where it hid a finding, a `//golyze:ignore` is added for it. Remove the old ones once you know that nothing needs them, and set `golyze/foreign-suppression` to `error`.
 - **Files that stay as they are:** generated files, files under `ignores`, files with a [`golyze.yaml` of their own](#several-configurations) in a directory below, symbolic links, files of packages that do not compile or that import one, and files that are not part of the build on your machine. The report names the build.
 
-golyze lints again with the new comments before it writes them, and lists what differs. It changes your Go files in place and names each one, so look at them with `git diff`. Commit your own edits first to keep the two apart. Until that change is merged, `golyze run --changed` lists the rewritten comments as [new suppressions](cli.md#only-what-a-change-added), and counts the findings about them, such as those of `golyze/unused-suppression`, as new. So it does with old findings on a rewritten line that also moved to another file.
+golyze lints again with the new comments before it writes them, and lists what differs. It changes your Go files in place and names each one, so look at them with `git diff`. Commit your own edits first to keep the two apart. Until that change is merged, `golyze run --changed` lists the rewritten comments as [new suppressions](cli.md#only-what-a-change-added).
 
 ### The report
 
@@ -320,7 +320,7 @@ Read what it prints:
 | Carried over, but not verified | Nothing here matches the exclusion, so nothing confirms the result. It may be for another OS or other build tags |
 | No longer reported, though no exclusion matches them | These findings went away for another reason, such as test files that are no longer loaded |
 | Not confirmed here, because golyze could not analyze this code | Code that does not compile, for example. The conversion was not checked there |
-| Exclusions that need a decision | golyze still reports findings that these exclusions match. Fix them, or turn the rule off or down yourself |
+| Exclusions that need a decision | golyze still reports findings that these exclusions match. Those that exist go into the baseline. For new ones, turn the rule off or down yourself |
 | Suppression comments left as they are | These hide nothing here, or cannot be rewritten, for the reason given |
 | Names dropped from rewritten suppression comments | These linters found nothing at the comment, and have no single rule in golyze that could stand for them |
 | Suppression comments removed | They named only `nolintlint`, for example |
@@ -328,7 +328,7 @@ Read what it prints:
 | Reported again, though a comment hid them before | No `//golyze:ignore` comment could take over |
 | No longer reported, because a rewritten comment hides them too | A new comment covers more than the old one |
 | New findings, because of the rewritten comments | For example a line that is too long now, a comment that `golyze/unused-suppression` calls unused, or one without a required reason |
-| Other findings (only with `--dry-run`) | What golyze reports and no exclusion matches |
+| Other findings | What golyze finds and no exclusion matches. Migrating records it in the baseline |
 
 ## Old violations
 
@@ -337,30 +337,78 @@ Read what it prints:
 
 ```console
 $ golyze baseline record
-recorded 2949 findings in .golyze/approvals/7f3a9c.yaml
+recorded 2949 findings in .golyze/approvals/7f3a9c2e51d0.yaml
 $ git add .golyze
 ```
 
 golyze counts by package directory, declaration and rule, without line numbers:
 
 ```yaml
-# .golyze/approvals/7f3a9c.yaml
+# .golyze/approvals/7f3a9c2e51d0.yaml
 violations:
   "internal/db:(*Client).Close:errcheck/unchecked-error": 2
   "internal/db [test]:TestOpen:staticcheck/SA4006": 1
 ```
 
-- **Edits elsewhere** change nothing, and neither does moving a function to another file of its package. A function that is renamed, or moved to another package, no longer matches, and its violations are reported.
+- **Edits elsewhere** change nothing, and neither does moving a function to another file of its package. When a function is renamed or moved to another package, its violations are reported until you [move its entry](cli.md#golyze-baseline-move). `golyze run` prints the command for a renamed one.
 - **The files are at the root of the module**, also when a directory below has a `golyze.yaml` of its own. Of a workspace, each module has its own.
 - **Pull requests do not conflict**, since each recording is a new file with a random name. All files add up.
 - **`[test]`** marks the external test package (`foo_test`), and `init@a.go` an `init` function in `a.go`.
+- **A fix** needs no change to the files. Until the next [compaction](#keep-the-baseline-small), it leaves room for another violation of the same rule in the same declaration. `golyze run --changed` reports that one all the same.
 - **When you turn on a rule**, record what it finds with [`golyze baseline record --rules <ID>`](cli.md#golyze-baseline-record).
 
-*(planned, [#85](https://github.com/golyze/golyze/issues/85))*:
+### Keep the baseline small
 
-- `golyze baseline move` carries the number over to a function that was renamed or moved to another package.
-- `golyze baseline compact` puts all files into one snapshot for each package, in `.golyze/baseline/`, and lowers the numbers of what was fixed. Until then a fixed violation leaves room for another one of the same rule in the same declaration.
-- `golyze migrate golangci-lint` records the findings that remain.
+[`golyze baseline compact`](cli.md#golyze-baseline-compact) lowers the numbers of what was fixed, and puts all files into one snapshot for each package, in `.golyze/baseline/`. Run it in one scheduled job on the default branch. In GitHub Actions:
+
+```yaml
+# .github/workflows/baseline.yaml
+name: baseline
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency: baseline
+jobs:
+  compact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # golyze runs the Go rules of the repository, which could read it.
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Install golyze here, as the job that runs `golyze run` does.
+      - run: golyze baseline compact
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- .golyze)" ]; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+          git switch -c golyze-baseline
+          git add .golyze
+          git commit -m "chore: compact the golyze baseline"
+          git push --force origin golyze-baseline
+          # Without the pull requests of forks, whose branches can have any name.
+          if [ "$(gh pr list --head golyze-baseline --json isCrossRepository --jq 'map(select(.isCrossRepository | not)) | length')" = 0 ]; then
+            gh pr create --head golyze-baseline --fill
+          fi
+```
+
+- **The pull request** only lowers numbers and removes files that are part of the snapshots now. Other pull requests do not conflict with it, also those that add files to `.golyze/approvals/`.
+- **Permissions:** the repository setting that lets GitHub Actions create pull requests must be on. A pull request opened with `github.token` starts no other workflows, so when yours needs checks to merge, use the token of a GitHub App.
+- **Go rules run in this job**, as code of the repository and its dependencies, and what they leave behind can reach the token of the step after them. To keep the two apart, compact in a job with `contents: read`, and give a second job the change as a patch: `git add .golyze && git diff --cached --binary`, and there `git apply --index --allow-empty`. Go rules can also have written that patch, so let the second job fail when `git diff --cached --quiet --no-renames -- . ':!.golyze/baseline' ':!.golyze/approvals'` does, which finds a change to any other file. A copy of the directory is not enough, since the removed files would stay and count twice.
+- **Use the runner that lints.** The run only lowers what it can see. When CI lints for several operating systems, compact on the one where golyze finds the most.
+- **Without such a job**, run the command yourself now and then, or let an agent do it.
 
 Later, new suppressions and weaker configuration will need `golyze approve` ([#88](https://github.com/golyze/golyze/issues/88), [#89](https://github.com/golyze/golyze/issues/89)).
 

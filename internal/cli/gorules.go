@@ -132,6 +132,9 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	if o.Timing {
 		args = append(args, "-timing")
 	}
+	if o.Fresh {
+		args = append(args, "-fresh")
+	}
 	cmd := exec.CommandContext(ctx, bin, slices.Concat(args, g.args, []string{"--"}, o.Patterns)...)
 	cmd.ExtraFiles = g.lock
 	found, err := readFindings(cmd, g.places, g.stderr, func(warning string) {

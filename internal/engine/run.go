@@ -23,6 +23,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/config"
@@ -68,9 +69,10 @@ type manifest struct {
 	Tests        bool
 	Configs      []string
 	OtherConfigs []string
-	// InBaseline is that of the Result. What the baselines were read from is
+	// InBaseline and Moves are those of the Result. What the baselines were read from is
 	// apart from Files and Dirs, since the listing stays valid when it changes.
 	InBaseline  int
+	Moves       []baseline.Move
 	RecordFiles []fileStamp
 	RecordDirs  []dirStamp
 	// Golyzes are the others that linted a part.
@@ -116,7 +118,7 @@ func Run(o Options) (*Result, error) {
 	// The manifest names the configuration by its file, which does not hold an
 	// unsaved one: a later run with the file would return this run's issues.
 	every := lookup.Every()
-	manifests := store != nil && (every == nil || every.Unsaved == nil) && len(o.Overlay) == 0
+	manifests := store != nil && !o.Fresh && (every == nil || every.Unsaved == nil) && len(o.Overlay) == 0
 	others := newParts(o)
 	defer others.stop()
 	if manifests {
@@ -124,13 +126,13 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && !o.Part && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, NotNeeded: prev.NotNeeded, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, NotNeeded: prev.NotNeeded, golyzes: prev.Golyzes}
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
 			res.Tags = prev.Tags
 			if o.Compare {
-				res.Untyped, res.ModuleDirs, res.Configs = prev.Untyped, prev.ModuleDirs, prev.Configs
+				res.Untyped, res.Configs = prev.Untyped, prev.Configs
 				for _, st := range prev.Files {
 					res.Files = append(res.Files, st.Path)
 				}
@@ -266,6 +268,7 @@ func Run(o Options) (*Result, error) {
 		ft.hashAll(sources)
 		ft.hashAll(rest)
 	}
+	everyRoot := g.Roots
 	// From here on, g.Roots are the packages that this golyze lints.
 	configs, elsewhere, err := others.divide(full, g)
 	if err != nil {
@@ -673,6 +676,9 @@ func Run(o Options) (*Result, error) {
 	}
 	if o.Part {
 		res.Part = partOf(g.Roots, state, untyped, res.Errors)
+		if o.Fresh {
+			res.Part.Seen = newSeen(configs, lintedFiles(configs, g, state, ft), g, state)
+		}
 	} else {
 		for _, p := range order {
 			if roots[p] {
@@ -680,6 +686,7 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 	}
+	var saw []*seen
 	if len(elsewhere) > 0 {
 		found, err := collect(elsewhere, add)
 		if err != nil {
@@ -689,7 +696,7 @@ func Run(o Options) (*Result, error) {
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
-		res.golyzes = golyzesOf(elsewhere)
+		res.golyzes, saw = golyzesOf(elsewhere), found.seen
 	}
 	// A run that honors the comments can share the cache entries of others.
 	if !o.HonorForeign {
@@ -712,15 +719,23 @@ func Run(o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, res.InBaseline = records.hide(all, whole)
+	all, res.InBaseline, res.Moves = records.hide(all, whole)
 	res.Linted = func() []File { return lintedFiles(configs, g, state, ft) }
+	if o.Fresh && !o.Part {
+		all := newSeen(configs, res.Linted(), g, state)
+		for _, s := range saw {
+			all.add(s)
+		}
+		all.spread(everyRoot)
+		res.sight = newSight(lookup, all, wholeUses)
+	}
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	res.Tags = lopts.Tags
+	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	if o.Compare {
 		sources, others := dependedOn(g, full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped, res.Configs = untyped, full.paths()
-		res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	} else {
 		res.Issues = proc.Finish(all)
 		for i := range res.Issues {
@@ -730,7 +745,7 @@ func Run(o Options) (*Result, error) {
 	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, ModuleDirs: res.ModuleDirs}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}

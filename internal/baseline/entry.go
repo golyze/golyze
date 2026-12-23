@@ -4,10 +4,13 @@ package baseline
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Entry is what the baseline counts violations by.
@@ -48,11 +51,35 @@ func ParseEntry(s string) (Entry, error) {
 		return Entry{}, fmt.Errorf("%q does not start with a package directory below the module root", s)
 	case e.Decl == "":
 		return Entry{}, fmt.Errorf("%q names no declaration", s)
+	case strings.ContainsFunc(s, unprintable):
+		return Entry{}, fmt.Errorf("%+q has a character that cannot be printed", s)
 	case linter == "" || check == "":
 		return Entry{}, fmt.Errorf("%q does not end with a rule ID", s)
 	}
 	return e, nil
 }
+
+// unprintable is what makes a line of output look like others: line breaks,
+// escape sequences and marks that reorder text. golyze prints entries.
+func unprintable(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
+// escape writes the unprintable characters of a text as Go does.
+func escape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unprintable(r) {
+			q := strconv.QuoteRuneToASCII(r)
+			b.WriteString(q[1 : len(q)-1])
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func printable(err error) error { return errors.New(escape(err.Error())) }
 
 // compare orders entries by package, so that those of one stand together.
 func compare(a, b Entry) int {

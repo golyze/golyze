@@ -14,7 +14,9 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
-| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml` and rewrite `//nolint` comments, or show with `--dry-run` what golyze would report with it |
+| `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
+| `golyze baseline compact` | Lower the recorded numbers to what is left in the code |
+| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`, rewrite `//nolint` comments and record the findings that remain, or show with `--dry-run` what golyze would find |
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
@@ -112,11 +114,12 @@ api/client.go:31:11: Error return value of `os.Remove` is not checked (errcheck/
 ```
 
 - **Above the recorded number**, golyze shows all issues of that rule in that declaration, since it cannot tell which one is new.
-- **Fixing an issue never fails a run.** Until the recorded number is lowered, another issue of the same rule in the same declaration passes too.
+- **After a rename**, the issues of the function are above the number for its new name. When a recorded declaration of the package is gone, golyze prints the [`golyze baseline move`](#golyze-baseline-move) command that may be needed. With `--format json` or `--fix --diff`, it goes to stderr.
+- **Fixing an issue never fails a run.** Until the next [`golyze baseline compact`](#golyze-baseline-compact), another issue of the same rule in the same declaration passes too, except with `--changed`.
 - **With files or packages as targets**, only the issues in them are judged and counted in the last line.
 - **`json`** has the number in `InBaseline`, which is left out when it is 0.
-- **`--changed`** does not use the baseline yet. It reports every issue that the change added.
-- **A baseline that cannot be read** exits with code 2 and names the file.
+- **`--changed`** leaves out only what the same change adds to the baseline, as described [below](#only-what-a-change-added).
+- **A baseline that cannot be read** exits with code 2 and names the file. So does one with a symbolic link.
 
 ### Rules that are not needed
 
@@ -140,6 +143,7 @@ golyze lints the whole module before and after the change, so it also reports an
 
 - **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same file, and one that moved with its code to another file. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported. An old `//nolint` is not new either when other issues are under it now.
 - **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
+- **Baseline:** an issue that the change added is left out when the same change also records it, with `golyze baseline record`. The last line then counts it: `0 new since origin/main (1925 existing and 1 newly in the baseline not shown)`. Room that the baseline had before does not count, such as after a fix on the default branch, and neither does what `golyze baseline move` carries over. A change that also compacts can have its recorded issues reported, since the numbers it lowers are taken off. `golyze baseline record` records nothing in such room, so fix the issue or [suppress](configuration.md#suppressions) it. When the change added more of an entry than it records, all of them are reported.
 - **The last line** is printed in the `text` and `agent` formats, also when nothing is new.
 - **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warn` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 3 even if the targets leave that package out.
 - **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--changed=REV`.
@@ -151,7 +155,7 @@ Before the last line, golyze says what the issues alone do not show. None of the
 - **`not checked:`** a Go file that the change added or edited and that the build leaves out, by its build constraints or its name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check it. Generated files and files in `ignores` are not listed.
 - **`not compared:`** a package that did not type-check before the change, or imports one that did not parse. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are, and so are added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare. A package that only imports one with type errors is compared, and can show old issues as new once those are fixed.
 
-In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `NewSuppressions`, `NotChecked` and `NotCompared`.
+In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `InBaseline` (that of the issues that the change recorded in the [baseline](configuration.md#old-violations)), `NewSuppressions`, `NotChecked` and `NotCompared`.
 
 ### Fixes
 
@@ -185,7 +189,7 @@ A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configu
 
 ```console
 $ golyze baseline record
-recorded 2949 findings in .golyze/approvals/7f3a9c.yaml
+recorded 2949 findings in .golyze/approvals/7f3a9c2e51d0.yaml
 $ golyze run
 0 findings (2949 in the baseline not shown)
 ```
@@ -204,6 +208,45 @@ With packages or files, only their issues are recorded.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. Each run adds a file with what is still missing.
 
 It exits with 0 also when there is nothing to record, with 2 for wrong usage or configuration, and with 3 when golyze could not analyze some code.
+
+## `golyze baseline move`
+
+When you rename a function with recorded issues, or move it to another package, the baseline no longer matches. `golyze baseline move` gives the number of the old entry to the new one, in a new file to commit:
+
+```console
+$ golyze run
+internal/db/client.go:42:12: Error return value of `c.conn.Close` is not checked (errcheck/unchecked-error)
+(*Client).Close is gone from internal/db. If it is (*Client).Shutdown now, run: golyze baseline move 'internal/db:(*Client).Close:errcheck/unchecked-error' 'internal/db:(*Client).Shutdown:errcheck/unchecked-error'
+1 finding (2948 in the baseline not shown)
+$ golyze baseline move 'internal/db:(*Client).Close:errcheck/unchecked-error' 'internal/db:(*Client).Shutdown:errcheck/unchecked-error'
+moved 1 finding to internal/db:(*Client).Shutdown:errcheck/unchecked-error in .golyze/approvals/c04be1977a3d.yaml
+```
+
+`golyze run` looks for the old declaration in the same package only. For code that moved to another package, write the entries yourself: `<package directory>:<declaration>:<rule>`, with the directory from the module root.
+
+- **The total stays the same**, so an agent can run it too.
+- **The old declaration must be gone** from every Go file of its package, whatever the build, and the new one must exist. Both entries have the same rule.
+- **It works anywhere in the module**, and does not lint.
+
+It exits with 2 when it cannot move the number, and says why.
+
+## `golyze baseline compact`
+
+```console
+$ golyze baseline compact
+folded in 12 approval files; the baseline has 2931 findings, 18 fewer than before
+```
+
+It lints the whole module that the current directory is in, lowers each number to what is left in the code, and puts the files of `.golyze/approvals/` into one `snapshot.yaml` for each package, in `.golyze/baseline/`. Run it in [one scheduled job](configuration.md#keep-the-baseline-small) on the default branch, not in pull requests: two that both compact conflict.
+
+- **It never raises a number**, so an agent can run it where there is no such job. Issues above the baseline stay above it.
+- **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, and functions in files that the build leaves out, such as `x_linux.go` on macOS. golyze prints how many issues that are.
+- **Run it with the build of `golyze run`.** When CI lints for several, an issue that only another build finds in a file they share is lowered away.
+- **Only the files that it read are removed**, so a pull request with a new file passes also when it is merged later. For the same reason, golyze puts a `README.md` into `.golyze/approvals/`: without a file that stays, git can take the directory for renamed and report a conflict.
+- **After two branches that each moved the same entry**, golyze stops when folding in both would raise the total, and names the entry.
+- **Running it again** changes nothing.
+
+`--config FILE` uses this configuration for every file, as `golyze run` does. Nothing is written when golyze exits with 2, for wrong usage, configuration or a baseline that it cannot read or fold in, or with 3, when it could not analyze some code or the baseline changed in the meantime.
 
 ## `golyze config show`
 
@@ -243,17 +286,17 @@ The schema and golyze reject the same unknown keys, unknown built-in rules, and 
 
 ```sh
 golyze migrate golangci-lint --dry-run  # try golyze; writes nothing
-golyze migrate golangci-lint            # write golyze.yaml, rewrite //nolint
+golyze migrate golangci-lint            # write golyze.yaml, rewrite //nolint, record the rest
 ```
 
-Both convert `.golangci.yml`, lint the module, and check that the converted configuration hides nothing that the exclusions of golangci-lint did not. Without `--dry-run`, the suppression comments of golangci-lint and its linters become `//golyze:ignore` comments in your Go files. See [Moving from golangci-lint](configuration.md#moving-from-golangci-lint) for what is converted.
+Both convert `.golangci.yml`, lint the module, and check that the converted configuration hides nothing that the exclusions of golangci-lint did not. Without `--dry-run`, the suppression comments of golangci-lint and its linters become `//golyze:ignore` comments in your Go files, and the findings that remain go into the [baseline](configuration.md#old-violations), so that `golyze run` passes right after it. See [Moving from golangci-lint](configuration.md#moving-from-golangci-lint) for what is converted.
 
 | Flag | Meaning |
 |---|---|
-| `--dry-run` | Write nothing, and list the findings that `golyze run` would report. Works when `golyze.yaml` exists |
+| `--dry-run` | Write nothing, and list the findings that migrating would record. Works when `golyze.yaml` exists |
 | `--config FILE` | Read this file instead of `.golangci.yml` or `.golangci.yaml` |
-| `-o FILE` | Write to this file instead of `golyze.yaml`. `-` is stdout, and changes no Go file, so findings that `//nolint` comments hid are reported |
-| `--max-diagnostics N` | With `--dry-run`, cap for the findings listed for a coding agent. The default is 20, and `0` removes the cap |
+| `-o FILE` | Write to this file instead of `golyze.yaml`. `-` is stdout, and changes no Go file and records nothing, so findings that `//nolint` comments hid are reported |
+| `--max-diagnostics N` | Cap for the findings listed for a coding agent. The default is 20, and `0` removes the cap |
 
 ```console
 $ golyze migrate golangci-lint --dry-run
@@ -270,13 +313,14 @@ m.go:8:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-
 
 Would rewrite 1 of 1 suppression comment to golyze's, in 1 file.
 Checked on darwin/arm64 with no build tags: module example.com/m. On another OS or with other build tags, golyze can report other findings. Comments in files that this build leaves out stay as they are.
-With the converted configuration, golyze run reports 2 findings: 1 that exclusions above match, and 1 other.
+With the converted configuration, golyze finds 2 findings: 1 that exclusions above match, and 1 other.
+Migrating records the findings in a baseline, so that golyze run reports only what comes on top.
 Nothing was written.
 ```
 
-With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same, except that `golyze/foreign-suppression` has the level and `allow` of its own there. Without `--dry-run`, the report goes to stderr, leaves out the other findings, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found.
+With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating, without the baseline. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same, except that `golyze/foreign-suppression` has the level and `allow` of its own there. Without `--dry-run`, the report goes to stderr, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found. Errors in the code are not recorded, so `golyze run` still reports those. With `-o other.yaml`, the record is for `golyze run --config other.yaml`.
 
-Exit code 2 means that the configuration cannot be converted, that the file to write exists, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. Exit code 3 means that the code could not be linted. `golyze.yaml` is written then too, but nothing confirms that it matches the exclusions, and comments that golyze could not check stay as they are.
+Exit code 2 means that the configuration cannot be converted, that the file to write exists, that there is a baseline that cannot be read, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. Exit code 3 means that the code could not be linted. `golyze.yaml` is written then too, but nothing confirms that it matches the exclusions, comments that golyze could not check stay as they are, and the findings are not recorded.
 
 ## Output formats
 

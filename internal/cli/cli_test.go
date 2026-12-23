@@ -279,8 +279,7 @@ func tree(t *testing.T) map[string]string {
 	return files
 }
 
-// --dry-run writes nothing, and reports what `golyze run` reports once the
-// configuration is migrated.
+// --dry-run writes nothing, and lists the findings that migrating records.
 func TestMigrateDryRun(t *testing.T) {
 	module(t, migrating)
 	before := tree(t)
@@ -296,7 +295,7 @@ func TestMigrateDryRun(t *testing.T) {
 		"\nExclusions that need a decision, since golyze still reports findings they match:\n  linters.exclusions.rules: source \"mustNot\", linters errcheck: 1 finding\n    errcheck/unchecked-error: 1 (first at m.go:9:9)\n",
 		"\nOther findings:\n" + other + "\n",
 		": module example.com/m.",
-		"golyze run reports 2 findings: 1 that exclusions above match, and 1 other.\nNothing was written.\n",
+		"golyze finds 2 findings: 1 that exclusions above match, and 1 other.\nMigrating records the findings in a baseline, so that golyze run reports only what comes on top.\nNothing was written.\n",
 	} {
 		if !strings.Contains("\n"+dry, want) {
 			t.Errorf("no %q in:\n%s", want, dry)
@@ -304,13 +303,11 @@ func TestMigrateDryRun(t *testing.T) {
 	}
 
 	code, stdout, stderr := run("migrate", "golangci-lint")
-	if code != 0 || stdout != "" || !strings.Contains(stderr, "mustNot\", linters errcheck: 1 finding\n") || !strings.HasSuffix(stderr, "\nWrote golyze.yaml.\n") {
+	if code != 0 || stdout != "" || !strings.Contains(stderr, "mustNot\", linters errcheck: 1 finding\n") || !strings.Contains(stderr, "\nOther findings:\n"+other+"\n") ||
+		!strings.HasSuffix(approval.ReplaceAllString(stderr, "FILE"), "\nWrote golyze.yaml.\nRecorded 2 findings in FILE, which golyze run leaves out from now on.\n") {
 		t.Errorf("migrate: exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
 	}
-	want := other + "m.go:9:9: Error return value is not checked (errcheck/unchecked-error)\n"
-	if code, got, stderr := run("run"); code != 1 || got != want {
-		t.Errorf("run: exit %d, stderr %q, stdout:\n%swant:\n%s", code, stderr, got, want)
-	}
+	wantRun(t, "after migrating", 0, "0 findings (2 in the baseline not shown)\n")
 }
 
 // An exclusion that golyze.yaml can only follow in part.
@@ -326,7 +323,7 @@ func TestMigrateDryRunPartOfAnExclusion(t *testing.T) {
 	}
 	for _, want := range []string{
 		"  linters.exclusions.presets: std-error-handling: 1 finding\n    errcheck/unchecked-error: 1 (first at m.go:7:17)\n",
-		"golyze run reports 2 findings: 1 that exclusions above match, and 1 other.\n",
+		"golyze finds 2 findings: 1 that exclusions above match, and 1 other.\n",
 	} {
 		if !strings.Contains(dry, want) {
 			t.Errorf("no %q in:\n%s", want, dry)
@@ -335,10 +332,7 @@ func TestMigrateDryRunPartOfAnExclusion(t *testing.T) {
 	if code, _, stderr := run("migrate", "golangci-lint"); code != 0 {
 		t.Fatalf("migrate: exit %d, stderr %q", code, stderr)
 	}
-	code, got, _ := run("run")
-	if lines := strings.Split(strings.TrimSpace(got), "\n"); code != 1 || len(lines) != 2 || !strings.HasPrefix(lines[0], "m.go:7:17: ") || !strings.HasPrefix(lines[1], "m.go:8:9: ") {
-		t.Errorf("run: exit %d, stdout:\n%s", code, got)
-	}
+	wantRun(t, "after migrating", 0, "0 findings (2 in the baseline not shown)\n")
 }
 
 // A dry run beside a golyze.yaml neither reads nor changes it, and leaves no
@@ -398,14 +392,14 @@ func TestMigrateComments(t *testing.T) {
 		"m.go:12:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)\n",
 		"Would rewrite 2 of 3 suppression comments to golyze's, in 1 file.\n",
 		"The Go files keep 1 suppression comment of other tools, the first at m.go:13. ",
-		"golyze run reports 3 findings.\nNothing was written.\n",
+		"golyze finds 3 findings.\nMigrating records the findings in a baseline, so that golyze run reports only what comes on top.\nNothing was written.\n",
 	} {
 		if !strings.Contains(dry, want) {
 			t.Errorf("no %q in:\n%s", want, dry)
 		}
 	}
 	code, stdout, stderr := run("migrate", "golangci-lint", "-o", "-")
-	if code != 0 || !strings.Contains(stdout, "\nrules:\n") || !strings.Contains(stderr, "-o - changes no Go file") {
+	if code != 0 || !strings.Contains(stdout, "\nrules:\n") || !strings.Contains(stderr, "-o - changes no Go file") || strings.Contains(stderr, "Other findings") || strings.Contains(stderr, "ecord") {
 		t.Errorf("-o -: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if after := tree(t); !maps.Equal(before, after) {
@@ -420,7 +414,8 @@ func TestMigrateComments(t *testing.T) {
 		"\nSuppression comments left as they are:\n  m.go:12: //nolint:staticcheck\n",
 		"\n  m.go:10:1: The line is 74",
 		"\nRewrote 2 of 3 suppression comments to golyze's, in 1 file.\nThe Go files keep 1 suppression comment of other tools, the first at m.go:12. ",
-		"\nWrote golyze.yaml.\nWrote m.go.\n",
+		"\nOther findings:\nm.go:10:1: The line is 74 characters long, which exceeds the maximum of 70 characters. (lll/long-line)\nm.go:11:11: Error return",
+		"\nWrote golyze.yaml.\nWrote m.go.\nRecorded 3 findings in .golyze/approvals/",
 	} {
 		if code != 0 || !strings.Contains("\n"+stderr, want) {
 			t.Errorf("exit %d, no %q in:\n%s", code, want, stderr)
@@ -434,12 +429,10 @@ func TestMigrateComments(t *testing.T) {
 	if after["m.go"] != want {
 		t.Errorf("m.go:\n%swant:\n%s", after["m.go"], want)
 	}
-	if info, err := os.Stat("m.go"); err != nil || info.Mode().Perm() != 0o640 || len(after) != len(before)+1 {
-		t.Errorf("m.go: %v, %v; %d files, want %d", info.Mode(), err, len(after), len(before)+1)
+	if info, err := os.Stat("m.go"); err != nil || info.Mode().Perm() != 0o640 || len(after) != len(before)+2 {
+		t.Errorf("m.go: %v, %v; %d files, want %d", info.Mode(), err, len(after), len(before)+2)
 	}
-	if code, got, stderr := run("run"); code != 1 || !strings.HasPrefix(got, "m.go:10:1: ") || !strings.Contains(got, "\nm.go:11:11: ") || !strings.Contains(got, "\nm.go:12:3: golyze does not honor //nolint; ") || strings.Count(got, "\n") != 3 {
-		t.Errorf("run: exit %d, stderr %q, stdout:\n%s", code, stderr, got)
-	}
+	wantRun(t, "after migrating", 0, "0 findings (3 in the baseline not shown)\n")
 }
 
 // The rules of a directory with a golyze.yaml of its own are not those that
@@ -454,7 +447,8 @@ func TestMigrateLeavesFilesOfAnotherConfiguration(t *testing.T) {
 	if want := "  sub/a.go:6: //nolint:errcheck,gosec // x\n    sub/golyze.yaml applies to this file"; code != 0 || !strings.Contains(stderr, want) || strings.Contains(stderr, "Wrote sub/") {
 		t.Errorf("exit %d, no %q in:\n%s", code, want, stderr)
 	}
-	if code, stdout, stderr := run("run", "./sub"); code != 1 || !strings.HasPrefix(stdout, "sub/a.go:6:11: ") || strings.Contains(stdout, "does not honor") {
+	// Those of errcheck and gosec, and none about the comment.
+	if code, stdout, stderr := run("run", "./sub"); code != 0 || stdout != "0 findings (2 in the baseline not shown)\n" {
 		t.Errorf("run: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
@@ -462,6 +456,10 @@ func TestMigrateLeavesFilesOfAnotherConfiguration(t *testing.T) {
 // When one file cannot be written, migrate writes none.
 func TestMigrateWritesAllOrNothing(t *testing.T) {
 	for name, block := range map[string]func() error{
+		"unreadable baseline": func() error {
+			put(t, map[string]string{".golyze/approvals/1.yaml": "violations: 3\n"})
+			return nil
+		},
 		"golyze.yaml exists": func() error { return os.WriteFile("golyze.yaml", []byte("rules: {}\n"), 0o644) },
 		"read-only file":     func() error { return os.Chmod("n.go", 0o444) },
 	} {

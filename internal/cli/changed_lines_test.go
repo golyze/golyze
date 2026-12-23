@@ -52,7 +52,7 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	wantChanged(t, 0, "new suppression: moved.go:6: //golyze:ignore errcheck/unchecked-error\n"+summary)
 }
 
-// Migrating makes no old finding new, but for those about its own comments.
+// Migrating makes no old finding new, and records those about its own comments.
 func TestRunChangedAfterMigrating(t *testing.T) {
 	changedRepo(t)
 	const yml = "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n"
@@ -78,7 +78,7 @@ func TestRunChangedAfterMigrating(t *testing.T) {
 	}
 	put(t, map[string]string{".golangci.yml": strings.Replace(yml, "errcheck]", "errcheck, nolintlint]", 1)})
 	migrate()
-	wantSinceHead(t, 1, "lib/moved.go:9 golyze/unused-suppression\n"+listed+"1 new since HEAD (1 existing not shown)\n")
+	wantSinceHead(t, 0, listed+"0 new since HEAD (1 existing and 1 newly in the baseline not shown)\n")
 }
 
 // A comment that stays in a file outside the targets does not stand for the

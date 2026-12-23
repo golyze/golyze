@@ -455,7 +455,7 @@ func TestMatch(t *testing.T) {
 		{"unchecked", "g", "same.go", 1}, // caused by a change elsewhere
 		{"unchecked", "e", "same.go", 1},
 	}
-	added, existing := Match(diff, tree, issues(r.Root, now), before)
+	added, existing, _ := Match(diff, tree, issues(r.Root, now), before)
 	want := issues(r.Root, []at{now[3], now[4], now[7]})
 	if !slices.Equal(added, want) {
 		t.Errorf("added %v\nwant %v", added, want)

@@ -4,10 +4,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/golyze/golyze/internal/cache"
@@ -25,13 +27,14 @@ var migrateCommand = command{
 
 // setupMigrate is `golyze migrate golangci-lint`: it writes golyze.yaml
 // (stdout with -o -), rewrites the suppression comments of golangci-lint and
-// its linters, and prints what it did not convert as it was. With --dry-run it
-// writes nothing, and prints and exits as `golyze run` would after migrating.
+// its linters, prints what it did not convert as it was, and records the
+// findings that remain in the baseline. With --dry-run it writes nothing, and
+// exits as `golyze run` would without that baseline.
 func setupMigrate(fs *flag.FlagSet) runFunc {
 	in := fs.String("config", "", "golangci-lint configuration to read; the default is .golangci.yml or .golangci.yaml")
 	out := fs.String("o", "golyze.yaml", "file to write, which must not exist; - for stdout")
 	dryRun := fs.Bool("dry-run", false, "write nothing, and report what golyze finds with the converted configuration")
-	maxDiag := fs.Int("max-diagnostics", 20, "with --dry-run, cap for the findings listed when a coding agent runs golyze (0: no cap)")
+	maxDiag := fs.Int("max-diagnostics", 20, "cap for the findings listed when a coding agent runs golyze (0: no cap)")
 	return func(inv invocation) int {
 		dir, err := os.Getwd()
 		if err != nil {
@@ -50,19 +53,35 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(inv.stderr, "golyze:", err)
 			return 2
 		}
-		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun}
-		if *dryRun {
-			r.write(inv.stdout, func() {
-				if agentDetected() {
-					report.WriteAgent(inv.stdout, res.Other, r.rel, *maxDiag)
-				} else {
-					report.WriteText(inv.stdout, res.Other, r.rel)
+		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun, records: *out != "-"}
+		listOther := func(w io.Writer) func() {
+			if !*dryRun && !r.records {
+				return nil // golyze run will list them
+			}
+			return func() {
+				other := slices.Clone(res.Other)
+				for i := range other {
+					other[i].Pos = r.pos(other[i].Pos)
 				}
-			})
+				if agentDetected() {
+					report.WriteAgent(w, other, r.rel, *maxDiag)
+				} else {
+					report.WriteText(w, other, r.rel)
+				}
+			}
+		}
+		if *dryRun {
+			r.write(inv.stdout, listOther(inv.stdout))
 			fmt.Fprintln(inv.stdout, "Nothing was written.")
 			return r.exitCode(inv.stderr)
 		}
 		var written []string
+		if r.records && res.Lint != nil {
+			if err := canRecord(res.Lint.ModuleDirs); err != nil {
+				fmt.Fprintf(inv.stderr, "golyze: %v; nothing was written\n", err)
+				return 2
+			}
+		}
 		if *out == "-" {
 			_, err = inv.stdout.Write(res.YAML)
 		} else {
@@ -75,7 +94,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 			}
 			return 2
 		}
-		r.write(inv.stderr, nil)
+		r.write(inv.stderr, listOther(inv.stderr))
 		for _, path := range written {
 			fmt.Fprintf(inv.stderr, "Wrote %s.\n", r.rel(path))
 		}
@@ -83,6 +102,12 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		// linted leaves it unconfirmed.
 		if r.exitCode(inv.stderr) > 1 {
 			return 3
+		}
+		if r.records {
+			if err := recordMigrated(dir, *out, inv.stderr); err != nil {
+				fmt.Fprintln(inv.stderr, "golyze:", err)
+				return 3
+			}
 		}
 		return 0
 	}

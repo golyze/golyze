@@ -237,6 +237,64 @@ main.go:5:2: at the root (local/call)
 	}
 }
 
+// golyze baseline compact lowers what another golyze of the run linted, and
+// keeps what that one could not check.
+func TestBaselineCompactWithGoRulesOfSeveralConfigurations(t *testing.T) {
+	bin := goRuleModule(t, callRule("println", "at the root"))
+	const on = "rules:\n  local/call: error\n"
+	files := map[string]string{
+		"golyze.yaml": on, "main.go": "package main\n\nfunc main() {\n\tprintln(1)\n\tprintln(2)\n}\n",
+		"a/golyze.yaml": on, "a/a.go": "package a\n\nfunc F() {\n\tprint(1)\n\tprint(2)\n\tprint(3)\n}\n",
+		"a/d/d.go": "package d\n\nfunc G() { print(1) }\n", "a/d/other.go": "package d\n",
+		"a/uses/u.go": "package uses\n\nimport _ \"example.com/m/a/d\"\n\nfunc H() { print(1) }\n",
+		"top/t.go":    "package top\n\nimport _ \"example.com/m/a/d\"\n\nfunc I() { println(1) }\n",
+	}
+	maps.Copy(files, rulesIn(t, "a", callRule("print", "in a")))
+	put(t, files)
+	want := func(what, dir, want string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(bin, append([]string{"baseline"}, args...)...)
+		cmd.Dir = dir
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if out, err := cmd.Output(); err != nil || !strings.HasPrefix(string(out), want) {
+			t.Errorf("%s: %v\n%swant\n%s%s", what, err, out, want, &stderr)
+		}
+	}
+	entries := func(what, dir, want string) {
+		t.Helper()
+		got, err := os.ReadFile(filepath.Join(".golyze", "baseline", dir, "snapshot.yaml"))
+		if _, of, _ := strings.Cut(string(got), "violations:\n"); err != nil || of != want {
+			t.Errorf("%s: %v\n%swant\n%s", what, err, got, want)
+		}
+	}
+	want("record", ".", "recorded 8 findings", "record")
+	put(t, map[string]string{
+		"main.go": "package main\n\nfunc main() { println(1) }\n", "a/a.go": "package a\n\nfunc F() { print(1) }\n",
+		// G is gone from a package that does not type-check, and H and I are in
+		// two that import it.
+		"a/d/d.go":    "package d\n\nfunc x() int { return \"\" }\n",
+		"a/uses/u.go": "package uses\n\nimport _ \"example.com/m/a/d\"\n\nfunc H() {}\n",
+		"top/t.go":    "package top\n\nimport _ \"example.com/m/a/d\"\n\nfunc I() {}\n",
+	})
+	want("compact", ".", "folded in 1 approval file; the baseline has 5 findings, 3 fewer than before\nkept 3 findings that this run could not check", "compact")
+	entries("compacted", ".", "  \".:main:local/call\": 1\n")
+	entries("compacted", "a", "  \"a:F:local/call\": 1\n")
+	entries("a type error", "a/d", "  \"a/d:G:local/call\": 1\n")
+	entries("a type error in an import", "a/uses", "  \"a/uses:H:local/call\": 1\n")
+	entries("a type error in an import that another golyze linted", "top", "  \"top:I:local/call\": 1\n")
+
+	put(t, map[string]string{
+		"a/golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n",
+		"a/a.go":        "package a\n\nfunc F() {}\n", "a/d/d.go": "package d\n",
+	})
+	// G and I are gone, and H and F are still declared where the rule does not apply.
+	want("a rule that is not needed", "a", "folded in 0 approval files; the baseline has 3 findings, 2 fewer than before\nkept 2 findings that", "compact")
+	put(t, map[string]string{"a/golyze.yaml": on})
+	want("a rule that is needed again", "a", "folded in 0 approval files; the baseline has 1 finding, 2 fewer than before\n", "compact")
+	want("again", "a/d", "nothing to compact: the baseline has 1 finding\n", "compact")
+}
+
 // To look up a rule runs the code of the configurations of the run, and of no
 // other that it only depends on.
 func TestRecordLooksUpGoRulesThatAreOff(t *testing.T) {
