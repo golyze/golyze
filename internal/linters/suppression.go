@@ -95,8 +95,9 @@ const weakenedDoc = `Report a golyze.yaml that is weaker than the approved one.
 The baseline of the module, in .golyze/, has a summary of each golyze.yaml: the
 level of every rule, the overrides and ignores, with extends resolved. golyze
 reports a rule with a lower level or without one, also when only an override
-lowers it, files that ignores leaves out in addition, a golyze.yaml that is new
-beside recorded ones, and one that is gone. It does not compare options.
+lowers it, files that ignores leaves out in addition, or an ignore directive of
+the go.mod, a golyze.yaml that is new beside recorded ones, and one that is gone.
+It does not compare options.
 
 Undo the change and fix the code instead. If it has to stay, ask the user, and
 after they agree run the golyze approve command that the message gives. It adds

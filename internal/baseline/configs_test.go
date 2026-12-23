@@ -123,7 +123,7 @@ func TestCompactConfigurations(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tree(t, tc.files)
-			c, err := load(t, root).Compact(Counts{}, none, Configs{Read: func(string) (*config.Config, error) { return tc.now, nil }, Known: every})
+			c, err := load(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +142,7 @@ func TestCompactConfigurations(t *testing.T) {
 				}
 			}
 			once := committed(t, root)
-			again, err := load(t, root).Compact(Counts{}, none, Configs{Read: func(string) (*config.Config, error) { return tc.now, nil }, Known: every})
+			again, err := load(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every})
 			if err != nil {
 				t.Fatal(err)
 			}

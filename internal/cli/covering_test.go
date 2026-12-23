@@ -147,6 +147,12 @@ func TestRecordCoversWhatIsBelow(t *testing.T) {
 			map[string]string{".": "sub/golyze.yaml:1" + weaker}, "sub/golyze.yaml:1" + weaker,
 		},
 		{
+			"leave a directory out in go.mod", func(t *testing.T) {
+				put(t, map[string]string{"go.mod": goMod + "\nignore ./lib\n", "lib/golyze.yaml": offAll})
+			},
+			map[string]string{".": "go.mod:5" + weaker}, "go.mod:5" + weaker,
+		},
+		{
 			"put a record of nothing in between", func(t *testing.T) {
 				put(t, map[string]string{"lib/in/go.mod": nestedMod, "lib/in/golyze.yaml": offAll, "lib/.golyze/config/summary.yaml": "summaries:\n  golyze.yaml: {}\n"})
 			},
@@ -191,7 +197,8 @@ func TestRecordCoversWhatIsBelow(t *testing.T) {
 				if !changed || tc.changed == "" {
 					return
 				}
-				code, stdout, stderr := run("run", "--changed=HEAD")
+				// Without arguments, no finding is left out for its files.
+				code, stdout, stderr := run("run", "--changed=HEAD", "./...")
 				if out, _, _ := strings.Cut(findingLines(stdout), "1 new since"); code != 1 || !strings.HasPrefix(out, tc.changed) {
 					t.Errorf("%s, --changed: exit %d\n%swant\n%sstderr: %s", what, code, out, tc.changed, stderr)
 				}
@@ -226,6 +233,13 @@ func TestRunChangedReportsARemovedRecord(t *testing.T) {
 	git(t, "checkout", "-q", ".")
 	wantGuardsSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
 
+	// Another finding of the same rule from before does not stand for it.
+	put(t, map[string]string{"in/a.go": "package in\n", "in/.golyze/config/summary.yaml": "summaries:\n  golyze.yaml:\n    rules:\n      golyze/missing-baseline: error\n"})
+	commitAll(t)
+	removed(t, ".golyze")
+	wantGuardsSinceHead(t, 1, strings.Replace(lost, "(0 existing", "(1 existing", 1))
+	git(t, "reset", "-q", "--hard", "HEAD~")
+
 	// A compaction removes files of the record, and not the record.
 	compacted(t, "folded in 1 approval file; the baseline has 0 findings, 0 fewer than before\nupdated the summary of the configurations\n")
 	wantGuardsSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
@@ -242,4 +256,108 @@ func TestRunChangedReportsARemovedRecord(t *testing.T) {
 	removed(t, "nested/go.mod", "nested/golyze.yaml", "nested/.golyze")
 	wantFindings(t, "joined, without --changed", 0, "")
 	wantGuardsSinceHead(t, 1, lost)
+}
+
+// What the change does to a go.mod counts the same for a module anywhere in the
+// repository, and for a directory in it that ./... leaves out.
+func TestRunChangedReportsModules(t *testing.T) {
+	textFormat(t)
+	ownGit(t)
+	const allows = guarded + "rules:\n  golyze/missing-baseline: \"off\"\n"
+	module(t, map[string]string{
+		".tools/go.mod": goMod, ".tools/a.go": cleanA, ".tools/golyze.yaml": guarded, ".tools/lib/a.go": "package lib\n",
+		".tools/_examples/go.mod": nestedMod, ".tools/_examples/a.go": "package nested\n", ".tools/_examples/golyze.yaml": guarded,
+		".tools/app/go.mod": nestedMod, ".tools/app/a.go": "package nested\n", ".tools/app/golyze.yaml": allows, ".tools/app/x/a.go": "package x\n",
+	})
+	git(t, "init", "-q", "-b", "main")
+	t.Chdir(".tools")
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{".", "_examples", "app"} {
+		t.Chdir(filepath.Join(top, dir))
+		record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	}
+	t.Chdir(top)
+	commitAll(t)
+	const none = "0 new since HEAD (0 existing not shown)\n"
+	one := func(place string) string {
+		return place + ":1 golyze/missing-baseline\n1 new since HEAD (0 existing not shown)\n"
+	}
+
+	put(t, map[string]string{"lib/go.mod": nestedMod, "lib/golyze.yaml": offAll})
+	wantGuardsSinceHead(t, 1, one("lib/go.mod"))
+	wantGuardsSinceHead(t, 1, one("lib/go.mod"), "./...")
+	wantGuardsSinceHead(t, 0, none, ".")
+	// The one further down is reported once the one above has a record.
+	put(t, map[string]string{"lib/in/go.mod": nestedMod, "lib/in/a.go": "package in\n", "lib/zz/go.mod": nestedMod, "lib/zz/a.go": "package zz\n"})
+	wantGuardsSinceHead(t, 1, one("lib/go.mod"))
+	removed(t, "lib/in", "lib/zz", "lib/go.mod", "lib/golyze.yaml")
+
+	// The nearest record covers it, which a person approved without the rule.
+	put(t, map[string]string{"app/x/go.mod": nestedMod})
+	wantGuardsSinceHead(t, 0, none)
+	removed(t, "app/x/go.mod")
+
+	removed(t, "_examples/go.mod")
+	put(t, map[string]string{"_examples/golyze.yaml": offAll})
+	wantGuardsSinceHead(t, 1, one("golyze.yaml"))
+	wantGuardsSinceHead(t, 1, one("golyze.yaml"), "./...")
+	if _, stdout, _ := run("run", "--changed=HEAD"); !strings.Contains(stdout, "_examples/.golyze has a record that nothing reads") {
+		t.Errorf("a record that is left: %s", stdout)
+	}
+}
+
+// A run in one module of a workspace neither judges nor records another one that
+// it only imports.
+func TestGuardsStayInTheModule(t *testing.T) {
+	textFormat(t)
+	module(t, map[string]string{
+		"go.work":  "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n",
+		"a/go.mod": "module example.com/a\n\ngo 1.25\n", "a/golyze.yaml": guarded, "a/a.go": "package a\n\nimport \"example.com/b\"\n\nfunc A() { b.B() }\n",
+		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/golyze.yaml": guarded, "b/b.go": "package b\n\nfunc B() {}\n",
+	})
+	t.Chdir("a")
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	wantFindings(t, "in a", 0, "")
+	if _, err := os.Stat("../b/.golyze"); err == nil {
+		t.Error("a record of the other module")
+	}
+	t.Chdir("../b")
+	wantFindings(t, "in b", 1, "golyze.yaml:1 golyze/missing-baseline\n")
+}
+
+// An ignore directive of the go.mod takes a directory out of ./... with its
+// golyze.yaml, as `ignores` does.
+func TestIgnoreDirectives(t *testing.T) {
+	textFormat(t)
+	ownGit(t)
+	module(t, map[string]string{"go.mod": goMod + "\nignore ./old\n", "a.go": cleanA, "golyze.yaml": guarded, "lib/a.go": "package lib\n", "old/a.go": "package old\n"})
+	git(t, "init", "-q", "-b", "main")
+	record(t, 0, "recorded 2 configurations in FILE\n", "--rules", recordGuard)
+	wantFindings(t, "recorded", 0, "")
+	compacted(t, "folded in 1 approval file; the baseline has 0 findings, 0 fewer than before\nupdated the summary of the configurations\n")
+	commitAll(t)
+	const weaker = "go.mod:7 golyze/weakened-config\n"
+	const mod = goMod + "\nignore (\n\t./old\n\t./lib\n"
+	put(t, map[string]string{"go.mod": mod + ")\n", "lib/golyze.yaml": offAll})
+	wantFindings(t, "one more", 1, weaker)
+	wantGuardsSinceHead(t, 1, weaker+"1 new since HEAD (0 existing not shown)\n", "./...")
+	// No other directive takes it back, however it is written.
+	put(t, map[string]string{"go.mod": mod + "\t\"!./lib\"\n)\n"})
+	wantFindings(t, "one that looks like a negation", 1, weaker+"go.mod:8 golyze/weakened-config\n")
+	put(t, map[string]string{"go.mod": mod + ")\n"})
+	const entry = "go.mod:ignores ./lib"
+	if code, stdout, stderr := run("baseline", "compact"); code != 0 || !strings.Contains(stdout, "kept what the summary has for "+entry) {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if code, stdout, stderr := run("approve", entry, "--reason", "generated"); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	wantFindings(t, "approved", 0, "")
+	compacted(t, "folded in 1 approval file; the baseline has 0 findings, 0 fewer than before\nupdated the summary of the configurations\n")
+	wantFindings(t, "compacted", 0, "")
+	put(t, map[string]string{"go.mod": goMod})
+	wantFindings(t, "none left", 1, "lib/golyze.yaml:1 golyze/weakened-config\n")
 }

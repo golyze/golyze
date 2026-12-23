@@ -31,26 +31,27 @@ type ConfigFinding struct {
 }
 
 // Same reports whether the finding is about the same change as another one, of
-// the module at another time.
+// the module at an earlier time.
 func (f ConfigFinding) Same(other ConfigFinding) bool {
 	if f.Rule != other.Rule || f.Change == nil || other.Change == nil {
-		return f.Rule == other.Rule && f.Around == other.Around
+		return f.Rule == other.Rule && f.Around == other.Around && (other.Unrecorded || !f.Unrecorded)
 	}
 	return f.Change.Same(*other.Change)
 }
 
-// moduleConfigs lists, for the directory of each main module, the golyze.yaml
-// files that apply to its packages or its go.mod, the nearest to that first. A
-// package that is none of the roots, since its golyze.yaml ignores the only files
-// that it has, its tests, counts too.
+// moduleConfigs lists, for the directory of each main module with a package to
+// lint, the golyze.yaml files that apply to those or to its go.mod, the nearest
+// to that first. A package that is none of the roots, since its golyze.yaml
+// ignores the only files that it has, its tests, counts too. A module of the
+// workspace that is only imported does not.
 func moduleConfigs(lookup *config.Lookup, g *load.Graph) map[string][]string {
 	out := map[string][]string{}
-	for dir := range mainModuleDirs(g) {
-		out[dir] = nil
-	}
 	for _, p := range g.Packages {
 		if !p.Target || p.Dir == "" || p.Module == nil || !p.Module.Main {
 			continue
+		}
+		if _, ok := out[p.Module.Dir]; !ok {
+			out[p.Module.Dir] = nil
 		}
 		for _, path := range []string{lookup.Path(p.Dir), lookup.GoModPath(p.Module.Dir)} {
 			if path != "" && !slices.Contains(out[p.Module.Dir], path) {
@@ -97,9 +98,29 @@ func configName(o Options, module, path string) string {
 	return filepath.ToSlash(name)
 }
 
-// ConfigChanges compares the configurations of a module, the files at paths,
-// with its record. Without --config it also tells which of those that the record
-// has are gone.
+// goModConfig returns the go.mod of a module as a configuration that has only
+// `ignores`. Without it, one line there would take a directory with its
+// golyze.yaml out of the comparison.
+func goModConfig(module string) (*config.Config, error) {
+	path := filepath.Join(module, baseline.GoMod)
+	ignores, err := load.GoModIgnores(module)
+	if err != nil {
+		return nil, err
+	}
+	c := &config.Config{Path: path, Dir: module, Files: []string{path}}
+	for _, ig := range ignores {
+		pattern := ig.Path
+		if strings.HasPrefix(pattern, "!") {
+			pattern = `\` + pattern // takes nothing back here
+		}
+		c.Ignores = append(c.Ignores, config.Glob{Pattern: pattern, Source: path, Line: ig.Line})
+	}
+	return c, nil
+}
+
+// ConfigChanges compares the configurations of a module, the files at paths and
+// its go.mod, with its record. Without --config it also tells which of those that
+// the record has are gone.
 func ConfigChanges(o Options, module string, paths []string, record *baseline.Record) (map[string]*config.Config, []baseline.ConfigChange, error) {
 	lookup, used := o.lookup(), map[string]*config.Config{}
 	var out []baseline.ConfigChange
@@ -111,6 +132,15 @@ func ConfigChanges(o Options, module string, paths []string, record *baseline.Re
 		name := configName(o, module, path)
 		used[name] = c
 		out = append(out, record.ConfigChanges(name, c, knownRule)...)
+	}
+	// A go.mod alone makes no record of a configuration.
+	if len(paths) > 0 || len(record.Summarized()) > 0 {
+		c, err := goModConfig(module)
+		if err != nil {
+			return nil, nil, &ConfigError{err}
+		}
+		used[baseline.GoMod] = c
+		out = append(out, record.ConfigChanges(baseline.GoMod, c, knownRule)...)
 	}
 	if lookup.Every() != nil {
 		return used, out, nil
@@ -126,6 +156,9 @@ func ConfigChanges(o Options, module string, paths []string, record *baseline.Re
 // ConfigsToRecord returns the configurations of a module, as Approve takes them,
 // that the record has not as they are, or that are weaker there.
 func (r *Result) ConfigsToRecord(o Options, module string, record *baseline.Record) (map[string]*config.Summary, error) {
+	if _, ok := r.ModuleConfigs[module]; !ok {
+		return nil, nil // not linted
+	}
 	used, changes, err := ConfigChanges(o, module, r.ModuleConfigs[module], record)
 	if err != nil {
 		return nil, err
@@ -206,10 +239,23 @@ func missingBaseline(o Options, module string, paths []string, record *baseline.
 	if len(dir) < len(module) {
 		f.Text, f.Hint = coveredBy(o, module, f.Around, len(paths) > 0)
 	} else {
-		f.Text = f.Around + " has a record that nothing reads, because there is no go.mod beside it"
-		f.Hint = "restore the go.mod; if it has to go, ask the user, and after they agree remove " + f.Around + " and run:\n" + recordCommand(o, module)
+		f.Text, f.Hint = unread(o, module, f.Around)
 	}
 	return []ConfigFinding{f}, nil
+}
+
+func unread(o Options, module, record string) (text, hint string) {
+	return record + " has a record that nothing reads, because there is no go.mod beside it",
+		"restore the go.mod; if it has to go, ask the user, and after they agree remove " + record + " and run:\n" + recordCommand(o, module)
+}
+
+// UnreadRecord is the finding that a change removed the go.mod beside the record
+// in dir, below the module, where a run lints nothing.
+func UnreadRecord(o Options, module string, paths []string, dir string, level config.Level) (ConfigFinding, error) {
+	_, at, err := missingLevel(o, module, paths)
+	f := ConfigFinding{Issue: configIssue(linters.MissingBaseline, level, at), Around: pathFrom(module, filepath.Join(dir, ".golyze"))}
+	f.Text, f.Hint = unread(o, module, f.Around)
+	return f, err
 }
 
 // missingLevel returns the highest level of golyze/missing-baseline in the
@@ -294,6 +340,8 @@ func describe(c baseline.ConfigChange) string {
 		return "this configuration is new, and not approved"
 	case c.Gone:
 		return "this configuration is gone, which is not approved"
+	case c.File == baseline.GoMod:
+		return fmt.Sprintf("the ignore directives have %s in addition, which is not approved", c.Where)
 	case c.Rule == "":
 		return fmt.Sprintf("ignores has %s in addition, which is not approved", c.Where)
 	}
@@ -347,7 +395,11 @@ func (b baselines) compareConfigs(o Options, configs map[string][]string) ([]rep
 	var out []report.Issue
 	missing := map[string]string{}
 	for _, module := range slices.Sorted(maps.Keys(b)) {
-		found, err := ConfigFindings(o, module, configs[module], b[module])
+		paths, linted := configs[module]
+		if !linted {
+			continue
+		}
+		found, err := ConfigFindings(o, module, paths, b[module])
 		if err != nil {
 			return nil, nil, err
 		}

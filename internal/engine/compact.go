@@ -196,6 +196,9 @@ func configReader(o Options, dir string) func(name string) (*config.Config, erro
 		if every != nil && configName(o, dir, every.Path) == name {
 			return every, nil
 		}
+		if name == baseline.GoMod {
+			return goModConfig(dir)
+		}
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if !config.Exists(path) {
 			return nil, nil

@@ -83,7 +83,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 // configuration file read, "" for the built-in default.
 func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) string) {
 	if path == "" {
-		fmt.Fprintln(w, "configuration: golyze:recommended (there is no golyze.yaml)")
+		fmt.Fprintln(w, "configuration: golyze:recommended without the rules that need a baseline (there is no golyze.yaml)")
 	} else {
 		fmt.Fprintln(w, "configuration:", rel(path))
 	}

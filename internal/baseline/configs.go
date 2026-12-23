@@ -32,6 +32,9 @@ type configurations struct {
 const (
 	ignored = "ignored" // files that `ignores` leaves out
 	removed = "removed" // a configuration that is gone
+
+	// ignoresPrefix starts the key of a glob of `ignores`.
+	ignoresPrefix = "ignores "
 )
 
 func newConfigurations() configurations {
@@ -67,7 +70,7 @@ func configEntry(file, key string) string {
 func ConfigFile(entry string) (string, bool) {
 	file, rest, more := strings.Cut(entry, ":")
 	key, _, three := strings.Cut(rest, ":")
-	return file, !more || !three || strings.Contains(key, "/") || strings.HasPrefix(key, "ignores ")
+	return file, !more || !three || strings.Contains(key, "/") || strings.HasPrefix(key, ignoresPrefix)
 }
 
 // readConfigurations checks what a file has about configurations.
@@ -93,7 +96,7 @@ func readConfigurations(doc document) (configurations, error) {
 		want := []string{config.Off.String(), config.Shadow.String(), config.Warn.String()}
 		if _, key, more := strings.Cut(entry, ":"); !more {
 			want = []string{removed}
-		} else if strings.HasPrefix(key, "ignores ") {
+		} else if strings.HasPrefix(key, ignoresPrefix) {
 			want = []string{ignored}
 		}
 		if !slices.Contains(want, value) {
@@ -127,6 +130,20 @@ func levelOf(value string) (config.Level, bool) {
 
 // Summarized lists the configurations that the record has a summary of.
 func (r *Record) Summarized() []string { return slices.Sorted(maps.Keys(r.summaries)) }
+
+// GoMod is the name of the module's go.mod in a record. As a configuration it
+// has only `ignores`: its ignore directives, which take directories out of a run
+// like those of golyze.yaml.
+const GoMod = "go.mod"
+
+// summariesOf returns the summaries of a file. A go.mod without one was recorded
+// without ignore directives.
+func (r *Record) summariesOf(file string) []config.Summary {
+	if all := r.summaries[file]; len(all) > 0 || file != GoMod {
+		return all
+	}
+	return []config.Summary{{}}
+}
 
 // acceptedFor returns the levels accepted besides the summaries of a file.
 func (r *Record) acceptedFor(file string) func(key string) (config.Level, bool) {
@@ -189,7 +206,7 @@ func (c ConfigChange) Same(other ConfigChange) bool {
 // ConfigChanges compares the configuration of a file, nil when it is gone, with
 // the record. known tells which rules golyze has.
 func (r *Record) ConfigChanges(file string, now *config.Config, known func(id string) bool) []ConfigChange {
-	switch was := r.summaries[file]; {
+	switch was := r.summariesOf(file); {
 	case now == nil && len(was) == 0:
 		return nil
 	case now == nil && slices.Contains(r.accepted[configEntry(file, "")], removed):
@@ -279,7 +296,11 @@ func (r *Record) summaryPath() string {
 func (r *Record) tighten(in Configs) ([]byte, []ConfigChange, error) {
 	doc := document{Config: map[string]string{}, Summaries: map[string]config.Summary{}}
 	var left []ConfigChange
-	for _, file := range r.Summarized() {
+	files := r.Summarized()
+	if len(files) > 0 && !slices.Contains(files, GoMod) {
+		files = append(files, GoMod)
+	}
+	for _, file := range files {
 		now, err := in.Read(file)
 		if err != nil {
 			return nil, nil, err
@@ -292,10 +313,12 @@ func (r *Record) tighten(in Configs) ([]byte, []ConfigChange, error) {
 		// What is accepted stays next to what stays as it was.
 		stays := func(string) bool { return true }
 		if now == nil {
-			doc.Summaries[file] = config.Loosest(r.summaries[file])
+			doc.Summaries[file] = config.Loosest(r.summariesOf(file))
 		} else {
-			summary, weaker := now.Tightened(r.summaries[file], r.acceptedFor(file), in.Known)
-			doc.Summaries[file] = summary
+			summary, weaker := now.Tightened(r.summariesOf(file), r.acceptedFor(file), in.Known)
+			if file != GoMod || len(summary.Ignores) > 0 {
+				doc.Summaries[file] = summary
+			}
 			stays = func(key string) bool {
 				return slices.ContainsFunc(weaker, func(w config.Weakening) bool { return w.Concerns(key) })
 			}
@@ -305,13 +328,13 @@ func (r *Record) tighten(in Configs) ([]byte, []ConfigChange, error) {
 			level, isLevel := r.acceptedFor(file)(key)
 			if ok && isLevel && stays(key) {
 				doc.Config[entry] = level.String()
-				if strings.HasPrefix(key, "ignores ") {
+				if strings.HasPrefix(key, ignoresPrefix) {
 					doc.Config[entry] = ignored
 				}
 			}
 		}
 	}
-	if len(doc.Summaries) == 0 {
+	if _, ok := doc.Summaries[GoMod]; len(doc.Summaries) == 0 || ok && len(doc.Summaries) == 1 {
 		return nil, left, nil
 	}
 	data, err := formatConfigurations(doc)

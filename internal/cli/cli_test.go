@@ -205,7 +205,7 @@ func TestConfigShow(t *testing.T) {
 		code int
 		want []string
 	}{
-		{"a.go", 0, []string{"configuration: golyze:recommended (there is no golyze.yaml)", "golyze:recommended\n"}},
+		{"a.go", 0, []string{"configuration: golyze:recommended without the rules that need a baseline (there is no golyze.yaml)", "golyze:recommended\n"}},
 		{"--config other.yaml a.go", 0, []string{"configuration: other.yaml", "govet/printf                warn    other.yaml:2"}},
 		{"testdata/x/f.go", 0, []string{"note: it is under testdata/"}},
 		{"--config wrong.yaml a.go", 2, []string{"did you mean govet/printf?"}},

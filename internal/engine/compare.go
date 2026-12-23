@@ -24,6 +24,8 @@ type Targets struct {
 	// symbolic links resolved.
 	dirs map[string]bool
 	real map[string]string // directory → without symbolic links
+	// joined are directories, without symbolic links, whose go.mod does not count.
+	joined []string
 	// Tags are the build tags of the run; see Result.Tags.
 	Tags []string
 }
@@ -37,6 +39,16 @@ func ResolveTargets(o Options) (*Targets, error) {
 // Patterns are the package patterns to load for the targets; none when there
 // are no arguments, or only files that are never linted.
 func (t *Targets) Patterns() []string { return t.t.patterns }
+
+// Joining returns the targets as they would be if these directories had no go.mod.
+func (t *Targets) Joining(dirs []string) *Targets {
+	out := *t
+	out.joined = nil
+	for _, dir := range dirs {
+		out.joined = append(out.joined, t.realDir(dir))
+	}
+	return &out
+}
 
 // Covers reports whether a run of the targets alone would report is, whose
 // file must exist.
@@ -98,10 +110,11 @@ func (t *Targets) realDir(dir string) string {
 	return r
 }
 
-// moduleDir returns the nearest directory with a go.mod, from dir upwards.
-func moduleDir(dir string) string {
+// moduleDir returns the nearest directory with a go.mod, from dir upwards, that
+// is none of joined.
+func moduleDir(dir string, joined ...string) string {
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && !slices.Contains(joined, dir) {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -145,13 +158,13 @@ func (t *Targets) matches(pattern, dir string) bool {
 			from = filepath.Dir(pattern[:i] + "x")
 		}
 		// As go has it, a directory pattern stops at another module.
-		if mod := moduleDir(t.realDir(from)); mod != "" && moduleDir(dir) != mod {
+		if mod := moduleDir(t.realDir(from), t.joined...); mod != "" && moduleDir(dir, t.joined...) != mod {
 			return false
 		}
 		// dir has no symbolic links, so the pattern must have none.
 		pattern = filepath.ToSlash(t.realDir(from) + pattern[len(from):])
 	} else {
-		mod := moduleDir(dir)
+		mod := moduleDir(dir, t.joined...)
 		data, err := os.ReadFile(filepath.Join(mod, "go.mod"))
 		rel, relErr := filepath.Rel(mod, dir)
 		if mod == "" || err != nil || relErr != nil {

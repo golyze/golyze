@@ -273,7 +273,7 @@ It lints like `golyze run` and records the issues at the `error` and `warn` leve
 With packages or files, only their issues are recorded.
 
 - **Run it yourself**, for issues that come without new code: when you adopt golyze or a rule, or after an upgrade that finds more. Do not put it into a hook or an agent's instructions, since it records what an agent just added as well.
-- **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on, and the `golyze.yaml` files that apply to the packages only with `--rules golyze/weakened-config`, whatever its level. Without `--rules`, golyze says how many suppressions without an approval it left out. Use both once, for the [first record](configuration.md#set-it-up).
+- **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on, and the `golyze.yaml` files that apply to the packages only with `--rules golyze/weakened-config`, whatever its level, with the `ignore` directives of `go.mod`. Without `--rules`, golyze says how many suppressions without an approval it left out. Use both once, for the [first record](configuration.md#set-it-up).
 - **Syntax and type errors** are not recorded. golyze prints them, records the rest and exits with 1. Fix them and record again, because they hide other issues of their packages.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. Each run adds a file with what is still missing.
 

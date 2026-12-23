@@ -349,6 +349,7 @@ golyze.yaml:5:1: errcheck/unchecked-error went from error to off, which is not a
 | A rule has a lower level, or is no longer there | `golyze.yaml:errcheck/unchecked-error` |
 | An override gives some files a lower level | `golyze.yaml:errcheck/unchecked-error in **/*_test.go` |
 | `ignores` has another glob | `golyze.yaml:ignores gen/**` |
+| `go.mod` has another `ignore` directive | `go.mod:ignores ./gen` |
 | A `golyze.yaml` is new beside recorded ones, or a recorded one is gone | `api/golyze.yaml` |
 
 The approval is a file in `.golyze/approvals/` as for a suppression, to commit with the change:
@@ -369,7 +370,7 @@ reason: "too many findings in generated clients"
 - **Removing `.golyze/`** gives `golyze/missing-baseline`, and `golyze baseline compact` does not write a new summary. When the same change turns the three rules off, `golyze run` has nothing left to compare with. `golyze run --changed` still reports it, since the state before had the record, and a code owner should review both files, as [above](#set-it-up).
 - **A record covers every directory at and below the one with its `.golyze/`**, whatever `go.mod` or `golyze.yaml` files lie below, until a module further down has a record of its own. A module without one gets `golyze/missing-baseline`, at least at the level that the rule has in the record, also when its own `golyze.yaml` lowers it or there is none. So does a module that took over a directory with the record of another.
 - **`golyze run` lints and reports one module.** In the module above, it does not report a new `go.mod` that takes files out of it, so run golyze in each module. `golyze run --changed` reports that `go.mod` in the module above as well.
-- **With `--config FILE`**, golyze compares that file and no other. Record it too: `golyze baseline record --rules golyze/weakened-config --config FILE`.
+- **With `--config FILE`**, golyze compares that file and `go.mod`, and no other configuration. Record it too: `golyze baseline record --rules golyze/weakened-config --config FILE`.
 - **Not compared:** options, fixes, premises, build tags, and what the [repository's own rules](custom-rules.md) detect. A rule that the installed golyze no longer has is not reported either.
 - **One run** compares the `golyze.yaml` files that apply to the files it lints. One that is gone is reported by every run in the module.
 
