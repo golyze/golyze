@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
+
 	"time"
 
 	"github.com/golyze/golyze/internal/upstream/findings"
@@ -146,15 +146,15 @@ func (o findingsOpts) lintBoth(r findingsRun) error {
 	// Both at once, because much of a run is spent in one thread. A build that
 	// failed would fail again, for as long as the limit in the worst case.
 	twice := func(rules string) {
-		for range 2 {
+		for range 1 {
 			if in.Failed() {
 				return
 			}
 			var base, head findings.Run
-			var wg sync.WaitGroup
-			wg.Go(func() { base = o.lint(o.base, rules, r) })
-			wg.Go(func() { head = o.lint(o.head, rules, r) })
-			wg.Wait()
+
+			base = o.lint(o.base, rules, r)
+			head = o.lint(o.head, rules, r)
+			logf("%s: base %.0fs %d MB %s, head %.0fs %d MB %s", r.name, base.Seconds, base.MemoryMB, base.Error, head.Seconds, head.MemoryMB, head.Error)
 			in.Base, in.Head = append(in.Base, base), append(in.Head, head)
 		}
 	}

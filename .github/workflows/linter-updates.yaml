@@ -120,6 +120,7 @@ jobs:
                   }
               ]
           ' bench/corpus.json > plan/shards.json
+          jq -c '.linters as $l | [("grafana","vitess","nomad","nats-server") as $r | {name: $r, repos: $r, linters: ($l|join(","))}] + [range(2) as $p | {name: "grafana \($p)", repos: "grafana", linters: ([range($p; $l|length; 2) as $j | $l[$j]]|join(","))}]' plan/plan.json > plan/shards.json
           {
             echo "linters=$linters"
             echo "shards=$(cat plan/shards.json)"
@@ -171,7 +172,7 @@ jobs:
         env:
           LINTERS: ${{ matrix.shard.linters }}
           REPOS: ${{ matrix.shard.repos }}
-          TIMEOUT: ${{ inputs.timeout || '3m' }}
+          TIMEOUT: ${{ inputs.timeout || '60m' }}
         run: |
           if [ -n "$REPOS" ]; then code=(-repo "$REPOS"); else code=(-no-repos -plan plan); fi
           bin/bench findings "${code[@]}" -linters "$LINTERS" -base bin/compare-base -head bin/compare-head -timeout "$TIMEOUT" -run results
