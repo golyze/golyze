@@ -202,9 +202,9 @@ jobs:
           "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPO" -tools golyze,golyze-base \
             -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
-      # About one run in seven failed on a row that a second run did not
-      # confirm. Noise on one runner is not correlated between two
-      # measurements, so measuring here spares the second run.
+      # Most failures were noise that a second run did not show. Noise does not
+      # carry over within a job, so measuring here spares that run (see
+      # bench/README.md, "CI").
       - name: Measure again what looks slower
         run: |
           "$RUNNER_TEMP/bin/bench" benchfmt -run "$RUN_DIR"
