@@ -355,6 +355,15 @@ func TestCheckCopies(t *testing.T) {
 			edit: func(c *Copy) { c.Reviewed = &Reviewed{Version: "v1.2.0"} },
 			want: []string{`reviewed.version "v1.2.0" is not after the copied version`, "reviewed has no reason"},
 		},
+		{
+			name: "vulnerability that does not matter",
+			edit: func(c *Copy) { c.Vulnerabilities = map[string]string{"GO-2026-0001": "golyze never calls it."} },
+		},
+		{
+			name: "vulnerability without a reason",
+			edit: func(c *Copy) { c.Vulnerabilities = map[string]string{"GO-2026-0001": ""} },
+			want: []string{"vulnerabilities.GO-2026-0001 has no reason"},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src, repo := t.TempDir(), t.TempDir()

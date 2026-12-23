@@ -43,6 +43,7 @@ commands:
   latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
   diff      compare golyze's diagnostics with golangci-lint's
   compat    compare golyze with golangci-lint on the fixtures in bench/compat
+  versions  compare what golangci-lint finds with two versions of a linter's module, with every rule on
   typediff  compare golyze's type checking with the compiler's export data
   findings  lint with internal/upstream/compare built from two commits, for its command report
 `
@@ -66,11 +67,15 @@ func run(args []string) error {
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
 	threshold := fs.Float64("threshold", 3, "judge, slower: smallest change in percent that counts")
-	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings; findings: run every rule of these")
+	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings; findings: run every rule of these; versions: run these")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
+	module := fs.String("module", "", "versions: the linter's module")
+	from := fs.String("from", "", "versions: the version of the module to compare with")
+	to := fs.String("to", "", "versions: the version of the module that may find something else")
+	out := fs.String("out", "", "versions: the JSON file to write")
 	rulesBase := fs.Bool("rules-base", false, "rules: also compare what the rules find with golyze-base (GOLYZE_BENCH_GOLYZE_BASE)")
 	baseBin := fs.String("base", "", "findings: internal/upstream/compare built from the base commit")
 	headBin := fs.String("head", "", "findings: internal/upstream/compare built from the head commit")
@@ -219,6 +224,19 @@ func run(args []string) error {
 			}
 		}
 		return lintBoth(c, w, repos, o)
+	case "versions":
+		if *module == "" || *from == "" || *to == "" || *linterNames == "" || *out == "" {
+			return fmt.Errorf("versions needs -module, -from, -to, -linters and -out")
+		}
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-all.yaml"))
+		if err != nil {
+			return err
+		}
+		return writeVersions(c, w, repos, versionsOpts{module: *module, from: *from, to: *to, linters: split(*linterNames), config: config, out: *out})
 	case "listcost":
 		repos, err := selected()
 		if err != nil {

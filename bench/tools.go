@@ -43,9 +43,9 @@ func buildTools(c *Corpus, w Workdir) error {
 	return nil
 }
 
-// buildGolangciAligned builds golangci-lint at the revision the corpus pins
-// with golyze's versions of the linters.
-func buildGolangciAligned(c *Corpus, w Workdir) error {
+// buildGolangci builds golangci-lint at the revision the corpus pins as bin,
+// with golyze's versions of the linters, or those in other, by module.
+func buildGolangci(c *Corpus, w Workdir, bin string, other map[string]string) error {
 	t := c.Tools["golangci-lint"]
 	src := filepath.Join(string(w), "src", "golangci-lint")
 	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
@@ -72,7 +72,7 @@ func buildGolangciAligned(c *Corpus, w Workdir) error {
 	if err != nil {
 		return err
 	}
-	aligned, err := alignVersions(golangci, golyze)
+	aligned, err := alignVersions(golangci, golyze, other)
 	if err != nil {
 		return err
 	}
@@ -86,7 +86,7 @@ func buildGolangciAligned(c *Corpus, w Workdir) error {
 		return err
 	}
 	logf("build golangci-lint at %s with golyze's versions of the linters", t.Rev)
-	if err := mustRun(src, c.env(w, Repo{}, nil), "go", "build", "-mod=mod", "-modfile="+mod, "-o", w.bin(golangciAligned), "./cmd/golangci-lint"); err != nil {
+	if err := mustRun(src, c.env(w, Repo{}, nil), "go", "build", "-mod=mod", "-modfile="+mod, "-o", bin, "./cmd/golangci-lint"); err != nil {
 		return fmt.Errorf("golangci-lint at %s does not build with golyze's versions of the linters; a newer revision in corpus.json may: %w", t.Rev, err)
 	}
 	return nil
@@ -95,7 +95,8 @@ func buildGolangciAligned(c *Corpus, w Workdir) error {
 // alignVersions replaces every module golyze requires with golyze's version of
 // it in golangci-lint's go.mod. A requirement would only be a lower bound. A
 // copied linter gets the upstream version that golyze's go.mod names.
-func alignVersions(golangci, golyze []byte) ([]byte, error) {
+// other has versions, by module, that go before golyze's.
+func alignVersions(golangci, golyze []byte, other map[string]string) ([]byte, error) {
 	to, err := modfile.Parse("golangci-lint/go.mod", golangci, nil)
 	if err != nil {
 		return nil, err
@@ -106,6 +107,11 @@ func alignVersions(golangci, golyze []byte) ([]byte, error) {
 	}
 	for _, r := range from.Require {
 		if err := to.AddReplace(r.Mod.Path, "", r.Mod.Path, r.Mod.Version); err != nil {
+			return nil, err
+		}
+	}
+	for path, version := range other {
+		if err := to.AddReplace(path, "", path, version); err != nil {
 			return nil, err
 		}
 	}

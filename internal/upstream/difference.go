@@ -96,7 +96,7 @@ func without(items, others map[Item]string) map[Item]string {
 // Extractor.Items gives it when several analyzers of the module have flags, so
 // a flag of a new analyzer renames the others.
 func dropRenamed(removed, added map[Item]string) {
-	for item := range removed {
+	for _, item := range slices.Sorted(maps.Keys(removed)) {
 		if item.kind() != "flag" {
 			continue
 		}
