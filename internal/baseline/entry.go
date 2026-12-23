@@ -1,5 +1,5 @@
-// Package baseline reads and writes the committed record of the violations
-// that a module already has, under .golyze at its root.
+// Package baseline reads and writes the committed record of the violations and
+// suppressions that a module already has, under .golyze at its root.
 package baseline
 
 import (
@@ -13,13 +13,13 @@ import (
 	"unicode"
 )
 
-// Entry is what the baseline counts violations by.
+// Entry is what the baseline counts violations and suppressions by.
 type Entry struct {
 	// Dir is the package's directory from the module root, with slashes.
 	Dir string
 	// Test marks the code of the external test package (foo_test).
 	Test bool
-	// Decl is a declaration as Decls.At names it.
+	// Decl is a declaration as Decls.At and WholeFile name it.
 	Decl string
 	Rule string
 }
@@ -64,6 +64,10 @@ func ParseEntry(s string) (Entry, error) {
 func unprintable(r rune) bool {
 	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 }
+
+// Printable reports whether golyze can print a text as it is, such as in a
+// command to paste.
+func Printable(s string) bool { return !strings.ContainsFunc(s, unprintable) }
 
 // escape writes the unprintable characters of a text as Go does.
 func escape(s string) string {

@@ -66,7 +66,7 @@ type Options struct {
 	// finding, since the one shown for a line can hide others, and Files.
 	Compare bool
 	// Baseline leaves out the findings within the committed record of each
-	// module.
+	// module, and reports the suppressions beyond it (golyze/new-suppression).
 	Baseline bool
 	// Fresh lints also when nothing changed since the last run, so that the
 	// result has everything. Results of packages still come from the cache.
@@ -110,6 +110,8 @@ type Result struct {
 	// Configs are the golyze.yaml files, of a run with Compare, that apply to a
 	// file it linted or to the go.mod of its module.
 	Configs []string
+	// Suppressions are the //golyze:ignore comments, of a run with Compare.
+	Suppressions []Suppression
 	// ModuleDirs are the directories of the main modules.
 	ModuleDirs []string
 	// NotNeeded are the rules whose premise does not hold, per module.

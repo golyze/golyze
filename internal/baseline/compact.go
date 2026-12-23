@@ -13,10 +13,10 @@ import (
 
 // Compaction is what `golyze baseline compact` makes of a record.
 type Compaction struct {
-	// Before and After are the numbers of violations that the record allows.
-	Before, After int
-	// Unseen is how many of After the run could not check.
-	Unseen int
+	// Before and After are what the record allows.
+	Before, After Total
+	// Unseen is how much of After the run could not check.
+	Unseen Total
 	// Folded is the number of approval files that become part of snapshots.
 	Folded int
 
@@ -30,15 +30,16 @@ type change struct {
 	old, new []byte
 }
 
-const snapshotComment = "The violations that the baseline allows. Only `golyze baseline compact` writes this file.\n# <package directory>:<declaration>:<rule>: how many"
+const snapshotComment = "The %s that the baseline allows. Only `golyze baseline compact` writes this file.\n# <package directory>:<declaration>:<rule>: how many"
 
 // readmeName is a file that stays beside the approval files. Without one, git
 // takes a compaction that folds in all of them for a renamed directory, and
 // reports a conflict for each approval that a branch adds to the old one.
 const readmeName = "README.md"
 
-const readme = `Each file here allows more violations than the baseline had before. ` + "`golyze baseline record`" + ` and
-` + "`golyze baseline move`" + ` add them, and ` + "`golyze baseline compact`" + ` folds them into ` + "`.golyze/baseline`" + `.
+const readme = `Each file here allows more violations or suppressions than the baseline had before. ` + "`golyze approve`" + `,
+` + "`golyze baseline record`" + ` and ` + "`golyze baseline move`" + ` add them, and ` + "`golyze baseline compact`" + ` folds them into
+` + "`.golyze/baseline`" + `.
 
 Keep this file: without it, git can report conflicts when a pull request that adds a file here is merged after a
 compaction.
@@ -46,41 +47,31 @@ compaction.
 
 // Compact puts the record into one snapshot for each package. found has the
 // number of each entry in the code, and unseen tells of an entry that has fewer
-// than the record whether the run could not see all of it. Such an entry keeps
-// its number; the others are lowered, and none is raised.
+// than the record whether the run could not see all of its violations or, with
+// suppressions, of those. Such an entry keeps its number; the others are
+// lowered, and none is raised.
 //
 // It fails when that would allow more of a rule in total. Two branches that
 // each moved one entry leave it below zero, which no snapshot can say.
-func (r *Record) Compact(found map[Entry]int, unseen func(Entry) bool) (*Compaction, error) {
-	net := map[string]int{}
+func (r *Record) Compact(found Counts, unseen func(e Entry, suppressions bool) bool) (*Compaction, error) {
 	c := &Compaction{Folded: len(r.Files) - r.snapshots, record: r}
-	packages := map[string]map[Entry]int{}
-	for e, n := range r.violations {
-		net[e.Rule] += n
-		if n < 1 {
-			continue
+	packages := map[string]*Counts{}
+	in := func(dir string) *Counts {
+		if packages[dir] == nil {
+			packages[dir] = &Counts{map[Entry]int{}, map[Entry]int{}}
 		}
-		c.Before += n
-		if found[e] < n {
-			if unseen(e) {
-				c.Unseen += n - found[e]
-			} else {
-				n = found[e]
-			}
-		}
-		if n > 0 {
-			c.After += n
-			net[e.Rule] -= n
-			if packages[e.Dir] == nil {
-				packages[e.Dir] = map[Entry]int{}
-			}
-			packages[e.Dir][e] = n
-		}
+		return packages[dir]
 	}
-	for _, e := range slices.SortedFunc(maps.Keys(r.violations), compare) {
-		if r.violations[e] < 0 && net[e.Rule] < 0 {
-			return nil, fmt.Errorf("%q is at %d, since more was moved away from it than it had, and folded in, that would allow more violations of the rule than now: correct the files in %s that move it, so that they take away no more than it had and add as many", e, r.violations[e], escape(filepath.Join(r.root, dirName, approvalsDir)))
-		}
+	var err error
+	c.Before.Violations, c.After.Violations, c.Unseen.Violations, err = r.lower("violations", r.Violations, found.Violations,
+		func(e Entry) bool { return unseen(e, false) }, func(e Entry, n int) { in(e.Dir).Violations[e] = n })
+	if err != nil {
+		return nil, err
+	}
+	c.Before.Suppressions, c.After.Suppressions, c.Unseen.Suppressions, err = r.lower("suppressions", r.Suppressions, found.Suppressions,
+		func(e Entry) bool { return unseen(e, true) }, func(e Entry, n int) { in(e.Dir).Suppressions[e] = n })
+	if err != nil {
+		return nil, err
 	}
 	had := map[string][]byte{}
 	for _, f := range r.Files[r.snapshots:] {
@@ -96,7 +87,7 @@ func (r *Record) Compact(found map[Entry]int, unseen func(Entry) bool) (*Compact
 		}
 	}
 	for dir, entries := range packages {
-		want[filepath.Join(r.root, dirName, baselineDir, filepath.FromSlash(dir), snapshotName)] = format(snapshotComment, entries)
+		want[filepath.Join(r.root, dirName, baselineDir, filepath.FromSlash(dir), snapshotName)] = format(fmt.Sprintf(snapshotComment, entries.kinds()), *entries)
 	}
 	for _, path := range slices.Sorted(maps.Keys(had)) {
 		if want[path] == nil {
@@ -109,6 +100,38 @@ func (r *Record) Compact(found map[Entry]int, unseen func(Entry) bool) (*Compact
 		}
 	}
 	return c, nil
+}
+
+// lower gives keep the new number of each entry that has one left, and returns
+// the sums: of what the record had, of what is left, and of what of that is
+// unseen.
+func (r *Record) lower(what string, had, found map[Entry]int, unseen func(Entry) bool, keep func(Entry, int)) (before, after, unchecked int, err error) {
+	net := map[string]int{}
+	for e, n := range had {
+		net[e.Rule] += n
+		if n < 1 {
+			continue
+		}
+		before += n
+		if found[e] < n {
+			if unseen(e) {
+				unchecked += n - found[e]
+			} else {
+				n = found[e]
+			}
+		}
+		if n > 0 {
+			after += n
+			net[e.Rule] -= n
+			keep(e, n)
+		}
+	}
+	for _, e := range slices.SortedFunc(maps.Keys(had), compare) {
+		if had[e] < 0 && net[e.Rule] < 0 {
+			return 0, 0, 0, fmt.Errorf("%q is at %d, since more was moved away from it than it had, and folded in, that would allow more %s of the rule than now: correct the files in %s that move it, so that they take away no more than it had and add as many", e, had[e], what, escape(filepath.Join(r.root, dirName, approvalsDir)))
+		}
+	}
+	return before, after, unchecked, nil
 }
 
 // Changes reports whether there is anything to write.

@@ -45,9 +45,10 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 
 // hide leaves out, of the findings to report, those of the entries that are
 // within their allowance, and returns how many they are, and what the entries
-// that it leaves may have been before. counted has all the findings of the
+// that it leaves may have been before, and those of unapproved, the
+// suppressions beyond the records. counted has all the findings of the
 // packages, also when only a file of one is reported.
-func (b baselines) hide(reported, counted []report.Issue) ([]report.Issue, int, []baseline.Move) {
+func (b baselines) hide(reported, counted []report.Issue, unapproved map[string]map[baseline.Entry]int) ([]report.Issue, int, []baseline.Move) {
 	above := map[string]map[baseline.Entry]int{}
 	modules, empty := map[string]bool{}, true
 	for module, r := range b {
@@ -57,7 +58,7 @@ func (b baselines) hide(reported, counted []report.Issue) ([]report.Issue, int, 
 		return reported, 0, nil
 	}
 	for module, entries := range countEntries(counted, modules) {
-		above[module] = b[module].Above(entries)
+		above[module] = b[module].Above(baseline.Counts{Violations: entries}).Violations
 	}
 	var left, hidden []report.Issue
 	shown := map[string]map[baseline.Entry]int{}
@@ -76,8 +77,8 @@ func (b baselines) hide(reported, counted []report.Issue) ([]report.Issue, int, 
 		}
 	}
 	var moves []baseline.Move
-	for _, module := range slices.Sorted(maps.Keys(shown)) {
-		moves = append(moves, b[module].Moves(shown[module])...)
+	for _, module := range slices.Sorted(maps.Keys(b)) {
+		moves = append(moves, b[module].Moves(baseline.Counts{Violations: shown[module], Suppressions: unapproved[module]})...)
 	}
 	return left, len(report.Distinct(hidden)), moves
 }

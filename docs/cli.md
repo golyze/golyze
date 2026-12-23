@@ -13,6 +13,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
+| `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
 | `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
 | `golyze baseline compact` | Lower the recorded numbers to what is left in the code |
@@ -151,7 +152,7 @@ golyze lints the whole module before and after the change, so it also reports an
 
 Before the last line, golyze says what the issues alone do not show. None of these lines changes the exit code, and targets narrow them as they narrow the issues.
 
-- **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file.
+- **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. The line fails nothing. Where [`golyze/new-suppression`](configuration.md#approving-new-suppressions) is on, a comment that is not approved is also an issue, and that one fails the run. One that nobody had approved before the change is an old issue, also after a rename.
 - **`not checked:`** a Go file that the change added or edited and that the build leaves out, by its build constraints or its name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check it. Generated files and files in `ignores` are not listed.
 - **`not compared:`** a package that did not type-check before the change, or imports one that did not parse. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are, and so are added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare. A package that only imports one with type errors is compared, and can show old issues as new once those are fixed.
 
@@ -185,6 +186,32 @@ A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configu
 - **Output:** the diff is alone on stdout, whatever `--format` says, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in. The files have to be below that directory; golyze says so on stderr when one is not. What `--changed` and a baseline add to the findings goes to stderr.
 - **Exit codes** are those of `golyze run` without the flags, since nothing is fixed.
 
+## `golyze approve`
+
+Where [`golyze/new-suppression`](configuration.md#approving-new-suppressions) is on, `golyze run` fails on a suppression comment that is not approved, and prints the command that approves it:
+
+```console
+$ golyze run
+internal/db/client.go:42:18: this suppression is not approved (golyze/new-suppression)
+	next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
+	      golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
+$ golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
+approved internal/db:(*Client).Close:errcheck/unchecked-error in .golyze/approvals/93733556431d.yaml
+```
+
+The new file says what is approved, where it is and why. Commit it with the comment. An agent asks the user before it runs the command.
+
+| Flag | Meaning |
+|---|---|
+| `--reason TEXT` | Why the finding stays, for the reviewer. Required. The command that golyze prints has the reason from the comment, or `'...'` to fill in |
+| `--config FILE` | Use this configuration for every file, as `golyze run` does |
+
+- **One call approves one comment**, or one of several rule IDs in it. When the entry has more that are not approved, golyze says how many.
+- **It works anywhere in the module**, and lints the package of the entry.
+- **Violations** cannot be approved, only suppressions.
+
+It exits with 2 and writes nothing when the entry has no suppression without an approval, or when the reason is missing.
+
 ## `golyze baseline record`
 
 ```console
@@ -204,6 +231,7 @@ It lints like `golyze run` and records the issues at the `error` and `warn` leve
 With packages or files, only their issues are recorded.
 
 - **Run it yourself**, for issues that come without new code: when you adopt golyze or a rule, or after an upgrade that finds more. Do not put it into a hook or an agent's instructions, since it records what an agent just added as well.
+- **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on. Without `--rules`, golyze says how many without an approval it left out. Use it once, when you [turn the rule on](configuration.md#approving-new-suppressions).
 - **Syntax and type errors** are not recorded. golyze prints them, records the rest and exits with 1. Fix them and record again, because they hide other issues of their packages.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. Each run adds a file with what is still missing.
 
@@ -226,6 +254,7 @@ moved 1 finding to internal/db:(*Client).Shutdown:errcheck/unchecked-error in .g
 
 - **The total stays the same**, so an agent can run it too.
 - **The old declaration must be gone** from every Go file of its package, whatever the build, and the new one must exist. Both entries have the same rule.
+- **Approved suppressions** of the entry move with its violations.
 - **It works anywhere in the module**, and does not lint.
 
 It exits with 2 when it cannot move the number, and says why.
@@ -240,6 +269,7 @@ folded in 12 approval files; the baseline has 2931 findings, 18 fewer than befor
 It lints the whole module that the current directory is in, lowers each number to what is left in the code, and puts the files of `.golyze/approvals/` into one `snapshot.yaml` for each package, in `.golyze/baseline/`. Run it in [one scheduled job](configuration.md#keep-the-baseline-small) on the default branch, not in pull requests: two that both compact conflict.
 
 - **It never raises a number**, so an agent can run it where there is no such job. Issues above the baseline stay above it.
+- **Approved suppressions** are lowered to the comments that are left, whether `golyze/new-suppression` is on or not. The first line then has their number too: `the baseline has 2931 findings, 18 fewer than before, and 41 suppressions, 2 fewer`.
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, and functions in files that the build leaves out, such as `x_linux.go` on macOS. golyze prints how many issues that are.
 - **Run it with the build of `golyze run`.** When CI lints for several, an issue that only another build finds in a file they share is lowered away.
 - **Only the files that it read are removed**, so a pull request with a new file passes also when it is merged later. For the same reason, golyze puts a `README.md` into `.golyze/approvals/`: without a file that stays, git can take the directory for renamed and report a conflict.
@@ -331,6 +361,8 @@ Exit code 2 means that the configuration cannot be converted, that the file to w
   ```
 
 - **`text`**: the default everywhere else, with the hint on a line of its own.
+
+  For golyze's own rules, both formats have `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
 - **`json`**: every issue, including those of rules at the `shadow` level.
 
 An explicit `--format` always wins. Issues go to stdout, and errors to stderr.

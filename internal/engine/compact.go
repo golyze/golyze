@@ -170,11 +170,18 @@ func (r *Result) Compact(dir string, record *baseline.Record) (*baseline.Compact
 			issues[i].Level = config.Error.String()
 		}
 	}
-	found := countEntries(issues, r.modules())[dir]
+	found := baseline.Counts{
+		Violations: countEntries(issues, r.modules())[dir],
+		// Whatever the level of golyze/new-suppression, which hides none.
+		Suppressions: r.Suppressed(func(Suppression) bool { return true })[dir],
+	}
 	sources := map[string]*baseline.Source{}
-	return record.Compact(found, func(e baseline.Entry) bool {
+	return record.Compact(found, func(e baseline.Entry, suppressions bool) bool {
 		if sources[e.Dir] == nil {
 			sources[e.Dir] = baseline.ReadSource(filepath.Join(dir, filepath.FromSlash(e.Dir)))
+		}
+		if suppressions {
+			return r.sight.unread(e, sources[e.Dir], func(string) bool { return false })
 		}
 		return r.sight.misses(e, sources[e.Dir])
 	})
@@ -192,6 +199,14 @@ func (s *sight) misses(e baseline.Entry, src *baseline.Source) bool {
 	if e.Rule == linters.UnusedSuppression && s.silenced[report.Place{Dir: src.Dir, Decl: e.Decl, ExternalTest: e.Test}] {
 		return true
 	}
+	return s.unread(e, src, func(file string) bool { return s.levelIn(e.Rule, file) == config.Off })
+}
+
+// unread reports whether the run could have left out what an entry counts in a
+// file that has its declaration: where the package or one that it imports does
+// not type-check, in files that the build, `ignores` or golyze leaves out, and
+// in those that off returns true for.
+func (s *sight) unread(e baseline.Entry, src *baseline.Source, off func(file string) bool) bool {
 	for _, f := range src.Files {
 		analyzed, linted := s.files[f.Path]
 		switch {
@@ -199,7 +214,7 @@ func (s *sight) misses(e baseline.Entry, src *baseline.Source) bool {
 			return true // whatever it declares: its package has a type error
 		case !f.Has(e) && (linted || !f.Broken):
 			// It declares something else.
-		case !linted, f.Generated, s.levelIn(e.Rule, f.Path) == config.Off:
+		case !linted, f.Generated, off(f.Path):
 			return true
 		}
 	}

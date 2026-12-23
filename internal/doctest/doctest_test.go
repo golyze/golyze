@@ -121,7 +121,7 @@ func checkYAML(t *testing.T, e example) error {
 	if _, ok := keys["jobs"]; ok {
 		return checkWorkflow(e)
 	}
-	if _, ok := keys["violations"]; ok {
+	if keys["violations"] != nil || keys["suppressions"] != nil {
 		return checkBaseline(t, e)
 	}
 	return checkConfig(t, e)

@@ -66,6 +66,16 @@ func DeclsOf(fset *token.FileSet, f *ast.File, name string) *Decls {
 // FileMark is before the file in a declaration that names one.
 const FileMark = "@"
 
+// clause is what a //golyze:ignore-file comment stands above, and no name.
+const clause = "package" + FileMark
+
+// WholeFile is where the //golyze:ignore-file comments of a file count, as in
+// `package@a.go`. Were it `@a.go`, a comment for one import, which has that
+// place, could become one for the whole file without a new approval.
+func WholeFile(name string) string { return clause + filepath.Base(name) }
+
+func forFile(e Entry) bool { return strings.HasPrefix(e.Decl, clause) }
+
 // At names the declaration at a position of the file as written: `Open`,
 // `(*Client).Close`, or the first name of `var a, b int`. `init` functions and
 // `_` also name the file, as in `init@a.go`, and what is outside a declaration

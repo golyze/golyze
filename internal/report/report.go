@@ -449,7 +449,7 @@ func WriteText(w io.Writer, issues []Issue, rel func(string) string) {
 	for _, is := range issues {
 		fmt.Fprintf(w, "%s:%d:%d: %s (%s)\n", rel(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Text, is.Rule)
 		if is.Hint != "" {
-			fmt.Fprintf(w, "\thint: %s\n", is.Hint)
+			fmt.Fprint(w, is.hintLines())
 		}
 	}
 }
@@ -464,7 +464,7 @@ func WriteAgent(w io.Writer, issues []Issue, rel func(string) string, limit int)
 		}
 		line := fmt.Sprintf("%s:%d:%d: %s: %s", rel(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Rule, is.Text)
 		if is.Hint != "" {
-			line += " (hint: " + is.Hint + ")"
+			line += is.inlineHint()
 		}
 		fmt.Fprintln(w, line)
 	}
