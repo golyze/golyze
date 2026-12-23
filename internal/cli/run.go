@@ -27,7 +27,7 @@ var runCommand = command{
 
 func setupRun(fs *flag.FlagSet) runFunc {
 	verbose := fs.Bool("v", false, "print phase timings to stderr")
-	timing := fs.Bool("timing", false, "with -v, print time per analyzer")
+	timing := fs.Bool("timing", false, "print time per analyzer to stderr")
 	procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
 	cfgPath := fs.String("config", "", "use this configuration for every file")
 	format := fs.String("format", "", "output format: text, agent, json")
@@ -103,9 +103,12 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if honorForeign {
 			fmt.Fprintln(stderr, "golyze:", honorsForeign)
 		}
-		var log io.Writer
+		var log, times io.Writer
 		if *verbose {
 			log = stderr
+		}
+		if *timing {
+			times = stderr
 		}
 		cacheDir := cache.DefaultDir()
 		if *noCache {
@@ -116,7 +119,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			// the directory it works in, as in a test or a CI job.
 			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.diff, Golyzes: &golyzes{stderr: stderr}}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: times, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.diff, Golyzes: &golyzes{stderr: stderr}}
 		var res *engine.Result
 		var cmp *comparison
 		if since.set {

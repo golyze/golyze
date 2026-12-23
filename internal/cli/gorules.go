@@ -129,7 +129,7 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	if o.Log != nil {
 		args = append(args, "-v")
 	}
-	if o.Timing {
+	if o.Timing != nil {
 		args = append(args, "-timing")
 	}
 	if o.Fresh {

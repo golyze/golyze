@@ -52,8 +52,8 @@ type Options struct {
 	// Warn receives, during the run, what a user should know before it
 	// ends, such as a rule that has not returned for long; nil is quiet.
 	Warn io.Writer
-	// Timing records time per analyzer (costs a little).
-	Timing bool
+	// Timing receives the time per analyzer when non-nil (costs a little).
+	Timing io.Writer
 	// Labels tags CPU profile samples with the analyzer's name.
 	Labels bool
 	// CacheDir holds results between runs; empty runs without a cache.

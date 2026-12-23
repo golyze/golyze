@@ -611,7 +611,7 @@ func Run(o Options) (*Result, error) {
 			})
 		}
 		dr := driver.Run(g, driver.Options{
-			Fset: fset, Preparse: pre, ReadFile: readOverlaid(o.Overlay), Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timing: o.Timing, Labels: o.Labels,
+			Fset: fset, Preparse: pre, ReadFile: readOverlaid(o.Overlay), Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timing: o.Timing != nil, Labels: o.Labels,
 			Slow: slowWarning(o.Warn), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
@@ -651,8 +651,11 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 		logf("wave %d: computed %d packages (%d linted, %d skipped), checks done at %dms", waves, len(misses)-skipped, len(wroots), skipped, dr.CheckDone.Milliseconds())
-		if o.Timing {
-			logTiming(o, dr)
+		if o.Timing != nil {
+			if o.Log != nil {
+				logSpent(o.Log, dr)
+			}
+			writeTiming(o.Timing, dr)
 		}
 		res.Errors = append(res.Errors, dr.Errors...)
 		for _, p := range misses {
@@ -931,11 +934,14 @@ func unadjuster(u *check.Unit, fset *token.FileSet) func(token.Position) token.P
 	}
 }
 
-func logTiming(o Options, dr *driver.Result) {
+func logSpent(w io.Writer, dr *driver.Result) {
 	for _, kind := range []string{"root", "dep", "std"} {
-		fmt.Fprintf(o.Log, "golyze:   %-5s parse %7.1fms  check %7.1fms  analyze %7.1fms\n", kind,
+		fmt.Fprintf(w, "golyze:   %-5s parse %7.1fms  check %7.1fms  analyze %7.1fms\n", kind,
 			ms(dr.Spent[[2]string{kind, "parse"}]), ms(dr.Spent[[2]string{kind, "check"}]), ms(dr.Spent[[2]string{kind, "analyze"}]))
 	}
+}
+
+func writeTiming(w io.Writer, dr *driver.Result) {
 	type at struct {
 		name string
 		d    time.Duration
@@ -949,7 +955,7 @@ func logTiming(o Options, dr *driver.Result) {
 		if i == 15 {
 			break
 		}
-		fmt.Fprintf(o.Log, "golyze:   %-24s %8.1fms\n", t.name, ms(t.d))
+		fmt.Fprintf(w, "golyze:   %-24s %8.1fms\n", t.name, ms(t.d))
 	}
 	// Per linter, for choosing what to port: analyzers that belong to no
 	// check (inspect, buildssa, shared runs) are listed by name.
@@ -962,7 +968,7 @@ func logTiming(o Options, dr *driver.Result) {
 		byLinter[name] += d
 	}
 	for _, name := range slices.Sorted(maps.Keys(byLinter)) {
-		fmt.Fprintf(o.Log, "golyze:   linter %-28s %8.1fms\n", name, ms(byLinter[name]))
+		fmt.Fprintf(w, "golyze:   linter %-28s %8.1fms\n", name, ms(byLinter[name]))
 	}
 }
 

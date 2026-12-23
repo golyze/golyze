@@ -844,7 +844,7 @@ var findingsCommand = command{
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
 		procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
 		verbose := fs.Bool("v", false, "print phase timings to stderr")
-		timing := fs.Bool("timing", false, "with -v, print time per analyzer")
+		timing := fs.Bool("timing", false, "print time per analyzer to stderr")
 		names := fs.Bool("names", false, "lint nothing and name the Go rules of this golyze")
 		inFD := fs.Int("in", 0, "file descriptor to read where files are from, and whose end ends this process")
 		outFD := fs.Int("out", 1, "file descriptor to write the findings to")
@@ -877,13 +877,16 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Timing: *timing, Part: *part, Fresh: *fresh}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh}
 			if !*part {
 				others.places = &places
 				o.Golyzes = others
 			}
 			if *verbose {
 				o.Log, others.stderr = inv.stderr, inv.stderr
+			}
+			if *timing {
+				o.Timing = inv.stderr
 			}
 			var found findings
 			if res, err := findingsOf(o, *cfgPath, *tree, &places); err != nil {
