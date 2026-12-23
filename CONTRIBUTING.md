@@ -93,7 +93,7 @@ The test reads the options, flags and rules from the code of each linter's modul
           items: [flag ignore]
   ```
 
-Do not add to `unreviewed`. It holds what nobody had judged when the records began, [issue #191](https://github.com/golyze/golyze/issues/191) lists it, and the test fails when it grows. After judging one, move it, and lower `maxUnreviewed` in `internal/upstream/upstream_test.go`.
+Do not add to `unreviewed`. It holds what nobody had judged when the records began, [issue #191](https://github.com/golyze/golyze/issues/191) lists it, and the test fails when it grows. After judging one, move it, and lower `max-unreviewed` at the top of `options.yaml`; do the same after removing a linter that had some.
 
 It works in the other direction too: the test names an option or rule of golyze that it does not find in the module. Add it to `offered-as` when the module has it under another name, and to `not-found`, with where it is, when the module defines it in a way that the test cannot read, such as a parameter of a function. Remove the records of an option that upstream or golyze removed.
 

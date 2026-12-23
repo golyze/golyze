@@ -1,6 +1,8 @@
 package upstream
 
 import (
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -160,9 +162,12 @@ func TestCheckOptions(t *testing.T) {
 	}
 
 	r := recorded()
-	want(t, r.CheckUnreviewed(1))
-	want(t, r.CheckUnreviewed(0), "has 1 items under unreviewed, and 0 are allowed")
-	want(t, r.CheckUnreviewed(2), "lower maxUnreviewed from 2 to 1")
+	r.MaxUnreviewed = 1
+	want(t, r.CheckUnreviewed())
+	r.MaxUnreviewed = 0
+	want(t, r.CheckUnreviewed(), "has 1 items under unreviewed, and 0 are allowed")
+	r.MaxUnreviewed = 2
+	want(t, r.CheckUnreviewed(), "lower max-unreviewed there from 2 to 1")
 
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"tools/gen.go": "package tools\n"})
@@ -170,4 +175,27 @@ func TestCheckOptions(t *testing.T) {
 	want(t, r.CheckScopes(sources))
 	r.Options[m] = Options{Within: []string{"moved"}, LeaveOut: map[string]string{"tools/": "Generates code."}}
 	want(t, r.CheckScopes(sources), "the module has no moved", "the module has no tools/")
+}
+
+func TestOptionModules(t *testing.T) {
+	repo := t.TempDir()
+	writeFiles(t, repo, map[string]string{"go.mod": "module example.com/golyze\n\nrequire example.com/imported v1.1.0\n"})
+	r := &Records{
+		Linters: map[string]Linter{"alpha": {Modules: []string{"example.com/imported", "example.com/copied"}}},
+		Copies: map[string]Copy{
+			"part":  {Module: Module{Module: "example.com/imported", Version: "v1.0.0"}},
+			"older": {Module: Module{Module: "example.com/copied", Version: "v1.9.0"}},
+			"newer": {Module: Module{Module: "example.com/copied", Version: "v1.10.0"}},
+		},
+	}
+	got, err := r.OptionModules(repo)
+	want := []Module{{"example.com/copied", "v1.10.0"}, {"example.com/imported", "v1.1.0"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %v, %v, want %v", got, err, want)
+	}
+	delete(r.Copies, "older")
+	delete(r.Copies, "newer")
+	if _, err := r.OptionModules(repo); err == nil || !strings.Contains(err.Error(), "has no copy of: example.com/copied") {
+		t.Errorf("got the error %v for a module without a version", err)
+	}
 }

@@ -45,9 +45,9 @@ func LoadFindings(root string) ([]FindingRecord, error) {
 // versions of the modules, in go.mod and of the copies.
 func (r *Records) CheckFindings(records []FindingRecord, code Code, required map[string]string) []string {
 	latest := maps.Clone(required)
-	for _, c := range r.Copies {
-		if now := latest[c.Module.Module]; now == "" || semver.Compare(c.Version, now) > 0 {
-			latest[c.Module.Module] = c.Version
+	for m, version := range r.copied() {
+		if now := latest[m]; now == "" || semver.Compare(version, now) > 0 {
+			latest[m] = version
 		}
 	}
 	var p problems

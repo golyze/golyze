@@ -30,15 +30,20 @@
 #   offered-as    Items that golyze offers under another name, with that name: an
 #                 option, or a rule without its linter.
 #   not-offered   Items that golyze does not offer, by the reason.
-#   unreviewed    Items that nobody has judged since the records began. Their
-#                 number only goes down. https://github.com/golyze/golyze/issues/191
-#                 lists them.
+#   unreviewed    Items that nobody has judged since the records began.
+#                 https://github.com/golyze/golyze/issues/191 lists them.
 #   not-found     Options and rules of golyze that no item stands for, with where
 #                 the module has them. The test cannot tell when upstream changes
 #                 one of these.
 #
 # Settings that golangci-lint fixes are under golangci-lint.fixed in linters.yaml
 # and need no entry here.
+#
+# max-unreviewed is the number of items under unreviewed, of all modules. It
+# only goes down, when one is judged or its linter is removed: something new
+# upstream needs a decision.
+
+max-unreviewed: 15
 
 modules:
   codeberg.org/polyfloyd/go-errorlint:
