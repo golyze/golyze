@@ -110,7 +110,7 @@ func ConfigChanges(o Options, module string, paths []string, record *baseline.Re
 		return used, out, nil
 	}
 	for _, name := range record.Summarized() {
-		if used[name] == nil && !config.Exists(filepath.Join(module, filepath.FromSlash(name))) {
+		if used[name] == nil && !lookup.Exists(filepath.Join(module, filepath.FromSlash(name))) {
 			out = append(out, record.ConfigChanges(name, nil, knownRule)...)
 		}
 	}
@@ -174,38 +174,54 @@ func ConfigFindings(o Options, module string, paths []string, record *baseline.R
 }
 
 // missingBaseline is the finding about a module without a record of its
-// configurations, at the first of them that has the rule on.
+// configurations, at the first of them with the highest level of the rule.
 //
-// One in a directory of a module that has a record cannot turn the rule off by
-// itself: a go.mod would be enough to take files out of that record.
+// Next to a module that has a record, one cannot lower the rule by itself: a
+// go.mod that is added or moved would be enough to take files out of the record.
 func missingBaseline(o Options, module string, paths []string, record *baseline.Record) ([]ConfigFinding, error) {
 	const text = "no record to compare suppressions and the configuration with"
-	var first *config.Config
+	var at *config.Config
+	level := config.Off
 	for _, path := range paths {
 		c, err := o.lookup().File(path)
 		if err != nil {
 			return nil, &ConfigError{err}
 		}
-		if first == nil {
-			first = c
-		}
-		if level := c.Rules[linters.MissingBaseline].Level; level != config.Off {
-			is := configIssue(linters.MissingBaseline, level, placeOfLine(o, c, "", 0))
-			is.Text, is.Hint = text, "ask the user whether to set the three rules to off in golyze.yaml, or to record what is there with:\n"+recordCommand(o, module)
-			return []ConfigFinding{{Issue: is}}, nil
+		if l := c.Rules[linters.MissingBaseline].Level; at == nil || l > level {
+			at, level = c, l
 		}
 	}
-	if first == nil || record.Enclosing() == nil {
+	around, root := record.LevelAround(linters.MissingBaseline)
+	if level = max(level, around); level == config.Off {
 		return nil, nil
 	}
-	level := record.Enclosing().HighestLevelOf(linters.MissingBaseline)
-	if level == config.Off {
-		return nil, nil
+	if at == nil {
+		// Without a golyze.yaml the rules do not run, unless one was removed.
+		gone := record.GoneAround(o.lookup().Exists)
+		if gone == "" {
+			return nil, nil
+		}
+		is := configIssue(linters.MissingBaseline, level, token.Position{Filename: filepath.Join(module, "go.mod"), Line: 1, Column: 1})
+		is.Text = text + ", and a configuration in " + pathFrom(module, filepath.Join(root, ".golyze")) + " is gone"
+		is.Hint = "restore " + pathFrom(module, gone)
+		return []ConfigFinding{{Issue: is}}, nil
 	}
-	is := configIssue(linters.MissingBaseline, level, placeOfLine(o, first, "", 0))
-	is.Text = text + ", unlike the module around this one"
-	is.Hint = "ask the user, and after they agree run:\n" + recordCommand(o, module)
+	is := configIssue(linters.MissingBaseline, level, placeOfLine(o, at, "", 0))
+	is.Text, is.Hint = text, "ask the user whether to set the three rules to off in golyze.yaml, or to record what is there with:\n"+recordCommand(o, module)
+	if around != config.Off {
+		is.Text += ", but " + pathFrom(module, filepath.Join(root, ".golyze")) + " has one"
+		is.Hint = "ask the user, and after they agree run:\n" + recordCommand(o, module)
+	}
 	return []ConfigFinding{{Issue: is}}, nil
+}
+
+// pathFrom names a file or a directory by its path from a module.
+func pathFrom(module, path string) string {
+	rel, err := filepath.Rel(module, path)
+	if err != nil || !baseline.Printable(rel) {
+		return "another module"
+	}
+	return filepath.ToSlash(rel)
 }
 
 func configIssue(rule string, level config.Level, pos token.Position) report.Issue {

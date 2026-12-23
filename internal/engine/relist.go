@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -49,7 +50,7 @@ func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []stri
 	for _, st := range m.Files {
 		fi, err := os.Stat(st.Path)
 		if err != nil {
-			if st.Size == -1 && errors.Is(err, fs.ErrNotExist) {
+			if st.Size == -1 && errors.Is(err, fs.ErrNotExist) && !config.Exists(st.Path) {
 				continue
 			}
 			return nil, false

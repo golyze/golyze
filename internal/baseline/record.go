@@ -65,8 +65,7 @@ type Record struct {
 	Files  []File
 	Dirs   []Dir
 	Absent []string
-	// Around are, for a record without a summary of a configuration, those of the
-	// directories above, up to the first that has one.
+	// Around are the records that LookAround or TakeAround read.
 	Around []*Record
 
 	root string
@@ -96,28 +95,6 @@ type Dir struct {
 // Load reads the baseline of the module in root. A module without one has an
 // empty record.
 func Load(root string) (*Record, error) {
-	r, err := loadOne(root)
-	if err != nil {
-		return nil, err
-	}
-	for dir := filepath.Dir(root); len(r.summaries) == 0 && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		in := filepath.Join(dir, dirName)
-		if _, err := os.Lstat(in); err != nil {
-			r.Absent = append(r.Absent, in)
-			continue
-		}
-		above, err := loadOne(dir)
-		if err != nil {
-			return nil, err
-		}
-		if r.Around = append(r.Around, above); len(above.summaries) > 0 {
-			break
-		}
-	}
-	return r, nil
-}
-
-func loadOne(root string) (*Record, error) {
 	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, configurations: newConfigurations(), reasons: map[Entry][]string{}}
 	snapshots, approvals := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir)
 	var files []string

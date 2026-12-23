@@ -116,12 +116,12 @@ somebody removes .golyze/.
 A person records the suppressions and the configuration that are there, with the
 command that the message gives, and commits .golyze/. An agent asks the user
 first. A repository that does not want these checks sets golyze/missing-baseline,
-golyze/new-suppression and golyze/weakened-config to off in golyze.yaml. In a
-directory of another module that has a record, that is not enough: record the
-module too.
+golyze/new-suppression and golyze/weakened-config to off in golyze.yaml. Next to
+another module with a record, in a directory above or below, that is not enough:
+record the module too.
 
 golyze baseline compact never writes the first record. No comment suppresses this
-rule. Without a golyze.yaml it does not run.`
+rule. Without a golyze.yaml it does not run, unless a recorded one was removed.`
 
 // suppressionLinter declares the rules about suppression comments and those that
 // compare with the baseline. The engine reports them, since it alone knows what a

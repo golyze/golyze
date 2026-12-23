@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,7 +122,7 @@ func checkYAML(t *testing.T, e example) error {
 	if _, ok := keys["jobs"]; ok {
 		return checkWorkflow(e)
 	}
-	if keys["violations"] != nil || keys["suppressions"] != nil {
+	if slices.ContainsFunc([]string{"violations", "suppressions", "summaries", "config"}, func(section string) bool { return keys[section] != nil }) {
 		return checkBaseline(t, e)
 	}
 	return checkConfig(t, e)

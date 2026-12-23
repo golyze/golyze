@@ -365,6 +365,62 @@ func TestWeakenedConfigCannotLeave(t *testing.T) {
 		removed(t, "../.golyze")
 		wantFindings(t, "no record around it", 0, "")
 	})
+	t.Run("a module of its own with a lower level", func(t *testing.T) {
+		for _, level := range []string{"warn", "shadow"} {
+			setUp(t)
+			put(t, map[string]string{"sub/go.mod": "module example.com/sub\n\ngo 1.25\n", "sub/golyze.yaml": "rules:\n  golyze/missing-baseline: " + level + "\n"})
+			t.Chdir("sub")
+			wantFindings(t, level, 1, "golyze.yaml:1 golyze/missing-baseline\n")
+		}
+	})
+	t.Run("a module of its own without a configuration", func(t *testing.T) {
+		setUp(t)
+		put(t, map[string]string{"sub/go.mod": "module example.com/sub\n\ngo 1.25\n"})
+		removed(t, "golyze.yaml", "sub/golyze.yaml")
+		t.Chdir("sub")
+		wantFindings(t, "removed", 1, "go.mod:1 golyze/missing-baseline\n")
+		put(t, map[string]string{"../golyze.yaml": guarded, "golyze.yaml": guarded})
+		wantFindings(t, "restored", 1, "golyze.yaml:1 golyze/missing-baseline\n")
+	})
+	t.Run("a module that never had a configuration", func(t *testing.T) {
+		module(t, map[string]string{"go.mod": goMod, "sub/a.go": "package sub\n", "sub/golyze.yaml": guarded, "tools/go.mod": "module example.com/tools\n\ngo 1.25\n", "tools/a.go": "package tools\n"})
+		record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+		t.Chdir("tools")
+		wantFindings(t, "tools", 0, "")
+	})
+	t.Run("a go.mod that moves up", func(t *testing.T) {
+		module(t, map[string]string{"app/go.mod": "module example.com/m/app\n\ngo 1.25\n", "app/golyze.yaml": guarded, "app/a.go": "package app\n"})
+		t.Chdir("app")
+		record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+		removed(t, "go.mod")
+		put(t, map[string]string{"../go.mod": goMod, "golyze.yaml": "rules: {}\n"})
+		wantFindings(t, "rules off", 1, "golyze.yaml:1 golyze/missing-baseline\n")
+		removed(t, "golyze.yaml")
+		wantFindings(t, "no configuration", 1, "../go.mod:1 golyze/missing-baseline\n")
+	})
+	t.Run("what a run without a file to lint depends on", func(t *testing.T) {
+		setUp(t)
+		put(t, map[string]string{"strict.yaml": "rules:\n  gosec/G104: error\n", "e2e/golyze.yaml": "extends: [../strict.yaml, golyze:golyze]\nignores: [\"**/*_test.go\"]\n", "e2e/a_test.go": "package e2e\n\nimport \"os\"\n\nfunc a() { os.Remove(\"a\") }\n"})
+		record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+		wantFindings(t, "recorded", 0, "", "./e2e")
+		put(t, map[string]string{"strict.yaml": "rules:\n  gosec/G104: \"off\"\n"})
+		wantFindings(t, "an extended file edited", 1, "strict.yaml:2 golyze/weakened-config\n", "./e2e")
+		put(t, map[string]string{"strict.yaml": "rules:\n  gosec/G104: error\n"})
+		wantFindings(t, "and back", 0, "", "./e2e")
+		put(t, map[string]string{"e2e/golyze.yaml": "extends: [../strict.yaml, golyze:golyze]\n"})
+		if code, stdout, stderr := run("run", "./e2e"); code != 1 || !strings.Contains(stdout, "(gosec/G104)") {
+			t.Errorf("linted again: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	})
+	t.Run("a link above the module after a run", func(t *testing.T) {
+		module(t, map[string]string{"api/go.mod": goMod, "api/a.go": cleanA})
+		t.Chdir("api")
+		wantFindings(t, "no configuration", 0, "")
+		link(t, "../golyze.yaml", "nowhere")
+		if code, stdout, stderr := run("run"); code != 2 {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	})
 }
 
 func TestRunChangedReportsWeakenedConfig(t *testing.T) {
@@ -430,10 +486,37 @@ func TestRunChangedWithoutAnOlderConfiguration(t *testing.T) {
 	wantGuardsSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./lib")
 }
 
+func TestRunChangedAfterAGoModMoved(t *testing.T) {
+	textFormat(t)
+	changedRepo(t)
+	const nested = "module example.com/m/app2\n\ngo 1.25\n"
+	put(t, map[string]string{"app2/go.mod": nested, "app2/a.go": "package app2\n", "app2/golyze.yaml": guarded})
+	t.Chdir("app2")
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	commitAll(t)
+	removed(t, "go.mod")
+	put(t, map[string]string{"golyze.yaml": "rules: {}\n"})
+	wantGuardsSinceHead(t, 1, "golyze.yaml:1 golyze/missing-baseline\n1 new since HEAD (0 existing not shown)\n", ".")
+}
+
 // No change of the repository is one of a file outside it.
 func TestRunChangedWithAConfigurationElsewhere(t *testing.T) {
 	textFormat(t)
 	changedRepo(t)
+	put(t, map[string]string{"../shared.yaml": guarded, "golyze.yaml": "extends: [../shared.yaml]\n"})
+	commitAll(t)
+	wantGuardsSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+	removed(t, "golyze.yaml")
+	commitAll(t)
+	put(t, map[string]string{"../go.mod": "module example.com/above\n\ngo 1.25\n", "../a.go": "package above\n", "../golyze.yaml": guarded, "golyze.yaml": "rules: {}\n"})
+	commitAll(t)
+	t.Chdir("..")
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	t.Chdir("work")
+	wantGuardsSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+	removed(t, "../go.mod", "../a.go", "../golyze.yaml", "../.golyze", "golyze.yaml")
+	commitAll(t)
+
 	put(t, map[string]string{"../strict.yaml": guarded})
 	wantGuardsSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n", "--config", "../strict.yaml")
 	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard, "--config", "../strict.yaml")

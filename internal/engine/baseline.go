@@ -30,9 +30,13 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 			b[dir] = nil
 		}
 	}
+	packages := modulePackages(g)
 	read := sync.OnceValues(func() (baselines, error) {
 		for dir := range b {
 			r, err := baseline.Load(dir)
+			if err == nil {
+				err = r.LookAround(packages[dir])
+			}
 			if err != nil {
 				return nil, &ConfigError{err}
 			}
@@ -42,6 +46,17 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 	})
 	go func() { _, _ = read() }()
 	return read
+}
+
+// modulePackages lists the directories of the targets, by that of their module.
+func modulePackages(g *load.Graph) map[string][]string {
+	out := map[string][]string{}
+	for _, p := range g.Packages {
+		if p.Target && p.Dir != "" && p.Module != nil && p.Module.Main {
+			out[p.Module.Dir] = append(out[p.Module.Dir], p.Dir)
+		}
+	}
+	return out
 }
 
 // hide leaves out, of the findings to report, those of the entries that are
@@ -90,11 +105,16 @@ func (b baselines) stamp(m *manifest) {
 	for module, r := range b {
 		records = append(append(records, r), r.Around...)
 		// One that is gone is reported, also when no file of the run has it.
-		configs := slices.Clone(m.ModuleConfigs[module])
+		var recorded []string
 		for _, name := range r.Summarized() {
-			configs = append(configs, filepath.Join(module, filepath.FromSlash(name)))
+			recorded = append(recorded, filepath.Join(module, filepath.FromSlash(name)))
 		}
-		for _, path := range configs {
+		for _, a := range r.Around {
+			for _, name := range a.Summarized() {
+				recorded = append(recorded, filepath.Join(a.Root(), filepath.FromSlash(name)))
+			}
+		}
+		for _, path := range recorded {
 			if slices.Contains(m.Configs, path) {
 				continue
 			}

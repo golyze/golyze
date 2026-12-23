@@ -120,6 +120,9 @@ type Result struct {
 	// ModuleConfigs are, by those, the golyze.yaml files that apply to the linted
 	// files of the module and its go.mod, the nearest to that first.
 	ModuleConfigs map[string][]string
+	// Packages are, by those, the directories of the linted packages, of a run with
+	// Compare.
+	Packages map[string][]string
 	// NotNeeded are the rules whose premise does not hold, per module.
 	NotNeeded []report.NotNeeded
 	// Tags are the build tags of the run.

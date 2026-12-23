@@ -17,6 +17,8 @@ import (
 // moduleFindings are the findings about the configurations of a module.
 type moduleFindings struct {
 	module string
+	// around are the directories of the records around that of the module.
+	around []string
 	found  []engine.ConfigFinding
 }
 
@@ -31,6 +33,9 @@ func (b *changedBaseline) configFindings(o engine.Options, targets *engine.Targe
 			if record, err = baseline.Load(module); err != nil {
 				return nil, &engine.ConfigError{Err: err}
 			}
+		}
+		if err := record.LookAround(b.now.Packages[module]); err != nil {
+			return nil, &engine.ConfigError{Err: err}
 		}
 		found, err := engine.ConfigFindings(o, module, b.now.ModuleConfigs[module], record)
 		if err != nil {
@@ -55,7 +60,7 @@ func (b *changedBaseline) configFindings(o engine.Options, targets *engine.Targe
 			}
 		}
 		if len(covered) > 0 {
-			out = append(out, moduleFindings{module, covered})
+			out = append(out, moduleFindings{module, record.AroundRoots(), covered})
 		}
 	}
 	return out, nil
@@ -111,19 +116,7 @@ func (b *changedBaseline) divideConfigs(o engine.Options, now []moduleFindings, 
 		if err != nil {
 			return nil, nil, err
 		}
-		// A file outside the repository is as it was.
-		var paths, outside []string
-		for _, path := range b.now.ModuleConfigs[m.module] {
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(o.Dir, path)
-			}
-			if _, ok := repo.Rel(path); ok {
-				paths = append(paths, path)
-			} else {
-				outside = append(outside, path)
-			}
-		}
-		before := findingsBefore(o, m.module, tree.Path(from), paths, outside, tree)
+		before := (&olderModule{o, repo, tree, m.module, tree.Path(from)}).findings(b.now.ModuleConfigs[m.module], m.around)
 		news, olds := moduleFindings{module: m.module}, moduleFindings{module: m.module}
 		for _, f := range m.found {
 			if slices.ContainsFunc(before, f.Same) {
@@ -137,46 +130,95 @@ func (b *changedBaseline) divideConfigs(o engine.Options, now []moduleFindings, 
 	return added, existing, nil
 }
 
-// findingsBefore are the findings about the configurations of a module, now at
-// paths and, out of the repository, at outside, as they were in tree, where the
-// module is in dir. There are none when something cannot be read there, or the
-// module is new, so that what there is now counts as new.
-func findingsBefore(o engine.Options, module, dir string, paths, outside []string, tree *changed.Tree) []engine.ConfigFinding {
-	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+// olderModule is a module of the working tree as it was before the change.
+type olderModule struct {
+	o    engine.Options // of the working tree
+	repo *changed.Repo
+	tree *changed.Tree
+	// now is its directory in the working tree, and dir in tree.
+	now, dir string
+}
+
+// findings are those about the configurations of the module, which now are at
+// paths, with the records around it that are now in the directories around. There
+// are none when something cannot be read, or the module is new, so that what
+// there is now counts as new.
+func (m *olderModule) findings(paths, around []string) []engine.ConfigFinding {
+	if !m.hasGoMod(m.dir) {
 		return nil
 	}
-	record, err := baseline.Load(dir)
+	record, err := baseline.Load(m.dir)
 	if err != nil {
 		return nil
 	}
+	var roots []string
+	for _, root := range around {
+		if _, ok := m.repo.Rel(root); ok {
+			root = m.tree.Path(root)
+		}
+		if !m.separate(root) {
+			roots = append(roots, root)
+		}
+	}
+	if err := record.TakeAround(roots); err != nil {
+		return nil
+	}
+	then := engine.Options{Dir: m.dir, Configs: config.NearestIn(m.tree.Outside, engine.Presets)}
 	var were []string
 	for _, path := range paths {
-		// The module can have been elsewhere, and what is in it with it.
-		if rel, err := filepath.Rel(module, path); err == nil && filepath.IsLocal(rel) {
-			path = filepath.Join(dir, rel)
-		} else {
-			path = tree.Path(path)
-		}
-		if config.Exists(path) {
+		if path = m.path(path); then.Configs.Exists(path) && !m.separate(filepath.Dir(path)) {
 			were = append(were, path)
 		}
 	}
-	then := engine.Options{Dir: dir, Config: o.Config, Configs: config.Nearest(engine.Presets)}
-	if o.Config != nil && len(were) > 0 {
-		if then.Config, err = config.Load(were[0], engine.Presets); err != nil {
-			return nil
+	if m.o.Config != nil {
+		then.Config = m.o.Config
+		if len(were) > 0 {
+			if then.Config, err = then.Configs.File(were[0]); err != nil {
+				return nil
+			}
 		}
 	}
-	found, err := engine.ConfigFindings(then, dir, were, record)
-	if err != nil || len(outside) == 0 {
-		return found
-	}
-	more, err := engine.ConfigFindings(o, module, outside, record)
+	found, err := engine.ConfigFindings(then, m.dir, were, record)
 	if err != nil {
 		return nil
 	}
-	// What this one says is gone, is so now.
-	return append(found, slices.DeleteFunc(more, func(f engine.ConfigFinding) bool { return f.Change != nil && f.Change.Gone })...)
+	return found
+}
+
+// path returns where the tree has a configuration of the module. The module can
+// have been elsewhere, and what is in it with it.
+func (m *olderModule) path(now string) string {
+	if !filepath.IsAbs(now) {
+		now = filepath.Join(m.o.Dir, now)
+	}
+	if rel, err := filepath.Rel(m.now, now); err == nil && filepath.IsLocal(rel) {
+		return filepath.Join(m.dir, rel)
+	}
+	if _, ok := m.repo.Rel(now); !ok {
+		if real, err := filepath.EvalSymlinks(filepath.Dir(now)); err == nil {
+			now = filepath.Join(real, filepath.Base(now))
+		}
+	}
+	return m.tree.Path(now)
+}
+
+// separate reports whether a directory below that of the module was in another
+// module.
+func (m *olderModule) separate(root string) bool {
+	if rel, err := filepath.Rel(m.dir, root); err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	for ; len(root) > len(m.dir); root = filepath.Dir(root) {
+		if m.hasGoMod(root) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *olderModule) hasGoMod(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "go.mod"))
+	return err == nil
 }
 
 func issuesOf(modules []moduleFindings) []report.Issue {

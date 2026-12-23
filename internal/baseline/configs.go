@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"reflect"
@@ -168,13 +169,110 @@ func (r *Record) HighestLevelOf(rule string) config.Level {
 	return level
 }
 
-// Enclosing returns the record of the nearest module around this one that has a
-// summary of a configuration, or nil. A record with one itself does not look.
-func (r *Record) Enclosing() *Record {
-	if n := len(r.Around); n > 0 && len(r.Around[n-1].summaries) > 0 {
-		return r.Around[n-1]
+// LookAround finds, for a record without a summary of a configuration, others
+// that the module's files may have been in: a go.mod that is added, moved or
+// removed changes which record they have. It looks above the module, up to the
+// first record with a summary, and between the module and dirs, directories of
+// its packages.
+func (r *Record) LookAround(dirs []string) error {
+	if len(r.summaries) > 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		for ; len(dir) > len(r.root) && !seen[dir]; dir = filepath.Dir(dir) {
+			seen[dir] = true
+			in := filepath.Join(dir, dirName)
+			if _, err := os.Lstat(in); err != nil {
+				r.Absent = append(r.Absent, in)
+				continue
+			}
+			if err := r.takeAround(dir); err != nil {
+				return err
+			}
+		}
+	}
+	for dir := filepath.Dir(r.root); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		in := filepath.Join(dir, dirName)
+		if _, err := os.Lstat(in); err != nil {
+			r.Absent = append(r.Absent, in)
+			continue
+		}
+		if err := r.takeAround(dir); err != nil {
+			return err
+		}
+		if len(r.Around[len(r.Around)-1].summaries) > 0 {
+			break
+		}
 	}
 	return nil
+}
+
+// TakeAround does what LookAround does with the directories that it found.
+func (r *Record) TakeAround(roots []string) error {
+	r.Around = nil
+	if len(r.summaries) > 0 {
+		return nil
+	}
+	for _, root := range roots {
+		if err := r.takeAround(root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Record) takeAround(root string) error {
+	around, err := Load(root)
+	if err == nil {
+		r.Around = append(r.Around, around)
+	}
+	return err
+}
+
+// Root returns the directory that has the record.
+func (r *Record) Root() string { return r.root }
+
+// AroundRoots lists the directories of the records around this one that have a
+// summary.
+func (r *Record) AroundRoots() []string {
+	var out []string
+	for _, a := range r.Around {
+		if len(a.summaries) > 0 {
+			out = append(out, a.root)
+		}
+	}
+	return out
+}
+
+// LevelAround returns the highest level that a rule has in the records around
+// this one, and the directory of the first that has it.
+func (r *Record) LevelAround(rule string) (level config.Level, root string) {
+	for _, a := range r.Around {
+		if l := a.HighestLevelOf(rule); l > level {
+			level, root = l, a.root
+		}
+	}
+	return level, root
+}
+
+// GoneAround returns a configuration that a record around this one has for files
+// of this module, and that is no longer there, or "". exists tells whether it is.
+func (r *Record) GoneAround(exists func(path string) bool) string {
+	within := func(dir, path string) bool {
+		rel, err := filepath.Rel(dir, path)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	for _, a := range r.Around {
+		for _, file := range a.Summarized() {
+			path := filepath.Join(a.root, filepath.FromSlash(file))
+			applied := within(r.root, path) || within(filepath.Dir(path), r.root)
+			if applied && !slices.Contains(a.accepted[configEntry(file, "")], removed) && !exists(path) {
+				return path
+			}
+		}
+	}
+	return ""
 }
 
 // ConfigChange is what is weaker in a configuration than in the record.
