@@ -46,8 +46,9 @@ func ruleTest(inv invocation) int {
 		return 2
 	}
 	failed := 0
+	tester := pattern.NewTester()
 	for _, r := range rs {
-		errs := r.Test()
+		errs := tester.Test(r)
 		for _, err := range errs {
 			fmt.Fprintln(stdout, "FAIL", err)
 		}

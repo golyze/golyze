@@ -1,6 +1,9 @@
 package pattern
 
 import (
+	"go/build"
+	"go/types"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,7 +28,7 @@ func TestExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, err := range r.Test() {
+	for _, err := range NewTester().Test(r) {
 		t.Error(err)
 	}
 }
@@ -195,7 +198,7 @@ func TestMatching(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := rule(t, tc.rule)
 			opts, _ := r.Resolve(nil)
-			got, err := r.Run(tc.src, opts)
+			got, err := NewTester().Run(r, tc.src, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -254,5 +257,154 @@ func TestResolve(t *testing.T) {
 	got, err := r.Resolve(map[string]any{"functions": []any{"os.Exit"}})
 	if err != nil || !slices.Equal(got["functions"].([]string), []string{"os.Exit"}) {
 		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+func TestCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name, example string
+		reported      bool
+	}{
+		{"holds nothing", "func f() {}", true},
+		{"unused variable", "func f() { x := 1 }", true},
+		{"import with a version in its path", "import \"math/rand/v2\"\n\nfunc f() { _ = rand.IntN(1) }", true},
+		{"one of two packages of a name", "func f() { _ = template.HTML(\"x\"); _ = rand.Intn(1); _ = rand.Int }", true},
+		{"source that gofmt changes", "func g(int) {}\nfunc f() { g(0XFF) }", true},
+		{"name of two packages", "func f() { _ = template.New(\"x\") }", false},
+		{"name of a later major version too", "func f() { _, _ = json.Marshal(1) }", true},
+		{"undeclared name", "func f() { clock.Now() }", false},
+		{"package of the standard library without the name", "func f() { log.Info() }", false},
+		{"import of another module", "import _ \"golang.org/x/tools/go/analysis\"\n\nfunc f() {}", false},
+		{"relative import", "import _ \"./fmt\"\n\nfunc f() {}", false},
+		{"syntax error", "func f( {", false},
+	} {
+		// Never matches, so every invalid example that is checked fails.
+		r := rule(t, "message: m\nhint: h\npattern: panic(12345)\n")
+		r.Invalid = []string{tc.example}
+		if errs := NewTester().Check(r); (len(errs) > 0) != tc.reported {
+			t.Errorf("%s: %v", tc.name, errs)
+		}
+	}
+}
+
+func TestIsStd(t *testing.T) {
+	for p, want := range map[string]bool{
+		"fmt": true, "net/http": true,
+		"C": false, "./fmt": false, "example.com/m": false, ".": false,
+		"cmd/cgo/internal/testshared/testdata/dep2": false, "runtime/_mkmalloc": false,
+		"fmt/..": false, "fmt/../../src/fmt": false, "/fmt": false,
+	} {
+		if isStd(p) != want {
+			t.Errorf("isStd(%q) = %v", p, !want)
+		}
+	}
+}
+
+// go/build looks in the vendor directories above the current directory first
+// when that is in a GOPATH.
+func TestCheckIgnoresVendoredStandardLibrary(t *testing.T) {
+	gopath := t.TempDir()
+	dir := filepath.Join(gopath, "src", "m")
+	fake := filepath.Join(dir, "vendor", "fmt")
+	if err := os.MkdirAll(fake, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(fake, "f.go"), "package fmt\n\nfunc Fake() {}\n"); err != nil {
+		t.Fatal(err)
+	}
+	old := build.Default.GOPATH
+	build.Default.GOPATH = gopath
+	t.Cleanup(func() { build.Default.GOPATH = old })
+	t.Chdir(dir)
+	r := rule(t, "message: m\nhint: h\npattern: panic(12345)\n")
+	// Type-checks only against the vendored package, so it must be left out.
+	for _, ex := range []string{"func f() { fmt.Fake() }", "import \"fmt\"\n\nfunc f() { fmt.Fake() }"} {
+		r.Invalid = []string{ex}
+		if errs := NewTester().Check(r); len(errs) > 0 {
+			t.Errorf("%q used the vendored fmt: %v", ex, errs)
+		}
+	}
+}
+
+func TestNoStandardLibraryWithoutGOROOT(t *testing.T) {
+	old := build.Default.GOROOT
+	build.Default.GOROOT = ""
+	t.Cleanup(func() { build.Default.GOROOT = old })
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "src", "fmt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if isStd("fmt") || len(stdPackages()) != 0 {
+		t.Error("took a directory of the current one for the standard library")
+	}
+}
+
+func TestStandardLibraryImportsNothingFromGOPATH(t *testing.T) {
+	goroot, gopath := t.TempDir(), t.TempDir()
+	for dir, src := range map[string]string{
+		filepath.Join(goroot, "src", "p"):    "package p\n\nimport \"evil\"\n\nconst X = evil.X\n",
+		filepath.Join(gopath, "src", "evil"): "package evil\n\nconst X = 1\n",
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeFile(filepath.Join(dir, "f.go"), src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldRoot, oldPath := build.Default.GOROOT, build.Default.GOPATH
+	tester := NewTester()
+	build.Default.GOROOT, build.Default.GOPATH = goroot, gopath
+	t.Cleanup(func() { build.Default.GOROOT, build.Default.GOPATH = oldRoot, oldPath })
+	pkg, err := tester.Import("p")
+	if tester.failed == nil || err == nil && pkg.Scope().Lookup("X").Type() != types.Typ[types.Invalid] {
+		t.Errorf("p was checked against GOPATH: %v", err)
+	}
+	if build.Default.GOPATH != gopath {
+		t.Errorf("GOPATH is %q after an import", build.Default.GOPATH)
+	}
+}
+
+func TestStandardLibraryBehindALink(t *testing.T) {
+	goroot, src := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "fmt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(src, "fmt", "f.go"), "package fmt\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(src, filepath.Join(goroot, "src")); err != nil {
+		t.Skip(err)
+	}
+	old := build.Default.GOROOT
+	build.Default.GOROOT = goroot
+	t.Cleanup(func() { build.Default.GOROOT = old })
+	if got := stdPackages()["fmt"]; !slices.Equal(got, []string{"fmt"}) {
+		t.Errorf("fmt: %q", got)
+	}
+}
+
+// A candidate for a name that does not load says nothing when another fits.
+func TestCandidateThatDoesNotLoad(t *testing.T) {
+	goroot := t.TempDir()
+	for dir, src := range map[string]string{"a/p": "package p\n\nfunc F() {}\n", "bb/p": "package p\n\nimport \"missing\"\n"} {
+		full := filepath.Join(goroot, "src", filepath.FromSlash(dir))
+		if err := os.MkdirAll(full, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeFile(filepath.Join(full, "p.go"), src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := build.Default.GOROOT
+	tester := NewTester()
+	build.Default.GOROOT = goroot
+	t.Cleanup(func() { build.Default.GOROOT = old })
+	if got := tester.stdPackage("p", map[string]bool{"F": true}); got != "a/p" || tester.failed != nil {
+		t.Errorf("%q, %v", got, tester.failed)
+	}
+	if got := tester.stdPackage("p", map[string]bool{"G": true}); got != "" || tester.failed == nil {
+		t.Errorf("nothing fits: %q, %v", got, tester.failed)
 	}
 }

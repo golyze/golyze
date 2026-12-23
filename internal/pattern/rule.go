@@ -29,8 +29,10 @@ import (
 
 // Rule is one loaded pattern rule.
 type Rule struct {
-	Name    string // the ID is local/<Name>
-	File    string
+	Name string // the ID is local/<Name>
+	File string
+	// Content is what File held when the rule was read.
+	Content []byte
 	Message string
 	Hint    string
 	Options map[string]Option
@@ -158,6 +160,7 @@ func LoadFile(path string) (*Rule, error) {
 	r := &Rule{
 		Name:    strings.TrimSuffix(filepath.Base(path), ".yaml"),
 		File:    path,
+		Content: data,
 		Message: f.Message,
 		Hint:    f.Hint,
 		Options: map[string]Option{},

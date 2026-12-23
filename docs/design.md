@@ -531,8 +531,13 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
 #### Examples
 
 - Each pattern rule carries at least one invalid and one valid example, and `golyze rule test` runs them. ast-grep fails a test run that matches no rule or runs no case. The prototype implements this, plus `golyze rule try <rule.yaml> <file.go>` for writing a rule in a loop. Examples name standard library packages without importing them; golyze adds the imports before type-checking an example.
-- `golyze run` also runs the examples of each enabled rule whose file changed since they last passed ([#96](https://github.com/golyze/golyze/issues/96)). It leaves out examples that use the repository's own packages, because those can break without a change to the rule. A change that breaks its own examples then fails the next run, even when the agent did not run `golyze rule test`.
-- The cost allows it: checking 100 rules takes about 1.1 seconds when the standard library's types are loaded once, and 0.08 seconds for one rule.
+- `golyze run` also runs the examples of each enabled pattern rule whose file changed since they last passed. A change that breaks its own examples then fails the next run with exit code 2, even when the agent did not run `golyze rule test`.
+  - Only examples that type-check with the standard library alone are run. One that imports or names anything else can break without a change to the rule, when a package of the repository changes or in another module that shares the rule. An unused variable or import does not count as a type error.
+  - `golyze run` adds the standard library imports itself and never asks goimports, which looks in the current directory and the module cache too. `golyze rule test` and `golyze rule try` still do, so that examples may use the repository's packages.
+  - An example is left out when two standard library packages fit a name it uses, such as `template.New`, because goimports may take either. `crypto/rand` is preferred as goimports does, and a later major version such as `encoding/json/v2` only serves what no other package has.
+  - Standard library packages are read from GOROOT, never from a vendor directory or GOPATH. A GOROOT that an update of Go removed is replaced by the go command's, and cgo is off where the go command turns it off. A package that still cannot be loaded is an error rather than a reason to leave the example out, unless another package fits the name.
+  - That a rule passed is cached under its file's content, golyze's build, GOROOT and the target platform. Runs with no change do not look.
+- The cost allows it: the standard library's types are loaded once per run, and checking 100 rules with two examples each takes about 1 second, one rule 0.08 seconds (macOS).
 
 #### Running repository code
 

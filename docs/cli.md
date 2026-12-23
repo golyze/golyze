@@ -157,7 +157,7 @@ An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 |---|---|
 | 0 | No issue at the `error` level |
 | 1 | At least one issue at the `error` level, or code that does not parse or type-check |
-| 2 | Wrong usage or configuration: an unknown flag, rule ID or option, or a target that matches nothing |
+| 2 | Wrong usage or configuration: an unknown flag, rule ID or option, a target that matches nothing, or a pattern rule whose [example](custom-rules.md#pattern-rules) does not hold |
 | 3 | golyze could not analyze the code |
 
 With `golyze run --deny-warnings`, an issue at the `warn` level also exits with 1, so CI can fail on warnings without a second configuration. The output is the same, and `warn` issues keep their level. Issues at the `shadow` level still do not count, and the other exit codes stay the same.
