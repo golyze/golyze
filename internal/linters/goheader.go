@@ -3,6 +3,7 @@ package linters
 import (
 	"fmt"
 	"go/token"
+	"path/filepath"
 	"strings"
 
 	goheader "github.com/denis-tingaikin/go-header"
@@ -13,6 +14,10 @@ func init() { register(goheaderLinter()) }
 
 var goheaderConf goheader.Configuration
 
+// OptionsDir is the directory that file names in options are relative to. It
+// is empty for the working directory.
+var OptionsDir string
+
 // Without a template there is nothing to compare against, and
 // golangci-lint reports nothing.
 var goheaderAnalyzer = &analysis.Analyzer{
@@ -22,6 +27,11 @@ var goheaderAnalyzer = &analysis.Analyzer{
 		conf := &goheaderConf
 		if conf.TemplatePath == "" && conf.Template == "" {
 			return nil, nil
+		}
+		if p := conf.TemplatePath; p != "" && !filepath.IsAbs(p) {
+			at := *conf
+			at.TemplatePath = filepath.Join(OptionsDir, p)
+			conf = &at
 		}
 		template, err := conf.GetTemplate()
 		if err != nil {

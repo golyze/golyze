@@ -1,0 +1,298 @@
+// Package changed compares a working tree with an earlier revision of it:
+// it finds the revision, makes the files as they were at it, and tells the
+// findings that the change between the two added from the ones that were
+// there before.
+package changed
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Repo is the git repository of a working tree.
+type Repo struct {
+	// Root is the working tree's top directory, symbolic links resolved.
+	Root   string
+	gitDir string
+	// typed is the working tree's top as the caller's directory spells it,
+	// which can differ in case.
+	typed string
+}
+
+// Reference is the revision a change is compared with.
+type Reference struct {
+	Commit string
+	// Name is what to call it: the branch the merge base was taken with, or
+	// the revision as given.
+	Name string
+}
+
+// ReferenceError says why there is nothing to compare with, and what the
+// caller can do about it.
+type ReferenceError struct{ Msg string }
+
+func (e *ReferenceError) Error() string { return e.Msg }
+
+func refErrorf(format string, args ...any) error {
+	return &ReferenceError{fmt.Sprintf(format, args...)}
+}
+
+// Open finds the repository dir is in.
+func Open(dir string) (*Repo, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return nil, refErrorf("--changed needs git: %v", err)
+	}
+	r := &Repo{Root: dir}
+	out, err := r.git(call{}, "rev-parse", "--show-toplevel", "--absolute-git-dir")
+	if err != nil {
+		return nil, refErrorf("--changed compares with a git revision, and git finds no working tree here: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(lines) != 2 {
+		return nil, fmt.Errorf("git rev-parse: unexpected output %q", out)
+	}
+	r.gitDir = filepath.FromSlash(lines[1])
+	if r.Root, err = filepath.EvalSymlinks(filepath.FromSlash(lines[0])); err != nil {
+		return nil, err
+	}
+	if _, ok := relTo(r.Root, dir); !ok {
+		r.typed = sameDir(dir, r.Root)
+	}
+	return r, nil
+}
+
+// sameDir returns the directory above dir, or dir itself, that is top.
+func sameDir(dir, top string) string {
+	want, err := os.Stat(top)
+	if err != nil {
+		return ""
+	}
+	for {
+		if fi, err := os.Stat(dir); err == nil && os.SameFile(fi, want) {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// call is what a git command gets besides its arguments.
+type call struct {
+	env   []string
+	stdin io.Reader
+	files []*os.File // more that it inherits
+}
+
+// git runs a git command in the working tree. The settings keep it from
+// running hooks, whether files or settings define them, from starting a file
+// system monitor, from taking a directory that is part of the repository for
+// a git directory, whose settings can name commands, and from writing next to
+// the repository's index.
+func (r *Repo) git(c call, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "hook.post-index-change.enabled=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "safe.bareRepository=explicit", "-c", "diff.renameLimit=1000"}, args...)...)
+	cmd.Dir = r.Root
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
+		"GIT_LITERAL_PATHSPECS=0", "GIT_GLOB_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0")
+	if r.gitDir != "" {
+		// A hook's environment can name both relative to its directory.
+		cmd.Env = append(cmd.Env, "GIT_DIR="+r.gitDir, "GIT_WORK_TREE="+r.Root)
+	}
+	cmd.Env = append(cmd.Env, c.env...)
+	cmd.Stdin, cmd.ExtraFiles = c.stdin, c.files
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			err = errors.New(msg)
+		}
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return stdout.Bytes(), nil
+}
+
+// ask runs a git command whose failure means that there is no answer.
+func (r *Repo) ask(args ...string) string {
+	out, err := r.git(call{}, args...)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (r *Repo) commit(rev string) string {
+	c := r.ask("rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
+	if strings.HasPrefix(c, "^") {
+		return "" // rev excludes a commit
+	}
+	return c
+}
+
+// Reference returns the commit rev names, or without rev the merge base with
+// the remote's default branch.
+func (r *Repo) Reference(rev string) (Reference, error) {
+	const fetch = "fetch the history first (in GitHub Actions, set fetch-depth: 0 for actions/checkout)"
+	if rev != "" {
+		c := r.commit(rev)
+		if c == "" {
+			return Reference{}, refErrorf("--changed=%s: unknown revision; if it exists elsewhere, %s", rev, fetch)
+		}
+		return Reference{Commit: c, Name: rev}, nil
+	}
+	remote, err := r.remote()
+	if err != nil {
+		return Reference{}, err
+	}
+	name := r.defaultBranch(remote)
+	if name == "" {
+		return Reference{}, refErrorf("--changed cannot find the default branch of the remote %q in this clone: %s, or pass --changed=REV", remote, fetch)
+	}
+	base := r.ask("merge-base", "HEAD", "refs/remotes/"+name)
+	if base == "" {
+		return Reference{}, refErrorf("--changed finds no merge base of HEAD and %s in this clone: %s, or pass --changed=REV", name, fetch)
+	}
+	return Reference{Commit: base, Name: name}, nil
+}
+
+// remote returns origin, or the only remote, or the one the current branch
+// follows.
+func (r *Repo) remote() (string, error) {
+	remotes := strings.Fields(r.ask("remote"))
+	switch {
+	case slices.Contains(remotes, "origin"):
+		return "origin", nil
+	case len(remotes) == 1:
+		return remotes[0], nil
+	case len(remotes) == 0:
+		return "", refErrorf("--changed compares with the merge base with the remote's default branch, and this repository has no remote: pass --changed=REV")
+	}
+	if name := r.ask("config", "branch."+r.ask("symbolic-ref", "--quiet", "--short", "HEAD")+".remote"); slices.Contains(remotes, name) {
+		return name, nil
+	}
+	return "", refErrorf("--changed cannot tell which of the remotes %s to compare with: pass --changed=REV", strings.Join(remotes, ", "))
+}
+
+// defaultBranch returns the remote's default branch, such as origin/main. A
+// repository that was not cloned with git clone, as in GitHub Actions, has
+// no record of it; asking the remote would need the network.
+func (r *Repo) defaultBranch(remote string) string {
+	if ref, ok := strings.CutPrefix(r.ask("symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD"), "refs/remotes/"); ok && r.commit("refs/remotes/"+ref) != "" {
+		return ref
+	}
+	for _, b := range []string{"main", "master"} {
+		if name := remote + "/" + b; r.commit("refs/remotes/"+name) != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+// goFiles are the files whose lines findings are about.
+var goFiles = []string{"*.go", "*go.mod"}
+
+// Diff compares the Go files of the working tree with ref, uncommitted and
+// untracked files included.
+func (r *Repo) Diff(ref Reference) (*Diff, error) {
+	untracked, err := r.git(call{}, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, goFiles...)...)
+	if err != nil {
+		return nil, err
+	}
+	// git diff writes the index when only the times of a file changed, and
+	// GIT_OPTIONAL_LOCKS does not stop it.
+	dir, err := os.MkdirTemp("", "golyze-index-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	index := filepath.Join(dir, "index")
+	if err := r.copyIndex(index); err != nil {
+		return nil, err
+	}
+	c := call{env: []string{"GIT_INDEX_FILE=" + index}}
+	if len(untracked) > 0 {
+		// git diff sees a new file, and what was renamed to it, only when the
+		// index names it.
+		// git add --intent-to-add would write an object to the repository.
+		var entries bytes.Buffer
+		for name := range strings.SplitSeq(strings.TrimSuffix(string(untracked), "\x00"), "\x00") {
+			fmt.Fprintf(&entries, "100644 %s 0\t%s\x00", emptyBlob(ref.Commit), name)
+		}
+		if _, err := r.git(call{env: c.env, stdin: &entries}, "update-index", "-z", "--index-info"); err != nil {
+			return nil, err
+		}
+	}
+	out, err := r.git(c, append([]string{"diff", "--raw", "--patch", "-z", "--find-renames", "--unified=0", "--inter-hunk-context=0",
+		"--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--no-relative", "--ignore-submodules=all", ref.Commit, "--"}, goFiles...)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseDiff(out)
+}
+
+func (r *Repo) copyIndex(to string) error {
+	from := r.ask("rev-parse", "--git-path", "index")
+	if !filepath.IsAbs(from) {
+		from = filepath.Join(r.Root, from)
+	}
+	fi, err := os.Stat(from)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, data, 0o600); err != nil {
+		return err
+	}
+	// git takes a file modified before the index was written for unchanged
+	// when its size is the same. With a later time on the copy, an edit made
+	// right after the index was written would be missed.
+	return os.Chtimes(to, time.Now(), fi.ModTime())
+}
+
+// ignored returns those of the files that git neither tracks nor would add,
+// given relative to the working tree's top.
+func (r *Repo) ignored(files []string) ([]string, error) {
+	known := map[string]bool{}
+	for chunk := range slices.Chunk(files, 500) {
+		out, err := r.git(call{}, append([]string{"--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, chunk...)...)
+		if err != nil {
+			return nil, err
+		}
+		for name := range strings.SplitSeq(string(out), "\x00") {
+			known[name] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return known[f] }), nil
+}
+
+// emptyBlob returns the name of the empty file in a repository whose commits
+// have names like commit: git has two hash functions.
+func emptyBlob(commit string) string {
+	if len(commit) == 64 {
+		return "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"
+	}
+	return "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+}
+
+// Has reports whether git has a file at ref, given relative to the working
+// tree's top.
+func (r *Repo) Has(ref Reference, name string) bool {
+	_, err := r.git(call{}, "cat-file", "-e", ref.Commit+":"+name)
+	return err == nil
+}

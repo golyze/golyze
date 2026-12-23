@@ -11,6 +11,7 @@ import (
 	"runtime/trace"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -34,6 +35,8 @@ func setupRun(fs *flag.FlagSet) runFunc {
 	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
 	noCache := fs.Bool("no-cache", false, "neither read nor write the cache")
 	denyWarnings := fs.Bool("deny-warnings", false, "exit with 1 for findings at warn too")
+	var since changedFlag
+	fs.Var(&since, "changed", "report only what was added since the merge base with the default branch, or since --changed=`REV`")
 	return func(inv invocation) int {
 		stdout, stderr := inv.stdout, inv.stderr
 		dir, err := os.Getwd()
@@ -92,11 +95,21 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if *noCache {
 			cacheDir = ""
 		}
-		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: cfg, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir})
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: cfg, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir}
+		var res *engine.Result
+		var cmp *comparison
+		if since.set {
+			if cmp, err = runChanged(o, since); err == nil {
+				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors}
+			}
+		} else {
+			res, err = engine.Run(o)
+		}
 		var ce *engine.ConfigError
 		var ue *engine.UsageError
+		var re *changed.ReferenceError
 		switch {
-		case errors.As(err, &ce), errors.As(err, &ue):
+		case errors.As(err, &ce), errors.As(err, &ue), errors.As(err, &re):
 			fmt.Fprintln(stderr, "golyze:", err)
 			return 2
 		case err != nil:
@@ -138,6 +151,14 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		default:
 			fmt.Fprintf(stderr, "golyze: unknown format %q\n", f)
 			return 2
+		}
+		if cmp != nil {
+			for _, e := range cmp.before {
+				fmt.Fprintf(stderr, "golyze: at %s: %s\n", cmp.reference.Name, e)
+			}
+			if f != "json" {
+				fmt.Fprintln(stdout, cmp.summary())
+			}
 		}
 		if len(res.Errors) > 0 {
 			return 3

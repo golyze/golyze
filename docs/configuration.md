@@ -197,9 +197,9 @@ Read what it prints:
 | Exclusions that need a decision | golyze still reports findings that these exclusions match. Fix them, or turn the rule off or down yourself |
 | Other findings (only with `--dry-run`) | What golyze reports and no exclusion matches |
 
-## Old violations *(planned)*
+## Old violations
 
-- **While you work:** [`golyze run --changed`](cli.md#only-what-a-change-added-planned) reports only what a change added, and needs no file in the repository.
-- **Baseline** ([#85](https://github.com/golyze/golyze/issues/85)): after that, golyze will also keep a committed record of old violations per declaration and rule, so that a full run fails only on new ones. New suppressions and weaker configuration will need `golyze approve`.
+- **While you work:** [`golyze run --changed`](cli.md#only-what-a-change-added) reports only what a change added, and needs no file in the repository.
+- **Baseline** *(planned, [#85](https://github.com/golyze/golyze/issues/85))*: golyze will also keep a committed record of old violations per declaration and rule, so that a full run fails only on new ones. New suppressions and weaker configuration will need `golyze approve`.
 
 See [Baseline in the design doc](design.md#baseline).

@@ -19,7 +19,11 @@ import (
 )
 
 // UsageError is a target that names nothing to lint (exit code 2).
-type UsageError struct{ Err error }
+type UsageError struct {
+	Err error
+	// Patterns are the patterns that matched nothing.
+	Patterns []string
+}
 
 func (e *UsageError) Error() string { return e.Err.Error() }
 
@@ -152,9 +156,10 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
-	var msgs []string
+	var msgs, unmatched []string
 	for _, p := range g.Unmatched {
 		msgs = append(msgs, p+" matches no packages")
+		unmatched = append(unmatched, p)
 	}
 	// go lists a target it cannot find as a package with an error and no
 	// files, under the pattern itself.
@@ -189,12 +194,13 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 				msg = pat + ": no such file or package"
 			}
 			msgs = append(msgs, msg)
+			unmatched = append(unmatched, pat)
 		}
 	}
 	if len(msgs) == 0 {
 		return nil
 	}
-	return &UsageError{errors.New(strings.Join(msgs, "\n"))}
+	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
 }
 
 // severalPackages reports whether pattern is a wildcard or one of go's

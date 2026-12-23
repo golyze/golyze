@@ -178,6 +178,24 @@ func (p *Processor) Finish(issues []Issue) []Issue {
 	return out
 }
 
+// Distinct sorts issues and drops repeated ones, which the variants of a
+// package report about the files they share.
+func Distinct(issues []Issue) []Issue {
+	seen := map[Issue]bool{}
+	out := make([]Issue, 0, len(issues))
+	for _, is := range issues {
+		k := is
+		// The order counts the diagnostics of one variant.
+		k.Order, k.Pos.Offset = [3]int{}, 0
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, is)
+		}
+	}
+	Sort(out)
+	return out
+}
+
 func less(a, b [3]int) bool {
 	for i := range a {
 		if a[i] != b[i] {
