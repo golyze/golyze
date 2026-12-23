@@ -1011,7 +1011,7 @@ func (r *rewriter) addTo(to map[lineOf]*addition, s *goSource, line int, h *hidd
 var ownListRe = regexp.MustCompile(`^//golyze:ignore[ \t]+[^\s,]+(,[^\s,]+)*`)
 
 // startsAround lists the lines, the closest first, where the code that spans a
-// line starts.
+// line, or whose doc comment does, starts.
 func (s *goSource) startsAround(line int) []int {
 	starts := map[int]bool{}
 	ast.Inspect(s.file, func(n ast.Node) bool {
@@ -1030,7 +1030,11 @@ func (s *goSource) startsAround(line int) []int {
 			}
 		}
 		from, to := s.line(n.Pos()), s.line(n.End())
-		if from > line || line > to {
+		first := from
+		if doc := docOf(n); doc != nil {
+			first = s.line(doc.Pos())
+		}
+		if first > line || line > to {
 			return false
 		}
 		before := s.src[s.lines[from].from:s.offset(n.Pos())]
@@ -1042,6 +1046,22 @@ func (s *goSource) startsAround(line int) []int {
 	out := slices.Sorted(maps.Keys(starts))
 	slices.Reverse(out)
 	return out
+}
+
+func docOf(n ast.Node) *ast.CommentGroup {
+	switch n := n.(type) {
+	case *ast.FuncDecl:
+		return n.Doc
+	case *ast.GenDecl:
+		return n.Doc
+	case *ast.TypeSpec:
+		return n.Doc
+	case *ast.ValueSpec:
+		return n.Doc
+	case *ast.Field:
+		return n.Doc
+	}
+	return nil
 }
 
 func isWord(b byte) bool {

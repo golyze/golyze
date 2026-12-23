@@ -350,13 +350,8 @@ func TestRewrite(t *testing.T) {
 		},
 		{
 			name:  "region that stays open",
-			yaml:  "rules: { revive/exported: error }\n",
-			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name.\nfunc A() {}\n\n//revive:enable:exported\n\n// Wrong.\nfunc B() {}\n"},
-		},
-		{
-			name:  "region that stays open over nothing",
-			yaml:  "rules: { revive/exported: error }\n",
-			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name.\nfunc A() {}\n\n//revive:enable:exported\n"},
+			yaml:  "rules: { revive/comment-spacings: error }\n",
+			files: map[string]string{"a.go": "package m\n\n//revive:disable:comment-spacings\n\n//Stands alone.\n\n//revive:enable:comment-spacings\n\nvar a int\n"},
 		},
 		{
 			name:  "region that ends behind code",
@@ -377,6 +372,11 @@ func TestRewrite(t *testing.T) {
 			name:  "makezero inside a statement",
 			yaml:  "rules: { makezero/non-zero-length-append: { level: error, options: { always: true } } }\n",
 			files: map[string]string{"a.go": "package m\n\nfunc f() []int { return nil }\n\nfunc a() {\n\tx, y :=\n\t\tmake([]int, 3), //nozero\n\t\tf()\n\t_, _ = x, y\n}\n"},
+		},
+		{
+			name:  "region over doc comments",
+			yaml:  "rules: { revive/exported: error }\n",
+			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported // C names\n\n// Mirrors a name.\nfunc A() {}\n\ntype (\n\t// Mirrors another.\n\tT int\n)\n\n//revive:enable:exported\n\n// B is seen.\nfunc B() {}\n"},
 		},
 		{
 			name:  "all among other names",
