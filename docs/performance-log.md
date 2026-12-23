@@ -469,7 +469,7 @@ Maximum RSS on lazygit's dev-cold grows from 1.55GB to 2.85GB at 200 rules;
 | Adding or editing a rule | 1.5s, 2.3s, 6.0s | A new binary, whose identity is in every key, so the built-in checks run again too. On macOS the build takes 0.5 to 1.1s and the first start of the new binary another 0.33s |
 | CI with an empty Go build cache | 0.3s to 37s (zap), 0.9s to 29s (lazygit), 7.5s to 53s (tailscale) at 10 rules | The binary links every built-in linter, so all of them are compiled |
 | One rule with facts | dev-cold 1.13s to 2.61s and 1.5GB to 3.1GB (lazygit); 28s on tailscale, on a runner where 100 rules without facts take 9.7s | The standard library's facts are dropped when one analyzer is unknown, and every dependency is checked with its function bodies. The memory limit is not the main cause: 8GiB gave 9.9s against 11.1s (macOS) |
-| Many pattern rules | dev-cold 0.65s, 1.0s, 4.9s and 8.9s at 1, 10, 100 and 200 rules on lazygit; the same conventions as Go rules take 1.7s at 200 | Each rule matches every call, and each attempt allocates a map |
+| Many pattern rules | dev-cold 0.65s, 1.0s, 4.9s and 8.9s at 1, 10, 100 and 200 rules on lazygit; the same conventions as Go rules take 1.7s at 200 | Each rule matches every call, and each attempt allocates a map. Fixed since |
 | A rule that never returns | The run hangs and names nothing. kuma's `apilinter` recurses forever on lazygit | No limit and no progress output. Since then the run names the rule and the package after 10s; there is still no limit |
 | A rule with unsynchronized package state | The whole process dies, built-in results included. gVisor's `checklinkname` did | Packages are analyzed in parallel. The stack trace names the rule |
 | A rule with facts named like a built-in analyzer | No findings and no error for `ctrlflow` and `nilness`; 29 under another name | `depTiers` was looked up by name. Fixed since |
@@ -538,8 +538,8 @@ API edit on tailscale went from 2.10s to 0.14 to 0.17s, and a rule edit from
 | 5 | Cache results per rule, by the hash of the rule's packages | rule edits | one rule alone: 0.27s of analysis on lazygit (macOS) | lazygit 2.48s to 1.24s | Medium: the key must hold options, levels, shared packages and dependencies | nothing | Medium |
 | 6 | Keep the standard library's built-in facts when a rule has its own, and run only that rule on dependency bodies | rules with facts | not known | none | Medium | nothing | Medium |
 
-Candidate 1 came first, and is adopted (see the [improvement
-log](#improvement-log)): it has the largest effect on what happens most, Go
+Candidates 1 and 2 are adopted (see the [improvement
+log](#improvement-log)). Candidate 1 came first: it has the largest effect on what happens most, Go
 edits, and changes neither the process layout nor what authors write.
 
 Not worth doing now:
@@ -551,7 +551,8 @@ Not worth doing now:
 - Declarations by authors: a wrong one loses findings silently. They could
   add to the scan for the analyzers it rejects.
 - Steering authors to pattern rules: they need no build, but from about 10
-  rules on lazygit they are slower than Go rules on dev-cold until candidate 2 is done.
+  rules on lazygit they were slower than Go rules on dev-cold before
+  candidate 2.
 - Doing nothing: every API edit in a repository with one Go rule costs about
   a cold run.
 
@@ -598,6 +599,50 @@ raise that to 0.3 to 1.6% per scenario.
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-23: pattern rules look only where the function they name is called
+
+100 pattern rules that name a function in `where` made dev-cold on lazygit 2.7
+times as long, and now make it 1.08 times as long (macOS). Each rule matched
+every call, or every block, of every package. The rules now share an index of
+the calls and blocks by the last name of the function called, built once per
+package, and a rule that names a function looks only there. The name comes
+from the pattern or from the `object` condition on the callee.
+
+A sequence that names no function (`$x = $_`, `$*_`, `$x = $_`) still tries
+every block. 100 of the assignments took 8.5s on lazygit, and 0.66s after
+these changes to the matcher:
+
+- The first statement is matched once, not again for every end.
+- `$*x` takes only the lengths that leave the rest of the pattern a chance.
+- Bindings are a list that a failed attempt cuts back, not a copied map.
+- Names that differ are not printed to compare them. Printing allocates
+  kilobytes each time, and the page faults that costs do not show as pattern
+  matching in a CPU profile.
+
+dev-cold with 100 rules next to the default linters, over the same run
+without rules. macOS is main at 4e8d5be and this change in separate runs on a
+machine in use, `GOMAXPROCS=4`, 5 samples; Linux is
+[51209416827](https://github.com/golyze/golyze/actions/runs/51209416827), 4
+CPUs, 10 samples per repository (`bench rules`):
+
+| 100 rules that | lazygit, macOS, before | after | lazygit, Linux | Worst of the 19 `speed` repositories |
+|---|---|---|---|---|
+| name the function in the pattern | 1.39 | 1.05 | 1.05 | 1.12 (cobra) |
+| name it in `where` | 2.70 | 1.08 | 1.06 | 1.09 (tools) |
+| are two calls with `$*_` between | 2.14 | 1.05 | 1.02 | 1.06 (golangci-lint) |
+| are sequences that name no function | – | – | 1.24 | 1.45 (ebiten) |
+
+- Each different rule, run alone, finds the same as main's on all 77
+  repositories of `speed` and `diag`
+  ([51209434904](https://github.com/golyze/golyze/actions/runs/51209434904)).
+  Compared together, the rules hid each other: golyze reports one issue per
+  line.
+- A run without changes has a p95 of 67ms on lazygit with the rules. It passes
+  0.1s where they find many thousands of issues: 120ms on tailscale on an AMD
+  EPYC 7763 (80ms on a Xeon 6975P-C), and 101 to 119ms on nomad, vault and
+  grafana. That run matches no rule, so this change does not move it: 100 rule
+  files add 7 to 9ms, and the rest is printing the issues.
 
 ### 2026-12-23: Go rules read the same facts with and without the cache
 

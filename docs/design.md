@@ -162,7 +162,8 @@ The time targets are for built-in rules and pattern rules. For up to 100 rules w
 | After editing `go.mod` | within 0.3 seconds, or twice the time without the rules |
 | Cold run on a developer machine | at most 1.5 times the time without the rules |
 
-- Pattern rules get the last one too ([#97](https://github.com/golyze/golyze/issues/97)).
+- Pattern rules get the last one too, for 100 rules of one shape on lazygit. It is met: at most 1.06 times for rules that name a function and 1.24 for sequences that name none (see [the performance log](performance-log.md#2026-12-23-pattern-rules-look-only-where-the-function-they-name-is-called)).
+  - A no-change rerun with the 100 rules takes 67ms on lazygit (p95). It passes 0.1 seconds, by up to 20ms, on large repositories where the rules find many thousands of issues, which golyze prints again on every run.
 - Editing a rule has no target. golyze then builds itself again and checks every package.
 - The figures for API and `go.mod` edits on the Linux runners are still to be measured.
 
@@ -445,6 +446,11 @@ Repository rules have IDs of the form `local/<name>`, and a rule runs only when 
 Write the pattern as a snippet of Go code, and combine it with relational operators (`inside`, `not-inside`, `has` and `not-has`) and type conditions. Use ast-grep's syntax and ruleguard's type conditions (type match, assignability) as references.
 
 `subscribe` is determined from the kind of the pattern's root node, so pattern rules can run in the same traversal as built-in rules.
+
+The prototype has no shared traversal. Its pattern rules share an index instead, built once per package: the calls, the statements made of one call, and the blocks holding such a statement, by the last name of the function called.
+
+- A rule that names a function, in the pattern or in the `object` condition on its callee, looks only at the nodes the index has under that name. For a pattern of several statements it takes the rarest of the functions named.
+- A rule that names none tries every node of its root's kind.
 
 ```yaml
 # .golyze/rules/no-banned-call.yaml
