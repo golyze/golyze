@@ -56,7 +56,9 @@ go test ./internal/doctest -run TestRulesPage -update
 go test ./internal/doctest -run TestThirdPartyLicenses -update
 ```
 
-A test loads the YAML examples and the complete Go files in the README and `docs`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
+`internal/skill` has the instructions for agents that `golyze skill get` prints, one Markdown file for each skill. Update them when you change a command or what an agent should do with a finding. A test runs every command they name.
+
+A test loads the YAML examples and the complete Go files in the README, `docs` and `internal/skill`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 
 ## Linters and copied code
 

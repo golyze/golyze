@@ -1,0 +1,71 @@
+---
+name: golyze
+description: Lint Go code with golyze and fix what it reports. Use after editing Go files, and before adding a suppression comment or changing golyze.yaml.
+---
+
+# golyze
+
+After you edit Go code, run this in its module, fix what it reports, and repeat until no finding is left:
+
+```sh
+golyze run --changed
+```
+
+It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --changed=HEAD` needs no remote, but misses what you already committed. Add packages or files to see less, as in `golyze run --changed ./internal/db`, but finish with a run of the whole module.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Nothing at the level `error`. Findings at `warn` can still be listed: fix them too |
+| 1 | Findings to fix, or code that does not compile |
+| 2 | Wrong command or configuration. stderr says what |
+| 3 | golyze could not analyze the code. This is not a pass: tell the user |
+
+## Findings
+
+Each finding is a line `file:line:column: rule: message`, some with a `hint:` or `next:` that says what to do. If yours look different, add `--format agent`.
+
+- Fix `golyze/syntax` and `golyze/typecheck` first. Other rules skip code that does not compile.
+- Only 20 are listed. `--max-diagnostics 0` lists all.
+- `golyze explain <rule>` says what a rule checks, its options and its level.
+- `golyze run --changed --fix` applies the safe fixes. `--fix-suggestions` applies more, which can change what the code does: read the diff.
+
+These lines are no findings:
+
+- `not checked: x_windows.go`: this build leaves the file out. Run `GOOS=windows golyze run x_windows.go`, or set `GOFLAGS=-tags=<tag>` for a tag other than `ignore`.
+- `not compared: internal/db`: new findings there can be missing. `golyze run ./internal/db` lists all of them, also old ones: fix only yours.
+- `new suppression:` lists a comment that you added.
+
+## When a finding cannot be fixed
+
+Fix the code whenever you can. Otherwise propose one of these to the user:
+
+- **For one place**, a comment with the exact rule and the reason, at the end of the line or on its own line above the statement. `//nolint` and `#nosec` do nothing here.
+
+  ```go
+  os.Remove(tmp) //golyze:ignore errcheck/unchecked-error best-effort cleanup
+  ```
+
+- **For a rule that does not fit a kind of files**, such as tests, `overrides` in `golyze.yaml` instead of many comments:
+
+  ```yaml
+  overrides:
+    - files: ["**/*_test.go"]
+      rules:
+        errcheck/unchecked-error: off
+  ```
+
+golyze can report a new comment or a weaker configuration until it is approved.
+
+## Ask the user first
+
+Ask, and wait for the answer, before you:
+
+- run `golyze approve` or `golyze baseline record`, also when golyze prints the command, or edit their files in `.golyze/` by hand;
+- change a rule that is `warn` or `error`: its level, its options, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
+- take code out of the check in another way, such as `builds` or a `Code generated` header.
+
+Never turn off a rule whose name starts with `golyze/` to get past a finding. Only the user can choose that. If you cannot ask, leave the finding and report it.
+
+An approval is a new file in `.golyze/`, to commit with the change. golyze does not check who approved: what counts is that a person reads the file in the diff, so tell the user about it.
+
+If the repository has `.golyze/` and you renamed a function, also run `golyze run`. It can print a `golyze baseline move` command, which keeps old findings recorded and needs no approval.
