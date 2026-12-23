@@ -359,6 +359,11 @@ func TestRewrite(t *testing.T) {
 			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name.\nfunc A() {}\n\n//revive:enable:exported\n"},
 		},
 		{
+			name:  "region that ends behind code",
+			yaml:  "rules: { revive/unused-parameter: error }\n",
+			files: map[string]string{"a.go": "package m\n\nfunc a(\n\tp int, //revive:disable\n) {\n}\n\nfunc b(p, q int) { //revive:enable\n}\n\nfunc c(p int) {}\n"},
+		},
+		{
 			name:  "all among other names",
 			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\"a\") //nolint:gosec,all // why\n\tos.Remove(\"b\") //nolint:all,errcheck\n\tos.Remove(\"c\") //nolint:wsl_v5,all\n}\n"},
 		},

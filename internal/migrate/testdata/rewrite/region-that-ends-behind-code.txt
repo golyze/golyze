@@ -1,0 +1,6 @@
+== a.go
+-	p int, //revive:disable
++	p int, //golyze:ignore revive/unused-parameter
+-func b(p, q int) { //revive:enable
++func b(p, q int) { //golyze:ignore revive/unused-parameter
+removed a.go:8 //revive:enable: nothing it ends is left

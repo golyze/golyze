@@ -599,8 +599,9 @@ func (c *foreignComment) near(f suppress.Foreign, rule string, line int) bool {
 		case "next-line":
 			return line == c.line+1
 		}
+		// The line of a //revive:enable is still in the region.
 		return c.line <= line && !slices.ContainsFunc(s.comments, func(end *foreignComment) bool {
-			return c.line < end.line && end.line <= line && slices.ContainsFunc(end.readings, func(r suppress.Foreign) bool {
+			return c.line < end.line && end.line < line && slices.ContainsFunc(end.readings, func(r suppress.Foreign) bool {
 				_, name, _ := strings.Cut(rule, "/")
 				return r.Reader == "revive" && r.Ends && (len(r.Names) == 0 || slices.Contains(r.Names, name))
 			})
