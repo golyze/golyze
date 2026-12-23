@@ -15,6 +15,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -25,7 +26,11 @@ var runCommand = command{
 	setup:   setupRun,
 }
 
-func setupRun(fs *flag.FlagSet) runFunc {
+func setupRun(fs *flag.FlagSet) runFunc { return setupRunAfter(fs, nil) }
+
+// setupRunAfter is setupRun for a run that reports what is left after fixes
+// were written, which it asks after for. Without it, the run is any other.
+func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc {
 	verbose := fs.Bool("v", false, "print phase timings to stderr")
 	timing := fs.Bool("timing", false, "print what each rule costs to stderr; with -v, every rule")
 	procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
@@ -44,11 +49,22 @@ func setupRun(fs *flag.FlagSet) runFunc {
 	return func(inv invocation) int {
 		start := time.Now()
 		stdout, stderr := inv.stdout, inv.stderr
+		var fixed *[]report.Issue
+		if after != nil {
+			done, err := after()
+			if err != nil {
+				printError(stderr, err)
+				return 3
+			}
+			fixed = &done.Fixed
+			// The run before this one wrote its own.
+			*timing, *cpuProfile, *memProfile, *traceFile = false, "", "", ""
+		}
 		if !slices.Contains([]string{"", "text", "agent", "json"}, *format) {
 			fmt.Fprintf(stderr, "golyze: unknown format %q\n", *format)
 			return 2
 		}
-		if err := fixes.check(); err != nil {
+		if err := fixes.check(*cfgPath); err != nil {
 			printError(stderr, err)
 			return 2
 		}
@@ -121,7 +137,14 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			// the directory it works in, as in a test or a CI job.
 			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.diff, Golyzes: &golyzes{stderr: stderr}}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}}
+		if fixes.on() {
+			o.Warn = &onceWriter{w: stderr, seen: map[string]bool{}}
+		}
+		if after != nil {
+			o.Warn = io.Discard // the runs before have written it
+		}
+		warn := o.Warn
 		var res *engine.Result
 		var cmp *comparison
 		if since.set {
@@ -144,6 +167,24 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			return 3
 		}
 		times, analyzed = res.Times, true
+		var files []fix.File
+		if fixes.on() && after == nil {
+			f := &fixing{flags: fixes, config: *cfgPath, options: o, hidden: res.InBaseline > 0, start: start, warn: warn}
+			var found []report.Issue
+			if files, found, err = f.apply(res.Issues, cmp, stderr); err != nil {
+				printError(stderr, err)
+				return 3
+			}
+			if !fixes.diff && len(files) > 0 {
+				code, err := reportFixed(inv, found)
+				if err != nil {
+					printError(stderr, fmt.Errorf("%d files were fixed, but the findings that are left are not known: %w", len(files), err))
+					return 3
+				}
+				return code
+			}
+			fixed = &found
+		}
 		for _, e := range res.Errors {
 			printError(stderr, e)
 		}
@@ -169,7 +210,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		summary := stdout
 		switch {
 		case fixes.diff:
-			if err := fixes.writeDiff(stdout, stderr, res.Issues, dir); err != nil {
+			if err := writeDiff(stdout, stderr, files, dir); err != nil {
 				printError(stderr, err)
 				return 3
 			}
@@ -179,14 +220,23 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			if cmp != nil {
 				changes = cmp.changes()
 			}
-			if err := report.WriteJSON(stdout, shown, changes, res.InBaseline, res.NotNeeded...); err != nil {
+			if err := report.WriteJSON(stdout, shown, report.Extra{Fixed: fixed, InBaseline: res.InBaseline, Changes: changes, NotNeeded: res.NotNeeded}); err != nil {
 				printError(stderr, err)
 				return 3
 			}
 		case f == "agent":
+			if fixed != nil {
+				report.WriteFixedAgent(stdout, *fixed, rel, *maxDiag)
+			}
 			report.WriteAgent(stdout, shown, rel, *maxDiag)
 		case f == "text":
+			if fixed != nil {
+				report.WriteFixedText(stdout, *fixed, rel)
+			}
 			report.WriteText(stdout, shown, rel)
+			if cmp == nil {
+				fmt.Fprint(stdout, fixes.more(res.Issues, res.Safe))
+			}
 		}
 		if cmp != nil {
 			for _, e := range cmp.before {

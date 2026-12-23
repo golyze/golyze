@@ -17,6 +17,9 @@ import (
 
 // The test binary stands in for golyze when a comparison starts it.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && (os.Args[1] == passName || os.Args[1] == fixedName) {
+		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == findingsCommand.name {
 		if os.Getenv("TEST_SLOW_RULE") != "" {
 			carrySlowRule()

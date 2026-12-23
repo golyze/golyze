@@ -37,6 +37,9 @@ type Part struct {
 	Seen            *seen    // with Options.Fresh
 	// Times is what Result.Times says of it, which its golyze sets.
 	Times *TimeTable
+	// Listed and TypeErrors are those of a Result.
+	Listed     []Package
+	TypeErrors []TypeError
 }
 
 // partPackage is what a run found in a package, before the same.
@@ -48,18 +51,27 @@ type partPackage struct {
 	Foreign []foreignComment
 }
 
-func (st *pkgState) found(p *load.Package) partPackage {
-	return partPackage{ID: p.ID, Issues: st.issues, Uses: st.uses, Foreign: st.foreign}
+// found returns what a run found in a package. A comment that suppressed nothing
+// can still be needed when findings of the package can be missing.
+func (st *pkgState) found(p *load.Package, lacks func(*load.Package) bool) partPackage {
+	uses := st.uses
+	if slices.ContainsFunc(uses, func(u ruleUse) bool { return u.Unused }) && lacks(p) {
+		uses = slices.Clone(uses) // the cache entry says what is so without the errors
+		for i := range uses {
+			uses[i].Unused = false
+		}
+	}
+	return partPackage{ID: p.ID, Issues: st.issues, Uses: uses, Foreign: st.foreign}
 }
 
-func partOf(linted []*load.Package, state map[*load.Package]*pkgState, untyped []string, errs []error) *Part {
-	part := &Part{Untyped: untyped, Rules: GoRuleNames()}
+func partOf(ed *edited, linted []*load.Package, state map[*load.Package]*pkgState, lacks func(*load.Package) bool, untyped []string, res *Result) *Part {
+	part := &Part{Untyped: untyped, Rules: GoRuleNames(), Listed: res.Listed, TypeErrors: res.TypeErrors}
 	for _, p := range linted {
-		found := state[p].found(p)
+		found := ed.report(state[p].found(p, lacks))
 		found.Fixes = encodeFixes(found.Issues)
 		part.Packages = append(part.Packages, found)
 	}
-	for _, err := range errs {
+	for _, err := range res.Errors {
 		part.Errors = append(part.Errors, err.Error())
 	}
 	return part
@@ -212,6 +224,9 @@ type collected struct {
 	untyped  []string
 	seen     []*seen // with Options.Fresh
 	times    []*TimeTable
+
+	listed     []Package
+	typeErrors []TypeError
 }
 
 // collect waits for the parts and gives add what they found in each package.
@@ -254,6 +269,8 @@ func collect(others []*part, add func(*load.Package, partPackage)) (*collected, 
 		if p.found.Times != nil {
 			all.times = append(all.times, p.found.Times)
 		}
+		all.listed = append(all.listed, p.found.Listed...)
+		all.typeErrors = append(all.typeErrors, p.found.TypeErrors...)
 	}
 	if err := errors.Join(errs...); err != nil {
 		if mistakes {
@@ -262,6 +279,28 @@ func collect(others []*part, add func(*load.Package, partPackage)) (*collected, 
 		return nil, err
 	}
 	return all, nil
+}
+
+// addPackages adds what other golyzes found of the packages, of which each
+// golyze lints some.
+func (r *Result) addPackages(listed []Package, errs []TypeError) {
+	at := map[string]int{}
+	for i, p := range r.Listed {
+		at[p.ID] = i
+	}
+	for _, p := range listed {
+		i, ok := at[p.ID]
+		if !ok {
+			at[p.ID] = len(r.Listed)
+			r.Listed = append(r.Listed, p)
+			continue
+		}
+		// The golyze that only reads a package for others may not type-check it.
+		if known := &r.Listed[i]; p.Root && !known.Root {
+			known.Root, known.Untyped = true, p.Untyped
+		}
+	}
+	r.TypeErrors = append(r.TypeErrors, errs...)
 }
 
 // distinctErrors keeps the first of the errors with the same text: every

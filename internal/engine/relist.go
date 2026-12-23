@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/gob"
 	"errors"
 	"go/parser"
@@ -189,8 +190,9 @@ func readHeaders(store *cache.Store, k cache.Key) map[string]listingText {
 // its package name and the //go:embed lines the previous run recorded in
 // headers, has no build constraint line or the text before its package
 // clause recorded there, and the imports of each such package are the
-// listed ones. The files a package embeds are stamped like its sources.
-func sameListing(g *load.Graph, edited []string, headers map[string]listingText) bool {
+// listed ones. The files a package embeds are stamped like its sources. texts
+// maps files to those that hold their text (see edited).
+func sameListing(g *load.Graph, edited []string, headers map[string]listingText, texts map[string]string) bool {
 	byFile := map[string][]*load.Package{}
 	for _, p := range g.Packages {
 		for _, f := range p.Sources {
@@ -200,7 +202,7 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText)
 	fset := token.NewFileSet()
 	imports := map[string][]string{}
 	parsed := func(path string) ([]string, string, bool) {
-		src, err := os.ReadFile(path)
+		src, err := os.ReadFile(cmp.Or(texts[path], path))
 		if err != nil {
 			return nil, "", false
 		}
@@ -220,7 +222,7 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText)
 		if len(pkgs) == 0 {
 			return false
 		}
-		src, err := os.ReadFile(path)
+		src, err := os.ReadFile(cmp.Or(texts[path], path))
 		if err != nil {
 			return false
 		}

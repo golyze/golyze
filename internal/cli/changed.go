@@ -76,6 +76,10 @@ type comparison struct {
 	moves []baseline.Move
 	// times is that of the run on the working tree.
 	times *engine.Times
+	// options are those of the run on the working tree, and stillAdded picks
+	// from its findings after edits those that the change added.
+	options    engine.Options
+	stillAdded func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error)
 }
 
 const excludedReason = "excluded by its build constraints"
@@ -217,7 +221,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.errors, c.times, targets.Tags = now.Errors, now.Times, now.Tags
+	c.errors, c.times, targets.Tags, c.options = now.Errors, now.Times, now.Tags, o
 	for _, n := range now.NotNeeded {
 		ok, err := targets.CoversModule(n.GoMod)
 		if err != nil {
@@ -390,6 +394,31 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	}
 	c.added, c.existing = append(c.added, issuesOf(weaker)...), append(c.existing, issuesOf(weakBefore)...)
 	report.Sort(c.added)
+	offered := map[report.Issue]bool{}
+	for _, is := range added {
+		offered[is] = covered[is]
+	}
+	known := slices.DeleteFunc(slices.Clone(now.Issues), func(is report.Issue) bool { return offered[is] })
+	c.stillAdded = func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error) {
+		var out []report.Issue
+		for _, is := range changed.Unknown(edits, now, known) {
+			if name, ok := repo.Rel(is.Pos.Filename); ok && untyped[name] {
+				continue
+			}
+			ok, err := targets.Covers(is)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out = append(out, is)
+			}
+		}
+		out = (&report.Processor{UniqByLine: true}).Finish(out)
+		return out, targets.KeepFixes(out)
+	}
+	if err := targets.KeepFixes(c.added); err != nil {
+		return nil, err
+	}
 	if !toReport {
 		return c, nil
 	}
@@ -736,7 +765,7 @@ func lintIn(tree *changed.Tree, places *changed.Places, log io.Writer, warn func
 	if err != nil {
 		return nil, err
 	}
-	res, err := readFindings(tree.Command(exe, args...), places, log, func(warning string) { warn(tree.Original(warning)) })
+	res, err := readFindings(tree.Command(exe, args...), findingsInput{Places: *places}, log, func(warning string) { warn(tree.Original(warning)) })
 	if err != nil {
 		return nil, errors.New(tree.Original(err.Error()))
 	}
@@ -778,13 +807,21 @@ func (p *leftPipe) Read(b []byte) (int, error) {
 	return p.File.Read(b)
 }
 
-// readFindings runs a golyze internal-findings and returns what it found. What
+// readFindings runs a golyze internal-findings.
+func readFindings(cmd *exec.Cmd, input any, log io.Writer, warn func(string)) (*findings, error) {
+	return readResult[findings](cmd, input, log, warn)
+}
+
+// readResult runs a hidden golyze command and returns what it writes to -out. What
 // it prints goes to log, or without one into the error when it fails.
 //
 // A process that a Go rule started can outlive it with what it inherited: the
 // pipe of the findings, as long as the rule's package is being initialized, and
 // the standard error. So nothing here waits for the end of either.
-func readFindings(cmd *exec.Cmd, moved *changed.Places, log io.Writer, warn func(string)) (*findings, error) {
+func readResult[T any, R interface {
+	*T
+	warning() string
+}](cmd *exec.Cmd, input any, log io.Writer, warn func(string)) (*T, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if log != nil {
@@ -829,12 +866,12 @@ func readFindings(cmd *exec.Cmd, moved *changed.Places, log io.Writer, warn func
 		ended <- err
 	}()
 	// When it is gone, what it printed says why.
-	_ = json.NewEncoder(alive).Encode(moved)
-	var res findings
+	_ = json.NewEncoder(alive).Encode(input)
+	res := R(new(T))
 	lines := json.NewDecoder(in)
-	for err = lines.Decode(&res); err == nil && res.Warning != ""; err = lines.Decode(&res) {
-		warn(res.Warning)
-		res = findings{}
+	for err = lines.Decode(res); err == nil && res.warning() != ""; err = lines.Decode(res) {
+		warn(res.warning())
+		res = new(T)
 	}
 	if err == nil {
 		// The line's end, without which it could not finish writing.
@@ -854,7 +891,30 @@ func readFindings(cmd *exec.Cmd, moved *changed.Places, log io.Writer, warn func
 		}
 		return nil, exit
 	}
-	return &res, nil
+	return res, nil
+}
+
+// pipes opens what readResult hands to a process.
+func pipes(in, out int) (*os.File, *os.File) {
+	syscall.CloseOnExec(out)
+	return inputPipe(in), os.NewFile(uintptr(out), "result")
+}
+
+// inputPipe opens the pipe that another golyze writes to. The processes that
+// this one starts must not keep it.
+func inputPipe(fd int) *os.File {
+	syscall.CloseOnExec(fd)
+	return os.NewFile(uintptr(fd), "input")
+}
+
+func (f *findings) warning() string { return f.Warning }
+
+// findingsInput is what golyze internal-findings reads.
+type findingsInput struct {
+	Places changed.Places // for a run in the copy of a repository
+	// The run is a part of a pass of --fix.
+	passFiles
+	Listed bool
 }
 
 // findingsCommand lints for another golyze: in the copy of a repository for
@@ -878,27 +938,29 @@ var findingsCommand = command{
 		inFD := fs.Int("in", 0, "file descriptor to read where files are from, and whose end ends this process")
 		outFD := fs.Int("out", 1, "file descriptor to write the findings to")
 		return func(inv invocation) int {
-			// What this process starts must not keep them open.
-			syscall.CloseOnExec(*inFD)
-			syscall.CloseOnExec(*outFD)
-			in := os.NewFile(uintptr(*inFD), "places")
+			in, results := pipes(*inFD, *outFD)
 			others := &golyzes{}
 			if *tree != "" {
 				others.lock = changed.KeepLock()
 				others.args = []string{"-tree", *tree, "-options-dir", *optionsDir}
 			}
-			var places changed.Places
-			if err := json.NewDecoder(in).Decode(&places); err != nil {
+			var input findingsInput
+			err := json.NewDecoder(in).Decode(&input)
+			if err == nil && len(input.Edited) > 0 {
+				err = input.check()
+			}
+			if err != nil {
 				printError(inv.stderr, err)
 				return 3
 			}
 			go func() {
 				// Whoever waits for the findings is gone.
 				_, _ = io.Copy(io.Discard, in)
+				input.remove()
 				os.Exit(3)
 			}()
 			linters.OptionsDir = *optionsDir
-			out := json.NewEncoder(os.NewFile(uintptr(*outFD), "findings"))
+			out := json.NewEncoder(results)
 			if *names {
 				if err := out.Encode(findings{Part: &engine.Part{Rules: engine.GoRuleNames()}}); err != nil {
 					printError(inv.stderr, err)
@@ -906,9 +968,9 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Listed: input.Listed, Edited: input.Edited, TempDir: input.Temp}
 			if !*part {
-				others.places = &places
+				others.places = &input.Places
 				o.Golyzes = others
 			}
 			if *verbose {
@@ -923,7 +985,7 @@ var findingsCommand = command{
 				}
 			}
 			var found findings
-			res, err := findingsOf(o, *cfgPath, *tree, &places)
+			res, err := findingsOf(o, *cfgPath, *tree, &input.Places)
 			profile := stop()
 			if err == nil && res.Times != nil && res.Part != nil {
 				res.Part.Times, err = res.Times.Table(profile)

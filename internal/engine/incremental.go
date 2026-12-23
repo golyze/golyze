@@ -71,6 +71,7 @@ type pkgState struct {
 	// untyped: it did not parse or type-check, or imports a package whose
 	// failure skips analyzers, so findings can be missing.
 	untyped      bool
+	errors       []TypeError // of a package with an edited file
 	types        *types.Package
 	used         []types.Object
 	dot          []string

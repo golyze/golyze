@@ -246,7 +246,7 @@ issues:
 			t.Errorf("golyze.yaml lacks %q:\n%s", want, y)
 		}
 	}
-	if !strings.Contains(strings.Join(notes(res, false), "\n"), "issues.fix") {
+	if !strings.Contains(strings.Join(notes(res, false), "\n"), "issues.fix: golyze fixes only when asked; run `golyze run --fix` ") {
 		t.Errorf("report does not mention issues.fix: %q", notes(res, false))
 	}
 }

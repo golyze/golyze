@@ -1,0 +1,138 @@
+package fix
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func names(t *testing.T, dir string) string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return strings.Join(out, " ")
+}
+
+func TestWrite(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	write(t, at("go.mod"), "module m\n")
+	write(t, at("a.go"), "a")
+	write(t, at("sub/b.go"), "b")
+	if err := os.Chmod(at("a.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := []File{{at("a.go"), []byte("a"), []byte("A")}, {at("sub/b.go"), []byte("b"), []byte("B")}}
+	if err := Write(files); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := os.ReadFile(at("a.go"))
+	b, _ := os.ReadFile(at("sub/b.go"))
+	if string(a)+string(b) != "AB" {
+		t.Errorf("wrote %q and %q", a, b)
+	}
+	if fi, err := os.Stat(at("a.go")); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
+		t.Errorf("mode %v, %v", fi.Mode(), err)
+	}
+	if got := names(t, dir) + "; " + names(t, at("sub")); got != "a.go go.mod sub; b.go" {
+		t.Errorf("files: %s", got)
+	}
+}
+
+// A problem with one file leaves all of them as they are, with nothing beside
+// them.
+func TestWriteAllOrNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spoil func(t *testing.T, dir, file string)
+		want  string
+	}{
+		"changed": {func(t *testing.T, _, file string) { write(t, file, "x") }, "changed while golyze ran"},
+		"gone": {func(t *testing.T, _, file string) {
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+		}, "no such file"},
+		"read-only": {func(t *testing.T, _, file string) {
+			if os.Getuid() == 0 {
+				t.Skip("root writes any file")
+			}
+			if err := os.Chmod(file, 0o444); err != nil {
+				t.Fatal(err)
+			}
+		}, "permission denied"},
+		"a link": {func(t *testing.T, dir, file string) {
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, "other"), "b")
+			if err := os.Symlink("other", file); err != nil {
+				t.Fatal(err)
+			}
+		}, "is no regular file"},
+		"a directory that links out of the module": {func(t *testing.T, dir, file string) {
+			outside := t.TempDir()
+			write(t, filepath.Join(outside, "b.go"), "b")
+			if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Dir(file)); err != nil {
+				t.Fatal(err)
+			}
+		}, "escapes"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "sub", "b.go")
+			write(t, filepath.Join(dir, "go.mod"), "module m\n")
+			write(t, a, "a")
+			write(t, b, "b")
+			tc.spoil(t, dir, b)
+			err := Write([]File{{a, []byte("a"), []byte("A")}, {b, []byte("b"), []byte("B")}})
+			if err == nil || !strings.HasPrefix(err.Error(), "no file was changed: ") || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+			if got, _ := os.ReadFile(a); string(got) != "a" {
+				t.Errorf("a.go is %q", got)
+			}
+			if got := names(t, dir) + names(t, filepath.Dir(b)); strings.Contains(got, "golyze-fix") {
+				t.Errorf("left behind: %s", got)
+			}
+		})
+	}
+}
+
+// A file that is saved while golyze prepares the others keeps what was saved.
+func TestReplaceAfterAnEdit(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "go.mod"), "module m\n")
+	file := filepath.Join(dir, "a.go")
+	write(t, file, "a")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	r, err := prepare(File{file, []byte("a"), []byte("A")}, map[string]*os.Root{dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, file, "edited")
+	if err := r.replace(); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
+		t.Errorf("error %v", err)
+	}
+	r.discard()
+	if got, err := os.ReadFile(file); err != nil || string(got) != "edited" {
+		t.Errorf("%q, %v", got, err)
+	}
+	if got := names(t, dir); got != "a.go go.mod" {
+		t.Errorf("files: %s", got)
+	}
+}

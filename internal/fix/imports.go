@@ -1,0 +1,212 @@
+package fix
+
+import (
+	"bytes"
+	"cmp"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/third_party/xtools/stdsymbols"
+)
+
+// TypeError is what the type checker says about an offset in a file.
+type TypeError struct {
+	Offset  int
+	Message string
+}
+
+// Imports removes the imports that a file does not use and adds those of the
+// standard library that it lacks, both as the type checker found them. It
+// leaves alone what has more than one answer, and returns the text as it is
+// when there is nothing to do.
+//
+// Only the import lines change, so that a file that gofmt would change is not
+// formatted, as goimports would do.
+func Imports(src []byte, errs []TypeError) []byte {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return src
+	}
+	offset := func(p token.Pos) int { return fset.PositionFor(p, false).Offset }
+	unused := map[*ast.ImportSpec]bool{}
+	undefined := map[string]map[int]bool{} // name → where
+	for _, e := range errs {
+		if strings.Contains(e.Message, " imported and not used") || strings.Contains(e.Message, " imported as ") && strings.HasSuffix(e.Message, " and not used") {
+			for _, i := range f.Imports {
+				if offset(i.Pos()) <= e.Offset && e.Offset < offset(i.End()) {
+					unused[i] = true
+				}
+			}
+		}
+		if name, ok := strings.CutPrefix(e.Message, "undefined: "); ok && token.IsIdentifier(name) {
+			if undefined[name] == nil {
+				undefined[name] = map[int]bool{}
+			}
+			undefined[name][e.Offset] = true
+		}
+	}
+	var es edits
+	for _, d := range f.Decls {
+		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.IMPORT {
+			es = append(es, without(src, gd, unused, offset)...)
+		}
+	}
+	es = append(es, importing(src, f, missing(f, undefined, offset), unused, offset)...)
+	if len(es) == 0 {
+		return src
+	}
+	slices.SortStableFunc(es, func(a, b report.Edit) int { return cmp.Or(a.Start-b.Start, a.End-b.End) })
+	for i, e := range es[1:] {
+		if e.Start < es[i].End {
+			return src
+		}
+	}
+	if !ParseText(src).coversSame(es) {
+		return src
+	}
+	return formatted(src, es.apply(src))
+}
+
+// without returns the edits that remove the unused imports of a declaration.
+func without(src []byte, d *ast.GenDecl, unused map[*ast.ImportSpec]bool, offset func(token.Pos) int) []report.Edit {
+	remove := []ast.Node{d}
+	if !allIn(d, unused) {
+		remove = nil
+		for _, s := range d.Specs {
+			if unused[s.(*ast.ImportSpec)] {
+				remove = append(remove, s)
+			}
+		}
+	}
+	var out []report.Edit
+	for _, n := range remove {
+		end := offset(n.End())
+		s, ok := n.(*ast.ImportSpec)
+		if !ok && !d.Lparen.IsValid() {
+			s = d.Specs[0].(*ast.ImportSpec)
+		}
+		if s != nil && s.Comment != nil {
+			end = offset(s.Comment.End())
+		}
+		doc := d.Doc
+		if ok {
+			doc = s.Doc
+		}
+		start := offset(withDoc(n.Pos(), doc))
+		if doc != nil && start > offset(doc.Pos()) {
+			for _, c := range doc.List {
+				if strings.HasPrefix(c.Text, "//golyze:ignore") {
+					from, to := lineOf(src, offset(c.Pos()), offset(c.End()))
+					out = append(out, report.Edit{Start: from, End: to})
+				}
+			}
+		}
+		from, to := lineOf(src, start, end)
+		if len(bytes.TrimSpace(src[from:start]))+len(bytes.TrimSpace(src[end:to])) > 0 {
+			continue // something else is on the line
+		}
+		// gofmt keeps a blank line at the start of a group.
+		if ok && bytes.HasSuffix(bytes.TrimRight(src[:from], " \t\r\n"), []byte("(")) {
+			if _, next := lineOf(src, to, to); len(bytes.TrimSpace(src[to:next])) == 0 {
+				to = next
+			}
+		}
+		out = append(out, report.Edit{Start: from, End: to})
+	}
+	return out
+}
+
+// withDoc returns where to remove an import from: its comment, left there,
+// would be about what comes next. A directive such as go:generate is not about
+// the import.
+func withDoc(at token.Pos, doc *ast.CommentGroup) token.Pos {
+	if doc == nil || slices.ContainsFunc(doc.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "//go:") }) {
+		return at
+	}
+	return doc.Pos()
+}
+
+// allIn reports whether every import of a declaration is unused.
+func allIn(d *ast.GenDecl, unused map[*ast.ImportSpec]bool) bool {
+	return !slices.ContainsFunc(d.Specs, func(s ast.Spec) bool { return !unused[s.(*ast.ImportSpec)] })
+}
+
+// lineOf returns the whole lines, with their ends, that a range is on.
+func lineOf(src []byte, start, end int) (from, to int) {
+	from, to = bytes.LastIndexByte(src[:start], '\n')+1, len(src)
+	if i := bytes.IndexByte(src[end:], '\n'); i >= 0 {
+		to = end + i + 1
+	}
+	return from, to
+}
+
+// missing returns the paths of the standard library's packages that the
+// undefined names mean, when only one package has all that is taken from it.
+func missing(f *ast.File, undefined map[string]map[int]bool, offset func(token.Pos) int) []string {
+	if len(undefined) == 0 {
+		return nil
+	}
+	symbols := map[string][]string{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			if x, ok := sel.X.(*ast.Ident); ok && undefined[x.Name][offset(x.Pos())] {
+				symbols[x.Name] = append(symbols[x.Name], sel.Sel.Name)
+			}
+		}
+		return true
+	})
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(symbols)) {
+		if found := stdsymbols.Packages(name, symbols[name]); len(found) == 1 {
+			out = append(out, found[0])
+		}
+	}
+	return out
+}
+
+// importing returns the edits that add imports of the standard library. A
+// single import becomes a group, as goimports does it.
+func importing(src []byte, f *ast.File, paths []string, unused map[*ast.ImportSpec]bool, offset func(token.Pos) int) []report.Edit {
+	if len(paths) == 0 {
+		return nil
+	}
+	specs := `"` + strings.Join(paths, "\"\n\t\"") + `"`
+	alone := "import " + specs + "\n"
+	if len(paths) > 1 {
+		alone = "import (\n\t" + specs + "\n)\n"
+	}
+	insert := func(at int, text string) report.Edit { return report.Edit{Start: at, End: at, Text: text} }
+	if len(f.Imports) == 0 {
+		_, at := lineOf(src, offset(f.Name.Pos()), offset(f.Name.End()))
+		if src[at-1] != '\n' {
+			alone = "\n" + alone
+		}
+		return []report.Edit{insert(at, "\n"+alone)}
+	}
+	d := f.Decls[0].(*ast.GenDecl) // imports are first
+	if allIn(d, unused) {
+		return []report.Edit{insert(offset(withDoc(d.Pos(), d.Doc)), alone)}
+	}
+	if at, ok := ParseText(src).aside(offset(d.Pos())); ok {
+		return []report.Edit{insert(at, alone+"\n")}
+	}
+	first := d.Specs[0].(*ast.ImportSpec)
+	if domain, _, _ := strings.Cut(strings.Trim(first.Path.Value, "`\""), "/"); strings.Contains(domain, ".") {
+		specs += "\n" // other packages stay a group of their own
+	}
+	if d.Lparen.IsValid() {
+		at := offset(d.Lparen) + 1
+		if _, end := lineOf(src, at, at); offset(first.Pos()) >= end {
+			return []report.Edit{insert(end, "\t"+specs+"\n")} // a comment stays beside the parenthesis
+		}
+		return []report.Edit{insert(at, "\n\t"+specs+"\n\t")}
+	}
+	_, end := lineOf(src, offset(d.Pos()), offset(d.End()))
+	return []report.Edit{{Start: offset(d.Pos()), End: offset(first.Pos()), Text: "import (\n\t" + specs + "\n\t"}, insert(end, ")\n")}
+}

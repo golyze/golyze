@@ -55,6 +55,8 @@ var commands = []command{
 	migrateCommand,
 	versionCommand,
 	findingsCommand,
+	passCommand,
+	fixedCommand,
 	stdFactsCommand,
 	typeDiffCommand,
 }

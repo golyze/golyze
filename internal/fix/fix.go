@@ -8,10 +8,11 @@ import (
 	"go/format"
 	"io"
 	"maps"
-	"os"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/rogpeppe/go-internal/diff"
@@ -25,39 +26,71 @@ type File struct {
 	Before, After []byte
 }
 
-// Apply reads the files that the fixes change and applies the fixes to their
-// text, each fix wholly or not at all. It returns the files by name and the
-// number of fixes left out because they meet the edits of an earlier one, to
-// be found again in the changed code.
+// Apply applies fixes to the text of files, which read returns, each fix
+// wholly or not at all. It returns the files that change, by name, and which
+// of the fixes changed one. The others meet the edits of an earlier one, to be
+// found again in the changed code, or change nothing.
 //
-// Edits that two fixes share, such as an added import, are made once.
-func Apply(fixes []*report.Fix) (files []File, left int, err error) {
-	taken := map[string]edits{}
-	for _, f := range fixes {
-		if !take(taken, f.Edits) {
-			left++
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(taken)) {
-		before, err := os.ReadFile(name)
-		if err != nil {
-			return nil, 0, err
-		}
-		after, err := taken[name].apply(before)
-		if err != nil {
-			return nil, 0, fmt.Errorf("%s: %w", name, err)
-		}
-		// Only code that gofmt accepts is kept so.
-		if formatted, err := format.Source(before); err == nil && bytes.Equal(formatted, before) {
-			if formatted, err = format.Source(after); err == nil {
-				after = formatted
+// Edits that two fixes share, such as an added import, are made once. A fix
+// after which a //golyze:ignore would cover other code is not applied.
+func Apply(read func(name string) ([]byte, error), fixes []*report.Fix) (files []File, applied []bool, err error) {
+	texts, comments, taken := map[string][]byte{}, map[string]*Text{}, map[string]edits{}
+	applied = make([]bool, len(fixes))
+	for i, f := range fixes {
+		changes := false
+		for _, e := range f.Edits {
+			if _, ok := texts[e.File]; !ok {
+				if texts[e.File], err = read(e.File); err != nil {
+					return nil, nil, err
+				}
+				comments[e.File] = ParseText(texts[e.File])
 			}
+			if e.End > len(texts[e.File]) {
+				return nil, nil, fmt.Errorf("%s: the file changed while golyze ran", e.File)
+			}
+			changes = changes || string(texts[e.File][e.Start:e.End]) != e.Text
 		}
-		if !bytes.Equal(before, after) {
-			files = append(files, File{Name: name, Before: before, After: after})
+		var es []report.Edit
+		for name, in := range f.ByFile() {
+			kept, ok := comments[name].Keep(in)
+			es, changes = append(es, kept...), changes && ok
 		}
+		applied[i] = changes && take(taken, es)
 	}
-	return files, left, nil
+	files = make([]File, len(taken))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
+	for i, name := range slices.Sorted(maps.Keys(taken)) {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			before := texts[name]
+			files[i] = File{Name: name, Before: before, After: formatted(before, taken[name].apply(before))}
+		})
+	}
+	wg.Wait()
+	files = slices.DeleteFunc(files, func(f File) bool { return bytes.Equal(f.Before, f.After) })
+	changed := map[string]bool{}
+	for _, f := range files {
+		changed[f.Name] = true
+	}
+	for i, f := range fixes {
+		applied[i] = applied[i] && slices.ContainsFunc(f.Edits, func(e report.Edit) bool { return changed[e.File] })
+	}
+	return files, applied, nil
+}
+
+// formatted returns after, formatted when gofmt accepts before: only code
+// that it accepts is kept so. Not when it would sort another import under a
+// //golyze:ignore.
+func formatted(before, after []byte) []byte {
+	if f, err := format.Source(before); err != nil || !bytes.Equal(f, before) {
+		return after
+	}
+	if f, err := format.Source(after); err == nil && sameBelow(after, f) {
+		return f
+	}
+	return after
 }
 
 // edits are edits of one file, by place. Those of different fixes neither
@@ -100,19 +133,16 @@ func (s edits) find(e report.Edit) (same, meets bool) {
 	return false, meets
 }
 
-func (s edits) apply(before []byte) ([]byte, error) {
+func (s edits) apply(before []byte) []byte {
 	var out bytes.Buffer
 	at := 0
 	for _, e := range s {
-		if e.End > len(before) {
-			return nil, fmt.Errorf("the file changed while golyze ran")
-		}
 		out.Write(before[at:e.Start])
 		out.WriteString(e.Text)
 		at = e.End
 	}
 	out.Write(before[at:])
-	return out.Bytes(), nil
+	return out.Bytes()
 }
 
 // WriteDiff writes the changes as a unified diff that `git apply -p1` and

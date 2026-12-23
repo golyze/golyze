@@ -127,6 +127,7 @@ func TestFixable(t *testing.T) {
 		}
 	}
 	delete(found, "")
+	found["golyze"] = true // by the engine
 	if got, want := slices.Sorted(maps.Keys(fixable)), slices.Sorted(maps.Keys(found)); !slices.Equal(got, want) {
 		t.Errorf("linters in fixable: %q, want those whose packages set fixes: %q", got, want)
 	}

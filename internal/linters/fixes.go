@@ -3,7 +3,8 @@ package linters
 import "slices"
 
 // fixable lists, by linter, the checks whose analyzers return suggested fixes
-// with edits. TestFixable compares it with the source of the analyzers.
+// with edits, and those that the engine makes fixes for. TestFixable compares
+// it with the source of the analyzers.
 var fixable = map[string][]string{
 	"canonicalheader":          {"non-canonical-header"},
 	"copyloopvar":              {"copied-loop-var"},
@@ -15,6 +16,7 @@ var fixable = map[string][]string{
 	"exptostd":                 {"exp-to-std"},
 	"fatcontext":               {"nested-context"},
 	"ginkgolinter":             {"ginkgo-gomega-usage"},
+	"golyze":                   {"unused-suppression"},
 	"govet": {
 		"assign", "composites", "fieldalignment", "findcall", "hostport", "inline", "printf",
 		"sigchanyzer", "sortslice", "stringintconv", "timeformat", "unreachable",
@@ -58,9 +60,11 @@ var fixable = map[string][]string{
 }
 
 // safeFixes lists, by linter, the checks whose fixes change nothing a program
-// does, error texts included, and delete no comments. Those of modernize are
-// the ones `go fix` applies by default, which the Go team requires to be safe.
+// does, error texts included, and delete no comments but suppressions of
+// nothing. Those of modernize are the ones `go fix` applies by default, which
+// the Go team requires to be safe.
 var safeFixes = map[string][]string{
+	"golyze": {"unused-suppression"},
 	"modernize": {
 		"any", "atomictypes", "embedlit", "errorsastype", "forvar", "mapsloop", "minmax", "newexpr",
 		"plusbuild", "rangeint", "reflecttypefor", "slicesbackward", "slicescontains", "slicessort",

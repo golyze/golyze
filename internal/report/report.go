@@ -415,11 +415,22 @@ type NotChecked struct{ Filename, Reason string }
 // ones, and are left out.
 type NotCompared struct{ Dir, Reason string }
 
+// Extra is what the JSON report says beside the issues.
+type Extra struct {
+	// Fixed are the issues that the run fixed, or nil when it was not asked to.
+	Fixed *[]Issue
+	// InBaseline is the number of issues that the baseline hides, left out when
+	// it hides none.
+	InBaseline int
+	// Changes is nil for a run that reports every issue.
+	Changes *Changes
+	// NotNeeded are the rules whose premise does not hold, left out when none.
+	NotNeeded []NotNeeded
+}
+
 // WriteJSON writes issues in the shape of golangci-lint's JSON report, so
-// tools that read it read golyze's too. changes is nil for a run that
-// reports every issue. inBaseline is the number of issues that the baseline hides,
-// and is left out when it hides none.
-func WriteJSON(w io.Writer, issues []Issue, changes *Changes, inBaseline int, notNeeded ...NotNeeded) error {
+// tools that read it read golyze's too.
+func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 	type issue struct {
 		FromLinter string
 		Rule       string
@@ -428,20 +439,28 @@ func WriteJSON(w io.Writer, issues []Issue, changes *Changes, inBaseline int, no
 		Hint       string `json:",omitempty"`
 		Pos        Position
 	}
+	list := func(issues []Issue) []issue {
+		out := make([]issue, 0, len(issues))
+		for _, is := range issues {
+			out = append(out, issue{
+				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: is.Text, Hint: is.Hint,
+				Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column},
+			})
+		}
+		return out
+	}
 	out := struct {
 		Issues     []issue
-		InBaseline int `json:",omitempty"`
+		Fixed      *[]issue `json:",omitempty"`
+		InBaseline int      `json:",omitempty"`
 		*Changes
 		NotNeeded []NotNeeded `json:",omitempty"`
-	}{Issues: make([]issue, 0, len(issues)), InBaseline: inBaseline, Changes: changes, NotNeeded: notNeeded}
-	for _, is := range issues {
-		out.Issues = append(out.Issues, issue{
-			FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: is.Text, Hint: is.Hint,
-			Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column},
-		})
+	}{Issues: list(issues), InBaseline: extra.InBaseline, Changes: extra.Changes, NotNeeded: extra.NotNeeded}
+	if extra.Fixed != nil {
+		l := list(*extra.Fixed)
+		out.Fixed = &l
 	}
-	enc := json.NewEncoder(w)
-	return enc.Encode(out)
+	return json.NewEncoder(w).Encode(out)
 }
 
 // WriteText writes one line per issue.

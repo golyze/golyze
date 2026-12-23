@@ -45,6 +45,9 @@ name `*printf.isWrapper`, under which gob reads the standard library's
 embedded facts. `TestUpstream` runs upstream's test data through it, and
 fails when the walk never runs.
 
+`stdsymbols` is golyze's own code: it asks `internal/stdlib` which package
+exports some names, for the imports that `golyze run --fix` adds.
+
 The other packages under `internal` hold upstream's internal code these
 copies need: whole files where a package is copied as is, and in
 `astutil`, `typesinternal` and `typeparams/common.go` only the functions

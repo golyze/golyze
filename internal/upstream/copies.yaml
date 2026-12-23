@@ -331,6 +331,7 @@ copies:
       header/header.go: Reads the start of a file.
       ignoredfiles/ignoredfiles.go: Parses the files that a build ignores, once.
       printf/printf_test.go: Runs upstream's test data through the copy.
+      stdsymbols/stdsymbols.go: Finds the packages that export some names, for the imports that fixes add.
       stdversion/memo.go: Keeps the symbols that are too new for the run.
       stdversion/stdversion_test.go: Runs upstream's test data through the copy.
 

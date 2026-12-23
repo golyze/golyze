@@ -103,7 +103,7 @@ func goRuleNames(dirs []string, stderr io.Writer) ([]string, error) {
 	if err != nil {
 		return nil, &engine.ConfigError{Err: err}
 	}
-	found, err := readFindings(exec.Command(bin, findingsCommand.name, "-names"), nil, stderr, func(string) {})
+	found, err := readFindings(exec.Command(bin, findingsCommand.name, "-names"), findingsInput{}, stderr, func(string) {})
 	if err != nil {
 		return nil, fmt.Errorf("golyze with the Go rules of %s: %w", strings.Join(dirs, ", "), err)
 	}
@@ -137,7 +137,11 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	}
 	cmd := exec.CommandContext(ctx, bin, slices.Concat(args, g.args, []string{"--"}, o.Patterns)...)
 	cmd.ExtraFiles = g.lock
-	found, err := readFindings(cmd, g.places, g.stderr, func(warning string) {
+	input := findingsInput{passFiles: passFiles{Edited: o.Edited, Temp: o.TempDir}, Listed: o.Listed}
+	if g.places != nil {
+		input.Places = *g.places
+	}
+	found, err := readFindings(cmd, input, g.stderr, func(warning string) {
 		if o.Warn != nil {
 			_, _ = io.WriteString(o.Warn, warning)
 		}
