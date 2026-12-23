@@ -44,6 +44,7 @@ func TestRunChangedNotNeeded(t *testing.T) {
 		"golyze.yaml":          "rules:\n  local/r: error\n",
 		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n",
 	})
+	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "base")

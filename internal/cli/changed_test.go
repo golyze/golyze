@@ -35,12 +35,9 @@ const oldViolation = "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(
 // branch of its own.
 func changedRepo(t *testing.T) {
 	t.Helper()
-	for k, v := range map[string]string{
-		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "GOWORK": "", "GOLYZE_CACHE": t.TempDir(),
-	} {
-		t.Setenv(k, v)
-	}
+	ownGit(t)
+	t.Setenv("GOWORK", "")
+	t.Setenv("GOLYZE_CACHE", t.TempDir())
 	for _, k := range agentVariables {
 		t.Setenv(k, "")
 	}
@@ -61,6 +58,18 @@ func changedRepo(t *testing.T) {
 	t.Chdir("work")
 	git(t, "switch", "-q", "-c", "feature")
 	put(t, map[string]string{"app/x.gen.go": "package app\n\nfunc generated() {}\n"})
+}
+
+// ownGit keeps the git that a test runs from the configuration of the
+// machine, which in CI has no identity to commit with.
+func ownGit(t *testing.T) {
+	t.Helper()
+	for k, v := range map[string]string{
+		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+	} {
+		t.Setenv(k, v)
+	}
 }
 
 func git(t *testing.T, args ...string) {
