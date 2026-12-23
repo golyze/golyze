@@ -28,7 +28,7 @@ func compacted(t *testing.T, want string, args ...string) string {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		if d.Name() == "README.md" || d.Name() == "summary.yaml" {
+		if d.Name() == "README.md" || d.Name() == "summary.yaml" || filepath.Dir(path) == filepath.Join(".golyze", "rules") {
 			return nil
 		}
 		if d.Name() != "snapshot.yaml" {

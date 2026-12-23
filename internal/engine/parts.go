@@ -34,6 +34,7 @@ type Part struct {
 	Packages        []partPackage
 	Errors, Untyped []string
 	Rules           []string // the names of its Go rules
+	Counts          []int    // how many of them each module has
 	Seen            *seen    // with Options.Fresh
 	// Times is what Result.Times says of it, which its golyze sets.
 	Times *TimeTable
@@ -65,7 +66,7 @@ func (st *pkgState) found(p *load.Package, lacks func(*load.Package) bool) partP
 }
 
 func partOf(ed *edited, linted []*load.Package, state map[*load.Package]*pkgState, lacks func(*load.Package) bool, untyped []string, res *Result) *Part {
-	part := &Part{Untyped: untyped, Rules: GoRuleNames(), Listed: res.Listed, TypeErrors: res.TypeErrors}
+	part := &Part{Untyped: untyped, Rules: GoRuleNames(), Counts: GoRuleCounts, Listed: res.Listed, TypeErrors: res.TypeErrors}
 	for _, p := range linted {
 		found := ed.report(state[p].found(p, lacks))
 		found.Fixes = encodeFixes(found.Issues)
@@ -77,11 +78,13 @@ func partOf(ed *edited, linted []*load.Package, state map[*load.Package]*pkgStat
 	return part
 }
 
-// golyzeWith is a golyze, the directories of its Go rules and their names.
+// golyzeWith is a golyze, the directories of its Go rules and their names, of
+// which each directory has its number in Counts.
 type golyzeWith struct {
-	Dirs  []string
-	Bin   string
-	Rules []string
+	Dirs   []string
+	Bin    string
+	Rules  []string
+	Counts []int
 }
 
 // parts are the runs of other golyzes that belong to a run.
@@ -242,7 +245,7 @@ func collect(others []*part, add func(*load.Package, partPackage)) (*collected, 
 			errs = append(errs, p.err)
 			continue
 		}
-		p.Rules = p.found.Rules
+		p.Rules, p.Counts = p.found.Rules, p.found.Counts
 		linted := map[string]*partPackage{}
 		for i := range p.found.Packages {
 			linted[p.found.Packages[i].ID] = &p.found.Packages[i]

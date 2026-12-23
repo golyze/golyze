@@ -91,13 +91,18 @@ records them all with golyze baseline record --rules golyze/new-suppression.
 golyze cannot tell who ran a command. To enforce the approval, require a review
 by a code owner for .golyze/. No comment suppresses this rule.`
 
-const weakenedDoc = `Report a golyze.yaml that is weaker than the approved one.
+const weakenedDoc = `Report a weaker golyze.yaml or a changed rule of the repository without approval.
 The baseline of the module, in .golyze/, has a summary of each golyze.yaml: the
 level of every rule, the overrides and ignores, with extends resolved. golyze
 reports a rule with a lower level or without one, also when only an override
 lowers it, files that ignores leaves out in addition, or an ignore directive of
 the go.mod, a golyze.yaml that is new beside recorded ones, and one that is gone.
 It does not compare options.
+
+It also reports a change to what a rule in .golyze/rules detects while a
+configuration has the rule at warn or error: every key of a pattern rule but
+message, hint and examples, the Go files of the Go rules but tests, and a premise
+in golyze.yaml. A new rule needs no approval, and one at shadow changes freely.
 
 Undo the change and fix the code instead. If it has to stay, ask the user, and
 after they agree run the golyze approve command that the message gives. It adds

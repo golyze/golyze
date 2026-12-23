@@ -21,15 +21,15 @@ func isConfigEntry(entry, cfgPath string) bool {
 }
 
 // approveConfig accepts one change of a configuration of the module that the
-// baseline does not have, and returns the path of the new file. It needs no
-// lint: the files say it all.
-func approveConfig(o engine.Options, module, entry, reason string) (string, error) {
+// baseline does not have, and returns the new files, that of the change first.
+// It needs no lint: the files say it all.
+func approveConfig(o engine.Options, module, entry, reason string) ([]string, error) {
 	record, err := baseline.Load(module)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if len(record.Summarized()) == 0 {
-		return "", fmt.Errorf("the baseline has no configuration to compare with; the first ones are recorded by golyze baseline record --rules %s,%s", linters.NewSuppression, linters.WeakenedConfig)
+		return nil, fmt.Errorf("the baseline has no configuration to compare with; the first ones are recorded by golyze baseline record --rules %s,%s", linters.NewSuppression, linters.WeakenedConfig)
 	}
 	var paths []string
 	if every := o.Config; every != nil {
@@ -44,7 +44,7 @@ func approveConfig(o engine.Options, module, entry, reason string) (string, erro
 	}
 	used, changes, err := engine.ConfigChanges(o, module, paths, record)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for _, c := range changes {
 		if c.Entry != entry {
@@ -54,7 +54,11 @@ func approveConfig(o engine.Options, module, entry, reason string) (string, erro
 		if now := used[c.File]; now != nil && c.Line > 0 && c.Source == now.Path {
 			at = fmt.Sprintf("%s:%d", c.File, c.Line)
 		}
-		return baseline.ApproveConfig(module, c, at, reason)
+		if c.New {
+			return approveNewConfig(o, module, record, c, used[c.File], reason)
+		}
+		path, err := baseline.ApproveConfig(module, c, nil, at, reason)
+		return []string{path}, err
 	}
-	return "", fmt.Errorf("no configuration has the change %q without an approval, so there is nothing to approve", entry)
+	return nil, fmt.Errorf("no configuration has the change %q without an approval, so there is nothing to approve", entry)
 }

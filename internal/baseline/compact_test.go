@@ -55,7 +55,7 @@ var compacting = map[string]string{
 
 func compactTo(t *testing.T, r *Record) *Compaction {
 	t.Helper()
-	c, err := r.Compact(Counts{Violations: map[Entry]int{entryOf(t, "a:F:l/c"): 5, entryOf(t, "a:H:l/c"): 1, entryOf(t, "c:F:l/c"): 1}}, func(Entry, bool) bool { return false }, Configs{})
+	c, err := r.Compact(Counts{Violations: map[Entry]int{entryOf(t, "a:F:l/c"): 5, entryOf(t, "a:H:l/c"): 1, entryOf(t, "c:F:l/c"): 1}}, func(Entry, bool) bool { return false }, Configs{}, noRules)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestCompactLeavesOtherApprovals(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 	// It can come with a violation that the run did not see.
-	path, err := Approve(root, Counts{Violations: map[Entry]int{entryOf(t, "a:F:l/c"): 1}}, nil)
+	path, err := Approve(root, Counts{Violations: map[Entry]int{entryOf(t, "a:F:l/c"): 1}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +141,10 @@ func TestCompactAfterTwoMoves(t *testing.T) {
 	})
 	seen := func(Entry, bool) bool { return false }
 	g, h := entryOf(t, "a:G:l/c"), entryOf(t, "a:H:l/c")
-	if _, err := load(t, root).Compact(Counts{Violations: map[Entry]int{g: 2, h: 1}}, seen, Configs{}); err == nil || !strings.Contains(err.Error(), `"a:F:l/c" is at -2`) {
+	if _, err := load(t, root).Compact(Counts{Violations: map[Entry]int{g: 2, h: 1}}, seen, Configs{}, noRules); err == nil || !strings.Contains(err.Error(), `"a:F:l/c" is at -2`) {
 		t.Errorf("more than recorded: %v", err)
 	}
-	if c, err := load(t, root).Compact(Counts{Violations: map[Entry]int{g: 1, h: 1}}, seen, Configs{}); err != nil || c.After.Violations != 2 {
+	if c, err := load(t, root).Compact(Counts{Violations: map[Entry]int{g: 1, h: 1}}, seen, Configs{}, noRules); err != nil || c.After.Violations != 2 {
 		t.Errorf("%+v, %v", c, err)
 	}
 }
@@ -190,7 +190,7 @@ func TestLinksAreNoBaseline(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, dirName)); err != nil {
 		t.Fatal(err)
 	}
-	if path, err := Approve(root, Counts{Violations: map[Entry]int{entryOf(t, "a:F:l/c"): 1}}, nil); err == nil {
+	if path, err := Approve(root, Counts{Violations: map[Entry]int{entryOf(t, "a:F:l/c"): 1}}, nil, nil); err == nil {
 		t.Errorf("Approve wrote %s", path)
 	}
 }
@@ -263,7 +263,7 @@ func BenchmarkLoad(b *testing.B) {
 			r.Violations[Entry{Dir: fmt.Sprintf("internal/group%d/package%d", i%20, i), Decl: fmt.Sprintf("(*Client).Method%d", j), Rule: "errcheck/unchecked-error"}] = 2
 		}
 	}
-	c, err := r.Compact(Counts{}, func(Entry, bool) bool { return true }, Configs{})
+	c, err := r.Compact(Counts{}, func(Entry, bool) bool { return true }, Configs{}, noRules)
 	if err != nil {
 		b.Fatal(err)
 	}

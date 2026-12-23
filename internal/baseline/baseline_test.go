@@ -147,7 +147,7 @@ func TestRecordAddsUp(t *testing.T) {
 	if want := map[Entry]int{entry("a:F:l/c"): 2, entry("a/b:F:l/c"): 1, entry("new:F:l/c"): 2}; !maps.Equal(above.Violations, want) {
 		t.Errorf("above the record: %v, want %v", above, want)
 	}
-	path, err := Approve(root, above, nil)
+	path, err := Approve(root, above, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,11 +222,11 @@ func TestErrorsEscapeThePath(t *testing.T) {
 	}
 	all := func(Entry, bool) bool { return false }
 	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": -5\n  \"a:G:l/c\": 1\n")
-	_, err := load(t, root).Compact(Counts{Violations: map[Entry]int{entryOf(t, "a:G:l/c"): 1}}, all, Configs{})
+	_, err := load(t, root).Compact(Counts{Violations: map[Entry]int{entryOf(t, "a:G:l/c"): 1}}, all, Configs{}, noRules)
 	check("below zero", err)
 
 	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\n")
-	c, err := load(t, root).Compact(Counts{}, all, Configs{})
+	c, err := load(t, root).Compact(Counts{}, all, Configs{}, noRules)
 	if err != nil {
 		t.Fatal(err)
 	}

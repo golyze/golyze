@@ -52,6 +52,9 @@ type document struct {
 	// ignored or the golyze.yaml is gone.
 	Summaries map[string]config.Summary `yaml:"summaries"`
 	Config    map[string]string         `yaml:"config"`
+	// Rules has what is accepted of what the rules in the same directory detect: a
+	// hash, by the key of a RulePart.
+	Rules map[string]hashes `yaml:"rules"`
 	// At and Reason tell whoever reviews an approval where the code is, and
 	// why it stays.
 	At     string `yaml:"at"`
@@ -276,7 +279,7 @@ func (c content) checkSummary() error {
 }
 
 func (c content) checkSnapshot(dir, snapshots string) error {
-	if len(c.summaries)+len(c.accepted) > 0 {
+	if len(c.summaries)+len(c.accepted)+len(c.rules) > 0 {
 		return fmt.Errorf("a snapshot has no configurations; they are in %s/%s", configDir, summaryName)
 	}
 	return errors.Join(checkEntries(dir, snapshots, c.Violations), checkEntries(dir, snapshots, c.Suppressions))
@@ -329,7 +332,7 @@ func parse(data []byte) (document, error) {
 }
 
 // Empty reports whether the record allows nothing.
-func (r *Record) Empty() bool { return r.empty() && len(r.summaries)+len(r.accepted) == 0 }
+func (r *Record) Empty() bool { return r.empty() && len(r.summaries)+len(r.accepted)+len(r.rules) == 0 }
 
 // Allowed is the number of violations that the record allows for an entry.
 func (r *Record) Allowed(e Entry) int { return r.Violations[e] }
@@ -392,9 +395,9 @@ func (r *Record) Fits(changes Counts) error {
 }
 
 // Approve adds a file to the module in root that allows more, and accepts the
-// configurations, by their paths from there, of which nil is one that is gone. It
-// returns the file's path.
-func Approve(root string, more Counts, configs map[string]*config.Summary) (string, error) {
+// configurations, by their paths from there, of which nil is one that is gone, and
+// what the rules there detect, by the key of a RulePart. It returns the file's path.
+func Approve(root string, more Counts, configs map[string]*config.Summary, rules map[string]string) (string, error) {
 	var data []byte
 	if what := more.kinds(); what != "" {
 		data = format(strings.ToUpper(what[:1])+what[1:]+" that `golyze baseline record` found in the code and allows.\n# <package directory>:<declaration>:<rule>: how many more", more)
@@ -414,6 +417,9 @@ func Approve(root string, more Counts, configs map[string]*config.Summary) (stri
 			return "", err
 		}
 		data = append(data, more...)
+	}
+	if len(rules) > 0 {
+		data = append(data, "# What the rules here detect, as `golyze baseline record` found it.\n"+writeRules(each(rules))...)
 	}
 	if _, err := parse(data); err != nil {
 		return "", err

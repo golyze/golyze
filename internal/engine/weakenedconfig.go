@@ -20,8 +20,13 @@ import (
 // golyze/missing-baseline of a module.
 type ConfigFinding struct {
 	report.Issue
-	// Change is what is weaker, nil for golyze/missing-baseline.
+	// Change is what is weaker, or Part the part of a rule that changed. Both are
+	// nil for golyze/missing-baseline.
 	Change *baseline.ConfigChange
+	Part   *baseline.RulePart
+	// File is the configuration that turns the rule of Part on, by its name in the
+	// record.
+	File string
 	// Around is the record that golyze/missing-baseline goes by, by its path from
 	// the module, or "" when only the configuration asks for one.
 	Around string
@@ -33,10 +38,24 @@ type ConfigFinding struct {
 // Same reports whether the finding is about the same change as another one, of
 // the module at an earlier time.
 func (f ConfigFinding) Same(other ConfigFinding) bool {
-	if f.Rule != other.Rule || f.Change == nil || other.Change == nil {
-		return f.Rule == other.Rule && f.Around == other.Around && (other.Unrecorded || !f.Unrecorded)
+	switch {
+	case f.Rule != other.Rule || (f.Change == nil) != (other.Change == nil) || (f.Part == nil) != (other.Part == nil):
+		return false
+	case f.Change != nil:
+		return f.Change.Same(*other.Change)
+	case f.Part != nil:
+		return f.Part.Key == other.Part.Key && f.Part.Hash == other.Part.Hash
 	}
-	return f.Change.Same(*other.Change)
+	return f.Around == other.Around && (other.Unrecorded || !f.Unrecorded)
+}
+
+// Config returns the name that the record has for the configuration that the
+// finding is about, and "" when it is about none that is there.
+func (f ConfigFinding) Config() string {
+	if f.Change != nil && !f.Change.Gone {
+		return f.Change.File
+	}
+	return f.File
 }
 
 // moduleConfigs lists, for the directory of each main module with a package to
@@ -184,7 +203,7 @@ func (r *Result) ConfigsToRecord(o Options, module string, record *baseline.Reco
 // The findings have the highest level that the rule has in one of them, now or in
 // the record. Lowering it is a change that nobody approved yet, and a nested
 // golyze.yaml mostly does not name the rule.
-func ConfigFindings(o Options, module string, paths []string, record *baseline.Record) ([]ConfigFinding, error) {
+func ConfigFindings(o Options, module string, paths []string, record *baseline.Record, rules *RuleReader) ([]ConfigFinding, error) {
 	out, err := missingBaseline(o, module, paths, record)
 	if err != nil || len(record.Summarized()) == 0 {
 		return out, err
@@ -209,6 +228,15 @@ func ConfigFindings(o Options, module string, paths []string, record *baseline.R
 		is.Text, is.Hint = describe(change), approveConfigHint(o, module, change)
 		out = append(out, ConfigFinding{Issue: is, Change: &change})
 	}
+	records := baseline.RecordsWith(record)
+	for _, name := range slices.Sorted(maps.Keys(used)) {
+		found, err := rules.changedRules(o, records, record, name, used[name], level)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, found...)
+	}
+	rules.records = append(rules.records, records.Read...)
 	return out, nil
 }
 
@@ -391,7 +419,7 @@ func configFlag(o Options, module string) string {
 // compareConfigs reports what is weaker in the configurations of the modules of
 // a run than in their records, and returns the level of golyze/missing-baseline
 // for those that have none.
-func (b baselines) compareConfigs(o Options, configs map[string][]string) ([]report.Issue, map[string]string, error) {
+func (b baselines) compareConfigs(o Options, configs map[string][]string, rules *RuleReader) ([]report.Issue, map[string]string, error) {
 	var out []report.Issue
 	missing := map[string]string{}
 	for _, module := range slices.Sorted(maps.Keys(b)) {
@@ -399,7 +427,7 @@ func (b baselines) compareConfigs(o Options, configs map[string][]string) ([]rep
 		if !linted {
 			continue
 		}
-		found, err := ConfigFindings(o, module, paths, b[module])
+		found, err := ConfigFindings(o, module, paths, b[module], rules)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -410,7 +438,24 @@ func (b baselines) compareConfigs(o Options, configs map[string][]string) ([]rep
 			out = append(out, f.Issue)
 		}
 	}
-	return out, missing, nil
+	return DistinctIssues(out), missing, nil
+}
+
+// DistinctIssues keeps one of the findings about a rule that several
+// configurations or modules turn on, with the highest level.
+func DistinctIssues(issues []report.Issue) []report.Issue {
+	var out []report.Issue
+	for _, is := range issues {
+		i := slices.IndexFunc(out, func(o report.Issue) bool {
+			return o.Rule == is.Rule && o.Pos == is.Pos && o.Text == is.Text && o.Hint == is.Hint
+		})
+		if i < 0 {
+			out = append(out, is)
+		} else if !AtLeast(out[i].Level, is.Level) {
+			out[i].Level = is.Level
+		}
+	}
+	return out
 }
 
 // AtLeast reports whether a level is as high as another one.
