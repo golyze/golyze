@@ -202,7 +202,7 @@ func TestMatching(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(got, tc.want) {
+			if got := messages(got); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -280,7 +280,7 @@ func TestCheck(t *testing.T) {
 	} {
 		// Never matches, so every invalid example that is checked fails.
 		r := rule(t, "message: m\nhint: h\npattern: panic(12345)\n")
-		r.Invalid = []string{tc.example}
+		r.Invalid = []Example{{Code: tc.example}}
 		if errs := NewTester().Check(r); (len(errs) > 0) != tc.reported {
 			t.Errorf("%s: %v", tc.name, errs)
 		}
@@ -319,7 +319,7 @@ func TestCheckIgnoresVendoredStandardLibrary(t *testing.T) {
 	r := rule(t, "message: m\nhint: h\npattern: panic(12345)\n")
 	// Type-checks only against the vendored package, so it must be left out.
 	for _, ex := range []string{"func f() { fmt.Fake() }", "import \"fmt\"\n\nfunc f() { fmt.Fake() }"} {
-		r.Invalid = []string{ex}
+		r.Invalid = []Example{{Code: ex}}
 		if errs := NewTester().Check(r); len(errs) > 0 {
 			t.Errorf("%q used the vendored fmt: %v", ex, errs)
 		}

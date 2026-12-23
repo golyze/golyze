@@ -26,6 +26,8 @@ type compiled struct {
 	root ast.Node   // a single node to match
 	list []ast.Stmt // or a statement sequence to find in a block
 	vars []string
+	// marks is that of the matchers.
+	marks bool
 }
 
 // compile parses a pattern as an expression, then as statements, then as
@@ -107,6 +109,12 @@ func (listMatch) End() token.Pos { return token.NoPos }
 type matcher struct {
 	fset *token.FileSet
 	b    binding
+	// marks: note what the matcher does not compare, for a fix.
+	marks bool
+	// nearest is where the pattern is whose $*x take as few elements as they
+	// can, and nodes are the elements that it is compared with.
+	nearest uintptr
+	nodes   listMatch
 }
 
 func varName(n ast.Node) (string, bool) {
@@ -189,10 +197,19 @@ func namesDiffer(a, b ast.Node) bool {
 
 func (m *matcher) bind(name string, n ast.Node) bool {
 	if strings.HasPrefix(name, "_") {
+		if m.marks {
+			m.b = append(m.b, boundVar{unnamed, n})
+		}
 		return true
 	}
 	if prev := m.b.get(name); prev != nil {
-		return m.sameText(prev, n)
+		if !m.sameText(prev, n) {
+			return false
+		}
+		if m.marks {
+			m.b = append(m.b, boundVar{repeated + name, n})
+		}
+		return true
 	}
 	m.b = append(m.b, boundVar{name, n})
 	return true
@@ -253,6 +270,9 @@ func (m *matcher) value(p, n reflect.Value) bool {
 				return m.match(pn, n.Interface().(ast.Node))
 			}
 		}
+		if m.marks {
+			m.mark(p.Interface(), n.Interface())
+		}
 		return m.value(p.Elem(), n.Elem())
 	case reflect.Struct:
 		for i := range p.NumField() {
@@ -294,9 +314,18 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 					shortest = max(j, n.Len()-rest)
 				}
 				bound := len(m.b)
-				for k := n.Len() - rest; k >= shortest; k-- {
+				nearest := m.nearest != 0 && p.Pointer() == m.nearest
+				longest := n.Len() - rest
+				for less := range max(0, longest-shortest+1) {
+					k := longest - less
+					if nearest {
+						k = shortest + less
+					}
 					var elems listMatch
-					for x := j; x < k && !strings.HasPrefix(name, "_"); x++ {
+					if nearest {
+						elems = m.nodes[j:k:k]
+					}
+					for x := j; !nearest && x < k && (m.marks || !strings.HasPrefix(name, "_")); x++ {
 						elems = append(elems, n.Index(x).Interface().(ast.Node))
 					}
 					if m.bind(name, elems) && m.slice(p, n, i+1, k) {
@@ -357,7 +386,7 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 		if _, isVar := varName(c.root); !isVar && reflect.TypeOf(c.root) != reflect.TypeOf(n) {
 			return
 		}
-		m := &matcher{fset: fset, b: slices.Clone(bound)}
+		m := &matcher{fset: fset, b: slices.Clone(bound), marks: c.marks}
 		if m.match(c.root, n) {
 			yield(m.b, nil)
 		}

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 )
 
@@ -102,6 +103,10 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	field("Instead", x.Hint)
 	if p := x.Written; p != nil {
 		field("Pattern", p.Pattern)
+		if p.Fix != "" {
+			field("Fix", p.Fix)
+			field("Applied by", "golyze run "+fixFlag(x.FixSafe))
+		}
 		for _, c := range []struct {
 			label    string
 			patterns []string
@@ -124,11 +129,19 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		section(w, "Options:\n"+options.String())
 	}
 
+	var reported []string
+	for _, e := range x.Invalid {
+		text := e.Code
+		if e.Fixed != "" {
+			text = strings.TrimRight(text, "\n") + "\nfixed to:\n  " + strings.ReplaceAll(strings.TrimRight(e.Fixed, "\n"), "\n", "\n  ")
+		}
+		reported = append(reported, text)
+	}
 	var examples strings.Builder
 	for _, e := range []struct {
 		label    string
 		examples []string
-	}{{"Reported", x.Invalid}, {"Not reported", x.Valid}} {
+	}{{"Reported", reported}, {"Not reported", x.Valid}} {
 		if len(e.examples) == 0 {
 			continue
 		}
@@ -158,12 +171,24 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	for _, o := range x.Overrides {
 		globs := printable(strings.Join(o.Place.Overrides, ", "))
 		o.Place.Overrides = nil
-		fmt.Fprintf(&level, "  %s in %s (%s)\n", o.Level, globs, formatPlace(o.Place, rel))
+		fix := ""
+		if o.FixSafe != x.FixSafe && o.Level > config.Shadow {
+			fix = ", with its fix applied by golyze run " + fixFlag(o.FixSafe)
+		}
+		fmt.Fprintf(&level, "  %s in %s (%s)%s\n", o.Level, globs, formatPlace(o.Place, rel), fix)
 	}
 	if x.DefinedIn != "" {
 		fmt.Fprintf(&level, "Defined in: %s\n", rel(x.DefinedIn))
 	}
 	section(w, level.String())
+}
+
+// fixFlag is the first flag that applies a fix.
+func fixFlag(safe bool) string {
+	if safe {
+		return "--fix"
+	}
+	return "--fix-suggestions"
 }
 
 // section writes lines after a blank line, unless there are none.

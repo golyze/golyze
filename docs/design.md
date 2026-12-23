@@ -518,8 +518,13 @@ examples:
   - Options are referenced only in `where` conditions and in the message, never spliced into the pattern text. The pattern alone then decides which nodes the rule subscribes to, and a value in `golyze.yaml` cannot turn the pattern into invalid Go.
   - A rule has one set of options per file, as built-in rules do. Banning two lists with different messages takes two rules.
   - Without options, a monorepo that wants a shared rule with a different list per module would have to copy the rule, which undoes the sharing.
-- A `fix` is a suggestion by default, applied by `--fix-suggestions`. `--fix` applies it only when the rule or `golyze.yaml` declares it `safe`. A rule with a fix includes an example of the fixed code ([#101](https://github.com/golyze/golyze/issues/101)).
+- A `fix` is a suggestion by default, applied by `--fix-suggestions`. `--fix` applies it only when the rule (`fix-safety: safe`) or `golyze.yaml` declares it `safe`, and `golyze.yaml` wins. `golyze rule test` asks a rule with a fix for an example of the fixed code ([#101](https://github.com/golyze/golyze/issues/101)).
   - An agent-written fix should not be applied unchecked. Biome treats plugin fixes as unsafe by default for the same reason.
+  - The fix is text, with the source text of what the metavariables matched. Printing a syntax tree instead would lose comments and layout.
+  - golyze adds the parentheses that keep the operands inside the fix and around it together. The author of a rule sees neither the operands nor the place.
+  - A match gets no fix when the fix would delete a comment, or lose the `...` of an argument, which the pattern does not compare. The finding stays.
+  - A pattern of several statements gives one finding for a block, and its fix replaces every match in the block. One finding for each match would change what rules without a fix report.
+  - Such a match ends at the first statement where it can, while the finding goes by the longest one, as `has` and `not-has` need. Replacing the longest one would take the code between two pairs of `Lock` and `Unlock` for a part of one.
 
 #### Go rules
 
@@ -1220,7 +1225,7 @@ golyze version                   print the version (also --version)
 
 - `--fix` applies safe fixes. `--fix-suggestions` also applies fixes that may change behavior. There is no third level for dangerous fixes. Which fixes are safe is decided per rule, and `golyze.yaml` can change it ([#81](https://github.com/golyze/golyze/issues/81)).
   - A built-in rule's fixes are suggestions unless a list in golyze names them as safe. A rule joins the list when its fixes change nothing a program does, error texts included, and delete no comments. The first list is `nlreturn`, `wsl`, `wsl_v5`, `whitespace` without its two options that delete comments, and the `modernize` rules that `go fix` runs by default.
-  - A Go rule's fixes are suggestions. The key `fix` of a rule's value says `safe` or `suggestion`, and is an error for a rule that offers no fixes. Which built-in rules offer some is a table in the code, which a test compares with the source of the analyzers.
+  - The fixes of the repository's own rules are suggestions, unless the file of a pattern rule says `fix-safety: safe`. The key `fix` of a rule's value says `safe` or `suggestion`, and is an error for a rule that offers no fixes. Which built-in rules offer some is a table in the code, which a test compares with the source of the analyzers.
 - Of fixes whose edits overlap or touch, one is applied, and the others are left for the next pass. Two insertions at one place are not joined, since the right order is not known. The same edit from two fixes is made once.
 - A run lints again after each pass, ten times at most, and writes the files once at the end. `--fix` and `--diff` share all of it, so the diff is what `--fix` writes.
   - The new text of a pass is in real files, in a temporary directory, which take the place of the originals in the package graph. An overlay for the parser alone is not enough, as with [`--changed`](#changed-files): linters and Go rules open files themselves. A copy of the module would be, but every package would be analyzed again, since cache entries hold the paths of the files. Here the packages without a fix keep their entries. Reported positions name the originals. A golyze that lints a part of the run for its Go rules gets the same texts, and tells which packages no longer type-check.

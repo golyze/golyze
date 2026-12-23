@@ -193,7 +193,8 @@ func checkRule(t *testing.T, e example) error {
 
 // checkConfig loads the example from two directories down, where a relative
 // `extends` finds an empty golyze.yaml, with a stand-in for each local rule: a
-// Go rule for one whose value has `fix`, which a pattern rule cannot have.
+// Go rule for one whose value has `fix`, which a pattern rule without one
+// cannot have.
 func checkConfig(t *testing.T, e example) error {
 	top := t.TempDir()
 	write(t, filepath.Join(top, "golyze.yaml"), "")

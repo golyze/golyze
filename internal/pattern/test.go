@@ -25,7 +25,6 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
-	"golang.org/x/tools/imports"
 )
 
 // Tester applies rules to source text, such as their examples. It keeps the
@@ -104,49 +103,67 @@ func goEnv(name string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// Run applies the rule to one Go source file and returns its messages.
-// Code that does not type-check fully still runs: conditions on the parts
-// without types do not hold.
-func (t *Tester) Run(r *Rule, src string, opts map[string]any) ([]string, error) {
-	src = withPackage(src)
-	// Examples name packages without importing them.
-	if fixed, err := imports.Process("example.go", []byte(src), &imports.Options{Comments: true, TabIndent: true, TabWidth: 8}); err == nil {
-		src = string(fixed)
-	}
-	f, err := t.parse(src)
+// runFunc applies a rule to a source text. One that it reports false for says
+// nothing about the rule.
+type runFunc func(src string, opts map[string]any) (result, bool, error)
+
+// result is what a rule finds in text.
+type result struct {
+	text     string
+	findings []Finding
+}
+
+// Run applies the rule to one Go source file. Code that does not type-check
+// fully still runs: conditions on the parts without types do not hold.
+func (t *Tester) Run(r *Rule, src string, opts map[string]any) ([]Finding, error) {
+	res, err := t.run(r, src, opts)
 	if err != nil {
 		return nil, err
 	}
-	pkg, info, _ := t.typeCheck(f)
-	return t.report(r, f, pkg, info, opts), nil
+	return shown(res), nil
 }
 
-// runStd is Run for a source that type-checks with the standard library
+func (t *Tester) run(r *Rule, src string, opts map[string]any) (result, error) {
+	// Examples name packages without importing them.
+	src = goimports(withPackage(src))
+	f, err := t.parse(src)
+	if err != nil {
+		return result{}, err
+	}
+	pkg, info, _ := t.typeCheck(f)
+	return result{src, t.report(r, f, pkg, info, opts, readText(src))}, nil
+}
+
+func readText(src string) func(string) ([]byte, error) {
+	return func(string) ([]byte, error) { return []byte(src), nil }
+}
+
+// runStd is run for a source that type-checks with the standard library
 // alone, and reports false for any other one: its result depends on more
 // than the source and the rule. A standard library that cannot be loaded is
 // an error, or every example that uses it would be left out and pass.
-func (t *Tester) runStd(r *Rule, src string, opts map[string]any) ([]string, bool, error) {
+func (t *Tester) runStd(r *Rule, src string, opts map[string]any) (result, bool, error) {
 	t.failed = nil
 	src = t.addStdImports(withPackage(src))
 	f, err := t.parse(src)
 	if err != nil {
-		return nil, false, nil
+		return result{}, false, nil
 	}
 	// Checked before the type check, which would load an imported package
 	// of the repository.
 	for _, imp := range f.Imports {
 		if p, err := strconv.Unquote(imp.Path.Value); err != nil || !isStd(p) {
-			return nil, false, nil
+			return result{}, false, nil
 		}
 	}
 	pkg, info, ok := t.typeCheck(f)
 	if t.failed != nil {
-		return nil, false, fmt.Errorf("cannot check the example: %w", t.failed)
+		return result{}, false, fmt.Errorf("cannot check the example: %w", t.failed)
 	}
 	if !ok {
-		return nil, false, nil
+		return result{}, false, nil
 	}
-	return t.report(r, f, pkg, info, opts), true, nil
+	return result{src, t.report(r, f, pkg, info, opts, readText(src))}, true, nil
 }
 
 func withPackage(src string) string {
@@ -185,8 +202,9 @@ func (t *Tester) typeCheck(f *ast.File) (*types.Package, *types.Info, bool) {
 	return pkg, info, ok
 }
 
-func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.Info, opts map[string]any) []string {
-	var msgs []string
+func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.Info, opts map[string]any, read func(string) ([]byte, error)) []Finding {
+	var out []Finding
+	var noFix error
 	ins := inspector.New([]*ast.File{f})
 	pass := &analysis.Pass{
 		Analyzer:  &analysis.Analyzer{Name: "local/" + r.Name},
@@ -195,10 +213,14 @@ func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.In
 		Pkg:       pkg,
 		TypesInfo: info,
 		ResultOf:  map[*analysis.Analyzer]any{inspect.Analyzer: ins, indexAnalyzer: newCallIndex(ins)},
-		Report:    func(d analysis.Diagnostic) { msgs = append(msgs, d.Message) },
+		ReadFile:  read,
+		Report: func(d analysis.Diagnostic) {
+			out = append(out, Finding{Message: d.Message, NoFix: noFix, edits: editsOf(t.fset, d)})
+			noFix = nil
+		},
 	}
-	r.run(pass, opts)
-	return msgs
+	r.run(pass, opts, func(err error) { noFix = err })
+	return out
 }
 
 // addStdImports imports the standard library packages that src names without
@@ -376,16 +398,20 @@ func isStd(p string) bool {
 }
 
 // Test runs the rule's examples: every invalid one must be reported and no
-// valid one. A rule without both kinds fails, since a test that checks
-// nothing passes silently.
+// valid one, and the fix must make of an example what it says. A rule without
+// both kinds fails, and so does one with a fix that no example has, since a
+// test that checks nothing passes silently.
 func (t *Tester) Test(r *Rule) []error {
 	var errs []error
 	if len(r.Invalid) == 0 || len(r.Valid) == 0 {
 		errs = append(errs, fmt.Errorf("local/%s: needs at least one invalid and one valid example", r.Name))
 	}
-	return append(errs, t.examples(r, func(src string, opts map[string]any) ([]string, bool, error) {
-		msgs, err := t.Run(r, src, opts)
-		return msgs, true, err
+	if r.Fixable() && !slices.ContainsFunc(r.Invalid, func(ex Example) bool { return ex.Fixed != "" }) {
+		errs = append(errs, fmt.Errorf("local/%s: has a fix, so it needs an invalid example with the keys code and fixed", r.Name))
+	}
+	return append(errs, t.examples(r, func(src string, opts map[string]any) (result, bool, error) {
+		res, err := t.run(r, src, opts)
+		return res, true, err
 	})...)
 }
 
@@ -396,35 +422,42 @@ func (t *Tester) Check(r *Rule) []error {
 	if !isStd("fmt") {
 		return []error{fmt.Errorf("local/%s: cannot check the examples: no standard library source in GOROOT %q", r.Name, build.Default.GOROOT)}
 	}
-	return t.examples(r, func(src string, opts map[string]any) ([]string, bool, error) {
+	return t.examples(r, func(src string, opts map[string]any) (result, bool, error) {
 		return t.runStd(r, src, opts)
 	})
 }
 
-// examples runs each example with the rule's default options. One that run
-// reports false for says nothing about the rule.
-func (t *Tester) examples(r *Rule, run func(src string, opts map[string]any) ([]string, bool, error)) []error {
+// examples runs each example with the rule's default options.
+func (t *Tester) examples(r *Rule, run runFunc) []error {
 	opts, err := r.Resolve(nil)
 	if err != nil {
 		return []error{err}
 	}
 	var errs []error
 	for i, ex := range r.Invalid {
-		msgs, ran, err := run(ex, opts)
+		res, ran, err := run(ex.Code, opts)
 		switch {
 		case err != nil:
 			errs = append(errs, fmt.Errorf("local/%s: invalid[%d]: %v", r.Name, i, err))
-		case ran && len(msgs) == 0:
-			errs = append(errs, fmt.Errorf("local/%s: invalid[%d] is not reported:\n%s", r.Name, i, indent(ex)))
+		case ran && len(res.findings) == 0:
+			errs = append(errs, fmt.Errorf("local/%s: invalid[%d] is not reported:\n%s", r.Name, i, indent(ex.Code)))
+		case ran && ex.Fixed != "":
+			diff, err := checkFixed(ex, res, opts, run)
+			if err != nil {
+				diff = err.Error()
+			}
+			if diff != "" {
+				errs = append(errs, fmt.Errorf("local/%s: invalid[%d] %s", r.Name, i, diff))
+			}
 		}
 	}
 	for i, ex := range r.Valid {
-		msgs, ran, err := run(ex, opts)
+		res, ran, err := run(ex, opts)
 		switch {
 		case err != nil:
 			errs = append(errs, fmt.Errorf("local/%s: valid[%d]: %v", r.Name, i, err))
-		case ran && len(msgs) > 0:
-			errs = append(errs, fmt.Errorf("local/%s: valid[%d] is reported (%s):\n%s", r.Name, i, msgs[0], indent(ex)))
+		case ran && len(res.findings) > 0:
+			errs = append(errs, fmt.Errorf("local/%s: valid[%d] is reported (%s):\n%s", r.Name, i, res.findings[0].Message, indent(ex)))
 		}
 	}
 	return errs

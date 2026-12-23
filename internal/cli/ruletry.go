@@ -42,16 +42,23 @@ func ruleTry(inv invocation) int {
 	if err != nil {
 		return fail(err)
 	}
-	var msgs []string
+	var found []pattern.Finding
 	if pkg != nil {
-		msgs = pkg.Report(r, opts)
-	} else if msgs, err = t.Run(r, string(src), opts); err != nil {
+		found = pkg.Report(r, opts)
+	} else if found, err = t.Run(r, string(src), opts); err != nil {
 		return fail(err)
 	}
-	for _, m := range msgs {
-		fmt.Fprintln(stdout, m)
+	for _, f := range found {
+		// Indented more than the lines below, which it could pass for.
+		fmt.Fprintln(stdout, printableLines(f.Message, "    "))
+		if f.Fixed != "" {
+			fmt.Fprintf(stdout, "  fixed to:\n    %s\n", printableLines(f.Fixed, "    "))
+		}
+		if f.NoFix != nil {
+			fmt.Fprintf(stdout, "  no fix here: %s\n", printableLines(f.NoFix.Error(), "    "))
+		}
 	}
-	if len(msgs) > 0 {
+	if len(found) > 0 {
 		return 1
 	}
 	return 0

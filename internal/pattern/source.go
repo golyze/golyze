@@ -33,11 +33,21 @@ type Source struct {
 	// added is the number of declarations of file that are imports the
 	// author did not write, which come first.
 	added int
+	// text is what the parser read of the file. canFix: the file is the
+	// author's, and not what cgo made of it.
+	text   []byte
+	canFix bool
 }
 
-// Report returns the messages of the rule on the file.
-func (s *Source) Report(r *Rule, opts map[string]any) []string {
-	return s.t.report(r, s.file, s.pkg, s.info, opts)
+// Report returns the findings of the rule in the file.
+func (s *Source) Report(r *Rule, opts map[string]any) []Finding {
+	read := func(string) ([]byte, error) {
+		if !s.canFix {
+			return nil, errors.New("golyze fixes no file that imports \"C\"")
+		}
+		return s.text, nil
+	}
+	return shown(result{string(s.text), s.t.report(r, s.file, s.pkg, s.info, opts, read)})
 }
 
 // Package checks the file name together with its package, as golyze run
@@ -84,7 +94,15 @@ func (t *Tester) Package(name string, tags []string, cgoDir string) (*Source, er
 	}
 	compiled := l.unit.Pkg.Compiled
 	specs := quoted(add)
-	return &Source{t: t, file: l.file, pkg: l.unit.Types, info: l.unit.Info, added: len(specs), position: t.written(l.file, specs, compiled)}, nil
+	src := &Source{t: t, file: l.file, pkg: l.unit.Types, info: l.unit.Info, added: len(specs), position: t.written(l.file, specs, compiled)}
+	// The file that cgo makes of one has another name.
+	if name := t.fset.File(l.file.Package).Name(); l.isWanted(name) {
+		if src.text, err = l.read(name, add); err != nil {
+			return nil, err
+		}
+		src.canFix = true
+	}
+	return src, nil
 }
 
 // written gives positions of f as its author wrote it, without the imports
@@ -122,6 +140,15 @@ type fileLoad struct {
 	graph *load.Graph
 	unit  *check.Unit
 	file  *ast.File
+}
+
+// read returns the text of a file, the wanted one with the imports of add.
+func (l *fileLoad) read(name string, add []string) ([]byte, error) {
+	b, err := os.ReadFile(name)
+	if err != nil || len(add) == 0 || !l.isWanted(name) {
+		return b, err
+	}
+	return withImports(b, quoted(add)), nil
 }
 
 var errNotBuilt = errors.New("go does not build it as part of a package")
@@ -162,13 +189,7 @@ func (l *fileLoad) check(add []string) error {
 			}
 			return check.ModeAPI
 		},
-		ReadFile: func(name string) ([]byte, error) {
-			b, err := os.ReadFile(name)
-			if err != nil || len(add) == 0 || !l.isWanted(name) {
-				return b, err
-			}
-			return withImports(b, quoted(add)), nil
-		},
+		ReadFile: func(name string) ([]byte, error) { return l.read(name, add) },
 	})
 	u := units[p]
 	for _, f := range u.Files {
@@ -247,7 +268,7 @@ func (t *Tester) Snippet(src string) (*Source, error) {
 	}
 	pkg, info, _ := t.typeCheck(f)
 	written := t.written(f, specs, false)
-	return &Source{t: t, file: f, pkg: pkg, info: info, added: len(specs), position: func(pos token.Pos) token.Position {
+	return &Source{t: t, file: f, pkg: pkg, info: info, added: len(specs), text: []byte(src), canFix: true, position: func(pos token.Pos) token.Position {
 		p := written(pos)
 		p.Line -= header
 		return p
