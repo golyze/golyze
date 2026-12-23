@@ -52,7 +52,10 @@ type manifest struct {
 	dirNames []nameStamp
 	// Fixes is the cache key of the fixes of Issues, or zero when none has one,
 	// apart from Issues for the same reason. Only a run that shows them reads it.
-	Fixes   cache.Key
+	Fixes cache.Key
+	// Safe is the number of Issues with a safe fix, which a run that does not
+	// read Fixes shows.
+	Safe    int
 	Files   []fileStamp
 	Dirs    []dirStamp
 	Issues  issueList
@@ -102,7 +105,12 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	defer done()
-	lookup := o.lookup()
+	ed, err := newEdited(o.TempDir, o.Edited)
+	if err != nil {
+		return nil, err
+	}
+	defer ed.close()
+	lookup := ed.lookup(o.lookup())
 	var store *cache.Store
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {
@@ -128,9 +136,9 @@ func Run(o Options) (*Result, error) {
 	if manifests {
 		prev = readManifest(store, runKey)
 		// A part has its result in no manifest.
-		if prev != nil && !o.Part && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
+		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, golyzes: prev.Golyzes}
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
@@ -145,9 +153,10 @@ func Run(o Options) (*Result, error) {
 			return res, nil
 		}
 	}
+	manifests = manifests && ed.none()
 	PrepareHeap()
 	build := guessBuilds(o.Dir, lookup, t, prev)
-	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Overlay: o.Overlay}
+	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Overlay: o.Overlay, Edited: ed.files, TempDir: ed.root}
 	if store != nil {
 		lopts.CgoDir = cache.Cgo.In(o.CacheDir)
 		// After a run of the same configuration, the cgo cache most likely
@@ -167,6 +176,7 @@ func Run(o Options) (*Result, error) {
 		// A content-only edit leaves go list's answer as it was, and go
 		// list is most of an edit run's time on large modules.
 		edited, ok := prev.editedFiles(func() map[string]cache.Key { return readDirNames(store, prev.DirNames) })
+		edited = ed.add(edited)
 		b, stored := store.Get(cache.Listing, prev.Listing)
 		switch {
 		case !ok:
@@ -180,7 +190,7 @@ func Run(o Options) (*Result, error) {
 				break
 			}
 			defer rg.StopCgo()
-			if sameListing(rg, edited, prevHeaders) {
+			if sameListing(rg, edited, prevHeaders, ed.files) {
 				g, listing = rg, prev.Listing
 				// The names in every directory are as they were.
 				lookup = lookup.Among(slices.Concat(append(slices.Collect(maps.Values(prev.ModuleConfigs)), prev.Configs, prev.OtherConfigs)...))
@@ -238,6 +248,10 @@ func Run(o Options) (*Result, error) {
 	if err := t.narrow(lopts, g); err != nil {
 		return nil, err
 	}
+	placed, err := ed.place(g)
+	if err != nil {
+		return nil, err
+	}
 	full, err := newScope(o, lookup, g.Roots)
 	if err != nil {
 		return nil, err
@@ -257,6 +271,11 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 	readBaselines := startBaselines(o, g)
+	files := sync.OnceValue(func() *writable { return newWritable(g, ed) })
+	if prev == nil || prev.Fixes != (cache.Key{}) {
+		// It takes milliseconds, for which the end of an edit run would wait.
+		go files()
+	}
 	var notNeeded []report.NotNeeded
 	if !o.Part {
 		// Of all roots together: what one of them needs is not to be removed.
@@ -305,6 +324,10 @@ func Run(o Options) (*Result, error) {
 		if manifests {
 			dirs = stampDirs(g, full.configs)
 			dirStamps <- dirs
+		}
+		if !ed.none() {
+			leftOut <- nil // the run on the files as they are has checked it
+			return
 		}
 		leftOut <- full.checkLeftOut(lopts, dirs.configs, manifests)
 	}()
@@ -566,6 +589,9 @@ func Run(o Options) (*Result, error) {
 			cut.finish(p, f.Unit)
 			st.untyped = untyped(f.Unit)
 			st.facts, st.digest = f.Facts, f.FactsDigest
+			if placed[p] {
+				st.errors = ed.typeErrors(fset, f.Unit.TypeErrors)
+			}
 			if roots[p] {
 				st.suppressions = configs.readSuppressions(o, f.Unit, fset)
 			}
@@ -593,7 +619,8 @@ func Run(o Options) (*Result, error) {
 			sup := st.suppressions
 			st.suppressions = nil // holds the package's syntax
 			cut.settle(p, f.Unit)
-			if store == nil || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
+			// No later run has an edited file at the same place.
+			if store == nil || placed[p] || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
 			if roots[p] {
@@ -691,19 +718,23 @@ func Run(o Options) (*Result, error) {
 		all, uses, foreign = append(all, here.Issues...), append(uses, here.Uses...), append(foreign, here.Foreign...)
 		whole, wholeUses, wholeForeign = append(whole, found.Issues...), append(wholeUses, found.Uses...), append(wholeForeign, found.Foreign...)
 	}
+	if o.Listed {
+		res.Listed, res.TypeErrors = packagesOf(g, roots, state)
+	}
 	var untyped []string
 	if o.Compare || o.Part {
-		untyped = untypedFiles(g, state)
+		untyped = ed.originals(untypedFiles(g, state))
 	}
+	lacks := lacking(state, "")
 	if o.Part {
-		res.Part = partOf(g.Roots, state, untyped, res.Errors)
+		res.Part = partOf(ed, g.Roots, state, lacks, untyped, res)
 		if o.Fresh {
 			res.Part.Seen = newSeen(configs, lintedFiles(configs, g, state, ft), g, state)
 		}
 	} else {
 		for _, p := range order {
 			if roots[p] {
-				add(p, state[p].found(p))
+				add(p, ed.report(state[p].found(p, lacks)))
 			}
 		}
 	}
@@ -717,6 +748,7 @@ func Run(o Options) (*Result, error) {
 		if o.Timing {
 			res.Times.others = found.times
 		}
+		res.addPackages(found.listed, found.typeErrors)
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
@@ -731,11 +763,17 @@ func Run(o Options) (*Result, error) {
 		aboutForeign := func(u ruleUse) bool { return u.Rule == linters.ForeignSuppression }
 		uses, wholeUses = slices.DeleteFunc(uses, aboutForeign), slices.DeleteFunc(wholeUses, aboutForeign)
 	}
+	read := ed.read
+	if ed.none() {
+		read = readOverlaid(o.Overlay)
+	}
 	// After an error some analyzers may not have run.
 	if len(res.Errors) == 0 && !o.Part {
-		all = append(all, unusedSuppressions(lookup, uses)...)
-		whole = append(whole, unusedSuppressions(lookup, wholeUses)...)
+		all = append(all, unusedSuppressions(lookup, uses, read)...)
+		whole = append(whole, unusedSuppressions(lookup, wholeUses, nil)...)
 	}
+	keepWritable(files, all)
+	keepCovering(read, commentedFiles(wholeUses, whole), all)
 	res.All = all
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
@@ -756,9 +794,13 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	unapproved, above := records.unapproved(o, suppressed, counted, missing)
-	all, res.InBaseline, res.Moves = records.hide(all, whole, above)
+	all, hidden, moves := records.hide(all, whole, above)
 	// Nothing hides these, neither a comment, nor `ignores`, nor the record.
 	all = slices.Concat(all, unapproved, weakened)
+	res.InBaseline, res.Moves = len(report.Distinct(hidden)), moves
+	if o.Listed {
+		res.Hidden = hidden
+	}
 	res.Linted = func() []File { return lintedFiles(configs, g, state, ft) }
 	if o.Fresh && !o.Part {
 		all := newSeen(configs, res.Linted(), g, state)
@@ -776,6 +818,7 @@ func Run(o Options) (*Result, error) {
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressed
 		res.Packages = modulePackages(g)
+		res.Files = ed.originals(res.Files)
 	} else {
 		res.Issues = proc.Finish(all)
 		for i := range res.Issues {
@@ -783,9 +826,10 @@ func Run(o Options) (*Result, error) {
 			res.Issues[i].Place = report.Place{}
 		}
 	}
+	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}

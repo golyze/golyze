@@ -79,7 +79,8 @@ golyze run                    # the whole module
 golyze run ./internal/...     # some packages
 golyze run internal/api/a.go  # one file
 golyze run --changed          # only what your change added
-golyze run --fix --diff       # what the safe fixes would change
+golyze run --fix              # apply the safe fixes
+golyze run --fix --diff       # only show what they would change
 ```
 
 | Flag | Meaning |
@@ -93,7 +94,7 @@ golyze run --fix --diff       # what the safe fixes would change
 | `--timing` | Print [what each rule costs](#what-each-rule-costs) to stderr. With `-v`, every rule |
 | `--deny-warnings` | Exit with 1 for an issue at the `warn` level too. See [Exit codes](#exit-codes) |
 | `--changed[=REV]` | Report only what was added since the merge base with the default branch, or since `REV` |
-| `--fix` | Apply the safe [fixes](#fixes). Only with `--diff` for now; writing the files is *(planned)* |
+| `--fix` | Apply the safe [fixes](#fixes), and report what is left |
 | `--fix-suggestions` | The same for the safe fixes and the suggestions |
 | `--diff` | With one of these two flags, print what the fixes change as a unified diff instead of the findings, and write no file |
 
@@ -161,7 +162,16 @@ In the `json` format, the new issues are in `Issues` as always, next to `Referen
 
 ### Fixes
 
-Many rules offer a fix with a finding. `golyze run --fix --diff` prints what the safe ones would change, and `golyze run --fix-suggestions --diff` adds the ones that may change what the code does:
+Many rules offer a fix with a finding. `golyze run --fix` applies the safe ones, and reports the findings that are left:
+
+```console
+$ golyze run --fix
+a.go:5:12: fixed: use log.Print (local/oldlog)
+b.go:9:2: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+2 more findings can be fixed with --fix-suggestions
+```
+
+`golyze run --fix-suggestions` also applies the ones that may change what the code does, so look at the result. With `--diff`, either flag prints the changes and writes no file:
 
 ```console
 $ golyze run --fix --diff
@@ -179,12 +189,24 @@ $ golyze run --fix --diff
 
 A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, and `golyze.yaml` can change it.
 
-- **Which findings:** those at `warn` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline) or, with `--changed`, those that existed before. A fix that also edits such a file, or a file of another package, is left out.
+- **Which findings:** those at `warn` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline) or, with `--changed`, those that existed before. A fix that also edits such a file, a file of another package or, when the targets are files, one that they do not name, is left out. So is one for a file of another module, vendored ones included, for a file that is a symbolic link or that one in another package leads to, and for a module that `go.work` names by a symbolic link.
+- **Renamed declarations:** the baseline counts by declaration. When a fix renames one, the findings that the baseline had for it are not fixed in that run, but are reported from then on, and the next `--fix` fixes them. golyze prints the `golyze baseline move` commands that keep them in the baseline.
+- **Suppressions:** a fix never makes a `//golyze:ignore` cover other code. An import that it adds gets a declaration of its own where the comment would cover it. A fix that cannot keep to this, such as one that removes the code below a comment and leaves the comment, is left out. So is one that rewrites code under a comment and removes code elsewhere in the file, which it could move under the comment. The findings stay reported, and golyze does not count such a fix as one that `--fix` can apply.
 - **Hints** are no fixes, and golyze never applies them.
-- **Several fixes in one file:** the same edit from two fixes, such as an added import, is made once. Of fixes that overlap or touch otherwise, the first one is in the diff, and a line on stderr counts the others.
-- **Formatting:** a file that `gofmt` accepts stays so. Other files are not reformatted.
-- **Not checked yet:** the diff is the result of one pass. A fix can leave an import unused or need a missing one, so build the code after you apply the diff. Repeating until no fix is left, repairing imports, and dropping fixes that break the build come with writing the files *(planned)*.
-- **Output:** the diff is alone on stdout, whatever `--format` says, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in. The files have to be below that directory; golyze says so on stderr when one is not. What `--changed` and a baseline add to the findings goes to stderr.
+- **Repeated:** the same edit from two fixes, such as an added import, is made once. Of fixes that overlap or touch otherwise, one is applied. golyze then lints the new code and applies what it finds there, ten times at most. When fixes are left after that, a line on stderr says to run the command again. Each time reads the configuration too, so `--config` has to name a file and not a pipe.
+- **Imports:** golyze removes an import that the fixes left unused, and adds one of the standard library that they need.
+- **The code still compiles:** when fixes break a package that type-checked before, or a package of the run that imports it, golyze drops the fixes of the rule at fault there and applies those of the others. A line on stderr names the rule and the package, and the findings are reported as usual. Packages that the run leaves out, because the targets do not name them or the build tags exclude them, are not checked.
+- **Formatting:** a file that `gofmt` accepts stays so, unless `gofmt` would sort another import under a `//golyze:ignore`. Other files are not reformatted.
+- **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 3.
+- **Exit codes** are those of `golyze run` for the findings that are left: 0 when everything was fixed.
+
+What was fixed comes before the findings, one line each. The position is the one that the finding had when it was fixed, so earlier fixes in the file can have moved it. The `agent` format caps these lines apart from the findings, and the `json` format lists them in `Fixed`, in the form of `Issues`.
+
+In the `text` format, a line after the findings counts those that `--fix` can fix; with `--fix`, those that `--fix-suggestions` can. It is left out with `--changed`.
+
+With `--diff`:
+
+- **Output:** the diff is alone on stdout, whatever `--format` says, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in, and gives the files that `--fix` writes. The files have to be below that directory; golyze says so on stderr when one is not. What `--changed` and a baseline add to the findings goes to stderr.
 - **Exit codes** are those of `golyze run` without the flags, since nothing is fixed.
 
 ### What each rule costs
@@ -218,7 +240,7 @@ Only packages that golyze analyzes have times. Results from the [cache](#cache) 
 
 `saved if off` is an estimate. The time the garbage collector takes for a rule is not in it, and a rule can prepare something that the next one then has to prepare itself. To know, compare the CPU time of two runs, with and without the rule.
 
-A table has the 8 rows with the most `cpu` and the 2 others with the most `elapsed`; `-v` prints them all. With `--changed`, the times are those of the run on the working tree, not of the one on the state before the change. The output is for people and can change.
+A table has the 8 rows with the most `cpu` and the 2 others with the most `elapsed`; `-v` prints them all. With `--changed`, the times are those of the run on the working tree, not of the one on the state before the change; with `--fix`, those of the run before the fixes. The output is for people and can change.
 
 ## `golyze approve`
 

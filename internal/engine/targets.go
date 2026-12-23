@@ -15,6 +15,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // UsageError is a target that names nothing to lint (exit code 2).
@@ -304,7 +305,8 @@ func (t *targets) isNamed(name string) bool {
 	return named
 }
 
-// report returns what of a root's findings and comments is reported.
+// report returns what of a root's findings and comments is reported. A fix
+// must not change a file whose findings are not reported afterwards.
 // Type errors elsewhere in a named file's package stay: they are why the
 // file was not fully checked.
 func (t *targets) report(p *load.Package, found partPackage) partPackage {
@@ -314,6 +316,9 @@ func (t *targets) report(p *load.Package, found partPackage) partPackage {
 	named := partPackage{ID: found.ID}
 	for _, i := range found.Issues {
 		if i.Linter == "typecheck" || t.isNamed(i.Pos.Filename) {
+			if fix := i.Fix(); fix != nil && slices.ContainsFunc(fix.Edits, func(e report.Edit) bool { return !t.isNamed(e.File) }) {
+				i.SetFix(nil)
+			}
 			named.Issues = append(named.Issues, i)
 		}
 	}

@@ -15,6 +15,15 @@ type Edit struct {
 	Text       string
 }
 
+// ByFile returns the edits of each file.
+func (f *Fix) ByFile() map[string][]Edit {
+	out := map[string][]Edit{}
+	for _, e := range f.Edits {
+		out[e.File] = append(out[e.File], e)
+	}
+	return out
+}
+
 // Fix returns what SetFix set, or nil.
 func (is Issue) Fix() *Fix { return is.fix }
 

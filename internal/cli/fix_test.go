@@ -21,7 +21,7 @@ func TestRunFixDiff(t *testing.T) {
 		"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": rules,
 		"a.go": anyParam, "b/b.go": strings.Replace(sprint, "package m", "package b", 1),
 	})
-	const suggestion = "--- a/b/b.go\n+++ b/b/b.go\n@@ -2,4 +2,4 @@\n \n import \"fmt\"\n \n" +
+	const suggestion = "--- a/b/b.go\n+++ b/b/b.go\n@@ -1,5 +1,3 @@\n package b\n \n-import \"fmt\"\n-\n" +
 		"-func G(s string) string { return fmt.Sprintf(\"%s\", s) }\n+func G(s string) string { return s }\n"
 	for _, tc := range []struct {
 		args string
@@ -47,8 +47,7 @@ func TestRunFixDiff(t *testing.T) {
 		t.Errorf("--diff wrote a.go: %q, %v", got, err)
 	}
 	for args, want := range map[string]string{
-		"--fix":                      "golyze: --fix and --fix-suggestions cannot write files yet; add --diff to see the changes\n",
-		"--fix-suggestions":          "golyze: --fix and --fix-suggestions cannot write files yet; add --diff to see the changes\n",
+
 		"--diff":                     "golyze: --diff needs --fix or --fix-suggestions\n",
 		"--fix --diff --format diff": "golyze: unknown format \"diff\"\n",
 	} {
@@ -67,6 +66,20 @@ func TestRunFixDiff(t *testing.T) {
 	}
 }
 
+// The diff has what several passes change.
+func TestRunFixDiffOverlap(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  modernize/slicescontains: error\n  nlreturn/missing-newline: error\n",
+		"a.go": "package m\n\nfunc F(xs []string) bool {\n\tprintln()\n\tfound := false\n\tfor _, x := range xs {\n\t\tif x == \"a\" {\n" +
+			"\t\t\tfound = true\n\t\t\tbreak\n\t\t}\n\t}\n\tprintln()\n\treturn found\n}\n",
+	})
+	code, stdout, stderr := run("run", "--fix", "--diff")
+	if code != 1 || !strings.Contains(stdout, "+\tfound := slices.Contains(xs, \"a\")\n+\tprintln()\n+\n \treturn found\n") || stderr != "" {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
 // Findings that are not reported, or only recorded, are not fixed.
 func TestRunFixDiffLeavesOut(t *testing.T) {
 	module(t, map[string]string{
@@ -82,19 +95,6 @@ func TestRunFixDiffLeavesOut(t *testing.T) {
 		if code, stdout, stderr := run("run", "--fix-suggestions", "--diff", "--format", format); code != 0 || stdout+stderr != "" {
 			t.Errorf("%s: exit %d\n%s%s", format, code, stdout, stderr)
 		}
-	}
-}
-
-func TestRunFixDiffOverlap(t *testing.T) {
-	module(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/slicescontains: error\n  nlreturn/missing-newline: error\n",
-		"a.go": "package m\n\nfunc F(xs []string) bool {\n\tprintln()\n\tfound := false\n\tfor _, x := range xs {\n\t\tif x == \"a\" {\n" +
-			"\t\t\tfound = true\n\t\t\tbreak\n\t\t}\n\t}\n\n\treturn found\n}\n",
-	})
-	code, stdout, stderr := run("run", "--fix", "--diff")
-	if code != 1 || !strings.Contains(stdout, "+\tfound := slices.Contains(xs, \"a\")\n") || stderr != "golyze: 1 of 2 fixes overlap others and are not in the diff\n" {
-		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 }
 

@@ -2,6 +2,7 @@ package load
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -491,7 +492,7 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 				}
 				info = fi
 			}
-			b, err := os.ReadFile(name)
+			b, err := os.ReadFile(cmp.Or(l.o.Edited[name], name))
 			if err != nil {
 				return nil, err
 			}

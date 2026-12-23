@@ -70,7 +70,7 @@ Then lint your module:
 ```sh
 golyze run                # everything
 golyze run --changed      # only what your change added
-golyze run --fix --diff   # what the safe fixes would change
+golyze run --fix          # apply safe fixes; add --diff to only see them
 ```
 
 It prints one line per issue, and a hint when the rule has one:
@@ -184,7 +184,6 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options, tests
 | Step | Status |
 |---|---|
 | First release | Planned |
-| Safe fixes: [`--fix`](https://github.com/golyze/golyze/issues/81) | Planned |
 | [`golyze init`](https://github.com/golyze/golyze/issues/92) | Planned |
 | Analyzers enabled in `go.vet` files | Later |
 | [Shared configurations](https://github.com/golyze/golyze/issues/84) | Later |

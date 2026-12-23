@@ -232,6 +232,12 @@ type Options struct {
 	// Overlay gives contents to compile cgo files from instead of those on
 	// disk. They must import what the files on disk do, which are listed.
 	Overlay map[string][]byte
+	// Edited maps Go files to the files whose text the listing takes for
+	// theirs. The names in the graph stay the original ones.
+	Edited map[string]string
+	// TempDir is where Load puts what it writes for Edited, or empty for the
+	// system's directory.
+	TempDir string
 }
 
 // goListArgs are the arguments of the listing golyze runs.
@@ -254,6 +260,14 @@ func goListArgs(o Options) []string {
 // Load runs `go list -deps` and returns the package graph.
 func Load(o Options) (*Graph, error) {
 	args := goListArgs(o)
+	if len(o.Edited) > 0 {
+		overlay, err := listEdited(o.TempDir, o.Edited)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.Remove(overlay) }()
+		args = slices.Insert(args, 1, "-overlay="+overlay)
+	}
 	var ownFallback string
 	buildCache := hasBuildCache(o)
 	goEnv := make(chan map[string]string, 1)
@@ -318,6 +332,24 @@ func Load(o Options) (*Graph, error) {
 	g.EnvCPU = envCPU
 	g.OwnFallback = ownFallback
 	return g, g.startCgo(o, <-specs)
+}
+
+// listEdited writes the file that the go command's flag -overlay names.
+func listEdited(dir string, edited map[string]string) (string, error) {
+	data, err := json.Marshal(struct{ Replace map[string]string }{edited})
+	if err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, "golyze-overlay-*.json")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
 }
 
 // unmatched reads the patterns go warns of, which `go list -e` otherwise

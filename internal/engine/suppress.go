@@ -242,8 +242,9 @@ func (s *suppressions) uses(decls *declFinder) []ruleUse {
 }
 
 // unusedSuppressions reports the rule IDs that every package of the run
-// that holds their file found unused.
-func unusedSuppressions(l *config.Lookup, uses []ruleUse) []report.Issue {
+// that holds their file found unused. read returns the text of a file, for the
+// fixes; without it they have none.
+func unusedSuppressions(l *config.Lookup, uses []ruleUse, read func(string) ([]byte, error)) []report.Issue {
 	needed := map[token.Position]bool{}
 	for _, u := range uses {
 		if !u.Unused {
@@ -251,13 +252,19 @@ func unusedSuppressions(l *config.Lookup, uses []ruleUse) []report.Issue {
 		}
 	}
 	var out []report.Issue
+	reported := map[token.Position]bool{}
+	removals := removals{read: read, files: map[string]map[int]report.Edit{}}
 	for _, u := range uses {
-		if !needed[u.Pos] {
+		if !needed[u.Pos] && !reported[u.Pos] { // variants of a package share files
+			reported[u.Pos] = true
 			// A package of the run holds the file, so its configuration was
 			// read without an error.
 			c, _ := l.In(filepath.Dir(u.Pos.Filename))
 			is := ownIssue(linters.UnusedSuppression, c.LevelFor(linters.UnusedSuppression, u.Pos.Filename), u.Pos, u.Rule+" suppresses nothing here; remove it")
 			is.Place = u.Place
+			if read != nil {
+				is.SetFix(removals.of(c, u.Pos))
+			}
 			out = append(out, is)
 		}
 	}

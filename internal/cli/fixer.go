@@ -1,0 +1,527 @@
+package cli
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/golyze/golyze/internal/changed"
+	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/report"
+)
+
+// maxPasses is how many times a run applies fixes and lints again: a fix can
+// make room for one that overlapped it, or cause a finding of its own.
+const maxPasses = 10
+
+// importRounds is how often the imports of the same fixes are repaired: adding
+// one can show another that is missing.
+const importRounds = 3
+
+// fixer applies the fixes of findings until none is left. It changes no file:
+// each pass lints the new text, and what no longer type-checks is not kept.
+type fixer struct {
+	suggestions bool
+	// lint is a run on the files with other text for some.
+	lint func(edited map[string][]byte) (*passResult, error)
+	// added leaves out, with --changed, the findings that were there before.
+	added func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error)
+	// baseline: the baseline hides findings. hidden are those, on the files as
+	// they are, once a later pass has found something to fix.
+	baseline bool
+	hidden   []report.Issue
+
+	stderr io.Writer
+	start  time.Time
+
+	disk map[string][]byte // the files read, as they are
+	now  map[string][]byte // the text of the files with fixes
+	// packages is what the last run found of each package, by ID, or nil
+	// before the first one that says it.
+	packages map[string]engine.Package
+	dropped  map[ruleIn]bool
+	fixed    []report.Issue
+}
+
+// ruleIn is the fixes of one rule in the package in a directory.
+type ruleIn struct{ dir, rule string }
+
+func of(is report.Issue) ruleIn { return ruleIn{filepath.Dir(is.Fix().Edits[0].File), is.Rule} }
+
+// run applies the fixes of the findings.
+func (f *fixer) run(issues []report.Issue) error {
+	for range maxPasses {
+		a, err := f.try(f.pick(issues))
+		if err != nil {
+			return err
+		}
+		if len(a.fixed) > 0 && len(a.broken) > 0 {
+			if a, err = f.isolate(f.pick(issues), a); err != nil {
+				return err
+			}
+			if len(a.fixed) == 0 && len(f.pick(issues)) > 0 {
+				continue
+			}
+		}
+		if len(a.fixed) == 0 {
+			return nil
+		}
+		f.now, f.packages = a.edited, byID(a.res.Packages)
+		f.fixed = append(f.fixed, a.fixed...)
+		if issues, err = f.stillAdded(a); err != nil {
+			return err
+		}
+	}
+	_, applied, err := f.apply(f.pick(issues))
+	if len(applied) > 0 {
+		fmt.Fprintf(f.stderr, "golyze: fixes are left after %d passes; run the command again\n", maxPasses)
+	}
+	return err
+}
+
+func (f *fixer) stillAdded(a *attempt) ([]report.Issue, error) {
+	issues := a.res.issues()
+	if f.added == nil && (!f.baseline || len(f.pick(issues)) == 0) {
+		return issues, nil
+	}
+	edits := map[string]changed.Edit{}
+	for name, text := range a.edited {
+		edits[name] = changed.Edit{Before: f.disk[name], After: text}
+	}
+	if f.added != nil {
+		return f.added(edits, issues)
+	}
+	// The baseline counts by declaration, which a fix can rename: a finding that
+	// it allowed before the fixes is not one to fix after them.
+	if f.hidden == nil {
+		before, err := f.lint(nil)
+		if err != nil {
+			return nil, err
+		}
+		f.hidden = before.Hidden
+	}
+	still := map[report.Issue]bool{}
+	for _, is := range a.res.Hidden {
+		still[is] = true
+	}
+	return slices.DeleteFunc(changed.Unknown(edits, slices.Concat(a.res.Hidden, issues), f.hidden), func(is report.Issue) bool { return still[is] }), nil
+}
+
+// pick returns the findings whose fixes are to be applied. A rule ID is only
+// removed from a suppression comment while the files are as they were: an edited
+// one is in another directory, where a rule that looks at paths, such as
+// godoclint/max-len, finds nothing, and its IDs seem to be unused.
+func (f *fixer) pick(issues []report.Issue) []report.Issue {
+	var out []report.Issue
+	for _, is := range issues {
+		if fx := is.Fix(); fx != nil && is.Level != "shadow" && (fx.Safe || f.suggestions) && !f.dropped[of(is)] && (is.Rule != linters.UnusedSuppression || len(f.now) == 0) {
+			out = append(out, is)
+		}
+	}
+	return out
+}
+
+func (f *fixer) apply(issues []report.Issue) ([]fix.File, []report.Issue, error) {
+	// First, as there is no later pass for those that meet another fix.
+	unused, others := []report.Issue(nil), []report.Issue(nil)
+	for _, is := range issues {
+		if is.Rule == linters.UnusedSuppression {
+			unused = append(unused, is)
+		} else {
+			others = append(others, is)
+		}
+	}
+	if err := engine.JoinRemovals(f.read, unused); err != nil {
+		return nil, nil, err
+	}
+	issues = slices.Concat(unused, others)
+	fixes := make([]*report.Fix, len(issues))
+	for i, is := range issues {
+		fixes[i] = is.Fix()
+	}
+	files, applied, err := fix.Apply(f.read, fixes)
+	if err != nil {
+		return nil, nil, err
+	}
+	var fixed []report.Issue
+	for i, is := range issues {
+		if applied[i] {
+			fixed = append(fixed, is)
+		}
+	}
+	return files, fixed, nil
+}
+
+// read returns the text of a file after the fixes so far.
+func (f *fixer) read(name string) ([]byte, error) {
+	if text, ok := f.now[name]; ok {
+		return text, nil
+	}
+	if text, ok := f.disk[name]; ok {
+		return text, nil
+	}
+	fi, err := os.Stat(name)
+	if err != nil {
+		return nil, err
+	}
+	// The findings may be about the text before.
+	if t := fi.ModTime(); t.After(f.start) && t.Before(time.Now()) {
+		return nil, fmt.Errorf("%s changed while golyze ran; run it again", name)
+	}
+	text, err := os.ReadFile(name)
+	if err == nil {
+		f.disk[name] = text
+	}
+	return text, err
+}
+
+// attempt is the code with some more fixes.
+type attempt struct {
+	edited map[string][]byte
+	fixed  []report.Issue
+	res    *passResult
+	// broken are the packages that type-checked without the fixes.
+	broken []engine.Package
+}
+
+// try applies the fixes of the findings to the code so far, repairs the
+// imports, and lints the result.
+func (f *fixer) try(issues []report.Issue) (*attempt, error) {
+	files, fixed, err := f.apply(issues)
+	if err != nil || len(fixed) == 0 {
+		return &attempt{}, err
+	}
+	a := &attempt{edited: maps.Clone(f.now), fixed: fixed}
+	touched := map[string]bool{}
+	for _, file := range files {
+		a.edited[file.Name], touched[file.Name] = file.After, true
+	}
+	for round := 0; ; round++ {
+		if a.res, err = f.lint(a.edited); err != nil {
+			return nil, err
+		}
+		if a.broken, err = f.broken(a.res); err != nil || len(a.broken) == 0 || round == importRounds {
+			return a, err
+		}
+		errs := map[string][]fix.TypeError{}
+		for _, e := range a.res.TypeErrors {
+			if touched[e.File] {
+				errs[e.File] = append(errs[e.File], fix.TypeError{Offset: e.Offset, Message: e.Message})
+			}
+		}
+		repaired := false
+		for name, errs := range errs {
+			text := fix.Imports(a.edited[name], errs)
+			repaired = repaired || !bytes.Equal(text, a.edited[name])
+			a.edited[name] = text
+		}
+		if !repaired {
+			return a, nil
+		}
+	}
+}
+
+// broken returns the linted packages that do not type-check and did before.
+func (f *fixer) broken(res *passResult) ([]engine.Package, error) {
+	var out []engine.Package
+	for _, p := range res.Packages {
+		if !p.Root || !p.Untyped {
+			continue
+		}
+		if f.packages == nil {
+			before, err := f.lint(f.now)
+			if err != nil {
+				return nil, err
+			}
+			f.packages = byID(before.Packages)
+		}
+		if !f.packages[p.ID].Untyped {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func byID(packages []engine.Package) map[string]engine.Package {
+	out := make(map[string]engine.Package, len(packages))
+	for _, p := range packages {
+		out[p.ID] = p
+	}
+	return out
+}
+
+// dirsBelow returns the directories of the packages that p imports, also
+// indirectly, without its own.
+func dirsBelow(p engine.Package, packages map[string]engine.Package) map[string]bool {
+	dirs, seen := map[string]bool{}, map[string]bool{}
+	var walk func(p engine.Package)
+	walk = func(p engine.Package) {
+		for _, id := range p.Imports {
+			if !seen[id] {
+				seen[id] = true
+				dirs[packages[id].Dir] = true
+				walk(packages[id])
+			}
+		}
+	}
+	walk(p)
+	delete(dirs, p.Dir)
+	return dirs
+}
+
+// isolate finds the rules whose fixes broke packages, drops them for the rest
+// of the run, and returns the code with the fixes of the others.
+func (f *fixer) isolate(issues []report.Issue, failed *attempt) (*attempt, error) {
+	s := &search{fixer: f, issues: issues, packages: byID(failed.res.Packages), hold: map[ruleIn]bool{}}
+	for _, is := range issues {
+		s.hold[of(is)] = true
+	}
+	for a, err := failed, error(nil); err != nil || len(a.broken) > 0; a, err = s.with(nil) {
+		if err != nil {
+			return nil, err
+		}
+		if !s.release(a.broken) {
+			return nil, fmt.Errorf("%s no longer type-checks, and no fix is at fault; run golyze again if the code changed while it ran", a.broken[0].Path)
+		}
+	}
+	rules, seen := map[string][]ruleIn{}, map[ruleIn]bool{}
+	for _, is := range issues {
+		if u := of(is); !s.hold[u] && !seen[u] {
+			seen[u] = true
+			rules[u.rule] = append(rules[u.rule], u)
+		}
+	}
+	var groups [][]ruleIn
+	for _, rule := range slices.Sorted(maps.Keys(rules)) {
+		groups = append(groups, rules[rule])
+	}
+	if len(groups) == 0 {
+		return s.good, nil
+	}
+	err := s.halves(groups)
+	return s.good, err
+}
+
+// search is what isolate knows so far.
+type search struct {
+	*fixer
+	issues   []report.Issue
+	packages map[string]engine.Package
+	// hold are the fixes that type-check together, and good is the code with
+	// them, or nil before the first ones were tried.
+	hold map[ruleIn]bool
+	good *attempt
+}
+
+// release takes the fixes in packages that broke, and in those they depend on,
+// out of the ones that hold, and reports whether there were any. Without them
+// a package can break that has a fix for the same change, such as a new name.
+func (s *search) release(broken []engine.Package) bool {
+	held := len(s.hold)
+	for _, b := range broken {
+		dirs := dirsBelow(b, s.packages)
+		maps.DeleteFunc(s.hold, func(u ruleIn, _ bool) bool { return u.dir == b.Dir || dirs[u.dir] })
+	}
+	return len(s.hold) < held
+}
+
+// with tries fixes together with those that hold.
+func (s *search) with(units []ruleIn) (*attempt, error) {
+	a, err := s.try(slices.DeleteFunc(slices.Clone(s.issues), func(is report.Issue) bool {
+		return !s.hold[of(is)] && !slices.Contains(units, of(is))
+	}))
+	if err == nil && len(a.broken) == 0 {
+		s.good = a
+		for _, u := range units {
+			s.hold[u] = true
+		}
+	}
+	return a, err
+}
+
+// halves adds the fixes of the rules that are not at fault, given that those
+// of all together break something. Few rules are, so trying half of them at a
+// time takes fewer runs than one by one.
+func (s *search) halves(rules [][]ruleIn) error {
+	if len(rules) == 1 {
+		return s.single(rules[0])
+	}
+	for _, half := range [][][]ruleIn{rules[:len(rules)/2], rules[len(rules)/2:]} {
+		a, err := s.with(slices.Concat(half...))
+		if err == nil && len(a.broken) > 0 {
+			err = s.halves(half)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// single drops the fixes of one rule in the packages where they break
+// something, and adds the others.
+func (s *search) single(units []ruleIn) error {
+	drop := func(at []ruleIn) {
+		units = without(units, at)
+		for _, u := range at {
+			s.drop(u, s.packages)
+		}
+	}
+	for round := 0; ; round++ {
+		// Looking for the ones at fault finds some that hold.
+		units = slices.DeleteFunc(slices.Clone(units), func(u ruleIn) bool { return s.hold[u] })
+		if len(units) == 0 {
+			return nil
+		}
+		a, err := s.with(units)
+		if err != nil || len(a.broken) == 0 {
+			return err
+		}
+		if round > 0 {
+			// The rule breaks packages that import each other. Going up from
+			// the lowest one takes a run for each step, so try without all.
+			var own []ruleIn
+			for _, u := range units {
+				if slices.ContainsFunc(a.broken, func(p engine.Package) bool { return p.Dir == u.dir }) {
+					own = append(own, u)
+				}
+			}
+			b, err := s.with(without(units, own))
+			if err != nil {
+				return err
+			}
+			if len(b.broken) == 0 {
+				drop(own)
+				return nil
+			}
+		}
+		at, err := s.blame(a, units)
+		if err != nil {
+			return err
+		}
+		drop(at)
+	}
+}
+
+// culprit returns the one of from without which a package type-checks, given
+// that it does with base and does not with all of from added.
+func (s *search) culprit(p engine.Package, base, from []ruleIn) (ruleIn, error) {
+	for len(from) > 1 {
+		half := from[:len(from)/2]
+		a, err := s.with(slices.Concat(base, half))
+		if err != nil {
+			return ruleIn{}, err
+		}
+		if slices.ContainsFunc(a.broken, func(q engine.Package) bool { return q.ID == p.ID }) {
+			from = half
+		} else {
+			base, from = slices.Concat(base, half), from[len(half):]
+		}
+	}
+	return from[0], nil
+}
+
+func without(units, others []ruleIn) []ruleIn {
+	return slices.DeleteFunc(slices.Clone(units), func(u ruleIn) bool { return slices.Contains(others, u) })
+}
+
+// blame returns fixes of one rule that broke packages: those in a broken
+// package, or in one that it depends on. A package that depends on a broken one
+// is left for later, when the reason may be gone.
+func (s *search) blame(a *attempt, units []ruleIn) ([]ruleIn, error) {
+	broken := map[string]bool{}
+	for _, b := range a.broken {
+		broken[b.Dir] = true
+	}
+	var at, own, imported []ruleIn
+	var unclear []engine.Package
+	for _, b := range a.broken {
+		below := dirsBelow(b, s.packages)
+		if slices.ContainsFunc(slices.Collect(maps.Keys(below)), func(dir string) bool { return broken[dir] }) {
+			continue
+		}
+		in := slices.DeleteFunc(slices.Clone(units), func(u ruleIn) bool { return u.dir != b.Dir })
+		from := slices.DeleteFunc(slices.Clone(units), func(u ruleIn) bool { return !below[u.dir] })
+		switch {
+		case len(from) == 0:
+			at = append(at, in...)
+		case len(in) == 0:
+			u, err := s.culprit(b, without(units, from), from)
+			if err != nil {
+				return nil, err
+			}
+			at = append(at, u)
+		default:
+			own, unclear = append(own, in...), append(unclear, b)
+		}
+	}
+	switch {
+	case len(at) == 0 && len(unclear) == 0:
+		return units, nil
+	case len(at) > 0:
+		slices.SortFunc(at, func(a, b ruleIn) int { return strings.Compare(a.dir, b.dir) })
+		return slices.Compact(at), nil
+	}
+	// Whether they still break without their own fixes tells.
+	rest := without(units, own)
+	b, err := s.with(rest)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range unclear {
+		if slices.ContainsFunc(b.broken, func(q engine.Package) bool { return q.ID == p.ID }) {
+			below := dirsBelow(p, s.packages)
+			from := slices.DeleteFunc(slices.Clone(rest), func(u ruleIn) bool { return !below[u.dir] })
+			if len(from) == 0 {
+				continue
+			}
+			u, err := s.culprit(p, without(rest, from), from)
+			if err != nil {
+				return nil, err
+			}
+			imported = append(imported, u)
+		}
+	}
+	if len(imported) > 0 {
+		own = imported
+	}
+	slices.SortFunc(own, func(a, b ruleIn) int { return strings.Compare(a.dir, b.dir) })
+	return slices.Compact(own), nil
+}
+
+func (f *fixer) drop(u ruleIn, packages map[string]engine.Package) {
+	f.dropped[u] = true
+	name := u.dir
+	for _, p := range packages {
+		if p.Dir == u.dir {
+			name = p.Path
+		}
+	}
+	fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s are left out: the code does not type-check with them\n", printable(u.rule), printable(name))
+}
+
+// result returns the files that the fixes change, by name, and the findings
+// that were fixed in them. Fixes that undo each other leave a file as it was.
+func (f *fixer) result() ([]fix.File, []report.Issue) {
+	var files []fix.File
+	for _, name := range slices.Sorted(maps.Keys(f.now)) {
+		if !bytes.Equal(f.disk[name], f.now[name]) {
+			files = append(files, fix.File{Name: name, Before: f.disk[name], After: f.now[name]})
+		}
+	}
+	fixed := slices.DeleteFunc(f.fixed, func(is report.Issue) bool {
+		return !slices.ContainsFunc(is.Fix().Edits, func(e report.Edit) bool {
+			return slices.ContainsFunc(files, func(file fix.File) bool { return file.Name == e.File })
+		})
+	})
+	report.Sort(fixed)
+	return files, fixed
+}

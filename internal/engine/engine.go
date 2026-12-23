@@ -81,6 +81,15 @@ type Options struct {
 	// those on disk. They must be the files on disk but for their comments: the
 	// packages are listed from the disk.
 	Overlay map[string][]byte
+	// Edited is the text to take for Go files of the main modules, by path,
+	// over the one they have. Such a run is not one without a change.
+	Edited map[string][]byte
+	// TempDir is where a run with Edited writes them, or empty for the
+	// default directory for temporary files.
+	TempDir string
+	// Listed asks for Result.Listed and Result.TypeErrors, which a run
+	// that finds no change does not know, so it never stops there.
+	Listed bool
 }
 
 // Result of one run.
@@ -134,8 +143,36 @@ type Result struct {
 	Part   *Part
 	// golyzes are the others that linted a part.
 	golyzes []golyzeWith
+	sight   *sight // with Options.Fresh
+	// Safe is the number of issues that have a safe fix, set also when
+	// nothing changed since the last run.
+	Safe int
+	// Listed are the packages of the main modules, set only with
+	// Options.Listed, as are TypeErrors, those in packages with an edited
+	// file, and Hidden, the findings that the baseline allows.
+	Listed     []Package
+	TypeErrors []TypeError
+	Hidden     []report.Issue
+}
 
-	sight *sight // with Options.Fresh
+// Package is what a run found of a package, or of a variant of it with its
+// tests.
+type Package struct {
+	ID, Path, Dir string
+	// Root: the run linted it, and did not only read it for others.
+	Root bool
+	// Untyped: it did not parse or type-check, or imports one that did not.
+	Untyped bool
+	// Imports are the IDs of the listed packages it imports: those of the main
+	// modules, and others that import one of them.
+	Imports []string
+}
+
+// TypeError is a type error at an offset in an edited file.
+type TypeError struct {
+	File    string
+	Offset  int
+	Message string
 }
 
 // File is a Go file that a run linted.

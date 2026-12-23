@@ -62,11 +62,12 @@ rules:
 
 ### Fixes
 
-[`golyze run --fix`](cli.md#fixes) applies the fixes that are safe, and `--fix-suggestions` the others too. For now both only show the changes, with `--diff`. The fixes of these built-in rules are safe:
+[`golyze run --fix`](cli.md#fixes) applies the fixes that are safe, and `--fix-suggestions` the others too. The fixes of these built-in rules are safe:
 
 - `nlreturn`, `wsl` and `wsl_v5`, which add and remove blank lines (`wsl_v5` also groups declarations);
 - `whitespace`, unless its option `multi-if` or `multi-func` is on, since its fix then deletes a comment at the end of a function;
-- `modernize`, except `importcomment`, `reflecttypeassert` and `slicesclip`. These are the fixes that `go fix` applies by default.
+- `modernize`, except `importcomment`, `reflecttypeassert` and `slicesclip`. These are the fixes that `go fix` applies by default;
+- `golyze/unused-suppression`, which removes the rule ID, and the whole comment when it is the last one.
 
 The fixes of other built-in rules and of [Go rules](custom-rules.md#analyzers) are suggestions. The key `fix` changes that for a rule:
 
@@ -240,7 +241,7 @@ A mistake in a comment, such as an unknown rule ID, a space after `//`, or no co
 | Rule | Reports |
 |---|---|
 | `golyze/suppression-reason` | A comment without a reason, or with one that does not match the regular expression in the option `pattern` |
-| `golyze/unused-suppression` | A rule ID that suppressed nothing. A comment can still be needed under other build tags |
+| `golyze/unused-suppression` | A rule ID that suppressed nothing, unless the package or one that it depends on does not type-check. A comment can still be needed under other build tags |
 
 ```yaml
 rules:

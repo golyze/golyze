@@ -106,7 +106,7 @@ rules:
   local/oldlog: { level: error, fix: safe }
 ```
 
-A fix can edit the files of the package that the finding is in.
+A fix can edit the files of the package that the finding is in. golyze adds imports of the standard library that a fix needs, and removes those that it leaves unused. When the code no longer type-checks with a rule's fixes, golyze leaves them out in that package and names the rule on stderr.
 
 ### Use a published one
 

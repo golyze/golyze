@@ -22,20 +22,17 @@ type seen struct {
 	Retired map[string][]string
 }
 
-// newSeen takes the linted files of a golyze, and its packages.
-func newSeen(s *scope, linted []File, g *load.Graph, state map[*load.Package]*pkgState) *seen {
-	out := &seen{Files: map[string]bool{}, Retired: map[string][]string{}}
-	for _, f := range linted {
-		out.Files[f.Path] = f.Analyzed
-	}
-	// Facts of a package that was left out are missing in those that import it.
+// lacking tells whether findings of a package can be missing because it, or one
+// that it depends on, does not type-check: types and facts of a package that
+// was left out are missing in those that import it. The errors of the standard
+// library, and of the modules in modcache unless it is "", do not count.
+func lacking(state map[*load.Package]*pkgState, modcache string) func(*load.Package) bool {
 	lacking := map[*load.Package]bool{}
 	var lacks func(p *load.Package) bool
 	lacks = func(p *load.Package) bool {
 		st := state[p]
-		// The errors of an immutable package do not come and go with this code,
-		// and nothing uses the facts of a skipped one, which was not checked.
-		if st == nil || st.skipped || immutable(p, g.GoEnv["GOMODCACHE"]) {
+		// Nothing uses the facts of a skipped package, which was not checked.
+		if st == nil || st.skipped || immutable(p, modcache) {
 			return false
 		}
 		if known, ok := lacking[p]; ok {
@@ -44,6 +41,18 @@ func newSeen(s *scope, linted []File, g *load.Graph, state map[*load.Package]*pk
 		lacking[p] = st.untyped || slices.ContainsFunc(st.depList(p), lacks)
 		return lacking[p]
 	}
+	return lacks
+}
+
+// newSeen takes the linted files of a golyze, and its packages.
+func newSeen(s *scope, linted []File, g *load.Graph, state map[*load.Package]*pkgState) *seen {
+	out := &seen{Files: map[string]bool{}, Retired: map[string][]string{}}
+	for _, f := range linted {
+		out.Files[f.Path] = f.Analyzed
+	}
+	// The errors of a module in the module cache do not come and go with this
+	// code.
+	lacks := lacking(state, g.GoEnv["GOMODCACHE"])
 	for _, p := range g.Roots {
 		if lacks(p) {
 			out.Lacking = append(out.Lacking, p.PkgPath)

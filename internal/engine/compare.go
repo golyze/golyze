@@ -125,6 +125,27 @@ func moduleDir(dir string, joined ...string) string {
 	}
 }
 
+// KeepFixes drops the fixes that change a file the targets do not cover.
+func (t *Targets) KeepFixes(issues []report.Issue) error {
+	for i := range issues {
+		fix := issues[i].Fix()
+		if fix == nil {
+			continue
+		}
+		for _, e := range fix.Edits {
+			ok, err := t.Covers(report.Issue{Pos: token.Position{Filename: e.File}})
+			if err != nil {
+				return err
+			}
+			if !ok {
+				issues[i].SetFix(nil)
+				break
+			}
+		}
+	}
+	return nil
+}
+
 // CoversPackage reports whether a run of the targets alone would check the
 // package in dir.
 func (t *Targets) CoversPackage(dir string) (bool, error) {

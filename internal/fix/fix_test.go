@@ -90,18 +90,177 @@ func TestApply(t *testing.T) {
 			fixes: [][]change{{{"\t", "bb", "bbb"}}},
 		},
 		"no change": {
-			text: "one", want: "",
+			text: "one", want: "", left: 1,
 			fixes: [][]change{{{"", "one", "one"}}},
+		},
+		"an import below a suppression": {
+			text:  "package a\n\nimport (\n\t//golyze:ignore r ok\n\t\"example.com/a\"\n)\n",
+			want:  "package a\n\nimport \"slices\"\n\nimport (\n\t//golyze:ignore r ok\n\t\"example.com/a\"\n)\n",
+			fixes: [][]change{{{"ok\n\t", "", "\"slices\"\n\n\t"}}},
+		},
+		// gofmt sorts it before the other.
+		"an import after a suppressed one": {
+			text:  "package a\n\nimport (\n\t\"os\"\n\n\t//golyze:ignore r ok\n\t\"example.com/b\"\n)\n",
+			want:  "package a\n\nimport \"example.com/a\"\n\nimport (\n\t\"os\"\n\n\t//golyze:ignore r ok\n\t\"example.com/b\"\n)\n",
+			fixes: [][]change{{{"b\"\n", "", "\t\"example.com/a\"\n"}}},
+		},
+		"an import below a suppression, after a comment": {
+			text:  "package a\n\nimport (\n\t//golyze:ignore r ok\n\t/* b */ \"example.com/b\"\n)\n",
+			want:  "package a\n\nimport \"slices\"\n\nimport (\n\t//golyze:ignore r ok\n\t/* b */ \"example.com/b\"\n)\n",
+			fixes: [][]change{{{"/* b */ ", "", "\"slices\"\n\n\t"}}},
+		},
+		"a declaration below a suppression, after a comment": {
+			text:  "package a\n\n//golyze:ignore r ok\n/* b */ import \"b\"\n",
+			want:  "package a\n\nimport \"slices\"\n\n//golyze:ignore r ok\n/* b */ import \"b\"\n",
+			fixes: [][]change{{{"/* b */ ", "", "import \"slices\"\n\n"}}},
+		},
+		"an import in a group with a comment at the end of a line": {
+			text:  "package a\n\nimport (\n\t\"os\" //golyze:ignore r ok\n)\n",
+			want:  "package a\n\nimport (\n\t\"errors\"\n\t\"os\" //golyze:ignore r ok\n)\n",
+			fixes: [][]change{{{"(\n\t", "", "\"errors\"\n\t"}}},
+		},
+		"suppressed code that goes away": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tg()\n\th()\n}\n", want: "", left: 2,
+			fixes: [][]change{{{"ok\n", "\tg()\n", ""}}, {{"ok\n\t", "g()", ""}}},
+		},
+		"code before a suppression that goes away": {
+			text: "package a\n\nfunc f() {\n\tg() //golyze:ignore r ok\n\th()\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"{\n\t", "g()", ""}}},
+		},
+		"suppressed code that goes away with its comment": {
+			text:  "package a\n\nfunc f() {\n\tg() //golyze:ignore r ok\n\th()\n}\n",
+			want:  "package a\n\nfunc f() {\n\th()\n}\n",
+			fixes: [][]change{{{"{\n", "\tg() //golyze:ignore r ok\n", ""}}},
+		},
+		"other text for suppressed code": {
+			text:  "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tg()\n\tg() //golyze:ignore r ok\n}\n",
+			want:  "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\th()\n\ti() //golyze:ignore r ok\n}\n",
+			fixes: [][]change{{{"ok\n\t", "g()", ""}, {"ok\n\t", "", "h()"}}, {{"g()\n\t", "g()", "i()"}}},
+		},
+		"a line before the comment of the line": {
+			text: "package a\n\nfunc f() {\n\tg() //golyze:ignore r ok\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"\tg()", "", "\n\th()"}}},
+		},
+		"lines before a line with a comment": {
+			text:  "package a\n\nfunc f() {\n\tg() //golyze:ignore r ok\n}\n",
+			want:  "package a\n\nfunc f() {\n\th()\n\tg() //golyze:ignore r ok\n}\n",
+			fixes: [][]change{{{"{\n\t", "", "h()\n\t"}}},
+		},
+		"more lines for a suppressed one": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tg()\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"ok\n\t", "", "h()\n\t_ = "}}},
+		},
+		"a group of a suppressed declaration and others": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tvar a int\n\tvar b int\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"ok\n\t", "var a int\n\tvar b int", "var (\n\t\ta int\n\t\tb int\n\t)"}}},
+		},
+		// The comment does not cover the block.
+		"a line for a suppressed loop and its block": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tfor {\n\t\tg()\n\t}\n\tg()\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"ok\n\t", "for {\n\t\tg()\n\t}", "h()"}}},
+		},
+		"text on a suppressed line from a loop that another edit removes": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\ta = false\n\tfor {\n\t\tg()\n\t}\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"a = ", "false", "g()"}, {"false\n", "\tfor {\n\t\tg()\n\t}\n", ""}}},
+		},
+		"a comment that comes to stand above the next declaration": {
+			text: "package a\n\n//golyze:ignore r ok\n\nvar a = 1\nvar b = 2\nvar c = 3\n", want: "", left: 1,
+			fixes: [][]change{{{"ok\n", "\nvar a = 1", "// gone"}}},
+		},
+		"an import and a call far below it, below a comment": {
+			text:  "package a\n\nimport \"os\"\n\nvar a = os.Args\n\nvar b = 1\n\nvar c = 2\n\n//golyze:ignore r ok\nvar d = 3\n\nvar e = 4\n",
+			want:  "package a\n\nimport \"slices\"\n\nimport \"os\"\n\nvar a = os.Args\n\nvar b = 1\n\nvar c = 2\n\n//golyze:ignore r ok\nvar d = slices.Max(a)\n\nvar e = 4\n",
+			fixes: [][]change{{{"package a\n\n", "", "import \"slices\"\n\n"}, {"var d = ", "3", "slices.Max(a)"}}},
+		},
+		"other text for the start of a suppressed loop": {
+			text:  "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tfor i := 0; i < 3; i++ {\n\t\tg()\n\t}\n}\n",
+			want:  "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tfor i := range 3 {\n\t\tg()\n\t}\n}\n",
+			fixes: [][]change{{{"for i := ", "0; i < 3; i++", "range 3"}}},
+		},
+		"the lines between a comment and the next code": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\n\tg()\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"ok\n", "\n", ""}}},
+		},
+		"suppressed code that becomes a comment": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tg()\n\tg()\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"ok\n\t", "g()", "// g()"}}},
+		},
+		"suppressed code that goes away without its remark": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tg() // for now\n\tg()\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"ok\n\t", "g()", ""}}},
+		},
+		"lines at the end of a comment": {
+			text: "package a\n\nfunc f() {\n\t//golyze:ignore r ok\n\tg()\n}\n", want: "", left: 1,
+			fixes: [][]change{{{"ok", "", "\n\th()"}}},
+		},
+		"a suppressed import for another": {
+			text: "package a\n\n//golyze:ignore r ok\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n", want: "", left: 1,
+			fixes: [][]change{{{"(\n", "\t\"fmt\"\n", ""}, {"\"os\"", "", "\n\t\"log\""}}},
+		},
+		// Formatted, the other import would be below the comment.
+		"another path for a suppressed import": {
+			text:  "package a\n\nimport (\n\t//golyze:ignore r ok\n\t\"example.com/a\"\n\t\"example.com/b\"\n)\n",
+			want:  "package a\n\nimport (\n\t//golyze:ignore r ok\n\t\"maps\"\n\t\"example.com/b\"\n)\n",
+			fixes: [][]change{{{"ok\n\t", "\"example.com/a\"", "\"maps\""}}},
+		},
+		"another path beside a comment that gofmt moves along": {
+			text:  "package a\n\nimport (\n\t\"example.com/a\" //golyze:ignore r a\n\t\"example.com/b\" //golyze:ignore r b\n)\n",
+			want:  "package a\n\nimport (\n\t\"example.com/b\" //golyze:ignore r b\n\t\"maps\"          //golyze:ignore r a\n)\n",
+			fixes: [][]change{{{"(\n\t", "\"example.com/a\"", "\"maps\""}}},
+		},
+		"a comment at the end of the file": {
+			text:  "package a\n\nvar a = 1\n\n//golyze:ignore r ok\n",
+			want:  "package a\n\nvar a = 2\n\n//golyze:ignore r ok\n",
+			fixes: [][]change{{{"a = ", "1", "2"}}},
+		},
+		"text for a doc comment": {
+			text:  "package a\n\n// F does it.\n//\n//golyze:ignore r ok\nfunc F() {}\n",
+			want:  "package a\n\n// F does it.\n//\n// Deprecated: use G.\n//\n//golyze:ignore r ok\nfunc F() {}\n",
+			fixes: [][]change{{{"ok\n", "", "//\n// Deprecated: use G.\n"}}},
+		},
+		"an import in a suppressed group": {
+			text:  "package a\n\n// Doc.\n//golyze:ignore r ok\nimport (\n\t\"os\"\n)\n",
+			want:  "package a\n\nimport \"slices\"\n\n// Doc.\n//golyze:ignore r ok\nimport (\n\t\"os\"\n)\n",
+			fixes: [][]change{{{"(\n\t", "", "\"slices\"\n\t"}}},
+		},
+		"imports at the end of a suppressed group": {
+			text:  "package a\n\n//golyze:ignore r ok\nimport (\n\t\"os\"\n)\n",
+			want:  "package a\n\nimport (\n\t\"example.com/a\"\n\tb \"example.com/b\"\n)\n\n//golyze:ignore r ok\nimport (\n\t\"os\"\n)\n",
+			fixes: [][]change{{{"\"os\"\n", "", "\t\"example.com/a\"\n\tb \"example.com/b\"\n"}}},
+		},
+		"lines below a suppression": {
+			text:  "package a\n\nfunc f() {\n\tg()\n\t//golyze:ignore r ok\n\tg()\n}\n",
+			want:  "package a\n\nfunc f() {\n\tg()\n\th()\n\ti()\n\t//golyze:ignore r ok\n\tg()\n}\n",
+			fixes: [][]change{{{"ok\n", "", "\th()\n"}, {"ok\n\t", "", "i()\n\t"}}},
+		},
+		"text before suppressed code": {
+			text:  "package a\n\n//golyze:ignore r ok\nvar a = 1\n",
+			want:  "package a\n\n//golyze:ignore r ok\nvar b, a = 1, 1\n",
+			fixes: [][]change{{{"var ", "", "b, "}, {"= ", "", "1, "}}},
+		},
+		"a line for a suppression": {
+			text:  "package a\n\n//golyze:ignore r ok\nvar a = 1\n",
+			want:  "package a\n\nvar b = 1\nvar a = 1\n",
+			fixes: [][]change{{{"", "//golyze:ignore r ok\n", ""}, {"ok\n", "", "var b = 1\n"}}},
+		},
+		"no change once formatted": {
+			text: "package a\n\nvar a = 1\n", want: "", left: 1,
+			fixes: [][]change{{{"a", " = ", "  = "}}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "a.go")
 			write(t, file, tc.text)
-			files, left, err := Apply(fixesIn(t, file, tc.text, tc.fixes))
+			files, applied, err := Apply(os.ReadFile, fixesIn(t, file, tc.text, tc.fixes))
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := ""
+			got, left := "", 0
+			for _, ok := range applied {
+				if !ok {
+					left++
+				}
+			}
 			for _, f := range files {
 				got += string(f.After)
 			}
@@ -116,7 +275,7 @@ func TestApplyToAShorterFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.go")
 	fixes := fixesIn(t, file, "one two", [][]change{{{"", "two", "2"}}})
 	write(t, file, "one")
-	if _, _, err := Apply(fixes); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
+	if _, _, err := Apply(os.ReadFile, fixes); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
 		t.Errorf("got %v", err)
 	}
 }

@@ -175,16 +175,24 @@ func (l *Lookup) Key() string {
 }
 
 // PlaceKey tells the places of the files in dir and of the go.mod in module, if
-// any, apart from others that change what applies to them.
+// any, apart from others that change what applies to them. It is empty for
+// files that are where the configurations are for.
 func (l *Lookup) PlaceKey(dir, module string) string {
 	if l.place == nil {
 		return ""
 	}
-	key := l.place(dir, false)
-	if module != "" {
-		key += "\n" + l.place(module, true)
+	at := l.place(dir, false)
+	if module == "" {
+		if at == dir {
+			return ""
+		}
+		return at
 	}
-	return key
+	goMod := l.place(module, true)
+	if at == dir && goMod == module {
+		return ""
+	}
+	return at + "\n" + goMod
 }
 
 // Path returns the configuration file of the files in dir, or "" when no

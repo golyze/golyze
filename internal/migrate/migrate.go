@@ -324,7 +324,7 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 		note("linters.exclusions.generated: %s; golyze always excludes files with the `// Code generated ... DO NOT EDIT.` header", generated)
 	}
 	if g.Issues.Fix {
-		note("issues.fix: golyze does not apply fixes; golangci-lint drops the issues it fixes")
+		note("issues.fix: golyze fixes only when asked; run `golyze run --fix` for the safe fixes")
 	}
 	if len(ignores) > 0 {
 		out["ignores"] = ignores
