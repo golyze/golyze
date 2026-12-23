@@ -12,4 +12,7 @@
 # module that golyze stopped using, its last version. Only a line that the pull
 # request adds or rewrites counts. The others stay as a history.
 
-modules: {}
+modules:
+  github.com/kunwardeep/paralleltest:
+    v1.1.0:
+      paralleltest/missing-parallel: Recorded to see that the check passes with a record.
