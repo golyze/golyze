@@ -1,0 +1,12 @@
+== a.go
+-	os.Remove(
++	os.Remove( //golyze:ignore revive/unhandled-error
+-	) //revive:disable-line:unhandled-error
++	)
+-func b(p int) int {
++func b(p int) int { //golyze:ignore revive/function-length
+-	//revive:disable:function-length
+-//revive:enable:function-length
+-//revive:disable-next-line:unused-parameter
++//golyze:ignore revive/unused-parameter
+removed a.go:20 //revive:enable:function-length: nothing it ends is left

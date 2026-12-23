@@ -364,6 +364,11 @@ func TestRewrite(t *testing.T) {
 			files: map[string]string{"a.go": "package m\n\nfunc a(\n\tp int, //revive:disable\n) {\n}\n\nfunc b(p, q int) { //revive:enable\n}\n\nfunc c(p int) {}\n"},
 		},
 		{
+			name:  "revive at the end of the code",
+			yaml:  "rules: { revive/unhandled-error: error, revive/function-length: { level: error, options: { arguments: [1, 0] } }, revive/unused-parameter: error }\n",
+			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\n\t\t\"a\",\n\t) //revive:disable-line:unhandled-error\n}\n\nfunc b(p int) int {\n\tp++\n\t//revive:disable:function-length\n\tp++\n\treturn p\n}\n\n//revive:enable:function-length\n\n//revive:disable-next-line:unused-parameter\n// Of the next line.\nfunc c(p int) {}\n"},
+		},
+		{
 			name:  "all among other names",
 			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\"a\") //nolint:gosec,all // why\n\tos.Remove(\"b\") //nolint:all,errcheck\n\tos.Remove(\"c\") //nolint:wsl_v5,all\n}\n"},
 		},

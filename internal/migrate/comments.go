@@ -593,15 +593,17 @@ func docHas(n ast.Node, g *ast.CommentGroup) bool {
 func (c *foreignComment) near(f suppress.Foreign, rule string, line int) bool {
 	s := c.source
 	if f.Reader == "revive" {
+		// revive goes by the last line of the comments that stand together.
+		at := s.line(c.group.End())
 		switch c.reviveForm() {
 		case "line":
-			return line == c.line
+			return line == at
 		case "next-line":
-			return line == c.line+1
+			return line == at+1
 		}
 		// The line of a //revive:enable is still in the region.
-		return c.line <= line && !slices.ContainsFunc(s.comments, func(end *foreignComment) bool {
-			return c.line < end.line && end.line < line && slices.ContainsFunc(end.readings, func(r suppress.Foreign) bool {
+		return at <= line && !slices.ContainsFunc(s.comments, func(end *foreignComment) bool {
+			return at < s.line(end.group.End()) && s.line(end.group.End()) < line && slices.ContainsFunc(end.readings, func(r suppress.Foreign) bool {
 				_, name, _ := strings.Cut(rule, "/")
 				return r.Reader == "revive" && r.Ends && (len(r.Names) == 0 || slices.Contains(r.Names, name))
 			})
@@ -629,6 +631,13 @@ func (r *rewriter) attribute(hidden []*hiddenFinding) {
 		for _, c := range all {
 			if (c.source.path == file || c.source.path == h.Pos.Filename || anywhere(h.Linter)) && c.hides(h.Issue) {
 				h.by = append(h.by, c)
+			}
+		}
+		if s := r.sources[file]; h.Linter == "revive" && len(h.by) == 0 && s != nil {
+			for _, c := range s.comments {
+				if c.hidesEnd(h.Issue, s.endsFrom(line)) {
+					h.by = append(h.by, c)
+				}
 			}
 		}
 		// The message names a type by its package's name, which several can have.
@@ -663,6 +672,30 @@ func (r *rewriter) attribute(hidden []*hiddenFinding) {
 			h.by, near[0].hits = near, append(near[0].hits, h)
 		}
 	}
+}
+
+// hidesEnd says whether the comment is one that revive reads at one of the
+// lines. revive also hides a finding whose code ends at the comment, and the
+// finding does not say where that is.
+func (c *foreignComment) hidesEnd(is report.Issue, ends []int) bool {
+	return slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool {
+		return f.Reader == "revive" && hidesByName(f, is) && slices.ContainsFunc(ends, func(line int) bool { return c.near(f, is.Rule, line) })
+	})
+}
+
+// endsFrom lists the lines where the code that starts on a line ends.
+func (s *goSource) endsFrom(line int) []int {
+	var ends []int
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		if n == nil || s.line(n.Pos()) > line || s.line(n.End()) < line {
+			return false
+		}
+		if s.line(n.Pos()) == line {
+			ends = append(ends, s.line(n.End()))
+		}
+		return true
+	})
+	return ends
 }
 
 func (c *foreignComment) distance(file string, line int) int {
