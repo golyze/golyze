@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -54,12 +55,10 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 		}
 		// As for golyze run, the engine reports one that cannot be read.
 		cfg, _ := lookup.In(dir)
-		if cfg != nil {
-			if code, failed := runWithGoRules(cfg, "baseline record", inv.line, stderr); failed {
-				return code
-			}
+		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "baseline record", inv.line, stderr); failed {
+			return code
 		}
-		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), Compare: true})
+		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), Compare: true, Golyzes: &golyzes{stderr: stderr}})
 		var ce *engine.ConfigError
 		var ue *engine.UsageError
 		if errors.As(err, &ce) || errors.As(err, &ue) {
@@ -68,8 +67,11 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 			return fail(3, err)
 		}
 		for _, id := range only {
-			if err := knownRule(cfg, id, res.Issues); err != nil {
+			err := knownRule(configsOf(lookup, cfg, res), id, res, stderr)
+			if errors.As(err, &ce) {
 				return fail(2, err)
+			} else if err != nil {
+				return fail(3, err)
 			}
 		}
 		rel := relativeTo(dir)
@@ -118,17 +120,52 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 	}
 }
 
-// knownRule returns an error when neither a finding nor the configuration, if
-// it could be read, tells of a rule.
-func knownRule(cfg *config.Config, id string, found []report.Issue) error {
-	if cfg == nil || slices.ContainsFunc(found, func(is report.Issue) bool { return is.Rule == id }) {
+// configsOf returns the configurations of a run with Compare, with that of the
+// start directory, if it could be read, first.
+func configsOf(lookup *config.Lookup, start *config.Config, res *engine.Result) []*config.Config {
+	var out []*config.Config
+	if start != nil {
+		out = append(out, start)
+	}
+	for _, path := range res.Configs {
+		if c, err := lookup.File(path); err == nil && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// knownRule returns an error when neither a finding nor one of the
+// configurations tells of a rule. It builds golyze with Go rules that the run
+// did without only when nothing else knows the ID.
+func knownRule(cfgs []*config.Config, id string, res *engine.Result, stderr io.Writer) error {
+	if res.HasGoRule(id) || slices.ContainsFunc(res.Issues, func(is report.Issue) bool { return is.Rule == id }) {
 		return nil
 	}
-	if goRules, err := engine.ExplainGoRuleDirs(cfg, id); err != nil || len(goRules) > 0 {
-		return err // a Go rule that is off is not built
+	var unknown, failed error
+	for _, cfg := range cfgs {
+		_, err := engine.Explain(cfg, id)
+		if err == nil {
+			return nil
+		}
+		unknown = cmp.Or(unknown, err)
 	}
-	_, err := engine.Explain(cfg, id)
-	return err
+	name, local := strings.CutPrefix(id, "local/")
+	asked := map[string]bool{}
+	for _, cfg := range cfgs {
+		dirs := res.OtherGoRuleDirs(cfg)
+		key := strings.Join(dirs, "\x00")
+		if !local || len(dirs) == 0 || asked[key] {
+			continue
+		}
+		asked[key] = true
+		names, err := goRuleNames(dirs, stderr)
+		if slices.Contains(names, name) {
+			return nil
+		}
+		failed = cmp.Or(failed, err)
+	}
+	return cmp.Or(failed, unknown)
 }
 
 // writeInBaseline writes the last line of the text formats when findings are

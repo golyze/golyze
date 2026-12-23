@@ -82,14 +82,14 @@ func TestCutoffsWithGoRules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if held := Scanned(bin); len(held) > 0 != tc.held {
+			if held := InfoOf(bin).Held; len(held) > 0 != tc.held {
 				t.Errorf("reasons %q, want some: %v", held, tc.held)
 			}
 			run := func(args ...string) (issues, log string) {
 				t.Helper()
 				cmd := exec.Command(bin, append([]string{"run", "-format", "text"}, args...)...)
 				cmd.Dir = mod
-				cmd.Env = append(os.Environ(), "GOLYZE_CACHE="+cache)
+				cmd.Env = append(cmd.Environ(), "GOLYZE_CACHE="+cache)
 				var out, errs strings.Builder
 				cmd.Stdout, cmd.Stderr = &out, &errs
 				_ = cmd.Run() // exits with 1 when it reports issues

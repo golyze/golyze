@@ -193,7 +193,7 @@ It lints like `golyze run` and records the issues at the `error` and `warn` leve
 
 | Flag | Meaning |
 |---|---|
-| `--rules ID,...` | Record only the issues of these rules, for example after turning one on |
+| `--rules ID,...` | Record only the issues of these rules, for example after turning one on. For the ID of a Go rule that is off for the linted files, or an unknown `local/` ID, golyze builds and runs the repository's [Go rules](custom-rules.md#analyzers) to look it up |
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
 
 With packages or files, only their issues are recorded.

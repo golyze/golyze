@@ -99,7 +99,7 @@ func TestEmptyAnalyzers(t *testing.T) {
 	cmd.Dir = mod
 	// A cache that is a file, so that a golyze that wrongly builds another
 	// fails there instead of starting the chain.
-	cmd.Env = append(os.Environ(), "GOLYZE_CACHE="+write("not-a-directory", ""))
+	cmd.Env = append(cmd.Environ(), "GOLYZE_CACHE="+write("not-a-directory", ""))
 	out, err := cmd.CombinedOutput()
 	if !strings.Contains(string(out), `unknown rule "local/r"`) {
 		t.Errorf("want an unknown rule, got %v:\n%s", err, out)

@@ -207,11 +207,12 @@ func TestNestedPatternRules(t *testing.T) {
 	n.wantError(".", "a/.golyze/rules/call.yaml")
 }
 
-// Until one run can have the Go rules of several configurations, a nested one
-// that turns a Go rule on is an error rather than a rule that does not run.
+// Without Options.Golyzes, a configuration that turns on a Go rule of others
+// is an error rather than a rule that does not run. With it, see
+// TestGoRulesOfSeveralConfigurations.
 func TestNestedGoRules(t *testing.T) {
 	n := newNestedTree(t, map[string]string{"golyze.yaml": "{}\n", "m.go": "package m\n", "a/a.go": "package a\n", "a/golyze.yaml": "rules:\n  local/r: error\n", "a/.golyze/rules/go.mod": "module r\n"})
-	n.wantError(".", "a/golyze.yaml:2", "local/r", "run golyze in "+filepath.Join(n.dir, "a"))
+	n.wantError(".", "a/golyze.yaml:2", "local/r")
 	n.put(map[string]string{"a/golyze.yaml": "rules:\n  local/r: off\n"})
 	n.want("off")
 
@@ -222,7 +223,8 @@ func TestNestedGoRules(t *testing.T) {
 		t.Errorf("below Go rules: %v, %v", got, err)
 	}
 
-	t.Cleanup(func() { GoRules, GoRuleCounts, IsWorker = nil, nil, false })
+	t.Cleanup(func() { GoRules, GoRuleModules, GoRuleCounts, IsWorker = nil, nil, nil, false })
+	GoRuleModules = []string{filepath.Join(n.dir, ".golyze", "rules")}
 	GoRules, GoRuleCounts, IsWorker = []*analysis.Analyzer{identRule("r", "bad", func(*analysis.Pass) bool { return true })}, []int{1}, true
 	n.put(map[string]string{"m.go": "package m\n\nvar bad = 1\n", "a/a.go": "package a\n\nvar bad = 1\n", "b/b.go": "package b\n\nvar bad = 1\n", "b/golyze.yaml": "extends: [../golyze.yaml]\n"})
 	n.want("the rules this golyze has", "m.go:3 local/r", "b/b.go:3 local/r")

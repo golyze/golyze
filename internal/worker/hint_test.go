@@ -110,14 +110,14 @@ func main() { singlechecker.Main(rules.Clock) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if held := Scanned(bin); len(held) > 0 {
+	if held := InfoOf(bin).Held; len(held) > 0 {
 		t.Errorf("the hint package costs the rule its cutoffs: %q", held)
 	}
 	cache := t.TempDir()
 	run := func(dir, name string, args ...string) (stdout, stderr string) {
 		cmd := exec.Command(name, args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOLYZE_CACHE="+cache)
+		cmd.Env = append(cmd.Environ(), "GOLYZE_CACHE="+cache)
 		var out, errs strings.Builder
 		cmd.Stdout, cmd.Stderr = &out, &errs
 		_ = cmd.Run() // fails when there are findings; the output is compared

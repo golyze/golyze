@@ -25,21 +25,19 @@ import (
 // process with the golyze that has them; Main then does not return.
 func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer) int {
 	tuneGC()
-	if goRules != nil {
-		engine.GoRules = goRules
-		engine.IsWorker = true
-		exe, _ := os.Executable()
-		engine.GoRulesHeld = worker.Scanned(exe)
-	}
+	engine.GoRules = goRules
 	return cli.Main(args, stdout, stderr)
 }
 
-// RuleModules tells golyze how many of the analyzers given to Main come from
-// each rule module, in the order golyze named their directories.
+// RuleModules tells golyze that it is built with rule modules, and how many of
+// the analyzers given to Main come from each, in the order golyze named their
+// directories. The modules can list no analyzer, where a golyze that takes
+// itself for one without Go rules would build another, and so on.
 func RuleModules(analyzers ...int) {
-	// Also when the modules list no analyzer, where a golyze that takes itself
-	// for one without Go rules would build another, and so on.
+	exe, _ := os.Executable()
+	info := worker.InfoOf(exe)
 	engine.IsWorker, engine.GoRuleCounts = true, analyzers
+	engine.GoRulesHeld, engine.GoRuleModules = info.Held, info.RuleDirs
 }
 
 // SourceDir is the root of the golyze module this binary was built from, or

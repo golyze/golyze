@@ -62,9 +62,10 @@ type ExplainedOverride struct {
 
 // ExplainGoRuleDirs returns the rule directories to build golyze with before
 // it can explain name: it names a rule of the repository that no pattern rule
-// defines, so it can only be a Go rule, enabled or not.
+// defines, so it can only be a Go rule, enabled or not. There are none when
+// this golyze has the rules.
 func ExplainGoRuleDirs(c *config.Config, name string) ([]string, error) {
-	if !unbuiltGoRules(c, goModules(c.RuleDirs)) || name != "local" && !strings.HasPrefix(name, "local/") {
+	if !unbuiltGoRules(c, GoRuleModules) || name != "local" && !strings.HasPrefix(name, "local/") {
 		return nil, nil
 	}
 	rules, err := pattern.Load(c.RuleDirs)
@@ -85,7 +86,7 @@ func Explain(c *config.Config, name string) (*Explanation, error) {
 	// The repository's rules are loaded only for a name that may be one of
 	// theirs or a mistake, so that a broken one does not hide the rest.
 	if linterName == "local" || linters.Get(linterName) == nil {
-		if _, err := registerLocal([]*config.Config{c}, goModules(c.RuleDirs)); err != nil {
+		if _, err := registerLocal([]*config.Config{c}, builtHere); err != nil {
 			return nil, &ConfigError{err}
 		}
 	}

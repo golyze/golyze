@@ -38,10 +38,14 @@ type Options struct {
 	// configuration that Configs finds.
 	Config  *config.Config
 	Configs *config.Lookup
-	// GoRuleModules are the rule directories that GoRules were built from.
-	// Without it they are those of the configuration of Dir.
-	GoRuleModules []string
-	Procs         int
+	// Golyzes lint the files whose Go rules this golyze does not have, which
+	// are an error without it.
+	Golyzes Golyzes
+	// Part lints only the files whose configuration needs the Go rules of
+	// this golyze, for a run that lints the others and has checked all
+	// configurations. Result.Part is then the result.
+	Part  bool
+	Procs int
 	// Log receives phase timings when non-nil.
 	Log io.Writer
 	// Warn receives, during the run, what a user should know before it
@@ -96,6 +100,9 @@ type Result struct {
 	// Untyped are the files, of a run with Compare, of the packages that did
 	// not parse or type-check, where findings can be missing.
 	Untyped []string
+	// Configs are the golyze.yaml files, of a run with Compare, that apply to a
+	// file it linted or to the go.mod of its module.
+	Configs []string
 	// ModuleDirs are the directories of the main modules of a run with Compare.
 	ModuleDirs []string
 	// NotNeeded are the rules whose premise does not hold, per module.
@@ -104,7 +111,11 @@ type Result struct {
 	Tags []string
 	// Linted lists the Go files, as written, whose findings the run reports, and
 	// the generated ones beside them. Like All, it is nil when nothing changed.
+	// It leaves out those that another golyze linted.
 	Linted func() []File
+	Part   *Part
+	// golyzes are the others that linted a part.
+	golyzes []golyzeWith
 }
 
 // File is a Go file that a run linted.
@@ -180,16 +191,29 @@ func Checks(c *config.Config) ([]*linters.Check, error) {
 
 // configureOne is configure for one configuration that applies to every file.
 func configureOne(c *config.Config) (*fileOptions, error) {
-	return configure([]*config.Config{c}, goModules(c.RuleDirs), func(*config.Config) bool { return true })
+	return configure([]*config.Config{c}, builtHere, func(*config.Config) use { return forFiles })
 }
 
+func builtHere(*config.Config) []string { return GoRuleModules }
+
+// use is what a configuration of a run applies to.
+type use int
+
+const (
+	// forGoMod: only a go.mod is under it. Just the rules that look at go.mod
+	// run with it, and its repository rules are not read.
+	forGoMod use = iota
+	forFiles
+	// forOthers: another golyze, which has its Go rules, lints its files. What
+	// those rules have to do with is left to that one.
+	forOthers
+)
+
 // configure resolves the rules that the configurations of a run enable, and
-// configures the linters with their first options. built are the directories of
-// the Go rules this golyze carries. forFiles tells a configuration of Go
-// files from one that only a go.mod is under: just the rules that look at
-// go.mod run with that one, and its repository rules are not read.
-func configure(configs []*config.Config, built []string, forFiles func(*config.Config) bool) (*fileOptions, error) {
-	local, err := registerLocal(slices.DeleteFunc(slices.Clone(configs), func(c *config.Config) bool { return !forFiles(c) }), built)
+// configures the linters with their first options. built returns the directories
+// of the Go rules this golyze carries for a configuration.
+func configure(configs []*config.Config, built func(*config.Config) []string, uses func(*config.Config) use) (*fileOptions, error) {
+	local, err := registerLocal(slices.DeleteFunc(slices.Clone(configs), func(c *config.Config) bool { return uses(c) == forGoMod }), built)
 	if err != nil {
 		return nil, &ConfigError{err}
 	}
@@ -197,8 +221,8 @@ func configure(configs []*config.Config, built []string, forFiles func(*config.C
 	var errs []error
 	seen := map[*linters.Check]bool{}
 	for _, c := range configs {
-		f.unbuilt[c] = unbuiltGoRules(c, built)
-		checks, err := f.resolve(c, forFiles(c))
+		f.unbuilt[c] = unbuiltGoRules(c, built(c))
+		checks, err := f.resolve(c, uses(c))
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -222,11 +246,11 @@ func configure(configs []*config.Config, built []string, forFiles func(*config.C
 }
 
 // resolve finds the enabled rules of one configuration.
-func (f *fileOptions) resolve(c *config.Config, forFiles bool) ([]*linters.Check, error) {
+func (f *fileOptions) resolve(c *config.Config, as use) ([]*linters.Check, error) {
 	var checks []*linters.Check
 	on := c.Enabled()
 	for _, id := range c.IDs() {
-		if !forFiles && strings.HasPrefix(id, "local/") {
+		if as == forGoMod && strings.HasPrefix(id, "local/") {
 			continue
 		}
 		at := func(err error) error {
@@ -236,6 +260,9 @@ func (f *fileOptions) resolve(c *config.Config, forFiles bool) ([]*linters.Check
 		chk, err := f.find(c, id)
 		if err != nil {
 			return nil, at(fmt.Errorf("%w%s", err, f.local.elsewhere(c, id)))
+		}
+		if as == forOthers && (chk == nil || slices.Contains(GoRules, chk.Analyzer)) {
+			continue
 		}
 		if chk != nil && chk.AlwaysOn {
 			return nil, at(fmt.Errorf("%s cannot be set: it is always an error", id))
@@ -250,10 +277,10 @@ func (f *fileOptions) resolve(c *config.Config, forFiles bool) ([]*linters.Check
 			continue
 		}
 		switch {
-		case !forFiles && !chk.GoMod:
+		case as == forGoMod && !chk.GoMod:
 			continue
 		case chk == nil:
-			return nil, at(fmt.Errorf("no pattern rule defines %s, so it must be a Go rule, and a run has only the Go rules of the %s nearest to the directory it starts in: run golyze in %s, or turn the rule off here", id, config.FileName, c.Dir))
+			return nil, at(fmt.Errorf("no pattern rule defines %s, so it must be a Go rule, which this golyze was not built with", id))
 		}
 		checks = append(checks, chk)
 	}
@@ -298,9 +325,12 @@ func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[strin
 // built with them (see golyzemain).
 var GoRules []*analysis.Analyzer
 
-// GoRuleCounts is the number of GoRules of each Go rule module, in the order
-// GoRuleDirs returned their directories.
-var GoRuleCounts []int
+// GoRuleModules are the directories of the Go rule modules that GoRules are
+// from, and GoRuleCounts is the number of GoRules of each.
+var (
+	GoRuleModules []string
+	GoRuleCounts  []int
+)
 
 // GoRulesHeld says why the source of GoRules does not show that their
 // findings depend only on what the cutoffs know (see package rulescan).
@@ -322,7 +352,8 @@ func heldReasons() string {
 	return strings.Join(GoRulesHeld, "; ")
 }
 
-// IsWorker marks a golyze built with Go rules, which never builds another.
+// IsWorker marks a golyze built with Go rules, which never replaces itself
+// with another.
 var IsWorker bool
 
 // SourceDir returns golyze's module root; golyzemain sets it.
@@ -336,23 +367,24 @@ var PrepareHeap = func() {}
 // GoRuleDirs returns the rule directories holding a Go rule module, when the
 // configuration enables a local rule that no pattern rule defines and this
 // golyze does not carry Go rules yet: the run then needs a golyze built with
-// them. A pattern rule that cannot be read is left to that run, which knows
-// whether the configuration applies to a file.
+// them.
 func GoRuleDirs(c *config.Config) []string {
 	if IsWorker {
 		return nil
 	}
+	return goRuleDirs(c)
+}
+
+// goRuleDirs is GoRuleDirs whatever golyze this is. It goes by the names of the
+// pattern rules' files, and leaves a mistake in one to the run.
+func goRuleDirs(c *config.Config) []string {
 	mods := goModules(c.RuleDirs)
 	if len(mods) == 0 {
 		return nil
 	}
-	rules, err := pattern.Load(c.RuleDirs)
-	if err != nil {
-		return nil
-	}
 	defined := map[string]bool{}
-	for _, r := range rules {
-		defined["local/"+r.Name] = true
+	for _, file := range pattern.Files(c.RuleDirs) {
+		defined["local/"+strings.TrimSuffix(filepath.Base(file), ".yaml")] = true
 	}
 	for _, id := range c.Enabled() {
 		if strings.HasPrefix(id, "local/") && !defined[id] {
