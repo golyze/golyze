@@ -5,3 +5,9 @@
 +func A() {}
 -func A() {}
 -
+== b.go
+-//nolint:errcheck
++//golyze:ignore-file revive/exported
++
++//golyze:ignore-file errcheck/unchecked-error
+-//revive:disable:exported

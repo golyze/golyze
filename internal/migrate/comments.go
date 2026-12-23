@@ -42,9 +42,10 @@ type Comments struct {
 	// active: a comment that stays can hide findings, those of before or, in a
 	// file that changes, others.
 	active bool
-	// cut are the //revive:enable comments that the plan removes though what
-	// they end stays, which was known only after the lines were given out.
-	cut    []commentAt
+	// keep are comments that the plan replaces though they have to stay, with
+	// the reasons. That was known only after the lines were given out: a finding
+	// has no other place, or a //revive:enable ends a comment that stays.
+	keep   map[commentAt]string
 	before map[string][]byte  // the old contents of Files
 	lines  map[string]lineMap // of Files
 }
@@ -121,7 +122,7 @@ const heldWhy = "without it, a comment close to it that has no effect now would 
 // of stacked //nolint only the first counts. Without a comment left that can
 // be the cause, the file goes to fixed. It reports whether there is anything
 // to add.
-func hold(sources map[string]*goSource, fixed map[string]string, held map[commentAt]bool, woken []report.Issue) bool {
+func hold(sources map[string]*goSource, fixed map[string]string, held map[commentAt]string, woken []report.Issue) bool {
 	var add []*foreignComment
 	files := map[string]bool{}
 	for _, is := range woken {
@@ -133,7 +134,7 @@ func hold(sources map[string]*goSource, fixed map[string]string, held map[commen
 		from, to := s.around(at.Line)
 		var stacked, near []*foreignComment
 		for _, c := range s.comments {
-			if c.fate == stays || held[c.at()] || c.line < from || to < c.line {
+			if c.fate == stays || held[c.at()] != "" || c.line < from || to < c.line {
 				continue
 			}
 			near = append(near, c)
@@ -151,7 +152,7 @@ func hold(sources map[string]*goSource, fixed map[string]string, held map[commen
 		}
 	}
 	for _, c := range add {
-		held[c.at()] = true
+		held[c.at()] = heldWhy
 	}
 	for path := range files {
 		fixed[path] = heldWhy
@@ -178,8 +179,8 @@ func (h *hiddenFinding) at() (string, int) { return h.Written().Filename, h.Writ
 // comments of other tools.
 type rewriter struct {
 	sources map[string]*goSource
-	fixed   map[string]string // as for rewrite
-	held    map[commentAt]bool
+	fixed   map[string]string    // as for rewrite
+	held    map[commentAt]string // with the reasons
 	// visible are the lines with a finding that no comment hides, by file and
 	// rule.
 	visible map[string]map[string][]int
@@ -854,8 +855,7 @@ func (r *rewriter) decide(s *goSource) {
 	}
 	everywhere := func(int) bool { return true }
 	for _, c := range s.comments {
-		if r.held[c.at()] {
-			c.why = heldWhy
+		if c.why = r.held[c.at()]; c.why != "" {
 			for _, h := range c.hits {
 				h.placed, h.held = true, true
 			}
@@ -922,7 +922,7 @@ func (r *rewriter) decide(s *goSource) {
 	for _, c := range s.comments {
 		switch {
 		case !c.ends():
-		case r.held[c.at()] || open:
+		case r.held[c.at()] != "" || open:
 			c.why = "it ends a comment that stays"
 		case begins:
 			c.fate, c.why = removed, "nothing it ends is left"
@@ -985,7 +985,7 @@ func (r *rewriter) place(h *hiddenFinding) bool {
 	for _, n := range s.startsAround(line) {
 		covers := s.scopeAbove(n)
 		// godot, for one, does not check a doc comment that ends in a directive.
-		if covers(line) && !slices.ContainsFunc(visible, covers) && !r.visibleAbove(s, n) {
+		if covers(line) && !slices.ContainsFunc(visible, covers) && r.visibleAbove(s, n) == 0 {
 			r.addTo(r.above, s, n, h)
 			return true
 		}
@@ -1001,28 +1001,28 @@ func (r *rewriter) place(h *hiddenFinding) bool {
 	return false
 }
 
-// visibleAbove says whether the comments directly above a line have a visible
-// finding of any rule.
-func (r *rewriter) visibleAbove(s *goSource, n int) bool {
+// visibleAbove returns the line where the comments directly above a line start
+// if they have a visible finding of any rule, and 0 otherwise.
+func (r *rewriter) visibleAbove(s *goSource, n int) int {
 	i := slices.IndexFunc(s.file.Comments, func(g *ast.CommentGroup) bool { return s.line(g.End()) == n-1 && !s.lines[n-1].code })
 	if i < 0 {
-		return false
+		return 0
 	}
 	first := s.line(s.file.Comments[i].Pos())
 	for _, lines := range r.visible[s.path] {
 		if slices.ContainsFunc(lines, func(line int) bool { return first <= line && line < n }) {
-			return true
+			return first
 		}
 	}
-	return false
+	return 0
 }
 
 // insertForFile adds a comment for the file above the package clause, or apart
 // from the package's doc comment where that has a visible finding.
 func (r *rewriter) insertForFile(s *goSource, rules []string, reason string) {
 	at, text := s.line(s.file.Package), ownComment("golyze:ignore-file", rules, reason)
-	if r.visibleAbove(s, at) {
-		at, text = s.line(s.file.Doc.Pos()), text+s.newline()
+	if doc := r.visibleAbove(s, at); doc > 0 {
+		at, text = doc, text+s.newline()
 	}
 	s.insertAbove(at, text)
 }
@@ -1172,7 +1172,7 @@ func (r *rewriter) apply(s *goSource) {
 
 // rewrite plans the comments for the findings that those of other tools hide.
 // Files with a reason in fixed stay as they are, and so do the comments held.
-func rewrite(sources map[string]*goSource, fixed map[string]string, held map[commentAt]bool, enabled map[string]bool, visible, hidden []found) *Comments {
+func rewrite(sources map[string]*goSource, fixed map[string]string, held map[commentAt]string, enabled map[string]bool, visible, hidden []found) *Comments {
 	r := &rewriter{sources: sources, fixed: fixed, held: held, enabled: enabled, visible: map[string]map[string][]int{}, atEnd: map[lineOf]*addition{}, above: map[lineOf]*addition{}, whole: map[*goSource]*addition{}}
 	for _, f := range visible {
 		at := f.Written()
@@ -1212,7 +1212,7 @@ func rewrite(sources map[string]*goSource, fixed map[string]string, held map[com
 			}
 		}
 	}
-	out := &Comments{Files: map[string][]byte{}, before: map[string][]byte{}, lines: map[string]lineMap{}}
+	out := &Comments{keep: map[commentAt]string{}, Files: map[string][]byte{}, before: map[string][]byte{}, lines: map[string]lineMap{}}
 	for _, h := range findings {
 		// Without a comment that can hide it, the finding is not one to suppress:
 		// the result of the first run was a stale one.
@@ -1222,11 +1222,15 @@ func rewrite(sources map[string]*goSource, fixed map[string]string, held map[com
 			}
 			continue
 		}
+		why := fmt.Sprintf("no //golyze:ignore comment can hide only its finding of %s at line %d", h.Rule, h.Written().Line)
 		for _, c := range h.by {
 			// The line can hold a comment for another finding already.
 			if c.fate == moved && r.atEnd[lineOf{c.source, c.line}] == nil {
-				c.fate, c.why = stays, fmt.Sprintf("no //golyze:ignore comment can hide only its finding of %s at line %d", h.Rule, h.Written().Line)
+				c.fate, c.why = stays, why
 			}
+		}
+		if len(h.by) > 0 && !slices.ContainsFunc(h.by, func(c *foreignComment) bool { return c.fate == stays }) {
+			out.keep[h.by[0].at()] = why
 		}
 	}
 	for _, path := range paths {
@@ -1234,7 +1238,7 @@ func rewrite(sources map[string]*goSource, fixed map[string]string, held map[com
 		if s.beginsStay() {
 			for _, c := range s.comments {
 				if c.ends() && c.fate == removed {
-					out.cut = append(out.cut, c.at())
+					out.keep[c.at()] = "it ends a comment that stays"
 				}
 			}
 		}

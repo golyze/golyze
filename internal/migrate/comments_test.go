@@ -387,9 +387,17 @@ func TestRewrite(t *testing.T) {
 			},
 		},
 		{
-			name:  "file comment at a package doc with a finding",
-			yaml:  "rules: { godot/comment-period: { level: error, options: { scope: toplevel } }, revive/exported: error }\n",
-			files: map[string]string{"a.go": "// Package m is m\npackage m\n\n//revive:disable:exported\n\nfunc A() {}\n"},
+			name: "file comment at a package doc with a finding",
+			yaml: "rules: { godot/comment-period: { level: error, options: { scope: toplevel } }, errcheck/unchecked-error: error, revive/exported: error }\n",
+			files: map[string]string{
+				"a.go": "// Package m is m\npackage m\n\n//revive:disable:exported\n\nfunc A() {}\n",
+				"b.go": "//nolint:errcheck\n// Package m is m\npackage  m\n\n//revive:disable:exported\n\nimport \"os\"\n\nfunc B() { os.Remove(\"a\") }\n",
+			},
+		},
+		{
+			name:  "region from a comment with a place of its own",
+			yaml:  "rules: { godot/comment-period: error, revive/exported: error }\n",
+			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\nvar x int\n\n// Mirrors a name.\n//\n//revive:disable:exported\nfunc A() {}\n\n// Mirrors another\nfunc B() {}\n\n//revive:enable:exported\n"},
 		},
 		{
 			name:  "region over the doc comment of an import",

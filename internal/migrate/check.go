@@ -359,12 +359,10 @@ func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(L
 	}
 	var comments *Comments
 	unchanged := all
-	for held := map[commentAt]bool{}; ; {
+	for held := map[commentAt]string{}; ; {
 		comments = rewrite(sources, fixed, held, res.enabled, visible, hidden)
-		if len(comments.cut) > 0 {
-			for _, at := range comments.cut {
-				held[at] = true
-			}
+		if len(comments.keep) > 0 {
+			maps.Copy(held, comments.keep)
 			if err = again(); err != nil {
 				return nil, nil, err
 			}

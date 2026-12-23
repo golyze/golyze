@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"go/ast"
 	"go/format"
@@ -200,7 +201,8 @@ func (s *goSource) result() ([]byte, error) {
 	formatted, err := format.Source(s.src)
 	clean := err == nil && bytes.Equal(formatted, s.src)
 	edits := slices.Clone(s.edits)
-	slices.SortStableFunc(edits, func(a, b edit) int { return a.from - b.from })
+	// An insertion comes before what replaces the text at its place.
+	slices.SortStableFunc(edits, func(a, b edit) int { return cmp.Or(a.from-b.from, a.to-b.to) })
 	var out []byte
 	at := 0
 	for _, e := range edits {
