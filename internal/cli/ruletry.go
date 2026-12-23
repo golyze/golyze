@@ -35,7 +35,7 @@ func ruleTry(inv invocation) int {
 		fmt.Fprintln(stderr, "golyze:", err)
 		return 2
 	}
-	msgs, err := r.Run(string(src), opts)
+	msgs, err := pattern.NewTester().Run(r, string(src), opts)
 	if err != nil {
 		fmt.Fprintln(stderr, "golyze:", err)
 		return 2

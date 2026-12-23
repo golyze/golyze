@@ -111,6 +111,11 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 	PrepareHeap()
+	if n, err := checkExamples(o.Config, store); err != nil {
+		return nil, &ConfigError{err}
+	} else if n > 0 {
+		logf("checked the examples of %d pattern rules", n)
+	}
 
 	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: !o.Config.IgnoresTests(), Tags: o.Config.Tags, AsyncCgo: true}
 	if store != nil {

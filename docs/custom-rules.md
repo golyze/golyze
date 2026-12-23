@@ -148,7 +148,15 @@ examples:
   valid: ["func f() { _ = time.Unix(0, 0) }"]
 ```
 
-`message`, `hint` and `pattern` are required. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it.
+`message`, `hint` and `pattern` are required. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it. Both import the standard library packages that the code names.
+
+`golyze run` checks the examples too, so that an edit which stops a rule from matching cannot pass as a clean result:
+
+- It checks each enabled rule whose file changed since its examples last passed, and again after golyze or Go changes. The result is kept in the cache, so `--no-cache` checks every time.
+- An example that does not hold exits with code 2, with the message of `golyze rule test`, and no findings are printed.
+- Only examples that type-check with the standard library alone are checked. One that uses packages of your repository or of a dependency can break without a change to the rule, so only `golyze rule test` checks it.
+- `golyze run` also leaves out an example whose missing import could be either of two standard library packages, such as `template.New`. Write the import to have it checked. `rand` is `crypto/rand` and `json` is `encoding/json` where both have the name used.
+- A rule needs no examples for `golyze run`. `golyze rule test` asks for at least one invalid and one valid one.
 
 ### Patterns
 

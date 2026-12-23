@@ -133,7 +133,7 @@ func checkRule(t *testing.T, e example) error {
 	if len(r.Invalid)+len(r.Valid) == 0 {
 		return nil // golyze run accepts a rule without examples
 	}
-	return errors.Join(r.Test()...)
+	return errors.Join(pattern.NewTester().Test(r)...)
 }
 
 // checkConfig loads the example from two directories down, where a relative

@@ -1,13 +1,26 @@
 package pattern
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"go/ast"
+	"go/build"
+	"go/format"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -15,33 +28,162 @@ import (
 	"golang.org/x/tools/imports"
 )
 
+// Tester applies rules to source text, such as their examples. It keeps the
+// standard library's types, which take far longer to load than an example to
+// check, so use one for many rules. It is not safe for concurrent use.
+type Tester struct {
+	fset     *token.FileSet
+	importer types.Importer
+	// std maps a package name to the standard library packages that have it,
+	// in the order they are tried. Nil until a source needs an import.
+	std map[string][]string
+	// failed is why a standard library package could not be loaded, since
+	// runStd was called last.
+	failed error
+}
+
+// NewTester returns a Tester that has loaded nothing.
+func NewTester() *Tester {
+	GOROOT()
+	alignCgo()
+	fset := token.NewFileSet()
+	return &Tester{fset: fset, importer: importer.ForCompiler(fset, "source", nil)}
+}
+
+// Import loads a package for t.
+func (t *Tester) Import(p string) (*types.Package, error) {
+	if !isStd(p) {
+		return t.importer.Import(p)
+	}
+	// From GOROOT and without a GOPATH: go/build takes a vendor directory above
+	// the current one over the standard library, and looks in GOPATH/src for
+	// what a directory of GOROOT imports from outside it.
+	gopath := build.Default.GOPATH
+	build.Default.GOPATH = ""
+	defer func() { build.Default.GOPATH = gopath }()
+	pkg, err := t.importer.(types.ImporterFrom).ImportFrom(p, filepath.Join(build.Default.GOROOT, "src"), 0)
+	// A package that this build leaves out is not a failure to load one.
+	var none *build.NoGoError
+	if err != nil && !errors.As(err, &none) {
+		t.failed = err
+	}
+	return pkg, err
+}
+
+// GOROOT returns the directory of the standard library that examples are
+// checked against. The one golyze was built with can be gone after an update
+// of Go, and -trimpath leaves none: the go command's is used then, through
+// go/build, which the source importer reads.
+func GOROOT() string {
+	findGOROOT()
+	return build.Default.GOROOT
+}
+
+var findGOROOT = sync.OnceFunc(func() {
+	if !isStd("fmt") {
+		if out := goEnv("GOROOT"); out != "" {
+			build.Default.GOROOT = out
+		}
+	}
+})
+
+// The go command turns cgo off when there is no C compiler and go/build does
+// not, so a package such as net would fail to load where go builds it.
+var alignCgo = sync.OnceFunc(func() {
+	if build.Default.CgoEnabled && goEnv("CGO_ENABLED") == "0" {
+		build.Default.CgoEnabled = false
+	}
+})
+
+// goEnv returns a setting of the go command, or "".
+func goEnv(name string) string {
+	out, err := exec.Command("go", "env", name).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // Run applies the rule to one Go source file and returns its messages.
 // Code that does not type-check fully still runs: conditions on the parts
 // without types do not hold.
-func (r *Rule) Run(src string, opts map[string]any) ([]string, error) {
-	if !strings.HasPrefix(strings.TrimSpace(src), "package ") {
-		src = "package p\n\n" + src
-	}
-	// Examples name standard library packages without importing them.
+func (t *Tester) Run(r *Rule, src string, opts map[string]any) ([]string, error) {
+	src = withPackage(src)
+	// Examples name packages without importing them.
 	if fixed, err := imports.Process("example.go", []byte(src), &imports.Options{Comments: true, TabIndent: true, TabWidth: 8}); err == nil {
 		src = string(fixed)
 	}
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "example.go", src, parser.ParseComments)
+	f, err := t.parse(src)
 	if err != nil {
 		return nil, err
 	}
+	pkg, info, _ := t.typeCheck(f)
+	return t.report(r, f, pkg, info, opts), nil
+}
+
+// runStd is Run for a source that type-checks with the standard library
+// alone, and reports false for any other one: its result depends on more
+// than the source and the rule. A standard library that cannot be loaded is
+// an error, or every example that uses it would be left out and pass.
+func (t *Tester) runStd(r *Rule, src string, opts map[string]any) ([]string, bool, error) {
+	t.failed = nil
+	src = t.addStdImports(withPackage(src))
+	f, err := t.parse(src)
+	if err != nil {
+		return nil, false, nil
+	}
+	// Checked before the type check, which would load an imported package
+	// of the repository.
+	for _, imp := range f.Imports {
+		if p, err := strconv.Unquote(imp.Path.Value); err != nil || !isStd(p) {
+			return nil, false, nil
+		}
+	}
+	pkg, info, ok := t.typeCheck(f)
+	if t.failed != nil {
+		return nil, false, fmt.Errorf("cannot check the example: %w", t.failed)
+	}
+	if !ok {
+		return nil, false, nil
+	}
+	return t.report(r, f, pkg, info, opts), true, nil
+}
+
+func withPackage(src string) string {
+	if !strings.HasPrefix(strings.TrimSpace(src), "package ") {
+		return "package p\n\n" + src
+	}
+	return src
+}
+
+func (t *Tester) parse(src string) (*ast.File, error) {
+	return parser.ParseFile(t.fset, "example.go", src, parser.ParseComments)
+}
+
+// typeCheck reports false when f has an error that leaves types unknown,
+// which an unused variable or import does not.
+func (t *Tester) typeCheck(f *ast.File) (*types.Package, *types.Info, bool) {
 	info := &types.Info{
 		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{}, Implicits: map[ast.Node]types.Object{}, Scopes: map[ast.Node]*types.Scope{},
 	}
-	conf := types.Config{Importer: importer.ForCompiler(fset, "source", nil), Error: func(error) {}}
-	pkg, _ := conf.Check("p", fset, []*ast.File{f}, info)
+	ok := true
+	conf := types.Config{Importer: t, Error: func(err error) {
+		var te types.Error
+		if !errors.As(err, &te) || !te.Soft {
+			ok = false
+		}
+	}}
+	pkg, _ := conf.Check("p", t.fset, []*ast.File{f}, info)
+	return pkg, info, ok
+}
+
+func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.Info, opts map[string]any) []string {
 	var msgs []string
 	ins := inspector.New([]*ast.File{f})
 	pass := &analysis.Pass{
 		Analyzer:  &analysis.Analyzer{Name: "local/" + r.Name},
-		Fset:      fset,
+		Fset:      t.fset,
 		Files:     []*ast.File{f},
 		Pkg:       pkg,
 		TypesInfo: info,
@@ -49,36 +191,232 @@ func (r *Rule) Run(src string, opts map[string]any) ([]string, error) {
 		Report:    func(d analysis.Diagnostic) { msgs = append(msgs, d.Message) },
 	}
 	r.run(pass, opts)
-	return msgs, nil
+	return msgs
+}
+
+// addStdImports imports the standard library packages that src names without
+// importing them. goimports would do the same, but it searches the current
+// directory and the module cache for a name it does not know, so what it adds
+// depends on more than src, and the search takes long.
+func (t *Tester) addStdImports(src string) string {
+	f, err := t.parse(src)
+	if err != nil {
+		return src
+	}
+	imported := map[string]bool{}
+	for _, imp := range f.Imports {
+		p, _ := strconv.Unquote(imp.Path.Value)
+		switch {
+		case imp.Name != nil:
+			imported[imp.Name.Name] = true
+		// The name of math/rand/v2 is not the last part of its path.
+		case isStd(p):
+			if pkg, err := t.Import(p); err == nil {
+				imported[pkg.Name()] = true
+			}
+		}
+	}
+	names := map[string]map[string]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		// The parser resolves what the file declares; the rest is a package
+		// or undeclared.
+		if x, ok := sel.X.(*ast.Ident); ok && x.Obj == nil && !imported[x.Name] && types.Universe.Lookup(x.Name) == nil {
+			if names[x.Name] == nil {
+				names[x.Name] = map[string]bool{}
+			}
+			names[x.Name][sel.Sel.Name] = true
+		}
+		return true
+	})
+	var add strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if p := t.stdPackage(name, names[name]); p != "" {
+			fmt.Fprintf(&add, ";import %q", p)
+		}
+	}
+	end := t.fset.Position(f.Name.End()).Offset
+	out := src[:end] + add.String() + src[end:]
+	// Conditions on a node's text see the source formatted, as goimports
+	// leaves it for golyze rule test.
+	if b, err := format.Source([]byte(out)); err == nil {
+		out = string(b)
+	}
+	return out
+}
+
+// stdPackage returns the standard library package of that name that exports
+// every one of sels, or "".
+func (t *Tester) stdPackage(name string, sels map[string]bool) string {
+	if t.std == nil {
+		t.std = stdPackages()
+	}
+	found := ""
+	// A candidate that cannot be loaded says nothing once another one fits.
+	before, fits := t.failed, false
+	defer func() {
+		if fits {
+			t.failed = before
+		}
+	}()
+next:
+	for _, p := range t.std[name] {
+		// A later major version only serves what no other package has.
+		if found != "" && isMajorVersion(path.Base(p)) {
+			continue
+		}
+		pkg, err := t.Import(p)
+		if err != nil {
+			continue
+		}
+		for sel := range sels {
+			if !ast.IsExported(sel) || pkg.Scope().Lookup(sel) == nil {
+				continue next
+			}
+		}
+		fits = true
+		// crypto/rand is preferred, as goimports does. For the others
+		// goimports may take either, so neither is taken.
+		if name == "rand" {
+			return p
+		}
+		if found != "" {
+			return ""
+		}
+		found = p
+	}
+	return found
+}
+
+func isMajorVersion(elem string) bool {
+	v, ok := strings.CutPrefix(elem, "v")
+	_, err := strconv.Atoi(v)
+	return ok && err == nil
+}
+
+// stdPackages lists the importable packages of the standard library by name.
+func stdPackages() map[string][]string {
+	out := map[string][]string{}
+	src := filepath.Join(build.Default.GOROOT, "src")
+	// Some distributions make src a link, which WalkDir does not follow.
+	root, err := filepath.EvalSymlinks(src)
+	if err != nil || !filepath.IsAbs(src) {
+		return out
+	}
+	_ = filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			switch n := d.Name(); {
+			case file == root:
+			case n == "cmd" || n == "internal" || n == "vendor" || n == "testdata" || n == "builtin" || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_"):
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(file))
+		if err != nil || rel == "." {
+			return nil
+		}
+		p := filepath.ToSlash(rel)
+		name := path.Base(p)
+		if isMajorVersion(name) {
+			name = path.Base(path.Dir(p))
+		}
+		if !slices.Contains(out[name], p) {
+			out[name] = append(out[name], p)
+		}
+		return nil
+	})
+	for _, l := range out {
+		slices.SortFunc(l, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) })
+	}
+	// crypto/rand first, as goimports prefers it for what they share.
+	out["rand"] = []string{"crypto/rand", "math/rand/v2", "math/rand"}
+	return out
+}
+
+// isStd reports whether p is a package of the standard library. Loading any
+// other one can run cgo with the flags its files ask for, so a path that
+// leaves GOROOT, such as fmt/../.., is not one. An empty GOROOT has none:
+// the path would be a directory of the current one.
+func isStd(p string) bool {
+	if !filepath.IsAbs(build.Default.GOROOT) || !fs.ValidPath(p) || p == "." {
+		return false
+	}
+	// The go command leaves these out of the standard library, and some
+	// import other modules.
+	for elem := range strings.SplitSeq(p, "/") {
+		if elem == "testdata" || strings.HasPrefix(elem, "_") || strings.HasPrefix(elem, ".") {
+			return false
+		}
+	}
+	// Refuses what the system reads as more than one element, such as a
+	// backslash on Windows.
+	local, err := filepath.Localize(p)
+	if err != nil {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(build.Default.GOROOT, "src", local))
+	return err == nil && fi.IsDir()
 }
 
 // Test runs the rule's examples: every invalid one must be reported and no
 // valid one. A rule without both kinds fails, since a test that checks
 // nothing passes silently.
-func (r *Rule) Test() []error {
+func (t *Tester) Test(r *Rule) []error {
+	var errs []error
+	if len(r.Invalid) == 0 || len(r.Valid) == 0 {
+		errs = append(errs, fmt.Errorf("local/%s: needs at least one invalid and one valid example", r.Name))
+	}
+	return append(errs, t.examples(r, func(src string, opts map[string]any) ([]string, bool, error) {
+		msgs, err := t.Run(r, src, opts)
+		return msgs, true, err
+	})...)
+}
+
+// Check is Test for the examples that type-check with the standard library
+// alone, and asks for none.
+func (t *Tester) Check(r *Rule) []error {
+	// Without its sources every example would be left out, and pass.
+	if !isStd("fmt") {
+		return []error{fmt.Errorf("local/%s: cannot check the examples: no standard library source in GOROOT %q", r.Name, build.Default.GOROOT)}
+	}
+	return t.examples(r, func(src string, opts map[string]any) ([]string, bool, error) {
+		return t.runStd(r, src, opts)
+	})
+}
+
+// examples runs each example with the rule's default options. One that run
+// reports false for says nothing about the rule.
+func (t *Tester) examples(r *Rule, run func(src string, opts map[string]any) ([]string, bool, error)) []error {
 	opts, err := r.Resolve(nil)
 	if err != nil {
 		return []error{err}
 	}
 	var errs []error
-	if len(r.Invalid) == 0 || len(r.Valid) == 0 {
-		errs = append(errs, fmt.Errorf("local/%s: needs at least one invalid and one valid example", r.Name))
-	}
 	for i, ex := range r.Invalid {
-		msgs, err := r.Run(ex, opts)
+		msgs, ran, err := run(ex, opts)
 		switch {
 		case err != nil:
 			errs = append(errs, fmt.Errorf("local/%s: invalid[%d]: %v", r.Name, i, err))
-		case len(msgs) == 0:
+		case ran && len(msgs) == 0:
 			errs = append(errs, fmt.Errorf("local/%s: invalid[%d] is not reported:\n%s", r.Name, i, indent(ex)))
 		}
 	}
 	for i, ex := range r.Valid {
-		msgs, err := r.Run(ex, opts)
+		msgs, ran, err := run(ex, opts)
 		switch {
 		case err != nil:
 			errs = append(errs, fmt.Errorf("local/%s: valid[%d]: %v", r.Name, i, err))
-		case len(msgs) > 0:
+		case ran && len(msgs) > 0:
 			errs = append(errs, fmt.Errorf("local/%s: valid[%d] is reported (%s):\n%s", r.Name, i, msgs[0], indent(ex)))
 		}
 	}
