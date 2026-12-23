@@ -91,11 +91,11 @@ func TestImports(t *testing.T) {
 // "true" for a draft, a commit whose CI passed is a file named by its hash,
 // and FAIL makes the calls that start with it fail.
 const gh = `#!/bin/sh
-case "$1 $2" in "$FAIL") echo "HTTP 502" >&2; exit 1;; esac
+[ "$1 $2" = "$FAIL" ] && { echo "HTTP 502" >&2; exit 1; }
 case "$1 $2" in
 "release view") cat "$GH_STATE/$3" 2>/dev/null || { echo "release not found" >&2; exit 1; } ;;
 "release create") echo true > "$GH_STATE/$3"; echo "$*" > "$GH_STATE/notes" ;;
-"pr list") cat "$GH_STATE/pr" 2>/dev/null || true ;;
+"api repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:release/next") cat "$GH_STATE/pr" 2>/dev/null || true ;;
 "pr create") echo 1 > "$GH_STATE/pr"; echo "$6" > "$GH_STATE/title"; echo "$8" > "$GH_STATE/body" ;;
 "pr edit") echo "$5" > "$GH_STATE/title"; echo "$7" > "$GH_STATE/body" ;;
 "pr close") rm "$GH_STATE/pr" "$GH_STATE/title" ;;
@@ -311,7 +311,7 @@ func TestChangedWorkflows(t *testing.T) {
 }
 
 func TestInterruptedRun(t *testing.T) {
-	for _, step := range []string{"release view", "release create", "api --method", "pr list"} {
+	for _, step := range []string{"release view", "release create", "api --method", "api repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:release/next"} {
 		r := newRepo(t)
 		r.commit("feat: one")
 		r.want("", "chore(release): v0.0.1")

@@ -29,11 +29,13 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: release/build.sh
+      # Reads the version that golyze prints. Running golyze would let the code
+      # of any dependency change the archives before they are signed.
       - name: Check the version of what was built
         run: |
           tar -xzf dist/golyze_linux_amd64.tar.gz -C "$RUNNER_TEMP" golyze
-          got=$("$RUNNER_TEMP/golyze" version)
-          if [ "$got" != "golyze $GITHUB_REF_NAME" ]; then
+          got=$(go version -m "$RUNNER_TEMP/golyze" | awk '$1 == "mod" { print $3 }')
+          if [ "$got" != "$GITHUB_REF_NAME" ]; then
             echo "::error::built \"$got\" for $GITHUB_REF_NAME"
             exit 1
           fi
@@ -90,4 +92,7 @@ jobs:
             exit 0
           fi
           gh release upload "$TAG" dist/* --clobber
-          gh release edit "$TAG" --draft=false --latest
+          # A version that failed can be published after a later one.
+          latest=$(gh release list --exclude-drafts --json tagName,isLatest --jq '.[] | select(.isLatest).tagName')
+          newest=$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -n 1)
+          gh release edit "$TAG" --draft=false --latest="$([ "$newest" = "$TAG" ] && echo true || echo false)"

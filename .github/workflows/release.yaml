@@ -48,7 +48,9 @@ jobs:
 
   publish:
     needs: release
-    if: needs.release.outputs.tag
+    # A failure to update the release pull request does not hold back a version
+    # that is tagged.
+    if: ${{ !cancelled() && needs.release.outputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

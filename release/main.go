@@ -154,7 +154,9 @@ func publish(v version) error {
 // propose brings the release pull request in line with changes: it opens,
 // updates or closes it.
 func propose(last version, changes []change) error {
-	open, err := output("gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number", "--jq", ".[0].number // empty")
+	// Not `gh pr list --head`: it takes no owner, and the branch of a fork can
+	// have the same name.
+	open, err := output("gh", "api", "repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:"+branch, "--jq", ".[0].number // empty")
 	if err != nil {
 		return err
 	}
