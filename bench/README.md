@@ -153,7 +153,7 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
   - **Duration.** At the time a pull request's run took 7 minutes (median of 24), so the gate was not shortened. Since the binaries are built once per run, the first job, the longest measurement and the comparison take about 3.5 minutes together instead of 5.5, without the wait for runners.
 - A failed sample fails its repository's job, and the run fails unless every repository was measured; the `bench-accept` label does not change that. Re-running the failed jobs measures those repositories again.
 - When only the comparison failed, re-running the failed jobs judges the same samples again. To measure again after a failure that looks like noise, re-run the whole run.
-- To accept a slower row, add the `bench-accept` label to the pull request and re-run the failed jobs: the judgment looks for the label when it runs, so nothing is measured again. A label from before the run was created does not count, because it accepted an earlier commit; remove it and add it again.
+- To accept a slower row, add the `bench-accept` label to the pull request and then re-run the failed jobs, which judges the same samples again. The first attempt of a run ignores the label, and a label from before the run was created does not count, because it accepted an earlier commit; remove it and add it again.
 - When a re-run on a pull request's latest commit ends, [`automerge-gate-rerun.yaml`](../.github/workflows/automerge-gate-rerun.yaml) re-runs the `automerge-gate/all-passed` check, which sums up every check of the pull request.
 - A manual run needs at least 6 samples: with 5, benchstat gives no interval (`± ∞`) and finds nothing significant.
 
