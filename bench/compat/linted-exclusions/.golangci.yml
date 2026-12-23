@@ -1,0 +1,28 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - errcheck
+    - gosec
+    - staticcheck
+    - unused
+  settings:
+    gosec:
+      includes: [G204, G304]
+    staticcheck:
+      checks: [SA1019]
+  exclusions:
+    presets:
+      # Covers Close of this module's types, and every method on os.Stdout.
+      - std-error-handling
+      - common-false-positives
+    paths:
+      # golangci-lint still loads the tests, where onlyTests is used.
+      - _test\.go$
+    rules:
+      # These do not give the full names; the findings do.
+      - text: 'SA1019: .*\.OldName'
+        linters: [staticcheck]
+      - path: ^other\.go$
+        text: 'Error return value of `.*\.Sync` is not checked'
+        linters: [errcheck]

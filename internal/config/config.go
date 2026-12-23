@@ -105,6 +105,9 @@ type Config struct {
 	RuleDirs []string
 	// Files lists every configuration file read, extended ones included.
 	Files []string
+	// Unsaved is the content of Path when it came from Parse. The file can hold
+	// something else or not exist.
+	Unsaved []byte
 }
 
 // Presets maps a preset name to rule IDs; it is filled in by the caller,
@@ -118,6 +121,20 @@ func Load(path string, presets Presets) (*Config, error) {
 		return nil, err
 	}
 	return load(abs, presets, nil)
+}
+
+// Parse is Load for content that is not written to path yet.
+func Parse(path string, data []byte, presets Presets) (*Config, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	c, err := parse(abs, data, presets, []string{abs})
+	if err != nil {
+		return nil, err
+	}
+	c.Unsaved = data
+	return c, nil
 }
 
 // Default is the configuration used when no file exists.
@@ -138,6 +155,11 @@ func load(path string, presets Presets, stack []string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parse(path, data, presets, stack)
+}
+
+// parse reads the content of the file at path, the last of stack.
+func parse(path string, data []byte, presets Presets, stack []string) (*Config, error) {
 	var f file
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)

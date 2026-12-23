@@ -172,21 +172,30 @@ See [Suppressions in the design doc](design.md#suppressions).
 ## Moving from golangci-lint
 
 ```sh
-golyze migrate golangci-lint
+golyze migrate golangci-lint --dry-run  # try golyze; writes nothing
+golyze migrate golangci-lint            # write golyze.yaml
 ```
 
-This reads `.golangci.yml` or `.golangci.yaml` (version 2) and writes `golyze.yaml`. The golangci-lint file stays as it is, so you can run both while you compare. `-config` and `-o` choose other files. If the file to write exists, golyze leaves it alone and exits with 2.
+This reads `.golangci.yml` or `.golangci.yaml` (version 2). The golangci-lint file stays as it is, so you can run both while you compare. See [the command](cli.md#golyze-migrate-golangci-lint) for its flags and exit codes.
 
 - **Converted:** the enabled linters and their settings, build tags, and exclusions by path, by rule and by preset. Paths become globs in `ignores` and `overrides`, checked against the Go files you have. A `text` turns a rule off when it matches every message of it, and becomes one of the [options that leave code out](#rules) when it names a deprecated symbol, a function called without a context, a shadowed variable or an integer conversion. Texts about errcheck, forbidigo, goconst, misspell, dupword and revive's `exported` and `unused-parameter` become options of those rules, such as errcheck's `exclude-functions`.
-- **Not converted:** exclusions by `source`, and by any other `text`, such as `SA1019: .*NewClient`, which does not give the full name of the symbol. For errcheck, a text such as `.*Close` covers the standard library only: `Close` of other packages is still reported. The rule stays on, so expect issues that golangci-lint hid.
+- **Names from your code:** a `text` such as `SA1019: .*NewClient` or `.*Close` gives only part of a name. The option then lists the matching symbols and functions that your code uses now, and for errcheck also those of the standard library.
+- **Not converted:** exclusions by `source`, and by any other `text`. The rule stays on, so expect findings that golangci-lint hid.
 - **Out of scope:** formatters.
+
+The command lints your module without any exclusion and with the converted ones. Where the converted configuration would hide a finding that no exclusion matches, it leaves that part out: a rule stays on, or an option goes without a name. So a check does not disappear without a word, but you can get findings that golangci-lint hid.
 
 Read what it prints:
 
-| Line | Meaning |
+| Section | Meaning |
 |---|---|
-| `golyze: not converted: ...` | The setting was left out. golyze can report more than golangci-lint did |
-| `golyze: converted, please check: ...` | The result can hide more or less than golangci-lint did, as the line says, or matches no file here that would confirm it |
+| Not carried over | These settings were left out, for the reason given |
+| Carried over, please check | The result can hide more or less than golangci-lint did in code you write later, as the line says |
+| Carried over, but not verified | Nothing here matches the exclusion, so nothing confirms the result. It may be for another OS or other build tags |
+| No longer reported, though no exclusion matches them | These findings went away for another reason, such as a `//nolint` comment for a linter whose rules are all off now |
+| Not confirmed here, because golyze could not analyze this code | Code that does not compile, for example. The conversion was not checked there |
+| Exclusions that need a decision | golyze still reports findings that these exclusions match. Fix them, or turn the rule off or down yourself |
+| Other findings (only with `--dry-run`) | What golyze reports and no exclusion matches |
 
 ## Old violations *(planned)*
 

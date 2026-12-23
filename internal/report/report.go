@@ -36,6 +36,9 @@ type Issue struct {
 	// ExpectedLinter is the linter it names, or empty for a bare one.
 	ExpectNoLint   bool
 	ExpectedLinter string
+	// About is the full name of the function an errcheck issue is about, whose
+	// message gives the call as the source writes it.
+	About string
 }
 
 // NolintLinter is the linter whose issues a bare //nolint does not cover.

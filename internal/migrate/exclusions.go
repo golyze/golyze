@@ -50,15 +50,66 @@ type exclusions struct {
 	// that golangci-lint matches the texts with.
 	configured map[string]any
 	paths      *pathGlobs
-	// dropped reports what was not converted, and check what was but is not
-	// the same or not confirmed.
-	dropped, check func(format string, args ...any)
+	adjustment
+
+	notes  []Note
+	claims []claimIn
+	// entry is the exclusion being converted, by index in entries, or -1.
+	entry int
 
 	ignores   []string
 	overrides []override
 	// ignored is what the options leave out in some files, and everywhere
 	// what they leave out in all.
 	ignored, everywhere []ignoredIn
+}
+
+// A claim is what an exclusion hides under golyze.yaml: with a rule and no
+// value, all of the rule; with a value, what that value of the rule's option
+// leaves out; without a rule, everything in its files.
+type claim struct {
+	entry       int // by index in entries
+	rule, value string
+}
+
+// claimIn is a claim about the files the globs match, or without any about
+// every file.
+type claimIn struct {
+	claim
+	files []string
+}
+
+// claim records what the entry being converted hides, or reports false, with
+// a note, when linting has shown that it hides too much.
+func (e *exclusions) claim(name, rule, value string, files []string) bool {
+	c := claim{e.entry, rule, value}
+	more, undone := e.undo[c]
+	switch {
+	case !undone:
+		e.claims = append(e.claims, claimIn{c, files})
+	case rule == "":
+		e.dropped("%s: its files are linted, because the globs for it also match %s", name, more)
+	case value == "":
+		e.dropped("%s: %s stays on, because turning it off would also hide %s", name, rule, more)
+	default:
+		e.dropped("%s: %s is not in %s of %s, because it would also hide %s", name, value, ignoreOptionOf(rule).name, rule, more)
+	}
+	return !undone
+}
+
+// claimed are the values that the entry being converted may hide.
+func (e *exclusions) claimed(name, rule string, values, files []string) []string {
+	return slices.DeleteFunc(slices.Clone(values), func(v string) bool { return !e.claim(name, rule, v, files) })
+}
+
+// dropped notes what was not converted.
+func (e *exclusions) dropped(format string, args ...any) {
+	e.notes = append(e.notes, Note{Text: fmt.Sprintf(format, args...), entry: e.entry})
+}
+
+// check notes what was converted, but is not the same or not confirmed.
+func (e *exclusions) check(format string, args ...any) {
+	e.notes = append(e.notes, Note{Text: fmt.Sprintf(format, args...), Converted: true, entry: e.entry})
 }
 
 // outside is why a path that has no globs hides nothing.
@@ -69,16 +120,20 @@ func (e *exclusions) convert(ex Exclusions) error {
 	if err := e.addPaths(ex); err != nil {
 		return err
 	}
-	for _, r := range ex.Rules {
+	first := len(ex.Paths) + 1
+	for i, r := range ex.Rules {
+		e.entry = first + i
 		if err := e.addRule(r); err != nil {
-			return fmt.Errorf("linters.exclusions.rules: %s: %w", r.describe(), err)
+			return fmt.Errorf("%s: %w", r.name(), err)
 		}
 	}
-	for _, p := range ex.Presets {
+	for i, p := range ex.Presets {
+		e.entry = first + len(ex.Rules) + i
 		if err := e.addPreset(p); err != nil {
 			return err
 		}
 	}
+	e.entry = -1
 	return nil
 }
 
@@ -92,6 +147,7 @@ func (e *exclusions) addPaths(ex Exclusions) error {
 	// Everything outside the paths-except is excluded, so without one of
 	// them more would be.
 	keep, all := []string{"**"}, true
+	e.entry = len(ex.Paths)
 	for _, p := range ex.PathsExcept {
 		s, ok, err := e.paths.translate(p, true)
 		if err != nil {
@@ -109,13 +165,14 @@ func (e *exclusions) addPaths(ex Exclusions) error {
 			keep = append(keep, "!"+g)
 		}
 	}
-	if len(ex.PathsExcept) > 0 && all {
+	if len(ex.PathsExcept) > 0 && all && e.claim(except, "", "", keep) {
 		e.ignores = append(e.ignores, keep...)
 	}
 	// These follow the globs with "!", so the same glob again is no repetition.
 	first := len(e.ignores)
 	var never []string
-	for _, p := range ex.Paths {
+	for i, p := range ex.Paths {
+		e.entry = i
 		s, ok, err := e.paths.translate(p, false)
 		switch {
 		case err != nil:
@@ -130,6 +187,9 @@ func (e *exclusions) addPaths(ex Exclusions) error {
 			if s.unseen {
 				e.check("%s: %q matches no Go file here, so nothing confirms its globs", paths, p)
 			}
+			if !e.claim(fmt.Sprintf("%s: %q", paths, p), "", "", s.globs) {
+				continue
+			}
 			for _, g := range s.globs {
 				if !slices.Contains(e.ignores[first:], g) {
 					e.ignores = append(e.ignores, g)
@@ -137,6 +197,7 @@ func (e *exclusions) addPaths(ex Exclusions) error {
 			}
 		}
 	}
+	e.entry = -1
 	if len(never) > 0 {
 		e.dropped("%s: %s can match no Go file, because a path ends with the file's name; golangci-lint excludes nothing for them either", paths, strings.Join(never, ", "))
 	}
@@ -145,7 +206,7 @@ func (e *exclusions) addPaths(ex Exclusions) error {
 
 func (e *exclusions) addRule(r ExclusionRule) error {
 	dropped := func(format string, args ...any) {
-		e.dropped("linters.exclusions.rules: %s: "+format, append([]any{r.describe()}, args...)...)
+		e.dropped("%s: "+format, append([]any{r.name()}, args...)...)
 	}
 	if len(r.Linters) == 0 && r.Text == "" && r.Source == "" {
 		dropped("golangci-lint takes no rule with only a path")
@@ -169,7 +230,7 @@ func (e *exclusions) addRule(r ExclusionRule) error {
 	named, values, rest, partly := of, map[string]selection{}, false, map[string]bool{}
 	tried := func(*linters.Check) bool { return false }
 	if r.Text != "" {
-		m, err := matchText(r.Text, of, func(id string) map[string]any { return optionsOf(e.configured[id]) })
+		m, err := matchText(r.Text, of, func(id string) map[string]any { return optionsOf(e.configured[id]) }, e.names)
 		if err != nil {
 			return err
 		}
@@ -229,24 +290,34 @@ func (e *exclusions) addRule(r ExclusionRule) error {
 	if err != nil || !ok {
 		return err
 	}
+	in := files
+	if everywhere {
+		in = nil
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return !e.claim(r.name(), id, "", in) })
 	for _, id := range unsure {
-		e.check("linters.exclusions.rules: %s: %s is off; %s", r.describe(), id, onlyTried)
+		if slices.Contains(ids, id) {
+			e.check("%s: %s is off; %s", r.name(), id, onlyTried)
+		}
 	}
 	for _, o := range ignoreOptions {
 		s, ok := values[o.id]
 		if !ok || !e.enabled(o.id) {
 			continue
 		}
+		if s.values = e.claimed(r.name(), o.id, s.values, in); len(s.values) == 0 {
+			continue
+		}
 		for _, n := range s.notes {
-			e.check("linters.exclusions.rules: %s: became %s of %s; %s", r.describe(), o.name, o.id, n)
+			e.check("%s: became %s of %s; %s", r.name(), o.name, o.id, n)
 		}
 		if everywhere {
-			e.everywhere = append(e.everywhere, ignoredIn{nil, o, s})
+			e.everywhere = append(e.everywhere, ignoredIn{e.entry, nil, o, s})
 			if o.parts == nil {
 				e.addTo(o.id, s.values)
 			}
 		} else {
-			e.ignored = append(e.ignored, ignoredIn{files, o, s})
+			e.ignored = append(e.ignored, ignoredIn{e.entry, files, o, s})
 		}
 	}
 	if !everywhere {
@@ -269,7 +340,7 @@ func (e *exclusions) addRule(r ExclusionRule) error {
 // file. Not ok means that the rule cannot be converted or hides nothing,
 // which it has reported.
 func (e *exclusions) files(r ExclusionRule, dropped func(string, ...any)) (files []string, everywhere, ok bool, err error) {
-	const unconfirmed = "linters.exclusions.rules: %s: no Go file here matches %q, so nothing confirms its globs"
+	const unconfirmed = "%s: no Go file here matches %q, so nothing confirms its globs"
 	files, everywhere = []string{"**"}, true
 	if r.Path != "" {
 		s, ok, err := e.paths.translate(r.Path, false)
@@ -288,7 +359,7 @@ func (e *exclusions) files(r ExclusionRule, dropped func(string, ...any)) (files
 			return nil, false, false, nil
 		}
 		if s.unseen {
-			e.check(unconfirmed, r.describe(), r.Path)
+			e.check(unconfirmed, r.name(), r.Path)
 		}
 		files, everywhere = s.globs, s.everyGo
 	}
@@ -308,7 +379,7 @@ func (e *exclusions) files(r ExclusionRule, dropped func(string, ...any)) (files
 			return files, everywhere, true, nil
 		}
 		if s.unseen {
-			e.check(unconfirmed, r.describe(), r.PathExcept)
+			e.check(unconfirmed, r.name(), r.PathExcept)
 		}
 		files, everywhere = slices.Clone(files), false
 		for _, g := range s.globs {
@@ -347,8 +418,9 @@ func (m *textMatch) names(c *linters.Check) bool {
 const onlyTried = "the text matches every example message golyze tried it on; a finding with an unusual name or word that it does not match is hidden too"
 
 // matchText finds what an expression matches among the messages of the checks
-// that of accepts, given the options of a rule.
-func matchText(expr string, of func(*linters.Check) bool, options func(id string) map[string]any) (*textMatch, error) {
+// that of accepts, given the options of a rule and, by rule ID, the names that
+// findings here are about.
+func matchText(expr string, of func(*linters.Check) bool, options func(id string) map[string]any, names map[string][]string) (*textMatch, error) {
 	parsed, err := syntax.Parse(expr, syntax.Perl)
 	if err != nil {
 		return nil, err
@@ -385,7 +457,7 @@ func matchText(expr string, of func(*linters.Check) bool, options func(id string
 			}
 		}
 		if !named && ok {
-			named = m.addOptions(alt, checks, options)
+			named = m.addOptions(alt, checks, options, names)
 		}
 		m.rest = m.rest || !named
 	}
@@ -407,7 +479,7 @@ func appendNew(list, more []string) []string {
 
 // addOptions adds what an alternative matches that options can ignore, and
 // reports false when it finds nothing.
-func (m *textMatch) addOptions(alt alternative, checks []*linters.Check, options func(id string) map[string]any) bool {
+func (m *textMatch) addOptions(alt alternative, checks []*linters.Check, options func(id string) map[string]any, names map[string][]string) bool {
 	found := false
 	for _, o := range ignoreOptions {
 		if !slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.ID() == o.id }) {
@@ -417,6 +489,7 @@ func (m *textMatch) addOptions(alt alternative, checks []*linters.Check, options
 		if len(checks) > 1 && !slices.ContainsFunc(o.marks, about) {
 			continue
 		}
+		alt.seen = names[o.id]
 		s := o.selects(alt, options(o.id))
 		m.partly[o.id] = m.partly[o.id] || s.partly
 		switch {
@@ -495,26 +568,54 @@ func (e *exclusions) addPreset(name string) error {
 	if !ok {
 		return fmt.Errorf("linters.exclusions.presets: unknown preset %q", name)
 	}
+	const presets = "linters.exclusions.presets: "
 	for _, c := range changes {
-		if !e.enabled(c.id) || otherMode(c.id, e.options(c.id)) {
+		if !e.enabled(c.id) || otherMode(c.id, e.options(c.id)) || !e.claim(presets+name, c.id, "", nil) {
 			continue
 		}
 		e.rules[c.id] = off{}
 		if c.more != "" {
-			e.check("linters.exclusions.presets: %s: %s is off, which also hides %s", name, c.id, c.more)
+			e.check(presets+"%s: %s is off, which also hides %s", name, c.id, c.more)
 		}
 	}
 	switch name {
 	case "comments":
-		if e.addTo("revive/exported", reviveNoComments) {
-			e.check("linters.exclusions.presets: %s: revive/exported no longer checks comments, which also hides several exported names in one declaration", name)
+		const id = "revive/exported"
+		if !e.enabled(id) {
+			break
+		}
+		if values := e.claimed(presets+name, id, reviveNoComments, nil); len(values) > 0 {
+			e.addTo(id, values)
+			e.check(presets+"%s: %s no longer checks comments, which also hides several exported names in one declaration", name, id)
 		}
 	case "std-error-handling":
-		if e.addTo("errcheck/unchecked-error", stdErrorHandling()) {
-			e.check("linters.exclusions.presets: %s: errcheck's exclude-functions lists the functions of the standard library; Close, Flush and the like of other packages, and methods called on os.Stdout and os.Stderr, are still reported", name)
-		}
+		e.addErrorHandling(presets + name)
 	}
 	return nil
+}
+
+// addErrorHandling converts the preset std-error-handling.
+func (e *exclusions) addErrorHandling(name string) {
+	const id = "errcheck/unchecked-error"
+	if !e.enabled(id) {
+		return
+	}
+	values, listed := stdErrorHandling(), "functions of the standard library"
+	if len(e.names[id]) > 0 {
+		values, listed = appendNew(values, handledByName(e.names[id])), listed+" and of this code"
+	}
+	named := len(values)
+	values = appendNew(values, e.handled)
+	// The others are methods on os.Stdout and os.Stderr, which the option
+	// cannot tell from the same method on another file.
+	others := slices.Clone(values[named:])
+	e.addTo(id, e.claimed(name, id, values, nil))
+	e.check("%s: errcheck's exclude-functions lists the %s; Close, Flush and the like of other packages, and other methods called on os.Stdout and os.Stderr, are still reported", name, listed)
+	for _, f := range others {
+		if _, undone := e.undo[claim{e.entry, id, f}]; !undone {
+			e.check("%s: errcheck's exclude-functions has %s, because every finding about it here is hidden; it leaves out calls on other values too", name, f)
+		}
+	}
 }
 
 // otherMode reports whether the rule is one of gosec's about file modes and
@@ -594,6 +695,7 @@ func withoutRepeats(list any, values []string) []any {
 // ignoredIn is what an exclusion makes an option ignore, in the files or, if
 // there are none, everywhere.
 type ignoredIn struct {
+	entry  int // by index in entries
 	files  []string
 	option ignoreOption
 	selection
@@ -617,10 +719,19 @@ func (e *exclusions) matchedParts(files []string, o ignoreOption, values []strin
 		found := func(part string) bool { return slices.Contains(matched, partOf(v, part)) }
 		count, rest := o.parts(v)
 		more, rest := slices.DeleteFunc(count, found), slices.DeleteFunc(rest, found)
-		if len(more) > 0 {
-			e.dropped("linters.exclusions.rules: the texts for %s%s: %s in its %s would also leave out what no text matches: %s; it is not set, so what they match is still reported", o.id, in, v, o.name, strings.Join(more, ", "))
-		} else if len(rest) > 0 {
-			e.check("linters.exclusions.rules: the texts for %s%s became %s in its %s, which also leaves out %s", o.id, in, v, o.name, strings.Join(rest, ", "))
+		// The note belongs to every exclusion that gave the value here.
+		defer func(entry int) { e.entry = entry }(e.entry)
+		for _, x := range around {
+			if !slices.Equal(x.files, files) || !slices.Contains(x.values, v) {
+				continue
+			}
+			e.entry = x.entry
+			if len(more) > 0 {
+				e.claims = slices.DeleteFunc(e.claims, func(c claimIn) bool { return c.claim == claim{x.entry, o.id, v} })
+				e.dropped("linters.exclusions.rules: the texts for %s%s: %s in its %s would also leave out what no text matches: %s; it is not set, so what they match is still reported", o.id, in, v, o.name, strings.Join(more, ", "))
+			} else if len(rest) > 0 {
+				e.check("linters.exclusions.rules: the texts for %s%s became %s in its %s, which also leaves out %s", o.id, in, v, o.name, strings.Join(rest, ", "))
+			}
 		}
 		return len(more) > 0
 	})

@@ -670,7 +670,7 @@ builds:
 | `text` that matches every message of a rule, such as `SA1019: ` | the rule is `off`, for the rule's `path` if it has one |
 | `text` that names what `SA1019`, `noctx`, `shadow` or `G115` report | `ignore-symbols`, `ignore-functions`, `ignore-names` or `ignore-conversions` of the rule, under `overrides` when the exclusion has a path |
 | `text` that fits an option golangci-lint has too | errcheck's `exclude-functions`, forbidigo's `forbid` without the pattern, goconst's `ignore-string-values`, misspell's `ignore-rules`, dupword's `ignore`, and the arguments of revive's `exported` and `unused-parameter` |
-| other exclusions (`text`, `source`) | the rule stays on, and the migration report lists the exclusion |
+| other exclusions (`text`, `source`) | the rule stays on, and the migration report lists the exclusion with the number of findings it matches |
 | `run.tests: false` | `ignores: ["**/*_test.go"]` |
 | `run.build-tags` | `builds` |
 | `linters.exclusions.generated: lax` | the files only lax mode treats as generated, listed in `ignores` (it reads every comment up to and just past the package clause) |
@@ -682,15 +682,23 @@ builds:
 
 golangci-lint selects paths with regular expressions, and `golyze.yaml` with globs. The conversion compares the two on the Go files of the repository, and reports an expression that no glob matches the same files as; it writes no approximation. A glob can select less than the expression only among paths that no file has yet: `pkg/client` becomes `**/pkg/client/**`, which leaves out a later `mypkg/clients`. An expression that matches no file here is converted literally and reported as not confirmed.
 
-Where the converted exclusion also hides something golangci-lint reported, as when a preset hides some messages of a rule and the rule is now `off`, the command says so in a `converted, please check` line.
+The command checks the conversion by linting: once without any exclusion, and once with the converted ones. It compares the findings of all rules, before golyze keeps one per line, with those the original expressions match.
+
+- **The result hides a finding that no exclusion matches:** the part that hides it is left out, and golyze lints again until nothing is left to undo. A rule stays on in the files of that exclusion; an option loses one name, not all of them. A preset that hides some messages of a rule therefore turns the rule off only where the rule reports nothing else. A noisy rule gets noticed; a check that silently disappears does not. A finding that another exclusion matches does not count, since golangci-lint hid it too. Neither does one that a `//nolint` comment hides, unless the comment would be reported as unused without it.
+- **The result hides only some of the findings an exclusion matches:** it stays, and the report lists the exclusion under those that need a decision, with the number of findings left, their rules, the first place and the reason. They count for the exit code. Suppose `std-error-handling` matches 50 unchecked `Close` calls and one `os.Stdout.Write`, and golangci-lint also reports `Write` on another file: the option gets the `Close` functions, and one finding is left. Dropping the whole conversion would bring back all 51 and tell the user nothing more.
+- **A finding goes away though nothing converted covers it:** when test files are ignored, golyze loads them again, since a finding in another file can depend on them. What is still missing is listed in the report.
+- **An exclusion matches no finding:** it is converted where the target is clear, and reported as not verified, since it may be for another OS or other build tags.
+- **The code cannot be linted:** the file is written without the check, the report says so, and the command exits with 3. When only some of it cannot be analyzed, the report names that code.
+
+`--dry-run` writes nothing, lists the remaining findings as well, and exits as `golyze run` would with the converted configuration. It is how to try golyze in a repository that uses golangci-lint.
 
 `golyze run` does not read `.golangci.yml`. Only `golyze migrate golangci-lint` does.
 
 golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching. Some rules have an option that lists the code to leave out instead, by symbol, function, variable or conversion.
 
-The migration turns a `text` into such an option when the expression, tried on the messages the rule can give, selects them by those names. It reports where the two differ: an expression that is open at the end of a name matches longer names too, and the entry for a deprecated package also covers the deprecated symbols in it. An expression that gives only part of a name, or selects by the reason in the message, is not converted.
+The migration turns a `text` into such an option when the expression, tried on the messages the rule can give, selects them by those names. It reports where the two differ: an expression that is open at the end of a name matches longer names too, and the entry for a deprecated package also covers the deprecated symbols in it. An expression that gives only part of a name, such as `SA1019: .*NewClient`, becomes the matching names among the findings in the code. One that selects by the reason in the message is not converted.
 
-errcheck's messages show a call as the source writes it, `resp.Body.Close`, and its option takes functions, `(io.Closer).Close`. An expression that matches whatever stands before the name, such as `.*Close`, therefore becomes the functions of the standard library with that name, from a list golyze embeds. One about a certain variable is not converted. An argument of revive's `exported` turns off several messages at once, so it is set only when the expressions together match them all.
+errcheck's messages show a call as the source writes it, `resp.Body.Close`, and its option takes functions, `(io.Closer).Close`. An expression that matches whatever stands before the name, such as `.*Close`, therefore becomes the functions of the standard library with that name, from a list golyze embeds, and those that the code calls. One about a certain variable is not converted. An argument of revive's `exported` turns off several messages at once, so it is set only when the expressions together match them all.
 
 ### Suppressions
 
@@ -923,7 +931,7 @@ golyze rules                     list the rules
 golyze config show <file>        the configuration in effect for a file
 golyze config schema             print the JSON Schema for golyze.yaml
 golyze migrate                   rewrite golyze.yaml for the installed golyze
-golyze migrate golangci-lint     create golyze.yaml from .golangci.yml
+golyze migrate golangci-lint     create golyze.yaml from .golangci.yml; --dry-run only reports
 golyze init                      write golyze.yaml, the skill stub, an AGENTS.md line, and the baseline
 golyze approve '<entry>'         approve one suppression or one configuration weakening
 golyze baseline <command>        record violations, move allowance, or shrink the baseline
@@ -1019,7 +1027,7 @@ golyze version                   print the version (also --version)
 
 - `golyze migrate golangci-lint` leaves `.golangci.yml` untouched and writes a new `golyze.yaml`. golangci-lint's `migrate` keeps the original as a `.bck` file and overwrites it.
 - `golyze migrate` and `golyze migrate golangci-lint` share a name because both bring an older configuration up to the installed golyze. Biome splits `migrate` and `migrate eslint` the same way.
-- `init` and `migrate golangci-lint` ask no questions. They list the files they wrote, and stop without overwriting when a file already exists. An agent can run them, and a rerun gives the same result.
+- `init` and `migrate golangci-lint` ask no questions. They list the files they wrote, and stop without overwriting when a file already exists. An agent can run them, and a rerun gives the same result. `migrate golangci-lint --dry-run` writes nothing, so it also works next to a `golyze.yaml`.
 
 ## Alternatives considered
 

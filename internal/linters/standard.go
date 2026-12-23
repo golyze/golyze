@@ -256,6 +256,10 @@ func staticcheckLinter() *Linter {
 	return l
 }
 
+// AboutPrefix starts the category of a diagnostic whose message leaves out the
+// full name of what it is about; the name follows (see report.Issue.About).
+const AboutPrefix = "about:"
+
 // errcheck has no analyzer upstream; this one wraps its checker.
 var errcheckAnalyzer = &analysis.Analyzer{
 	Name: "errcheck",
@@ -283,15 +287,16 @@ func errcheckLinter() *Linter {
 		checker.Exclusions.Symbols = append(checker.Exclusions.Symbols, o.excludeFunctions...)
 		res := checker.CheckPackage(&packages.Package{Fset: pass.Fset, Syntax: pass.Files, Types: pass.Pkg, TypesInfo: pass.TypesInfo}).Unique()
 		for _, e := range res.UncheckedErrors {
-			msg := "Error return value is not checked"
+			msg, category := "Error return value is not checked", ""
 			if e.FuncName != "" {
 				code := cmp.Or(e.SelectorName, e.FuncName)
 				if o.verbose {
 					code = e.FuncName
 				}
 				msg = fmt.Sprintf("Error return value of `%s` is not checked", code)
+				category = AboutPrefix + e.FuncName
 			}
-			pass.Report(analysis.Diagnostic{Pos: position(pass, e.Pos.Filename, e.Pos.Offset), Message: msg})
+			pass.Report(analysis.Diagnostic{Pos: position(pass, e.Pos.Filename, e.Pos.Offset), Category: category, Message: msg})
 		}
 		return nil, nil
 	}

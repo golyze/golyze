@@ -1,46 +1,19 @@
 package main
 
 import (
-	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/migrate"
 )
-
-// presets are golangci-lint's exclusion presets (pkg/result/processors/
-// exclusion_presets.go at the pinned revision), as data.
-var presets = map[string][]migrate.ExclusionRule{
-	"comments": {
-		{Linters: []string{"staticcheck"}, Text: "(ST1000|ST1020|ST1021|ST1022)"},
-		{Linters: []string{"revive"}, Text: `exported (.+) should have comment( \(or a comment on this block\))? or be unexported`},
-		{Linters: []string{"revive"}, Text: `package comment should be of the form "(.+)..."`},
-		{Linters: []string{"revive"}, Text: `comment on exported (.+) should be of the form "(.+)..."`},
-		{Linters: []string{"revive"}, Text: `should have a package comment`},
-	},
-	"std-error-handling": {
-		{Linters: []string{"errcheck"}, Text: "(?i)Error return value of .((os\\.)?std(out|err)\\..*|.*Close|.*Flush|os\\.Remove(All)?|.*print(f|ln)?|os\\.(Un)?Setenv). is not checked"},
-	},
-	"common-false-positives": {
-		{Linters: []string{"gosec"}, Text: "G103: Use of unsafe calls should be audited"},
-		{Linters: []string{"gosec"}, Text: "G204: Subprocess launched with variable"},
-		{Linters: []string{"gosec"}, Text: "G304: Potential file inclusion via variable"},
-	},
-	"legacy": {
-		{Linters: []string{"govet"}, Text: "(possible misuse of unsafe.Pointer|should have signature)"},
-		{Linters: []string{"staticcheck"}, Text: "SA4011"},
-		{Linters: []string{"gosec"}, Text: "G104"},
-		{Linters: []string{"gosec"}, Text: "(G301|G302|G307): Expect (directory permissions to be 0750|file permissions to be 0600) or less"},
-	},
-}
 
 // OwnDiff compares golyze with golangci-lint under a repository's own
 // configuration, at three stages.
@@ -182,20 +155,28 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golyze linter, oracle f
 		if err := os.RemoveAll(to); err != nil {
 			return nil, nil, err
 		}
-		report, err := exec.Command(golyze.bin, "migrate", "golangci-lint", "-config", config, "-o", to).CombinedOutput()
-		if err != nil {
-			return nil, nil, fmt.Errorf("golyze migrate: %v: %s", err, report)
-		}
 		cache, err := tempCache(w.toolcache("golyze", r) + "-owndiff")
 		if err != nil {
 			return nil, nil, err
 		}
 		defer func() { _ = os.RemoveAll(cache) }()
+		// It lints as well, to compare the conversion with the exclusions.
+		var report bytes.Buffer
+		convert := command{
+			dir:    w.repo(r),
+			env:    c.env(w, r, map[string]string{"GOCACHE": w.gocache("warm", r), "GOPROXY": "off", "GOLYZE_CACHE": cache}),
+			args:   []string{golyze.bin, "migrate", "golangci-lint", "-config", config, "-o", to},
+			stdout: &report, stderr: &report, timeout: 30 * time.Minute,
+		}
+		// 3: it wrote the file, but could not lint every package.
+		if u, err := convert.run(); err != nil || u.Exit != 0 && u.Exit != 3 {
+			return nil, nil, fmt.Errorf("golyze migrate: exit %d: %v: %s", u.Exit, err, report.Bytes())
+		}
 		res, err := lint(c, w, golyze, r, runOpts{golyze: to, cache: cache, gocache: w.gocache("warm", r)})
 		if err != nil {
 			return nil, nil, fmt.Errorf("golyze: %w", err)
 		}
-		return res.Report, report, nil
+		return res.Report, report.Bytes(), nil
 	}
 	rawGolyze, _, err := migrated(raw, ".golyze-bench-raw.yaml")
 	if err != nil {
@@ -206,17 +187,13 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golyze linter, oracle f
 		return nil, err
 	}
 	d := &OwnDiff{Repo: r.Name, NotPorted: map[string]int{}}
-	for line := range strings.SplitSeq(strings.TrimSpace(string(report)), "\n") {
-		if line != "" {
-			d.Report = append(d.Report, strings.TrimPrefix(line, "golyze: not converted: "))
-		}
-	}
+	d.Report = strings.Split(strings.TrimSpace(string(report)), "\n")
 	// A linter golyze has but that reported nothing is ported too; the
 	// migration report names the ones golyze lacks.
 	missing := map[string]bool{}
 	for _, line := range d.Report {
-		if name, ok := strings.CutPrefix(line, "linter "); ok {
-			missing[strings.TrimSuffix(name, ": golyze does not have it")] = true
+		if name, ok := strings.CutSuffix(strings.TrimSpace(line), ": golyze does not have it"); ok {
+			missing[strings.TrimPrefix(name, "linter ")] = true
 		}
 	}
 	split := func(ks []issueKey, count bool) []issueKey {
@@ -237,13 +214,13 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golyze linter, oracle f
 	rawKeys := split(keys(rawRep, repo, cfgDir), true)
 	finalKeys := split(keys(finalRep, repo, cfgDir), false)
 	d.Analyzers = compare(r.Name, golyzeKeys, rawKeys)
-	ex, err := newExcluder(g.Linters.Exclusions, repo, cfgDir)
+	ex, err := migrate.NewMatcher(g, cfgDir)
 	if err != nil {
 		return nil, err
 	}
 	var kept []issueKey
 	for _, k := range golyzeKeys {
-		if !ex.excluded(k) {
+		if !ex.Excluded(migrate.Finding{File: filepath.Join(repo, k.File), Line: k.Line, Linter: k.Linter, Text: k.Text}) {
 			kept = append(kept, k)
 		}
 	}
@@ -284,123 +261,4 @@ func writeVariant(data []byte, path string, raw bool) (string, error) {
 		return "", err
 	}
 	return path, os.WriteFile(path, b, 0o644)
-}
-
-type compiledRule struct {
-	path, pathExcept, text, source *regexp.Regexp
-	linters                        []string
-}
-
-type excluder struct {
-	repo, cfgDir string
-	rules        []compiledRule
-	paths        []*regexp.Regexp
-	pathsExcept  []*regexp.Regexp
-	lines        map[string][]string
-}
-
-func newExcluder(ex migrate.Exclusions, repo, cfgDir string) (*excluder, error) {
-	e := &excluder{repo: repo, cfgDir: cfgDir, lines: map[string][]string{}}
-	compile := func(s string) (*regexp.Regexp, error) {
-		if s == "" {
-			return nil, nil
-		}
-		return regexp.Compile(s)
-	}
-	rules := slices.Clone(ex.Rules)
-	for _, p := range ex.Presets {
-		rules = append(rules, presets[p]...)
-	}
-	for _, r := range rules {
-		var cr compiledRule
-		var err error
-		if cr.path, err = compile(r.Path); err != nil {
-			return nil, err
-		}
-		if cr.pathExcept, err = compile(r.PathExcept); err != nil {
-			return nil, err
-		}
-		if cr.text, err = compile(r.Text); err != nil {
-			return nil, err
-		}
-		if cr.source, err = compile(r.Source); err != nil {
-			return nil, err
-		}
-		cr.linters = r.Linters
-		e.rules = append(e.rules, cr)
-	}
-	for _, p := range ex.Paths {
-		re, err := regexp.Compile(p)
-		if err != nil {
-			return nil, err
-		}
-		e.paths = append(e.paths, re)
-	}
-	for _, p := range ex.PathsExcept {
-		re, err := regexp.Compile(p)
-		if err != nil {
-			return nil, err
-		}
-		e.pathsExcept = append(e.pathsExcept, re)
-	}
-	return e, nil
-}
-
-// excluded applies golangci-lint's exclusion paths and rules to an issue.
-func (e *excluder) excluded(k issueKey) bool {
-	abs := filepath.Join(e.repo, k.File)
-	rel, err := filepath.Rel(e.cfgDir, abs)
-	if err != nil {
-		rel = k.File
-	}
-	rel = filepath.ToSlash(rel)
-	for _, p := range e.paths {
-		if p.MatchString(rel) {
-			return true
-		}
-	}
-	if len(e.pathsExcept) > 0 && !slices.ContainsFunc(e.pathsExcept, func(p *regexp.Regexp) bool { return p.MatchString(rel) }) {
-		return true
-	}
-	for _, r := range e.rules {
-		if r.path == nil && r.pathExcept == nil && r.text == nil && r.source == nil && len(r.linters) == 0 {
-			continue
-		}
-		if r.text != nil && !r.text.MatchString(k.Text) {
-			continue
-		}
-		if r.path != nil && !r.path.MatchString(rel) {
-			continue
-		}
-		if r.pathExcept != nil && r.pathExcept.MatchString(rel) {
-			continue
-		}
-		if len(r.linters) > 0 && !slices.Contains(r.linters, k.Linter) {
-			continue
-		}
-		if r.source != nil && !r.source.MatchString(e.line(abs, k.Line)) {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-func (e *excluder) line(path string, n int) string {
-	lines, ok := e.lines[path]
-	if !ok {
-		if f, err := os.Open(path); err == nil {
-			sc := bufio.NewScanner(f)
-			sc.Buffer(make([]byte, 1<<20), 1<<26)
-			for sc.Scan() {
-				lines = append(lines, sc.Text())
-			}
-			_ = f.Close()
-		}
-		e.lines[path] = lines
-	}
-	if n < 1 || n > len(lines) {
-		return ""
-	}
-	return lines[n-1]
 }

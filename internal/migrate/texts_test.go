@@ -171,7 +171,7 @@ func lintMigrated(t *testing.T, dir string, g *migrate.Golangci) (lines, report 
 		lines = append(lines, fmt.Sprintf("%s: %s", filepath.Base(is.Pos.Filename), is.Text))
 	}
 	slices.Sort(lines)
-	return lines, res.Report
+	return lines, notes(res, false)
 }
 
 // TestTextsOfExistingOptions converts the texts of a fixture, which options

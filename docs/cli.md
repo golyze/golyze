@@ -12,7 +12,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rules` | List every built-in rule with a one-line description |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
-| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`; an existing one is left alone |
+| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`, or show with `--dry-run` what golyze would report with it |
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
@@ -98,6 +98,44 @@ A place is the line of the rule's entry, or the name of the preset. Rules that a
 For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
 
 It exits 0, 2 for a file that does not exist or a mistake in the configuration, or 3 when go cannot list the package. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
+
+## `golyze migrate golangci-lint`
+
+```sh
+golyze migrate golangci-lint --dry-run  # try golyze; writes nothing
+golyze migrate golangci-lint            # write golyze.yaml
+```
+
+Both convert `.golangci.yml`, lint the module, and check that the converted configuration hides nothing that the exclusions of golangci-lint did not. See [Moving from golangci-lint](configuration.md#moving-from-golangci-lint) for what is converted.
+
+| Flag | Meaning |
+|---|---|
+| `--dry-run` | Write nothing, and list the findings that `golyze run` would report. Works when `golyze.yaml` exists |
+| `--config FILE` | Read this file instead of `.golangci.yml` or `.golangci.yaml` |
+| `-o FILE` | Write to this file instead of `golyze.yaml`. `-` is stdout |
+| `--max-diagnostics N` | With `--dry-run`, cap for the findings listed for a coding agent. The default is 20, and `0` removes the cap |
+
+```console
+$ golyze migrate golangci-lint --dry-run
+Not carried over:
+  formatters: gofmt is a formatter; golyze does not format code
+
+Exclusions that need a decision, since golyze still reports findings they match:
+  linters.exclusions.rules: source "mustNot", linters errcheck: 1 finding
+    errcheck/unchecked-error: 1 (first at m.go:9:9)
+    golyze cannot exclude by source text; the rules stay on
+
+Other findings:
+m.go:8:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+
+Checked on darwin/arm64 with no build tags: module example.com/m. On another OS or with other build tags, golyze can report other findings.
+With the converted configuration, golyze run reports 2 findings: 1 that exclusions above match, and 1 other.
+Nothing was written.
+```
+
+With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` with the converted configuration. Without it, the report goes to stderr and leaves out the other findings, and golyze exits with 0 once the file is written, whatever it found.
+
+Exit code 2 means that the configuration cannot be converted, or that the file to write exists; golyze leaves that file alone. Exit code 3 means that the code could not be linted. The file is written then too, but nothing confirms that it matches the exclusions.
 
 ## Output formats
 

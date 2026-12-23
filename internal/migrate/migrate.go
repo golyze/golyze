@@ -108,11 +108,26 @@ var standard = []string{"errcheck", "govet", "ineffassign", "staticcheck", "unus
 
 // Result of a conversion.
 type Result struct {
-	YAML   []byte
-	Report []string // what was not converted, one line each
-	// Check lists what was converted but hides something else than before, or
-	// matches nothing here that would confirm it.
-	Check []string
+	YAML []byte
+	Tags []string // the build tags in it
+	// Notes says what was not converted, and what was but hides something else
+	// than before or matches nothing here that would confirm it.
+	Notes []Note
+
+	claims []claimIn
+	// skipsTests: with these ignores golyze does not load the tests, which
+	// golangci-lint did.
+	skipsTests bool
+}
+
+// Note is a line of the report.
+type Note struct {
+	Text string
+	// Converted: the setting has its place in golyze.yaml, but not without a
+	// difference.
+	Converted bool
+	// entry is the exclusion it is about, by index in entries, or -1.
+	entry int
 }
 
 // Options says where the configuration is read from and written to.
@@ -127,16 +142,39 @@ type Options struct {
 	OutDir string
 }
 
-// Convert builds golyze.yaml from a golangci-lint configuration.
+// Convert builds golyze.yaml from a golangci-lint configuration. What it hides
+// follows from the exclusions alone; Check also compares it by linting.
 func Convert(g *Golangci, o Options) (*Result, error) {
-	res := &Result{}
-	note := func(format string, args ...any) { res.Report = append(res.Report, fmt.Sprintf(format, args...)) }
-	base := basePath(g, o, note)
-	expand, err := placeholders(o, base)
+	paths, err := newPathGlobs(o, basePath(g, o, func(string, ...any) {}))
 	if err != nil {
 		return nil, err
 	}
-	paths, err := newPathGlobs(o, base)
+	return convert(g, o, paths, adjustment{})
+}
+
+// adjustment is what linting changes about a conversion.
+type adjustment struct {
+	// without leaves every exclusion out.
+	without bool
+	// undo holds what not to claim, with the findings it would hide too.
+	undo map[claim]string
+	// names are the functions and symbols that the findings here are about, by
+	// rule ID.
+	names map[string][]string
+	// handled are the functions whose every finding here an exclusion hides,
+	// at least one the preset std-error-handling.
+	handled []string
+	// loadTests writes a glob for the test files that does not keep golyze
+	// from loading them.
+	loadTests bool
+}
+
+func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Result, error) {
+	res := &Result{}
+	note := func(format string, args ...any) {
+		res.Notes = append(res.Notes, Note{Text: fmt.Sprintf(format, args...), entry: -1})
+	}
+	expand, err := placeholders(o, basePath(g, o, note))
 	if err != nil {
 		return nil, err
 	}
@@ -207,9 +245,11 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	}
 	out := map[string]any{"rules": rules}
 	ex := g.Linters.Exclusions
-	e := &exclusions{rules: rules, paths: paths, dropped: note, check: func(format string, args ...any) {
-		res.Check = append(res.Check, fmt.Sprintf(format, args...))
-	}}
+	generated := ex.Generated
+	if adjust.without {
+		ex = Exclusions{}
+	}
+	e := &exclusions{rules: rules, paths: paths, adjustment: adjust}
 	if err := e.convert(ex); err != nil {
 		return nil, err
 	}
@@ -232,12 +272,25 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	} else if globs, err := config.CompileGlobs(ignores); err != nil {
 		return nil, err
 	} else if (&config.Config{Ignores: globs}).IgnoresTests() {
-		e.check("linters.exclusions.paths: with %s in ignores, golyze does not load the tests either, so unused also reports what only tests use", config.TestFiles)
+		if adjust.loadTests {
+			// go builds no file named _test.go, so both globs cover the same.
+			const loaded = "**/*?_test.go"
+			ignores = slices.Clone(ignores)
+			for i, g := range ignores {
+				if g == config.TestFiles {
+					ignores[i] = loaded
+				}
+			}
+			e.check("linters.exclusions.paths: ignores has %s instead of %s, with which golyze would not load the tests; what it reports in other files can depend on them", loaded, config.TestFiles)
+		} else {
+			res.skipsTests = true
+			e.check("linters.exclusions.paths: with %s in ignores, golyze does not load the tests either, so unused also reports what only tests use", config.TestFiles)
+		}
 	}
-	if len(g.Run.BuildTags) > 0 {
+	if res.Tags = g.Run.BuildTags; len(res.Tags) > 0 {
 		out["builds"] = map[string]any{"default": map[string]any{"tags": g.Run.BuildTags}}
 	}
-	switch ex.Generated {
+	switch generated {
 	case "", "strict":
 	case "lax":
 		if o.ConfigDir == "" {
@@ -246,7 +299,7 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 		}
 		ignores = append(ignores, laxGenerated(paths.files)...)
 	default:
-		note("linters.exclusions.generated: %s; golyze always excludes files with the `// Code generated ... DO NOT EDIT.` header", ex.Generated)
+		note("linters.exclusions.generated: %s; golyze always excludes files with the `// Code generated ... DO NOT EDIT.` header", generated)
 	}
 	if g.Issues.Fix {
 		note("issues.fix: golyze does not apply fixes; golangci-lint drops the issues it fixes")
@@ -257,8 +310,9 @@ func Convert(g *Golangci, o Options) (*Result, error) {
 	for _, f := range g.Formatters.Enable {
 		note("formatters: %s is a formatter; golyze does not format code", f)
 	}
-	sort.Strings(res.Report)
-	sort.Strings(res.Check)
+	res.Notes = append(res.Notes, e.notes...)
+	res.claims = e.claims
+	slices.SortStableFunc(res.Notes, func(a, b Note) int { return strings.Compare(a.Text, b.Text) })
 	var buf bytes.Buffer
 	buf.WriteString("# Converted from .golangci.yml by `golyze migrate golangci-lint`.\n")
 	enc := yaml.NewEncoder(&buf)
@@ -424,6 +478,9 @@ func laxGenerated(files []goFile) []string {
 	sort.Strings(out)
 	return out
 }
+
+// name is what the report calls the rule.
+func (r ExclusionRule) name() string { return "linters.exclusions.rules: " + r.describe() }
 
 func (r ExclusionRule) describe() string {
 	var parts []string
