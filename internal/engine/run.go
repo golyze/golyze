@@ -96,7 +96,10 @@ func Run(o Options) (*Result, error) {
 	}
 	runKey := runKey(o, t)
 	var prev *manifest
-	if store != nil {
+	// The manifest names the configuration by its file, which does not hold an
+	// unsaved one: a later run with the file would return this run's issues.
+	manifests := store != nil && o.Config.Unsaved == nil
+	if manifests {
 		prev = readManifest(store, runKey)
 		if prev != nil && prev.unchanged() {
 			logf("no change since the last run")
@@ -171,7 +174,7 @@ func Run(o Options) (*Result, error) {
 	// the exit. Stamped before the analysis, a file added during the run,
 	// which the listing lacks, also makes the next run list again.
 	dirStamps := make(chan stampedDirs, 1)
-	if store != nil {
+	if manifests {
 		go func() { dirStamps <- stampDirs(g, o.Config.RuleDirs) }()
 	}
 
@@ -525,9 +528,10 @@ func Run(o Options) (*Result, error) {
 	}
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
-	res.Issues = proc.Finish(all)
+	res.Issues, res.All = proc.Finish(all), all
+	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
-	if store != nil {
+	if manifests {
 		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
@@ -600,6 +604,9 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, Source: sup.source(d.Pos), Order: order}
 		if linter, ok := strings.CutPrefix(d.Category, linters.NolintExpectPrefix); ok {
 			is.ExpectNoLint, is.ExpectedLinter = true, linter
+		}
+		if about, ok := strings.CutPrefix(d.Category, linters.AboutPrefix); ok {
+			is.About = about
 		}
 		issues = append(issues, is)
 		// Related information becomes issues of its own, as golangci-lint
@@ -767,6 +774,9 @@ func configKey(o Options) cache.Key {
 	h := cache.NewHasher("config").String(binaryID()).String(o.Config.Path)
 	for _, f := range configFiles(o.Config) {
 		b, _ := os.ReadFile(f)
+		if f == o.Config.Path && o.Config.Unsaved != nil {
+			b = o.Config.Unsaved
+		}
 		h.String(f).Bytes(b)
 	}
 	// Decides whether an unknown local rule ID in a comment is a mistake.
@@ -882,6 +892,17 @@ func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs stampedDirs)
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
 	m.Dirs = dirs.stamps
 	m.dirNames = dirs.names
+}
+
+// mainModules lists the paths of the main modules, sorted.
+func mainModules(g *load.Graph) []string {
+	paths := map[string]bool{}
+	for _, p := range g.Packages {
+		if p.Module != nil && p.Module.Main {
+			paths[p.Module.Path] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(paths))
 }
 
 func mainModuleDirs(g *load.Graph) map[string]bool {

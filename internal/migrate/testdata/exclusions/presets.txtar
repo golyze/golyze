@@ -339,4 +339,4 @@ please check: linters.exclusions.presets: comments: revive/exported no longer ch
 please check: linters.exclusions.presets: comments: revive/package-comments is off, which also hides a package comment detached from its package clause
 please check: linters.exclusions.presets: common-false-positives: gosec/G204 is off, which also hides a subprocess launched with tainted input or arguments
 please check: linters.exclusions.presets: legacy: govet/unsafeptr is off, which also hides a misuse of reflect.SliceHeader or reflect.StringHeader
-please check: linters.exclusions.presets: std-error-handling: errcheck's exclude-functions lists the functions of the standard library; Close, Flush and the like of other packages, and methods called on os.Stdout and os.Stderr, are still reported
+please check: linters.exclusions.presets: std-error-handling: errcheck's exclude-functions lists the functions of the standard library; Close, Flush and the like of other packages, and other methods called on os.Stdout and os.Stderr, are still reported

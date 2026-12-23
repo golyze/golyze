@@ -68,10 +68,10 @@ func TestExclusions(t *testing.T) {
 				t.Fatal(err)
 			}
 			var messages bytes.Buffer
-			for _, l := range res.Report {
+			for _, l := range notes(res, false) {
 				messages.WriteString("not converted: " + l + "\n")
 			}
-			for _, l := range res.Check {
+			for _, l := range notes(res, true) {
 				messages.WriteString("please check: " + l + "\n")
 			}
 			if *update {
@@ -99,4 +99,15 @@ func TestExclusions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// notes are the texts of the notes on what was, or was not, converted.
+func notes(res *migrate.Result, converted bool) []string {
+	var out []string
+	for _, n := range res.Notes {
+		if n.Converted == converted {
+			out = append(out, n.Text)
+		}
+	}
+	return out
 }

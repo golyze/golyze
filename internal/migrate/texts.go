@@ -21,6 +21,10 @@ type alternative struct {
 	text string
 	// whole is the expression that it is an alternative of.
 	whole string
+	// seen are the names that findings of the rule here are about, if the
+	// conversion was linted: what an option can take for a text that does not
+	// give full names.
+	seen []string
 }
 
 const gap = "\x00"
@@ -133,7 +137,7 @@ func selectAmong(re *regexp.Regexp, messages map[string][]string) selection {
 }
 
 func selectConversions(a alternative) selection {
-	return selectAmong(a.regexp(), linters.ConversionMessages())
+	return selectAmong(a.regexp(), conversionMessages())
 }
 
 // lazyRegexp compiles an expression when it is first used, because every start
@@ -294,6 +298,22 @@ func selectSymbols(a alternative) selection {
 	}
 	for _, word := range words {
 		s.addWord(word, says)
+	}
+	used := false
+	for _, name := range a.seen {
+		matches := says(name)
+		if msg, ok := std[name]; ok {
+			matches = re.MatchString("SA1019: " + msg + doc)
+		}
+		if !matches || slices.ContainsFunc(s.values, func(v string) bool { return linters.NamesSymbol(v, name) }) {
+			continue
+		}
+		used = true
+		s.values = append(s.values, name)
+		skipped = slices.DeleteFunc(skipped, func(other string) bool { return other == name })
+	}
+	if used {
+		s.note("it lists the deprecated symbols that this code uses; others that the text matches are still reported")
 	}
 	if len(s.values) == 0 {
 		return s

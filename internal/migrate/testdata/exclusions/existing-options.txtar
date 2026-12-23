@@ -297,3 +297,5 @@ please check: linters.exclusions.rules: text "string `go\\.mod` has 3 occurrence
 please check: linters.exclusions.rules: text "unused-parameter.*ctx", linters revive: became arguments of revive/unused-parameter; a longer name that contains ctx is still reported
 please check: linters.exclusions.rules: text "use of `[^clot].*` forbidden", linters forbidigo: became forbid of forbidigo/forbidden-identifier; without the pattern \.Fatal$, longer names than the text matches are allowed too
 please check: linters.exclusions.rules: the texts for revive/exported became disableChecksOnConstants in its arguments, which also leaves out several exported names in one declaration
+please check: linters.exclusions.rules: the texts for revive/exported became disableChecksOnConstants in its arguments, which also leaves out several exported names in one declaration
+please check: linters.exclusions.rules: the texts for revive/exported became disableChecksOnConstants in its arguments, which also leaves out several exported names in one declaration

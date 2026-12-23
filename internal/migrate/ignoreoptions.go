@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // An ignoreOption is an option of a rule that can leave out what a text names.
@@ -29,27 +32,65 @@ type ignoreOption struct {
 	// parts names what a value leaves out, where a text may match only some of
 	// it. The value is set only when texts match all the parts that count.
 	parts func(value string) (count, rest []string)
+	// covers reports whether a value leaves out a finding, for the options where
+	// the finding tells. It names the value that hid one too many.
+	covers func(value string, x report.Issue) bool
 }
 
 var ignoreOptions = []ignoreOption{
 	{id: "dupword/duplicate-word", name: "ignore", marks: []string{"Duplicate words"}, selects: selectDuplicates},
-	{id: "errcheck/unchecked-error", name: "exclude-functions", marks: []string{"Error return value"}, selects: selectUnchecked},
+	{id: "errcheck/unchecked-error", name: "exclude-functions", marks: []string{"Error return value"}, selects: selectUnchecked, covers: func(v string, x report.Issue) bool { return v == x.About }},
 	{id: "forbidigo/forbidden-identifier", name: "forbid", marks: []string{"forbidden", "use of `"}, selects: selectForbidden, add: allowForbidden},
 	{id: "goconst/repeated-string", name: "ignore-string-values", marks: []string{"occurrences"}, selects: selectStrings},
-	{id: "gosec/G115", name: "ignore-conversions", marks: []string{"G115", "integer overflow"}, selects: withoutOptions(selectConversions)},
-	{id: "govet/shadow", name: "ignore-names", marks: []string{"declaration of", "shadows declaration"}, selects: withoutOptions(selectNames)},
+	{id: "gosec/G115", name: "ignore-conversions", marks: []string{"G115", "integer overflow"}, selects: withoutOptions(selectConversions), covers: coversConversion},
+	{id: "govet/shadow", name: "ignore-names", marks: []string{"declaration of", "shadows declaration"}, selects: withoutOptions(selectNames), covers: coversName},
 	{id: "misspell/misspelling", name: "ignore-rules", marks: []string{"is a misspelling"}, selects: selectMisspellings},
-	{id: "noctx/missing-context", name: "ignore-functions", marks: []string{"must not be called"}, selects: withoutOptions(selectFunctions)},
-	{id: "revive/exported", name: "arguments", marks: []string{"exported", "stutter", "will be used as", "should have comment"}, selects: selectExported, parts: exportedParts},
+	{id: "noctx/missing-context", name: "ignore-functions", marks: []string{"must not be called"}, selects: withoutOptions(selectFunctions), covers: coversFunction},
+	{id: "revive/exported", name: "arguments", marks: []string{"exported", "stutter", "will be used as", "should have comment"}, selects: selectExported, parts: exportedParts, covers: coversExported},
 	{id: "revive/unused-parameter", name: "arguments", marks: []string{"unused-parameter", "seems to be unused"}, selects: selectParameters, add: allowParameters},
 	{id: "staticcheck/ST1020", marks: []string{"comment on exported"}, selects: selectCommentForm("ST1020", "function", "method")},
 	{id: "staticcheck/ST1021", marks: []string{"comment on exported"}, selects: selectCommentForm("ST1021", "type")},
 	{id: "staticcheck/ST1022", marks: []string{"comment on exported"}, selects: selectCommentForm("ST1022", "const", "var")},
-	{id: "staticcheck/SA1019", name: "ignore-symbols", marks: []string{"SA1019", "deprecated"}, selects: withoutOptions(selectSymbols)},
+	{id: "staticcheck/SA1019", name: "ignore-symbols", marks: []string{"SA1019", "deprecated"}, selects: withoutOptions(selectSymbols), covers: coversSymbol},
 }
 
 func withoutOptions(f func(alternative) selection) func(alternative, map[string]any) selection {
 	return func(a alternative, _ map[string]any) selection { return f(a) }
+}
+
+var conversionMessages = sync.OnceValue(linters.ConversionMessages)
+
+func coversConversion(value string, x report.Issue) bool {
+	return slices.Contains(conversionMessages()[value], x.Text)
+}
+
+func coversName(value string, x report.Issue) bool {
+	return strings.Contains(x.Text, "declaration of "+strconv.Quote(value)+" shadows")
+}
+
+func coversFunction(value string, x report.Issue) bool { return strings.HasPrefix(x.Text, value+" ") }
+
+func coversSymbol(value string, x report.Issue) bool {
+	return linters.NamesSymbol(value, deprecatedSymbol(x))
+}
+
+func coversExported(value string, x report.Issue) bool {
+	for kind, arg := range map[string]string{
+		"const ": "disableChecksOnConstants", "function ": "disableChecksOnFunctions", "method ": "disableChecksOnMethods",
+		"type ": "disableChecksOnTypes", "var ": "disableChecksOnVariables",
+	} {
+		if value == arg {
+			return strings.Contains(x.Text, "exported "+kind)
+		}
+	}
+	return strings.Contains(x.Text, "will be used as")
+}
+
+// deprecatedSymbol is the full name in a message of SA1019.
+func deprecatedSymbol(x report.Issue) string {
+	name, _, _ := strings.Cut(strings.TrimPrefix(x.Text, "SA1019: "), " is deprecated: ")
+	name, _, _ = strings.Cut(name, " has been deprecated since ")
+	return name
 }
 
 func ignoreOptionOf(id string) ignoreOption {
@@ -84,6 +125,13 @@ func stdErrorHandling() []string {
 	return slices.DeleteFunc(slices.Clone(stdErrors()), func(name string) bool { return !preset.MatchString(name) })
 }
 
+// handledByName are the functions that the preset names, among those that
+// findings here are about.
+func handledByName(seen []string) []string {
+	preset := regexp.MustCompile(`(?i)(Close|Flush|print(f|ln)?)$`)
+	return slices.DeleteFunc(slices.Clone(seen), func(name string) bool { return !preset.MatchString(name) })
+}
+
 // selectUnchecked finds the functions in errcheck's messages, which give a
 // call as the source writes it, such as resp.Body.Close.
 func selectUnchecked(a alternative, opts map[string]any) selection {
@@ -114,7 +162,7 @@ func selectUnchecked(a alternative, opts map[string]any) selection {
 	functions := false
 	open := false     // whether it does not spell out what it matches
 	onResults := true // whether it matches calls such as open().Close(), which have the full name
-	for _, name := range stdErrors() {
+	for _, name := range appendNew(slices.Clone(stdErrors()), a.seen) {
 		i := strings.LastIndex(name, ".")
 		matches := false
 		switch {
@@ -135,7 +183,9 @@ func selectUnchecked(a alternative, opts map[string]any) selection {
 		// The message has .Close for a field of a result, as in open().Body.Close().
 		onResults = onResults && (name[0] != '(' || opts["verbose"] == true || says(name) && says(name[i:]))
 	}
-	if open {
+	if open && len(a.seen) > 0 {
+		s.note("it lists the functions of the standard library and of this code; others that the text matches are still reported")
+	} else if open {
 		s.note("it lists the functions of the standard library; those of other packages that the text matches are still reported")
 	}
 	if functions && opts["verbose"] != true {

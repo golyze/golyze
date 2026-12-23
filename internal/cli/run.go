@@ -105,12 +105,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		for _, e := range res.Errors {
 			fmt.Fprintln(stderr, "golyze:", e)
 		}
-		rel := func(p string) string {
-			if r, err := filepath.Rel(dir, p); err == nil && !filepath.IsAbs(r) && len(r) < len(p) {
-				return r
-			}
-			return p
-		}
+		rel := relativeTo(dir)
 		f := *format
 		if f == "" {
 			f = "text"
@@ -150,6 +145,16 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			return 1
 		}
 		return 0
+	}
+}
+
+// relativeTo shortens the paths below dir.
+func relativeTo(dir string) func(string) string {
+	return func(p string) string {
+		if r, err := filepath.Rel(dir, p); err == nil && !filepath.IsAbs(r) && len(r) < len(p) {
+			return r
+		}
+		return p
 	}
 }
 

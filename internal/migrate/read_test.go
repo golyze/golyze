@@ -80,7 +80,7 @@ linters:
 			t.Errorf("%s is missing:\n%s", want, res.YAML)
 		}
 	}
-	if len(res.Report) > 0 {
-		t.Errorf("report: %q", res.Report)
+	if len(notes(res, false)) > 0 {
+		t.Errorf("report: %q", notes(res, false))
 	}
 }

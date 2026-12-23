@@ -103,7 +103,7 @@ formatters:
 			t.Errorf("%s enabled = %v, want %v", id, ids[id], want)
 		}
 	}
-	report := strings.Join(res.Report, "\n")
+	report := strings.Join(notes(res, false), "\n")
 	for _, want := range []string{"linter notalinter", "gofmt"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
@@ -246,8 +246,8 @@ issues:
 			t.Errorf("golyze.yaml lacks %q:\n%s", want, y)
 		}
 	}
-	if !strings.Contains(strings.Join(res.Report, "\n"), "issues.fix") {
-		t.Errorf("report does not mention issues.fix: %q", res.Report)
+	if !strings.Contains(strings.Join(notes(res, false), "\n"), "issues.fix") {
+		t.Errorf("report does not mention issues.fix: %q", notes(res, false))
 	}
 }
 
@@ -286,10 +286,10 @@ linters:
 	if _, err := engine.Checks(cfg); err != nil {
 		t.Fatalf("golyze rejects the result: %v\n%s", err, res.YAML)
 	}
-	report := strings.Join(res.Report, "\n")
+	report := strings.Join(notes(res, false), "\n")
 	for _, want := range []string{`forbidigo: "message"`, `ineffassign: "no-such-setting"`} {
 		if !strings.Contains(report, want) {
-			t.Errorf("report lacks %s: %q", want, res.Report)
+			t.Errorf("report lacks %s: %q", want, notes(res, false))
 		}
 	}
 	if !strings.Contains(string(res.YAML), `pattern: ^fmt\.Println$`) {
@@ -330,7 +330,7 @@ linters:
 			t.Errorf("%s is missing:\n%s", id, res.YAML)
 		}
 	}
-	report := strings.Join(res.Report, "\n")
+	report := strings.Join(notes(res, false), "\n")
 	for _, want := range []string{"linters.disable: vetshadow", "linters.settings.stylecheck"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)

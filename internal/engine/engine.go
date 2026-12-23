@@ -58,6 +58,18 @@ type Result struct {
 	// Errors are failures that stop analysis of some package: type errors
 	// in linted code are reported as issues instead.
 	Errors []error
+	// All are the issues before one per line is kept. A package that is
+	// checked with and without its tests can repeat them. All and Build are
+	// empty when nothing changed since the last run, which cannot happen with
+	// an unsaved configuration.
+	All   []report.Issue
+	Build Build
+}
+
+// Build is what a run linted.
+type Build struct {
+	GOOS, GOARCH string
+	Modules      []string // the paths of the main modules
 }
 
 // ConfigError is a problem in the configuration (exit code 2).

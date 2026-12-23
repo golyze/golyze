@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,7 +74,7 @@ func TestRunFlagAfterTarget(t *testing.T) {
 }
 
 func TestMigrateFlagsAfterName(t *testing.T) {
-	module(t, map[string]string{"c.yml": "version: \"2\"\n"})
+	module(t, map[string]string{"c.yml": "version: \"2\"\n", "go.mod": goMod, "m.go": "package m\n"})
 	code, stdout, stderr := run("migrate", "golangci-lint", "-o", "-", "--config", "c.yml")
 	if code != 0 || !strings.Contains(stdout, "rules:") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -105,7 +106,7 @@ func TestCommandNames(t *testing.T) {
 		{"rule", "usage: golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go>\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},
 		{"config", "usage: golyze config show [--config FILE] <file.go>\n"},
-		{"migrate", "usage: golyze migrate golangci-lint [-config .golangci.yml] [-o golyze.yaml]\n"},
+		{"migrate", "usage: golyze migrate golangci-lint [--dry-run] [-config .golangci.yml] [-o golyze.yaml]\n"},
 		{"lint ./...", "golyze: there is no \"lint\" command; use `golyze run` to lint\n"},
 		{"frob", "golyze: unknown command \"frob\"; use `golyze run` to lint\n"},
 	} {
@@ -120,6 +121,8 @@ func TestCommandNames(t *testing.T) {
 		}
 	}
 }
+
+const goMod = "module example.com/m\n\ngo 1.25\n"
 
 // module makes a directory holding files the working directory.
 func module(t *testing.T, files map[string]string) {
@@ -145,7 +148,7 @@ func TestRunTargetThatMatchesNothing(t *testing.T) {
 }
 
 func TestMigrateFindsTheConfiguration(t *testing.T) {
-	module(t, map[string]string{".golangci.yaml": "version: \"2\"\n"})
+	module(t, map[string]string{".golangci.yaml": "version: \"2\"\n", "go.mod": goMod, "m.go": "package m\n"})
 	code, _, stderr := run("migrate", "golangci-lint")
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
@@ -168,7 +171,7 @@ func TestMigrateWithoutConfiguration(t *testing.T) {
 }
 
 func TestMigrateLeavesAnExistingFile(t *testing.T) {
-	module(t, map[string]string{".golangci.yml": "version: \"2\"\n", "golyze.yaml": "# mine\n"})
+	module(t, map[string]string{".golangci.yml": "version: \"2\"\n", "golyze.yaml": "# mine\n", "go.mod": goMod, "m.go": "package m\n"})
 	code, stdout, stderr := run("migrate", "golangci-lint")
 	if code != 2 || stdout != "" || !strings.Contains(stderr, "golyze.yaml already exists") || !strings.Contains(stderr, "-o") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -231,5 +234,166 @@ func TestFormatPlace(t *testing.T) {
 		if got := formatPlace(tc.place, quote); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.place, got, tc.want)
 		}
+	}
+}
+
+// migrating is a module with a finding for what migrate converts, one for what
+// it cannot, and one that no exclusion matches.
+var migrating = map[string]string{
+	"go.mod": goMod,
+	".golangci.yml": `version: "2"
+linters:
+  default: none
+  enable: [errcheck, staticcheck]
+  settings:
+    staticcheck: { checks: [SA4006] }
+  exclusions:
+    rules:
+      - { path: gen/, linters: [errcheck] }
+      - { source: mustNot, linters: [errcheck] }
+`,
+	"gen/gen.go": "package gen\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n}\n",
+	"m.go":       "package m\n\nimport \"os\"\n\nfunc mustNot() error { return nil }\n\nfunc F() {\n\tos.Remove(\"x\")\n\tmustNot()\n}\n",
+}
+
+// tree is the content of every file under the current directory.
+func tree(t *testing.T) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	if err := filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		files[path] = string(b)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// --dry-run writes nothing, and reports what `golyze run` reports once the
+// configuration is migrated.
+func TestMigrateDryRun(t *testing.T) {
+	module(t, migrating)
+	for _, v := range []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"} {
+		t.Setenv(v, "")
+	}
+	before := tree(t)
+	code, dry, stderr := run("migrate", "golangci-lint", "--dry-run")
+	if code != 1 || stderr != "" {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+	if after := tree(t); !maps.Equal(before, after) {
+		t.Errorf("files before %v, after %v", before, after)
+	}
+	const other = "m.go:8:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)\n"
+	for _, want := range []string{
+		"\nExclusions that need a decision, since golyze still reports findings they match:\n  linters.exclusions.rules: source \"mustNot\", linters errcheck: 1 finding\n    errcheck/unchecked-error: 1 (first at m.go:9:9)\n",
+		"\nOther findings:\n" + other + "\n",
+		": module example.com/m.",
+		"golyze run reports 2 findings: 1 that exclusions above match, and 1 other.\nNothing was written.\n",
+	} {
+		if !strings.Contains("\n"+dry, want) {
+			t.Errorf("no %q in:\n%s", want, dry)
+		}
+	}
+
+	code, stdout, stderr := run("migrate", "golangci-lint")
+	if code != 0 || stdout != "" || !strings.Contains(stderr, "mustNot\", linters errcheck: 1 finding\n") || !strings.HasSuffix(stderr, "\nWrote golyze.yaml.\n") {
+		t.Errorf("migrate: exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+	want := other + "m.go:9:9: Error return value is not checked (errcheck/unchecked-error)\n"
+	if code, got, stderr := run("run"); code != 1 || got != want {
+		t.Errorf("run: exit %d, stderr %q, stdout:\n%swant:\n%s", code, stderr, got, want)
+	}
+}
+
+// An exclusion that golyze.yaml can only follow in part.
+func TestMigrateDryRunPartOfAnExclusion(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":        goMod,
+		".golangci.yml": "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n  exclusions: { presets: [std-error-handling] }\n",
+		"m.go":          "package m\n\nimport \"os\"\n\nfunc F(f *os.File) {\n\tdefer f.Close()\n\tos.Stdout.Write(nil)\n\tf.Write(nil)\n}\n",
+	})
+	code, dry, stderr := run("migrate", "golangci-lint", "--dry-run")
+	if code != 1 || stderr != "" {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+	for _, want := range []string{
+		"  linters.exclusions.presets: std-error-handling: 1 finding\n    errcheck/unchecked-error: 1 (first at m.go:7:17)\n",
+		"golyze run reports 2 findings: 1 that exclusions above match, and 1 other.\n",
+	} {
+		if !strings.Contains(dry, want) {
+			t.Errorf("no %q in:\n%s", want, dry)
+		}
+	}
+	if code, _, stderr := run("migrate", "golangci-lint"); code != 0 {
+		t.Fatalf("migrate: exit %d, stderr %q", code, stderr)
+	}
+	code, got, _ := run("run")
+	if lines := strings.Split(strings.TrimSpace(got), "\n"); code != 1 || len(lines) != 2 || !strings.HasPrefix(lines[0], "m.go:7:17: ") || !strings.HasPrefix(lines[1], "m.go:8:9: ") {
+		t.Errorf("run: exit %d, stdout:\n%s", code, got)
+	}
+}
+
+// A dry run beside a golyze.yaml neither reads nor changes it, and leaves no
+// result behind that a run with that file would take for its own.
+func TestMigrateDryRunBesideAnExistingFile(t *testing.T) {
+	module(t, migrating)
+	const own = "rules:\n  errcheck/unchecked-error: off\n"
+	if err := os.WriteFile("golyze.yaml", []byte(own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if code, _, stderr := run("migrate", "golangci-lint", "--dry-run"); code != 1 {
+			t.Errorf("dry run: exit %d, stderr %q", code, stderr)
+		}
+		if code, stdout, stderr := run("run"); code != 0 || stdout != "" {
+			t.Errorf("run: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	}
+	if b, err := os.ReadFile("golyze.yaml"); err != nil || string(b) != own {
+		t.Errorf("golyze.yaml: %q, %v", b, err)
+	}
+}
+
+func TestMigrateDryRunExitCodes(t *testing.T) {
+	const config = "version: \"2\"\nlinters: { default: none, enable: [errcheck] }\n"
+	for name, tc := range map[string]struct {
+		code   int
+		stderr string
+		files  map[string]string
+	}{
+		"no findings": {0, "", map[string]string{"go.mod": goMod, "m.go": "package m\n", ".golangci.yml": config}},
+		"only for an exclusion": {1, "", map[string]string{"go.mod": goMod, "m.go": "package m\n\nfunc mustNot() error { return nil }\n\nfunc F() { mustNot() }\n",
+			".golangci.yml": "version: \"2\"\nlinters: { default: none, enable: [errcheck], exclusions: { rules: [{ source: mustNot, linters: [errcheck] }] } }\n"}},
+		"does not compile":       {1, "", map[string]string{"go.mod": goMod, "m.go": "package m\n\nvar x int = \"\"\n", ".golangci.yml": config}},
+		"not a v2 configuration": {2, "version", map[string]string{"go.mod": goMod, "m.go": "package m\n", ".golangci.yml": "linters: {}\n"}},
+		"no module":              {3, "main module", map[string]string{"m.go": "package m\n", ".golangci.yml": config}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			module(t, tc.files)
+			code, stdout, stderr := run("migrate", "golangci-lint", "--dry-run")
+			if code != tc.code || !strings.Contains(stderr, tc.stderr) {
+				t.Errorf("exit %d, want %d; stdout %q, stderr %q", code, tc.code, stdout, stderr)
+			}
+			if _, err := os.Stat("golyze.yaml"); err == nil {
+				t.Error("golyze.yaml was written")
+			}
+		})
+	}
+}
+
+// Without a check, migrate still writes what it converted, and says so.
+func TestMigrateCodeItCannotLint(t *testing.T) {
+	module(t, map[string]string{".golangci.yml": "version: \"2\"\n"})
+	code, _, stderr := run("migrate", "golangci-lint")
+	if code != 3 || !strings.Contains(stderr, "could not lint the code") || !strings.Contains(stderr, "Wrote golyze.yaml.") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+	if _, err := os.Stat("golyze.yaml"); err != nil {
+		t.Error(err)
 	}
 }
