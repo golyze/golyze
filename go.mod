@@ -84,7 +84,7 @@ require (
 	github.com/nakabonne/nestif v0.3.1
 	github.com/nishanths/exhaustive v0.18.0
 	github.com/nishanths/predeclared v0.4.0
-	github.com/nunnatsa/ginkgolinter v0.24.0
+	github.com/nunnatsa/ginkgolinter v0.25.0
 	github.com/quasilyte/go-ruleguard v0.4.5
 	github.com/raeperd/recvcheck v0.3.2
 	github.com/rogpeppe/go-internal v1.16.0
