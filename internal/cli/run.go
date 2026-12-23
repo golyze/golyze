@@ -207,9 +207,11 @@ func relativeTo(dir string) func(string) string {
 	}
 }
 
-// agentDetected reads the variables coding agents set, as Oxlint does.
+// agentVariables are the variables coding agents set, as Oxlint reads them.
+var agentVariables = []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"}
+
 func agentDetected() bool {
-	for _, k := range []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"} {
+	for _, k := range agentVariables {
 		if os.Getenv(k) != "" {
 			return true
 		}

@@ -1,0 +1,2 @@
+left a.go:3 //revive:disable:comment-spacings: no //golyze:ignore comment can hide only its finding of revive/comment-spacings at line 5
+left a.go:7 //revive:enable:comment-spacings: it ends a comment that stays

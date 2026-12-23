@@ -88,9 +88,13 @@ func Run(o Options) (*Result, error) {
 	if err := linters.DisregardComments(ownComments); err != nil {
 		return nil, err
 	}
+	done, err := linters.Overlay(o.Overlay)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	lookup := o.lookup()
 	var store *cache.Store
-	var err error
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {
 			logf("cache off: %v", err)
@@ -109,7 +113,7 @@ func Run(o Options) (*Result, error) {
 	// The manifest names the configuration by its file, which does not hold an
 	// unsaved one: a later run with the file would return this run's issues.
 	every := lookup.Every()
-	manifests := store != nil && (every == nil || every.Unsaved == nil)
+	manifests := store != nil && (every == nil || every.Unsaved == nil) && len(o.Overlay) == 0
 	if manifests {
 		prev = readManifest(store, runKey)
 		if prev != nil && prev.unchanged() && (!o.Fixes || prev.readFixes(store)) {
@@ -130,13 +134,13 @@ func Run(o Options) (*Result, error) {
 	}
 	PrepareHeap()
 	build := guessBuilds(o.Dir, lookup, t, prev)
-	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true}
+	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Overlay: o.Overlay}
 	if store != nil {
 		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
 		// After a run of the same configuration, the cgo cache most likely
 		// holds the files already (an edit of go-sqlite3's plain Go files
 		// paid 6% wall time and 50% CPU time for the early listing).
-		lopts.EarlyCgo = prev == nil
+		lopts.EarlyCgo = prev == nil && len(o.Overlay) == 0
 	}
 	var prevHeaders map[string]listingText
 	if prev != nil {
@@ -175,7 +179,7 @@ func Run(o Options) (*Result, error) {
 		// the same wall time as all, for less CPU time. After a run, most
 		// packages are cached and the parses would be wasted (lo's edit of
 		// a file with constraints: 31% more CPU time).
-		if ctxt, ok := load.BuildContext(lopts); ok && prev == nil {
+		if ctxt, ok := load.BuildContext(lopts); ok && prev == nil && len(o.Overlay) == 0 {
 			pre = check.StartPreparse(fset, ctxt, max(1, procs(o.Procs)/2), func(fn func(string, []fs.DirEntry)) { load.PatternDirs(lopts, fn) })
 		}
 	}
@@ -247,7 +251,9 @@ func Run(o Options) (*Result, error) {
 		leftOut <- configs.checkLeftOut(lopts, dirs.configs, manifests)
 	}()
 
+	g.Sources = g.Sources.Overlaid(o.Overlay)
 	ft := newFiles(prev)
+	ft.overlay = o.Overlay
 	ft.prevHeaders = prevHeaders
 	ft.sources = g.Sources
 	factAnalyzers := driver.FactAnalyzers(analyzers)
@@ -296,6 +302,10 @@ func Run(o Options) (*Result, error) {
 	order := needed(g)
 	again := newReruns(configs, g.Roots)
 	reruns, rerunRequired := again.driver()
+	var disregard *disregarding
+	if len(o.Disregard) > 0 {
+		disregard = newDisregarding(o, configs, len(reruns) > 0)
+	}
 	if len(reruns) > 0 {
 		logf("options differ between files: checks run with up to %d sets of options", len(reruns)+1)
 	}
@@ -322,9 +332,16 @@ func Run(o Options) (*Result, error) {
 		if roots[p] {
 			cfgKey = rootKey(p)
 		}
+		var honoredKey cache.Key
+		if disregard != nil {
+			honoredKey = disregard.honoredKey(p, roots[p])
+		}
 		lookups.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			if disregard != nil && !disregard.matters(p, roots[p]) {
+				cfgKey = honoredKey
+			}
 			src, ok := sourceHash(p, g, ft, goModInKey)
 			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Sum()
 			var e *pkgEntry
@@ -351,7 +368,7 @@ func Run(o Options) (*Result, error) {
 	// longer than the same writes a few at a time (APFS serializes changes
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
-	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: !slices.Contains(o.Disregard, suppress.Nolint), UniqByLine: true, Fset: fset, Aliases: aliases()}
+	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: !slices.Contains(o.Disregard, suppress.Nolint), UniqByLine: true, Fset: fset, ReadFile: readOverlaid(o.Overlay), Aliases: linters.Aliases()}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
@@ -487,11 +504,10 @@ func Run(o Options) (*Result, error) {
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
 			cut.finish(p, f.Unit)
-			u := f.Unit
-			st.untyped = u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
+			st.untyped = untyped(f.Unit)
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if roots[p] {
-				st.suppressions = configs.readSuppressions(f.Unit, fset)
+				st.suppressions = configs.readSuppressions(f.Unit, fset, readOverlaid(o.Overlay))
 			}
 		}
 		w.filter = func(p *load.Package, f driver.Finished) {
@@ -527,6 +543,11 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
+			// An analyzer can read a file from the disk all the same, and what it
+			// finds then must not outlive the overlay.
+			if slices.ContainsFunc(p.Sources, func(name string) bool { return o.Overlay[name] != nil }) {
+				return
+			}
 			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Uses: st.uses, Untyped: st.untyped}
 			pr := cut.refsOf(p)
 			key := st.key
@@ -540,7 +561,7 @@ func Run(o Options) (*Result, error) {
 			})
 		}
 		dr := driver.Run(g, driver.Options{
-			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timing: o.Timing, Labels: o.Labels,
+			Fset: fset, Preparse: pre, ReadFile: readOverlaid(o.Overlay), Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timing: o.Timing, Labels: o.Labels,
 			Slow: slowWarning(o.Warn), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
@@ -616,6 +637,7 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	all, res.InBaseline = records.hide(all, whole)
+	res.Linted = func() []File { return lintedFiles(configs, g, state, ft) }
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	res.Tags = lopts.Tags
 	if o.Compare {
@@ -845,6 +867,47 @@ func logTiming(o Options, dr *driver.Result) {
 	}
 }
 
+// readOverlaid reads the files of a run from its overlay and else from disk.
+func readOverlaid(overlay map[string][]byte) func(string) ([]byte, error) {
+	if len(overlay) == 0 {
+		return os.ReadFile
+	}
+	return func(name string) ([]byte, error) {
+		if b, ok := overlay[name]; ok {
+			return b, nil
+		}
+		return os.ReadFile(name)
+	}
+}
+
+// lintedFiles lists the files of the roots that their golyze.yaml does not ignore,
+// sorted.
+func lintedFiles(configs *scope, g *load.Graph, state map[*load.Package]*pkgState, ft *files) []File {
+	list := map[string]File{}
+	for _, p := range g.Roots {
+		analyzed := state[p] != nil && !state[p].untyped
+		for _, name := range p.Sources {
+			f, ok := list[name]
+			switch {
+			case ok:
+				f.Analyzed = f.Analyzed && analyzed
+			case configs.files[p].Ignored(name):
+				continue
+			default:
+				f = File{Path: name, Analyzed: analyzed}
+				f.hash, _ = ft.hash(name)
+			}
+			list[name] = f
+		}
+	}
+	return slices.SortedFunc(maps.Values(list), func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+}
+
+// untyped says whether the driver skips analyzers on a package.
+func untyped(u *check.Unit) bool {
+	return u.Types == nil || u.DepErrors || len(u.ParseErrors)+len(u.TypeErrors) > 0
+}
+
 // binaryID identifies the running golyze build, since rules change with it.
 func binaryID() string {
 	exe, err := os.Executable()
@@ -895,6 +958,53 @@ func runKey(o Options, t *targets) cache.Key {
 		h.String(kv)
 	}
 	return h.Sum()
+}
+
+// disregarding tells which packages Options.Disregard matters to. The others
+// share their results with a run that honors every comment.
+type disregarding struct {
+	o           Options
+	enabled     map[string]bool // the linters
+	optionsVary bool            // between files
+	// factsKey and rootKey are those of scope.keys when every comment is
+	// honored.
+	factsKey cache.Key
+	rootKey  func(*load.Package) cache.Key
+}
+
+func newDisregarding(o Options, configs *scope, optionsVary bool) *disregarding {
+	d := &disregarding{o: o, enabled: map[string]bool{}, optionsVary: optionsVary}
+	for _, c := range configs.checks {
+		d.enabled[c.Linter.Name] = true
+	}
+	o.Disregard = nil
+	d.factsKey, d.rootKey = configs.keys(o)
+	return d
+}
+
+func (d *disregarding) honoredKey(p *load.Package, root bool) cache.Key {
+	if root {
+		return d.rootKey(p)
+	}
+	return d.factsKey
+}
+
+func (d *disregarding) matters(p *load.Package, root bool) bool {
+	switch {
+	case p.Standard:
+		return false
+	case !root && !d.enabled["contextcheck"]:
+		return false // no other linter puts what its comments say into facts
+	case d.enabled["exhaustruct_v5"]:
+		return true // it reads the comments of other packages
+	case d.enabled["gosec"] && (d.optionsVary || !slices.Equal(linters.GosecTags(), []string{suppress.GosecTag})):
+		return true // any text can be its comment
+	}
+	read := readOverlaid(d.o.Overlay)
+	return slices.ContainsFunc(p.Sources, func(name string) bool {
+		src, err := read(name)
+		return err != nil || suppress.MayHoldForeign(src)
+	})
 }
 
 // disregardKey is o.Disregard whatever its order.
@@ -954,7 +1064,7 @@ func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
 		}
 		if st.MTime >= m.Written-mtimeSlack {
 			b, err := os.ReadFile(st.Path)
-			if err != nil || cache.NewHasher("file").Bytes(b).Sum() != st.Hash {
+			if err != nil || contentHash(b) != st.Hash {
 				return false
 			}
 		}

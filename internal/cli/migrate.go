@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
@@ -22,9 +24,9 @@ var migrateCommand = command{
 }
 
 // setupMigrate is `golyze migrate golangci-lint`: it writes golyze.yaml
-// (stdout with -o -) and prints what it did not convert as it was. With
-// --dry-run it writes nothing, and prints and exits as `golyze run` would with
-// that golyze.yaml.
+// (stdout with -o -), rewrites the suppression comments of golangci-lint and
+// its linters, and prints what it did not convert as it was. With --dry-run it
+// writes nothing, and prints and exits as `golyze run` would after migrating.
 func setupMigrate(fs *flag.FlagSet) runFunc {
 	in := fs.String("config", "", "golangci-lint configuration to read; the default is .golangci.yml or .golangci.yaml")
 	out := fs.String("o", "golyze.yaml", "file to write, which must not exist; - for stdout")
@@ -48,7 +50,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(inv.stderr, "golyze:", err)
 			return 2
 		}
-		r := migrationReport{Checked: res, rel: relativeTo(dir)}
+		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun}
 		if *dryRun {
 			r.write(inv.stdout, func() {
 				if agentDetected() {
@@ -60,18 +62,22 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(inv.stdout, "Nothing was written.")
 			return r.exitCode(inv.stderr)
 		}
+		var written []string
 		if *out == "-" {
 			_, err = inv.stdout.Write(res.YAML)
 		} else {
-			err = create(*out, res.YAML)
+			written, err = writeMigration(*out, res)
 		}
 		if err != nil {
 			fmt.Fprintln(inv.stderr, "golyze:", err)
+			for _, path := range written {
+				fmt.Fprintf(inv.stderr, "Wrote %s.\n", r.rel(path))
+			}
 			return 2
 		}
 		r.write(inv.stderr, nil)
-		if *out != "-" {
-			fmt.Fprintf(inv.stderr, "Wrote %s.\n", *out)
+		for _, path := range written {
+			fmt.Fprintf(inv.stderr, "Wrote %s.\n", r.rel(path))
 		}
 		// The findings are no failure of the conversion; code that could not be
 		// linted leaves it unconfirmed.
@@ -80,6 +86,34 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		}
 		return 0
 	}
+}
+
+// writeMigration writes golyze.yaml and then the Go files, and returns the paths
+// of those it wrote. It writes nothing when golyze.yaml exists or a Go file
+// cannot be written or has changed since it was read; the paths it returns with
+// an error are those of files that it could not put back.
+//
+// An interrupt does not stop it halfway, which would leave some files rewritten.
+func writeMigration(out string, res *migrate.Checked) ([]string, error) {
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(interrupts)
+	staged := &migrate.Staged{}
+	if res.Comments != nil {
+		var err error
+		if staged, err = res.Comments.Stage(); err != nil {
+			return nil, fmt.Errorf("%w; nothing was written", err)
+		}
+	}
+	if err := create(out, res.YAML); err != nil {
+		staged.Discard()
+		return nil, err
+	}
+	files, err := staged.Commit()
+	if err != nil && len(files) == 0 && os.Remove(out) == nil {
+		return nil, fmt.Errorf("%w; nothing was written", err)
+	}
+	return append([]string{out}, files...), err
 }
 
 func convert(dir, in, out string) (*migrate.Checked, error) {
@@ -93,7 +127,8 @@ func convert(dir, in, out string) (*migrate.Checked, error) {
 	if err != nil {
 		return nil, err
 	}
-	if out == "-" {
+	keep := out == "-"
+	if keep {
 		out = "golyze.yaml"
 	}
 	if out, err = filepath.Abs(out); err != nil {
@@ -103,12 +138,12 @@ func convert(dir, in, out string) (*migrate.Checked, error) {
 	if err != nil {
 		return nil, err
 	}
-	return migrate.Check(g, migrate.Options{ConfigDir: cfgDir, OutDir: filepath.Dir(out)}, func(yaml []byte, disregard ...string) (*engine.Result, error) {
-		cfg, err := config.Parse(out, yaml, engine.Presets)
+	return migrate.Check(g, migrate.Options{ConfigDir: cfgDir, OutDir: filepath.Dir(out), KeepComments: keep}, func(l migrate.Lint) (*engine.Result, error) {
+		cfg, err := config.Parse(out, l.YAML, engine.Presets)
 		if err != nil {
 			return nil, &engine.ConfigError{Err: err}
 		}
-		return engine.Run(engine.Options{Dir: dir, Config: cfg, CacheDir: cache.DefaultDir(), Disregard: disregard})
+		return engine.Run(engine.Options{Dir: dir, Config: cfg, CacheDir: cache.DefaultDir(), Disregard: l.Disregard, Overlay: l.Overlay})
 	})
 }
 
@@ -126,5 +161,8 @@ func create(path string, data []byte) error {
 		return err
 	}
 	_, err = f.Write(data)
-	return errors.Join(err, f.Close())
+	if err = errors.Join(err, f.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
 }

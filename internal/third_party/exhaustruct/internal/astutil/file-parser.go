@@ -28,8 +28,9 @@ type FileParser struct {
 	parsed     map[string]bool
 	callbacks  []ParseCallback //exhaustruct:optional
 	parseFlags parser.Mode     //exhaustruct:optional
-	hits       atomic.Uint64   //exhaustruct:optional
-	misses     atomic.Uint64   //exhaustruct:optional
+	readFile   func(string) ([]byte, error)
+	hits       atomic.Uint64 //exhaustruct:optional
+	misses     atomic.Uint64 //exhaustruct:optional
 }
 
 type Option func(*FileParser)
@@ -40,12 +41,22 @@ func WithParseFlags(flags parser.Mode) Option {
 	return func(p *FileParser) { p.parseFlags = flags }
 }
 
+// WithReadFile sets what files are read with; nil keeps the default, os.ReadFile.
+func WithReadFile(read func(string) ([]byte, error)) Option {
+	return func(p *FileParser) {
+		if read != nil {
+			p.readFile = read
+		}
+	}
+}
+
 const parsedCachePrealloc = 64
 
 func NewFileParser(opts ...Option) *FileParser {
 	p := &FileParser{
 		parsed:     make(map[string]bool, parsedCachePrealloc),
 		parseFlags: parser.ParseComments | parser.SkipObjectResolution,
+		readFile:   os.ReadFile,
 	}
 
 	for _, opt := range opts {
@@ -225,8 +236,7 @@ func hasPathPrefix(path, prefix string) bool {
 }
 
 func (p *FileParser) parse(fset *token.FileSet, filename string) (*ast.File, error) {
-	//nolint:gosec // filename is derived from source code, not user input
-	content, err := os.ReadFile(filename)
+	content, err := p.readFile(filename)
 	if err != nil {
 		return nil, e.NewFrom("read file", err, fields.F("filename", filename))
 	}

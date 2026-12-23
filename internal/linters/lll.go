@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
-	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -27,7 +26,7 @@ func lllLinter() *Linter {
 				if !ok {
 					continue
 				}
-				src, err := os.ReadFile(position.Filename)
+				src, err := pass.ReadFile(position.Filename)
 				if err != nil {
 					return nil, fmt.Errorf("can't open file %s: %w", position.Filename, err)
 				}

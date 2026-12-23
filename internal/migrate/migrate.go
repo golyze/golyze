@@ -26,6 +26,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // Golangci is the part of golangci-lint's v2 configuration golyze reads.
@@ -115,6 +116,8 @@ type Result struct {
 	Notes []Note
 
 	claims []claimIn
+	// enabled are the rules that are on in some file.
+	enabled map[string]bool
 	// skipsTests: with these ignores golyze does not load the tests, which
 	// golangci-lint did.
 	skipsTests bool
@@ -140,6 +143,8 @@ type Options struct {
 	// OutDir is the directory golyze.yaml goes to; the paths written into it
 	// are relative to it.
 	OutDir string
+	// KeepComments leaves the suppression comments of other tools alone.
+	KeepComments bool
 }
 
 // Convert builds golyze.yaml from a golangci-lint configuration. What it hides
@@ -191,6 +196,7 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 				enabled[l.Name] = true
 			}
 		}
+		enabled[report.NolintLinter] = true
 		note("linters.default: all enables every linter golyze has; golangci-lint's own list may differ")
 	default:
 		return nil, fmt.Errorf("linters.default: %q is not supported", g.Linters.Default)
@@ -215,6 +221,12 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 	}
 	rules := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if name == report.NolintLinter {
+			if err := nolintlint(expand(g.Linters.Settings[name]), rules, note); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		l := linters.Get(name)
 		if l == nil {
 			note("linter %s: golyze does not have it", name)
@@ -311,7 +323,10 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 		note("formatters: %s is a formatter; golyze does not format code", f)
 	}
 	res.Notes = append(res.Notes, e.notes...)
-	res.claims = e.claims
+	res.claims, res.enabled = e.claims, map[string]bool{}
+	for id := range rules {
+		res.enabled[id] = e.enabled(id)
+	}
 	slices.SortStableFunc(res.Notes, func(a, b Note) int { return strings.Compare(a.Text, b.Text) })
 	var buf bytes.Buffer
 	buf.WriteString("# Converted from .golangci.yml by `golyze migrate golangci-lint`.\n")
@@ -322,6 +337,37 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 	}
 	res.YAML = buf.Bytes()
 	return res, nil
+}
+
+// nolintlint carries over what the linter asks of //nolint comments to the rules
+// about //golyze:ignore, which always names rules (require-specific).
+func nolintlint(settings, rules map[string]any, note func(string, ...any)) error {
+	on := map[string]bool{}
+	for _, key := range slices.Sorted(maps.Keys(settings)) {
+		v := settings[key]
+		switch key {
+		case "allow-unused", "require-explanation", "require-specific":
+			b, ok := v.(bool)
+			if !ok {
+				return fmt.Errorf("nolintlint: %q: want true or false, got %v", key, v)
+			}
+			on[key] = b
+		case "allow-no-explanation":
+			if list, ok := v.([]any); ok && len(list) == 0 {
+				break
+			}
+			note("linters.settings.nolintlint: allow-no-explanation: %s asks for a reason whatever rule a comment names", linters.SuppressionReason)
+		default:
+			note("linters.settings.nolintlint: %q is not a setting golyze reads; golangci-lint ignores keys it does not know, so it was dropped", key)
+		}
+	}
+	if !on["allow-unused"] {
+		rules[linters.UnusedSuppression] = "error"
+	}
+	if on["require-explanation"] {
+		rules[linters.SuppressionReason] = "error"
+	}
+	return nil
 }
 
 // dropUnknown removes from the checks' options the keys the linter rejects

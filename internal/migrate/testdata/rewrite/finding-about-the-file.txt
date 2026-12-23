@@ -1,0 +1,5 @@
+== a.go
+-package m
++package m //golyze:ignore gosec/G116 test data
+-var a = "a‮b" // #nosec G116 -- test data
++var a = "a‮b"

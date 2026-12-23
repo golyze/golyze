@@ -1,0 +1,6 @@
+== a.go
+-//nolint:errcheck
++//golyze:ignore errcheck/unchecked-error
+left a.go:7 //nolint:errcheck: golyze could not analyze its package
+left a.go:11 //nolint:errcheck: golyze could not analyze its package
+left a.go:7 //nolint:errcheck: golyze could not analyze its package

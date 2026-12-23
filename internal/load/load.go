@@ -215,6 +215,9 @@ type Options struct {
 	// scan for `import "C"`. It pays only when CgoDir lacks them, as on
 	// the first run with a cache; otherwise it takes cores for nothing.
 	EarlyCgo bool
+	// Overlay gives contents to compile cgo files from instead of those on
+	// disk. They must import what the files on disk do, which are listed.
+	Overlay map[string][]byte
 }
 
 // goListArgs are the arguments of the listing golyze runs.

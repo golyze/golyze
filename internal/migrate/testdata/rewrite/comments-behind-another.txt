@@ -1,0 +1,14 @@
+== a.go
+-//nolint:errcheck //godoclint:disable max-len
++//golyze:ignore godoclint/max-len
+-	os.Remove("a")
+-	os.Remove("b") //nolint:errcheck //gosec:disable G304
+-	os.Remove("c") //nolint:errcheck //exhaustive:ignore
+-	os.Remove("d") //nolint:errcheck // #nosec G304 -- why
++	os.Remove("a") //golyze:ignore errcheck/unchecked-error
++	os.Remove("b") //golyze:ignore errcheck/unchecked-error
++	os.Remove("c") //golyze:ignore errcheck/unchecked-error
++	os.Remove("d") //golyze:ignore errcheck/unchecked-error why
+dropped a.go:10 //nolint:errcheck //gosec:disable G304: G304 has no effect behind another comment
+dropped a.go:11 //nolint:errcheck //exhaustive:ignore: the comment for exhaustive has no effect behind another one
+dropped a.go:12 //nolint:errcheck // #nosec G304 -- why: G304 has no effect behind another comment

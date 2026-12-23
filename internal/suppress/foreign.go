@@ -24,8 +24,16 @@ type Foreign struct {
 	// comment names, as written. Without any it is for all of them, though the
 	// reader can still take it for only some findings of a check, as
 	// ginkgolinter does with ignore-len-assert-warning.
-	Names  []string
+	Names []string
+	// Reason is what the comment itself says besides; the comments below it in
+	// the group are not part of it.
 	Reason string
+	// Others are the names in the comment that this reader takes for something
+	// else, or not at all: the checks beside U1000 in a //lint:ignore, and the
+	// optional of an //exhaustruct:ignore,optional.
+	Others []string
+	// Justified: gosec finds a reason after a "--".
+	Justified bool
 	// Ends: the comment hides nothing, and ends what an earlier one hides.
 	Ends bool
 
@@ -71,6 +79,15 @@ func Readers() []string {
 	}
 	return out
 }
+
+// GosecTag is the tag gosec looks for unless it is set to another.
+const GosecTag = "#nosec"
+
+var foreignWords = regexp.MustCompile(`nolint|#nosec|gosec:disable|lint:(file-)?ignore|nozero|ginkgo-linter:|(exhaustive|exhaustruct|gocognit|gocyclo|godoclint|iface|revive):`)
+
+// MayHoldForeign reports whether a file can hold a comment that ParseForeign
+// finds without tags for gosec.
+func MayHoldForeign(src []byte) bool { return foreignWords.Match(src) }
 
 // ParseForeign returns the suppression comments of other tools in a file
 // parsed with its comments, by position and then by reader. It goes by their
@@ -175,6 +192,10 @@ func listOf(s, sep string) []string {
 	return out
 }
 
+func except(names []string, name string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name || n == "" })
+}
+
 var nolintRe = regexp.MustCompile(`^nolint( |:|$)`)
 
 // ParseNolint reads the text of a //nolint comment as golangci-lint does, which
@@ -200,6 +221,8 @@ func readNolint(text string) (Foreign, bool) {
 		}
 		return f, true
 	case strings.HasPrefix(names, "all"):
+		_, text, _ := strings.Cut(names, " ")
+		f.Reason = strings.TrimSpace(strings.TrimSpace(text) + " " + f.Reason)
 		return f, true
 	}
 	for name := range strings.SplitSeq(names, ",") {
@@ -235,8 +258,8 @@ func readExhaustive(text string) (Foreign, bool) {
 
 func readExhaustruct(text string) (Foreign, bool) {
 	rest, ok := strings.CutPrefix(text, "//exhaustruct:ignore")
-	_, reason := cutSpace(rest)
-	return Foreign{Reason: strings.TrimSpace(reason), marks: tool("exhaustruct")}, ok
+	list, reason := cutSpace(rest)
+	return Foreign{Reason: strings.TrimSpace(reason), Others: listOf(list, ","), marks: tool("exhaustruct")}, ok
 }
 
 func readExhaustructV5(text string) (Foreign, bool) {
@@ -249,7 +272,8 @@ func readExhaustructV5(text string) (Foreign, bool) {
 	if i := strings.IndexAny(list, " \t\n"); i >= 0 {
 		list, reason = list[:i], strings.TrimSpace(list[i:])
 	}
-	return Foreign{Reason: reason}, ok && slices.Contains(strings.Split(list, ","), "ignore")
+	names := strings.Split(list, ",")
+	return Foreign{Reason: reason, Others: except(names, "ignore")}, ok && slices.Contains(names, "ignore")
 }
 
 var ginkgolinterKinds = []string{
@@ -305,29 +329,43 @@ var gosecRuleRe = regexp.MustCompile(`G\d{3}`)
 // are listed too, because they would count if it were gone.
 func readGosec(g *ast.CommentGroup, tags []string) []Foreign {
 	if len(tags) == 0 {
-		tags = []string{"#nosec"}
+		tags = []string{GosecTag}
 	}
 	var out []Foreign
 	for i, c := range g.List {
 		text := strings.TrimSpace((&ast.CommentGroup{List: g.List[i:]}).Text())
 		own := strings.TrimSpace((&ast.CommentGroup{List: g.List[i : i+1]}).Text())
-		args, ok := "", false
+		args, ownArgs, ok := "", "", false
 		for _, tag := range tags {
 			if at := tagAt(own, tag); at >= 0 && !ok {
 				// The rule IDs may follow in the next comments of the group.
-				args, ok = text[strings.Index(text, tag)+len(tag):], true
+				args, ownArgs, ok = text[strings.Index(text, tag)+len(tag):], own[at+len(tag):], true
 			}
 		}
 		if after, found := strings.CutPrefix(c.Text, "//gosec:disable"); found && !ok && (after == "" || after[0] == ' ') {
-			args, ok = after, true
+			args, ownArgs, ok = after, after, true
 		}
 		if !ok {
 			continue
 		}
-		rules, reason, _ := strings.Cut(args, "--")
-		out = append(out, Foreign{Comment: c, Names: gosecRuleRe.FindAllString(rules, -1), Reason: strings.TrimSpace(strings.TrimLeft(reason, "-"))})
+		rules, why, _ := strings.Cut(args, "--")
+		out = append(out, Foreign{Comment: c, Names: gosecRuleRe.FindAllString(rules, -1), Reason: gosecReason(ownArgs), Justified: strings.Trim(why, "- \t\n") != ""})
 	}
 	return out
+}
+
+// gosecReason is what follows the rule IDs, which gosec itself reads only after
+// a "--".
+func gosecReason(args string) string {
+	const after = " \t\n,:;)-"
+	for {
+		rest := strings.TrimLeft(args, after+"(")
+		at := gosecRuleRe.FindStringIndex(rest)
+		if at == nil || at[0] > 0 {
+			return strings.TrimSpace(strings.TrimLeft(args, after))
+		}
+		args = rest[at[1]:]
+	}
 }
 
 // tagAt finds a gosec tag that is the first thing on its line.
@@ -371,7 +409,7 @@ func readNilerr(text string) (Foreign, bool) {
 		return Foreign{}, false
 	}
 	at := strings.Index(text, "lint")
-	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " ")), marks: []span{{at, at + len("lint")}}}, true
+	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " ")), Others: except(strings.Split(fields[1], ","), "nilerr"), marks: []span{{at, at + len("lint")}}}, true
 }
 
 var reviveRe = regexp.MustCompile(`^//[\s]*revive:(enable|disable)(?:-(?:line|next-line))?(?::([^\s]+))?[\s]*(?: (.+))?$`)
@@ -391,5 +429,5 @@ func readUnused(text string) (Foreign, bool) {
 	if !ok {
 		return Foreign{}, false
 	}
-	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " "))}, true
+	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " ")), Others: except(strings.Split(fields[1], ","), "U1000")}, true
 }

@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // off is the level off, written without the quotes the encoder gives the
@@ -226,7 +227,11 @@ func (e *exclusions) addRule(r ExclusionRule) error {
 	if len(r.Linters) > 0 && len(names) == 0 {
 		return nil
 	}
-	of := func(c *linters.Check) bool { return len(names) == 0 || slices.Contains(names, c.Linter.Name) }
+	of := func(c *linters.Check) bool {
+		// Its settings became golyze's rules about comments.
+		nolintlint := c.Linter.Name == report.OwnLinter && slices.Contains(names, report.NolintLinter)
+		return len(names) == 0 || slices.Contains(names, c.Linter.Name) || nolintlint
+	}
 	named, values, rest, partly := of, map[string]selection{}, false, map[string]bool{}
 	tried := func(*linters.Check) bool { return false }
 	if r.Text != "" {

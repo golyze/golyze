@@ -60,7 +60,7 @@ func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []stri
 		same := fi.Size() == st.Size && fi.ModTime().UnixNano() == st.MTime
 		if same && st.MTime >= m.Written-mtimeSlack {
 			b, err := os.ReadFile(st.Path)
-			same = err == nil && cache.NewHasher("file").Bytes(b).Sum() == st.Hash
+			same = err == nil && contentHash(b) == st.Hash
 		}
 		if same {
 			continue

@@ -1,0 +1,15 @@
+== a.go
+-	os.Remove("a") //nolint:errcheck,nolintlint,staticcheck,made-up,gocyclo // why
+-	os.Remove("b") //nolint:all // it is a test
+-	println()        //nolint:nolintlint
++	os.Remove("a") //golyze:ignore errcheck/unchecked-error,gocyclo/high-complexity why
++	os.Remove("b") //golyze:ignore errcheck/unchecked-error it is a test
++	println()
+-	println()        // #nosec G304
+-	return os.Open(p) //nolint:gosec // #nosec G304 -- checked
++	println()        //golyze:ignore gosec/G304
++	return os.Open(p) //golyze:ignore gosec/G304 checked
+left a.go:11 //nolint:staticcheck: it hides nothing of staticcheck here, which has several rules in golyze
+left a.go:12 //nolint: it hides nothing here, and names no rule or linter
+dropped a.go:8 //nolint:errcheck,nolintlint,staticcheck,made-up,gocyclo // why: it hides nothing of staticcheck here, which has several rules in golyze; golyze has no linter made-up
+removed a.go:10 //nolint:nolintlint: golyze needs no comment for nolintlint

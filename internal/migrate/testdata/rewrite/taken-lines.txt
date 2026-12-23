@@ -1,0 +1,9 @@
+== a.go
+-//nolint:errcheck // cleaning up
++	//golyze:ignore errcheck/unchecked-error cleaning up
++	//golyze:ignore errcheck/unchecked-error cleaning up
++		//golyze:ignore errcheck/unchecked-error cleaning up
+-	os.Remove("d") //golyze:ignore gosec/G104 known
+-	os.Remove("e") //nolint:errcheck
++	os.Remove("d") //golyze:ignore gosec/G104,errcheck/unchecked-error known; cleaning up
++	os.Remove("e") //golyze:ignore errcheck/unchecked-error

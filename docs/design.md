@@ -758,6 +758,7 @@ builds:
 | other exclusions (`text`, `source`) | the rule stays on, and the migration report lists the exclusion with the number of findings it matches |
 | `run.tests: false` | `ignores: ["**/*_test.go"]` |
 | `run.build-tags` | `builds` |
+| `nolintlint` | `golyze/unused-suppression: error` unless `allow-unused` is `true`, and `golyze/suppression-reason: error` with `require-explanation: true`. `require-specific` needs nothing, since a comment always names rules, and `allow-no-explanation` is reported |
 | `linters.exclusions.generated: lax` | the files only lax mode treats as generated, listed in `ignores` (it reads every comment up to and just past the package clause) |
 | `${config-path}` and `${base-path}` in settings | paths relative to `golyze.yaml`; options that hold paths, such as gocritic's ruleguard `rules`, resolve against the directory of the `golyze.yaml` that sets them |
 | `issues.fix` | reported, with `golyze run --fix` as the replacement ([#81](https://github.com/golyze/golyze/issues/81)) |
@@ -769,13 +770,13 @@ golangci-lint selects paths with regular expressions, and `golyze.yaml` with glo
 
 The command checks the conversion by linting: once without any exclusion, and once with the converted ones. It compares the findings of all rules, before golyze keeps one per line, with those the original expressions match.
 
-- **The result hides a finding that no exclusion matches:** the part that hides it is left out, and golyze lints again until nothing is left to undo. A rule stays on in the files of that exclusion; an option loses one name, not all of them. A preset that hides some messages of a rule therefore turns the rule off only where the rule reports nothing else. A noisy rule gets noticed; a check that silently disappears does not. A finding that another exclusion matches does not count, since golangci-lint hid it too. Neither does one that a `//nolint` comment hides, unless the comment would be reported as unused without it.
+- **The result hides a finding that no exclusion matches:** the part that hides it is left out, and golyze lints again until nothing is left to undo. A rule stays on in the files of that exclusion; an option loses one name, not all of them. A preset that hides some messages of a rule therefore turns the rule off only where the rule reports nothing else. A noisy rule gets noticed; a check that silently disappears does not. A finding that another exclusion matches does not count, since golangci-lint hid it too. Neither does one that a `//nolint` comment hides.
 - **The result hides only some of the findings an exclusion matches:** it stays, and the report lists the exclusion under those that need a decision, with the number of findings left, their rules, the first place and the reason. They count for the exit code. Suppose `std-error-handling` matches 50 unchecked `Close` calls and one `os.Stdout.Write`, and golangci-lint also reports `Write` on another file: the option gets the `Close` functions, and one finding is left. Dropping the whole conversion would bring back all 51 and tell the user nothing more.
 - **A finding goes away though nothing converted covers it:** when test files are ignored, golyze loads them again, since a finding in another file can depend on them. What is still missing is listed in the report.
 - **An exclusion matches no finding:** it is converted where the target is clear, and reported as not verified, since it may be for another OS or other build tags.
 - **The code cannot be linted:** the file is written without the check, the report says so, and the command exits with 3. When only some of it cannot be analyzed, the report names that code.
 
-`--dry-run` writes nothing, lists the remaining findings as well, and exits as `golyze run` would with the converted configuration. It is how to try golyze in a repository that uses golangci-lint.
+`--dry-run` writes nothing, lists the remaining findings as well, and exits as `golyze run` would after migrating. It is how to try golyze in a repository that uses golangci-lint, which no longer sees the suppressions once they are rewritten.
 
 `golyze run` does not read `.golangci.yml`. Only `golyze migrate golangci-lint` does.
 
@@ -888,25 +889,36 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 
 #### Migrating suppression comments
 
-`golyze migrate golangci-lint` runs golyze and rewrites existing comments to match the diagnostics they actually suppress.
+`golyze migrate golangci-lint` rewrites existing comments to match the diagnostics they actually suppress. It lints with the converted configuration, once with the comments of other tools and once without their effect, and compares all diagnostics, before golyze keeps one per line. A comment suppresses what it covers for its reader: `//nolint` the next node, `//revive:disable` the lines up to `enable`, `//exhaustive:ignore` the statement or declaration it belongs to.
 
 | Existing comment | Result |
 |---|---|
-| `//nolint` whose suppressed diagnostics fall within golyze's scope | `//golyze:ignore` with the rule IDs that fired, keeping the reason |
-| `//nolint` before `package` | `//golyze:ignore-file` with the rule IDs that fired, keeping the reason |
-| `//nolint` whose suppressed diagnostics fall outside golyze's scope (for example, across a function body) | a `//golyze:ignore` at each of those lines |
-| a comment that suppresses nothing | rewritten when it names exact rules or linters with a single rule, otherwise left as it is and listed in the report |
+| suppresses diagnostics within the scope `//golyze:ignore` has there | `//golyze:ignore` with the IDs of the rules that fired |
+| suppresses diagnostics outside that scope, for example across a function body or at the callers of a function | a `//golyze:ignore` at each of those lines |
+| covers the file: `//nolint` directly above `package`, `//lint:file-ignore`, `//revive:disable` above the first declaration without an `enable`, or ginkgolinter's comment at an `import` | `//golyze:ignore-file` with the IDs of the rules that fired |
+| suppresses nothing, but covers code and names exact rules or linters with a single rule | the same forms with those rules |
+| suppresses nothing otherwise | left as it is, and listed in the report |
 | `#nosec G104 -- reason` | `//golyze:ignore gosec/G104 reason` |
 
-- [#78](https://github.com/golyze/golyze/issues/78) has the full list of comments and cases. Few comments cover a body: 28 of 2,070 in 33 repositories.
-- The comments of other tools are those that golyze honors today: golangci-lint's `//nolint`, and those that a bundled linter reads by itself, such as `#nosec`, `//revive:disable`, and `//exhaustruct:ignore` (`internal/suppress` holds the list). A run can make a linter disregard its own, which shows the diagnostics they suppress.
+- Few comments cover a body: 28 of 2,070 `//nolint` comments in 33 repositories.
+- A comment that golyze's scope would let hide more than before becomes comments at the lines instead. `//revive:disable-next-line` above a function whose signature spans lines is one.
+- A comment at a line goes to its end. When another comment is there, or the line ends inside a string, it goes on a line of its own above the innermost code that starts on a line and covers it.
+- Reasons are kept, and a comment without one stays without one. That reports nothing, because `golyze/suppression-reason` is off by default. `migrate` turns it on where `nolintlint` required an explanation, and its diagnostics are then part of the result, as `nolintlint`'s were before.
+- Two comments in one (`//nolint:gosec // #nosec G304`) become one, and `/* #nosec G304 */` in front of code moves to the end of the line. Of several names, those that suppress nothing and stand for no single rule are dropped and listed.
+- `nolintlint` is no name to keep, since golyze's rules about comments cannot be suppressed inline. A comment that names nothing else is removed and listed, as is a `//revive:enable` that ends nothing any more.
+- The comments of other tools are those that golyze honors today: golangci-lint's `//nolint`, and those that a bundled linter reads by itself, such as `#nosec`, `//revive:disable`, `//exhaustruct:ignore`, `//exhaustive:ignore`, `//exhaustive:ignore-default-case-required`, `//exhaustive:defrequire=0`, and `ginkgo-linter:ignore-*` (`internal/suppress` holds the list). A run can make a linter disregard its own, which shows the diagnostics they suppress.
 - Comments that tell a linter what the code does or what to check stay as they are and keep working: `//exhaustive:enforce`, `//exhaustruct:optional`, `//bodyclose:handled`, and contextcheck's `// @contextcheck(req_has_ctx)`. They correct what the linter knows, so there is no diagnostic to put a rule ID on.
-- Comments that suppress nothing stay because they may be needed under other build tags or on another OS.
+- Comments that suppress nothing stay because they may be needed under other build tags or on another OS. So do comments in files that the build leaves out, in generated files, and in files under `ignores`.
+- So do comments in packages where golyze skips analyzers, because the package or one that it imports does not compile: nothing shows there what they suppress. When a run fails in another way, all comments stay.
+- A diagnostic that no comment can account for is not suppressed, even if only the run without the comments' effect has it. For `unused`, `iface`, `contextcheck`, `exhaustruct_v5` and godoclint's rules about package documentation, whose comments reach further than their place, a comment elsewhere can account for one, and the report lists it. So can one in the same file for revive, which also goes by where the code of a diagnostic ends.
+- Some comments stay though they suppress something: `//exhaustruct:ignore,optional`, which also says something about the code, a comment over several lines, one with text that is neither a name nor a reason (`// F reads long files. //godoclint:disable max-len`), one in the C code above `import "C"`, and two `#nosec` that stand together, of which gosec reads only the first. The diagnostics they suppress get comments at their lines all the same. While golyze honors the old comment, `golyze/unused-suppression` can call the new one unused, and the report says so.
+- Comments without effect are not brought to life: `//lint:ignore SA4006`, which golangci-lint never read, a `//nolint` with a blank line below, and the second of two stacked `//nolint`. While golyze honors such comments, rewriting the first of the two would do that, so it stays as well. `migrate` finds these cases by linting the result with the comments that stay honored: when a diagnostic is missing then, the comments close to it stay and it plans again.
 - In the same release, golyze stops honoring the comments of other tools, and `golyze/foreign-suppression` reports those that are left ([#79](https://github.com/golyze/golyze/issues/79)).
 - `//nolint:staticcheck` names a linter, not a rule, so the diagnostics that fire decide the rule IDs.
-- Comments without a reason are rewritten without one. That reports nothing, because `golyze/suppression-reason` is off by default. `migrate` turns it on where `nolintlint` required an explanation.
+- `migrate` lints the rewritten files before it writes any, and reports every difference: diagnostics that came back, that are hidden now, and new ones, such as those of `lll` for a comment that got longer. For this, a run takes the contents of files from memory (`engine.Options.Overlay`). Linters that read a file from the disk by themselves get a copy with the same positions, and what a run finds in such files is not cached.
 - Comments that are left or removed are listed in the migration report.
-- Go files are rewritten in place, since git can restore them. `.golangci.yml` stays untouched.
+- Go files are rewritten in place, since git can restore them. All are written next to the originals first and then renamed, and an error puts back those that were replaced, so it leaves every file as it was. An interrupt during the writing does not stop it. The command names each file it changed. A file that changed during the run, up to its own rename, is an error. `.golangci.yml` stays untouched.
+- `-o -` prints the configuration and changes no Go file.
 
 ### Baseline
 
@@ -1136,7 +1148,7 @@ golyze version                   print the version (also --version)
 - `--changed[=REV]` lints the whole module before and after the change, with the current configurations, and reports the findings that the change added ([#59](https://github.com/golyze/golyze/issues/59)). They can be in files the change did not touch. Without `REV`, the base is the merge base with the remote's default branch.
   - Targets narrow only what is reported. Both sides are still linted whole, so code that moved into the targets is not taken for new.
   - A finding was there before when, in this order, the same rule reported on the line that the diff maps it to; the same rule and message are left in the same file, renames followed; or the same rule, message and source text are left elsewhere. Numbers in messages are ignored.
-  - The state before the change is a copy of the repository in the cache: git writes its files at the base there, with an index of its own, and golyze adds the files of the working tree that git ignores and the current run read, such as generated code. An overlay over the working tree would avoid the copy, but linters and Go rules open files themselves and would read the current ones.
+  - The state before the change is a copy of the repository in the cache: git writes its files at the base there, with an index of its own, and golyze adds the files of the working tree that git ignores and the current run read, such as generated code. An overlay over the working tree would avoid the copy, but Go rules and analyzers open files themselves and would read the current ones, and the one that `migrate` uses (`engine.Options.Overlay`) only takes files whose comments changed.
   - The copy keeps each file's absolute path below its own root. Modules outside the repository, such as `replace ../lib`, are linked next to it. A `go.work` outside the repository or ignored by git is copied instead, because the go command adds checksums next to it, and names only modules that the base has.
   - An ignored `vendor` directory is left out, and modules come from the module cache: it holds only the packages that the current code imports.
   - Submodules are taken from the working tree, so an issue caused by moving a submodule to another commit is not reported as new.

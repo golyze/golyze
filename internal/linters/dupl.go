@@ -18,6 +18,7 @@ func duplLinter() *Linter {
 		Name: "dupl",
 		Doc:  "Detects duplicate fragments of code.",
 		Run: func(pass *analysis.Pass) (any, error) {
+			pass = onDisk(pass)
 			var names []string
 			byName := map[string]*duplFile{}
 			for _, f := range pass.Files {
@@ -42,7 +43,7 @@ func duplLinter() *Linter {
 				if tf == nil {
 					continue
 				}
-				to := i.To.Filename()
+				to := original(i.To.Filename())
 				if r, err := filepath.EvalSymlinks(to); err == nil {
 					to = r
 				}

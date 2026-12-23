@@ -27,6 +27,7 @@ const (
 type suppressions struct {
 	*scope
 	config *config.Config // of the package
+	read   func(string) ([]byte, error)
 	unit   *check.Unit
 	fset   *token.FileSet
 	files  map[string]*suppressedFile // by path as in Package.Sources
@@ -58,8 +59,8 @@ type ruleUse struct {
 }
 
 // readSuppressions reads the comments of a package's files.
-func (sc *scope) readSuppressions(u *check.Unit, fset *token.FileSet) *suppressions {
-	s := &suppressions{scope: sc, config: sc.files[u.Pkg], unit: u, fset: fset, files: map[string]*suppressedFile{}}
+func (sc *scope) readSuppressions(u *check.Unit, fset *token.FileSet, read func(string) ([]byte, error)) *suppressions {
+	s := &suppressions{scope: sc, config: sc.files[u.Pkg], read: read, unit: u, fset: fset, files: map[string]*suppressedFile{}}
 	for _, f := range u.Files {
 		name := s.source(f.Package).Filename
 		if !slices.Contains(u.Pkg.Sources, name) {
@@ -83,8 +84,12 @@ func (sc *scope) readSuppressions(u *check.Unit, fset *token.FileSet) *suppressi
 // parse reads the comments of a file that the package does not hold parsed
 // as it is written.
 func (s *suppressions) parse(name string) *suppressedFile {
+	src, err := s.read(name)
+	if err != nil {
+		return &suppressedFile{}
+	}
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)
+	f, err := parser.ParseFile(fset, name, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return &suppressedFile{}
 	}
@@ -196,8 +201,7 @@ func ownIssue(rule string, level config.Level, pos token.Position, text string) 
 // covers.
 func (s *suppressions) uses(decls *declFinder) []ruleUse {
 	u := s.unit
-	// The driver skips analyzers on such a package.
-	skipped := u.Types == nil || u.DepErrors || len(u.ParseErrors)+len(u.TypeErrors) > 0
+	skipped := untyped(u)
 	var out []ruleUse
 	for name, f := range s.files {
 		if f.generated || s.config.Ignored(name) || s.config.LevelFor(linters.UnusedSuppression, name) == config.Off {

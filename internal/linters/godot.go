@@ -15,6 +15,7 @@ var godotAnalyzer = &analysis.Analyzer{
 	Name: "godot",
 	Doc:  "Check if comments end in a period",
 	Run: func(pass *analysis.Pass) (any, error) {
+		pass = onDisk(pass)
 		s := godotSettings
 		s.Scope = cmp.Or(s.Scope, godot.DeclScope)
 		for _, file := range pass.Files {

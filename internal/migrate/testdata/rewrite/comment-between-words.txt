@@ -1,0 +1,3 @@
+== a.go
+-   return/* #nosec G304 */os.Open(p)
++   return os.Open(p) //golyze:ignore gosec/G304

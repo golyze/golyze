@@ -1,0 +1,5 @@
+== a.go
+-	cmd := exec.Command("sh",
+-		"-c", // #nosec G204 -- fixed set
++	cmd := exec.Command("sh", //golyze:ignore gosec/G204 fixed set
++		"-c",

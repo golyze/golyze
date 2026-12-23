@@ -14,7 +14,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
-| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`, or show with `--dry-run` what golyze would report with it |
+| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml` and rewrite `//nolint` comments, or show with `--dry-run` what golyze would report with it |
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
@@ -227,16 +227,16 @@ It exits 0, 2 for a file that does not exist or a mistake in the configuration, 
 
 ```sh
 golyze migrate golangci-lint --dry-run  # try golyze; writes nothing
-golyze migrate golangci-lint            # write golyze.yaml
+golyze migrate golangci-lint            # write golyze.yaml, rewrite //nolint
 ```
 
-Both convert `.golangci.yml`, lint the module, and check that the converted configuration hides nothing that the exclusions of golangci-lint did not. See [Moving from golangci-lint](configuration.md#moving-from-golangci-lint) for what is converted.
+Both convert `.golangci.yml`, lint the module, and check that the converted configuration hides nothing that the exclusions of golangci-lint did not. Without `--dry-run`, the suppression comments of golangci-lint and its linters become `//golyze:ignore` comments in your Go files. See [Moving from golangci-lint](configuration.md#moving-from-golangci-lint) for what is converted.
 
 | Flag | Meaning |
 |---|---|
 | `--dry-run` | Write nothing, and list the findings that `golyze run` would report. Works when `golyze.yaml` exists |
 | `--config FILE` | Read this file instead of `.golangci.yml` or `.golangci.yaml` |
-| `-o FILE` | Write to this file instead of `golyze.yaml`. `-` is stdout |
+| `-o FILE` | Write to this file instead of `golyze.yaml`. `-` is stdout, and changes no Go file |
 | `--max-diagnostics N` | With `--dry-run`, cap for the findings listed for a coding agent. The default is 20, and `0` removes the cap |
 
 ```console
@@ -252,14 +252,15 @@ Exclusions that need a decision, since golyze still reports findings they match:
 Other findings:
 m.go:8:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
 
-Checked on darwin/arm64 with no build tags: module example.com/m. On another OS or with other build tags, golyze can report other findings.
+Would rewrite 1 of 1 suppression comment to golyze's, in 1 file.
+Checked on darwin/arm64 with no build tags: module example.com/m. On another OS or with other build tags, golyze can report other findings. Comments in files that this build leaves out stay as they are.
 With the converted configuration, golyze run reports 2 findings: 1 that exclusions above match, and 1 other.
 Nothing was written.
 ```
 
-With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` with the converted configuration. Without it, the report goes to stderr and leaves out the other findings, and golyze exits with 0 once the file is written, whatever it found.
+With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same. Without `--dry-run`, the report goes to stderr, leaves out the other findings, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found.
 
-Exit code 2 means that the configuration cannot be converted, or that the file to write exists; golyze leaves that file alone. Exit code 3 means that the code could not be linted. The file is written then too, but nothing confirms that it matches the exclusions.
+Exit code 2 means that the configuration cannot be converted, that the file to write exists, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. Exit code 3 means that the code could not be linted. `golyze.yaml` is written then too, but nothing confirms that it matches the exclusions, and comments that golyze could not check stay as they are.
 
 ## Output formats
 

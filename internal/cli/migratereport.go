@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"go/token"
 	"io"
 	"maps"
 	"slices"
@@ -16,7 +17,8 @@ import (
 // migrationReport prints what became of a golangci-lint configuration.
 type migrationReport struct {
 	*migrate.Checked
-	rel func(string) string
+	rel    func(string) string
+	dryRun bool
 }
 
 // reportSection is a heading with entries, and what there is to say about each.
@@ -91,17 +93,17 @@ func (r migrationReport) write(w io.Writer, listOther func()) {
 	}
 	lost := reportSection{title: "No longer reported, though no exclusion matches them:"}
 	for _, is := range r.Lost {
-		lost.add(fmt.Sprintf("%s:%d:%d: %s (%s)", r.rel(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Text, is.Rule))
+		lost.add(r.finding(is))
 	}
 	broken := reportSection{title: "Not confirmed here, because golyze could not analyze this code:"}
 	for _, text := range r.Broken {
 		broken.add(text)
 	}
-	for _, s := range []reportSection{left, check, unconfirmed, lost, broken, decide} {
+	for _, s := range append([]reportSection{left, check, unconfirmed, lost, broken, decide}, r.comments()...) {
 		s.write(w)
 	}
 	if r.Lint == nil {
-		fmt.Fprintln(w, "golyze could not lint the code, so nothing here confirms what was carried over.")
+		fmt.Fprintln(w, "golyze could not lint the code, so nothing here confirms what was carried over, and suppression comments stay as they are.")
 		return
 	}
 	if listOther != nil && len(r.Other) > 0 {
@@ -113,14 +115,84 @@ func (r migrationReport) write(w io.Writer, listOther func()) {
 	if len(r.Tags) > 0 {
 		tags = "build tags " + strings.Join(r.Tags, ", ")
 	}
+	fmt.Fprintln(w, r.commentCount())
+	others := ""
+	if r.Comments != nil {
+		others = " Comments in files that this build leaves out stay as they are."
+	}
 	b := r.Lint.Build
-	fmt.Fprintf(w, "Checked on %s/%s with %s: module %s. On another OS or with other build tags, golyze can report other findings.\n",
-		b.GOOS, b.GOARCH, tags, strings.Join(b.Modules, ", "))
+	fmt.Fprintf(w, "Checked on %s/%s with %s: module %s. On another OS or with other build tags, golyze can report other findings.%s\n",
+		b.GOOS, b.GOARCH, tags, strings.Join(b.Modules, ", "), others)
 	total := count(len(r.Lint.Issues), "finding")
 	if len(r.Open) > 0 {
 		total += fmt.Sprintf(": %d that exclusions above match, and %d other", len(r.Open), len(r.Other))
 	}
 	fmt.Fprintf(w, "With the converted configuration, golyze run reports %s.\n", total)
+}
+
+// comments are the sections about the suppression comments of other tools.
+func (r migrationReport) comments() []reportSection {
+	c := r.Comments
+	if c == nil {
+		return nil
+	}
+	of := func(title string, notes []migrate.CommentNote) reportSection {
+		s := reportSection{title: title}
+		for _, n := range notes {
+			pos := r.pos(n.Pos)
+			s.add(fmt.Sprintf("%s:%d: %s", r.rel(pos.Filename), pos.Line, strings.Join(strings.Fields(n.Text), " ")), n.Why)
+		}
+		return s
+	}
+	found := func(title string, issues []report.Issue) reportSection {
+		s := reportSection{title: title}
+		for _, is := range issues {
+			s.add(r.finding(is))
+		}
+		return s
+	}
+	titles := []string{"Suppression comments left as they are:", "Names dropped from rewritten suppression comments:", "Suppression comments removed:"}
+	if r.dryRun {
+		titles = []string{"Suppression comments that would be left as they are:", "Names that would be dropped from rewritten suppression comments:", "Suppression comments that would be removed:"}
+	}
+	return []reportSection{
+		of(titles[0], c.Left),
+		of(titles[1], c.Dropped),
+		of(titles[2], c.Removed),
+		found("Given a comment, though no comment stood where it surely hides them:", c.Assumed),
+		found("Reported again, though a comment hid them before:", c.Back),
+		found("No longer reported, because a rewritten comment hides them too:", c.Hidden),
+		found("New findings, because of the rewritten comments:", c.New),
+	}
+}
+
+// commentCount says how many comments were rewritten.
+func (r migrationReport) commentCount() string {
+	c := r.Comments
+	if c == nil {
+		return "The suppression comments of other tools stay as they are, because -o - changes no Go file."
+	}
+	verb := "Rewrote"
+	if r.dryRun {
+		verb = "Would rewrite"
+	}
+	if c.Total == 0 {
+		return "There are no suppression comments of other tools."
+	}
+	return fmt.Sprintf("%s %d of %s to golyze's, in %s.", verb, c.Rewritten, count(c.Total, "suppression comment"), count(len(c.Files), "file"))
+}
+
+func (r migrationReport) finding(is report.Issue) string {
+	pos := r.pos(is.Pos)
+	return fmt.Sprintf("%s:%d:%d: %s (%s)", r.rel(pos.Filename), pos.Line, pos.Column, is.Text, is.Rule)
+}
+
+// pos is where a position in the files before the migration is now.
+func (r migrationReport) pos(p token.Position) token.Position {
+	if r.dryRun || r.Comments == nil {
+		return p
+	}
+	return r.Comments.InFiles(p)
 }
 
 // summary counts findings by rule and gives the place of the first.
@@ -133,7 +205,7 @@ func (r migrationReport) summary(issues []report.Issue) string {
 	for _, id := range slices.Sorted(maps.Keys(rules)) {
 		parts = append(parts, fmt.Sprintf("%s: %d", id, rules[id]))
 	}
-	pos := issues[0].Pos
+	pos := r.pos(issues[0].Pos)
 	return fmt.Sprintf("%s (first at %s:%d:%d)", strings.Join(parts, ", "), r.rel(pos.Filename), pos.Line, pos.Column)
 }
 

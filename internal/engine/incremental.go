@@ -223,6 +223,7 @@ type files struct {
 	seen        map[string]*seenFile
 	sem         chan struct{} // bounds hashAll's reads across packages
 	sources     *load.Sources // the own lister's reads; nil reads from disk
+	overlay     map[string][]byte
 }
 
 // lookupLimit bounds the package lookups and, across them, the files
@@ -263,6 +264,10 @@ func (f *files) hash(path string) (cache.Key, bool) {
 	prev, hadPrev := f.prev[path]
 	f.mu.Unlock()
 	e.once.Do(func() {
+		if b, ok := f.overlay[path]; ok {
+			e.st, e.ok = fileStamp{Path: path, Hash: contentHash(b)}, true
+			return
+		}
 		read, fi, listed := f.sources.Stamped(path)
 		if !listed || fi == nil {
 			var err error
@@ -282,7 +287,7 @@ func (f *files) hash(path string) (cache.Key, bool) {
 					return
 				}
 			}
-			st.Hash = cache.NewHasher("file").Bytes(b).Sum()
+			st.Hash = contentHash(b)
 			e.text = readListingText(path, b)
 		}
 		e.st, e.ok = st, true

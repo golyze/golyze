@@ -272,6 +272,17 @@ func Canonical(name string) string {
 	return name
 }
 
+// Aliases maps the older names that //nolint comments may use to the linters.
+func Aliases() map[string]string {
+	out := map[string]string{}
+	for _, l := range All() {
+		for _, a := range l.Aliases {
+			out[a] = l.Name
+		}
+	}
+	return out
+}
+
 // Lookup finds a check by rule ID, the first of several.
 func Lookup(id string) (*Check, error) {
 	ln, cn, ok := strings.Cut(id, "/")
