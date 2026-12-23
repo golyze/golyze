@@ -124,11 +124,15 @@ func TestCommandNames(t *testing.T) {
 
 const goMod = "module example.com/m\n\ngo 1.25\n"
 
-// module makes a directory holding files the working directory.
+// module makes a directory holding files the working directory. A test gets the
+// output for people whoever runs it.
 func module(t *testing.T, files map[string]string) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	t.Setenv("GOLYZE_CACHE", t.TempDir())
+	for _, v := range agentVariables {
+		t.Setenv(v, "")
+	}
 	for name, src := range files {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			t.Fatal(err)
@@ -277,9 +281,6 @@ func tree(t *testing.T) map[string]string {
 // configuration is migrated.
 func TestMigrateDryRun(t *testing.T) {
 	module(t, migrating)
-	for _, v := range []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"} {
-		t.Setenv(v, "")
-	}
 	before := tree(t)
 	code, dry, stderr := run("migrate", "golangci-lint", "--dry-run")
 	if code != 1 || stderr != "" {
@@ -392,7 +393,7 @@ func TestMigrateComments(t *testing.T) {
 	for _, want := range []string{
 		"Suppression comments that would be left as they are:\n  m.go:13: //nolint:staticcheck\n    it hides nothing of staticcheck here, which has several rules in golyze\n",
 		"New findings, because of the rewritten comments:\n  m.go:11:1: The line is 74 characters long, which exceeds the maximum of 70 characters. (lll/long-line)\n",
-		"m.go:12:11: errcheck/unchecked-error: Error return value of `os.Remove` is not checked\n",
+		"m.go:12:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)\n",
 		"Would rewrite 2 of 3 suppression comments to golyze's, in 1 file.\n",
 		"golyze run reports 2 findings.\nNothing was written.\n",
 	} {
