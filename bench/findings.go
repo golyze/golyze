@@ -47,9 +47,17 @@ func lintBoth(c *Corpus, w Workdir, repos []Repo, o findingsOpts) error {
 	if old, err := filepath.Glob(filepath.Join(o.out, "*.json")); err != nil || len(old) > 0 {
 		return cmp.Or(err, fmt.Errorf("%s has results already", o.out))
 	}
+	// A repository that cannot be fetched fails the command, after the others: a
+	// run of the command again may get it.
+	var unfetched []error
 	for _, r := range repos {
 		if err := fetchOne(c, w, r); err != nil {
-			return fmt.Errorf("fetch %s: %w", r.Name, err)
+			err = fmt.Errorf("fetch %s: %w", r.Name, err)
+			unfetched = append(unfetched, err)
+			if err := o.write(findings.Failed(r.Name, err.Error())); err != nil {
+				return err
+			}
+			continue
 		}
 		err := o.lintBoth(findingsRun{
 			name: r.Name, linters: o.linters, dir: w.repo(r), patterns: r.patterns(w.repo(r)),
@@ -58,11 +66,18 @@ func lintBoth(c *Corpus, w Workdir, repos []Repo, o findingsOpts) error {
 		if err != nil {
 			return err
 		}
+		w.dropGocaches(r)
 	}
-	if o.plan == "" {
-		return nil
+	if o.plan != "" {
+		if err := lintTestCode(c, w, o); err != nil {
+			return err
+		}
 	}
-	return lintTestCode(c, w, o)
+	return errors.Join(unfetched...)
+}
+
+func (o findingsOpts) write(in findings.Input) error {
+	return writeJSON(filepath.Join(o.out, url.PathEscape(in.Name)+".json"), in)
 }
 
 func lintTestCode(c *Corpus, w Workdir, o findingsOpts) error {
@@ -132,7 +147,7 @@ func (o findingsOpts) lintBoth(r findingsRun) error {
 		twice(strings.Join(changed, ","))
 	}
 	logf("findings %s: %d and %d, %.1fs a run", r.name, count(in.Base), count(in.Head), in.Head[0].Seconds)
-	return writeJSON(filepath.Join(o.out, url.PathEscape(r.name)+".json"), in)
+	return o.write(in)
 }
 
 func count(runs []findings.Run) int {

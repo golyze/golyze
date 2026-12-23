@@ -42,6 +42,12 @@ type Input struct {
 	Head []Run  `json:"head"`
 }
 
+// Failed returns the Input of code that neither build got to lint.
+func Failed(name, why string) Input {
+	runs := []Run{{Error: why}, {Error: why}}
+	return Input{Name: name, Base: runs, Head: runs}
+}
+
 // Located is a finding with the input it is in.
 type Located struct {
 	Input string `json:"input"`

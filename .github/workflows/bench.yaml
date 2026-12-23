@@ -149,16 +149,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # fyne and ebiten run cgo over OpenGL, EGL, X11 and Wayland, whose
-      # headers the runner does not have. A missing one leaves packages with
-      # type errors.
-      - if: matrix.repo == 'fyne' || matrix.repo == 'ebiten'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libgl-dev libegl-dev libgles-dev libx11-dev libxcursor-dev libxext-dev libxi-dev \
-            libxinerama-dev libxrandr-dev libxxf86vm-dev libxkbcommon-dev \
-            libwayland-dev wayland-protocols
+      - uses: $/.github/actions/cgo-headers
+        if: matrix.repo == 'fyne' || matrix.repo == 'ebiten'
       - name: Describe the runner
         run: |
           {
