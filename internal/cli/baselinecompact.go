@@ -26,7 +26,7 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
 	return func(inv invocation) int {
 		fail := func(code int, err error) int {
-			fmt.Fprintln(inv.stderr, "golyze:", err)
+			printError(inv.stderr, err)
 			return code
 		}
 		dir, err := os.Getwd()
@@ -61,7 +61,7 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 		}
 		if len(res.Errors) > 0 {
 			for _, e := range res.Errors {
-				fmt.Fprintln(inv.stderr, "golyze:", e)
+				printError(inv.stderr, e)
 			}
 			fmt.Fprintln(inv.stderr, "golyze: the baseline is as it was, because findings can be missing")
 			return 3

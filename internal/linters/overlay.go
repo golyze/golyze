@@ -77,7 +77,7 @@ func onDisk(pass *analysis.Pass) *analysis.Pass {
 	for _, f := range pass.Files {
 		tf := pass.Fset.File(f.FileStart)
 		// The output of cgo names the file it was made from in //line directives.
-		if overlay.copies[tf.Name()] != "" || overlay.copies[pass.Fset.Position(f.Package).Filename] != "" {
+		if overlay.copies[tf.Name()] != "" || overlay.copies[pass.Fset.PositionFor(f.Package, true).Filename] != "" {
 			copied[tf] = renamed(tf)
 		}
 	}

@@ -28,7 +28,7 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
 	return func(inv invocation) int {
 		fail := func(code int, err error) int {
-			fmt.Fprintln(inv.stderr, "golyze:", err)
+			printError(inv.stderr, err)
 			return code
 		}
 		if strings.TrimSpace(*reason) == "" {

@@ -22,7 +22,7 @@ func ruleTry(inv invocation) int {
 	args, stdout, stderr := inv.args, inv.stdout, inv.stderr
 	// Errors quote names and source from the repository.
 	fail := func(err error) int {
-		fmt.Fprintln(stderr, "golyze:", printableLines(err.Error(), "  "))
+		printError(stderr, err)
 		return 2
 	}
 	r, err := pattern.LoadFile(args[0])

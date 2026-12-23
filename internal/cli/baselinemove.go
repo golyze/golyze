@@ -22,7 +22,7 @@ var baselineMoveCommand = command{
 func setupBaselineMove(*flag.FlagSet) runFunc {
 	return func(inv invocation) int {
 		fail := func(code int, err error) int {
-			fmt.Fprintln(inv.stderr, "golyze:", err)
+			printError(inv.stderr, err)
 			return code
 		}
 		dir, err := os.Getwd()

@@ -245,14 +245,14 @@ func count(n int, what string) string {
 // It prints what kept the code from being linted.
 func (r migrationReport) exitCode(stderr io.Writer) int {
 	if r.LintErr != nil {
-		fmt.Fprintln(stderr, "golyze:", r.LintErr)
+		printError(stderr, r.LintErr)
 		if _, ok := errors.AsType[*engine.ConfigError](r.LintErr); ok {
 			return 2
 		}
 		return 3
 	}
 	for _, err := range r.Lint.Errors {
-		fmt.Fprintln(stderr, "golyze:", err)
+		printError(stderr, err)
 	}
 	switch {
 	case len(r.Lint.Errors) > 0:

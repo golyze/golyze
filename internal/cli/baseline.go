@@ -43,7 +43,7 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 	return func(inv invocation) int {
 		stdout, stderr := inv.stdout, inv.stderr
 		fail := func(code int, err error) int {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return code
 		}
 		dir, err := os.Getwd()
@@ -203,7 +203,7 @@ func (u unrecorded) writeUnrecordable(stderr io.Writer, rel func(string) string)
 		report.WriteText(stderr, broken, rel)
 	}
 	for _, e := range u.Errors {
-		fmt.Fprintln(stderr, "golyze:", e)
+		printError(stderr, e)
 	}
 	switch {
 	case len(u.Errors) > 0:

@@ -38,19 +38,19 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 	return func(inv invocation) int {
 		dir, err := os.Getwd()
 		if err != nil {
-			fmt.Fprintln(inv.stderr, "golyze:", err)
+			printError(inv.stderr, err)
 			return 3
 		}
 		if *out != "-" && !*dryRun {
 			// create checks again; this is before the work.
 			if _, err := os.Lstat(*out); err == nil {
-				fmt.Fprintln(inv.stderr, "golyze:", existsError(*out))
+				printError(inv.stderr, existsError(*out))
 				return 2
 			}
 		}
 		res, err := convert(dir, *in, *out)
 		if err != nil {
-			fmt.Fprintln(inv.stderr, "golyze:", err)
+			printError(inv.stderr, err)
 			return 2
 		}
 		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun, records: *out != "-"}
@@ -78,7 +78,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		var written []string
 		if r.records && res.Lint != nil {
 			if err := canRecord(res.Lint.ModuleDirs); err != nil {
-				fmt.Fprintf(inv.stderr, "golyze: %v; nothing was written\n", err)
+				fmt.Fprintf(inv.stderr, "golyze: %s; nothing was written\n", printableLines(err.Error(), "  "))
 				return 2
 			}
 		}
@@ -88,7 +88,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 			written, err = writeMigration(*out, res)
 		}
 		if err != nil {
-			fmt.Fprintln(inv.stderr, "golyze:", err)
+			printError(inv.stderr, err)
 			for _, path := range written {
 				fmt.Fprintf(inv.stderr, "Wrote %s.\n", r.rel(path))
 			}
@@ -105,7 +105,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		}
 		if r.records {
 			if err := recordMigrated(dir, *out, inv.stderr); err != nil {
-				fmt.Fprintln(inv.stderr, "golyze:", err)
+				printError(inv.stderr, err)
 				return 3
 			}
 		}

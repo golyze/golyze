@@ -851,7 +851,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
 	}
 	for _, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.Position(e.Pos))})
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true))})
 	}
 	for _, d := range diags {
 		chk := linters.ForAnalyzer(d.Analyzer)
@@ -881,7 +881,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		// Related information becomes issues of its own, as golangci-lint
 		// prints it, so suppressions and the baseline can address it.
 		for i, rel := range d.Related {
-			rpos, source := unadjust(fset.Position(rel.Pos)), sup.source(rel.Pos)
+			rpos, source := unadjust(fset.PositionFor(rel.Pos, true)), sup.source(rel.Pos)
 			if rpos.Filename != pos.Filename {
 				rpos, source = pos, is.Source
 			}

@@ -24,7 +24,7 @@ func ruleTest(inv invocation) int {
 		for _, f := range args {
 			r, err := pattern.LoadFile(f)
 			if err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
+				printError(stderr, err)
 				return 2
 			}
 			rs = append(rs, r)
@@ -33,11 +33,11 @@ func ruleTest(inv invocation) int {
 		dir, _ := os.Getwd()
 		cfg, err := loadConfig("", dir)
 		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 2
 		}
 		if rs, err = pattern.Load(cfg.RuleDirs); err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 2
 		}
 	}
@@ -50,7 +50,7 @@ func ruleTest(inv invocation) int {
 	for _, r := range rs {
 		errs := tester.Test(r)
 		for _, err := range errs {
-			fmt.Fprintln(stdout, "FAIL", err)
+			fmt.Fprintln(stdout, "FAIL", printableLines(err.Error(), "  "))
 		}
 		if len(errs) > 0 {
 			failed++
