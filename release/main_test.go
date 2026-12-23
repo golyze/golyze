@@ -407,8 +407,8 @@ func TestCurrentPullRequest(t *testing.T) {
 	}
 }
 
-// The checks of the pull request go without approval because it changes
-// nothing but VERSION, to the version the changes call for.
+// The pull request changes nothing but VERSION, to the version the changes call
+// for.
 func TestPullRequestIsPutRight(t *testing.T) {
 	r := newRepo(t)
 	r.commit("feat: one")

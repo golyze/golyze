@@ -3,6 +3,8 @@ name: Release
 # Keeps the release pull request. After its merge, tags the first commit that
 # passes CI and starts publish.yaml on the tag. See release/main.go.
 on:
+  # The App trusts this file on main for this event only, so renaming the file
+  # or changing the event needs a change of the App's policy.
   # This runs main's copy of the file with a write token, and only for pushes
   # to main. It checks out main, never the code of a pull request.
   workflow_run: # zizmor: ignore[dangerous-triggers]
@@ -23,16 +25,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read
-      contents: write
-      pull-requests: write
+      id-token: write
     outputs:
       tags: ${{ steps.release.outputs.tags }}
     steps:
+      # GitHub Actions may not open pull requests here, and the checks of one
+      # that GITHUB_TOKEN opened would wait for an approval.
+      - id: app
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          permission-actions: read
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@v6.0.2
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
           persist-credentials: true
       - uses: actions/setup-go@v7.1.0
         with:
@@ -40,10 +50,12 @@ jobs:
           cache: false
       - id: release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          id=$(gh api "users/$BOT" --jq .id)
+          git config user.name "$BOT"
+          git config user.email "$id+$BOT@users.noreply.github.com"
           go run ./release
 
   publish:
@@ -61,7 +73,6 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAGS: ${{ needs.release.outputs.tags }}
     steps:
-      # A tag pushed with GITHUB_TOKEN starts no workflow, but a dispatch does.
       - name: Start Publish on each tag that is on main
         run: |
           for tag in $TAGS; do
