@@ -1,6 +1,8 @@
 package baseline
 
 import (
+	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"maps"
@@ -162,9 +164,11 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 	for _, tc := range []struct{ file, text, want string }{
 		{"approvals/1.yaml", "", "the file is empty"},
 		{"approvals/1.yaml", "<<<<<<< HEAD\n", "yaml"},
-		{"approvals/1.yaml", "violation:\n  \"a:F:l/c\": 1\n", "violation is unknown to this version of golyze"},
+		{"approvals/1.yaml", "violation:\n  \"a:F:l/c\": 1\n", `field "violation" is unknown to this version of golyze`},
 		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": many\n", "into int"},
 		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\n  \"a:F:l/c\": 1\n", "already defined"},
+		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": -9223372036854775808\n", "at most 1000000"},
+		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1000001\n", "at most 1000000"},
 		{"approvals/1.yaml", "violations:\n  F: 1\n", `"F" is no entry`},
 		{"approvals/1.yaml", "violations: {}\n---\nviolations: {}\n", "more than one"},
 		{"approvals/1.yml", "violations: {}\n", "rename it"},
@@ -177,4 +181,64 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 			t.Errorf("%s with %q: %v, want %q", tc.file, tc.text, err, tc.want)
 		}
 	}
+	const many = "violations:\n  \"a:F:l/c\": 600000\n"
+	if _, err := Load(tree(t, map[string]string{"approvals/1.yaml": many, "approvals/2.yaml": many})); err == nil || !strings.Contains(err.Error(), "the number 1200000 for \"a:F:l/c\"") {
+		t.Errorf("too many in two files: %v", err)
+	}
+	r := load(t, tree(t, map[string]string{"approvals/1.yaml": many + "  \"a:G:l/c\": 600000\n"}))
+	if _, _, err := r.Move(entryOf(t, "a:F:l/c"), entryOf(t, "a:G:l/c")); err == nil || !strings.Contains(err.Error(), "would have the number 1200000") {
+		t.Errorf("too many by a move: %v", err)
+	}
+	for _, tc := range []struct {
+		allowed, more int
+		want          string
+	}{
+		{0, most, ""}, {most - 1, 1, ""}, {-most, most, ""},
+		{most, 1, "would have the number 1000001, "}, {-most, most + 1, "would have the number 1000001 in the new file"},
+	} {
+		e := entryOf(t, "a:F:l/c")
+		r := load(t, tree(t, map[string]string{"approvals/1.yaml": fmt.Sprintf("violations:\n  \"a:F:l/c\": %d\n", tc.allowed)}))
+		if err := r.Fits(map[Entry]int{e: tc.more}); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%d more than %d: %v, want %q", tc.more, tc.allowed, err, tc.want)
+		}
+	}
+}
+
+// The path of a module is in most errors, and could look like another line.
+func TestErrorsEscapeThePath(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "m\x1b[31m\ngolyze: forged")
+	put := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(root, dirName, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
+			t.Skip("no such name on this system:", err)
+		}
+	}
+	check := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), `m\x1b[31m\ngolyze: forged`) || strings.ContainsFunc(err.Error(), unprintable) {
+			t.Errorf("%s: %q", what, err)
+		}
+	}
+	all := func(Entry) bool { return false }
+	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": -5\n  \"a:G:l/c\": 1\n")
+	_, err := load(t, root).Compact(map[Entry]int{entryOf(t, "a:G:l/c"): 1}, all)
+	check("below zero", err)
+
+	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\n")
+	c, err := load(t, root).Compact(nil, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 2\n")
+	check("changed", c.Write())
+
+	put("approvals/1.yaml", "")
+	_, err = Load(root)
+	check("empty", err)
+
+	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 600000\n")
+	put("approvals/2.yaml", "violations:\n  \"a:F:l/c\": 600000\n")
+	_, err = Load(root)
+	check("too many", err)
 }

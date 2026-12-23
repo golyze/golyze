@@ -2,7 +2,10 @@ package changed
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -12,22 +15,27 @@ import (
 )
 
 // Match divides the findings on the working tree into those the change since
-// the reference added and those that were there before. Every finding at the
+// the reference added and those that were there before, and returns the findings
+// at the reference that are gone. Every finding at the
 // reference stands for one on the working tree, tried in this order:
 //
-//  1. the same rule on the line that the diff maps it to, the same message
+//  1. the same rule and message in the same declaration of the package, on the
+//     line that the diff maps it to first, then on one with the same text;
+//  2. the same rule on the line that the diff maps it to, the same message
 //     first;
-//  2. the same rule and message in the same file, renames followed, a line
+//  3. the same rule and message in the same file, renames followed, a line
 //     with the same text first;
-//  3. the same rule, message and text of the line anywhere, for code that
+//  4. the same rule, message and text of the line anywhere, for code that
 //     moved.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
-// one that the change moved. A golyze/foreign-suppression is known by its
+// one that the change moved. The declaration comes first because the baseline
+// counts by it: of two lines with the same text, the one that a change records
+// has to be the added one. A golyze/foreign-suppression is known by its
 // comment, as in NewSuppressions: its message follows the findings under it.
-func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing []report.Issue) {
+func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing, gone []report.Issue) {
 	texts := lineTexts{}
-	olds := make([]*finding, 0, len(before))
+	olds, oldIssues := make([]*finding, 0, len(before)), make([]report.Issue, 0, len(before))
 	for _, is := range before {
 		file := is.Pos.Filename
 		name, ok := tree.name(file)
@@ -37,7 +45,8 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 		if ok && diff.hidden(tree.repo, name) {
 			continue
 		}
-		olds = append(olds, &finding{rule: is.Rule, message: withoutNumbers(is.Text), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
+		oldIssues = append(oldIssues, is)
+		olds = append(olds, &finding{rule: is.Rule, message: withoutNumbers(is.Text), decl: declIn(name, is.Place), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
 		texts.foreign(olds[len(olds)-1], is)
 	}
 	news, resolved := make([]*finding, 0, len(now)), tree.resolver()
@@ -45,6 +54,7 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 		f := &finding{rule: is.Rule, message: withoutNumbers(resolved(is.Text)), path: is.Pos.Filename, pathLine: is.Pos.Line}
 		if name, ok := tree.repo.Rel(is.Pos.Filename); ok {
 			f.file, f.line = diff.Old(name), diff.OldLine(name, is.Pos.Line)
+			f.decl = declIn(cmp.Or(f.file, name), is.Place)
 		} else {
 			f.file, f.line = filepath.ToSlash(is.Pos.Filename), is.Pos.Line
 		}
@@ -59,7 +69,20 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 			added = append(added, now[i])
 		}
 	}
-	return added, existing
+	for i, f := range olds {
+		if !f.matched {
+			gone = append(gone, oldIssues[i])
+		}
+	}
+	return added, existing, gone
+}
+
+// declIn names the declaration of a finding in a file, or is empty.
+func declIn(file string, p report.Place) string {
+	if p.Decl == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s %t %s", path.Dir(file), p.ExternalTest, p.Decl)
 }
 
 // name returns what the working tree calls a file or directory of the tree,
@@ -75,10 +98,16 @@ func (t *Tree) name(file string) (string, bool) {
 // pair marks what each old finding or comment stands for among the new ones.
 func pair(news, olds []*finding, texts lineTexts) {
 	type place struct {
-		rule, message, file, text string
-		line                      int
+		rule, message, decl, file, text string
+		line                            int
 	}
 	for _, key := range []func(f *finding) (place, bool){
+		func(f *finding) (place, bool) {
+			return place{rule: f.rule, message: f.message, decl: f.decl, file: f.file, line: f.line}, f.decl != "" && f.line > 0
+		},
+		func(f *finding) (place, bool) {
+			return place{rule: f.rule, message: f.message, decl: f.decl, text: texts.of(f)}, f.decl != ""
+		},
 		func(f *finding) (place, bool) {
 			return place{rule: f.rule, message: f.message, file: f.file, line: f.line}, f.line > 0
 		},
@@ -117,6 +146,7 @@ func pair(news, olds []*finding, texts lineTexts) {
 // finding is an issue placed where it is, or would be, at the reference.
 type finding struct {
 	rule, message string
+	decl          string // see declIn
 	file          string // "" when the file was not there
 	line          int    // 0 when the line was not there
 	path          string // the file on disk that has the line

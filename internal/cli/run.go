@@ -121,7 +121,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		var cmp *comparison
 		if since.set {
 			if cmp, err = runChanged(o, since); err == nil {
-				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, NotNeeded: cmp.notNeeded}
+				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded}
 			}
 		} else {
 			o.Baseline = true
@@ -190,8 +190,13 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				cmp.writeText(summary, rel)
 			}
 		}
-		if fixes.diff || f != "json" {
-			writeInBaseline(summary, counted(shown), res.InBaseline)
+		if cmp == nil {
+			if fixes.diff || f != "json" {
+				writeMoves(summary, res.Moves, dir)
+				writeInBaseline(summary, counted(shown), res.InBaseline)
+			} else {
+				writeMoves(stderr, res.Moves, dir)
+			}
 		}
 		writeNotNeeded(stderr, res.NotNeeded, rel)
 		if len(res.Errors) > 0 {

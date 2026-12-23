@@ -4,7 +4,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/golyze/golyze/internal/baseline"
@@ -42,30 +44,42 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 }
 
 // hide leaves out, of the findings to report, those of the entries that are
-// within their allowance, and returns how many they are. counted has all the
-// findings of the packages, also when only a file of one is reported.
-func (b baselines) hide(reported, counted []report.Issue) ([]report.Issue, int) {
+// within their allowance, and returns how many they are, and what the entries
+// that it leaves may have been before. counted has all the findings of the
+// packages, also when only a file of one is reported.
+func (b baselines) hide(reported, counted []report.Issue) ([]report.Issue, int, []baseline.Move) {
 	above := map[string]map[baseline.Entry]int{}
 	modules, empty := map[string]bool{}, true
 	for module, r := range b {
 		modules[module], empty = true, empty && r.Empty()
 	}
 	if empty {
-		return reported, 0
+		return reported, 0, nil
 	}
 	for module, entries := range countEntries(counted, modules) {
 		above[module] = b[module].Above(entries)
 	}
 	var left, hidden []report.Issue
+	shown := map[string]map[baseline.Entry]int{}
 	for _, is := range reported {
 		module, e, ok := entryOf(is, modules)
 		if ok && above[module][e] == 0 {
 			hidden = append(hidden, is)
 		} else {
 			left = append(left, is)
+			if ok {
+				if shown[module] == nil {
+					shown[module] = map[baseline.Entry]int{}
+				}
+				shown[module][e] = above[module][e]
+			}
 		}
 	}
-	return left, len(report.Distinct(hidden))
+	var moves []baseline.Move
+	for _, module := range slices.Sorted(maps.Keys(shown)) {
+		moves = append(moves, b[module].Moves(shown[module])...)
+	}
+	return left, len(report.Distinct(hidden)), moves
 }
 
 // stamp notes in the manifest what the records were read from.
@@ -124,11 +138,21 @@ func countEntries(issues []report.Issue, modules map[string]bool) map[string]map
 // Entries counts the findings of a run with Compare by the entries of the
 // baseline, for the directory of each main module.
 func (r *Result) Entries() map[string]map[baseline.Entry]int {
+	return countEntries(r.Issues, r.modules())
+}
+
+// EntryOf returns the module directory and the entry that the baseline of a run
+// with Compare counts a finding in, if it does.
+func (r *Result) EntryOf(is report.Issue) (string, baseline.Entry, bool) {
+	return entryOf(is, r.modules())
+}
+
+func (r *Result) modules() map[string]bool {
 	modules := map[string]bool{}
 	for _, dir := range r.ModuleDirs {
 		modules[dir] = true
 	}
-	return countEntries(r.Issues, modules)
+	return modules
 }
 
 // declFinder names the declarations that the findings of one package are in.

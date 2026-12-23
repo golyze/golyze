@@ -147,7 +147,7 @@ A rule that looks beyond the package it checks, for example by reading a file or
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so does `golyze baseline record --rules` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. Pattern rules run no code.
+> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` without `--dry-run`, when a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so does `golyze baseline record --rules` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. Pattern rules run no code.
 
 ## Pattern rules
 

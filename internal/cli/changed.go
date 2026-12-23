@@ -68,6 +68,9 @@ type comparison struct {
 	notNeeded               []report.NotNeeded
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
+	// inBaseline is the number of findings that the change added and also allows
+	// in the baseline, counted before one per line is kept.
+	inBaseline int
 }
 
 const excludedReason = "excluded by its build constraints"
@@ -89,7 +92,11 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, d := range c.notCompared {
 		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
 	}
-	fmt.Fprintf(w, "%d new since %s (%d existing not shown)\n", counted(c.added), c.reference.Name, counted(c.existing))
+	recorded := ""
+	if c.inBaseline > 0 {
+		recorded = fmt.Sprintf(" and %d newly in the baseline", c.inBaseline)
+	}
+	fmt.Fprintf(w, "%d new since %s (%d existing%s not shown)\n", counted(c.added), c.reference.Name, counted(c.existing), recorded)
 }
 
 // counted is the number of findings that are not only recorded.
@@ -215,6 +222,10 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 			c.notNeeded = append(c.notNeeded, n)
 		}
 	}
+	records, err := newChangedBaseline(now)
+	if err != nil {
+		return nil, err
+	}
 	covered := map[report.Issue]bool{}
 	for _, is := range now.Issues {
 		ok, err := targets.Covers(is)
@@ -304,7 +315,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		issues = slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] })
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
 	}
-	added, existing := changed.Match(diff, tree, now.Issues, before.Issues)
+	added, existing, gone := changed.Match(diff, tree, now.Issues, before.Issues)
 	unread := map[string]bool{}
 	for _, m := range tree.Now(diff, unparsed(before.Untyped, added)) {
 		unread[m.File] = true
@@ -331,6 +342,11 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		name, ok := repo.Rel(is.Pos.Filename)
 		return ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
 	})
+	added, allowed, err := records.divide(added, gone, before, tree, moduleBefore(repo, c.reference, findDiff))
+	if err != nil {
+		return nil, err
+	}
+	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
 	c.added, c.existing = shown(added), shown(existing)
 	return c, nil
 }
@@ -558,6 +574,8 @@ type findings struct {
 	Issues  []report.Issue
 	Errors  []string
 	Untyped []string
+	// ModuleDirs is that of the engine's Result.
+	ModuleDirs []string
 	// Unmatched are the patterns that matched nothing, and Err is why the
 	// run failed; with either there is no result.
 	Unmatched []string
@@ -782,6 +800,7 @@ var findingsCommand = command{
 		cfgPath := fs.String("config", "", "configuration file for every file")
 		tree := fs.String("tree", "", "copy of the file system's root that the packages are in; -in says where they are in the original")
 		part := fs.Bool("part", false, "lint only the files that need the Go rules of this golyze")
+		fresh := fs.Bool("fresh", false, "with -part, tell what this golyze could report on")
 		optionsDir := fs.String("options-dir", "", "directory that file names in options are relative to")
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
 		procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
@@ -819,7 +838,7 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Timing: *timing, Part: *part}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Timing: *timing, Part: *part, Fresh: *fresh}
 			if !*part {
 				others.places = &places
 				o.Golyzes = others
@@ -837,7 +856,7 @@ var findingsCommand = command{
 				}
 				found.Config = errors.As(err, &ce)
 			} else if found.Part = res.Part; found.Part == nil {
-				found.Issues, found.Untyped = res.Issues, res.Untyped
+				found.Issues, found.Untyped, found.ModuleDirs = res.Issues, res.Untyped, res.ModuleDirs
 				for _, e := range res.Errors {
 					found.Errors = append(found.Errors, e.Error())
 				}

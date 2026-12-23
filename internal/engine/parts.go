@@ -34,6 +34,7 @@ type Part struct {
 	Packages        []partPackage
 	Errors, Untyped []string
 	Rules           []string // the names of its Go rules
+	Seen            *seen    // with Options.Fresh
 }
 
 // partPackage is what a run found in a package, before the same.
@@ -207,6 +208,7 @@ type collected struct {
 	packages int
 	errors   []error
 	untyped  []string
+	seen     []*seen // with Options.Fresh
 }
 
 // collect waits for the parts and gives add what they found in each package.
@@ -243,6 +245,9 @@ func collect(others []*part, add func(*load.Package, partPackage)) (*collected, 
 			all.errors = append(all.errors, errors.New(e))
 		}
 		all.untyped = append(all.untyped, p.found.Untyped...)
+		if p.found.Seen != nil {
+			all.seen = append(all.seen, p.found.Seen)
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		if mistakes {

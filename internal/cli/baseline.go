@@ -58,66 +58,114 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "baseline record", inv.line, stderr); failed {
 			return code
 		}
-		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Golyzes: &golyzes{stderr: stderr}})
-		var ce *engine.ConfigError
-		var ue *engine.UsageError
-		if errors.As(err, &ce) || errors.As(err, &ue) {
-			return fail(2, err)
-		} else if err != nil {
-			return fail(3, err)
+		found, err := findUnrecorded(engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr}, stderr)
+		if err != nil {
+			return fail(exitCodeOf(err), err)
 		}
 		for _, id := range only {
-			err := knownRule(configsOf(lookup, cfg, res), id, res, stderr)
-			if errors.As(err, &ce) {
-				return fail(2, err)
-			} else if err != nil {
-				return fail(3, err)
-			}
-		}
-		rel := relativeTo(dir)
-		entries := res.Entries()
-		above := map[string]map[baseline.Entry]int{}
-		for _, module := range res.ModuleDirs {
-			r, err := baseline.Load(module)
+			err := knownRule(configsOf(lookup, cfg, found.Result), id, found.Result, stderr)
 			if err != nil {
-				return fail(2, err)
-			}
-			more := r.Above(entries[module])
-			maps.DeleteFunc(more, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
-			if len(more) > 0 {
-				above[module] = more
+				return fail(exitCodeOf(err), err)
 			}
 		}
-		for _, module := range slices.Sorted(maps.Keys(above)) {
-			path, err := baseline.Approve(module, above[module])
-			if err != nil {
-				return fail(3, err)
-			}
-			n := 0
-			for _, more := range above[module] {
-				n += more
-			}
-			fmt.Fprintf(stdout, "recorded %s in %s\n", count(n, "finding"), rel(path))
+		above, err := found.above(only)
+		if err != nil {
+			return fail(2, err)
 		}
-		if len(above) == 0 {
+		files, err := approve(above)
+		for _, f := range files {
+			fmt.Fprintf(stdout, "recorded %s in %s\n", count(f.findings, "finding"), relativeTo(dir)(f.path))
+		}
+		if err != nil {
+			return fail(3, err)
+		}
+		if len(files) == 0 {
 			fmt.Fprintln(stdout, "nothing to record: no finding at the error or warn level is outside the baseline")
 		}
-		broken := slices.DeleteFunc(res.Issues, func(is report.Issue) bool { return is.Linter != "typecheck" })
-		if len(broken) > 0 {
-			fmt.Fprintln(stderr, "golyze: errors in the code are not recorded, and hide other findings of their packages:")
-			report.WriteText(stderr, broken, rel)
-		}
-		for _, e := range res.Errors {
-			fmt.Fprintln(stderr, "golyze:", e)
-		}
-		switch {
-		case len(res.Errors) > 0:
-			return 3
-		case len(broken) > 0:
-			return 1
-		}
-		return 0
+		return found.writeUnrecordable(stderr, relativeTo(dir))
 	}
+}
+
+// exitCodeOf is the exit code for an error of engine.Run.
+func exitCodeOf(err error) int {
+	var ce *engine.ConfigError
+	var ue *engine.UsageError
+	if errors.As(err, &ce) || errors.As(err, &ue) {
+		return 2
+	}
+	return 3
+}
+
+// unrecorded is a run whose findings can go into the baseline.
+type unrecorded struct{ *engine.Result }
+
+func findUnrecorded(o engine.Options, stderr io.Writer) (unrecorded, error) {
+	o.CacheDir, o.HonorForeign, o.Compare, o.Golyzes = cache.DefaultDir(), honorForeign, true, &golyzes{stderr: stderr}
+	res, err := engine.Run(o)
+	return unrecorded{res}, err
+}
+
+// above returns what the findings of some rules, or of all when only is nil,
+// have beyond the baseline of each module.
+func (u unrecorded) above(only []string) (map[string]map[baseline.Entry]int, error) {
+	entries, out := u.Entries(), map[string]map[baseline.Entry]int{}
+	for _, module := range u.ModuleDirs {
+		r, err := baseline.Load(module)
+		if err != nil {
+			return nil, err
+		}
+		more := r.Above(entries[module])
+		maps.DeleteFunc(more, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
+		if err := r.Fits(more); err != nil {
+			return nil, err
+		}
+		if len(more) > 0 {
+			out[module] = more
+		}
+	}
+	return out, nil
+}
+
+type recordedIn struct {
+	path     string
+	findings int
+}
+
+// approve writes one approval file for each module, and returns those it wrote.
+func approve(above map[string]map[baseline.Entry]int) ([]recordedIn, error) {
+	var out []recordedIn
+	for _, module := range slices.Sorted(maps.Keys(above)) {
+		path, err := baseline.Approve(module, above[module])
+		if err != nil {
+			return out, err
+		}
+		n := 0
+		for _, more := range above[module] {
+			n += more
+		}
+		out = append(out, recordedIn{path, n})
+	}
+	return out, nil
+}
+
+// writeUnrecordable prints what keeps the baseline from being complete, and
+// returns the exit code for it.
+func (u unrecorded) writeUnrecordable(stderr io.Writer, rel func(string) string) int {
+	broken := slices.DeleteFunc(u.Issues, func(is report.Issue) bool { return is.Linter != "typecheck" })
+	if len(broken) > 0 {
+		fmt.Fprintln(stderr, "golyze: errors in the code are not recorded, and hide other findings of their packages:")
+		report.WriteText(stderr, broken, rel)
+	}
+	for _, e := range u.Errors {
+		fmt.Fprintln(stderr, "golyze:", e)
+	}
+	switch {
+	case len(u.Errors) > 0:
+		return 3
+	case len(broken) > 0:
+		return 1
+	}
+	return 0
 }
 
 // configsOf returns the configurations of a run with Compare, with that of the

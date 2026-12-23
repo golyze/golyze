@@ -20,6 +20,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
@@ -67,6 +68,9 @@ type Options struct {
 	// Baseline leaves out the findings within the committed record of each
 	// module.
 	Baseline bool
+	// Fresh lints also when nothing changed since the last run, so that the
+	// result has everything. Results of packages still come from the cache.
+	Fresh bool
 	// ExamplesHold tells that a run with this configuration has checked the
 	// examples of its pattern rules.
 	ExamplesHold bool
@@ -85,6 +89,8 @@ type Result struct {
 	// InBaseline is the number of findings that Options.Baseline left out,
 	// counted before one per line is kept.
 	InBaseline int
+	// Moves are the entries of the baseline that the ones above it may have been.
+	Moves []baseline.Move
 	// Errors are failures that stop analysis of some package: type errors
 	// in linted code are reported as issues instead.
 	Errors []error
@@ -104,7 +110,7 @@ type Result struct {
 	// Configs are the golyze.yaml files, of a run with Compare, that apply to a
 	// file it linted or to the go.mod of its module.
 	Configs []string
-	// ModuleDirs are the directories of the main modules of a run with Compare.
+	// ModuleDirs are the directories of the main modules.
 	ModuleDirs []string
 	// NotNeeded are the rules whose premise does not hold, per module.
 	NotNeeded []report.NotNeeded
@@ -117,6 +123,8 @@ type Result struct {
 	Part   *Part
 	// golyzes are the others that linted a part.
 	golyzes []golyzeWith
+
+	sight *sight // with Options.Fresh
 }
 
 // File is a Go file that a run linted.

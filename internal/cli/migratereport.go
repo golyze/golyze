@@ -19,6 +19,8 @@ type migrationReport struct {
 	*migrate.Checked
 	rel    func(string) string
 	dryRun bool
+	// records: migrating puts the findings into the baseline.
+	records bool
 }
 
 // reportSection is a heading with entries, and what there is to say about each.
@@ -129,7 +131,16 @@ func (r migrationReport) write(w io.Writer, listOther func()) {
 	if len(r.Open) > 0 {
 		total += fmt.Sprintf(": %d that exclusions above match, and %d other", len(r.Open), len(r.Other))
 	}
-	fmt.Fprintf(w, "With the converted configuration, golyze run reports %s.\n", total)
+	fmt.Fprintf(w, "With the converted configuration, golyze finds %s.\n", total)
+	unrecordable := slices.ContainsFunc(r.Lint.Issues, func(is report.Issue) bool { return is.Linter == "typecheck" })
+	recorded := slices.ContainsFunc(r.Lint.Issues, func(is report.Issue) bool { return is.Linter != "typecheck" })
+	if r.dryRun && r.records && recorded {
+		except := ""
+		if unrecordable {
+			except = ", except errors in the code,"
+		}
+		fmt.Fprintf(w, "Migrating records the findings%s in a baseline, so that golyze run reports only what comes on top.\n", except)
+	}
 }
 
 // comments are the sections about the suppression comments of other tools.
@@ -175,7 +186,7 @@ func (r migrationReport) leftComments(w io.Writer) {
 		return
 	}
 	pos := r.pos(c.First)
-	fmt.Fprintf(w, "The Go files keep %s of other tools, the first at %s:%d. golyze does not honor them, and golyze/foreign-suppression warns about them; set it to error once they are gone.\n",
+	fmt.Fprintf(w, "The Go files keep %s of other tools, the first at %s:%d. golyze does not honor them, so golyze/foreign-suppression is only at warn; set it to error once they are gone.\n",
 		count(c.Count, "suppression comment"), r.rel(pos.Filename), pos.Line)
 }
 
