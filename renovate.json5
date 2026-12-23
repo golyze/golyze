@@ -31,7 +31,10 @@
     },
   ],
 
-  "prConcurrentLimit": 10,
+  // Every linter has a pull request of its own, and one that needs work stays
+  // open. In the year to December 2026, up to 17 modules had a release within
+  // the same 30 days.
+  "prConcurrentLimit": 20,
   "dependencyDashboardAutoclose": true,
 
   "lockFileMaintenance": {
@@ -49,10 +52,11 @@
       "prCreation": "not-pending",
       "internalChecksFilter": "strict",
     },
+    // Without a groupName, because a linter that needs work would hold back all
+    // others in the group.
     {
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["patch", "minor"],
-      "groupName": "go dependencies (patch & minor)",
       "labels": ["dependencies", "go"],
     },
     {
@@ -76,9 +80,30 @@
       "matchManagers": ["nix"],
       "labels": ["dependencies", "nix"],
     },
+    // The modules that go.mod replaces with a copy: an update would change the
+    // version there and not the code. internal/renovatetest compares this list
+    // with the replace lines.
+    {
+      "matchManagers": ["gomod"],
+      "matchPackageNames": [
+        "dev.gaijin.team/go/exhaustruct/v5",
+        "github.com/ccojocar/zxcvbn-go",
+        "github.com/mgechev/revive",
+        "honnef.co/go/tools",
+      ],
+      "enabled": false,
+    },
+    // go.mod already requires the next major version of these, as a linter of its
+    // own. internal/renovatetest compares this list with go.mod too.
+    {
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["dev.gaijin.team/go/exhaustruct/v4", "github.com/bombsimon/wsl/v4"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false,
+    },
     // Not ignorePaths: setting it replaces the paths that config:best-practices ignores.
     {
-      "matchFileNames": ["**/testdata/**"],
+      "matchFileNames": ["**/testdata/**", "internal/third_party/**"],
       "enabled": false,
     },
   ],

@@ -32,11 +32,17 @@ type runOpts struct {
 // commands that time golyze run the one that is released.
 const golyzeHonoring = "golyze-honoring"
 
+// golangciAligned is golangci-lint built with golyze's versions of the
+// linters, for the commands that compare what the two find: a difference
+// between two versions of a linter would look like a bug in golyze. The
+// commands that time golangci-lint, and admit, run the pinned one as it is.
+const golangciAligned = "golangci-lint-aligned"
+
 func (l linter) command(c *Corpus, w Workdir, r Repo, o runOpts) command {
 	extra := map[string]string{"GOCACHE": o.gocache, "GOPROXY": "off"}
 	var args []string
 	switch l.name {
-	case "golangci-lint":
+	case "golangci-lint", golangciAligned:
 		extra["GOLANGCI_LINT_CACHE"] = o.cache
 		args = []string{l.bin, "run", "-c", o.config,
 			"--issues-exit-code", "0", "--max-issues-per-linter", "0", "--max-same-issues", "0",
@@ -122,7 +128,7 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 		return res, fmt.Errorf("%s exit %d: %s", l.name, u.Exit, errorLines(res.Stderr))
 	}
 	raw := stdout.Bytes()
-	if l.name == "golangci-lint" {
+	if l.name == "golangci-lint" || l.name == golangciAligned {
 		if raw, err = os.ReadFile(o.report); err != nil {
 			return res, err
 		}
@@ -178,13 +184,16 @@ func linters(c *Corpus, w Workdir, names []string) ([]linter, error) {
 	var out []linter
 	for _, n := range names {
 		bin := w.bin(n)
-		if (n == "golyze" || n == golyzeHonoring) && os.Getenv("GOLYZE_BENCH_"+envName(n)) == "" {
-			if err := buildGolyze(c, w, n); err != nil {
-				return nil, err
-			}
-		}
+		var err error
 		if env := os.Getenv("GOLYZE_BENCH_" + envName(n)); env != "" {
 			bin = env
+		} else if n == "golyze" || n == golyzeHonoring {
+			err = buildGolyze(c, w, n)
+		} else if n == golangciAligned {
+			err = buildGolangciAligned(c, w)
+		}
+		if err != nil {
+			return nil, err
 		}
 		if !fileExists(bin) {
 			return nil, fmt.Errorf("%s not found at %s (run `go run ./bench tools`, or set GOLYZE_BENCH_%s)", n, bin, envName(n))
