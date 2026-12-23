@@ -271,6 +271,31 @@ func TestCheckCopies(t *testing.T) {
 			want:  []string{"internal/third_party/loose.go belongs to no copy", "internal/third_party/other has no record"},
 		},
 		{
+			name:  "text outside the copies",
+			files: map[string]string{"../docs.go": "docs"},
+			edit: func(c *Copy) {
+				c.Outside = map[string]File{"internal/docs.go": {From: []string{"a.go"}, Change: "The texts."}}
+			},
+		},
+		{
+			name:  "wrong records of texts outside the copies",
+			files: map[string]string{"../docs.go": "docs", "../more.go": "docs"},
+			edit: func(c *Copy) {
+				c.Outside = map[string]File{
+					"internal/docs.go":                {From: []string{"c.go"}, Change: "The texts."},
+					"internal/gone.go":                {From: []string{"a.go"}, Change: "The texts."},
+					"internal/more.go":                {Change: "The texts."},
+					"internal/third_party/up/same.go": {From: []string{"same.go"}, Change: "The texts."},
+				}
+			},
+			want: []string{
+				"outside.internal/docs.go: example.com/up v1.2.0 has no file c.go",
+				"internal/gone.go does not exist: remove it from outside",
+				"outside.internal/more.go does not say which upstream files",
+				"internal/third_party/up/same.go is in internal/third_party: move it from outside",
+			},
+		},
+		{
 			name: "later version reviewed",
 			edit: func(c *Copy) { c.Reviewed = &Reviewed{Version: "v1.3.0", Reason: "Only touches the command."} },
 		},

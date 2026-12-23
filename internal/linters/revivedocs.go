@@ -1,7 +1,7 @@
 package linters
 
 // reviveDocs describes revive's rules, whose code has no descriptions. The
-// texts are those of the table in the README of revive v1.17.1 (MIT, see
+// texts are those of the table in revive's README (MIT, see
 // internal/third_party/revive/LICENSE), without its links, and golyze's own
 // for the directive checks, which the table leaves out.
 var reviveDocs = map[string]string{

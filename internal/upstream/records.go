@@ -64,6 +64,9 @@ type Copy struct {
 	Reviewed *Reviewed         `yaml:"reviewed"`
 	Files    map[string]File   `yaml:"files"`
 	Own      map[string]string `yaml:"own"`
+	// Outside are files outside CopiesDir that hold something of the module, by
+	// their path from the repository's root.
+	Outside map[string]File `yaml:"outside"`
 }
 
 // Reviewed is an upstream version after the copied one whose changes were

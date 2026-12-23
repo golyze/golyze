@@ -296,6 +296,30 @@ func checkCopy(p *problems, root, name string, c Copy, src Source) error {
 			}
 		}
 	}
+	for _, f := range slices.Sorted(maps.Keys(c.Outside)) {
+		file := c.Outside[f]
+		switch _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f))); {
+		case errors.Is(err, fs.ErrNotExist):
+			p.add("%s: %s does not exist: remove it from outside", at, f)
+			continue
+		case err != nil:
+			return err
+		}
+		if strings.HasPrefix(f, CopiesDir+"/") {
+			p.add("%s: %s is in %s: move it from outside to files of its copy", at, f, CopiesDir)
+		}
+		if len(file.From) == 0 || file.Change == "" {
+			p.add("%s: outside.%s does not say which upstream files it holds something of (from) and what (change)", at, f)
+		}
+		for _, from := range file.From {
+			switch _, err := os.Stat(filepath.Join(src.Dir, filepath.FromSlash(from))); {
+			case errors.Is(err, fs.ErrNotExist):
+				p.add("%s: outside.%s: %s %s has no file %s: correct from", at, f, src.Path, src.Version, from)
+			case err != nil:
+				return err
+			}
+		}
+	}
 	return nil
 }
 

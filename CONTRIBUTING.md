@@ -83,6 +83,8 @@ Add its record to `linters.yaml` or remove it. List a module under `modules` of 
 5. Leave out files that are identical to the upstream file at the same path. The test takes every file that is not listed for one, and fails when it differs.
 6. Say in a `GOLYZE.md` or `README.md` in the directory why the copy exists, and why its output stays the same.
 
+Text or code that you take from the module into a file outside `internal/third_party` goes under `outside`, by the file's path from the root. Nothing finds such a file for you, so record it when you add it.
+
 To update a copy, take the upstream files again, reapply the changes, and set the new `version`, in `go.mod` too when it replaces the module. A new version in `go.mod` alone fails the test, because the copy would stay as it is.
 
 When a later upstream version changes nothing that matters for a copy, keep the copy and record the version you looked at:

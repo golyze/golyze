@@ -15,8 +15,19 @@
 #     change           What golyze changed or left out. Without it the file is
 #                      identical to the upstream file.
 #   own              The files that golyze wrote, with what they are.
+#   outside          Files outside internal/third_party that hold something of
+#                    the module, by their path from the repository's root, with
+#                    from and change. The test cannot find one that is missing
+#                    here.
 #
 # Every other file of a copy is identical to the upstream file at the same path.
+#
+# The version can be older than the one in go.mod where golyze copied only some
+# files and imports the module itself: gocritic, gosec, staticcheck, unused and
+# xtools. The test does not report that, and compares go.mod only with the copies
+# that replace a module. The planned checks of updates are to report it: the one
+# on pull requests (#180), and the daily one that compares every copy with the
+# latest release (#181).
 
 copies:
   exhaustruct:
@@ -47,6 +58,12 @@ copies:
     own:
       README.md: About the copy.
       embedded_test.go: Runs go-critic's test data through the copy.
+    outside:
+      internal/linters/gocritic.go:
+        from: [checkers/rules/rules.go]
+        change: >-
+          Lists the names, tags and summaries of the embedded rules in embeddedGocritic. A test
+          in internal/linters compares them with go-critic.
 
   gosec:
     module: github.com/securego/gosec/v2
@@ -111,6 +128,12 @@ copies:
         change: Adds NewImporter, which makes the importer of TypeCheck.
     own:
       GOLYZE.md: About the copy.
+    outside:
+      internal/linters/revivedocs.go:
+        from: [README.md]
+        change: >-
+          Holds the descriptions in the table of rules, without their links and with a final
+          period, and golyze's own for the two directive rules, which have no row.
 
   staticcheck:
     module: honnef.co/go/tools
