@@ -61,11 +61,17 @@ func report(planDir, resultsDir, jsonFile string, stdout io.Writer) error {
 	return nil
 }
 
+// readInputs reads the results in dir, or in a directory in it for each job.
 func readInputs(dir string) ([]findings.Input, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil {
 		return nil, err
 	}
+	more, err := filepath.Glob(filepath.Join(dir, "*", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, more...)
 	var inputs []findings.Input
 	for _, f := range files {
 		var in findings.Input

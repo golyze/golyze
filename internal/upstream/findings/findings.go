@@ -154,7 +154,10 @@ func Compare(inputs []Input) Comparison {
 
 	rules := map[string]*Rule{}
 	for _, in := range inputs {
-		c.Inputs = append(c.Inputs, in.Name)
+		// Two jobs can lint one repository, each with a part of the linters.
+		if !slices.Contains(c.Inputs, in.Name) {
+			c.Inputs = append(c.Inputs, in.Name)
+		}
 		if len(in.Without) > 0 {
 			c.Without[in.Name] = in.Without
 		}
