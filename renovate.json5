@@ -76,11 +76,15 @@
       "matchManagers": ["nix"],
       "labels": ["dependencies", "nix"],
     },
+    // Not ignorePaths: setting it replaces the paths that config:best-practices ignores.
+    {
+      "matchFileNames": ["**/testdata/**"],
+      "enabled": false,
+    },
   ],
 
   "vulnerabilityAlerts": {
     "minimumReleaseAge": null,
-    "prPriority": 20,
     "addLabels": ["security"],
   },
 }
