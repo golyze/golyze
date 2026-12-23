@@ -695,8 +695,8 @@ func toolchainVersion(all []*listed) string {
 }
 
 func pkgPath(id string) string {
-	if i := strings.IndexByte(id, ' '); i >= 0 {
-		return id[:i]
+	if before, _, ok := strings.Cut(id, " "); ok {
+		return before
 	}
 	return id
 }

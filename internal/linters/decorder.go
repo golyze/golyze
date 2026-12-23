@@ -2,6 +2,7 @@ package linters
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 
@@ -43,9 +44,7 @@ func decorderAnalyzer(name, doc string, flags func(s decorderSettings) map[strin
 				decorder.FlagDtdnc: "false", decorder.FlagDcdnc: "false", decorder.FlagDvdnc: "false",
 				decorder.FlagIuv: fmt.Sprint(decorderOpts.ignoreUnderscoreVars), decorder.FlagDo: strings.Join(order, ","),
 			}
-			for k, v := range flags(decorderOpts) {
-				base[k] = v
-			}
+			maps.Copy(base, flags(decorderOpts))
 			for k, v := range base {
 				if err := decorder.Analyzer.Flags.Set(k, v); err != nil {
 					return nil, err

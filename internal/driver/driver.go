@@ -700,8 +700,7 @@ func Run(g *load.Graph, o Options) *Result {
 // a root down to it, so the scheduler starts deep packages first.
 func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Package]int {
 	h := map[*load.Package]int{}
-	for i := len(order) - 1; i >= 0; i-- {
-		p := order[i]
+	for _, p := range slices.Backward(order) {
 		for _, dep := range p.Imports {
 			if nodes[dep] != nil {
 				h[dep] = max(h[dep], h[p]+1)

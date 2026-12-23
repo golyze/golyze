@@ -1,6 +1,10 @@
 package config
 
-import "github.com/golyze/golyze/internal/premise"
+import (
+	"maps"
+
+	"github.com/golyze/golyze/internal/premise"
+)
 
 // SchemaRule describes a built-in rule to Schema.
 type SchemaRule struct {
@@ -32,9 +36,7 @@ func Schema(presets []string, rules []SchemaRule) map[string]any {
 	localOptions := object{"type": []any{"object", "null"}}
 	local := func(more object) object {
 		properties := object{"level": ref("level"), "options": localOptions, "fix": ref("fix")}
-		for k, v := range more {
-			properties[k] = v
-		}
+		maps.Copy(properties, more)
 		return ruleSchema("A rule of the repository.", properties)
 	}
 	// The rules of `rules` or of an override: local/ is one of the two

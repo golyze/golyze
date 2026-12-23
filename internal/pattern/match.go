@@ -39,7 +39,7 @@ func compile(src string) (*compiled, error) {
 		if name == "_" {
 			anon++
 			name = fmt.Sprintf("_%d", anon)
-		} else if !contains(c.vars, name) {
+		} else if !slices.Contains(c.vars, name) {
 			c.vars = append(c.vars, name)
 		}
 		if sub[1] == "*" {
@@ -77,15 +77,6 @@ func compile(src string) (*compiled, error) {
 	}
 	c.root = f.Decls[0]
 	return c, nil
-}
-
-func contains(xs []string, x string) bool {
-	for _, e := range xs {
-		if e == x {
-			return true
-		}
-	}
-	return false
 }
 
 // binding is what metavariables matched, in the order they did. The matcher
@@ -212,10 +203,10 @@ func (m *matcher) bind(name string, n ast.Node) bool {
 //golyze:ignore staticcheck/SA1019 the parser still fills them in
 var (
 	posType   = reflect.TypeOf(token.NoPos)
-	objType   = reflect.TypeOf((*ast.Object)(nil))
-	scopeType = reflect.TypeOf((*ast.Scope)(nil))
-	cgType    = reflect.TypeOf((*ast.CommentGroup)(nil))
-	nodeType  = reflect.TypeOf((*ast.Node)(nil)).Elem()
+	objType   = reflect.TypeFor[*ast.Object]()
+	scopeType = reflect.TypeFor[*ast.Scope]()
+	cgType    = reflect.TypeFor[*ast.CommentGroup]()
+	nodeType  = reflect.TypeFor[ast.Node]()
 )
 
 // match compares a pattern node with a syntax node.
@@ -277,7 +268,7 @@ func (m *matcher) value(p, n reflect.Value) bool {
 	case reflect.Slice:
 		return m.slice(p, n, 0, 0)
 	case reflect.String, reflect.Int, reflect.Bool:
-		if p.Type() == reflect.TypeOf(token.Token(0)) || p.Kind() != reflect.String {
+		if p.Type() == reflect.TypeFor[token.Token]() || p.Kind() != reflect.String {
 			return p.Interface() == n.Interface()
 		}
 		return p.String() == n.String()

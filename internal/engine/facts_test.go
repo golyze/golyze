@@ -216,8 +216,7 @@ func TestKnownFactsEncodeWhole(t *testing.T) {
 			check(at+" key", typ.Key(), seen)
 			check(at, typ.Elem(), seen)
 		case reflect.Struct:
-			for i := range typ.NumField() {
-				f := typ.Field(i)
+			for f := range typ.Fields() {
 				if own[at+"."+f.Name] {
 					continue
 				}

@@ -139,10 +139,8 @@ func (l *ownLister) aligned(written []string, resolved []*ownPkg, plain func(*ow
 func (l *ownLister) testVariants(p *ownPkg, plain func(*ownPkg) *vnode) ([]*vnode, error) {
 	bp := p.bp
 	base := plain(p)
-	for _, imp := range bp.TestImports {
-		if imp == "C" {
-			return nil, decline("%s: a test file imports C", p.path)
-		}
+	if slices.Contains(bp.TestImports, "C") {
+		return nil, decline("%s: a test file imports C", p.path)
 	}
 	tRaw, tImps := l.aligned(bp.TestImports, p.testImports, plain)
 	xRaw, xImps := l.aligned(bp.XTestImports, p.xtestImports, plain)
@@ -300,22 +298,13 @@ func recompileForTest(forTest string, base, ptest, pxtest, pmain *vnode) error {
 				return false
 			}
 			reach[n] = true
-			for _, d := range n.imps {
-				if from(d) {
-					return true
-				}
+			if slices.ContainsFunc(n.imps, from) {
+				return true
 			}
-			for _, d := range n.extra {
-				if from(d) {
-					return true
-				}
-			}
-			return false
+			return slices.ContainsFunc(n.extra, from)
 		}
-		for _, d := range ptest.imps {
-			if from(d) {
-				return decline("%s: import cycle in test", forTest)
-			}
+		if slices.ContainsFunc(ptest.imps, from) {
+			return decline("%s: import cycle in test", forTest)
 		}
 	}
 	return nil

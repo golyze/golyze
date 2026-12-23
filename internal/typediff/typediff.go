@@ -189,10 +189,10 @@ func compare(id string, got, want *types.Package, diffs *[]string) int {
 func methods(t types.Type, qual types.Qualifier) string {
 	ms := types.NewMethodSet(t)
 	var out []string
-	for i := range ms.Len() {
+	for m := range ms.Methods() {
 		// The receiver names the interface that declares a method, which
 		// export data records as the embedding type itself.
-		if f := ms.At(i).Obj(); f.Exported() {
+		if f := m.Obj(); f.Exported() {
 			out = append(out, f.Name()+normalize(types.TypeString(f.Type(), qual)))
 		}
 	}
