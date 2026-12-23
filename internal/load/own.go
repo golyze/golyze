@@ -137,7 +137,7 @@ func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownList
 	}
 	tags := o.Tags
 	modFlag := ""
-	for _, f := range strings.Fields(env["GOFLAGS"]) {
+	for f := range strings.FieldsSeq(env["GOFLAGS"]) {
 		name, val, _ := strings.Cut(f, "=")
 		name = "-" + strings.TrimLeft(name, "-")
 		if !allowedGoFlags[name] {

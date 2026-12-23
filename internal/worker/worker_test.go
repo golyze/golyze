@@ -44,7 +44,7 @@ func TestBuild(t *testing.T) {
 	write(filepath.Join(mod, "main.go"), "package main\n\nfunc main() { println(1) }\n")
 	write(filepath.Join(rules, "go.mod"), "module example.com/m/rules\n\ngo "+goLine+"\n\nrequire golang.org/x/tools v0.54.0\n")
 	var lines []string
-	for _, l := range strings.Split(string(sum), "\n") {
+	for l := range strings.SplitSeq(string(sum), "\n") {
 		if strings.HasPrefix(l, "golang.org/x/") {
 			lines = append(lines, l)
 		}

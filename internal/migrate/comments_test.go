@@ -132,7 +132,7 @@ func changes(t *testing.T, dir string, c *migrate.Comments) string {
 
 // common finds the closest pair of equal lines.
 func common(x, y []string) (int, int) {
-	for sum := 0; sum < len(x)+len(y); sum++ {
+	for sum := range len(x) + len(y) {
 		for i := 0; i <= sum; i++ {
 			if j := sum - i; i < len(x) && j < len(y) && x[i] == y[j] {
 				return i, j

@@ -85,7 +85,7 @@ func useOptionsModule(t *testing.T) func(cfg map[string]any) map[string][]string
 	writeTree(t, dir, map[string]string{".golyze/rules/no-call.yaml": noCallRule})
 	names := "goRuleFunc"
 	rule := &analysis.Analyzer{Name: "go-rule", Doc: "go-rule", Run: func(pass *analysis.Pass) (any, error) {
-		for _, name := range strings.Split(names, ",") {
+		for name := range strings.SplitSeq(names, ",") {
 			if obj := pass.Pkg.Scope().Lookup(name); obj != nil {
 				pass.Reportf(obj.Pos(), "%s", name)
 			}

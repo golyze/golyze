@@ -96,7 +96,7 @@ func TestOwnListerFixtures(t *testing.T) {
 
 func header(comment string) map[string]string {
 	h := map[string]string{}
-	for _, line := range strings.Split(comment, "\n") {
+	for line := range strings.SplitSeq(comment, "\n") {
 		k, v, ok := strings.Cut(line, ":")
 		if ok {
 			h[strings.TrimSpace(k)] = strings.TrimSpace(v)

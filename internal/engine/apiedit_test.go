@@ -116,7 +116,7 @@ func TestAPIEditsMatchUncached(t *testing.T) {
 // computed sums the packages a run's log says its waves computed.
 func computed(log string) int {
 	n := 0
-	for _, line := range strings.Split(log, "\n") {
+	for line := range strings.SplitSeq(log, "\n") {
 		var wave, c int
 		if _, err := fmt.Sscanf(line[max(strings.Index(line, "wave"), 0):], "wave %d: computed %d packages", &wave, &c); err == nil {
 			n += c
