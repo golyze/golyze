@@ -10,6 +10,7 @@ import (
 	"runtime/pprof"
 	"runtime/trace"
 	"slices"
+	"time"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/changed"
@@ -34,13 +35,14 @@ func setupRun(fs *flag.FlagSet) runFunc {
 	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile to this file")
 	traceFile := fs.String("trace", "", "write an execution trace to this file")
 	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
-	noCache := fs.Bool("no-cache", false, "neither read nor write the cache")
+	noCache := fs.Bool("no-cache", false, "neither read nor write results in the cache")
 	denyWarnings := fs.Bool("deny-warnings", false, "exit with 1 for findings at warn too")
 	var since changedFlag
 	fs.Var(&since, "changed", "report only what was added since the merge base with the default branch, or since --changed=`REV`")
 	var fixes fixFlags
 	fixes.declare(fs)
 	return func(inv invocation) int {
+		start := time.Now()
 		stdout, stderr := inv.stdout, inv.stderr
 		if !slices.Contains([]string{"", "text", "agent", "json"}, *format) {
 			fmt.Fprintf(stderr, "golyze: unknown format %q\n", *format)
@@ -108,6 +110,11 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		cacheDir := cache.DefaultDir()
 		if *noCache {
 			cacheDir = ""
+		}
+		if cacheDir != "" {
+			// Not in a process that golyze leaves behind, which could outlive
+			// the directory it works in, as in a test or a CI job.
+			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
 		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.diff, Golyzes: &golyzes{stderr: stderr}}
 		var res *engine.Result
@@ -195,6 +202,16 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		}
 		return 0
 	}
+}
+
+// trimBudget is how long a run that took so long may go on to remove old cache
+// entries. The targets are 0.1s for a run without changes and 0.3s after an
+// edit; a longer run also adds more entries.
+func trimBudget(run time.Duration) time.Duration {
+	if run < 300*time.Millisecond {
+		return 10 * time.Millisecond
+	}
+	return run / 10
 }
 
 // relativeTo shortens the paths below dir.

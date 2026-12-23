@@ -107,7 +107,7 @@ func readEntry(store *cache.Store, k cache.Key) *pkgEntry {
 	if store == nil {
 		return nil
 	}
-	b, ok := store.Get("pkg", k)
+	b, ok := store.Get(cache.Package, k)
 	if !ok {
 		return nil
 	}
@@ -122,7 +122,7 @@ func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
 	e.Fixes = encodeFixes(e.Issues)
 	var buf bytes.Buffer
 	if gob.NewEncoder(&buf).Encode(e) == nil {
-		_ = store.Put("pkg", k, buf.Bytes())
+		_ = store.Put(cache.Package, k, buf.Bytes())
 	}
 }
 

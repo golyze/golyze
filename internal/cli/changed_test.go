@@ -37,7 +37,9 @@ func changedRepo(t *testing.T) {
 	t.Helper()
 	ownGit(t)
 	t.Setenv("GOWORK", "")
-	t.Setenv("GOLYZE_CACHE", t.TempDir())
+	cacheDir := t.TempDir()
+	t.Setenv("GOLYZE_CACHE", cacheDir)
+	t.Cleanup(func() { checkRemoval(t, cacheDir) })
 	for _, k := range agentVariables {
 		t.Setenv(k, "")
 	}

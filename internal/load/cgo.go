@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/golyze/golyze/internal/cache"
 )
 
 type cgoInfo struct {
@@ -39,7 +41,7 @@ type cgoInfo struct {
 // Go side, though it still runs the C compiler over the headers (4 seconds
 // for go-gl's OpenGL bindings). Whichever wins is stored, so the next run
 // does neither.
-func compileCgo(g *Graph, o Options, spec *speculation) error {
+func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) error {
 	defer spec.stop()
 	var pkgs []*Package
 	seen := map[string]bool{}
@@ -56,7 +58,7 @@ func compileCgo(g *Graph, o Options, spec *speculation) error {
 	if root == "" {
 		root = filepath.Join(os.TempDir(), "golyze-cgo")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	jobs, err := cgoJobs(ctx, g, o, root, pkgs)
 	if err != nil {
@@ -65,7 +67,7 @@ func compileCgo(g *Graph, o Options, spec *speculation) error {
 	done := map[string][]string{}
 	var missing []*cgoJob
 	for _, j := range jobs {
-		if _, err := os.Stat(filepath.Join(j.dir, "done")); err == nil {
+		if cache.UseDir(j.dir, "done") {
 			done[j.p.PkgPath] = j.files
 		} else {
 			missing = append(missing, j)
@@ -158,7 +160,7 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 		if len(src) != len(j.files) {
 			continue
 		}
-		tmp, err := os.MkdirTemp(root, ".tmp-")
+		tmp, err := cache.MkdirTemp(root)
 		if err != nil {
 			continue
 		}
@@ -471,7 +473,7 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(root, ".tmp-")
+	tmp, err := cache.MkdirTemp(root)
 	if err != nil {
 		return err
 	}

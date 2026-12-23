@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/version"
 	"io/fs"
@@ -26,12 +27,19 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/rulescan"
 )
 
-// infoFile holds, next to a binary, its Info.
-const infoFile = "info.json"
+const (
+	binFile = "golyze"
+	// infoFile holds, next to a binary, its Info.
+	infoFile = "info.json"
+)
+
+// Kept is how many binaries stay in the cache. Only tests change it.
+var Kept = 10
 
 // Info is what a golyze built with Go rules knows of its build.
 type Info struct {
@@ -50,7 +58,8 @@ type Options struct {
 }
 
 // Build returns the path of the golyze binary with the rules in o.RuleDirs,
-// building it when the cache has none.
+// building it when the cache has none. Another run can remove the binary at any
+// time, when it stores one more than Kept; see Hold.
 func Build(o Options) (string, error) {
 	if o.SourceDir == "" {
 		//golyze:ignore staticcheck/ST1005 Go is the name of the language
@@ -91,17 +100,29 @@ func Build(o Options) (string, error) {
 		return "", err
 	}
 	key := hex.EncodeToString(h.Sum(nil))[:32]
-	dir := filepath.Join(o.CacheDir, "worker", key)
-	bin := filepath.Join(dir, "golyze")
-	if _, err := os.Stat(bin); err == nil {
+	root := cache.Worker.In(o.CacheDir)
+	dir := filepath.Join(root, key)
+	bin := filepath.Join(dir, binFile)
+	if cache.UseDir(dir, binFile) {
 		return bin, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	// Renamed to dir once complete, since another run can build the same
+	// binary at the same time.
+	tmp, held, err := cache.MkdirHeld(root)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = held.Close() }()
+	defer func() { _ = os.RemoveAll(tmp) }()
+	if err := os.Chmod(tmp, 0o755); err != nil {
 		return "", err
 	}
 	// The go command compares the working directory with the workspace's
 	// paths after resolving symbolic links (macOS's /var is one).
-	real, err := filepath.EvalSymlinks(dir)
+	real, err := filepath.EvalSymlinks(tmp)
 	if err != nil {
 		return "", err
 	}
@@ -134,7 +155,7 @@ func main() {
 		"go.work": goLine + "use (\n\t" + quote(real) + "\n\t" + quote(o.SourceDir) + "\n" + useLines(o.RuleDirs) + ")\n",
 	}
 	for name, content := range generated {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(real, name), []byte(content), 0o644); err != nil {
 			return "", err
 		}
 	}
@@ -153,8 +174,7 @@ func main() {
 		}
 		scanned <- reasons
 	}()
-	tmp := bin + ".tmp"
-	cmd := exec.Command("go", "build", "-o", tmp, ".")
+	cmd := exec.Command("go", "build", "-o", binFile, ".")
 	cmd.Dir = real
 	cmd.Env = env
 	var out bytes.Buffer
@@ -162,18 +182,20 @@ func main() {
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()))
 	}
-	// Written before the binary takes its name, so that a binary found in
-	// the cache has it.
 	info, err := json.Marshal(Info{RuleDirs: o.RuleDirs, Held: <-scanned, SourceDir: o.SourceDir, BuildID: o.BuildID})
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(dir, infoFile), info, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(real, infoFile), info, 0o644); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmp, bin); err != nil {
-		return "", err
+	if err := os.Rename(tmp, dir); err != nil && !cache.UseDir(dir, binFile) {
+		// What is there has lost its binary.
+		if err := errors.Join(os.RemoveAll(dir), os.Rename(tmp, dir)); err != nil {
+			return "", err
+		}
 	}
+	cache.Worker.KeepLast(o.CacheDir, key, Kept)
 	return bin, nil
 }
 

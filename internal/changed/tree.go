@@ -240,8 +240,8 @@ func (t *Tree) hasDir(dir string) bool {
 // the repository can be.
 func (r *Repo) openTree(cacheDir string) (*Tree, string, error) {
 	if cacheDir != "" {
-		home := filepath.Join(cacheDir, "changed", cache.NewHasher("changed").String(r.Root).Sum().String()[:16])
-		if err := os.MkdirAll(home, 0o700); err == nil {
+		home := filepath.Join(cache.Changed.In(cacheDir), cache.NewHasher("changed").String(r.Root).Sum().String()[:16])
+		if err := cache.MakeDir(home); err == nil {
 			// The cache can be in the repository, where git would offer the
 			// copies as the new names of files.
 			if f, err := os.OpenFile(filepath.Join(home, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {

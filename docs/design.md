@@ -397,6 +397,20 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - So do the standard library's types, as export data (`go/gcexportdata`, about 1.8MB per build, each package compressed alone): a run of a known build reads the packages it needs instead of parsing and checking them, which took 40 to 110ms of every cold run's critical path. Export data holds only what importers can reach, so facts about other objects in the bundle are skipped.
 - Measured results are in [docs/performance-log.md](performance-log.md).
 
+#### What is removed
+
+What users see is in [docs/cli.md](cli.md#cache). The rules are those of the Go build cache, which also removes after five days what nothing has used ([#82](https://github.com/golyze/golyze/issues/82)).
+
+- The modification time of an entry says when it was last used. Reading a result sets it at most once an hour, so results stay up to an hour longer. Entries that are directories (binaries with Go rules, cgo's output, copies of repositories for `--changed`) are marked at every use, on the directory: the modification time of a binary is part of the key of its results.
+- The removal is part of `golyze run`, with a time budget, rather than a process that golyze leaves behind. `golyze-trim.txt` in the cache holds where the next run goes on, and is empty after the last part.
+- A manifest stays while a run without changes reads it, but the listing, file headers and package results it names can be gone. The next edit then lists the packages again and reads every file.
+- An entry that is a directory is renamed before it is deleted, so it is there as a whole or not at all. A copy of a repository can take many runs to delete. Symbolic links, which such a copy has, are never followed.
+- Two locks keep an entry that is in use:
+  - One per kind, while an entry is looked for and marked as used, since the files of cgo's output are read later in the run.
+  - One per binary and one per copy of a repository, for as long as a run uses it. A run holds its own binary, which it starts again for `--changed`, and those of [other combinations of rule modules](#go-rules). macOS also kills or hangs a process whose file is removed while it starts. So there can be more than ten binaries while runs go on, or when one run needs more.
+- A build that was killed leaves a directory with up to a whole binary in it. The next binary that is stored removes it, since no process holds its lock.
+- Entries can only be stored under the kinds in `internal/cache/kinds.go`, which the removal goes over, and the tests of the commands fail when anything else stays in the cache.
+
 ### Coverage of built-in linters
 
 All of golangci-lint's linters (the 119 under `pkg/golinters`) are go/analysis analyzers wrapped by golangci-lint's `goanalysis` package. golyze runs 113 of them, all but the formatters and nolintlint, in its own process. There are two ways to cover a linter.

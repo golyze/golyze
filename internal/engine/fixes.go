@@ -137,7 +137,7 @@ func attachFixes(issues []report.Issue, data []byte) bool {
 func (m *manifest) keepFixes(store *cache.Store) {
 	if data := encodeFixes(m.Issues); data != nil {
 		m.Fixes = cache.NewHasher("fixes").Bytes(data).Sum()
-		_ = store.Put("fixes", m.Fixes, data)
+		_ = store.Put(cache.Fixes, m.Fixes, data)
 	}
 }
 
@@ -147,6 +147,6 @@ func (m *manifest) readFixes(store *cache.Store) bool {
 	if m.Fixes == (cache.Key{}) {
 		return true
 	}
-	data, ok := store.Get("fixes", m.Fixes)
+	data, ok := store.Get(cache.Fixes, m.Fixes)
 	return ok && attachFixes(m.Issues, data)
 }
