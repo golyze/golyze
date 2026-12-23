@@ -100,6 +100,12 @@ var Analyzers = []*analysis.Analyzer{
 
 golyze builds itself once more with your analyzers in it, and keeps the binary until a rule, a dependency or golyze changes. The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
+When a rule has not returned from a package after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
+
+```text
+golyze: local/clock has been running on example.com/shop/token for 10s
+```
+
 A rule that looks beyond the package it checks, for example by reading a file or listing what an import declares, makes golyze check more packages again after an edit. `golyze run -v` names the line that causes it.
 
 Building needs the source tree that golyze was built from, so keep the clone where it was.

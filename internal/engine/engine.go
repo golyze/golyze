@@ -38,6 +38,9 @@ type Options struct {
 	Procs    int
 	// Log receives phase timings when non-nil.
 	Log io.Writer
+	// Warn receives, during the run, what a user should know before it
+	// ends, such as a rule that has not returned for long; nil is quiet.
+	Warn io.Writer
 	// Timing records time per analyzer (costs a little).
 	Timing bool
 	// Labels tags CPU profile samples with the analyzer's name.

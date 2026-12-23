@@ -62,6 +62,11 @@ type Options struct {
 	Procs     int
 	Analyzers []*analysis.Analyzer // whose diagnostics are reported
 	Timing    bool
+	// Slow, when set, is called once for a run of an analyzer on a package
+	// that has not returned after SlowAfter, while it goes on. Calls come
+	// one at a time, and none is made after Run returns.
+	Slow      func(*analysis.Analyzer, *load.Package)
+	SlowAfter time.Duration
 	// Labels runs each analyzer under a pprof label with its name.
 	Labels bool
 	// Facts returns facts computed earlier for a dependency, as
@@ -447,6 +452,7 @@ func Run(g *load.Graph, o Options) *Result {
 	// each rerun.
 	actionTasks := make([][]*task, len(o.Reruns)+1)
 	behind := newFactRuns(nodes)
+	slow := &slowRuns{after: o.SlowAfter, report: o.Slow}
 	t0 := time.Now()
 	for _, p := range order {
 		n := nodes[p]
@@ -583,7 +589,7 @@ func Run(g *load.Graph, o Options) *Result {
 		for _, a := range n.run {
 			t := &task{priority: 3 * h}
 			t.run = timed(p, "analyze", func() {
-				diags, d, err := runAction(o, n, a, &byTypes, enabled)
+				diags, d, err := runAction(o, n, a, &byTypes, enabled, slow)
 				resMu.Lock()
 				res.Diagnostics = append(res.Diagnostics, diags...)
 				if err != nil {
@@ -662,7 +668,7 @@ func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Pac
 	return h
 }
 
-func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool) (diags []Diagnostic, d time.Duration, err error) {
+func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool, slow *slowRuns) (diags []Diagnostic, d time.Duration, err error) {
 	u := n.unit
 	if n.factless || n.skipped || u.Mode == check.ModeDecl && n.bodyOnly[a] {
 		return nil, 0, nil
@@ -711,6 +717,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 			t0 = time.Now()
 		}
 		var result any
+		done := slow.watch(self, u.Pkg)
 		if alias {
 			result = aliased
 		} else if o.Labels {
@@ -720,6 +727,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		} else {
 			result, err = runAnalyzer(self, pass)
 		}
+		done()
 		if o.Timing {
 			d = time.Since(t0)
 		}
