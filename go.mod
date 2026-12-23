@@ -9,7 +9,7 @@ require (
 	4d63.com/gochecknoglobals v0.2.2
 	codeberg.org/polyfloyd/go-errorlint v1.9.1
 	dev.gaijin.team/go/exhaustruct/v4 v4.0.0
-	dev.gaijin.team/go/exhaustruct/v5 v5.2.0
+	dev.gaijin.team/go/exhaustruct/v5 v5.3.0
 	github.com/4meepo/tagalign v1.4.4
 	github.com/Abirdcfly/dupword v0.1.8
 	github.com/AdminBenni/iota-mixing v1.0.0
