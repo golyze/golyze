@@ -64,11 +64,11 @@ func runInit(inv invocation) int {
 	}
 	repo := repositoryRoot(module)
 	rel := relativeTo(real)
-	plan, err := planInit(module, repo, rel)
+	plan, err := planInit(real, module, repo, rel)
 	if err != nil {
 		return fail(2, fmt.Errorf("%w; nothing was written", err))
 	}
-	kept, err := keptRecord(module, nil, rel)
+	kept, err := keptRecord(module, repo, nil, rel)
 	if err != nil {
 		return fail(2, fmt.Errorf("%w; nothing was written", err))
 	}
@@ -92,11 +92,11 @@ func runInit(inv invocation) int {
 		if found.writeUnrecordable(stderr, rel) != 0 {
 			return fail(3, errors.New("golyze could not check all of the code, so nothing was written; fix the errors and run golyze init again"))
 		}
-		if kept, err = keptRecord(module, found.Packages[module], rel); err != nil {
+		if kept, err = keptRecord(module, repo, found.Packages[module], rel); err != nil {
 			return fail(2, fmt.Errorf("%w; nothing was written", err))
 		}
 		if kept == "" {
-			if record, kept, err = toRecord(found, o, module, repo); err != nil {
+			if record, kept, err = toRecord(found, o, module, rel); err != nil {
 				return fail(2, fmt.Errorf("%w; nothing was written", err))
 			}
 		}
@@ -141,7 +141,7 @@ func repositoryRoot(module string) string {
 // something about it already, and only a person accepts what that one does not.
 // Recording there would accept a new module below a record, or a golyze.yaml
 // written anew beside one. dirs are those of the module's packages.
-func keptRecord(module string, dirs []string, rel func(string) string) (string, error) {
+func keptRecord(module, repo string, dirs []string, rel func(string) string) (string, error) {
 	record, err := baseline.Load(module)
 	if err == nil {
 		err = errors.Join(baseline.InPlace(module), record.LookAround(dirs))
@@ -153,6 +153,30 @@ func keptRecord(module string, dirs []string, rel func(string) string) (string, 
 		return "there is a record in " + rel(filepath.Join(module, ".golyze")) + " already", nil
 	case len(record.Around) > 0:
 		return fmt.Sprintf("the record of %s covers this module", rel(filepath.Join(record.Around[0].Dir(), ".golyze"))), nil
+	}
+	// LookAround passes over a record without the summary of a configuration,
+	// such as the violations that golyze migrate golangci-lint records.
+	var others []string
+	within := func(dir, root string) bool {
+		at, err := filepath.Rel(root, dir)
+		return err == nil && filepath.IsLocal(at)
+	}
+	for dir := filepath.Dir(module); within(dir, repo); dir = filepath.Dir(dir) {
+		others = append(others, dir)
+	}
+	for _, dir := range dirs {
+		for ; dir != module && within(dir, module); dir = filepath.Dir(dir) {
+			others = append(others, dir)
+		}
+	}
+	for _, dir := range others {
+		other, err := baseline.Load(dir)
+		if err != nil {
+			return "", err
+		}
+		if len(other.Violations)+len(other.Suppressions) > 0 {
+			return "there is a record in " + rel(filepath.Join(dir, ".golyze")), nil
+		}
 	}
 	return "", nil
 }
@@ -181,9 +205,9 @@ func (r initRecord) dirs() []string {
 }
 
 // toRecord returns all that the run found: violations, suppressions,
-// configurations and rules. A record elsewhere than in the module that it would
-// add to is a reason to record nothing, as in keptRecord.
-func toRecord(found unrecorded, o engine.Options, module, repo string) (initRecord, string, error) {
+// configurations and rules. Rules that are not the module's own are a reason to
+// record nothing: a record that does not cover this module can cover them.
+func toRecord(found unrecorded, o engine.Options, module string, rel func(string) string) (initRecord, string, error) {
 	var r initRecord
 	var err error
 	if r.above, err = found.above(func(string, bool) bool { return true }); err != nil {
@@ -199,8 +223,15 @@ func toRecord(found unrecorded, o engine.Options, module, repo string) (initReco
 		if dir == module {
 			continue
 		}
-		if at, err := filepath.Rel(repo, dir); err != nil || !filepath.IsLocal(at) {
-			return r, "", fmt.Errorf("the rules in %s are outside the repository, where golyze init writes nothing", dir)
+		// Through a link, or in another module, golyze init would write a record
+		// elsewhere, and accept there what another module reports.
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return r, "", err
+		}
+		owner, err := baseline.ModuleRoot(real)
+		if err != nil || real != dir || owner != module {
+			return initRecord{}, "the rules in " + rel(filepath.Join(dir, ".golyze")) + " are not this module's own", nil
 		}
 		other, err := baseline.Load(dir)
 		if err != nil {
@@ -228,7 +259,7 @@ type initFile struct {
 }
 
 // planInit checks everything that can keep golyze init from writing.
-func planInit(module, repo string, rel func(string) string) (*initPlan, error) {
+func planInit(cwd, module, repo string, rel func(string) string) (*initPlan, error) {
 	p := &initPlan{}
 	cfg := filepath.Join(module, config.FileName)
 	if config.Exists(cfg) {
@@ -244,7 +275,15 @@ func planInit(module, repo string, rel func(string) string) (*initPlan, error) {
 			}
 			command := "golyze migrate golangci-lint"
 			if dir != module {
-				command += " -config " + baseline.ShellQuote(rel(path))
+				from, err := filepath.Rel(module, path)
+				if err != nil {
+					return nil, err
+				}
+				command += " -config " + baseline.ShellQuote(from)
+			}
+			// It writes golyze.yaml where it runs.
+			if cwd != module {
+				command = baseline.CommandAt(cwd, module, command)
 			}
 			return nil, fmt.Errorf("%s configures golangci-lint, which golyze init does not read; convert it instead with: %s", rel(path), command)
 		}
@@ -436,6 +475,10 @@ func (p *initPlan) write(record initRecord) (recorded []recordedIn, err error) {
 	}
 	for _, f := range p.files {
 		dir := filepath.Dir(f.path)
+		// The lint took a while since the check for links.
+		if _, link, err := follow(dir); err != nil || link != "" {
+			return nil, errors.Join(err, fmt.Errorf("%s became a symbolic link", link))
+		}
 		missing(dir)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
@@ -446,13 +489,20 @@ func (p *initPlan) write(record initRecord) (recorded []recordedIn, err error) {
 		files = append(files, f.path)
 	}
 	if p.agents != "" {
-		info, err := os.Lstat(p.agents)
+		before, err := os.Lstat(p.agents)
 		if err != nil {
 			return nil, err
+		}
+		if !before.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is no regular file any more", p.agents)
 		}
 		f, err := os.OpenFile(p.agents, os.O_WRONLY|os.O_APPEND, 0)
 		if err != nil {
 			return nil, err
+		}
+		info, err := f.Stat()
+		if err != nil || !os.SameFile(before, info) {
+			return nil, errors.Join(err, f.Close(), fmt.Errorf("%s changed while golyze init ran", p.agents))
 		}
 		size = info.Size()
 		_, err = f.Write(p.suffix)

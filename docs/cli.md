@@ -96,7 +96,7 @@ The repository's root is that of the Git working tree, or the module's root with
 
 Then golyze lints the module and records the findings, the suppression comments, the configuration and what [your own rules](custom-rules.md) detect, as [`golyze baseline record`](#golyze-baseline-record) does, so that `golyze run` passes right after it. Commit the files with `.golyze/`.
 
-It records nothing when a record says something about the module already: one in its `.golyze/`, one of a directory above it, or one below it that lost its `go.mod`. It writes the other files, and `golyze run` reports what nobody approved. This is so in a module nested in another one that has a record.
+It records nothing when a record says something about the module already: one in its `.golyze/`, one of a directory above it in the repository, or one below it that lost its `go.mod`. So it is in a module nested in one that has a record. It records nothing either when rules that `golyze.yaml` files turn on are those of another module or of no module, or are behind a symbolic link. It then writes the other files without linting, and `golyze run` reports what nobody approved.
 
 In another module of the repository, `golyze init` writes a `golyze.yaml` and the record, since the other files are there.
 

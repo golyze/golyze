@@ -17,6 +17,8 @@ type Lookup struct {
 	every *Config
 	*loader
 	exists func(path string) bool
+	// unsaved says that a configuration is not what its file holds.
+	unsaved bool
 	// place is nil when the files are where the configurations are for.
 	place    Place
 	placeKey string
@@ -67,7 +69,15 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 	})
 	onDisk := l.exists
 	l.exists = func(p string) bool { return p == path || onDisk(p) }
+	l.unsaved = true
 	return l
+}
+
+// Unsaved reports whether a configuration is not what its file holds, so that
+// nothing may take a result of this lookup for one of the files, or the
+// reverse.
+func (l *Lookup) Unsaved() bool {
+	return l.unsaved || l.every != nil && l.every.Unsaved != nil
 }
 
 // NearestIn is Nearest for a copy of files, of which at tells where to read one.

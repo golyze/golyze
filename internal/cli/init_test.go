@@ -137,6 +137,24 @@ func TestInit(t *testing.T) {
 	}
 }
 
+// The runs before golyze init, with no golyze.yaml, are not those of the one it
+// writes.
+func TestInitAfterRuns(t *testing.T) {
+	initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
+	// The cache tells runs apart by the directory, which golyze init resolves.
+	wd, err := os.Getwd()
+	if err == nil {
+		wd, err = filepath.EvalSymlinks(wd)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(wd)
+	record(t, 0, next)
+	wantInit(t, 0, "Recorded 1 configuration")
+	wantRun(t, "after init", 0, "")
+}
+
 func TestInitInASecondModule(t *testing.T) {
 	code := "package p\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\")\n}\n"
 	initRepo(t, map[string]string{
@@ -185,6 +203,29 @@ func TestInitRecordsNothingBesideARecord(t *testing.T) {
 			t.Errorf("golyze run: exit %d, %s", code, stdout)
 		}
 	})
+	t.Run("violations recorded above", func(t *testing.T) {
+		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", ".golyze/approvals/a.yaml": "violations:\n  \".:A:errcheck/unchecked-error\": 1\n", "sub/go.mod": goMod, "sub/a.go": code})
+		t.Chdir("sub")
+		wantInit(t, 0, "Recorded nothing, because there is a record in ../.golyze")
+	})
+	// A new module must not approve the rule that another one reports.
+	for _, c := range []struct{ name, rules string }{{"of another module", "one"}, {"of no module", "shared"}} {
+		t.Run("rules "+c.name, func(t *testing.T) {
+			initRepo(t, map[string]string{
+				"one/go.mod":                           goMod,
+				c.rules + "/golyze.yaml":               "rules:\n  local/no-now: error\n",
+				c.rules + "/.golyze/rules/no-now.yaml": "message: no time.Now\nhint: inject a clock\npattern: time.Now()\n",
+				"two/go.mod":                           goMod,
+				"two/sub/golyze.yaml":                  "extends: [../../" + c.rules + "/golyze.yaml]\n",
+				"two/sub/a.go":                         "package sub\n",
+			})
+			t.Chdir("two")
+			wantInit(t, 0, "Recorded nothing, because the rules in ../"+c.rules+"/.golyze are not this module's own")
+			if _, err := os.Lstat(filepath.Join("..", c.rules, ".golyze", "approvals")); err == nil {
+				t.Error("golyze init recorded in another directory")
+			}
+		})
+	}
 	t.Run("a go.mod that is gone below", func(t *testing.T) {
 		initRepo(t, map[string]string{"go.mod": goMod, "sub/a.go": code})
 		put(t, map[string]string{"sub/.golyze/config/summary.yaml": "summaries:\n  golyze.yaml:\n    rules:\n      golyze/missing-baseline: error\n"})
