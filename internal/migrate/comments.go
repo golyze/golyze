@@ -1004,16 +1004,27 @@ func (r *rewriter) place(h *hiddenFinding) bool {
 // visibleAbove says whether the comments directly above a line have a visible
 // finding of any rule.
 func (r *rewriter) visibleAbove(s *goSource, n int) bool {
-	first := n
-	for first > 1 && s.lines[first-1].comment != nil && !s.lines[first-1].code {
-		first--
+	i := slices.IndexFunc(s.file.Comments, func(g *ast.CommentGroup) bool { return s.line(g.End()) == n-1 && !s.lines[n-1].code })
+	if i < 0 {
+		return false
 	}
+	first := s.line(s.file.Comments[i].Pos())
 	for _, lines := range r.visible[s.path] {
 		if slices.ContainsFunc(lines, func(line int) bool { return first <= line && line < n }) {
 			return true
 		}
 	}
 	return false
+}
+
+// insertForFile adds a comment for the file above the package clause, or apart
+// from the package's doc comment where that has a visible finding.
+func (r *rewriter) insertForFile(s *goSource, rules []string, reason string) {
+	at, text := s.line(s.file.Package), ownComment("golyze:ignore-file", rules, reason)
+	if r.visibleAbove(s, at) {
+		at, text = s.line(s.file.Doc.Pos()), text+s.newline()
+	}
+	s.insertAbove(at, text)
 }
 
 func (r *rewriter) addTo(to map[lineOf]*addition, s *goSource, line int, h *hiddenFinding) {
@@ -1122,7 +1133,7 @@ func (r *rewriter) apply(s *goSource) {
 		switch {
 		case c.fate != rewritten:
 		case c.file:
-			s.insertAbove(s.line(s.file.Package), text)
+			r.insertForFile(s, c.rules, c.reason)
 		default:
 			a := r.atEnd[lineOf{s, c.line}]
 			if a == nil {
@@ -1135,7 +1146,7 @@ func (r *rewriter) apply(s *goSource) {
 		}
 	}
 	if a := r.whole[s]; a != nil {
-		s.insertAbove(s.line(s.file.Package), ownComment("golyze:ignore-file", a.rules, joinReasons("", a.reasons...)))
+		r.insertForFile(s, a.rules, joinReasons("", a.reasons...))
 	}
 	for n := 1; n < len(s.lines); n++ {
 		if a := r.above[lineOf{s, n}]; a != nil {

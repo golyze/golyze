@@ -1,0 +1,7 @@
+== a.go
++//golyze:ignore-file revive/exported
++
+-//revive:disable:exported
++func A() {}
+-func A() {}
+-

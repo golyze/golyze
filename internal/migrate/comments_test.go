@@ -379,9 +379,17 @@ func TestRewrite(t *testing.T) {
 			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported // C names\n\n// Mirrors a name.\nfunc A() {}\n\ntype (\n\t// Mirrors another.\n\tT int\n)\n\n//revive:enable:exported\n\n// B is seen.\nfunc B() {}\n"},
 		},
 		{
-			name:  "region over a doc comment with a finding",
-			yaml:  "rules: { godot/comment-period: error, revive/exported: error }\n",
-			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name\nfunc A() {}\n\n//revive:enable:exported\n"},
+			name: "region over a doc comment with a finding",
+			yaml: "rules: { godot/comment-period: error, revive/exported: error }\n",
+			files: map[string]string{
+				"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name\nfunc A() {}\n\n//revive:enable:exported\n",
+				"b.go": "package m\n\n//revive:disable:exported\n\n/* Mirrors a name */\nfunc B() {}\n\n//revive:enable:exported\n",
+			},
+		},
+		{
+			name:  "file comment at a package doc with a finding",
+			yaml:  "rules: { godot/comment-period: { level: error, options: { scope: toplevel } }, revive/exported: error }\n",
+			files: map[string]string{"a.go": "// Package m is m\npackage m\n\n//revive:disable:exported\n\nfunc A() {}\n"},
 		},
 		{
 			name:  "region over the doc comment of an import",
