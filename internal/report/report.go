@@ -478,7 +478,7 @@ type NotCompared struct{ Dir, Reason string }
 // tools that read it read golyze's too. changes is nil for a run that
 // reports every issue. inBaseline is the number of issues that the baseline hides,
 // and is left out when it hides none.
-func WriteJSON(w io.Writer, issues []Issue, changes *Changes, inBaseline int) error {
+func WriteJSON(w io.Writer, issues []Issue, changes *Changes, inBaseline int, notNeeded ...NotNeeded) error {
 	type issue struct {
 		FromLinter string
 		Rule       string
@@ -491,7 +491,8 @@ func WriteJSON(w io.Writer, issues []Issue, changes *Changes, inBaseline int) er
 		Issues     []issue
 		InBaseline int `json:",omitempty"`
 		*Changes
-	}{Issues: make([]issue, 0, len(issues)), InBaseline: inBaseline, Changes: changes}
+		NotNeeded []NotNeeded `json:",omitempty"`
+	}{Issues: make([]issue, 0, len(issues)), InBaseline: inBaseline, Changes: changes, NotNeeded: notNeeded}
 	for _, is := range issues {
 		out.Issues = append(out.Issues, issue{
 			FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: is.Text, Hint: is.Hint,

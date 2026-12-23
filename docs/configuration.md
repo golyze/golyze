@@ -79,6 +79,30 @@ rules:
 - `fix` is part of the value, as the options are: an override that gives the rule another value without `fix` returns to the rule's default.
 - `fix` is an error on a rule that offers no fixes: a pattern rule, or a built-in rule whose analyzer returns none in golyze. That includes some that golangci-lint can fix, such as `misspell`, `godot`, `gocritic` and `revive`.
 
+### Premises
+
+A rule of your own can declare what it depends on. A pattern rule does so [in its file](custom-rules.md#premises), and a Go rule here, under `rules` only:
+
+```yaml
+rules:
+  local/pooled:
+    level: error
+    premise:
+      go: "<1.22"
+      require:
+        golang.org/x/sync: ">=v0.5.0 <v1.0.0" # a range
+        github.com/pkg/errors: # any version
+```
+
+In a module where the premise does not hold, the rule reports nothing, and `golyze run` prints one of these lines on standard error:
+
+```text
+local/pooled is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:2
+local/pooled is not needed in this module: it applies to go <1.22, and api/go.mod has 1.24 (set in golyze.yaml:2)
+```
+
+golyze reads the `require` line of the module's `go.mod`. A `replace` to another version, and a workspace that selects a newer one, are not seen. [Premises](custom-rules.md#premises) has the rest.
+
 ## Presets
 
 | Preset | Rules |

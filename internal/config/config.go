@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/premise"
 )
 
 // Level of a rule.
@@ -51,6 +53,9 @@ type Rule struct {
 	// Fix says whether the fixes of the rule are safe: FixSafe, FixSuggestion,
 	// or "" for the default of the rule.
 	Fix string
+	// Premise is what the rule depends on, or nil; only an entry under
+	// `rules` has one.
+	Premise *premise.Premise
 	// Source is the file or preset that set the value.
 	Source string
 	// Line is the line of the rule's entry in Source; 0 for a preset.
@@ -67,7 +72,8 @@ type ruleValue struct {
 	Level   string         `yaml:"level"`
 	Options map[string]any `yaml:"options"`
 	// A node, which tells an empty value from no value.
-	Fix yaml.Node `yaml:"fix"`
+	Fix     yaml.Node `yaml:"fix"`
+	Premise yaml.Node `yaml:"premise"`
 }
 
 func (r *ruleValue) UnmarshalYAML(n *yaml.Node) error {
@@ -79,6 +85,11 @@ func (r *ruleValue) UnmarshalYAML(n *yaml.Node) error {
 	var p plain
 	if err := decodeStrict(n, &p); err != nil {
 		return err
+	}
+	// decodeStrict writes the value out again, which loses the lines that a
+	// mistake in the premise is reported at.
+	if e, ok := mapping(n)["premise"]; ok {
+		p.Premise = *e.value
 	}
 	*r = ruleValue(p)
 	return nil
@@ -223,7 +234,7 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 		c.RuleDirs = append(c.RuleDirs, base.RuleDirs...)
 		c.Files = append(c.Files, base.Files...)
 	}
-	rules, err := convertRules(f.Rules, path, lines.rules)
+	rules, err := convertRules(f.Rules, path, lines.rules, false)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +253,7 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 		if i < len(lines.overrides) {
 			at = lines.overrides[i]
 		}
-		rules, err := convertRules(o.Rules, path, at)
+		rules, err := convertRules(o.Rules, path, at, true)
 		if err != nil {
 			return nil, err
 		}
@@ -270,7 +281,7 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 // RuleDir is where the rules next to a configuration file are.
 func RuleDir(path string) string { return filepath.Join(filepath.Dir(path), ".golyze", "rules") }
 
-func convertRules(in map[string]ruleValue, path string, lines map[string]int) (map[string]Rule, error) {
+func convertRules(in map[string]ruleValue, path string, lines map[string]int, override bool) (map[string]Rule, error) {
 	out := make(map[string]Rule, len(in))
 	for id, v := range in {
 		lvl, err := parseLevel(v.Level)
@@ -280,7 +291,15 @@ func convertRules(in map[string]ruleValue, path string, lines map[string]int) (m
 		if fix := v.Fix; !fix.IsZero() && fix.Value != FixSafe && fix.Value != FixSuggestion {
 			return nil, fmt.Errorf("%s: rules: %s: unknown fix %q (want %s or %s)", path, id, fix.Value, FixSafe, FixSuggestion)
 		}
-		out[id] = Rule{Level: lvl, Options: v.Options, Fix: v.Fix.Value, Source: path, Line: lines[id]}
+		pr, err := premise.Parse(&v.Premise)
+		if err == nil && pr != nil && override {
+			return nil, fmt.Errorf("%s:%d: rules: %s: premise is allowed under rules only, not in overrides", path, v.Premise.Line, id)
+		}
+		var wrong *premise.Error
+		if errors.As(err, &wrong) {
+			return nil, fmt.Errorf("%s:%d: rules: %s: %v", path, wrong.Line, id, err)
+		}
+		out[id] = Rule{Level: lvl, Options: v.Options, Fix: v.Fix.Value, Premise: pr, Source: path, Line: lines[id]}
 	}
 	return out, nil
 }

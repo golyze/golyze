@@ -224,7 +224,9 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 - [Measuring a rule](#measuring-a-rule) has the behavior.
 - Let a rule declare the premise it depends on, such as a Go version below 1.22 or a required module.
   - Where the premise no longer holds, stop reporting the rule and propose removing it.
-  - [#86](https://github.com/golyze/golyze/issues/86) has the behavior.
+  - [Custom rules](custom-rules.md#premises) has the behavior.
+  - Only the `go.mod` of the module decides: its `go` line and its `require` lines. Asking the go command for the version that the build selects, through `replace` and the workspace, would cost a run a `go list`.
+  - The findings of such a rule are dropped after it ran, so that the facts it exports to importers in other modules stay.
   - A prototype that reads each module's `go.mod` proposed removal exactly in the modules past the premise. It was checked on cli, etcd and argo-cd before and after their go 1.22 bump.
 
 #### Output that shows the next step

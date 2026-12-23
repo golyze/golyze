@@ -1,0 +1,156 @@
+package engine
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/golyze/golyze/internal/config"
+)
+
+// notNeeded runs with a warm cache and returns the entries of the rules whose
+// premise does not hold, as "rule module premise|found places removable".
+func (n *nestedTree) notNeeded(patterns ...string) []string {
+	n.t.Helper()
+	res, err := Run(Options{Dir: n.dir, Patterns: patterns, Configs: config.Nearest(Presets), CacheDir: n.cache})
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	out := []string{}
+	for _, r := range res.NotNeeded {
+		var at []string
+		for _, e := range r.Config {
+			at = append(at, fileLine(n.dir, e.Filename, e.Line))
+		}
+		gomod, _ := filepath.Rel(n.dir, r.GoMod)
+		out = append(out, fmt.Sprintf("%s %s %s|%s %s %v", r.Rule, filepath.ToSlash(gomod), r.Premise, r.Found, strings.Join(at, ","), r.Removable))
+	}
+	return out
+}
+
+func (n *nestedTree) wantNotNeeded(what string, patterns []string, want ...string) {
+	n.t.Helper()
+	// The second run has no change, and takes the entries from the last one.
+	for range 2 {
+		if got := n.notNeeded(patterns...); !slices.Equal(got, want) {
+			n.t.Errorf("%s:\n%s\nwant\n%s", what, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
+const (
+	noRemove     = "message: m\nhint: h\npattern: os.Remove($_)\n"
+	belowGo122   = "premise:\n  go: \"<1.22\"\n"
+	removeConfig = "rules:\n  local/r: error\n"
+)
+
+func TestPremiseOfTheGoLine(t *testing.T) {
+	n := newNestedTree(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.21\n", "m.go": removes("m"),
+		"golyze.yaml": removeConfig, ".golyze/rules/r.yaml": noRemove + belowGo122,
+	})
+	n.want("go 1.21", "m.go:5 local/r")
+	n.wantNotNeeded("go 1.21", []string{"./..."})
+	// With the cache warm, only the go line changes.
+	n.put(map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n"})
+	n.want("go 1.24")
+	n.wantNotNeeded("go 1.24", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 true")
+	n.put(map[string]string{"go.mod": "module example.com/m\n\ngo 1.21\n"})
+	n.want("back to go 1.21", "m.go:5 local/r")
+}
+
+func TestPremiseInTwoModules(t *testing.T) {
+	n := newNestedTree(t, map[string]string{
+		"go.work": "go 1.27\n\nuse (\n\t./a\n\t./b\n)\n", "go.mod": "module example.com/unused\n\ngo 1.27\n",
+		"a/go.mod": "module example.com/a\n\ngo 1.21\n", "b/go.mod": "module example.com/b\n\ngo 1.24\n",
+		"a/a.go": removes("a"), "b/b.go": removes("b"),
+		"golyze.yaml": removeConfig, ".golyze/rules/r.yaml": noRemove + belowGo122,
+	})
+	got, _, err := n.run(".", n.cache, "./a/...", "./b/...")
+	if err != nil || !slices.Equal(got, []string{"a/a.go:5 local/r"}) {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	// Module a needs the entry, so nothing proposes to remove it.
+	n.wantNotNeeded("two modules", []string{"./a/...", "./b/..."}, "local/r b/go.mod go <1.22|1.24 golyze.yaml:2 false")
+}
+
+func TestPremiseOfARequiredModule(t *testing.T) {
+	gomod := "module example.com/m\n\ngo 1.27\n"
+	with := gomod + "\nrequire example.com/dep v1.2.0\n\nreplace example.com/dep => ./dep\n"
+	n := newNestedTree(t, map[string]string{
+		"go.mod": with, "m.go": removes("m"),
+		"dep/go.mod":  "module example.com/dep\n",
+		"golyze.yaml": removeConfig, ".golyze/rules/r.yaml": noRemove + "premise:\n  require:\n    example.com/dep: \">=v1.0.0 <v2.0.0\"\n",
+	})
+	n.want("required", "m.go:5 local/r")
+	n.put(map[string]string{"go.mod": gomod})
+	n.want("not required")
+	n.wantNotNeeded("not required", []string{"./..."}, "local/r go.mod example.com/dep >=v1.0.0 <v2.0.0| golyze.yaml:2 true")
+}
+
+// The version of a required module is the one on the require line, also when
+// the line is indirect, go.mod replaces the module or the workspace of the run
+// selects a newer one.
+func TestPremiseReadsTheRequireLine(t *testing.T) {
+	gomod := func(module, version string) string {
+		return "module example.com/" + module + "\n\ngo 1.27\n\nrequire example.com/dep " + version + " // indirect\n\nreplace example.com/dep => ../dep\n"
+	}
+	n := newNestedTree(t, map[string]string{
+		"go.work":  "go 1.27\n\nuse (\n\t./a\n\t./b\n)\n",
+		"a/go.mod": gomod("a", "v1.2.0"), "b/go.mod": gomod("b", "v1.5.0"),
+		"a/a.go": removes("a"), "b/b.go": removes("b"),
+		"dep/go.mod":  "module example.com/dep\n",
+		"golyze.yaml": removeConfig, ".golyze/rules/r.yaml": noRemove + "premise:\n  require:\n    example.com/dep: \"<v1.4.0\"\n",
+	})
+	got, _, err := n.run(".", n.cache, "./a/...", "./b/...")
+	if err != nil || !slices.Equal(got, []string{"a/a.go:5 local/r"}) {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	n.wantNotNeeded("two versions", []string{"./a/...", "./b/..."}, "local/r b/go.mod example.com/dep <v1.4.0|v1.5.0 golyze.yaml:2 false")
+}
+
+// Every configuration of a module that has the rule gets one entry together,
+// and an entry of an extended file is never one to remove.
+func TestPremiseAcrossConfigurations(t *testing.T) {
+	n := newNestedTree(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.24\n", "m.go": removes("m"), "a/a.go": removes("a"),
+		"golyze.yaml": removeConfig, "a/golyze.yaml": "extends: [../golyze.yaml]\n",
+		".golyze/rules/r.yaml": noRemove + belowGo122,
+	})
+	n.wantNotNeeded("extended by a nested file", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 false")
+	n.put(map[string]string{"a/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/r: warn\n"})
+	n.wantNotNeeded("set by two files", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:3,golyze.yaml:2 true")
+}
+
+// A rule that is not needed hides nothing, so a comment for it is not one to
+// remove: the run would then differ by more than the findings of the rule.
+func TestCommentForARuleThatIsNotNeeded(t *testing.T) {
+	n := newNestedTree(t, map[string]string{
+		"go.mod":               "module example.com/m\n\ngo 1.24\n",
+		"m.go":                 "package m\n\nimport \"os\"\n\n//golyze:ignore local/r -- the test\nfunc F() { os.Remove(\"x\") }\n",
+		"golyze.yaml":          removeConfig + "  golyze/unused-suppression: error\n",
+		".golyze/rules/r.yaml": noRemove + belowGo122,
+	})
+	n.want("comment")
+}
+
+func TestPremiseMistakes(t *testing.T) {
+	const inConfig = "rules:\n  local/r:\n    level: error\n    premise: {go: \"<1.22\"}\n"
+	n := newNestedTree(t, map[string]string{
+		"m.go": "package m\n", "golyze.yaml": inConfig, ".golyze/rules/r.yaml": noRemove,
+	})
+	// golyze.yaml can give a pattern rule that declares none a premise.
+	n.wantNotNeeded("in golyze.yaml", []string{"./..."}, "local/r go.mod go <1.22|1.27 golyze.yaml:2 true")
+	n.put(map[string]string{".golyze/rules/r.yaml": noRemove + belowGo122})
+	n.wantError(".", "golyze.yaml:2: local/r: premise is declared both here and in "+filepath.Join(n.dir, ".golyze/rules/r.yaml"))
+	n.put(map[string]string{".golyze/rules/r.yaml": noRemove + "premise: {gotoolchain: \"<1.22\"}\n"})
+	n.wantError(".", "r.yaml:4: premise: unknown key \"gotoolchain\"")
+	n.put(map[string]string{".golyze/rules/r.yaml": noRemove, "golyze.yaml": "rules:\n  modernize/any: {level: error, premise: {go: \"<1.22\"}}\n"})
+	n.wantError(".", "modernize/any: premise is only for the repository's own rules")
+	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: error\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
+	n.wantError(".", "golyze.yaml:6: rules: local/r: premise is allowed under rules only")
+	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"1.22.x\"}}\n"})
+	n.wantError(".", "golyze.yaml:2: rules: local/r: premise: go: cannot read")
+}

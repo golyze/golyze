@@ -44,6 +44,9 @@ type scope struct {
 	// aside is what the build of files that the run leaves out depends on:
 	// their configurations, and the files when their build tags are others.
 	aside aside
+	// retired are the rules that a root reports nothing of, as their premise
+	// does not hold in its module.
+	retired map[*load.Package]map[*linters.Check]bool
 }
 
 type aside struct {
@@ -188,6 +191,9 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 			module = p.Module.Dir
 		}
 		h := cache.NewHasher("root").Key(facts).Key(configs[s.files[p]]).String(s.lookup.PlaceKey(p.Dir, module))
+		for _, id := range s.retiredIDs(p) {
+			h.String("retired").String(id)
+		}
 		if c := s.goMods[p]; c != nil && c != s.files[p] {
 			file := filepath.Join(p.Module.Dir, "go.mod")
 			for _, chk := range s.checks {

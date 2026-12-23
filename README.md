@@ -160,6 +160,7 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | Migration of exclusions from golangci-lint by path, rule and preset, and by message text where a rule has an option for it, checked by linting | Done |
 | Migration of [suppression comments](docs/configuration.md#suppression-comments) such as `//nolint` and `#nosec` | Done |
 | Your own and published `go/analysis` analyzers, and pattern rules | Done |
+| [Premises](docs/custom-rules.md#premises) of your own rules, and a proposal to remove one that no longer holds | Done |
 | [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
 | [`golyze explain`](docs/cli.md#golyze-explain): what a rule checks, its options and its level | Done |
 | Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Done |

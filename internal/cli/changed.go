@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/token"
 	"io"
 	"os"
 	"path"
@@ -57,6 +58,8 @@ type comparison struct {
 	// suppressions are the comments that the change added, notChecked the
 	// changed files that the build leaves out, and notCompared the
 	// directories of the packages that did not type-check before.
+	// notNeeded is that of the run on the working tree, for the targets.
+	notNeeded               []report.NotNeeded
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
 }
@@ -197,6 +200,15 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return nil, err
 	}
 	c.errors, targets.Tags = now.Errors, now.Tags
+	for _, n := range now.NotNeeded {
+		ok, err := targets.Covers(report.Issue{Pos: token.Position{Filename: n.GoMod}})
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			c.notNeeded = append(c.notNeeded, n)
+		}
+	}
 	covered := map[report.Issue]bool{}
 	for _, is := range now.Issues {
 		ok, err := targets.Covers(is)
