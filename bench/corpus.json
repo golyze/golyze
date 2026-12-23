@@ -158,7 +158,8 @@
       "url": "https://github.com/kubernetes-sigs/controller-runtime",
       "rev": "2d47743cb31c055d319b7d84e71babc85a0b52e6",
       "groups": [
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined)."
     },
@@ -176,7 +177,8 @@
       "url": "https://github.com/etcd-io/etcd",
       "rev": "2288f7472b9cc2380ca54c5f57b0aa3635e4bdb1",
       "groups": [
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined).",
       "config": "tools/.golangci.yaml",
@@ -283,7 +285,8 @@
       "url": "https://github.com/caddyserver/caddy",
       "rev": "93a4eda3ce10ae98f08d858837ac03c6bad2281b",
       "groups": [
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined)."
     },
@@ -341,7 +344,8 @@
       "groups": [
         "speed-short",
         "speed",
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Tiny closure: shows the fixed startup cost of each tool."
     },
@@ -469,7 +473,8 @@
       "groups": [
         "speed-short",
         "speed",
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Committed vendor/ directory in a mid-size TUI application."
     },
@@ -522,7 +527,8 @@
       "url": "https://github.com/coredns/coredns",
       "rev": "d6395ceda825a4b005b44c25d04be19e28d8e00f",
       "groups": [
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined)."
     },
@@ -569,7 +575,8 @@
       "groups": [
         "speed-short",
         "speed",
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Small, widely used logging library with its own golangci-lint config."
     },
@@ -578,7 +585,8 @@
       "url": "https://github.com/labstack/echo",
       "rev": "f8cbfc0619b318d15e60e1c468e016c0ec812a47",
       "groups": [
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined)."
     },
@@ -587,7 +595,8 @@
       "url": "https://github.com/gin-gonic/gin",
       "rev": "fb80bbdcf8d22f4e2fdc49adaae49ea2b58509f7",
       "groups": [
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined)."
     },
@@ -596,7 +605,8 @@
       "url": "https://github.com/gofiber/fiber",
       "rev": "372e7b87820d5a9f491150cc4ddd5a327cb8a191",
       "groups": [
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined)."
     },
@@ -641,7 +651,8 @@
       "url": "https://github.com/helm/helm",
       "rev": "c2ea120b154b7730cdd7c23a821f1842696ad76e",
       "groups": [
-        "diag"
+        "diag",
+        "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined)."
     },

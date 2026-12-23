@@ -10,7 +10,7 @@ func init() { register(sloglintLinter()) }
 
 func sloglintLinter() *Linter {
 	opts := &sloglint.Options{NoMixedArguments: true}
-	l := &Linter{Name: "sloglint", Checks: []*Check{{Name: "slog-style", Analyzer: sloglint.New(opts), Default: true}}}
+	l := &Linter{Name: "sloglint", Checks: []*Check{{Name: "slog-style", Analyzer: withModule(sloglint.New(opts)), Default: true}}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{
 			option("no-global", &opts.NoGlobalLogger),

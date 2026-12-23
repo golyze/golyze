@@ -1,0 +1,180 @@
+name: Linter updates
+
+# Compares the options and the findings of golyze from before and after a change
+# of a linter's module or of a copy of upstream code (see "Update a linter" in
+# CONTRIBUTING.md).
+on:
+  pull_request:
+    paths:
+      - go.mod
+      - internal/third_party/**
+      - .github/workflows/linter-updates.yaml
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Base commit.
+        type: string
+        required: true
+      head:
+        description: Head commit; empty means the commit the workflow runs on.
+        type: string
+        default: ""
+      group:
+        description: Corpus group to lint.
+        type: string
+        default: updates
+
+# The jobs build and run upstream code, so none of them may get more.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      # Empty when no linter changed. The other jobs are skipped then.
+      linters: ${{ steps.plan.outputs.linters }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          ref: ${{ inputs.head || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # A pull request runs on its merge commit, whose first parent is the base
+      # branch as it was merged. The event's base can be older.
+      - name: Check out the base
+        env:
+          BASE: ${{ inputs.base || 'HEAD^1' }}
+        run: git worktree add --detach .base "$BASE"
+      # The key of the cache that CI saves on main has the hash of go.mod, which
+      # the pull request changes.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: .base/go.mod
+      - id: plan
+        name: Find the linters that changed
+        env:
+          GROUP: ${{ inputs.group || 'updates' }}
+        run: |
+          mkdir bin
+          go build -o bin/compare-head ./internal/upstream/compare
+          bin/compare-head plan -base .base -out plan
+          jq '{changes, linters}' plan/plan.json
+          linters=$(jq -r '.linters | join(",")' plan/plan.json)
+          if [ -z "$linters" ]; then
+            echo "No module or copy that a linter is built from changed." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The first shard, without a name, lints the upstream test code. The rules
+          # of a few linters take seconds for each repository, those of all linters
+          # up to a minute.
+          shards=$(jq -c --arg g "$GROUP" --slurpfile plan plan/plan.json '
+            [.repos[] | select(.groups | index($g)) | .name] as $repos
+            | (if ($repos | length) == 0 then error("no repository in the group \($g)") else . end)
+            | (if ($plan[0].linters | length) > 10 then ($repos | length) else 3 end) as $n
+            | [""] + [range($n) as $i | [range($i; $repos | length; $n) as $j | $repos[$j]] | select(length > 0) | join(",")]
+          ' bench/corpus.json)
+          {
+            echo "linters=$linters"
+            echo "shards=$shards"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build the other programs
+        if: steps.plan.outputs.linters != ''
+        run: |
+          (cd .base && go build -o ../bin/compare-base ./internal/upstream/compare)
+          go build -o bin/bench ./bench
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.plan.outputs.linters != ''
+        with:
+          name: plan
+          path: |
+            bin
+            plan
+          compression-level: 1
+          if-no-files-found: error
+
+  findings:
+    needs: plan
+    if: needs.plan.outputs.linters != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        repos: ${{ fromJSON(needs.plan.outputs.shards) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          ref: ${{ inputs.head || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: plan
+      # An artifact does not keep the executable bit.
+      - run: chmod +x bin/*
+      - name: Lint with golyze from both commits
+        env:
+          LINTERS: ${{ needs.plan.outputs.linters }}
+          REPOS: ${{ matrix.repos }}
+        run: |
+          if [ -n "$REPOS" ]; then code=(-repo "$REPOS"); else code=(-no-repos -plan plan); fi
+          bin/bench findings "${code[@]}" -linters "$LINTERS" -base bin/compare-base -head bin/compare-head -run results
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: findings-${{ strategy.job-index }}
+          path: results
+          if-no-files-found: ignore
+
+  compare:
+    needs: [plan, findings]
+    # GitHub counts a skipped job as passed, so it runs and fails when plan
+    # failed.
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.linters != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require every result
+        if: needs.plan.result != 'success' || needs.findings.result != 'success'
+        run: |
+          echo "::error::A job did not succeed, so the comparison is incomplete. That is no sign that nothing changed."
+          exit 1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: plan
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: findings-*
+          path: results
+          merge-multiple: true
+      - name: Compare
+        run: |
+          chmod +x bin/compare-head
+          mkdir result
+          status=0
+          bin/compare-head report -plan plan -results results -json result/result.json > result/report.md || status=$?
+          cat result/report.md
+          cat result/report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != 0 ]; then
+            echo "::error::The update changes options or findings that golyze neither follows nor explains. The summary of this run lists them and what to do."
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: comparison
+          path: result
+          if-no-files-found: ignore

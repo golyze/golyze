@@ -16,6 +16,30 @@ import (
 // OptionModules lists the modules that the linters' records name, at the
 // versions in go.mod.
 func (r *Records) OptionModules(root string) ([]Module, error) {
+	required, err := Required(root)
+	if err != nil {
+		return nil, err
+	}
+	var out []Module
+	var missing []string
+	for _, m := range slices.Sorted(maps.Keys(r.modules())) {
+		if required[m] == "" {
+			missing = append(missing, m)
+			continue
+		}
+		out = append(out, Module{Module: m, Version: required[m]})
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%s names modules that go.mod does not require: %s", LintersFile, strings.Join(missing, ", "))
+	}
+	return out, nil
+}
+
+// Names reports whether the record of a linter names the module.
+func (r *Records) Names(m string) bool { return r.modules()[m] }
+
+// Required returns the versions in go.mod of the repository at root, by module.
+func Required(root string) (map[string]string, error) {
 	name := filepath.Join(root, "go.mod")
 	data, err := os.ReadFile(name)
 	if err != nil {
@@ -25,16 +49,9 @@ func (r *Records) OptionModules(root string) ([]Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	named := r.modules()
-	var out []Module
+	out := map[string]string{}
 	for _, req := range mod.Require {
-		if named[req.Mod.Path] {
-			out = append(out, Module{Module: req.Mod.Path, Version: req.Mod.Version})
-			delete(named, req.Mod.Path)
-		}
-	}
-	if len(named) > 0 {
-		return nil, fmt.Errorf("%s names modules that go.mod does not require: %s", LintersFile, strings.Join(slices.Sorted(maps.Keys(named)), ", "))
+		out[req.Mod.Path] = req.Mod.Version
 	}
 	return out, nil
 }

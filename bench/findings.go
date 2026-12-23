@@ -1,0 +1,167 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/golyze/golyze/internal/upstream/findings"
+)
+
+// findingsOpts are what the command findings runs. base and head are
+// internal/upstream/compare, built from two commits.
+type findingsOpts struct {
+	base, head string
+	linters    string
+	plan       string // what `compare plan` wrote, for the upstream test code
+	out        string
+	timeout    time.Duration
+}
+
+// findingsRun is one directory to lint with both builds.
+type findingsRun struct {
+	name     string
+	linters  string // separated by commas
+	dir      string
+	patterns []string
+	env      []string
+}
+
+// lintBoth lints the repositories, and the upstream test code of the plan if
+// there is one, with every rule of the linters in both builds, and writes one
+// findings.Input for each. A run that fails is a result and no error.
+func lintBoth(c *Corpus, w Workdir, repos []Repo, o findingsOpts) error {
+	if err := os.MkdirAll(o.out, 0o755); err != nil {
+		return err
+	}
+	// Results of an earlier run would count as those of this one.
+	if old, err := filepath.Glob(filepath.Join(o.out, "*.json")); err != nil || len(old) > 0 {
+		return cmp.Or(err, fmt.Errorf("%s has results already", o.out))
+	}
+	for _, r := range repos {
+		if err := fetchOne(c, w, r); err != nil {
+			return fmt.Errorf("fetch %s: %w", r.Name, err)
+		}
+		err := o.lintBoth(findingsRun{
+			name: r.Name, linters: o.linters, dir: w.repo(r), patterns: r.patterns(w.repo(r)),
+			env: c.env(w, r, map[string]string{"GOCACHE": w.gocache("warm", r), "GOPROXY": "off"}),
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if o.plan == "" {
+		return nil
+	}
+	return lintTestCode(c, w, o)
+}
+
+func lintTestCode(c *Corpus, w Workdir, o findingsOpts) error {
+	var plan struct {
+		TestCode []findings.TestCode `json:"testCode"`
+	}
+	if err := readJSON(filepath.Join(o.plan, "plan.json"), &plan); err != nil {
+		return err
+	}
+	// GOPATH has to be absolute, and the paths of findings are relative to the
+	// directory that the system names, without symbolic links.
+	root, err := filepath.Abs(o.plan)
+	if err != nil {
+		return err
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return err
+	}
+	// Modules are small, and each has two runs at a time already.
+	sem := make(chan struct{}, 2)
+	errs := make([]error, len(plan.TestCode))
+	var wg sync.WaitGroup
+	for i, t := range plan.TestCode {
+		run := findingsRun{name: t.Name, linters: strings.Join(t.Linters, ","), dir: filepath.Join(root, filepath.FromSlash(t.Dir)), patterns: []string{"./..."}}
+		if t.GOPATH != "" {
+			run.env = c.env(w, Repo{}, map[string]string{"GO111MODULE": "off", "GOPATH": filepath.Join(root, filepath.FromSlash(t.GOPATH)), "GOPROXY": "off"})
+			if err := o.lintBoth(run); err != nil {
+				return err
+			}
+			continue
+		}
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			// The archives leave out go.sum.
+			env := map[string]string{"GOFLAGS": "-mod=mod"}
+			// What cannot be downloaded shows in the runs.
+			if _, err := output(run.dir, c.env(w, Repo{}, env), "go", "list", "-e", "-deps", "-test", "./..."); err != nil {
+				logf("findings %s: %v", run.name, err)
+			}
+			env["GOPROXY"] = "off"
+			run.env = c.env(w, Repo{}, env)
+			errs[i] = o.lintBoth(run)
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+func (o findingsOpts) lintBoth(r findingsRun) error {
+	in := findings.Input{Name: r.name}
+	// Both at once, because much of a run is spent in one thread.
+	twice := func(rules string) {
+		for range 2 {
+			var base, head findings.Run
+			var wg sync.WaitGroup
+			wg.Go(func() { base = o.lint(o.base, rules, r) })
+			wg.Go(func() { head = o.lint(o.head, rules, r) })
+			wg.Wait()
+			in.Base, in.Head = append(in.Base, base), append(in.Head, head)
+		}
+	}
+	twice(r.linters)
+	// A finding that comes and goes can be the same in both runs of a build by
+	// chance.
+	if changed := in.Changed(); len(changed) > 0 {
+		twice(strings.Join(changed, ","))
+	}
+	logf("findings %s: %d and %d, %.1fs a run", r.name, count(in.Base), count(in.Head), in.Head[0].Seconds)
+	return writeJSON(filepath.Join(o.out, url.PathEscape(r.name)+".json"), in)
+}
+
+func count(runs []findings.Run) int {
+	if out := runs[0].Output; out != nil {
+		return len(out.Findings)
+	}
+	return 0
+}
+
+func (o findingsOpts) lint(bin, rules string, r findingsRun) findings.Run {
+	var stdout, stderr bytes.Buffer
+	u, err := command{
+		dir: r.dir, args: append([]string{bin, "lint", "-rules", rules}, r.patterns...), stdout: &stdout, stderr: &stderr, timeout: o.timeout,
+		// As golyze sets them for itself.
+		env: slices.Concat(r.env, []string{"GOGC=off", "GOMEMLIMIT=3GiB"}),
+	}.run()
+	run := findings.Run{Seconds: u.Wall.Seconds()}
+	var out findings.Output
+	switch {
+	case err != nil:
+		run.Error = err.Error()
+	case u.Exit != 0:
+		run.Error = fmt.Sprintf("exit %d: %s", u.Exit, errorLines(stderr.String()))
+	default:
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			run.Error = "unreadable output: " + err.Error()
+			break
+		}
+		run.Output = &out
+	}
+	return run
+}

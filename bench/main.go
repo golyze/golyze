@@ -44,6 +44,7 @@ commands:
   diff      compare golyze's diagnostics with golangci-lint's
   compat    compare golyze with golangci-lint on the fixtures in bench/compat
   typediff  compare golyze's type checking with the compiler's export data
+  findings  lint with internal/upstream/compare built from two commits, for its command report
 `
 
 func run(args []string) error {
@@ -64,13 +65,18 @@ func run(args []string) error {
 	parallel := fs.Int("parallel", 4, "admit: repositories checked at once")
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
-	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings")
 	threshold := fs.Float64("threshold", 3, "judge, slower: smallest change in percent that counts")
+	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings; findings: run every rule of these")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
 	rulesBase := fs.Bool("rules-base", false, "rules: also compare what the rules find with golyze-base (GOLYZE_BENCH_GOLYZE_BASE)")
+	baseBin := fs.String("base", "", "findings: internal/upstream/compare built from the base commit")
+	headBin := fs.String("head", "", "findings: internal/upstream/compare built from the head commit")
+	planDir := fs.String("plan", "", "findings: what compare plan wrote, to lint its upstream test code too")
+	noRepos := fs.Bool("no-repos", false, "findings: lint only the upstream test code")
+	timeout := fs.Duration("timeout", 3*time.Minute, "findings: limit for one run")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -192,6 +198,27 @@ func run(args []string) error {
 			return err
 		}
 		return compat(c, w, filepath.Join(corpusDir, "compat"), split(*names), ts[0], ts[1], os.Stdout)
+	case "findings":
+		o := findingsOpts{base: *baseBin, head: *headBin, linters: *linterNames, plan: *planDir, out: *runDir, timeout: *timeout}
+		if o.linters == "" || o.out == "" {
+			return fmt.Errorf("findings needs -linters and -run")
+		}
+		// It runs in the repositories.
+		for _, bin := range []*string{&o.base, &o.head} {
+			if !fileExists(*bin) {
+				return fmt.Errorf("findings needs -base and -head, two builds of ./internal/upstream/compare: no file %q", *bin)
+			}
+			if *bin, err = filepath.Abs(*bin); err != nil {
+				return err
+			}
+		}
+		var repos []Repo
+		if !*noRepos {
+			if repos, err = selected(); err != nil {
+				return err
+			}
+		}
+		return lintBoth(c, w, repos, o)
 	case "listcost":
 		repos, err := selected()
 		if err != nil {

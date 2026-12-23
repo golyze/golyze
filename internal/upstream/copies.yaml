@@ -25,9 +25,9 @@
 # The version can be older than the one in go.mod where golyze copied only some
 # files and imports the module itself: gocritic, gosec, staticcheck, unused and
 # xtools. The test does not report that, and compares go.mod only with the copies
-# that replace a module. The planned checks of updates are to report it: the one
-# on pull requests (#180), and the daily one that compares every copy with the
-# latest release (#181).
+# that replace a module. The check of pull requests that update a linter shows it
+# (Linter updates), and the planned daily check that compares every copy with the
+# latest release is to report it (#181).
 
 copies:
   exhaustruct:
