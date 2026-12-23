@@ -64,6 +64,7 @@ func run(args []string) error {
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
 	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings")
 	threshold := fs.Float64("threshold", 3, "judge: smallest change in percent that counts")
+	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
@@ -152,7 +153,7 @@ func run(args []string) error {
 			return err
 		}
 		logf("results in %s", out)
-		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, golyze: golyze, out: out}); err != nil {
+		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, golyze: golyze, out: out, complete: *complete}); err != nil {
 			return err
 		}
 		return report(out, os.Stdout)

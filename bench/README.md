@@ -124,7 +124,8 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
     Multiplying golyze's wall times in the 12 pull request runs' samples gives the chance that one row is flagged: 11% at 2%, 42% at 3%, 75% at 4%, 91% at 5%. Every one of those runs failed from 2% on.
   - **Conclusion.** A slowdown spread over every row fails the run from 2%. A slowdown confined to one row needs about 5% to be caught 9 times in 10.
   - **Duration.** A pull request's run takes 7 minutes (median of 24), so the gate was not shortened.
-- Re-running only the failed jobs judges the same samples again. To measure again after a failure that looks like noise, re-run the whole run.
+- A failed sample fails its repository's job, and the run fails unless every repository was measured; the `bench-accept` label does not change that. Re-running the failed jobs measures those repositories again.
+- When only the comparison failed, re-running the failed jobs judges the same samples again. To measure again after a failure that looks like noise, re-run the whole run.
 - To accept a slower row, add the `bench-accept` label to the pull request and re-run the failed jobs: the judgment reads the label when it runs, so nothing is measured again.
 - A manual run needs at least 6 samples: with 5, benchstat gives no interval (`± ∞`) and finds nothing significant.
 

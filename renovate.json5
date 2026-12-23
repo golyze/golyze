@@ -16,6 +16,21 @@
 
   "enabledManagers": ["gomod", "github-actions", "nix", "custom.regex"],
 
+  "customManagers": [
+    // just's version and the digest of its SHA256SUMS change together. The
+    // action has no renovate comment, because the githubActionsVersions preset
+    // would match it and update the version alone.
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/actions/setup/action\\.yaml$/"],
+      "matchStrings": [
+        "JUST_VERSION: \"(?<currentValue>[^\"]+)\"\\s+JUST_SHA256SUMS_DIGEST: (?<currentDigest>[a-f0-9]{64})",
+      ],
+      "depNameTemplate": "casey/just",
+      "datasourceTemplate": "github-release-attachments",
+    },
+  ],
+
   "prConcurrentLimit": 10,
   "dependencyDashboardAutoclose": true,
 
@@ -29,7 +44,7 @@
   "packageRules": [
     // Wait after a release to reduce supply-chain risk (security updates bypass this).
     {
-      "matchManagers": ["gomod"],
+      "matchManagers": ["gomod", "github-actions", "custom.regex"],
       "minimumReleaseAge": "3 days",
       "prCreation": "not-pending",
       "internalChecksFilter": "strict",
