@@ -278,10 +278,12 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
           echo "ALL=$all" >> "$GITHUB_ENV"
-      # A wall-time row that is slower in both measurements fails the run
-      # unless the pull request carries the bench-accept label. The label is
-      # read here, not from the event, so labelling a finished run and
-      # re-running its failed jobs passes it without measuring again.
+      # A wall-time row slower in both measurements fails the run unless
+      # bench-accept was added after the run was created, a time that re-runs
+      # keep: an older label accepted another commit. The first attempt never
+      # accepts, because the label may have been meant for the commit before a
+      # push that came just ahead of it; re-running the failed jobs names the
+      # commit, and measures nothing again.
       - name: Judge
         env:
           GH_TOKEN: ${{ github.token }}
@@ -291,11 +293,16 @@ jobs:
           if "$RUNNER_TEMP/bin/bench" judge -run "$ALL" | tee -a "$GITHUB_STEP_SUMMARY"; then
             exit 0
           fi
-          if [ -n "$PR" ] && gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq ".labels[].name" | grep -qx bench-accept; then
-            echo "The pull request carries bench-accept: the slower rows are accepted." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
+          if [ -n "$PR" ] && [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+            last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/events" \
+              --jq '.[] | select(.label.name == "bench-accept") | "\(.event) \(.created_at)"' | tail -n 1)
+            if [[ "$last" == "labeled "* && "${last#labeled }" > "$created" ]]; then
+              echo "bench-accept was added after this run was created: the slower rows are accepted." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
           fi
-          echo "::error::golyze got slower in wall time; see the verdict in the summary. Add the bench-accept label to accept it, which re-runs the failed jobs."
+          echo "::error::golyze got slower in wall time; see the verdict in the summary. To accept it, a maintainer adds the bench-accept label, or removes and adds it again if it is older than this run, and then re-runs the failed jobs."
           exit 1
       - name: Details
         if: always() && env.ALL != ''
