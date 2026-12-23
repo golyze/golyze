@@ -1,0 +1,5 @@
+== a.go
+-	os.Remove("a") //nolint:gosec,all // why
+-	os.Remove("b") //nolint:all,errcheck
++	os.Remove("a") //golyze:ignore errcheck/unchecked-error why
++	os.Remove("b") //golyze:ignore errcheck/unchecked-error

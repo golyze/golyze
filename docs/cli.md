@@ -258,7 +258,7 @@ With the converted configuration, golyze run reports 2 findings: 1 that exclusio
 Nothing was written.
 ```
 
-With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating. Lines are those of the files as they are. Without `--dry-run`, the report goes to stderr, leaves out the other findings, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found.
+With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same. Without `--dry-run`, the report goes to stderr, leaves out the other findings, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found.
 
 Exit code 2 means that the configuration cannot be converted, that the file to write exists, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. Exit code 3 means that the code could not be linted. `golyze.yaml` is written then too, but nothing confirms that it matches the exclusions, and comments that golyze could not check stay as they are.
 

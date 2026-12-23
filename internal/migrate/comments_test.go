@@ -354,6 +354,15 @@ func TestRewrite(t *testing.T) {
 			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name.\nfunc A() {}\n\n//revive:enable:exported\n\n// Wrong.\nfunc B() {}\n"},
 		},
 		{
+			name:  "region that stays open over nothing",
+			yaml:  "rules: { revive/exported: error }\n",
+			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name.\nfunc A() {}\n\n//revive:enable:exported\n"},
+		},
+		{
+			name:  "all among other names",
+			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\"a\") //nolint:gosec,all // why\n\tos.Remove(\"b\") //nolint:all,errcheck\n}\n"},
+		},
+		{
 			name:  "block comment at the end",
 			files: map[string]string{"a.go": "package m\n\n" + imports + "//nolint:errcheck // cleaning up\nfunc a(p string) {\n\tos.Remove(p) /* #nosec G104 */\n\tos.Remove(p) /* #nosec G104 */ // text\n}\n"},
 		},
@@ -361,7 +370,7 @@ func TestRewrite(t *testing.T) {
 			name: "text that would be lost",
 			yaml: "rules: { errcheck/unchecked-error: error, godoclint/max-len: error }\n",
 			files: map[string]string{
-				"a.go": "package m\n\n" + imports + "// b reads the long file. //godoclint:disable max-len\nfunc b() {}\n\n//godoclint:disable max-len\nfunc c() {}\n\nfunc a() {\n\tos.Remove(\"a\") //nolint:all legacy code\n}\n",
+				"a.go": "package m\n\n" + imports + "// b reads the long file. //godoclint:disable max-len\nfunc b() {}\n\n// Max-len: //godoclint:disable max-len\nfunc d() {}\n\n//godoclint:disable max-len\nfunc c() {}\n\nfunc a() {\n\tos.Remove(\"a\") //nolint:all legacy code\n}\n",
 				"c.go": "package m\n\n// // the next is C, too:\n// //nolint:errcheck // for lint\nimport \"C\"\n",
 			},
 		},

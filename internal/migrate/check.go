@@ -346,10 +346,30 @@ func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(L
 	for _, s := range sources {
 		keepUnsure(s)
 	}
+	again := func() error {
+		for path, s := range sources {
+			var err error
+			if sources[path], err = parseSource(path, s.src); err != nil {
+				return err
+			}
+			sources[path].readComments()
+			keepUnsure(sources[path])
+		}
+		return nil
+	}
 	var comments *Comments
 	unchanged := all
 	for held := map[commentAt]bool{}; ; {
 		comments = rewrite(sources, fixed, held, res.enabled, visible, hidden)
+		if len(comments.cut) > 0 {
+			for _, at := range comments.cut {
+				held[at] = true
+			}
+			if err = again(); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
 		if all = unchanged; len(comments.Files) > 0 {
 			if all, err = lint(Lint{YAML: res.YAML, Disregard: suppress.Readers(), Overlay: comments.Files}); err != nil {
 				return nil, nil, err
@@ -369,12 +389,8 @@ func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(L
 		if !hold(sources, fixed, held, minusIssues(comments.Hidden, own)) {
 			break
 		}
-		for path, s := range sources {
-			if sources[path], err = parseSource(path, s.src); err != nil {
-				return nil, nil, err
-			}
-			sources[path].readComments()
-			keepUnsure(sources[path])
+		if err = again(); err != nil {
+			return nil, nil, err
 		}
 	}
 	after := *all

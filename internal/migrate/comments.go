@@ -42,6 +42,9 @@ type Comments struct {
 	// active: a comment that stays can hide findings, those of before or, in a
 	// file that changes, others.
 	active bool
+	// cut are the //revive:enable comments that the plan removes though what
+	// they end stays, which was known only after the lines were given out.
+	cut    []commentAt
 	before map[string][]byte  // the old contents of Files
 	lines  map[string]lineMap // of Files
 }
@@ -114,10 +117,10 @@ func (c *foreignComment) at() commentAt {
 const heldWhy = "without it, a comment close to it that has no effect now would hide other findings"
 
 // hold adds to held what must stay, given the findings that a comment without
-// an effect came to hide with the plan: gosec reads one comment for a node, of
-// stacked //nolint only the first counts, and a //revive:disable that stays
-// needs its end. Without a comment left that can be the cause, the file goes to
-// fixed. It reports whether there is anything to add.
+// an effect came to hide with the plan: gosec reads one comment for a node, and
+// of stacked //nolint only the first counts. Without a comment left that can
+// be the cause, the file goes to fixed. It reports whether there is anything
+// to add.
 func hold(sources map[string]*goSource, fixed map[string]string, held map[commentAt]bool, woken []report.Issue) bool {
 	var add []*foreignComment
 	files := map[string]bool{}
@@ -128,15 +131,9 @@ func hold(sources map[string]*goSource, fixed map[string]string, held map[commen
 			continue
 		}
 		from, to := s.around(at.Line)
-		var ends, stacked, near []*foreignComment
+		var stacked, near []*foreignComment
 		for _, c := range s.comments {
-			if c.fate == stays || held[c.at()] {
-				continue
-			}
-			if is.Linter == "revive" && slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool { return f.Ends }) {
-				ends = append(ends, c)
-			}
-			if c.line < from || to < c.line {
+			if c.fate == stays || held[c.at()] || c.line < from || to < c.line {
 				continue
 			}
 			near = append(near, c)
@@ -145,8 +142,6 @@ func hold(sources map[string]*goSource, fixed map[string]string, held map[commen
 			}
 		}
 		switch {
-		case len(ends) > 0:
-			add = append(add, ends...)
 		case len(stacked) > 0:
 			add = append(add, stacked...)
 		case len(near) > 0:
@@ -325,11 +320,23 @@ func wordsOf(text string) []string {
 // unread returns the words of the comment that no reader took for a name or
 // for the reason, which replacing the comment would lose without a word.
 func (c *foreignComment) unread() string {
+	// godoclint alone also finds its comment behind other text.
+	if text, _, _ := strings.Cut(c.comment.Text, "//godoclint:"); c.reads("godoclint") && strings.Trim(text, "/ \t") != "" {
+		return strings.Trim(text, "/ \t")
+	}
 	known := wordsOf(c.reason)
 	for _, f := range c.readings {
 		known = append(known, wordsOf(readerWords[f.Reader]+" "+strings.Join(f.Names, " ")+" "+strings.Join(f.Others, " "))...)
-		if f.Reader == "gosec" {
+		switch {
+		case f.Reader == "gosec":
 			known = append(known, wordsOf(strings.Join(linters.GosecTags(), " "))...)
+		case f.Reader == suppress.Nolint && len(f.Names) == 0:
+			// "all" stands for the linters beside it.
+			for _, w := range wordsOf(c.comment.Text) {
+				if linters.Get(linters.Canonical(strings.ToLower(w))) != nil {
+					known = append(known, w)
+				}
+			}
 		}
 	}
 	for _, n := range c.ignored {
@@ -855,24 +862,32 @@ func (r *rewriter) decide(s *goSource) {
 		}
 	}
 	// An end is of no use without what it ends.
-	revive := func(f suppress.Foreign) bool { return f.Reader == "revive" && !f.Ends }
-	begins, open := false, false
+	begins, open := slices.ContainsFunc(s.comments, (*foreignComment).begins), s.beginsStay()
 	for _, c := range s.comments {
-		if slices.ContainsFunc(c.readings, revive) && c.reviveForm() == "" {
-			begins, open = true, open || c.fate == stays
-		}
-	}
-	for _, c := range s.comments {
-		if slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool { return f.Ends }) {
+		switch {
+		case !c.ends():
+		case r.held[c.at()] || open:
+			c.why = "it ends a comment that stays"
+		case begins:
+			c.fate, c.why = removed, "nothing it ends is left"
+		default:
 			c.why = "it ends no comment that was rewritten"
-			switch {
-			case r.held[c.at()]:
-				c.why = "it ends a comment that stays"
-			case begins && !open:
-				c.fate, c.why = removed, "nothing it ends is left"
-			}
 		}
 	}
+}
+
+// begins and ends tell the //revive:disable comments for all that follows and
+// the //revive:enable comments.
+func (c *foreignComment) begins() bool {
+	return c.reviveForm() == "" && slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool { return f.Reader == "revive" && !f.Ends })
+}
+
+func (c *foreignComment) ends() bool {
+	return slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool { return f.Ends })
+}
+
+func (s *goSource) beginsStay() bool {
+	return slices.ContainsFunc(s.comments, func(c *foreignComment) bool { return c.begins() && c.fate == stays })
 }
 
 func (c *foreignComment) onlyNolintlint() bool {
@@ -1111,6 +1126,13 @@ func rewrite(sources map[string]*goSource, fixed map[string]string, held map[com
 	}
 	for _, path := range paths {
 		s := sources[path]
+		if s.beginsStay() {
+			for _, c := range s.comments {
+				if c.ends() && c.fate == removed {
+					out.cut = append(out.cut, c.at())
+				}
+			}
+		}
 		r.apply(s)
 		if len(s.edits) > 0 {
 			b, err := s.result()
