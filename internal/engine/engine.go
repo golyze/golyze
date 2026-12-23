@@ -52,8 +52,8 @@ type Options struct {
 	// Warn receives, during the run, what a user should know before it
 	// ends, such as a rule that has not returned for long; nil is quiet.
 	Warn io.Writer
-	// Timing receives the time per analyzer when non-nil (costs a little).
-	Timing io.Writer
+	// Timing asks for Result.Times (costs a little).
+	Timing bool
 	// Labels tags CPU profile samples with the analyzer's name.
 	Labels bool
 	// CacheDir holds results between runs; empty runs without a cache.
@@ -85,6 +85,9 @@ type Options struct {
 
 // Result of one run.
 type Result struct {
+	// Times is what the rules cost, with Options.Timing; nil when nothing
+	// changed since the last run.
+	Times  *Times
 	Issues []report.Issue
 	// InBaseline is the number of findings that Options.Baseline left out,
 	// counted before one per line is kept.

@@ -27,7 +27,7 @@ var runCommand = command{
 
 func setupRun(fs *flag.FlagSet) runFunc {
 	verbose := fs.Bool("v", false, "print phase timings to stderr")
-	timing := fs.Bool("timing", false, "print time per analyzer to stderr")
+	timing := fs.Bool("timing", false, "print what each rule costs to stderr; with -v, every rule")
 	procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
 	cfgPath := fs.String("config", "", "use this configuration for every file")
 	format := fs.String("format", "", "output format: text, agent, json")
@@ -65,18 +65,23 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "run", inv.line, stderr); failed {
 			return code
 		}
-		if *cpuProfile != "" {
-			f, err := os.Create(*cpuProfile)
+		var times *engine.Times
+		analyzed := false
+		if *cpuProfile != "" || *timing {
+			stop, err := startCPUProfile(*cpuProfile)
 			if err != nil {
 				fmt.Fprintln(stderr, "golyze:", err)
 				return 2
 			}
-			defer func() { _ = f.Close() }()
-			if err := pprof.StartCPUProfile(f); err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
-				return 2
-			}
-			defer pprof.StopCPUProfile()
+			defer func() {
+				profile := stop()
+				if !*timing || !analyzed {
+					return
+				}
+				if err := times.Write(stderr, profile, *verbose); err != nil {
+					fmt.Fprintln(stderr, "golyze: -timing:", err)
+				}
+			}()
 		}
 		if *memProfile != "" {
 			defer func() {
@@ -103,12 +108,9 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if honorForeign {
 			fmt.Fprintln(stderr, "golyze:", honorsForeign)
 		}
-		var log, times io.Writer
+		var log io.Writer
 		if *verbose {
 			log = stderr
-		}
-		if *timing {
-			times = stderr
 		}
 		cacheDir := cache.DefaultDir()
 		if *noCache {
@@ -119,12 +121,12 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			// the directory it works in, as in a test or a CI job.
 			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: times, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.diff, Golyzes: &golyzes{stderr: stderr}}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.diff, Golyzes: &golyzes{stderr: stderr}}
 		var res *engine.Result
 		var cmp *comparison
 		if since.set {
 			if cmp, err = runChanged(o, since); err == nil {
-				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded}
+				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded}
 			}
 		} else {
 			o.Baseline = true
@@ -141,6 +143,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(stderr, "golyze:", err)
 			return 3
 		}
+		times, analyzed = res.Times, true
 		for _, e := range res.Errors {
 			fmt.Fprintln(stderr, "golyze:", e)
 		}

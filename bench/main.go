@@ -32,7 +32,7 @@ commands:
   measure   time the tools on repositories
   report    print Markdown tables for a measure run
   benchfmt  write a measure run's samples for benchstat, one file per tool
-  profile   profile golyze on dev-cold with phase and analyzer timings, a CPU profile and a trace
+  profile   profile golyze on dev-cold with phase timings, what each rule costs, a CPU profile and a trace
   ratios    print golyze's time over guff's and golangci-lint's in a run that measured all three
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs

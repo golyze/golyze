@@ -18,6 +18,8 @@ import (
 	reviveConfig "github.com/mgechev/revive/config"
 	"github.com/mgechev/revive/lint"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/golyze/golyze/internal/together"
 )
 
 func init() {
@@ -215,6 +217,22 @@ func reviveAnalyzer(name string) *analysis.Analyzer {
 	}
 }
 
+// reviveRuleAnalyzers are all of revive's but the directive checks: whichever
+// comes first runs the default rules, also when it is none of them.
+var reviveRuleAnalyzers = sync.OnceValue(func() []*analysis.Analyzer {
+	var out []*analysis.Analyzer
+	for _, l := range All() {
+		if l.Name == "revive" {
+			for _, c := range l.Checks {
+				if !slices.Contains(reviveDirectives, c.Name) {
+					out = append(out, c.Analyzer)
+				}
+			}
+		}
+	}
+	return out
+})
+
 func (r *reviveRunner) get(pass *analysis.Pass, name string) ([]lint.Failure, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -230,7 +248,14 @@ func (r *reviveRunner) get(pass *analysis.Pass, name string) ([]lint.Failure, er
 				}
 			}
 		}
-		if err := r.run(pass, batch); err != nil {
+		var err error
+		run := func() { err = r.run(pass, batch) }
+		if len(batch) > 1 {
+			together.Run(pass, "revive's default rules", reviveRuleAnalyzers(), run)
+		} else {
+			run()
+		}
+		if err != nil {
 			r.err = err
 			return nil, err
 		}
