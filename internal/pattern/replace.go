@@ -151,9 +151,9 @@ func (x *replacer) replace(b binding, at inspector.Cursor, stmts []ast.Stmt) (an
 	if err != nil {
 		return analysis.TextEdit{}, err
 	}
-	// A comment at the end hides what comes after the match on its line, such as
-	// the brace of a header or an else.
-	if gofmtCanBreak(code) || !x.fix.expr && strings.Contains(text, "//") {
+	// Outside a list of statements, what comes before and after has a say in what
+	// can stand there. A comment at the end hides what follows on its line.
+	if gofmtCanBreak(code) || !x.fix.expr && (len(stmts) == 0 && !inList(at) || strings.Contains(text, "//")) {
 		if err := src.staysFormatted(at, start, end, text); err != nil {
 			return analysis.TextEdit{}, err
 		}
@@ -338,6 +338,16 @@ func assignable(by, n ast.Node) bool {
 		return tok != token.DEFINE
 	}
 	return false
+}
+
+// inList reports whether the statement or declaration at is in a list of them.
+// at may be the call that a statement consists of.
+func inList(at inspector.Cursor) bool {
+	if at.ParentEdgeKind() == edge.ExprStmt_X {
+		at = at.Parent()
+	}
+	_, i := at.ParentEdge()
+	return i >= 0
 }
 
 // takesStatements reports whether list can replace the statement at.
@@ -548,7 +558,7 @@ func (f *filling) fill() (string, error) {
 			start, end = f.cut(i)
 			start = max(start, at) // the line break may be gone already
 		} else {
-			text = trimBreak(joined(f.template.src[start-1], text), []byte(f.template.src[end:]))
+			text = trimBreak(joined(f.template.src[start-1], text), []byte(f.template.src[end:f.template.end]))
 		}
 		out.WriteString(f.template.src[at:start] + text)
 		at = end
