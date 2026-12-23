@@ -36,13 +36,16 @@ test *args:
     go test {{ args }} ./...
     cd hint && go test {{ args }} ./...
 
-# The two parts CI runs in jobs of their own, which together are `test`.
+# The three parts CI runs in jobs of their own, which together are `test`.
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    packages=$(go list ./... | grep -v '/internal/cli$')
+    packages=$(go list ./... | grep -v -e '/internal/cli$' -e '/internal/third_party/')
     go test {{ args }} $packages
     cd hint && go test {{ args }} ./...
+
+test-copied *args:
+    go test {{ args }} ./internal/third_party/...
 
 # internal/cli takes as long as all other packages together. Its tests change
 # the working directory and the environment, which rules out t.Parallel, so
