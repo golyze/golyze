@@ -3,8 +3,10 @@ package cli
 import (
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
@@ -27,15 +29,9 @@ type moduleFindings struct {
 func (b *changedBaseline) configFindings(o engine.Options, targets *engine.Targets) ([]moduleFindings, error) {
 	var out []moduleFindings
 	for _, module := range b.now.ModuleDirs {
-		record := b.records[module]
-		if record == nil {
-			var err error
-			if record, err = baseline.Load(module); err != nil {
-				return nil, &engine.ConfigError{Err: err}
-			}
-		}
-		if err := record.LookAround(b.now.Packages[module]); err != nil {
-			return nil, &engine.ConfigError{Err: err}
+		record, err := b.recordOf(module)
+		if err != nil {
+			return nil, err
 		}
 		found, err := engine.ConfigFindings(o, module, b.now.ModuleConfigs[module], record)
 		if err != nil {
@@ -60,10 +56,203 @@ func (b *changedBaseline) configFindings(o engine.Options, targets *engine.Targe
 			}
 		}
 		if len(covered) > 0 {
-			out = append(out, moduleFindings{module, record.AroundRoots(), covered})
+			out = append(out, moduleFindings{module, record.AroundDirs(), covered})
 		}
 	}
 	return out, nil
+}
+
+// recordOf returns the record of a module, with those around it.
+func (b *changedBaseline) recordOf(module string) (*baseline.Record, error) {
+	record, err := baseline.Load(module)
+	if err == nil {
+		err = record.LookAround(b.now.Packages[module])
+	}
+	if err != nil {
+		return nil, &engine.ConfigError{Err: err}
+	}
+	return record, nil
+}
+
+// newModules returns the findings about the modules that the change added in
+// directories that a record covers, and that have none themselves. The run lints
+// nothing of them, so without this their files would leave without a word.
+func (b *changedBaseline) newModules(o engine.Options, targets *engine.Targets, repo *changed.Repo, ref changed.Reference, diff *changed.Diff) ([]report.Issue, error) {
+	var added []string
+	for _, name := range diff.Changed() { // sorted, so one above comes first
+		dir := filepath.Join(repo.Root, filepath.FromSlash(path.Dir(name)))
+		inside := slices.ContainsFunc(added, func(other string) bool { return isBelow(other, dir) })
+		if path.Base(name) == "go.mod" && !inside && !leftOutByGo(name) && !repo.Has(ref, name) && isModule(dir) {
+			added = append(added, dir)
+		}
+	}
+	var out []report.Issue
+	for _, dir := range added {
+		module := b.moduleOf(filepath.Join(b.spelled(repo, dir), "go.mod"))
+		if dir = b.spelled(repo, dir); module == "" || module == dir {
+			continue
+		}
+		own, err := baseline.Load(dir)
+		if err != nil {
+			return nil, &engine.ConfigError{Err: err}
+		}
+		record, err := b.recordOf(module)
+		if err != nil {
+			return nil, err
+		}
+		level, by := record.LevelAround(linters.MissingBaseline)
+		if len(record.Summarized()) > 0 {
+			level, by = record.HighestLevelOf(linters.MissingBaseline), module
+		}
+		if len(own.Summarized()) > 0 || level == config.Off {
+			continue
+		}
+		ok, err := covers(targets, nil, dir, func(string) bool { return true })
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, engine.NewModule(o, dir, by, level).Issue)
+		}
+	}
+	return out, nil
+}
+
+// spelled returns a directory of the repository as the run spells its modules.
+func (b *changedBaseline) spelled(repo *changed.Repo, dir string) string {
+	for _, module := range b.now.ModuleDirs {
+		name, ok := repo.Rel(module)
+		if !ok {
+			continue
+		}
+		if rel, err := filepath.Rel(filepath.Join(repo.Root, filepath.FromSlash(name)), dir); err == nil && filepath.IsLocal(rel) {
+			return filepath.Join(module, rel)
+		}
+	}
+	return dir
+}
+
+// leftOutByGo reports whether `./...` never has the packages beside a file.
+func leftOutByGo(name string) bool {
+	return slices.ContainsFunc(strings.Split(path.Dir(name), "/"), func(elem string) bool {
+		return elem == "testdata" || elem == "vendor" || strings.HasPrefix(elem, "_") || strings.HasPrefix(elem, ".") && elem != "."
+	})
+}
+
+func isModule(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "go.mod"))
+	return err == nil
+}
+
+func isBelow(dir, name string) bool {
+	rel, err := filepath.Rel(dir, name)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// lostRecords returns the directories whose record the change removed.
+func lostRecords(repo *changed.Repo, ref changed.Reference) ([]string, error) {
+	touched, err := repo.BaselinesTouched(ref)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, dir := range touched {
+		record, err := baseline.Load(dir)
+		if err != nil {
+			return nil, &engine.ConfigError{Err: err}
+		}
+		if len(record.Summarized()) == 0 {
+			out = append(out, dir)
+		}
+	}
+	return out, nil
+}
+
+// lost adds, to the findings that the change made, those about the records in
+// dirs that it removed and that had a higher level of golyze/missing-baseline
+// than what covers their files now. Removing a record together with the rules
+// would leave nothing that asks for one.
+func (b *changedBaseline) lost(o engine.Options, added, existing []moduleFindings, dirs []string, targets *engine.Targets, repo *changed.Repo, tree *changed.Tree, moduleBefore func(string) (string, error)) ([]moduleFindings, error) {
+	for _, module := range b.now.ModuleDirs {
+		from, err := moduleBefore(module)
+		if err != nil {
+			return nil, err
+		}
+		record, err := b.recordOf(module)
+		if err != nil {
+			return nil, err
+		}
+		level, by := record.HighestLevelOf(linters.MissingBaseline), ""
+		for _, m := range slices.Concat(added, existing) {
+			for _, f := range m.found {
+				if m.module == module && f.Rule == linters.MissingBaseline && f.Level != "" {
+					level = max(level, levelOf(f.Level))
+				}
+			}
+		}
+		nearest, err := baseline.Nearest(tree.Path(from), tree.Path(repo.Root))
+		if err != nil {
+			return nil, &engine.ConfigError{Err: err}
+		}
+		for _, dir := range dirs {
+			was := nearest
+			if dir != from && isBelow(from, dir) {
+				rel, _ := filepath.Rel(from, dir)
+				if now := filepath.Join(module, rel); !hasDir(now) || nestedIn(module, now) {
+					continue // removed, or no concern of this module
+				}
+				if was, err = baseline.Load(tree.Path(dir)); err != nil {
+					return nil, &engine.ConfigError{Err: err}
+				}
+			}
+			if was == nil || was.Dir() != tree.Path(dir) {
+				continue
+			}
+			if l := was.HighestLevelOf(linters.MissingBaseline); l > level {
+				level, by = l, dir
+			}
+		}
+		if by == "" {
+			continue
+		}
+		ok, err := covers(targets, b.now.Files, module, func(file string) bool { return b.moduleOf(file) == module })
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		f, err := engine.LostRecord(o, module, b.now.ModuleConfigs[module], b.spelled(repo, by), level)
+		if err != nil {
+			return nil, err
+		}
+		added = append(added, moduleFindings{module: module, found: []engine.ConfigFinding{f}})
+	}
+	return added, nil
+}
+
+func levelOf(name string) config.Level {
+	for _, l := range []config.Level{config.Shadow, config.Warn, config.Error} {
+		if l.String() == name {
+			return l
+		}
+	}
+	return config.Off
+}
+
+func hasDir(name string) bool {
+	info, err := os.Stat(name)
+	return err == nil && info.IsDir()
+}
+
+// nestedIn reports whether a directory below that of a module is in another one.
+func nestedIn(module, dir string) bool {
+	for ; len(dir) > len(module) && isBelow(module, dir); dir = filepath.Dir(dir) {
+		if isModule(dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // covers reports whether the targets, if there are any, cover one of the Go
@@ -144,29 +333,26 @@ type olderModule struct {
 // are none when something cannot be read, or the module is new, so that what
 // there is now counts as new.
 func (m *olderModule) findings(paths, around []string) []engine.ConfigFinding {
-	if !m.hasGoMod(m.dir) {
+	if !isModule(m.dir) {
 		return nil
 	}
 	record, err := baseline.Load(m.dir)
 	if err != nil {
 		return nil
 	}
-	var roots []string
-	for _, root := range around {
-		if _, ok := m.repo.Rel(root); ok {
-			root = m.tree.Path(root)
-		}
-		if !m.separate(root) {
-			roots = append(roots, root)
+	var places []baseline.Place
+	for _, dir := range around {
+		if dir = m.path(dir); !nestedIn(m.dir, dir) {
+			places = append(places, baseline.Place{Dir: dir, From: m.tree.Outside(dir)})
 		}
 	}
-	if err := record.TakeAround(roots); err != nil {
+	if err := record.TakeAround(places); err != nil {
 		return nil
 	}
 	then := engine.Options{Dir: m.dir, Configs: config.NearestIn(m.tree.Outside, engine.Presets)}
 	var were []string
 	for _, path := range paths {
-		if path = m.path(path); then.Configs.Exists(path) && !m.separate(filepath.Dir(path)) {
+		if path = m.path(path); then.Configs.Exists(path) && !nestedIn(m.dir, filepath.Dir(path)) {
 			were = append(were, path)
 		}
 	}
@@ -202,25 +388,6 @@ func (m *olderModule) path(now string) string {
 	return m.tree.Path(now)
 }
 
-// separate reports whether a directory below that of the module was in another
-// module.
-func (m *olderModule) separate(root string) bool {
-	if rel, err := filepath.Rel(m.dir, root); err != nil || !filepath.IsLocal(rel) {
-		return false
-	}
-	for ; len(root) > len(m.dir); root = filepath.Dir(root) {
-		if m.hasGoMod(root) {
-			return true
-		}
-	}
-	return false
-}
-
-func (m *olderModule) hasGoMod(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, "go.mod"))
-	return err == nil
-}
-
 func issuesOf(modules []moduleFindings) []report.Issue {
 	var out []report.Issue
 	for _, m := range modules {
@@ -236,7 +403,7 @@ func issuesOf(modules []moduleFindings) []report.Issue {
 func withoutRecord(added []moduleFindings, module, level string) bool {
 	return slices.ContainsFunc(added, func(m moduleFindings) bool {
 		return m.module == module && slices.ContainsFunc(m.found, func(f engine.ConfigFinding) bool {
-			return f.Rule == linters.MissingBaseline && engine.AtLeast(f.Level, level)
+			return f.Unrecorded && engine.AtLeast(f.Level, level)
 		})
 	})
 }

@@ -65,7 +65,7 @@ type Record struct {
 	Files  []File
 	Dirs   []Dir
 	Absent []string
-	// Around are the records that LookAround or TakeAround read.
+	// Around are the other records that cover the module, see LookAround.
 	Around []*Record
 
 	root string

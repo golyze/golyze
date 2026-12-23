@@ -198,6 +198,25 @@ func (r *Repo) defaultBranch(remote string) string {
 	return ""
 }
 
+// BaselinesTouched lists the directories that had, at ref, a file of .golyze/
+// about configurations or an approval that the change edited or removed.
+func (r *Repo) BaselinesTouched(ref Reference) ([]string, error) {
+	// Unlike git diff, git diff-index does not write the index.
+	out, err := r.git(call{}, "diff-index", "--name-only", "-z", "--no-renames", "--no-relative", "--diff-filter=DMT", ref.Commit, "--", ":(top,glob)**/.golyze/config/**", ":(top,glob)**/.golyze/approvals/**")
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if in, _, ok := strings.Cut("/"+name, "/.golyze/"); ok {
+			if dir := filepath.Join(r.Root, filepath.FromSlash(in)); !slices.Contains(dirs, dir) {
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	return dirs, nil
+}
+
 // goFiles are the files whose lines findings are about.
 var goFiles = []string{"*.go", "*go.mod"}
 

@@ -386,7 +386,7 @@ func TestWeakenedConfigCannotLeave(t *testing.T) {
 		module(t, map[string]string{"go.mod": goMod, "sub/a.go": "package sub\n", "sub/golyze.yaml": guarded, "tools/go.mod": "module example.com/tools\n\ngo 1.25\n", "tools/a.go": "package tools\n"})
 		record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 		t.Chdir("tools")
-		wantFindings(t, "tools", 0, "")
+		wantFindings(t, "tools", 1, "go.mod:1 golyze/missing-baseline\n")
 	})
 	t.Run("a go.mod that moves up", func(t *testing.T) {
 		module(t, map[string]string{"app/go.mod": "module example.com/m/app\n\ngo 1.25\n", "app/golyze.yaml": guarded, "app/a.go": "package app\n"})
@@ -534,6 +534,26 @@ func wantGuardsSinceHead(t *testing.T, code int, want string, args ...string) {
 	if out := findingLines(stdout); got != code || out != want {
 		t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
 	}
+}
+
+func TestMigrateBelowARecord(t *testing.T) {
+	textFormat(t)
+	module(t, map[string]string{
+		"go.mod": goMod, "a.go": cleanA, "golyze.yaml": guarded,
+		"api/go.mod": nestedMod, "api/a.go": strings.Replace(suppressedA, "package m", "package api", 1), "api/.golangci.yml": "version: \"2\"\n",
+	})
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	t.Chdir("api")
+	const command = "golyze baseline record --rules " + recordGuard
+	code, stdout, stderr := run("migrate", "golangci-lint")
+	if want := "The record in ../.golyze covers the module in . too, so golyze run reports golyze/missing-baseline there, whatever the new file says, until the module has a record of its own. Ask the maintainers, and then run there " + command + "\n"; code != 0 || !strings.Contains(stderr, want) {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	wantFindings(t, "migrated", 1, "golyze.yaml:1 golyze/missing-baseline\n")
+	if code, stdout, stderr := paste(t, command); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	wantFindings(t, "recorded", 0, "")
 }
 
 func TestMigrateLeavesTheGuardsOff(t *testing.T) {

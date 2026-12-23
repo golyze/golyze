@@ -292,7 +292,18 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	for i, s := range c.suppressions {
 		c.suppressions[i].File = spell(s.File)
 	}
-	if len(covered) == 0 && !toReport && len(weakened) == 0 {
+	diff, err := findDiff()
+	if err != nil {
+		return nil, err
+	}
+	if c.added, err = records.newModules(o, targets, repo, c.reference, diff); err != nil {
+		return nil, err
+	}
+	lost, err := lostRecords(repo, c.reference)
+	if err != nil {
+		return nil, err
+	}
+	if len(covered) == 0 && !toReport && len(weakened) == 0 && len(lost) == 0 {
 		return c, nil
 	}
 	then, moved := o, move{}
@@ -314,10 +325,6 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		if m, err := moduleOf(repo, from); err == nil && m != module {
 			then.Patterns[i] = filepath.ToSlash(from) + rest
 		}
-	}
-	diff, err := findDiff()
-	if err != nil {
-		return nil, err
 	}
 	places, err := repo.PlacesNow(c.reference, diff)
 	if err != nil {
@@ -366,10 +373,15 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return nil, err
 	}
 	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
-	c.added, c.existing = shown(added), shown(existing)
+	c.added, c.existing = append(c.added, shown(added)...), shown(existing)
 	weaker, weakBefore, err := records.divideConfigs(o, weakened, repo, tree, was)
 	if err != nil {
 		return nil, err
+	}
+	if len(lost) > 0 {
+		if weaker, err = records.lost(o, weaker, weakBefore, lost, targets, repo, tree, was); err != nil {
+			return nil, err
+		}
 	}
 	c.added, c.existing = append(c.added, issuesOf(weaker)...), append(c.existing, issuesOf(weakBefore)...)
 	report.Sort(c.added)

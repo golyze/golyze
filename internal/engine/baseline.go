@@ -101,20 +101,14 @@ func (b baselines) hide(reported, counted []report.Issue, unapproved map[string]
 
 // stamp notes in the manifest what the records were read from.
 func (b baselines) stamp(m *manifest) {
-	var records []*baseline.Record
+	stamped := map[string]bool{}
+	for _, d := range m.Dirs {
+		stamped[d.Path] = true
+	}
 	for module, r := range b {
-		records = append(append(records, r), r.Around...)
 		// One that is gone is reported, also when no file of the run has it.
-		var recorded []string
 		for _, name := range r.Summarized() {
-			recorded = append(recorded, filepath.Join(module, filepath.FromSlash(name)))
-		}
-		for _, a := range r.Around {
-			for _, name := range a.Summarized() {
-				recorded = append(recorded, filepath.Join(a.Root(), filepath.FromSlash(name)))
-			}
-		}
-		for _, path := range recorded {
+			path := filepath.Join(module, filepath.FromSlash(name))
 			if slices.Contains(m.Configs, path) {
 				continue
 			}
@@ -124,8 +118,6 @@ func (b baselines) stamp(m *manifest) {
 				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano(), Hash: contentHash(data)})
 			}
 		}
-	}
-	for _, r := range records {
 		for _, d := range r.Dirs {
 			m.RecordDirs = append(m.RecordDirs, dirStamp{d.Path, d.Info.ModTime().UnixNano()})
 		}
@@ -133,7 +125,10 @@ func (b baselines) stamp(m *manifest) {
 			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: f.Path, Size: f.Info.Size(), MTime: f.Info.ModTime().UnixNano(), Hash: cache.NewHasher("file").Bytes(f.Data).Sum()})
 		}
 		for _, path := range r.Absent {
-			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+			// Its directory's stamp shows one that appears.
+			if !stamped[filepath.Dir(path)] {
+				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+			}
 		}
 	}
 }

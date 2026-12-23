@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -22,6 +23,9 @@ type migrationReport struct {
 	dryRun bool
 	// records: migrating puts the findings into the baseline.
 	records bool
+	// covered are the modules that need a record all the same, see
+	// coveredModules.
+	covered map[string]string
 }
 
 // reportSection is a heading with entries, and what there is to say about each.
@@ -105,8 +109,14 @@ func (r migrationReport) write(w io.Writer, listOther func()) {
 	for _, s := range append([]reportSection{left, check, unconfirmed, lost, broken, decide}, r.comments()...) {
 		s.write(w)
 	}
-	defer fmt.Fprintf(w, "%s, %s and %s are off. They report new suppressions and weaker configuration until a person approves them. To turn them on, set the three to error in the new file, and run %s\n",
-		linters.MissingBaseline, linters.NewSuppression, linters.WeakenedConfig, migrate.GuardCommand)
+	defer func() {
+		fmt.Fprintf(w, "%s, %s and %s are off. They report new suppressions and weaker configuration until a person approves them. To turn them on, set the three to error in the new file, and run %s\n",
+			linters.MissingBaseline, linters.NewSuppression, linters.WeakenedConfig, migrate.GuardCommand)
+		for _, module := range slices.Sorted(maps.Keys(r.covered)) {
+			fmt.Fprintf(w, "The record in %s covers the module in %s too, so golyze run reports %s there, whatever the new file says, until the module has a record of its own. Ask the maintainers, and then run there %s\n",
+				r.rel(filepath.Join(r.covered[module], ".golyze")), r.rel(module), linters.MissingBaseline, migrate.GuardCommand)
+		}
+	}()
 	if r.Lint == nil {
 		fmt.Fprintln(w, "golyze could not lint the code, so nothing here confirms what was carried over, and suppression comments stay as they are.")
 		r.leftComments(w)

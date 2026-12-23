@@ -22,13 +22,19 @@ type ConfigFinding struct {
 	report.Issue
 	// Change is what is weaker, nil for golyze/missing-baseline.
 	Change *baseline.ConfigChange
+	// Around is the record that golyze/missing-baseline goes by, by its path from
+	// the module, or "" when only the configuration asks for one.
+	Around string
+	// Unrecorded: the module has no record itself, so that the finding stands for
+	// those about its suppressions too.
+	Unrecorded bool
 }
 
 // Same reports whether the finding is about the same change as another one, of
 // the module at another time.
 func (f ConfigFinding) Same(other ConfigFinding) bool {
 	if f.Rule != other.Rule || f.Change == nil || other.Change == nil {
-		return f.Rule == other.Rule
+		return f.Rule == other.Rule && f.Around == other.Around
 	}
 	return f.Change.Same(*other.Change)
 }
@@ -140,14 +146,15 @@ func (r *Result) ConfigsToRecord(o Options, module string, record *baseline.Reco
 }
 
 // ConfigFindings reports how the configurations of a module are weaker than in
-// its record, or that it has none of them.
+// its record, and that it has none, or not that of files that it took over.
 //
 // The findings have the highest level that the rule has in one of them, now or in
 // the record. Lowering it is a change that nobody approved yet, and a nested
 // golyze.yaml mostly does not name the rule.
 func ConfigFindings(o Options, module string, paths []string, record *baseline.Record) ([]ConfigFinding, error) {
-	if len(record.Summarized()) == 0 {
-		return missingBaseline(o, module, paths, record)
+	out, err := missingBaseline(o, module, paths, record)
+	if err != nil || len(record.Summarized()) == 0 {
+		return out, err
 	}
 	used, changes, err := ConfigChanges(o, module, paths, record)
 	if err != nil {
@@ -158,9 +165,8 @@ func ConfigFindings(o Options, module string, paths []string, record *baseline.R
 		level = max(level, c.Rules[linters.WeakenedConfig].Level)
 	}
 	if level == config.Off {
-		return nil, nil
+		return out, nil
 	}
-	var out []ConfigFinding
 	for _, change := range changes {
 		pos := token.Position{Filename: filepath.Join(module, filepath.FromSlash(change.File)), Line: 1, Column: 1}
 		if c := used[change.File]; c != nil {
@@ -173,46 +179,85 @@ func ConfigFindings(o Options, module string, paths []string, record *baseline.R
 	return out, nil
 }
 
-// missingBaseline is the finding about a module without a record of its
-// configurations, at the first of them with the highest level of the rule.
-//
-// Next to a module that has a record, one cannot lower the rule by itself: a
-// go.mod that is added or moved would be enough to take files out of the record.
+const noRecord = "no record to compare suppressions and the configuration with"
+
+// missingBaseline is the finding that a module has no record, or that another
+// record covers files of the module that it does not read. No configuration
+// decides about the second: see baseline.Record.LookAround.
 func missingBaseline(o Options, module string, paths []string, record *baseline.Record) ([]ConfigFinding, error) {
-	const text = "no record to compare suppressions and the configuration with"
-	var at *config.Config
-	level := config.Off
-	for _, path := range paths {
-		c, err := o.lookup().File(path)
-		if err != nil {
-			return nil, &ConfigError{err}
-		}
-		if l := c.Rules[linters.MissingBaseline].Level; at == nil || l > level {
-			at, level = c, l
-		}
+	unrecorded := len(record.Summarized()) == 0
+	level, at, err := missingLevel(o, module, paths)
+	if err != nil {
+		return nil, err
 	}
-	around, root := record.LevelAround(linters.MissingBaseline)
+	if !unrecorded {
+		level = config.Off
+	}
+	around, dir := record.LevelAround(linters.MissingBaseline)
 	if level = max(level, around); level == config.Off {
 		return nil, nil
 	}
-	if at == nil {
-		// Without a golyze.yaml the rules do not run, unless one was removed.
-		gone := record.GoneAround(o.lookup().Exists)
-		if gone == "" {
-			return nil, nil
+	f := ConfigFinding{Issue: configIssue(linters.MissingBaseline, level, at), Unrecorded: unrecorded}
+	f.Text, f.Hint = noRecord, "ask the user whether to set the three rules to off in golyze.yaml, or to record what is there with:\n"+recordCommand(o, module)
+	if around == config.Off {
+		return []ConfigFinding{f}, nil
+	}
+	f.Around = pathFrom(module, filepath.Join(dir, ".golyze"))
+	if len(dir) < len(module) {
+		f.Text, f.Hint = coveredBy(o, module, f.Around, len(paths) > 0)
+	} else {
+		f.Text = f.Around + " has a record that nothing reads, because there is no go.mod beside it"
+		f.Hint = "restore the go.mod; if it has to go, ask the user, and after they agree remove " + f.Around + " and run:\n" + recordCommand(o, module)
+	}
+	return []ConfigFinding{f}, nil
+}
+
+// missingLevel returns the highest level of golyze/missing-baseline in the
+// configurations of a module, and where to report it: at the first that has it,
+// or at the go.mod when there is none.
+func missingLevel(o Options, module string, paths []string) (config.Level, token.Position, error) {
+	level, at := config.Off, token.Position{Filename: filepath.Join(module, "go.mod"), Line: 1, Column: 1}
+	for i, path := range paths {
+		c, err := o.lookup().File(path)
+		if err != nil {
+			return level, at, &ConfigError{err}
 		}
-		is := configIssue(linters.MissingBaseline, level, token.Position{Filename: filepath.Join(module, "go.mod"), Line: 1, Column: 1})
-		is.Text = text + ", and a configuration in " + pathFrom(module, filepath.Join(root, ".golyze")) + " is gone"
-		is.Hint = "restore " + pathFrom(module, gone)
-		return []ConfigFinding{{Issue: is}}, nil
+		if l := c.Rules[linters.MissingBaseline].Level; i == 0 || l > level {
+			level, at = l, placeOfLine(o, c, "", 0)
+		}
 	}
-	is := configIssue(linters.MissingBaseline, level, placeOfLine(o, at, "", 0))
-	is.Text, is.Hint = text, "ask the user whether to set the three rules to off in golyze.yaml, or to record what is there with:\n"+recordCommand(o, module)
-	if around != config.Off {
-		is.Text += ", but " + pathFrom(module, filepath.Join(root, ".golyze")) + " has one"
-		is.Hint = "ask the user, and after they agree run:\n" + recordCommand(o, module)
+	return level, at, nil
+}
+
+// coveredBy says that a module without a record is in a directory that another
+// one covers, and what to do.
+func coveredBy(o Options, module, record string, configured bool) (text, hint string) {
+	agree := "after they agree run:\n"
+	if !configured {
+		agree = "after they agree add a golyze.yaml and run:\n"
 	}
-	return []ConfigFinding{{Issue: is}}, nil
+	return noRecord + ", but " + record + " has one for this directory",
+		"undo a change that made this a module of its own; if it has to be one, ask the user, and " + agree + recordCommand(o, module)
+}
+
+// NewModule is the finding about a module that a change added in a directory
+// that the record in dir covers, and that a run in the module of that record does
+// not lint any more.
+func NewModule(o Options, module, dir string, level config.Level) ConfigFinding {
+	at := token.Position{Filename: filepath.Join(module, "go.mod"), Line: 1, Column: 1}
+	f := ConfigFinding{Issue: configIssue(linters.MissingBaseline, level, at), Unrecorded: true, Around: pathFrom(module, filepath.Join(dir, ".golyze"))}
+	f.Text, f.Hint = coveredBy(o, module, f.Around, o.lookup().Path(module) != "")
+	return f
+}
+
+// LostRecord is the finding that a change removed the record in dir, which
+// covered files of a module and had a higher level than what is there now.
+func LostRecord(o Options, module string, paths []string, dir string, level config.Level) (ConfigFinding, error) {
+	_, at, err := missingLevel(o, module, paths)
+	f := ConfigFinding{Issue: configIssue(linters.MissingBaseline, level, at), Around: pathFrom(module, filepath.Join(dir, ".golyze"))}
+	f.Text = "the change removed the record in " + f.Around + ", so nothing tells what it turned off"
+	f.Hint = "restore " + f.Around + "; if the record has to go, ask the user"
+	return f, err
 }
 
 // pathFrom names a file or a directory by its path from a module.
@@ -307,7 +352,7 @@ func (b baselines) compareConfigs(o Options, configs map[string][]string) ([]rep
 			return nil, nil, err
 		}
 		for _, f := range found {
-			if f.Rule == linters.MissingBaseline {
+			if f.Unrecorded {
 				missing[module] = f.Level
 			}
 			out = append(out, f.Issue)
