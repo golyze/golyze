@@ -265,7 +265,7 @@ func TestRunChangedReportsModules(t *testing.T) {
 	ownGit(t)
 	const allows = guarded + "rules:\n  golyze/missing-baseline: \"off\"\n"
 	module(t, map[string]string{
-		".tools/go.mod": goMod + "\nignore ./gone\n", ".tools/a.go": cleanA, ".tools/golyze.yaml": guarded, ".tools/lib/a.go": "package lib\n",
+		".tools/go.mod": goMod + "\nignore ./gone\n", ".tools/a.go": cleanA, ".tools/golyze.yaml": guarded, ".tools/lib/a.go": "package lib\n", ".tools/up/in/a.go": "package in\n",
 		".tools/_examples/go.mod": nestedMod, ".tools/_examples/a.go": "package nested\n", ".tools/_examples/golyze.yaml": guarded,
 		".tools/gone/go.mod": nestedMod, ".tools/gone/a.go": "package nested\n", ".tools/gone/golyze.yaml": guarded, ".tools/_gen/a.go": "package gen\n", ".tools/_gen/in/a.go": "package in\n",
 		".tools/app/go.mod": nestedMod, ".tools/app/a.go": "package nested\n", ".tools/app/golyze.yaml": allows, ".tools/app/x/a.go": "package x\n",
@@ -306,7 +306,18 @@ func TestRunChangedReportsModules(t *testing.T) {
 	put(t, map[string]string{"lib/go.mod/keep": "", "lib/in/go.mod": nestedMod, "lib/in/a.go": "package in\n"})
 	wantGuardsSinceHead(t, 1, one("lib/in/go.mod"))
 	wantGuardsSinceHead(t, 1, one("lib/in/go.mod"), "./...")
+	put(t, map[string]string{"lib/a.go": "package lib\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"a\")" + ignored + "\n}\n"})
+	if _, stdout, _ := run("run", "--changed=HEAD"); !strings.Contains(stdout, "new suppression: lib/a.go:6") {
+		t.Errorf("a comment beside the directory: %s", stdout)
+	}
 	removed(t, "lib/in", "lib/go.mod")
+	git(t, "checkout", "-q", ".")
+	// The list of changed files names a go.mod or a golyze.yaml too.
+	put(t, map[string]string{"up/go.mod": nestedMod, "up/golyze.yaml": offAll})
+	wantGuardsSinceHead(t, 1, one("up/go.mod"), "a.go", "up/go.mod")
+	removed(t, "up/go.mod")
+	wantGuardsSinceHead(t, 1, "up/golyze.yaml:1 golyze/weakened-config\n1 new since HEAD (0 existing not shown)\n", "a.go", "up/golyze.yaml")
+	removed(t, "up/golyze.yaml")
 
 	// Its files were in app before, which is not linted here.
 	put(t, map[string]string{"app/x/go.mod": nestedMod})

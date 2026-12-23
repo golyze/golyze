@@ -583,8 +583,8 @@ func findMove(repo *changed.Repo, ref changed.Reference, diff func() (*changed.D
 // moduleOf returns the directory of the module that dir is in, or "".
 func moduleOf(repo *changed.Repo, dir string) (string, error) {
 	for {
-		mod := filepath.Join(dir, "go.mod")
-		if _, err := os.Stat(mod); err == nil {
+		if isModule(dir) {
+			mod := filepath.Join(dir, "go.mod")
 			if _, ok := repo.Rel(mod); !ok {
 				return "", &changed.ReferenceError{Msg: fmt.Sprintf("--changed cannot compare a module whose go.mod is outside the git repository (%s)", mod)}
 			}

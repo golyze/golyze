@@ -199,11 +199,14 @@ func startOf(pattern string) string {
 	return pattern
 }
 
-// NamesBeside reports whether a file was named in the directory of another one
-// that a run never lints, such as a golyze.yaml or what that one ignores.
-func (t *Targets) NamesBeside(name string) bool {
-	dir := t.realDir(filepath.Dir(name))
-	return slices.ContainsFunc(t.t.skipped, func(d string) bool { return t.realDir(d) == dir })
+// NamesUnlinted reports whether a file at or below dir was named that a run never
+// lints, such as a go.mod, a golyze.yaml or what that one ignores.
+func (t *Targets) NamesUnlinted(dir string) bool {
+	dir = t.realDir(dir)
+	return slices.ContainsFunc(t.t.skipped, func(d string) bool {
+		rel, err := filepath.Rel(dir, t.realDir(d))
+		return err == nil && filepath.IsLocal(rel)
+	})
 }
 
 // matches reports whether a package pattern matches a directory.

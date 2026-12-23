@@ -135,8 +135,8 @@ func (b *changedBaseline) newModules(o engine.Options, targets *engine.Targets, 
 }
 
 // unreadRecords returns the findings about the records whose go.mod the change
-// removed in a directory where the module around it has no package to lint, such
-// as testdata, so that the run does not come across them.
+// removed, but for the one that configFindings has for the module. That knows only
+// those with a package to lint, and not one in testdata.
 func (b *changedBaseline) unreadRecords(o engine.Options, targets *engine.Targets, repo *changed.Repo, ref changed.Reference, diff *changed.Diff) ([]report.Issue, error) {
 	targets = targets.Joining(b.addedModules(repo, ref, diff))
 	// A go.mod can also have become a link to nothing.
@@ -340,17 +340,16 @@ func nestedIn(module, dir string, except ...string) bool {
 }
 
 // covers reports whether the targets, if there are any, cover one of the Go
-// files below dir that a finding concerns.
+// files below dir that a finding concerns, or name a file there that is never
+// linted, such as the golyze.yaml that the change made weaker.
 func covers(targets *engine.Targets, linted []string, dir string, concerns func(file string) bool) (bool, error) {
-	if len(targets.Patterns()) == 0 {
+	if len(targets.Patterns()) == 0 || targets.NamesUnlinted(dir) {
 		return true, nil
 	}
 	covered := false
 	try := func(file string) (err error) {
 		if !covered && filepath.Ext(file) == ".go" && concerns(file) {
-			if covered, err = targets.CoversFile(file); err == nil {
-				covered = covered || targets.NamesBeside(file)
-			}
+			covered, err = targets.CoversFile(file)
 		}
 		return err
 	}
