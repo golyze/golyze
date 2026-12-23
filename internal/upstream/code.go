@@ -109,7 +109,7 @@ func linterModules(root, path string, copies map[string]Copy) (map[string][]stri
 	if err != nil {
 		return nil, nil, err
 	}
-	pkg, err := load(root, path, packages.NeedName|packages.NeedImports|packages.NeedTypes|packages.NeedTypesInfo|packages.NeedSyntax|packages.NeedExportFile)
+	byLinter, err := linterPackages(root, path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,22 +120,35 @@ func linterModules(root, path string, copies map[string]Copy) (map[string][]stri
 		byPackage[path] = modulesOf(imported, copies)
 		maps.Copy(all, byPackage[path])
 	}
-
-	r := newReferences(pkg)
 	out := map[string][]string{}
+	for name, paths := range byLinter {
+		used := map[string]bool{}
+		for path := range paths {
+			maps.Copy(used, byPackage[path])
+		}
+		out[name] = slices.Sorted(maps.Keys(used))
+	}
+	return out, slices.Sorted(maps.Keys(all)), nil
+}
+
+// linterPackages returns the paths of the packages that each linter registered
+// in the package at path refers to, by the linter's name.
+func linterPackages(root, path string) (map[string]map[string]bool, error) {
+	pkg, err := load(root, path, packages.NeedName|packages.NeedImports|packages.NeedTypes|packages.NeedTypesInfo|packages.NeedSyntax|packages.NeedExportFile)
+	if err != nil {
+		return nil, err
+	}
+	r := newReferences(pkg)
+	out := map[string]map[string]bool{}
 	for _, call := range r.registrations {
 		names := r.linterNames(call.Args[0])
 		if len(names) != 1 {
-			return nil, nil, fmt.Errorf("%s: cannot tell the name of the linter registered here: give register the call of a function with one Linter literal whose Name is a constant",
+			return nil, fmt.Errorf("%s: cannot tell the name of the linter registered here: give register the call of a function with one Linter literal whose Name is a constant",
 				pkg.Fset.Position(call.Pos()))
 		}
-		used := map[string]bool{}
-		for path := range r.packagesFrom(call.Args[0]) {
-			maps.Copy(used, byPackage[path])
-		}
-		out[names[0]] = slices.Sorted(maps.Keys(used))
+		out[names[0]] = r.packagesFrom(call.Args[0])
 	}
-	return out, slices.Sorted(maps.Keys(all)), nil
+	return out, nil
 }
 
 func load(root, path string, mode packages.LoadMode) (*packages.Package, error) {

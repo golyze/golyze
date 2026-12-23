@@ -24,7 +24,7 @@ func paralleltestLinter() *Linter {
 				"i":                     ignoreMissing,
 				"ignoremissingsubtests": ignoreMissingSubtests,
 				"checkcleanup":          checkCleanup,
-				"ignoreloopVar":         pass.Module != nil && pass.Module.GoVersion != "" && version.Compare("go"+pass.Module.GoVersion, "go1.22") >= 0,
+				"ignoreloopVar":         pass.Module.GoVersion != "" && version.Compare("go"+pass.Module.GoVersion, "go1.22") >= 0,
 			} {
 				if err := inst.Flags.Set(flag, strconv.FormatBool(v)); err != nil {
 					return nil, err

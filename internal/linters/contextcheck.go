@@ -19,7 +19,7 @@ func contextcheckLinter() *Linter {
 	// root, but a package of a module with a version came from the module
 	// cache, and a standard library package has no module.
 	a.Run = func(pass *analysis.Pass) (any, error) {
-		if pass.Module == nil || pass.Module.Version != "" {
+		if pass.Module.Path == "" || pass.Module.Version != "" {
 			return nil, nil
 		}
 		return run(pass)

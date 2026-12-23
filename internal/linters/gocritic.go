@@ -94,9 +94,6 @@ func trimGoVersion(v string) string {
 }
 
 func passGoVersion(pass *analysis.Pass) string {
-	if pass.Module == nil {
-		return ""
-	}
 	return trimGoVersion(pass.Module.GoVersion)
 }
 

@@ -838,7 +838,9 @@ func runAnalyzer(a *analysis.Analyzer, pass *analysis.Pass) (result any, err err
 
 func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, resultOf map[*analysis.Analyzer]any, report func(analysis.Diagnostic)) *analysis.Pass {
 	u := n.unit
-	var module *analysis.Module
+	// Other drivers give an empty module where there is none, and some analyzers
+	// read it without a check.
+	module := &analysis.Module{}
 	if m := u.Pkg.Module; m != nil {
 		module = &analysis.Module{Path: m.Path, Version: m.Version, GoVersion: m.GoVersion}
 	}

@@ -70,6 +70,23 @@ func TestOptions(t *testing.T) {
 	report(t, r.CheckUnreviewed(maxUnreviewed))
 }
 
+func TestFindings(t *testing.T) {
+	r := records(t)
+	code, err := ReadCode(root, r.Copies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	required, err := Required(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := LoadFindings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report(t, r.CheckFindings(recorded, code, required))
+}
+
 func TestGoMod(t *testing.T) {
 	problems, err := records(t).CheckGoMod(root)
 	if err != nil {
