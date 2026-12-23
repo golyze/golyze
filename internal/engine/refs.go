@@ -476,8 +476,8 @@ func (e *typeEncoder) object(obj types.Object) {
 			e.typeParams(t.TypeParams())
 			e.typ(t.Underlying())
 			e.num(t.NumMethods())
-			for i := range t.NumMethods() {
-				e.object(t.Method(i))
+			for method := range t.Methods() {
+				e.object(method)
 			}
 		default: // a basic type's name, as in unsafe
 			e.tag('b')
@@ -491,9 +491,9 @@ func (e *typeEncoder) object(obj types.Object) {
 
 func (e *typeEncoder) typeParams(tps *types.TypeParamList) {
 	e.num(tps.Len())
-	for i := range tps.Len() {
-		e.str(tps.At(i).Obj().Name())
-		e.typ(tps.At(i).Constraint())
+	for tparam := range tps.TypeParams() {
+		e.str(tparam.Obj().Name())
+		e.typ(tparam.Constraint())
 	}
 }
 
@@ -512,16 +512,16 @@ func (e *typeEncoder) signature(sig *types.Signature) {
 // and a rule can go by them.
 func (e *typeEncoder) tuple(t *types.Tuple) {
 	e.num(t.Len())
-	for i := range t.Len() {
-		e.str(t.At(i).Name())
-		e.typ(t.At(i).Type())
+	for v := range t.Variables() {
+		e.str(v.Name())
+		e.typ(v.Type())
 	}
 }
 
 func (e *typeEncoder) typeArgs(args *types.TypeList) {
 	e.num(args.Len())
-	for i := range args.Len() {
-		e.typ(args.At(i))
+	for t := range args.Types() {
+		e.typ(t)
 	}
 }
 
@@ -611,14 +611,13 @@ func (e *typeEncoder) typ(t types.Type) {
 	case *types.Interface:
 		e.tag(12)
 		e.num(t.NumExplicitMethods())
-		for i := range t.NumExplicitMethods() {
-			m := t.ExplicitMethod(i)
+		for m := range t.ExplicitMethods() {
 			e.str(m.Name())
 			e.signature(m.Signature())
 		}
 		e.num(t.NumEmbeddeds())
-		for i := range t.NumEmbeddeds() {
-			e.typ(t.EmbeddedType(i))
+		for etyp := range t.EmbeddedTypes() {
+			e.typ(etyp)
 		}
 		// [T int|string] prints without the interface around it.
 		if t.IsImplicit() {
@@ -633,13 +632,13 @@ func (e *typeEncoder) typ(t types.Type) {
 	case *types.Union:
 		e.tag(14)
 		e.num(t.Len())
-		for i := range t.Len() {
-			if t.Term(i).Tilde() {
+		for term := range t.Terms() {
+			if term.Tilde() {
 				e.tag(1)
 			} else {
 				e.tag(0)
 			}
-			e.typ(t.Term(i).Type())
+			e.typ(term.Type())
 		}
 	default:
 		e.tag(15)

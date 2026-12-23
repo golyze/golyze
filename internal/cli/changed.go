@@ -202,7 +202,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 			break
 		}
 		n := len(o.Patterns)
-		for i := len(modules) - 1; i >= 0; i-- {
+		for i := range slices.Backward(modules) {
 			if p := o.Patterns[i]; names(ue.Patterns, p) && !names(targets.Patterns(), p) {
 				o.Patterns, modules = slices.Delete(o.Patterns, i, i+1), slices.Delete(slices.Clone(modules), i, i+1)
 			}
@@ -891,9 +891,8 @@ var findingsCommand = command{
 			var found findings
 			if res, err := findingsOf(o, *cfgPath, *tree, &places); err != nil {
 				found.Err = err.Error()
-				var ue *engine.UsageError
 				var ce *engine.ConfigError
-				if errors.As(err, &ue) {
+				if ue, ok := errors.AsType[*engine.UsageError](err); ok {
 					found = findings{Unmatched: ue.Patterns}
 				}
 				found.Config = errors.As(err, &ce)

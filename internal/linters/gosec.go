@@ -46,7 +46,7 @@ type gosecScore struct{ severity, confidence issue.Score }
 var gosecRun = &analysis.Analyzer{
 	Name:       "gosec",
 	Doc:        "Inspects source code for security problems",
-	ResultType: reflect.TypeOf(gosecResult(nil)),
+	ResultType: reflect.TypeFor[gosecResult](),
 	Run: func(pass *analysis.Pass) (any, error) {
 		a := gosec.NewAnalyzer(gosecRunConfig(), true, false, false, gosecSettings.concurrency, log.New(io.Discard, "", 0))
 		builders, suppressed := rules.Generate(false).RulesInfo()

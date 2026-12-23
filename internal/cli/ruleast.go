@@ -61,15 +61,15 @@ func ruleAST(inv invocation) int {
 // splitLine takes the line off file.go:6. A file of that whole name comes
 // first.
 func splitLine(arg string) (string, int) {
-	i := strings.LastIndexByte(arg, ':')
-	if i < 0 {
+	before, after, ok := strings.CutLast(arg, ":")
+	if !ok {
 		return arg, 0
 	}
-	n, err := strconv.Atoi(arg[i+1:])
+	n, err := strconv.Atoi(after)
 	if _, statErr := os.Stat(arg); err != nil || n <= 0 || statErr == nil {
 		return arg, 0
 	}
-	return arg[:i], n
+	return before, n
 }
 
 // packageSource checks a file with its package. It returns nil for a file to
@@ -96,8 +96,7 @@ func packageSource(t *pattern.Tester, file string, data []byte, stderr io.Writer
 	}
 	src, err := t.Package(file, tags, cgoDir)
 	// A file that does not parse is as broken alone.
-	var syntax scanner.ErrorList
-	if errors.As(err, &syntax) {
+	if _, ok := errors.AsType[scanner.ErrorList](err); ok {
 		return nil, err
 	}
 	if err != nil {

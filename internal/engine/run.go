@@ -490,8 +490,7 @@ func Run(o Options) (*Result, error) {
 		for _, p := range misses {
 			inWave[p] = true
 		}
-		for i := len(order) - 1; i >= 0; i-- {
-			p := order[i]
+		for _, p := range slices.Backward(order) {
 			if !inWave[p] {
 				continue
 			}

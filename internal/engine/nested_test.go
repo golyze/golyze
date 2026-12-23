@@ -91,8 +91,7 @@ func (n *nestedTree) wantError(from string, want ...string) {
 	n.t.Helper()
 	for _, cache := range []string{n.cache, ""} {
 		out, _, err := n.run(from, cache, "./...")
-		var ce *ConfigError
-		if !errors.As(err, &ce) {
+		if _, ok := errors.AsType[*ConfigError](err); !ok {
 			n.t.Fatalf("got %v, %v; want a configuration error", out, err)
 		}
 		for _, w := range want {
