@@ -71,3 +71,26 @@ func TestRunChangedNotNeeded(t *testing.T) {
 	git(t, "commit", "-q", "-a", "-m", "new go")
 	check("1.21", "2", false)
 }
+
+// A module that the change splits off has its own go line for both sides.
+func TestRunChangedNotNeededInANewModule(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.24\n", "sub/a.go": anyParam,
+		"go.work":              "go 1.24\n\nuse .\n",
+		"golyze.yaml":          "rules:\n  local/r: error\n",
+		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n",
+	})
+	ownGit(t)
+	t.Setenv("GOWORK", "")
+	git(t, "init", "-q", "-b", "main")
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "base")
+	put(t, map[string]string{
+		"sub/go.mod": "module example.com/m/sub\n\ngo 1.21\n",
+		"go.work":    "go 1.24\n\nuse (\n\t.\n\t./sub\n)\n",
+	})
+	code, stdout, stderr := run("run", "--changed=HEAD", "--format", "text", "./sub/...")
+	if code != 0 || stdout != "0 new since HEAD (1 existing not shown)\n" {
+		t.Errorf("exit %d, %s%s", code, stdout, stderr)
+	}
+}

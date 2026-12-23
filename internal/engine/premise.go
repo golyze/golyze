@@ -89,6 +89,23 @@ func below(dir, path string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
+// goModNow returns the go.mod that the files in dir have now, the nearest one.
+// --changed judges the code before the change by it, as by the current
+// configuration: otherwise a change that makes a premise hold, or that puts a
+// package in another module, would add every old finding. It records where it
+// looked, so that a go.mod added there is seen.
+func (s *scope) goModNow(c *config.Config, dir string) string {
+	dir = filepath.Dir(c.Current(filepath.Join(dir, "_.go")))
+	for {
+		path := filepath.Join(dir, "go.mod")
+		s.premiseFiles = append(s.premiseFiles, path)
+		if _, err := os.Stat(path); err == nil || filepath.Dir(dir) == dir {
+			return path
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
 // checkPremises finds, for each root of a main module, the rules that are not
 // needed there, which report nothing on it. It returns one entry per rule and
 // module, and one per failing part where configurations of a module give the
@@ -105,6 +122,7 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 	// stillHeld are the entries that a module of the run needs.
 	stillHeld := map[report.RuleEntry]bool{}
 	files := map[string]*modfile.File{}
+	goMods := map[string]string{} // by package directory
 	s.retired = map[*load.Package]map[*linters.Check]bool{}
 	for _, p := range roots {
 		if p.Module == nil || !p.Module.Main || p.Module.Dir == "" {
@@ -116,15 +134,15 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 			if pr == nil {
 				continue
 			}
-			// --changed judges the code before the change by the go.mod of
-			// now, as it does by the current configuration: otherwise a change
-			// that makes a premise hold would add every old finding.
-			path := c.Current(filepath.Join(dir, "go.mod"))
+			path, ok := goMods[p.Dir]
+			if !ok {
+				path = s.goModNow(c, p.Dir)
+				goMods[p.Dir] = path
+			}
 			f, read := files[path]
 			if !read {
 				f = moduleFile(filepath.Dir(path))
 				files[path] = f
-				s.premiseFiles = append(s.premiseFiles, path)
 			}
 			if f == nil {
 				continue
