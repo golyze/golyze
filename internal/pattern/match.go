@@ -26,6 +26,8 @@ type compiled struct {
 	root ast.Node   // a single node to match
 	list []ast.Stmt // or a statement sequence to find in a block
 	vars []string
+	// marks is that of the matchers.
+	marks bool
 }
 
 // compile parses a pattern as an expression, then as statements, then as
@@ -107,6 +109,8 @@ func (listMatch) End() token.Pos { return token.NoPos }
 type matcher struct {
 	fset *token.FileSet
 	b    binding
+	// marks: note what the matcher does not compare, for a fix.
+	marks bool
 }
 
 func varName(n ast.Node) (string, bool) {
@@ -253,6 +257,9 @@ func (m *matcher) value(p, n reflect.Value) bool {
 				return m.match(pn, n.Interface().(ast.Node))
 			}
 		}
+		if m.marks {
+			m.mark(p.Interface(), n.Interface())
+		}
 		return m.value(p.Elem(), n.Elem())
 	case reflect.Struct:
 		for i := range p.NumField() {
@@ -357,7 +364,7 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 		if _, isVar := varName(c.root); !isVar && reflect.TypeOf(c.root) != reflect.TypeOf(n) {
 			return
 		}
-		m := &matcher{fset: fset, b: slices.Clone(bound)}
+		m := &matcher{fset: fset, b: slices.Clone(bound), marks: c.marks}
 		if m.match(c.root, n) {
 			yield(m.b, nil)
 		}
@@ -367,7 +374,7 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 	if !ok {
 		return
 	}
-	m := &matcher{fset: fset, b: slices.Clone(bound)}
+	m := &matcher{fset: fset, b: slices.Clone(bound), marks: c.marks}
 	pl := reflect.ValueOf(c.list)
 	nl := reflect.ValueOf(block.List)
 	// After a leading $*x, a later start would only cut statements off the match.

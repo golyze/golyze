@@ -69,7 +69,7 @@ rules:
 - `modernize`, except `importcomment`, `reflecttypeassert` and `slicesclip`. These are the fixes that `go fix` applies by default;
 - `golyze/unused-suppression`, which removes the rule ID, and the whole comment when it is the last one.
 
-The fixes of other built-in rules and of [Go rules](custom-rules.md#analyzers) are suggestions. The key `fix` changes that for a rule:
+The fixes of other built-in rules and of [Go rules](custom-rules.md#analyzers) are suggestions, and so are those of [pattern rules](custom-rules.md#fix-what-a-rule-reports) whose file does not say `fix-safety: safe`. The key `fix` changes that for a rule:
 
 ```yaml
 rules:
@@ -78,7 +78,7 @@ rules:
 ```
 
 - `fix` is part of the value, as the options are: an override that gives the rule another value without `fix` returns to the rule's default.
-- `fix` is an error on a rule that offers no fixes: a pattern rule, or a built-in rule whose analyzer returns none in golyze. That includes some that golangci-lint can fix, such as `misspell`, `godot`, `gocritic` and `revive`.
+- `fix` is an error on a rule that offers no fixes: a pattern rule without a fix, or a built-in rule whose analyzer returns none in golyze. That includes some that golangci-lint can fix, such as `misspell`, `godot`, `gocritic` and `revive`.
 
 ### Premises
 

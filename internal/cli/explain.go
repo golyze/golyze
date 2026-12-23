@@ -102,6 +102,14 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	field("Instead", x.Hint)
 	if p := x.Written; p != nil {
 		field("Pattern", p.Pattern)
+		if p.Fix != "" {
+			field("Fix", p.Fix)
+			flag := "--fix-suggestions"
+			if x.FixSafe {
+				flag = "--fix"
+			}
+			field("Applied by", "golyze run "+flag)
+		}
 		for _, c := range []struct {
 			label    string
 			patterns []string
@@ -124,11 +132,19 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		section(w, "Options:\n"+options.String())
 	}
 
+	var reported []string
+	for _, e := range x.Invalid {
+		text := e.Code
+		if e.Fixed != "" {
+			text = strings.TrimRight(text, "\n") + "\nfixed to:\n  " + strings.ReplaceAll(strings.TrimRight(e.Fixed, "\n"), "\n", "\n  ")
+		}
+		reported = append(reported, text)
+	}
 	var examples strings.Builder
 	for _, e := range []struct {
 		label    string
 		examples []string
-	}{{"Reported", x.Invalid}, {"Not reported", x.Valid}} {
+	}{{"Reported", reported}, {"Not reported", x.Valid}} {
 		if len(e.examples) == 0 {
 			continue
 		}

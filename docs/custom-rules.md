@@ -245,7 +245,42 @@ examples:
 
 An option's type is `string`, `int`, `bool` or `[]string`.
 
-Fixes in pattern rules are *(planned)*.
+### Fix what a rule reports
+
+A rule that knows what to write instead can carry a `fix`, the code that replaces the match:
+
+```yaml
+# .golyze/rules/no-println.yaml
+message: Do not call log.Println.
+hint: Use log.Print.
+pattern: log.Println($*args)
+fix: log.Print($*args)
+examples:
+  invalid:
+    - code: 'func f() { log.Println("a") }'
+      fixed: 'func f() { log.Print("a") }'
+  valid: ['func f() { log.Print("a") }']
+```
+
+It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, and `--fix` does not. When it never changes what the code does, declare it with `fix-safety: safe` in the rule file, and `--fix` applies it too. The key [`fix`](configuration.md#fixes) in `golyze.yaml` wins over the rule file, in both directions.
+
+- **Metavariables** are those of `pattern`, and stand for the source text that they matched. `$_` and `$*_` have no name to use. In a string or a comment of the fix, `$x` is plain text.
+- **Parentheses** are added where the code needs them: with the pattern `double($x)` and the fix `$x + $x`, `double(a) * 3` becomes `(a + a) * 3`.
+- **Kinds of code:** an expression can become an expression or, where it is a statement of its own, statements. Statements become statements, and a function declaration another one.
+- **Several statements:** when `pattern` has more than one, only the matched ones are replaced. The rule reports a block once, and the fix changes every match in it.
+- **Imports:** golyze adds those of the standard library, and removes those that are left unused. The file has to import any other package already, or the code does not compile with the fix and golyze leaves it out.
+- **No fix:** a match gets none when the fix would delete a comment, or when a `...` after an argument has no place in it. The finding is reported as usual, and `golyze rule try` says why.
+
+`golyze rule try` prints the fixed code below a finding:
+
+```console
+$ golyze rule try .golyze/rules/no-println.yaml a.go
+Do not call log.Println.
+  fixed to:
+    log.Print("a", b)
+```
+
+A rule with a fix needs at least one example with `code` and `fixed`. `golyze rule test` applies the fix, as often as `golyze run` would, and compares the result with `fixed`. Layout and imports are not compared. `golyze run` checks the examples that have `fixed` too, and asks for none.
 
 ## Premises
 

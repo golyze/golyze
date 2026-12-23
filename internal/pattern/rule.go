@@ -42,20 +42,26 @@ type Rule struct {
 	Where   map[string]Cond
 	Written Written
 	pattern *compiled
+	// fix is what replaces a match, or nil. FixSafe: --fix applies it, unless
+	// golyze.yaml says otherwise.
+	fix     *template
+	FixSafe bool
 	inside  []*compiled
 	outside []*compiled
 	has     []*compiled
 	notHas  []*compiled
 	// Premise is what the rule depends on, or nil.
 	Premise *premise.Premise
-	// Examples must match (Invalid) or not match (Valid).
-	Invalid, Valid []string
+	// Examples must match, and be fixed as they say (Invalid), or not match
+	// (Valid).
+	Invalid []Example
+	Valid   []string
 }
 
 // Written holds the pattern and the conditions of a rule as its file has
 // them, for golyze explain.
 type Written struct {
-	Pattern                        string
+	Pattern, Fix                   string
 	Inside, NotInside, Has, NotHas []string
 	Where                          map[string]any
 }
@@ -89,6 +95,8 @@ type file struct {
 	Message   string               `yaml:"message"`
 	Hint      string               `yaml:"hint"`
 	Pattern   string               `yaml:"pattern"`
+	Fix       *string              `yaml:"fix"`
+	FixSafety string               `yaml:"fix-safety"`
 	Inside    []string             `yaml:"inside"`
 	NotInside []string             `yaml:"not-inside"`
 	Has       []string             `yaml:"has"`
@@ -99,8 +107,8 @@ type file struct {
 		Default any    `yaml:"default"`
 	} `yaml:"options"`
 	Examples struct {
-		Invalid []string `yaml:"invalid"`
-		Valid   []string `yaml:"valid"`
+		Invalid []Example `yaml:"invalid"`
+		Valid   []string  `yaml:"valid"`
 	} `yaml:"examples"`
 	Premise yaml.Node `yaml:"premise"`
 }
@@ -186,6 +194,9 @@ func LoadFile(path string) (*Rule, error) {
 	}
 	if r.pattern, err = compile(f.Pattern); err != nil {
 		return nil, errf("pattern: %v", err)
+	}
+	if err := r.loadFix(&f); err != nil {
+		return nil, errf("%v", err)
 	}
 	for _, k := range []struct {
 		key      string

@@ -30,9 +30,12 @@ type Explanation struct {
 
 	ID, Summary, Description, URL, Hint string
 	// Written is the pattern of a pattern rule.
-	Written        *pattern.Written
-	Invalid, Valid []string
-	Options        []linters.Option
+	Written *pattern.Written
+	// FixSafe: golyze run --fix applies the fix of a pattern rule that has one.
+	FixSafe bool
+	Invalid []pattern.Example
+	Valid   []string
+	Options []linters.Option
 	// Settable: golyze.yaml can set the rule's level.
 	Settable bool
 	// Recommended is the level in golyze:recommended, which holds no rule of
@@ -163,6 +166,7 @@ func explainLocal(c *config.Config, chk *linters.Check, out *Explanation) error 
 	for _, r := range rules {
 		if r.Name == chk.Name {
 			out.Written, out.Invalid, out.Valid = &r.Written, r.Invalid, r.Valid
+			out.FixSafe = c.Rules[chk.ID()].Fix == config.FixSafe || c.Rules[chk.ID()].Fix == "" && r.FixSafe
 			return nil
 		}
 	}

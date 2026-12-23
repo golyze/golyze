@@ -1,0 +1,218 @@
+package pattern
+
+import (
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fixAll applies the fixes of a rule to a source until none is left, and
+// returns the code without its package clause and imports, and why the last
+// findings have no fix.
+func fixAll(t *testing.T, r *Rule, src string) (string, string) {
+	t.Helper()
+	opts, err := r.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := src
+	for range maxFixes {
+		res, err := testTester().run(r, src, opts)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, src)
+		}
+		files, noFix, err := applyFixes(res.text, res.findings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) == 0 {
+			why := ""
+			if noFix != nil {
+				why = noFix.Error()
+			}
+			return snippet(src, code), why
+		}
+		src = string(files[0].After)
+	}
+	t.Fatalf("the fixes do not end:\n%s", src)
+	return "", ""
+}
+
+// testTester is one for all tests, since the standard library takes long to load.
+var testTester = sync.OnceValue(NewTester)
+
+const (
+	double = "pattern: double($x)\nfix: $x + $x\n"
+	locks  = "pattern: |\n  $m.Lock()\n  $*body\n  $m.Unlock()\nfix: |\n  with($m, func() {\n    $*body\n  })\n"
+	plain  = "pattern: from($*a)\nfix: to($*a)\n"
+	first  = "pattern: from($x, $*rest)\nfix: to($*rest, $x)\n"
+)
+
+func TestFix(t *testing.T) {
+	for _, tc := range []struct{ name, rule, src, want string }{
+		{"arguments", "pattern: log.Println($*args)\nfix: log.Print($*args)\n", `func f(b int) { log.Println("a", b); log.Println() }`, `func f(b int) { log.Print("a", b); log.Print() }`},
+		{"parentheses inside", "pattern: twice($x)\nfix: $x * 2\n", "func f(a, b int) { g(twice(a+b), twice(a*b), twice(-a), twice(a)) }", "func f(a, b int) { g((a+b)*2, a*b*2, -a*2, a*2) }"},
+		{"parentheses around", double, "func f(a int) { g(double(a)*3, 3-double(a), double(a)-3, -double(a), (double(a)), double(a) == 1) }", "func f(a int) { g((a+a)*3, 3-(a+a), a+a-3, -(a + a), (a + a), a+a == 1) }"},
+		{"parentheses around what a metavariable alone gives", "pattern: id($x)\nfix: $x\n", "func f(a, b int) { g(id(a+b)*3, id(a), id(&a).b, id(*a).b, id(a.b).c, id(a+b)[0]) }", "func f(a, b int) { g((a+b)*3, a, (&a).b, (*a).b, a.b.c, (a + b)[0]) }"},
+		{"nested", double, "func f(a int) { g(double(double(a))) }", "func f(a int) { g(a + a + (a + a)) }"},
+		{"operators that would join", "pattern: neg($x)\nfix: -$x\n", "func f(a int) { g(a-neg(a), neg(-a), a<neg(a)) }", "func f(a int) { g(a - -a, - -a, a < -a) }"},
+		{"a composite literal in a condition", "pattern: mk($x)\nfix: 'T{$x}'\n", "func f() { if mk(1) == t { }; for range mk(2).list { }; if g(mk(3)) { }; switch x := mk(4); x { } }", "func f() {\n\tif (T{1}) == t {\n\t}\n\tfor range (T{2}).list {\n\t}\n\tif g(T{3}) {\n\t}\n\tswitch x := (T{4}); x {\n\t}\n}"},
+		{"a literal with a type of its own in a condition", "pattern: mk($x)\nfix: '[]int{$x}'\n", "func f() { for range mk(2) { } }", "func f() {\n\tfor range []int{2} {\n\t}\n}"},
+		{"a conversion to a pointer", "pattern: conv[$t]($x)\nfix: $t($x)\n", "func f(p any) { g(conv[*int](p), conv[int](p), conv[func()](p), conv[[]int](p)) }", "func f(p any) { g((*int)(p), int(p), (func())(p), []int(p)) }"},
+		{"an empty list", first, "func f() { from(1); from(1, 2); from(1, 2, 3) }", "func f() { to(1); to(2, 1); to(2, 3, 1) }"},
+		{"an empty list at the end", "pattern: from($x, $*rest)\nfix: to($x, $*rest)\n", "func f() { from(1); from(1, 2) }", "func f() { to(1); to(1, 2) }"},
+		{"two empty lists", "pattern: from($*a)(0, $*b)\nfix: to($*a, $*b)\n", "func f() { from()(0); from(1)(0); from()(0, 2); from(1)(0, 2) }", "func f() { to(); to(1); to(2); to(1, 2) }"},
+		{"an empty list before a trailing comma", "pattern: from($*a)\nfix: |\n  to(\n    $*a,\n  )\n", "func f() { from() }", "func f() {\n\tto()\n}"},
+		{"a spread argument", plain, "func f(xs []int) { from(xs...); from(1, xs...) }", "func f(xs []int) { to(xs...); to(1, xs...) }"},
+		{"a spread that the pattern has", "pattern: from($x...)\nfix: to($x...)\n", "func f(xs []int) { from(xs...) }", "func f(xs []int) { to(xs...) }"},
+		{"a spread argument that the fix leaves out", "pattern: from($x, $*_)\nfix: to($x)\n", "func f(xs []int) { from(1, xs...) }", "func f(xs []int) { to(1) }"},
+		{"layout of the arguments", plain, "func f() {\n\tfrom(\n\t\t1,   // one\n\t\t0xFF)\n}", "func f() {\n\tto(1, // one\n\t\t0xFF)\n}"},
+		{"several statements", "pattern: |\n  $m.Lock()\n  $m.Unlock()\nfix: $m.Sync()\n", "func f(m, n T) { a(); m.Lock(); m.Unlock(); b(); n.Lock(); n.Unlock(); c() }", "func f(m, n T) {\n\ta()\n\tm.Sync()\n\tb()\n\tn.Sync()\n\tc()\n}"},
+		{"statements in a list, with their comments", locks, "func f(m T) {\n\tm.Lock()\n\t// before\n\ta() // after a\n\tb() // after b\n\tm.Unlock() // out\n}", "func f(m T) {\n\twith(m, func() {\n\t\t// before\n\t\ta() // after a\n\t\tb() // after b\n\t}) // out\n}"},
+		{"no statements in a list", locks, "func f(m T) {\n\tm.Lock()\n\tm.Unlock()\n}", "func f(m T) {\n\twith(m, func() {\n\t})\n}"},
+		{"a comment after the last statement and code on the same line", "pattern: 'for { $*b }'\nfix: 'loop(func() { $*b })'\n", "func f() {\n\tfor {\n\t\ta() // why\n\t}\n}", "func f() {\n\tloop(func() {\n\t\ta() // why\n\t})\n}"},
+		{"statements for a call", "pattern: fail($x)\nfix: |\n  log.Print($x)\n  return\n", "func f() { if c { fail(1) } }", "func f() {\n\tif c {\n\t\tlog.Print(1)\n\t\treturn\n\t}\n}"},
+		{"a comment of the fix", "pattern: fail($x)\nfix: |\n  // $x failed.\n  stop($x) // for good\n", "func f() { fail(1) }", "func f() { // $x failed.\n\tstop(1) // for good\n}"},
+		{"a string of the fix", "pattern: fail($x)\nfix: 'stop(\"$x\", $x)'\n", "func f() { fail(1) }", "func f() { stop(\"$x\", 1) }"},
+		{"a statement in a header", "pattern: $i = $i + 1\nfix: $i++\n", "func f() { for i := 0; i < 3; i = i + 1 { } }", "func f() {\n\tfor i := 0; i < 3; i++ {\n\t}\n}"},
+		{"a declaration", "pattern: 'func $f($*p) error { $*b }'\nnot-has: [begin()]\nfix: |\n  func $f($*p) error {\n    begin()\n    $*b\n  }\n", "// F is it.\nfunc F(a, b int, c ...string) error { return nil }\n\nfunc G() error { return nil }", "// F is it.\nfunc F(a, b int, c ...string) error {\n\tbegin()\n\treturn nil\n}\n\nfunc G() error {\n\tbegin()\n\treturn nil\n}"},
+		{"a method name", "pattern: $x.$m().Old()\nfix: $x.New().$m()\n", "func f(a T) { a.b.C().Old() }", "func f(a T) { a.b.New().C() }"},
+		{"a raw string", plain, "func f() {\n\tif c {\n\t\tfrom(`a\n  b`)\n\t}\n}", "func f() {\n\tif c {\n\t\tto(`a\n  b`)\n\t}\n}"},
+		{"a word before a parenthesis that goes", "pattern: ($x)\nfix: $x\n", "func f() int { return(1) }", "func f() int { return 1 }"},
+		{"an operand of defer", plain, "func f() { defer from(1); go from(2) }", "func f() { defer to(1); go to(2) }"},
+		{"an else", "pattern: 'if $c { a() }'\nfix: 'if $c { b() }'\n", "func f() { if x { } else if y { a() } }", "func f() {\n\tif x {\n\t} else if y {\n\t\tb()\n\t}\n}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)
+			if got != tc.want || why != "" {
+				t.Errorf("got %s\n%s\nwant\n%s", why, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNoFix(t *testing.T) {
+	for _, tc := range []struct{ name, rule, src, why string }{
+		{"a comment would go", plain, "func f() {\n\tfrom(1 /* one */)\n}", "delete the comment on line 4"},
+		{"a comment of statements would go", "pattern: |\n  a()\n  b()\nfix: ab()\n", "func f() {\n\ta() // why\n\tb()\n}", "delete the comment on line 4"},
+		{"a suppression would go", "pattern: |\n  a()\n  b()\nfix: ab()\n", "func f() {\n\ta()\n\t//golyze:ignore x/y why\n\tb()\n}", "delete the comment"},
+		{"statements for a call in an expression", "pattern: fail($x)\nfix: |\n  a($x)\n  b()\n", "func f() { g(fail(1)) }", "part of a CallExpr"},
+		{"a spread that is not last", first, "func f(xs []int) { from(1, xs...) }", "only the last argument"},
+		{"a spread of a literal argument", "pattern: from(xs)\nfix: to(xs)\n", "func f(xs []int) { from(xs...) }", "`...`"},
+		{"a pattern with a spread and a call without", "pattern: from($x...)\nfix: to($x...)\n", "func f(xs []int) { from(xs) }", "`...`"},
+		{"an empty list before a spread", "pattern: from($*x)\nfix: to(1, $*x...)\n", "func f() { from() }", "is empty"},
+		{"an alias", "pattern: type $t $u\nfix: 'type $t struct{ $u }'\n", "func f() { type a = b }", "`=`"},
+		{"an expression for a name", "pattern: call($x, $m)\nfix: $x.$m()\n", "func f() { call(a, b+c) }", "cannot stand in the place of $m"},
+		{"no call for defer", "pattern: from($x)\nfix: $x\n", "func f() { defer from(a) }", "an Ident cannot stand"},
+		{"two statements in a header", "pattern: $i = $i + 1\nfix: |\n  $i++\n  a()\n", "func f() { for i := 0; i < 3; i = i + 1 { } }", "ForStmt"},
+		{"an else that needs braces", "pattern: 'if $c { a() }'\nfix: b($c)\n", "func f() { if x { } else if y { a() } }", "IfStmt"},
+		{"nothing to change", "pattern: from($x)\nfix: from($x)\n", "func f() { from(1) }", "changes nothing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)
+			if !sameCode(got, tc.src) || !strings.Contains(why, tc.why) || why == "" {
+				t.Errorf("got %q, want %q\n%s", why, tc.why, got)
+			}
+		})
+	}
+}
+
+// A rule reports the same with a fix as without.
+func TestFixKeepsFindings(t *testing.T) {
+	src := `func f(m, n T) { m.Lock(); a(); n.Lock(); n.Unlock(); m.Unlock(); { n.Lock(); m.Unlock() } }
+func g(xs []int) { from(xs...); from(xs); from() }`
+	for _, tc := range []string{
+		"message: '{m}'\nhint: h\npattern: |\n  $m.Lock()\n  $*x\n  $m.Unlock()\n",
+		"message: '{m}'\nhint: h\npattern: |\n  $m.Lock()\n  $*x\n  $m.Unlock()\nnot-has: ['a()']\n",
+		"message: '{m}'\nhint: h\npattern: |\n  $m.Lock()\n  $*x\n  $m.Unlock()\nwhere:\n  m: { text: n }\n",
+		"message: 'm {x}'\nhint: h\npattern: from($*x)\n",
+	} {
+		without, err := testTester().Run(rule(t, tc), src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fix := "fix: done($*x)\n"
+		if strings.Contains(tc, "Lock") {
+			fix = "fix: 'done(func() { $*x })'\n"
+		}
+		with, err := testTester().Run(rule(t, tc+fix), src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, b := strings.Join(messages(without), "|"), strings.Join(messages(with), "|"); a != b {
+			t.Errorf("%s\nwithout a fix %q, with one %q", tc, a, b)
+		}
+	}
+}
+
+func TestFixErrors(t *testing.T) {
+	const head = "message: m\nhint: h\n"
+	for _, tc := range []struct{ name, rule, want string }{
+		{"unknown metavariable", "pattern: f($x)\nfix: g($y)\n", "fix: $y is not a metavariable of the pattern"},
+		{"metavariable of has", "pattern: f($x)\nhas: ['g($y)']\nfix: g($y)\n", "fix: $y is not a metavariable of the pattern"},
+		{"no name", "pattern: f($_)\nfix: g($_)\n", "fix: $_ is not bound"},
+		{"no name for a list", "pattern: f($*_)\nfix: g($*_)\n", "fix: $*_ is not bound"},
+		{"a list for one", "pattern: f($x)\nfix: g($*x)\n", "fix: $*x is one expression in the pattern, and a list of expressions in the fix"},
+		{"one for a list", "pattern: f($*x)\nfix: g($x)\n", "fix: $x is a list of expressions in the pattern, and one expression in the fix"},
+		{"statements as arguments", "pattern: 'for { $*b }'\nfix: g($*b)\n", "fix: $*b is a list of statements in the pattern, and a list of expressions in the fix"},
+		{"a list in an operation", "pattern: f($*x)\nfix: $*x + 1\n", "fix: $*x stands where one expression belongs"},
+		{"empty", "pattern: f()\nfix: ''\n", "fix: the code is empty"},
+		{"a comment only", "pattern: f()\nfix: // gone\n", "fix: the code is empty"},
+		{"no Go", "pattern: f()\nfix: 'g('\n", "fix: not Go code"},
+		{"code around the wrapper", "pattern: f()\nfix: '}; func h() {'\n", "fix: not Go statements"},
+		{"a declaration for an expression", "pattern: f()\nfix: 'func g() {}'\n", "fix: not Go code"},
+		{"a call for a declaration", "pattern: 'func $f() {}'\nfix: g()\n", "fix: not Go code"},
+		{"two declarations", "pattern: 'func $f() {}'\nfix: |\n  func $f() {}\n  func g() {}\n", "not one declaration"},
+		{"a dollar", "pattern: f()\nfix: g($)\n", "fix: a $ without a name"},
+		{"safety", "pattern: f()\nfix: g()\nfix-safety: yes\n", `fix-safety: "yes" is neither safe nor suggestion`},
+		{"safety without a fix", "pattern: f()\nfix-safety: safe\n", "fix-safety needs the key fix"},
+		{"fixed without a fix", "pattern: f()\nexamples:\n  invalid: [{ code: a, fixed: b }]\n", "examples: invalid[0]: fixed needs the key fix"},
+		{"unknown key of an example", "pattern: f()\nfix: g()\nexamples:\n  invalid: [{ code: a, fix: b }]\n", "line 6: an invalid example has the keys code and fixed, not \"fix\""},
+		{"no code", "pattern: f()\nfix: g()\nexamples:\n  invalid: [{ fixed: b }]\n", "line 6: the example has no code"},
+		{"no fixed code", "pattern: f()\nfix: g()\nexamples:\n  invalid: [{ code: a, fixed: '' }]\n", "line 6: fixed is empty"},
+	} {
+		p := filepath.Join(t.TempDir(), "r.yaml")
+		if err := writeFile(p, head+tc.rule); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadFile(p); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %s", tc.name, err, tc.want)
+		}
+	}
+}
+
+func TestFixedExamples(t *testing.T) {
+	const head = "message: m\nhint: h\npattern: log.Println($*args)\nfix: log.Print($*args)\nexamples:\n  valid: ['func f() {}']\n  invalid:\n"
+	for _, tc := range []struct{ name, examples, want string }{
+		{"as it says", "    - { code: 'func f() { log.Println(1) }', fixed: 'func f() { log.Print(1) }' }\n", ""},
+		{"in another layout", "    - { code: 'func f() { log.Println(1) }', fixed: \"func f() {\\n  log.Print(\\n    1,\\n  )\\n}\" }\n", ""},
+		{"one of them is plain", "    - 'func f() { log.Println() }'\n    - { code: 'func f() { log.Println(1) }', fixed: 'func f() { log.Print(1) }' }\n", ""},
+		{"a whole file", "    - code: \"package a\\n\\nimport \\\"log\\\"\\n\\nfunc f() { log.Println(1) }\\n\"\n      fixed: \"package a\\n\\nfunc f() { log.Print(1) }\\n\"\n", ""},
+		{"wrong", "    - { code: 'func f() { log.Println(1) }', fixed: 'func f() { log.Printf(1) }' }\n", "local/r: invalid[0] is fixed to:\n    func f() { log.Print(1) }\n  and not to:\n    func f() { log.Printf(1) }"},
+		{"not fixed", "    - { code: \"func f() {\\n  log.Println(1 /* a */)\\n}\", fixed: 'func f() { log.Print(1) }' }\n", "a finding is left without a fix: it would delete the comment on line 6"},
+	} {
+		r := rule(t, head+tc.examples)
+		for name, errs := range map[string][]error{"Test": testTester().Test(r), "Check": testTester().Check(r)} {
+			got := ""
+			for _, err := range errs {
+				got += err.Error()
+			}
+			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+				t.Errorf("%s, %s: got\n%s\nwant\n%s", tc.name, name, got, tc.want)
+			}
+		}
+	}
+	plain := rule(t, head+"    - 'func f() { log.Println(1) }'\n")
+	if errs := testTester().Check(plain); len(errs) > 0 {
+		t.Errorf("golyze run asks for an example with fixed: %v", errs)
+	}
+	if errs := testTester().Test(plain); len(errs) != 1 || !strings.Contains(errs[0].Error(), "has a fix, so it needs") {
+		t.Errorf("no example with fixed: %v", errs)
+	}
+	// Each fix gives the rule something to fix.
+	r := rule(t, "message: m\nhint: h\npattern: f($x)\nfix: f(g($x))\nexamples:\n  valid: ['func a() {}']\n  invalid: [{ code: 'func b() { f(1) }', fixed: 'func b() { f(g(1)) }' }]\n")
+	if errs := testTester().Test(r); len(errs) != 1 || !strings.Contains(errs[0].Error(), "after 10 fixes") {
+		t.Errorf("a fix without an end: %v", errs)
+	}
+}

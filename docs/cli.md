@@ -10,8 +10,8 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 |---|---|
 | `golyze run [packages or files]` | Lint. With no arguments, `./...` |
 | `golyze rules` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
-| `golyze rule test [rule.yaml...]` | Run the examples in pattern rules |
-| `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
+| `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
+| `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file, and the fixed code |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
 | `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
@@ -36,7 +36,7 @@ golyze explain errcheck                   # the rules of a linter, as golyze rul
 It takes any rule ID that can appear in a finding: built-in rules, the repository's pattern rules and Go rules, and golyze's own, such as `golyze/typecheck`. It prints, leaving out what a rule does not have:
 
 - the description, and the URL of the rule's documentation;
-- for a rule of the repository, what to do instead, and for a pattern rule its pattern, conditions and examples;
+- for a rule of the repository, what to do instead, and for a pattern rule its pattern, fix, conditions and examples;
 - the options with their types and defaults;
 - the level in `golyze:recommended`, and the level in the current directory with the line that sets it, and the `overrides` that change it for some files;
 - for a rule of the repository, where it is defined.
@@ -188,7 +188,7 @@ $ golyze run --fix --diff
  }
 ```
 
-A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, and `golyze.yaml` can change it.
+A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, or in the file of a pattern rule, and `golyze.yaml` can change it.
 
 - **Which findings:** those at `warn` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline) or, with `--changed`, those that existed before. A fix that also edits such a file, a file of another package or, when the targets are files, one that they do not name, is left out. So is one for a file of another module, vendored ones included, for a file that is a symbolic link or that one in another package leads to, and for a module that `go.work` names by a symbolic link.
 - **Renamed declarations:** the baseline counts by declaration. When a fix renames one, the findings that the baseline had for it are not fixed in that run, but are reported from then on, and the next `--fix` fixes them. golyze prints the `golyze baseline move` commands that keep them in the baseline.

@@ -54,6 +54,8 @@ func registerLocal(configs []*config.Config, built func(*config.Config) []string
 					FindsByName: r.FindsByName(),
 					Doc:         r.Message,
 					Hint:        r.Hint,
+					Fixable:     r.Fixable(),
+					FixSafe:     r.FixSafe,
 					// A pattern rule sees syntax and types only.
 					IgnoresGoMod: true,
 				}

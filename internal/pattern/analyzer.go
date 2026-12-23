@@ -23,15 +23,24 @@ func (r *Rule) Analyzer(opts func() map[string]any) *analysis.Analyzer {
 		Requires: []*analysis.Analyzer{inspect.Analyzer, indexAnalyzer},
 	}
 	a.Run = func(pass *analysis.Pass) (any, error) {
-		r.run(pass, opts())
+		r.run(pass, opts(), nil)
 		return nil, nil
 	}
 	return a
 }
 
-func (r *Rule) run(pass *analysis.Pass, opts map[string]any) {
+// run reports the matches of the rule. skipped is told why a match gets no fix
+// from a rule that has one; it can be nil.
+func (r *Rule) run(pass *analysis.Pass, opts map[string]any, skipped func(error)) {
 	ins := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 	index := pass.ResultOf[indexAnalyzer].(callIndex)
+	if r.fix != nil {
+		x := &replacer{pass: pass, fix: r.fix, skipped: skipped, sources: map[*token.File]*source{}}
+		for at := range r.starts(ins, index, opts) {
+			r.runAtWithFix(x, at, opts)
+		}
+		return
+	}
 	r.runAt(pass, r.starts(ins, index, opts), opts)
 }
 

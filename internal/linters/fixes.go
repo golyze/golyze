@@ -87,6 +87,9 @@ var unsafeWith = map[string][]string{
 // SafeFixes reports whether the check's fixes are safe to apply unseen when it
 // runs with these options, unless golyze.yaml says otherwise.
 func (c *Check) SafeFixes(options map[string]any) bool {
+	if c.FixSafe {
+		return true
+	}
 	if !slices.Contains(safeFixes[c.Linter.Name], c.Name) {
 		return false
 	}
