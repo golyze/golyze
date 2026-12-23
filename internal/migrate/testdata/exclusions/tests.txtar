@@ -17,6 +17,7 @@ package m
 ignores:
   - '**/*_test.go'
 rules:
+  golyze/foreign-suppression: error
   unused/unused-object: error
 -- messages --
 please check: linters.exclusions.paths: with **/*_test.go in ignores, golyze does not load the tests either, so unused also reports what only tests use

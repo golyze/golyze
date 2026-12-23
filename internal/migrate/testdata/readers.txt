@@ -54,6 +54,10 @@
 +//golyze:ignore-file godoclint/start-with-name
 -//godoclint:disable start-with-name
 -
+== godoclint/twice.go
++//golyze:ignore-file godoclint/max-len
+-//godoclint:disable max-len //godoclint:disable
+-
 == gosec/a.go
 -	f, err := os.Open(p) // #nosec G304 -- the caller checks it
 +	f, err := os.Open(p) //golyze:ignore gosec/G304 the caller checks it
@@ -119,6 +123,7 @@
 -//lint:file-ignore U1000 kept for later
 +//golyze:ignore-file unused/unused-object kept for later
 left dep.go:13 //exhaustruct:ignore,optional: it also says "optional", which golyze's comments cannot
+dropped twice.go:3 //godoclint:disable max-len //godoclint:disable: golyze has no rule godoclint///godoclint:disable
 dropped a.go:6 //nolint:errcheck,gosec // a reason: it hides nothing of gosec here, which has several rules in golyze
 dropped a.go:11 //nolint:errcheck,gosec: it hides nothing of gosec here, which has several rules in golyze
 removed a.go:6 //revive:enable:exported: nothing it ends is left

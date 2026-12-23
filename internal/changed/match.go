@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -21,7 +23,8 @@ import (
 //     moved.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
-// one that the change moved.
+// one that the change moved. A golyze/foreign-suppression is known by its
+// comment, as in NewSuppressions: its message follows the findings under it.
 func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing []report.Issue) {
 	texts := lineTexts{}
 	olds := make([]*finding, 0, len(before))
@@ -35,6 +38,7 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 			continue
 		}
 		olds = append(olds, &finding{rule: is.Rule, message: withoutNumbers(is.Text), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
+		texts.foreign(olds[len(olds)-1], is)
 	}
 	news, resolved := make([]*finding, 0, len(now)), tree.resolver()
 	for _, is := range now {
@@ -44,6 +48,7 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 		} else {
 			f.file, f.line = filepath.ToSlash(is.Pos.Filename), is.Pos.Line
 		}
+		texts.foreign(f, is)
 		news = append(news, f)
 	}
 	pair(news, olds, texts)
@@ -121,6 +126,19 @@ type finding struct {
 	alone, wholeFile bool
 }
 
+// foreign completes a finding about a comment of another tool as commentAt does
+// those of golyze's comments.
+func (t lineTexts) foreign(f *finding, is report.Issue) {
+	if is.Rule != linters.ForeignSuppression {
+		return
+	}
+	line := t.line(f)
+	at := min(max(is.Pos.Column-1, 0), len(line))
+	f.message = withoutNumbers(string(bytes.TrimSpace(line[at:])))
+	f.alone = len(bytes.TrimSpace(line[:at])) == 0
+	f.wholeFile = strings.Contains(is.Text, "//golyze:ignore-file")
+}
+
 // number matches a number that is not part of a name such as sha256.
 var number = regexp.MustCompile(`\b[0-9]+\b`)
 
@@ -131,8 +149,18 @@ func withoutNumbers(message string) string { return number.ReplaceAllString(mess
 // lineTexts holds the lines of the files read, by path.
 type lineTexts map[string][][]byte
 
-// of returns the text of a finding's line without the space around it.
+// of returns the text of a finding's line without the space around it, and of
+// the line below a comment that stands alone.
 func (t lineTexts) of(f *finding) string {
+	text := string(bytes.TrimSpace(t.line(f)))
+	if lines := t[f.path]; f.alone && f.pathLine > 0 && f.pathLine < len(lines) {
+		text += "\n" + string(bytes.TrimSpace(lines[f.pathLine]))
+	}
+	return text
+}
+
+// line returns a finding's line, or nothing when the file does not have it.
+func (t lineTexts) line(f *finding) []byte {
 	lines, ok := t[f.path]
 	if !ok {
 		if data, err := os.ReadFile(f.path); err == nil {
@@ -141,11 +169,7 @@ func (t lineTexts) of(f *finding) string {
 		t[f.path] = lines
 	}
 	if f.pathLine < 1 || f.pathLine > len(lines) {
-		return ""
+		return nil
 	}
-	text := string(bytes.TrimSpace(lines[f.pathLine-1]))
-	if f.alone && f.pathLine < len(lines) {
-		text += "\n" + string(bytes.TrimSpace(lines[f.pathLine]))
-	}
-	return text
+	return lines[f.pathLine-1]
 }

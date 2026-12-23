@@ -38,7 +38,7 @@ func exhaustructLinter() *Linter {
 func exhaustructV5Linter() *Linter {
 	var cfg exhaustruct5.Config
 	d := newDelegate("exhaustruct_v5", nil, func() (*analysis.Analyzer, error) {
-		cfg.DisregardIgnore = disregarded["exhaustruct_v5"]
+		cfg.DisregardIgnore = !honorsComments
 		cfg.ReadFile = readOverlaid
 		return exhaustruct5.NewAnalyzerWithConfig(cfg)
 	})

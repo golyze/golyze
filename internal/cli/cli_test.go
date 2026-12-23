@@ -395,7 +395,8 @@ func TestMigrateComments(t *testing.T) {
 		"New findings, because of the rewritten comments:\n  m.go:11:1: The line is 74 characters long, which exceeds the maximum of 70 characters. (lll/long-line)\n",
 		"m.go:12:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)\n",
 		"Would rewrite 2 of 3 suppression comments to golyze's, in 1 file.\n",
-		"golyze run reports 2 findings.\nNothing was written.\n",
+		"The Go files keep 1 suppression comment of other tools, the first at m.go:13. ",
+		"golyze run reports 3 findings.\nNothing was written.\n",
 	} {
 		if !strings.Contains(dry, want) {
 			t.Errorf("no %q in:\n%s", want, dry)
@@ -416,7 +417,7 @@ func TestMigrateComments(t *testing.T) {
 	for _, want := range []string{
 		"\nSuppression comments left as they are:\n  m.go:12: //nolint:staticcheck\n",
 		"\n  m.go:10:1: The line is 74",
-		"\nRewrote 2 of 3 suppression comments to golyze's, in 1 file.\n",
+		"\nRewrote 2 of 3 suppression comments to golyze's, in 1 file.\nThe Go files keep 1 suppression comment of other tools, the first at m.go:12. ",
 		"\nWrote golyze.yaml.\nWrote m.go.\n",
 	} {
 		if code != 0 || !strings.Contains("\n"+stderr, want) {
@@ -434,32 +435,14 @@ func TestMigrateComments(t *testing.T) {
 	if info, err := os.Stat("m.go"); err != nil || info.Mode().Perm() != 0o640 || len(after) != len(before)+1 {
 		t.Errorf("m.go: %v, %v; %d files, want %d", info.Mode(), err, len(after), len(before)+1)
 	}
-	if code, got, stderr := run("run"); code != 1 || !strings.HasPrefix(got, "m.go:10:1: ") || !strings.Contains(got, "\nm.go:11:11: ") || strings.Count(got, "\n") != 2 {
+	if code, got, stderr := run("run"); code != 1 || !strings.HasPrefix(got, "m.go:10:1: ") || !strings.Contains(got, "\nm.go:11:11: ") || !strings.Contains(got, "\nm.go:12:3: golyze does not honor //nolint; ") || strings.Count(got, "\n") != 3 {
 		t.Errorf("run: exit %d, stderr %q, stdout:\n%s", code, stderr, got)
 	}
 }
 
-// A comment that hid nothing, and so stays, can hide what the rewrite adds.
-func TestMigrateDryRunHonorsACommentThatStays(t *testing.T) {
-	module(t, map[string]string{
-		"go.mod":        goMod,
-		".golangci.yml": commented[".golangci.yml"],
-		"m.go":          "package m\n\n//nolint\nfunc F() {\n\t_ = 1 //nolint:errcheck // nothing to check here at all\n}\n",
-	})
-	code, dry, stderr := run("migrate", "golangci-lint", "--dry-run")
-	if code != 0 || strings.Contains(dry, "lll/long-line") || !strings.Contains(dry, "Would rewrite 1 of 2 ") {
-		t.Errorf("dry run: exit %d, stderr %q, stdout:\n%s", code, stderr, dry)
-	}
-	if code, _, stderr := run("migrate", "golangci-lint"); code != 0 {
-		t.Fatalf("migrate: exit %d, stderr %q", code, stderr)
-	}
-	if code, stdout, stderr := run("run"); code != 0 {
-		t.Errorf("run: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-}
-
 // The rules of a directory with a golyze.yaml of its own are not those that
-// migrate judges the comments by.
+// migrate judges the comments by, and the one about these comments is not that
+// of the written file.
 func TestMigrateLeavesFilesOfAnotherConfiguration(t *testing.T) {
 	files := maps.Clone(commented)
 	files["sub/golyze.yaml"] = "rules: { gosec/G104: error, errcheck/unchecked-error: error }\n"
@@ -469,7 +452,7 @@ func TestMigrateLeavesFilesOfAnotherConfiguration(t *testing.T) {
 	if want := "  sub/a.go:6: //nolint:errcheck,gosec // x\n    sub/golyze.yaml applies to this file"; code != 0 || !strings.Contains(stderr, want) || strings.Contains(stderr, "Wrote sub/") {
 		t.Errorf("exit %d, no %q in:\n%s", code, want, stderr)
 	}
-	if code, stdout, stderr := run("run", "./sub"); code != 0 {
+	if code, stdout, stderr := run("run", "./sub"); code != 1 || !strings.HasPrefix(stdout, "sub/a.go:6:11: ") || strings.Contains(stdout, "does not honor") {
 		t.Errorf("run: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }

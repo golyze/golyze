@@ -36,6 +36,7 @@ type pkgEntry struct {
 	Facts       []byte
 	Issues      []report.Issue
 	Uses        []ruleUse
+	Foreign     []foreignComment
 	// Fixes holds the fixes of Issues (see encodeFixes), which writeEntry and
 	// readEntry fill and attach.
 	Fixes []byte
@@ -69,21 +70,23 @@ type pkgState struct {
 	broken, typeErrors bool
 	// untyped: it did not parse or type-check, or imports a package whose
 	// failure skips analyzers, so findings can be missing.
-	untyped bool
-	types   *types.Package
-	used    []types.Object
-	dot     []string
-	imports []*types.Package
-	foreign []*types.TypeName // the types of other packages its API names, until settled
+	untyped      bool
+	types        *types.Package
+	used         []types.Object
+	dot          []string
+	imports      []*types.Package
+	foreignTypes []*types.TypeName // the types of other packages its API names, until settled
 	// rewrite: the entry was found valid through its refSet, so it is
 	// written again with the dependencies' new API hashes.
 	rewrite bool
 	facts   []byte
 	issues  []report.Issue
 	// suppressions holds the comments of a linted package computed in this
-	// run, and uses what they were found to cover.
+	// run, uses what they were found to cover, and foreign the comments of
+	// other tools to report.
 	suppressions *suppressions
 	uses         []ruleUse
+	foreign      []foreignComment
 	// skipped: no package of the run refers to it in the source it checks,
 	// so it was neither taken from the cache nor computed.
 	skipped bool

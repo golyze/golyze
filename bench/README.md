@@ -108,6 +108,12 @@ Each sample records wall time, CPU time (user and system, including the `go list
 
 Each directory under [`compat`](compat) is a small module with its own golangci-lint configuration that reproduces a difference once found between golyze and golangci-lint, such as `generated: lax`, `//line` directives, or the copies go list makes for a PGO profile. `go run ./bench compat` runs both tools on every fixture the way `diff -own` runs a repository's own configuration, and fails unless they agree without the exclusions and with the migrated ones, with at least one issue. Fixtures stand in for the repositories where a difference was found, so those repositories are not used to tune golyze; golyze's own tests read the same fixtures.
 
+## Comments of other tools
+
+golangci-lint honors comments such as `//nolint` and `#nosec`, and golyze does not. To compare what the analyzers find, `diff`, `diff -own` and `compat` build golyze with the tag `golyze_honor_foreign`. That golyze honors them as golangci-lint does and leaves out `golyze/foreign-suppression`, also when it is built again with a repository's Go rules. The tag is for these comparisons only: the commands that time golyze build it without, as it is released. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLYZE_HONORING`.
+
+The condition that golyze agrees with golangci-lint holds with the comments honored, for `diff` with the default configuration and for the stages Analyzers and Migrated of `compat` and `diff -own`. The fixture [`suppression-comments`](compat/suppression-comments) has a comment for each linter that reads some.
+
 ## CI
 
 The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.yaml)) times golyze at a head commit against golyze at a base commit, `golyze` against `golyze-base`, on GitHub's standard runners.

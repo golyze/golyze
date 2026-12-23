@@ -210,6 +210,7 @@ overrides:
       revive/package-comments: off
 rules:
   errcheck/unchecked-error: error
+  golyze/foreign-suppression: error
   gosec/G101: off
   gosec/G102: error
   gosec/G103: error

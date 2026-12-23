@@ -111,8 +111,8 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	}
 	st.checked = true
 	st.typeErrors = len(u.TypeErrors) > 0
-	st.api, st.foreign = apiHash(u.Types, c.objects, c.wide)
-	for _, tn := range st.foreign {
+	st.api, st.foreignTypes = apiHash(u.Types, c.objects, c.wide)
+	for _, tn := range st.foreignTypes {
 		c.objects.prepare(tn)
 	}
 	st.used, st.dot, st.imports = u.Refers, u.DotImports, u.Types.Imports()
@@ -127,8 +127,8 @@ func (c *refCutoff) settle(p *load.Package, u *check.Unit) {
 		return
 	}
 	c.place(u.Types, p)
-	st.api = deepAPI(st.api, st.foreign, c.objects)
-	st.foreign = nil
+	st.api = deepAPI(st.api, st.foreignTypes, c.objects)
+	st.foreignTypes = nil
 	if st.broken {
 		st.api = cache.NewHasher("broken").Key(st.api).Sum()
 	}

@@ -1,7 +1,6 @@
 package linters
 
 import (
-	"fmt"
 	"go/ast"
 	"go/types"
 	"maps"
@@ -18,37 +17,30 @@ import (
 	"github.com/golyze/golyze/internal/suppress"
 )
 
-// disregarded are the linters whose own suppression comments hide nothing in
-// this run.
-var disregarded = map[string]bool{}
+// honorsComments: suppression comments that a linter reads by itself hide its
+// findings in this run.
+var honorsComments bool
 
-// DisregardComments makes the named linters, some of suppress.Readers, report
-// what suppression comments of their own hide, and every other linter honor
-// its own. Like Configure, which must come after it, it must not be called
-// during a run.
-func DisregardComments(names []string) error {
-	next := map[string]bool{}
-	for _, name := range names {
-		if name == suppress.Nolint || !slices.Contains(suppress.Readers(), name) {
-			return fmt.Errorf("%q is not a linter that honors suppression comments of its own", name)
-		}
-		next[name] = true
-	}
+// HonorComments sets whether suppression comments that linters read by
+// themselves, such as #nosec, hide findings. Like Configure, which must come
+// after it, it must not be called during a run.
+func HonorComments(honor bool) {
 	mu.Lock()
 	defer mu.Unlock()
-	for name, ls := range registry {
-		if disregarded[name] != next[name] {
+	if honorsComments == honor {
+		return
+	}
+	honorsComments = honor
+	for _, name := range suppress.Readers() {
+		for _, l := range registry[name] {
 			// Some build their analyzer with the answer, in Apply.
-			ls[0].configured = true
+			l.configured = true
 		}
 	}
-	disregarded = next
-	return nil
 }
 
 // readsComments makes analyzers of a linter that look for suppression comments
-// in the syntax trees get trees without them while the linter's are
-// disregarded.
+// in the syntax trees get trees without them unless they are honored.
 func readsComments(linter string, analyzers ...*analysis.Analyzer) {
 	for _, a := range analyzers {
 		run := a.Run
@@ -65,7 +57,7 @@ func readsComments(linter string, analyzers ...*analysis.Analyzer) {
 // the nodes on the way to a comment are copies: other analyzers read the
 // originals at the same time.
 func withoutComments(pass *analysis.Pass, linter string) (*analysis.Pass, map[*ast.File]*ast.File) {
-	if !disregarded[linter] {
+	if honorsComments {
 		return pass, nil
 	}
 	copied := map[ast.Node]ast.Node{}
@@ -199,7 +191,7 @@ func withCopies[N interface {
 // gosecRunConfig is the configuration gosec runs with. Its option nosec makes
 // it take no notice of the comments.
 func gosecRunConfig() gosec.Config {
-	if !disregarded["gosec"] {
+	if honorsComments {
 		return gosecSettings.config
 	}
 	conf := maps.Clone(gosecSettings.config)
@@ -214,7 +206,7 @@ func gosecRunConfig() gosec.Config {
 }
 
 // GosecHonors says whether the options of gosec let a comment of its own count
-// in this run.
+// in a run that honors them.
 func GosecHonors(f suppress.Foreign) bool {
 	on := func(option gosec.GlobalOption) bool {
 		enabled, _ := gosecSettings.config.IsGlobalEnabled(option)
@@ -223,12 +215,39 @@ func GosecHonors(f suppress.Foreign) bool {
 	return !on(gosec.Nosec) && (f.Justified || !on(gosec.NoSecRequireJustification)) && (len(f.Names) > 0 || !on(gosec.NoSecRequireRules))
 }
 
+// ForeignGosecTags are the tags of the comments that golyze/foreign-suppression
+// reports, by the options that the rules of gosec have in a file: #nosec always,
+// since they can turn it off or have another in its place.
+func ForeignGosecTags(options ...map[string]any) []string {
+	tags := []string{suppress.GosecTag}
+	for _, o := range options {
+		config, ok := o["config"]
+		if !ok {
+			continue
+		}
+		// The engine reports an option that cannot be read.
+		conf, err := gosecConfig(config)
+		if err != nil {
+			continue
+		}
+		for _, tag := range gosecTags(conf) {
+			// The option nosec is a tag or whether to disregard the comments.
+			if tag != "#true" && tag != "#enabled" && !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
+		}
+	}
+	return tags
+}
+
 // GosecTags are the tags that gosec looks for in this run, for
 // suppress.ParseForeign.
-func GosecTags() []string {
+func GosecTags() []string { return gosecTags(gosecSettings.config) }
+
+func gosecTags(conf gosec.Config) []string {
 	var tags []string
 	for _, option := range []gosec.GlobalOption{gosec.Nosec, gosec.NoSecAlternative} {
-		if tag, err := gosecSettings.config.GetGlobal(option); err == nil {
+		if tag, err := conf.GetGlobal(option); err == nil {
 			tags = append(tags, gosec.NoSecTag(tag))
 		} else if option == gosec.Nosec {
 			tags = append(tags, gosec.NoSecTag(string(gosec.Nosec)))

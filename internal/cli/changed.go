@@ -7,6 +7,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -302,6 +304,10 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
 	}
 	added, existing := changed.Match(diff, tree, now.Issues, before.Issues)
+	unread := map[string]bool{}
+	for _, m := range tree.Now(diff, unparsed(before.Untyped, added)) {
+		unread[m.File] = true
+	}
 	untyped := map[string]bool{}
 	for _, m := range tree.Now(diff, before.Untyped) {
 		untyped[m.File] = true
@@ -322,10 +328,27 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	c.notCompared = slices.Compact(c.notCompared)
 	added = slices.DeleteFunc(added, func(is report.Issue) bool {
 		name, ok := repo.Rel(is.Pos.Filename)
-		return ok && untyped[name]
+		return ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
 	})
 	c.added, c.existing = shown(added), shown(existing)
 	return c, nil
+}
+
+// unparsed returns those of the files whose package did not parse. It is asked
+// for the comments of other tools among the findings, which the engine reads
+// without types, but not in such a package. A syntax error is not always a
+// finding: one in a generated file is none.
+func unparsed(files []string, found []report.Issue) []string {
+	if !slices.ContainsFunc(found, func(is report.Issue) bool { return is.Rule == linters.ForeignSuppression }) {
+		return nil
+	}
+	broken := map[string]bool{}
+	for _, f := range files {
+		if _, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.ParseComments|parser.SkipObjectResolution); err != nil {
+			broken[filepath.Dir(f)] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !broken[filepath.Dir(f)] })
 }
 
 // changedFiles finds, among the changed Go files that a run checks, those
@@ -392,7 +415,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, dir string, tags []string,
 		}
 	}
 	slices.Sort(c.notChecked)
-	c.suppressions, err = repo.NewSuppressions(c.reference, diff, all, files, linters.GosecTags())
+	c.suppressions, err = repo.NewSuppressions(c.reference, diff, all, files)
 	return err
 }
 
@@ -791,7 +814,7 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Timing: *timing, Part: *part}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Timing: *timing, Part: *part}
 			if !*part {
 				others.places = &places
 				o.Golyzes = others

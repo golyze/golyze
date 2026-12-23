@@ -29,6 +29,7 @@ ignores:
   - gen/**
 rules:
   errcheck/unchecked-error: error
+  golyze/foreign-suppression: error
   ineffassign/ineffectual-assignment: off
 -- messages --
 not converted: linters.exclusions.paths: "^other/x" is not below the directory of golyze.yaml, so golyze reports nothing there

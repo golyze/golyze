@@ -36,8 +36,8 @@ func h() {
 	in := []Issue{
 		at(file, 5, "errcheck", 0),     // inside f: covered by the //nolint above func
 		at(file, 5, "govet", 1),        // other linter: kept
-		at(file, 9, "govet", 1),        // //nolint: all linters
-		at(file, 10, "errcheck", 0),    // //nolint:staticcheck does not cover errcheck
+		at(file, 9, "govet", 1),        // a bare //nolint: all linters
+		at(file, 10, "errcheck", 0),    // the //nolint:staticcheck does not cover errcheck
 		at(file, 10, "govet", 1),       // same line: dropped by uniq-by-line (errcheck ranks first)
 		at(file, 11, "staticcheck", 2), // gosimple is an alias of staticcheck
 		at(gen, 3, "govet", 1),         // generated file

@@ -117,6 +117,7 @@ var optionSamples = map[string]any{
 	"gomodguard/blocked-import allowed":            map[string]any{"modules": []any{"a/b"}},
 	"gomodguard/blocked-import blocked":            map[string]any{"local-replace-directives": true},
 	"gosec/G115 ignore-conversions":                []any{"int -> uint8"},
+	"golyze/foreign-suppression allow":             []any{"nosec"},
 	"gosmopolitan/non-cosmopolitan escape-hatches": []any{"a/b.C"},
 	"importas/import-alias alias":                  []any{map[string]any{"pkg": "a/b", "alias": "c"}},
 	"misspell/misspelling extra-words":             []any{map[string]any{"typo": "abc", "correction": "xyz"}},

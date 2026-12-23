@@ -10,7 +10,7 @@ func Rewrite(yaml []byte, enabled map[string]bool, lint func(Lint) (*engine.Resu
 		return nil, err
 	}
 	c := &checker{Matcher: m, before: map[place][]found{}, undo: map[claim]string{}}
-	r, err := lint(Lint{YAML: yaml})
+	r, err := lint(Lint{YAML: yaml, HonorForeign: true})
 	if err != nil {
 		return nil, err
 	}

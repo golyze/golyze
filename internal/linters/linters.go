@@ -55,7 +55,7 @@ func (c *Check) ID() string { return c.Linter.Name + "/" + c.Name }
 // Linter groups checks under one name, the name golangci-lint uses.
 type Linter struct {
 	Name    string
-	Aliases []string // older golangci-lint names, accepted in //nolint and by migrate
+	Aliases []string // older golangci-lint names, as in its configuration and //nolint
 	Checks  []*Check
 	// Message rewrites a diagnostic message, when the linter's output is
 	// built by a wrapper rather than reported by the analyzer.
@@ -82,8 +82,8 @@ type Linter struct {
 	// checks they enable, each with its options. Nil means the default
 	// checks, each given every setting.
 	Migrate func(settings map[string]any) (map[string]map[string]any, error)
-	// Recommended marks the linters in `golyze:recommended`, the same set as
-	// golangci-lint's default linters.
+	// Recommended marks the linters in `golyze:recommended`: golangci-lint's
+	// default linters, and golyze's own rules.
 	Recommended bool
 	// Reporter marks linters that golangci-lint runs through an issues
 	// reporter; their issues come first in its output, which decides which
@@ -259,8 +259,8 @@ func Named(name string) []*Linter {
 }
 
 // Canonical returns the name of the linter that has name as an alias, or
-// name itself. Only //nolint comments and golangci-lint's configuration may
-// use aliases.
+// name itself. Only //nolint comments and golangci-lint's configuration use
+// aliases.
 func Canonical(name string) string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -283,8 +283,16 @@ func Aliases() map[string]string {
 	return out
 }
 
+// removedRules says what replaces a rule that golyze had once, by its ID.
+var removedRules = map[string]string{
+	"nolintlint/directive": "golyze does not honor //nolint; for its own comments, use " + UnusedSuppression + " and " + SuppressionReason,
+}
+
 // Lookup finds a check by rule ID, the first of several.
 func Lookup(id string) (*Check, error) {
+	if instead, ok := removedRules[id]; ok {
+		return nil, fmt.Errorf("unknown rule %q: %s", id, instead)
+	}
 	ln, cn, ok := strings.Cut(id, "/")
 	if !ok {
 		return nil, fmt.Errorf("rule ID %q has no check part (want linter/check)", id)

@@ -8,8 +8,8 @@ import (
 	"github.com/golyze/golyze/internal/config"
 )
 
-// TestLintDirectives checks that staticcheck's `//lint:ignore` directives
-// still reach unused when other files of the package have none.
+// TestLintDirectives checks that staticcheck's `//lint:ignore` directives, while
+// honored, reach unused when other files of the package have none.
 func TestLintDirectives(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -22,7 +22,7 @@ func TestLintDirectives(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: t.TempDir()})
+	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: t.TempDir(), HonorForeign: true})
 	if err != nil {
 		t.Fatal(err)
 	}

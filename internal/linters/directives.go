@@ -16,7 +16,7 @@ import (
 func init() {
 	directives.Analyzer.Run = func(pass *analysis.Pass) (any, error) {
 		// Only unused looks at the result, for U1000.
-		if disregarded["unused"] {
+		if !honorsComments {
 			return []lint.Directive(nil), nil
 		}
 		var files []*ast.File

@@ -104,6 +104,7 @@ func (r migrationReport) write(w io.Writer, listOther func()) {
 	}
 	if r.Lint == nil {
 		fmt.Fprintln(w, "golyze could not lint the code, so nothing here confirms what was carried over, and suppression comments stay as they are.")
+		r.leftComments(w)
 		return
 	}
 	if listOther != nil && len(r.Other) > 0 {
@@ -116,6 +117,7 @@ func (r migrationReport) write(w io.Writer, listOther func()) {
 		tags = "build tags " + strings.Join(r.Tags, ", ")
 	}
 	fmt.Fprintln(w, r.commentCount())
+	r.leftComments(w)
 	others := ""
 	if r.Comments != nil {
 		others = " Comments in files that this build leaves out stay as they are."
@@ -164,6 +166,17 @@ func (r migrationReport) comments() []reportSection {
 		found("No longer reported, because a rewritten comment hides them too:", c.Hidden),
 		found("New findings, because of the rewritten comments:", c.New),
 	}
+}
+
+// leftComments says what the comments that stay mean for golyze run.
+func (r migrationReport) leftComments(w io.Writer) {
+	c := r.LeftComments
+	if c.Count == 0 {
+		return
+	}
+	pos := r.pos(c.First)
+	fmt.Fprintf(w, "The Go files keep %s of other tools, the first at %s:%d. golyze does not honor them, and golyze/foreign-suppression warns about them; set it to error once they are gone.\n",
+		count(c.Count, "suppression comment"), r.rel(pos.Filename), pos.Line)
 }
 
 // commentCount says how many comments were rewritten.

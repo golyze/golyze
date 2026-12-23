@@ -36,18 +36,25 @@ type Part struct {
 	Rules           []string // the names of its Go rules
 }
 
+// partPackage is what a run found in a package, before the same.
 type partPackage struct {
-	ID     string
-	Issues []report.Issue
-	Fixes  []byte // see encodeFixes
-	Uses   []ruleUse
+	ID      string
+	Issues  []report.Issue
+	Fixes   []byte // see encodeFixes; only in a Part
+	Uses    []ruleUse
+	Foreign []foreignComment
+}
+
+func (st *pkgState) found(p *load.Package) partPackage {
+	return partPackage{ID: p.ID, Issues: st.issues, Uses: st.uses, Foreign: st.foreign}
 }
 
 func partOf(linted []*load.Package, state map[*load.Package]*pkgState, untyped []string, errs []error) *Part {
 	part := &Part{Untyped: untyped, Rules: GoRuleNames()}
 	for _, p := range linted {
-		st := state[p]
-		part.Packages = append(part.Packages, partPackage{ID: p.ID, Issues: st.issues, Fixes: encodeFixes(st.issues), Uses: st.uses})
+		found := state[p].found(p)
+		found.Fixes = encodeFixes(found.Issues)
+		part.Packages = append(part.Packages, found)
 	}
 	for _, err := range errs {
 		part.Errors = append(part.Errors, err.Error())
@@ -203,7 +210,7 @@ type collected struct {
 }
 
 // collect waits for the parts and gives add what they found in each package.
-func collect(others []*part, add func(*load.Package, []report.Issue, []ruleUse)) (*collected, error) {
+func collect(others []*part, add func(*load.Package, partPackage)) (*collected, error) {
 	all := &collected{}
 	var errs []error
 	mistakes := true
@@ -229,7 +236,7 @@ func collect(others []*part, add func(*load.Package, []report.Issue, []ruleUse))
 			if !attachFixes(l.Issues, l.Fixes) {
 				return nil, fmt.Errorf("cannot read the fixes that %s found", p.Bin)
 			}
-			add(want, l.Issues, l.Uses)
+			add(want, *l)
 		}
 		all.packages += len(p.wanted)
 		for _, e := range p.found.Errors {

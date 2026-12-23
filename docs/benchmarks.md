@@ -32,7 +32,7 @@ The first lint on a fresh machine, with module downloads already done. Seconds, 
 | cobra | 12.5 | 0.39 | 32× |
 | wireguard-go | 11.7 | 0.27 | 43× |
 
-Both tools report the same issues on all 19 repositories. Most of golangci-lint's time here goes into compiling dependencies, so it is much closer when a CI job restores the Go build cache.
+Both tools report the same issues on all 19 repositories when golyze [honors comments such as `//nolint`](../bench/README.md#comments-of-other-tools), which it does only for the comparison. Most of golangci-lint's time here goes into compiling dependencies, so it is much closer when a CI job restores the Go build cache.
 
 ## After an edit
 

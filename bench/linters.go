@@ -27,6 +27,11 @@ type runOpts struct {
 	verbose bool
 }
 
+// golyzeHonoring is golyze built to honor the suppression comments that
+// golangci-lint honors, for the commands that compare what the two find. The
+// commands that time golyze run the one that is released.
+const golyzeHonoring = "golyze-honoring"
+
 func (l linter) command(c *Corpus, w Workdir, r Repo, o runOpts) command {
 	extra := map[string]string{"GOCACHE": o.gocache, "GOPROXY": "off"}
 	var args []string
@@ -39,7 +44,7 @@ func (l linter) command(c *Corpus, w Workdir, r Repo, o runOpts) command {
 		if o.verbose {
 			args = append(args, "-v")
 		}
-	case "golyze", "golyze-base":
+	case "golyze", "golyze-base", golyzeHonoring:
 		extra["GOLYZE_CACHE"] = o.cache
 		args = []string{l.bin, "run", "--format", "json", "--config", o.golyze}
 	case "guff":
@@ -113,7 +118,7 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 		return res, err
 	}
 	// No flag changes what an exit code of golyze means: 1 means it found issues.
-	if u.Exit != 0 && (l.name != "golyze" && l.name != "golyze-base" || u.Exit != 1) {
+	if u.Exit != 0 && (!strings.HasPrefix(l.name, "golyze") || u.Exit != 1) {
 		return res, fmt.Errorf("%s exit %d: %s", l.name, u.Exit, errorLines(res.Stderr))
 	}
 	raw := stdout.Bytes()
@@ -173,8 +178,8 @@ func linters(c *Corpus, w Workdir, names []string) ([]linter, error) {
 	var out []linter
 	for _, n := range names {
 		bin := w.bin(n)
-		if n == "golyze" && os.Getenv("GOLYZE_BENCH_GOLYZE") == "" {
-			if err := buildGolyze(c, w); err != nil {
+		if (n == "golyze" || n == golyzeHonoring) && os.Getenv("GOLYZE_BENCH_"+envName(n)) == "" {
+			if err := buildGolyze(c, w, n); err != nil {
 				return nil, err
 			}
 		}

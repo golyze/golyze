@@ -45,6 +45,7 @@ type Options struct {
 	RuleDirs  []string // rule directories that hold a go.mod
 	SourceDir string   // golyze's module root
 	BuildID   string   // identifies the running golyze build
+	Tags      []string // the build tags of the running golyze
 	Env       []string // environment for the go command; nil is the current one
 }
 
@@ -56,7 +57,7 @@ func Build(o Options) (string, error) {
 		return "", fmt.Errorf("Go rules need a golyze built from source with paths kept (not -trimpath); the prototype imports golyze from it")
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "worker\x00%s\x00%s\x00", o.BuildID, o.SourceDir)
+	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00", o.BuildID, o.SourceDir, o.Tags)
 	source, err := readMod(o.SourceDir)
 	if err != nil {
 		return "", err
@@ -139,7 +140,11 @@ func main() {
 	}
 	// The worker module requires nothing itself: the workspace provides
 	// golyze and the rule modules, whose own go.sum files pin the rest.
-	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS=-mod=readonly")
+	flags := "-mod=readonly"
+	if len(o.Tags) > 0 {
+		flags += " -tags=" + strings.Join(o.Tags, ",")
+	}
+	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS="+flags)
 	scanned := make(chan []string, 1)
 	go func() {
 		reasons, err := rulescan.Scan(load.Options{Dir: real, Patterns: mods, Env: env})

@@ -130,7 +130,7 @@ func TestWithout(t *testing.T) {
   ginkgo-linter:ignore-len-assert-warning
   ginkgo-linter:ignore-nil-assert-warning
 */
-//godoclint:disable max-len
+//godoclint:disable max-len //godoclint:disable
 //lint:ignore nilerr a reason
 var x int // nozero
 `
@@ -155,7 +155,7 @@ var x int // nozero
 			t.Errorf("%s: still finds %v", reader, again)
 		}
 	}
-	if got := string(WithoutGodoclint([]byte(src))); got != strings.Replace(src, "godoclint", "xxxxxxxxx", 1) {
+	if got := string(WithoutGodoclint([]byte(src))); got != strings.ReplaceAll(src, "godoclint", "xxxxxxxxx") {
 		t.Errorf("godoclint: got\n%s", got)
 	}
 }

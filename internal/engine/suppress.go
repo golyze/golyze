@@ -31,13 +31,16 @@ type suppressions struct {
 	unit   *check.Unit
 	fset   *token.FileSet
 	files  map[string]*suppressedFile // by path as in Package.Sources
-	// foreign: a comment in a file of another package covered a finding of
+	// elsewhere: a comment in a file of another package covered a finding of
 	// this one.
-	foreign bool
+	elsewhere bool
+
+	honorForeign bool
 }
 
 type suppressedFile struct {
 	comments  []*comment
+	foreign   []foreignComment
 	generated bool
 	own       bool // a file of the package
 }
@@ -59,24 +62,27 @@ type ruleUse struct {
 }
 
 // readSuppressions reads the comments of a package's files.
-func (sc *scope) readSuppressions(u *check.Unit, fset *token.FileSet, read func(string) ([]byte, error)) *suppressions {
-	s := &suppressions{scope: sc, config: sc.files[u.Pkg], read: read, unit: u, fset: fset, files: map[string]*suppressedFile{}}
+func (sc *scope) readSuppressions(o Options, u *check.Unit, fset *token.FileSet) *suppressions {
+	s := &suppressions{scope: sc, config: sc.files[u.Pkg], read: readOverlaid(o.Overlay), unit: u, fset: fset, files: map[string]*suppressedFile{}, honorForeign: o.HonorForeign}
 	for _, f := range u.Files {
 		name := s.source(f.Package).Filename
 		if !slices.Contains(u.Pkg.Sources, name) {
 			continue // written by cgo
 		}
 		comments := suppress.Parse(fset, f)
-		switch {
-		case len(comments) == 0:
-			s.files[name] = &suppressedFile{own: true}
-		case fset.PositionFor(f.Package, false).Filename != name:
-			// cgo's output has other lines than the file it was made from.
-			s.files[name] = s.parse(name)
+		if fset.PositionFor(f.Package, false).Filename != name {
+			// cgo's output has other lines than the file it was made from, and
+			// counts as generated.
+			s.files[name] = &suppressedFile{}
+			if len(comments) > 0 || len(suppress.ForeignComments(f, ForeignGosecTags(s.config, name)...)) > 0 {
+				s.files[name] = s.parse(name)
+			}
 			s.files[name].own = true
-		default:
-			s.files[name] = &suppressedFile{comments: s.check(comments), generated: ast.IsGenerated(f), own: true}
+			continue
 		}
+		file := &suppressedFile{comments: s.check(comments), foreign: s.foreignComments(name, fset, f), own: true}
+		file.generated = len(comments) > 0 && ast.IsGenerated(f)
+		s.files[name] = file
 	}
 	return s
 }
@@ -93,7 +99,7 @@ func (s *suppressions) parse(name string) *suppressedFile {
 	if err != nil {
 		return &suppressedFile{}
 	}
-	return &suppressedFile{comments: s.check(suppress.Parse(fset, f)), generated: ast.IsGenerated(f)}
+	return &suppressedFile{comments: s.check(suppress.Parse(fset, f)), foreign: s.foreignComments(name, fset, f), generated: ast.IsGenerated(f)}
 }
 
 // check adds what is wrong with the rule IDs to the comments' problems.
@@ -104,6 +110,7 @@ func (s *suppressions) check(comments []*suppress.Comment) []*comment {
 			// A nil check may be a Go rule this golyze was not built with.
 			chk, err := s.find(s.config, r.ID)
 			switch {
+			case r.ID == linters.ForeignSuppression:
 			case r.ID == syntaxRule || r.ID == typecheckRule || chk != nil && chk.Linter.Name == report.OwnLinter:
 				c.Problems = append(c.Problems, r.ID+" cannot be suppressed")
 			case err != nil:
@@ -155,7 +162,7 @@ func (s *suppressions) covers(is report.Issue) bool {
 			}
 		}
 	}
-	s.foreign = s.foreign || covered && !f.own
+	s.elsewhere = s.elsewhere || covered && !f.own
 	return covered
 }
 

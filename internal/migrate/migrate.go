@@ -26,7 +26,6 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
-	"github.com/golyze/golyze/internal/report"
 )
 
 // Golangci is the part of golangci-lint's v2 configuration golyze reads.
@@ -104,6 +103,9 @@ func Parse(data []byte) (*Golangci, error) {
 	return &g, nil
 }
 
+// nolintLinter is golangci-lint's linter for //nolint comments.
+const nolintLinter = "nolintlint"
+
 // standard is golangci-lint's `linters.default: standard` set.
 var standard = []string{"errcheck", "govet", "ineffassign", "staticcheck", "unused"}
 
@@ -143,6 +145,11 @@ type Options struct {
 	// OutDir is the directory golyze.yaml goes to; the paths written into it
 	// are relative to it.
 	OutDir string
+	// Renamed: the file there has another name than golyze.yaml, so a run applies
+	// it with --config, to every file.
+	Renamed bool
+	// LintDir is the directory whose packages are linted, OutDir without one.
+	LintDir string
 	// KeepComments leaves the suppression comments of other tools alone.
 	KeepComments bool
 }
@@ -172,6 +179,9 @@ type adjustment struct {
 	// loadTests writes a glob for the test files that does not keep golyze
 	// from loading them.
 	loadTests bool
+	// foreignLeft: suppression comments of other tools stay, so the rule that
+	// reports them is no error yet.
+	foreignLeft bool
 }
 
 func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Result, error) {
@@ -196,7 +206,7 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 				enabled[l.Name] = true
 			}
 		}
-		enabled[report.NolintLinter] = true
+		enabled[nolintLinter] = true
 		note("linters.default: all enables every linter golyze has; golangci-lint's own list may differ")
 	default:
 		return nil, fmt.Errorf("linters.default: %q is not supported", g.Linters.Default)
@@ -221,7 +231,7 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 	}
 	rules := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		if name == report.NolintLinter {
+		if name == nolintLinter {
 			if err := nolintlint(expand(g.Linters.Settings[name]), rules, note); err != nil {
 				return nil, err
 			}
@@ -326,6 +336,11 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 	res.claims, res.enabled = e.claims, map[string]bool{}
 	for id := range rules {
 		res.enabled[id] = e.enabled(id)
+	}
+	// The exclusions are not about this rule, which golangci-lint does not have.
+	rules[linters.ForeignSuppression] = "error"
+	if adjust.foreignLeft {
+		rules[linters.ForeignSuppression] = "warn"
 	}
 	slices.SortStableFunc(res.Notes, func(a, b Note) int { return strings.Compare(a.Text, b.Text) })
 	var buf bytes.Buffer

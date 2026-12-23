@@ -23,7 +23,7 @@
 
 - **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file, and 16 to 76 times faster than golangci-lint in CI with empty caches ([benchmarks](docs/benchmarks.md)).
 - **Reports what your change added.** Old violations stay out of the way, so a rule can be turned on before the code is clean.
-- **The linters you already use.** 114 of golangci-lint's linters, and a command that converts the ones you enabled and their settings. With the default linters, the results are the same on 19 open source repositories.
+- **The linters you already use.** 113 of golangci-lint's linters, and a command that converts the ones you enabled and their settings. With the default linters, the results are the same on 19 open source repositories, apart from what `//nolint` comments hide.
 - **Says what to do next.** One line per issue, with a hint on what to use instead when the rule has one.
 - **Built on `go/analysis`.** Your own analyzers and published ones run next to the built-in linters, with no golyze-specific API to learn.
 
@@ -39,7 +39,7 @@ The Go team is also working on [`go.vet` files](https://github.com/golang/go/iss
 
 ### golangci-lint
 
-golangci-lint brought Go's linters together, and golyze builds on that work. It runs the same linters and reads the same `//nolint` comments, and it is meant to replace golangci-lint in your setup.
+golangci-lint brought Go's linters together, and golyze builds on that work. It runs the same linters, and it is meant to replace golangci-lint in your setup: `golyze migrate` carries over the configuration and rewrites `//nolint` comments, which golyze itself does not honor.
 
 What differs is how it runs. golangci-lint compiles every dependency to learn its types. golyze type-checks from source in one process, and after an edit it checks again only what the edit can affect. Linting lazygit in CI with empty caches takes 1.1 seconds instead of 36.8.
 
@@ -89,7 +89,7 @@ golyze reads `golyze.yaml`. Every rule has an ID of the form `linter/check`.
 
 ```yaml
 extends:
-  - golyze:recommended          # golangci-lint's default linters
+  - golyze:recommended          # golangci-lint's default linters, and no //nolint
 
 rules:
   gocyclo/high-complexity: { level: warn, options: { min-complexity: 15 } }
@@ -161,7 +161,7 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | Migration of [suppression comments](docs/configuration.md#suppression-comments) such as `//nolint` and `#nosec` | Done |
 | Your own and published `go/analysis` analyzers, and pattern rules | Done |
 | [Premises](docs/custom-rules.md#premises) of your own rules, and a proposal to remove one that no longer holds | Done |
-| [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
+| [Suppression comments](docs/configuration.md#suppressions) that name the exact rule, and a [rule against the others](docs/configuration.md#comments-of-other-tools) | Done |
 | [`golyze explain`](docs/cli.md#golyze-explain): what a rule checks, its options and its level | Done |
 | Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Done |
 | A committed [baseline](docs/configuration.md#old-violations) of old violations | Done |

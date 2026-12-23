@@ -2,6 +2,7 @@ package engine
 
 import (
 	"go/ast"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,13 +110,14 @@ func TestSuppressions(t *testing.T) {
 		"no comment hides findings about comments": {
 			yaml: unusedOn + reasonOn,
 			files: map[string]string{
-				"a.go": "package m\n\n//nolint\n//golyze:ignore local/bad\nvar fine int\n",
-				"b.go": "package m\n\n//nolint\n//golyze:ignore nosuch/rule\nvar bad1 int\n",
+				"a.go": "//golyze:ignore-file local/worse why\npackage m\n\n//golyze:ignore local/bad\nvar fine, worse1 int\n",
+				"b.go": "package m\n\n//golyze:ignore nosuch/rule\nvar bad1 int\n",
 			},
 			want: []string{
 				"a.go:4:1 golyze/suppression-reason this comment gives no reason; write why after the rule IDs",
 				"a.go:4:17 golyze/unused-suppression local/bad suppresses nothing here; remove it",
-				"b.go:4:1 " + invalid + `unknown linter "nosuch" in rule ID "nosuch/rule"` + void,
+				"b.go:3:1 " + invalid + `unknown linter "nosuch" in rule ID "nosuch/rule"` + void,
+				"b.go:4:5 local/bad bad1",
 			},
 		},
 		"unused": {
@@ -154,16 +156,6 @@ func TestSuppressions(t *testing.T) {
 				"a.go:8:1 " + invalid + "no rule ID (write //golyze:ignore <linter>/<check>)" + void,
 				"b/b.go:3:17 golyze/unused-suppression local/bad suppresses nothing here; remove it",
 			},
-		},
-		"nolintlint": {
-			yaml: unusedOn + "  nolintlint/directive: error\n",
-			files: map[string]string{
-				// The first //nolint is unused, the second is not, though
-				// a //golyze:ignore covers the same finding.
-				"a.go": "package m\n\n//golyze:ignore nolintlint/directive\nvar a int //nolint:local\n",
-				"b.go": "package m\n\n//golyze:ignore nolintlint/directive,local/bad\nvar bad1 int //nolint:local\n",
-			},
-			want: []string{"b.go:3:17 golyze/unused-suppression nolintlint/directive suppresses nothing here; remove it"},
 		},
 		"moved by a line directive": {
 			yaml:  unusedOn,
@@ -293,6 +285,9 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		"rules:\n  golyze/unused-suppression: { level: warn, options: { x: 1 } }\n":             `golyze/unused-suppression: unknown option "x" (the rule has no options)`,
 		"rules:\n  golyze/suppression-reason: { level: warn, options: { pattern: \"(\" } }\n":   "golyze/suppression-reason: option \"pattern\": error parsing regexp: missing closing ): `(`",
 		"rules:\n  golyze/suppression-reason: { level: warn, options: { pattern: x } }\n":       "",
+		"rules:\n  golyze/foreign-suppression: { level: warn, options: { allow: [nosec] } }\n":  "",
+		"rules:\n  golyze/foreign-suppression: { level: warn, options: { allow: [gosek] } }\n":  `golyze/foreign-suppression: option "allow": unknown comment "gosek" (have exhaustive, exhaustruct, ginkgo-linter, gocognit, gocyclo, godoclint, gosec, iface, lint, nolint, nosec, nozero, revive)`,
+		"rules:\n  nolintlint/directive: error\n":                                               `unknown rule "nolintlint/directive": golyze does not honor //nolint; for its own comments, use golyze/unused-suppression and golyze/suppression-reason`,
 	} {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"golyze.yaml": yaml})
@@ -316,10 +311,9 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for id := range rules {
-			if strings.HasPrefix(id, "golyze/") {
-				t.Errorf("%s turns on %s", preset, id)
-			}
+		maps.DeleteFunc(rules, func(id string, _ config.Rule) bool { return !strings.HasPrefix(id, "golyze/") })
+		if rule := rules["golyze/foreign-suppression"]; len(rules) != 1 || rule.Level != config.Error {
+			t.Errorf("%s turns on %v", preset, rules)
 		}
 	}
 }

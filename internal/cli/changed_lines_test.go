@@ -11,7 +11,7 @@ import (
 
 func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	changedRepo(t)
-	const kept = "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //nolint:errcheck\n}\n\nfunc Load() {}\n"
+	const kept = "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //golyze:ignore errcheck/unchecked-error\n}\n\nfunc Load() {}\n"
 	put(t, map[string]string{"lib/lib.go": kept})
 	git(t, "commit", "-q", "-a", "-m", "old suppression")
 	wantChanged(t, 0, "0 new since HEAD (0 existing not shown)\n", "--changed=HEAD")
@@ -19,7 +19,7 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	// A comment that moved with its code, also to another file, is not new.
 	put(t, map[string]string{
 		"lib/lib.go":   "package lib\n\nfunc Load() {}\n",
-		"lib/moved.go": "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //nolint:errcheck\n}\n",
+		"lib/moved.go": "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //golyze:ignore errcheck/unchecked-error\n}\n",
 	})
 	wantChanged(t, 0, "0 new since HEAD (0 existing not shown)\n", "--changed=HEAD")
 	const summary = "0 new since origin/main (0 existing not shown)\n"
@@ -27,28 +27,29 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\")\n}\n"})
 	wantChanged(t, 0, "0 new since origin/main (1 existing not shown)\n")
 
-	// Every comment of the change hides its finding, so none is left to show.
-	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //nolint:errcheck\n\t//golyze:ignore errcheck/unchecked-error it is fine\n\tos.Remove(\"b\")\n\tos.Remove(\"c\") // #nosec G104\n\t//golyze:ignore\n}\n"})
+	// A comment that hides its finding leaves none to show. The one of another
+	// tool is a finding instead.
+	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //golyze:ignore errcheck/unchecked-error\n\t//golyze:ignore errcheck/unchecked-error it is fine\n\tos.Remove(\"b\")\n\tos.Remove(\"c\") // #nosec G104\n\t//golyze:ignore\n}\n"})
 	code, stdout, stderr := run("run", "--changed")
 	for _, want := range []string{
-		"new suppression: lib/moved.go:6: //nolint:errcheck\n",
+		"new suppression: lib/moved.go:6: //golyze:ignore errcheck/unchecked-error\n",
 		"new suppression: lib/moved.go:7: //golyze:ignore errcheck/unchecked-error it is fine\n",
-		"new suppression: lib/moved.go:9: // #nosec G104\n",
+		"golyze does not honor #nosec; write //golyze:ignore <rule> <reason> (golyze/foreign-suppression)\n",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("missing %q in %q", want, stdout)
 		}
 	}
 	// The comment without a rule suppresses nothing, and is a finding.
-	if code != 1 || strings.Count(stdout, "new suppression:") != 3 || !strings.Contains(stdout, "golyze/invalid-suppression") {
+	if code != 1 || strings.Count(stdout, "new suppression:") != 2 || !strings.Contains(stdout, "golyze/invalid-suppression") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //nolint:errcheck\n}\n"})
-	wantChanged(t, 0, "new suppression: lib/moved.go:6: //nolint:errcheck\n"+summary)
+	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //golyze:ignore errcheck/unchecked-error\n}\n"})
+	wantChanged(t, 0, "new suppression: lib/moved.go:6: //golyze:ignore errcheck/unchecked-error\n"+summary)
 	// Targets narrow the comments too.
 	wantChanged(t, 0, "0 new since origin/main (0 existing not shown)\n", "./app")
 	t.Chdir("lib")
-	wantChanged(t, 0, "new suppression: moved.go:6: //nolint:errcheck\n"+summary)
+	wantChanged(t, 0, "new suppression: moved.go:6: //golyze:ignore errcheck/unchecked-error\n"+summary)
 }
 
 // Migrating makes no old finding new, but for those about its own comments.
@@ -84,24 +85,62 @@ func TestRunChangedAfterMigrating(t *testing.T) {
 // same one added inside them.
 func TestRunChangedListsASuppressionLikeOneElsewhere(t *testing.T) {
 	changedRepo(t)
-	const src = "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //nolint:errcheck\n}\n"
+	const src = "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //golyze:ignore errcheck/unchecked-error\n}\n"
 	put(t, map[string]string{"lib/lib.go": src})
 	commitAll(t)
 	put(t, map[string]string{
 		"lib/lib.go": src + "\nfunc Load() {}\n",
 		"app/new.go": strings.Replace(src, "package lib", "package app", 1),
 	})
-	wantSinceHead(t, 0, "new suppression: app/new.go:6: //nolint:errcheck\n0 new since HEAD (0 existing not shown)\n", "./app")
+	wantSinceHead(t, 0, "new suppression: app/new.go:6: //golyze:ignore errcheck/unchecked-error\n0 new since HEAD (0 existing not shown)\n", "./app")
 }
 
 // A comment above one statement that is moved above a function hides more.
 func TestRunChangedListsAWidenedSuppression(t *testing.T) {
 	changedRepo(t)
 	const head = "package lib\n\nimport \"os\"\n\nfunc Load() {}\n\n"
-	put(t, map[string]string{"lib/lib.go": head + "func Old() {\n\t//nolint:errcheck\n\tos.Remove(\"a\")\n}\n"})
+	put(t, map[string]string{"lib/lib.go": head + "func Old() {\n\t//golyze:ignore errcheck/unchecked-error\n\tos.Remove(\"a\")\n}\n"})
 	commitAll(t)
-	put(t, map[string]string{"lib/lib.go": head + "func Old() {\n\t_ = os.Remove(\"a\")\n}\n\n//nolint:errcheck\nfunc Big() {\n\tos.Remove(\"b\")\n}\n"})
-	wantSinceHead(t, 0, "new suppression: lib/lib.go:11: //nolint:errcheck\n0 new since HEAD (0 existing not shown)\n")
+	put(t, map[string]string{"lib/lib.go": head + "func Old() {\n\t_ = os.Remove(\"a\")\n}\n\n//golyze:ignore errcheck/unchecked-error\nfunc Big() {\n\t_ = os.Remove(\"b\")\n}\n"})
+	wantSinceHead(t, 0, "new suppression: lib/lib.go:11: //golyze:ignore errcheck/unchecked-error\n0 new since HEAD (0 existing not shown)\n")
+}
+
+// A comment of another tool hides nothing, so an added one is no suppression but
+// a finding. Its message names the findings under it, and an old one stays old
+// when those change.
+func TestRunChangedReportsForeignSuppressions(t *testing.T) {
+	changedRepo(t)
+	const src = "package lib\n\nimport \"os\"\n\nfunc Old() {\n\tos.Remove(\"a\") //nolint\n}\n"
+	put(t, map[string]string{"lib/lib.go": src + "\nfunc Load() {}\n"})
+	commitAll(t)
+	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "os.Remove", "_ = os.Remove", 1) + "\nfunc Load() {}\n"})
+	if _, stdout, _ := run("run"); !strings.Contains(stdout, "write //golyze:ignore <rule> <reason>") {
+		t.Fatalf("the message is as before:\n%s", stdout)
+	}
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+
+	put(t, map[string]string{"lib/lib.go": src + "\nfunc Load() {\n\tos.Remove(\"b\") //nolint:errcheck\n\tos.Remove(\"c\") // #nosec G104\n}\n"})
+	wantSinceHead(t, 1, "lib/lib.go:10 errcheck/unchecked-error\nlib/lib.go:10 golyze/foreign-suppression\n"+
+		"lib/lib.go:11 errcheck/unchecked-error\nlib/lib.go:11 golyze/foreign-suppression\n4 new since HEAD (2 existing not shown)\n")
+
+	// One that goes does not stand for another above other code.
+	put(t, map[string]string{"lib/lib.go": strings.Replace(src, " //nolint", "", 1) + "\n//nolint\nfunc Load() {}\n"})
+	wantSinceHead(t, 1, "lib/lib.go:9 golyze/foreign-suppression\n1 new since HEAD (1 existing not shown)\n")
+	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "func Old", "func Load() {}\n\nfunc Old", 1)})
+	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+}
+
+// They are read without types, so a package that did not type-check hides no
+// added one. One that did not parse has none to compare with.
+func TestRunChangedReportsForeignSuppressionsOfUntypedPackages(t *testing.T) {
+	changedRepo(t)
+	const old = "package p\n\nvar A = 1 //nolint\n"
+	put(t, map[string]string{"typed/a.go": old, "typed/t.go": "package p\n\nvar X int = \"s\"\n", "syntax/a.go": old, "syntax/t.go": "// Code generated by x. DO NOT EDIT.\n\npackage p\n\nfunc {\n"})
+	commitAll(t)
+	const added = "package p\n\nvar X = 1 // #nosec\n"
+	put(t, map[string]string{"typed/t.go": added, "syntax/t.go": added})
+	wantSinceHead(t, 1, "typed/t.go:3 golyze/foreign-suppression\n"+
+		"not compared: syntax (does not type-check at HEAD)\nnot compared: typed (does not type-check at HEAD)\n1 new since HEAD (2 existing not shown)\n")
 }
 
 // Only the files of the package that did not type-check are left out: not
@@ -177,10 +216,10 @@ func TestRunChangedNamesTheBrokenPackageOfANamedFile(t *testing.T) {
 // A comment that hides its whole file hides other code in another one.
 func TestRunChangedListsAMovedWholeFileSuppression(t *testing.T) {
 	changedRepo(t)
-	put(t, map[string]string{"lib/a.go": "//nolint:errcheck\npackage lib\n", "lib/b.go": "package lib\n"})
+	put(t, map[string]string{"lib/a.go": "//golyze:ignore-file errcheck/unchecked-error\npackage lib\n", "lib/b.go": "package lib\n"})
 	commitAll(t)
-	put(t, map[string]string{"lib/a.go": "package lib\n", "lib/b.go": "//nolint:errcheck\npackage lib\n"})
-	wantSinceHead(t, 0, "new suppression: lib/b.go:1: //nolint:errcheck\n0 new since HEAD (1 existing not shown)\n")
+	put(t, map[string]string{"lib/a.go": "package lib\n", "lib/b.go": "//golyze:ignore-file errcheck/unchecked-error\npackage lib\n"})
+	wantSinceHead(t, 0, "new suppression: lib/b.go:1: //golyze:ignore-file errcheck/unchecked-error\n0 new since HEAD (1 existing not shown)\n")
 }
 
 func TestRunChangedNamesFilesOutsideTheBuild(t *testing.T) {
@@ -245,7 +284,7 @@ func TestRunChangedDoesNotCompareWhatDidNotTypeCheck(t *testing.T) {
 func TestRunChangedJSON(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{
-		"lib/lib.go":       strings.Replace(oldViolation, "func Load() {}", "func Load() {}\n\nfunc New() {\n\tos.Remove(\"b\") //nolint:errcheck\n}", 1),
+		"lib/lib.go":       strings.Replace(oldViolation, "func Load() {}", "func Load() {}\n\nfunc New() {\n\tos.Remove(\"b\") //golyze:ignore errcheck/unchecked-error\n}", 1),
 		"lib/lib_plan9.go": "package lib\n",
 		"bad/b.go":         "package bad\n\nvar X int = \"s\"\n",
 	})
@@ -263,7 +302,7 @@ func TestRunChangedJSON(t *testing.T) {
 	if code != 1 || len(got.Issues) != 1 || got.Reference.Name != "origin/main" || len(got.Reference.Commit) != 40 || got.Existing != 1 {
 		t.Errorf("exit %d, %s", code, stdout)
 	}
-	if len(got.NewSuppressions) != 1 || got.NewSuppressions[0].Text != "//nolint:errcheck" || got.NewSuppressions[0].Pos.Line != 12 {
+	if len(got.NewSuppressions) != 1 || got.NewSuppressions[0].Text != "//golyze:ignore errcheck/unchecked-error" || got.NewSuppressions[0].Pos.Line != 12 {
 		t.Errorf("suppressions: %+v", got.NewSuppressions)
 	}
 	if len(got.NotChecked) != 1 || !strings.HasSuffix(got.NotChecked[0].Filename, "lib_plan9.go") {

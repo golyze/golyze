@@ -15,7 +15,6 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/migrate"
-	"github.com/golyze/golyze/internal/suppress"
 )
 
 // rewritten plans the comments of a module and checks what must hold for any:
@@ -55,15 +54,9 @@ func rewritten(t *testing.T, dir, yaml string, want ...string) *migrate.Comments
 		}
 		return n
 	}
-	before := count(migrate.Lint{YAML: []byte(yaml)})
+	before := count(migrate.Lint{YAML: []byte(yaml), HonorForeign: true})
 	if after := count(migrate.Lint{YAML: []byte(yaml), Overlay: c.Files}); len(want) == 0 && !maps.Equal(before, after) {
 		t.Errorf("findings before: %v\nafter: %v", before, after)
-	}
-	needed := func(n migrate.CommentNote) bool {
-		return strings.HasPrefix(n.Why, "without it, ") || strings.HasPrefix(n.Why, "no //golyze:ignore comment can ")
-	}
-	if after := count(migrate.Lint{YAML: []byte(yaml), Disregard: suppress.Readers(), Overlay: c.Files}); len(want) == 0 && !slices.ContainsFunc(c.Left, needed) && !maps.Equal(before, after) {
-		t.Errorf("findings before: %v\nafter, without the comments that stay: %v", before, after)
 	}
 	for path, src := range c.Files {
 		old, err := os.ReadFile(path)
@@ -88,7 +81,7 @@ func linter(t *testing.T, dir string) lintFunc {
 		if err != nil {
 			return nil, err
 		}
-		return engine.Run(engine.Options{Dir: dir, Config: cfg, CacheDir: cacheDir, Disregard: l.Disregard, Overlay: l.Overlay})
+		return engine.Run(engine.Options{Dir: dir, Config: cfg, CacheDir: cacheDir, HonorForeign: l.HonorForeign, Overlay: l.Overlay})
 	}
 }
 
@@ -334,14 +327,19 @@ func TestRewrite(t *testing.T) {
 		{
 			// gosec takes no notice of the second.
 			name:  "two directives for gosec",
+			yaml:  "rules: { gosec/G304: error, golyze/unused-suppression: error }\n",
 			files: map[string]string{"a.go": "package m\n\n" + imports + "func a(p string) (*os.File, error) {\n\t// #nosec G304 -- checked\n\t// #nosec G401 -- not for security\n\treturn os.Open(p)\n}\n"},
 		},
 		{
-			// The old comment still hides the finding, so the new one is unused.
-			name:   "comment that stays",
-			yaml:   "rules: { gosec/G304: error, golyze/unused-suppression: error }\n",
-			files:  map[string]string{"a.go": "package m\n\n" + imports + "func a(p string) (*os.File, error) {\n\t/* #nosec G304 --\n\t   checked */\n\treturn os.Open(p)\n}\n"},
-			differ: []string{"new a.go:10 golyze/unused-suppression"},
+			// The old comment has no effect, so the new one is in use.
+			name:  "comment that stays",
+			yaml:  "rules: { gosec/G304: error, golyze/unused-suppression: error }\n",
+			files: map[string]string{"a.go": "package m\n\n" + imports + "func a(p string) (*os.File, error) {\n\t/* #nosec G304 --\n\t   checked */\n\treturn os.Open(p)\n}\n"},
+		},
+		{
+			name:  "comment that also says something else",
+			yaml:  "rules: { exhaustruct/missing-struct-fields: error, golyze/unused-suppression: error }\n",
+			files: map[string]string{"a.go": "package m\n\ntype T struct{ A, B int }\n\n//exhaustruct:ignore,optional\nvar x = T{A: 1}\n"},
 		},
 		{
 			name:  "comments that would come to life",
@@ -349,9 +347,10 @@ func TestRewrite(t *testing.T) {
 			files: map[string]string{"a.go": "package m\n\n" + imports + "//nolint:gosec // known\n//nolint:errcheck // without effect\nfunc a(p string) {\n\tos.Remove(p)\n\tos.Remove(p) //nolint:errcheck // rewritten\n}\n\nfunc b(p string) {\n\t// #nosec G304\n\tif err := os.Chmod(p, 0o777); err != nil {\n\t\tprintln()\n\t} // #nosec\n}\n"},
 		},
 		{
-			name:  "region that stays open",
-			yaml:  "rules: { revive/comment-spacings: error }\n",
-			files: map[string]string{"a.go": "package m\n\n//revive:disable:comment-spacings\n\n//Stands alone.\n\n//revive:enable:comment-spacings\n\nvar a int\n"},
+			name:   "region that stays open",
+			yaml:   "rules: { revive/comment-spacings: error }\n",
+			files:  map[string]string{"a.go": "package m\n\n//revive:disable:comment-spacings\n\n//Stands alone.\n\n//revive:enable:comment-spacings\n\nvar a int\n"},
+			differ: []string{"back a.go:5 revive/comment-spacings"},
 		},
 		{
 			name:  "region that ends behind code",
@@ -385,6 +384,7 @@ func TestRewrite(t *testing.T) {
 				"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name\nfunc A() {}\n\n//revive:enable:exported\n",
 				"b.go": "package m\n\n//revive:disable:exported\n\n/* Mirrors a name */\nfunc B() {}\n\n//revive:enable:exported\n",
 			},
+			differ: []string{"back a.go:6 revive/exported", "back b.go:5 revive/exported"},
 		},
 		{
 			name: "file comment at a package doc with a finding",
@@ -395,9 +395,10 @@ func TestRewrite(t *testing.T) {
 			},
 		},
 		{
-			name:  "region from a comment with a place of its own",
-			yaml:  "rules: { godot/comment-period: error, revive/exported: error }\n",
-			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\nvar x int\n\n// Mirrors a name.\n//\n//revive:disable:exported\nfunc A() {}\n\n// Mirrors another\nfunc B() {}\n\n//revive:enable:exported\n"},
+			name:   "region from a comment with a place of its own",
+			yaml:   "rules: { godot/comment-period: error, revive/exported: error }\n",
+			files:  map[string]string{"a.go": "// Package m is m.\npackage m\n\nvar x int\n\n// Mirrors a name.\n//\n//revive:disable:exported\nfunc A() {}\n\n// Mirrors another\nfunc B() {}\n\n//revive:enable:exported\n"},
+			differ: []string{"back a.go:11 revive/exported"},
 		},
 		{
 			name:  "region over the doc comment of an import",
@@ -505,7 +506,7 @@ func TestRewriteEditedCode(t *testing.T) {
 	dir := twoFiles(t)
 	lint := linter(t, dir)
 	_, err := plan(t, errcheckOnly, func(l migrate.Lint) (*engine.Result, error) {
-		if l.Disregard != nil {
+		if !l.HonorForeign {
 			if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package m\n\nimport \"os\"\n\nfunc a() { os.Remove(\"a\") }\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}

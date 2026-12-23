@@ -57,6 +57,7 @@ ignores:
   - '**/*.pb.gw.go'
   - '**/*_test.go'
 rules:
+  golyze/foreign-suppression: error
   ineffassign/ineffectual-assignment: error
 -- messages --
 not converted: linters.exclusions.paths: "examples$", "third_party$" can match no Go file, because a path ends with the file's name; golangci-lint excludes nothing for them either

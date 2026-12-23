@@ -25,6 +25,7 @@ ignores:
   - '!gone/**'
   - '**/*_gen.go'
 rules:
+  golyze/foreign-suppression: error
   ineffassign/ineffectual-assignment: error
 -- messages --
 please check: linters.exclusions.paths-except: "^gone/" matches no Go file here, so nothing confirms its globs

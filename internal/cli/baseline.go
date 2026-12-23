@@ -58,7 +58,7 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "baseline record", inv.line, stderr); failed {
 			return code
 		}
-		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), Compare: true, Golyzes: &golyzes{stderr: stderr}})
+		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Golyzes: &golyzes{stderr: stderr}})
 		var ce *engine.ConfigError
 		var ue *engine.UsageError
 		if errors.As(err, &ce) || errors.As(err, &ue) {

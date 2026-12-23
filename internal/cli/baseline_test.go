@@ -250,6 +250,26 @@ func TestBaselineEntries(t *testing.T) {
 	}
 }
 
+// A comment of another tool is recorded like other findings.
+func TestBaselineOfForeignSuppressions(t *testing.T) {
+	textFormat(t)
+	const src = "package m //nolint\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\") //nolint:errcheck\n}\n"
+	module(t, map[string]string{"go.mod": goMod, "a.go": src, "b.go": "package m\n"})
+	const want = "  \".:@a.go:golyze/foreign-suppression\": 1\n  \".:A:errcheck/unchecked-error\": 1\n  \".:A:golyze/foreign-suppression\": 1\n"
+	if got := record(t, 0, "recorded 3 findings in FILE\n"); got != want {
+		t.Errorf("recorded\n%swant\n%s", got, want)
+	}
+	wantRun(t, "recorded", 0, "0 findings (3 in the baseline not shown)\n")
+	wantRun(t, "recorded, one file", 0, "0 findings (3 in the baseline not shown)\n", "a.go")
+	record(t, 0, next)
+
+	// Another finding under the comment changes its message only.
+	put(t, map[string]string{"a.go": strings.Replace(src, "\tos.Remove", "\t_ = os.Remove", 1)})
+	wantRun(t, "nothing under it", 0, "0 findings (2 in the baseline not shown)\n")
+	put(t, map[string]string{"a.go": src + "\nfunc B() {} //nolint\n"})
+	wantRun(t, "one more", 1, "a.go:9 golyze/foreign-suppression\n1 finding (3 in the baseline not shown)\n")
+}
+
 func TestBaselineLeavesOutErrorsInTheCode(t *testing.T) {
 	textFormat(t)
 	module(t, map[string]string{"go.mod": goMod, "a.go": removeA, "p/p.go": "package p\n\nvar x int = \"\"\n"})

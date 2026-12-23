@@ -48,12 +48,17 @@ func copyFile(from, to string) error {
 }
 
 // buildGolyze builds golyze from the working tree with the pinned toolchain,
-// so every measurement uses the code as it is now.
-func buildGolyze(c *Corpus, w Workdir) error {
+// so every measurement uses the code as it is now. name is golyze or
+// golyzeHonoring.
+func buildGolyze(c *Corpus, w Workdir, name string) error {
 	root, err := os.Getwd()
 	if err != nil {
 		return err
 	}
 	env := c.env(w, Repo{}, map[string]string{"GOCACHE": filepath.Join(string(w), "gocache", "golyze-build")})
-	return mustRun(root, env, "go", "build", "-o", w.bin("golyze"), "./cmd/golyze")
+	args := []string{"go", "build", "-o", w.bin(name)}
+	if name == golyzeHonoring {
+		args = append(args, "-tags", "golyze_honor_foreign")
+	}
+	return mustRun(root, env, append(args, "./cmd/golyze")...)
 }
