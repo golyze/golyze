@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fixAll applies the fixes of a rule to a source until none is left, and
@@ -78,6 +79,13 @@ func TestFix(t *testing.T) {
 		{"a function in an element of a result", "pattern: conv[$t]($x)\nfix: '[]func() []$t($x)'\n", "func f(p any) { g(conv[func()](p)) }", "func f(p any) { g([]func() [](func())(p)) }"},
 		{"a function with a result of its own", "pattern: conv[$t]($x)\nfix: '[]func() $t($x)'\n", "func f(p any) { g(conv[func() error](p)) }", "func f(p any) { g([]func() func() error(p)) }"},
 		{"a generic literal", "pattern: mk($x)\nfix: 'Set[int]{$x}'\n", "func f() {\n\tif mk(1).ok() {\n\t}\n\tif mk(2) == t {\n\t}\n\tfor _, x := range all(mk(3)) {\n\t}\n}", "func f() {\n\tif (Set[int]{1}).ok() {\n\t}\n\tif (Set[int]{2}) == t {\n\t}\n\tfor _, x := range all(Set[int]{3}) {\n\t}\n}"},
+		{"an empty list first", "pattern: |\n  $*a\n  commit()\nfix: |\n  $*a\n  done()\n", "func f() { commit() }", "func f() { done() }"},
+		{"an empty list first before others", "pattern: |\n  $*a\n  x()\n  $*b\n  y()\nfix: |\n  $*a\n  $*b\n  z()\n", "func f() { x(); y() }", "func f() { z() }"},
+		{"empty lists last", "pattern: |\n  y()\n  $*a\n  x()\n  $*b\nfix: |\n  z()\n  $*a\n  $*b\n", "func f() { y(); x() }", "func f() {\n\tz()\n}"},
+		{"nothing is left", "pattern: |\n  $m.Lock()\n  $*b\n  $m.Unlock()\nfix: $*b\n", "func f(m M) {\n\tg()\n\tm.Lock()\n\tm.Unlock()\n}", "func f(m M) {\n\tg()\n\n}"},
+		{"nothing is left of a statement", "pattern: 'if true { $*b }'\nfix: $*b\n", "func f() {\n\tif true {\n\t}\n\tg()\n}", "func f() {\n\n\tg()\n}"},
+		{"a list up to the end in a function", "pattern: |\n  start()\n  $*r\nfix: |\n  run(func() { $*r })\n", "func f() { start(); a(); b() }", "func f() { run(func() { a(); b() }) }"},
+		{"a receive in a select", "pattern: <-$c.old\nfix: <-$c.new\n", "func f(a, b T) { select { case <-a.old: case x := <-b.old: } }", "func f(a, b T) {\n\tselect {\n\tcase <-a.new:\n\tcase x := <-b.new:\n\t}\n}"},
 		{"a spread after a list without a name", "pattern: from($*a, $*_)\nfix: to($*a)\n", "func f(xs []any) { from(1, xs...) }", "func f(xs []any) { to(1, xs...) }"},
 		{"a spread before a list without a name", "pattern: from($*a, $x, $*_)\nfix: to($x)\n", "func f(xs []any) { from(1, 2, xs...) }", "func f(xs []any) { to(xs...) }"},
 		{"a spread at each place", "pattern: from(in($*a), $*a)\nfix: to($*a)\n", "func f(xs []any) { from(in(xs...), xs...) }", "func f(xs []any) { to(xs...) }"},
@@ -122,6 +130,10 @@ func TestNoFix(t *testing.T) {
 		{"parentheses that gofmt drops", "pattern: conv[$t]($x)\nfix: '[]func() $t($x)'\n", "func f(p any) { g(conv[func()](p)) }", "gofmt would drop"},
 		{"parentheses of the match that gofmt drops", "pattern: conv[$t]($x)\nfix: '[]func() $t($x)'\n", "func f(p any) { g(conv[(func())](p)) }", "gofmt would drop"},
 		{"a generic literal in a header", "pattern: mk($x)\nfix: 'Set[int]{$x}'\n", "func f() { for range mk(2) { } }", "gofmt would drop"},
+		{"a call in place of a receive in a select", "pattern: <-$c\nfix: recv($c)\n", "func f() { select { case <-c: } }", "cannot stand"},
+		{"a call in place of a received value in a select", "pattern: <-$c\nfix: recv($c)\n", "func f() { select { case x := <-c: } }", "cannot stand"},
+		{"an operation as a statement", "pattern: double($x)\nfix: $x + $x\n", "func f() { double(1) }", "cannot stand"},
+		{"a comment in a header", "pattern: next($x)\nfix: |\n  $x++ // why\n", "func f() { for ; ; next(i) { } }", "around it is not Go code"},
 		{"a generic literal in parentheses in a header", "pattern: mk($x)\nfix: 'Set[int]{$x}'\n", "func f() { switch { case true: for range (mk(2)) { } } }", "gofmt would drop"},
 		{"parentheses in the fix that gofmt drops", "pattern: conv[$t]($x)\nfix: 'map[int]func() ($t)($x)'\n", "func f(p any) { g(conv[[]func()](p)) }", "gofmt would drop"},
 		{"parentheses around the match that gofmt drops", "pattern: Old\nfix: func()\n", "func f(p any) { g([]func() Old(p)) }", "gofmt would drop"},
@@ -193,6 +205,7 @@ func TestFixErrors(t *testing.T) {
 		{"a call for a declaration", "pattern: 'func $f() {}'\nfix: g()\n", "fix: not Go code"},
 		{"two declarations", "pattern: 'func $f() {}'\nfix: |\n  func $f() {}\n  func g() {}\n", "not one declaration"},
 		{"a dollar", "pattern: f()\nfix: g($)\n", "fix: a $ without a name"},
+		{"a metavariable in a name", "pattern: f($a)\nfix: tmp$a()\n", "fix: $a follows a name without a space"},
 		{"safety", "pattern: f()\nfix: g()\nfix-safety: yes\n", `fix-safety: "yes" is neither safe nor suggestion`},
 		{"safety without a fix", "pattern: f()\nfix-safety: safe\n", "fix-safety needs the key fix"},
 		{"fixed without a fix", "pattern: f()\nexamples:\n  invalid: [{ code: a, fixed: b }]\n", "examples: invalid[0]: fixed needs the key fix"},
@@ -242,5 +255,38 @@ func TestFixedExamples(t *testing.T) {
 	r := rule(t, "message: m\nhint: h\npattern: f($x)\nfix: f(g($x))\nexamples:\n  valid: ['func a() {}']\n  invalid: [{ code: 'func b() { f(1) }', fixed: 'func b() { f(g(1)) }' }]\n")
 	if errs := testTester().Test(r); len(errs) != 1 || !strings.Contains(errs[0].Error(), "after 10 fixes") {
 		t.Errorf("a fix without an end: %v", errs)
+	}
+}
+
+// A match that cannot be replaced keeps its finding, and the others are fixed.
+func TestFixOnlyWhereItCanStand(t *testing.T) {
+	for _, tc := range []struct{ name, rule, src, want, why string }{
+		{"a send in a select", "pattern: $c <- $v\nfix: send($c, $v)\n", "func f() {\n\tc <- 1\n\tselect {\n\tcase c <- 2:\n\t}\n}", "func f() {\n\tsend(c, 1)\n\tselect {\n\tcase c <- 2:\n\t}\n}", "in a CommClause"},
+		{"what is assigned to", "pattern: $x.Name\nfix: $x.GetName()\n", "func f(p, q T) {\n\tp.Name = q.Name\n\tp.Name++\n\tfor p.Name = range q {\n\t}\n}", "func f(p, q T) {\n\tp.Name = q.GetName()\n\tp.Name++\n\tfor p.Name = range q {\n\t}\n}", "a CallExpr cannot stand"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)
+			if strings.TrimSpace(got) != tc.want || !strings.Contains(why, tc.why) {
+				t.Errorf("got %s\n%s\nwant %s\n%s", why, got, tc.why, tc.want)
+			}
+		})
+	}
+}
+
+// The search for the statements to replace must not start again at each one.
+func TestFixInALongBlock(t *testing.T) {
+	r := rule(t, "message: m\nhint: h\npattern: |\n  $*a\n  commit()\nfix: |\n  $*a\n  done()\n")
+	src := "func f() {\n\tcommit()\n" + strings.Repeat("\tx = 1\n", 4000) + "}"
+	opts, err := r.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if res, err := testTester().run(r, src, opts); err != nil || len(res.findings) != 1 {
+		t.Fatal(err, len(res.findings))
+	}
+	// It takes well under a second, and took two minutes.
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("took %s", took)
 	}
 }

@@ -87,23 +87,41 @@ func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]an
 // not about. When yield returns true, the next match starts after this one.
 func (c *compiled) nearest(fset *token.FileSet, block *ast.BlockStmt, yield func(binding, []ast.Stmt) bool) {
 	pl, nl := reflect.ValueOf(c.list), reflect.ValueOf(block.List)
-	_, open := listName(c.list[0])
+	name, open := listName(c.list[0])
 	_, openEnd := listName(c.list[len(c.list)-1])
+	nodes := make(listMatch, len(block.List))
+	for i, s := range block.List {
+		nodes[i] = s
+	}
 	for first := 0; first < len(block.List); first++ {
-		end := first + 1
+		m := &matcher{fset: fset, marks: c.marks, nearest: pl.Pointer(), nodes: nodes[first:]}
+		// The first statement binds the same for every end.
+		matched := 0
+		if !open {
+			if !m.value(pl.Index(0), nl.Index(first)) {
+				continue
+			}
+			matched = 1
+		}
+		head, end := len(m.b), first+1
 		if openEnd {
 			end = len(block.List)
 		}
 		for ; end <= len(block.List); end++ {
-			m := &matcher{fset: fset, marks: c.marks, nearest: true}
-			if !m.slice(pl, nl.Slice(first, end), 0, 0) {
-				continue
+			m.b = m.b[:head]
+			if m.slice(pl, nl.Slice(first, end), matched, matched) {
+				break
 			}
-			// After a leading $*x, a later start would only cut statements off.
-			if yield(m.b, block.List[first:end]) || open {
-				first = end - 1
+		}
+		switch {
+		case end > len(block.List):
+			// After a leading $*x, a later start only cuts statements off, which
+			// matters when the same statements have to be somewhere else too.
+			if open && len(c.uses()[name]) == 1 {
+				return
 			}
-			break
+		case yield(m.b, block.List[first:end]) || open:
+			first = end - 1
 		}
 	}
 }
@@ -133,8 +151,11 @@ func (x *replacer) replace(b binding, at inspector.Cursor, stmts []ast.Stmt) (an
 	if err != nil {
 		return analysis.TextEdit{}, err
 	}
-	if gofmtCanBreak(code) && !src.staysFormatted(at, start, end, text) {
-		return analysis.TextEdit{}, errors.New("gofmt would drop parentheses that the code needs")
+	// A comment at the end of a statement would hide the rest of a header.
+	if gofmtCanBreak(code) || !x.fix.expr && inHeader(at) {
+		if err := src.staysFormatted(at, start, end, text); err != nil {
+			return analysis.TextEdit{}, err
+		}
 	}
 	for _, c := range src.comments {
 		if start <= c.Pos() && c.Pos() < end && !slices.ContainsFunc(f.kept, func(s span) bool { return s.start <= c.Pos() && c.Pos() < s.end }) {
@@ -192,10 +213,11 @@ func (x *replacer) inPlace(text string, at inspector.Cursor, src *source) (strin
 			if err != nil {
 				return "", nil, fmt.Errorf("the result is not Go code: %w", err)
 			}
+			if !takes(at, e) {
+				return "", nil, fmt.Errorf("%s cannot stand in the place of the match", describe(e))
+			}
 			if needsParens(at, e) {
 				text = "(" + text + ")"
-			} else if !takes(at, e) {
-				return "", nil, fmt.Errorf("%s cannot stand in the place of the match", describe(e))
 			}
 			return joined(src.text[src.file.Offset(old.Pos())-1], text), e, nil
 		}
@@ -222,11 +244,10 @@ func parseStatements(text string) (*ast.BlockStmt, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the result is not Go code: %w", err)
 	}
-	b, err := body(f)
-	if err != nil {
-		return nil, err
+	if len(f.Decls) != 1 {
+		return nil, errors.New("the result is not Go statements")
 	}
-	return b.(*ast.BlockStmt), nil
+	return f.Decls[0].(*ast.FuncDecl).Body, nil
 }
 
 // describe names a node in a message, such as "a BinaryExpr".
@@ -252,11 +273,53 @@ func takes(at inspector.Cursor, n ast.Node) bool {
 	case *ast.Ellipsis:
 		return kind == edge.ArrayType_Len || kind == edge.Field_Type
 	}
+	switch kind {
+	case edge.AssignStmt_Lhs, edge.IncDecStmt_X, edge.RangeStmt_Key, edge.RangeStmt_Value:
+		if !assignable(at.Parent().Node(), n) {
+			return false
+		}
+	case edge.ExprStmt_X, edge.AssignStmt_Rhs:
+		_, isCall := unparen(n).(*ast.CallExpr)
+		inSelect := at.Parent().ParentEdgeKind() == edge.CommClause_Comm
+		if !isReceive(n) && (inSelect || kind == edge.ExprStmt_X && !isCall) {
+			return false
+		}
+	}
 	t := kind.FieldType()
 	if i >= 0 {
 		t = t.Elem()
 	}
 	return reflect.TypeOf(n).AssignableTo(t)
+}
+
+func unparen(n ast.Node) ast.Node {
+	if e, ok := n.(ast.Expr); ok {
+		return ast.Unparen(e)
+	}
+	return n
+}
+
+func isReceive(n ast.Node) bool {
+	u, ok := unparen(n).(*ast.UnaryExpr)
+	return ok && u.Op == token.ARROW
+}
+
+// assignable reports whether the statement by can assign to n.
+func assignable(by, n ast.Node) bool {
+	tok := token.ASSIGN
+	switch by := by.(type) {
+	case *ast.AssignStmt:
+		tok = by.Tok
+	case *ast.RangeStmt:
+		tok = by.Tok
+	}
+	switch unparen(n).(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr:
+		return tok != token.DEFINE
+	}
+	return false
 }
 
 // takesStatements reports whether list can replace the statement at.
@@ -269,6 +332,16 @@ func takesStatements(at inspector.Cursor, list []ast.Stmt) bool {
 		return false
 	}
 	switch kind {
+	case edge.CommClause_Comm:
+		switch s := list[0].(type) {
+		case *ast.SendStmt:
+			return true
+		case *ast.ExprStmt:
+			return isReceive(s.X)
+		case *ast.AssignStmt:
+			return len(s.Rhs) == 1 && isReceive(s.Rhs[0])
+		}
+		return false
 	case edge.LabeledStmt_Stmt:
 		return true
 	case edge.IfStmt_Else:
@@ -455,6 +528,7 @@ func (f *filling) fill() (string, error) {
 		start, end := h.start, h.end
 		if f.isEmpty(h) {
 			start, end = f.cut(i)
+			start = max(start, at) // the line break may be gone already
 		} else {
 			text = trimBreak(joined(f.template.src[start-1], text), []byte(f.template.src[end:]))
 		}
@@ -591,8 +665,12 @@ func (f *filling) cut(i int) (start, end int) {
 	h := f.holes[i]
 	if h.use == statements {
 		// With its line when nothing else is on it.
-		before, after := strings.TrimRight(f.template.src[:h.start], " \t"), strings.TrimLeft(f.template.src[h.end:], " \t")
-		if strings.HasSuffix(before, "\n") && strings.HasPrefix(after, "\n") {
+		before, after := strings.TrimRight(f.template.src[:h.start], " \t"), strings.TrimLeft(f.template.src[h.end:f.template.end], " \t")
+		switch {
+		case !strings.HasSuffix(before, "\n"):
+		case strings.HasPrefix(after, "\n"):
+			return len(before), f.template.end - len(after) + 1
+		case after == "":
 			return len(before) - 1, h.end
 		}
 		return h.start, h.end

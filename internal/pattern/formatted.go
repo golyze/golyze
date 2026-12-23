@@ -1,6 +1,7 @@
 package pattern
 
 import (
+	"errors"
 	"go/ast"
 	"go/format"
 	"go/parser"
@@ -37,15 +38,15 @@ func gofmtCanBreak(n ast.Node) bool {
 	return found
 }
 
-// staysFormatted reports whether the code around the node at still means the
+// staysFormatted returns an error unless the code around the node at means the
 // same after gofmt when text replaces what is from start to end. It asks gofmt,
 // since where that drops parentheses depends on its version.
-func (s *source) staysFormatted(at inspector.Cursor, start, end token.Pos, text string) bool {
+func (s *source) staysFormatted(at inspector.Cursor, start, end token.Pos, text string) error {
 	for ; ; at = at.Parent() {
 		before, after := "package p\n", "\n"
 		switch at.Node().(type) {
 		case nil, *ast.File:
-			return true
+			return nil
 		case ast.Decl:
 		case *ast.CaseClause, *ast.CommClause:
 			continue
@@ -59,8 +60,14 @@ func (s *source) staysFormatted(at inspector.Cursor, start, end token.Pos, text 
 		}
 		n := at.Node()
 		code := []byte(before + s.between(n.Pos(), start) + text + s.between(end, n.End()) + after)
-		formatted, err := format.Source(code)
-		return err == nil && slices.Equal(shape(code), shape(formatted))
+		want := shape(code)
+		if want == nil {
+			return errors.New("the code around it is not Go code with the fix")
+		}
+		if formatted, err := format.Source(code); err != nil || !slices.Equal(want, shape(formatted)) {
+			return errors.New("gofmt would drop parentheses that the code needs")
+		}
+		return nil
 	}
 }
 

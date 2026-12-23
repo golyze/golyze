@@ -111,8 +111,10 @@ type matcher struct {
 	b    binding
 	// marks: note what the matcher does not compare, for a fix.
 	marks bool
-	// nearest: a $*x among statements takes as few as it can.
-	nearest bool
+	// nearest is where the pattern is whose $*x take as few elements as they
+	// can, and nodes are the elements that it is compared with.
+	nearest uintptr
+	nodes   listMatch
 }
 
 func varName(n ast.Node) (string, bool) {
@@ -222,7 +224,6 @@ var (
 	scopeType = reflect.TypeFor[*ast.Scope]()
 	cgType    = reflect.TypeFor[*ast.CommentGroup]()
 	nodeType  = reflect.TypeFor[ast.Node]()
-	stmtsType = reflect.TypeFor[[]ast.Stmt]()
 )
 
 // match compares a pattern node with a syntax node.
@@ -313,7 +314,7 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 					shortest = max(j, n.Len()-rest)
 				}
 				bound := len(m.b)
-				nearest := m.nearest && n.Type() == stmtsType
+				nearest := m.nearest != 0 && p.Pointer() == m.nearest
 				longest := n.Len() - rest
 				for less := range max(0, longest-shortest+1) {
 					k := longest - less
@@ -321,7 +322,10 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 						k = shortest + less
 					}
 					var elems listMatch
-					for x := j; x < k && (m.marks || !strings.HasPrefix(name, "_")); x++ {
+					if nearest {
+						elems = m.nodes[j:k:k]
+					}
+					for x := j; !nearest && x < k && (m.marks || !strings.HasPrefix(name, "_")); x++ {
 						elems = append(elems, n.Index(x).Interface().(ast.Node))
 					}
 					if m.bind(name, elems) && m.slice(p, n, i+1, k) {
@@ -392,7 +396,7 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 	if !ok {
 		return
 	}
-	m := &matcher{fset: fset, b: slices.Clone(bound), marks: c.marks}
+	m := &matcher{fset: fset, b: slices.Clone(bound)}
 	pl := reflect.ValueOf(c.list)
 	nl := reflect.ValueOf(block.List)
 	// After a leading $*x, a later start would only cut statements off the match.

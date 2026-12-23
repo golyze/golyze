@@ -10,6 +10,8 @@ import (
 	"go/token"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/ast/inspector"
 )
@@ -142,6 +144,9 @@ func placeholders(src string) (string, error) {
 		m := metavar.FindStringSubmatchIndex(src[at:])
 		if m == nil || m[0] != 0 {
 			return "", errors.New("a $ without a name")
+		}
+		if r, _ := utf8.DecodeLastRuneInString(src[:at]); r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return "", fmt.Errorf("%s follows a name without a space; a metavariable cannot be a part of one", src[at:at+m[1]])
 		}
 		star, name := src[at+m[2]:at+m[3]], src[at+m[4]:at+m[5]]
 		if strings.HasPrefix(name, "_") {
