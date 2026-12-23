@@ -19,6 +19,8 @@ type moves struct {
 	// came from. For one that git did not have, around counts the files below
 	// it too.
 	from, around map[string]string
+	// to holds, by the directory of a package that moved, where it is now.
+	to map[string]string
 	// exists has the directories with a file of git at the reference, hasGo
 	// those with a package that did not move away, and hasMod those with a go.mod.
 	exists, hasGo, hasMod map[string]bool
@@ -29,8 +31,9 @@ func (r *Repo) movesTo(ref Reference, d *Diff) (*moves, error) {
 	if d.moves != nil {
 		return d.moves, nil
 	}
-	m := &moves{repo: r, diff: d, from: map[string]string{}, around: map[string]string{}, exists: map[string]bool{".": true}, hasGo: map[string]bool{}, hasMod: map[string]bool{}}
-	came, below := map[string]map[string]int{}, map[string]map[string]int{} // directory → where from → files
+	m := &moves{repo: r, diff: d, from: map[string]string{}, around: map[string]string{}, to: map[string]string{}, exists: map[string]bool{".": true}, hasGo: map[string]bool{}, hasMod: map[string]bool{}}
+	came, below := map[string]map[string]int{}, map[string]map[string]int{}     // directory → where from → files
+	went, wentBelow := map[string]map[string]int{}, map[string]map[string]int{} // directory → where to → files
 	count := func(in map[string]map[string]int, to, from string) {
 		if in[to] == nil {
 			in[to] = map[string]int{}
@@ -48,9 +51,13 @@ func (r *Repo) movesTo(ref Reference, d *Diff) (*moves, error) {
 		}
 		left[f.old] = true
 		count(came, to, from)
+		if path.Ext(name) == ".go" {
+			count(went, from, to)
+		}
 		// What a and b in new/a/b and old/a/b say of new and old counts too.
 		for to != from {
 			count(below, to, from)
+			count(wentBelow, from, to)
 			if path.Base(to) != path.Base(from) || to == "." || from == "." {
 				break
 			}
@@ -67,9 +74,12 @@ func (r *Repo) movesTo(ref Reference, d *Diff) (*moves, error) {
 	if err != nil {
 		return nil, err
 	}
-	vacated, deleted := map[string]bool{}, map[string]bool{}
+	vacated, deleted, packages := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		dir := path.Dir(name)
+		if path.Ext(name) == ".go" {
+			packages[dir] = true
+		}
 		switch {
 		case path.Base(name) == "go.mod":
 			m.hasMod[dir] = true
@@ -89,14 +99,17 @@ func (r *Repo) movesTo(ref Reference, d *Diff) (*moves, error) {
 			m.hasGo[dir] = true // no sign that the package went anywhere
 		}
 	}
+	// Where Go files are left the package did not move, unless they are those of
+	// another one that took its place.
+	stayed := func(from string) bool {
+		replaced := vacated[from] && !m.hasGo[from] && len(came[from]) > 0
+		return !replaced && hasGoFile(filepath.Join(r.Root, from))
+	}
 	most := func(in map[string]map[string]int, out map[string]string) {
 		for to, counts := range in {
 			best := ""
 			for from, n := range counts {
-				// Where Go files are left the package did not move, unless they
-				// are those of another one that took its place.
-				replaced := vacated[from] && !m.hasGo[from] && len(came[from]) > 0
-				if !replaced && hasGoFile(filepath.Join(r.Root, from)) {
+				if stayed(from) {
 					continue
 				}
 				if best == "" || n > counts[best] || n == counts[best] && from < best {
@@ -110,6 +123,40 @@ func (r *Repo) movesTo(ref Reference, d *Diff) (*moves, error) {
 	}
 	most(came, m.from)
 	most(below, m.around)
+	where := func(in map[string]map[string]int, out map[string]string, still func(string) bool) {
+		for from, counts := range in {
+			if still(from) {
+				continue
+			}
+			best := ""
+			for to, n := range counts {
+				if best == "" || n > counts[best] || n == counts[best] && to < best {
+					best = to
+				}
+			}
+			out[from] = best
+		}
+	}
+	where(went, m.to, stayed)
+	whole := map[string]string{} // directory that is gone → where most below it went
+	where(wentBelow, whole, func(from string) bool {
+		_, err := os.Stat(filepath.Join(r.Root, from))
+		return err == nil
+	})
+	// Of a package that git does not take for moved, its directory tells.
+	for dir := range packages {
+		if m.to[dir] != "" || hasGoFile(filepath.Join(r.Root, dir)) {
+			continue
+		}
+		for from := dir; from != "."; from = path.Dir(from) {
+			if to := whole[from]; to != "" {
+				if to = path.Join(to, strings.TrimPrefix(dir, from)); hasGoFile(filepath.Join(r.Root, to)) {
+					m.to[dir] = to
+				}
+				break
+			}
+		}
+	}
 	d.moves = m
 	return m, nil
 }
@@ -129,6 +176,47 @@ func (m *moves) module(dir string) string {
 		return from
 	}
 	return ""
+}
+
+// Places says where directories of the state at a reference are now, by absolute
+// names without symbolic links: those whose package moved, and those whose
+// go.mod did, which a package can leave behind.
+type Places struct{ Packages, Modules map[string]string }
+
+// PlacesNow returns the directories that the change moved. d is the difference
+// between ref and the working tree.
+func (r *Repo) PlacesNow(ref Reference, d *Diff) (*Places, error) {
+	m, err := r.movesTo(ref, d)
+	if err != nil {
+		return nil, err
+	}
+	abs := func(name string) string { return filepath.Join(r.Root, filepath.FromSlash(name)) }
+	all := func(moved map[string]string) map[string]string {
+		out := map[string]string{}
+		for from, to := range moved {
+			out[abs(from)] = abs(to)
+		}
+		return out
+	}
+	// What git says of a go.mod itself goes before what its directory tells.
+	var renamed, others []string
+	for name, f := range d.files {
+		if path.Base(name) == "go.mod" && f.old != "" {
+			renamed = append(renamed, path.Dir(name))
+		}
+	}
+	for dir := range m.around {
+		others = append(others, dir)
+	}
+	slices.Sort(renamed)
+	slices.Sort(others)
+	modules := map[string]string{}
+	for _, dir := range slices.Concat(renamed, others) {
+		if from := m.module(dir); from != "" && modules[from] == "" {
+			modules[from] = dir
+		}
+	}
+	return &Places{Packages: all(m.to), Modules: all(modules)}, nil
 }
 
 // before returns the name that an ignored file had at the reference: its own,

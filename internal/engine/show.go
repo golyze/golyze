@@ -60,7 +60,7 @@ type Shown struct {
 // which must exist. Like a run, it rejects a mistake anywhere in the
 // configuration.
 func Show(dir string, c *config.Config, file string) (*Shown, error) {
-	options, err := configure(c)
+	options, err := configureOne(c)
 	if err != nil {
 		return nil, err
 	}
@@ -74,8 +74,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	if err != nil {
 		return nil, &ConfigError{err}
 	}
-	overrides := c.Matching(file)
-	here := map[*linters.Linter]checkOptions{}
+	here, set := placeIn(c, file), map[*linters.Linter]checkOptions{}
 	for _, id := range c.IDs() {
 		r, override := c.RuleFor(id, file)
 		// A preset turns nothing off, so an off rule without a file is one
@@ -83,19 +82,19 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 		if r.Level == config.Off && (r.Source == "" || strings.HasPrefix(r.Source, "golyze:")) {
 			continue
 		}
-		chk, err := lookupRule(c, id)
+		chk, err := options.find(c, id)
 		if err != nil {
 			return nil, &ConfigError{err}
 		}
 		s := ShownRule{ID: id, Level: r.Level, Place: placeOf(c, r, override), DefinedIn: defined[id], Unchecked: chk == nil && defined[id] == ""}
 		if chk != nil && r.Level != config.Off {
-			opts, ok := here[chk.Linter]
+			opts, ok := set[chk.Linter]
 			if !ok {
-				opts = options.in(chk.Linter, overrides)
-				here[chk.Linter] = opts
+				opts = options.in(chk.Linter, here)
+				set[chk.Linter] = opts
 			}
 			for _, o := range chk.Linter.Changed(opts, chk.Name) {
-				from, by, _ := c.OptionsIn(chk.Linter.Name+"/"+o.From, overrides)
+				from, by, _ := c.OptionsIn(chk.Linter.Name+"/"+o.From, here.overrides)
 				s.Options = append(s.Options, ShownOption{Name: o.Name, Value: from.Options[o.Key], Place: placeOf(c, from, by)})
 			}
 		}
@@ -174,8 +173,8 @@ func globPlace(dir string, g config.Glob) string {
 
 // notLinted says why a run that names file reports nothing on it, or "".
 func notLinted(dir string, c *config.Config, file string) (string, error) {
-	if reason := skipReason(dir, c, file); reason != "" {
-		return reason, nil
+	if reason, err := skipReason(dir, config.Every(c), file); err != nil || reason != "" {
+		return reason, err
 	}
 	excluded, problem, err := load.FileStatus(load.Options{Dir: dir, Patterns: []string{dirPattern(dir, filepath.Dir(file))}, Tags: c.Tags}, filepath.Base(file))
 	switch {

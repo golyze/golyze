@@ -1,0 +1,223 @@
+package config
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+)
+
+// FileName is the name of a configuration file.
+const FileName = "golyze.yaml"
+
+// Lookup finds the configuration of each file: the nearest golyze.yaml in its
+// directory or above, or one configuration for every file.
+type Lookup struct {
+	every *Config
+	*loader
+	exists func(path string) bool
+	// place is nil when the files are where the configurations are for.
+	place    Place
+	placeKey string
+
+	mu      sync.Mutex
+	nearest map[string]string // directory → its configuration file, "" for none
+}
+
+// Place returns the directory whose configuration the files in dir have, or,
+// with goMod, the go.mod there. Globs see the files in it too.
+type Place func(dir string, goMod bool) string
+
+// loader reads each configuration file once, however many files it applies to.
+type loader struct {
+	load  func(path string) (*Config, error)
+	mu    sync.Mutex
+	files map[string]func() (*Config, error)
+}
+
+// Every applies c to every file.
+func Every(c *Config) *Lookup { return &Lookup{every: c} }
+
+// Nearest applies to each file its nearest golyze.yaml, and golyze's default
+// configuration where there is none.
+func Nearest(presets Presets) *Lookup {
+	return newLookup(func(path string) (*Config, error) {
+		if path == "" {
+			return Default("", presets)
+		}
+		return Load(path, presets)
+	})
+}
+
+// For returns the lookup for files that are elsewhere than those it is for,
+// such as a copy of them. key names what place depends on.
+func (l *Lookup) For(place Place, key string) *Lookup {
+	put := func(c *Config) *Config {
+		placed := *c
+		placed.place = place
+		return &placed
+	}
+	if l.every != nil {
+		return &Lookup{every: put(l.every), place: place, placeKey: key}
+	}
+	placed := newLookup(func(path string) (*Config, error) {
+		c, err := l.load(path)
+		if err != nil {
+			return nil, err
+		}
+		return put(c), nil
+	})
+	placed.place, placed.placeKey = place, key
+	return placed
+}
+
+func (l *Lookup) placed(dir string, goMod bool) string {
+	if l.place == nil {
+		return dir
+	}
+	return l.place(dir, goMod)
+}
+
+func (c *Config) placed(file string) string {
+	if c.place == nil {
+		return file
+	}
+	dir, name := filepath.Split(file)
+	return filepath.Join(c.place(filepath.Clean(dir), name == "go.mod"), name)
+}
+
+func newLookup(load func(string) (*Config, error)) *Lookup {
+	return &Lookup{
+		loader: &loader{load: load, files: map[string]func() (*Config, error){}},
+		exists: func(path string) bool {
+			_, err := os.Stat(path)
+			return err == nil
+		},
+		nearest: map[string]string{},
+	}
+}
+
+// Among returns a lookup that takes only these files to exist, without asking
+// the file system.
+func (l *Lookup) Among(paths []string) *Lookup {
+	if l.every != nil {
+		return l
+	}
+	exists := map[string]bool{}
+	for _, p := range paths {
+		exists[p] = true
+	}
+	return &Lookup{loader: l.loader, place: l.place, placeKey: l.placeKey, exists: func(path string) bool { return exists[path] }, nearest: map[string]string{}}
+}
+
+// Every returns the configuration that applies to every file, or nil when
+// each file has its nearest one.
+func (l *Lookup) Every() *Config { return l.every }
+
+// Key tells this lookup apart from others that find another configuration for
+// the same directory, while no file changes.
+func (l *Lookup) Key() string {
+	if l.every != nil {
+		return "every\n" + l.every.Path + "\n" + l.every.Dir + "\n" + l.placeKey
+	}
+	return "nearest\n" + l.placeKey
+}
+
+// PlaceKey tells the places of the files in dir and of the go.mod in module, if
+// any, apart from others that change what applies to them.
+func (l *Lookup) PlaceKey(dir, module string) string {
+	if l.place == nil {
+		return ""
+	}
+	key := l.place(dir, false)
+	if module != "" {
+		key += "\n" + l.place(module, true)
+	}
+	return key
+}
+
+// Path returns the configuration file of the files in dir, or "" when no
+// file sets it.
+func (l *Lookup) Path(dir string) string { return l.pathOf(l.placed(dir, false)) }
+
+// GoModPath is Path for the go.mod in dir.
+func (l *Lookup) GoModPath(dir string) string { return l.pathOf(l.placed(dir, true)) }
+
+func (l *Lookup) pathOf(dir string) string {
+	if l.every != nil {
+		return l.every.Path
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.path(dir)
+}
+
+func (l *Lookup) path(dir string) string {
+	path, ok := l.nearest[dir]
+	if ok {
+		return path
+	}
+	if path = filepath.Join(dir, FileName); !l.exists(path) {
+		path = ""
+		if parent := filepath.Dir(dir); parent != dir {
+			path = l.path(parent)
+		}
+	}
+	l.nearest[dir] = path
+	return path
+}
+
+// In returns the configuration of the files in dir. The same file gives the
+// same *Config each time.
+func (l *Lookup) In(dir string) (*Config, error) {
+	if l.every != nil {
+		return l.every, nil
+	}
+	return l.File(l.Path(dir))
+}
+
+// File returns the configuration in the file at path, "" for the default one.
+func (l *Lookup) File(path string) (*Config, error) {
+	if l.every != nil {
+		return l.every, nil
+	}
+	l.loader.mu.Lock()
+	read, ok := l.files[path]
+	if !ok {
+		read = sync.OnceValues(func() (*Config, error) { return l.load(path) })
+		l.files[path] = read
+	}
+	l.loader.mu.Unlock()
+	return read()
+}
+
+// Absent lists where a golyze.yaml would change which one the files in dirs,
+// or the go.mod in modules, have, were it added.
+func (l *Lookup) Absent(dirs, modules []string) []string {
+	if l.every != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	above := func(dir string) {
+		for {
+			path := filepath.Join(dir, FileName)
+			if out[path] || l.pathOf(dir) == path {
+				return
+			}
+			out[path] = true
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				return
+			}
+			dir = parent
+		}
+	}
+	for _, dir := range dirs {
+		above(l.placed(dir, false))
+	}
+	for _, dir := range modules {
+		above(l.placed(dir, true))
+	}
+	return slices.Sorted(maps.Keys(out))
+}

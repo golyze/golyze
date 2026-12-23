@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"golang.org/x/tools/go/analysis"
@@ -18,13 +19,19 @@ import (
 // golyze.yaml writes them but for resolved paths.
 type checkOptions map[string]map[string]any
 
-// fileOptions are the options of the enabled rules. Overrides can make them
-// differ between files, while the linters keep them in variables: a run
-// configures the linters with first, and checks again the packages with files
-// that have others (see reruns).
+// fileOptions are the enabled rules and their options. Configurations and
+// their overrides can make them differ between files, while the linters keep
+// options in variables: a run configures the linters with first, and checks
+// again the packages with files that have others (see reruns).
 type fileOptions struct {
-	config *config.Config
-	checks []*linters.Check
+	// checks are the rules that some configuration enables; enabled and isOn
+	// are those of each.
+	checks  []*linters.Check
+	enabled map[*config.Config][]*linters.Check
+	isOn    map[*config.Config]map[*linters.Check]bool
+	local   *localRules
+	// unbuilt: see unbuiltGoRules.
+	unbuilt map[*config.Config]bool
 	// first takes for each rule the options of the first entry that turns it
 	// on, so an option that every file must agree on has its value from the
 	// start.
@@ -35,38 +42,47 @@ type fileOptions struct {
 
 // configureLinters checks the options of every entry of the enabled checks
 // and configures the linters with the first ones.
-func configureLinters(c *config.Config, checks []*linters.Check) (*fileOptions, error) {
-	f := &fileOptions{config: c, checks: checks, first: map[*linters.Linter]checkOptions{}}
+func (f *fileOptions) configureLinters(configs []*config.Config) error {
+	f.first = map[*linters.Linter]checkOptions{}
 	var order []*linters.Linter
-	for _, chk := range checks {
+	withOptions := func(e entry) bool { return len(e.Options) > 0 }
+	var checked []func() error
+	for _, chk := range f.checks {
 		l := chk.Linter
 		if f.first[l] == nil {
 			f.first[l] = checkOptions{}
 			order = append(order, l)
 		}
-		entries, on := ruleEntries(c, chk.ID())
+		entries, on := f.entries(configs, chk)
 		if len(on[0].Options) > 0 {
 			f.first[l][chk.Name] = resolvePaths(chk, on[0].Options, filepath.Dir(on[0].Source))
 		}
-		withOptions := func(r config.Rule) bool { return len(r.Options) > 0 }
-		_, everywhere := c.Rules[chk.ID()]
-		if everywhere && len(entries) == 1 || !slices.ContainsFunc(entries, withOptions) {
-			continue
-		}
-		for _, e := range entries {
-			if withOptions(e) {
-				if err := l.Configure(checkOptions{chk.Name: resolvePaths(chk, e.Options, filepath.Dir(e.Source))}); err != nil {
-					return nil, fmt.Errorf("%s: %w", entryPlace(e), err)
+		check := func() error {
+			for _, e := range entries {
+				if withOptions(e) {
+					if err := l.Configure(checkOptions{chk.Name: resolvePaths(chk, e.Options, filepath.Dir(e.Source))}); err != nil {
+						return fmt.Errorf("%s: %w", e.place(), err)
+					}
 				}
 			}
+			return nil
 		}
-		// Turning a rule off, which most overrides do, makes no options differ.
-		inOverride := len(on) > 1 || c.Rules[chk.ID()].Level == config.Off
-		if !inOverride || !slices.ContainsFunc(on, withOptions) {
+		// Turning a rule off, which most overrides do, makes no options
+		// differ. That it is not on everywhere can, for rules that share a
+		// setting with it.
+		partly := slices.ContainsFunc(configs, func(c *config.Config) bool { return !f.on(c, chk) || c.Rules[chk.ID()].Level == config.Off })
+		if !partly && len(entries) == 1 || !slices.ContainsFunc(entries, withOptions) {
+			checked = append(checked, check)
+			continue
+		}
+		if err := check(); err != nil {
+			return err
+		}
+		if len(on) == 1 && !partly || !slices.ContainsFunc(on, withOptions) {
 			continue
 		}
 		if err := sameUniform(chk, on); err != nil {
-			return nil, err
+			return err
 		}
 		if !slices.Contains(f.varied, l) {
 			f.varied = append(f.varied, l)
@@ -74,10 +90,57 @@ func configureLinters(c *config.Config, checks []*linters.Check) (*fileOptions, 
 	}
 	for _, l := range order {
 		if err := l.Configure(f.first[l]); err != nil {
-			return nil, err
+			// Alone, the entry at fault tells where it is written.
+			for _, check := range checked {
+				if err := check(); err != nil {
+					return err
+				}
+			}
+			return err
 		}
 	}
-	return f, nil
+	return nil
+}
+
+// entry is an entry of a rule, in a file or preset that a configuration
+// extends or is.
+type entry struct {
+	config.Rule
+	in *config.Config
+}
+
+// place names where the entry is written.
+func (e entry) place() string {
+	at := entryPlace(e.Rule)
+	switch {
+	case e.Line > 0:
+		return at
+	case e.in.Path == "":
+		return at + " (the default without a " + config.FileName + ")"
+	}
+	return at + " in " + e.in.Path
+}
+
+// entries lists the entries of a check in the configurations that turn it on,
+// each once however many extend the file it is in, and the entries among them
+// that turn it on.
+func (f *fileOptions) entries(configs []*config.Config, chk *linters.Check) (all, on []entry) {
+	for _, c := range configs {
+		if !f.on(c, chk) {
+			continue
+		}
+		add := func(to []entry, rules []config.Rule) []entry {
+			for _, r := range rules {
+				if !slices.ContainsFunc(to, func(e entry) bool { return reflect.DeepEqual(e.Rule, r) }) {
+					to = append(to, entry{r, c})
+				}
+			}
+			return to
+		}
+		a, o := ruleEntries(c, chk.ID())
+		all, on = add(all, a), add(on, o)
+	}
+	return all, on
 }
 
 // ruleEntries lists the entries of a rule under rules and overrides, and
@@ -101,12 +164,12 @@ func ruleEntries(c *config.Config, id string) (all, on []config.Rule) {
 // sameUniform returns an error when entries give a uniform option of the
 // check different values. It does not look at which files the entries apply
 // to, so that a configuration does not start to fail with a new file.
-func sameUniform(chk *linters.Check, entries []config.Rule) error {
+func sameUniform(chk *linters.Check, entries []entry) error {
 	for _, o := range chk.Options() {
 		if !o.Uniform {
 			continue
 		}
-		value := func(r config.Rule) string {
+		value := func(r entry) string {
 			set := map[string]any{}
 			if v, ok := r.Options[o.Name]; ok {
 				set[o.Name] = v
@@ -116,7 +179,7 @@ func sameUniform(chk *linters.Check, entries []config.Rule) error {
 		for _, e := range entries[1:] {
 			if value(entries[0]) != value(e) {
 				return fmt.Errorf("%s: the option %q cannot differ between files, but it does between %s and %s: give both entries the same value (an entry that leaves it out has the default), or turn the rule off in one",
-					chk.ID(), o.Name, entryPlace(entries[0]), entryPlace(e))
+					chk.ID(), o.Name, entries[0].place(), e.place())
 			}
 		}
 	}
@@ -131,16 +194,28 @@ func entryPlace(r config.Rule) string {
 	return fmt.Sprintf("%s:%d", r.Source, r.Line)
 }
 
-// in returns the options of a linter in the files these overrides apply to.
-// An entry that turns a rule off leaves them as they are, so that rules which
-// share a setting with it keep theirs.
-func (f *fileOptions) in(l *linters.Linter, overrides []int) checkOptions {
+// place is what decides the rules and the options in a file: its
+// configuration, and the overrides that match.
+type place struct {
+	config    *config.Config
+	overrides []int
+}
+
+func placeIn(c *config.Config, file string) place { return place{c, c.Matching(file)} }
+
+// key identifies a place within a run.
+func (p place) key() string { return fmt.Sprintf("%p %v", p.config, p.overrides) }
+
+// in returns the options of a linter at a place. An entry that turns a rule
+// off leaves them as they are, so that rules which share a setting with it
+// keep theirs.
+func (f *fileOptions) in(l *linters.Linter, at place) checkOptions {
 	out := checkOptions{}
-	for _, chk := range f.checks {
+	for _, chk := range f.enabled[at.config] {
 		if chk.Linter != l {
 			continue
 		}
-		if r, _, ok := f.config.OptionsIn(chk.ID(), overrides); ok && len(r.Options) > 0 {
+		if r, _, ok := at.config.OptionsIn(chk.ID(), at.overrides); ok && len(r.Options) > 0 {
 			out[chk.Name] = resolvePaths(chk, r.Options, filepath.Dir(r.Source))
 		}
 	}
@@ -152,18 +227,24 @@ func (f *fileOptions) in(l *linters.Linter, overrides []int) checkOptions {
 // whole package, since it may look at several files, and only its findings in
 // the files with those options are kept.
 type reruns struct {
-	*fileOptions
+	*scope
 	sets map[*linters.Linter][]*optionSet
-	// files holds the overrides that apply to a file, as a key of sets.
-	files map[string]string
-	// index holds, by key and check, the set the check runs with; a check
+	// places holds the place of a file that a package reports in, as a key of
+	// index.
+	places map[reportedFile]string
+	// index holds, by place and check, the set the check runs with; a check
 	// that is off there has none.
 	index map[string]map[*linters.Check]int
-	// on holds, by root and set, the checks that run again.
-	on  map[*load.Package]map[int][]*analysis.Analyzer
-	max int
+	// again holds, by root and set, the checks that run again.
+	again map[*load.Package]map[int][]*analysis.Analyzer
+	max   int
 	// err is the first failure to configure a linter during the run.
 	err error
+}
+
+type reportedFile struct {
+	config *config.Config
+	name   string
 }
 
 // optionSet is one set of options; signatures identifies, by check name, the
@@ -195,41 +276,47 @@ func newOptionSet(f *fileOptions, l *linters.Linter, options checkOptions) *opti
 }
 
 // newReruns plans the reruns on the roots; nil when no options differ.
-func newReruns(f *fileOptions, roots []*load.Package) *reruns {
-	if len(f.varied) == 0 {
+func newReruns(s *scope, roots []*load.Package) *reruns {
+	if len(s.varied) == 0 {
 		return nil
 	}
 	r := &reruns{
-		fileOptions: f,
-		sets:        map[*linters.Linter][]*optionSet{},
-		files:       map[string]string{},
-		index:       map[string]map[*linters.Check]int{},
-		on:          map[*load.Package]map[int][]*analysis.Analyzer{},
+		scope:  s,
+		sets:   map[*linters.Linter][]*optionSet{},
+		places: map[reportedFile]string{},
+		index:  map[string]map[*linters.Check]int{},
+		again:  map[*load.Package]map[int][]*analysis.Analyzer{},
 	}
-	for _, l := range f.varied {
-		r.sets[l] = []*optionSet{newOptionSet(f, l, f.first[l])}
+	for _, l := range s.varied {
+		r.sets[l] = []*optionSet{newOptionSet(s.fileOptions, l, s.first[l])}
 	}
 	for _, p := range roots {
-		names := p.Sources
-		if p.Module != nil && p.Module.Main {
-			// Some checks report in it.
-			names = append(slices.Clone(names), filepath.Join(p.Module.Dir, "go.mod"))
-		}
 		var keys []string
-		for _, name := range names {
-			key := r.key(name)
+		add := func(name string) string {
+			key := r.key(name, p)
 			if r.index[key] == nil {
-				r.index[key] = r.resolve(f.config.Matching(name))
+				r.index[key] = r.resolve(placeIn(s.of(name, p), name))
 			}
-			if !slices.Contains(keys, key) {
+			return key
+		}
+		for _, name := range p.Sources {
+			if key := add(name); !slices.Contains(keys, key) {
 				keys = append(keys, key)
 			}
 		}
-		r.on[p] = map[int][]*analysis.Analyzer{}
-		for _, chk := range f.checks {
-			for _, key := range keys {
-				if i := r.index[key][chk]; i > 0 && !slices.Contains(r.on[p][i], chk.Analyzer) {
-					r.on[p][i] = append(r.on[p][i], chk.Analyzer)
+		module := ""
+		if p.Module != nil && p.Module.Main {
+			module = add(filepath.Join(p.Module.Dir, "go.mod"))
+		}
+		r.again[p] = map[int][]*analysis.Analyzer{}
+		for _, chk := range s.checks {
+			in := keys
+			if chk.GoMod && module != "" {
+				in = []string{module}
+			}
+			for _, key := range in {
+				if i := r.index[key][chk]; i > 0 && !slices.Contains(r.again[p][i], chk.Analyzer) {
+					r.again[p][i] = append(r.again[p][i], chk.Analyzer)
 				}
 			}
 		}
@@ -237,23 +324,24 @@ func newReruns(f *fileOptions, roots []*load.Package) *reruns {
 	return r
 }
 
-func (r *reruns) key(file string) string {
-	k, ok := r.files[file]
+// key identifies the place of a file that package p reports in.
+func (r *reruns) key(file string, p *load.Package) string {
+	at := reportedFile{r.of(file, p), file}
+	k, ok := r.places[at]
 	if !ok {
-		k = fmt.Sprint(r.config.Matching(file))
-		r.files[file] = k
+		k = placeIn(at.config, file).key()
+		r.places[at] = k
 	}
 	return k
 }
 
-// resolve finds or adds the set of every varied check in the files these
-// overrides apply to.
-func (r *reruns) resolve(overrides []int) map[*linters.Check]int {
+// resolve finds or adds the set of every varied check that is on at a place.
+func (r *reruns) resolve(at place) map[*linters.Check]int {
 	out := map[*linters.Check]int{}
 	for _, l := range r.varied {
-		here := newOptionSet(r.fileOptions, l, r.in(l, overrides))
-		for _, chk := range r.checks {
-			if chk.Linter != l || r.config.LevelIn(chk.ID(), overrides) == config.Off {
+		here := newOptionSet(r.fileOptions, l, r.in(l, at))
+		for _, chk := range r.enabled[at.config] {
+			if chk.Linter != l || at.config.LevelIn(chk.ID(), at.overrides) == config.Off {
 				continue
 			}
 			i := slices.IndexFunc(r.sets[l], func(s *optionSet) bool { return s.signatures[chk.Name] == here.signatures[chk.Name] })
@@ -277,8 +365,8 @@ func (r *reruns) applies(p *load.Package, chk *linters.Check, d driver.Diagnosti
 		return true
 	}
 	for _, name := range []string{file, written} {
-		i, ok := r.index[r.key(name)][chk]
-		if ok && (i == 0 || slices.Contains(r.on[p][i], chk.Analyzer)) {
+		i, ok := r.index[r.key(name, p)][chk]
+		if ok && (i == 0 || slices.Contains(r.again[p][i], chk.Analyzer)) {
 			return d.Rerun == i
 		}
 	}
@@ -295,7 +383,7 @@ func (r *reruns) driver() ([]driver.Rerun, map[*analysis.Analyzer]bool) {
 	for i := 1; i <= r.max; i++ {
 		out = append(out, driver.Rerun{
 			Prepare:   func() { r.configure(i) },
-			Analyzers: func(p *load.Package) []*analysis.Analyzer { return r.on[p][i] },
+			Analyzers: func(p *load.Package) []*analysis.Analyzer { return r.again[p][i] },
 		})
 	}
 	own := map[*analysis.Analyzer]bool{}

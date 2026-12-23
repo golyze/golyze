@@ -1,0 +1,249 @@
+package cli
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestEachFileHasItsNearestConfiguration(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":                       "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml":                  "rules:\n  errcheck/unchecked-error: error\n",
+		"n.go":                         "package m" + badF,
+		"services/billing/golyze.yaml": "rules:\n  errcheck/unchecked-error: off\n",
+		"services/billing/main.go":     "package billing" + badF,
+	})
+	const inBilling = "services/billing/main.go:5 errcheck/unchecked-error\n"
+	want := func(code int, want string, args ...string) {
+		t.Helper()
+		got, stdout, stderr := run(append([]string{"run", "--format", "text"}, args...)...)
+		if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
+			t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
+		}
+	}
+	want(1, "n.go:5 errcheck/unchecked-error\n", "./...")
+	want(1, "n.go:5 errcheck/unchecked-error\n"+inBilling, "--config", "golyze.yaml", "./...")
+	if code, stdout, stderr := run("config", "show", "services/billing/main.go"); code != 0 || !strings.HasPrefix(stdout, "configuration: services/billing/golyze.yaml\n") {
+		t.Errorf("config show: exit %d, %s%s", code, stdout, stderr)
+	}
+	t.Chdir("services/billing")
+	want(1, "../../n.go:5 errcheck/unchecked-error\n", "../../...")
+	want(0, "")
+	put(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/uncheckd: off\n"})
+	t.Chdir("../..")
+	if code, stdout, stderr := run("run"); code != 2 || stdout != "" || !strings.Contains(stderr, "services/billing/golyze.yaml:2: unknown rule") {
+		t.Errorf("a typo: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	put(t, map[string]string{"services/billing/golyze.yaml": "builds:\n  default: { tags: [x] }\n"})
+	if code, stdout, stderr := run("run"); code != 2 || stdout != "" || !strings.Contains(stderr, "different builds") {
+		t.Errorf("other build tags: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// Both sides of a comparison have the configurations of the working tree, so
+// that a rule turned on, or a nested file added, makes nothing old new.
+func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
+	changedRepo(t)
+	const off, on = "rules:\n  errcheck/unchecked-error: off\n", "rules:\n  errcheck/unchecked-error: error\n"
+	put(t, map[string]string{"golyze.yaml": off, "a/a.go": "package a" + badF, "b/b.go": "package b" + badF, "b/golyze.yaml": off})
+	commitAll(t)
+	none := func(what string, existing string) {
+		t.Helper()
+		t.Log(what)
+		wantSinceHead(t, 0, "0 new since HEAD ("+existing+" existing not shown)\n")
+	}
+	none("off everywhere", "0")
+	put(t, map[string]string{"a/golyze.yaml": on, "b/golyze.yaml": on})
+	none("one added and one edited", "2")
+	put(t, map[string]string{"a/new.go": "package a\n\nimport \"os\"\n\nfunc G() { os.Remove(\"y\") }\n"})
+	wantSinceHead(t, 1, "a/new.go:5 errcheck/unchecked-error\n1 new since HEAD (2 existing not shown)\n")
+	if err := os.Remove("a/new.go"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("b", "moved"); err != nil {
+		t.Fatal(err)
+	}
+	none("a directory moved with its configuration", "2")
+	if err := os.Rename("moved", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove("b/golyze.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	none("one removed", "1")
+	put(t, map[string]string{"golyze.yaml": on})
+	none("the root turned on", "3")
+}
+
+// A directory that is new has no place in the state before the change, where
+// the run then starts above it.
+func TestRunChangedStartsInANewDirectory(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/unchecked-error: off\n"})
+	commitAll(t)
+	put(t, map[string]string{"new/n.go": "package new" + badF, "new/golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n"})
+	t.Chdir("new")
+	wantSinceHead(t, 1, "n.go:5 errcheck/unchecked-error\n1 new since HEAD (0 existing not shown)\n")
+}
+
+// golyzeProcess runs golyze in a process of its own: the check of go.mod asks
+// go once per process for the main modules.
+func golyzeProcess(args ...string) (string, error) {
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Env = append(os.Environ(), "TEST_AS_GOLYZE=1")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// go.mod has the configuration of its own directory, and is reported once,
+// whatever packages the run and the one before it name.
+func TestGoModHasItsOwnConfiguration(t *testing.T) {
+	const on = "rules:\n  gomoddirectives/go-mod-directive: error\n"
+	module(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n\nreplace example.com/x => ./x\n",
+		"golyze.yaml": on, "a/golyze.yaml": "{}\n", "a/a.go": "package a\n", "z/z.go": "package z\n",
+	})
+	for _, tc := range []struct {
+		root, nested string
+		found        bool
+	}{{on, "{}\n", true}, {"{}\n", on, false}, {on, on, true}} {
+		put(t, map[string]string{"golyze.yaml": tc.root, "a/golyze.yaml": tc.nested})
+		for _, target := range []string{"./...", "./a", "./z", "./..."} {
+			out, err := golyzeProcess("run", "--format", "text", target)
+			if n := strings.Count(out, "go.mod:5:"); tc.found != (n == 1) || !tc.found && len(out) > 0 {
+				t.Errorf("root %q, nested %q, %s: %v\n%s", tc.root, tc.nested, target, err, out)
+			}
+		}
+	}
+	// The finding, which every package has, keeps none out of the cache.
+	put(t, map[string]string{"a/a.go": "package a\n\nvar X = 1\n"})
+	if out, err := golyzeProcess("run", "-v", "./..."); !strings.Contains(out, "computed 1 packages (1 linted") {
+		t.Errorf("after an edit of one package of two: %v\n%s", err, out)
+	}
+}
+
+// A package that moved is linted, as it was, with what applies to it now: the
+// golyze.yaml nearest to its new place, and the globs that name that place.
+func TestRunChangedFollowsAMovedPackage(t *testing.T) {
+	const off, on = "rules:\n  errcheck/unchecked-error: off\n", "rules:\n  errcheck/unchecked-error: error\n"
+	const onInX = off + "overrides:\n  - files: [\"x/**\"]\n    rules: { errcheck/unchecked-error: error }\n"
+	const directives = "rules:\n  gomoddirectives/go-mod-directive: error\n"
+	const replaced = "module example.com/m\n\ngo 1.27\n\nreplace example.com/x => ./x\n"
+	for _, tc := range []struct {
+		name          string
+		before, after map[string]string
+		from, to      string
+		args          []string
+		existing      string
+	}{
+		{"into a new directory with a configuration", map[string]string{"golyze.yaml": on, "in/a/a.go": "package a" + badF, "in/b/b.go": "package b" + badF},
+			map[string]string{"in/old/golyze.yaml": off}, "in/a", "in/old/a", nil, "1"},
+		{"below a configuration that was there", map[string]string{"golyze.yaml": off, "strict/golyze.yaml": on, "strict/s.go": "package strict" + badF, "a/a.go": "package a" + badF},
+			nil, "a", "strict/a", nil, "2"},
+		{"to where a glob applies", map[string]string{"golyze.yaml": onInX, "a/a.go": "package a" + badF}, nil, "a", "x/a", nil, "1"},
+		{"to where a glob of --config applies", map[string]string{"golyze.yaml": off, "all.yaml": onInX, "a/a.go": "package a" + badF}, nil, "a", "x/a", []string{"--config", "all.yaml"}, "1"},
+		{"with a configuration that extends", map[string]string{"golyze.yaml": onInX, "a/a.go": "package a" + badF, "a/golyze.yaml": "extends: [../golyze.yaml]\n"},
+			map[string]string{"x/y/a/golyze.yaml": "extends: [../../../golyze.yaml]\n"}, "a", "x/y/a", nil, "1"},
+		{"as git does not see, with the directory", map[string]string{"golyze.yaml": off, "in/a/a.go": "package a" + badF, "in/b/b.go": "package b\n\n// B is\n// left\n// as it was.\nvar B = 1\n"},
+			map[string]string{"new/golyze.yaml": on, "new/a/a.go": "package a" + badF + "\ntype T struct{ A, B, C, D, E, F, G, H, I, J, K, L int }\n\nfunc (t T) Sum() int { return t.A + t.B + t.C + t.D + t.E + t.F + t.G }\n"}, "in", "new", nil, "1"},
+		{"above another that is gone", map[string]string{"golyze.yaml": on, "main.go": "package main\n\nfunc main() {}\n", "util/u.go": "package util" + badF, "x/x.go": "package x\n"},
+			map[string]string{"cmd/app/golyze.yaml": off, "util/u.go": "", "x/x.go": "package x" + badF}, "main.go", "cmd/app/main.go", nil, "1"},
+		{"next to another that is gone", map[string]string{"golyze.yaml": on, "in/a/a.go": "package a\n", "in/util/u.go": "package util" + badF, "x/x.go": "package x\n"},
+			map[string]string{"new/golyze.yaml": off, "x/x.go": "package x" + badF, "in/util/u.go": ""}, "in/a", "new/a", nil, "1"},
+		{"away from go.mod", map[string]string{"go.mod": replaced, "golyze.yaml": directives, "main.go": "package main\n\nfunc main() {}\n"},
+			map[string]string{"cmd/golyze.yaml": "rules: {}\n"}, "main.go", "cmd/main.go", nil, "1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changedRepo(t)
+			git(t, "rm", "-q", "-r", ".")
+			put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n"})
+			put(t, tc.before)
+			commitAll(t)
+			if err := os.MkdirAll(filepath.Dir(tc.to), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(tc.from, tc.to); err != nil {
+				t.Fatal(err)
+			}
+			for name, text := range tc.after {
+				if text != "" {
+					put(t, map[string]string{name: text})
+				} else if err := os.RemoveAll(strings.Split(name, "/")[0]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The second run has the cache of the first.
+			for range 2 {
+				out, err := golyzeProcess(append([]string{"run", "--changed=HEAD"}, tc.args...)...)
+				if want := "0 new since HEAD (" + tc.existing + " existing not shown)\n"; err != nil || out != want {
+					t.Errorf("%v\n%swant\n%s", err, out, want)
+				}
+			}
+		})
+	}
+}
+
+// A module can move and leave a Go file, and with it a package, behind.
+func TestRunChangedFollowsGoModAlone(t *testing.T) {
+	changedRepo(t)
+	git(t, "rm", "-q", "-r", ".")
+	const directives = "rules:\n  gomoddirectives/go-mod-directive: error\n"
+	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n\nreplace example.com/x => ./x\n", "golyze.yaml": directives, "m.go": "package m\n", "tool.go": "package m\n\nvar Tool = 1\n"})
+	commitAll(t)
+	if err := os.Mkdir("backend", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"go.mod", "golyze.yaml", "m.go"} {
+		if err := os.Rename(name, filepath.Join("backend", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir("backend")
+	if out, err := golyzeProcess("run", "--changed=HEAD"); err != nil || out != "0 new since HEAD (1 existing not shown)\n" {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// A configuration can apply to files that only the state before had.
+func TestRunChangedWithAMistakeThatAppliesOnlyBefore(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"a/a.go": "package a" + badF, "gone/g.go": "package gone\n"})
+	commitAll(t)
+	put(t, map[string]string{"gone/golyze.yaml": "rules:\n  errcheck/uncheckd: off\n"})
+	if err := os.Remove("gone/g.go"); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "gone/golyze.yaml:2: unknown rule") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// Whether a package went with its directory depends on the working tree, which
+// a run on the state before, with the cache of another one, must notice.
+func TestRunChangedFindsAPackageThatFollowsItsDirectory(t *testing.T) {
+	changedRepo(t)
+	const off, on = "rules:\n  errcheck/unchecked-error: off\n", "rules:\n  errcheck/unchecked-error: error\n"
+	put(t, map[string]string{"golyze.yaml": off, "in/a/a.go": "package a" + badF, "in/util/u.go": "package util" + badF})
+	commitAll(t)
+	if err := os.Mkdir("new", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("in/a", "new/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll("in"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"new/golyze.yaml": on})
+	const without, with = "0 new since HEAD (1 existing not shown)\n", "0 new since HEAD (2 existing not shown)\n"
+	wantSinceHead(t, 0, without)
+	put(t, map[string]string{"new/util/u.go": "package util" + badF + "\ntype T struct{ A, B, C, D, E, F, G, H, I, J, K, L int }\n\nfunc (t T) Sum() int { return t.A + t.B + t.C + t.D + t.E + t.F + t.G }\n"})
+	wantSinceHead(t, 0, with)
+	if err := os.RemoveAll("new/util"); err != nil {
+		t.Fatal(err)
+	}
+	wantSinceHead(t, 0, without)
+}

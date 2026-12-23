@@ -241,7 +241,11 @@ func TestLocalOptionDeclarations(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, c := range linters.Get("local").Checks {
+	var checks []*linters.Check
+	for _, l := range linters.Named("local") {
+		checks = append(checks, l.Checks...)
+	}
+	for _, c := range checks {
 		for _, o := range c.Options() {
 			got = append(got, fmt.Sprint(c.ID(), " ", o.Name, " ", o.Type, " ", o.Default))
 		}

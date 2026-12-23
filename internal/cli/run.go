@@ -44,13 +44,17 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(stderr, "golyze:", err)
 			return 3
 		}
-		cfg, err := loadConfig(*cfgPath, dir)
+		lookup, err := configs(*cfgPath)
 		if err != nil {
 			fmt.Fprintln(stderr, "golyze:", err)
 			return 2
 		}
-		if code, failed := runWithGoRules(cfg, "run", inv.line, stderr); failed {
-			return code
+		// One that cannot be read fails the run only if it applies to a file
+		// of it, which the engine finds.
+		if cfg, err := lookup.In(dir); err == nil {
+			if code, failed := runWithGoRules(cfg, "run", inv.line, stderr); failed {
+				return code
+			}
 		}
 		if *cpuProfile != "" {
 			f, err := os.Create(*cpuProfile)
@@ -95,7 +99,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if *noCache {
 			cacheDir = ""
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: cfg, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir}
 		var res *engine.Result
 		var cmp *comparison
 		if since.set {

@@ -20,11 +20,7 @@ import (
 // stdout and stderr, and the caller's deferred calls do not run. It returns
 // true with the exit code when that fails.
 func runWithGoRules(cfg *config.Config, command string, args []string, stderr io.Writer) (int, bool) {
-	dirs, err := engine.GoRuleDirs(cfg)
-	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2, true
-	}
+	dirs := engine.GoRuleDirs(cfg)
 	if len(dirs) == 0 {
 		return 0, false
 	}

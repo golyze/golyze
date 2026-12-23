@@ -31,7 +31,7 @@ func TestRuleIDs(t *testing.T) {
 		"local unknown, pattern": {yaml: "rules:\n  local/nosuch: off\n", want: `unknown rule "local/nosuch"`},
 		"local unknown, module":  {yaml: "rules:\n  local/nosuch: off\n", files: map[string]string{module: "module r\n"}},
 		"local unknown, worker":  {yaml: "rules:\n  local/nosuch: off\n", files: map[string]string{module: "module r\n"}, worker: true, want: `unknown rule "local/nosuch"`},
-		"local enabled, unbuilt": {yaml: "rules:\n  local/nosuch: error\n", files: map[string]string{module: "module r\n"}, want: `unknown rule "local/nosuch"`},
+		"local enabled, unbuilt": {yaml: "rules:\n  local/nosuch: error\n", files: map[string]string{module: "module r\n"}, want: "or turn the rule off here"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

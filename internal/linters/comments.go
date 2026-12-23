@@ -36,10 +36,10 @@ func DisregardComments(names []string) error {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	for name := range registry {
+	for name, ls := range registry {
 		if disregarded[name] != next[name] {
 			// Some build their analyzer with the answer, in Apply.
-			registry[name].configured = true
+			ls[0].configured = true
 		}
 	}
 	disregarded = next

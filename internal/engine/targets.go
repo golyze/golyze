@@ -54,7 +54,7 @@ type namedFile struct {
 // resolveTargets splits the arguments of a run into package patterns and
 // files. An argument that is no file is left to go, which knows what it
 // matches.
-func resolveTargets(dir string, c *config.Config, args []string) *targets {
+func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, error) {
 	t := &targets{partial: map[*load.Package]bool{}, named: map[string]bool{}}
 	var dirs []string
 	for _, arg := range args {
@@ -68,7 +68,9 @@ func resolveTargets(dir string, c *config.Config, args []string) *targets {
 			continue
 		}
 		t.narrowed = true
-		if skipReason(dir, c, file) != "" {
+		if reason, err := skipReason(dir, l, file); err != nil {
+			return nil, err
+		} else if reason != "" {
 			continue
 		}
 		d := filepath.Dir(file)
@@ -79,10 +81,10 @@ func resolveTargets(dir string, c *config.Config, args []string) *targets {
 	}
 	if !t.narrowed {
 		t.patterns = args
-		return t
+		return t, nil
 	}
 	t.patterns = append(slices.Clone(t.whole), dirs...)
-	return t
+	return t, nil
 }
 
 // none reports that only skipped files were named. Loading no pattern would
@@ -90,24 +92,29 @@ func resolveTargets(dir string, c *config.Config, args []string) *targets {
 func (t *targets) none() bool { return t.narrowed && len(t.patterns) == 0 }
 
 // skipReason says why a run does not lint a file that was named, or "".
-func skipReason(dir string, c *config.Config, file string) string {
+func skipReason(dir string, l *config.Lookup, file string) (string, error) {
 	// go never builds names starting with "." or "_". A Go rule is golyze's
 	// own module, which `./...` never reaches.
 	name := filepath.Base(file)
 	switch {
 	case !strings.HasSuffix(name, ".go"):
-		return "it is not a Go file"
+		return "it is not a Go file", nil
 	case strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_"):
-		return `go skips files whose name starts with "." or "_"`
+		return `go skips files whose name starts with "." or "_"`, nil
+	}
+	c, err := l.In(filepath.Dir(file))
+	switch {
+	case err != nil:
+		return "", &ConfigError{err}
 	case c.Ignored(file):
 		g, _ := c.IgnoredBy(file)
-		return "ignores " + globPlace(dir, g)
+		return "ignores " + globPlace(dir, g), nil
 	case generatedFile(file):
-		return "it is a generated file"
+		return "it is a generated file", nil
 	case ruleFile(file):
-		return "it is part of a rule under .golyze/rules"
+		return "it is part of a rule under .golyze/rules", nil
 	}
-	return ""
+	return "", nil
 }
 
 func generatedFile(file string) bool {
@@ -115,8 +122,8 @@ func generatedFile(file string) bool {
 	return err == nil && ast.IsGenerated(f)
 }
 
-// ruleFile goes by the path alone: the rules of a nested golyze.yaml are not
-// among those of the configuration this run uses.
+// ruleFile goes by the path alone: the rules can be those of a golyze.yaml
+// that applies to no other file of the run.
 func ruleFile(file string) bool {
 	return strings.Contains(filepath.ToSlash(filepath.Clean(file)), "/.golyze/rules/")
 }

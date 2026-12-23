@@ -634,6 +634,25 @@ func roots(g *Graph, tests bool) []*Package {
 	return out
 }
 
+// DropTests makes the packages in the directories that in reports the roots
+// without their test files, as a graph listed without tests has them.
+func (g *Graph) DropTests(in func(dir string) bool) {
+	with := g.Roots
+	g.Roots = nil
+	var without []*Package
+	for _, p := range roots(g, false) {
+		if p.ForTest == "" && in(p.Dir) {
+			without = append(without, p)
+		}
+	}
+	for _, p := range with {
+		if !in(p.Dir) {
+			g.Roots = append(g.Roots, p)
+		}
+	}
+	g.Roots = append(g.Roots, without...)
+}
+
 // toolchainVersion reads the version of the Go installation the standard
 // library packages come from.
 func toolchainVersion(all []*listed) string {

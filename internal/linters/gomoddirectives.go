@@ -20,10 +20,28 @@ func init() { register(gomoddirectivesLinter()) }
 
 var gomoddirectivesOpts gomoddirectives.Options
 
-// moduleReported records the go.mod files a module-level analyzer has
-// already reported on: it runs on every package, but go.mod is checked
-// once per run.
-var moduleReported sync.Map
+// goModReports holds the findings of each go.mod, as a func() (goModReport,
+// error). Every package of the module reports them, and the run keeps one of
+// each: a package that left them to another would have a cache entry without
+// them, which a later run of that package alone would take for a clean go.mod.
+var goModReports sync.Map
+
+type goModReport struct {
+	data    []byte
+	reasons []gomoddirectives.Result
+}
+
+func readGoMod(goMod string) (goModReport, error) {
+	data, err := os.ReadFile(goMod)
+	if err != nil {
+		return goModReport{}, err
+	}
+	file, err := modfile.Parse(goMod, data, nil)
+	if err != nil {
+		return goModReport{}, fmt.Errorf("parse %s: %w", goMod, err)
+	}
+	return goModReport{data, gomoddirectives.AnalyzeFile(file, gomoddirectivesOpts)}, nil
+}
 
 var gomoddirectivesAnalyzer = &analysis.Analyzer{
 	Name: "gomoddirectives",
@@ -36,21 +54,15 @@ var gomoddirectivesAnalyzer = &analysis.Analyzer{
 		if !gomoddirectivesMain(goMod) {
 			return nil, nil
 		}
-		if _, done := moduleReported.LoadOrStore("gomoddirectives "+goMod, true); done {
-			return nil, nil
-		}
-		data, err := os.ReadFile(goMod)
-		if err != nil {
+		read, _ := goModReports.LoadOrStore(goMod, sync.OnceValues(func() (goModReport, error) { return readGoMod(goMod) }))
+		found, err := read.(func() (goModReport, error))()
+		if err != nil || len(found.reasons) == 0 {
 			return nil, err
 		}
-		file, err := modfile.Parse(goMod, data, nil)
-		if err != nil {
-			return nil, fmt.Errorf("parse %s: %w", goMod, err)
-		}
-		tf := pass.Fset.AddFile(goMod, -1, len(data))
-		tf.SetLinesForContent(data)
-		for _, r := range gomoddirectives.AnalyzeFile(file, gomoddirectivesOpts) {
-			pass.Report(analysis.Diagnostic{Pos: runeColumn(tf, data, r.Start.Line, r.Start.Column), Message: r.Reason})
+		tf := pass.Fset.AddFile(goMod, -1, len(found.data))
+		tf.SetLinesForContent(found.data)
+		for _, r := range found.reasons {
+			pass.Report(analysis.Diagnostic{Pos: runeColumn(tf, found.data, r.Start.Line, r.Start.Column), Message: r.Reason})
 		}
 		return nil, nil
 	},
@@ -76,7 +88,7 @@ func gomoddirectivesMain(goMod string) bool { return mainModules()[filepath.Clea
 func gomoddirectivesLinter() *Linter {
 	l := &Linter{Name: "gomoddirectives", Reporter: true}
 	l.Checks = []*Check{{
-		Name: "go-mod-directive", Analyzer: gomoddirectivesAnalyzer, Default: true,
+		Name: "go-mod-directive", Analyzer: gomoddirectivesAnalyzer, Default: true, GoMod: true,
 		Doc: "Report replace, retract, exclude and other go.mod directives that are not allowed.",
 	}}
 	l.Declare = sameOptions(l, func() []Option {
@@ -91,7 +103,7 @@ func gomoddirectivesLinter() *Linter {
 			parsedOption("go-version-pattern", StringType, "", &o.GoVersionPattern, optionalPattern),
 		}
 	})
-	l.Forget = moduleReported.Clear
+	l.Forget = goModReports.Clear
 	return l
 }
 

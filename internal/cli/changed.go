@@ -140,7 +140,10 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	if err != nil {
 		return nil, err
 	}
-	targets := engine.ResolveTargets(o)
+	targets, err := engine.ResolveTargets(o)
+	if err != nil {
+		return nil, err
+	}
 	workspace, ok := repo.Workspace(dir)
 	inWorkspace := func(module string) bool {
 		rel, inRepo := repo.Rel(module)
@@ -193,7 +196,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.errors = now.Errors
+	c.errors, targets.Tags = now.Errors, now.Tags
 	covered := map[report.Issue]bool{}
 	for _, is := range now.Issues {
 		ok, err := targets.Covers(is)
@@ -233,7 +236,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return m, below && slices.Contains(wholeModules, "") && (!ok || inWorkspace(m))
 	}
 	spell := spelling(o.Dir, dir)
-	if err := c.changedFiles(repo, dir, o, targets, findDiff, moduleIn, now.Files); err != nil {
+	if err := c.changedFiles(repo, dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {
 		return nil, err
 	}
 	for i, f := range c.notChecked {
@@ -265,15 +268,19 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 			then.Patterns[i] = filepath.ToSlash(from) + rest
 		}
 	}
-	before, tree, err := lintBefore(then, repo, c.reference, changed.Run{Dir: dir, Typed: o.Dir, Files: now.Files, Workspace: module == "" || len(wholeModules) > 1, Diff: findDiff}, moved, warn.before)
-	if err != nil {
-		return nil, fmt.Errorf("cannot lint the code at %s: %w", c.reference.Name, err)
-	}
-	defer tree.Close()
 	diff, err := findDiff()
 	if err != nil {
 		return nil, err
 	}
+	places, err := repo.PlacesNow(c.reference, diff)
+	if err != nil {
+		return nil, err
+	}
+	before, tree, err := lintBefore(then, places, repo, c.reference, changed.Run{Dir: dir, Typed: o.Dir, Files: now.Files, Workspace: module == "" || len(wholeModules) > 1, Diff: findDiff}, moved, warn.before)
+	if err != nil {
+		return nil, fmt.Errorf("cannot lint the code at %s: %w", c.reference.Name, err)
+	}
+	defer tree.Close()
 	c.before = before.Errors
 	shown := func(issues []report.Issue) []report.Issue {
 		issues = slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] })
@@ -308,7 +315,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 
 // changedFiles finds, among the changed Go files that a run checks, those
 // that the build leaves out and the suppression comments added to any.
-func (c *comparison) changedFiles(repo *changed.Repo, dir string, o engine.Options, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
+func (c *comparison) changedFiles(repo *changed.Repo, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
 	diff, err := findDiff()
 	if err != nil {
 		return err
@@ -358,7 +365,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, dir string, o engine.Optio
 			patterns = append(patterns, "./"+filepath.ToSlash(rel))
 		}
 		for chunk := range slices.Chunk(patterns, 500) {
-			excluded, err := load.Excluded(load.Options{Dir: module, Patterns: chunk, Tags: o.Config.Tags})
+			excluded, err := load.Excluded(load.Options{Dir: module, Patterns: chunk, Tags: tags})
 			if err != nil {
 				return err
 			}
@@ -511,12 +518,14 @@ type findings struct {
 	// run failed; with either there is no result.
 	Unmatched []string
 	Err       string
+	// Config: Err is a mistake in a configuration.
+	Config bool
 }
 
 // lintBefore lints the state before the change in a golyze of its own,
 // because linters, and the go command that they run, look at the working
 // directory, and some keep what they found for the whole process.
-func lintBefore(o engine.Options, repo *changed.Repo, ref changed.Reference, run changed.Run, moved move, warn func(string)) (*findings, *changed.Tree, error) {
+func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, ref changed.Reference, run changed.Run, moved move, warn func(string)) (*findings, *changed.Tree, error) {
 	run.Was = moved.before(run.Dir)
 	if o.CacheDir != "" {
 		var err error
@@ -538,16 +547,18 @@ func lintBefore(o engine.Options, repo *changed.Repo, ref changed.Reference, run
 				patterns = append(patterns, p)
 			}
 		}
-		cfgDir, err := filepath.EvalSymlinks(o.Config.Dir)
-		if err != nil {
-			return nil, err
+		args := []string{findingsCommand.name, "-options-dir", o.Dir, "-cache", tree.CacheDir, "-j", strconv.Itoa(o.Procs), "-tree", tree.Path(string(filepath.Separator))}
+		if o.Config != nil {
+			args = append(args, "-config", o.Config.Path)
 		}
-		args := []string{findingsCommand.name, "-options-dir", o.Dir, "-config", o.Config.Path, "-config-dir", tree.Path(moved.before(cfgDir)), "-cache", tree.CacheDir, "-j", strconv.Itoa(o.Procs)}
+		for _, d := range engine.GoRuleModulesOf(o) {
+			args = append(args, "-go-rules", d)
+		}
 		if o.Log != nil {
 			args = append(args, "-v")
 		}
 		for len(patterns) > 0 {
-			res, err := lintIn(tree, o.Log, warn, slices.Concat(args, []string{"--"}, patterns))
+			res, err := lintIn(tree, places, o.Log, warn, slices.Concat(args, []string{"--"}, patterns))
 			if err != nil || len(res.Unmatched) == 0 {
 				return res, err
 			}
@@ -567,8 +578,31 @@ func lintBefore(o engine.Options, repo *changed.Repo, ref changed.Reference, run
 	return res, tree, nil
 }
 
+// placedIn returns where the files of tree, a copy of the file system's root,
+// are now, which decides what applies to them. It takes that from moved alone,
+// which is part of the key of a cached run. start is where the run on the
+// working tree was started.
+func placedIn(tree, start string, moved *changed.Places) config.Place {
+	// The Go rules of this golyze are known by the paths that start leads to.
+	spell := func(dir string) string { return dir }
+	if real, err := filepath.EvalSymlinks(start); err == nil {
+		spell = spelling(start, real)
+	}
+	return func(dir string, goMod bool) string {
+		rel, err := filepath.Rel(tree, dir)
+		if err != nil || !filepath.IsLocal(rel) {
+			return dir
+		}
+		dir = filepath.Join(string(filepath.Separator), rel)
+		if goMod {
+			return spell(cmp.Or(moved.Modules[dir], dir))
+		}
+		return spell(cmp.Or(moved.Packages[dir], dir))
+	}
+}
+
 // lintIn runs golyze internal-findings in the tree.
-func lintIn(tree *changed.Tree, log io.Writer, warn func(string), args []string) (*findings, error) {
+func lintIn(tree *changed.Tree, places *changed.Places, log io.Writer, warn func(string), args []string) (*findings, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -592,6 +626,8 @@ func lintIn(tree *changed.Tree, log io.Writer, warn func(string), args []string)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	// When it is gone, what it printed says why.
+	_ = json.NewEncoder(alive).Encode(places)
 	var res findings
 	out := json.NewDecoder(stdout)
 	for err = out.Decode(&res); err == nil && res.Warning != ""; err = out.Decode(&res) {
@@ -606,7 +642,11 @@ func lintIn(tree *changed.Tree, log io.Writer, warn func(string), args []string)
 		return nil, err
 	}
 	if res.Err != "" {
-		return nil, errors.New(tree.Original(res.Err))
+		err := errors.New(tree.Original(res.Err))
+		if res.Config {
+			err = &engine.ConfigError{Err: err}
+		}
+		return nil, err
 	}
 	for i := range res.Issues {
 		res.Issues[i].Text = tree.Original(res.Issues[i].Text)
@@ -624,14 +664,21 @@ var findingsCommand = command{
 	hidden:  true,
 	maxArgs: anyArgs,
 	setup: func(fs *flag.FlagSet) runFunc {
-		cfgPath := fs.String("config", "", "configuration file; none is the default configuration")
-		cfgDir := fs.String("config-dir", "", "directory that the configuration's globs are relative to")
+		cfgPath := fs.String("config", "", "configuration file for every file")
+		tree := fs.String("tree", "", "copy of the file system's root that the packages are in; standard input says where they are in the original")
+		var goRules listFlag
+		fs.Var(&goRules, "go-rules", "directory that this golyze has the Go rules of; repeatable")
 		optionsDir := fs.String("options-dir", "", "directory that file names in options are relative to")
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
 		procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
 		verbose := fs.Bool("v", false, "print phase timings to stderr")
 		return func(inv invocation) int {
 			changed.KeepLock()
+			var places changed.Places
+			if err := json.NewDecoder(os.Stdin).Decode(&places); err != nil {
+				fmt.Fprintln(inv.stderr, "golyze:", err)
+				return 3
+			}
 			go func() {
 				// Whoever waits for the findings is gone.
 				_, _ = io.Copy(io.Discard, os.Stdin)
@@ -641,17 +688,19 @@ var findingsCommand = command{
 			// A Go rule can print to standard output, which is for the findings.
 			os.Stdout = os.Stderr
 			out := json.NewEncoder(inv.stdout)
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: true, ExamplesHold: true, Warn: warningEncoder{out}}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: true, ExamplesHold: true, Warn: warningEncoder{out}, GoRuleModules: goRules}
 			if *verbose {
 				o.Log = inv.stderr
 			}
 			var found findings
-			if res, err := findingsOf(o, *cfgPath, *cfgDir); err != nil {
+			if res, err := findingsOf(o, *cfgPath, *tree, &places); err != nil {
 				found.Err = err.Error()
 				var ue *engine.UsageError
+				var ce *engine.ConfigError
 				if errors.As(err, &ue) {
 					found = findings{Unmatched: ue.Patterns}
 				}
+				found.Config = errors.As(err, &ce)
 			} else {
 				found.Issues, found.Untyped = res.Issues, res.Untyped
 				for _, e := range res.Errors {
@@ -667,6 +716,12 @@ var findingsCommand = command{
 	},
 }
 
+// listFlag is a flag that can be repeated.
+type listFlag []string
+
+func (f *listFlag) String() string     { return strings.Join(*f, " ") }
+func (f *listFlag) Set(s string) error { *f = append(*f, s); return nil }
+
 // warningEncoder prints what a run warns of as findings.
 type warningEncoder struct{ out *json.Encoder }
 
@@ -674,19 +729,23 @@ func (w warningEncoder) Write(p []byte) (int, error) {
 	return len(p), w.out.Encode(findings{Warning: string(p)})
 }
 
-func findingsOf(o engine.Options, cfgPath, cfgDir string) (*engine.Result, error) {
+func findingsOf(o engine.Options, cfgPath, tree string, places *changed.Places) (*engine.Result, error) {
 	var err error
 	if o.Dir, err = os.Getwd(); err != nil {
 		return nil, err
 	}
-	if cfgPath != "" {
-		o.Config, err = config.Load(cfgPath, engine.Presets)
-	} else {
-		o.Config, err = config.Default(cfgDir, engine.Presets)
-	}
+	key, err := json.Marshal(places)
 	if err != nil {
 		return nil, err
 	}
-	o.Config.Dir = cfgDir
+	o.Configs = config.Nearest(engine.Presets)
+	if cfgPath != "" {
+		c, err := config.Load(cfgPath, engine.Presets)
+		if err != nil {
+			return nil, err
+		}
+		o.Configs = config.Every(c)
+	}
+	o.Configs = o.Configs.For(placedIn(tree, linters.OptionsDir, places), string(key))
 	return engine.Run(o)
 }
