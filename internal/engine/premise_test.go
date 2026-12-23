@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
+
 	"github.com/golyze/golyze/internal/config"
 )
 
@@ -122,6 +124,42 @@ func TestPremiseAcrossConfigurations(t *testing.T) {
 	n.wantNotNeeded("extended by a nested file", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 false")
 	n.put(map[string]string{"a/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/r: warn\n"})
 	n.wantNotNeeded("set by two files", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:3,golyze.yaml:2 true")
+}
+
+// Removing what the line names must not make the rule report anything, here
+// or in another module.
+func TestPremiseIsNotRemovable(t *testing.T) {
+	n := newNestedTree(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.24\n", "m.go": removes("m"),
+		"tools/go.mod": "module example.com/tools\n\ngo 1.21\n", "tools/t.go": removes("tools"),
+		"golyze.yaml": removeConfig, ".golyze/rules/r.yaml": noRemove + belowGo122,
+	})
+	n.wantNotNeeded("a nested module keeps it", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 false")
+	// Only the go line of a module that the run does not lint changes.
+	n.put(map[string]string{"tools/go.mod": "module example.com/tools\n\ngo 1.24\n"})
+	n.wantNotNeeded("no module keeps it", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 true")
+
+	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: warn\n", ".golyze/rules/r.yaml": noRemove})
+	n.wantNotNeeded("an override turns it on too", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2,golyze.yaml:6 true")
+
+	n.put(map[string]string{"lint/base.yaml": removeConfig, "golyze.yaml": "extends: [./lint/base.yaml]\nrules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
+	n.wantNotNeeded("it replaces an entry", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:3 false")
+}
+
+func TestPremiseOfAGoRule(t *testing.T) {
+	GoRules = []*analysis.Analyzer{{Name: "g", Doc: "g", Run: func(pass *analysis.Pass) (any, error) {
+		pass.Reportf(pass.Files[0].Package, "found")
+		return nil, nil
+	}}}
+	t.Cleanup(func() { GoRules = nil })
+	n := newNestedTree(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.21\n", "m.go": "package m\n",
+		"golyze.yaml": "rules:\n  local/g: {level: error, premise: {go: \"<1.22\"}}\n",
+	})
+	n.want("go 1.21", "m.go:1 local/g")
+	n.put(map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n"})
+	n.want("go 1.24")
+	n.wantNotNeeded("go 1.24", []string{"./..."}, "local/g go.mod go <1.22|1.24 golyze.yaml:2 true")
 }
 
 // A rule that is not needed hides nothing, so a comment for it is not one to

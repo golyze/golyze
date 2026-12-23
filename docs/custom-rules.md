@@ -285,7 +285,7 @@ While the premise holds, the rule works as usual. In a module where it does not,
 local/no-loop-capture is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:6
 ```
 
-The line says only that the rule is not needed in this module when another module may still need it: the `golyze.yaml` that sets the rule is one that the configuration extends or one above the module, or another module of the run keeps the premise:
+The line names every entry to remove: the one under `rules` and the overrides that turn the rule on. It says only that the rule is not needed in this module when removing them may not be safe: the rule is set in a file that the configuration extends or one above the module, the entry replaces one of an extended file, or another module keeps the premise, one of the run or one nested below the `golyze.yaml`:
 
 ```text
 local/pooled is not needed in this module: it applies to golang.org/x/sync >=v0.5.0 <v1.0.0, and api/go.mod does not require it (set in golyze.yaml:3)

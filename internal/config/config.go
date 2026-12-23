@@ -60,6 +60,9 @@ type Rule struct {
 	Source string
 	// Line is the line of the rule's entry in Source; 0 for a preset.
 	Line int
+	// Replaces: the entry replaces one of a file that this one extends, which
+	// would apply again without it.
+	Replaces *Rule
 }
 
 // The values of `fix`.
@@ -239,6 +242,10 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 		return nil, err
 	}
 	for id, r := range rules {
+		base, ok := c.Rules[id]
+		if ok && !strings.HasPrefix(base.Source, "golyze:") {
+			r.Replaces = &base
+		}
 		c.Rules[id] = r
 	}
 	for i, o := range f.Overrides {

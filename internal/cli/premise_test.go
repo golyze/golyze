@@ -50,7 +50,7 @@ func TestRunChangedNotNeeded(t *testing.T) {
 	if err := os.WriteFile("go.mod", []byte("module example.com/m\n\ngo 1.24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, stdout, stderr := run("run", "--changed=HEAD", "--format", "text")
+	code, stdout, stderr := run("run", "--changed=HEAD", "--format", "text", "a.go")
 	if code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD") || !strings.HasPrefix(stderr, "local/r is no longer needed") {
 		t.Errorf("exit %d, %s%s", code, stdout, stderr)
 	}

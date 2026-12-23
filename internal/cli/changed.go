@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"go/token"
 	"io"
 	"os"
 	"path"
@@ -201,7 +200,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	}
 	c.errors, targets.Tags = now.Errors, now.Tags
 	for _, n := range now.NotNeeded {
-		ok, err := targets.Covers(report.Issue{Pos: token.Position{Filename: n.GoMod}})
+		ok, err := targets.CoversModule(n.GoMod)
 		if err != nil {
 			return nil, err
 		}

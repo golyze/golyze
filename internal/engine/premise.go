@@ -3,6 +3,8 @@ package engine
 import (
 	"cmp"
 	"fmt"
+	"go/token"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -63,16 +65,19 @@ func moduleFile(dir string) *modfile.File {
 }
 
 // setting lists the places of a configuration that set a rule: its entry under
-// `rules`, or else those in overrides that turn it on.
+// `rules`, and those in overrides that turn it on, which would keep it running
+// without the first.
 func setting(c *config.Config, id string) []report.RuleEntry {
-	at := func(r config.Rule) report.RuleEntry { return report.RuleEntry{Filename: r.Source, Line: r.Line} }
-	if r := c.Rules[id]; r.Source != "" && !strings.HasPrefix(r.Source, "golyze:") {
-		return []report.RuleEntry{at(r)}
-	}
 	var out []report.RuleEntry
+	add := func(r config.Rule) {
+		if r.Source != "" && !strings.HasPrefix(r.Source, "golyze:") {
+			out = append(out, report.RuleEntry{Filename: r.Source, Line: r.Line})
+		}
+	}
+	add(c.Rules[id])
 	for _, o := range c.Overrides {
 		if r, ok := o.Rules[id]; ok && r.Level != config.Off {
-			out = append(out, at(r))
+			add(r)
 		}
 	}
 	return out
@@ -88,8 +93,12 @@ func below(dir, path string) bool {
 // needed there, which report nothing on it. It returns one entry per rule and
 // module.
 func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
-	type key struct{ rule, dir string }
+	// Configurations can mean other rules by one ID, with other premises.
+	type key struct{ rule, dir, premise string }
 	found := map[key]*report.NotNeeded{}
+	premises := map[key]*premise.Premise{}
+	// replaced are the entries that would apply again without those listed.
+	replaced := map[key][]report.RuleEntry{}
 	// stillHeld are the entries that a module of the run needs.
 	stillHeld := map[report.RuleEntry]bool{}
 	files := map[string]*modfile.File{}
@@ -124,11 +133,15 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 				s.retired[p] = map[*linters.Check]bool{}
 			}
 			s.retired[p][chk] = true
-			k := key{chk.ID(), dir}
+			k := key{chk.ID(), dir, failure.Premise}
+			premises[k] = pr
 			n := found[k]
 			if n == nil {
 				n = &report.NotNeeded{Rule: chk.ID(), GoMod: filepath.Join(dir, "go.mod"), Premise: failure.Premise, Found: failure.Found, Module: failure.Module, Removable: true}
 				found[k] = n
+			}
+			for r := c.Rules[chk.ID()].Replaces; r != nil; r = r.Replaces {
+				replaced[k] = append(replaced[k], report.RuleEntry{Filename: r.Source, Line: r.Line})
 			}
 			for _, e := range entries {
 				// A file that a configuration extends, or one above the
@@ -144,11 +157,19 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 	}
 	var out []report.NotNeeded
 	for _, k := range slices.SortedFunc(maps.Keys(found), func(a, b key) int {
-		return cmp.Or(strings.Compare(a.dir, b.dir), strings.Compare(a.rule, b.rule))
+		return cmp.Or(strings.Compare(a.dir, b.dir), strings.Compare(a.rule, b.rule), strings.Compare(a.premise, b.premise))
 	}) {
 		n := found[k]
-		if slices.ContainsFunc(n.Config, func(e report.RuleEntry) bool { return stillHeld[e] }) {
+		unlisted := func(e report.RuleEntry) bool { return !slices.Contains(n.Config, e) }
+		if slices.ContainsFunc(n.Config, func(e report.RuleEntry) bool { return stillHeld[e] }) || slices.ContainsFunc(replaced[k], unlisted) {
 			n.Removable = false
+		}
+		// go lints no nested module with this one, and its files can have the
+		// same golyze.yaml.
+		for _, e := range n.Config {
+			if n.Removable && s.neededBelow(filepath.Dir(e.Filename), k.dir, premises[k]) {
+				n.Removable = false
+			}
 		}
 		slices.SortFunc(n.Config, func(a, b report.RuleEntry) int {
 			return cmp.Or(strings.Compare(a.Filename, b.Filename), cmp.Compare(a.Line, b.Line))
@@ -156,6 +177,40 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 		out = append(out, *n)
 	}
 	return out
+}
+
+// neededBelow reports whether a module under root, other than the one in
+// module, keeps the premise. It records the go.mod files it read.
+func (s *scope) neededBelow(root, module string, pr *premise.Premise) bool {
+	needed := false
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if name := d.Name(); d.IsDir() {
+			if path != root && (name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+				return filepath.SkipDir
+			}
+		} else if dir := filepath.Dir(path); name == "go.mod" && dir != module {
+			s.nestedModules = append(s.nestedModules, path)
+			if f := moduleFile(dir); f == nil || pr.Check(f) == nil {
+				needed = true
+			}
+		}
+		return nil
+	})
+	return needed
+}
+
+// CoversModule reports whether a run of the targets alone would check a file of
+// the module that has this go.mod. Covers does not count a named file for that.
+func (t *Targets) CoversModule(gomod string) (bool, error) {
+	ok, err := t.Covers(report.Issue{Pos: token.Position{Filename: gomod}})
+	if ok || err != nil {
+		return ok, err
+	}
+	dir := t.realDir(filepath.Dir(gomod))
+	return slices.ContainsFunc(t.t.files, func(f namedFile) bool { return moduleDir(t.realDir(f.dir)) == dir }), nil
 }
 
 // retiredIDs lists, sorted, the rules that are not needed for p.
