@@ -240,7 +240,10 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "godot": "godot v1.5.6 panics."
+      }
     },
     {
       "name": "grafana",
@@ -250,6 +253,9 @@
         "diag"
       ],
       "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "wastedassign": "wastedassign v2.1.0 builds an SSA program of all dependencies for every package, and needs more memory than a runner has."
+      },
       "workspace": true
     },
     {
@@ -306,7 +312,10 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "wastedassign": "wastedassign v2.1.0 builds an SSA program of all dependencies for every package, and did not end within 40 minutes."
+      }
     },
     {
       "name": "cli-cli",

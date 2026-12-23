@@ -179,8 +179,9 @@ func (o findingsOpts) lint(bin, rules string, r findingsRun) findings.Run {
 	var stdout, stderr bytes.Buffer
 	u, err := command{
 		dir: r.dir, args: append([]string{bin, "lint", "-rules", rules}, r.patterns...), stdout: &stdout, stderr: &stderr, timeout: o.timeout,
-		// As golyze sets them for itself.
-		env: slices.Concat(r.env, []string{"GOGC=off", "GOMEMLIMIT=3GiB"}),
+		// golyze takes 3GiB for itself. The rules of all linters hold more than that
+		// in a large repository, and it would collect garbage most of the time.
+		env: slices.Concat(r.env, []string{"GOGC=off", "GOMEMLIMIT=6GiB"}),
 	}.run()
 	run := findings.Run{Seconds: u.Wall.Seconds(), MemoryMB: u.MaxRSS >> 20}
 	var out findings.Output
