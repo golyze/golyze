@@ -168,10 +168,12 @@ jobs:
             .bench/gomodcache
             .bench/repos/${{ matrix.repo }}
           key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
+      # -complete fails this job when a sample failed, so that re-running the
+      # failed jobs measures the repository again.
       - name: Measure
         run: |
           set -o pipefail
-          go run ./bench measure -repo "$REPO" -tools golyze,golyze-base \
+          go run ./bench measure -complete -repo "$REPO" -tools golyze,golyze-base \
             -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
       - uses: actions/upload-artifact@v7.0.2
@@ -183,7 +185,9 @@ jobs:
 
   compare:
     needs: [plan, measure]
-    if: always() && needs.plan.result == 'success'
+    # Merging needs this job, and GitHub counts a skipped job as passed, so it
+    # runs and fails when plan failed.
+    if: always()
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -193,6 +197,11 @@ jobs:
       HEAD_REV: ${{ needs.plan.outputs.head }}
       BASE_REV: ${{ needs.plan.outputs.base }}
     steps:
+      - name: Require a plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The plan job did not succeed, so nothing was measured."
+          exit 1
       - uses: actions/checkout@v6.0.2
         with:
           persist-credentials: false
@@ -262,3 +271,10 @@ jobs:
         with:
           name: compare
           path: ${{ env.ALL }}
+      # Last, so that the summary still compares what was measured. The
+      # bench-accept label accepts slower rows, not missing ones.
+      - name: Require every measurement
+        if: always() && needs.plan.result == 'success' && needs.measure.result != 'success'
+        run: |
+          echo "::error::A measure job did not succeed, so the comparison is incomplete. Re-run the failed jobs."
+          exit 1

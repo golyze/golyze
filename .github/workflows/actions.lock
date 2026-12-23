@@ -3,6 +3,9 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/audit-actions.yaml':
+        - 'actions/checkout@v6.0.2'
+        - 'zizmorcore/zizmor-action@v0.9.2'
     '.github/workflows/bench-tools.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v6.0.2'
@@ -18,13 +21,11 @@ workflows:
     '.github/workflows/ci.yaml':
         - 'actions/checkout@v6.0.2'
         - 'actions/setup-go@v7.1.0'
-        - 'extractions/setup-just@v4.0.0'
         - 'zizmorcore/zizmor-action@v0.9.2'
     '.github/workflows/stdfacts.yaml':
         - 'actions/checkout@v6.0.2'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
-        - 'extractions/setup-just@v4.0.0'
     '.github/workflows/verify-lockfile.yaml':
         - 'actions/checkout@v6.0.2'
 dependencies:
@@ -53,18 +54,6 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
-    'extractions/setup-crate@0551596312d4008a6dfbc4d3c38fa20eaef46d2d':
-        ref: 'v2.0.0'
-        commit: 'sha1-0551596312d4008a6dfbc4d3c38fa20eaef46d2d'
-        owner_id: 64203070
-        repo_id: 341105718
-    'extractions/setup-just@v4.0.0':
-        ref: 'v4.0.0'
-        commit: 'sha1-53165ef7e734c5c07cb06b3c8e7b647c5aa16db3'
-        owner_id: 64203070
-        repo_id: 258510356
-        uses:
-            - 'extractions/setup-crate@0551596312d4008a6dfbc4d3c38fa20eaef46d2d'
     'github/codeql-action@33d7b85da1a04171e211befe2c739303b9a4c066':
         ref: 'v4.39.3'
         commit: 'sha1-33d7b85da1a04171e211befe2c739303b9a4c066'

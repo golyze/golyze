@@ -11,6 +11,27 @@ runs:
       with:
         go-version-file: go.mod
         cache: ${{ inputs.cache }}
-    - uses: extractions/setup-just@v4.0.0
-      with:
-        just-version: "1.59.0"
+    # setup-just does not verify what it downloads, and just's releases can be
+    # changed after they are published. SHA256SUMS lists the archives of every
+    # platform, so its digest is the only one to pin. Renovate updates both
+    # values together (see renovate.json5).
+    - name: Install just
+      shell: bash
+      env:
+        JUST_VERSION: "1.59.0"
+        JUST_SHA256SUMS_DIGEST: 5eba6040689c90f4ccd54def70691487a778d25111c372edfbdfa373ea54c36d
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) target=x86_64-unknown-linux-musl ;;
+          macOS-ARM64) target=aarch64-apple-darwin ;;
+          *) echo "::error::no just archive is known for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+        archive="just-$JUST_VERSION-$target.tar.gz"
+        url="https://github.com/casey/just/releases/download/$JUST_VERSION"
+        mkdir "$RUNNER_TEMP/just"
+        cd "$RUNNER_TEMP/just"
+        curl -fsSL --retry 3 -O "$url/SHA256SUMS" -O "$url/$archive"
+        echo "$JUST_SHA256SUMS_DIGEST  SHA256SUMS" | shasum -a 256 -c -
+        grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
+        tar -xzf "$archive" just
+        sudo install -m 755 just /usr/local/bin/just

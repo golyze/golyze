@@ -56,6 +56,7 @@ type measureOpts struct {
 	config    string
 	golyze    string
 	out       string
+	complete  bool // fail when a scenario or one of its samples failed
 }
 
 func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) error {
@@ -71,6 +72,7 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 	}
 	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
+	var failed []string
 	for _, r := range repos {
 		if err := checkFreeSpace(w); err != nil {
 			return err
@@ -93,12 +95,19 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 					if err := enc.Encode(s); err != nil {
 						return err
 					}
+					if s.Error != "" {
+						failed = append(failed, fmt.Sprintf("%s %s %s sample %d: %s", r.Name, sc, s.Tool, s.Index, s.Error))
+					}
 				}
 				if err != nil {
 					logf("measure %s %s: %v", r.Name, sc, err)
+					failed = append(failed, fmt.Sprintf("%s %s: %v", r.Name, sc, err))
 				}
 			}
 		}
+	}
+	if o.complete && len(failed) > 0 {
+		return fmt.Errorf("failed measurements:\n  %s", strings.Join(failed, "\n  "))
 	}
 	return nil
 }
