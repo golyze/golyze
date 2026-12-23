@@ -198,7 +198,7 @@ func TestRunChangedKnowsWhatMoved(t *testing.T) {
 func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{
-		"lib/old.go":  "package lib\n\nvar Old = 1\n",
+		"lib/old.go":  "package lib\n\nvar Ignored = 1\n",
 		"golyze.yaml": "ignores: [\"lib/**\"]\n",
 	})
 	git(t, "add", "-A")
@@ -326,9 +326,9 @@ func TestRunChangedThroughASymbolicLink(t *testing.T) {
 	}
 	const none = "0 new since HEAD (1 existing not shown)\n"
 	t.Chdir(link)
-	wantSinceHead(t, 0, none, "./bad")
+	wantSinceHead(t, 0, "not compared: bad (does not type-check at HEAD)\n"+none, "./bad")
 	t.Chdir("bad")
-	wantSinceHead(t, 0, none, ".")
+	wantSinceHead(t, 0, "not compared: . (does not type-check at HEAD)\n"+none, ".")
 }
 
 func TestRunChangedWhereTheReferenceHasNoDirectory(t *testing.T) {
@@ -753,7 +753,7 @@ func TestRunChangedKeepsGeneratedPackages(t *testing.T) {
 	})
 	commitAll(t)
 	put(t, map[string]string{"ent/generate.go": "package ent\n\n// changed\n", "data/gen.go": "//go:build ignore\n\n// changed\n\npackage main\n\nfunc main() {}\n"})
-	wantSinceHead(t, 0, "0 new since HEAD (3 existing not shown)\n")
+	wantSinceHead(t, 0, "not checked: data/gen.go (excluded by its build constraints)\n0 new since HEAD (3 existing not shown)\n")
 }
 
 func TestRunChangedAfterAllCodeLeftAModule(t *testing.T) {

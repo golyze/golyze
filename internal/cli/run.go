@@ -140,7 +140,11 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		}
 		switch f {
 		case "json":
-			if err := report.WriteJSON(stdout, shown); err != nil {
+			var changes *report.Changes
+			if cmp != nil {
+				changes = cmp.changes()
+			}
+			if err := report.WriteJSON(stdout, shown, changes); err != nil {
 				fmt.Fprintln(stderr, "golyze:", err)
 				return 3
 			}
@@ -157,7 +161,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				fmt.Fprintf(stderr, "golyze: at %s: %s\n", cmp.reference.Name, e)
 			}
 			if f != "json" {
-				fmt.Fprintln(stdout, cmp.summary())
+				cmp.writeText(stdout, rel)
 			}
 		}
 		if len(res.Errors) > 0 {

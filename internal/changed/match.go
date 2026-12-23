@@ -27,10 +27,7 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 	olds := make([]*finding, 0, len(before))
 	for _, is := range before {
 		file := is.Pos.Filename
-		name, ok := relTo(tree.Path(tree.repo.Root), file)
-		if !ok {
-			name = filepath.ToSlash(tree.Original(file))
-		}
+		name, ok := tree.name(file)
 		if extra, copied := tree.state.Extra[name]; ok && copied {
 			name = extra.From // git tells nothing of its move
 		}
@@ -49,6 +46,29 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 		}
 		news = append(news, f)
 	}
+	pair(news, olds, texts)
+	for i, f := range news {
+		if f.matched {
+			existing = append(existing, now[i])
+		} else {
+			added = append(added, now[i])
+		}
+	}
+	return added, existing
+}
+
+// name returns what the working tree calls a file or directory of the tree,
+// relative to its top. It reports false for one outside the repository, with
+// its absolute name.
+func (t *Tree) name(file string) (string, bool) {
+	if name, ok := relTo(t.Path(t.repo.Root), file); ok {
+		return name, true
+	}
+	return filepath.ToSlash(t.Original(file)), false
+}
+
+// pair marks what each old finding or comment stands for among the new ones.
+func pair(news, olds []*finding, texts lineTexts) {
 	type place struct {
 		rule, message, file, text string
 		line                      int
@@ -64,11 +84,11 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 			return place{rule: f.rule, message: f.message, file: f.file, text: texts.of(f)}, f.file != ""
 		},
 		func(f *finding) (place, bool) {
-			return place{rule: f.rule, message: f.message, file: f.file}, f.file != ""
+			return place{rule: f.rule, message: f.message, file: f.file}, f.file != "" && !f.alone
 		},
 		func(f *finding) (place, bool) {
 			text := texts.of(f)
-			return place{rule: f.rule, message: f.message, text: text}, text != ""
+			return place{rule: f.rule, message: f.message, text: text}, text != "" && !f.wholeFile
 		},
 	} {
 		left := map[place][]*finding{}
@@ -87,14 +107,6 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing 
 			}
 		}
 	}
-	for i, f := range news {
-		if f.matched {
-			existing = append(existing, now[i])
-		} else {
-			added = append(added, now[i])
-		}
-	}
-	return added, existing
 }
 
 // finding is an issue placed where it is, or would be, at the reference.
@@ -105,6 +117,8 @@ type finding struct {
 	path          string // the file on disk that has the line
 	pathLine      int
 	matched       bool
+	// Of a suppression comment: see commentAt.
+	alone, wholeFile bool
 }
 
 // number matches a number that is not part of a name such as sha256.
@@ -129,5 +143,9 @@ func (t lineTexts) of(f *finding) string {
 	if f.pathLine < 1 || f.pathLine > len(lines) {
 		return ""
 	}
-	return string(bytes.TrimSpace(lines[f.pathLine-1]))
+	text := string(bytes.TrimSpace(lines[f.pathLine-1]))
+	if f.alone && f.pathLine < len(lines) {
+		text += "\n" + string(bytes.TrimSpace(lines[f.pathLine]))
+	}
+	return text
 }

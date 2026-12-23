@@ -36,7 +36,9 @@ type pkgEntry struct {
 	Facts       []byte
 	Issues      []report.Issue
 	Uses        []ruleUse
-	Refs        []byte // an encoded refSet
+	// Untyped: see pkgState.untyped.
+	Untyped bool
+	Refs    []byte // an encoded refSet
 }
 
 type depRef struct {
@@ -62,11 +64,14 @@ type pkgState struct {
 	// broken: computed, and failed to parse or check, or imports such a
 	// package. typeErrors: computed, with type errors.
 	broken, typeErrors bool
-	types              *types.Package
-	used               []types.Object
-	dot                []string
-	imports            []*types.Package
-	foreign            []*types.TypeName // the types of other packages its API names, until settled
+	// untyped: it did not parse or type-check, or imports a package whose
+	// failure skips analyzers, so findings can be missing.
+	untyped bool
+	types   *types.Package
+	used    []types.Object
+	dot     []string
+	imports []*types.Package
+	foreign []*types.TypeName // the types of other packages its API names, until settled
 	// rewrite: the entry was found valid through its refSet, so it is
 	// written again with the dependencies' new API hashes.
 	rewrite bool

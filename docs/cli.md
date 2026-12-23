@@ -105,6 +105,9 @@ A named file that is ignored, generated, excluded from the build, part of a Go r
 $ golyze run --changed
 internal/ghrepo/list.go:18:15: errcheck/unchecked-error: Error return value of `f.Close` is not checked
 cmd/list.go:42:9: errcheck/unchecked-error: Error return value of `ghrepo.Load` is not checked
+new suppression: internal/api/client.go:77: //nolint:errcheck
+not checked: internal/db/db_integration_test.go (excluded by its build constraints)
+not compared: pkg/a (does not type-check at origin/main)
 2 new since origin/main (1925 existing not shown)
 ```
 
@@ -117,12 +120,13 @@ golyze lints the whole module before and after the change, so it also reports an
 - **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--changed=REV`.
 - **Submodules** are not compared: both sides use the files that are checked out.
 
-These parts are still missing *(planned)*:
+Before the last line, golyze says what the issues alone do not show. None of these lines changes the exit code, and targets narrow them as they narrow the issues.
 
-- one line for each suppression comment that the change added
-- one line for each changed file that the build leaves out, such as one behind `//go:build integration`
-- one line for each package that did not type-check before the change, whose issues all count as new until then
-- the reference and the number of existing issues in the `json` format
+- **`new suppression:`** a comment that the change added and that hides issues: `//golyze:ignore`, `//nolint`, or one that a linter reads by itself, such as `#nosec`. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file.
+- **`not checked:`** a Go file that the change added or edited and that the build leaves out, by its build constraints or its name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check it. Generated files and files in `ignores` are not listed.
+- **`not compared:`** a package that did not type-check before the change, or imports one that did not parse. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare. A package that only imports one with type errors is compared, and can show old issues as new once those are fixed.
+
+In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `NewSuppressions`, `NotChecked` and `NotCompared`.
 
 ## `golyze config show`
 

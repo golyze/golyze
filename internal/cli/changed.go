@@ -20,6 +20,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -53,20 +54,65 @@ type comparison struct {
 	// before are the failures to analyze the state before the change, where
 	// findings can be missing and so count as added.
 	before []string
+	// suppressions are the comments that the change added, notChecked the
+	// changed files that the build leaves out, and notCompared the
+	// directories of the packages that did not type-check before.
+	suppressions            []changed.Suppression
+	notChecked, notCompared []string
 }
 
-// summary is the last line of the output.
-func (c *comparison) summary() string {
-	shown := func(issues []report.Issue) int {
-		n := 0
-		for _, is := range issues {
-			if is.Level != "shadow" {
-				n++
-			}
-		}
-		return n
+const excludedReason = "excluded by its build constraints"
+
+func (c *comparison) notComparedReason() string {
+	return "does not type-check at " + c.reference.Name
+}
+
+// writeText writes what follows the added findings in the text formats. The
+// count of findings is the last line.
+func (c *comparison) writeText(w io.Writer, rel func(string) string) {
+	name := func(path string) string { return printable(rel(path)) }
+	for _, s := range c.suppressions {
+		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, printable(strings.Join(strings.Fields(s.Text), " ")))
 	}
-	return fmt.Sprintf("%d new since %s (%d existing not shown)", shown(c.added), c.reference.Name, shown(c.existing))
+	for _, f := range c.notChecked {
+		fmt.Fprintf(w, "not checked: %s (%s)\n", name(f), excludedReason)
+	}
+	for _, d := range c.notCompared {
+		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
+	}
+	fmt.Fprintf(w, "%d new since %s (%d existing not shown)\n", counted(c.added), c.reference.Name, counted(c.existing))
+}
+
+// counted is the number of findings that are not only recorded.
+func counted(issues []report.Issue) int {
+	n := 0
+	for _, is := range issues {
+		if is.Level != "shadow" {
+			n++
+		}
+	}
+	return n
+}
+
+// changes is what the json format says beside the added findings.
+func (c *comparison) changes() *report.Changes {
+	out := &report.Changes{
+		Existing:        counted(c.existing),
+		NewSuppressions: []report.Suppression{},
+		NotChecked:      []report.NotChecked{},
+		NotCompared:     []report.NotCompared{},
+	}
+	out.Reference.Commit, out.Reference.Name = c.reference.Commit, c.reference.Name
+	for _, s := range c.suppressions {
+		out.NewSuppressions = append(out.NewSuppressions, report.Suppression{Text: s.Text, Pos: report.Position{Filename: s.File, Line: s.Line, Column: s.Column}})
+	}
+	for _, f := range c.notChecked {
+		out.NotChecked = append(out.NotChecked, report.NotChecked{Filename: f, Reason: excludedReason})
+	}
+	for _, d := range c.notCompared {
+		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: d, Reason: c.notComparedReason()})
+	}
+	return out
 }
 
 // runChanged lints the working tree and the state before the change, both
@@ -158,13 +204,47 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 			covered[is] = true
 		}
 	}
-	if len(covered) == 0 {
-		return c, nil
-	}
 	findDiff := sync.OnceValues(func() (*changed.Diff, error) { return repo.Diff(c.reference) })
 	var wg sync.WaitGroup
 	wg.Go(func() { _, _ = findDiff() })
 	defer wg.Wait()
+	// Apart from the findings: a comment can hide all of them.
+	moduleIn := func(file string) (string, bool) {
+		m, err := moduleOf(repo, filepath.Dir(file))
+		if err != nil || m == "" {
+			return "", false
+		}
+		// By name in the repository: the case of the spellings can differ.
+		name, _ := repo.Rel(m)
+		if slices.ContainsFunc(wholeModules, func(w string) bool {
+			n, ok := repo.Rel(w)
+			return ok && n == name
+		}) {
+			return m, true
+		}
+		// An import path names a module of the workspace that the
+		// directories to load do not, and the targets narrow the files.
+		if ok && len(targets.Patterns()) > 0 && inWorkspace(m) {
+			return m, true
+		}
+		// Above the modules of a workspace, the patterns are below dir.
+		rel, err := filepath.Rel(dir, file)
+		below := err == nil && filepath.IsLocal(rel)
+		return m, below && slices.Contains(wholeModules, "") && (!ok || inWorkspace(m))
+	}
+	spell := spelling(o.Dir, dir)
+	if err := c.changedFiles(repo, dir, o, targets, findDiff, moduleIn, now.Files); err != nil {
+		return nil, err
+	}
+	for i, f := range c.notChecked {
+		c.notChecked[i] = spell(f)
+	}
+	for i, s := range c.suppressions {
+		c.suppressions[i].File = spell(s.File)
+	}
+	if len(covered) == 0 {
+		return c, nil
+	}
 	then, moved := o, move{}
 	then.Patterns = whole
 	for i, m := range wholeModules {
@@ -200,8 +280,116 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
 	}
 	added, existing := changed.Match(diff, tree, now.Issues, before.Issues)
+	untyped := map[string]bool{}
+	for _, m := range tree.Now(diff, before.Untyped) {
+		untyped[m.File] = true
+		file := filepath.Join(repo.Root, filepath.FromSlash(m.File))
+		ok, err := targets.CoversFile(file)
+		if err == nil && !ok {
+			// A named file is not checked either when its package fails.
+			ok, err = targets.CoversPackage(filepath.Dir(file))
+		}
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			c.notCompared = append(c.notCompared, spell(filepath.Join(repo.Root, filepath.FromSlash(m.Dir))))
+		}
+	}
+	slices.Sort(c.notCompared)
+	c.notCompared = slices.Compact(c.notCompared)
+	added = slices.DeleteFunc(added, func(is report.Issue) bool {
+		name, ok := repo.Rel(is.Pos.Filename)
+		return ok && untyped[name]
+	})
 	c.added, c.existing = shown(added), shown(existing)
 	return c, nil
+}
+
+// changedFiles finds, among the changed Go files that a run checks, those
+// that the build leaves out and the suppression comments added to any.
+func (c *comparison) changedFiles(repo *changed.Repo, dir string, o engine.Options, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
+	diff, err := findDiff()
+	if err != nil {
+		return err
+	}
+	inBuild := map[string]bool{}
+	for _, f := range loaded {
+		if name, ok := repo.Rel(f); ok {
+			inBuild[name] = true
+		}
+	}
+	// Spelled as dir is, which can differ from repo.Root in case.
+	top := dir
+	if name, ok := repo.Rel(dir); ok && name != "." {
+		for range strings.Split(name, "/") {
+			top = filepath.Dir(top)
+		}
+	}
+	var all, files []string
+	dirs := map[string][]string{} // the directories, by module
+	for _, name := range diff.Changed() {
+		file := filepath.Join(top, filepath.FromSlash(name))
+		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(file, ".go") {
+			continue
+		}
+		all = append(all, file)
+		module, ok := moduleIn(file)
+		if !ok || !targets.Lints(module, file, inBuild[name]) {
+			continue
+		}
+		if ok, err := targets.CoversFile(file); err != nil {
+			return err
+		} else if !ok {
+			continue
+		}
+		files = append(files, file)
+		if d := filepath.Dir(file); !slices.Contains(dirs[module], d) {
+			dirs[module] = append(dirs[module], d)
+		}
+	}
+	for module, in := range dirs {
+		var patterns []string
+		for _, d := range in {
+			rel, err := filepath.Rel(module, d)
+			if err != nil {
+				return err
+			}
+			patterns = append(patterns, "./"+filepath.ToSlash(rel))
+		}
+		for chunk := range slices.Chunk(patterns, 500) {
+			excluded, err := load.Excluded(load.Options{Dir: module, Patterns: chunk, Tags: o.Config.Tags})
+			if err != nil {
+				return err
+			}
+			for _, f := range excluded {
+				if slices.Contains(files, f) {
+					c.notChecked = append(c.notChecked, f)
+				}
+			}
+		}
+	}
+	slices.Sort(c.notChecked)
+	c.suppressions, err = repo.NewSuppressions(c.reference, diff, all, files, linters.GosecTags())
+	return err
+}
+
+// spelling returns a function that spells a path below real, which has no
+// symbolic links, as the directory that the run was started in does, so that
+// it reads like the path of a finding.
+func spelling(typed, real string) func(string) string {
+	for typed != real && filepath.Base(typed) == filepath.Base(real) && filepath.Dir(typed) != typed {
+		typed, real = filepath.Dir(typed), filepath.Dir(real)
+	}
+	return func(p string) string {
+		if p == real {
+			return typed
+		}
+		if rest, ok := strings.CutPrefix(p, real+string(filepath.Separator)); ok && typed != real {
+			return filepath.Join(typed, rest)
+		}
+		return p
+	}
 }
 
 // warnings prints what the runs of a comparison warn of, each warning once:
@@ -318,6 +506,7 @@ type findings struct {
 	Warning string
 	Issues  []report.Issue
 	Errors  []string
+	Untyped []string
 	// Unmatched are the patterns that matched nothing, and Err is why the
 	// run failed; with either there is no result.
 	Unmatched []string
@@ -464,7 +653,7 @@ var findingsCommand = command{
 					found = findings{Unmatched: ue.Patterns}
 				}
 			} else {
-				found.Issues = res.Issues
+				found.Issues, found.Untyped = res.Issues, res.Untyped
 				for _, e := range res.Errors {
 					found.Errors = append(found.Errors, e.Error())
 				}

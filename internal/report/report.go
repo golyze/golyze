@@ -363,27 +363,57 @@ func (p *Processor) parseNolint(text string, g *ast.CommentGroup, fset *token.Fi
 	return r, true
 }
 
+// Position is a place in the JSON report.
+type Position struct {
+	Filename string
+	Line     int
+	Column   int
+}
+
+// Changes is what the JSON report says beside the issues when they are only
+// those that a change added.
+type Changes struct {
+	Reference struct{ Commit, Name string }
+	// Existing is the number of issues that were there before.
+	Existing        int
+	NewSuppressions []Suppression
+	NotChecked      []NotChecked
+	NotCompared     []NotCompared
+}
+
+// Suppression is a comment that hides issues.
+type Suppression struct {
+	Text string
+	Pos  Position
+}
+
+// NotChecked is a file that the run did not check.
+type NotChecked struct{ Filename, Reason string }
+
+// NotCompared is a package whose issues are not told apart from the old
+// ones, and are left out.
+type NotCompared struct{ Dir, Reason string }
+
 // WriteJSON writes issues in the shape of golangci-lint's JSON report, so
-// tools that read it read golyze's too.
-func WriteJSON(w io.Writer, issues []Issue) error {
-	type pos struct {
-		Filename string
-		Line     int
-		Column   int
-	}
+// tools that read it read golyze's too. changes is nil for a run that
+// reports every issue.
+func WriteJSON(w io.Writer, issues []Issue, changes *Changes) error {
 	type issue struct {
 		FromLinter string
 		Rule       string
 		Level      string
 		Text       string
 		Hint       string `json:",omitempty"`
-		Pos        pos
+		Pos        Position
 	}
-	out := struct{ Issues []issue }{Issues: make([]issue, 0, len(issues))}
+	out := struct {
+		Issues []issue
+		*Changes
+	}{Issues: make([]issue, 0, len(issues)), Changes: changes}
 	for _, is := range issues {
 		out.Issues = append(out.Issues, issue{
 			FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: is.Text, Hint: is.Hint,
-			Pos: pos{is.Pos.Filename, is.Pos.Line, is.Pos.Column},
+			Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column},
 		})
 	}
 	enc := json.NewEncoder(w)
