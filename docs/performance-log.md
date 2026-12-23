@@ -602,20 +602,22 @@ Each entry is one adopted change with numbers from the CPU profiler
 
 ### 2026-12-24: pattern rules can carry a fix
 
-A rule without `fix` costs what it did, and one with it about 70µs of CPU time
+A rule without `fix` costs what it did, and one with it about 100µs of CPU time
 for each finding. The matcher notes more about a match only for a rule that has
 a `fix`. For each match golyze puts the source text together, parses it, and
-looks at the comments of the file.
+looks at the comments of the file. Where the fix is the header of a statement,
+has a comment, or has code around which `gofmt` can drop parentheses, golyze
+also formats the statement around it and compares the two.
 
 100 pattern rules on lazygit with `golyze run --no-cache` and no other rules,
-on macOS with 12 cores in use by other work (load 32). Median of 7, interleaved.
+on macOS with 12 cores in use by other work (load 37). Median of 7, interleaved.
 Before is main at d40b452:
 
 | | Before, CPU | After, CPU | Before, wall | After, wall |
 |---|---|---|---|---|
-| No rules | – | 0.72s | – | 0.49s |
-| 100 rules without `fix` | 0.94s | 0.93s | 0.63s | 0.64s |
-| 100 rules with `fix`, 8,986 findings | – | 1.57s | – | 0.93s |
+| No rules | – | 0.69s | – | 0.48s |
+| 100 rules without `fix` | 0.90s | 0.89s | 0.58s | 0.57s |
+| 100 rules with `fix`, 8,986 findings | – | 1.76s | – | 0.95s |
 
 ### 2026-12-23: entries that no run uses are removed from the cache
 
