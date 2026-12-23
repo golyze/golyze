@@ -90,6 +90,7 @@ golyze run --fix --diff       # what the safe fixes would change
 | `--no-cache` | Neither read nor write results in the [cache](#cache) |
 | `-j N` | Parallelism. The default is the number of CPUs |
 | `-v` | Print the time of each phase to stderr |
+| `--timing` | Print the time each analyzer took to stderr, for the packages whose results are not in the [cache](#cache) |
 | `--deny-warnings` | Exit with 1 for an issue at the `warn` level too. See [Exit codes](#exit-codes) |
 | `--changed[=REV]` | Report only what was added since the merge base with the default branch, or since `REV` |
 | `--fix` | Apply the safe [fixes](#fixes). Only with `--diff` for now; writing the files is *(planned)* |
