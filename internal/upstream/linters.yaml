@@ -294,11 +294,6 @@ linters:
     modules: [github.com/ashanbrown/makezero/v2]
     golangci-lint:
       files: [pkg/golinters/makezero/makezero.go]
-  mirror:
-    modules: [github.com/butuzov/mirror]
-    golangci-lint:
-      fixed:
-        with-tests: true, so that tests are checked; mirror has false
   misspell:
     modules: [github.com/golangci/misspell]
     golangci-lint:
