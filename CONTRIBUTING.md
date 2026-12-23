@@ -49,10 +49,17 @@ The README and the pages in `docs` describe the golyze we are building toward, a
 go test ./internal/doctest -run TestRulesPage -update
 ```
 
+`docs/third-party-licenses.md` is generated too, from the dependencies golyze links and the copies in `internal/third_party`. Its test also fails when the license of one of them is not known to allow distribution with GPL-3.0-only code, and says what to do. After you add or remove a dependency, write it again:
+
+```sh
+go test ./internal/doctest -run TestThirdPartyLicenses -update
+```
+
 A test loads the YAML examples and the complete Go files in the README and `docs`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 
 ## Pull requests
 
+- By opening a pull request, you provide your contribution under [GPL-3.0-only](LICENSE), the license of golyze.
 - Commit messages and titles follow [Conventional Commits](https://www.conventionalcommits.org), with a scope when one fits: `fix(worker): ...`.
 - Code, comments, commit messages and documentation are in English.
 - A pull request that makes golyze slower fails the Bench check. When the cost is worth it, a maintainer adds the `bench-accept` label and re-runs the failed jobs.

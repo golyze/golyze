@@ -52,6 +52,7 @@ require (
 	github.com/golangci/misspell v0.8.0
 	github.com/golangci/rowserrcheck v0.0.0-20261005233414-e0740d52dee8
 	github.com/golangci/unconvert v0.0.0-20250410112200-a129a6e6413e
+	github.com/google/licensecheck v0.3.1
 	github.com/gordonklaus/ineffassign v0.2.0
 	github.com/gostaticanalysis/comment v1.5.0
 	github.com/gostaticanalysis/forcetypeassert v0.2.0
