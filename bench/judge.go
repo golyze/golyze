@@ -1,10 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"encoding/csv"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -15,6 +21,14 @@ type Change struct {
 	Unit, Name string
 	DeltaPct   float64
 	P          string
+	// AgainPct is the change in the second measurement of a slower row, nil
+	// for a row that was measured once.
+	AgainPct *float64
+}
+
+// slower reports whether the row fails the run.
+func (c Change) slower() bool {
+	return c.Unit == gatingUnit && c.DeltaPct > 0 && (c.AgainPct == nil || *c.AgainPct >= againPct)
 }
 
 // judge reads benchstat's CSV output (base column first) and returns the
@@ -71,10 +85,74 @@ func judge(r io.Reader, thresholdPct float64) (changes []Change, geomeans map[st
 // some changes spend CPU time to cut wall time on purpose.
 const gatingUnit = "sec/op"
 
+// againDir is the directory of a run that holds the second measurement of
+// the scenarios that looked slower.
+const againDir = "again"
+
+// againPct is how much slower, in percent, a row has to be in its second
+// measurement to fail the run. It is under the threshold of the first one, so
+// that a real slowdown near that threshold is not lost to noise twice.
+const againPct = 1.5
+
+// slowerScenarios lists the scenarios that have a slower row of gatingUnit.
+func slowerScenarios(changes []Change) (out []string) {
+	for _, sc := range allScenarios {
+		for _, c := range changes {
+			if c.slower() && strings.HasPrefix(c.Name, camel(sc)+"/") {
+				out = append(out, sc)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// addAgain sets AgainPct from the second measurement in dir, if there is
+// one. A slower row that it does not cover keeps failing the run.
+func addAgain(dir string, changes []Change) error {
+	f, err := os.Open(filepath.Join(dir, againDir, "samples.jsonl"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	head, base := map[string][]float64{}, map[string][]float64{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		var s Sample
+		if err := json.Unmarshal(sc.Bytes(), &s); err != nil {
+			return err
+		}
+		if s.Error != "" {
+			continue
+		}
+		switch s.Tool {
+		case "golyze":
+			head[rowName(s)] = append(head[rowName(s)], s.WallSec)
+		case "golyze-base":
+			base[rowName(s)] = append(base[rowName(s)], s.WallSec)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	for i, c := range changes {
+		h, b := head[c.Name], base[c.Name]
+		if c.Unit != gatingUnit || c.DeltaPct <= 0 || len(h) == 0 || len(b) == 0 {
+			continue
+		}
+		pct := (median(h)/median(b) - 1) * 100
+		changes[i].AgainPct = &pct
+	}
+	return nil
+}
+
 // writeJudgement prints the verdict as Markdown and reports whether a row
 // of gatingUnit got slower.
 func writeJudgement(w io.Writer, changes []Change, geomeans map[string]float64, thresholdPct float64) (regressed bool) {
-	fmt.Fprintf(w, "### Verdict\n\nRows count when benchstat finds them significant (p < 0.05) and they changed by at least %.0f%%. A slower %s (wall time) row fails the run; %s rows are reported only.\n\n", thresholdPct, gatingUnit, "cpu-sec/op")
+	fmt.Fprintf(w, "### Verdict\n\nRows count when benchstat finds them significant (p < 0.05) and they changed by at least %.0f%%. A slower %s (wall time) row is measured again and fails the run when it is at least %.1f%% slower then too; %s rows are reported only.\n\n", thresholdPct, gatingUnit, againPct, "cpu-sec/op")
 	for _, u := range []string{"sec/op", "cpu-sec/op"} {
 		if g, ok := geomeans[u]; ok {
 			fmt.Fprintf(w, "- geomean %s: %+.2f%%\n", u, g)
@@ -84,17 +162,21 @@ func writeJudgement(w io.Writer, changes []Change, geomeans map[string]float64, 
 		fmt.Fprintln(w, "\nNo row changed.")
 		return false
 	}
-	fmt.Fprintln(w, "\n| Unit | Benchmark | Change | p |\n|---|---|---|---|")
+	fmt.Fprintln(w, "\n| Unit | Benchmark | Change | p | Measured again |\n|---|---|---|---|---|")
 	for _, c := range changes {
 		mark := "faster"
 		if c.DeltaPct > 0 {
 			mark = "slower"
-			if c.Unit == gatingUnit {
+			if c.slower() {
 				mark = "**slower**"
 				regressed = true
 			}
 		}
-		fmt.Fprintf(w, "| %s | %s | %+.2f%% %s | %s |\n", c.Unit, c.Name, c.DeltaPct, mark, c.P)
+		again := ""
+		if c.AgainPct != nil {
+			again = fmt.Sprintf("%+.2f%%", *c.AgainPct)
+		}
+		fmt.Fprintf(w, "| %s | %s | %+.2f%% %s | %s | %s |\n", c.Unit, c.Name, c.DeltaPct, mark, c.P, again)
 	}
 	return regressed
 }

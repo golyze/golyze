@@ -202,6 +202,20 @@ jobs:
           "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPO" -tools golyze,golyze-base \
             -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
+      # About one run in seven failed on a row that a second run did not
+      # confirm. Noise on one runner is not correlated between two
+      # measurements, so measuring here spares the second run.
+      - name: Measure again what looks slower
+        run: |
+          "$RUNNER_TEMP/bin/bench" benchfmt -run "$RUN_DIR"
+          "$RUNNER_TEMP/bin/benchstat" -format csv \
+            "golyze-base=$RUN_DIR/golyze-base.bench.txt" "golyze=$RUN_DIR/golyze.bench.txt" > "$RUN_DIR/benchstat.csv"
+          slower=$("$RUNNER_TEMP/bin/bench" slower -run "$RUN_DIR")
+          echo "slower: ${slower:-none}"
+          if [ -n "$slower" ]; then
+            "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPO" -tools golyze,golyze-base \
+              -scenario "$slower" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR/again"
+          fi
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
@@ -244,10 +258,11 @@ jobs:
       - name: Compare with benchstat
         run: |
           all="$RUNNER_TEMP/all"
-          mkdir -p "$all"
+          mkdir -p "$all/again"
           # With one artifact, download-artifact unpacks it without its
           # directory, so the files are found wherever they landed.
-          find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
+          find "$RUNNER_TEMP/runs" -name samples.jsonl -not -path '*/again/*' -exec cat {} + > "$all/samples.jsonl"
+          find "$RUNNER_TEMP/runs" -path '*/again/samples.jsonl' -exec cat {} + > "$all/again/samples.jsonl"
           "$RUNNER_TEMP/bin/bench" benchfmt -run "$all"
           for format in text csv; do
             "$RUNNER_TEMP/bin/benchstat" -format "$format" \
@@ -258,15 +273,15 @@ jobs:
             echo
             echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`. Each repository ran on its own runner:"
             echo
-            find "$RUNNER_TEMP/runs" -name meta.json | while read -r m; do
+            find "$RUNNER_TEMP/runs" -name meta.json -not -path '*/again/*' | while read -r m; do
               echo "- $(head -1 "$(dirname "$m")/samples.jsonl" | jq -r .repo): $(jq -r .host.cpu "$m")"
             done
           } >> "$GITHUB_STEP_SUMMARY"
           echo "ALL=$all" >> "$GITHUB_ENV"
-      # A slower wall-time row fails the run unless the pull request carries
-      # the bench-accept label. The label is read here, not from the event,
-      # so labelling a finished run and re-running its failed jobs passes it
-      # without measuring again.
+      # A wall-time row that is slower in both measurements fails the run
+      # unless the pull request carries the bench-accept label. The label is
+      # read here, not from the event, so labelling a finished run and
+      # re-running its failed jobs passes it without measuring again.
       - name: Judge
         env:
           GH_TOKEN: ${{ github.token }}

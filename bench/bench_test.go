@@ -170,6 +170,54 @@ geomean,0.9,,0.8,,-11.11%,
 	}
 }
 
+func TestJudgeAgain(t *testing.T) {
+	rows := func() []Change {
+		return []Change{
+			{Unit: "sec/op", Name: "EditAppend/repo=lo/procs=0", DeltaPct: 6, P: "p=0.019 n=10"},
+			{Unit: "cpu-sec/op", Name: "Warm/repo=lo/procs=0", DeltaPct: 6, P: "p=0.019 n=10"},
+		}
+	}
+	if got := slowerScenarios(rows()); !reflect.DeepEqual(got, []string{"edit-append"}) {
+		t.Fatalf("scenarios to measure again = %v", got)
+	}
+	for _, tc := range []struct {
+		name     string
+		scenario string // "" for a run without a second measurement
+		head     float64
+		fails    bool
+	}{
+		{"not measured again", "", 0, true},
+		{"another row measured again", "warm", 1, true},
+		{"slower again", "edit-append", 1.02, true},
+		{"not slower again", "edit-append", 1.01, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.scenario != "" {
+				var in strings.Builder
+				for tool, wall := range map[string]float64{"golyze": tc.head, "golyze-base": 1} {
+					b, _ := json.Marshal(Sample{Repo: "lo", Tool: tool, Scenario: tc.scenario, WallSec: wall})
+					in.Write(append(b, '\n'))
+				}
+				if err := os.Mkdir(filepath.Join(dir, againDir), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, againDir, "samples.jsonl"), []byte(in.String()), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			changes := rows()
+			if err := addAgain(dir, changes); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			if got := writeJudgement(&out, changes, nil, 3); got != tc.fails {
+				t.Fatalf("fails = %v, want %v:\n%s", got, tc.fails, out.String())
+			}
+		})
+	}
+}
+
 func TestRatios(t *testing.T) {
 	line := func(tool string, i int, wall, cpu float64, issues int, errText string) string {
 		b, _ := json.Marshal(Sample{Repo: "r", Tool: tool, Scenario: "dev-cold", Index: i, WallSec: wall, UserSec: cpu, Issues: issues, Error: errText})
