@@ -89,6 +89,21 @@ Each sample records wall time, CPU time (user and system, including the `go list
 - With `-replay-base`, golyze-base (`GOLYZE_BENCH_GOLYZE_BASE`) is timed on the same edits with a cache of its own, the two alternating which goes first, and the tables add its p50 and p95 and golyze's over them. Only one machine's times compare: runners of separate jobs differ in CPU model. In the Bench tools workflow, the `base` input builds golyze-base.
 - The Bench tools workflow runs it with `mode: replay`.
 
+## Pattern rules
+
+`go run ./bench rules -repo lazygit` checks the target for pattern rules in [docs/design.md](../docs/design.md#goals): with 100 of them, dev-cold on lazygit takes at most 1.5 times as long as without rules on 4 CPUs, and a run without changes stays within 0.1s. Each shape of rule is measured on its own, next to the default linters:
+
+| Shape | Its 100 rules, cycling through 5 or 10 functions or statements |
+|---|---|
+| `call` | name the function in the pattern: `time.Now($*x)` |
+| `where` | name it in `where`: `$x($*_)` with `object: { in: [time.Now] }` |
+| `statements` | two calls with any statements between: `$x.Lock()`, `$*_`, `$x.Unlock()` |
+| `unnamed` | several statements that name no function: `$x = $_`, `$*_`, `$x = $_` |
+
+- The runs with rules and the run without take turns, `-samples` times each, and the ratio is the median over the runs of one turn. A miss is marked in the table and does not fail the command.
+- With `-rules-base`, each different rule of a shape also runs once alone, without the default linters, with golyze and with golyze-base (`GOLYZE_BENCH_GOLYZE_BASE`), and the command fails when the two find something else. Alone, because golyze reports one issue per line and another rule's could hide the difference.
+- In the Bench tools workflow, `mode: rules` runs it, and the `base` input builds golyze-base.
+
 ## Compatibility fixtures
 
 Each directory under [`compat`](compat) is a small module with its own golangci-lint configuration that reproduces a difference once found between golyze and golangci-lint, such as `generated: lax`, `//line` directives, or the copies go list makes for a PGO profile. `go run ./bench compat` runs both tools on every fixture the way `diff -own` runs a repository's own configuration, and fails unless they agree without the exclusions and with the migrated ones, with at least one issue. Fixtures stand in for the repositories where a difference was found, so those repositories are not used to tune golyze; golyze's own tests read the same fixtures.
