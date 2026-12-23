@@ -68,6 +68,8 @@ modules:
     not-offered:
       - reason: A stub for `go vet`, which passes it to every tool.
         items: [flag unsafeptr]
+      - reason: Recorded to see that the check passes with a record.
+        items: [rule exhaustructdirectives]
     unreviewed:
       - flag report-full-type-path
 
