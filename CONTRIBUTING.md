@@ -24,7 +24,7 @@ nix develop --command just format   # format Go sources
 nix develop --command just test     # tests only
 ```
 
-Without Nix, install just yourself, and [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://github.com/zizmorcore/zizmor) if you change a workflow.
+Without Nix, install just yourself, and [arbitre](https://github.com/jdx/arbitre), [shellcheck](https://github.com/koalaman/shellcheck) and [zizmor](https://github.com/zizmorcore/zizmor) if you change a workflow.
 
 To try a change on another module, install your build with `go install ./cmd/golyze`.
 

@@ -30,7 +30,9 @@ jobs:
       tags: ${{ steps.release.outputs.tags }}
     steps:
       # GitHub Actions may not open pull requests here, and the checks of one
-      # that GITHUB_TOKEN opened would wait for an approval.
+      # that GITHUB_TOKEN opened would wait for an approval. arbitre 3.1.0 still
+      # requires private-key, which the action made optional in v3.5.0.
+      # arbitre ignore=missing-action-input
       - id: app
         uses: actions/create-github-app-token@v3.5.0
         with:

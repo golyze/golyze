@@ -29,6 +29,16 @@
       "depNameTemplate": "casey/just",
       "datasourceTemplate": "github-release-attachments",
     },
+    // arbitre's version and the digest of its Linux archive, likewise.
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yaml$/"],
+      "matchStrings": [
+        "ARBITRE_VERSION: (?<currentValue>\\S+)\\s+ARBITRE_SHA256: (?<currentDigest>[a-f0-9]{64})",
+      ],
+      "depNameTemplate": "jdx/arbitre",
+      "datasourceTemplate": "github-release-attachments",
+    },
   ],
 
   // Every linter has a pull request of its own, and one that needs work stays
