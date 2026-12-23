@@ -33,7 +33,7 @@ A rule ID has the form `linter/check`: `govet/printf`, `staticcheck/SA4006`. `go
 
 A linter's older golangci-lint names, `vet`, `vetshadow`, `gosimple` and `stylecheck`, are unknown in rule IDs and presets. They work in `//nolint` comments and in the `.golangci.yml` that `golyze migrate golangci-lint` reads, which writes `govet/...` and `staticcheck/...` for them.
 
-The value is a level, or a level with options and [`fix`](#fixes):
+The value is a level, or a level with options, [`fix`](#fixes) and [`premise`](#premises):
 
 | Level | Effect |
 |---|---|
@@ -115,7 +115,7 @@ Every rule in a preset is an `error`.
 
 ## Order
 
-`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults.
+`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The one exception is [`premise`](#premises): only the entry under `rules` has it, and an override does not change it.
 
 `extends` takes presets and other `golyze.yaml` files by relative path:
 
@@ -157,7 +157,7 @@ overrides:
 
 An issue follows the options for the file it is in. A rule that compares files, such as `goconst` or `dupl`, still looks at the whole package.
 
-An override replaces the whole value. With `gocyclo/high-complexity: warn` above, files under `cmd` would get the default limit, not 15.
+An override replaces the whole value, but for a [`premise`](#premises). With `gocyclo/high-complexity: warn` above, files under `cmd` would get the default limit, not 15.
 
 A few options must be the same in every file where the rule is on, or golyze exits with code 2 and names the rule and the option:
 

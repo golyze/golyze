@@ -145,6 +145,13 @@ func TestPremiseIsNotRemovable(t *testing.T) {
 
 	n.put(map[string]string{"lint/base.yaml": removeConfig, "golyze.yaml": "extends: [./lint/base.yaml]\nrules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
 	n.wantNotNeeded("it replaces an entry", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:3 false")
+
+	// The first of two extended files applies again without the second.
+	n.put(map[string]string{
+		"lint/premise.yaml": "rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n",
+		"golyze.yaml":       "extends: [./lint/base.yaml, ./lint/premise.yaml]\n",
+	})
+	n.wantNotNeeded("among extended files", []string{"./..."}, "local/r go.mod go <1.22|1.24 lint/premise.yaml:2 false")
 }
 
 // go spells the directories as $PWD does, which can go through a link.
@@ -174,6 +181,13 @@ func TestPremisesThatConfigurationsDifferIn(t *testing.T) {
 	})
 	n.wantNotNeeded("two premises", []string{"./..."},
 		"local/r go.mod example.com/x| b/golyze.yaml:2 true", "local/r go.mod go <1.22|1.24 a/golyze.yaml:2 true")
+
+	// The same part fails for both, and a module below keeps one premise only.
+	n.put(map[string]string{
+		"b/golyze.yaml": config("{go: \"<1.22\", require: {example.com/x: }}"),
+		"a/n/go.mod":    "module example.com/n\n\ngo 1.21\n",
+	})
+	n.wantNotNeeded("one failing part", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:2,b/golyze.yaml:2 false")
 }
 
 func TestPremiseOfAGoRule(t *testing.T) {

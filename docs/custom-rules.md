@@ -279,13 +279,13 @@ rules:
 
 The version is the one on the `require` line of the `go.mod` of the module that the linted file is in. A `replace` to another version, and a workspace that selects a newer one, are not seen.
 
-While the premise holds, the rule works as usual. In a module where it does not, the rule reports nothing, and `golyze run` says so on standard error, one line for each rule and module, or for each premise where configurations of the module give the rule different ones:
+While the premise holds, the rule works as usual. In a module where it does not, the rule reports nothing, and `golyze run` says so on standard error, one line for each rule and module, or for each failing part where configurations of the module give the rule different premises:
 
 ```text
 local/no-loop-capture is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:6
 ```
 
-The line names every entry to remove: the one under `rules` and the overrides that turn the rule on. It says only that the rule is not needed in this module when removing them may not be safe: the rule is set in a file that the configuration extends or one above the module, the entry replaces one of an extended file, or another module keeps the premise, one of the run or one nested below the `golyze.yaml`:
+The line names every entry to remove: the one under `rules` and the overrides that turn the rule on. It says only that the rule is not needed in this module when removing them may not be safe: the rule is set in a file that the configuration extends or one above the module, the entry replaces one of an extended file, or another module keeps the premise, one of the run or one nested below the `golyze.yaml`. A module that is neither, such as one beside it whose configuration extends this file by path, is not looked at, and neither is one under `vendor`, `testdata` or a directory whose name starts with `.` or `_`:
 
 ```text
 local/pooled is not needed in this module: it applies to golang.org/x/sync >=v0.5.0 <v1.0.0, and api/go.mod does not require it (set in golyze.yaml:3)

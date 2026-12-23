@@ -225,6 +225,11 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 			return nil, fmt.Errorf("%s: extends %q: shared configurations from modules are not supported by the prototype", path, e)
 		}
 		for id, r := range base.Rules {
+			// Of two files of extends that set a rule, the first applies again
+			// without the second.
+			if prev, ok := c.Rules[id]; ok && r.Replaces == nil && !strings.HasPrefix(prev.Source, "golyze:") {
+				r.Replaces = &prev
+			}
 			c.Rules[id] = r
 		}
 		c.Overrides = append(c.Overrides, base.Overrides...)

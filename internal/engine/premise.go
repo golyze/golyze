@@ -91,13 +91,15 @@ func below(dir, path string) bool {
 
 // checkPremises finds, for each root of a main module, the rules that are not
 // needed there, which report nothing on it. It returns one entry per rule and
-// module, and one per premise where configurations of a module give the rule
-// others.
+// module, and one per failing part where configurations of a module give the
+// rule different premises.
 func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 	// Configurations can mean other rules by one ID, with other premises.
 	type key struct{ rule, dir, premise string }
 	found := map[key]*report.NotNeeded{}
-	premises := map[key]*premise.Premise{}
+	// premises are all those behind an entry: they can differ in parts that the
+	// failing one hides.
+	premises := map[key][]*premise.Premise{}
 	// replaced are the entries that would apply again without those listed.
 	replaced := map[key][]report.RuleEntry{}
 	// stillHeld are the entries that a module of the run needs.
@@ -135,7 +137,9 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 			}
 			s.retired[p][chk] = true
 			k := key{chk.ID(), dir, failure.Premise}
-			premises[k] = pr
+			if !slices.Contains(premises[k], pr) {
+				premises[k] = append(premises[k], pr)
+			}
 			n := found[k]
 			if n == nil {
 				n = &report.NotNeeded{Rule: chk.ID(), GoMod: filepath.Join(dir, "go.mod"), Premise: failure.Premise, Found: failure.Found, Module: failure.Module, Removable: true}
@@ -168,8 +172,10 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 		// go lints no nested module with this one, and its files can have the
 		// same golyze.yaml.
 		for _, e := range n.Config {
-			if n.Removable && s.neededBelow(filepath.Dir(e.Filename), k.dir, premises[k]) {
-				n.Removable = false
+			for _, pr := range premises[k] {
+				if n.Removable && s.neededBelow(filepath.Dir(e.Filename), k.dir, pr) {
+					n.Removable = false
+				}
 			}
 		}
 		slices.SortFunc(n.Config, func(a, b report.RuleEntry) int {

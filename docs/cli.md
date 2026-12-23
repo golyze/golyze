@@ -119,7 +119,7 @@ api/client.go:31:11: Error return value of `os.Remove` is not checked (errcheck/
 
 ### Rules that are not needed
 
-A rule whose [premise](custom-rules.md#premises) does not hold in a module reports nothing there, and `golyze run` says so on stderr, also with `--changed` and `--fix --diff`. The exit code does not change. The `json` format lists the same in `NotNeeded`, which is left out when there is none; `Removable` tells whether the line proposes removing the rule.
+A rule whose [premise](custom-rules.md#premises) does not hold in a module reports nothing there, and `golyze run` says so on stderr, also with `--changed` and `--fix --diff`. The exit code does not change. The `json` format lists the same in `NotNeeded`, which is left out when there is none; `Removable` tells whether the line proposes removing the rule. `--changed` judges the code before the change by the `go.mod` of then, so a change that makes a premise hold reports what the rule finds in unchanged code as added.
 
 ### Only what a change added
 
