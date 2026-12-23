@@ -120,7 +120,7 @@ jobs:
                   }
               ]
           ' bench/corpus.json > plan/shards.json
-          jq -c '.linters as $l | [("grafana","vitess","nomad","traefik","vault","consul") as $r | {name: $r, repos: $r, linters: ($l|join(","))}]' plan/plan.json > plan/shards.json
+          jq -c '.linters as $l | def part($r; $p; $n): {name: "\($r) \($p) of \($n)", repos: $r, linters: ([range($p; $l|length; $n) as $j | $l[$j]]|join(","))}; [part("grafana"; 0; 2), part("grafana"; 0; 4), part("grafana"; 2; 4), part("vitess"; 0; 2), part("vitess"; 1; 2)]' plan/plan.json > plan/shards.json
           {
             echo "linters=$linters"
             echo "shards=$(cat plan/shards.json)"
