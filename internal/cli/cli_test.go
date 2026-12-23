@@ -397,3 +397,32 @@ func TestMigrateCodeItCannotLint(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestRunDenyWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		level      string
+		code, deny int
+	}{
+		{level: "warn", code: 0, deny: 1},
+		{level: "shadow", code: 0, deny: 0},
+	} {
+		module(t, map[string]string{
+			"go.mod":      goMod,
+			"golyze.yaml": "rules:\n  errcheck/unchecked-error: " + tc.level + "\n",
+			"n.go":        "package m\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n}\n",
+		})
+		for _, format := range []string{"text", "agent", "json"} {
+			args := []string{"run", "--format", format, "--no-cache"}
+			code, stdout, stderr := run(args...)
+			deny, denied, deniedErr := run(append(args, "--deny-warnings")...)
+			if code != tc.code || deny != tc.deny {
+				t.Errorf("%s %s: exit %d and %d with --deny-warnings, want %d and %d; stderr %q %q", tc.level, format, code, deny, tc.code, tc.deny, stderr, deniedErr)
+			}
+			// Only the json format shows shadow findings.
+			shown := tc.level == "warn" || format == "json"
+			if denied != stdout || strings.Contains(stdout, "errcheck/unchecked-error") != shown {
+				t.Errorf("%s %s: stdout %q, with --deny-warnings %q", tc.level, format, stdout, denied)
+			}
+		}
+	}
+}

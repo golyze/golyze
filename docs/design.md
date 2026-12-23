@@ -976,14 +976,14 @@ golyze version                   print the version (also --version)
 
 | Code | Meaning |
 |---|---|
-| 0 | No `error` diagnostics. `warn` and `shadow` diagnostics do not fail the run. |
-| 1 | `error` diagnostics, including syntax and type errors in the linted code |
+| 0 | No `error` diagnostics. `warn` and `shadow` diagnostics do not fail the run, except `warn` with `--deny-warnings`. |
+| 1 | `error` diagnostics (with `--deny-warnings`, `warn` ones too), including syntax and type errors in the linted code |
 | 2 | Usage or configuration error: an unknown flag, an unknown rule ID, an unknown key |
 | 3 | golyze could not analyze: `go list` failed, or golyze itself failed |
 
 - `--deny-warnings` makes warnings fail, as in Oxlint ([#99](https://github.com/golyze/golyze/issues/99)). `warn` stays a level for introducing a rule gradually.
 - Syntax and type errors in the linted code are problems in the code that the agent fixes, so they are exit code 1. golyze reports them first and states which analysis was skipped. staticcheck also reports compile errors as diagnostics; golangci-lint uses a separate code (7).
-- No flag changes the exit codes. golangci-lint's `--issues-exit-code` can make "diagnostics found" indistinguishable from "the linter failed".
+- No flag changes what an exit code means. golangci-lint's `--issues-exit-code` can make "diagnostics found" indistinguishable from "the linter failed".
 
 #### Fixes
 
