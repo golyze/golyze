@@ -1,0 +1,7 @@
+== a.go
+-	os.Remove(p) //nolint:errcheck // rewritten
++	os.Remove(p) //golyze:ignore errcheck/unchecked-error rewritten
+left a.go:7 //nolint:gosec // known: without it, a comment close to it that has no effect now would hide other findings
+left a.go:8 //nolint:errcheck // without effect: errcheck has no effect here
+left a.go:15 // #nosec G304: without it, a comment close to it that has no effect now would hide other findings
+left a.go:18 // #nosec: it hides nothing of gosec here, which has several rules in golyze

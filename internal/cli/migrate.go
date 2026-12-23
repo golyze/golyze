@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
@@ -90,7 +92,12 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 // of those it wrote. It writes nothing when golyze.yaml exists or a Go file
 // cannot be written or has changed since it was read; the paths it returns with
 // an error are those of files that it could not put back.
+//
+// An interrupt does not stop it halfway, which would leave some files rewritten.
 func writeMigration(out string, res *migrate.Checked) ([]string, error) {
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(interrupts)
 	staged := &migrate.Staged{}
 	if res.Comments != nil {
 		var err error

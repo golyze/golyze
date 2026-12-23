@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/format"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,9 +56,14 @@ func rewritten(t *testing.T, dir, yaml string, want ...string) *migrate.Comments
 		return n
 	}
 	before := count(migrate.Lint{YAML: []byte(yaml)})
-	after := count(migrate.Lint{YAML: []byte(yaml), Disregard: suppress.Readers(), Overlay: c.Files})
-	if len(want) == 0 && fmt.Sprint(before) != fmt.Sprint(after) {
+	if after := count(migrate.Lint{YAML: []byte(yaml), Overlay: c.Files}); len(want) == 0 && !maps.Equal(before, after) {
 		t.Errorf("findings before: %v\nafter: %v", before, after)
+	}
+	needed := func(n migrate.CommentNote) bool {
+		return strings.HasPrefix(n.Why, "without it, ") || strings.HasPrefix(n.Why, "no //golyze:ignore comment can ")
+	}
+	if after := count(migrate.Lint{YAML: []byte(yaml), Disregard: suppress.Readers(), Overlay: c.Files}); len(want) == 0 && !slices.ContainsFunc(c.Left, needed) && !maps.Equal(before, after) {
+		t.Errorf("findings before: %v\nafter, without the comments that stay: %v", before, after)
 	}
 	for path, src := range c.Files {
 		old, err := os.ReadFile(path)
@@ -336,6 +342,20 @@ func TestRewrite(t *testing.T) {
 			yaml:   "rules: { gosec/G304: error, golyze/unused-suppression: error }\n",
 			files:  map[string]string{"a.go": "package m\n\n" + imports + "func a(p string) (*os.File, error) {\n\t/* #nosec G304 --\n\t   checked */\n\treturn os.Open(p)\n}\n"},
 			differ: []string{"new a.go:10 golyze/unused-suppression"},
+		},
+		{
+			name:  "comments that would come to life",
+			yaml:  "rules: { errcheck/unchecked-error: error, gosec/G104: error, gosec/G302: error, gosec/G304: error, gocyclo/high-complexity: error }\n",
+			files: map[string]string{"a.go": "package m\n\n" + imports + "//nolint:gosec // known\n//nolint:errcheck // without effect\nfunc a(p string) {\n\tos.Remove(p)\n\tos.Remove(p) //nolint:errcheck // rewritten\n}\n\nfunc b(p string) {\n\t// #nosec G304\n\tif err := os.Chmod(p, 0o777); err != nil {\n\t\tprintln()\n\t} // #nosec\n}\n"},
+		},
+		{
+			name:  "region that stays open",
+			yaml:  "rules: { revive/exported: error }\n",
+			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name.\nfunc A() {}\n\n//revive:enable:exported\n\n// Wrong.\nfunc B() {}\n"},
+		},
+		{
+			name:  "block comment at the end",
+			files: map[string]string{"a.go": "package m\n\n" + imports + "//nolint:errcheck // cleaning up\nfunc a(p string) {\n\tos.Remove(p) /* #nosec G104 */\n\tos.Remove(p) /* #nosec G104 */ // text\n}\n"},
 		},
 		{
 			name: "text that would be lost",

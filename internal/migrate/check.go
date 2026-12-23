@@ -333,31 +333,58 @@ func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(L
 			fixed[path] = "golyze could not analyze all packages"
 		}
 	}
-	for _, s := range sources {
+	keepUnsure := func(s *goSource) {
 		for _, c := range s.comments {
 			if partial && slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool { return anywhere(f.Reader) && isOn(f.Reader, res.enabled) }) {
 				c.keep = "it can be about code that golyze could not analyze"
 			}
 		}
 	}
-	comments := rewrite(sources, fixed, res.enabled, visible, hidden)
-	if len(comments.Files) > 0 {
-		if all, err = lint(Lint{YAML: res.YAML, Disregard: suppress.Readers(), Overlay: comments.Files}); err != nil {
-			return nil, nil, err
-		}
+	for _, s := range sources {
+		keepUnsure(s)
 	}
-	comments.compare(visible, hidden, c.unique(comments.onDisk(all.All)))
-	if len(comments.Back) > 0 || comments.active || len(comments.New) > 0 && len(comments.Left) > 0 {
+	var comments *Comments
+	unchanged := all
+	for held := map[commentAt]bool{}; ; {
+		comments = rewrite(sources, fixed, held, res.enabled, visible, hidden)
+		if all = unchanged; len(comments.Files) > 0 {
+			if all, err = lint(Lint{YAML: res.YAML, Disregard: suppress.Readers(), Overlay: comments.Files}); err != nil {
+				return nil, nil, err
+			}
+		}
+		comments.compare(visible, hidden, c.unique(comments.onDisk(all.All)))
+		if len(comments.Back) == 0 && !comments.active {
+			break
+		}
 		// A comment that stays can still hide findings, also new ones, and leave
 		// nothing for a new comment.
 		if all, err = lint(Lint{YAML: res.YAML, Overlay: comments.Files}); err != nil {
 			return nil, nil, err
 		}
+		own := comments.Hidden
 		comments.compare(visible, hidden, c.unique(comments.onDisk(all.All)))
+		if !hold(sources, fixed, held, minusIssues(comments.Hidden, own)) {
+			break
+		}
+		for path, s := range sources {
+			if sources[path], err = parseSource(path, s.src); err != nil {
+				return nil, nil, err
+			}
+			sources[path].readComments()
+			keepUnsure(sources[path])
+		}
 	}
 	after := *all
 	after.Issues, after.All = comments.onDisk(all.Issues), comments.onDisk(all.All)
 	return comments, &after, nil
+}
+
+func minusIssues(list, other []report.Issue) []report.Issue {
+	has := map[issueID]bool{}
+	for _, is := range other {
+		has[idOf(is)] = true
+	}
+	return slices.DeleteFunc(slices.Clone(list), func(is report.Issue) bool { return has[idOf(is)] })
 }
 
 // changedError is about a file that was edited during the check, whose results
