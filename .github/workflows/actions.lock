@@ -56,6 +56,10 @@ workflows:
         - 'actions/checkout@v6.0.2'
         - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/upstream-golangci-lint.yaml':
+        - 'actions/checkout@v6.0.2'
+        - 'actions/setup-go@v7.1.0'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/verify-lockfile.yaml':
         - 'actions/checkout@v6.0.2'
 dependencies:

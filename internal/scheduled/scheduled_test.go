@@ -280,6 +280,18 @@ func TestCode(t *testing.T) {
 	}
 }
 
+func TestCodeBlock(t *testing.T) {
+	for text, want := range map[string]string{
+		"a\r\nb\n":        "```go\na\nb\n```",
+		"```\n@someone":   "````go\n```\n@someone\n````",
+		"``\r`\n@someone": "````go\n```\n@someone\n````",
+	} {
+		if got := CodeBlock("go", text); got != want {
+			t.Errorf("CodeBlock(%q) = %s, want %s", text, got, want)
+		}
+	}
+}
+
 func TestLastRun(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	const active = `{"state": "active", "created_at": "2026-12-01T00:00:00Z"}`

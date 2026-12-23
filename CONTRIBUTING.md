@@ -178,6 +178,28 @@ What could not be checked is listed in an issue of its own. To see what the chec
 go run ./internal/upstream/copies -out /tmp/copies
 ```
 
+### The daily check of golangci-lint
+
+People migrate to golyze from golangci-lint, so golyze has most of its linters, the names of their settings, and its defaults. It does not have to match golangci-lint in everything, but each difference is meant to be a decision. [A workflow](.github/workflows/upstream-golangci-lint.yaml) compares golangci-lint's `main` branch each day with the revision that golyze was last reviewed against, which `linters.yaml` and [`bench/corpus.json`](bench/corpus.json) pin. Settings show up there before a release has them. It keeps one issue open that lists, since that revision:
+
+- the linters that were added, removed, renamed or deprecated, or are on by default now or no longer
+- the settings that were added, removed or renamed, or have another type, default or set of values
+- the changed code that passes defaults to a linter, or that golyze has its own version of, as the `files` in `linters.yaml` say, and new files beside the list of linters
+
+It reads all of this from golangci-lint's code, so a new linter or setting needs no change here. New versions of the linters, formatters and the settings of plugins do not count.
+
+Each change is settled in one of two ways, and the issue then closes by itself:
+
+- **golyze follows it.** Once every change in the list is settled, move the reviewed revision, `golangci-lint.version` in `linters.yaml`, and in the same pull request the pin, `rev` of golangci-lint in `bench/corpus.json`. `go test ./internal/upstream` fails when the two differ.
+- **A record says why golyze does not follow it.** Add it to the `exceptions` of `golangci-lint` in `linters.yaml`, by the name in the issue, with the version you looked at and the reason. An exception of a linter covers its settings and code too. A change after that version is reported again.
+
+The issue also opens when the pinned revision no longer builds with golyze's versions of the linters, because the [comparisons with golangci-lint](bench/README.md#versions-of-the-linters) need it. To see what the check would write, without writing it, for `main` or for another version, branch or commit:
+
+```sh
+go run ./internal/upstream/golangci -out /tmp/golangci
+go run ./internal/upstream/golangci -to v2.16.0 -out /tmp/golangci
+```
+
 ### Add a scheduled check
 
 A workflow that writes issues on a schedule hands a report, which the package [`internal/scheduled`](internal/scheduled) describes, to [`scheduled-issues.yaml`](.github/workflows/scheduled-issues.yaml). That workflow has the only job with `issues: write`: do not give the permission to a job that builds or runs code from other projects. CI of pull requests then warns by itself when the last successful scheduled run is more than 3 days old.

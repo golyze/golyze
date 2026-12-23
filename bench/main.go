@@ -44,6 +44,7 @@ commands:
   diff      compare golyze's diagnostics with golangci-lint's
   compat    compare golyze with golangci-lint on the fixtures in bench/compat
   versions  compare what golangci-lint finds with two versions of a linter's module, with every rule on
+  aligned   check that golangci-lint at the pinned revision builds with golyze's versions of the linters
   typediff  compare golyze's type checking with the compiler's export data
   findings  lint with internal/upstream/compare built from two commits, for its command report
 `
@@ -75,7 +76,7 @@ func run(args []string) error {
 	module := fs.String("module", "", "versions: the linter's module")
 	from := fs.String("from", "", "versions: the version of the module to compare with")
 	to := fs.String("to", "", "versions: the version of the module that may find something else")
-	out := fs.String("out", "", "versions: the JSON file to write")
+	out := fs.String("out", "", "versions: the JSON file to write; aligned: the file for the error, empty when it builds")
 	rulesBase := fs.Bool("rules-base", false, "rules: also compare what the rules find with golyze-base (GOLYZE_BENCH_GOLYZE_BASE)")
 	baseBin := fs.String("base", "", "findings: internal/upstream/compare built from the base commit")
 	headBin := fs.String("head", "", "findings: internal/upstream/compare built from the head commit")
@@ -237,6 +238,11 @@ func run(args []string) error {
 			return err
 		}
 		return writeVersions(c, w, repos, versionsOpts{module: *module, from: *from, to: *to, linters: split(*linterNames), config: config, out: *out})
+	case "aligned":
+		if *out == "" {
+			return fmt.Errorf("aligned needs -out")
+		}
+		return writeAligned(c, w, *out)
 	case "listcost":
 		repos, err := selected()
 		if err != nil {

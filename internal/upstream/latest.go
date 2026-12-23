@@ -31,7 +31,7 @@ func (r Release) Untagged() bool { return module.IsPseudoVersion(r.Version) }
 // Latest finds the latest release of a module, or the latest commit of its
 // default branch when it has none.
 func Latest(ctx context.Context, path string) (Release, error) {
-	latest, err := query(ctx, path)
+	latest, err := query(ctx, path, "latest")
 	if err != nil {
 		return Release{}, err
 	}
@@ -45,7 +45,7 @@ func Latest(ctx context.Context, path string) (Release, error) {
 	// A project can skip a major version.
 	const ahead = 3
 	for next := n + 1; next <= n+ahead; next++ {
-		switch r, err := query(ctx, fmt.Sprintf("%s/v%d", prefix, next)); {
+		switch r, err := query(ctx, fmt.Sprintf("%s/v%d", prefix, next), "latest"); {
 		case errors.Is(err, errNoModule):
 		case err != nil:
 			return Release{}, fmt.Errorf("looking for a new major version: %w", err)
@@ -63,10 +63,12 @@ var errNoModule = errors.New("no such module")
 // no such module. Every other error can go away, and says nothing.
 var noModule = regexp.MustCompile(`: (404 Not Found|410 Gone)\b|: no matching versions for query "latest"`)
 
-func query(ctx context.Context, path string) (Release, error) {
+// query finds the version of a module that a version query stands for, such as
+// latest or the name of a branch.
+func query(ctx context.Context, path, version string) (Release, error) {
 	var out []byte
 	err := retry(ctx, func() (err error) {
-		out, err = goCommand(ctx, "list", "-m", "-json", path+"@latest")
+		out, err = goCommand(ctx, "list", "-m", "-json", path+"@"+version)
 		if err != nil && noModule.MatchString(err.Error()) {
 			return fmt.Errorf("%w: %w", errNoModule, err)
 		}
@@ -80,7 +82,7 @@ func query(ctx context.Context, path string) (Release, error) {
 		Time          time.Time
 	}
 	if err := json.Unmarshal(out, &m); err != nil {
-		return Release{}, fmt.Errorf("reading the output of go list -m %s@latest: %w", path, err)
+		return Release{}, fmt.Errorf("reading the output of go list -m %s@%s: %w", path, version, err)
 	}
 	return Release{Module: Module{Module: m.Path, Version: m.Version}, Time: m.Time}, nil
 }

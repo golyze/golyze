@@ -169,9 +169,15 @@ func (r *Records) CheckGolangciLint(src Source, pinned string) []string {
 	return p
 }
 
-// Modules lists what CheckCopies and CheckGolangciLint need of Fetch.
+// Modules lists what CheckCopies, CheckGolangciLint and CheckGolangciItems need
+// of Fetch.
 func (r *Records) Modules() []Module {
 	set := map[Module]bool{r.GolangciLint: true}
+	for _, e := range r.GolangciExceptions {
+		if semver.IsValid(e.Version) { // CheckGolangciItems says so otherwise
+			set[Module{r.GolangciLint.Module, e.Version}] = true
+		}
+	}
 	for _, c := range r.Copies {
 		set[c.Module] = true
 	}

@@ -92,6 +92,18 @@ func buildGolangci(c *Corpus, w Workdir, bin string, other map[string]string) er
 	return nil
 }
 
+// writeAligned writes why the pinned golangci-lint does not build with golyze's
+// versions of the linters to a file, or nothing when it does. The check of
+// golangci-lint tells a revision that is too old from another error.
+func writeAligned(c *Corpus, w Workdir, out string) error {
+	text := ""
+	if err := buildGolangci(c, w, w.bin(golangciAligned), nil); err != nil {
+		logf("aligned: %v", err)
+		text = strings.ReplaceAll(err.Error(), string(w), ".bench") + "\n"
+	}
+	return os.WriteFile(out, []byte(text), 0o644)
+}
+
 // alignVersions replaces every module golyze requires with golyze's version of
 // it in golangci-lint's go.mod. A requirement would only be a lower bound. A
 // copied linter gets the upstream version that golyze's go.mod names.
