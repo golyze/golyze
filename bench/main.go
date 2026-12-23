@@ -35,6 +35,7 @@ commands:
   profile   profile golyze on dev-cold with phase timings, what each rule costs, a CPU profile and a trace
   ratios    print golyze's time over guff's and golangci-lint's in a run that measured all three
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
+  slower    read benchstat.csv in a run and print the scenarios that got slower in wall time, comma-separated
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   replay    replay recent single-file commits of each repository as edits, timing golyze's cached run and checking it against a fresh one
   rules     time golyze with 100 pattern rules, one shape of rule at a time, against a run without rules
@@ -64,7 +65,7 @@ func run(args []string) error {
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
 	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings")
-	threshold := fs.Float64("threshold", 3, "judge: smallest change in percent that counts")
+	threshold := fs.Float64("threshold", 3, "judge, slower: smallest change in percent that counts")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
@@ -82,7 +83,7 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "ratios" && cmd != "goals" && cmd != "latency" {
+	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "ratios" && cmd != "goals" && cmd != "latency" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
@@ -345,9 +346,9 @@ func run(args []string) error {
 			return fmt.Errorf("ratios needs -run")
 		}
 		return ratiosCmd(*runDir, os.Stdout)
-	case "judge":
+	case "judge", "slower":
 		if *runDir == "" {
-			return fmt.Errorf("judge needs -run")
+			return fmt.Errorf("%s needs -run", cmd)
 		}
 		f, err := os.Open(filepath.Join(*runDir, "benchstat.csv"))
 		if err != nil {
@@ -356,6 +357,13 @@ func run(args []string) error {
 		defer func() { _ = f.Close() }()
 		changes, geomeans, err := judge(f, *threshold)
 		if err != nil {
+			return err
+		}
+		if cmd == "slower" {
+			fmt.Println(strings.Join(slowerScenarios(changes), ","))
+			return nil
+		}
+		if err := addAgain(*runDir, changes); err != nil {
 			return err
 		}
 		if writeJudgement(os.Stdout, changes, geomeans, *threshold) {
