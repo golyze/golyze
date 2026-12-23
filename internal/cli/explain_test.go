@@ -110,6 +110,28 @@ func TestErrorsWithForgedLines(t *testing.T) {
 	}
 }
 
+// An error of migrate with several lines, such as one for each broken file of
+// the record, must not start a line as golyze's own.
+func TestMigrateErrorOfSeveralLines(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":                   goMod,
+		"a.go":                     "package m\n",
+		".golangci.yml":            "version: \"2\"\n",
+		".golyze/approvals/1.yaml": "violations: 3\n",
+		".golyze/approvals/2.yaml": "violations: 3\n",
+	})
+	code, _, stderr := run("migrate", "golangci-lint")
+	lines := strings.Split(strings.TrimSuffix(stderr, "\n"), "\n")
+	if code != 2 || !strings.Contains(stderr, "2.yaml") || !strings.HasSuffix(lines[len(lines)-1], "; nothing was written") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	for _, line := range lines[1:] {
+		if !strings.HasPrefix(line, "  ") {
+			t.Errorf("line %q is not indented in %q", line, stderr)
+		}
+	}
+}
+
 func TestExplainBuiltIn(t *testing.T) {
 	// A broken rule of the repository must not hide the built-in ones.
 	module(t, map[string]string{

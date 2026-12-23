@@ -56,7 +56,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun, records: *out != "-"}
 		if res.Lint != nil {
 			if r.covered, err = coveredModules(res.Lint.ModuleDirs); err != nil {
-				fmt.Fprintf(inv.stderr, "golyze: %v; nothing was written\n", err)
+				printError(inv.stderr, fmt.Errorf("%w; nothing was written", err))
 				return 2
 			}
 		}
