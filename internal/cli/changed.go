@@ -250,6 +250,10 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		}
 		toReport = toReport || ok
 	}
+	weakened, err := records.configFindings(o, targets)
+	if err != nil {
+		return nil, err
+	}
 	findDiff := sync.OnceValues(func() (*changed.Diff, error) { return repo.Diff(c.reference) })
 	var wg sync.WaitGroup
 	wg.Go(func() { _, _ = findDiff() })
@@ -288,7 +292,23 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	for i, s := range c.suppressions {
 		c.suppressions[i].File = spell(s.File)
 	}
-	if len(covered) == 0 && !toReport {
+	diff, err := findDiff()
+	if err != nil {
+		return nil, err
+	}
+	if c.added, err = records.newModules(o, targets, repo, c.reference, diff); err != nil {
+		return nil, err
+	}
+	ownerless, err := records.unreadRecords(o, targets, repo, c.reference, diff)
+	if err != nil {
+		return nil, err
+	}
+	c.added = append(c.added, ownerless...)
+	lost, err := lostRecords(repo, c.reference)
+	if err != nil {
+		return nil, err
+	}
+	if len(covered) == 0 && !toReport && len(weakened) == 0 && len(lost) == 0 {
 		return c, nil
 	}
 	then, moved := o, move{}
@@ -310,10 +330,6 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		if m, err := moduleOf(repo, from); err == nil && m != module {
 			then.Patterns[i] = filepath.ToSlash(from) + rest
 		}
-	}
-	diff, err := findDiff()
-	if err != nil {
-		return nil, err
 	}
 	places, err := repo.PlacesNow(c.reference, diff)
 	if err != nil {
@@ -362,7 +378,18 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return nil, err
 	}
 	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
-	c.added, c.existing = shown(added), shown(existing)
+	c.added, c.existing = append(c.added, shown(added)...), shown(existing)
+	weaker, weakBefore, err := records.divideConfigs(o, weakened, repo, tree, was)
+	if err != nil {
+		return nil, err
+	}
+	if len(lost) > 0 {
+		if weaker, err = records.lost(o, weaker, weakBefore, lost, targets, repo, tree, was); err != nil {
+			return nil, err
+		}
+	}
+	c.added, c.existing = append(c.added, issuesOf(weaker)...), append(c.existing, issuesOf(weakBefore)...)
+	report.Sort(c.added)
 	if !toReport {
 		return c, nil
 	}
@@ -376,7 +403,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	}
 	none := func(s *suppressedNow) bool {
 		ok, err := coversSuppressions(s)
-		return err != nil || !ok
+		return err != nil || !ok || withoutRecord(weaker, s.module, s.found[0].Level)
 	}
 	news, olds = slices.DeleteFunc(news, none), slices.DeleteFunc(olds, none)
 	for _, s := range news {
@@ -556,8 +583,8 @@ func findMove(repo *changed.Repo, ref changed.Reference, diff func() (*changed.D
 // moduleOf returns the directory of the module that dir is in, or "".
 func moduleOf(repo *changed.Repo, dir string) (string, error) {
 	for {
-		mod := filepath.Join(dir, "go.mod")
-		if _, err := os.Stat(mod); err == nil {
+		if isModule(dir) {
+			mod := filepath.Join(dir, "go.mod")
 			if _, ok := repo.Rel(mod); !ok {
 				return "", &changed.ReferenceError{Msg: fmt.Sprintf("--changed cannot compare a module whose go.mod is outside the git repository (%s)", mod)}
 			}

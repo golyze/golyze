@@ -153,8 +153,11 @@ type Config struct {
 }
 
 // Presets maps a preset name to rule IDs; it is filled in by the caller,
-// which knows the linters.
+// which knows the linters. NoFile names the rules that apply without a golyze.yaml.
 type Presets func(name string) (map[string]Rule, error)
+
+// NoFile is no name that `extends` can have.
+const NoFile = ""
 
 // source is what configuration files are read from.
 type source struct {
@@ -187,7 +190,7 @@ func Parse(path string, data []byte, presets Presets) (*Config, error) {
 
 // Default is the configuration used when no file exists.
 func Default(dir string, presets Presets) (*Config, error) {
-	rules, err := presets("golyze:recommended")
+	rules, err := presets(NoFile)
 	if err != nil {
 		return nil, err
 	}

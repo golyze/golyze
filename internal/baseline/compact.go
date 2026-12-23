@@ -19,6 +19,10 @@ type Compaction struct {
 	Unseen Total
 	// Folded is the number of approval files that become part of snapshots.
 	Folded int
+	// Configured: the summary of the configurations changes. Weaker is what of
+	// them nobody accepted, so that it stays as it was there.
+	Configured bool
+	Weaker     []ConfigChange
 
 	record  *Record
 	changes []change
@@ -37,9 +41,9 @@ const snapshotComment = "The %s that the baseline allows. Only `golyze baseline 
 // reports a conflict for each approval that a branch adds to the old one.
 const readmeName = "README.md"
 
-const readme = `Each file here allows more violations or suppressions than the baseline had before. ` + "`golyze approve`" + `,
-` + "`golyze baseline record`" + ` and ` + "`golyze baseline move`" + ` add them, and ` + "`golyze baseline compact`" + ` folds them into
-` + "`.golyze/baseline`" + `.
+const readme = `Each file here allows more violations or suppressions than the baseline had before, or a weaker configuration.
+` + "`golyze approve`" + `, ` + "`golyze baseline record`" + ` and ` + "`golyze baseline move`" + ` add them, and ` + "`golyze baseline compact`" + ` folds
+them into ` + "`.golyze/baseline`" + ` and ` + "`.golyze/config`" + `.
 
 Keep this file: without it, git can report conflicts when a pull request that adds a file here is merged after a
 compaction.
@@ -51,9 +55,12 @@ compaction.
 // suppressions, of those. Such an entry keeps its number; the others are
 // lowered, and none is raised.
 //
+// The configurations are recorded as they are now, but for what is weaker without
+// an approval.
+//
 // It fails when that would allow more of a rule in total. Two branches that
 // each moved one entry leave it below zero, which no snapshot can say.
-func (r *Record) Compact(found Counts, unseen func(e Entry, suppressions bool) bool) (*Compaction, error) {
+func (r *Record) Compact(found Counts, unseen func(e Entry, suppressions bool) bool, configs Configs) (*Compaction, error) {
 	c := &Compaction{Folded: len(r.Files) - r.snapshots, record: r}
 	packages := map[string]*Counts{}
 	in := func(dir string) *Counts {
@@ -89,6 +96,14 @@ func (r *Record) Compact(found Counts, unseen func(e Entry, suppressions bool) b
 	for dir, entries := range packages {
 		want[filepath.Join(r.root, dirName, baselineDir, filepath.FromSlash(dir), snapshotName)] = format(fmt.Sprintf(snapshotComment, entries.kinds()), *entries)
 	}
+	summary, left, err := r.tighten(configs)
+	if err != nil {
+		return nil, err
+	}
+	if c.Weaker = left; summary != nil {
+		want[r.summaryPath()] = summary
+	}
+	c.Configured = !bytes.Equal(had[r.summaryPath()], summary)
 	for _, path := range slices.Sorted(maps.Keys(had)) {
 		if want[path] == nil {
 			c.changes = append(c.changes, change{path: path, old: had[path]})

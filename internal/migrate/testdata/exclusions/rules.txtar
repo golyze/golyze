@@ -211,6 +211,13 @@ overrides:
 rules:
   errcheck/unchecked-error: error
   golyze/foreign-suppression: error
+  # golyze/missing-baseline, golyze/new-suppression and
+  # golyze/weakened-config report new suppressions and weaker configuration until
+  # a person approves them. To turn them on, set the three to error, and run:
+  # golyze baseline record --rules golyze/new-suppression,golyze/weakened-config
+  golyze/missing-baseline: "off"
+  golyze/new-suppression: "off"
+  golyze/weakened-config: "off"
   gosec/G101: off
   gosec/G102: error
   gosec/G103: error

@@ -342,16 +342,53 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 	if adjust.foreignLeft {
 		rules[linters.ForeignSuppression] = "warn"
 	}
+	// Moving over does not change how a team works with suppressions.
+	for _, id := range guards {
+		rules[id] = "off"
+	}
 	slices.SortStableFunc(res.Notes, func(a, b Note) int { return strings.Compare(a.Text, b.Text) })
+	var doc yaml.Node
+	if err := doc.Encode(out); err != nil {
+		return nil, err
+	}
+	explainGuards(&doc, o.Renamed)
 	var buf bytes.Buffer
 	buf.WriteString("# Converted from .golangci.yml by `golyze migrate golangci-lint`.\n")
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(out); err != nil {
+	if err := enc.Encode(&doc); err != nil {
 		return nil, err
 	}
 	res.YAML = buf.Bytes()
 	return res, nil
+}
+
+// guards are the rules that compare with what a person approved, in the order of
+// golyze.yaml.
+var guards = []string{linters.MissingBaseline, linters.NewSuppression, linters.WeakenedConfig}
+
+// GuardCommand records what is there when the guards are turned on.
+const GuardCommand = "golyze baseline record --rules " + linters.NewSuppression + "," + linters.WeakenedConfig
+
+// explainGuards says at the first of the guards what they are for. Without their
+// lines they would stay off, since the file extends no preset.
+func explainGuards(doc *yaml.Node, renamed bool) {
+	command := GuardCommand
+	if renamed {
+		command += " --config <this file>"
+	}
+	for i := 0; i+1 < len(doc.Content); i += 2 {
+		if doc.Content[i].Value != "rules" {
+			continue
+		}
+		for _, key := range doc.Content[i+1].Content {
+			if key.Value == guards[0] {
+				key.HeadComment = "# " + guards[0] + ", " + guards[1] + " and\n# " + guards[2] +
+					" report new suppressions and weaker configuration until\n# a person approves them. To turn them on, set the three to error, and run:\n# " + command
+				return
+			}
+		}
+	}
 }
 
 // nolintlint carries over what the linter asks of //nolint comments to the rules

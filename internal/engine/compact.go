@@ -161,8 +161,8 @@ func newSight(lookup *config.Lookup, by *seen, uses []ruleUse) *sight {
 }
 
 // Compact makes a smaller record of the module in dir, one of ModuleDirs, from
-// a run of all its packages with Compare and Fresh.
-func (r *Result) Compact(dir string, record *baseline.Record) (*baseline.Compaction, error) {
+// a run of all its packages with these options, Compare and Fresh.
+func (r *Result) Compact(o Options, dir string, record *baseline.Record) (*baseline.Compaction, error) {
 	// What is only recorded at the moment is still in the code.
 	issues := slices.Clone(r.Issues)
 	for i := range issues {
@@ -184,7 +184,27 @@ func (r *Result) Compact(dir string, record *baseline.Record) (*baseline.Compact
 			return r.sight.unread(e, sources[e.Dir], func(string) bool { return false })
 		}
 		return r.sight.misses(e, sources[e.Dir])
-	})
+	}, baseline.Configs{Read: configReader(o, dir), Known: knownRule})
+}
+
+// configReader returns a function that reads a configuration of the module in
+// dir as it is now, by the name that the baseline has for it, or nil when it is
+// gone.
+func configReader(o Options, dir string) func(name string) (*config.Config, error) {
+	every, nearest := o.lookup().Every(), config.Nearest(Presets)
+	return func(name string) (*config.Config, error) {
+		if every != nil && configName(o, dir, every.Path) == name {
+			return every, nil
+		}
+		if name == baseline.GoMod {
+			return goModConfig(dir)
+		}
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if !config.Exists(path) {
+			return nil, nil
+		}
+		return nearest.File(path)
+	}
 }
 
 // misses reports whether the run could have left out findings of an entry that

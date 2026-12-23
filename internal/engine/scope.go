@@ -54,6 +54,11 @@ type scope struct {
 	// for in. Those of the run on the code before a change, and of nested
 	// modules, are no files of its packages.
 	premiseFiles []string
+	// comparedFiles are what the configurations of moduleConfigs are read from,
+	// and packages the directories of the targets. Of both, some can have no
+	// root.
+	comparedFiles []string
+	packages      []string
 	// under are the modules found under a directory.
 	under map[string]map[string]*modfile.File
 }
@@ -239,6 +244,25 @@ func (s *scope) configKey(c *config.Config) cache.Key {
 	return h.Sum()
 }
 
+// compare notes what the configurations to compare with the records depend on.
+func (s *scope) compare(paths map[string][]string, g *load.Graph) error {
+	for _, all := range paths {
+		for _, path := range all {
+			c, err := s.lookup.File(path)
+			if err != nil {
+				return &ConfigError{err}
+			}
+			s.comparedFiles = append(s.comparedFiles, configFiles(c)...)
+		}
+	}
+	for _, p := range g.Packages {
+		if p.Target && p.Dir != "" {
+			s.packages = append(s.packages, p.Dir)
+		}
+	}
+	return nil
+}
+
 // paths lists the golyze.yaml files that apply to a root.
 func (s *scope) paths() []string {
 	var out []string
@@ -260,6 +284,9 @@ func configFiles(c *config.Config) []string {
 // of the run if they did.
 func (s *scope) absent() []string {
 	dirs, modules := map[string]bool{}, map[string]bool{}
+	for _, dir := range s.packages {
+		dirs[dir] = true
+	}
 	for p := range s.files {
 		dirs[p.Dir] = true
 		if s.goMods[p] != nil {

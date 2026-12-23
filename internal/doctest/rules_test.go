@@ -40,7 +40,7 @@ const rulesIntro = `# Rules
 
 These are the %d rules built into golyze on ` + "`main`" + `. For the version you have installed, ` + "`golyze rules`" + ` lists the rules, and [` + "`golyze explain <rule>`" + `](cli.md#golyze-explain) prints the options of one and its level.
 
-- **` + "`recommended`" + `:** the rule is in ` + "`golyze:recommended`" + `, which is also what applies without a ` + "`golyze.yaml`" + `.
+- **` + "`recommended`" + `:** the rule is in ` + "`golyze:recommended`" + `. Without a ` + "`golyze.yaml`" + `, the same rules apply, except those that need [a record](configuration.md#approving-new-suppressions).
 - **` + "`golyze:<linter>`" + `:** the rule is in the preset of its linter, such as ` + "`golyze:gosec`" + `. ` + "`golyze:<linter>/all`" + ` has every rule of the linter. See [Presets](configuration.md#presets).
 - **Fix:** the rule can offer a [fix](cli.md#fixes).
 

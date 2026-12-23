@@ -70,6 +70,27 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 	return l
 }
 
+// NearestIn is Nearest for a copy of files, of which at tells where to read one.
+func NearestIn(at func(path string) string, presets Presets) *Lookup {
+	from := source{presets, func(p string) ([]byte, error) { return os.ReadFile(at(p)) }}
+	l := newLookup(func(p string) (*Config, error) {
+		if p == "" {
+			return Default("", presets)
+		}
+		return load(p, from, nil)
+	})
+	l.exists = func(p string) bool { return Exists(at(p)) }
+	return l
+}
+
+// Exists reports whether the lookup finds a configuration file at path.
+func (l *Lookup) Exists(path string) bool {
+	if l.exists == nil {
+		return Exists(path)
+	}
+	return l.exists(path)
+}
+
 // For returns the lookup for files that are elsewhere than those it is for,
 // such as a copy of them. key names what place depends on.
 func (l *Lookup) For(place Place, key string) *Lookup {
@@ -113,13 +134,18 @@ func (c *Config) placed(file string) string {
 
 func newLookup(load func(string) (*Config, error)) *Lookup {
 	return &Lookup{
-		loader: &loader{load: load, files: map[string]func() (*Config, error){}},
-		exists: func(path string) bool {
-			_, err := os.Stat(path)
-			return err == nil
-		},
+		loader:  &loader{load: load, files: map[string]func() (*Config, error){}},
+		exists:  Exists,
 		nearest: map[string]string{},
 	}
+}
+
+// Exists reports whether there is a configuration file at path. A symbolic link
+// that leads nowhere, or to itself, is one that cannot be read: were it none, the
+// configuration above would apply without a word.
+func Exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 // Among returns a lookup that takes only these files to exist, without asking

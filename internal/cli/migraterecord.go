@@ -9,6 +9,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/linters"
 )
 
 // canRecord returns an error when recordMigrated could not add to the baselines
@@ -20,6 +21,26 @@ func canRecord(modules []string) error {
 		errs = append(errs, err, baseline.InPlace(module))
 	}
 	return errors.Join(errs...)
+}
+
+// coveredModules returns, by the modules without a record of their configuration
+// that the record of another directory covers, that directory. golyze run asks
+// for a record there although a migrated golyze.yaml has the rules off.
+func coveredModules(modules []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, module := range modules {
+		record, err := baseline.Load(module)
+		if err == nil {
+			err = record.LookAround(nil)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if level, by := record.LevelAround(linters.MissingBaseline); level != config.Off {
+			out[module] = by
+		}
+	}
+	return out, nil
 }
 
 // recordMigrated records what golyze run finds in dir after a migration that
@@ -51,9 +72,9 @@ func recordMigrated(dir, out string, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	files, err := approve(above)
+	files, err := approve(above, nil)
 	for _, f := range files {
-		fmt.Fprintf(stderr, "Recorded %s in %s, which golyze run leaves out from now on.\n", countOf(f.recorded), relativeTo(dir)(f.path))
+		fmt.Fprintf(stderr, "Recorded %s in %s, which golyze run leaves out from now on.\n", f, relativeTo(dir)(f.path))
 	}
 	if err != nil {
 		return err

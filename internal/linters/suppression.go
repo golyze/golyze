@@ -23,6 +23,12 @@ const (
 	NewSuppression     = "golyze/new-suppression"
 )
 
+// The rules that compare the configuration with the baseline.
+const (
+	WeakenedConfig  = "golyze/weakened-config"
+	MissingBaseline = "golyze/missing-baseline"
+)
+
 // ReasonPattern reads the option `pattern` of SuppressionReason from the
 // options of its entry in golyze.yaml; nil is no pattern.
 func ReasonPattern(options map[string]any) (*regexp.Regexp, error) {
@@ -85,9 +91,43 @@ records them all with golyze baseline record --rules golyze/new-suppression.
 golyze cannot tell who ran a command. To enforce the approval, require a review
 by a code owner for .golyze/. No comment suppresses this rule.`
 
-// suppressionLinter declares the rules about suppression comments. The
-// engine reports them, since it alone knows what a comment suppressed, so
-// their analyzers do nothing.
+const weakenedDoc = `Report a golyze.yaml that is weaker than the approved one.
+The baseline of the module, in .golyze/, has a summary of each golyze.yaml: the
+level of every rule, the overrides and ignores, with extends resolved. golyze
+reports a rule with a lower level or without one, also when only an override
+lowers it, files that ignores leaves out in addition, or an ignore directive of
+the go.mod, a golyze.yaml that is new beside recorded ones, and one that is gone.
+It does not compare options.
+
+Undo the change and fix the code instead. If it has to stay, ask the user, and
+after they agree run the golyze approve command that the message gives. It adds
+a file to commit, so the approval shows in the diff.
+
+A stricter configuration needs no approval. golyze baseline compact records it.
+
+The rule keeps the level that the baseline has for it until a lower one is
+approved, so turning it off is reported too. No comment suppresses it. Without a
+golyze.yaml it does not run.`
+
+const missingDoc = `Report a module that has no approved configuration in its baseline.
+Without a record in .golyze/, golyze/weakened-config and golyze/new-suppression
+have nothing to compare with. This one finding then stands for theirs, also when
+somebody removes .golyze/.
+
+A person records the suppressions and the configuration that are there, with the
+command that the message gives, and commits .golyze/. An agent asks the user
+first. A repository that does not want these checks sets golyze/missing-baseline,
+golyze/new-suppression and golyze/weakened-config to off in golyze.yaml.
+
+A record covers every directory at and below the one with its .golyze/. There, a
+module needs a record of its own, whatever its golyze.yaml says.
+
+golyze baseline compact never writes the first record. No comment suppresses this
+rule. Without a golyze.yaml it runs only where a record covers the module.`
+
+// suppressionLinter declares the rules about suppression comments and those that
+// compare with the baseline. The engine reports them, since it alone knows what a
+// comment suppressed, so their analyzers do nothing.
 func suppressionLinter() *Linter {
 	check := func(name, doc string) *Check {
 		a := &analysis.Analyzer{Name: name, Doc: doc, Run: func(*analysis.Pass) (any, error) { return nil, nil }}
@@ -99,8 +139,12 @@ func suppressionLinter() *Linter {
 	unused := check("unused-suppression", "Report a rule ID in a //golyze:ignore comment that suppressed nothing.")
 	foreign := check("foreign-suppression", foreignDoc)
 	foreign.Default = true
-	unapproved := check("new-suppression", newDoc)
-	l := &Linter{Name: "golyze", Recommended: true, Checks: []*Check{invalid, reason, unused, foreign, unapproved}}
+	checks := []*Check{invalid, reason, unused, foreign}
+	for _, c := range []*Check{check("new-suppression", newDoc), check("weakened-config", weakenedDoc), check("missing-baseline", missingDoc)} {
+		c.Default, c.NeedsRecord = true, true
+		checks = append(checks, c)
+	}
+	l := &Linter{Name: "golyze", Recommended: true, Checks: checks}
 	// Declared to be checked; the engine takes them from ReasonPattern and
 	// AllowedForeign, because they differ between files and these analyzers do
 	// not use them.

@@ -138,6 +138,15 @@ func (t *Tree) Path(name string) string {
 	return filepath.Join(t.root, strings.TrimPrefix(name, filepath.VolumeName(name)))
 }
 
+// Outside returns where to read a file of the tree that is outside the
+// repository, of which the tree has no copy, and any other file as it is.
+func (t *Tree) Outside(file string) string {
+	if name, ok := t.name(file); !ok {
+		return filepath.FromSlash(name)
+	}
+	return file
+}
+
 // Original returns text with the paths of the tree turned into those of the
 // working tree.
 func (t *Tree) Original(text string) string {

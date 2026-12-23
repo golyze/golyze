@@ -58,8 +58,10 @@ type manifest struct {
 	Issues  issueList
 	Errors  []string
 	Untyped []string
-	// ModuleDirs is that of the Result.
-	ModuleDirs []string
+	// ModuleDirs, ModuleConfigs and Packages are those of the Result.
+	ModuleDirs    []string
+	ModuleConfigs map[string][]string
+	Packages      map[string][]string
 	// NotNeeded is that of the result.
 	NotNeeded []report.NotNeeded
 	// Tags and Tests are the builds of the run, Configs the golyze.yaml files
@@ -128,13 +130,14 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && !o.Part && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, NotNeeded: prev.NotNeeded, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, golyzes: prev.Golyzes}
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
 			res.Tags = prev.Tags
 			if o.Compare {
 				res.Untyped, res.Configs, res.Suppressions = prev.Untyped, prev.Configs, prev.Suppressions
+				res.Packages = prev.Packages
 				for _, st := range prev.Files {
 					res.Files = append(res.Files, st.Path)
 				}
@@ -180,7 +183,7 @@ func Run(o Options) (*Result, error) {
 			if sameListing(rg, edited, prevHeaders) {
 				g, listing = rg, prev.Listing
 				// The names in every directory are as they were.
-				lookup = lookup.Among(slices.Concat(prev.Configs, prev.OtherConfigs))
+				lookup = lookup.Among(slices.Concat(append(slices.Collect(maps.Values(prev.ModuleConfigs)), prev.Configs, prev.OtherConfigs)...))
 				logf("reused the package listing (%d edited files)", len(edited))
 			} else {
 				logf("listing: an edit changes imports, names or constraints")
@@ -237,6 +240,10 @@ func Run(o Options) (*Result, error) {
 	}
 	full, err := newScope(o, lookup, g.Roots)
 	if err != nil {
+		return nil, err
+	}
+	compared := moduleConfigs(lookup, g)
+	if err := full.compare(compared, g); err != nil {
 		return nil, err
 	}
 	if n := len(full.configs); n > 1 {
@@ -743,9 +750,15 @@ func Run(o Options) (*Result, error) {
 		suppressed, counted = append(suppressionsOf(lookup, uses), leftOut...), append(counted, leftOut...)
 		sortSuppressions(suppressed)
 	}
-	unapproved, above := records.unapproved(o, suppressed, counted)
+	res.ModuleConfigs = compared
+	weakened, missing, err := records.compareConfigs(o, res.ModuleConfigs)
+	if err != nil {
+		return nil, err
+	}
+	unapproved, above := records.unapproved(o, suppressed, counted, missing)
 	all, res.InBaseline, res.Moves = records.hide(all, whole, above)
-	all = append(all, unapproved...)
+	// Nothing hides these, neither a comment, nor `ignores`, nor the record.
+	all = slices.Concat(all, unapproved, weakened)
 	res.Linted = func() []File { return lintedFiles(configs, g, state, ft) }
 	if o.Fresh && !o.Part {
 		all := newSeen(configs, res.Linted(), g, state)
@@ -762,6 +775,7 @@ func Run(o Options) (*Result, error) {
 		sources, others := dependedOn(g, full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressed
+		res.Packages = modulePackages(g)
 	} else {
 		res.Issues = proc.Finish(all)
 		for i := range res.Issues {
@@ -771,7 +785,7 @@ func Run(o Options) (*Result, error) {
 	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, Suppressions: res.Suppressions}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1131,7 +1145,7 @@ func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
 	for _, st := range files {
 		fi, err := os.Stat(st.Path)
 		if err != nil {
-			if st.Size == -1 && errors.Is(err, fs.ErrNotExist) {
+			if st.Size == -1 && errors.Is(err, fs.ErrNotExist) && !config.Exists(st.Path) {
 				continue
 			}
 			return false
@@ -1175,7 +1189,7 @@ func dependedOn(g *load.Graph, s *scope) (sources, others []string) {
 	for _, c := range s.configs {
 		others = append(others, configFiles(c)...)
 	}
-	others = slices.Concat(others, s.aside.configs, s.aside.files, s.premiseFiles)
+	others = slices.Concat(others, s.comparedFiles, s.aside.configs, s.aside.files, s.premiseFiles)
 	slices.Sort(others)
 	others = slices.Compact(others)
 	for dir := range replaced {

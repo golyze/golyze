@@ -22,9 +22,10 @@ var approveCommand = command{
 }
 
 // setupApprove is `golyze approve`: it allows, in a new file, one more
-// suppression of an entry that has one that is not approved.
+// suppression of an entry that has one that is not approved, or one change that
+// makes a configuration weaker.
 func setupApprove(fs *flag.FlagSet) runFunc {
-	reason := fs.String("reason", "", "why the finding stays, for whoever reviews the approval")
+	reason := fs.String("reason", "", "why the finding or the change stays, for whoever reviews the approval")
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
 	return func(inv invocation) int {
 		fail := func(code int, err error) int {
@@ -32,15 +33,31 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 			return code
 		}
 		if strings.TrimSpace(*reason) == "" {
-			return fail(2, fmt.Errorf("say with --reason why the suppression should stay"))
-		}
-		entry, err := baseline.ParseEntry(inv.args[0])
-		if err != nil {
-			return fail(2, err)
+			return fail(2, fmt.Errorf("say with --reason why it should stay"))
 		}
 		dir, err := os.Getwd()
 		if err != nil {
 			return fail(3, err)
+		}
+		if name := inv.args[0]; isConfigEntry(name, *cfgPath) {
+			module, err := baseline.ModuleRoot(dir)
+			if err != nil {
+				return fail(2, err)
+			}
+			lookup, err := configs(*cfgPath)
+			if err != nil {
+				return fail(2, err)
+			}
+			path, err := approveConfig(engine.Options{Dir: dir, Config: lookup.Every(), Configs: lookup}, module, name, *reason)
+			if err != nil {
+				return fail(2, err)
+			}
+			fmt.Fprintf(inv.stdout, "approved %s in %s\n", name, relativeTo(dir)(path))
+			return 0
+		}
+		entry, err := baseline.ParseEntry(inv.args[0])
+		if err != nil {
+			return fail(2, err)
 		}
 		module, err := baseline.ModuleRoot(dir)
 		if err != nil {

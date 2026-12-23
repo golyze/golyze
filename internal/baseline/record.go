@@ -19,6 +19,8 @@ import (
 	"sync"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/config"
 )
 
 const (
@@ -28,6 +30,8 @@ const (
 	approvalsDir = "approvals"
 	// snapshotName has an extension so that it is no package's directory.
 	snapshotName = "snapshot.yaml"
+	configDir    = "config"
+	summaryName  = "summary.yaml"
 	extension    = ".yaml"
 	// most is for a number in a file, so that no sum overflows, after which a
 	// negative number would allow anything, and for the sums.
@@ -42,6 +46,12 @@ type document struct {
 	Violations map[string]int `yaml:"violations"`
 	// Suppressions does so for the comments that name the rule of the entry.
 	Suppressions map[string]int `yaml:"suppressions"`
+	// Summaries are configurations that are accepted as they are, by the path of
+	// the golyze.yaml from the module's root. Config has what is accepted of one
+	// besides, by configEntry: the lowest level of a rule, or that files are
+	// ignored or the golyze.yaml is gone.
+	Summaries map[string]config.Summary `yaml:"summaries"`
+	Config    map[string]string         `yaml:"config"`
 	// At and Reason tell whoever reviews an approval where the code is, and
 	// why it stays.
 	At     string `yaml:"at"`
@@ -55,11 +65,15 @@ type Record struct {
 	Files  []File
 	Dirs   []Dir
 	Absent []string
+	// Around are the other records that cover the module, see LookAround.
+	Around []*Record
 
 	root string
-	// snapshots is how many of Files are, before the approval files.
+	// snapshots is how many of Files `golyze baseline compact` writes, before
+	// the approval files.
 	snapshots int
 	Counts
+	configurations
 	// reasons has those that the approval files with a place give for the
 	// suppressions of an entry.
 	reasons map[Entry][]string
@@ -81,10 +95,13 @@ type Dir struct {
 // Load reads the baseline of the module in root. A module without one has an
 // empty record.
 func Load(root string) (*Record, error) {
-	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, reasons: map[Entry][]string{}}
+	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, configurations: newConfigurations(), reasons: map[Entry][]string{}}
 	snapshots, approvals := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir)
 	var files []string
 	if err := r.list(snapshots, true, func(name string) bool { return name == snapshotName }, &files); err != nil {
+		return nil, printable(err)
+	}
+	if err := r.list(filepath.Dir(r.summaryPath()), false, func(name string) bool { return name == summaryName }, &files); err != nil {
 		return nil, printable(err)
 	}
 	r.snapshots = len(files)
@@ -100,7 +117,7 @@ func Load(root string) (*Record, error) {
 	}
 	// Each package has a snapshot, so a large module has hundreds.
 	r.Files = make([]File, len(files))
-	entries, reasons, errs := make([]Counts, len(files)), make([]string, len(files)), make([]error, len(files))
+	contents, errs := make([]content, len(files)), make([]error, len(files))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, path := range files {
@@ -108,9 +125,11 @@ func Load(root string) (*Record, error) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			var err error
-			if r.Files[i], entries[i], reasons[i], err = read(path); err == nil && i < r.snapshots {
-				for _, s := range entries[i].sections() {
-					err = errors.Join(err, checkSnapshot(filepath.Dir(path), snapshots, s.of))
+			if r.Files[i], contents[i], err = read(path); err == nil && i < r.snapshots {
+				if path == r.summaryPath() {
+					err = contents[i].checkSummary()
+				} else {
+					err = contents[i].checkSnapshot(filepath.Dir(path), snapshots)
 				}
 			}
 			if err != nil {
@@ -120,15 +139,16 @@ func Load(root string) (*Record, error) {
 	}
 	wg.Wait()
 	all := r.sections()
-	for i, in := range entries {
+	for _, in := range contents {
 		for j, s := range in.sections() {
 			for e, n := range s.of {
 				all[j].of[e] += n
 			}
 		}
-		if reasons[i] != "" {
+		r.add(in.configurations)
+		if in.reason != "" {
 			for e := range in.Suppressions {
-				r.reasons[e] = append(r.reasons[e], reasons[i])
+				r.reasons[e] = append(r.reasons[e], in.reason)
 			}
 		}
 	}
@@ -198,26 +218,36 @@ func (r *Record) list(dir string, below bool, want func(name string) bool, files
 	return nil
 }
 
-// read returns a file with its numbers, and the reason if it approves one place.
-func read(path string) (f File, counts Counts, reason string, err error) {
+// content is what a file of a record says.
+type content struct {
+	Counts
+	configurations
+	reason string // if the file approves one place
+}
+
+func read(path string) (f File, c content, err error) {
 	f.Path = path
 	if f.Info, err = os.Stat(path); err != nil {
-		return f, counts, "", errors.Unwrap(err)
+		return f, c, errors.Unwrap(err)
 	}
 	if f.Data, err = os.ReadFile(path); err != nil {
-		return f, counts, "", errors.Unwrap(err)
+		return f, c, errors.Unwrap(err)
 	}
 	doc, err := parse(f.Data)
 	if err != nil {
-		return f, counts, "", err
+		return f, c, err
 	}
-	if counts.Violations, err = readEntries(doc.Violations); err == nil {
-		counts.Suppressions, err = readEntries(doc.Suppressions)
+	if c.Violations, err = readEntries(doc.Violations); err != nil {
+		return f, c, err
+	}
+	if c.Suppressions, err = readEntries(doc.Suppressions); err != nil {
+		return f, c, err
 	}
 	if doc.At != "" {
-		reason = doc.Reason
+		c.reason = doc.Reason
 	}
-	return f, counts, reason, err
+	c.configurations, err = readConfigurations(doc)
+	return f, c, err
 }
 
 func readEntries(numbers map[string]int) (map[Entry]int, error) {
@@ -236,8 +266,23 @@ func readEntries(numbers map[string]int) (map[Entry]int, error) {
 	return entries, nil
 }
 
-// checkSnapshot reports what `golyze baseline compact` never writes.
-func checkSnapshot(dir, snapshots string, entries map[Entry]int) error {
+// checkSummary and checkSnapshot report what `golyze baseline compact` never
+// writes.
+func (c content) checkSummary() error {
+	if !c.empty() {
+		return errors.New("this file is only for configurations")
+	}
+	return nil
+}
+
+func (c content) checkSnapshot(dir, snapshots string) error {
+	if len(c.summaries)+len(c.accepted) > 0 {
+		return fmt.Errorf("a snapshot has no configurations; they are in %s/%s", configDir, summaryName)
+	}
+	return errors.Join(checkEntries(dir, snapshots, c.Violations), checkEntries(dir, snapshots, c.Suppressions))
+}
+
+func checkEntries(dir, snapshots string, entries map[Entry]int) error {
 	pkg, err := filepath.Rel(snapshots, dir)
 	if err != nil {
 		return err
@@ -254,7 +299,7 @@ func checkSnapshot(dir, snapshots string, entries map[Entry]int) error {
 }
 
 // unknownField is what yaml says of a key that is not in document.
-var unknownField = regexp.MustCompile(`(?s)^(line \d+: field )(.*) not found in type baseline\.document$`)
+var unknownField = regexp.MustCompile(`(?s)^(line \d+: field )(.*) not found in type (?:baseline\.document|config\.\w+)$`)
 
 func parse(data []byte) (document, error) {
 	var doc document
@@ -284,7 +329,7 @@ func parse(data []byte) (document, error) {
 }
 
 // Empty reports whether the record allows nothing.
-func (r *Record) Empty() bool { return r.empty() }
+func (r *Record) Empty() bool { return r.empty() && len(r.summaries)+len(r.accepted) == 0 }
 
 // Allowed is the number of violations that the record allows for an entry.
 func (r *Record) Allowed(e Entry) int { return r.Violations[e] }
@@ -346,11 +391,34 @@ func (r *Record) Fits(changes Counts) error {
 	return nil
 }
 
-// Approve adds a file to the module in root that allows more, and returns its
-// path.
-func Approve(root string, more Counts) (string, error) {
-	what := more.kinds()
-	return create(root, format(strings.ToUpper(what[:1])+what[1:]+" that `golyze baseline record` found in the code and allows.\n# <package directory>:<declaration>:<rule>: how many more", more))
+// Approve adds a file to the module in root that allows more, and accepts the
+// configurations, by their paths from there, of which nil is one that is gone. It
+// returns the file's path.
+func Approve(root string, more Counts, configs map[string]*config.Summary) (string, error) {
+	var data []byte
+	if what := more.kinds(); what != "" {
+		data = format(strings.ToUpper(what[:1])+what[1:]+" that `golyze baseline record` found in the code and allows.\n# <package directory>:<declaration>:<rule>: how many more", more)
+	}
+	if len(configs) > 0 {
+		data = append(data, "# Configurations that `golyze baseline record` found and accepts.\n"...)
+		doc := document{Summaries: map[string]config.Summary{}, Config: map[string]string{}}
+		for name, s := range configs {
+			if s == nil {
+				doc.Config[name] = removed
+			} else {
+				doc.Summaries[name] = *s
+			}
+		}
+		more, err := formatConfigurations(doc)
+		if err != nil {
+			return "", err
+		}
+		data = append(data, more...)
+	}
+	if _, err := parse(data); err != nil {
+		return "", err
+	}
+	return create(root, data)
 }
 
 // ApproveSuppression adds a file to the module in root that allows one more

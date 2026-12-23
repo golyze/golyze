@@ -54,6 +54,12 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 			return 2
 		}
 		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun, records: *out != "-"}
+		if res.Lint != nil {
+			if r.covered, err = coveredModules(res.Lint.ModuleDirs); err != nil {
+				fmt.Fprintf(inv.stderr, "golyze: %v; nothing was written\n", err)
+				return 2
+			}
+		}
 		listOther := func(w io.Writer) func() {
 			if !*dryRun && !r.records {
 				return nil // golyze run will list them

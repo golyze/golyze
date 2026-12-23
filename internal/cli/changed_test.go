@@ -218,7 +218,7 @@ func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "ignored")
 	put(t, map[string]string{
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n  gochecknoglobals/global-variable: error\noverrides:\n  - files: [\"app/**\"]\n    rules:\n      gochecknoglobals/global-variable: off\n",
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n" + noGuards + "  gochecknoglobals/global-variable: error\noverrides:\n  - files: [\"app/**\"]\n    rules:\n      gochecknoglobals/global-variable: off\n",
 		"lib/new.go":  "package lib\n\nvar New = 1\n",
 		"app/new.go":  "package app\n\nvar New = 1\n",
 	})
@@ -632,7 +632,7 @@ func TestRunChangedAboveTheModulesOfAWorkspace(t *testing.T) {
 		"go.work":       "go 1.25\n\nuse (\n\t./a\n\t./b\n\t./.tools\n\t./none\n)\n",
 		".tools/go.mod": "module example.com/tools\n\ngo 1.25\n", ".tools/t.go": "package tools\n",
 		"none/go.mod": "module example.com/none\n\ngo 1.25\n", "none/n.go": "//go:build never\n\npackage none\n",
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n  gomoddirectives/go-mod-directive: error\n",
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n" + noGuards + "  gomoddirectives/go-mod-directive: error\n",
 		"a/go.mod":    "module example.com/a\n\ngo 1.25\n", "a/a.go": "package a" + badF,
 		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b" + badF + "\nfunc Moved() { os.Remove(\"m\") }\n",
 	})

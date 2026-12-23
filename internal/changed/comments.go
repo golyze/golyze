@@ -21,9 +21,9 @@ import (
 // that the change added, edited or renamed.
 func (d *Diff) Changed() []string { return slices.Sorted(maps.Keys(d.files)) }
 
-// removed returns the names at the reference of the files that the change
+// Removed returns the names at the reference of the files that the change
 // edited, renamed or removed.
-func (d *Diff) removed() []string {
+func (d *Diff) Removed() []string {
 	names := maps.Clone(d.gone)
 	for _, f := range d.files {
 		if f.old != "" {
@@ -113,7 +113,7 @@ func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files []strin
 	if !wanted {
 		return nil, nil
 	}
-	names := slices.DeleteFunc(diff.removed(), func(n string) bool { return !strings.HasSuffix(n, ".go") })
+	names := slices.DeleteFunc(diff.Removed(), func(n string) bool { return !strings.HasSuffix(n, ".go") })
 	contents, err := r.contents(ref, names)
 	if err != nil {
 		return nil, err

@@ -406,20 +406,39 @@ func ignored(m *mainModule, dir string) bool {
 // keeps dir out of patterns such as ./...; an unreadable go.mod ignores
 // nothing.
 func IgnoredByGoMod(root, dir string) bool {
-	path := filepath.Join(root, "go.mod")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	f, err := modfile.Parse(path, data, nil)
+	ignores, err := GoModIgnores(root)
 	if err != nil {
 		return false
 	}
 	m := &mainModule{Module: Module{Dir: root}}
-	for _, ig := range f.Ignore {
+	for _, ig := range ignores {
 		m.ignore = append(m.ignore, ig.Path)
 	}
 	return ignored(m, dir)
+}
+
+// GoModIgnore is an ignore directive of a go.mod.
+type GoModIgnore struct {
+	Path string
+	Line int
+}
+
+// GoModIgnores lists the ignore directives of the go.mod in root.
+func GoModIgnores(root string) ([]GoModIgnore, error) {
+	path := filepath.Join(root, "go.mod")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := modfile.Parse(path, data, nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []GoModIgnore
+	for _, ig := range f.Ignore {
+		out = append(out, GoModIgnore{ig.Path, ig.Syntax.Start.Line})
+	}
+	return out, nil
 }
 
 func within(dir, root string) bool {

@@ -130,7 +130,7 @@ func patternRules(c *Corpus, w Workdir, repos []Repo, tools []linter, o rulesOpt
 		for i := range all {
 			all[i] = i
 		}
-		path, err := s.writeRules(filepath.Join(dir, s.name), "extends:\n  - golyze:recommended\n", all)
+		path, err := s.writeRules(filepath.Join(dir, s.name), fmt.Sprintf("extends:\n  - %q\n", o.golyze), all)
 		if err != nil {
 			return err
 		}

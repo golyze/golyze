@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -29,9 +30,13 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 			b[dir] = nil
 		}
 	}
+	packages := modulePackages(g)
 	read := sync.OnceValues(func() (baselines, error) {
 		for dir := range b {
 			r, err := baseline.Load(dir)
+			if err == nil {
+				err = r.LookAround(packages[dir])
+			}
 			if err != nil {
 				return nil, &ConfigError{err}
 			}
@@ -41,6 +46,17 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 	})
 	go func() { _, _ = read() }()
 	return read
+}
+
+// modulePackages lists the directories of the targets, by that of their module.
+func modulePackages(g *load.Graph) map[string][]string {
+	out := map[string][]string{}
+	for _, p := range g.Packages {
+		if p.Target && p.Dir != "" && p.Module != nil && p.Module.Main {
+			out[p.Module.Dir] = append(out[p.Module.Dir], p.Dir)
+		}
+	}
+	return out
 }
 
 // hide leaves out, of the findings to report, those of the entries that are
@@ -85,7 +101,23 @@ func (b baselines) hide(reported, counted []report.Issue, unapproved map[string]
 
 // stamp notes in the manifest what the records were read from.
 func (b baselines) stamp(m *manifest) {
-	for _, r := range b {
+	stamped := map[string]bool{}
+	for _, d := range m.Dirs {
+		stamped[d.Path] = true
+	}
+	for module, r := range b {
+		// One that is gone is reported, also when no file of the run has it.
+		for _, name := range r.Summarized() {
+			path := filepath.Join(module, filepath.FromSlash(name))
+			if slices.Contains(m.Configs, path) {
+				continue
+			}
+			if data, err := os.ReadFile(path); err != nil {
+				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+			} else if fi, err := os.Stat(path); err == nil {
+				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano(), Hash: contentHash(data)})
+			}
+		}
 		for _, d := range r.Dirs {
 			m.RecordDirs = append(m.RecordDirs, dirStamp{d.Path, d.Info.ModTime().UnixNano()})
 		}
@@ -93,7 +125,10 @@ func (b baselines) stamp(m *manifest) {
 			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: f.Path, Size: f.Info.Size(), MTime: f.Info.ModTime().UnixNano(), Hash: cache.NewHasher("file").Bytes(f.Data).Sum()})
 		}
 		for _, path := range r.Absent {
-			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+			// Its directory's stamp shows one that appears.
+			if !stamped[filepath.Dir(path)] {
+				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+			}
 		}
 	}
 }
