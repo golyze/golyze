@@ -1,4 +1,4 @@
-// Package qf1012 is a copy of honnef.co/go/tools/quickfix/qf1012 from v0.8.2
+// Package qf1012 is a copy of honnef.co/go/tools/quickfix/qf1012
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package qf1012
 

@@ -1,4 +1,4 @@
-// Package s1038 is a copy of honnef.co/go/tools/simple/s1038 from v0.8.2
+// Package s1038 is a copy of honnef.co/go/tools/simple/s1038
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package s1038
 

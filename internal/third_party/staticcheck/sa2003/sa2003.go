@@ -1,4 +1,4 @@
-// Package sa2003 is a copy of honnef.co/go/tools/staticcheck/sa2003 from v0.8.2
+// Package sa2003 is a copy of honnef.co/go/tools/staticcheck/sa2003
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package sa2003
 

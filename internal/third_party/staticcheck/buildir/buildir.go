@@ -1,5 +1,5 @@
 // Package buildir replaces the Run function of staticcheck's IR builder
-// (honnef.co/go/tools/internal/passes/buildir, v0.8.2, MIT, see
+// (honnef.co/go/tools/internal/passes/buildir, MIT, see
 // ../LICENSE); see ../README.md.
 package buildir
 

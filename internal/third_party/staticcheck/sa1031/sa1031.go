@@ -1,4 +1,4 @@
-// Package sa1031 is a copy of honnef.co/go/tools/staticcheck/sa1031 from v0.8.2
+// Package sa1031 is a copy of honnef.co/go/tools/staticcheck/sa1031
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package sa1031
 

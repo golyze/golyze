@@ -1,6 +1,6 @@
 # xtools
 
-Copies of four `golang.org/x/tools` v0.54.0 analyzers (BSD-3-Clause, see
+Copies of four `golang.org/x/tools` analyzers (BSD-3-Clause, see
 LICENSE): `go/analysis/passes/directive`, `go/analysis/passes/buildtag`,
 `go/analysis/passes/stdversion` and `go/analysis/passes/printf`. directive and buildtag have two changes
 each. The Go files the build ignores come from the `ignoredfiles` analyzer,
@@ -8,6 +8,9 @@ which parses them once and in parallel, instead of each analyzer parsing
 every one of them again in turn. On `golang.org/x/sys/unix`, with hundreds
 of files for other platforms, the two analyzers were most of the run
 (dev-cold on x/sys: 187ms before, 138ms after).
+
+The version, and the files that differ from upstream, are in
+[copies.yaml](../../upstream/copies.yaml).
 
 The diagnostics are the same: directive still skips a file that does not
 parse, and buildtag still stops at the first one. The documentation and URL

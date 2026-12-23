@@ -1,8 +1,11 @@
 # gosec
 
-Copies of parts of `github.com/securego/gosec/v2` v2.30.0 (Apache-2.0, see
+Copies of parts of `github.com/securego/gosec/v2` (Apache-2.0, see
 LICENSE.txt) that golyze's gosec run loads in place of the upstream ones.
 The rest of gosec is used as it is.
+
+The version, and the files that differ from upstream, are in
+[copies.yaml](../../upstream/copies.yaml).
 
 | Copy | Change | Why the output stays the same |
 |---|---|---|

@@ -1,4 +1,4 @@
-// Package sa6000 is a copy of honnef.co/go/tools/staticcheck/sa6000 from v0.8.2
+// Package sa6000 is a copy of honnef.co/go/tools/staticcheck/sa6000
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package sa6000
 

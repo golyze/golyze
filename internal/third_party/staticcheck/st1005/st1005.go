@@ -1,4 +1,4 @@
-// Package st1005 is a copy of honnef.co/go/tools/stylecheck/st1005 from v0.8.2
+// Package st1005 is a copy of honnef.co/go/tools/stylecheck/st1005
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package st1005
 

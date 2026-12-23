@@ -1,0 +1,327 @@
+# The copies of upstream code in internal/third_party, by directory. `go test
+# ./internal/upstream` compares them with the files and with the upstream code;
+# CONTRIBUTING.md says how to record a copy. The README.md or GOLYZE.md of a
+# copy says why it exists and why its output stays the same.
+#
+# A copy has:
+#
+#   module, version  The upstream module, and the version the files are from.
+#   reviewed         When a later version was looked at and its changes do not
+#                    matter for the copy: that version, and the reason.
+#   files            The files that differ from the upstream file at the same
+#                    path, by path in the copy:
+#     from             The upstream files, when the path is another one or when
+#                      the file holds parts of several.
+#     change           What golyze changed or left out. Without it the file is
+#                      identical to the upstream file.
+#   own              The files that golyze wrote, with what they are.
+#
+# Every other file of a copy is identical to the upstream file at the same path.
+
+copies:
+  exhaustruct:
+    module: dev.gaijin.team/go/exhaustruct/v5
+    version: v5.2.0
+    files:
+      analyzer/analyzer.go:
+        change: Hands Config.ReadFile and Config.DisregardIgnore on.
+      analyzer/config.go:
+        change: Adds Config.ReadFile and Config.DisregardIgnore.
+      internal/astutil/file-parser.go:
+        change: Reads files with Config.ReadFile.
+      internal/directive/scanner.go:
+        change: Leaves out //exhaustruct:ignore for Config.DisregardIgnore.
+    own:
+      GOLYZE.md: About the copy.
+
+  gocritic:
+    module: github.com/go-critic/go-critic
+    version: v0.15.0
+    files:
+      embedded.go:
+        from: [checkers/embedded_rules.go, checkers/ruleguard_checker.go]
+        change: >-
+          Holds only runRuleguardEngine of ruleguard_checker.go. Reads the groups from the
+          precompiled rules, shares the imported packages between the engines, and reuses
+          the runners' states.
+    own:
+      README.md: About the copy.
+      embedded_test.go: Runs go-critic's test data through the copy.
+
+  gosec:
+    module: github.com/securego/gosec/v2
+    version: v2.30.0
+    files:
+      taint/analyzer.go:
+        change: Reads gosec's internal SSA result through reflection, and leaves RuleInfo to gosec.
+      taint/taint.go:
+        change: Builds the call graph on first use, and takes the configuration types from gosec.
+      trojansource.go:
+        from: [rules/trojansource.go]
+        change: Scans the file's bytes for the bidirectional characters instead of decoding it.
+    own:
+      README.md: About the copy.
+      taint/golyze.go: Reads gosec's internal SSA result.
+      taint/taint_test.go: Runs gosec's samples through the copy.
+      trojansource_test.go: Compares the scan with upstream's decoding.
+
+  honnef:
+    module: honnef.co/go/tools
+    version: v0.8.2
+    files:
+      analysis/code/code.go:
+        change: Follows the result type of the purity analyzer.
+      analysis/facts/deprecated/deprecated.go:
+        change: Collects the facts on first use.
+      analysis/facts/nilness/nilness.go:
+        change: Collects the facts on first use.
+      analysis/facts/purity/purity.go:
+        change: Collects the facts on first use.
+      go/ir/builder.go:
+        change: Leaves out the initializers that Package.SkipInit names.
+      go/ir/ssa.go:
+        change: Adds Package.SkipInit.
+      go/types/typeutil/typeparams.go:
+        change: NewTypeSet and CoreType answer without NormalTerms for a type that is its own only term.
+      internal/xtools-internal/typesinternal/typeindex/typeindex.go:
+        change: An index can forward to the one of golang.org/x/tools.
+      pattern/match.go:
+        change: Makes the bindings on first use, and finds fields and symbols with less work.
+      simple/s1011/s1011.go:
+        change: Follows the result type of the purity analyzer.
+      staticcheck/sa1019/sa1019.go:
+        change: Follows the result type of the deprecated analyzer.
+      staticcheck/sa4017/sa4017.go:
+        change: Follows the result type of the purity analyzer.
+      staticcheck/sa4018/sa4018.go:
+        change: Follows the result type of the purity analyzer.
+    own:
+      GOLYZE.md: About the copy.
+      golyze/typeindex/typeindex.go: Exposes the type index that the checks share.
+
+  revive:
+    module: github.com/mgechev/revive
+    version: v1.17.1
+    files:
+      lint/config.go:
+        change: Adds Config.DisregardComments.
+      lint/file.go:
+        change: Reports what //revive:disable comments hide for Config.DisregardComments.
+      lint/package.go:
+        change: Adds NewImporter, which makes the importer of TypeCheck.
+    own:
+      GOLYZE.md: About the copy.
+
+  staticcheck:
+    module: honnef.co/go/tools
+    version: v0.8.2
+    files:
+      buildir/buildir.go:
+        from: [internal/passes/buildir/buildir.go]
+        change: >-
+          Holds only the objects of an import that the package refers to, and leaves out the
+          bodies of generated functions.
+      callcheck/callcheck.go:
+        from: [analysis/callcheck/callcheck.go]
+        change: One pass finds the call sites and the functions for every check.
+      qf1008/qf1008.go:
+        from: [quickfix/qf1008/qf1008.go]
+        change: Takes the enclosing nodes from the inspector's cursor.
+      qf1010/qf1010.go:
+        from: [quickfix/qf1010/qf1010.go]
+        change: Tests the call before the pattern match.
+      qf1012/qf1012.go:
+        from: [quickfix/qf1012/qf1012.go]
+        change: Tests the call before the pattern match.
+      s1008/s1008.go:
+        from: [simple/s1008/s1008.go]
+        change: Tests the statements before the pattern match.
+      s1038/s1038.go:
+        from: [simple/s1038/s1038.go]
+        change: Tests the call before the pattern match.
+      sa1000/sa1000.go:
+        from: [staticcheck/sa1000/sa1000.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1002/sa1002.go:
+        from: [staticcheck/sa1002/sa1002.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1003/sa1003.go:
+        from: [staticcheck/sa1003/sa1003.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1007/sa1007.go:
+        from: [staticcheck/sa1007/sa1007.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1010/sa1010.go:
+        from: [staticcheck/sa1010/sa1010.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1011/sa1011.go:
+        from: [staticcheck/sa1011/sa1011.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1012/sa1012.go:
+        from: [staticcheck/sa1012/sa1012.go]
+        change: Tests the call before the pattern match.
+      sa1014/sa1014.go:
+        from: [staticcheck/sa1014/sa1014.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1015/sa1015.go:
+        from: [staticcheck/sa1015/sa1015.go]
+        change: Walks only the functions that call time.Tick.
+      sa1017/sa1017.go:
+        from: [staticcheck/sa1017/sa1017.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1018/sa1018.go:
+        from: [staticcheck/sa1018/sa1018.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1020/sa1020.go:
+        from: [staticcheck/sa1020/sa1020.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1021/sa1021.go:
+        from: [staticcheck/sa1021/sa1021.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1024/sa1024.go:
+        from: [staticcheck/sa1024/sa1024.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1025/sa1025.go:
+        from: [staticcheck/sa1025/sa1025.go]
+        change: Walks only the functions that call (*time.Timer).Reset.
+      sa1026/sa1026.go:
+        from: [staticcheck/sa1026/sa1026.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1027/sa1027.go:
+        from: [staticcheck/sa1027/sa1027.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1028/sa1028.go:
+        from: [staticcheck/sa1028/sa1028.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1029/sa1029.go:
+        from: [staticcheck/sa1029/sa1029.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1030/sa1030.go:
+        from: [staticcheck/sa1030/sa1030.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1031/sa1031.go:
+        from: [staticcheck/sa1031/sa1031.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa1032/sa1032.go:
+        from: [staticcheck/sa1032/sa1032.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa2003/sa2003.go:
+        from: [staticcheck/sa2003/sa2003.go]
+        change: Walks only the functions that lock a mutex.
+      sa4012/sa4012.go:
+        from: [staticcheck/sa4012/sa4012.go]
+        change: Walks only the functions that call math.NaN.
+      sa4015/sa4015.go:
+        from: [staticcheck/sa4015/sa4015.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa5005/sa5005.go:
+        from: [staticcheck/sa5005/sa5005.go]
+        change: Walks only the functions that call runtime.SetFinalizer.
+      sa5009/sa5009.go:
+        from: [staticcheck/sa5009/sa5009.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa6000/sa6000.go:
+        from: [staticcheck/sa6000/sa6000.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa6002/sa6002.go:
+        from: [staticcheck/sa6002/sa6002.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa9005/sa9005.go:
+        from: [staticcheck/sa9005/sa9005.go]
+        change: Takes the call sites from callcheck's one pass.
+      sa9007/sa9007.go:
+        from: [staticcheck/sa9007/sa9007.go]
+        change: Walks only the functions that call os.RemoveAll.
+      st1005/st1005.go:
+        from: [stylecheck/st1005/st1005.go]
+        change: Walks only the functions that call errors.New or fmt.Errorf.
+    own:
+      README.md: About the copy.
+      buildir/buildir_test.go: Compares the facts of a generated file with and without its bodies.
+      buildir/testdata/src/gen/gen.go: Test data.
+      buildir/testdata/src/gen/use.go: Test data.
+      match/match.go: The tests that run before a pattern match.
+      staticcheck.go: Imports the copied checks.
+      staticcheck_test.go: Runs upstream's test data through the copies.
+      typeset_test.go: Compares the type sets of honnef's copy with NormalTerms.
+
+  unused:
+    module: honnef.co/go/tools
+    version: v0.8.2
+    files:
+      implements.go:
+        from: [unused/implements.go]
+      runtime.go:
+        from: [unused/runtime.go]
+      serialize.go:
+        from: [unused/serialize.go]
+        change: Leaves out Merge, and hands on what turns a types.Object into an Object.
+      unused.go:
+        from: [unused/unused.go]
+        change: >-
+          Takes the object paths from one encoder per package. A node keeps its types.Object,
+          and Results converts only the unused ones and the used ones that share a name with
+          one, and leaves Quiet empty.
+    own:
+      README.md: About the copy.
+
+  xtools:
+    module: golang.org/x/tools
+    version: v0.54.0
+    files:
+      buildtag/buildtag.go:
+        from: [go/analysis/passes/buildtag/buildtag.go]
+        change: Takes the ignored files from ignoredfiles, and reads the others with header.
+      directive/directive.go:
+        from: [go/analysis/passes/directive/directive.go]
+        change: Takes the ignored files from ignoredfiles, and reads the others with header.
+      internal/analyzerutil/version.go:
+        from: [internal/analysis/analyzerutil/version.go, internal/packagepath/packagepath.go]
+        change: Holds only MaybeStdPackage of packagepath.go, unexported.
+      internal/astutil/util.go:
+        change: Holds only EnclosingFile, Format and Range.
+      internal/stdlib/manifest.go:
+        change: Builds PackageSymbols on first use.
+      internal/stdlib/stdlib.go:
+        change: Calls PackageSymbols.
+      internal/typeparams/common.go:
+        change: Holds only IsTypeParam.
+      internal/typesinternal/typesinternal.go:
+        from: [internal/typesinternal/isnamed.go, internal/typesinternal/types.go]
+        change: Holds only IsTypeNamed and IsPackageLevel.
+      printf/printf.go:
+        from: [go/analysis/passes/printf/printf.go]
+        change: Finds the implementations of interface methods only when a wrapper needs them.
+      printf/types.go:
+        from: [go/analysis/passes/printf/types.go]
+        change: Imports the copy of typeparams.
+      stdversion/stdversion.go:
+        from: [go/analysis/passes/stdversion/stdversion.go]
+        change: Takes the symbols that are too new from memo.go.
+      stdversion/toonew.go:
+        from: [internal/typesinternal/toonew.go]
+        change: Unexports the function, and calls PackageSymbols.
+    own:
+      README.md: About the copy.
+      buildtag/header_test.go: Compares reading a file's start with reading all of it.
+      directive/header_test.go: Compares reading a file's start with reading all of it.
+      header/header.go: Reads the start of a file.
+      ignoredfiles/ignoredfiles.go: Parses the files that a build ignores, once.
+      printf/printf_test.go: Runs upstream's test data through the copy.
+      stdversion/memo.go: Keeps the symbols that are too new for the run.
+      stdversion/stdversion_test.go: Runs upstream's test data through the copy.
+
+  zxcvbn-go:
+    module: github.com/ccojocar/zxcvbn-go
+    version: v1.0.4
+    files:
+      entropy/entropyCalculator.go:
+        change: Computes the size and degree of the qwerty graph once.
+      frequency/frequency.go:
+        change: Loads the frequency lists on first use.
+      go.mod:
+        change: Leaves out the modules that only tests need.
+      matching/matching.go:
+        change: Loads the matchers on first use.
+    own:
+      GOLYZE.md: About the copy.

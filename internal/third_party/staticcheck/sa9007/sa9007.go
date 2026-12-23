@@ -1,4 +1,4 @@
-// Package sa9007 is a copy of honnef.co/go/tools/staticcheck/sa9007 from v0.8.2
+// Package sa9007 is a copy of honnef.co/go/tools/staticcheck/sa9007
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package sa9007
 

@@ -1,5 +1,5 @@
 // Package gosec holds copies of gosec's rules (github.com/securego/gosec/v2,
-// v2.30.0, Apache-2.0, see LICENSE.txt) that golyze loads in place of the
+// Apache-2.0, see LICENSE.txt) that golyze loads in place of the
 // upstream ones; see README.md for the changes.
 package gosec
 
