@@ -79,6 +79,8 @@ func TestFix(t *testing.T) {
 		{"a function in an element of a result", "pattern: conv[$t]($x)\nfix: '[]func() []$t($x)'\n", "func f(p any) { g(conv[func()](p)) }", "func f(p any) { g([]func() [](func())(p)) }"},
 		{"a function with a result of its own", "pattern: conv[$t]($x)\nfix: '[]func() $t($x)'\n", "func f(p any) { g(conv[func() error](p)) }", "func f(p any) { g([]func() func() error(p)) }"},
 		{"a generic literal", "pattern: mk($x)\nfix: 'Set[int]{$x}'\n", "func f() {\n\tif mk(1).ok() {\n\t}\n\tif mk(2) == t {\n\t}\n\tfor _, x := range all(mk(3)) {\n\t}\n}", "func f() {\n\tif (Set[int]{1}).ok() {\n\t}\n\tif (Set[int]{2}) == t {\n\t}\n\tfor _, x := range all(Set[int]{3}) {\n\t}\n}"},
+		{"a comment before an empty list at the end", "pattern: |\n  commit()\n  $*r\nfix: |\n  done() // why\n  $*r\n", "func f() { commit() }", "func f() {\n\tdone() // why\n}"},
+		{"an empty list in a function", "pattern: |\n  a()\n  $*r\nfix: |\n  var h func() = func() { $*r; b() }\n  h()\n", "func f() { a() }", "func f() {\n\tvar h func() = func() { b() }\n\th()\n}"},
 		{"an empty list first", "pattern: |\n  $*a\n  commit()\nfix: |\n  $*a\n  done()\n", "func f() { commit() }", "func f() { done() }"},
 		{"an empty list first before others", "pattern: |\n  $*a\n  x()\n  $*b\n  y()\nfix: |\n  $*a\n  $*b\n  z()\n", "func f() { x(); y() }", "func f() { z() }"},
 		{"empty lists last", "pattern: |\n  y()\n  $*a\n  x()\n  $*b\nfix: |\n  z()\n  $*a\n  $*b\n", "func f() { y(); x() }", "func f() {\n\tz()\n}"},
@@ -134,6 +136,9 @@ func TestNoFix(t *testing.T) {
 		{"a call in place of a received value in a select", "pattern: <-$c\nfix: recv($c)\n", "func f() { select { case x := <-c: } }", "cannot stand"},
 		{"an operation as a statement", "pattern: double($x)\nfix: $x + $x\n", "func f() { double(1) }", "cannot stand"},
 		{"a comment in a header", "pattern: next($x)\nfix: |\n  $x++ // why\n", "func f() { for ; ; next(i) { } }", "around it is not Go code"},
+		{"a comment in the case of a select", "pattern: $c <- $v\nfix: |\n  $c <- wrap($v) // why\n", "func f() { select { case c <- 1: } }", "around it is not Go code"},
+		{"a comment before an else", "pattern: '{ panic($x) }'\nfix: |\n  {\n    stop($x)\n  } // why\n", "func f() { if c { panic(1) } else { } }", "around it is not Go code"},
+		{"a value in parentheses that is assigned to", "pattern: $x.Name\nfix: $x.GetName()\n", "func f(p T) { (p.Name) = 1 }", "cannot stand"},
 		{"a generic literal in parentheses in a header", "pattern: mk($x)\nfix: 'Set[int]{$x}'\n", "func f() { switch { case true: for range (mk(2)) { } } }", "gofmt would drop"},
 		{"parentheses in the fix that gofmt drops", "pattern: conv[$t]($x)\nfix: 'map[int]func() ($t)($x)'\n", "func f(p any) { g(conv[[]func()](p)) }", "gofmt would drop"},
 		{"parentheses around the match that gofmt drops", "pattern: Old\nfix: func()\n", "func f(p any) { g([]func() Old(p)) }", "gofmt would drop"},
@@ -263,6 +268,10 @@ func TestFixOnlyWhereItCanStand(t *testing.T) {
 	for _, tc := range []struct{ name, rule, src, want, why string }{
 		{"a send in a select", "pattern: $c <- $v\nfix: send($c, $v)\n", "func f() {\n\tc <- 1\n\tselect {\n\tcase c <- 2:\n\t}\n}", "func f() {\n\tsend(c, 1)\n\tselect {\n\tcase c <- 2:\n\t}\n}", "in a CommClause"},
 		{"what is assigned to", "pattern: $x.Name\nfix: $x.GetName()\n", "func f(p, q T) {\n\tp.Name = q.Name\n\tp.Name++\n\tfor p.Name = range q {\n\t}\n}", "func f(p, q T) {\n\tp.Name = q.GetName()\n\tp.Name++\n\tfor p.Name = range q {\n\t}\n}", "a CallExpr cannot stand"},
+		{"a value without its assignment", "pattern: _ = $x\nfix: $x\n", "func f() {\n\t_ = g()\n\t_ = a + b\n}", "func f() {\n\tg()\n\t_ = a + b\n}", "cannot stand as a statement"},
+		{"a value without its statements", "pattern: |\n  $x := $y\n  _ = $x\nfix: $y\n", "func f() {\n\ta := 1\n\t_ = a\n}", "func f() {\n\ta := 1\n\t_ = a\n}", "cannot stand as a statement"},
+		{"what has its address taken", "pattern: $x.Name\nfix: $x.GetName()\n", "func f(p T) { g(&p.Name, p.Name) }", "func f(p T) { g(&p.Name, p.GetName()) }", "a CallExpr cannot stand"},
+		{"an address of a metavariable", "pattern: ptr($x)\nfix: '&$x'\n", "func f(v T) { g(ptr(v), ptr(1), ptr(T{})) }", "func f(v T) { g(&v, ptr(1), &T{}) }", "cannot stand in the place of $x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)

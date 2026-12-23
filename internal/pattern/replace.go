@@ -151,8 +151,9 @@ func (x *replacer) replace(b binding, at inspector.Cursor, stmts []ast.Stmt) (an
 	if err != nil {
 		return analysis.TextEdit{}, err
 	}
-	// A comment at the end of a statement would hide the rest of a header.
-	if gofmtCanBreak(code) || !x.fix.expr && inHeader(at) {
+	// A comment at the end hides what comes after the match on its line, such as
+	// the brace of a header or an else.
+	if gofmtCanBreak(code) || !x.fix.expr && strings.Contains(text, "//") {
 		if err := src.staysFormatted(at, start, end, text); err != nil {
 			return analysis.TextEdit{}, err
 		}
@@ -247,7 +248,17 @@ func parseStatements(text string) (*ast.BlockStmt, error) {
 	if len(f.Decls) != 1 {
 		return nil, errors.New("the result is not Go statements")
 	}
-	return f.Decls[0].(*ast.FuncDecl).Body, nil
+	b := f.Decls[0].(*ast.FuncDecl).Body
+	for _, s := range b.List {
+		e, ok := s.(*ast.ExprStmt)
+		if !ok {
+			continue
+		}
+		if _, isCall := ast.Unparen(e.X).(*ast.CallExpr); !isCall && !isReceive(e.X) {
+			return nil, fmt.Errorf("%s cannot stand as a statement", describe(e.X))
+		}
+	}
+	return b, nil
 }
 
 // describe names a node in a message, such as "a BinaryExpr".
@@ -273,23 +284,29 @@ func takes(at inspector.Cursor, n ast.Node) bool {
 	case *ast.Ellipsis:
 		return kind == edge.ArrayType_Len || kind == edge.Field_Type
 	}
-	switch kind {
-	case edge.AssignStmt_Lhs, edge.IncDecStmt_X, edge.RangeStmt_Key, edge.RangeStmt_Value:
-		if !assignable(at.Parent().Node(), n) {
-			return false
-		}
-	case edge.ExprStmt_X, edge.AssignStmt_Rhs:
-		_, isCall := unparen(n).(*ast.CallExpr)
-		inSelect := at.Parent().ParentEdgeKind() == edge.CommClause_Comm
-		if !isReceive(n) && (inSelect || kind == edge.ExprStmt_X && !isCall) {
-			return false
-		}
-	}
 	t := kind.FieldType()
 	if i >= 0 {
 		t = t.Elem()
 	}
-	return reflect.TypeOf(n).AssignableTo(t)
+	if !reflect.TypeOf(n).AssignableTo(t) {
+		return false
+	}
+	for kind == edge.ParenExpr_X {
+		at = at.Parent()
+		kind = at.ParentEdgeKind()
+	}
+	switch kind {
+	case edge.AssignStmt_Lhs, edge.IncDecStmt_X, edge.RangeStmt_Key, edge.RangeStmt_Value:
+		return assignable(at.Parent().Node(), n)
+	case edge.UnaryExpr_X:
+		_, isLiteral := unparen(n).(*ast.CompositeLit)
+		return at.Parent().Node().(*ast.UnaryExpr).Op != token.AND || isLiteral || assignable(nil, n)
+	case edge.ExprStmt_X, edge.AssignStmt_Rhs:
+		inSelect := at.Parent().ParentEdgeKind() == edge.CommClause_Comm
+		_, isCall := unparen(n).(*ast.CallExpr)
+		return isReceive(n) || !inSelect && (isCall || kind == edge.AssignStmt_Rhs)
+	}
+	return true
 }
 
 func unparen(n ast.Node) ast.Node {
@@ -304,7 +321,8 @@ func isReceive(n ast.Node) bool {
 	return ok && u.Op == token.ARROW
 }
 
-// assignable reports whether the statement by can assign to n.
+// assignable reports whether the statement by can assign to n. Without one, it
+// reports whether n has an address.
 func assignable(by, n ast.Node) bool {
 	tok := token.ASSIGN
 	switch by := by.(type) {
@@ -664,14 +682,16 @@ func (f *filling) isEmpty(h hole) bool {
 func (f *filling) cut(i int) (start, end int) {
 	h := f.holes[i]
 	if h.use == statements {
-		// With its line when nothing else is on it.
+		// With its semicolon, or its line when nothing else is on it.
 		before, after := strings.TrimRight(f.template.src[:h.start], " \t"), strings.TrimLeft(f.template.src[h.end:f.template.end], " \t")
 		switch {
+		case strings.HasPrefix(after, ";"):
+			return h.start, f.template.end - len(after) + 1
 		case !strings.HasSuffix(before, "\n"):
 		case strings.HasPrefix(after, "\n"):
 			return len(before), f.template.end - len(after) + 1
 		case after == "":
-			return len(before) - 1, h.end
+			return len(before), h.end // the line break can end a comment
 		}
 		return h.start, h.end
 	}

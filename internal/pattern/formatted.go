@@ -79,20 +79,24 @@ func shape(code []byte) []string {
 		return nil
 	}
 	list := []string{"file"}
-	var parens []bool
+	var skipped []bool
 	ast.Inspect(f, func(n ast.Node) bool {
 		if n == nil {
-			if !parens[len(parens)-1] {
+			if !skipped[len(skipped)-1] {
 				list = append(list, "end")
 			}
-			parens = parens[:len(parens)-1]
+			skipped = skipped[:len(skipped)-1]
 			return true
 		}
-		_, paren := n.(*ast.ParenExpr)
-		parens = append(parens, paren)
+		skip := false
+		switch n.(type) {
+		case *ast.ParenExpr, *ast.EmptyStmt: // gofmt also drops a lone semicolon
+			skip = true
+		}
+		skipped = append(skipped, skip)
 		if id, ok := n.(*ast.Ident); ok {
 			list = append(list, id.Name)
-		} else if !paren {
+		} else if !skip {
 			list = append(list, reflect.TypeOf(n).Elem().Name())
 		}
 		return true
