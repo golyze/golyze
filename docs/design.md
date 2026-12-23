@@ -134,7 +134,7 @@ The question of this experiment was whether `golyze run` over the last commits o
 - **Setup:**
   - 424 commits that touch Go files, on the main branches of caddy (102, December 2025 to April 2026), cli (88, the same months) and lazygit (234, May to December 2026). Half of the commits took less than 0.5 to 1.1 seconds, depending on the repository.
   - 23 built-in rules, and 7 pattern rules written for this: five from conventions in the repositories' `AGENTS.md` and testing guide, two from one fixed bug each.
-  - Findings were followed from commit to commit much as `--changed` matches them ([#59](https://github.com/golyze/golyze/issues/59)). One reader looked at up to 12 added findings of each rule, and at all findings of the rules discussed below, and judged whether acting on them would improve the code by that repository's own standards.
+  - Findings were followed from commit to commit much as `--changed` matches them ([#59](https://github.com/golyze/golyze/issues/59)). An agent (Claude Opus) read up to 12 added findings of each rule and judged whether acting on them would improve the code by that repository's own standards. For the two rules of cli and the two from a fixed bug, discussed below, all findings were read or checked with a script.
 - **Counting shows how often a rule fires, not whether it is right.**
   - Two rules for cli's tests looked the same: 55 and 53 findings added in 88 commits, and none of them gone at the end.
   - All 53 of the one (check errors with `require`, not `assert`) broke the convention. 42 of the 55 of the other (verify the registry of HTTP stubs) were wrong, because its pattern did not look at the lines below, which verify it.
@@ -142,16 +142,16 @@ The question of this experiment was whether `golyze run` over the last commits o
   - Of 1,467 findings added, 1,434 (98%) were still there at the last commit. 12 were fixed, all by commits that applied one rule to the whole repository.
   - What an author or an agent fixes before merging never shows in the history.
 - **A finding that is gone was mostly not fixed.**
-  - 216 findings disappeared, old ones included. For 100 their declaration or file was gone, for 98 their line had changed, and 5 were suppressed.
+  - 216 findings disappeared, old ones included. For 100 their declaration or file was gone, for 98 their line had changed, for 5 it was deleted, 5 were suppressed, and 8 were gone although their line had not changed.
   - Of the 98 changed lines, 60 did what the rule asks.
-- **Few rules meet the 10% bar as first written, but it can be met.**
-  - Of the 26 rules whose added findings were read, 3 met it: errors checked with `require`, `deadlock.Mutex` instead of `sync.Mutex`, and `for i := range n`. Each asks for a spelling that can be replaced mechanically.
+- **Few rules can meet the 10% bar as first written.**
+  - Of the 26 rules whose added findings were read, 3 had no wrong one: errors checked with `require` (all 53), `deadlock.Mutex` instead of `sync.Mutex` (all 10), and `for i := range n` (7 of 9 read). Each asks for a spelling that can be replaced mechanically. Only for the first are the findings enough to say that it meets the bar.
   - A rule from one fixed bug (lazygit: a goroutine must run `utils.Safe`) was right in 17 of 34 findings. Without test files, and with a wrapper that one package has of its own allowed, it was right in 17 of 17.
   - The other rule from a fixed bug (caddy: compare host names without their case) was clearly right in 2 of 22. One was the bug itself. The other was the same bug in a second function, which was fixed two days later. Both were in the code from the start.
 - **New findings are too few to judge a rule by.** With 30 findings read and none wrong, the share of wrong ones is below 10% with 95% confidence. Of 64 pairs of a rule and a repository, 9 gained 30 findings in these commits, while 30 had that many before the first one.
 - **One comparison does almost as well as following every commit.** Comparing only the first commit with the last gave 1,353 of the 1,434 findings that were added and still there.
 - **A finding at `shadow` can hide an `error`.** golyze keeps one finding per line and does not look at the levels. Turning on a second rule at `shadow`, or at `warn`, made a run with an `error` exit 0. With the rules above, 1,506 of 12,165 findings were hidden by another one on their line.
-- **Limits:** One reader judged, without asking the maintainers. The commits are merged ones, so they do not show how an agent reacts to a finding. The runs on caddy and cli stopped after a quarter and a third of the planned commits, when the disk was full.
+- **Limits:** One agent wrote the rules and judged the findings. Neither a person nor the maintainers checked its judgments, and the raw data was not kept. The commits are merged ones, so they do not show how an agent reacts to a finding. The runs on caddy and cli stopped after a quarter and a third of the planned commits, when the disk was full.
 
 ## Goals
 
@@ -219,6 +219,9 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 - Provide a path for an agent to report "this diagnostic is not useful" with the rule, a code snippet, and a reason (the equivalent of Tricorder's "Not useful" button).
 - Record, per rule, the rate of fixes, the rate of suppressions, and the number of iterations until resolution, and detect rules that are not effective.
 - Automatically weaken style rules that keep being ignored. Do not weaken rules about correctness or security (Greptile's approach).
+  - "Automatically" means that a command prepares the change; a person merges it.
+  - "Ignored" means judged not useful. Findings that merely stay in the code do not count, because in merged code nearly all of them do.
+- [Measuring a rule](#measuring-a-rule) has the behavior.
 - Let a rule declare the premise it depends on, such as a Go version below 1.22 or a required module.
   - Where the premise no longer holds, stop reporting the rule and propose removing it.
   - [#86](https://github.com/golyze/golyze/issues/86) has the behavior.
@@ -245,7 +248,7 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 
 - A pattern written in `.golyze/rules/` and listed in `golyze.yaml` takes effect with no build. The intended workflow is that the agent writes new rules itself.
 - Provide commands that run the AST dump, trying a rule on a code snippet, and fixing the rule as one loop (`golyze rule`).
-- Start a new rule in shadow mode (record only) or as a warning, measure its precision, and then make it an error. A team can require a reason for suppressions.
+- Start a new rule in shadow mode (record only) or as a warning, measure its precision (see [Measuring a rule](#measuring-a-rule)), and then make it an error. A team can require a reason for suppressions.
 - A rule changes freely while it is `shadow`. Changing what a `warn` or `error` rule detects needs approval.
 - Through a skill for writing rules ([#106](https://github.com/golyze/golyze/issues/106)), propose rule candidates from the conventions written in AGENTS.md, and conversely propose removing from the document the conventions that were moved into rules. In the research done, no tool that actually ships this was found.
 - Do not turn every fixed bug into a rule by default.
@@ -565,6 +568,41 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
   - That a rule passed is cached under its file's content, golyze's build, GOROOT and the target platform. Runs with no change do not look.
 - The cost allows it: the standard library's types are loaded once per run, and checking 100 rules with two examples each takes about 1 second, one rule 0.08 seconds (macOS).
 
+#### Measuring a rule
+
+None of this is built yet. The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-over-past-commits-2026-12-23).
+
+- **How often a rule fires does not decide on it.** Two rules gained 55 and 53 findings in the same commits, of which 42 and 0 were wrong. Someone has to read findings.
+- **Sample ([#161](https://github.com/golyze/golyze/issues/161)):** `golyze rule sample <rule>` picks 30 findings to read, from the code that exists.
+  - With 30 findings and none wrong, the share of wrong ones is below 10% with 95% confidence.
+  - Waiting for new findings takes too long: 9 of 64 pairs of a rule and a repository gained 30 over the measured commits, while 30 had that many from the start.
+- **The bar of 10%** can be met, but by few rules as first written: 3 of 26 had no wrong finding among those read, and only one of them had 30 to read. Reading the wrong findings shows how to narrow a rule. One from a fixed bug went from 17 right of 34 to 17 of 17.
+- **Judgments ([#161](https://github.com/golyze/golyze/issues/161)):** `golyze feedback <rule> <file>:<line> --useful`, or `--not-useful --reason "..."`, records what a person or an agent found.
+  - Each is a new file under `.golyze/feedback/`, with the layout and naming of the [approval files](#what-is-committed) and the same record of what the rule detects as in [Changing a rule](#changing-a-rule). Pull requests therefore do not conflict.
+  - It also has the rule's options. A judgment stops counting when a repository's rule or the options change, or when the rule is turned off for its file. Otherwise the judgments from before a rule was narrowed would still speak against it.
+  - A judgment changes neither the result of a run nor the allowance, so it needs no approval. A team can leave the directory out of its CODEOWNERS entry.
+  - Rejected: keeping judgments on the machine. One checkout says little, and nobody else would see them.
+  - Rejected: using the reasons in `//golyze:ignore` instead. They miss a wrong finding that an agent obeyed, and `shadow` findings, which nobody suppresses.
+- **Runs ([#162](https://github.com/golyze/golyze/issues/162)):** `golyze run --changed` notes how the findings it showed before ended, and after how many runs.
+  - Merged commits do not show this: of 1,467 findings added, 1,434 were still there at the end.
+  - The totals stay on the machine, shared by all checkouts of a module, in a state directory of their own. They are not kept in the cache, which can be deleted at any time. Nothing is sent anywhere.
+  - Rejected: no such log. golyze could then not say how often findings are fixed. It has no numbers across a team.
+- **What counts as fixed:** the finding is gone while its rule runs unchanged at the same level, the package type-checks, the declaration still exists, the line changed, and no suppression covers it. Findings that were removed or suppressed, or whose rule changed, are counted apart.
+  - This overcounts: of 98 such changes in merged commits, 60 did what the rule asks.
+  - It also misses fixes on another line, such as a `defer reg.Verify(t)` added below the line of the finding. A finding that is gone while its line is unchanged is counted apart as well, since a change to other code can end it too.
+  - The number is shown with both notes, and never decides alone that a rule is named or lowered.
+  - Rejected: counting every finding that is gone. For 100 of 216, the declaration or the file was gone.
+- **Totals ([#163](https://github.com/golyze/golyze/issues/163)):** `golyze rule stats` prints both kinds of numbers, and names the rules with more than 10% of their judged findings not useful.
+  - The share counts only findings that `golyze rule sample` had picked. Those reported on their own are mostly bad ones and are shown apart.
+  - Below 30 judgments it says that there are too few, unless every finding was judged.
+  - It says that a rule meets the bar when the share is below 10%. That is an estimate: only 30 judgments with none wrong give the 95% confidence above.
+- **Lowering a level ([#164](https://github.com/golyze/golyze/issues/164)):** `golyze rule demote` lowers a style rule from `error` to `warn` when at least 30 sampled judgments are committed and more than 10% of them are not useful.
+  - It writes the change to `golyze.yaml` and an approval file with the numbers, since a lower level is a [weakened configuration](#new-suppressions-and-weakened-configuration). A scheduled job runs it and opens a pull request, as for `golyze baseline compact`, and a person merges it.
+  - Unlike `golyze approve`, the job asks nobody before it writes the approval file. The person who merges the pull request approves. An agent asks the user before it runs the command, as for `golyze approve`.
+  - A rule that is not marked as style is never touched. golyze marks its built-in rules. A repository marks its own with `style: true`, in the file of a pattern rule, or next to the level of a Go rule in `golyze.yaml`.
+  - Rejected: a run that ignores the level when the numbers are bad. The same commit would give different results as judgments are added, and `golyze/weakened-config` would not see it.
+  - Rejected: only naming the rule. Someone would have to write the change and its approval by hand, and until then the rule keeps failing runs.
+
 #### Running repository code
 
 - With Go rules, `golyze run` and `golyze config show` build and run code from the repository, without asking, and so does `golyze explain` of a Go rule or of the linter `local`, also when no Go rule is on. The documentation says so. Pattern rules run no code. `golyze rule try` and `golyze rule ast` load the package of the file they are given as `golyze run` does, so for a package that uses cgo they run the C compiler with the flags its files ask for.
@@ -611,7 +649,7 @@ builds:
 - Every rule ID has two parts, `linter/check`: `staticcheck/SA4006`, `govet/printf`. A linter with a single check still gets a check name (`errcheck/unchecked-error`). golyze's own rules use `golyze/`, and repository rules in `.golyze/rules/` use `local/`.
   - The rule ID is the key for `golyze explain`, per-rule precision metrics, suppressions, and the baseline. One shape lets all of them handle it the same way.
   - golangci-lint selects whole linters, and each linter has its own vocabulary for its checks: `checks: ["all", "-ST1000"]` in staticcheck, `enable` in govet, tags in gocritic, a `rules` list in revive.
-- A value is either a level, or `{ level, options }`. Levels are `off`, `shadow` (record only), `warn`, and `error`.
+- A value is either a level, or `{ level, options }`. A Go rule can also have `style: true` there once [#164](https://github.com/golyze/golyze/issues/164) is built. Levels are `off`, `shadow` (record only), `warn`, and `error`.
 - Options belong to rules. There are no linter-wide settings: staticcheck's `dot-import-whitelist`, `initialisms`, and `http-status-code-whitelist` are each read by a single check (ST1001, ST1003, ST1013).
 - A linter declares every option in code with its name, type and default (`linters.Option`), and nothing else defines options: the checks on `golyze.yaml`, and the output that lists options, read the declarations. Each run starts from the defaults, so one process can run a linter with several sets of options.
 - The top-level keys are `extends`, `rules`, `overrides`, `ignores`, and `builds`.
@@ -817,7 +855,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   - `--fix` removes unused rule IDs as a safe fix, and the whole comment when none is left.
 - Both rules are off by default, also in `golyze:recommended` ([#77](https://github.com/golyze/golyze/issues/77)). golangci-lint's defaults check neither, so they would fail a repository right after it migrates, and a comment may be needed only under other build tags. A team that wants reasons turns the rule on later, and `golyze run --changed` then fails only new comments.
 - Syntax errors and type errors cannot be suppressed, and neither can golyze's own rules about suppressions. The errors are reported as `golyze/syntax` and `golyze/typecheck`, which `golyze.yaml` cannot name; `golyze explain` describes them.
-- golyze keeps one diagnostic per line. Those of its own rules about suppressions are left out of the limit: all of them are shown, next to the one about the code.
+- golyze keeps one diagnostic per line. Those of its own rules about suppressions are left out of the limit: all of them are shown, next to the one about the code. Today a `shadow` or `warn` diagnostic can win over an `error`. The highest level is to win, with `shadow` ones outside the limit ([#160](https://github.com/golyze/golyze/issues/160)).
 - Like other diagnostics, these are not reported in generated files and files under `ignores`. In a package with syntax errors they wait until those are fixed, since the scopes depend on the syntax tree.
 - A rule renamed by a golyze upgrade makes the comments that name it errors. `golyze migrate` rewrites the comments along with `golyze.yaml`.
 - Suppressions have no expiry date.
@@ -867,7 +905,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 
 The baseline records existing violations so that only new ones fail. It also holds the suppression counts and the configuration summaries that `golyze/new-suppression` and `golyze/weakened-config` compare against. The decisions below cover the prototype. [Possible extensions](#possible-extensions) lists what would remove more manual steps.
 
-Everything follows from one rule: a pull request never edits the record, the files under `.golyze/baseline/` and `.golyze/config/`. It only adds approval files, and one command rewrites the record. Rules in `.golyze/rules/` are edited like code (see [Changing a rule](#changing-a-rule)).
+Everything follows from one rule: a pull request never edits the record, the files under `.golyze/baseline/` and `.golyze/config/`. It only adds approval files and [judgments](#measuring-a-rule), and one command rewrites the record. Rules in `.golyze/rules/` are edited like code (see [Changing a rule](#changing-a-rule)).
 
 #### What is committed
 
@@ -876,6 +914,7 @@ Everything follows from one rule: a pull request never edits the record, the fil
   baseline/<package directory>/snapshot   counts per entry; written only by golyze baseline compact
   config/<directory of golyze.yaml>         summary of the configuration in effect for that golyze.yaml
   approvals/<random id>.yaml              one file per approval
+  feedback/<random id>.yaml               one file per judgment of a finding; not part of the baseline
 ```
 
 - An entry is a package directory, whether the code is in the external test package (`foo_test`), a declared name, and a rule ID. It holds the number of violations and the number of suppressions.
@@ -946,7 +985,7 @@ Everything follows from one rule: a pull request never edits the record, the fil
 #### What approval guarantees
 
 - An agent can write an approval file as easily as any other file, or run `golyze approve` itself.
-- golyze guarantees that the allowance grows only through new files under `.golyze/approvals/`, one decision with its reason per file. Growth therefore shows in the diff, and CODEOWNERS on `.golyze/` requests review only for those pull requests, for compaction, and for changes to the rules in `.golyze/rules/`.
+- golyze guarantees that the allowance grows only through new files under `.golyze/approvals/`, one decision with its reason per file. Growth therefore shows in the diff, and CODEOWNERS on `.golyze/` requests review only for those pull requests, for compaction, and for changes to the rules in `.golyze/rules/`. That holds once `.golyze/feedback/` is left out of the entry; otherwise it requests review for each judgment too.
 - Enforcement comes from the hosting platform: a required code-owner review, which the author of a pull request cannot give.
 - Without CODEOWNERS and branch protection, approval is a person reading the diff. The skill and the documentation say so, and do not call it enforcement.
 
@@ -975,7 +1014,8 @@ golyze migrate golangci-lint     create golyze.yaml from .golangci.yml; --dry-ru
 golyze init                      write golyze.yaml, the skill stub, an AGENTS.md line, and the baseline
 golyze approve '<entry>'         approve one suppression or one configuration weakening
 golyze baseline <command>        record violations, move allowance, or shrink the baseline
-golyze rule <command>            write, test, or rename a rule, or dump the AST
+golyze rule <command>            write, test, rename, or measure a rule, or dump the AST
+golyze feedback <rule> <place>   record whether a finding was useful
 golyze skill list | get <name>   print usage instructions for agents
 golyze version                   print the version (also --version)
 ```
@@ -1135,14 +1175,13 @@ These were considered and left out on 2026-12-22 and 23. Each has a condition fo
 - **Repository rules for agents:** See [Repository rules next to go.vet files](#repository-rules-next-to-govet-files-2026-12-22) for what was measured. Still open:
   - How much a gate on changed files reduces violations beyond the one rule measured, and whether it works in CI as well as at the end of an agent's turn.
   - Whether cleaning up old violations once and then using go.vet works as well, for rules whose violations can be fixed mechanically.
-  - Whether the conventions that keep recurring are worth enforcing. Shadow mode and per-rule precision (see [Keep measuring rule precision](#keep-measuring-rule-precision)) are the planned way to decide, rule by rule.
+  - Whether the conventions that keep recurring are worth enforcing. Shadow mode and judging a sample of the findings (see [Measuring a rule](#measuring-a-rule)) are the planned way to decide, rule by rule.
   - Whether the agent should get a summary of its new findings or the raw checker output. Too few gate firings were measured to tell.
   - Whether the history signal for premise changes can be computed from the gate's own counts over time: a rule whose new findings start being merged at a steady rate after being rare.
   - Whether maintainers accept rules an agent wrote.
 - **Command line:** See [Command line](#command-line) for what is decided. Still open:
   - The shape of the JSON output, and whether golyze writes several formats in one run (golangci-lint can write text to the log and another format to a file at once).
   - The default cap for the `agent` format (20 is provisional).
-  - Commands for reporting a diagnostic as not useful and for per-rule precision metrics. Their record formats are not decided.
   - An MCP server, if there is demand from clients without a shell.
 - **Distributing facts:** The prototype ships the standard library's facts (about 100KB compressed per build) and types (about 1.8MB) inside the binary, keyed by toolchain, GOOS, GOARCH and `CGO_ENABLED`; they are as trustworthy as the binary. Distributing the facts of other dependency packages is still open, together with how to verify their integrity.
 - **License:** golangci-lint itself is GPL-3.0, so reusing golangci-lint's wrapping code (such as the configuration mapping) would extend GPL-3.0 to golyze. Each linter has its own license, so check each linter built into golyze.
