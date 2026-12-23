@@ -122,7 +122,7 @@ The condition that golyze agrees with golangci-lint holds with the comments hono
 
 ## CI
 
-The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.yaml)) times golyze at a head commit against golyze at a base commit, `golyze` against `golyze-base`, on GitHub's standard runners.
+The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.yaml)) times golyze at a head commit against golyze at a base commit, `golyze` against `golyze-base`, on GitHub's standard runners. On a pull request, [`pull-request.yaml`](../.github/workflows/pull-request.yaml) calls it, and its jobs belong to that run.
 
 | Trigger | Group | Head and base |
 |---|---|---|
@@ -165,9 +165,9 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 
     Runs without a slowdown fail in 1.2% of cases instead of 6.8%. A slowdown of 3% in every row still fails every run, and one of 2% fails 91% instead of 97%. Asking for the full 3% and p < 0.05 again would confirm only 71% at 5%.
 - A failed sample fails its repository's job, and the run fails unless every repository was measured; the `bench-accept` label does not change that. Re-running the failed jobs measures those repositories again.
-- When only the comparison failed, re-running the failed jobs judges the same samples again. To measure everything again, re-run the whole run.
+- When only the comparison failed, re-running the failed jobs judges the same samples again. To measure everything again, re-run the job `plan`, which the others depend on.
 - To accept a slower row, add the `bench-accept` label to the pull request and then re-run the failed jobs, which judges the same samples again. The first attempt of a run ignores the label, and a label from before the run was created does not count, because it accepted an earlier commit; remove it and add it again.
-- When a re-run on a pull request's latest commit ends, [`automerge-gate-rerun.yaml`](../.github/workflows/automerge-gate-rerun.yaml) re-runs the `automerge-gate/all-passed` check, which sums up every check of the pull request.
+- On a pull request, the `automerge-gate/all-passed` check, which sums up every check, runs again after any of these re-runs.
 - A manual run needs at least 6 samples: with 5, benchstat gives no interval (`± ∞`) and finds nothing significant.
 
 A/A runs on 2026-12-20, `speed-short`, all four scenarios, 10 samples, three runs per runner. The minimum detectable effect is 3.96 × CV / √n (two-sided α = 0.05, power 0.8), with a robust CV from the median absolute deviation.

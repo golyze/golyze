@@ -1,7 +1,8 @@
 name: Verify lockfile
 
 on:
-  pull_request:
+  # pull-request.yaml runs this on pull requests.
+  workflow_call:
   push:
     branches: [main]
 

@@ -1,4 +1,6 @@
 name: PR title
+# automerge-gate-rerun.yaml reads this name to tell an edit from a push.
+run-name: PR title (${{ github.event.action }})
 
 # The title of a pull request becomes the commit on main, which decides the
 # next version. A title in another form would be left out without a word.
