@@ -9,7 +9,6 @@ workflows:
     '.github/workflows/automerge-gate-rerun.yaml': []
     '.github/workflows/automerge-gate.yaml':
         - 'pkgdeps/automerge-gate@v5.1.0'
-    '.github/workflows/bench-accept.yaml': []
     '.github/workflows/bench-tools.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v6.0.2'
