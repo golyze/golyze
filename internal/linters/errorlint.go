@@ -14,6 +14,12 @@ func init() { register(errorlintLinter()) }
 // that flag on. The names differ so the analyzers stay distinct.
 var errorlintKinds = []string{"errorf", "asserts", "comparison"}
 
+var errorlintDocs = map[string]string{
+	"errorf":     "Report fmt.Errorf calls that format an error with a verb other than %w.",
+	"asserts":    "Report type assertions and type switches on errors, which miss wrapped errors.",
+	"comparison": "Report comparisons of errors with == and !=, which miss wrapped errors.",
+}
+
 func newErrorlintAnalyzer(kind string, errorfMulti bool, opts ...errorlint.Option) *analysis.Analyzer {
 	a := errorlint.NewAnalyzer(opts...)
 	for _, k := range errorlintKinds {
@@ -62,7 +68,7 @@ func allowPairs(v any) ([]errorlint.AllowPair, error) {
 func errorlintLinter() *Linter {
 	l := &Linter{Name: "errorlint", Message: func(_ *Check, msg string) string { return msg }}
 	for _, k := range errorlintKinds {
-		l.Checks = append(l.Checks, &Check{Name: k, Analyzer: newErrorlintAnalyzer(k, true), Default: true})
+		l.Checks = append(l.Checks, &Check{Name: k, Analyzer: newErrorlintAnalyzer(k, true), Default: true, Doc: errorlintDocs[k]})
 	}
 	errorfMulti := true
 	type allowed struct{ errors, wildcard []errorlint.AllowPair }

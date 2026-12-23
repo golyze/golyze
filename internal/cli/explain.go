@@ -68,11 +68,7 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) string) {
 	if x.Rules != nil {
 		for _, r := range x.Rules {
-			def := ""
-			if r.Default {
-				def = " (default)"
-			}
-			fmt.Fprintf(w, "%s%s\t%s\n", printable(r.ID), def, printable(r.Doc))
+			fmt.Fprintf(w, "%s%s\t%s\n", printable(r.ID), recommendedMark(r.Recommended), printable(r.Doc))
 		}
 		return
 	}

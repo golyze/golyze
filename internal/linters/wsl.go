@@ -30,7 +30,7 @@ func wslV4Linter() *Linter {
 	a := wslv4.NewAnalyzer(conf)
 	skipCgoFiles(a)
 	l := &Linter{Name: "wsl"}
-	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Add or remove empty lines."}}
+	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Deprecated, use wsl_v5. Add or remove empty lines."}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{
 			option("strict-append", &conf.StrictAppend),

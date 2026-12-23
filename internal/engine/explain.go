@@ -50,7 +50,8 @@ type Explanation struct {
 // ExplainedRule is one rule in the list of a linter's.
 type ExplainedRule struct {
 	ID, Doc string
-	Default bool
+	// Recommended: the rule is in golyze:recommended.
+	Recommended bool
 }
 
 // ExplainedOverride is one entry of overrides that sets the rule.
@@ -195,7 +196,7 @@ func explainLinter(name string) (*Explanation, error) {
 		// A pattern rule's message can have more lines, each of which would
 		// pass for a rule in the list.
 		doc, _, _ := strings.Cut(strings.TrimSpace(c.Doc), "\n")
-		out.Rules = append(out.Rules, ExplainedRule{ID: c.ID(), Doc: doc, Default: c.Default})
+		out.Rules = append(out.Rules, ExplainedRule{ID: c.ID(), Doc: doc, Recommended: c.Recommended()})
 	}
 	if name == "golyze" {
 		for id, doc := range errorRules {
