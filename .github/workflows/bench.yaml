@@ -74,7 +74,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           GROUP: ${{ inputs.group || (github.event_name == 'schedule' && 'speed') || 'speed-short' }}
-          REPOS: ${{ inputs.repos }}
+          REPOS: cobra
           HEAD_INPUT: ${{ inputs.head }}
           BASE_INPUT: ${{ inputs.base }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -239,6 +239,9 @@ jobs:
       HEAD_REV: ${{ needs.plan.outputs.head }}
       BASE_REV: ${{ needs.plan.outputs.base }}
     steps:
+      - name: Fail the first attempt only
+        if: github.run_attempt == 1
+        run: exit 1
       - name: Require a plan
         if: needs.plan.result != 'success'
         run: |
