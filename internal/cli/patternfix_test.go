@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -207,4 +208,29 @@ func TestExplainFixInOverrides(t *testing.T) {
 	if code, stdout, stderr := run("explain", "local/r"); code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
+}
+
+// One match that can have no fix must not cost the package the others: golyze
+// drops all fixes of a rule there when the code does not type-check.
+func TestPatternRuleFixBesideOneThatIsLost(t *testing.T) {
+	const code = "package m\n\nfunc conv[T any](x any) any { return x }\n\nvar a = conv[func()](nil)\nvar b = %s\n"
+	textModule(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n", "a.go": fmt.Sprintf(code, "conv[int](nil)"),
+		"golyze.yaml":          "rules:\n  local/r: error\n",
+		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: conv[$t]($x)\nfix: '[]func() $t($x)'\n",
+	})
+	wantFixRun(t, "--fix-suggestions", 1, "a.go:6:9: fixed: m (local/r)\na.go:5:9: m (local/r)\n\thint: h\n", "")
+	wantFiles(t, map[string]string{"a.go": fmt.Sprintf(code, "[]func() int(nil)")})
+}
+
+func TestPatternRuleFixChanged(t *testing.T) {
+	changedRepo(t)
+	const old = "package lib\n\nimport \"log\"\n\nfunc Load() {}\n\nfunc Old() { log.Println(\"old\") }\n"
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  local/r: error\n", ".golyze/rules/r.yaml": noPrintln + "fix-safety: safe\n", "lib/lib.go": old,
+	})
+	commitAll(t)
+	put(t, map[string]string{"lib/lib.go": old + "\nfunc New() { log.Println(\"new\") }\n"})
+	wantFixRun(t, "--fix --changed=HEAD", 0, "lib/lib.go:9:14: fixed: Do not call log.Println. (local/r)\n0 new since HEAD (1 existing not shown)\n", "")
+	wantFiles(t, map[string]string{"lib/lib.go": old + "\nfunc New() { log.Print(\"new\") }\n"})
 }

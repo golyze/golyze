@@ -264,12 +264,14 @@ examples:
 
 It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, and `--fix` does not. When it never changes what the code does, declare it with `fix-safety: safe` in the rule file, and `--fix` applies it too. The key [`fix`](configuration.md#fixes) in `golyze.yaml` wins over the rule file, in both directions.
 
+A rule that is new or at `shadow` can carry `fix-safety: safe` without an approval. The key and `fix` are part of [what the rule detects](configuration.md#changes-to-your-own-rules), so adding or changing either on a recorded rule at `warn` or `error` needs one.
+
 - **Metavariables** are those of `pattern`, and stand for the source text that they matched. `$_` and `$*_` have no name to use. In a string or a comment of the fix, `$x` is plain text.
 - **Parentheses** are added where the code needs them: with the pattern `double($x)` and the fix `$x + $x`, `double(a) * 3` becomes `(a + a) * 3`.
 - **Kinds of code:** an expression can become an expression or, where it is a statement of its own, statements. Statements become statements, and a function declaration another one.
 - **Several statements:** when `pattern` has more than one, only the matched ones are replaced. The rule reports a block once, and the fix changes every match in it. Each of them ends at the first statement where it can, so with `$m.Lock()`, `$*body` and `$m.Unlock()`, each `Lock` goes with the next `Unlock`. A `$*rest` at the end takes the rest of the block.
 - **Imports:** golyze adds those of the standard library, and removes those that are left unused. The file has to import any other package already, or the code does not compile with the fix and golyze leaves it out.
-- **No fix:** a match gets none when the fix would delete a comment, or when a `...` after an argument has no place in it. The finding is reported as usual, and `golyze rule try` says why.
+- **No fix:** a match gets none when the fix would delete a comment, when a `...` after an argument has no place in it, or when `gofmt` would drop parentheses that the code needs. The finding is reported as usual, and `golyze rule try` says why.
 
 `golyze rule try` prints the fixed code below a finding:
 

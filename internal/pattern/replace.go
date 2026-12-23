@@ -185,6 +185,9 @@ func (x *replacer) inPlace(text string, at inspector.Cursor, src *source) (strin
 			if err != nil {
 				return "", fmt.Errorf("the result is not Go code: %w", err)
 			}
+			if _, lost := endsConversion(at, e); lost {
+				return "", errLostParens
+			}
 			if needsParens(at, e) {
 				text = "(" + text + ")"
 			} else if !takes(at, e) {
@@ -280,6 +283,8 @@ func takesStatements(at inspector.Cursor, list []ast.Stmt) bool {
 	return false
 }
 
+var errLostParens = errors.New("gofmt would drop the parentheses that a function type needs there")
+
 // needsParens reports whether e has to be in parentheses to stay one operand
 // at the place of the node at.
 func needsParens(at inspector.Cursor, e ast.Expr) bool {
@@ -309,17 +314,39 @@ func needsParens(at inspector.Cursor, e ast.Expr) bool {
 			return true
 		}
 	}
-	// []$t(x) needs them too: the function is then the end of a longer type.
-	for outer := at; endsInFunc(e); outer = outer.Parent() {
-		switch outer.ParentEdgeKind() {
-		case edge.ArrayType_Elt, edge.MapType_Value, edge.ChanType_Value, edge.StarExpr_X:
-			continue
-		case edge.CallExpr_Fun:
-			return true
-		}
-		break
+	if parens, _ := endsConversion(at, e); parens {
+		return true
 	}
 	return hasBareLiteral(e) && inHeader(at)
+}
+
+// endsConversion reports whether e, at the place of the node at, would take the
+// parentheses of a conversion for its parameters or results, as func() does in
+// []$t(x). lost: gofmt drops the parentheses that keep them apart. It does so
+// for the only result of a function that ends a longer type, []func() (func())(x).
+func endsConversion(at inspector.Cursor, e ast.Expr) (parens, lost bool) {
+	if !endsInFunc(e) {
+		return false, false
+	}
+	parens = true
+	result := false
+	for ; ; at = at.Parent() {
+		switch at.ParentEdgeKind() {
+		case edge.ArrayType_Elt, edge.MapType_Value, edge.ChanType_Value, edge.StarExpr_X:
+			lost = lost || result
+		case edge.Field_Type, edge.FieldList_List:
+		case edge.FuncType_Results:
+			results := at.Node().(*ast.FieldList)
+			if len(results.List) > 1 || len(results.List[0].Names) > 0 {
+				return false, false
+			}
+			result, parens = true, parens && !results.Opening.IsValid()
+		case edge.CallExpr_Fun:
+			return parens, lost
+		default:
+			return false, false
+		}
+	}
 }
 
 // endsInFunc reports whether e is a type that ends with a function type, such
@@ -511,8 +538,13 @@ func (f *filling) text(h hole, spreads []ast.Node) (string, error) {
 	}
 	f.kept = append(f.kept, s)
 	text := f.src.between(s.start, s.end) + after
-	if e, ok := n.(ast.Expr); ok && needsParens(h.at, e) {
-		text = "(" + text + ")"
+	if e, ok := n.(ast.Expr); ok {
+		if _, lost := endsConversion(h.at, e); lost {
+			return "", errLostParens
+		}
+		if needsParens(h.at, e) {
+			text = "(" + text + ")"
+		}
 	}
 	if slices.ContainsFunc(spreads, func(s ast.Node) bool { return holds(n, s) }) {
 		call, ok := h.at.Parent().Node().(*ast.CallExpr)
