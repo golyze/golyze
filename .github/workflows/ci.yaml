@@ -74,3 +74,24 @@ jobs:
           inputs: .github
           online-audits: "false"
           advanced-security: "false"
+
+  # A pull request is where a person or an agent looks. It cannot repair a
+  # scheduled check, so this job warns and does not fail.
+  scheduled-checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go run ./internal/scheduled/lastrun
+        env:
+          GH_TOKEN: ${{ github.token }}

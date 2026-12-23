@@ -97,6 +97,9 @@ type Copy struct {
 	// Outside are files outside CopiesDir that hold something of the module, by
 	// their path from the repository's root.
 	Outside map[string]File `yaml:"outside"`
+	// Vulnerabilities are known ones of the version that do not matter for the
+	// copy, by an ID that OSV has for them, with the reason.
+	Vulnerabilities map[string]string `yaml:"vulnerabilities"`
 }
 
 // Reviewed is an upstream version after the copied one whose changes were

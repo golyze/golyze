@@ -115,6 +115,27 @@ When a later upstream version changes nothing that matters for a copy, keep the 
       reason: Only the command changed, which the copy leaves out.
 ```
 
+### The daily check of the copies
+
+[A workflow](.github/workflows/upstream-copies.yaml) compares every copy with the latest release of its upstream each day. It opens an issue for an upstream when a file that golyze copied changed after the `version` or `reviewed` of the copy, when rules or options were added, or when [OSV](https://osv.dev) knows a vulnerability of the copied version. An upstream without releases is compared with the latest commit of its default branch, on Mondays.
+
+The issue closes by itself once the copy is updated, or its record says why it stays as it is. Closed by hand without either, it opens again on the next run. `reviewed` does not settle a vulnerability. When one does not matter for the copy, record that too:
+
+```yaml
+    vulnerabilities:
+      GO-2026-1234: The copy leaves the server out, which has it.
+```
+
+What could not be checked is listed in an issue of its own. To see what the check would write, without writing it:
+
+```sh
+go run ./internal/upstream/copies -out /tmp/copies
+```
+
+### Add a scheduled check
+
+A workflow that writes issues on a schedule hands a report, which the package [`internal/scheduled`](internal/scheduled) describes, to [`scheduled-issues.yaml`](.github/workflows/scheduled-issues.yaml). That workflow has the only job with `issues: write`: do not give the permission to a job that builds or runs code from other projects. CI of pull requests then warns by itself when the last successful scheduled run is more than 3 days old.
+
 ## Pull requests
 
 - By opening a pull request, you provide your contribution under [GPL-3.0-only](LICENSE), the license of golyze.

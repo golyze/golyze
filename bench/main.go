@@ -42,6 +42,7 @@ commands:
   latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
   diff      compare golyze's diagnostics with golangci-lint's
   compat    compare golyze with golangci-lint on the fixtures in bench/compat
+  versions  compare what golangci-lint finds with two versions of a linter's module, with every rule on
   typediff  compare golyze's type checking with the compiler's export data
 `
 
@@ -63,12 +64,16 @@ func run(args []string) error {
 	parallel := fs.Int("parallel", 4, "admit: repositories checked at once")
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
-	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings")
+	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings; versions: run these")
 	threshold := fs.Float64("threshold", 3, "judge: smallest change in percent that counts")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
+	module := fs.String("module", "", "versions: the linter's module")
+	from := fs.String("from", "", "versions: the version of the module to compare with")
+	to := fs.String("to", "", "versions: the version of the module that may find something else")
+	out := fs.String("out", "", "versions: the JSON file to write")
 	rulesBase := fs.Bool("rules-base", false, "rules: also compare what the rules find with golyze-base (GOLYZE_BENCH_GOLYZE_BASE)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -191,6 +196,19 @@ func run(args []string) error {
 			return err
 		}
 		return compat(c, w, filepath.Join(corpusDir, "compat"), split(*names), ts[0], ts[1], os.Stdout)
+	case "versions":
+		if *module == "" || *from == "" || *to == "" || *linterNames == "" || *out == "" {
+			return fmt.Errorf("versions needs -module, -from, -to, -linters and -out")
+		}
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-all.yaml"))
+		if err != nil {
+			return err
+		}
+		return writeVersions(c, w, repos, versionsOpts{module: *module, from: *from, to: *to, linters: split(*linterNames), config: config, out: *out})
 	case "listcost":
 		repos, err := selected()
 		if err != nil {

@@ -6,16 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 )
 
 // Source is the code of a module at a version, in the module cache.
 type Source struct {
 	Path, Version, Dir string
 	Error              string
-	// Origin says which commit the version is. A proxy can leave it out.
-	Origin struct{ Hash string }
+	// Origin says where the version is in version control. A proxy can leave it
+	// out.
+	Origin struct{ URL, Ref, Hash string }
 }
 
 // Fetch downloads modules that the module cache does not have. It fails when
@@ -25,13 +24,7 @@ func Fetch(modules ...Module) (map[Module]Source, error) {
 	for _, m := range modules {
 		args = append(args, m.Module+"@"+m.Version)
 	}
-	cmd := exec.Command("go", args...)
-	// Outside golyze's module, whose replace directives are about the copies.
-	cmd.Dir = os.TempDir()
-	cmd.Env = append(os.Environ(), "GO111MODULE=on", "GOWORK=off", "GOFLAGS=")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, runErr := cmd.Output()
+	out, runErr := goCommand(args...)
 
 	found := map[Module]Source{}
 	var errs []error
@@ -40,7 +33,7 @@ func Fetch(modules ...Module) (map[Module]Source, error) {
 		if err := dec.Decode(&s); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return nil, fmt.Errorf("reading the output of go mod download: %w: %s", err, stderr.String())
+			return nil, fmt.Errorf("reading the output of go mod download: %w", errors.Join(err, runErr))
 		}
 		if s.Error != "" {
 			errs = append(errs, fmt.Errorf("downloading %s %s: %s", s.Path, s.Version, s.Error))
@@ -52,7 +45,7 @@ func Fetch(modules ...Module) (map[Module]Source, error) {
 		return nil, err
 	}
 	if runErr != nil {
-		return nil, fmt.Errorf("go mod download: %w: %s", runErr, stderr.String())
+		return nil, runErr
 	}
 	for _, m := range modules {
 		if found[m].Dir == "" {
