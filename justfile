@@ -36,6 +36,32 @@ test *args:
     go test {{ args }} ./...
     cd hint && go test {{ args }} ./...
 
+# The two parts CI runs in jobs of their own, which together are `test`.
+test-others *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    packages=$(go list ./... | grep -v '/internal/cli$')
+    go test {{ args }} $packages
+    cd hint && go test {{ args }} ./...
+
+# internal/cli takes as long as all other packages together. Its tests change
+# the working directory and the environment, which rules out t.Parallel, so
+# they are spread over processes instead.
+test-cli *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    list=$(go test -list . ./internal/cli)
+    names=$(grep -E '^(Test|Example|Fuzz)' <<< "$list")
+    pids=()
+    for i in 0 1 2 3; do
+        run=$(awk -v i="$i" 'NR % 4 == i' <<< "$names" | paste -sd '|' -)
+        go test {{ args }} -run "^($run)\$" ./internal/cli &
+        pids+=($!)
+    done
+    failed=0
+    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    exit "$failed"
+
 build:
     go build ./...
 
