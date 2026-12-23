@@ -52,33 +52,17 @@
       "prCreation": "not-pending",
       "internalChecksFilter": "strict",
     },
-    // Without a groupName, because a linter that needs work would hold back all
-    // others in the group.
-    {
-      "matchManagers": ["gomod"],
-      "matchUpdateTypes": ["patch", "minor"],
-      "labels": ["dependencies", "go"],
-    },
-    {
-      "matchManagers": ["gomod"],
-      "matchUpdateTypes": ["major"],
-      "labels": ["dependencies", "major"],
-    },
+    // Go modules get no groupName, because a linter that needs work would hold
+    // back all others in the group.
     {
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["/^actions//"],
       "groupName": "github-actions (official)",
-      "labels": ["dependencies", "ci"],
     },
     {
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["!/^actions//"],
       "groupName": "github-actions (third-party)",
-      "labels": ["dependencies", "ci", "third-party"],
-    },
-    {
-      "matchManagers": ["nix"],
-      "labels": ["dependencies", "nix"],
     },
     // The modules that go.mod replaces with a copy: an update would change the
     // version there and not the code. internal/renovatetest compares this list
@@ -110,6 +94,5 @@
 
   "vulnerabilityAlerts": {
     "minimumReleaseAge": null,
-    "addLabels": ["security"],
   },
 }

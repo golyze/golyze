@@ -39,6 +39,14 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 
 - `uses:` lines stay on version tags, and `.github/workflows/actions.lock` pins them to commits. After adding or changing a `uses:` line, run `gh actions-lock` and commit the updated lockfile. Same-repository actions use the `$/` prefix (`uses: $/.github/actions/...`).
 
+## Issues
+
+- Every issue has a type: `Bug` (golyze behaves differently from what it documents, or crashes, hangs or uses resources without limit), `Feature` (a user would see new or better behavior) or `Task` (users do not see the result). Set it with `gh issue create --type`.
+- An issue that has to wait for another one says so with `--blocked-by <number>`, not only in the text.
+- Labels are for exceptions, and most issues have none. Read their descriptions with `gh label list` and add one only when its description is met. They are declared in golyze/infra, and a label created on GitHub is deleted.
+- An issue can be started when no open issue blocks it and it does not carry `needs-decision`: `gh issue list --search "-is:blocked -label:needs-decision"`.
+- Do not add `bench-accept`: accepting a slowdown is a maintainer's decision.
+
 ## Commits and PRs
 
 - Use Conventional Commits, with a scope when one fits: `feat(cache): ...`, `fix(worker): ...`, `docs(design): ...`, `build(nix): ...`, `ci: ...`.
