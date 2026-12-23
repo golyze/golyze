@@ -33,6 +33,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 	traceFile := fs.String("trace", "", "write an execution trace to this file")
 	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
 	noCache := fs.Bool("no-cache", false, "neither read nor write the cache")
+	denyWarnings := fs.Bool("deny-warnings", false, "exit with 1 for findings at warn too")
 	return func(inv invocation) int {
 		stdout, stderr := inv.stdout, inv.stderr
 		dir, err := os.Getwd()
@@ -119,7 +120,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			if is.Level == "shadow" && f != "json" {
 				continue
 			}
-			if is.Level == "error" {
+			if is.Level == "error" || *denyWarnings && is.Level == "warn" {
 				failed = true
 			}
 			shown = append(shown, is)

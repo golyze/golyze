@@ -54,6 +54,7 @@ golyze run --fix              # apply safe fixes (planned)
 | `--no-cache` | Neither read nor write the cache |
 | `-j N` | Parallelism. The default is the number of CPUs |
 | `-v` | Print the time of each phase to stderr |
+| `--deny-warnings` | Exit with 1 for an issue at the `warn` level too. See [Exit codes](#exit-codes) |
 | `--changed[=REV]` *(planned)* | Report only what was added since the merge base with the default branch, or since `REV` |
 | `--fix` *(planned)* | Apply safe fixes. `--fix-suggestions` goes further |
 
@@ -158,6 +159,8 @@ An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 | 1 | At least one issue at the `error` level, or code that does not parse or type-check |
 | 2 | Wrong usage or configuration: an unknown flag, rule ID or option, or a target that matches nothing |
 | 3 | golyze could not analyze the code |
+
+With `golyze run --deny-warnings`, an issue at the `warn` level also exits with 1, so CI can fail on warnings without a second configuration. The output is the same, and `warn` issues keep their level. Issues at the `shadow` level still do not count, and the other exit codes stay the same.
 
 ## Cache
 
