@@ -195,6 +195,9 @@ func namesDiffer(a, b ast.Node) bool {
 
 func (m *matcher) bind(name string, n ast.Node) bool {
 	if strings.HasPrefix(name, "_") {
+		if m.marks {
+			m.b = append(m.b, boundVar{unnamed, n})
+		}
 		return true
 	}
 	if prev := m.b.get(name); prev != nil {
@@ -318,7 +321,7 @@ func (m *matcher) slice(p, n reflect.Value, i, j int) bool {
 						k = shortest + less
 					}
 					var elems listMatch
-					for x := j; x < k && !strings.HasPrefix(name, "_"); x++ {
+					for x := j; x < k && (m.marks || !strings.HasPrefix(name, "_")); x++ {
 						elems = append(elems, n.Index(x).Interface().(ast.Node))
 					}
 					if m.bind(name, elems) && m.slice(p, n, i+1, k) {

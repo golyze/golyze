@@ -172,7 +172,7 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		globs := printable(strings.Join(o.Place.Overrides, ", "))
 		o.Place.Overrides = nil
 		fix := ""
-		if o.FixSafe != x.FixSafe && o.Level != config.Off {
+		if o.FixSafe != x.FixSafe && o.Level > config.Shadow {
 			fix = ", with its fix applied by golyze run " + fixFlag(o.FixSafe)
 		}
 		fmt.Fprintf(&level, "  %s in %s (%s)%s\n", o.Level, globs, formatPlace(o.Place, rel), fix)

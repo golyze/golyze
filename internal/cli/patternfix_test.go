@@ -99,7 +99,7 @@ func TestPatternRuleFixCompiles(t *testing.T) {
 func TestPatternRuleWithoutFix(t *testing.T) {
 	textModule(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n", "a.go": printlnCode,
-		"golyze.yaml":          "rules:\n  local/r: { level: error, fix: safe }\n",
+		"golyze.yaml":          "rules:\n  local/r: { level: error, fix: safe }\n  - files: [\"old/**\"]\n    rules:\n      local/r: { level: shadow, fix: safe }\n",
 		".golyze/rules/r.yaml": "message: Do not call log.Println.\nhint: Use log.Print.\npattern: log.Println($*args)\n",
 	})
 	if code, _, stderr := run("run", "--fix"); code != 2 || !strings.HasSuffix(stderr, "golyze.yaml:2: local/r offers no fixes, so it cannot have the key `fix`\n") {
@@ -200,10 +200,10 @@ func TestRuleTryNamesEveryMatch(t *testing.T) {
 
 func TestExplainFixInOverrides(t *testing.T) {
 	module(t, map[string]string{
-		"golyze.yaml":          "rules:\n  local/r: error\noverrides:\n  - files: [\"sub/**\"]\n    rules:\n      local/r: { level: error, fix: safe }\n",
+		"golyze.yaml":          "rules:\n  local/r: error\noverrides:\n  - files: [\"sub/**\"]\n    rules:\n      local/r: { level: error, fix: safe }\n  - files: [\"old/**\"]\n    rules:\n      local/r: { level: shadow, fix: safe }\n",
 		".golyze/rules/r.yaml": noPrintln,
 	})
-	want := "\nLevel here: error (golyze.yaml:2)\n  error in sub/** (golyze.yaml:6), with its fix applied by golyze run --fix\n"
+	want := "\nLevel here: error (golyze.yaml:2)\n  error in sub/** (golyze.yaml:6), with its fix applied by golyze run --fix\n  shadow in old/** (golyze.yaml:9)\n"
 	if code, stdout, stderr := run("explain", "local/r"); code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}

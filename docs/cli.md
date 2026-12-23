@@ -38,7 +38,7 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 - the description, and the URL of the rule's documentation;
 - for a rule of the repository, what to do instead, and for a pattern rule its pattern, fix, conditions and examples;
 - the options with their types and defaults;
-- the level in `golyze:recommended`, and the level in the current directory with the line that sets it, and the `overrides` that change it for some files;
+- the level in `golyze:recommended`, and the level in the current directory with the line that sets it, and the `overrides` that change it, or whether `--fix` applies the fix of a pattern rule, for some files;
 - for a rule of the repository, where it is defined.
 
 `local`, or a `local/` name that no pattern rule defines, builds the Go rule modules and runs them first, also when no Go rule is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.

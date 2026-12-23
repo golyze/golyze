@@ -145,7 +145,7 @@ func Explain(c *config.Config, name string) (*Explanation, error) {
 		o := &c.Overrides[i]
 		if r, ok := o.Rules[name]; ok {
 			safe := out.fixSafe(r)
-			differs = differs || r.Level != rule.Level || r.Level != config.Off && safe != out.FixSafe
+			differs = differs || r.Level != rule.Level || r.Level > config.Shadow && safe != out.FixSafe
 			out.Overrides = append(out.Overrides, ExplainedOverride{Level: r.Level, FixSafe: safe, Place: placeOf(c, r, o)})
 		}
 	}

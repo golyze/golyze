@@ -303,15 +303,21 @@ func needsParens(at inspector.Cursor, e ast.Expr) bool {
 			return true
 		case *ast.BasicLit:
 			return e.Kind == token.INT // 1.String is not a selector
-		default:
-			if endsInFunc(e) {
-				return true
-			}
 		}
 	case edge.ChanType_Value:
 		if _, ok := e.(*ast.ChanType); ok {
 			return true
 		}
+	}
+	// []$t(x) needs them too: the function is then the end of a longer type.
+	for outer := at; endsInFunc(e); outer = outer.Parent() {
+		switch outer.ParentEdgeKind() {
+		case edge.ArrayType_Elt, edge.MapType_Value, edge.ChanType_Value, edge.StarExpr_X:
+			continue
+		case edge.CallExpr_Fun:
+			return true
+		}
+		break
 	}
 	return hasBareLiteral(e) && inHeader(at)
 }
@@ -440,8 +446,8 @@ func (f *filling) fill() (string, error) {
 }
 
 // spreads returns the arguments of the match that have a `...` where the
-// pattern has none. Each has to be what a metavariable stands for, and at each
-// place of that metavariable, since the fix cannot say which place it means.
+// pattern has none. Each has to be what a metavariable stands for, at each
+// place of it, since the fix cannot say which place it means.
 func (f *filling) spreads() ([]ast.Node, error) {
 	var all []ast.Node
 	for _, v := range f.b {
@@ -453,8 +459,11 @@ func (f *filling) spreads() ([]ast.Node, error) {
 		return slices.ContainsFunc(all, func(s ast.Node) bool { return holds(v.node, s) })
 	}
 	for _, s := range all {
-		i := slices.IndexFunc(f.b, func(v boundVar) bool { return v.name != spreadArg && holds(v.node, s) })
+		i := slices.IndexFunc(f.b, func(v boundVar) bool { return v.name != spreadArg && v.name != unnamed && holds(v.node, s) })
 		if i < 0 {
+			if slices.ContainsFunc(f.b, func(v boundVar) bool { return v.name == unnamed && holds(v.node, s) }) {
+				continue // not in the fix, by the choice of its author
+			}
 			return nil, errors.New("the last argument of the match has a `...` that the pattern does not have")
 		}
 		name := strings.TrimPrefix(f.b[i].name, repeated)
@@ -594,6 +603,7 @@ const (
 	spreadArg = "..." // an argument with a `...` that the pattern does not have
 	mismatch  = "="   // any other difference
 	repeated  = "+"   // before the name of a metavariable: another place of it
+	unnamed   = "_"   // what a $_ or a $*_ matched
 )
 
 // mark notes where a match has a token that the pattern leaves out, or the
@@ -609,13 +619,6 @@ func (m *matcher) mark(p, n any) {
 		}
 		if len(p.Args) == 0 || p.Ellipsis.IsValid() {
 			note(mismatch, n)
-			return
-		}
-		last := p.Args[len(p.Args)-1]
-		one, isVar := varName(last)
-		list, isList := listName(last)
-		// Without a name it is not in the fix, by the choice of its author.
-		if isVar && strings.HasPrefix(one, "_") || isList && strings.HasPrefix(list, "_") && len(n.Args) >= len(p.Args) {
 			return
 		}
 		note(spreadArg, n.Args[len(n.Args)-1])
