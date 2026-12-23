@@ -327,8 +327,7 @@ func breakingNotes(changes []change) string {
 
 // description is the body of the release pull request.
 func description(next version, changes []change) string {
-	text := "Merging this releases " + next.String() + ", once CI passes on `main`. " +
-		"The checks here wait for an approval that is not needed: only `" + versionFile + "` changes.\n"
+	text := "Merging this releases " + next.String() + ", once CI passes on `main`.\n"
 	if notes := breakingNotes(changes); notes != "" {
 		text += "\n" + notes
 	}
