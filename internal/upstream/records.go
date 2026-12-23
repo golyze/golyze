@@ -1,7 +1,7 @@
 // Package upstream reads the records of what golyze takes from other projects,
-// linters.yaml and copies.yaml, and compares them with the code. The comments
-// in the two files describe their fields; CONTRIBUTING.md says when to change
-// them.
+// linters.yaml, options.yaml and copies.yaml, and compares them with the code.
+// The comments in the files describe their fields; CONTRIBUTING.md says when to
+// change them.
 package upstream
 
 import (
@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -18,11 +20,12 @@ import (
 // The record files and the directory of the copies, from the repository's root.
 const (
 	LintersFile = "internal/upstream/linters.yaml"
+	OptionsFile = "internal/upstream/options.yaml"
 	CopiesFile  = "internal/upstream/copies.yaml"
 	CopiesDir   = "internal/third_party"
 )
 
-// Records are both record files.
+// Records are the record files.
 type Records struct {
 	GolangciLint Module
 	// GolangciFiles are files of golangci-lint that golyze follows for several
@@ -31,8 +34,9 @@ type Records struct {
 	// Libraries are modules the linters use without taking a rule or an option
 	// from them, by module path, with what they are used for.
 	Libraries map[string]string
-	Linters   map[string]Linter // by golyze's name
-	Copies    map[string]Copy   // by the directory's name in CopiesDir
+	Linters   map[string]Linter  // by golyze's name
+	Options   map[string]Options // by the path of a module that Linters names
+	Copies    map[string]Copy    // by the directory's name in CopiesDir
 }
 
 // Module is an upstream at a version.
@@ -55,6 +59,32 @@ type GolangciLint struct {
 	// the defaults of those that have one.
 	Fixed    map[string]string `yaml:"fixed"`
 	Defaults map[string]string `yaml:"defaults"`
+}
+
+// Options says what golyze does about the options, flags and rules of a module
+// that it does not offer under the same name.
+type Options struct {
+	Within   []string          `yaml:"within"`
+	LeaveOut map[string]string `yaml:"leave-out"`
+	// OfferedAs maps an item of the module to golyze's name for it.
+	OfferedAs  map[Item]string `yaml:"offered-as"`
+	NotOffered []Decision      `yaml:"not-offered"`
+	Unreviewed []Item          `yaml:"unreviewed"`
+	// NotFound are golyze's options and rules that no item stands for, with
+	// where they are upstream.
+	NotFound map[string]string `yaml:"not-found"`
+}
+
+// Decision is why golyze does not offer some items.
+type Decision struct {
+	Reason string `yaml:"reason"`
+	Items  []Item `yaml:"items"`
+}
+
+// Scope is the part of the module that golyze's linters can take something
+// from, for Extractor.Items.
+func (o Options) Scope() Scope {
+	return Scope{Within: o.Within, LeaveOut: slices.Sorted(maps.Keys(o.LeaveOut))}
 }
 
 // Copy is a directory of upstream code. A file in it that neither Files nor
@@ -110,6 +140,12 @@ func Load(root string) (*Records, error) {
 	if err := read(filepath.Join(root, LintersFile), &linters); err != nil {
 		return nil, err
 	}
+	var options struct {
+		Modules map[string]Options `yaml:"modules"`
+	}
+	if err := read(filepath.Join(root, OptionsFile), &options); err != nil {
+		return nil, err
+	}
 	if err := read(filepath.Join(root, CopiesFile), &copies); err != nil {
 		return nil, err
 	}
@@ -118,6 +154,7 @@ func Load(root string) (*Records, error) {
 		GolangciFiles: linters.GolangciLint.Files,
 		Libraries:     linters.Libraries,
 		Linters:       linters.Linters,
+		Options:       options.Modules,
 		Copies:        copies.Copies,
 	}, nil
 }

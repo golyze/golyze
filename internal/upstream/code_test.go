@@ -115,7 +115,7 @@ func init() {
 	}
 }
 
-func TestFlags(t *testing.T) {
+func TestAnalyzers(t *testing.T) {
 	analyzer := func(set ...string) *analysis.Analyzer {
 		a := &analysis.Analyzer{}
 		for _, name := range []string{"kept", "one", "both"} {
@@ -128,7 +128,7 @@ func TestFlags(t *testing.T) {
 		}
 		return a
 	}
-	all, changed := flags(&linters.Linter{Checks: []*linters.Check{
+	_, all, changed := analyzers(&linters.Linter{Checks: []*linters.Check{
 		{Analyzer: &analysis.Analyzer{Requires: []*analysis.Analyzer{analyzer("both", "one")}}},
 		{Analyzer: analyzer("both")},
 	}})
@@ -146,7 +146,7 @@ func TestUnreadable(t *testing.T) {
 		t.Errorf("a module that cannot be read gives the error %v", err)
 	}
 	repo := t.TempDir()
-	writeFiles(t, repo, map[string]string{LintersFile: "linters:\n  alpha:\n    module: [x]\n", CopiesFile: ""})
+	writeFiles(t, repo, map[string]string{LintersFile: "linters:\n  alpha:\n    module: [x]\n", OptionsFile: "", CopiesFile: ""})
 	if _, err := Load(repo); err == nil || !strings.Contains(err.Error(), "field module not found") {
 		t.Errorf("a misspelled field gives the error %v", err)
 	}
