@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/mod/modfile"
 )
 
 func TestMedian(t *testing.T) {
@@ -305,5 +307,44 @@ func TestSaveFileRenamesOverThePath(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("directory holds %d entries, want 1", len(entries))
+	}
+}
+
+func TestAlignVersionsGivesGolangciGolyzesVersions(t *testing.T) {
+	out, err := alignVersions([]byte(`module golangci-lint
+
+require (
+	example.com/newer v1.3.0
+	example.com/older v1.0.0
+	example.com/unknown v1.0.0
+)
+`), []byte(`module golyze
+
+require (
+	example.com/copied v1.1.0
+	example.com/newer v1.2.0
+	example.com/older v1.1.0 // indirect
+)
+
+replace example.com/copied => ./copied
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := modfile.Parse("go.mod", out, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range mod.Replace {
+		got[r.Old.String()] = r.New.String()
+	}
+	want := map[string]string{
+		"example.com/copied": "example.com/copied@v1.1.0",
+		"example.com/newer":  "example.com/newer@v1.2.0",
+		"example.com/older":  "example.com/older@v1.1.0",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("replaced %v, want %v", got, want)
 	}
 }

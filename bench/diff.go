@@ -20,8 +20,13 @@ func oracleReport(c *Corpus, w Workdir, r Repo, gl linter, config string) (*Repo
 	if err != nil {
 		return nil, err
 	}
+	bin, err := os.ReadFile(gl.bin)
+	if err != nil {
+		return nil, err
+	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%v\x00%v\x00", r.Name, r.Rev, c.Go, c.Tools["golangci-lint"].Rev, c.Env, r.Env)
+	// The binary stands for its revision and its versions of the linters.
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%x\x00%v\x00%v\x00", r.Name, r.Rev, c.Go, sha256.Sum256(bin), c.Env, r.Env)
 	h.Write(cfg)
 	key := hex.EncodeToString(h.Sum(nil))[:16]
 	path := filepath.Join(w.results(), "oracle", r.Name+"-"+key+".json")

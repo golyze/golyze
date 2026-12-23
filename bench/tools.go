@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
+
+	"golang.org/x/mod/modfile"
 )
 
 // buildTools builds the compared linters at the revisions the corpus pins.
@@ -37,6 +41,75 @@ func buildTools(c *Corpus, w Workdir) error {
 		}
 	}
 	return nil
+}
+
+// buildGolangciAligned builds golangci-lint at the revision the corpus pins
+// with golyze's versions of the linters.
+func buildGolangciAligned(c *Corpus, w Workdir) error {
+	t := c.Tools["golangci-lint"]
+	src := filepath.Join(string(w), "src", "golangci-lint")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		return err
+	}
+	// Several differential runs may start at once. The lock goes with the file
+	// descriptor, also when the process is killed.
+	lock, err := os.Create(filepath.Join(string(w), "src", golangciAligned+".lock"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	if err := checkout(src, t.Source, t.Rev); err != nil {
+		return err
+	}
+	golyze, err := os.ReadFile("go.mod")
+	if err != nil {
+		return err
+	}
+	golangci, err := os.ReadFile(filepath.Join(src, "go.mod"))
+	if err != nil {
+		return err
+	}
+	aligned, err := alignVersions(golangci, golyze)
+	if err != nil {
+		return err
+	}
+	// Outside the checkout, which would otherwise count as modified. The go
+	// command keeps the sums in a file of the same name.
+	mod := filepath.Join(string(w), "src", golangciAligned+".mod")
+	if err := os.WriteFile(mod, aligned, 0o644); err != nil {
+		return err
+	}
+	if err := copyFile(filepath.Join(src, "go.sum"), strings.TrimSuffix(mod, ".mod")+".sum"); err != nil {
+		return err
+	}
+	logf("build golangci-lint at %s with golyze's versions of the linters", t.Rev)
+	if err := mustRun(src, c.env(w, Repo{}, nil), "go", "build", "-mod=mod", "-modfile="+mod, "-o", w.bin(golangciAligned), "./cmd/golangci-lint"); err != nil {
+		return fmt.Errorf("golangci-lint at %s does not build with golyze's versions of the linters; a newer revision in corpus.json may: %w", t.Rev, err)
+	}
+	return nil
+}
+
+// alignVersions replaces every module golyze requires with golyze's version of
+// it in golangci-lint's go.mod. A requirement would only be a lower bound. A
+// copied linter gets the upstream version that golyze's go.mod names.
+func alignVersions(golangci, golyze []byte) ([]byte, error) {
+	to, err := modfile.Parse("golangci-lint/go.mod", golangci, nil)
+	if err != nil {
+		return nil, err
+	}
+	from, err := modfile.Parse("go.mod", golyze, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range from.Require {
+		if err := to.AddReplace(r.Mod.Path, "", r.Mod.Path, r.Mod.Version); err != nil {
+			return nil, err
+		}
+	}
+	return to.Format()
 }
 
 func copyFile(from, to string) error {
