@@ -458,6 +458,22 @@ func TestMigrateDryRunHonorsACommentThatStays(t *testing.T) {
 	}
 }
 
+// The rules of a directory with a golyze.yaml of its own are not those that
+// migrate judges the comments by.
+func TestMigrateLeavesFilesOfAnotherConfiguration(t *testing.T) {
+	files := maps.Clone(commented)
+	files["sub/golyze.yaml"] = "rules: { gosec/G104: error, errcheck/unchecked-error: error }\n"
+	files["sub/a.go"] = "package sub\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"a\") //nolint:errcheck,gosec // x\n}\n"
+	module(t, files)
+	code, _, stderr := run("migrate", "golangci-lint")
+	if want := "  sub/a.go:6: //nolint:errcheck,gosec // x\n    sub/golyze.yaml applies to this file"; code != 0 || !strings.Contains(stderr, want) || strings.Contains(stderr, "Wrote sub/") {
+		t.Errorf("exit %d, no %q in:\n%s", code, want, stderr)
+	}
+	if code, stdout, stderr := run("run", "./sub"); code != 0 {
+		t.Errorf("run: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
 // When one file cannot be written, migrate writes none.
 func TestMigrateWritesAllOrNothing(t *testing.T) {
 	for name, block := range map[string]func() error{

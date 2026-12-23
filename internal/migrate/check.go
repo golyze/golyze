@@ -301,6 +301,7 @@ func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(L
 	for _, f := range first.Linted() {
 		was[f.Path] = f
 	}
+	configs := config.Nearest(nil)
 	sources, partial := map[string]*goSource{}, false
 	for _, f := range all.Linted() {
 		path := f.Path
@@ -326,6 +327,8 @@ func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(L
 			return nil, nil, err
 		} else if !info.Mode().IsRegular() {
 			fixed[path] = "the file is a symbolic link"
+		} else if own := c.rel(configs.Path(filepath.Dir(path))); filepath.IsLocal(own) && strings.Contains(own, "/") {
+			fixed[path] = own + " applies to this file, not the converted configuration"
 		} else if !f.Analyzed || !was[path].Analyzed {
 			fixed[path] = "golyze could not analyze its package"
 		} else if len(first.Errors)+len(all.Errors) > 0 {
