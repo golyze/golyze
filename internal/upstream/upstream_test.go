@@ -11,10 +11,6 @@ import (
 
 const root = "../.."
 
-// maxUnreviewed is the number of items under unreviewed in options.yaml. It may
-// only go down: something new upstream needs a decision.
-const maxUnreviewed = 15
-
 func records(t *testing.T) *Records {
 	t.Helper()
 	r, err := Load(root)
@@ -67,7 +63,7 @@ func TestOptions(t *testing.T) {
 	}
 	report(t, r.CheckScopes(sources))
 	report(t, r.CheckOptions(code, items))
-	report(t, r.CheckUnreviewed(maxUnreviewed))
+	report(t, r.CheckUnreviewed())
 }
 
 func TestFindings(t *testing.T) {

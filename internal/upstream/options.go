@@ -1,6 +1,7 @@
 package upstream
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -11,28 +12,43 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/semver"
 )
 
 // OptionModules lists the modules that the linters' records name, at the
-// versions in go.mod.
+// versions in go.mod. A module that golyze only copies from is not there, and
+// goes by its latest copy.
 func (r *Records) OptionModules(root string) ([]Module, error) {
 	required, err := Required(root)
 	if err != nil {
 		return nil, err
 	}
+	copied := r.copied()
 	var out []Module
 	var missing []string
 	for _, m := range slices.Sorted(maps.Keys(r.modules())) {
-		if required[m] == "" {
+		version := cmp.Or(required[m], copied[m])
+		if version == "" {
 			missing = append(missing, m)
 			continue
 		}
-		out = append(out, Module{Module: m, Version: required[m]})
+		out = append(out, Module{Module: m, Version: version})
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("%s names modules that go.mod does not require: %s", LintersFile, strings.Join(missing, ", "))
+		return nil, fmt.Errorf("%s names modules that go.mod does not require and %s has no copy of: %s", LintersFile, CopiesFile, strings.Join(missing, ", "))
 	}
 	return out, nil
+}
+
+// copied returns the latest version that a copy was taken from, by module.
+func (r *Records) copied() map[string]string {
+	out := map[string]string{}
+	for _, c := range r.Copies {
+		if now := out[c.Module.Module]; now == "" || semver.Compare(c.Version, now) > 0 {
+			out[c.Module.Module] = c.Version
+		}
+	}
+	return out
 }
 
 // Names reports whether the record of a linter names the module.
@@ -71,10 +87,10 @@ func (r *Records) CheckOptions(code Code, modules map[string]map[Item]string) []
 	return p
 }
 
-// CheckUnreviewed fails when the number of unreviewed items is not limit, so
-// that it only goes down.
-func (r *Records) CheckUnreviewed(limit int) []string {
-	n := 0
+// CheckUnreviewed fails when the number of unreviewed items is not
+// MaxUnreviewed, so that it only goes down.
+func (r *Records) CheckUnreviewed() []string {
+	limit, n := r.MaxUnreviewed, 0
 	for _, o := range r.Options {
 		n += len(o.Unreviewed)
 	}
@@ -83,7 +99,7 @@ func (r *Records) CheckUnreviewed(limit int) []string {
 	case n > limit:
 		p.add("%s has %d items under unreviewed, and %d are allowed: that list is for what was there when the records began. Offer the new ones, or move them to not-offered with the reason", OptionsFile, n, limit)
 	case n < limit:
-		p.add("%s has %d items under unreviewed: lower maxUnreviewed from %d to %d, so that the number cannot grow again", OptionsFile, n, limit, n)
+		p.add("%s has %d items under unreviewed: lower max-unreviewed there from %d to %d, so that the number cannot grow again", OptionsFile, n, limit, n)
 	}
 	return p
 }

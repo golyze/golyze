@@ -40,7 +40,9 @@ type Records struct {
 	Libraries map[string]string
 	Linters   map[string]Linter  // by golyze's name
 	Options   map[string]Options // by the path of a module that Linters names
-	Copies    map[string]Copy    // by the directory's name in CopiesDir
+	// MaxUnreviewed is the number of items under unreviewed of all Options.
+	MaxUnreviewed int
+	Copies        map[string]Copy // by the directory's name in CopiesDir
 }
 
 // Module is an upstream at a version.
@@ -156,7 +158,8 @@ func Load(root string) (*Records, error) {
 		return nil, err
 	}
 	var options struct {
-		Modules map[string]Options `yaml:"modules"`
+		MaxUnreviewed int                `yaml:"max-unreviewed"`
+		Modules       map[string]Options `yaml:"modules"`
 	}
 	if err := read(filepath.Join(root, OptionsFile), &options); err != nil {
 		return nil, err
@@ -171,6 +174,7 @@ func Load(root string) (*Records, error) {
 		Libraries:          linters.Libraries,
 		Linters:            linters.Linters,
 		Options:            options.Modules,
+		MaxUnreviewed:      options.MaxUnreviewed,
 		Copies:             copies.Copies,
 	}, nil
 }
