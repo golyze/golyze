@@ -320,9 +320,13 @@ func wordsOf(text string) []string {
 // unread returns the words of the comment that no reader took for a name or
 // for the reason, which replacing the comment would lose without a word.
 func (c *foreignComment) unread() string {
-	// godoclint alone also finds its comment behind other text.
-	if text, _, _ := strings.Cut(c.comment.Text, "//godoclint:"); c.reads("godoclint") && strings.Trim(text, "/ \t") != "" {
-		return strings.Trim(text, "/ \t")
+	// godoclint alone also finds its comment behind other text, which can
+	// repeat a name. Text that is a comment for another linter is compared below.
+	if !slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool { return f.Reader != "godoclint" }) {
+		text, _, _ := strings.Cut(c.comment.Text, "//godoclint:")
+		if text = strings.Trim(text, "/ \t"); text != "" {
+			return text
+		}
 	}
 	known := wordsOf(c.reason)
 	for _, f := range c.readings {
@@ -332,9 +336,9 @@ func (c *foreignComment) unread() string {
 			known = append(known, wordsOf(strings.Join(linters.GosecTags(), " "))...)
 		case f.Reader == suppress.Nolint && len(f.Names) == 0:
 			// "all" stands for the linters beside it.
-			for _, w := range wordsOf(c.comment.Text) {
-				if linters.Get(linters.Canonical(strings.ToLower(w))) != nil {
-					known = append(known, w)
+			for _, n := range strings.FieldsFunc(c.comment.Text, func(r rune) bool { return strings.ContainsRune(",:/ \t", r) }) {
+				if linters.Get(linters.Canonical(strings.ToLower(n))) != nil {
+					known = append(known, wordsOf(n)...)
 				}
 			}
 		}

@@ -360,7 +360,12 @@ func TestRewrite(t *testing.T) {
 		},
 		{
 			name:  "all among other names",
-			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\"a\") //nolint:gosec,all // why\n\tos.Remove(\"b\") //nolint:all,errcheck\n}\n"},
+			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\"a\") //nolint:gosec,all // why\n\tos.Remove(\"b\") //nolint:all,errcheck\n\tos.Remove(\"c\") //nolint:wsl_v5,all\n}\n"},
+		},
+		{
+			name:  "godoclint behind another comment",
+			yaml:  "rules: { errcheck/unchecked-error: error, godoclint/max-len: error }\n",
+			files: map[string]string{"a.go": "package m\n\n" + imports + "//nolint:errcheck //godoclint:disable max-len\nfunc a() {\n\tos.Remove(\"a\")\n}\n"},
 		},
 		{
 			name:  "block comment at the end",

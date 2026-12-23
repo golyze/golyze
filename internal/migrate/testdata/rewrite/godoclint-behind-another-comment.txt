@@ -1,0 +1,5 @@
+== a.go
+-//nolint:errcheck //godoclint:disable max-len
++//golyze:ignore godoclint/max-len godoclint:disable max-len
+-	os.Remove("a")
++	os.Remove("a") //golyze:ignore errcheck/unchecked-error godoclint:disable max-len
