@@ -137,6 +137,18 @@ func Code(text string) string {
 	return fence + " " + text + " " + fence
 }
 
+// CodeBlock makes text from another project a Markdown code block, for which the
+// same goes as for Code. It cuts nothing, so the caller limits the text.
+func CodeBlock(language, text string) string {
+	// Before the fence is chosen: without the \r, two backticks and one are three.
+	text = strings.ReplaceAll(text, "\r", "")
+	fence := "```"
+	for strings.Contains(text, fence) {
+		fence += "`"
+	}
+	return fence + language + "\n" + strings.TrimRight(text, "\n") + "\n" + fence
+}
+
 // Shorten cuts text to at most n runes.
 func Shorten(text string, n int) string {
 	if r := []rune(text); len(r) > n {

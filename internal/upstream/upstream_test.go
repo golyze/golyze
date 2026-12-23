@@ -118,6 +118,17 @@ func TestUpstreamCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	report(t, r.CheckGolangciLint(sources[r.GolangciLint], corpus.Tools["golangci-lint"].Rev))
+
+	golangci := map[string]*Golangci{}
+	for m, src := range sources {
+		if m.Module != r.GolangciLint.Module {
+			continue
+		}
+		if golangci[m.Version], err = ReadGolangci(src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report(t, r.CheckGolangciItems(golangci))
 }
 
 // want fails the test unless problems are exactly those that contain each of

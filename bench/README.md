@@ -113,7 +113,7 @@ Each directory under [`compat`](compat) is a small module with its own golangci-
 
 The versions of the linters move with updates of `go.mod` in golyze, and with the pin in golangci-lint. A change between two versions of a linter would look like a bug in golyze. `diff`, `diff -own` and `compat` therefore build golangci-lint at the pinned revision with the versions in golyze's `go.mod`, before every comparison. For a linter that golyze copies, that is the upstream release the copy was made from, without golyze's changes.
 
-The commands that time golangci-lint, and `admit`, use the pinned one as it is. When the pinned golangci-lint does not build with golyze's versions, its pin has to move first. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLANGCI_LINT_ALIGNED`.
+The commands that time golangci-lint, and `admit`, use the pinned one as it is. When the pinned golangci-lint does not build with golyze's versions, its pin has to move first; `go run ./bench aligned -out error.txt` checks that, as the [daily check of golangci-lint](../CONTRIBUTING.md#the-daily-check-of-golangci-lint) does. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLANGCI_LINT_ALIGNED`.
 
 `versions` shows what a new version of a linter changes, before golyze has it. It builds golangci-lint twice, with the linter's module at `-from` and at `-to`, and writes the findings that only one of the two has. The linters run with every rule on, as [`golangci-all.yaml`](golangci-all.yaml) says:
 
