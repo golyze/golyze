@@ -7,6 +7,7 @@ extends:
   - golyze:durationcheck
   - golyze:gocheckcompilerdirectives
   - golyze:gocritic
+  - golyze:intrange
   - golyze:misspell
   - golyze:modernize
   - golyze:reassign
@@ -53,7 +54,6 @@ rules:
   modernize/embedlit: off
   modernize/reflecttypeassert: off
   modernize/stringsbuilder: off
-  modernize/stringsseq: off
 
   # `real` for a resolved path and `old, new` read well here.
   revive/redefines-builtin-id: off

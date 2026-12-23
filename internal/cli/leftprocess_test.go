@@ -66,7 +66,7 @@ func leave(stderr *os.File) {
 		files, _ := filepath.Glob(filepath.Join(left, "*"))
 		for _, name := range files {
 			b, _ := os.ReadFile(name)
-			for _, line := range strings.Fields(string(b)) {
+			for line := range strings.FieldsSeq(string(b)) {
 				if pid, err := strconv.Atoi(line); err == nil {
 					if p, err := os.FindProcess(pid); err == nil {
 						_ = p.Kill()

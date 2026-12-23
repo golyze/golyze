@@ -301,7 +301,7 @@ func TestCovers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var src, want []string
-			for _, l := range strings.Split(strings.TrimPrefix(marked, "\n"), "\n") {
+			for l := range strings.SplitSeq(strings.TrimPrefix(marked, "\n"), "\n") {
 				if l == "" {
 					l = " "
 				}

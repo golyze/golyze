@@ -451,7 +451,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, dir string, tags []string,
 	// Spelled as dir is, which can differ from repo.Root in case.
 	top := dir
 	if name, ok := repo.Rel(dir); ok && name != "." {
-		for range strings.Split(name, "/") {
+		for range strings.SplitSeq(name, "/") {
 			top = filepath.Dir(top)
 		}
 	}
