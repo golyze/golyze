@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -144,6 +145,35 @@ func TestPremiseIsNotRemovable(t *testing.T) {
 
 	n.put(map[string]string{"lint/base.yaml": removeConfig, "golyze.yaml": "extends: [./lint/base.yaml]\nrules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
 	n.wantNotNeeded("it replaces an entry", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:3 false")
+}
+
+// go spells the directories as $PWD does, which can go through a link.
+func TestPremiseThroughASymbolicLink(t *testing.T) {
+	n := newNestedTree(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.24\n", "m.go": removes("m"),
+		"tools/go.mod": "module example.com/tools\n\ngo 1.21\n",
+		"golyze.yaml":  removeConfig, ".golyze/rules/r.yaml": noRemove + belowGo122,
+	})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(n.dir, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PWD", link)
+	n.dir = link
+	n.wantNotNeeded("through a link", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 false")
+}
+
+func TestPremisesThatConfigurationsDifferIn(t *testing.T) {
+	config := func(premise string) string {
+		return "rules:\n  local/r: {level: error, premise: " + premise + "}\n"
+	}
+	n := newNestedTree(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.24\n", "a/a.go": removes("a"), "b/b.go": removes("b"),
+		"a/golyze.yaml": config("{go: \"<1.22\"}"), "a/.golyze/rules/r.yaml": noRemove,
+		"b/golyze.yaml": config("{require: {example.com/x: }}"), "b/.golyze/rules/r.yaml": noRemove,
+	})
+	n.wantNotNeeded("two premises", []string{"./..."},
+		"local/r go.mod example.com/x| b/golyze.yaml:2 true", "local/r go.mod go <1.22|1.24 a/golyze.yaml:2 true")
 }
 
 func TestPremiseOfAGoRule(t *testing.T) {

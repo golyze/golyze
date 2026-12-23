@@ -50,6 +50,8 @@ type scope struct {
 	// nestedModules are the go.mod files read to tell whether another module
 	// keeps a premise.
 	nestedModules []string
+	// under are the modules found under a directory.
+	under map[string]map[string]*modfile.File
 }
 
 type aside struct {

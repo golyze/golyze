@@ -91,7 +91,8 @@ func below(dir, path string) bool {
 
 // checkPremises finds, for each root of a main module, the rules that are not
 // needed there, which report nothing on it. It returns one entry per rule and
-// module.
+// module, and one per premise where configurations of a module give the rule
+// others.
 func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 	// Configurations can mean other rules by one ID, with other premises.
 	type key struct{ rule, dir, premise string }
@@ -180,26 +181,50 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 }
 
 // neededBelow reports whether a module under root, other than the one in
-// module, keeps the premise. It records the go.mod files it read.
+// module, keeps the premise.
 func (s *scope) neededBelow(root, module string, pr *premise.Premise) bool {
-	needed := false
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	for dir, f := range s.modulesUnder(root) {
+		if dir != module && (f == nil || pr.Check(f) == nil) {
+			return true
+		}
+	}
+	return false
+}
+
+// modulesUnder returns the go.mod files of the modules in and under root, by
+// directory, and records that the run read them.
+func (s *scope) modulesUnder(root string) map[string]*modfile.File {
+	if out, ok := s.under[root]; ok {
+		return out
+	}
+	out := map[string]*modfile.File{}
+	// WalkDir does not go into a root that is a symbolic link.
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		real = root
+	}
+	_ = filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if name := d.Name(); d.IsDir() {
-			if path != root && (name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			if path != real && (name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
 				return filepath.SkipDir
 			}
-		} else if dir := filepath.Dir(path); name == "go.mod" && dir != module {
-			s.nestedModules = append(s.nestedModules, path)
-			if f := moduleFile(dir); f == nil || pr.Check(f) == nil {
-				needed = true
+		} else if name == "go.mod" {
+			if rel, err := filepath.Rel(real, path); err == nil {
+				path = filepath.Join(root, rel)
+				s.nestedModules = append(s.nestedModules, path)
+				out[filepath.Dir(path)] = moduleFile(filepath.Dir(path))
 			}
 		}
 		return nil
 	})
-	return needed
+	if s.under == nil {
+		s.under = map[string]map[string]*modfile.File{}
+	}
+	s.under[root] = out
+	return out
 }
 
 // CoversModule reports whether a run of the targets alone would check a file of

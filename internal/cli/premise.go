@@ -8,7 +8,7 @@ import (
 	"github.com/golyze/golyze/internal/report"
 )
 
-// writeNotNeeded writes one line for each rule and module whose premise does
+// writeNotNeeded writes one line for each rule, module and premise that does
 // not hold.
 func writeNotNeeded(w io.Writer, notNeeded []report.NotNeeded, rel func(string) string) {
 	for _, n := range notNeeded {
