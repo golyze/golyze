@@ -605,9 +605,10 @@ Each entry is one adopted change with numbers from the CPU profiler
 A rule without `fix` costs what it did, and one with it about 100µs of CPU time
 for each finding. The matcher notes more about a match only for a rule that has
 a `fix`. For each match golyze puts the source text together, parses it, and
-looks at the comments of the file. Where the fix is the header of a statement,
-has a comment, or has code around which `gofmt` can drop parentheses, golyze
-also formats the statement around it and compares the two.
+looks at the comments of the file. Where the fix is statements outside a list of
+them, such as a header or a body, or statements with a `//` comment, or has code
+around which `gofmt` can drop parentheses, golyze also formats the statement or
+declaration around it and compares the two.
 
 100 pattern rules on lazygit with `golyze run --no-cache` and no other rules,
 on macOS with 12 cores in use by other work (load 37). Median of 7, interleaved.
