@@ -1,5 +1,7 @@
 # Configuration
 
+[`golyze init`](cli.md#golyze-init) writes a first `golyze.yaml`, with the [record](#approving-new-suppressions) of what the code already has.
+
 Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets `golyze:recommended`, except for the rules that need [a record](#approving-new-suppressions): golangci-lint's default linters (errcheck, govet, ineffassign, staticcheck and unused) and [`golyze/foreign-suppression`](#comments-of-other-tools).
 
 ```yaml
