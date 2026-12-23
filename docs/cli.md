@@ -81,7 +81,7 @@ golyze run --fix              # apply safe fixes (planned)
 |---|---|
 | `--format text\|agent\|json` | Output format |
 | `--max-diagnostics N` | Cap for the `agent` format. The default is 20, and `0` removes the cap |
-| `--config FILE` | Use this configuration instead of the nearest `golyze.yaml` |
+| `--config FILE` | Use this configuration for every file instead of the `golyze.yaml` [nearest to each](configuration.md#several-configurations) |
 | `--no-cache` | Neither read nor write the cache |
 | `-j N` | Parallelism. The default is the number of CPUs |
 | `-v` | Print the time of each phase to stderr |
@@ -114,7 +114,7 @@ not compared: pkg/a (does not type-check at origin/main)
 golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --changed ./internal/...`, only narrow what is reported.
 
 - **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same file, and one that moved with its code to another file. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported.
-- **Configuration:** both sides use the current one. The old violations of a rule that the change turns on are not new.
+- **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
 - **The last line** is printed in the `text` and `agent` formats, also when nothing is new.
 - **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warn` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 3 even if the targets leave that package out.
 - **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--changed=REV`.
@@ -143,7 +143,7 @@ local/no-time-now           warn    golyze.yaml:5
 staticcheck/SA4006          error   golyze:recommended
 ```
 
-It prints the rules in effect for one Go file, as `golyze run` applies them from the same directory, with `--config` as there. Under each rule are the options that differ from the default. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
+It prints the rules in effect for one Go file, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
 
 A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off.
 

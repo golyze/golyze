@@ -1,6 +1,6 @@
 # Configuration
 
-golyze reads the nearest `golyze.yaml` at or above the directory it runs in. Without one, it runs golangci-lint's default linters: errcheck, govet, ineffassign, staticcheck and unused.
+Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets golangci-lint's default linters: errcheck, govet, ineffassign, staticcheck and unused.
 
 ```yaml
 extends:
@@ -96,11 +96,9 @@ To see what applies to one file, and the file and line that set each value, run 
 
 - **`overrides`** changes the level and the options of rules in the files its globs match. See [Options per file](#options-per-file).
 - **`ignores`** drops the issues in the files its globs match. They are still type-checked.
-- **Globs** support `*`, `**` and `?`, and are relative to the directory of the `golyze.yaml`. A glob that starts with `!` takes files out again.
+- **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob that starts with `!` takes files out again.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.
-
-In a repository with several `golyze.yaml` files, one run uses one of them. Applying the nearest one to each file is *(planned)* ([#107](https://github.com/golyze/golyze/issues/107)).
 
 ### Options per file
 
@@ -124,6 +122,34 @@ A few options must be the same in every file where the rule is on, or golyze exi
 - `funcs` of `govet/printf`, and `package-scope-only`, `only-iota-constants` and `disregard-constants-bitwise` of `exhaustive/non-exhaustive`, since what the rule finds in one package decides what it reports in others
 
 Repeat these options in the override when you only want another level. Turning a rule `off` in an override always works.
+
+## Several configurations
+
+A directory can have a `golyze.yaml` of its own, for the files in it and below it:
+
+```text
+golyze.yaml                    rules for the rest of the repository
+n.go
+services/billing/golyze.yaml   rules for services/billing
+services/billing/main.go
+```
+
+Every run applies both, wherever it starts. `golyze run --config FILE` applies one file to everything instead.
+
+Configurations are not merged. A nested one stands alone unless it extends the other:
+
+```yaml
+extends:
+  - ../../golyze.yaml
+rules:
+  errcheck/unchecked-error: off
+```
+
+- **`go.mod`** has the `golyze.yaml` nearest to it, like any file, also when the run lints only a directory below.
+- **A mistake** in any configuration that applies to a linted file exits with code 2, names the file and shows no issues.
+- **Rules of the repository** run only on the files of the configurations that see and enable them. Two directories can each have a rule with the same `local/` ID. For now, a run has only the Go rules of the `golyze.yaml` nearest to the directory it starts in, and another configuration that enables a different one exits with code 2. The Go rules of several configurations in one run are *(planned)* ([#107](https://github.com/golyze/golyze/issues/107)).
+- **The options that must be the same in every file**, listed under [Options per file](#options-per-file), must be the same in all configurations of a run that turn the rule on.
+- **`builds`** must set the same tags in all configurations of a run. Otherwise golyze exits with code 2 and names two files that differ. Run golyze once for each.
 
 ## Suppressions
 

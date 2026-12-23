@@ -298,6 +298,9 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		got := ""
 		if err != nil {
 			got = err.Error()
+			if place := filepath.Join(dir, "golyze.yaml:"); strings.HasPrefix(got, place) {
+				_, got, _ = strings.Cut(got, ": ")
+			}
 		}
 		if got != want {
 			t.Errorf("%s: got %q, want %q", yaml, got, want)

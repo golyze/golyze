@@ -29,7 +29,6 @@ import (
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/stdfacts"
 	"github.com/golyze/golyze/internal/suppress"
@@ -55,6 +54,11 @@ type manifest struct {
 	Issues   []report.Issue
 	Errors   []string
 	Untyped  []string
+	// Tags and Tests are the builds of the run, and Configs its golyze.yaml
+	// files: what the next run of edited files need not find again.
+	Tags    []string
+	Tests   bool
+	Configs []string
 }
 
 type dirStamp struct {
@@ -74,24 +78,19 @@ func Run(o Options) (*Result, error) {
 	if err := linters.DisregardComments(ownComments); err != nil {
 		return nil, err
 	}
-	options, err := configure(o.Config)
-	if err != nil {
-		return nil, err
-	}
-	checks := options.checks
-	analyzers := make([]*analysis.Analyzer, 0, len(checks))
-	for _, c := range checks {
-		analyzers = append(analyzers, c.Analyzer)
-	}
-
+	lookup := o.lookup()
 	var store *cache.Store
+	var err error
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {
 			logf("cache off: %v", err)
 			store = nil
 		}
 	}
-	t := resolveTargets(o.Dir, o.Config, o.Patterns)
+	t, err := resolveTargets(o.Dir, lookup, o.Patterns)
+	if err != nil {
+		return nil, err
+	}
 	if t.none() {
 		return &Result{}, nil
 	}
@@ -99,7 +98,8 @@ func Run(o Options) (*Result, error) {
 	var prev *manifest
 	// The manifest names the configuration by its file, which does not hold an
 	// unsaved one: a later run with the file would return this run's issues.
-	manifests := store != nil && o.Config.Unsaved == nil
+	every := lookup.Every()
+	manifests := store != nil && (every == nil || every.Unsaved == nil)
 	if manifests {
 		prev = readManifest(store, runKey)
 		if prev != nil && prev.unchanged() {
@@ -108,6 +108,7 @@ func Run(o Options) (*Result, error) {
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
+			res.Tags = prev.Tags
 			if o.Compare {
 				res.Untyped = prev.Untyped
 				for _, st := range prev.Files {
@@ -118,15 +119,8 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 	PrepareHeap()
-	if !o.ExamplesHold {
-		if n, err := checkExamples(o.Config, store); err != nil {
-			return nil, &ConfigError{err}
-		} else if n > 0 {
-			logf("checked the examples of %d pattern rules", n)
-		}
-	}
-
-	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: !o.Config.IgnoresTests(), Tags: o.Config.Tags, AsyncCgo: true}
+	build := guessBuilds(o.Dir, lookup, t, prev)
+	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true}
 	if store != nil {
 		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
 		// After a run of the same configuration, the cgo cache most likely
@@ -155,6 +149,8 @@ func Run(o Options) (*Result, error) {
 				logf("listing: %v", err)
 			} else if sameListing(rg, edited, prevHeaders) {
 				g, listing = rg, prev.Listing
+				// The names in every directory are as they were.
+				lookup = lookup.Among(prev.Configs)
 				logf("reused the package listing (%d edited files)", len(edited))
 			} else {
 				logf("listing: an edit changes imports, names or constraints")
@@ -163,7 +159,8 @@ func Run(o Options) (*Result, error) {
 	}
 	fset := token.NewFileSet()
 	var pre *check.Preparse
-	if g == nil {
+	reused := g != nil
+	if !reused {
 		// The cores are mostly idle while go list runs. Half of them gave
 		// the same wall time as all, for less CPU time. After a run, most
 		// packages are cached and the parses would be wasted (lo's edit of
@@ -171,12 +168,35 @@ func Run(o Options) (*Result, error) {
 		if ctxt, ok := load.BuildContext(lopts); ok && prev == nil {
 			pre = check.StartPreparse(fset, ctxt, max(1, procs(o.Procs)/2), func(fn func(string, []fs.DirEntry)) { load.PatternDirs(lopts, fn) })
 		}
+	}
+	for !reused {
 		g, err = load.Load(lopts)
 		pre.Stop()
 		if err != nil {
 			return nil, err
 		}
 		logf("listed %d packages, %d roots (go list %v cpu, go env %v cpu, own lister %v wall%s)", len(g.Packages), len(g.Roots), g.ListCPU.Round(time.Millisecond), g.EnvCPU.Round(time.Millisecond), g.OwnWall.Round(time.Millisecond), map[bool]string{true: ", own lister declined: " + g.OwnFallback}[g.OwnFallback != ""])
+		want, err := build.wanted(lopts, lookup, g)
+		if err != nil {
+			return nil, err
+		}
+		done := build.same(want)
+		if build = want; done {
+			break
+		}
+		// The packages that are listed tell which configurations apply, so
+		// the guess can be wrong, once.
+		logf("listing again: the configurations ask for the build tags %q and tests=%v", build.tags, build.tests)
+		if err := g.WaitCgo(); err != nil {
+			return nil, err
+		}
+		lopts.Tags, lopts.Tests = build.tags, build.tests
+	}
+	if lookup.Every() == nil && lopts.Tests {
+		g.DropTests(func(dir string) bool {
+			c, err := lookup.In(dir)
+			return err == nil && c.IgnoresTests()
+		})
 	}
 	if err := t.unmatched(lopts, g); err != nil {
 		return nil, err
@@ -184,13 +204,37 @@ func Run(o Options) (*Result, error) {
 	if err := t.narrow(lopts, g); err != nil {
 		return nil, err
 	}
+	configs, err := newScope(o, lookup, g.Roots)
+	if err != nil {
+		return nil, err
+	}
+	if n := len(configs.configs); n > 1 {
+		logf("%d configurations apply", n)
+	}
+	if !o.ExamplesHold {
+		if n, err := configs.checkExamples(store); err != nil {
+			return nil, &ConfigError{err}
+		} else if n > 0 {
+			logf("checked the examples of %d pattern rules", n)
+		}
+	}
+	checks := configs.checks
+	analyzers := make([]*analysis.Analyzer, 0, len(checks))
+	for _, c := range checks {
+		analyzers = append(analyzers, c.Analyzer)
+	}
 	// At the end of the run the walk (30 to 60ms on large modules) delayed
 	// the exit. Stamped before the analysis, a file added during the run,
 	// which the listing lacks, also makes the next run list again.
-	dirStamps := make(chan stampedDirs, 1)
-	if manifests {
-		go func() { dirStamps <- stampDirs(g, o.Config.RuleDirs) }()
-	}
+	dirStamps, leftOut := make(chan stampedDirs, 1), make(chan error, 1)
+	go func() {
+		var dirs stampedDirs
+		if manifests {
+			dirs = stampDirs(g, configs.configs)
+			dirStamps <- dirs
+		}
+		leftOut <- configs.checkLeftOut(lopts, dirs.configs, manifests)
+	}()
 
 	ft := newFiles(prev)
 	ft.prevHeaders = prevHeaders
@@ -199,7 +243,7 @@ func Run(o Options) (*Result, error) {
 	needFacts := len(factAnalyzers) > 0
 	var stdTypes *stdfacts.Types
 	if os.Getenv("GOLYZE_STDFACTS") != "off" {
-		key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags)
+		key := stdfacts.Key(g.Toolchain, g.GoEnv, lopts.Tags)
 		if stdTypes, err = stdfacts.LoadTypes(key); err != nil {
 			return nil, err
 		}
@@ -222,7 +266,7 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 		driver.RegisterFacts(every)
-		key := stdfacts.Key(g.Toolchain, g.GoEnv, o.Config.Tags)
+		key := stdfacts.Key(g.Toolchain, g.GoEnv, lopts.Tags)
 		if bundle, err = stdfacts.Load(key, factAnalyzers); err != nil {
 			return nil, err
 		}
@@ -232,14 +276,14 @@ func Run(o Options) (*Result, error) {
 	// Decide which packages need computing. A package is computed when it
 	// has no entry; one with an entry waits for its dependencies, and its
 	// entry is used if they kept their API and facts.
-	cfgKey := configKey(o)
-	buildKey := buildKey(g, o.Config.Tags)
+	factsKey, rootKey := configs.keys(o)
+	buildKey := buildKey(g, lopts.Tags)
 	roots := map[*load.Package]bool{}
 	for _, r := range g.Roots {
 		roots[r] = true
 	}
 	order := needed(g)
-	again := newReruns(options, g.Roots)
+	again := newReruns(configs, g.Roots)
 	reruns, rerunRequired := again.driver()
 	if len(reruns) > 0 {
 		logf("options differ between files: checks run with up to %d sets of options", len(reruns)+1)
@@ -262,6 +306,10 @@ func Run(o Options) (*Result, error) {
 				st.digest = st.api
 				continue
 			}
+		}
+		cfgKey := factsKey
+		if roots[p] {
+			cfgKey = rootKey(p)
 		}
 		lookups.Go(func() {
 			sem <- struct{}{}
@@ -292,14 +340,7 @@ func Run(o Options) (*Result, error) {
 	// longer than the same writes a few at a time (APFS serializes changes
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
-	enabledLinters := map[string]bool{}
-	for _, id := range o.Config.Enabled() {
-		if chk, err := linters.Lookup(id); err == nil {
-			enabledLinters[chk.Linter.Name] = true
-		}
-	}
-	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: !slices.Contains(o.Disregard, suppress.Nolint), UniqByLine: true, Fset: fset, Aliases: aliases(),
-		Enabled: func(linter string) bool { return enabledLinters[linter] }}
+	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: !slices.Contains(o.Disregard, suppress.Nolint), UniqByLine: true, Fset: fset, Aliases: aliases()}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
@@ -438,7 +479,7 @@ func Run(o Options) (*Result, error) {
 			st.untyped = u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if roots[p] {
-				st.suppressions = readSuppressions(o.Config, f.Unit, fset)
+				st.suppressions = configs.readSuppressions(f.Unit, fset)
 			}
 		}
 		w.filter = func(p *load.Package, f driver.Finished) {
@@ -448,7 +489,10 @@ func Run(o Options) (*Result, error) {
 				fileMap[fset.PositionFor(file.Package, false).Filename] = file
 			}
 			proc.Files, proc.Ignore = fileMap, st.suppressions.covers
-			st.issues = proc.Filter(unitIssues(o, f.Unit, fset, f.Diagnostics, st.suppressions, again))
+			proc.Enabled = func(linter string) bool {
+				return slices.ContainsFunc(configs.enabled[configs.files[p]], func(c *linters.Check) bool { return c.Linter.Name == linter })
+			}
+			st.issues = proc.Filter(configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again))
 			st.uses = st.suppressions.uses()
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
@@ -464,7 +508,8 @@ func Run(o Options) (*Result, error) {
 					return
 				}
 				for _, is := range st.issues {
-					if !slices.Contains(p.Sources, is.Pos.Filename) {
+					// Its key has the text of go.mod too, for the rules that read it.
+					if !slices.Contains(p.Sources, is.Pos.Filename) && (configs.goMods[p] == nil || is.Pos.Filename != filepath.Join(p.Module.Dir, "go.mod")) {
 						return
 					}
 				}
@@ -482,7 +527,7 @@ func Run(o Options) (*Result, error) {
 			})
 		}
 		dr := driver.Run(g, driver.Options{
-			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
+			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timing: o.Timing, Labels: o.Labels,
 			Slow: slowWarning(o.Warn), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
@@ -530,6 +575,10 @@ func Run(o Options) (*Result, error) {
 			state[p].decided = true
 		}
 	}
+	if err := <-leftOut; err != nil {
+		return nil, err
+	}
+	manifests = manifests && !configs.aside.unread
 	var uses []ruleUse
 	for _, p := range order {
 		if roots[p] {
@@ -540,14 +589,15 @@ func Run(o Options) (*Result, error) {
 	}
 	// After an error some analyzers may not have run.
 	if len(res.Errors) == 0 {
-		all = append(all, unusedSuppressions(o.Config, uses)...)
+		all = append(all, unusedSuppressions(lookup, uses)...)
 	}
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
 	res.All = all
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
+	res.Tags = lopts.Tags
 	if o.Compare {
-		sources, others := dependedOn(g, o)
+		sources, others := dependedOn(g, configs)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped = untypedFiles(g, state)
 	} else {
@@ -555,11 +605,11 @@ func Run(o Options) (*Result, error) {
 	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, Untyped: res.Untyped}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: append(configs.paths(), configs.aside.configs...)}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
-		m.record(g, ft, o, <-dirStamps)
+		m.record(g, ft, configs, <-dirStamps)
 		m.Listing = listing
 		writes.Go(func() {
 			if m.Listing == (cache.Key{}) {
@@ -626,7 +676,7 @@ func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 // unitIssues turns one linted package's errors and diagnostics into issues
 // at their configured levels, with the findings about its suppression
 // comments.
-func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns) []report.Issue {
+func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns) []report.Issue {
 	issues := sup.findings()
 	unadjust := unadjuster(u, fset)
 	for _, e := range u.ParseErrors {
@@ -644,7 +694,12 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 		if !again.applies(u.Pkg, chk, d, pos.Filename, fset.PositionFor(d.Pos, false).Filename) {
 			continue
 		}
-		lvl := o.Config.LevelFor(chk.ID(), pos.Filename)
+		// Another configuration can turn chk on, or mean another rule by its ID.
+		c := s.of(pos.Filename, u.Pkg)
+		if !s.on(c, chk) {
+			continue
+		}
+		lvl := c.LevelFor(chk.ID(), pos.Filename)
 		if lvl == config.Off {
 			continue
 		}
@@ -670,7 +725,7 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 	}
 	kept := issues[:0]
 	for _, is := range issues {
-		if !o.Config.Ignored(is.Pos.Filename) {
+		if !s.of(is.Pos.Filename, u.Pkg).Ignored(is.Pos.Filename) {
 			kept = append(kept, is)
 		}
 	}
@@ -805,34 +860,10 @@ func runKey(o Options, t *targets) cache.Key {
 	}
 	h.String(disregardKey(o))
 	h.Int(boolInt(o.Compare))
-	// The files of a comparison's earlier side lie in another directory than
-	// the configuration.
-	h.String(o.Config.Path).String(o.Config.Dir)
-	// A directory of rules that appears makes IDs in suppression comments
-	// known, and no file of the last run shows it.
-	for _, dir := range o.Config.RuleDirs {
-		h.String(dir)
-	}
+	h.String(o.lookup().Key())
 	for _, kv := range relevantEnv() {
 		h.String(kv)
 	}
-	return h.Sum()
-}
-
-// configKey covers what decides the issues of a package besides its
-// sources: the golyze build and the configuration.
-func configKey(o Options) cache.Key {
-	h := cache.NewHasher("config").String(binaryID()).String(o.Config.Path)
-	for _, f := range configFiles(o.Config) {
-		b, _ := os.ReadFile(f)
-		if f == o.Config.Path && o.Config.Unsaved != nil {
-			b = o.Config.Unsaved
-		}
-		h.String(f).Bytes(b)
-	}
-	// Decides whether an unknown local rule ID in a comment is a mistake.
-	h.Int(boolInt(unbuiltGoRules(o.Config)))
-	h.String(disregardKey(o))
 	return h.Sum()
 }
 
@@ -841,12 +872,6 @@ func disregardKey(o Options) string {
 	names := slices.Clone(o.Disregard)
 	slices.Sort(names)
 	return strings.Join(slices.Compact(names), ",")
-}
-
-// configFiles lists the files that make up the configuration: golyze.yaml,
-// the files it extends, and the visible rule files.
-func configFiles(c *config.Config) []string {
-	return append(slices.Clone(c.Files), pattern.Files(c.RuleDirs)...)
 }
 
 func buildKey(g *load.Graph, tags []string) cache.Key {
@@ -912,7 +937,7 @@ func (m *manifest) unchanged() bool {
 // dependedOn lists the files a run depends on: the sources of packages
 // outside the module cache and the standard library, and the module and
 // workspace files and configuration, of which some may not exist.
-func dependedOn(g *load.Graph, o Options) (sources, others []string) {
+func dependedOn(g *load.Graph, s *scope) (sources, others []string) {
 	modcache := g.GoEnv["GOMODCACHE"]
 	replaced := map[string]bool{}
 	for _, p := range g.Packages {
@@ -926,7 +951,12 @@ func dependedOn(g *load.Graph, o Options) (sources, others []string) {
 			replaced[m.Dir] = true
 		}
 	}
-	others = configFiles(o.Config)
+	for _, c := range s.configs {
+		others = append(others, configFiles(c)...)
+	}
+	others = slices.Concat(others, s.aside.configs, s.aside.files)
+	slices.Sort(others)
+	others = slices.Compact(others)
 	for dir := range replaced {
 		others = append(others, filepath.Join(dir, "go.mod"))
 	}
@@ -943,13 +973,23 @@ func dependedOn(g *load.Graph, o Options) (sources, others []string) {
 
 // record fills the manifest with what the run depended on and the
 // directories stampDirs found.
-func (m *manifest) record(g *load.Graph, ft *files, o Options, dirs stampedDirs) {
-	sources, others := dependedOn(g, o)
+func (m *manifest) record(g *load.Graph, ft *files, s *scope, dirs stampedDirs) {
+	sources, others := dependedOn(g, s)
 	for _, name := range sources {
 		ft.hash(name)
 	}
 	for _, name := range others {
 		if _, ok := ft.hash(name); !ok {
+			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
+		}
+	}
+	stamped := map[string]bool{}
+	for _, d := range dirs.stamps {
+		stamped[d.Path] = true
+	}
+	for _, name := range s.absent() {
+		// Its directory's stamp shows a file that appears.
+		if !stamped[filepath.Dir(name)] {
 			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
 		}
 	}
@@ -981,22 +1021,30 @@ func mainModuleDirs(g *load.Graph) map[string]bool {
 	return dirs
 }
 
+// stampedDirs is what stampDirs found: each directory's modification time,
+// the names in the module's directories, and the golyze.yaml files there.
+type stampedDirs struct {
+	stamps  []dirStamp
+	names   []nameStamp
+	configs []string
+}
+
 // stampDirs records the rule directories and every directory of the main
 // modules, whose modification times change when files are added or
 // removed.
-// stampedDirs is what stampDirs found: each directory's modification time,
-// and the names in the module's directories.
-type stampedDirs struct {
-	stamps []dirStamp
-	names  []nameStamp
-}
-
-func stampDirs(g *load.Graph, ruleDirs []string) stampedDirs {
+func stampDirs(g *load.Graph, configs []*config.Config) stampedDirs {
 	var out stampedDirs
 	// Rule directories start with a dot, so the walk below skips them.
-	for _, dir := range ruleDirs {
-		if fi, err := os.Stat(dir); err == nil {
-			out.stamps = append(out.stamps, dirStamp{dir, fi.ModTime().UnixNano()})
+	var ruleDirs []string
+	for _, c := range configs {
+		for _, dir := range c.RuleDirs {
+			if slices.Contains(ruleDirs, dir) {
+				continue
+			}
+			ruleDirs = append(ruleDirs, dir)
+			if fi, err := os.Stat(dir); err == nil {
+				out.stamps = append(out.stamps, dirStamp{dir, fi.ModTime().UnixNano()})
+			}
 		}
 	}
 	var walk func(path string, top bool)
@@ -1013,6 +1061,9 @@ func stampDirs(g *load.Graph, ruleDirs []string) stampedDirs {
 		out.names = append(out.names, nameStamp{path, dirNamesKey(entries)})
 		for _, e := range entries {
 			name := e.Name()
+			if name == config.FileName {
+				out.configs = append(out.configs, filepath.Join(path, name))
+			}
 			if e.IsDir() && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && name != "testdata" {
 				walk(filepath.Join(path, name), false)
 			}

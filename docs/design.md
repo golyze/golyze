@@ -681,10 +681,16 @@ builds:
 
 #### Lookup
 
-- Each file uses its nearest `golyze.yaml` ([#107](https://github.com/golyze/golyze/issues/107); today one run uses one file for everything). Configurations are not merged with their ancestors. A nested configuration that wants its parent's settings extends it by relative path: `extends: [../../golyze.yaml]`.
+- Each file uses its nearest `golyze.yaml`, wherever golyze starts. Configurations are not merged with their ancestors. A nested configuration that wants its parent's settings extends it by relative path: `extends: [../../golyze.yaml]`.
+  - The files of a package are in one directory, so a package has one configuration. A rule runs only on the packages whose configuration turns it on. The rules that need facts run on every package for the facts, and only the findings of the configurations that turn them on are kept.
+  - `go.mod` has the configuration nearest to it. A check that reports there runs when that configuration turns it on, whatever package golyze runs it on.
+  - `--changed` lints both sides with the current configurations: a file at the base gets the `golyze.yaml` nearest to its place in the working tree. For a package that the change moved, that is its new place. Turning a rule on in a nested configuration therefore makes no old violation new. See [Changed files](#changed-files).
+  - A cached result depends on the configuration of its package and on the options of the rules with facts, not on the other configurations of the run.
+  - One run has the Go rules of one combination of rule modules: those of the configuration nearest to the directory it starts in. Until golyze builds one binary per combination, another configuration that enables a Go rule outside it exits with code 2, because a rule that silently does not run looks like a clean result ([#107](https://github.com/golyze/golyze/issues/107)).
   - ESLint's flat-config posts say that "in hindsight", they would have removed the configuration cascade. Users did not notice configuration files in ancestor directories.
-- There is no root configuration and no `root` flag. Every key, `builds` included, can appear in any `golyze.yaml`. A nested configuration with no `extends` stands alone. golyze loads packages separately for each distinct set of builds.
-- `files`, `ignores`, and local `extends` paths resolve relative to the directory of the configuration file.
+- There is no root configuration and no `root` flag. Every key, `builds` included, can appear in any `golyze.yaml`. A nested configuration with no `extends` stands alone.
+  - Configurations with different build tags in one run exit with code 2, and the error names two of the files. This also covers a directory whose files the tags of the run leave out, which `go list` does not mention. Loading the packages separately for each distinct set of builds is what the design wants instead; it is open.
+- `files`, `ignores`, and local `extends` paths resolve relative to the directory of the file they are written in, also when another configuration extends that file.
 
 #### Scoping
 
@@ -1075,7 +1081,7 @@ golyze version                   print the version (also --version)
 
 #### Changed files
 
-- `--changed[=REV]` lints the whole module before and after the change, with the current configuration, and reports the findings that the change added ([#59](https://github.com/golyze/golyze/issues/59)). They can be in files the change did not touch. Without `REV`, the base is the merge base with the remote's default branch.
+- `--changed[=REV]` lints the whole module before and after the change, with the current configurations, and reports the findings that the change added ([#59](https://github.com/golyze/golyze/issues/59)). They can be in files the change did not touch. Without `REV`, the base is the merge base with the remote's default branch.
   - Targets narrow only what is reported. Both sides are still linted whole, so code that moved into the targets is not taken for new.
   - A finding was there before when, in this order, the same rule reported on the line that the diff maps it to; the same rule and message are left in the same file, renames followed; or the same rule, message and source text are left elsewhere. Numbers in messages are ignored.
   - The state before the change is a copy of the repository in the cache: git writes its files at the base there, with an index of its own, and golyze adds the files of the working tree that git ignores and the current run read, such as generated code. An overlay over the working tree would avoid the copy, but linters and Go rules open files themselves and would read the current ones.
@@ -1083,7 +1089,7 @@ golyze version                   print the version (also --version)
   - An ignored `vendor` directory is left out, and modules come from the module cache: it holds only the packages that the current code imports.
   - Submodules are taken from the working tree, so an issue caused by moving a submodule to another commit is not reported as new.
   - Ignored files of a package or module that the change moved are put where it was, with the package name it had. Their imports stay as they are, so a generated file that imports a moved package by its new path does not type-check there. git's renames of Go files and `go.mod` tell what moved. A package does not count as moved when Go files are left in the old directory, when others were in the new one before, or when git has no Go file of it. Of several packages that became one, only one gets the ignored files back. In these cases old issues can count as new.
-  - The configuration is read as it is now, so a glob that names a moved directory by its new name does not match it at the base.
+  - The configurations are read as they are now. A file at the base has the `golyze.yaml` that is nearest to its place in the working tree, and `overrides` and `ignores` see it at that place. A package that moved counts as being where most of its Go files went, and one that git does not take for moved as having gone with its directory, when nothing is left of that and the new one has a package at the same place. `go.mod` counts as being where the module is. A file that moved without its package counts as being in the old directory, so an issue that the new directory's configuration turns on in it can count as new.
   - The current module is linted, and the modules of the workspace that the targets are in. An issue in code that came from another module counts as new. Above the modules of a workspace, golyze needs a target as it does without the flag, and lints all of them.
   - git's hooks and the user's index stay out of it, and golyze writes nothing to the repository. The one exception is a partial clone, where git fetches the missing files of the base as it does for any command. Filters that the user configured, such as git-crypt's, do run, as in a checkout: without them the files would not be the ones that were linted before. Files in Git LFS are left as pointers.
   - A second golyze process lints the copy, because linters look at the working directory and keep state for the whole process. Its results are cached like any other.

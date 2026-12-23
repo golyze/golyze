@@ -61,7 +61,10 @@ type Options struct {
 	Sizes     types.Sizes
 	Procs     int
 	Analyzers []*analysis.Analyzer // whose diagnostics are reported
-	Timing    bool
+	// Select, when set, says which of Analyzers run on a root. Those with
+	// facts run on every root, for its importers.
+	Select func(root *load.Package) *Selection
+	Timing bool
 	// Slow, when set, is called once for a run of an analyzer on a package
 	// that has not returned after SlowAfter, while it goes on. Calls come
 	// one at a time, and none is made after Run returns.
@@ -122,6 +125,9 @@ type Options struct {
 	// read the facts of the first run.
 	RerunRequired map[*analysis.Analyzer]bool
 }
+
+// Selection is a set of analyzers that roots can share.
+type Selection struct{ Analyzers []*analysis.Analyzer }
 
 // Finished is one package whose check and analyzers are done.
 type Finished struct {
@@ -314,6 +320,27 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 		}
 	}
+	selected := map[*Selection][]*analysis.Analyzer{}
+	runOn := func(p *load.Package) []*analysis.Analyzer {
+		if o.Select == nil || o.FactsOnly {
+			return rootRun
+		}
+		sel := o.Select(p)
+		run, ok := selected[sel]
+		if !ok {
+			keep := map[*analysis.Analyzer]bool{}
+			for _, a := range closure(append(slices.Clone(sel.Analyzers), withFacts...)) {
+				keep[a] = true
+			}
+			for _, a := range rootRun {
+				if keep[a] || keep[copyOf[a]] {
+					run = append(run, a)
+				}
+			}
+			selected[sel] = run
+		}
+		return run
+	}
 	copied := newRerunCopies(o)
 	for c, rc := range copied.byCopy {
 		enabled[c] = enabled[rc.orig]
@@ -332,7 +359,7 @@ func Run(g *load.Graph, o Options) *Result {
 		var given []byte
 		hasGiven := false
 		if roots[p] {
-			mode, run = check.ModeFull, append(slices.Clip(rootRun), copied.run[p]...)
+			mode, run = check.ModeFull, append(slices.Clip(runOn(p)), copied.run[p]...)
 		} else if len(withFacts) > 0 {
 			if o.Facts != nil {
 				given, hasGiven = o.Facts(p)

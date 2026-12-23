@@ -2,15 +2,14 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"go/build"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
 	"github.com/golyze/golyze/internal/cache"
-	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/pattern"
 )
 
@@ -18,20 +17,16 @@ import (
 // not passed as their files are now, and returns how many rules it checked.
 // A rule that stopped matching reports nothing, which looks like a clean
 // result.
-func checkExamples(c *config.Config, store *cache.Store) (int, error) {
-	rules, err := pattern.Load(c.RuleDirs)
-	if err != nil {
-		return 0, err
-	}
-	enabled := c.Enabled()
+func (s *scope) checkExamples(store *cache.Store) (int, error) {
 	var tester *pattern.Tester
 	// Computed once a rule needs it: without the GOROOT golyze was built
 	// with, it starts the go command.
 	env := sync.OnceValue(examplesEnv)
 	var errs []error
 	checked := 0
-	for _, r := range rules {
-		if _, on := slices.BinarySearch(enabled, "local/"+r.Name); !on || len(r.Invalid)+len(r.Valid) == 0 {
+	for _, chk := range s.checks {
+		r := s.local.patterns[chk]
+		if r == nil || len(r.Invalid)+len(r.Valid) == 0 {
 			continue
 		}
 		k := cache.NewHasher("examples").Key(env()).String(r.Name).Bytes(r.Content).Sum()
@@ -45,7 +40,9 @@ func checkExamples(c *config.Config, store *cache.Store) (int, error) {
 		}
 		checked++
 		failed := tester.Check(r)
-		errs = append(errs, failed...)
+		for _, err := range failed {
+			errs = append(errs, fmt.Errorf("%s: %w", r.File, err))
+		}
 		if len(failed) == 0 && store != nil {
 			_ = store.Put("examples", k, nil)
 		}

@@ -38,6 +38,9 @@ type Check struct {
 	// path, version and go line stay the same. Unset is the safe default:
 	// a check that reads the file itself would report from the old one.
 	IgnoresGoMod bool
+	// GoMod: the check reports in the go.mod of a package's module, so the
+	// configuration of that file decides whether it runs, too.
+	GoMod bool
 	// AlwaysOn: the check runs at the level error, and a configuration that
 	// names it is an error.
 	AlwaysOn bool
@@ -102,23 +105,30 @@ func (c *Check) Rank() int {
 }
 
 var (
-	mu       sync.Mutex
-	registry = map[string]*Linter{}
+	mu sync.Mutex
+	// registry holds one linter by name, but for the repository's rules: each
+	// directory of them is a linter of its own (see Replace).
+	registry = map[string][]*Linter{}
 	byAnalyz = map[*analysis.Analyzer]*Check{}
 )
 
-// Replace registers a linter whose checks come from the configuration,
-// such as the repository's own rules, in place of any earlier one.
-func Replace(l *Linter) {
+// Replace registers the linters called name, whose checks come from the
+// configuration, such as the repository's own rules, in place of any earlier
+// ones. Several can share the name: two directories can each define a rule
+// with the same ID, and Configure tells the checks of one linter by name.
+func Replace(name string, ls ...*Linter) {
 	mu.Lock()
-	if old := registry[l.Name]; old != nil {
+	defer mu.Unlock()
+	for _, old := range registry[name] {
 		for _, c := range old.Checks {
 			delete(byAnalyz, c.Analyzer)
 		}
-		delete(registry, l.Name)
 	}
-	mu.Unlock()
-	register(l)
+	delete(registry, name)
+	for _, l := range ls {
+		add(l)
+	}
+	rerank()
 }
 
 func register(l *Linter) {
@@ -127,7 +137,12 @@ func register(l *Linter) {
 	if registry[l.Name] != nil {
 		panic("linter registered twice: " + l.Name)
 	}
-	registry[l.Name] = l
+	add(l)
+	rerank()
+}
+
+func add(l *Linter) {
+	registry[l.Name] = append(registry[l.Name], l)
 	for _, c := range l.Checks {
 		c.Linter = l
 		if c.Doc == "" && c.Analyzer != nil {
@@ -135,7 +150,6 @@ func register(l *Linter) {
 		}
 		byAnalyz[c.Analyzer] = c
 	}
-	rerank()
 }
 
 func firstLine(s string) string {
@@ -150,7 +164,7 @@ func rerank() {
 		names = append(names, n)
 	}
 	sort.Slice(names, func(i, j int) bool {
-		a, b := registry[names[i]], registry[names[j]]
+		a, b := registry[names[i]][0], registry[names[j]][0]
 		if a.Reporter != b.Reporter {
 			return a.Reporter
 		}
@@ -158,9 +172,11 @@ func rerank() {
 	})
 	r := 0
 	for _, n := range names {
-		for _, c := range registry[n].Checks {
-			c.rank = r
-			r++
+		for _, l := range registry[n] {
+			for _, c := range l.Checks {
+				c.rank = r
+				r++
+			}
 		}
 	}
 }
@@ -170,10 +186,10 @@ func All() []*Linter {
 	mu.Lock()
 	defer mu.Unlock()
 	out := make([]*Linter, 0, len(registry))
-	for _, l := range registry {
-		out = append(out, l)
+	for _, ls := range registry {
+		out = append(out, ls...)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
@@ -182,10 +198,12 @@ func Local() map[*analysis.Analyzer]bool {
 	mu.Lock()
 	defer mu.Unlock()
 	out := map[*analysis.Analyzer]bool{}
-	for _, l := range registry {
-		for _, c := range l.Checks {
-			if c.Local {
-				out[c.Analyzer] = true
+	for _, ls := range registry {
+		for _, l := range ls {
+			for _, c := range l.Checks {
+				if c.Local {
+					out[c.Analyzer] = true
+				}
 			}
 		}
 	}
@@ -220,9 +238,17 @@ func addRequired(set map[*analysis.Analyzer]bool, a *analysis.Analyzer) {
 	}
 }
 
-// Get returns a linter by name. It takes no aliases: rule IDs and presets
-// with one are unknown.
+// Get returns a built-in linter by name. It takes no aliases: rule IDs and
+// presets with one are unknown.
 func Get(name string) *Linter {
+	if ls := Named(name); len(ls) > 0 {
+		return ls[0]
+	}
+	return nil
+}
+
+// Named returns the linters called name: none, one, or those of Replace.
+func Named(name string) []*Linter {
 	mu.Lock()
 	defer mu.Unlock()
 	return registry[name]
@@ -234,27 +260,29 @@ func Get(name string) *Linter {
 func Canonical(name string) string {
 	mu.Lock()
 	defer mu.Unlock()
-	for _, l := range registry {
-		if slices.Contains(l.Aliases, name) {
-			return l.Name
+	for _, ls := range registry {
+		if slices.Contains(ls[0].Aliases, name) {
+			return ls[0].Name
 		}
 	}
 	return name
 }
 
-// Lookup finds a check by rule ID.
+// Lookup finds a check by rule ID, the first of several.
 func Lookup(id string) (*Check, error) {
 	ln, cn, ok := strings.Cut(id, "/")
 	if !ok {
 		return nil, fmt.Errorf("rule ID %q has no check part (want linter/check)", id)
 	}
-	l := Get(ln)
-	if l == nil {
+	ls := Named(ln)
+	if len(ls) == 0 {
 		return nil, fmt.Errorf("unknown linter %q in rule ID %q", ln, id)
 	}
-	for _, c := range l.Checks {
-		if c.Name == cn {
-			return c, nil
+	for _, l := range ls {
+		for _, c := range l.Checks {
+			if c.Name == cn {
+				return c, nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("unknown rule %q", id)

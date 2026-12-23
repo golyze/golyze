@@ -60,10 +60,9 @@ overrides:
 	if got := c.LevelFor("a/x", filepath.Join(sub, "x.go")); got != Off {
 		t.Errorf("a/x in a plain file = %v, want off", got)
 	}
-	// Ignores resolve against the file that sets them, here base.yaml's
-	// directory, but the prototype keeps one directory per configuration.
-	if !c.Ignored(filepath.Join(sub, "gen/x.go")) {
-		t.Errorf("gen/x.go should be ignored")
+	// Ignores resolve against the file that sets them, here base.yaml.
+	if c.Ignored(filepath.Join(sub, "gen/x.go")) || !c.Ignored(filepath.Join(dir, "gen/x.go")) {
+		t.Errorf("gen/x.go should be ignored next to base.yaml only")
 	}
 	if got := strings.Join(c.Enabled(), ","); got != "a/x,a/y,a/z" {
 		t.Errorf("Enabled = %s", got)

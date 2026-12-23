@@ -25,7 +25,8 @@ const (
 // suppressions holds the //golyze:ignore comments that the findings of one
 // linted package can fall under.
 type suppressions struct {
-	config *config.Config
+	*scope
+	config *config.Config // of the package
 	unit   *check.Unit
 	fset   *token.FileSet
 	files  map[string]*suppressedFile // by path as in Package.Sources
@@ -56,8 +57,8 @@ type ruleUse struct {
 }
 
 // readSuppressions reads the comments of a package's files.
-func readSuppressions(c *config.Config, u *check.Unit, fset *token.FileSet) *suppressions {
-	s := &suppressions{config: c, unit: u, fset: fset, files: map[string]*suppressedFile{}}
+func (sc *scope) readSuppressions(u *check.Unit, fset *token.FileSet) *suppressions {
+	s := &suppressions{scope: sc, config: sc.files[u.Pkg], unit: u, fset: fset, files: map[string]*suppressedFile{}}
 	for _, f := range u.Files {
 		name := s.source(f.Package).Filename
 		if !slices.Contains(u.Pkg.Sources, name) {
@@ -95,7 +96,7 @@ func (s *suppressions) check(comments []*suppress.Comment) []*comment {
 	for _, c := range comments {
 		for _, r := range c.Rules {
 			// A nil check may be a Go rule this golyze was not built with.
-			chk, err := lookupRule(s.config, r.ID)
+			chk, err := s.find(s.config, r.ID)
 			switch {
 			case r.ID == syntaxRule || r.ID == typecheckRule || chk != nil && chk.Linter.Name == report.OwnLinter:
 				c.Problems = append(c.Problems, r.ID+" cannot be suppressed")
@@ -218,7 +219,7 @@ func (s *suppressions) uses() []ruleUse {
 
 // unusedSuppressions reports the rule IDs that every package of the run
 // that holds their file found unused.
-func unusedSuppressions(c *config.Config, uses []ruleUse) []report.Issue {
+func unusedSuppressions(l *config.Lookup, uses []ruleUse) []report.Issue {
 	needed := map[token.Position]bool{}
 	for _, u := range uses {
 		if !u.Unused {
@@ -228,6 +229,9 @@ func unusedSuppressions(c *config.Config, uses []ruleUse) []report.Issue {
 	var out []report.Issue
 	for _, u := range uses {
 		if !needed[u.Pos] {
+			// A package of the run holds the file, so its configuration was
+			// read without an error.
+			c, _ := l.In(filepath.Dir(u.Pos.Filename))
 			out = append(out, ownIssue(linters.UnusedSuppression, c.LevelFor(linters.UnusedSuppression, u.Pos.Filename), u.Pos, u.Rule+" suppresses nothing here; remove it"))
 		}
 	}

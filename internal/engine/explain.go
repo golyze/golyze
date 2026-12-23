@@ -64,7 +64,7 @@ type ExplainedOverride struct {
 // it can explain name: it names a rule of the repository that no pattern rule
 // defines, so it can only be a Go rule, enabled or not.
 func ExplainGoRuleDirs(c *config.Config, name string) ([]string, error) {
-	if !unbuiltGoRules(c) || name != "local" && !strings.HasPrefix(name, "local/") {
+	if !unbuiltGoRules(c, goModules(c.RuleDirs)) || name != "local" && !strings.HasPrefix(name, "local/") {
 		return nil, nil
 	}
 	rules, err := pattern.Load(c.RuleDirs)
@@ -85,7 +85,7 @@ func Explain(c *config.Config, name string) (*Explanation, error) {
 	// The repository's rules are loaded only for a name that may be one of
 	// theirs or a mistake, so that a broken one does not hide the rest.
 	if linterName == "local" || linters.Get(linterName) == nil {
-		if err := registerLocal(c); err != nil {
+		if _, err := registerLocal([]*config.Config{c}, goModules(c.RuleDirs)); err != nil {
 			return nil, &ConfigError{err}
 		}
 	}
@@ -103,7 +103,7 @@ func Explain(c *config.Config, name string) (*Explanation, error) {
 	}
 	chk, err := linters.Lookup(name)
 	if err != nil {
-		return nil, &ConfigError{fmt.Errorf("%s%s", err, suggest(name, syntaxRule, typecheckRule))}
+		return nil, &ConfigError{fmt.Errorf("%s%s", err, suggest(name, func(*linters.Check) bool { return true }, syntaxRule, typecheckRule))}
 	}
 	out.Summary, out.Description, _ = strings.Cut(strings.TrimSpace(chk.Doc), "\n")
 	out.URL, out.Hint, out.Options = chk.Analyzer.URL, chk.Hint, slices.Clone(chk.Options())
@@ -170,11 +170,15 @@ func explainLocal(c *config.Config, chk *linters.Check, out *Explanation) error 
 }
 
 func explainLinter(name string) (*Explanation, error) {
-	l := linters.Get(name)
-	if l != nil && len(l.Checks) == 0 {
+	ls := linters.Named(name)
+	var checks []*linters.Check
+	for _, l := range ls {
+		checks = append(checks, l.Checks...)
+	}
+	if len(ls) > 0 && len(checks) == 0 {
 		return nil, &ConfigError{fmt.Errorf("there are no rules in %q", name)}
 	}
-	if l == nil {
+	if len(ls) == 0 {
 		var names []string
 		for _, l := range linters.All() {
 			names = append(names, l.Name)
@@ -186,7 +190,7 @@ func explainLinter(name string) (*Explanation, error) {
 		return nil, &ConfigError{fmt.Errorf("unknown rule or linter %q%s", name, hint)}
 	}
 	out := &Explanation{}
-	for _, c := range l.Checks {
+	for _, c := range checks {
 		// A pattern rule's message can have more lines, each of which would
 		// pass for a rule in the list.
 		doc, _, _ := strings.Cut(strings.TrimSpace(c.Doc), "\n")

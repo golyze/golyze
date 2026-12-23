@@ -24,11 +24,14 @@ type Targets struct {
 	// symbolic links resolved.
 	dirs map[string]bool
 	real map[string]string // directory → without symbolic links
+	// Tags are the build tags of the run; see Result.Tags.
+	Tags []string
 }
 
 // ResolveTargets reads o.Patterns.
-func ResolveTargets(o Options) *Targets {
-	return &Targets{o: o, t: resolveTargets(o.Dir, o.Config, o.Patterns), real: map[string]string{}}
+func ResolveTargets(o Options) (*Targets, error) {
+	t, err := resolveTargets(o.Dir, o.lookup(), o.Patterns)
+	return &Targets{o: o, t: t, real: map[string]string{}}, err
 }
 
 // Patterns are the package patterns to load for the targets; none when there
@@ -48,7 +51,7 @@ func (t *Targets) Covers(is report.Issue) (bool, error) {
 	if t.dirs == nil {
 		t.dirs = map[string]bool{}
 		if len(t.t.whole) > 0 {
-			dirs, err := load.Dirs(load.Options{Dir: t.o.Dir, Patterns: t.t.whole, Tags: t.o.Config.Tags})
+			dirs, err := load.Dirs(load.Options{Dir: t.o.Dir, Patterns: t.t.whole, Tags: t.Tags})
 			if err != nil {
 				return false, err
 			}
@@ -167,7 +170,12 @@ func (t *Targets) matches(pattern, dir string) bool {
 // part of the build. loaded says that the run listed it, as it can also a file
 // that `./...` skips.
 func (t *Targets) Lints(module, name string, loaded bool) bool {
-	if skipReason(t.o.Dir, t.o.Config, name) != "" || t.o.Config.IgnoresTests() && strings.HasSuffix(name, "_test.go") {
+	l := t.o.lookup()
+	reason, err := skipReason(t.o.Dir, l, name)
+	if err != nil || reason != "" {
+		return false
+	}
+	if c, _ := l.In(filepath.Dir(name)); c.IgnoresTests() && strings.HasSuffix(name, "_test.go") {
 		return false
 	}
 	rel, err := filepath.Rel(module, filepath.Dir(name))

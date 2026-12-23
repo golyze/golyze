@@ -90,16 +90,23 @@ type file struct {
 type Override struct {
 	Files []Glob
 	Rules map[string]Rule
+	// dir is the directory of the file it is written in, which its globs are
+	// relative to.
+	dir string
 }
 
 // Config is a resolved configuration.
 type Config struct {
 	Path      string // the file read, "" for the built-in default
-	Dir       string // globs resolve against this directory
+	Dir       string // the directory of Path
 	Rules     map[string]Rule
 	Overrides []Override
 	Ignores   []Glob
 	Tags      []string
+	// ignoresDir is Override.dir of Ignores.
+	ignoresDir string
+	// place is that of the Lookup the configuration is from.
+	place Place
 	// RuleDirs are the .golyze/rules directories whose rules are visible,
 	// nearest configuration first.
 	RuleDirs []string
@@ -197,7 +204,7 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 		}
 		c.Overrides = append(c.Overrides, base.Overrides...)
 		if base.Ignores != nil {
-			c.Ignores = base.Ignores
+			c.Ignores, c.ignoresDir = base.Ignores, base.ignoresDir
 		}
 		if base.Tags != nil {
 			c.Tags = base.Tags
@@ -228,12 +235,13 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 		if err != nil {
 			return nil, err
 		}
-		c.Overrides = append(c.Overrides, Override{Files: globs, Rules: rules})
+		c.Overrides = append(c.Overrides, Override{Files: globs, Rules: rules, dir: dir})
 	}
 	if f.Ignores != nil {
 		if c.Ignores, err = compileGlobs(f.Ignores, path, lines.ignores); err != nil {
 			return nil, fmt.Errorf("%s: ignores: %v", path, err)
 		}
+		c.ignoresDir = dir
 	}
 	if len(f.Builds) > 1 {
 		return nil, fmt.Errorf("%s: builds: the prototype supports one build", path)
@@ -241,12 +249,15 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 	for _, b := range f.Builds {
 		c.Tags = b.Tags
 	}
-	rd := filepath.Join(dir, ".golyze", "rules")
+	rd := RuleDir(path)
 	if fi, err := os.Stat(rd); err == nil && fi.IsDir() {
 		c.RuleDirs = append([]string{rd}, c.RuleDirs...)
 	}
 	return c, nil
 }
+
+// RuleDir is where the rules next to a configuration file are.
+func RuleDir(path string) string { return filepath.Join(filepath.Dir(path), ".golyze", "rules") }
 
 func convertRules(in map[string]ruleValue, path string, lines map[string]int) (map[string]Rule, error) {
 	out := make(map[string]Rule, len(in))
@@ -270,21 +281,6 @@ func decodeStrict(n *yaml.Node, v any) error {
 	return dec.Decode(v)
 }
 
-// Find returns the nearest golyze.yaml at or above dir, or "".
-func Find(dir string) string {
-	for {
-		p := filepath.Join(dir, "golyze.yaml")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-		dir = parent
-	}
-}
-
 // LevelFor returns the level of a rule in a file, overrides applied.
 func (c *Config) LevelFor(id, file string) Level {
 	r, _ := c.RuleFor(id, file)
@@ -299,22 +295,45 @@ func (c *Config) RuleFor(id, file string) (Rule, *Override) {
 		return rule, nil
 	}
 	var by *Override
-	rel := c.rel(file)
+	at := seenFrom{file: c.placed(file)}
 	for i := range c.Overrides {
 		o := &c.Overrides[i]
-		if r, ok := o.Rules[id]; ok && MatchAny(o.Files, rel) {
+		if r, ok := o.Rules[id]; ok && MatchAny(o.Files, at.dir(o.dir)) {
 			rule, by = r, o
 		}
 	}
 	return rule, by
 }
 
+// seenFrom is a file whose path relative to a directory is asked for again and
+// again, mostly the same one: the overrides of one configuration are written
+// in few files.
+type seenFrom struct {
+	file, from, rel string
+}
+
+func (s *seenFrom) dir(dir string) string {
+	if s.rel == "" || s.from != dir {
+		s.from, s.rel = dir, relTo(dir, s.file)
+	}
+	return s.rel
+}
+
+func relTo(dir, file string) string {
+	if dir != "" {
+		if r, err := filepath.Rel(dir, file); err == nil {
+			file = r
+		}
+	}
+	return filepath.ToSlash(file)
+}
+
 // Matching lists, by index in Overrides, the overrides that apply to a file.
 func (c *Config) Matching(file string) []int {
 	var out []int
-	rel := c.rel(file)
+	at := seenFrom{file: c.placed(file)}
 	for i, o := range c.Overrides {
-		if MatchAny(o.Files, rel) {
+		if MatchAny(o.Files, at.dir(o.dir)) {
 			out = append(out, i)
 		}
 	}
@@ -351,7 +370,7 @@ func (c *Config) IgnoredBy(file string) (Glob, bool) {
 	if !c.Ignored(file) {
 		return Glob{}, false
 	}
-	rel := c.rel(file)
+	rel := relTo(c.ignoresDir, c.placed(file))
 	var by Glob
 	for _, g := range c.Ignores {
 		if !g.Negate && g.re.MatchString(rel) {
@@ -363,7 +382,7 @@ func (c *Config) IgnoredBy(file string) (Glob, bool) {
 
 // Ignored reports whether diagnostics in file are dropped.
 func (c *Config) Ignored(file string) bool {
-	return len(c.Ignores) > 0 && MatchAny(c.Ignores, c.rel(file))
+	return len(c.Ignores) > 0 && MatchAny(c.Ignores, relTo(c.ignoresDir, c.placed(file)))
 }
 
 // TestFiles is the glob that, in `ignores`, also keeps test files from being
@@ -383,17 +402,6 @@ func (c *Config) IgnoresTests() bool {
 		}
 	}
 	return false
-}
-
-func (c *Config) rel(file string) string {
-	if c.Dir == "" {
-		return filepath.ToSlash(file)
-	}
-	r, err := filepath.Rel(c.Dir, file)
-	if err != nil {
-		return filepath.ToSlash(file)
-	}
-	return filepath.ToSlash(r)
 }
 
 // IDs lists, sorted, the rule IDs the configuration names, at any level.
@@ -465,7 +473,7 @@ func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error)
 }
 
 // globRegexp supports *, ** and ?, matched against slash-separated paths
-// relative to the configuration's directory.
+// relative to the directory of the file they are written in.
 func globRegexp(p string) (*regexp.Regexp, error) {
 	var b strings.Builder
 	b.WriteString("^")

@@ -4,7 +4,6 @@ package engine
 import (
 	"bytes"
 	"errors"
-	"flag"
 	"fmt"
 	"go/scanner"
 	"go/token"
@@ -34,8 +33,14 @@ import (
 type Options struct {
 	Dir      string
 	Patterns []string
-	Config   *config.Config
-	Procs    int
+	// Config applies to every file. Without it, each file has the
+	// configuration that Configs finds.
+	Config  *config.Config
+	Configs *config.Lookup
+	// GoRuleModules are the rule directories that GoRules were built from.
+	// Without it they are those of the configuration of Dir.
+	GoRuleModules []string
+	Procs         int
 	// Log receives phase timings when non-nil.
 	Log io.Writer
 	// Warn receives, during the run, what a user should know before it
@@ -77,6 +82,8 @@ type Result struct {
 	// Untyped are the files, of a run with Compare, of the packages that did
 	// not parse or type-check, where findings can be missing.
 	Untyped []string
+	// Tags are the build tags of the run.
+	Tags []string
 }
 
 // Build is what a run linted.
@@ -128,44 +135,97 @@ func Presets(name string) (map[string]config.Rule, error) {
 // Checks resolves the enabled rules of a configuration and applies their
 // options to the linters. An unknown rule ID is an error at every level.
 func Checks(c *config.Config) ([]*linters.Check, error) {
-	f, err := configure(c)
+	f, err := configureOne(c)
 	if err != nil {
 		return nil, err
 	}
 	return f.checks, nil
 }
 
-// configure is Checks that also returns the options of the rules.
-func configure(c *config.Config) (*fileOptions, error) {
-	if err := registerLocal(c); err != nil {
+// configureOne is configure for one configuration that applies to every file.
+func configureOne(c *config.Config) (*fileOptions, error) {
+	return configure([]*config.Config{c}, goModules(c.RuleDirs), func(*config.Config) bool { return true })
+}
+
+// configure resolves the rules that the configurations of a run enable, and
+// configures the linters with their first options. built are the directories of
+// the Go rules this golyze carries. forFiles tells a configuration of Go
+// files from one that only a go.mod is under: just the rules that look at
+// go.mod run with that one, and its repository rules are not read.
+func configure(configs []*config.Config, built []string, forFiles func(*config.Config) bool) (*fileOptions, error) {
+	local, err := registerLocal(slices.DeleteFunc(slices.Clone(configs), func(c *config.Config) bool { return !forFiles(c) }), built)
+	if err != nil {
 		return nil, &ConfigError{err}
 	}
-	var checks []*linters.Check
-	enabled := c.Enabled()
-	for _, id := range c.IDs() {
-		chk, err := lookupRule(c, id)
+	f := &fileOptions{local: local, unbuilt: map[*config.Config]bool{}, enabled: map[*config.Config][]*linters.Check{}, isOn: map[*config.Config]map[*linters.Check]bool{}}
+	var errs []error
+	seen := map[*linters.Check]bool{}
+	for _, c := range configs {
+		f.unbuilt[c] = unbuiltGoRules(c, built)
+		checks, err := f.resolve(c, forFiles(c))
 		if err != nil {
-			return nil, &ConfigError{err}
-		}
-		if chk != nil && chk.AlwaysOn {
-			return nil, &ConfigError{fmt.Errorf("%s cannot be set: it is always an error", id)}
-		}
-		if _, on := slices.BinarySearch(enabled, id); !on {
+			errs = append(errs, err)
 			continue
 		}
-		if chk == nil {
-			// GoRuleDirs sends such a configuration to a golyze built with
-			// the Go rules, so this one was not.
-			return nil, &ConfigError{fmt.Errorf("unknown rule %q%s", id, suggest(id))}
+		f.enabled[c], f.isOn[c] = checks, map[*linters.Check]bool{}
+		for _, chk := range checks {
+			f.isOn[c][chk] = true
+			if !seen[chk] {
+				seen[chk] = true
+				f.checks = append(f.checks, chk)
+			}
 		}
-		checks = append(checks, chk)
 	}
-	f, err := configureLinters(c, checks)
-	if err != nil {
+	if len(errs) > 0 {
+		return nil, &ConfigError{errors.Join(errs...)}
+	}
+	if err := f.configureLinters(configs); err != nil {
 		return nil, &ConfigError{err}
 	}
 	return f, nil
 }
+
+// resolve finds the enabled rules of one configuration.
+func (f *fileOptions) resolve(c *config.Config, forFiles bool) ([]*linters.Check, error) {
+	var checks []*linters.Check
+	on := c.Enabled()
+	for _, id := range c.IDs() {
+		if !forFiles && strings.HasPrefix(id, "local/") {
+			continue
+		}
+		at := func(err error) error {
+			entries, _ := ruleEntries(c, id)
+			return fmt.Errorf("%s: %w", entryPlace(entries[0]), err)
+		}
+		chk, err := f.find(c, id)
+		if err != nil {
+			return nil, at(fmt.Errorf("%w%s", err, f.local.elsewhere(c, id)))
+		}
+		if chk != nil && chk.AlwaysOn {
+			return nil, at(fmt.Errorf("%s cannot be set: it is always an error", id))
+		}
+		if _, enabled := slices.BinarySearch(on, id); !enabled {
+			continue
+		}
+		switch {
+		case !forFiles && !chk.GoMod:
+			continue
+		case chk == nil:
+			return nil, at(fmt.Errorf("no pattern rule defines %s, so it must be a Go rule, and a run has only the Go rules of the %s nearest to the directory it starts in: run golyze in %s, or turn the rule off here", id, config.FileName, c.Dir))
+		}
+		checks = append(checks, chk)
+	}
+	return checks, nil
+}
+
+// find returns the check that a rule ID means under a configuration; see
+// localRules.lookup.
+func (f *fileOptions) find(c *config.Config, id string) (*linters.Check, error) {
+	return f.local.lookup(c, id, f.unbuilt[c])
+}
+
+// on reports whether a configuration turns a check on for some file.
+func (f *fileOptions) on(c *config.Config, chk *linters.Check) bool { return f.isOn[c][chk] }
 
 // resolvePaths returns the options with the check's path options resolved
 // against dir.
@@ -234,18 +294,19 @@ var PrepareHeap = func() {}
 // GoRuleDirs returns the rule directories holding a Go rule module, when the
 // configuration enables a local rule that no pattern rule defines and this
 // golyze does not carry Go rules yet: the run then needs a golyze built with
-// them.
-func GoRuleDirs(c *config.Config) ([]string, error) {
+// them. A pattern rule that cannot be read is left to that run, which knows
+// whether the configuration applies to a file.
+func GoRuleDirs(c *config.Config) []string {
 	if IsWorker {
-		return nil, nil
+		return nil
 	}
 	mods := goModules(c.RuleDirs)
 	if len(mods) == 0 {
-		return nil, nil
+		return nil
 	}
 	rules, err := pattern.Load(c.RuleDirs)
 	if err != nil {
-		return nil, &ConfigError{err}
+		return nil
 	}
 	defined := map[string]bool{}
 	for _, r := range rules {
@@ -253,10 +314,10 @@ func GoRuleDirs(c *config.Config) ([]string, error) {
 	}
 	for _, id := range c.Enabled() {
 		if strings.HasPrefix(id, "local/") && !defined[id] {
-			return mods, nil
+			return mods
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // goModules returns the rule directories that hold a Go rule module.
@@ -270,127 +331,24 @@ func goModules(dirs []string) []string {
 	return mods
 }
 
-// lookupRule finds the check of a rule ID, after registerLocal. Nil with no
-// error is a local ID that may name a Go rule this golyze was not built
-// with: the names are known only by building the rules.
-func lookupRule(c *config.Config, id string) (*linters.Check, error) {
-	chk, err := linters.Lookup(id)
-	switch {
-	case err == nil:
-		return chk, nil
-	case strings.HasPrefix(id, "local/") && unbuiltGoRules(c):
-		return nil, nil
-	}
-	return nil, fmt.Errorf("%s%s", err, suggest(id))
-}
-
 // unbuiltGoRules reports whether the configuration sees Go rules that this
-// golyze was not built with.
-func unbuiltGoRules(c *config.Config) bool {
-	return !IsWorker && len(goModules(c.RuleDirs)) > 0
+// golyze, whose own are those in built, was not built with.
+func unbuiltGoRules(c *config.Config, built []string) bool {
+	return slices.ContainsFunc(goModules(c.RuleDirs), func(m string) bool { return !IsWorker || !slices.Contains(built, m) })
 }
 
-// registerLocal registers the pattern rules visible from the configuration
-// as the checks of the linter "local". A rule that fails to load is a
-// configuration error, never skipped: a rule that silently does not run
-// looks like a clean result.
-func registerLocal(c *config.Config) error {
-	rules, err := pattern.Load(c.RuleDirs)
-	if err != nil {
-		return err
-	}
-	l := &linters.Linter{Name: "local", Independent: true, Message: func(_ *linters.Check, msg string) string { return msg }}
-	resolved := map[string]map[string]any{}
-	for _, r := range rules {
-		def, err := r.Resolve(nil)
-		if err != nil {
-			return err
-		}
-		resolved[r.Name] = def
-		name := r.Name
-		l.Checks = append(l.Checks, &linters.Check{
-			Name:        r.Name,
-			Analyzer:    r.Analyzer(func() map[string]any { return resolved[name] }),
-			FindsByName: r.FindsByName(),
-			Doc:         r.Message,
-			Hint:        r.Hint,
-			// A pattern rule sees syntax and types only.
-			IgnoresGoMod: true,
-		})
-	}
-	goRules := map[string]*analysis.Analyzer{}
-	for _, a := range GoRules {
-		if resolved[a.Name] != nil || goRules[a.Name] != nil {
-			return fmt.Errorf("rule local/%s is defined twice (a pattern rule or another Go rule has the name)", a.Name)
-		}
-		goRules[a.Name] = a
-		l.Checks = append(l.Checks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: len(GoRulesHeld) > 0, IgnoresGoMod: len(GoRulesHeld) == 0})
-	}
-	l.Declare = func() map[string][]linters.Option {
-		out := map[string][]linters.Option{}
-		for _, r := range rules {
-			out[r.Name] = patternOptions(r, resolved[r.Name])
-		}
-		for name, a := range goRules {
-			out[name] = goRuleOptions(a)
-		}
-		return out
-	}
-	// The Go rules are the same analyzers in every run, so an earlier run's
-	// options must be gone before Declare takes their flags as the defaults.
-	if old := linters.Get(l.Name); old != nil {
-		if err := old.Configure(nil); err != nil {
-			return err
-		}
-	}
-	linters.Replace(l)
-	return nil
-}
-
-// patternOptions declares the options of a pattern rule, whose analyzer reads
-// them from values.
-func patternOptions(r *pattern.Rule, values map[string]any) []linters.Option {
-	var out []linters.Option
-	for _, name := range slices.Sorted(maps.Keys(r.Options)) {
-		o := r.Options[name]
-		out = append(out, linters.Option{
-			Name: name, Type: linters.OptionType(o.Type), Default: o.Default,
-			Set: func(v any) error {
-				cv, err := o.Convert(v)
-				if err == nil {
-					values[name] = cv
-				}
-				return err
-			},
-			Reset: func() { values[name] = o.Default },
-		})
-	}
-	return out
-}
-
-// goRuleOptions declares the flags of a Go rule's analyzer as its options.
-func goRuleOptions(a *analysis.Analyzer) []linters.Option {
-	var out []linters.Option
-	a.Flags.VisitAll(func(f *flag.Flag) {
-		o := linters.FlagOption(f.Name, &a.Flags, f.Name)
-		o.Set = func(v any) error { return a.Flags.Set(f.Name, fmt.Sprint(v)) }
-		// The analyzer may read its flags once and keep what it made of them.
-		o.Uniform = true
-		out = append(out, o)
-	})
-	return out
-}
-
-// suggest names the rule ID nearest to id, among those of the checks and
-// others.
-func suggest(id string, others ...string) string {
+// suggest names the rule ID nearest to id, among those of the visible checks
+// and others.
+func suggest(id string, visible func(*linters.Check) bool, others ...string) string {
 	if ln, cn, ok := strings.Cut(id, "/"); ok {
 		id = linters.Canonical(ln) + "/" + cn
 	}
 	ids := others
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {
-			ids = append(ids, c.ID())
+			if visible(c) {
+				ids = append(ids, c.ID())
+			}
 		}
 	}
 	return nearest(id, ids)

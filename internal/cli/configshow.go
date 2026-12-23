@@ -50,7 +50,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 			fmt.Fprintf(stderr, "golyze: %s is a directory; config show takes a file\n", inv.args[0])
 			return 2
 		}
-		cfg, err := fileConfig(*cfgPath, dir, file)
+		cfg, err := fileConfig(*cfgPath, file)
 		if err != nil {
 			fmt.Fprintln(stderr, "golyze:", err)
 			return 2
