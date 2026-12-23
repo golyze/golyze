@@ -479,7 +479,10 @@ examples:
 
 - The ID is `local/` plus `Analyzer.Name`, whether the analyzer is written in the repository or imported: `local/ctxfirst`, `local/nilaway`.
 - Options in `golyze.yaml` are passed as the analyzer's flags (`Analyzer.Flags`). Unknown keys are configuration errors.
-- Rules are tested with `analysistest` and `// want` comments, like any analyzer. A small Go package from golyze attaches a hint to a diagnostic ([#102](https://github.com/golyze/golyze/issues/102)). It is optional, because imported analyzers do not carry one. Whether a fix is safe is declared in `golyze.yaml` ([#81](https://github.com/golyze/golyze/issues/81)).
+- Rules are tested with `analysistest` and `// want` comments, like any analyzer. A small Go package from golyze, `hint`, attaches a hint to a diagnostic. It is optional, because imported analyzers do not carry one. Whether a fix is safe is declared in `golyze.yaml` ([#81](https://github.com/golyze/golyze/issues/81)).
+- `hint` is a Go module of its own in golyze's repository, so a rule module that requires it does not take on golyze's dependencies.
+  - The hint travels in the diagnostic, as a suggested fix without edits whose message starts with `hint: `. Other drivers report the same message. Related information would not do: golangci-lint reports each piece as an issue of its own, and `singlechecker` prints it on a line of its own.
+  - golyze reads this form and does not import the package. A rule module therefore keeps the version of the package that its `go.sum` pins, and golyze must keep reading the form for as long as rules use it.
 - golyze builds itself again with the rule modules (self-rebuild), once per combination of rule modules in effect, and caches the binary. The rules then run in the same process, scheduler and cache as built-in rules. The key includes golyze's own build and, for every module in the combination, its `go.mod`, `go.sum` and Go sources, the files its packages embed, and the packages it imports from modules that a `replace` directive takes from a directory. Only the packages it uses count, so a rule module can import a package of the repository it checks without a build after every edit. The binary is built for the machine golyze runs on, also when `GOOS` or `GOARCH` name another. golangci-lint's module plugins returned stale results when the key missed a plugin's version or the source in its subdirectories (golangci-lint issues #6826 and #6950).
   - The prototype generates a main package that calls `golyzemain.Main` with the modules' `Analyzers`, and builds it in a workspace with golyze's module and the rule modules. The modules are combined with minimal version selection, as `go.work` does. When the combination fails to build, golyze prints the build output and exits with code 2.
   - One binary per combination, not one per repository: a rule that fails to build stops only the configurations that use it.
@@ -1071,7 +1074,7 @@ These were considered and left out on 2026-12-22 and 23. Each has a condition fo
 - **Custom rules:** See [Custom rules](#custom-rules) for what is decided. Still open:
   - How pattern rules are shared across repositories. A candidate: a Go module ships them, the rule module requires it, and golyze reads them from there.
   - The pattern syntax and the form of `where` conditions.
-  - The form of the exported analyzer list, and of golyze's Go package for hints.
+  - The form of the exported analyzer list.
   - The format of the record of approved rule contents.
 - **Repository rules for agents:** See [Repository rules next to go.vet files](#repository-rules-next-to-govet-files-2026-12-22) for what was measured. Still open:
   - How much a gate on changed files reduces violations beyond the one rule measured, and whether it works in CI as well as at the end of an agent's turn.

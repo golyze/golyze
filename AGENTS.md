@@ -9,6 +9,7 @@ golyze is a fast Go linter built for AI coding agents. It is at the prototype st
 The core is written in Go (see "Alternatives considered" in the design doc for why not Rust). The repository holds:
 
 - `cmd/golyze`, `golyzemain` and `internal/...`: the core, in the Go module `github.com/golyze/golyze` at the repository root. A run with the repository's Go rules builds golyze again with them through `golyzemain` (see `internal/worker`).
+- `hint`: the Go package that Go rules use to attach a hint. It is a Go module of its own, so that a rule module can require it without golyze's dependencies.
 - `bench`: the benchmark corpus and the harness that measures golyze, golangci-lint, and guff on it (see [bench/README.md](bench/README.md)).
 
 ## Canonical workflow

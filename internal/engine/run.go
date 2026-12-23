@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/gob"
 	"errors"
 	"fmt"
@@ -596,7 +597,7 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 			continue
 		}
 		order := [3]int{chk.Rank(), d.Seq, 0}
-		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: chk.Hint, Pos: pos, Source: sup.source(d.Pos), Order: order}
+		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, Source: sup.source(d.Pos), Order: order}
 		if linter, ok := strings.CutPrefix(d.Category, linters.NolintExpectPrefix); ok {
 			is.ExpectNoLint, is.ExpectedLinter = true, linter
 		}
@@ -619,6 +620,17 @@ func unitIssues(o Options, u *check.Unit, fset *token.FileSet, diags []driver.Di
 		}
 	}
 	return kept
+}
+
+// attachedHint returns the hint a Go rule gave d with golyze's hint package,
+// which has the reasons for this form (../../hint/hint.go).
+func attachedHint(d analysis.Diagnostic) string {
+	for _, f := range d.SuggestedFixes {
+		if text, ok := strings.CutPrefix(f.Message, "hint: "); ok && len(f.TextEdits) == 0 {
+			return text
+		}
+	}
+	return ""
 }
 
 // diagPosition places a diagnostic where golangci-lint does: at the
