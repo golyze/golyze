@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/mod/modfile"
+
+	"github.com/golyze/golyze/internal/scheduled"
 )
 
 func TestMedian(t *testing.T) {
@@ -327,7 +329,7 @@ require (
 )
 
 replace example.com/copied => ./copied
-`))
+`), map[string]string{"example.com/older": "v1.2.0", "example.com/linter": "v1.0.0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,9 +344,18 @@ replace example.com/copied => ./copied
 	want := map[string]string{
 		"example.com/copied": "example.com/copied@v1.1.0",
 		"example.com/newer":  "example.com/newer@v1.2.0",
-		"example.com/older":  "example.com/older@v1.1.0",
+		"example.com/older":  "example.com/older@v1.2.0",
+		"example.com/linter": "example.com/linter@v1.0.0",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("replaced %v, want %v", got, want)
+	}
+}
+
+func TestMoreCountsRepeatedFindings(t *testing.T) {
+	a, b, c := scheduled.Finding{Repo: "a"}, scheduled.Finding{Repo: "b"}, scheduled.Finding{Repo: "c"}
+	got := more(map[scheduled.Finding]int{b: 3, a: 1, c: 1}, map[scheduled.Finding]int{b: 1, c: 2})
+	if want := []scheduled.Finding{a, b, b}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

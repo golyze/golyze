@@ -1,0 +1,52 @@
+name: Scheduled issues
+
+# Opens, updates and closes the issues of a scheduled check. A check calls this
+# workflow with the report it uploaded, and is then watched by the job
+# scheduled-checks of CI. The only job here has the only permission to write
+# issues, so it runs nothing but internal/scheduled, which imports the standard
+# library alone.
+on:
+  workflow_call:
+    inputs:
+      report:
+        description: The artifact that holds report.json, which package scheduled describes.
+        type: string
+        required: true
+      findings:
+        description: The pattern of the artifacts with findings that the report names; empty means none.
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  write:
+    # Runs of a pull request or of another branch look and write nothing.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      # No cache: another job could have put something into it.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ inputs.report }}
+          path: ${{ runner.temp }}/report
+      - uses: actions/download-artifact@v8.0.2
+        if: inputs.findings != ''
+        with:
+          pattern: ${{ inputs.findings }}
+          path: ${{ runner.temp }}/findings
+          merge-multiple: true
+      - run: go run ./internal/scheduled/issues -report "$RUNNER_TEMP/report/report.json" -findings "$RUNNER_TEMP/findings"
+        env:
+          GH_TOKEN: ${{ github.token }}

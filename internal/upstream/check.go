@@ -262,19 +262,14 @@ func checkCopy(p *problems, root, name string, c Copy, src Source) error {
 		}
 	}
 
+	for _, id := range slices.Sorted(maps.Keys(c.Vulnerabilities)) {
+		if c.Vulnerabilities[id] == "" {
+			p.add("%s: vulnerabilities.%s has no reason: say why it does not matter for the copy", at, id)
+		}
+	}
+
 	dir := filepath.Join(root, CopiesDir, name)
-	files := map[string]bool{}
-	err := filepath.WalkDir(dir, func(full string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(dir, full)
-		if err != nil {
-			return err
-		}
-		files[filepath.ToSlash(rel)] = true
-		return nil
-	})
+	files, err := filesIn(dir)
 	if err != nil {
 		return err
 	}
@@ -321,6 +316,23 @@ func checkCopy(p *problems, root, name string, c Copy, src Source) error {
 		}
 	}
 	return nil
+}
+
+// filesIn returns the files under dir, by their slash-separated path from it.
+func filesIn(dir string) (map[string]bool, error) {
+	files := map[string]bool{}
+	err := filepath.WalkDir(dir, func(full string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, full)
+		if err != nil {
+			return err
+		}
+		files[filepath.ToSlash(rel)] = true
+		return nil
+	})
+	return files, err
 }
 
 func checkFile(p *problems, at, dir, name string, c Copy, src Source) error {

@@ -1,0 +1,128 @@
+name: Upstream changes of copied code
+
+# Looks every day whether upstream changed the code that golyze copies, and
+# opens an issue when it did (see CONTRIBUTING.md, "The daily check of the
+# copies"). A pull request that changes the check runs it without the issues.
+on:
+  schedule:
+    - cron: "37 1 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/upstream-copies.yaml
+      - .github/workflows/scheduled-issues.yaml
+      - internal/scheduled/**
+      - internal/upstream/*.go
+      - internal/upstream/copies/**
+      - bench/versions.go
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Reads the code of the new versions and asks OSV for vulnerabilities. It gets
+  # no secret and runs none of that code.
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      comparisons: ${{ steps.check.outputs.comparisons }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: check
+        env:
+          # A run by hand looks at the upstreams without a release on any day.
+          UNTAGGED: ${{ github.event_name != 'schedule' }}
+        run: |
+          set -o pipefail
+          go run ./internal/upstream/copies -untagged="$UNTAGGED" -out "$RUNNER_TEMP/report" | tee "$GITHUB_STEP_SUMMARY"
+          echo "comparisons=$(cat "$RUNNER_TEMP/report/comparisons.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: report
+          path: ${{ runner.temp }}/report/report.json
+          if-no-files-found: error
+
+  # Builds and runs the new versions, which nobody has read. It gets no secret,
+  # and the next job takes what it hands over for text, never for Markdown.
+  findings:
+    needs: check
+    if: needs.check.outputs.comparisons != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        comparison: ${{ fromJSON(needs.check.outputs.comparisons) }}
+    name: findings (${{ matrix.comparison.Module }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ID: ${{ matrix.comparison.ID }}
+      MODULE: ${{ matrix.comparison.Module }}
+      FROM: ${{ matrix.comparison.From }}
+      TO: ${{ matrix.comparison.To }}
+      LINTERS: ${{ join(matrix.comparison.Linters, ',') }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      # A linter can report something else on a second run, and the issue would
+      # change every day. One result stays until an input of it changes.
+      - id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/findings
+          key: findings-${{ matrix.comparison.ID }}-${{ matrix.comparison.From }}-${{ matrix.comparison.To }}-${{ hashFiles('go.mod', 'bench/corpus.json', 'bench/golangci-all.yaml', 'bench/versions.go', 'internal/upstream/linters.yaml') }}
+      - id: compare
+        if: steps.cache.outputs.cache-hit != 'true'
+        # A run on main has a token that writes the caches other workflows restore.
+        # Another account on the runner could reach it, because the image leaves
+        # directories of PATH open to everyone. A container gets the checkout and
+        # hands back its output, in which the runner looks for no commands.
+        run: |
+          mkdir -p "$RUNNER_TEMP/findings"
+          stop=$(openssl rand -hex 16)
+          trap 'echo "::$stop::"' EXIT
+          echo "::stop-commands::$stop"
+          docker run --rm --init --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
+            --volume "$GITHUB_WORKSPACE:/golyze:ro" \
+            --env HOME=/tmp/home --env GOLYZE_BENCH_DIR=/tmp/home/bench --env GOTOOLCHAIN=auto \
+            "golang:$(sed -n 's/^toolchain go//p' go.mod)" \
+            sh -c 'mkdir ~ && cp -R /golyze ~/golyze && cd ~/golyze &&
+              go run ./bench versions -group speed-short -out ~/findings.json "$@" >&2 &&
+              cat ~/findings.json' findings \
+            -module "$MODULE" -from "$FROM" -to "$TO" -linters "$LINTERS" > "$RUNNER_TEMP/findings/$ID.json"
+          echo "compared=$(jq 'has("Error") | not' "$RUNNER_TEMP/findings/$ID.json")" >> "$GITHUB_OUTPUT"
+      # Pull requests only read the cache, as in Bench. An error is tried again.
+      - if: github.event_name != 'pull_request' && steps.compare.outputs.compared == 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/findings
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - run: jq '{Error, Repos, Total, New:(.New | length), Gone:(.Gone | length)}' "$RUNNER_TEMP/findings/$ID.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: findings-${{ matrix.comparison.ID }}
+          path: ${{ runner.temp }}/findings
+          if-no-files-found: error
+
+  issues:
+    needs: [check, findings]
+    # Also when the findings could not be compared, which the issue then says.
+    if: always() && needs.check.result == 'success'
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/scheduled-issues.yaml
+    with:
+      report: report
+      findings: findings-*

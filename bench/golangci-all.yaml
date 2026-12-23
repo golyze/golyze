@@ -1,0 +1,19 @@
+# For `bench versions`, which names the linters to run: every rule of a linter,
+# also those that golangci-lint leaves off by default, and every issue. A linter
+# without an entry here runs with its default settings.
+version: "2"
+linters:
+  default: none
+  settings:
+    gocritic:
+      enable-all: true
+    govet:
+      enable-all: true
+    revive:
+      enable-all-rules: true
+    staticcheck:
+      checks: [all]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
