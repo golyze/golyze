@@ -11,8 +11,9 @@ The design still changes often. Before a large pull request, open an issue so th
 ```sh
 go test ./...
 go vet ./...
-go run ./cmd/golyze run ./...             # golyze lints itself with golyze.yaml
-gofmt -l cmd bench internal golyzemain    # lists files that need formatting
+go run ./cmd/golyze run ./...                  # golyze lints itself with golyze.yaml
+(cd hint && go vet ./... && go test ./...)     # a Go module of its own
+gofmt -l cmd bench hint internal golyzemain    # lists files that need formatting
 ```
 
 Tasks run through [just](https://github.com/casey/just), and CI runs the same recipes. A [Nix](https://nixos.org) dev shell provides just and every other tool the repository uses:
@@ -32,6 +33,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 | Path | Contents |
 |---|---|
 | `cmd/golyze`, `golyzemain`, `internal` | golyze itself: loading, type checking, the analysis driver, the cache, built-in and custom rules |
+| `hint` | The Go package that Go rules use to attach a hint, a Go module of its own |
 | `bench` | The benchmark corpus and the harness that measures golyze, golangci-lint and guff on it ([README](bench/README.md)) |
 | `docs` | Documentation ([contents](docs/README.md)) |
 

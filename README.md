@@ -133,7 +133,7 @@ rules:
   local/nilaway: warn
 ```
 
-- **Nothing to rewrite.** An analyzer has no golyze code in it, so it also works in other `go/analysis` drivers, and you test it with `analysistest`.
+- **Nothing to rewrite.** An analyzer needs no golyze code in it, so it also works in other `go/analysis` drivers, and you test it with `analysistest`.
 - **Versions live in `go.mod`.** The directory is a Go module of its own, so Dependabot and Renovate can update it.
 - **No second pass.** golyze builds the analyzers in, and they share its type checking and cache.
 
