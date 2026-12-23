@@ -148,7 +148,13 @@ examples:
   valid: ["func f() { _ = time.Unix(0, 0) }"]
 ```
 
-`message`, `hint` and `pattern` are required. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it. Both import the standard library packages that the code names.
+`message`, `hint` and `pattern` are required. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it. Both import the standard library packages that the code names. `rule try` checks the file together with its package, so a rule matches in it what it matches in `golyze run`.
+
+When a pattern does not match as you expect, [`golyze rule ast`](cli.md#golyze-rule-ast) shows how Go parses the code, the types golyze sees, and the names to write in `object`:
+
+```sh
+golyze rule ast internal/api/handler.go:42
+```
 
 `golyze run` checks the examples too, so that an edit which stops a rule from matching cannot pass as a clean result:
 

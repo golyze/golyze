@@ -46,6 +46,7 @@ var commands = []command{
 	configShowCommand,
 	ruleTestCommand,
 	ruleTryCommand,
+	ruleASTCommand,
 	migrateCommand,
 	versionCommand,
 	stdFactsCommand,
@@ -98,7 +99,7 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 
 // parse parses the flags wherever they are among args and returns the other
 // arguments, which FlagSet.Parse alone stops at. After "--" everything is an
-// argument, and so is "-".
+// argument, and so are "-" and "-:6".
 func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	var flags, rest []string
 	for i := 0; i < len(args); i++ {
@@ -107,7 +108,8 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 			rest = append(rest, args[i+1:]...)
 			break
 		}
-		if len(a) < 2 || a[0] != '-' {
+		// "-:6" is a line of stdin; no flag name starts with a colon.
+		if len(a) < 2 || a[0] != '-' || a[1] == ':' {
 			rest = append(rest, a)
 			continue
 		}

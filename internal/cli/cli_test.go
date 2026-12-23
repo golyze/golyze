@@ -103,7 +103,7 @@ func TestCommandNames(t *testing.T) {
 		want string
 	}{
 		{"", "usage: golyze <command>\n\ncommands: run, rules, explain, config, rule, migrate, version\n"},
-		{"rule", "usage: golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go>\n"},
+		{"rule", "usage: golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go> | golyze rule ast <file.go>[:line]\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},
 		{"config", "usage: golyze config show [--config FILE] <file.go>\n"},
 		{"migrate", "usage: golyze migrate golangci-lint [--dry-run] [-config .golangci.yml] [-o golyze.yaml]\n"},

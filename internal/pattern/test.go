@@ -150,10 +150,17 @@ func (t *Tester) runStd(r *Rule, src string, opts map[string]any) ([]string, boo
 }
 
 func withPackage(src string) string {
-	if !strings.HasPrefix(strings.TrimSpace(src), "package ") {
+	if !HasPackageClause(src) {
 		return "package p\n\n" + src
 	}
 	return src
+}
+
+// HasPackageClause reports whether src is more than a snippet. It parses,
+// as the first word misses a package clause below a comment.
+func HasPackageClause(src string) bool {
+	_, err := parser.ParseFile(token.NewFileSet(), "", src, parser.PackageClauseOnly)
+	return err == nil
 }
 
 func (t *Tester) parse(src string) (*ast.File, error) {
