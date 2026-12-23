@@ -61,7 +61,8 @@ func run() error {
 		return err
 	}
 	// Also before the next tag: a run may have stopped after the last one.
-	if err := draft(last); err != nil {
+	isDraft, err := draft(last)
+	if err != nil {
 		return err
 	}
 	waiting := false
@@ -78,12 +79,12 @@ func run() error {
 				return err
 			}
 			last = merged
-			if err := draft(last); err != nil {
+			if isDraft, err = draft(last); err != nil {
 				return err
 			}
 		}
 	}
-	if err := publish(); err != nil {
+	if err := publish(last, isDraft); err != nil {
 		return err
 	}
 	// What is merged while a version waits becomes part of that version.
@@ -112,23 +113,24 @@ func tag(last, merged version, commit string) error {
 	return nil
 }
 
-// draft drafts the release of v, a tagged version, unless there is one. It
-// follows the tag, so that the notes cover what the tag holds even when a run
-// stops between the two.
-func draft(v version) error {
+// draft drafts the release of v, a tagged version, unless there is one, and
+// reports whether it is still a draft. It follows the tag, so that the notes
+// cover what the tag holds even when a run stops between the two.
+func draft(v version) (bool, error) {
 	if v == (version{}) {
-		return nil
+		return false, nil
 	}
-	if _, err := output("gh", "release", "view", v.String()); err == nil || !strings.Contains(err.Error(), "release not found") {
-		return err
+	isDraft, err := output("gh", "release", "view", v.String(), "--json", "isDraft", "--jq", ".isDraft")
+	if err == nil || !strings.Contains(err.Error(), "release not found") {
+		return isDraft == "true", err
 	}
 	previous, err := lastTag(v.String() + "^")
 	if err != nil {
-		return err
+		return false, err
 	}
 	changes, err := changesBetween(previous, v.String())
 	if err != nil {
-		return err
+		return false, err
 	}
 	args := []string{"release", "create", v.String(), "--draft", "--verify-tag", "--title", v.String(), "--generate-notes"}
 	if previous != (version{}) {
@@ -138,19 +140,23 @@ func draft(v version) error {
 		args = append(args, "--notes", notes)
 	}
 	_, err = output("gh", args...)
-	return err
+	return true, err
 }
 
 // publish hands every version whose release is still a draft to the workflow
-// that publishes. An older one is there when its publication failed.
-func publish() error {
+// that publishes. An older one is there when its publication failed. GitHub's
+// list can leave out a draft made just before, so last comes on its own.
+func publish(last version, isDraft bool) error {
 	out, err := output("gh", "api", "--paginate", "repos/{owner}/{repo}/releases", "--jq", ".[] | select(.draft).tag_name")
 	if err != nil {
 		return err
 	}
 	var tags []string
+	if isDraft {
+		tags = append(tags, last.String())
+	}
 	for name := range strings.FieldsSeq(out) {
-		if _, ok := parseVersion(strings.TrimPrefix(name, "v")); ok {
+		if v, ok := parseVersion(strings.TrimPrefix(name, "v")); ok && v != last {
 			tags = append(tags, name)
 		}
 	}

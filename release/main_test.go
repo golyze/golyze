@@ -88,7 +88,7 @@ func TestImports(t *testing.T) {
 }
 
 // gh stands in for GitHub: a release is a file in releases named by its tag that
-// holds "true" for a draft, a commit whose CI passed is a file named by its hash,
+// holds "true" for a draft and that the next listing leaves out, a commit whose CI passed is a file named by its hash,
 // and FAIL makes the calls that start with it fail.
 const gh = `#!/bin/sh
 [ "$1 $2" = "$FAIL" ] && { echo "HTTP 502" >&2; exit 1; }
@@ -96,8 +96,10 @@ case "$1 $2" in
 "release view") cat "$GH_STATE/releases/$3" 2>/dev/null || { echo "release not found" >&2; exit 1; } ;;
 "release create")
 	[ "$4 $5" = "--draft --verify-tag" ] || exit 1
-	echo true > "$GH_STATE/releases/$3"; echo "$*" > "$GH_STATE/notes" ;;
-"api --paginate") cd "$GH_STATE/releases" && grep -lr true . | sed 's|^\./||' | sort ;;
+	echo true > "$GH_STATE/releases/$3"; echo "$3" > "$GH_STATE/unlisted"; echo "$*" > "$GH_STATE/notes" ;;
+"api --paginate")
+	cd "$GH_STATE/releases" && grep -lr true . | sed 's|^\./||' | grep -vxF "$(cat ../unlisted 2>/dev/null)" | sort
+	rm -f ../unlisted ;;
 "api repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:release/next") cat "$GH_STATE/pr" 2>/dev/null || true ;;
 "pr create") echo 1 > "$GH_STATE/pr"; echo "$6" > "$GH_STATE/title"; echo "$8" > "$GH_STATE/body" ;;
 "pr edit") echo "$5" > "$GH_STATE/title"; echo "$7" > "$GH_STATE/body" ;;
@@ -350,7 +352,7 @@ func TestSkippedPublication(t *testing.T) {
 		r.commit("fix: two")
 		r.pass(r.setVersion("0.0.2"))
 		tags, err := r.run()
-		if err != nil || tags != "v0.0.1 v0.0.2" {
+		if err != nil || tags != "v0.0.2 v0.0.1" {
 			t.Fatalf("tags %q, error %v", tags, err)
 		}
 		r.publish("v0.0.2")
