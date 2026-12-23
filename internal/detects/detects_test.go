@@ -21,7 +21,7 @@ where:
 options:
   names: {type: list, default: [a, b]}
 examples:
-  - bad: os.Exit(1)
+  invalid: ["func f() { os.Exit(1) }"]
 `
 
 func TestPattern(t *testing.T) {

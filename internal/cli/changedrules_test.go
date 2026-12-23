@@ -364,12 +364,22 @@ func TestChangedGoRules(t *testing.T) {
 // Writing a rule asks for no approval.
 func TestRuleTryAndTestAskForNoApproval(t *testing.T) {
 	textFormat(t)
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": cleanA})
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": "package m\n\nimport \"os\"\n\nfunc A() { os.Exit(1) }\n"})
 	record(t, 0, "recorded 1 configuration and 1 rule in FILE\n", "--rules", recordGuard)
-	put(t, map[string]string{ruleFile: weakerExit + "examples:\n  - bad: os.Exit(1)\n"})
-	for _, args := range [][]string{{"rule", "test"}, {"rule", "try", ruleFile}} {
-		if _, stdout, stderr := run(args...); strings.Contains(stdout+stderr, "approve") {
-			t.Errorf("golyze %q: stdout %q, stderr %q", args, stdout, stderr)
+	put(t, map[string]string{ruleFile: weakerExit + "examples:\n  invalid: [\"func f() { os.Exit(1) }\"]\n  valid: [\"func f() {}\"]\n"})
+	if code, stdout, stderr := run("run"); code != 1 || !strings.Contains(stdout, "golyze approve") {
+		t.Fatalf("golyze run asks for no approval: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	for _, tc := range []struct {
+		args   []string
+		code   int
+		stdout string
+	}{
+		{[]string{"rule", "test"}, 0, "ok   local/no-exit (1 invalid, 1 valid)\n"},
+		{[]string{"rule", "try", ruleFile, "a.go"}, 1, "no exit\n"},
+	} {
+		if code, stdout, stderr := run(tc.args...); code != tc.code || stdout != tc.stdout || stderr != "" {
+			t.Errorf("golyze %q: exit %d, stdout %q, stderr %q, want %d and %q", tc.args, code, stdout, stderr, tc.code, tc.stdout)
 		}
 	}
 }
