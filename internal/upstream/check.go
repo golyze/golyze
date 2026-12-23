@@ -262,6 +262,12 @@ func checkCopy(p *problems, root, name string, c Copy, src Source) error {
 		}
 	}
 
+	for _, id := range slices.Sorted(maps.Keys(c.Vulnerabilities)) {
+		if c.Vulnerabilities[id] == "" {
+			p.add("%s: vulnerabilities.%s has no reason: say why it does not matter for the copy", at, id)
+		}
+	}
+
 	dir := filepath.Join(root, CopiesDir, name)
 	files, err := filesIn(dir)
 	if err != nil {

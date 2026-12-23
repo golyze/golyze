@@ -24,6 +24,7 @@ type runOpts struct {
 	procs   int    // 0 leaves the tool's default
 	cache   string // tool cache directory
 	gocache string
+	enable  []string // golangci-lint: the linters to run instead of those in config
 	verbose bool
 }
 
@@ -47,6 +48,9 @@ func (l linter) command(c *Corpus, w Workdir, r Repo, o runOpts) command {
 		args = []string{l.bin, "run", "-c", o.config,
 			"--issues-exit-code", "0", "--max-issues-per-linter", "0", "--max-same-issues", "0",
 			"--show-stats=false", "--allow-parallel-runners", "--output.json.path", o.report}
+		if len(o.enable) > 0 {
+			args = append(args, "--enable-only", strings.Join(o.enable, ","))
+		}
 		if o.verbose {
 			args = append(args, "-v")
 		}
@@ -190,7 +194,7 @@ func linters(c *Corpus, w Workdir, names []string) ([]linter, error) {
 		} else if n == "golyze" || n == golyzeHonoring {
 			err = buildGolyze(c, w, n)
 		} else if n == golangciAligned {
-			err = buildGolangciAligned(c, w)
+			err = buildGolangci(c, w, bin, nil)
 		}
 		if err != nil {
 			return nil, err

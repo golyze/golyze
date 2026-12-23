@@ -115,6 +115,15 @@ The versions of the linters move with updates of `go.mod` in golyze, and with th
 
 The commands that time golangci-lint, and `admit`, use the pinned one as it is. When the pinned golangci-lint does not build with golyze's versions, its pin has to move first. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLANGCI_LINT_ALIGNED`.
 
+`versions` shows what a new version of a linter changes, before golyze has it. It builds golangci-lint twice, with the linter's module at `-from` and at `-to`, and writes the findings that only one of the two has. The linters run with every rule on, as [`golangci-all.yaml`](golangci-all.yaml) says:
+
+```sh
+go run ./bench versions -group speed-short -module github.com/mgechev/revive \
+  -from v1.17.1 -to v1.18.0 -linters revive -out findings.json
+```
+
+The [daily check of the copies](../CONTRIBUTING.md#the-daily-check-of-the-copies) uses it.
+
 ## Comments of other tools
 
 golangci-lint honors comments such as `//nolint` and `#nosec`, and golyze does not. To compare what the analyzers find, `diff`, `diff -own` and `compat` build golyze with the tag `golyze_honor_foreign`. That golyze honors them as golangci-lint does and leaves out `golyze/foreign-suppression`, also when it is built again with a repository's Go rules. The tag is for these comparisons only: the commands that time golyze build it without, as it is released. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLYZE_HONORING`.

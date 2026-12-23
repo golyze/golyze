@@ -19,15 +19,17 @@
 #                    the module, by their path from the repository's root, with
 #                    from and change. The test cannot find one that is missing
 #                    here.
+#   vulnerabilities  Known vulnerabilities of the version that do not matter for
+#                    the copy, by their ID (GO-2026-1234), with the reason.
 #
 # Every other file of a copy is identical to the upstream file at the same path.
 #
 # The version can be older than the one in go.mod where golyze copied only some
 # files and imports the module itself: gocritic, gosec, staticcheck, unused and
 # xtools. The test does not report that, and compares go.mod only with the copies
-# that replace a module. The check of pull requests that update a linter shows it
-# (Linter updates), and the planned daily check that compares every copy with the
-# latest release is to report it (#181).
+# that replace a module. The Linter updates check of pull requests shows it, and a
+# daily check compares every copy with the latest release (CONTRIBUTING.md, "The
+# daily check of the copies").
 
 copies:
   exhaustruct:

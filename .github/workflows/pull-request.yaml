@@ -14,6 +14,7 @@ jobs:
   ci:
     uses: $/.github/workflows/ci.yaml
     permissions:
+      actions: read # the job scheduled-checks
       contents: read
 
   bench:
