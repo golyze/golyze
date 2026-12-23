@@ -76,6 +76,27 @@ token/token.go:13:9: local/clock: use Clock instead of time.Now
 - **Facts:** golyze encodes an analyzer's facts with `encoding/gob`, as `go vet` does. A package that imports another reads only what the encoding keeps of its facts: an unexported field is empty there, unless the type has a `GobEncode` method that writes it. A fact that cannot be encoded fails the run, with the analyzer's name.
 - **No state between packages:** do not collect anything in package variables. golyze runs an analyzer on several packages at once, and skips packages whose results are in the cache. Pass what another package needs as a fact.
 
+### Attach a hint
+
+A hint says what to do instead. A pattern rule has a `hint` key for it, and an analyzer can attach one to each diagnostic with golyze's `hint` package:
+
+```sh
+cd .golyze/rules && go get github.com/golyze/golyze/hint
+```
+
+```go
+pass.Report(hint.Attach(analysis.Diagnostic{
+	Pos:     call.Pos(),
+	Message: "do not call time.Now",
+}, "use clock.Now so tests can control time"))
+```
+
+```text
+token/token.go:13:9: local/clock: do not call time.Now (hint: use clock.Now so tests can control time)
+```
+
+The package is optional, and depends only on `golang.org/x/tools/go/analysis`. The analyzer still works in other drivers, which report the same message. They see the hint as a suggested fix without edits, and most do not print it.
+
 ### Use a published one
 
 Import it in the same module. `go.mod` pins its version, so Dependabot and Renovate can update it:

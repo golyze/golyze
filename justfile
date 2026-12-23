@@ -5,19 +5,21 @@ default:
 check: format-check lint test lint-actions
 
 format:
-    gofmt -w cmd bench internal golyzemain
+    gofmt -w cmd bench hint internal golyzemain
 
 format-check:
-    test -z "$(gofmt -l cmd bench internal golyzemain)" || (gofmt -l cmd bench internal golyzemain && exit 1)
+    test -z "$(gofmt -l cmd bench hint internal golyzemain)" || (gofmt -l cmd bench hint internal golyzemain && exit 1)
 
 # golyze is built rather than run with `go run`, which turns every exit code
 # into 1. A merge resolved in an editor can leave diff3's base marker behind, which
 # neither the Go tools nor Markdown complain about. `=======` is left out
 # because Markdown uses it for headings.
+# hint is a Go module of its own, which `./...` leaves out.
 lint: yaml-extension
     go vet ./...
     go build -o dist/golyze ./cmd/golyze
     dist/golyze run ./...
+    cd hint && go vet ./... && ../dist/golyze run ./...
     ! git grep -n -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)'
 
 # Third-party code keeps the names its upstream uses.
@@ -32,6 +34,7 @@ yaml-extension:
 
 test *args:
     go test {{ args }} ./...
+    cd hint && go test {{ args }} ./...
 
 build:
     go build ./...
