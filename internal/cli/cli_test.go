@@ -228,7 +228,7 @@ func TestConfigShow(t *testing.T) {
 
 // A file of the repository is quoted even without a line.
 func TestFormatPlace(t *testing.T) {
-	quote := func(s string) string { return printable(s) }
+	quote := printable
 	for _, tc := range []struct {
 		place engine.Place
 		want  string

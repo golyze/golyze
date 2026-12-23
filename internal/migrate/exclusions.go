@@ -656,12 +656,11 @@ func optionsOf(rule any) map[string]any {
 }
 
 // addTo adds values to the option of a rule that is on.
-func (e *exclusions) addTo(id string, values []string) bool {
+func (e *exclusions) addTo(id string, values []string) {
 	if !e.enabled(id) {
-		return false
+		return
 	}
 	e.rules[id] = e.withValues(ignoreOptionOf(id), values)
-	return true
 }
 
 // withValues is the entry of a rule with values added to its option.

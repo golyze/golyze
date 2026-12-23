@@ -50,7 +50,7 @@ func CompareListings(o Options) (*ListingDiff, error) {
 		return nil, err
 	}
 	d := &ListingDiff{Packages: len(want)}
-	got, _, err := listOwn(o, env)
+	got, err := listOwn(o, env)
 	if err != nil {
 		if u, ok := err.(*unsupported); ok {
 			d.Fallback = u.reason
@@ -218,7 +218,7 @@ func MeasureListers(o Options) (golist, own ListerCost, err error) {
 	runtime.GC()
 	self0, child0 := rusage(syscall.RUSAGE_SELF), rusage(syscall.RUSAGE_CHILDREN)
 	start = time.Now()
-	_, _, err = listOwn(o, env)
+	_, err = listOwn(o, env)
 	own.Wall = time.Since(start)
 	own.CPU = rusage(syscall.RUSAGE_SELF) - self0 + rusage(syscall.RUSAGE_CHILDREN) - child0
 	if u, ok := err.(*unsupported); ok {

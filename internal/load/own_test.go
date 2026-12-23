@@ -66,7 +66,7 @@ func TestOwnListerFixtures(t *testing.T) {
 				if hdr["golist"] == "error" {
 					// go list fails too: only the own lister declining is
 					// checked.
-					_, _, err := listOwn(fixtureOptions(work, modcache, dir, e, hdr), fixtureEnvMap(t, work, modcache, dir, e, hdr))
+					_, err := listOwn(fixtureOptions(work, modcache, dir, e, hdr), fixtureEnvMap(work, modcache, dir, e, hdr))
 					if _, ok := err.(*unsupported); !ok || !strings.Contains(err.Error(), strings.TrimSpace(strings.TrimPrefix(hdr["want"], "fallback:"))) {
 						t.Errorf("%s: own lister: %v, want it to decline: %s", e, err, hdr["want"])
 					}
@@ -116,7 +116,7 @@ func realTempDir(t *testing.T) string {
 	return d
 }
 
-func fixtureEnvMap(t *testing.T, work, modcache, dir, cfg string, hdr map[string]string) map[string]string {
+func fixtureEnvMap(work, modcache, dir, cfg string, hdr map[string]string) map[string]string {
 	env, _ := readGoEnv(fixtureOptions(work, modcache, dir, cfg, hdr))
 	return env
 }

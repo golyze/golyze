@@ -911,8 +911,7 @@ func (r *rewriter) place(h *hiddenFinding) bool {
 			return true
 		}
 		i := slices.IndexFunc(s.comments, func(c *foreignComment) bool { return c.comment == l.comment })
-		switch {
-		case l.comment == nil || i >= 0 && s.comments[i].fate != stays || ownListRe.MatchString(l.comment.Text):
+		if l.comment == nil || i >= 0 && s.comments[i].fate != stays || ownListRe.MatchString(l.comment.Text) {
 			r.addTo(r.atEnd, s, line, h)
 			return true
 		}

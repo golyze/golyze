@@ -39,7 +39,7 @@ func (l issueList) GobEncode() ([]byte, error) {
 		for _, n := range issueNumbers(&l[i]) {
 			issues = binary.AppendVarint(issues, int64(*n))
 		}
-		issues = binary.AppendVarint(issues, int64(boolInt(l[i].Place.ExternalTest)))
+		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest))
 	}
 	out := binary.AppendVarint(nil, int64(len(l)))
 	out = binary.AppendVarint(out, int64(len(texts)))
