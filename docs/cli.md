@@ -14,10 +14,27 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
 | `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`; an existing one is left alone |
 | `golyze version` | Print the version |
-| `golyze explain <rule>` *(planned)* | What a rule checks and what to do instead |
+| `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze init` *(planned)* | Write `golyze.yaml` and the instructions for agents |
 | `golyze skill get <name>` *(planned)* | Print instructions for agents that match the installed version |
+
+## `golyze explain`
+
+```sh
+golyze explain errcheck/unchecked-error   # one rule
+golyze explain errcheck                   # the rules of a linter
+```
+
+It takes any rule ID that can appear in a finding: built-in rules, the repository's pattern rules and Go rules, and golyze's own, such as `golyze/typecheck`. It prints, leaving out what a rule does not have:
+
+- the description, and the URL of the rule's documentation;
+- for a rule of the repository, what to do instead, and for a pattern rule its pattern, conditions and examples;
+- the options with their types and defaults;
+- the level in `golyze:recommended`, and the level in the current directory with the line that sets it, and the `overrides` that change it for some files;
+- for a rule of the repository, where it is defined.
+
+`local`, or a `local/` name that no pattern rule defines, builds the Go rule modules and runs them first, also when no Go rule is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
 
 ## `golyze run`
 

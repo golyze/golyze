@@ -217,11 +217,9 @@ func staticcheckLinter() *Linter {
 	l := &Linter{Name: "staticcheck", Aliases: []string{"gosimple", "stylecheck"}, Recommended: true, Independent: true}
 	for _, set := range [][]*lint.Analyzer{staticcheck.Analyzers, stylecheck.Analyzers, simple.Analyzers, quickfix.Analyzers} {
 		for _, a := range set {
-			doc := ""
-			if a.Doc != nil {
-				doc = a.Doc.Title
-			}
-			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Doc: doc, Local: !notLocal[a.Analyzer.Name], IgnoresGoMod: true})
+			// Doc is left to registration, which takes the first line of the
+			// analyzer's: a.Doc.Title still has its markup.
+			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Local: !notLocal[a.Analyzer.Name], IgnoresGoMod: true})
 		}
 	}
 	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {

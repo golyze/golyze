@@ -353,16 +353,26 @@ func goRuleOptions(a *analysis.Analyzer) []linters.Option {
 	return out
 }
 
-func suggest(id string) string {
+// suggest names the rule ID nearest to id, among those of the checks and
+// others.
+func suggest(id string, others ...string) string {
 	if ln, cn, ok := strings.Cut(id, "/"); ok {
 		id = linters.Canonical(ln) + "/" + cn
 	}
-	best, bestD := "", 4
+	ids := others
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {
-			if d := distance(id, c.ID()); d < bestD {
-				best, bestD = c.ID(), d
-			}
+			ids = append(ids, c.ID())
+		}
+	}
+	return nearest(id, ids)
+}
+
+func nearest(id string, ids []string) string {
+	best, bestD := "", 4
+	for _, other := range ids {
+		if d := distance(id, other); d < bestD {
+			best, bestD = other, d
 		}
 	}
 	if best == "" {

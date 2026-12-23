@@ -1,0 +1,202 @@
+package engine
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/pattern"
+)
+
+// errorRules describes the rules about errors in the linted code, which are
+// no checks.
+var errorRules = map[string]string{
+	syntaxRule:    "Report a syntax error in the linted code.",
+	typecheckRule: "Report a type error in the linted code.",
+}
+
+const (
+	errorRuleDescription = "Fix the code: golyze cannot lint what does not compile. No comment suppresses it."
+	recommended          = "golyze:recommended"
+)
+
+// Explanation is what golyze knows about one rule, or the rules of one linter.
+type Explanation struct {
+	// Rules lists the rules of a linter; the other fields are then empty.
+	Rules []ExplainedRule
+
+	ID, Summary, Description, URL, Hint string
+	// Written is the pattern of a pattern rule.
+	Written        *pattern.Written
+	Invalid, Valid []string
+	Options        []linters.Option
+	// Settable: golyze.yaml can set the rule's level.
+	Settable bool
+	// Recommended is the level in golyze:recommended, which holds no rule of
+	// the repository.
+	Recommended *config.Level
+	Level       config.Level
+	// Place is where the configuration sets Level; empty when nothing does.
+	Place Place
+	// Overrides lists the entries of overrides that set the rule, when one of
+	// them changes its level.
+	Overrides []ExplainedOverride
+	DefinedIn string
+}
+
+// ExplainedRule is one rule in the list of a linter's.
+type ExplainedRule struct {
+	ID, Doc string
+	Default bool
+}
+
+// ExplainedOverride is one entry of overrides that sets the rule.
+type ExplainedOverride struct {
+	Level config.Level
+	// Place has the globs in Overrides.
+	Place Place
+}
+
+// ExplainGoRuleDirs returns the rule directories to build golyze with before
+// it can explain name: it names a rule of the repository that no pattern rule
+// defines, so it can only be a Go rule, enabled or not.
+func ExplainGoRuleDirs(c *config.Config, name string) ([]string, error) {
+	if !unbuiltGoRules(c) || name != "local" && !strings.HasPrefix(name, "local/") {
+		return nil, nil
+	}
+	rules, err := pattern.Load(c.RuleDirs)
+	if err != nil {
+		return nil, &ConfigError{err}
+	}
+	if slices.ContainsFunc(rules, func(r *pattern.Rule) bool { return "local/"+r.Name == name }) {
+		return nil, nil
+	}
+	return goModules(c.RuleDirs), nil
+}
+
+// Explain describes a rule, or lists the rules of a linter, as a run with this
+// configuration knows them. It does not check the rest of the configuration.
+// An unknown name is a ConfigError.
+func Explain(c *config.Config, name string) (*Explanation, error) {
+	linterName, _, isRule := strings.Cut(name, "/")
+	// The repository's rules are loaded only for a name that may be one of
+	// theirs or a mistake, so that a broken one does not hide the rest.
+	if linterName == "local" || linters.Get(linterName) == nil {
+		if err := registerLocal(c); err != nil {
+			return nil, &ConfigError{err}
+		}
+	}
+	if !isRule {
+		return explainLinter(name)
+	}
+	presets, err := Presets(recommended)
+	if err != nil {
+		return nil, err
+	}
+	out := &Explanation{ID: name}
+	if summary, ok := errorRules[name]; ok {
+		out.Summary, out.Description, out.Level = summary, errorRuleDescription, config.Error
+		return out, nil
+	}
+	chk, err := linters.Lookup(name)
+	if err != nil {
+		return nil, &ConfigError{fmt.Errorf("%s%s", err, suggest(name, syntaxRule, typecheckRule))}
+	}
+	out.Summary, out.Description, _ = strings.Cut(strings.TrimSpace(chk.Doc), "\n")
+	out.URL, out.Hint, out.Options = chk.Analyzer.URL, chk.Hint, slices.Clone(chk.Options())
+	slices.SortFunc(out.Options, func(a, b linters.Option) int { return cmp.Compare(a.Name, b.Name) })
+	if chk.Linter.Name == "local" {
+		if err := explainLocal(c, chk, out); err != nil {
+			return nil, &ConfigError{err}
+		}
+	} else {
+		// The analyzer's own text, unless the summary is all of it.
+		if full := strings.TrimSpace(chk.Analyzer.Doc); full != strings.TrimSpace(chk.Doc) {
+			if first, rest, _ := strings.Cut(full, "\n"); first == out.Summary {
+				out.Description = rest
+			} else {
+				out.Description = full
+			}
+		}
+		if !chk.AlwaysOn {
+			level := presets[name].Level
+			out.Recommended = &level
+		}
+	}
+	if chk.AlwaysOn {
+		out.Level = config.Error
+		return out, nil
+	}
+	out.Settable = true
+	rule := c.Rules[name]
+	out.Level, out.Place = rule.Level, placeOf(c, rule, nil)
+	differs := false
+	for i := range c.Overrides {
+		o := &c.Overrides[i]
+		if r, ok := o.Rules[name]; ok {
+			differs = differs || r.Level != rule.Level
+			out.Overrides = append(out.Overrides, ExplainedOverride{Level: r.Level, Place: placeOf(c, r, o)})
+		}
+	}
+	if !differs {
+		out.Overrides = nil
+	}
+	return out, nil
+}
+
+// explainLocal fills in what only a rule of the repository has.
+func explainLocal(c *config.Config, chk *linters.Check, out *Explanation) error {
+	defined, err := definitions(c)
+	if err != nil {
+		return err
+	}
+	out.DefinedIn = defined[chk.ID()]
+	rules, err := pattern.Load(c.RuleDirs)
+	if err != nil {
+		return err
+	}
+	for _, r := range rules {
+		if r.Name == chk.Name {
+			out.Written, out.Invalid, out.Valid = &r.Written, r.Invalid, r.Valid
+			return nil
+		}
+	}
+	// A Go rule.
+	out.Summary, out.Description, _ = strings.Cut(strings.TrimSpace(chk.Analyzer.Doc), "\n")
+	return nil
+}
+
+func explainLinter(name string) (*Explanation, error) {
+	l := linters.Get(name)
+	if l != nil && len(l.Checks) == 0 {
+		return nil, &ConfigError{fmt.Errorf("there are no rules in %q", name)}
+	}
+	if l == nil {
+		var names []string
+		for _, l := range linters.All() {
+			names = append(names, l.Name)
+		}
+		hint := nearest(name, names)
+		if canonical := linters.Canonical(name); canonical != name {
+			hint = fmt.Sprintf(" (did you mean %s?)", canonical)
+		}
+		return nil, &ConfigError{fmt.Errorf("unknown rule or linter %q%s", name, hint)}
+	}
+	out := &Explanation{}
+	for _, c := range l.Checks {
+		// A pattern rule's message can have more lines, each of which would
+		// pass for a rule in the list.
+		doc, _, _ := strings.Cut(strings.TrimSpace(c.Doc), "\n")
+		out.Rules = append(out.Rules, ExplainedRule{ID: c.ID(), Doc: doc, Default: c.Default})
+	}
+	if name == "golyze" {
+		for id, doc := range errorRules {
+			out.Rules = append(out.Rules, ExplainedRule{ID: id, Doc: doc})
+		}
+	}
+	slices.SortStableFunc(out.Rules, func(a, b ExplainedRule) int { return cmp.Compare(a.ID, b.ID) })
+	return out, nil
+}

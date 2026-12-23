@@ -484,7 +484,7 @@ examples:
   - The prototype generates a main package that calls `golyzemain.Main` with the modules' `Analyzers`, and builds it in a workspace with golyze's module and the rule modules. The modules are combined with minimal version selection, as `go.work` does. When the combination fails to build, golyze prints the build output and exits with code 2.
   - One binary per combination, not one per repository: a rule that fails to build stops only the configurations that use it.
   - A rule module reuses another module's helpers through an ordinary import with `replace`. This is independent of `extends`.
-  - A configuration that enables no Go rule runs the golyze it was started as. One that does runs the cached binary in its place: the measured overhead is one process start. golyze replaces its own process (`execve`) with it rather than starting a child, so no signal that ends golyze, `SIGKILL` included, leaves the rules running. Windows, for which golyze does not build yet, needs another way.
+  - A configuration that enables no Go rule runs the golyze it was started as, except that `golyze explain` of a Go rule builds it, on or off, to read its description. One that enables a Go rule runs the cached binary in its place: the measured overhead is one process start. golyze replaces its own process (`execve`) with it rather than starting a child, so no signal that ends golyze, `SIGKILL` included, leaves the rules running. Windows, for which golyze does not build yet, needs another way.
   - The prototype imports golyze from the source tree it was built from. A released golyze has to carry its own module source (or fetch it by version) to rebuild itself; that is open.
 - Running in the same process avoids a second type check: the rules see the core's own `types.Info` and facts, the cache stores their facts with the built-in rules' facts, and early cutoff covers them. The measurements are in [docs/performance-log.md](performance-log.md#go-rules).
 - golyze scans the source of the rule modules while it builds them, to know whether the rules' findings in a package depend only on what the cache tracks: the objects the package's source refers to, its facts, and its module's path, version and go line. If so, Go rules take part in both cutoffs, the one by referenced objects and the one for go.mod. If not, the whole combination of modules takes part in neither, and `golyze run -v` says which line is the reason.
@@ -527,7 +527,7 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
 
 #### Running repository code
 
-- With Go rules, `golyze run` and `golyze config show` build and run code from the repository, without asking. The documentation says so. Pattern rules run no code.
+- With Go rules, `golyze run` and `golyze config show` build and run code from the repository, without asking, and so does `golyze explain` of a Go rule or of the linter `local`, also when no Go rule is on. The documentation says so. Pattern rules run no code.
 - The paths that start golyze automatically already ask for consent. Claude Code asks the user to trust a folder before running the hooks it defines, and editors gate extensions behind workspace trust (vscode-go does not run in untrusted workspaces). Developers also run `go test` and `make` in the repositories they lint.
 - A trust step in golyze, like `direnv allow`, would add a step for every developer and CI job, and an agent can run that step itself.
 - The Go team chose differently for `go.vet` files (golang/go#82464, see [go.vet files](#govet-files)): workspace analyzers run only under `go test`, and `go vet` and gopls would need explicit consent.
@@ -768,7 +768,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   - In a comment with several rule IDs, only the unused ones are reported, as with Rust's `#[expect]`.
   - `--fix` removes unused rule IDs as a safe fix, and the whole comment when none is left.
 - Both rules are off by default, also in `golyze:recommended` ([#77](https://github.com/golyze/golyze/issues/77)). golangci-lint's defaults check neither, so they would fail a repository right after it migrates, and a comment may be needed only under other build tags. A team that wants reasons turns the rule on later, and `golyze run --changed` then fails only new comments.
-- Syntax errors and type errors cannot be suppressed, and neither can golyze's own rules about suppressions.
+- Syntax errors and type errors cannot be suppressed, and neither can golyze's own rules about suppressions. The errors are reported as `golyze/syntax` and `golyze/typecheck`, which `golyze.yaml` cannot name; `golyze explain` describes them.
 - golyze keeps one diagnostic per line. Those of its own rules about suppressions are left out of the limit: all of them are shown, next to the one about the code.
 - Like other diagnostics, these are not reported in generated files and files under `ignores`. In a package with syntax errors they wait until those are fixed, since the scopes depend on the syntax tree.
 - A rule renamed by a golyze upgrade makes the comments that name it errors. `golyze migrate` rewrites the comments along with `golyze.yaml`.

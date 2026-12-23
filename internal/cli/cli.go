@@ -42,6 +42,7 @@ const anyArgs = int(^uint(0) >> 1)
 var commands = []command{
 	runCommand,
 	rulesCommand,
+	explainCommand,
 	configShowCommand,
 	ruleTestCommand,
 	ruleTryCommand,

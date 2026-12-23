@@ -35,6 +35,7 @@ type Rule struct {
 	Hint    string
 	Options map[string]Option
 	Where   map[string]Cond
+	Written Written
 	pattern *compiled
 	inside  []*compiled
 	outside []*compiled
@@ -42,6 +43,14 @@ type Rule struct {
 	notHas  []*compiled
 	// Examples must match (Invalid) or not match (Valid).
 	Invalid, Valid []string
+}
+
+// Written holds the pattern and the conditions of a rule as its file has
+// them, for golyze explain.
+type Written struct {
+	Pattern                        string
+	Inside, NotInside, Has, NotHas []string
+	Where                          map[string]any
 }
 
 // Option declares one rule option.
@@ -155,6 +164,7 @@ func LoadFile(path string) (*Rule, error) {
 		Where:   map[string]Cond{},
 		Invalid: f.Examples.Invalid,
 		Valid:   f.Examples.Valid,
+		Written: Written{Pattern: f.Pattern, Inside: f.Inside, NotInside: f.NotInside, Has: f.Has, NotHas: f.NotHas, Where: map[string]any{}},
 	}
 	errf := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s", path, fmt.Sprintf(format, args...))
@@ -217,6 +227,11 @@ func LoadFile(path string) (*Rule, error) {
 			return nil, errf("where.%s: %v", mv, err)
 		}
 		r.Where[mv] = c
+		var written any
+		if err := node.Decode(&written); err != nil {
+			return nil, errf("where.%s: %v", mv, err)
+		}
+		r.Written.Where[mv] = written
 	}
 	for _, ref := range regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`).FindAllStringSubmatch(r.Message, -1) {
 		if !slices.Contains(r.pattern.vars, ref[1]) {

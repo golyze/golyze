@@ -102,15 +102,26 @@ func passGoVersion(pass *analysis.Pass) string {
 
 func gocriticLinter() *Linter {
 	type entry struct {
-		name, summary string
-		def           bool
+		name, summary, doc string
+		def                bool
 	}
 	var entries []entry
 	for _, info := range gocriticlinter.GetCheckersInfo() {
-		entries = append(entries, entry{info.Name, info.Summary, gocriticDefault(info.Tags)})
+		doc := info.Summary
+		for _, part := range []struct{ label, text string }{{"", info.Details}, {"Before:", info.Before}, {"After:", info.After}, {"", info.Note}} {
+			switch {
+			// ruleguard has "N/A" for both examples.
+			case part.text == "" || part.text == "N/A":
+			case part.label == "":
+				doc += "\n\n" + part.text
+			default:
+				doc += "\n\n" + part.label + "\n\n    " + strings.ReplaceAll(part.text, "\n", "\n    ")
+			}
+		}
+		entries = append(entries, entry{info.Name, info.Summary, doc, gocriticDefault(info.Tags)})
 	}
 	for _, e := range embeddedGocritic {
-		entries = append(entries, entry{e.name, e.summary, gocriticDefault(strings.Fields(e.tags))})
+		entries = append(entries, entry{e.name, e.summary, e.summary, gocriticDefault(strings.Fields(e.tags))})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
 
@@ -118,7 +129,7 @@ func gocriticLinter() *Linter {
 	for _, e := range entries {
 		c := &Check{
 			Name:     e.name,
-			Analyzer: gocriticAnalyzer(e.name, e.summary),
+			Analyzer: gocriticAnalyzer(e.name, e.doc),
 			Default:  e.def,
 			Doc:      e.summary,
 		}
@@ -168,10 +179,10 @@ func gocriticOption(name string, p *gocriticlinter.CheckerParam) Option {
 	return o
 }
 
-func gocriticAnalyzer(name, summary string) *analysis.Analyzer {
+func gocriticAnalyzer(name, doc string) *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: name,
-		Doc:  summary,
+		Doc:  doc,
 		Run: func(pass *analysis.Pass) (any, error) {
 			infos, err := gocriticInfos()
 			if err != nil {
