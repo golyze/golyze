@@ -35,11 +35,6 @@ type Issue struct {
 	Source token.Position
 	// Place is what the baseline knows the finding by.
 	Place Place
-	// ExpectNoLint marks a nolintlint candidate for an unused //nolint
-	// directive, kept only if no issue fell under the directive:
-	// ExpectedLinter is the linter it names, or empty for a bare one.
-	ExpectNoLint   bool
-	ExpectedLinter string
 	// About is the full name of the function an errcheck issue is about, whose
 	// message gives the call as the source writes it.
 	About string
@@ -65,12 +60,8 @@ func (is Issue) Written() token.Position {
 	return is.Pos
 }
 
-// NolintLinter is the linter whose issues a bare //nolint does not cover.
-const NolintLinter = "nolintlint"
-
-// OwnLinter is the linter of the rules about golyze's suppression comments.
-// No comment suppresses their issues, and all of them are shown, however many
-// share a line.
+// OwnLinter is the linter of the rules about suppression comments. All of their
+// issues are shown, however many share a line.
 const OwnLinter = "golyze"
 
 // Generated says which files count as generated.
@@ -87,8 +78,8 @@ const (
 // differential tests compare like with like.
 type Processor struct {
 	Generated Generated
-	// Nolint honors golangci-lint's //nolint comments. Without it, nolintlint's
-	// candidates for unused ones are dropped, as nothing shows which are used.
+	// Nolint honors golangci-lint's //nolint comments, for a comparison with
+	// golangci-lint.
 	Nolint bool
 	// UniqByLine keeps one issue per line, as golangci-lint does by default.
 	UniqByLine bool
@@ -99,12 +90,9 @@ type Processor struct {
 	ReadFile func(string) ([]byte, error)
 	// Aliases maps a //nolint linter name to the linter it means.
 	Aliases map[string]string
-	// Enabled says whether a linter runs; a //nolint naming a linter that
-	// does not is not reported as unused. Nil means every linter runs.
-	Enabled func(linter string) bool
 	// Ignore says whether a //golyze:ignore comment covers an issue. It is
 	// asked about every issue such a comment could hide, also when a
-	// //nolint covers it, so it learns which comments are used.
+	// golangci-lint comment covers it, so it learns which comments are used.
 	Ignore func(Issue) bool
 	// Place finds the Place of a position in a file as written; nil finds none.
 	Place func(token.Position) Place
@@ -127,7 +115,6 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		p.ranges = map[string][]nolintRange{}
 	}
 	out := issues[:0]
-	var candidates []Issue
 	for _, is := range issues {
 		// go.mod is the one file besides Go sources whose issues golangci-lint keeps.
 		if is.Pos.Filename == "" || !strings.HasSuffix(is.Pos.Filename, ".go") && filepath.Base(is.Pos.Filename) != "go.mod" {
@@ -136,27 +123,12 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		if p.Generated != GeneratedOff && p.isGenerated(is.Pos.Filename) {
 			continue
 		}
-		if is.ExpectNoLint {
-			if p.Nolint {
-				candidates = append(candidates, is)
-			}
-			continue
-		}
 		// Not short-circuited: a comment counts as used also when one of the
 		// other kind covers the same issue.
 		ignored := p.ignored(is)
 		if p.Nolint && p.suppressed(is) || ignored {
 			continue
 		}
-		out = append(out, p.keep(is))
-	}
-	// Whether a directive is unused depends on the other issues, so the
-	// candidates wait until all of them have been matched against it.
-	for _, is := range candidates {
-		if !p.unusedDirective(is) || p.ignored(is) {
-			continue
-		}
-		is.ExpectNoLint = false
 		out = append(out, p.keep(is))
 	}
 	return out
@@ -300,9 +272,6 @@ type nolintRange struct {
 	from, to int
 	col      int
 	linters  []string // empty: all linters
-	// matched holds the linters whose issues the directive suppressed; ranges
-	// expanded from one directive share it.
-	matched map[string]bool
 }
 
 func (p *Processor) suppressed(is Issue) bool {
@@ -319,37 +288,10 @@ func (p *Processor) suppressed(is Issue) bool {
 			continue
 		}
 		if nolintNames(r.linters, is.Linter) {
-			r.matched[is.Linter] = true
 			return true
 		}
 	}
 	return false
-}
-
-// unusedDirective reports whether a candidate stands: no range around it
-// is a directive for nolintlint, or has suppressed an issue of the linter
-// the candidate expects, and that linter runs.
-func (p *Processor) unusedDirective(is Issue) bool {
-	if is.ExpectedLinter != "" && p.Enabled != nil && !p.Enabled(is.ExpectedLinter) {
-		return false
-	}
-	rs, ok := p.ranges[is.Pos.Filename]
-	if !ok {
-		rs = p.buildRanges(is.Pos.Filename)
-		p.ranges[is.Pos.Filename] = rs
-	}
-	for _, r := range rs {
-		if is.Pos.Line < r.from || is.Pos.Line > r.to {
-			continue
-		}
-		if slices.Contains(r.linters, NolintLinter) {
-			return false
-		}
-		if is.ExpectedLinter != "" && r.matched[is.ExpectedLinter] || is.ExpectedLinter == "" && len(r.matched) > 0 {
-			return false
-		}
-	}
-	return true
 }
 
 func (p *Processor) buildRanges(name string) []nolintRange {
@@ -360,8 +302,8 @@ func (p *Processor) buildRanges(name string) []nolintRange {
 	return nolintRanges(f, fset, p.Aliases)
 }
 
-// NolintScope is a range of lines, as //line directives number them, that a
-// //nolint comment covers.
+// NolintScope is a range of lines, as //line directives number them, that one
+// comment for golangci-lint covers.
 type NolintScope struct {
 	Comment  *ast.Comment
 	From, To int
@@ -385,10 +327,9 @@ func NolintScopes(f *ast.File, fset *token.FileSet, aliases map[string]string) [
 }
 
 // nolintNames reports whether a comment with these linters is for an issue of
-// one. A bare comment does not cover nolintlint, so that it can report the
-// comment itself.
+// one.
 func nolintNames(linters []string, linter string) bool {
-	return len(linters) == 0 && linter != NolintLinter || slices.Contains(linters, linter)
+	return len(linters) == 0 || slices.Contains(linters, linter)
 }
 
 func nolintRanges(f *ast.File, fset *token.FileSet, aliases map[string]string) []nolintRange {
@@ -432,7 +373,7 @@ func parseNolint(c *ast.Comment, g *ast.CommentGroup, fset *token.FileSet, alias
 		return nolintRange{}, false
 	}
 	pos := fset.Position(g.Pos())
-	r := nolintRange{comment: c, from: pos.Line, to: fset.Position(g.End()).Line, col: pos.Column, matched: map[string]bool{}}
+	r := nolintRange{comment: c, from: pos.Line, to: fset.Position(g.End()).Line, col: pos.Column}
 	for _, name := range names {
 		name = strings.ToLower(name)
 		if a, ok := aliases[name]; ok {

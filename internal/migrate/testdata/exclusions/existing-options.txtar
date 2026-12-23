@@ -233,6 +233,7 @@ rules:
         - ^go\.mod$
         - ^foo$
         - ^bar$
+  golyze/foreign-suppression: error
   misspell/misspelling:
     level: error
     options:

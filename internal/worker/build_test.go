@@ -11,7 +11,7 @@ import (
 
 // TestBuildForAnotherSystem builds the rules in a run that is about another
 // system, and changes a module they take from a directory: the binary must
-// run here, and be built again.
+// run here, and be built again. The second build has a build tag.
 func TestBuildForAnotherSystem(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds golyze")
@@ -60,7 +60,10 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		goos = "darwin"
 	}
 	o := Options{CacheDir: t.TempDir(), RuleDirs: []string{filepath.Join(mod, ".golyze", "rules")}, SourceDir: src, BuildID: "test", Env: append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")}
-	for _, want := range []string{"first text", "second text"} {
+	for i, want := range []string{"first text", "second text"} {
+		if i > 0 {
+			o.Tags = []string{"golyze_honor_foreign"}
+		}
 		write("tools/lib/lib.go", "package lib\n\nconst Text = \""+want+"\"\n")
 		bin, err := Build(o)
 		if err != nil {
@@ -75,6 +78,14 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		if !strings.Contains(string(out), want+" (local/r)") {
 			t.Errorf("want %q, got %v:\n%s", want, err, out)
 		}
+		// With its tags, the build does what the golyze that asked for it does.
+		write("main.go", "package main //nolint\n\nfunc main() {}\n")
+		cmd = exec.Command(bin, "run", "-format", "text", "-no-cache")
+		cmd.Dir = mod
+		if out, err := cmd.CombinedOutput(); strings.Contains(string(out), want) == (i > 0) {
+			t.Errorf("tags %q: %v:\n%s", o.Tags, err, out)
+		}
+		write("main.go", "package main\n\nfunc main() {}\n")
 		// Only the built golyze knows which module a Go rule comes from.
 		cmd = exec.Command(bin, "config", "show", "main.go")
 		cmd.Dir = mod

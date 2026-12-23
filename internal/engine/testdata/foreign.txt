@@ -1,0 +1,43 @@
+contextcheck/a.go:5:1 golyze does not honor //nolint; write //golyze:ignore <rule> <reason>
+exhaustive/a.go:10:1 golyze does not honor //exhaustive:ignore; write //golyze:ignore exhaustive/non-exhaustive
+exhaustive/a.go:15:3 golyze does not honor //exhaustive:ignore; write //golyze:ignore exhaustive/non-exhaustive
+exhaustive/a.go:22:2 golyze does not honor //exhaustive:ignore; write //golyze:ignore exhaustive/non-exhaustive
+exhaustive/a.go:27:2 golyze does not honor //exhaustive:ignore-default-case-required; write //golyze:ignore exhaustive/non-exhaustive
+exhaustruct/a.go:5:1 golyze does not honor //exhaustruct:ignore; write //golyze:ignore exhaustruct/missing-struct-fields
+exhaustruct/a.go:9:19 golyze does not honor //exhaustruct:ignore; write //golyze:ignore exhaustruct/missing-struct-fields
+exhaustruct_v5/a.go:10:1 golyze does not honor //exhaustruct:ignore; write //golyze:ignore exhaustruct_v5/missing-struct-fields
+exhaustruct_v5/a.go:16:15 golyze does not honor //exhaustruct:ignore; write //golyze:ignore exhaustruct_v5/missing-struct-fields
+exhaustruct_v5/a.go:19:24 golyze does not honor //exhaustruct:ignore; write //golyze:ignore exhaustruct_v5/missing-struct-fields
+exhaustruct_v5/dep/dep.go:10:1 golyze does not honor //exhaustruct:ignore; write //golyze:ignore <rule> <reason>
+exhaustruct_v5/dep/dep.go:13:1 golyze does not honor //exhaustruct:ignore; write //golyze:ignore <rule> <reason>
+ginkgolinter/a.go:6:2 golyze does not honor //ginkgo-linter:ignore-len-assert-warning; write //golyze:ignore ginkgolinter/ginkgo-gomega-usage
+ginkgolinter/file.go:3:1 golyze does not honor //ginkgo-linter:ignore-len-assert-warning; write //golyze:ignore <rule> <reason>
+gocognit/a.go:3:1 golyze does not honor //gocognit:ignore; write //golyze:ignore gocognit/high-complexity
+gocyclo/a.go:3:1 golyze does not honor //gocyclo:ignore; write //golyze:ignore gocyclo/high-complexity
+gocyclo/a.go:12:1 golyze does not honor //gocyclo:ignore; write //golyze:ignore gocyclo/high-complexity
+godoclint/a.go:5:1 golyze does not honor //godoclint:disable; write //golyze:ignore godoclint/start-with-name
+godoclint/a.go:10:1 golyze does not honor //godoclint:disable; write //golyze:ignore godoclint/max-len,godoclint/start-with-name
+godoclint/file.go:3:1 golyze does not honor //godoclint:disable; write //golyze:ignore <rule> <reason>
+godoclint/twice.go:3:1 golyze does not honor //godoclint:disable; write //golyze:ignore <rule> <reason>
+gosec/a.go:6:23 golyze does not honor #nosec; write //golyze:ignore gosec/G304
+gosec/a.go:10:22 golyze does not honor //gosec:disable; write //golyze:ignore gosec/G304
+gosec/a.go:14:2 golyze does not honor #nosec; write //golyze:ignore gosec/G304
+gosec/a.go:18:22 golyze does not honor #nosec; write //golyze:ignore <rule> <reason>
+gosec/a.go:25:1 golyze does not honor #nosec; write //golyze:ignore <rule> <reason>
+iface/a.go:5:1 golyze does not honor //iface:ignore; write //golyze:ignore iface/identical
+iface/a.go:9:2 golyze does not honor //iface:ignore; write //golyze:ignore iface/identical
+iface/a.go:14:2 golyze does not honor //iface:ignore; write //golyze:ignore iface/unusedmethod
+iface/a.go:16:11 golyze does not honor //iface:ignore; write //golyze:ignore iface/unusedmethod
+iface/a.go:21:3 golyze does not honor //iface:ignore; write //golyze:ignore iface/unusedmethod
+makezero/a.go:5:19 golyze does not honor //nozero; write //golyze:ignore makezero/non-zero-length-append
+nilerr/a.go:5:3 golyze does not honor //lint:ignore; write //golyze:ignore nilerr/nil-error-return
+nolint/a.go:6:17 golyze does not honor //nolint; write //golyze:ignore errcheck/unchecked-error
+nolint/a.go:7:17 golyze does not honor //nolint; write //golyze:ignore errcheck/unchecked-error
+nolint/a.go:11:1 golyze does not honor //nolint; write //golyze:ignore <rule> <reason>
+revive/a.go:3:1 golyze does not honor //revive:disable; write //golyze:ignore revive/exported
+revive/a.go:10:17 golyze does not honor //revive:disable-line; write //golyze:ignore revive/exported
+revive/a.go:12:1 golyze does not honor //revive:disable-next-line; write //golyze:ignore revive/exported,revive/var-naming
+revive/a.go:15:1 golyze does not honor //revive:disable; write //golyze:ignore revive/exported,revive/var-naming
+unused/a.go:3:1 golyze does not honor //lint:ignore; write //golyze:ignore unused/unused-object
+unused/a.go:10:1 golyze does not honor //lint:ignore; write //golyze:ignore <rule> <reason>
+unused/file.go:1:1 golyze does not honor //lint:file-ignore; write //golyze:ignore-file unused/unused-object

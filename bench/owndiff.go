@@ -16,7 +16,7 @@ import (
 )
 
 // OwnDiff compares golyze with golangci-lint under a repository's own
-// configuration, at three stages.
+// configuration, at three stages. The golyze is golyzeHonoring in all of them.
 type OwnDiff struct {
 	Repo string
 	// Analyzers compares golyze with golangci-lint run without exclusion

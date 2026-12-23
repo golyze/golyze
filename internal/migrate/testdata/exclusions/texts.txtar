@@ -47,6 +47,7 @@ overrides:
     rules:
       revive/package-comments: off
 rules:
+  golyze/foreign-suppression: error
   govet/appends: error
   govet/asmdecl: error
   govet/assign: error

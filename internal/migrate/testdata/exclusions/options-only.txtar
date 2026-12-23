@@ -34,6 +34,7 @@ package m
 -- golyze.yaml --
 # Converted from .golangci.yml by `golyze migrate golangci-lint`.
 rules:
+  golyze/foreign-suppression: error
   gosec/G115:
     level: error
     options:

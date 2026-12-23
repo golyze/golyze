@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"maps"
@@ -80,18 +79,17 @@ type Suppression struct {
 	File         string // absolute
 	Line, Column int
 	Text         string
-	top          bool // above the package clause
 }
 
-// NewSuppressions returns the suppression comments, golyze's and those of
-// other tools that golyze honors, that the change added to files, which are
-// absolute names among changed, the files that the change added or edited. A
-// comment that moved or was renamed with its code is not added, as with
-// findings.
+// NewSuppressions returns the suppression comments that the change added to
+// files, which are absolute names among changed, the files that the change added
+// or edited. A comment that moved or was renamed with its code is not added, as
+// with findings. The comments of other tools hide nothing: they are findings of
+// golyze/foreign-suppression.
 //
 // All of changed is matched before files narrows the result: a comment that
 // stayed in another file would otherwise stand for an added one.
-func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files, gosecTags []string) ([]Suppression, error) {
+func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files []string) ([]Suppression, error) {
 	texts := lineTexts{}
 	var news, olds []*finding
 	var found []Suppression
@@ -106,7 +104,7 @@ func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files, gosecT
 			return nil, err
 		}
 		texts[file] = bytes.Split(data, []byte("\n"))
-		for _, s := range suppressionsIn(file, data, gosecTags) {
+		for _, s := range suppressionsIn(file, data) {
 			found = append(found, s)
 			wanted = wanted || slices.Contains(files, file)
 			news = append(news, commentAt(s, texts[file], finding{file: diff.Old(name), line: diff.OldLine(name, s.Line), path: file}))
@@ -124,7 +122,7 @@ func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files, gosecT
 		data := contents[i]
 		key := ref.Commit + ":" + name
 		texts[key] = bytes.Split(data, []byte("\n"))
-		for _, s := range suppressionsIn(name, data, gosecTags) {
+		for _, s := range suppressionsIn(name, data) {
 			olds = append(olds, commentAt(s, texts[key], finding{file: name, line: s.Line, path: key}))
 		}
 	}
@@ -192,44 +190,29 @@ func commentAt(s Suppression, lines [][]byte, f finding) *finding {
 		first, _, _ := strings.Cut(s.Text, "\n")
 		f.alone = bytes.HasPrefix(bytes.TrimSpace(lines[s.Line-1]), []byte(strings.TrimSpace(first)))
 	}
-	// Above the package clause, a comment can cover the whole file, as
-	// //nolint does.
-	f.wholeFile = f.alone && s.top || strings.HasPrefix(s.Text, "//golyze:ignore-file") || strings.HasPrefix(s.Text, "//lint:file-ignore")
+	f.wholeFile = strings.HasPrefix(s.Text, "//golyze:ignore-file")
 	return &f
 }
 
 // suppressionsIn returns the comments of a file that hide findings.
-func suppressionsIn(name string, data []byte, gosecTags []string) []Suppression {
+func suppressionsIn(name string, data []byte) []Suppression {
 	fset := token.NewFileSet()
 	// What parses of a broken file still has its comments.
 	f, _ := parser.ParseFile(fset, name, data, parser.ParseComments|parser.SkipObjectResolution)
 	if f == nil {
 		return nil
 	}
-	var out []Suppression
-	seen := map[token.Pos]bool{} // one comment can be for several readers
-	add := func(c *ast.Comment) {
-		if !seen[c.Pos()] {
-			seen[c.Pos()] = true
-			p := fset.PositionFor(c.Pos(), false)
-			out = append(out, Suppression{File: name, Line: p.Line, Column: p.Column, Text: c.Text, top: c.Pos() < f.Package})
-		}
-	}
-	for _, c := range suppress.ParseForeign(f, gosecTags...) {
-		if !c.Ends {
-			add(c.Comment)
-		}
-	}
-	own := map[int]bool{} // the lines of golyze's comments that suppress
+	valid := map[int]bool{} // the offsets of the comments that suppress
 	for _, c := range suppress.Parse(fset, f) {
 		if len(c.Problems) == 0 {
-			own[c.Pos.Offset] = true
+			valid[c.Pos.Offset] = true
 		}
 	}
+	var out []Suppression
 	for _, g := range f.Comments {
 		for _, c := range g.List {
-			if own[fset.PositionFor(c.Pos(), false).Offset] {
-				add(c)
+			if p := fset.PositionFor(c.Pos(), false); valid[p.Offset] {
+				out = append(out, Suppression{File: name, Line: p.Line, Column: p.Column, Text: c.Text})
 			}
 		}
 	}

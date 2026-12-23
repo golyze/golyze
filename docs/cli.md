@@ -129,7 +129,7 @@ A rule whose [premise](custom-rules.md#premises) does not hold in a module repor
 $ golyze run --changed
 internal/ghrepo/list.go:18:15: errcheck/unchecked-error: Error return value of `f.Close` is not checked
 cmd/list.go:42:9: errcheck/unchecked-error: Error return value of `ghrepo.Load` is not checked
-new suppression: internal/api/client.go:77: //nolint:errcheck
+new suppression: internal/api/client.go:77: //golyze:ignore errcheck/unchecked-error
 not checked: internal/db/db_integration_test.go (excluded by its build constraints)
 not compared: pkg/a (does not type-check at origin/main)
 2 new since origin/main (1925 existing not shown)
@@ -137,7 +137,7 @@ not compared: pkg/a (does not type-check at origin/main)
 
 golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --changed ./internal/...`, only narrow what is reported.
 
-- **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same file, and one that moved with its code to another file. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported.
+- **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same file, and one that moved with its code to another file. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported. An old `//nolint` is not new either when other issues are under it now.
 - **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
 - **The last line** is printed in the `text` and `agent` formats, also when nothing is new.
 - **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warn` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 3 even if the targets leave that package out.
@@ -146,9 +146,9 @@ golyze lints the whole module before and after the change, so it also reports an
 
 Before the last line, golyze says what the issues alone do not show. None of these lines changes the exit code, and targets narrow them as they narrow the issues.
 
-- **`new suppression:`** a comment that the change added and that hides issues: `//golyze:ignore`, `//nolint`, or one that a linter reads by itself, such as `#nosec`. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file.
+- **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file.
 - **`not checked:`** a Go file that the change added or edited and that the build leaves out, by its build constraints or its name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check it. Generated files and files in `ignores` are not listed.
-- **`not compared:`** a package that did not type-check before the change, or imports one that did not parse. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare. A package that only imports one with type errors is compared, and can show old issues as new once those are fixed.
+- **`not compared:`** a package that did not type-check before the change, or imports one that did not parse. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are, and so are added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare. A package that only imports one with type errors is compared, and can show old issues as new once those are fixed.
 
 In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `NewSuppressions`, `NotChecked` and `NotCompared`.
 
@@ -240,7 +240,7 @@ Both convert `.golangci.yml`, lint the module, and check that the converted conf
 |---|---|
 | `--dry-run` | Write nothing, and list the findings that `golyze run` would report. Works when `golyze.yaml` exists |
 | `--config FILE` | Read this file instead of `.golangci.yml` or `.golangci.yaml` |
-| `-o FILE` | Write to this file instead of `golyze.yaml`. `-` is stdout, and changes no Go file |
+| `-o FILE` | Write to this file instead of `golyze.yaml`. `-` is stdout, and changes no Go file, so findings that `//nolint` comments hid are reported |
 | `--max-diagnostics N` | With `--dry-run`, cap for the findings listed for a coding agent. The default is 20, and `0` removes the cap |
 
 ```console
@@ -262,7 +262,7 @@ With the converted configuration, golyze run reports 2 findings: 1 that exclusio
 Nothing was written.
 ```
 
-With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same. Without `--dry-run`, the report goes to stderr, leaves out the other findings, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found.
+With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same, except that `golyze/foreign-suppression` has the level and `allow` of its own there. Without `--dry-run`, the report goes to stderr, leaves out the other findings, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found.
 
 Exit code 2 means that the configuration cannot be converted, that the file to write exists, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. Exit code 3 means that the code could not be linted. `golyze.yaml` is written then too, but nothing confirms that it matches the exclusions, and comments that golyze could not check stay as they are.
 

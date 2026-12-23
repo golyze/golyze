@@ -50,6 +50,26 @@ func Nearest(presets Presets) *Lookup {
 	})
 }
 
+// NearestWith is Nearest as it will be once the file at path holds data. The
+// path is absolute.
+func NearestWith(path string, data []byte, presets Presets) *Lookup {
+	from := source{presets, func(p string) ([]byte, error) {
+		if p == path {
+			return data, nil
+		}
+		return os.ReadFile(p)
+	}}
+	l := newLookup(func(p string) (*Config, error) {
+		if p == "" {
+			return Default("", presets)
+		}
+		return load(p, from, nil)
+	})
+	onDisk := l.exists
+	l.exists = func(p string) bool { return p == path || onDisk(p) }
+	return l
+}
+
 // For returns the lookup for files that are elsewhere than those it is for,
 // such as a copy of them. key names what place depends on.
 func (l *Lookup) For(place Place, key string) *Lookup {

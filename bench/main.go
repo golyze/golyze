@@ -164,7 +164,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(c, w, []string{"golyze", "golangci-lint"})
+		ts, err := linters(c, w, []string{golyzeHonoring, "golangci-lint"})
 		if err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func run(args []string) error {
 		}
 		return diffRepos(c, w, repos, ts[0], ts[1], config, golyze, os.Stdout)
 	case "compat":
-		ts, err := linters(c, w, []string{"golyze", "golangci-lint"})
+		ts, err := linters(c, w, []string{golyzeHonoring, "golangci-lint"})
 		if err != nil {
 			return err
 		}

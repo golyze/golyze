@@ -249,7 +249,7 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 		Rules:      lint.RulesConfig{},
 		Directives: lint.DirectivesConfig{},
 
-		DisregardComments: disregarded["revive"],
+		DisregardComments: !honorsComments,
 	}
 	var ruleNames []string
 	for _, n := range names {

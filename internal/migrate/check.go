@@ -27,6 +27,8 @@ type Checked struct {
 	LintErr error
 	// Comments is nil when they were left alone.
 	Comments *Comments
+	// LeftComments are why golyze/foreign-suppression is only a warning.
+	LeftComments LeftComments
 	// Exclusions are the exclusions of the configuration.
 	Exclusions []Exclusion
 	// Settings are the notes that are about no single exclusion.
@@ -57,13 +59,14 @@ type Exclusion struct {
 // Lint is a run of golyze that Check asks for.
 type Lint struct {
 	YAML []byte // the content of golyze.yaml in Options.OutDir
-	// Disregard and Overlay are as in engine.Options.
-	Disregard []string
-	Overlay   map[string][]byte
+	// HonorForeign and Overlay are as in engine.Options.
+	HonorForeign bool
+	Overlay      map[string][]byte
 }
 
 // Check converts a configuration and compares by linting what the result
-// hides with what the exclusions hide. Where the result hides an issue that no
+// hides with what the exclusions hide, both with the suppression comments of
+// other tools honored. Where the result hides an issue that no
 // exclusion matches, the rule stays on, or the option goes without the value.
 // Unless o.KeepComments, it also plans what the suppression comments of other
 // tools become, and compares again.
@@ -89,7 +92,7 @@ func Check(g *Golangci, o Options, lint func(Lint) (*engine.Result, error)) (*Ch
 		if _, err := convert(g, o, paths, adjust); err != nil {
 			return nil, err
 		}
-		r, err := lint(Lint{YAML: plain.YAML})
+		r, err := lint(Lint{YAML: plain.YAML, HonorForeign: true})
 		if err != nil {
 			return c.unchecked(g, o, paths, err)
 		}
@@ -110,7 +113,7 @@ func Check(g *Golangci, o Options, lint func(Lint) (*engine.Result, error)) (*Ch
 		if whole, _ := c.blame(res.claims, c.unmatched(), false); c.undoAll(whole) {
 			continue
 		}
-		r, err := lint(Lint{YAML: res.YAML})
+		r, err := lint(Lint{YAML: res.YAML, HonorForeign: true})
 		if err != nil {
 			return c.unchecked(g, o, paths, err)
 		}
@@ -127,18 +130,35 @@ func Check(g *Golangci, o Options, lint func(Lint) (*engine.Result, error)) (*Ch
 		}
 		c.note(r)
 		var comments *Comments
-		if !o.KeepComments {
+		if o.KeepComments {
+			r, err = lint(Lint{YAML: res.YAML})
+		} else {
 			comments, r, err = c.rewriteComments(res, r, lint)
-			if errors.As(err, new(changedError)) {
+		}
+		if errors.As(err, new(changedError)) {
+			return nil, err
+		}
+		if err != nil {
+			return c.unchecked(g, o, paths, err)
+		}
+		rule, err := newForeignRule(o, res.YAML)
+		if err != nil {
+			return nil, err
+		}
+		foreign, err := rule.comments(comments)
+		if err != nil {
+			return nil, err
+		}
+		level := config.Error
+		if foreign.Count > 0 {
+			level, adjust.foreignLeft = config.Warn, true
+			if res, err = convert(g, o, paths, adjust); err != nil {
 				return nil, err
 			}
-			if err != nil {
-				return c.unchecked(g, o, paths, err)
-			}
-			left = c.unique(r.All)
 		}
-		out := c.checked(res, r, left)
-		out.Comments = comments
+		r = rule.results(r, level)
+		out := c.checked(res, r, c.unique(r.All))
+		out.Comments, out.LeftComments = comments, foreign
 		for _, f := range unsure {
 			out.Lost = append(out.Lost, f.Issue)
 		}
@@ -192,7 +212,7 @@ func (c *checker) found(is report.Issue) found {
 		// The texts of the exclusions are about the message without them.
 		f.by = before[max(same, 0)].by
 	case is.Rule == linters.UnusedSuppression || is.Rule == linters.SuppressionReason:
-		finding.Linter = report.NolintLinter
+		finding.Linter = nolintLinter
 		f.by = c.by(finding)
 	case is.Linter == "typecheck" || is.Linter == report.OwnLinter:
 		// Only a path hides code that does not compile and what is wrong with
@@ -284,15 +304,21 @@ func without(list, other []found) []found {
 	return slices.DeleteFunc(slices.Clone(list), func(f found) bool { return has[idOf(f.Issue)] })
 }
 
-// rewriteComments plans the comments, given the run with the conversion, and
-// returns the run with the planned files.
+// aboutCode returns the issues of a run but for those of
+// golyze/foreign-suppression, which are about the comments themselves.
+func (c *checker) aboutCode(issues []report.Issue) []found {
+	return slices.DeleteFunc(c.unique(issues), func(f found) bool { return f.Rule == linters.ForeignSuppression })
+}
+
+// rewriteComments plans the comments, given the run with the conversion that
+// honors them, and returns the run with the planned files.
 func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(Lint) (*engine.Result, error)) (*Comments, *engine.Result, error) {
-	all, err := lint(Lint{YAML: res.YAML, Disregard: suppress.Readers()})
+	all, err := lint(Lint{YAML: res.YAML})
 	if err != nil {
 		return nil, nil, err
 	}
-	visible := c.unique(first.All)
-	hidden := without(c.unique(all.All), visible)
+	visible := c.aboutCode(first.All)
+	hidden := without(c.aboutCode(all.All), visible)
 	needed, fixed := map[string]bool{}, map[string]string{}
 	for _, f := range hidden {
 		needed[f.Written().Filename] = true
@@ -346,62 +372,30 @@ func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(L
 	for _, s := range sources {
 		keepUnsure(s)
 	}
-	again := func() error {
+	var comments *Comments
+	for held := map[commentAt]string{}; ; {
+		comments = rewrite(sources, fixed, held, res.enabled, visible, hidden)
+		if len(comments.keep) == 0 {
+			break
+		}
+		maps.Copy(held, comments.keep)
 		for path, s := range sources {
-			var err error
 			if sources[path], err = parseSource(path, s.src); err != nil {
-				return err
+				return nil, nil, err
 			}
 			sources[path].readComments()
 			keepUnsure(sources[path])
 		}
-		return nil
 	}
-	var comments *Comments
-	unchanged := all
-	for held := map[commentAt]string{}; ; {
-		comments = rewrite(sources, fixed, held, res.enabled, visible, hidden)
-		if len(comments.keep) > 0 {
-			maps.Copy(held, comments.keep)
-			if err = again(); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-		if all = unchanged; len(comments.Files) > 0 {
-			if all, err = lint(Lint{YAML: res.YAML, Disregard: suppress.Readers(), Overlay: comments.Files}); err != nil {
-				return nil, nil, err
-			}
-		}
-		comments.compare(visible, hidden, c.unique(comments.onDisk(all.All)))
-		if len(comments.Back) == 0 && !comments.active {
-			break
-		}
-		// A comment that stays can still hide findings, also new ones, and leave
-		// nothing for a new comment.
+	if len(comments.Files) > 0 {
 		if all, err = lint(Lint{YAML: res.YAML, Overlay: comments.Files}); err != nil {
 			return nil, nil, err
 		}
-		own := comments.Hidden
-		comments.compare(visible, hidden, c.unique(comments.onDisk(all.All)))
-		if !hold(sources, fixed, held, minusIssues(comments.Hidden, own)) {
-			break
-		}
-		if err = again(); err != nil {
-			return nil, nil, err
-		}
 	}
+	comments.compare(visible, hidden, c.aboutCode(comments.onDisk(all.All)))
 	after := *all
 	after.Issues, after.All = comments.onDisk(all.Issues), comments.onDisk(all.All)
 	return comments, &after, nil
-}
-
-func minusIssues(list, other []report.Issue) []report.Issue {
-	has := map[issueID]bool{}
-	for _, is := range other {
-		has[idOf(is)] = true
-	}
-	return slices.DeleteFunc(slices.Clone(list), func(is report.Issue) bool { return has[idOf(is)] })
 }
 
 // changedError is about a file that was edited during the check, whose results
@@ -519,8 +513,18 @@ func (c *checker) unchecked(g *Golangci, o Options, paths *pathGlobs, err error)
 	if convErr != nil {
 		return nil, convErr
 	}
+	// A configuration that cannot be read is already the error of the run.
+	var left LeftComments
+	if rule, err := newForeignRule(o, res.YAML); err == nil {
+		left, _ = rule.comments(nil)
+	}
+	if left.Count > 0 {
+		if res, convErr = convert(g, o, paths, adjustment{foreignLeft: true}); convErr != nil {
+			return nil, convErr
+		}
+	}
 	out := c.checked(res, nil, nil)
-	out.LintErr = err
+	out.LintErr, out.LeftComments = err, left
 	return out, nil
 }
 

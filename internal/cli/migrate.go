@@ -138,12 +138,16 @@ func convert(dir, in, out string) (*migrate.Checked, error) {
 	if err != nil {
 		return nil, err
 	}
-	return migrate.Check(g, migrate.Options{ConfigDir: cfgDir, OutDir: filepath.Dir(out), KeepComments: keep}, func(l migrate.Lint) (*engine.Result, error) {
+	lintDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	return migrate.Check(g, migrate.Options{ConfigDir: cfgDir, OutDir: filepath.Dir(out), Renamed: filepath.Base(out) != config.FileName, LintDir: lintDir, KeepComments: keep}, func(l migrate.Lint) (*engine.Result, error) {
 		cfg, err := config.Parse(out, l.YAML, engine.Presets)
 		if err != nil {
 			return nil, &engine.ConfigError{Err: err}
 		}
-		return engine.Run(engine.Options{Dir: dir, Config: cfg, CacheDir: cache.DefaultDir(), Disregard: l.Disregard, Overlay: l.Overlay})
+		return engine.Run(engine.Options{Dir: dir, Config: cfg, CacheDir: cache.DefaultDir(), HonorForeign: l.HonorForeign, Overlay: l.Overlay})
 	})
 }
 

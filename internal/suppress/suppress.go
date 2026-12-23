@@ -26,9 +26,22 @@ type Comment struct {
 	// suppresses nothing.
 	Problems []string
 
-	wholeFile bool
-	covered   []lines
-	holes     []lines // the blocks inside covered
+	Scope
+}
+
+// Scope is the lines of its file that a comment covers.
+type Scope struct {
+	WholeFile bool
+	Covered   []Lines
+	Holes     []Lines // the blocks inside Covered
+}
+
+// ScopeAt returns what a //golyze:ignore in the place of another comment would
+// cover.
+func ScopeAt(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, at *ast.Comment) Scope {
+	var c Comment
+	c.place(fset, f, g, at)
+	return c.Scope
 }
 
 // Rule is a rule ID in a comment.
@@ -37,14 +50,13 @@ type Rule struct {
 	Pos token.Position
 }
 
-type lines struct{ from, to int }
+// Lines are those from one to another, both included.
+type Lines struct{ From, To int }
 
-func (l lines) has(line int) bool { return l.from <= line && line <= l.to }
-
-// Covers reports whether the scope of the comment holds a line of its file.
-func (c *Comment) Covers(line int) bool {
-	has := func(l lines) bool { return l.has(line) }
-	return c.wholeFile || slices.ContainsFunc(c.covered, has) && !slices.ContainsFunc(c.holes, has)
+// Covers reports whether the scope holds a line of its file.
+func (s Scope) Covers(line int) bool {
+	has := func(l Lines) bool { return l.From <= line && line <= l.To }
+	return s.WholeFile || slices.ContainsFunc(s.Covered, has) && !slices.ContainsFunc(s.Holes, has)
 }
 
 // Parse returns the comments of a file parsed with its comments.
@@ -76,7 +88,7 @@ func parse(fset *token.FileSet, c *ast.Comment) *Comment {
 	}
 	form, rest := cutSpace(text)
 	known := form == lineForm || form == fileForm
-	r := &Comment{Pos: fset.PositionFor(c.Pos(), false), wholeFile: form == fileForm}
+	r := &Comment{Pos: fset.PositionFor(c.Pos(), false), Scope: Scope{WholeFile: form == fileForm}}
 	switch {
 	case len(text) < len(body) && !known:
 		return nil // prose
@@ -127,10 +139,10 @@ func cutSpace(s string) (before, after string) {
 // place finds the lines the comment covers.
 func (c *Comment) place(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, at *ast.Comment) {
 	switch {
-	case c.wholeFile && at.Pos() > f.Package:
+	case c.WholeFile && at.Pos() > f.Package:
 		c.problem("//%s must come before the package clause", fileForm)
 		return
-	case c.wholeFile:
+	case c.WholeFile:
 		return
 	case at.Pos() < f.Package:
 		c.problem("//%s above the package clause covers no code (did you mean //%s?)", lineForm, fileForm)
@@ -147,7 +159,7 @@ func (c *Comment) place(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, a
 	}
 	own := line(at.Pos())
 	if codeIn(f, lineStart(own), at.Pos()) {
-		c.covered = []lines{{own, own}}
+		c.Covered = []Lines{{own, own}}
 		return
 	}
 	last := line(g.End())
@@ -163,18 +175,18 @@ func (c *Comment) place(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, a
 	if docOf(nodes[0]) == g {
 		first = line(g.Pos())
 	}
-	c.covered = []lines{{first, last}}
+	c.Covered = []Lines{{first, last}}
 	for _, n := range nodes {
-		c.covered = append(c.covered, lines{line(n.Pos()), line(n.End())})
+		c.Covered = append(c.Covered, Lines{line(n.Pos()), line(n.End())})
 		ast.Inspect(n, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.BlockStmt:
-				c.holes = append(c.holes, lines{line(n.Lbrace) + 1, line(n.Rbrace) - 1})
+				c.Holes = append(c.Holes, Lines{line(n.Lbrace) + 1, line(n.Rbrace) - 1})
 				return false
 			case *ast.CaseClause:
-				c.holes = append(c.holes, lines{line(n.Colon) + 1, line(n.End())})
+				c.Holes = append(c.Holes, Lines{line(n.Colon) + 1, line(n.End())})
 			case *ast.CommClause:
-				c.holes = append(c.holes, lines{line(n.Colon) + 1, line(n.End())})
+				c.Holes = append(c.Holes, Lines{line(n.Colon) + 1, line(n.End())})
 			}
 			return true
 		})

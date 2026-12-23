@@ -31,7 +31,7 @@ func goFiles(o Options, base string) ([]goFile, error) {
 		return nil, nil
 	}
 	root := o.ConfigDir
-	if rel, err := filepath.Rel(o.OutDir, o.ConfigDir); err == nil && filepath.IsLocal(rel) {
+	if inside(o.OutDir, root) {
 		root = o.OutDir
 	}
 	var out []goFile
@@ -42,15 +42,13 @@ func goFiles(o Options, base string) ([]goFile, error) {
 			}
 			return nil // a directory without read permission holds no package either
 		}
-		name := d.Name()
-		hidden := strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 		if d.IsDir() {
-			if p != root && (name == "vendor" || name == "testdata" || hidden) {
+			if p != root && skippedDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if hidden || !strings.HasSuffix(p, ".go") && name != "go.mod" || !d.Type().IsRegular() {
+		if !isGoFile(d.Name()) && d.Name() != "go.mod" || !d.Type().IsRegular() {
 			return nil
 		}
 		f := goFile{path: p}

@@ -20,7 +20,7 @@ var overlay struct {
 }
 
 // Overlay sets the contents that files have in the next runs instead of those
-// on disk, until done. Like DisregardComments, it must come before Configure
+// on disk, until done. Like HonorComments, it must come before Configure
 // and must not be called during a run.
 func Overlay(files map[string][]byte) (done func(), err error) {
 	mu.Lock()

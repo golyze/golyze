@@ -1,0 +1,92 @@
+package engine
+
+import (
+	"encoding/binary"
+	"errors"
+
+	"github.com/golyze/golyze/internal/report"
+)
+
+// issueList is the issues of a manifest, each text once and without their
+// fixes. A run with no change does little else than read them, and gob's own
+// form of 326 issues took such a run on lo 2% longer.
+type issueList []report.Issue
+
+func issueTexts(is *report.Issue) [10]*string {
+	return [...]*string{&is.Rule, &is.Linter, &is.Level, &is.Text, &is.Hint, &is.Pos.Filename, &is.Source.Filename, &is.Place.Dir, &is.Place.Decl, &is.About}
+}
+
+func issueNumbers(is *report.Issue) [9]*int {
+	return [...]*int{&is.Pos.Offset, &is.Pos.Line, &is.Pos.Column, &is.Order[0], &is.Order[1], &is.Order[2], &is.Source.Offset, &is.Source.Line, &is.Source.Column}
+}
+
+// GobEncode writes the length of all texts, the texts, and then each issue: the
+// place and length of its texts, its numbers, and a last one for ExternalTest.
+func (l issueList) GobEncode() ([]byte, error) {
+	var texts []byte
+	var issues []byte
+	at := map[string]int{}
+	for i := range l {
+		for _, s := range issueTexts(&l[i]) {
+			p, ok := at[*s]
+			if !ok {
+				p, at[*s] = len(texts), len(texts)
+				texts = append(texts, *s...)
+			}
+			issues = binary.AppendVarint(issues, int64(p))
+			issues = binary.AppendVarint(issues, int64(len(*s)))
+		}
+		for _, n := range issueNumbers(&l[i]) {
+			issues = binary.AppendVarint(issues, int64(*n))
+		}
+		issues = binary.AppendVarint(issues, int64(boolInt(l[i].Place.ExternalTest)))
+	}
+	out := binary.AppendVarint(nil, int64(len(l)))
+	out = binary.AppendVarint(out, int64(len(texts)))
+	return append(append(out, texts...), issues...), nil
+}
+
+var errIssueList = errors.New("not a list of issues")
+
+// GobDecode reads what GobEncode wrote.
+func (l *issueList) GobDecode(data []byte) error {
+	broken := false
+	next := func() int {
+		v, n := binary.Varint(data)
+		if n <= 0 {
+			broken = true
+			return 0
+		}
+		data = data[n:]
+		return int(v)
+	}
+	count, size := next(), next()
+	if broken || count < 0 || count > len(data) || size < 0 || size > len(data) {
+		return errIssueList
+	}
+	texts := string(data[:size])
+	data = data[size:]
+	if count == 0 {
+		*l = nil
+		return nil
+	}
+	out := make(issueList, count)
+	for i := range out {
+		for _, s := range issueTexts(&out[i]) {
+			from, n := next(), next()
+			if from < 0 || n < 0 || from > size || n > size-from {
+				return errIssueList
+			}
+			*s = texts[from : from+n]
+		}
+		for _, n := range issueNumbers(&out[i]) {
+			*n = next()
+		}
+		out[i].Place.ExternalTest = next() != 0
+	}
+	if broken {
+		return errIssueList
+	}
+	*l = out
+	return nil
+}

@@ -156,13 +156,19 @@ type Config struct {
 // which knows the linters.
 type Presets func(name string) (map[string]Rule, error)
 
+// source is what configuration files are read from.
+type source struct {
+	presets  Presets
+	readFile func(path string) ([]byte, error)
+}
+
 // Load reads a configuration file and everything it extends.
 func Load(path string, presets Presets) (*Config, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	return load(abs, presets, nil)
+	return load(abs, source{presets, os.ReadFile}, nil)
 }
 
 // Parse is Load for content that is not written to path yet.
@@ -171,7 +177,7 @@ func Parse(path string, data []byte, presets Presets) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := parse(abs, data, presets, []string{abs})
+	c, err := parse(abs, data, source{presets, os.ReadFile}, []string{abs})
 	if err != nil {
 		return nil, err
 	}
@@ -188,20 +194,20 @@ func Default(dir string, presets Presets) (*Config, error) {
 	return &Config{Dir: dir, Rules: rules}, nil
 }
 
-func load(path string, presets Presets, stack []string) (*Config, error) {
+func load(path string, from source, stack []string) (*Config, error) {
 	if slices.Contains(stack, path) {
 		return nil, fmt.Errorf("%s: extends itself through %s", path, strings.Join(stack, " -> "))
 	}
 	stack = append(stack, path)
-	data, err := os.ReadFile(path)
+	data, err := from.readFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return parse(path, data, presets, stack)
+	return parse(path, data, from, stack)
 }
 
 // parse reads the content of the file at path, the last of stack.
-func parse(path string, data []byte, presets Presets, stack []string) (*Config, error) {
+func parse(path string, data []byte, from source, stack []string) (*Config, error) {
 	var f file
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -218,7 +224,7 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 		var base *Config
 		switch {
 		case strings.HasPrefix(e, "golyze:"):
-			rules, err := presets(e)
+			rules, err := from.presets(e)
 			if err != nil {
 				return nil, fmt.Errorf("%s: extends: %v", path, err)
 			}
@@ -228,7 +234,7 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 			if !filepath.IsAbs(p) {
 				p = filepath.Join(dir, p)
 			}
-			if base, err = load(p, presets, stack); err != nil {
+			if base, err = load(p, from, stack); err != nil {
 				return nil, err
 			}
 		default:

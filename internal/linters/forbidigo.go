@@ -40,7 +40,7 @@ func forbidigoLinter() *Linter {
 			}
 			linter, err := forbidigo.NewLinter(patterns,
 				forbidigo.OptionExcludeGodocExamples(o.excludeGodocExamples),
-				// Only //nolint suppresses, as in golangci-lint.
+				// Its own //permit comments suppress nothing, as in golangci-lint.
 				forbidigo.OptionIgnorePermitDirectives(true),
 				forbidigo.OptionAnalyzeTypes(o.analyzeTypes),
 			)

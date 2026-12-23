@@ -1,4 +1,4 @@
 # golyze's equivalent of golangci-default.yaml: golangci-lint's default linters
-# with their default checks, tests included.
+# with their default checks, tests included, and golyze/foreign-suppression.
 extends:
   - golyze:recommended

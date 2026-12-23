@@ -29,6 +29,7 @@ overrides:
     rules:
       ineffassign/ineffectual-assignment: off
 rules:
+  golyze/foreign-suppression: error
   ineffassign/ineffectual-assignment: error
 -- messages --
 please check: linters.exclusions.paths: "^pkg/" matches no Go file here, so nothing confirms its globs

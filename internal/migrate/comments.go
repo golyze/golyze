@@ -39,9 +39,6 @@ type Comments struct {
 	// one says that it hid them, as with what an unused function calls.
 	Assumed []report.Issue
 
-	// active: a comment that stays can hide findings, those of before or, in a
-	// file that changes, others.
-	active bool
 	// keep are comments that the plan replaces though they have to stay, with
 	// the reasons. That was known only after the lines were given out: a finding
 	// has no other place, or a //revive:enable ends a comment that stays.
@@ -101,7 +98,6 @@ type hiddenFinding struct {
 	known   bool
 	assumed bool // known, but by no more than that
 	placed  bool
-	held    bool // placed, as the comment that hides it stays for held
 	reason  string
 }
 
@@ -113,64 +109,6 @@ type commentAt struct {
 
 func (c *foreignComment) at() commentAt {
 	return commentAt{c.source.path, c.source.offset(c.comment.Pos())}
-}
-
-const heldWhy = "without it, a comment close to it that has no effect now would hide other findings"
-
-// hold adds to held what must stay, given the findings that a comment without
-// an effect came to hide with the plan: gosec reads one comment for a node, and
-// of stacked //nolint only the first counts. Without a comment left that can
-// be the cause, the file goes to fixed. It reports whether there is anything
-// to add.
-func hold(sources map[string]*goSource, fixed map[string]string, held map[commentAt]string, woken []report.Issue) bool {
-	var add []*foreignComment
-	files := map[string]bool{}
-	for _, is := range woken {
-		at := is.Written()
-		s := sources[at.Filename]
-		if s == nil || fixed[s.path] != "" {
-			continue
-		}
-		from, to := s.around(at.Line)
-		var stacked, near []*foreignComment
-		for _, c := range s.comments {
-			if c.fate == stays || held[c.at()] != "" || c.line < from || to < c.line {
-				continue
-			}
-			near = append(near, c)
-			if slices.ContainsFunc(s.comments, func(o *foreignComment) bool { return o.group == c.group && o.fate == stays }) {
-				stacked = append(stacked, c)
-			}
-		}
-		switch {
-		case len(stacked) > 0:
-			add = append(add, stacked...)
-		case len(near) > 0:
-			add = append(add, near...)
-		default:
-			files[s.path] = true
-		}
-	}
-	for _, c := range add {
-		held[c.at()] = heldWhy
-	}
-	for path := range files {
-		fixed[path] = heldWhy
-	}
-	return len(add)+len(files) > 0
-}
-
-// around returns the lines of the declaration around a line, with those after
-// the one before it.
-func (s *goSource) around(line int) (from, to int) {
-	from = 1
-	for _, d := range s.file.Decls {
-		if to = s.line(d.End()); line <= to {
-			return from, to
-		}
-		from = to + 1
-	}
-	return from, s.end()
 }
 
 func (h *hiddenFinding) at() (string, int) { return h.Written().Filename, h.Written().Line }
@@ -810,7 +748,7 @@ func (r *rewriter) names(c *foreignComment) []name {
 		case !own(f):
 			for _, n := range f.Names {
 				linter := linters.Canonical(strings.ToLower(n))
-				if linter != report.NolintLinter && !exact[linter] && !seen[linter] {
+				if linter != nolintLinter && !exact[linter] && !seen[linter] {
 					seen[linter] = true
 					out = append(out, single(n, linter))
 				}
@@ -856,9 +794,6 @@ func (r *rewriter) decide(s *goSource) {
 	everywhere := func(int) bool { return true }
 	for _, c := range s.comments {
 		if c.why = r.held[c.at()]; c.why != "" {
-			for _, h := range c.hits {
-				h.placed, h.held = true, true
-			}
 			continue
 		}
 		c.file = slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool { return !f.Ends && c.wholeFile(f) })
@@ -948,7 +883,7 @@ func (s *goSource) beginsStay() bool {
 
 func (c *foreignComment) onlyNolintlint() bool {
 	return len(c.readings) == 1 && c.readings[0].Reader == suppress.Nolint && len(c.readings[0].Names) > 0 &&
-		!slices.ContainsFunc(c.readings[0].Names, func(n string) bool { return strings.ToLower(n) != report.NolintLinter })
+		!slices.ContainsFunc(c.readings[0].Names, func(n string) bool { return strings.ToLower(n) != nolintLinter })
 }
 
 // suppressible: code that does not compile has no rule that a comment can name.
@@ -1217,7 +1152,7 @@ func rewrite(sources map[string]*goSource, fixed map[string]string, held map[com
 		// Without a comment that can hide it, the finding is not one to suppress:
 		// the result of the first run was a stale one.
 		if h.placed || h.known && r.place(h) {
-			if h.assumed && !h.held {
+			if h.assumed {
 				out.Assumed = append(out.Assumed, h.Issue)
 			}
 			continue
@@ -1262,7 +1197,6 @@ func rewrite(sources map[string]*goSource, fixed map[string]string, held map[com
 			switch c.fate {
 			case stays:
 				out.Left = append(out.Left, note(c.why))
-				out.active = out.active || len(c.hits)+len(out.Assumed) > 0 || out.Files[path] != nil
 			case removed:
 				out.Removed = append(out.Removed, note(c.why))
 			default:

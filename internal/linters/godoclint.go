@@ -98,14 +98,16 @@ func godoclintLinter() *Linter {
 }
 
 // godoclintInspect hides godoclint's own comments from its inspector, which
-// reads them for every rule, while they are disregarded. The rules look its
-// result up by the files of their own pass.
+// reads them for every rule, unless they are honored. The rules look its result
+// up by the files of their own pass.
 func godoclintInspect(run func(*analysis.Pass) (any, error)) func(*analysis.Pass) (any, error) {
 	return func(pass *analysis.Pass) (any, error) {
-		view, originals := withoutComments(pass, "godoclint")
-		if len(originals) == 0 {
+		if honorsComments {
 			return run(pass)
 		}
+		copied, originals := withoutComments(pass, "godoclint")
+		view := new(*copied)
+		// Also without originals: it takes text in a string for a comment too.
 		view.ReadFile = func(name string) ([]byte, error) {
 			src, err := pass.ReadFile(name)
 			return suppress.WithoutGodoclint(src), err

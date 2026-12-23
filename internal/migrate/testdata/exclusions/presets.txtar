@@ -107,6 +107,7 @@ rules:
         - os.Setenv
         - os.Unsetenv
         - syscall.Close
+  golyze/foreign-suppression: error
   gosec/G103: off
   gosec/G104: off
   gosec/G204: off

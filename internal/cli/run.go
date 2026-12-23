@@ -98,6 +98,9 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			}
 			defer trace.Stop()
 		}
+		if honorForeign {
+			fmt.Fprintln(stderr, "golyze:", honorsForeign)
+		}
 		var log io.Writer
 		if *verbose {
 			log = stderr
@@ -106,7 +109,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if *noCache {
 			cacheDir = ""
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, Fixes: fixes.diff, Golyzes: &golyzes{stderr: stderr}}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.diff, Golyzes: &golyzes{stderr: stderr}}
 		var res *engine.Result
 		var cmp *comparison
 		if since.set {

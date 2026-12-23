@@ -123,11 +123,12 @@ main.go:5:2: at the root (local/call)
 	put(t, files)
 
 	put(t, map[string]string{
-		"a/a.go":  "package a\n\nfunc F() {\n\t//golyze:ignore local/call used\n\tprint(1)\n\t//golyze:ignore local/call unused\n\tprintln(1)\n}\n",
+		"a/a.go":  "package a\n\nfunc F() {\n\t//golyze:ignore local/call used\n\tprint(1)\n\t//golyze:ignore local/call unused\n\tprintln(1)\n}\n\nfunc G() {\n\tprint(1) //nolint\n}\n",
 		"main.go": "package main\n\nfunc main() {}\n", "b/b.go": "package b\n",
-		"a/golyze.yaml": on + "  golyze/unused-suppression: error\n",
+		"a/golyze.yaml": on + "  golyze/unused-suppression: error\n  golyze/foreign-suppression: error\n",
 	})
-	want("suppressions", ".", 1, "a/a.go:6:18: local/call suppresses nothing here; remove it (golyze/unused-suppression)\n")
+	want("suppressions", ".", 1, "a/a.go:6:18: local/call suppresses nothing here; remove it (golyze/unused-suppression)\n"+
+		"a/a.go:11:2: in a (local/call)\na/a.go:11:11: golyze does not honor //nolint; write //golyze:ignore local/call (golyze/foreign-suppression)\n")
 	put(t, files)
 
 	// The baseline counts whole packages, also when only a file is reported.

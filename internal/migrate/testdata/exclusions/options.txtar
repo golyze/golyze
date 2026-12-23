@@ -134,6 +134,7 @@ overrides:
     rules:
       gosec/G115: off
 rules:
+  golyze/foreign-suppression: error
   gosec/G115:
     level: error
     options:
