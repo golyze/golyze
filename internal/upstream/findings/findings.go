@@ -29,9 +29,10 @@ type Output struct {
 
 // Run is one run of a build on an input. Without an Output, Error says why.
 type Run struct {
-	Seconds float64 `json:"seconds"`
-	Output  *Output `json:"output,omitempty"`
-	Error   string  `json:"error,omitempty"`
+	Seconds  float64 `json:"seconds"`
+	MemoryMB int64   `json:"memoryMB"`
+	Output   *Output `json:"output,omitempty"`
+	Error    string  `json:"error,omitempty"`
 }
 
 // Input is a repository or a directory of upstream test code, with the runs of

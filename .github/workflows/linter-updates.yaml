@@ -101,15 +101,14 @@ jobs:
           fi
           # The first shard, without a repository, lints the upstream test code. The
           # rules of a few linters take seconds for each repository, those of all
-          # linters more than a minute, so a pull request gets two jobs for each
-          # repository then, with half of the linters. A large group has no one who
-          # waits for it, and more than 12 jobs would keep most of the runners from
-          # other workflows.
+          # linters up to a minute and a half, so a pull request divides the linters
+          # between two jobs then. A large group has no one who waits for it. More
+          # than 12 other jobs would keep most of the runners from other workflows.
           jq -c --arg g "$GROUP" --slurpfile plan plan/plan.json '
             $plan[0].linters as $linters
             | [.repos[] | select(.groups | index($g)) | .name] as $repos
             | (if ($repos | length) == 0 then error("no repository in the group \($g)") else . end)
-            | (if ($repos | length) > 30 then [12, 1] elif ($linters | length) > 10 then [($repos | length), 2] else [3, 1] end) as [$shards, $parts]
+            | (if ($repos | length) > 30 then [12, 1] elif ($linters | length) > 10 then [6, 2] else [3, 1] end) as [$shards, $parts]
             | [{name: "upstream test code", repos: "", linters: ($linters | join(","))}] + [
                 range($shards) as $i
                 | ([range($i; $repos | length; $shards) as $j | $repos[$j]] | select(length > 0) | join(",")) as $names

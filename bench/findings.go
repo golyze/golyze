@@ -164,7 +164,7 @@ func (o findingsOpts) lintBoth(r findingsRun) error {
 	if changed := in.Changed(); len(changed) > 0 {
 		twice(strings.Join(changed, ","))
 	}
-	logf("findings %s: %d and %d, %.1fs a run", r.name, count(in.Base), count(in.Head), in.Head[0].Seconds)
+	logf("findings %s: %d and %d, %.1fs and %d MB a run", r.name, count(in.Base), count(in.Head), in.Head[0].Seconds, in.Head[0].MemoryMB)
 	return o.write(in)
 }
 
@@ -182,7 +182,7 @@ func (o findingsOpts) lint(bin, rules string, r findingsRun) findings.Run {
 		// As golyze sets them for itself.
 		env: slices.Concat(r.env, []string{"GOGC=off", "GOMEMLIMIT=3GiB"}),
 	}.run()
-	run := findings.Run{Seconds: u.Wall.Seconds()}
+	run := findings.Run{Seconds: u.Wall.Seconds(), MemoryMB: u.MaxRSS >> 20}
 	var out findings.Output
 	switch {
 	case err != nil:
