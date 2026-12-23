@@ -122,7 +122,8 @@ When a later upstream version changes nothing that matters for a copy, keep the 
 - Commit messages and titles follow [Conventional Commits](https://www.conventionalcommits.org), with a scope when one fits: `fix(worker): ...`. The title becomes the commit on `main` and decides the next version, so the PR title check fails on another form. Mark a breaking change with `!`: `feat(config)!: ...`.
 - Code, comments, commit messages and documentation are in English.
 - A pull request that makes golyze slower fails the Bench check. When the cost is worth it, a maintainer adds the `bench-accept` label and re-runs the failed jobs. This accepts only the commit whose jobs were re-run: after a new push, remove the label and add it again.
-- The `automerge-gate/all-passed` check waits for every other check on the pull request and passes only if none of them failed. It runs again by itself after a re-run of Bench. After a re-run of any other check, re-run it too.
+- The `automerge-gate/all-passed` check waits for every other check on the pull request and passes only if none of them failed. It runs again by itself after a change of the title and after a re-run of any job in the Pull request workflow, which holds CI, Bench and the lockfile check. After a re-run of any other check, re-run it too.
+- A new workflow that runs on every pull request is called from [`pull-request.yaml`](.github/workflows/pull-request.yaml) and listed in the `needs` of its last job. The gate also waits for a workflow that starts by itself, but holds a runner meanwhile.
 
 ## Releases
 

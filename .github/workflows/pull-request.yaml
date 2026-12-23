@@ -1,26 +1,44 @@
-name: automerge-gate
+name: Pull request
 
-# Reports one check, automerge-gate/all-passed, for every other check on the
-# pull request, so that a ruleset can require it alone and a new workflow
-# needs no change there.
+# Runs the checks of every pull request, then reports one check,
+# automerge-gate/all-passed, for them and for every other workflow, so that a
+# ruleset can require it alone and a new workflow needs no change there.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, auto_merge_enabled]
 
 permissions: {}
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
+# No `concurrency` here: a superseded run would hold back the next one until
+# its last jobs got a runner. The called workflows cancel their own jobs.
 jobs:
-  # No `if:` here: GitHub counts a skipped required check as passed.
+  ci:
+    uses: $/.github/workflows/ci.yaml
+    permissions:
+      contents: read
+
+  bench:
+    uses: $/.github/workflows/bench.yaml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  lockfile:
+    uses: $/.github/workflows/verify-lockfile.yaml
+    permissions:
+      contents: read
+
+  # A job that waits for other workflows holds a runner meanwhile, and those
+  # waiting have taken half of the runners. So what runs on every pull request
+  # belongs in `needs`; the steps wait for the rest, which few start.
   gate:
+    needs: [ci, bench, lockfile]
+    # GitHub counts a skipped required check as passed.
+    if: always()
     # The name is the check a ruleset requires.
     name: automerge-gate/all-passed
     runs-on: ubuntu-24.04
-    # The only limit on the wait. Bench has taken 13 minutes at most, but the
-    # checks of a pull request that changes bench-tools.yaml have taken 74.
+    # The only limit on the wait. The checks of a pull request that changes
+    # bench-tools.yaml have taken 74 minutes.
     timeout-minutes: 90
     permissions:
       actions: read
@@ -33,15 +51,22 @@ jobs:
       HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
       RUNS: repos/${{ github.repository }}/actions/runs?head_sha=${{ github.event.pull_request.head.sha }}&per_page=100
     steps:
-      # The action sees a job only once it exists. Bench creates `compare`
-      # after its last `measure` job ends, and a poll between the two would
-      # find every check passed before the judgment had started.
+      # The action leaves out the jobs of its own workflow.
+      - name: Require the jobs of this workflow
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.result == "success")' <<< "$NEEDS" > /dev/null
+      # The action sees a job only once it exists. A workflow creates a job
+      # that needs another after that one ends, and a poll between the two
+      # would find every check passed.
       - name: Wait for the other workflow runs
         run: |
           while true; do
             # One request every 15 seconds: GITHUB_TOKEN gets 1,000 an hour
             # for the whole repository. A failed request is tried again.
-            if waiting=$(gh api --paginate "$RUNS" --jq '.workflow_runs[] | select((.head_repository.id | tostring) == env.HEAD_REPO_ID and .status != "completed" and .path != ".github/workflows/automerge-gate.yaml") | .name'); then
+            if waiting=$(gh api --paginate "$RUNS" --jq '.workflow_runs[] | select((.head_repository.id | tostring) == env.HEAD_REPO_ID and .status != "completed" and .path != ".github/workflows/pull-request.yaml") | .name'); then
               if [ -z "$waiting" ]; then break; fi
               echo "$(date -u +%T) waiting for: ${waiting//$'\n'/, }"
             fi

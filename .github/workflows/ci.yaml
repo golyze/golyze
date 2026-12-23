@@ -1,7 +1,8 @@
 name: CI
 
 on:
-  pull_request:
+  # pull-request.yaml runs this on pull requests.
+  workflow_call:
   push:
     branches: [main]
 
@@ -9,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # In a call, github.workflow is the calling workflow, which others share.
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
