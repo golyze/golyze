@@ -121,7 +121,7 @@ require (
 	golang.org/x/exp/typeparams v0.0.0-20260811152304-ee035b5b010f
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/tools v0.54.0
+	golang.org/x/tools v0.54.1-0.20261222202848-d0483fd67e76
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 	honnef.co/go/tools v0.8.2
