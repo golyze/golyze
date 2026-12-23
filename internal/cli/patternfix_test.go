@@ -99,7 +99,7 @@ func TestPatternRuleFixCompiles(t *testing.T) {
 func TestPatternRuleWithoutFix(t *testing.T) {
 	textModule(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n", "a.go": printlnCode,
-		"golyze.yaml":          "rules:\n  local/r: { level: error, fix: safe }\n  - files: [\"old/**\"]\n    rules:\n      local/r: { level: shadow, fix: safe }\n",
+		"golyze.yaml":          "rules:\n  local/r: { level: error, fix: safe }\n",
 		".golyze/rules/r.yaml": "message: Do not call log.Println.\nhint: Use log.Print.\npattern: log.Println($*args)\n",
 	})
 	if code, _, stderr := run("run", "--fix"); code != 2 || !strings.HasSuffix(stderr, "golyze.yaml:2: local/r offers no fixes, so it cannot have the key `fix`\n") {
