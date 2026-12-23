@@ -44,6 +44,9 @@ type Check struct {
 	// AlwaysOn: the check runs at the level error, and a configuration that
 	// names it is an error.
 	AlwaysOn bool
+	// Fixable: the check can offer fixes with its findings, so golyze.yaml can
+	// say whether they are safe. Registration sets it for the built-in checks.
+	Fixable bool
 }
 
 // ID is the rule ID.
@@ -145,6 +148,7 @@ func add(l *Linter) {
 	registry[l.Name] = append(registry[l.Name], l)
 	for _, c := range l.Checks {
 		c.Linter = l
+		c.Fixable = c.Fixable || slices.Contains(fixable[l.Name], c.Name)
 		if c.Doc == "" && c.Analyzer != nil {
 			c.Doc = firstLine(c.Analyzer.Doc)
 		}

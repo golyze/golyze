@@ -39,6 +39,8 @@ type Issue struct {
 	// About is the full name of the function an errcheck issue is about, whose
 	// message gives the call as the source writes it.
 	About string
+
+	fix *Fix // see SetFix
 }
 
 // NolintLinter is the linter whose issues a bare //nolint does not cover.
@@ -186,7 +188,7 @@ func Distinct(issues []Issue) []Issue {
 	for _, is := range issues {
 		k := is
 		// The order counts the diagnostics of one variant.
-		k.Order, k.Pos.Offset = [3]int{}, 0
+		k.Order, k.Pos.Offset, k.fix = [3]int{}, 0, nil
 		if !seen[k] {
 			seen[k] = true
 			out = append(out, is)

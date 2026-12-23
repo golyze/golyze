@@ -49,11 +49,14 @@ type manifest struct {
 	// apart from Dirs for the same reason as Headers.
 	DirNames cache.Key
 	dirNames []nameStamp
-	Files    []fileStamp
-	Dirs     []dirStamp
-	Issues   []report.Issue
-	Errors   []string
-	Untyped  []string
+	// Fixes is the cache key of the fixes of Issues, or zero when none has one,
+	// apart from Issues for the same reason. Only a run that shows them reads it.
+	Fixes   cache.Key
+	Files   []fileStamp
+	Dirs    []dirStamp
+	Issues  []report.Issue
+	Errors  []string
+	Untyped []string
 	// Tags and Tests are the builds of the run, and Configs its golyze.yaml
 	// files: what the next run of edited files need not find again.
 	Tags    []string
@@ -102,7 +105,7 @@ func Run(o Options) (*Result, error) {
 	manifests := store != nil && (every == nil || every.Unsaved == nil)
 	if manifests {
 		prev = readManifest(store, runKey)
-		if prev != nil && prev.unchanged() {
+		if prev != nil && prev.unchanged() && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
 			res := &Result{Issues: prev.Issues}
 			for _, e := range prev.Errors {
@@ -350,6 +353,7 @@ func Run(o Options) (*Result, error) {
 		// when it first encodes it. Numbered here, theirs cannot shift those of
 		// the types a fact's own GobEncode uses (inline's), whose bytes are digested.
 		_ = gob.NewEncoder(io.Discard).Encode(&pkgEntry{})
+		_ = gob.NewEncoder(io.Discard).Encode([]storedFix{})
 	}
 	waves := 0
 	for {
@@ -620,6 +624,7 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
+			m.keepFixes(store)
 			if len(m.headers) > 0 {
 				var buf bytes.Buffer
 				if gob.NewEncoder(&buf).Encode(m.headers) == nil {
@@ -711,6 +716,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		if about, ok := strings.CutPrefix(d.Category, linters.AboutPrefix); ok {
 			is.About = about
 		}
+		is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
 		issues = append(issues, is)
 		// Related information becomes issues of its own, as golangci-lint
 		// prints it, so suppressions and the baseline can address it.

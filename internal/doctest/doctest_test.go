@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/config"
@@ -137,7 +138,8 @@ func checkRule(t *testing.T, e example) error {
 }
 
 // checkConfig loads the example from two directories down, where a relative
-// `extends` finds an empty golyze.yaml, with a stand-in for each local rule.
+// `extends` finds an empty golyze.yaml, with a stand-in for each local rule: a
+// Go rule for one whose value has `fix`, which a pattern rule cannot have.
 func checkConfig(t *testing.T, e example) error {
 	top := t.TempDir()
 	write(t, filepath.Join(top, "golyze.yaml"), "")
@@ -148,17 +150,20 @@ func checkConfig(t *testing.T, e example) error {
 	if err != nil {
 		return err
 	}
-	ids := map[string]bool{}
-	for id := range c.Rules {
-		ids[id] = true
+	fixes := map[string]bool{}
+	for id, r := range c.Rules {
+		fixes[id] = r.Fix != ""
 	}
 	for _, o := range c.Overrides {
-		for id := range o.Rules {
-			ids[id] = true
+		for id, r := range o.Rules {
+			fixes[id] = fixes[id] || r.Fix != ""
 		}
 	}
-	for id := range ids {
-		if name, ok := strings.CutPrefix(id, "local/"); ok {
+	defer func() { engine.GoRules, engine.IsWorker = nil, false }()
+	for id, fix := range fixes {
+		if name, ok := strings.CutPrefix(id, "local/"); ok && fix {
+			engine.GoRules, engine.IsWorker = append(engine.GoRules, &analysis.Analyzer{Name: name, Doc: name}), true
+		} else if ok {
 			write(t, filepath.Join(dir, ".golyze", "rules", name+".yaml"), "message: m\nhint: h\npattern: time.Now()\n")
 		}
 	}

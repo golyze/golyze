@@ -86,6 +86,7 @@ require (
 	github.com/nunnatsa/ginkgolinter v0.24.0
 	github.com/quasilyte/go-ruleguard v0.4.5
 	github.com/raeperd/recvcheck v0.3.2
+	github.com/rogpeppe/go-internal v1.16.0
 	github.com/ryancurrah/gomodguard v1.4.1
 	github.com/ryanrolds/sqlclosecheck v0.6.0
 	github.com/sanposhiho/wastedassign/v2 v2.1.0

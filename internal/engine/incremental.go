@@ -36,6 +36,9 @@ type pkgEntry struct {
 	Facts       []byte
 	Issues      []report.Issue
 	Uses        []ruleUse
+	// Fixes holds the fixes of Issues (see encodeFixes), which writeEntry and
+	// readEntry fill and attach.
+	Fixes []byte
 	// Untyped: see pkgState.untyped.
 	Untyped bool
 	Refs    []byte // an encoded refSet
@@ -106,13 +109,14 @@ func readEntry(store *cache.Store, k cache.Key) *pkgEntry {
 		return nil
 	}
 	var e pkgEntry
-	if gob.NewDecoder(bytes.NewReader(b)).Decode(&e) != nil {
+	if gob.NewDecoder(bytes.NewReader(b)).Decode(&e) != nil || !attachFixes(e.Issues, e.Fixes) {
 		return nil
 	}
 	return &e
 }
 
 func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
+	e.Fixes = encodeFixes(e.Issues)
 	var buf bytes.Buffer
 	if gob.NewEncoder(&buf).Encode(e) == nil {
 		_ = store.Put("pkg", k, buf.Bytes())

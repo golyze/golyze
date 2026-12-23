@@ -97,6 +97,17 @@ token/token.go:13:9: local/clock: do not call time.Now (hint: use clock.Now so t
 
 The package is optional, and depends only on `golang.org/x/tools/go/analysis`. The analyzer still works in other drivers, which report the same message. They see the hint as a suggested fix without edits, and most do not print it.
 
+### Offer a fix
+
+The fix is the first one in the diagnostic's `SuggestedFixes` that has edits. It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, and `--fix` does not. When it never changes what the code does, say so in `golyze.yaml`:
+
+```yaml
+rules:
+  local/oldlog: { level: error, fix: safe }
+```
+
+A fix can edit the files of the package that the finding is in.
+
 ### Use a published one
 
 Import it in the same module. `go.mod` pins its version, so Dependabot and Renovate can update it:
