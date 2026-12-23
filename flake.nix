@@ -20,7 +20,10 @@
             cargo
             rustc
             just
-            actionlint
+            arbitre
+            # arbitre checks the scripts of `run:` steps with shellcheck, and
+            # skips them when it is missing.
+            shellcheck-minimal
             zizmor
           ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ]
           # The bench's fyne runs cgo over go-gl, GLFW and its own Wayland

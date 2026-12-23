@@ -86,11 +86,9 @@ stdfacts:
         done
     done
 
-# actionlint does not know the `uses: $/...` form that actions.lock needs
-# to cover same-repository actions, so only its errors about that are ignored.
-actionlint:
-    actionlint -ignore 'specifying action "\$/' -ignore 'reusable workflow call "\$/'
+arbitre:
+    arbitre
 
 # CI runs zizmor through its action instead, with the same options.
-lint-actions: actionlint
+lint-actions: arbitre
     zizmor --offline .github
