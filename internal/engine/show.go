@@ -148,8 +148,8 @@ func listedPath(dir, file string) string {
 	return file
 }
 
-// definitions maps the ID of each rule of the repository to where it is
-// defined. The names of Go rules are known only to a golyze built with them.
+// definitions maps the ID of each rule that a configuration sees in the
+// repository to where it is defined. The names of Go rules are known only to a golyze built with them.
 func definitions(c *config.Config) (map[string]string, error) {
 	rules, err := pattern.Load(c.RuleDirs)
 	if err != nil {
@@ -159,10 +159,12 @@ func definitions(c *config.Config) (map[string]string, error) {
 	for _, r := range rules {
 		out["local/"+r.Name] = r.File
 	}
-	mods, next := goModules(c.RuleDirs), 0
+	next := 0
 	for i, n := range GoRuleCounts {
 		for _, a := range GoRules[next : next+n] {
-			out["local/"+a.Name] = mods[i]
+			if i < len(GoRuleModules) && slices.Contains(c.RuleDirs, GoRuleModules[i]) {
+				out["local/"+a.Name] = GoRuleModules[i]
+			}
 		}
 		next += n
 	}

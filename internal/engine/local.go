@@ -27,9 +27,9 @@ type localRules struct {
 // registerLocal registers the rules visible from the configurations as the
 // checks of the linters called "local". A rule that fails to load is a
 // configuration error, never skipped: a rule that silently does not run
-// looks like a clean result. built are the directories of the Go rules this
-// golyze carries.
-func registerLocal(configs []*config.Config, built []string) (*localRules, error) {
+// looks like a clean result. built returns the directories of the Go rules this
+// golyze carries for a configuration.
+func registerLocal(configs []*config.Config, built func(*config.Config) []string) (*localRules, error) {
 	rules, patterns := map[*config.Config]map[string]*linters.Check{}, map[*linters.Check]*pattern.Rule{}
 	var dirs []string
 	byDir := map[string][]*linters.Check{}
@@ -86,7 +86,7 @@ func registerLocal(configs []*config.Config, built []string) (*localRules, error
 	}
 	for _, c := range configs {
 		for i, chk := range goChecks {
-			if !seesGoRule(c, built, i) {
+			if !seesGoRule(c, built(c), i) {
 				continue
 			}
 			if rules[c][chk.Name] != nil {

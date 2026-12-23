@@ -66,7 +66,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		if err != nil {
 			t.Fatal(err)
 		}
-		if held := Scanned(bin); len(held) > 0 {
+		if held := InfoOf(bin).Held; len(held) > 0 {
 			t.Errorf("the scan failed: %q", held)
 		}
 		cmd := exec.Command(bin, "run", "-format", "text", "-no-cache")

@@ -185,7 +185,7 @@ func (t *Tree) Command(name string, args ...string) *exec.Cmd {
 }
 
 // held are the files that a command on the tree inherits. The lock then lasts
-// until the command ends, also when this process is killed before it.
+// until Close, or until the command ends when this process is killed before it.
 func (t *Tree) held() []*os.File {
 	if t.lock == nil {
 		return nil
@@ -251,9 +251,9 @@ func (r *Repo) openTree(cacheDir string) (*Tree, string, error) {
 			// Without a lock, two runs would change the tree under each other.
 			if file, err := lock(filepath.Join(home, "lock")); err == nil {
 				if home, err = filepath.EvalSymlinks(home); err == nil {
-					return &Tree{CacheDir: cacheDir, repo: r, root: filepath.Join(home, "root"), lock: file, close: func() { _ = file.Close() }}, home, nil
+					return &Tree{CacheDir: cacheDir, repo: r, root: filepath.Join(home, "root"), lock: file, close: func() { unlock(file) }}, home, nil
 				}
-				_ = file.Close()
+				unlock(file)
 			}
 		}
 	}

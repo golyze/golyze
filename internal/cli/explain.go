@@ -44,7 +44,7 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(2, err)
 		}
-		if len(dirs) > 0 {
+		if len(dirs) > 0 && !engine.IsWorker {
 			return execWithGoRules(dirs, "explain", inv.line, stderr)
 		}
 		x, err := engine.Explain(cfg, inv.args[0])

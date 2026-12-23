@@ -30,8 +30,14 @@ import (
 	"github.com/golyze/golyze/internal/rulescan"
 )
 
-// scanFile holds, next to a binary, what rulescan found in its rules.
-const scanFile = "scan.json"
+// infoFile holds, next to a binary, its Info.
+const infoFile = "info.json"
+
+// Info is what a golyze built with Go rules knows of its build.
+type Info struct {
+	RuleDirs, Held     []string
+	SourceDir, BuildID string // to build golyze with other rules as this one was
+}
 
 // Options for a build.
 type Options struct {
@@ -153,11 +159,11 @@ func main() {
 	}
 	// Written before the binary takes its name, so that a binary found in
 	// the cache has it.
-	scan, err := json.Marshal(append([]string{}, <-scanned...))
+	info, err := json.Marshal(Info{RuleDirs: o.RuleDirs, Held: <-scanned, SourceDir: o.SourceDir, BuildID: o.BuildID})
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(dir, scanFile), scan, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, infoFile), info, 0o644); err != nil {
 		return "", err
 	}
 	if err := os.Rename(tmp, bin); err != nil {
@@ -195,19 +201,19 @@ func goVersion(mods []*modfile.File) string {
 	return highest
 }
 
-// Scanned returns what rulescan.Scan found in the Go rules of the binary
-// bin: why their findings may depend on more than the cutoffs know, or
-// nothing when they do not.
-func Scanned(bin string) []string {
-	b, err := os.ReadFile(filepath.Join(filepath.Dir(bin), scanFile))
-	reasons := []string{}
+// InfoOf returns the Info of the binary bin. Its Held says why the findings of
+// the rules may depend on more than the cutoffs know (see rulescan.Scan), and
+// is empty when they do not.
+func InfoOf(bin string) Info {
+	var info Info
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(bin), infoFile))
 	if err == nil {
-		err = json.Unmarshal(b, &reasons)
+		err = json.Unmarshal(b, &info)
 	}
 	if err != nil {
-		return []string{fmt.Sprintf("the result of checking the source is missing: %v", err)}
+		return Info{Held: []string{fmt.Sprintf("the result of checking the source is missing: %v", err)}}
 	}
-	return reasons
+	return info
 }
 
 func quote(s string) string { return fmt.Sprintf("%q", s) }

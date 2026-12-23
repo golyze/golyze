@@ -555,7 +555,7 @@ func TestTreeStaysLockedForItsCommands(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	first.Close() // as when the process is killed
+	_ = first.lock.Close() // as when the process is killed
 	second := make(chan *Tree)
 	go func() {
 		tree, err := r.Before(r.ref, Run{Dir: r.Root, CacheDir: cacheDir})
@@ -574,6 +574,37 @@ func TestTreeStaysLockedForItsCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	(<-second).Close()
+}
+
+// What a Go rule starts can outlive the command on the tree, with its lock.
+func TestCloseFreesTheTree(t *testing.T) {
+	r := newRepo(t, map[string]string{"a.go": "1\n"})
+	cacheDir := t.TempDir()
+	if _, err := lock(filepath.Join(cacheDir, "probe")); errors.Is(err, errNoLock) {
+		t.Skip(err)
+	}
+	first := r.before(cacheDir)
+	left := first.Command("sleep", "600")
+	if err := left.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = left.Process.Kill(), left.Wait() }()
+	first.Close()
+	second := make(chan *Tree, 1)
+	go func() {
+		tree, err := r.Before(r.ref, Run{Dir: r.Root, CacheDir: cacheDir})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		second <- tree
+	}()
+	select {
+	case tree := <-second:
+		tree.Close()
+	case <-time.After(30 * time.Second):
+		t.Fatal("the process that is left keeps the tree")
+	}
 }
 
 func TestTreeKeepsFilesPrivate(t *testing.T) {

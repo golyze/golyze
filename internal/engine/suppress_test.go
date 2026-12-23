@@ -270,9 +270,14 @@ func TestSuppressionOfLocalRules(t *testing.T) {
 	check("another rule", unknown)
 	writeTree(t, dir, map[string]string{".golyze/rules/go.mod": "module r\n"})
 	check("Go rules that are not built", nil)
-	IsWorker = true
-	t.Cleanup(func() { IsWorker = false })
+	always := func(*analysis.Pass) bool { return true }
+	GoRules, GoRuleModules, GoRuleCounts, IsWorker = []*analysis.Analyzer{identRule("r", "bad", always)}, []string{filepath.Join(dir, ".golyze", "rules")}, []int{1}, true
+	t.Cleanup(func() { GoRules, GoRuleModules, GoRuleCounts, IsWorker = nil, nil, nil, false })
 	other := t.TempDir()
+	if got, _ := lintTree(t, dir, other); len(got) > 0 {
+		t.Errorf("built with the Go rules, none of them on: got %q, want none", got)
+	}
+	writeTree(t, dir, map[string]string{"golyze.yaml": "rules:\n  local/r: error\n"})
 	if got, _ := lintTree(t, dir, other); !slices.Equal(got, unknown) {
 		t.Errorf("built with the Go rules: got %q, want %q", got, unknown)
 	}

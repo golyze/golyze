@@ -600,6 +600,29 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-23: the Go rules of several configurations run together
+
+Not a speed-up: a run now has one process for each combination of rule
+modules that its configurations use. 100 Go rules without facts next to the
+default linters on lazygit, in one module at the root, or 50 there and 50 in a
+module below `pkg/gui`. Milliseconds, median, macOS with 12 cores on a machine in
+use; 15 samples, 6 for the cold run. "Before" is main at dbecd01, and its
+columns are interleaved with those of this change.
+
+| | No Go rules, before | after | One module, before | after | Two modules |
+|---|---|---|---|---|---|
+| No change | 52 | 49 | 73 | 84 | 78 |
+| Comment in `pkg/utils` | 167 | 177 | 204 | 207 | 262 |
+| Comment in `pkg/gui` | 204 | 229 | 260 | 279 | 354 |
+| Cold | 644 | 664 | 762 | 740 | 928 |
+
+- The differences between before and after are within the spread of the samples.
+  In an earlier run of the same comparison, six of the eight had the other sign.
+  The findings are the same in all five.
+- With two modules, an edit costs 55 to 75ms more than with one, for the start
+  of the other golyze and its own listing. In `pkg/gui` it misses the target of
+  0.3 seconds, on a load of 27 for 12 cores.
+
 ### 2026-12-23: pattern rules look only where the function they name is called
 
 100 pattern rules that name a function in `where` made dev-cold on lazygit 2.7

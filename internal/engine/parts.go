@@ -1,0 +1,296 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
+)
+
+// Golyzes finds and runs golyzes with the Go rules of other rule modules.
+//
+// A golyze has the Go rules of one combination of modules. A run whose
+// configurations need several lints the files of its own, and those without Go
+// rules, and leaves the rest to others (Options.Part). One golyze with all the
+// modules of a run would not do: two can have the same path, or an analyzer in
+// common, and what they find would depend on what else is linted.
+type Golyzes interface {
+	// Find returns the golyze with the Go rules in dirs, and builds it when
+	// there is none.
+	Find(dirs []string) (string, error)
+	// Run runs bin with o, no longer than ctx.
+	Run(ctx context.Context, bin string, o Options) (*Part, error)
+}
+
+// Part is what a run with Options.Part found, before anything that depends on
+// the targets or on the findings of the whole run.
+type Part struct {
+	Packages        []partPackage
+	Errors, Untyped []string
+	Rules           []string // the names of its Go rules
+}
+
+type partPackage struct {
+	ID     string
+	Issues []report.Issue
+	Fixes  []byte // see encodeFixes
+	Uses   []ruleUse
+}
+
+func partOf(linted []*load.Package, state map[*load.Package]*pkgState, untyped []string, errs []error) *Part {
+	part := &Part{Untyped: untyped, Rules: GoRuleNames()}
+	for _, p := range linted {
+		st := state[p]
+		part.Packages = append(part.Packages, partPackage{ID: p.ID, Issues: st.issues, Fixes: encodeFixes(st.issues), Uses: st.uses})
+	}
+	for _, err := range errs {
+		part.Errors = append(part.Errors, err.Error())
+	}
+	return part
+}
+
+// golyzeWith is a golyze, the directories of its Go rules and their names.
+type golyzeWith struct {
+	Dirs  []string
+	Bin   string
+	Rules []string
+}
+
+// parts are the runs of other golyzes that belong to a run.
+type parts struct {
+	o      Options
+	ctx    context.Context
+	cancel func()
+	// slots bounds how many run at once, each with the memory of a run.
+	slots   chan struct{}
+	started map[string]*part
+	// mu keeps a golyze from starting once ctx is done.
+	mu      sync.Mutex
+	running sync.WaitGroup
+}
+
+type part struct {
+	golyzeWith
+	wanted []*load.Package // what it should lint
+	done   chan struct{}
+	found  *Part
+	err    error
+}
+
+func newParts(o Options) *parts {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &parts{o: o, ctx: ctx, cancel: cancel, slots: make(chan struct{}, max(1, procs(o.Procs)/4)), started: map[string]*part{}}
+}
+
+// start has the golyze with the Go rules in dirs lint its files, once.
+func (ps *parts) start(dirs []string) *part {
+	key := strings.Join(dirs, "\x00")
+	if p := ps.started[key]; p != nil {
+		return p
+	}
+	p := &part{golyzeWith: golyzeWith{Dirs: dirs}, done: make(chan struct{})}
+	ps.started[key] = p
+	go func() {
+		defer close(p.done)
+		select {
+		case ps.slots <- struct{}{}:
+			defer func() { <-ps.slots }()
+		case <-ps.ctx.Done():
+			p.err = ps.ctx.Err()
+			return
+		}
+		if p.Bin, p.err = ps.o.Golyzes.Find(dirs); p.err != nil {
+			p.err = &ConfigError{p.err}
+			return
+		}
+		if p.err = ps.enter(); p.err != nil {
+			return
+		}
+		defer ps.running.Done()
+		o := ps.o
+		o.Part = true
+		p.found, p.err = ps.o.Golyzes.Run(ps.ctx, p.Bin, o)
+	}()
+	return p
+}
+
+// enter counts a golyze that is about to run, unless the run is over.
+func (ps *parts) enter() error {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if err := ps.ctx.Err(); err != nil {
+		return err
+	}
+	ps.running.Add(1)
+	return nil
+}
+
+// stop ends the golyzes that still run and waits for them, since the caller
+// may change the files that they read. It waits for no build of one.
+func (ps *parts) stop() {
+	ps.mu.Lock()
+	ps.cancel()
+	ps.mu.Unlock()
+	ps.running.Wait()
+}
+
+// same reports whether the golyzes that an earlier run started are those that
+// a run would start now: an edit of a Go rule makes another.
+func (ps *parts) same(others []golyzeWith) bool {
+	if len(others) > 0 && ps.o.Golyzes == nil {
+		return false
+	}
+	same := make([]bool, len(others))
+	var wg sync.WaitGroup
+	for i, g := range others {
+		wg.Go(func() {
+			bin, err := ps.o.Golyzes.Find(g.Dirs)
+			same[i] = err == nil && bin == g.Bin
+		})
+	}
+	wg.Wait()
+	return !slices.Contains(same, false)
+}
+
+// linterOf returns the directories of the Go rules to lint the files of c
+// with, if it turns any on, and whether this run lints them.
+func (o Options) linterOf(c *config.Config) (dirs []string, here bool) {
+	switch dirs = goRuleDirs(c); {
+	case o.lookup().Every() != nil, o.Golyzes == nil && !o.Part:
+		return dirs, true
+	case len(dirs) == 0:
+		return nil, !o.Part
+	}
+	return dirs, IsWorker && slices.Equal(dirs, GoRuleModules)
+}
+
+// divide leaves in g the roots that this run lints, and returns the scope of
+// those and the runs of the golyzes that lint the others.
+func (ps *parts) divide(whole *scope, g *load.Graph) (*scope, []*part, error) {
+	if len(whole.elsewhere) == 0 {
+		return whole, nil, nil
+	}
+	var here []*load.Package
+	var others []*part
+	for _, p := range g.Roots {
+		dirs, elsewhere := whole.elsewhere[whole.files[p]]
+		if !elsewhere {
+			here = append(here, p)
+		} else if !ps.o.Part {
+			other := ps.start(dirs)
+			if !slices.Contains(others, other) {
+				others = append(others, other)
+			}
+			other.wanted = append(other.wanted, p)
+		}
+	}
+	g.Roots = here
+	own, err := newScope(ps.o, whole.lookup, here)
+	return own, others, err
+}
+
+// collected is what the runs of other golyzes found, besides their findings.
+type collected struct {
+	packages int
+	errors   []error
+	untyped  []string
+}
+
+// collect waits for the parts and gives add what they found in each package.
+func collect(others []*part, add func(*load.Package, []report.Issue, []ruleUse)) (*collected, error) {
+	all := &collected{}
+	var errs []error
+	mistakes := true
+	for _, p := range others {
+		<-p.done
+		if p.err != nil {
+			var ce *ConfigError
+			mistakes = mistakes && errors.As(p.err, &ce)
+			errs = append(errs, p.err)
+			continue
+		}
+		p.Rules = p.found.Rules
+		linted := map[string]*partPackage{}
+		for i := range p.found.Packages {
+			linted[p.found.Packages[i].ID] = &p.found.Packages[i]
+		}
+		for _, want := range p.wanted {
+			l := linted[want.ID]
+			if l == nil {
+				// It must not look clean.
+				return nil, fmt.Errorf("the golyze with the Go rules of %s did not lint %s: if files changed during the run, run golyze again", strings.Join(p.Dirs, ", "), want.ID)
+			}
+			if !attachFixes(l.Issues, l.Fixes) {
+				return nil, fmt.Errorf("cannot read the fixes that %s found", p.Bin)
+			}
+			add(want, l.Issues, l.Uses)
+		}
+		all.packages += len(p.wanted)
+		for _, e := range p.found.Errors {
+			all.errors = append(all.errors, errors.New(e))
+		}
+		all.untyped = append(all.untyped, p.found.Untyped...)
+	}
+	if err := errors.Join(errs...); err != nil {
+		if mistakes {
+			err = &ConfigError{err}
+		}
+		return nil, err
+	}
+	return all, nil
+}
+
+// distinctErrors keeps the first of the errors with the same text: every
+// golyze reports a dependency that fails.
+func distinctErrors(errs []error) []error {
+	seen := map[string]bool{}
+	return slices.DeleteFunc(errs, func(err error) bool {
+		again := seen[err.Error()]
+		seen[err.Error()] = true
+		return again
+	})
+}
+
+// golyzesOf lists the golyzes of parts for the manifest.
+func golyzesOf(others []*part) []golyzeWith {
+	var out []golyzeWith
+	for _, p := range others {
+		out = append(out, p.golyzeWith)
+	}
+	return out
+}
+
+// GoRuleNames returns the names of the Go rules that this golyze has.
+func GoRuleNames() []string {
+	var names []string
+	for _, a := range GoRules {
+		names = append(names, a.Name)
+	}
+	return names
+}
+
+// HasGoRule reports whether id is a Go rule of a golyze of the run.
+func (r *Result) HasGoRule(id string) bool {
+	name, local := strings.CutPrefix(id, "local/")
+	return local && (slices.Contains(GoRuleNames(), name) || slices.ContainsFunc(r.golyzes, func(g golyzeWith) bool { return slices.Contains(g.Rules, name) }))
+}
+
+// OtherGoRuleDirs returns the directories of the Go rules that c sees, if no
+// golyze of the run has all of them.
+func (r *Result) OtherGoRuleDirs(c *config.Config) []string {
+	built := slices.Clone(GoRuleModules)
+	for _, g := range r.golyzes {
+		built = append(built, g.Dirs...)
+	}
+	mods := goModules(c.RuleDirs)
+	if slices.ContainsFunc(mods, func(m string) bool { return !slices.Contains(built, m) }) {
+		return mods
+	}
+	return nil
+}

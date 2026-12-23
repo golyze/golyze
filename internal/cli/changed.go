@@ -9,12 +9,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
 
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
@@ -416,11 +420,14 @@ func spelling(typed, real string) func(string) string {
 type warnings struct {
 	w         io.Writer
 	reference string
+	mu        sync.Mutex // several golyzes warn at any time
 	seen      map[string]bool
 }
 
 // Write is given one warning a call, by the run on the working tree.
 func (w *warnings) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if !w.seen[string(p)] {
 		w.seen[string(p)] = true
 		return w.w.Write(p)
@@ -430,6 +437,8 @@ func (w *warnings) Write(p []byte) (int, error) {
 
 // before prints a warning of a run on the state before the change.
 func (w *warnings) before(warning string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if !w.seen[warning] {
 		w.seen[warning] = true
 		fmt.Fprintf(w.w, "golyze: at %s: %s", w.reference, strings.TrimPrefix(warning, "golyze: "))
@@ -518,7 +527,7 @@ func below(dir, module string) string {
 	return rel + "/..."
 }
 
-// findings is what golyze internal-findings prints. While it runs it also
+// findings is what golyze internal-findings writes. While it runs it also
 // prints values that hold only a Warning.
 type findings struct {
 	Warning string
@@ -531,6 +540,8 @@ type findings struct {
 	Err       string
 	// Config: Err is a mistake in a configuration.
 	Config bool
+	// Part is the result with -part, in place of the lists above.
+	Part *engine.Part
 }
 
 // lintBefore lints the state before the change in a golyze of its own,
@@ -561,9 +572,6 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 		args := []string{findingsCommand.name, "-options-dir", o.Dir, "-cache", tree.CacheDir, "-j", strconv.Itoa(o.Procs), "-tree", tree.Path(string(filepath.Separator))}
 		if o.Config != nil {
 			args = append(args, "-config", o.Config.Path)
-		}
-		for _, d := range engine.GoRuleModulesOf(o) {
-			args = append(args, "-go-rules", d)
 		}
 		if o.Log != nil {
 			args = append(args, "-v")
@@ -618,39 +626,9 @@ func lintIn(tree *changed.Tree, places *changed.Places, log io.Writer, warn func
 	if err != nil {
 		return nil, err
 	}
-	cmd := tree.Command(exe, args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if log != nil {
-		cmd.Stderr = log
-	}
-	// Its standard input ends when this process does, however that ends.
-	alive, err := cmd.StdinPipe()
+	res, err := readFindings(tree.Command(exe, args...), places, log, func(warning string) { warn(tree.Original(warning)) })
 	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = alive.Close() }()
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	// When it is gone, what it printed says why.
-	_ = json.NewEncoder(alive).Encode(places)
-	var res findings
-	out := json.NewDecoder(stdout)
-	for err = out.Decode(&res); err == nil && res.Warning != ""; err = out.Decode(&res) {
-		warn(tree.Original(res.Warning))
-		res = findings{}
-	}
-	_, _ = io.Copy(io.Discard, stdout) // it must not wait to print more
-	if err := cmd.Wait(); err != nil {
-		return nil, fmt.Errorf("%w: %s", err, tree.Original(stderr.String()))
-	}
-	if err != nil {
-		return nil, err
+		return nil, errors.New(tree.Original(err.Error()))
 	}
 	if res.Err != "" {
 		err := errors.New(tree.Original(res.Err))
@@ -665,10 +643,108 @@ func lintIn(tree *changed.Tree, places *changed.Places, log io.Writer, warn func
 	for i := range res.Errors {
 		res.Errors[i] = tree.Original(res.Errors[i])
 	}
+	return res, nil
+}
+
+// leftPipe reads what a process has written to a pipe. Once the process has
+// ended, no read waits long for more: another can hold the pipe open.
+type leftPipe struct {
+	*os.File
+	ended atomic.Bool
+}
+
+func (p *leftPipe) limit() { _ = p.SetReadDeadline(time.Now().Add(2 * time.Second)) }
+
+func (p *leftPipe) end() {
+	p.ended.Store(true)
+	p.limit() // for a read that waits now
+}
+
+// Read starts the time anew, since the reader can have been busy for longer.
+func (p *leftPipe) Read(b []byte) (int, error) {
+	if p.ended.Load() {
+		p.limit()
+	}
+	return p.File.Read(b)
+}
+
+// readFindings runs a golyze internal-findings and returns what it found. What
+// it prints goes to log, or without one into the error when it fails.
+//
+// A process that a Go rule started can outlive it with what it inherited: the
+// pipe of the findings, as long as the rule's package is being initialized, and
+// the standard error. So nothing here waits for the end of either.
+func readFindings(cmd *exec.Cmd, moved *changed.Places, log io.Writer, warn func(string)) (*findings, error) {
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if log != nil {
+		cmd.Stderr = log
+	}
+	// The findings do not come by the standard output, to which a Go rule can
+	// print as early as its package's initialization.
+	cmd.Stdout = cmd.Stderr
+	cmd.WaitDelay = time.Second
+	r, out, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	in := &leftPipe{File: r}
+	defer func() { _ = in.Close() }()
+	defer func() { _ = out.Close() }()
+	// This one ends when this process does, however that ends. It is not the
+	// standard input, for whose end a rule would wait.
+	places, alive, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = places.Close() }()
+	defer func() { _ = alive.Close() }()
+	cmd.ExtraFiles = append(slices.Clone(cmd.ExtraFiles), places, out)
+	fd := 2 + len(cmd.ExtraFiles)
+	cmd.Args = slices.Insert(cmd.Args, 2, "-in", strconv.Itoa(fd-1), "-out", strconv.Itoa(fd))
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	_, _ = places.Close(), out.Close()
+	ended := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		in.end()
+		// What it left can hold the other end, and never read.
+		_ = alive.Close()
+		ended <- err
+	}()
+	// When it is gone, what it printed says why.
+	_ = json.NewEncoder(alive).Encode(moved)
+	var res findings
+	lines := json.NewDecoder(in)
+	for err = lines.Decode(&res); err == nil && res.Warning != ""; err = lines.Decode(&res) {
+		warn(res.Warning)
+		res = findings{}
+	}
+	if err == nil {
+		// The line's end, without which it could not finish writing.
+		_, _ = io.ReadFull(io.MultiReader(lines.Buffered(), in), make([]byte, 1))
+	}
+	_ = in.Close()
+	exit := <-ended
+	if errors.Is(exit, exec.ErrWaitDelay) {
+		exit = nil // it ended well
+	}
+	if exit == nil && err != nil {
+		exit = fmt.Errorf("it ended without a result: %w", err)
+	}
+	if exit != nil {
+		if stderr.Len() > 0 {
+			exit = fmt.Errorf("%w: %s", exit, stderr.String())
+		}
+		return nil, exit
+	}
 	return &res, nil
 }
 
-// findingsCommand lints for runChanged, in the copy of a repository.
+// findingsCommand lints for another golyze: in the copy of a repository for
+// runChanged, or the files that need its Go rules for golyzes.
 var findingsCommand = command{
 	name:    "internal-findings",
 	usage:   "golyze internal-findings [flags] [packages]",
@@ -676,32 +752,52 @@ var findingsCommand = command{
 	maxArgs: anyArgs,
 	setup: func(fs *flag.FlagSet) runFunc {
 		cfgPath := fs.String("config", "", "configuration file for every file")
-		tree := fs.String("tree", "", "copy of the file system's root that the packages are in; standard input says where they are in the original")
-		var goRules listFlag
-		fs.Var(&goRules, "go-rules", "directory that this golyze has the Go rules of; repeatable")
+		tree := fs.String("tree", "", "copy of the file system's root that the packages are in; -in says where they are in the original")
+		part := fs.Bool("part", false, "lint only the files that need the Go rules of this golyze")
 		optionsDir := fs.String("options-dir", "", "directory that file names in options are relative to")
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
 		procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
 		verbose := fs.Bool("v", false, "print phase timings to stderr")
+		timing := fs.Bool("timing", false, "with -v, print time per analyzer")
+		names := fs.Bool("names", false, "lint nothing and name the Go rules of this golyze")
+		inFD := fs.Int("in", 0, "file descriptor to read where files are from, and whose end ends this process")
+		outFD := fs.Int("out", 1, "file descriptor to write the findings to")
 		return func(inv invocation) int {
-			changed.KeepLock()
+			// What this process starts must not keep them open.
+			syscall.CloseOnExec(*inFD)
+			syscall.CloseOnExec(*outFD)
+			in := os.NewFile(uintptr(*inFD), "places")
+			others := &golyzes{}
+			if *tree != "" {
+				others.lock = changed.KeepLock()
+				others.args = []string{"-tree", *tree, "-options-dir", *optionsDir}
+			}
 			var places changed.Places
-			if err := json.NewDecoder(os.Stdin).Decode(&places); err != nil {
+			if err := json.NewDecoder(in).Decode(&places); err != nil {
 				fmt.Fprintln(inv.stderr, "golyze:", err)
 				return 3
 			}
 			go func() {
 				// Whoever waits for the findings is gone.
-				_, _ = io.Copy(io.Discard, os.Stdin)
+				_, _ = io.Copy(io.Discard, in)
 				os.Exit(3)
 			}()
 			linters.OptionsDir = *optionsDir
-			// A Go rule can print to standard output, which is for the findings.
-			os.Stdout = os.Stderr
-			out := json.NewEncoder(inv.stdout)
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: true, ExamplesHold: true, Warn: warningEncoder{out}, GoRuleModules: goRules}
+			out := json.NewEncoder(os.NewFile(uintptr(*outFD), "findings"))
+			if *names {
+				if err := out.Encode(findings{Part: &engine.Part{Rules: engine.GoRuleNames()}}); err != nil {
+					fmt.Fprintln(inv.stderr, "golyze:", err)
+					return 3
+				}
+				return 0
+			}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Timing: *timing, Part: *part}
+			if !*part {
+				others.places = &places
+				o.Golyzes = others
+			}
 			if *verbose {
-				o.Log = inv.stderr
+				o.Log, others.stderr = inv.stderr, inv.stderr
 			}
 			var found findings
 			if res, err := findingsOf(o, *cfgPath, *tree, &places); err != nil {
@@ -712,7 +808,7 @@ var findingsCommand = command{
 					found = findings{Unmatched: ue.Patterns}
 				}
 				found.Config = errors.As(err, &ce)
-			} else {
+			} else if found.Part = res.Part; found.Part == nil {
 				found.Issues, found.Untyped = res.Issues, res.Untyped
 				for _, e := range res.Errors {
 					found.Errors = append(found.Errors, e.Error())
@@ -727,16 +823,15 @@ var findingsCommand = command{
 	},
 }
 
-// listFlag is a flag that can be repeated.
-type listFlag []string
-
-func (f *listFlag) String() string     { return strings.Join(*f, " ") }
-func (f *listFlag) Set(s string) error { *f = append(*f, s); return nil }
-
 // warningEncoder prints what a run warns of as findings.
-type warningEncoder struct{ out *json.Encoder }
+type warningEncoder struct {
+	mu  sync.Mutex // the parts of a run warn at any time
+	out *json.Encoder
+}
 
-func (w warningEncoder) Write(p []byte) (int, error) {
+func (w *warningEncoder) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	return len(p), w.out.Encode(findings{Warning: string(p)})
 }
 
@@ -756,6 +851,9 @@ func findingsOf(o engine.Options, cfgPath, tree string, places *changed.Places) 
 			return nil, err
 		}
 		o.Configs = config.Every(c)
+	}
+	if tree == "" {
+		return engine.Run(o)
 	}
 	o.Configs = o.Configs.For(placedIn(tree, linters.OptionsDir, places), string(key))
 	return engine.Run(o)

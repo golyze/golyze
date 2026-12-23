@@ -132,6 +132,8 @@ var Analyzers = []*analysis.Analyzer{
 
 golyze builds itself once more with your analyzers in it, and keeps the binary until a rule, a dependency or golyze changes. The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
+When the `golyze.yaml` files of a run see different rule modules, golyze builds itself once for each set of modules and runs these builds together. A rule that does not build stops only the runs that lint a file it applies to.
+
 When a rule has not returned from a package after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
 
 ```text
@@ -145,7 +147,7 @@ A rule that looks beyond the package it checks, for example by reading a file or
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled. Pattern rules run no code.
+> With analyzers enabled, `golyze run` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so does `golyze baseline record --rules` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. Pattern rules run no code.
 
 ## Pattern rules
 

@@ -106,11 +106,39 @@ func (s *scope) goModNow(c *config.Config, dir string) string {
 	}
 }
 
-// checkPremises finds, for each root of a main module, the rules that are not
-// needed there, which report nothing on it. It returns one entry per rule and
-// module, and one per failing part where configurations of a module give the
-// rule different premises.
-func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
+// conditional is an enabled rule with a premise. Its check is nil when only
+// another golyze has it.
+type conditional struct {
+	id      string
+	chk     *linters.Check
+	premise *premise.Premise
+}
+
+// conditionals lists the enabled rules of a configuration that have a premise.
+// Only golyze.yaml gives a Go rule one, so this needs no golyze with the rule.
+func (s *scope) conditionals(c *config.Config) []conditional {
+	var out []conditional
+	for _, chk := range s.enabled[c] {
+		if pr := s.premiseOf(c, chk); pr != nil {
+			out = append(out, conditional{chk.ID(), chk, pr})
+		}
+	}
+	if _, elsewhere := s.elsewhere[c]; elsewhere {
+		for _, id := range c.Enabled() {
+			pr := c.Rules[id].Premise
+			if pr != nil && strings.HasPrefix(id, "local/") && !slices.ContainsFunc(out, func(r conditional) bool { return r.id == id }) {
+				out = append(out, conditional{id, nil, pr})
+			}
+		}
+	}
+	return out
+}
+
+// retire finds, for each root of a main module, the rules that are not needed
+// there, which report nothing on it. notNeeded, which can read directories,
+// returns one entry per rule and module, and one per failing part where
+// configurations of a module give the rule different premises.
+func (s *scope) retire(roots []*load.Package) (notNeeded func() []report.NotNeeded) {
 	// Configurations can mean other rules by one ID, with other premises.
 	type key struct{ rule, dir, premise string }
 	found := map[key]*report.NotNeeded{}
@@ -124,16 +152,17 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 	files := map[string]*modfile.File{}
 	goMods := map[string]string{} // by package directory
 	s.retired = map[*load.Package]map[*linters.Check]bool{}
+	rules := map[*config.Config][]conditional{}
 	for _, p := range roots {
 		if p.Module == nil || !p.Module.Main || p.Module.Dir == "" {
 			continue
 		}
 		c, dir := s.files[p], p.Module.Dir
-		for _, chk := range s.enabled[c] {
-			pr := s.premiseOf(c, chk)
-			if pr == nil {
-				continue
-			}
+		if _, ok := rules[c]; !ok {
+			rules[c] = s.conditionals(c)
+		}
+		for _, r := range rules[c] {
+			id, pr := r.id, r.premise
 			path, ok := goMods[p.Dir]
 			if !ok {
 				path = s.goModNow(c, p.Dir)
@@ -147,7 +176,7 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 			if f == nil {
 				continue
 			}
-			entries := setting(c, chk.ID())
+			entries := setting(c, id)
 			failure := pr.Check(f)
 			if failure == nil {
 				for _, e := range entries {
@@ -155,21 +184,23 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 				}
 				continue
 			}
-			if s.retired[p] == nil {
-				s.retired[p] = map[*linters.Check]bool{}
+			if r.chk != nil {
+				if s.retired[p] == nil {
+					s.retired[p] = map[*linters.Check]bool{}
+				}
+				s.retired[p][r.chk] = true
 			}
-			s.retired[p][chk] = true
-			k := key{chk.ID(), dir, failure.Premise}
+			k := key{id, dir, failure.Premise}
 			if !slices.Contains(premises[k], pr) {
 				premises[k] = append(premises[k], pr)
 			}
 			n := found[k]
 			if n == nil {
-				n = &report.NotNeeded{Rule: chk.ID(), GoMod: filepath.Join(dir, "go.mod"), Premise: failure.Premise, Found: failure.Found, Module: failure.Module, Removable: true}
+				n = &report.NotNeeded{Rule: id, GoMod: filepath.Join(dir, "go.mod"), Premise: failure.Premise, Found: failure.Found, Module: failure.Module, Removable: true}
 				found[k] = n
 			}
-			for r := c.Rules[chk.ID()].Replaces; r != nil; r = r.Replaces {
-				replaced[k] = append(replaced[k], report.RuleEntry{Filename: r.Source, Line: r.Line})
+			for e := c.Rules[id].Replaces; e != nil; e = e.Replaces {
+				replaced[k] = append(replaced[k], report.RuleEntry{Filename: e.Source, Line: e.Line})
 			}
 			for _, e := range entries {
 				// A file that a configuration extends, or one above the
@@ -183,30 +214,32 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 			}
 		}
 	}
-	var out []report.NotNeeded
-	for _, k := range slices.SortedFunc(maps.Keys(found), func(a, b key) int {
-		return cmp.Or(strings.Compare(a.dir, b.dir), strings.Compare(a.rule, b.rule), strings.Compare(a.premise, b.premise))
-	}) {
-		n := found[k]
-		unlisted := func(e report.RuleEntry) bool { return !slices.Contains(n.Config, e) }
-		if slices.ContainsFunc(n.Config, func(e report.RuleEntry) bool { return stillHeld[e] }) || slices.ContainsFunc(replaced[k], unlisted) {
-			n.Removable = false
-		}
-		// go lints no nested module with this one, and its files can have the
-		// same golyze.yaml.
-		for _, e := range n.Config {
-			for _, pr := range premises[k] {
-				if n.Removable && s.neededBelow(filepath.Dir(e.Filename), k.dir, pr) {
-					n.Removable = false
+	return func() []report.NotNeeded {
+		var out []report.NotNeeded
+		for _, k := range slices.SortedFunc(maps.Keys(found), func(a, b key) int {
+			return cmp.Or(strings.Compare(a.dir, b.dir), strings.Compare(a.rule, b.rule), strings.Compare(a.premise, b.premise))
+		}) {
+			n := found[k]
+			unlisted := func(e report.RuleEntry) bool { return !slices.Contains(n.Config, e) }
+			if slices.ContainsFunc(n.Config, func(e report.RuleEntry) bool { return stillHeld[e] }) || slices.ContainsFunc(replaced[k], unlisted) {
+				n.Removable = false
+			}
+			// go lints no nested module with this one, and its files can have the
+			// same golyze.yaml.
+			for _, e := range n.Config {
+				for _, pr := range premises[k] {
+					if n.Removable && s.neededBelow(filepath.Dir(e.Filename), k.dir, pr) {
+						n.Removable = false
+					}
 				}
 			}
+			slices.SortFunc(n.Config, func(a, b report.RuleEntry) int {
+				return cmp.Or(strings.Compare(a.Filename, b.Filename), cmp.Compare(a.Line, b.Line))
+			})
+			out = append(out, *n)
 		}
-		slices.SortFunc(n.Config, func(a, b report.RuleEntry) int {
-			return cmp.Or(strings.Compare(a.Filename, b.Filename), cmp.Compare(a.Line, b.Line))
-		})
-		out = append(out, *n)
+		return out
 	}
-	return out
 }
 
 // neededBelow reports whether a module under root, other than the one in

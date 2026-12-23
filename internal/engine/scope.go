@@ -41,6 +41,9 @@ type scope struct {
 	configs []*config.Config
 	files   map[*load.Package]*config.Config
 	goMods  map[*load.Package]*config.Config
+	// elsewhere are the configurations of files that another golyze lints, with
+	// the directories of its Go rules (see Golyzes).
+	elsewhere map[*config.Config][]string
 	// aside is what the build of files that the run leaves out depends on:
 	// their configurations, and the files when their build tags are others.
 	aside aside
@@ -64,7 +67,7 @@ type aside struct {
 
 // newScope finds the configurations of the roots.
 func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, error) {
-	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}}
+	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}}
 	var failed []string
 	errs := map[string]error{}
 	in := func(path string) *config.Config {
@@ -74,14 +77,22 @@ func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, 
 		}
 		return c
 	}
-	forFiles := map[*config.Config]bool{}
+	uses, bare := map[*config.Config]use{}, map[*config.Config]bool{}
 	if c := lookup.Every(); c != nil {
 		// Also without a root, so that a mistake in it never passes.
-		s.configs, forFiles[c] = []*config.Config{c}, true
+		s.configs, uses[c] = []*config.Config{c}, forFiles
+		bare[c] = len(goRuleDirs(c)) == 0
 	}
 	for _, p := range roots {
 		c := in(lookup.Path(p.Dir))
-		s.files[p], forFiles[c] = c, true
+		s.files[p] = c
+		if c != nil && uses[c] == forGoMod {
+			uses[c] = forFiles
+			dirs, here := o.linterOf(c)
+			if bare[c] = len(dirs) == 0; !here {
+				uses[c], s.elsewhere[c] = forOthers, dirs
+			}
+		}
 		if p.Module != nil && p.Module.Main {
 			s.goMods[p] = in(lookup.GoModPath(p.Module.Dir))
 		}
@@ -101,22 +112,19 @@ func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, 
 	}
 	// The outer ones first, whatever the order of the roots.
 	slices.SortFunc(s.configs, func(a, b *config.Config) int { return cmp.Compare(a.Path, b.Path) })
+	if o.Part && len(s.elsewhere) > 0 {
+		return s, nil // the run that this one is a part of checks them all
+	}
 	var err error
-	s.fileOptions, err = configure(s.configs, GoRuleModulesOf(o), func(c *config.Config) bool { return forFiles[c] })
+	s.fileOptions, err = configure(s.configs, func(c *config.Config) []string {
+		if bare[c] {
+			// It turns no Go rule on. What a run says of it must not depend on
+			// whether this golyze happens to have the rules it sees.
+			return nil
+		}
+		return GoRuleModules
+	}, func(c *config.Config) use { return uses[c] })
 	return s, err
-}
-
-// GoRuleModulesOf returns the rule directories that the Go rules of the golyze
-// of a run are from.
-func GoRuleModulesOf(o Options) []string {
-	if o.GoRuleModules != nil {
-		return o.GoRuleModules
-	}
-	start, err := o.lookup().In(o.Dir)
-	if err != nil {
-		return nil
-	}
-	return goModules(start.RuleDirs)
 }
 
 // of returns the configuration for what p reports in a file. A file that is
@@ -278,6 +286,26 @@ type builds struct {
 	by *config.Config
 }
 
+// FirstDir returns the directory of the first target of a run in dir, whose
+// configuration most likely applies to a file of the run.
+func FirstDir(dir string, targets []string) string {
+	if len(targets) == 0 {
+		return dir
+	}
+	first, _, _ := strings.Cut(targets[0], "...")
+	path := first
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return filepath.Dir(path)
+	}
+	if build.IsLocalImport(strings.TrimSuffix(first, "/")) || filepath.IsAbs(first) {
+		return filepath.Clean(path)
+	}
+	return dir
+}
+
 // guessBuilds returns the builds a run most likely has: those of the last
 // one, or of the configuration where the first target is.
 func guessBuilds(dir string, lookup *config.Lookup, t *targets, prev *manifest) builds {
@@ -287,15 +315,7 @@ func guessBuilds(dir string, lookup *config.Lookup, t *targets, prev *manifest) 
 	if prev != nil {
 		return builds{tags: prev.Tags, tests: prev.Tests}
 	}
-	if len(t.patterns) > 0 {
-		if base, _, _ := strings.Cut(t.patterns[0], "..."); build.IsLocalImport(strings.TrimSuffix(base, "/")) || filepath.IsAbs(base) {
-			if !filepath.IsAbs(base) {
-				base = filepath.Join(dir, base)
-			}
-			dir = filepath.Clean(base)
-		}
-	}
-	c, err := lookup.In(dir)
+	c, err := lookup.In(FirstDir(dir, t.patterns))
 	if err != nil {
 		// It fails the run only if it applies to a file of it.
 		return builds{tests: true}

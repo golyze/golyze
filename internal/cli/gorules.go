@@ -1,14 +1,20 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/worker"
@@ -27,27 +33,124 @@ func runWithGoRules(cfg *config.Config, command string, args []string, stderr io
 	return execWithGoRules(dirs, command, args, stderr), true
 }
 
+// lintWithGoRules is runWithGoRules for a command that lints, with the
+// configuration of dir. A mistake in that one fails the command only if it
+// applies to a linted file, which the engine finds.
+func lintWithGoRules(lookup *config.Lookup, dir, command string, args []string, stderr io.Writer) (int, bool) {
+	cfg, err := lookup.In(dir)
+	if err != nil {
+		return 0, false
+	}
+	dirs := engine.GoRuleDirs(cfg)
+	if len(dirs) == 0 {
+		return 0, false
+	}
+	bin, err := findGolyze(dirs)
+	switch {
+	case err == nil:
+		return become(bin, command, args, stderr), true
+	case lookup.Every() != nil:
+		fmt.Fprintln(stderr, "golyze:", err)
+		return 2, true
+	}
+	return 0, false
+}
+
 // execWithGoRules is runWithGoRules once the rule directories are known. It
 // returns only when it fails.
 func execWithGoRules(dirs []string, command string, args []string, stderr io.Writer) int {
-	cacheDir := cache.DefaultDir()
-	if cacheDir == "" {
-		cacheDir = filepath.Join(os.TempDir(), "golyze")
-	}
-	exe, _ := os.Executable()
-	id := exe
-	if fi, err := os.Stat(exe); err == nil {
-		id = fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
-	}
-	bin, err := worker.Build(worker.Options{CacheDir: cacheDir, RuleDirs: dirs, SourceDir: engine.SourceDir(), BuildID: id})
+	bin, err := findGolyze(dirs)
 	if err != nil {
 		fmt.Fprintln(stderr, "golyze:", err)
 		return 2
 	}
+	return become(bin, command, args, stderr)
+}
+
+// become replaces this process with bin. It returns only when it fails.
+func become(bin, command string, args []string, stderr io.Writer) int {
 	// Not a child process: SIGKILL cannot be passed on, and a rule that never
 	// returns would outlive golyze.
 	argv := append(append([]string{bin}, strings.Fields(command)...), args...)
-	err = syscall.Exec(bin, argv, os.Environ())
+	err := syscall.Exec(bin, argv, os.Environ())
 	fmt.Fprintln(stderr, "golyze:", &os.PathError{Op: "exec", Path: bin, Err: err})
 	return 3
+}
+
+// findGolyze returns the golyze with the Go rules in dirs, and builds it when
+// there is none.
+func findGolyze(dirs []string) (string, error) {
+	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs}
+	if o.CacheDir == "" {
+		o.CacheDir = filepath.Join(os.TempDir(), "golyze")
+	}
+	exe, _ := os.Executable()
+	if engine.IsWorker {
+		// As the golyze that built this one does it, for the same binaries.
+		info := worker.InfoOf(exe)
+		o.SourceDir, o.BuildID = info.SourceDir, info.BuildID
+	} else {
+		o.SourceDir, o.BuildID = engine.SourceDir(), exe
+		if fi, err := os.Stat(exe); err == nil {
+			o.BuildID = fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
+		}
+	}
+	return worker.Build(o)
+}
+
+// goRuleNames returns the names of the Go rules in dirs, which only a golyze
+// built with them knows. That they do not build is a ConfigError.
+func goRuleNames(dirs []string, stderr io.Writer) ([]string, error) {
+	bin, err := findGolyze(dirs)
+	if err != nil {
+		return nil, &engine.ConfigError{Err: err}
+	}
+	found, err := readFindings(exec.Command(bin, findingsCommand.name, "-names"), nil, stderr, func(string) {})
+	if err != nil {
+		return nil, fmt.Errorf("golyze with the Go rules of %s: %w", strings.Join(dirs, ", "), err)
+	}
+	return found.Part.Rules, nil
+}
+
+// golyzes is the engine.Golyzes of a run.
+type golyzes struct {
+	stderr io.Writer
+	// The run is one of golyze internal-findings in a copy of the repository:
+	// these are its own flags, what it read, and the lock on the copy.
+	args   []string
+	places *changed.Places
+	lock   []*os.File
+}
+
+func (g *golyzes) Find(dirs []string) (string, error) { return findGolyze(dirs) }
+
+// Run cannot replace the process, which has files of its own to lint. The
+// other golyze ends with it all the same (see findingsCommand).
+func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engine.Part, error) {
+	args := []string{findingsCommand.name, "-part", "-cache", o.CacheDir, "-j", strconv.Itoa(o.Procs)}
+	if o.Log != nil {
+		args = append(args, "-v")
+	}
+	if o.Timing {
+		args = append(args, "-timing")
+	}
+	cmd := exec.CommandContext(ctx, bin, slices.Concat(args, g.args, []string{"--"}, o.Patterns)...)
+	cmd.ExtraFiles = g.lock
+	found, err := readFindings(cmd, g.places, g.stderr, func(warning string) {
+		if o.Warn != nil {
+			_, _ = io.WriteString(o.Warn, warning)
+		}
+	})
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("golyze with the Go rules of %s: %w", strings.Join(worker.InfoOf(bin).RuleDirs, ", "), err)
+	case found.Err != "" && found.Config:
+		return nil, &engine.ConfigError{Err: errors.New(found.Err)}
+	case found.Err != "":
+		return nil, errors.New(found.Err)
+	case found.Part == nil:
+		// The code changed since the run that this is a part of listed it.
+		return nil, fmt.Errorf("%q match no packages", found.Unmatched)
+	}
+	return found.Part, nil
 }

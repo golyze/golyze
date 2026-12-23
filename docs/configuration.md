@@ -190,8 +190,8 @@ rules:
 
 - **`go.mod`** has the `golyze.yaml` nearest to it, like any file, also when the run lints only a directory below.
 - **A mistake** in any configuration that applies to a linted file exits with code 2, names the file and shows no issues.
-- **Rules of the repository** run only on the files of the configurations that see and enable them. Two directories can each have a rule with the same `local/` ID. For now, a run has only the Go rules of the `golyze.yaml` nearest to the directory it starts in, and another configuration that enables a different one exits with code 2. The Go rules of several configurations in one run are *(planned)* ([#107](https://github.com/golyze/golyze/issues/107)).
-- **The options that must be the same in every file**, listed under [Options per file](#options-per-file), must be the same in all configurations of a run that turn the rule on.
+- **Rules of the repository** run only on the files of the configurations that see and enable them. Two directories can each have a rule with the same `local/` ID. This holds for pattern rules and [Go rules](custom-rules.md#how-they-run).
+- **The options that must be the same in every file**, listed under [Options per file](#options-per-file), must be the same in all configurations of a run that turn the rule on. The options of a Go rule can differ between configurations that see different rule modules.
 - **`builds`** must set the same tags in all configurations of a run. Otherwise golyze exits with code 2 and names two files that differ. Run golyze once for each.
 
 ## Suppressions

@@ -31,7 +31,7 @@ func TestRuleIDs(t *testing.T) {
 		"local unknown, pattern": {yaml: "rules:\n  local/nosuch: off\n", want: `unknown rule "local/nosuch"`},
 		"local unknown, module":  {yaml: "rules:\n  local/nosuch: off\n", files: map[string]string{module: "module r\n"}},
 		"local unknown, worker":  {yaml: "rules:\n  local/nosuch: off\n", files: map[string]string{module: "module r\n"}, worker: true, want: `unknown rule "local/nosuch"`},
-		"local enabled, unbuilt": {yaml: "rules:\n  local/nosuch: error\n", files: map[string]string{module: "module r\n"}, want: "or turn the rule off here"},
+		"local enabled, unbuilt": {yaml: "rules:\n  local/nosuch: error\n", files: map[string]string{module: "module r\n"}, want: "which this golyze was not built with"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -40,8 +40,10 @@ func TestRuleIDs(t *testing.T) {
 				files[p] = s
 			}
 			writeTree(t, dir, files)
-			t.Cleanup(func() { IsWorker = false })
-			IsWorker = tc.worker
+			t.Cleanup(func() { IsWorker, GoRuleModules = false, nil })
+			if tc.worker {
+				IsWorker, GoRuleModules = true, []string{filepath.Join(dir, ".golyze", "rules")}
+			}
 			c, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 			if err == nil {
 				_, err = Checks(c)
