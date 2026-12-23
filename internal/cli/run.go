@@ -91,7 +91,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if *noCache {
 			cacheDir = ""
 		}
-		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: cfg, Procs: *procs, Log: log, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir})
+		res, err := engine.Run(engine.Options{Dir: dir, Patterns: inv.args, Config: cfg, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir})
 		var ce *engine.ConfigError
 		var ue *engine.UsageError
 		switch {

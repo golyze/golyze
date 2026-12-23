@@ -470,12 +470,13 @@ Maximum RSS on lazygit's dev-cold grows from 1.55GB to 2.85GB at 200 rules;
 | CI with an empty Go build cache | 0.3s to 37s (zap), 0.9s to 29s (lazygit), 7.5s to 53s (tailscale) at 10 rules | The binary links every built-in linter, so all of them are compiled |
 | One rule with facts | dev-cold 1.13s to 2.61s and 1.5GB to 3.1GB (lazygit); 28s on tailscale, on a runner where 100 rules without facts take 9.7s | The standard library's facts are dropped when one analyzer is unknown, and every dependency is checked with its function bodies. The memory limit is not the main cause: 8GiB gave 9.9s against 11.1s (macOS) |
 | Many pattern rules | dev-cold 0.65s, 1.0s, 4.9s and 8.9s at 1, 10, 100 and 200 rules on lazygit; the same conventions as Go rules take 1.7s at 200 | Each rule matches every call, and each attempt allocates a map |
-| A rule that never returns | The run hangs and names nothing. kuma's `apilinter` recurses forever on lazygit | No limit and no progress output |
+| A rule that never returns | The run hangs and names nothing. kuma's `apilinter` recurses forever on lazygit | No limit and no progress output. Since then the run names the rule and the package after 10s; there is still no limit |
 | A rule with unsynchronized package state | The whole process dies, built-in results included. gVisor's `checklinkname` did | Packages are analyzed in parallel. The stack trace names the rule |
 | A rule with facts named like a built-in analyzer | No findings and no error for `ctrlflow` and `nilness`; 29 under another name | `depTiers` was looked up by name. Fixed since |
 
 A panic or an error in a rule is reported with the rule and the package. A
-slow rule shows only with `-v -timing`.
+slow rule showed only with `-v -timing`; since then, one that takes 10s on a
+package is also named while it runs.
 
 ### Other runners
 

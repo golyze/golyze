@@ -463,6 +463,7 @@ func Run(o Options) (*Result, error) {
 		}
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Timing: o.Timing, Labels: o.Labels,
+			Slow: slowWarning(o.Warn), SlowAfter: slowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
 			// A Go rule that may look any name up must not find a package empty.
@@ -959,4 +960,23 @@ func procs(n int) int {
 		return n
 	}
 	return runtime.GOMAXPROCS(0)
+}
+
+// slowAfter is how long an analyzer runs on one package before the run says
+// so: far longer than one takes unless something is wrong.
+const slowAfter = 10 * time.Second
+
+// slowWarning names on w the rule of an analyzer that is slow on a package,
+// or the analyzer itself when it only serves rules.
+func slowWarning(w io.Writer) func(*analysis.Analyzer, *load.Package) {
+	if w == nil {
+		return nil
+	}
+	return func(a *analysis.Analyzer, p *load.Package) {
+		name := a.Name
+		if c := linters.ForAnalyzer(a); c != nil {
+			name = c.ID()
+		}
+		fmt.Fprintf(w, "golyze: %s has been running on %s for %s\n", name, p.ID, slowAfter)
+	}
 }
