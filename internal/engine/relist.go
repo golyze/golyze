@@ -142,7 +142,7 @@ func readDirNames(store *cache.Store, k cache.Key) map[string]cache.Key {
 	if k == (cache.Key{}) {
 		return nil
 	}
-	b, ok := store.Get("dirnames", k)
+	b, ok := store.Get(cache.DirNames, k)
 	if !ok {
 		return nil
 	}
@@ -168,7 +168,7 @@ func readHeaders(store *cache.Store, k cache.Key) map[string]listingText {
 	if k == (cache.Key{}) {
 		return nil
 	}
-	b, ok := store.Get("headers", k)
+	b, ok := store.Get(cache.Headers, k)
 	if !ok {
 		return nil
 	}

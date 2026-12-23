@@ -7,7 +7,6 @@ import (
 	"go/scanner"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -93,7 +92,7 @@ func packageSource(t *pattern.Tester, file string, data []byte, stderr io.Writer
 	}
 	cgoDir := cache.DefaultDir()
 	if cgoDir != "" {
-		cgoDir = filepath.Join(cgoDir, "cgo")
+		cgoDir = cache.Cgo.In(cgoDir)
 	}
 	src, err := t.Package(file, tags, cgoDir)
 	// A file that does not parse is as broken alone.

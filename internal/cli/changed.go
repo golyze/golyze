@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
@@ -707,6 +708,10 @@ func readFindings(cmd *exec.Cmd, moved *changed.Places, log io.Writer, warn func
 	// print as early as its package's initialization.
 	cmd.Stdout = cmd.Stderr
 	cmd.WaitDelay = time.Second
+	if os.Getenv("GOLYZE_CACHE") != "" {
+		// The command can run elsewhere, where a relative path leads elsewhere.
+		cmd.Env = append(cmd.Environ(), "GOLYZE_CACHE="+cache.DefaultDir())
+	}
 	r, out, err := os.Pipe()
 	if err != nil {
 		return nil, err

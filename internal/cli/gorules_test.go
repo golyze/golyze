@@ -26,25 +26,32 @@ func goRuleModule(t *testing.T, rules string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum, err := os.ReadFile(filepath.Join(src, "go.sum"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := goRuleFiles(t, rules)
 	bin := filepath.Join(t.TempDir(), "golyze")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/golyze")
 	build.Dir = src
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v:\n%s", err, out)
 	}
-	module(t, map[string]string{
+	module(t, files)
+	return bin
+}
+
+// goRuleFiles is a module with the Go rule local/r.
+func goRuleFiles(t *testing.T, rules string) map[string]string {
+	t.Helper()
+	sum, err := os.ReadFile(filepath.Join("..", "..", "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{
 		"go.mod":                 "module example.com/m\n\ngo 1.27\n",
 		"golyze.yaml":            "rules:\n  local/r: error\n",
 		"main.go":                "package main\n\nfunc main() {}\n",
 		".golyze/rules/go.mod":   "module example.com/m/rules\n\ngo 1.27\n\nrequire golang.org/x/tools v0.54.0\n",
 		".golyze/rules/go.sum":   string(sum),
 		".golyze/rules/rules.go": rules,
-	})
-	return bin
+	}
 }
 
 // No process may stay behind when golyze is killed while a Go rule runs.

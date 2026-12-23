@@ -142,15 +142,17 @@ func Run(o Options) (*Result, error) {
 	build := guessBuilds(o.Dir, lookup, t, prev)
 	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Overlay: o.Overlay}
 	if store != nil {
-		lopts.CgoDir = filepath.Join(o.CacheDir, "cgo")
+		lopts.CgoDir = cache.Cgo.In(o.CacheDir)
 		// After a run of the same configuration, the cgo cache most likely
 		// holds the files already (an edit of go-sqlite3's plain Go files
 		// paid 6% wall time and 50% CPU time for the early listing).
 		lopts.EarlyCgo = prev == nil && len(o.Overlay) == 0
 	}
 	var prevHeaders map[string]listingText
+	lostHeaders := false // removed from the cache since that run
 	if prev != nil {
 		prevHeaders = readHeaders(store, prev.Headers)
+		lostHeaders = prevHeaders == nil && prev.Headers != (cache.Key{})
 	}
 	var g *load.Graph
 	var listing cache.Key
@@ -158,16 +160,20 @@ func Run(o Options) (*Result, error) {
 		// A content-only edit leaves go list's answer as it was, and go
 		// list is most of an edit run's time on large modules.
 		edited, ok := prev.editedFiles(func() map[string]cache.Key { return readDirNames(store, prev.DirNames) })
-		b, stored := store.Get("listing", prev.Listing)
+		b, stored := store.Get(cache.Listing, prev.Listing)
 		switch {
 		case !ok:
 			logf("listing: more than Go file contents changed")
-		case !stored:
+		case !stored || lostHeaders:
 			logf("listing: not in the cache")
 		default:
-			if rg, err := load.Reload(b, lopts); err != nil {
+			rg, err := load.Reload(b, lopts)
+			if err != nil {
 				logf("listing: %v", err)
-			} else if sameListing(rg, edited, prevHeaders) {
+				break
+			}
+			defer rg.StopCgo()
+			if sameListing(rg, edited, prevHeaders) {
 				g, listing = rg, prev.Listing
 				// The names in every directory are as they were.
 				lookup = lookup.Among(slices.Concat(prev.Configs, prev.OtherConfigs))
@@ -195,6 +201,7 @@ func Run(o Options) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
+		defer g.StopCgo()
 		logf("listed %d packages, %d roots (go list %v cpu, go env %v cpu, own lister %v wall%s)", len(g.Packages), len(g.Roots), g.ListCPU.Round(time.Millisecond), g.EnvCPU.Round(time.Millisecond), g.OwnWall.Round(time.Millisecond), map[bool]string{true: ", own lister declined: " + g.OwnFallback}[g.OwnFallback != ""])
 		want, err := build.wanted(lopts, lookup, g)
 		if err != nil {
@@ -246,6 +253,9 @@ func Run(o Options) (*Result, error) {
 	}
 	g.Sources = g.Sources.Overlaid(o.Overlay)
 	ft := newFiles(prev)
+	if lostHeaders {
+		ft = newFiles(nil) // reads every file again, for its header
+	}
 	ft.overlay = o.Overlay
 	ft.prevHeaders = prevHeaders
 	ft.sources = g.Sources
@@ -731,7 +741,7 @@ func Run(o Options) (*Result, error) {
 			if m.Listing == (cache.Key{}) {
 				if b, err := g.Listing(lopts.Tests); err == nil {
 					k := cache.NewHasher("listing").Bytes(b).Sum()
-					if store.Put("listing", k, b) == nil {
+					if store.Put(cache.Listing, k, b) == nil {
 						m.Listing = k
 					}
 				}
@@ -741,7 +751,7 @@ func Run(o Options) (*Result, error) {
 				var buf bytes.Buffer
 				if gob.NewEncoder(&buf).Encode(m.headers) == nil {
 					k := cache.NewHasher("headers").Bytes(buf.Bytes()).Sum()
-					if store.Put("headers", k, buf.Bytes()) == nil {
+					if store.Put(cache.Headers, k, buf.Bytes()) == nil {
 						m.Headers = k
 					}
 				}
@@ -750,14 +760,14 @@ func Run(o Options) (*Result, error) {
 				var buf bytes.Buffer
 				if gob.NewEncoder(&buf).Encode(m.dirNames) == nil {
 					k := cache.NewHasher("dirnames").Bytes(buf.Bytes()).Sum()
-					if store.Put("dirnames", k, buf.Bytes()) == nil {
+					if store.Put(cache.DirNames, k, buf.Bytes()) == nil {
 						m.DirNames = k
 					}
 				}
 			}
 			var buf bytes.Buffer
 			if gob.NewEncoder(&buf).Encode(m) == nil {
-				_ = store.Put("run", runKey, buf.Bytes())
+				_ = store.Put(cache.Run, runKey, buf.Bytes())
 			}
 		})
 	}
@@ -1087,7 +1097,7 @@ func goarchOf(g *load.Graph) string {
 }
 
 func readManifest(store *cache.Store, k cache.Key) *manifest {
-	b, ok := store.Get("run", k)
+	b, ok := store.Get(cache.Run, k)
 	if !ok {
 		return nil
 	}

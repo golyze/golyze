@@ -458,7 +458,7 @@ from 1 to 200 rules:
 | dev-cold | 0.20s + 0.03s + 0.5ms | 1.16s + 0 + 4.6ms | 4.67s + 0.13s + 17ms |
 
 Maximum RSS on lazygit's dev-cold grows from 1.55GB to 2.85GB at 200 rules;
-100 syntax rules add nothing to it. The binary is 62MB whatever N is, and golyze never removes old ones.
+100 syntax rules add nothing to it. The binary is 62MB whatever N is, and golyze never removes old ones (since 2026-12-23 it keeps ten).
 
 ### Where it breaks
 
@@ -599,6 +599,24 @@ raise that to 0.3 to 1.6% per scenario.
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-23: entries that no run uses are removed from the cache
+
+golyze removes what no run has used for five days, and keeps ten binaries with
+Go rules (see design.md, "What is removed"). Medians on a generated module of
+1,500 packages, macOS arm64, 25 runs without changes and 15 edits each:
+
+| Run | main | This change |
+|---|---|---|
+| no change | 19.8ms | 19.5ms |
+| edit of one file | 49.7ms | 49.8ms |
+| edit of one file, every entry last marked as used over an hour ago | - | 54.9ms |
+
+- Marking is an `os.Chtimes` of 26µs per entry, so an entry is marked at most
+  once an hour: the third row is the first edit of an hour.
+- The daily pass takes about 5.5µs for an entry that stays and 70µs for one that
+  goes. Within its 10ms per run, 10,000 old entries among 35,000 went in 121 to
+  141 calls, of 10.2ms each in the median.
 
 ### 2026-12-23: the Go rules of several configurations run together
 

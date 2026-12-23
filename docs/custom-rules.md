@@ -130,7 +130,7 @@ var Analyzers = []*analysis.Analyzer{
 
 ### How they run
 
-golyze builds itself once more with your analyzers in it, and keeps the binary until a rule, a dependency or golyze changes. The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
+golyze builds itself once more with your analyzers in it, and again when a rule, a dependency or golyze changes. It keeps [the last ten binaries](cli.md#cache). The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
 When the `golyze.yaml` files of a run see different rule modules, golyze builds itself once for each set of modules and runs these builds together. A rule that does not build stops only the runs that lint a file it applies to.
 

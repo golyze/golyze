@@ -4,6 +4,7 @@ package load
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/gob"
 	"encoding/json"
@@ -99,6 +100,8 @@ type Graph struct {
 	listed []*listed
 	cgo    chan struct{} // closed when the cgo packages have their files
 	cgoErr error
+	// stopCgo gives up on the files.
+	stopCgo context.CancelFunc
 }
 
 // WaitCgo waits until the packages that use cgo have the files cgo
@@ -112,11 +115,20 @@ func (g *Graph) WaitCgo() error {
 	return g.cgoErr
 }
 
+// StopCgo ends what still produces the files WaitCgo waits for, with the
+// processes it started. A run that computes no package has not waited.
+func (g *Graph) StopCgo() {
+	if g.cgo != nil {
+		g.stopCgo()
+		<-g.cgo
+	}
+}
+
 // startCgo produces the cgo packages' files, before returning or, with
 // AsyncCgo, in the background.
 func (g *Graph) startCgo(o Options, spec *speculation) error {
 	if !o.AsyncCgo {
-		return compileCgo(g, o, spec)
+		return compileCgo(context.Background(), g, o, spec)
 	}
 	// The imports change the graph's order, which the caller reads at
 	// once; only the file lists wait.
@@ -126,8 +138,10 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 		}
 	}
 	g.cgo = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	g.stopCgo = cancel
 	go func() {
-		g.cgoErr = compileCgo(g, o, spec)
+		g.cgoErr = compileCgo(ctx, g, o, spec)
 		close(g.cgo)
 	}()
 	return nil

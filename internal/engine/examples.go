@@ -31,7 +31,7 @@ func (s *scope) checkExamples(store *cache.Store) (int, error) {
 		}
 		k := cache.NewHasher("examples").Key(env()).String(r.Name).Bytes(r.Content).Sum()
 		if store != nil {
-			if _, passed := store.Get("examples", k); passed {
+			if _, passed := store.Get(cache.Examples, k); passed {
 				continue
 			}
 		}
@@ -44,7 +44,7 @@ func (s *scope) checkExamples(store *cache.Store) (int, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", r.File, err))
 		}
 		if len(failed) == 0 && store != nil {
-			_ = store.Put("examples", k, nil)
+			_ = store.Put(cache.Examples, k, nil)
 		}
 	}
 	return checked, errors.Join(errs...)

@@ -129,7 +129,9 @@ const goMod = "module example.com/m\n\ngo 1.25\n"
 func module(t *testing.T, files map[string]string) {
 	t.Helper()
 	t.Chdir(t.TempDir())
-	t.Setenv("GOLYZE_CACHE", t.TempDir())
+	cacheDir := t.TempDir()
+	t.Setenv("GOLYZE_CACHE", cacheDir)
+	t.Cleanup(func() { checkRemoval(t, cacheDir) })
 	for _, v := range agentVariables {
 		t.Setenv(v, "")
 	}

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/changed"
@@ -71,9 +70,8 @@ func execWithGoRules(dirs []string, command string, args []string, stderr io.Wri
 func become(bin, command string, args []string, stderr io.Writer) int {
 	// Not a child process: SIGKILL cannot be passed on, and a rule that never
 	// returns would outlive golyze.
-	argv := append(append([]string{bin}, strings.Fields(command)...), args...)
-	err := syscall.Exec(bin, argv, os.Environ())
-	fmt.Fprintln(stderr, "golyze:", &os.PathError{Op: "exec", Path: bin, Err: err})
+	err := worker.Exec(bin, append(strings.Fields(command), args...))
+	fmt.Fprintln(stderr, "golyze:", err)
 	return 3
 }
 
@@ -95,7 +93,7 @@ func findGolyze(dirs []string) (string, error) {
 			o.BuildID = fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
 		}
 	}
-	return worker.Build(o)
+	return worker.Hold(o)
 }
 
 // goRuleNames returns the names of the Go rules in dirs, which only a golyze

@@ -6,8 +6,10 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"hash"
+	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Key addresses one entry.
@@ -61,13 +63,20 @@ func (h *Hasher) Sum() Key {
 	return k
 }
 
-// Store is a directory of entries.
+// Store is a directory of entries. An entry's modification time tells Trim when a
+// run last used it.
 type Store struct{ dir string }
 
 // DefaultDir is GOLYZE_CACHE, or golyze's directory in the user cache directory.
+// It is absolute, or empty when there is none: golyze starts the go command and
+// cgo in other directories, with paths in the cache.
 func DefaultDir() string {
 	if d := os.Getenv("GOLYZE_CACHE"); d != "" {
-		return d
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			return ""
+		}
+		return abs
 	}
 	d, err := os.UserCacheDir()
 	if err != nil {
@@ -84,26 +93,43 @@ func Open(dir string) (*Store, error) {
 	return &Store{dir}, nil
 }
 
-func (s *Store) path(kind string, k Key) string {
+func (s *Store) path(kind Kind, k Key) string {
 	hex := k.String()
-	return filepath.Join(s.dir, kind, hex[:2], hex)
+	return filepath.Join(s.dir, kind.name, hex[:2], hex)
 }
 
-// Get reads an entry.
-func (s *Store) Get(kind string, k Key) ([]byte, bool) {
-	b, err := os.ReadFile(s.path(kind, k))
-	return b, err == nil
+// Get reads an entry and marks it as used.
+func (s *Store) Get(kind Kind, k Key) ([]byte, bool) {
+	p := s.path(kind, k)
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, false
+	}
+	b := make([]byte, fi.Size())
+	if _, err := io.ReadFull(f, b); err != nil {
+		return nil, false
+	}
+	now := time.Now()
+	if since := now.Sub(fi.ModTime()); since > markInterval || since < -markInterval {
+		_ = os.Chtimes(p, now, now)
+	}
+	return b, true
 }
 
 // Put writes an entry. Writers rename a complete temporary file into
 // place, so readers never see a partial entry, and concurrent runs that
 // write the same key write the same bytes.
-func (s *Store) Put(kind string, k Key, data []byte) error {
+func (s *Store) Put(kind Kind, k Key, data []byte) error {
 	p := s.path(kind, k)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(p), ".tmp-")
+	f, err := os.CreateTemp(filepath.Dir(p), tmpName)
 	if err != nil {
 		return err
 	}

@@ -83,7 +83,7 @@ golyze run --fix --diff       # what the safe fixes would change
 | `--format text\|agent\|json` | Output format |
 | `--max-diagnostics N` | Cap for the `agent` format. The default is 20, and `0` removes the cap |
 | `--config FILE` | Use this configuration for every file instead of the `golyze.yaml` [nearest to each](configuration.md#several-configurations) |
-| `--no-cache` | Neither read nor write the cache |
+| `--no-cache` | Neither read nor write results in the [cache](#cache) |
 | `-j N` | Parallelism. The default is the number of CPUs |
 | `-v` | Print the time of each phase to stderr |
 | `--deny-warnings` | Exit with 1 for an issue at the `warn` level too. See [Exit codes](#exit-codes) |
@@ -292,7 +292,16 @@ With `golyze run --deny-warnings`, an issue at the `warn` level also exits with 
 
 ## Cache
 
-Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs. That saves the most with rules written in Go: the binary that golyze builds with them is kept there too.
+Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs. A relative path starts at the current directory. Saving the cache helps the most with rules written in Go: the binary that golyze builds with them is kept there too, also with `--no-cache`.
+
+golyze removes old entries by itself:
+
+- **Results, binaries, cgo's output and the copies that `--changed` makes** go when no run has used them for five days. `golyze run` looks for them once a day, at its end. It spends about a hundredth of a second on that, or a tenth of the time of a run that took more than 0.3 seconds, so a large cache takes several runs. With `--no-cache` it does not look.
+- **Binaries with Go rules**, of about 60 MB each, also go when a new one is stored and there are more than ten. The ten used last stay, and those that a run is using.
+
+A run without changes only uses the result of the last run. After five days of such runs, the next edit can therefore take as long as a first run.
+
+Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.
 
 `--changed` keeps a copy of the repository there, in `changed`, for each working tree it has run in. The copy has the files as they were before the change, and the ignored files that the build reads, such as generated code. Files that a git filter such as git-crypt decrypts are decrypted in the copy too. Leave `changed` out of a cache that others can read.
 
