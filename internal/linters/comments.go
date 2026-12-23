@@ -213,6 +213,16 @@ func gosecRunConfig() gosec.Config {
 	return conf
 }
 
+// GosecHonors says whether the options of gosec let a comment of its own count
+// in this run.
+func GosecHonors(f suppress.Foreign) bool {
+	on := func(option gosec.GlobalOption) bool {
+		enabled, _ := gosecSettings.config.IsGlobalEnabled(option)
+		return enabled
+	}
+	return !on(gosec.Nosec) && (f.Justified || !on(gosec.NoSecRequireJustification)) && (len(f.Names) > 0 || !on(gosec.NoSecRequireRules))
+}
+
 // GosecTags are the tags that gosec looks for in this run, for
 // suppress.ParseForeign.
 func GosecTags() []string {

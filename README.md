@@ -58,7 +58,7 @@ go install ./cmd/golyze
 
 ## Getting started
 
-Coming from golangci-lint, see first what golyze reports with your configuration. `--dry-run` writes nothing. Without it, golyze writes `golyze.yaml` and leaves `.golangci.yml` as it is. Both list what could not be converted, such as some exclusions by message text, whose findings come back:
+Coming from golangci-lint, see first what golyze reports with your configuration. `--dry-run` writes nothing. Without it, golyze writes `golyze.yaml`, turns `//nolint` comments into `//golyze:ignore` comments that name the exact rules, and leaves `.golangci.yml` as it is. Both list what could not be converted, such as some exclusions by message text, whose findings come back:
 
 ```sh
 golyze migrate golangci-lint --dry-run
@@ -158,6 +158,7 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | golangci-lint's linters, with the same results | Done |
 | Migration of linters and settings from golangci-lint | Done |
 | Migration of exclusions from golangci-lint by path, rule and preset, and by message text where a rule has an option for it, checked by linting | Done |
+| Migration of [suppression comments](docs/configuration.md#suppression-comments) such as `//nolint` and `#nosec` | Done |
 | Your own and published `go/analysis` analyzers, and pattern rules | Done |
 | [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
 | [`golyze explain`](docs/cli.md#golyze-explain): what a rule checks, its options and its level | Done |

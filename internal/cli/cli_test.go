@@ -359,6 +359,107 @@ func TestMigrateDryRunBesideAnExistingFile(t *testing.T) {
 	}
 }
 
+// commented is a module with a comment that moves into a function, one that
+// becomes too long and one that hides nothing.
+var commented = map[string]string{
+	"go.mod":        goMod,
+	".golangci.yml": "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck, lll, staticcheck]\n  settings: { lll: { line-length: 70 } }\n",
+	"m.go": `package m
+
+import "os"
+
+//nolint:errcheck // cleaning up
+func F() {
+	os.Remove("x")
+}
+
+func G() {
+	os.Remove("x") //nolint:errcheck // it may be missing
+	os.Remove("y")
+} //nolint:staticcheck
+`,
+}
+
+// A dry run reports the comments and the findings with the lines of the files
+// on disk; migrating, with those of the files it writes.
+func TestMigrateComments(t *testing.T) {
+	module(t, commented)
+	before := tree(t)
+	code, dry, stderr := run("migrate", "golangci-lint", "--dry-run")
+	if code != 1 || stderr != "" {
+		t.Errorf("dry run: exit %d, stderr %q", code, stderr)
+	}
+	for _, want := range []string{
+		"Suppression comments that would be left as they are:\n  m.go:13: //nolint:staticcheck\n    it hides nothing of staticcheck here, which has several rules in golyze\n",
+		"New findings, because of the rewritten comments:\n  m.go:11:1: The line is 74 characters long, which exceeds the maximum of 70 characters. (lll/long-line)\n",
+		"m.go:12:11: errcheck/unchecked-error: Error return value of `os.Remove` is not checked\n",
+		"Would rewrite 2 of 3 suppression comments to golyze's, in 1 file.\n",
+		"golyze run reports 2 findings.\nNothing was written.\n",
+	} {
+		if !strings.Contains(dry, want) {
+			t.Errorf("no %q in:\n%s", want, dry)
+		}
+	}
+	code, stdout, stderr := run("migrate", "golangci-lint", "-o", "-")
+	if code != 0 || !strings.Contains(stdout, "\nrules:\n") || !strings.Contains(stderr, "-o - changes no Go file") {
+		t.Errorf("-o -: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if after := tree(t); !maps.Equal(before, after) {
+		t.Errorf("files before %v, after %v", before, after)
+	}
+
+	if err := os.Chmod("m.go", 0o640); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = run("migrate", "golangci-lint")
+	for _, want := range []string{
+		"\nSuppression comments left as they are:\n  m.go:12: //nolint:staticcheck\n",
+		"\n  m.go:10:1: The line is 74",
+		"\nRewrote 2 of 3 suppression comments to golyze's, in 1 file.\n",
+		"\nWrote golyze.yaml.\nWrote m.go.\n",
+	} {
+		if code != 0 || !strings.Contains("\n"+stderr, want) {
+			t.Errorf("exit %d, no %q in:\n%s", code, want, stderr)
+		}
+	}
+	after := tree(t)
+	const own = " //golyze:ignore errcheck/unchecked-error "
+	want := strings.Replace(before["m.go"], "//nolint:errcheck // cleaning up\n", "", 1)
+	want = strings.Replace(want, "\tos.Remove(\"x\")\n", "\tos.Remove(\"x\")"+own+"cleaning up\n", 1)
+	want = strings.Replace(want, " //nolint:errcheck // it", own+"it", 1)
+	if after["m.go"] != want {
+		t.Errorf("m.go:\n%swant:\n%s", after["m.go"], want)
+	}
+	if info, err := os.Stat("m.go"); err != nil || info.Mode().Perm() != 0o640 || len(after) != len(before)+1 {
+		t.Errorf("m.go: %v, %v; %d files, want %d", info.Mode(), err, len(after), len(before)+1)
+	}
+	if code, got, stderr := run("run"); code != 1 || !strings.HasPrefix(got, "m.go:10:1: ") || !strings.Contains(got, "\nm.go:11:11: ") || strings.Count(got, "\n") != 2 {
+		t.Errorf("run: exit %d, stderr %q, stdout:\n%s", code, stderr, got)
+	}
+}
+
+// When one file cannot be written, migrate writes none.
+func TestMigrateWritesAllOrNothing(t *testing.T) {
+	for name, block := range map[string]func() error{
+		"golyze.yaml exists": func() error { return os.WriteFile("golyze.yaml", []byte("rules: {}\n"), 0o644) },
+		"read-only file":     func() error { return os.Chmod("n.go", 0o444) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := maps.Clone(commented)
+			files["n.go"] = strings.NewReplacer("F()", "f()", "G()", "g()").Replace(files["m.go"])
+			module(t, files)
+			if err := block(); err != nil {
+				t.Fatal(err)
+			}
+			before := tree(t)
+			code, _, stderr := run("migrate", "golangci-lint")
+			if after := tree(t); code != 2 || strings.Contains(stderr, "Wrote") || !maps.Equal(before, after) {
+				t.Errorf("exit %d, stderr %q, files %v", code, stderr, slices.Sorted(maps.Keys(after)))
+			}
+		})
+	}
+}
+
 func TestMigrateDryRunExitCodes(t *testing.T) {
 	const config = "version: \"2\"\nlinters: { default: none, enable: [errcheck] }\n"
 	for name, tc := range map[string]struct {

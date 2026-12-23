@@ -1,0 +1,5 @@
+== a.go
+-	//nolint:gocyclo
++	//golyze:ignore gocyclo/high-complexity
+left a.go:8 //nolint:errcheck: errcheck has no effect here
+left a.go:15 //nolint:errcheck: errcheck has no effect here

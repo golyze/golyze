@@ -79,6 +79,9 @@ type Config struct {
 	// DisregardIgnore checks what an //exhaustruct:ignore directive leaves out,
 	// as if the directive were not there (added by golyze, see GOLYZE.md).
 	DisregardIgnore bool //exhaustruct:optional
+
+	// ReadFile reads the files that declare types; nil reads from disk.
+	ReadFile func(string) ([]byte, error) //exhaustruct:optional
 }
 
 // bindToFlagSet binds the config fields to the provided flag set.

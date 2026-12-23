@@ -53,6 +53,7 @@ var gomodguardAnalyzer = &analysis.Analyzer{
 		if processor == nil {
 			return nil, nil
 		}
+		pass = onDisk(pass)
 		var names []string
 		for _, f := range pass.Files {
 			pos := pass.Fset.PositionFor(f.Pos(), true)

@@ -1,0 +1,3 @@
+== a.go
+-	os.Remove("a") //nolint:errcheck // it may be missing
++	os.Remove("a") //golyze:ignore errcheck/unchecked-error it may be missing

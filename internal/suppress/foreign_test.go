@@ -29,7 +29,8 @@ func TestParseForeign(t *testing.T) {
 		{"// exhaustive:ignore", nil},
 		{"//exhaustive:ignore a reason", nil}, // an error to exhaustive
 		{"//exhaustruct:ignore a reason", []string{"exhaustruct (a reason)", "exhaustruct_v5 (a reason)"}},
-		{"//exhaustruct:optional,ignore a reason", []string{"exhaustruct_v5 (a reason)"}},
+		{"//exhaustruct:optional,ignore a reason", []string{"exhaustruct_v5 (a reason) and optional"}},
+		{"//exhaustruct:ignore,enforce a reason", []string{"exhaustruct (a reason) and enforce", "exhaustruct_v5 (a reason) and enforce"}},
 		{"/*exhaustruct:ignore*/", []string{"exhaustruct_v5"}},
 		{"//exhaustruct:optional", nil},
 		{"//exhaustruct:enforce", nil},
@@ -43,10 +44,14 @@ func TestParseForeign(t *testing.T) {
 		{"//godoclint:disable", []string{"godoclint"}},
 		{"//godoclint:disable max-len pkg-doc", []string{"godoclint max-len,pkg-doc"}},
 		{"// #nosec", []string{"gosec"}},
-		{"// #nosec G304 G401 -- a reason", []string{"gosec G304,G401 (a reason)"}},
-		{"// text\n// #nosec G304\n// G401 -- a reason", []string{"gosec G304,G401 (a reason)"}},
+		{"// #nosec G304 G401 -- a reason", []string{"gosec G304,G401 (a reason) justified"}},
+		{"// text\n// #nosec G304\n// G401 -- a reason", []string{"gosec G304,G401 justified"}},
+		{"// #nosec G304 --", []string{"gosec G304"}},
+		{"// #nosec G304 G401: a reason\n// goes on", []string{"gosec G304,G401 (a reason)"}},
+		{"/* #nosec (G304) a reason, not G401 */", []string{"gosec G304,G401 (a reason, not G401)"}},
+		{"// #nosec G304 -- (known) a reason", []string{"gosec G304 ((known) a reason) justified"}},
 		{"// text #nosec", nil},
-		{"//gosec:disable G304 -- a reason", []string{"gosec G304 (a reason)"}},
+		{"//gosec:disable G304 -- a reason", []string{"gosec G304 (a reason) justified"}},
 		{"//gosec:disabled", nil},
 		{"//iface:ignore", []string{"iface"}},
 		{"//iface:ignore=unused, identical", []string{"iface unused,identical"}},
@@ -55,7 +60,7 @@ func TestParseForeign(t *testing.T) {
 		{"//nozero: a reason", []string{"makezero (a reason)"}},
 		{"// text\n// nozero", nil},
 		{"//lint:ignore U1000 a reason", []string{"unused (a reason)"}},
-		{"//lint:file-ignore SA1019,U1000 a reason", []string{"unused (a reason)"}},
+		{"//lint:file-ignore SA1019,U1000 a reason", []string{"unused (a reason) and SA1019"}},
 		{"//lint:ignore U1000", []string{"unused"}},
 		{"//lint:ignore SA4006 a reason", nil},
 		{"// lint:ignore nilerr a reason", []string{"nilerr (a reason)"}},
@@ -69,6 +74,9 @@ func TestParseForeign(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if len(tc.want) > 0 && !MayHoldForeign([]byte(tc.comments)) {
+			t.Errorf("%q: MayHoldForeign finds nothing", tc.comments)
+		}
 		var got []string
 		for _, c := range ParseForeign(f) {
 			s := c.Reader
@@ -77,6 +85,12 @@ func TestParseForeign(t *testing.T) {
 			}
 			if c.Reason != "" {
 				s += fmt.Sprintf(" (%s)", c.Reason)
+			}
+			if len(c.Others) > 0 {
+				s += " and " + strings.Join(c.Others, ",")
+			}
+			if c.Justified {
+				s += " justified"
 			}
 			if c.Ends {
 				s += " ends"

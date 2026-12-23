@@ -151,26 +151,28 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golyze linter, oracle f
 	}
 	// migrated runs golyze with what the configuration converts to.
 	migrated := func(config, to string) (*Report, []byte, error) {
-		to = filepath.Join(cfgDir, to)
-		if err := os.RemoveAll(to); err != nil {
-			return nil, nil, err
-		}
+		// With -o -, the globs are relative to the directory it runs in.
+		to = filepath.Join(w.repo(r), to)
 		cache, err := tempCache(w.toolcache("golyze", r) + "-owndiff")
 		if err != nil {
 			return nil, nil, err
 		}
 		defer func() { _ = os.RemoveAll(cache) }()
-		// It lints as well, to compare the conversion with the exclusions.
-		var report bytes.Buffer
+		// It lints as well, to compare the conversion with the exclusions. With
+		// -o - it leaves the comments of the clone to the runs that follow.
+		var converted, report bytes.Buffer
 		convert := command{
 			dir:    w.repo(r),
 			env:    c.env(w, r, map[string]string{"GOCACHE": w.gocache("warm", r), "GOPROXY": "off", "GOLYZE_CACHE": cache}),
-			args:   []string{golyze.bin, "migrate", "golangci-lint", "-config", config, "-o", to},
-			stdout: &report, stderr: &report, timeout: 30 * time.Minute,
+			args:   []string{golyze.bin, "migrate", "golangci-lint", "-config", config, "-o", "-"},
+			stdout: &converted, stderr: &report, timeout: 30 * time.Minute,
 		}
 		// 3: it wrote the file, but could not lint every package.
 		if u, err := convert.run(); err != nil || u.Exit != 0 && u.Exit != 3 {
 			return nil, nil, fmt.Errorf("golyze migrate: exit %d: %v: %s", u.Exit, err, report.Bytes())
+		}
+		if err := os.WriteFile(to, converted.Bytes(), 0o644); err != nil {
+			return nil, nil, err
 		}
 		res, err := lint(c, w, golyze, r, runOpts{golyze: to, cache: cache, gocache: w.gocache("warm", r)})
 		if err != nil {
@@ -190,7 +192,7 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golyze linter, oracle f
 	d.Report = strings.Split(strings.TrimSpace(string(report)), "\n")
 	// A linter golyze has but that reported nothing is ported too; the
 	// migration report names the ones golyze lacks.
-	missing := map[string]bool{}
+	missing := map[string]bool{"nolintlint": true} // it becomes rules about golyze's comments
 	for _, line := range d.Report {
 		if name, ok := strings.CutSuffix(strings.TrimSpace(line), ": golyze does not have it"); ok {
 			missing[strings.TrimPrefix(name, "linter ")] = true

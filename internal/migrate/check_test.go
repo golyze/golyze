@@ -36,12 +36,12 @@ func check(t *testing.T, files map[string]string) (*migrate.Checked, map[string]
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "golyze.yaml")
-	res, err := migrate.Check(g, migrate.Options{ConfigDir: dir, OutDir: dir}, func(yaml []byte, disregard ...string) (*engine.Result, error) {
-		cfg, err := config.Parse(out, yaml, engine.Presets)
+	res, err := migrate.Check(g, migrate.Options{ConfigDir: dir, OutDir: dir}, func(l migrate.Lint) (*engine.Result, error) {
+		cfg, err := config.Parse(out, l.YAML, engine.Presets)
 		if err != nil {
 			return nil, err
 		}
-		return engine.Run(engine.Options{Dir: dir, Config: cfg, Disregard: disregard})
+		return engine.Run(engine.Options{Dir: dir, Config: cfg, Disregard: l.Disregard, Overlay: l.Overlay})
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -320,37 +320,35 @@ func TestCheckWithoutLint(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure := errors.New("no module")
-	res, err := migrate.Check(g, migrate.Options{}, func([]byte, ...string) (*engine.Result, error) { return nil, failure })
+	res, err := migrate.Check(g, migrate.Options{}, func(migrate.Lint) (*engine.Result, error) { return nil, failure })
 	if err != nil || res.LintErr != failure || res.Lint != nil || string(res.YAML) != string(want.YAML) {
 		t.Errorf("%v, LintErr %v, Lint %v", err, res.LintErr, res.Lint)
 	}
 }
 
-// A //nolint comment for a finding that a preset does not match stays used.
-func TestCommentStaysUsed(t *testing.T) {
-	const cfg = "linters:\n  default: none\n  enable: [gosec, nolintlint]\n  settings: { gosec: { includes: [G204, G402] }, nolintlint: { allow-unused: false } }\n  exclusions: { presets: [common-false-positives] }\n"
-	const tainted = "package m\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n)\n\nfunc a() {\n\t//nolint:gosec // checked\n\t_ = exec.Command(os.Args[1])\n}\n"
-	res, on := check(t, map[string]string{".golangci.yml": cfg, "main.go": tainted})
-	if _, ok := on["gosec/G204"]; !ok || len(res.Lint.Issues) > 0 {
-		t.Errorf("G204 on: %v, findings %+v", ok, res.Lint.Issues)
-	}
-	// golangci-lint too calls a comment unused whose finding the preset hides.
-	matched := strings.Replace(tainted, "\t//nolint", "\tname := os.Args[1]\n\t//nolint", 1)
-	matched = strings.Replace(matched, "Command(os.Args[1])", "Command(name)", 1)
-	res, on = check(t, map[string]string{".golangci.yml": cfg, "main.go": matched})
-	_, other := places(res)
-	if _, ok := on["gosec/G204"]; ok || len(other) != 1 || !strings.HasPrefix(other[0], "main.go:10 nolintlint/") {
-		t.Errorf("G204 on: %v, findings %q", ok, other)
-	}
-}
-
-func TestUnusedCommentWithoutExclusions(t *testing.T) {
-	res, _ := check(t, map[string]string{
-		".golangci.yml": "linters:\n  default: none\n  enable: [errcheck, nolintlint]\n  settings: { nolintlint: { allow-unused: false } }\n",
-		"main.go":       "package m\n\nfunc a() {} //nolint:errcheck // nothing\n",
-	})
-	if _, other := places(res); !slices.Equal(other, []string{"main.go:3 nolintlint/directive"}) {
-		t.Errorf("findings: %q", other)
+// What nolintlint asks of //nolint comments becomes golyze's rules about its own.
+func TestNolintlint(t *testing.T) {
+	const cfg = "linters:\n  default: none\n  enable: [errcheck, nolintlint]\n  settings: { nolintlint: %s }\n  exclusions: %s\n"
+	for _, test := range []struct {
+		settings, exclusions string
+		want                 []string
+		notes                int
+	}{
+		{"{ allow-unused: false, require-specific: true }", "{}", []string{"main.go:3 golyze/unused-suppression", "main.go:5 golyze/unused-suppression"}, 0},
+		{"{ allow-unused: true }", "{}", nil, 0},
+		{"{ allow-unused: true, require-explanation: true, allow-no-explanation: [errcheck] }", "{}", []string{"main.go:5 golyze/suppression-reason"}, 1},
+		{"{ allow-no-explanation: [] }", "{ rules: [{ path: main, linters: [nolintlint] }] }", nil, 0},
+	} {
+		res, _ := check(t, map[string]string{
+			".golangci.yml": fmt.Sprintf(cfg, test.settings, test.exclusions),
+			"main.go":       "package m\n\nfunc a() {} //nolint:errcheck // nothing\n\nfunc b() {} //nolint:errcheck\n",
+		})
+		if open, other := places(res); !slices.Equal(slices.Concat(open, other), test.want) || len(res.Settings) != test.notes {
+			t.Errorf("%s, %s: findings %q and %q, notes %+v", test.settings, test.exclusions, open, other, res.Settings)
+		}
+		if strings.Contains(string(res.YAML), "nolintlint") {
+			t.Errorf("nolintlint in\n%s", res.YAML)
+		}
 	}
 }
 
@@ -397,18 +395,6 @@ func TestFindingThatNeedsTests(t *testing.T) {
 	})
 	if _, other := places(res); !slices.Equal(other, []string{"main.go:1 dupl/duplicate-code"}) || len(res.Lost) > 0 {
 		t.Errorf("findings %q, lost %+v, YAML\n%s", other, res.Lost, res.YAML)
-	}
-}
-
-// With every rule of a linter off, golyze no longer reports its unused
-// comments as golangci-lint does, and says so.
-func TestLostFinding(t *testing.T) {
-	res, _ := check(t, map[string]string{
-		".golangci.yml": "linters:\n  default: none\n  enable: [gosec, nolintlint]\n  settings: { gosec: { includes: [G204] }, nolintlint: { allow-unused: false } }\n  exclusions: { presets: [common-false-positives] }\n",
-		"main.go":       "package m\n\nfunc a() {} //nolint:gosec // nothing\n",
-	})
-	if len(res.Lost) != 1 || res.Lost[0].Rule != "nolintlint/directive" {
-		t.Errorf("lost: %+v", res.Lost)
 	}
 }
 

@@ -1,0 +1,5 @@
+== a.go
+-	return os.Open(p)
++	return os.Open(p) //golyze:ignore gosec/G304 checked
+left a.go:8 /* #nosec G304 --
+	   checked */: it goes over several lines

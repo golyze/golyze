@@ -184,6 +184,7 @@ func gocriticAnalyzer(name, doc string) *analysis.Analyzer {
 		Name: name,
 		Doc:  doc,
 		Run: func(pass *analysis.Pass) (any, error) {
+			pass = onDisk(pass) // ruleguard takes the text of code from there
 			infos, err := gocriticInfos()
 			if err != nil {
 				return nil, fmt.Errorf("gocritic: %w", err)

@@ -57,7 +57,9 @@ type Options struct {
 	Preparse *check.Preparse
 	// Refers, when set, says which packages record what they refer to in
 	// their dependencies (check.Unit.Refers).
-	Refers    func(*load.Package) bool
+	Refers func(*load.Package) bool
+	// ReadFile is what analyzers read files with; nil reads from disk.
+	ReadFile  func(string) ([]byte, error)
 	Sizes     types.Sizes
 	Procs     int
 	Analyzers []*analysis.Analyzer // whose diagnostics are reported
@@ -298,6 +300,9 @@ func Run(g *load.Graph, o Options) *Result {
 	roots := map[*load.Package]bool{}
 	for _, r := range rootList {
 		roots[r] = true
+	}
+	if o.ReadFile == nil {
+		o.ReadFile = os.ReadFile
 	}
 	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers, ReadFile: g.Sources.ReadFile}
 	var stdMu sync.Mutex
@@ -848,7 +853,7 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		Module:       module,
 		ResultOf:     resultOf,
 		Report:       report,
-		ReadFile:     os.ReadFile,
+		ReadFile:     o.ReadFile,
 	}
 	pass.ImportObjectFact = func(obj types.Object, fact analysis.Fact) bool {
 		if obj == nil || obj.Pkg() == nil {

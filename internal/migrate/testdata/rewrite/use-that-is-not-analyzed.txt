@@ -1,0 +1,4 @@
+== a.go
+-var x = dep.T{A: 1}
++var x = dep.T{A: 1} //golyze:ignore exhaustruct_v5/missing-struct-fields
+left a.go:3 //exhaustruct:ignore: it can be about code that golyze could not analyze

@@ -20,6 +20,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
 
+	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
@@ -67,6 +68,10 @@ type Options struct {
 	// Fixes asks for the fixes of the issues (see report.Issue.Fix), which a
 	// result without a change since the last run leaves out otherwise.
 	Fixes bool
+	// Overlay gives, by absolute path, contents to lint files with instead of
+	// those on disk. They must be the files on disk but for their comments: the
+	// packages are listed from the disk.
+	Overlay map[string][]byte
 }
 
 // Result of one run.
@@ -95,7 +100,25 @@ type Result struct {
 	ModuleDirs []string
 	// Tags are the build tags of the run.
 	Tags []string
+	// Linted lists the Go files, as written, whose findings the run reports, and
+	// the generated ones beside them. Like All, it is nil when nothing changed.
+	Linted func() []File
 }
+
+// File is a Go file that a run linted.
+type File struct {
+	Path string
+	// Analyzed is false when analyzers skipped a package of the file, because it
+	// or one that it imports does not compile.
+	Analyzed bool
+
+	hash cache.Key
+}
+
+// Holds says whether the run linted the file with these contents.
+func (f File) Holds(src []byte) bool { return f.hash == contentHash(src) }
+
+func contentHash(src []byte) cache.Key { return cache.NewHasher("file").Bytes(src).Sum() }
 
 // Build is what a run linted.
 type Build struct {
@@ -452,16 +475,6 @@ func StdFacts(dir string) (*stdfacts.Bundle, error) {
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
-
-func aliases() map[string]string {
-	m := map[string]string{}
-	for _, l := range linters.All() {
-		for _, a := range l.Aliases {
-			m[a] = l.Name
-		}
-	}
-	return m
-}
 
 func errPos(err error) token.Position {
 	var list scanner.ErrorList

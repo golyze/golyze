@@ -16,7 +16,7 @@ import (
 	"github.com/golyze/golyze/internal/migrate"
 )
 
-var update = flag.Bool("update", false, "write what testdata/exclusions expects from the conversion")
+var update = flag.Bool("update", false, "write what testdata expects")
 
 // TestExclusions converts the configuration of each archive next to its files
 // and compares golyze.yaml and the messages with the archive's. These files

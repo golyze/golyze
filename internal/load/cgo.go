@@ -81,6 +81,10 @@ func compileCgo(g *Graph, o Options, spec *speculation) error {
 		list  bool
 	}
 	results := make(chan result, 2)
+	// The cgo tool reads the files on disk; the go command takes an overlay.
+	overlaid := slices.ContainsFunc(missing, func(j *cgoJob) bool {
+		return slices.ContainsFunc(j.p.cgo.files, func(f string) bool { return o.Overlay[f] != nil })
+	})
 	// The cgo tool's C compilers slowed go list down threefold on fyne
 	// when go list only had to read the build cache, so the tool runs one
 	// package at a time until go list starts building.
@@ -92,6 +96,10 @@ func compileCgo(g *Graph, o Options, spec *speculation) error {
 	reach := spec.reach(g)
 	wait := spec != nil && !slices.ContainsFunc(missing, func(j *cgoJob) bool { return !reach[j.p] })
 	go func() {
+		if overlaid {
+			results <- result{err: errors.New("cgo: the tool takes no overlay")}
+			return
+		}
 		if wait {
 			select {
 			case <-spec.building:
@@ -281,6 +289,18 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 	if deps {
 		args = append(args, "-deps")
 	}
+	if len(o.Overlay) > 0 {
+		dir, err := os.MkdirTemp("", "golyze-overlay-")
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		file, err := writeOverlay(dir, o.Overlay)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "-overlay", file)
+	}
 	args = append(args, "--")
 	args = append(args, patterns...)
 	cmd := exec.CommandContext(ctx, "go", args...)
@@ -320,6 +340,20 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 		out[l.ImportPath] = files
 	}
 	return out, nil
+}
+
+// writeOverlay writes files, by the path they stand in for, to dir, and
+// returns the file that the go command's -overlay takes.
+func writeOverlay(dir string, files map[string][]byte) (string, error) {
+	var err error
+	replace := map[string]string{}
+	for path, content := range files {
+		replace[path] = filepath.Join(dir, fmt.Sprintf("%d.go", len(replace)))
+		err = errors.Join(err, os.WriteFile(replace[path], content, 0o600))
+	}
+	b, jsonErr := json.Marshal(map[string]any{"Replace": replace})
+	file := filepath.Join(dir, "overlay.json")
+	return file, errors.Join(err, jsonErr, os.WriteFile(file, b, 0o600))
 }
 
 // cgoJob is the cgo step of one package: where its output is cached and
@@ -367,9 +401,12 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%q\x00", g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags)
 	for _, f := range append(slices.Clone(p.cgo.files), p.OtherFiles...) {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			return nil, fmt.Errorf("cgo %s: %w", p.PkgPath, err)
+		b, overlaid := o.Overlay[f]
+		if !overlaid {
+			var err error
+			if b, err = os.ReadFile(f); err != nil {
+				return nil, fmt.Errorf("cgo %s: %w", p.PkgPath, err)
+			}
 		}
 		fmt.Fprintf(h, "%s\x00%d\x00", f, len(b))
 		h.Write(b)

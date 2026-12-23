@@ -10,6 +10,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -28,8 +29,9 @@ type Issue struct {
 	Pos    token.Position
 	// Order decides which issue survives when only one per line is kept.
 	Order [3]int
-	// Source is where the finding stands in its file as written; a //line
-	// directive moves Pos. Filter clears it, to keep it out of the cache.
+	// Source is where the finding stands in its file as written, when a //line
+	// directive puts Pos on another line. Filter clears it otherwise, to keep
+	// it out of the cache.
 	Source token.Position
 	// Place is what the baseline knows the finding by.
 	Place Place
@@ -53,6 +55,14 @@ type Place struct {
 	Decl string
 	// ExternalTest: the file is of the external test package.
 	ExternalTest bool
+}
+
+// Written is where the issue stands in its file as written.
+func (is Issue) Written() token.Position {
+	if is.Source.Filename != "" {
+		return is.Source
+	}
+	return is.Pos
 }
 
 // NolintLinter is the linter whose issues a bare //nolint does not cover.
@@ -85,6 +95,8 @@ type Processor struct {
 	// Files gives already-parsed files by name, to avoid parsing again.
 	Files map[string]*ast.File
 	Fset  *token.FileSet
+	// ReadFile reads the others; nil reads them from the disk.
+	ReadFile func(string) ([]byte, error)
 	// Aliases maps a //nolint linter name to the linter it means.
 	Aliases map[string]string
 	// Enabled says whether a linter runs; a //nolint naming a linter that
@@ -153,13 +165,11 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 // keep turns what only a file as written tells into what the cache holds.
 func (p *Processor) keep(is Issue) Issue {
 	if p.Place != nil {
-		at := is.Source
-		if at.Filename == "" {
-			at = is.Pos
-		}
-		is.Place = p.Place(at)
+		is.Place = p.Place(is.Written())
 	}
-	is.Source = token.Position{}
+	if is.Source.Filename == is.Pos.Filename && is.Source.Line == is.Pos.Line {
+		is.Source = token.Position{}
+	}
 	return is
 }
 
@@ -257,8 +267,16 @@ func (p *Processor) file(name string) (*ast.File, *token.FileSet) {
 	if f := p.Files[name]; f != nil {
 		return f, p.Fset
 	}
+	read := p.ReadFile
+	if read == nil {
+		read = os.ReadFile
+	}
+	src, err := read(name)
+	if err != nil {
+		return nil, nil
+	}
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)
+	f, err := parser.ParseFile(fset, name, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return nil, nil
 	}
@@ -278,6 +296,7 @@ func (p *Processor) isGenerated(name string) bool {
 }
 
 type nolintRange struct {
+	comment  *ast.Comment
 	from, to int
 	col      int
 	linters  []string // empty: all linters
@@ -299,9 +318,7 @@ func (p *Processor) suppressed(is Issue) bool {
 		if is.Pos.Line < r.from || is.Pos.Line > r.to {
 			continue
 		}
-		// A bare directive does not cover nolintlint, so that it can report
-		// the directive itself.
-		if len(r.linters) == 0 && is.Linter != NolintLinter || slices.Contains(r.linters, is.Linter) {
+		if nolintNames(r.linters, is.Linter) {
 			r.matched[is.Linter] = true
 			return true
 		}
@@ -340,10 +357,45 @@ func (p *Processor) buildRanges(name string) []nolintRange {
 	if f == nil {
 		return nil
 	}
+	return nolintRanges(f, fset, p.Aliases)
+}
+
+// NolintScope is a range of lines, as //line directives number them, that a
+// //nolint comment covers.
+type NolintScope struct {
+	Comment  *ast.Comment
+	From, To int
+	linters  []string // empty: all linters
+}
+
+// Covers reports whether the comment hides an issue in this range.
+func (s NolintScope) Covers(is Issue) bool {
+	return s.From <= is.Pos.Line && is.Pos.Line <= s.To && is.Linter != OwnLinter && nolintNames(s.linters, is.Linter)
+}
+
+// NolintScopes lists what the //nolint comments of a file parsed with its
+// comments cover: for each the lines of its group, and the code below it when
+// that starts at the same column. Aliases are as in Processor.
+func NolintScopes(f *ast.File, fset *token.FileSet, aliases map[string]string) []NolintScope {
+	var out []NolintScope
+	for _, r := range nolintRanges(f, fset, aliases) {
+		out = append(out, NolintScope{r.comment, r.from, r.to, r.linters})
+	}
+	return out
+}
+
+// nolintNames reports whether a comment with these linters is for an issue of
+// one. A bare comment does not cover nolintlint, so that it can report the
+// comment itself.
+func nolintNames(linters []string, linter string) bool {
+	return len(linters) == 0 && linter != NolintLinter || slices.Contains(linters, linter)
+}
+
+func nolintRanges(f *ast.File, fset *token.FileSet, aliases map[string]string) []nolintRange {
 	var inline []nolintRange
 	for _, g := range f.Comments {
 		for _, c := range g.List {
-			if r, ok := p.parseNolint(c.Text, g, fset); ok {
+			if r, ok := parseNolint(c, g, fset, aliases); ok {
 				inline = append(inline, r)
 			}
 		}
@@ -374,16 +426,16 @@ func (p *Processor) buildRanges(name string) []nolintRange {
 	return append(inline, expanded...)
 }
 
-func (p *Processor) parseNolint(text string, g *ast.CommentGroup, fset *token.FileSet) (nolintRange, bool) {
-	names, ok := suppress.ParseNolint(text)
+func parseNolint(c *ast.Comment, g *ast.CommentGroup, fset *token.FileSet, aliases map[string]string) (nolintRange, bool) {
+	names, ok := suppress.ParseNolint(c.Text)
 	if !ok {
 		return nolintRange{}, false
 	}
 	pos := fset.Position(g.Pos())
-	r := nolintRange{from: pos.Line, to: fset.Position(g.End()).Line, col: pos.Column, matched: map[string]bool{}}
+	r := nolintRange{comment: c, from: pos.Line, to: fset.Position(g.End()).Line, col: pos.Column, matched: map[string]bool{}}
 	for _, name := range names {
 		name = strings.ToLower(name)
-		if a, ok := p.Aliases[name]; ok {
+		if a, ok := aliases[name]; ok {
 			name = a
 		}
 		r.linters = append(r.linters, name)

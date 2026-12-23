@@ -1,0 +1,6 @@
+== a.go
+-	println(p) // #nosec G304 -- why
+-	_, _ = os.Open(p) // #nosec G304 -- why
++	println(p) //golyze:ignore gosec/G304 why
++	_, _ = os.Open(p) //golyze:ignore gosec/G304 why
+left a.go:8 // #nosec G304: G304 has no effect here

@@ -1,0 +1,5 @@
+== a.go
+-//revive:disable:exported generated names
++var X = 1 //golyze:ignore revive/exported generated names
+-var X = 1
+-

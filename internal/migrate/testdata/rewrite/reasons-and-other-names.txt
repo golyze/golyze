@@ -1,0 +1,15 @@
+== a.go
+-//nolint:errcheck // cleaning up
+-	os.Remove("a") //golyze:ignore gosec/G104 known
+-	os.Open(p)     // #nosec G304 -- checked
++	os.Remove("a") //golyze:ignore gosec/G104,errcheck/unchecked-error known; cleaning up
++	os.Open(p)     //golyze:ignore errcheck/unchecked-error,gosec/G304 checked; cleaning up
+-	os.Open(p)     // #nosec G304 //nolint:errcheck
+-	os.Remove("b") //nolint:errcheck // nolint is fine here
+-	os.Remove("c") //nolint:errcheck // nozero value
+-	os.Remove("d") //nolint:errcheck // /etc/hosts is there
++	os.Open(p)     //golyze:ignore gosec/G304
++	os.Remove("b") //golyze:ignore errcheck/unchecked-error nolint is fine here
++	os.Remove("c") //golyze:ignore errcheck/unchecked-error nozero value
++	os.Remove("d") //golyze:ignore errcheck/unchecked-error /etc/hosts is there
+dropped a.go:14 // #nosec G304 //nolint:errcheck: errcheck has no effect behind another comment

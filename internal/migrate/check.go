@@ -1,7 +1,9 @@
 package migrate
 
 import (
+	"errors"
 	"fmt"
+	"go/ast"
 	"maps"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/suppress"
 )
@@ -17,10 +20,13 @@ import (
 // Checked is a conversion compared with the exclusions by linting.
 type Checked struct {
 	*Result
-	// Lint is the run with the converted configuration, or nil after LintErr,
-	// which then leaves the conversion as Convert makes it.
+	// Lint is the run with the converted configuration and the rewritten
+	// comments, or nil after LintErr, which then leaves the conversion as
+	// Convert makes it. Its findings stand where the files on disk have them.
 	Lint    *engine.Result
 	LintErr error
+	// Comments is nil when they were left alone.
+	Comments *Comments
 	// Exclusions are the exclusions of the configuration.
 	Exclusions []Exclusion
 	// Settings are the notes that are about no single exclusion.
@@ -48,12 +54,20 @@ type Exclusion struct {
 	Left []report.Issue
 }
 
+// Lint is a run of golyze that Check asks for.
+type Lint struct {
+	YAML []byte // the content of golyze.yaml in Options.OutDir
+	// Disregard and Overlay are as in engine.Options.
+	Disregard []string
+	Overlay   map[string][]byte
+}
+
 // Check converts a configuration and compares by linting what the result
 // hides with what the exclusions hide. Where the result hides an issue that no
 // exclusion matches, the rule stays on, or the option goes without the value.
-// lint runs golyze with the content of a golyze.yaml in o.OutDir, and without
-// the effect of the comments that disregard names.
-func Check(g *Golangci, o Options, lint func(yaml []byte, disregard ...string) (*engine.Result, error)) (*Checked, error) {
+// Unless o.KeepComments, it also plans what the suppression comments of other
+// tools become, and compares again.
+func Check(g *Golangci, o Options, lint func(Lint) (*engine.Result, error)) (*Checked, error) {
 	base := basePath(g, o, func(string, ...any) {})
 	paths, err := newPathGlobs(o, base)
 	if err != nil {
@@ -75,7 +89,7 @@ func Check(g *Golangci, o Options, lint func(yaml []byte, disregard ...string) (
 		if _, err := convert(g, o, paths, adjust); err != nil {
 			return nil, err
 		}
-		r, err := lint(plain.YAML)
+		r, err := lint(Lint{YAML: plain.YAML})
 		if err != nil {
 			return c.unchecked(g, o, paths, err)
 		}
@@ -96,7 +110,7 @@ func Check(g *Golangci, o Options, lint func(yaml []byte, disregard ...string) (
 		if whole, _ := c.blame(res.claims, c.unmatched(), false); c.undoAll(whole) {
 			continue
 		}
-		r, err := lint(res.YAML)
+		r, err := lint(Lint{YAML: res.YAML})
 		if err != nil {
 			return c.unchecked(g, o, paths, err)
 		}
@@ -111,21 +125,20 @@ func Check(g *Golangci, o Options, lint func(yaml []byte, disregard ...string) (
 		if c.undoAll(hidden) {
 			continue
 		}
-		if unused := c.newUnused(left); plain != nil && len(unused) > 0 {
-			if c.nolinted == nil {
-				r, err := lint(plain.YAML, suppress.Nolint)
-				if err != nil {
-					return c.unchecked(g, o, paths, err)
-				}
-				c.nolinted = c.unique(r.All)
-				c.note(r)
-			}
-			if hidden, _ := c.blame(res.claims, c.neededBy(unused), true); c.undoAll(hidden) {
-				continue
-			}
-		}
 		c.note(r)
+		var comments *Comments
+		if !o.KeepComments {
+			comments, r, err = c.rewriteComments(res, r, lint)
+			if errors.As(err, new(changedError)) {
+				return nil, err
+			}
+			if err != nil {
+				return c.unchecked(g, o, paths, err)
+			}
+			left = c.unique(r.All)
+		}
 		out := c.checked(res, r, left)
+		out.Comments = comments
 		for _, f := range unsure {
 			out.Lost = append(out.Lost, f.Issue)
 		}
@@ -142,9 +155,7 @@ type checker struct {
 	// before has them by place. An option can change the message of what is
 	// still reported, as revive's unused-parameter gives its configuration.
 	before map[place][]found
-	// nolinted are the issues when //nolint hides none, once they are needed.
-	nolinted []found
-	undo     map[claim]string
+	undo   map[claim]string
 	// broken is the code that a run could not analyze.
 	broken []string
 }
@@ -180,6 +191,9 @@ func (c *checker) found(is report.Issue) found {
 	case len(before) > 0:
 		// The texts of the exclusions are about the message without them.
 		f.by = before[max(same, 0)].by
+	case is.Rule == linters.UnusedSuppression || is.Rule == linters.SuppressionReason:
+		finding.Linter = report.NolintLinter
+		f.by = c.by(finding)
 	case is.Linter == "typecheck" || is.Linter == report.OwnLinter:
 		// Only a path hides code that does not compile and what is wrong with
 		// golyze's own comments.
@@ -261,33 +275,97 @@ func (c *checker) unmatched() []found {
 	return slices.DeleteFunc(slices.Clone(c.all), func(f found) bool { return len(f.by) > 0 })
 }
 
-// newUnused are the reports of an unused //nolint comment that only the
-// conversion causes.
-func (c *checker) newUnused(left []found) []found {
-	return slices.DeleteFunc(slices.Clone(left), func(f found) bool {
-		return f.Linter != report.NolintLinter || len(c.before[placeOf(f.Issue)]) > 0
-	})
+// without returns the issues of a list that another does not have.
+func without(list, other []found) []found {
+	has := map[issueID]bool{}
+	for _, f := range other {
+		has[idOf(f.Issue)] = true
+	}
+	return slices.DeleteFunc(slices.Clone(list), func(f found) bool { return has[idOf(f.Issue)] })
 }
 
-// neededBy are the issues that the comments would hide if the conversion did
-// not, and that no exclusion matches. golangci-lint hides them by the comment
-// alone, so it does not call it unused.
-func (c *checker) neededBy(unused []found) []found {
-	var out []found
-	for _, f := range c.nolinted {
-		if len(f.by) == 0 && slices.ContainsFunc(unused, func(u found) bool {
-			if u.Pos.Filename != f.Pos.Filename || u.ExpectedLinter != "" && u.ExpectedLinter != f.Linter {
-				return false
-			}
-			comment := u.Issue
-			comment.ExpectNoLint = true
-			p := report.Processor{Nolint: true, Generated: report.GeneratedOff} // keeps which comments were used
-			return len(p.Filter([]report.Issue{f.Issue, comment})) == 0
-		}) {
-			out = append(out, f)
+// rewriteComments plans the comments, given the run with the conversion, and
+// returns the run with the planned files.
+func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(Lint) (*engine.Result, error)) (*Comments, *engine.Result, error) {
+	all, err := lint(Lint{YAML: res.YAML, Disregard: suppress.Readers()})
+	if err != nil {
+		return nil, nil, err
+	}
+	visible := c.unique(first.All)
+	hidden := without(c.unique(all.All), visible)
+	needed, fixed := map[string]bool{}, map[string]string{}
+	for _, f := range hidden {
+		needed[f.Written().Filename] = true
+	}
+	was := map[string]engine.File{}
+	for _, f := range first.Linted() {
+		was[f.Path] = f
+	}
+	sources, partial := map[string]*goSource{}, false
+	for _, f := range all.Linted() {
+		path := f.Path
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		// What only one of the runs reports must be hidden by a comment, not
+		// come from an edit between them.
+		if !f.Holds(src) || !was[path].Holds(src) {
+			return nil, nil, changedError{path}
+		}
+		partial = partial || !f.Analyzed || !was[path].Analyzed
+		if !needed[path] && !suppress.MayHoldForeign(src) && slices.Equal(linters.GosecTags(), []string{suppress.GosecTag}) {
+			continue
+		}
+		// A file with a syntax error is reported by the runs.
+		if s, err := parseSource(path, src); err == nil && !ast.IsGenerated(s.file) {
+			s.readComments()
+			sources[path] = s
+		}
+		if info, err := os.Lstat(path); err != nil {
+			return nil, nil, err
+		} else if !info.Mode().IsRegular() {
+			fixed[path] = "the file is a symbolic link"
+		} else if !f.Analyzed || !was[path].Analyzed {
+			fixed[path] = "golyze could not analyze its package"
+		} else if len(first.Errors)+len(all.Errors) > 0 {
+			// They need not name every package they are about.
+			fixed[path] = "golyze could not analyze all packages"
 		}
 	}
-	return out
+	for _, s := range sources {
+		for _, c := range s.comments {
+			if partial && slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool { return anywhere(f.Reader) && isOn(f.Reader, res.enabled) }) {
+				c.keep = "it can be about code that golyze could not analyze"
+			}
+		}
+	}
+	comments := rewrite(sources, fixed, res.enabled, visible, hidden)
+	if len(comments.Files) > 0 {
+		if all, err = lint(Lint{YAML: res.YAML, Disregard: suppress.Readers(), Overlay: comments.Files}); err != nil {
+			return nil, nil, err
+		}
+	}
+	comments.compare(visible, hidden, c.unique(comments.onDisk(all.All)))
+	if len(comments.Back) > 0 || comments.active {
+		// A comment that stays can still hide findings, and leave nothing for a
+		// new one.
+		if all, err = lint(Lint{YAML: res.YAML, Overlay: comments.Files}); err != nil {
+			return nil, nil, err
+		}
+		comments.compare(visible, hidden, c.unique(comments.onDisk(all.All)))
+	}
+	after := *all
+	after.Issues, after.All = comments.onDisk(all.Issues), comments.onDisk(all.All)
+	return comments, &after, nil
+}
+
+// changedError is about a file that was edited during the check, whose results
+// then are of no use.
+type changedError struct{ path string }
+
+func (e changedError) Error() string {
+	return e.path + " changed while golyze was working; run it again"
 }
 
 // blame finds the claims that hide the issues. Those that no claim surely
@@ -335,9 +413,6 @@ func (c *checker) undoAll(more map[claim][]found) bool {
 			what = fmt.Sprintf("%d findings that no exclusion matches, the first at ", len(list))
 		}
 		c.undo[x] = what + c.describe(list[0].Issue)
-		if len(c.before[placeOf(list[0].Issue)]) == 0 {
-			c.undo[x] += " (its //nolint comment would become unused)"
-		}
 	}
 	return len(more) > 0
 }
@@ -354,11 +429,11 @@ func (c *checker) describe(is report.Issue) string {
 }
 
 // reportsMore says whether a run reports what the one without exclusions does
-// not. An unused //nolint comment is none of that: golangci-lint too reports it
-// once an exclusion hides the issue it was for.
+// not. An unused comment is none of that: golangci-lint too reports it once an
+// exclusion hides the issue it was for.
 func (c *checker) reportsMore(left []found) bool {
 	return slices.ContainsFunc(left, func(f found) bool {
-		return f.Linter != report.NolintLinter && len(c.before[placeOf(f.Issue)]) == 0
+		return f.Rule != linters.UnusedSuppression && len(c.before[placeOf(f.Issue)]) == 0
 	})
 }
 
