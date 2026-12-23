@@ -45,7 +45,9 @@ type Scope struct {
 	LeaveOut []string
 }
 
-func (s Scope) has(name string) bool {
+// Has reports whether the scope has the file or directory, by its path from the
+// root of the module.
+func (s Scope) Has(name string) bool {
 	in := func(dirs []string) bool {
 		return slices.ContainsFunc(dirs, func(d string) bool { return name == d || strings.HasPrefix(name, d+"/") })
 	}
@@ -106,7 +108,7 @@ func (x *Extractor) Items(src Source, scope Scope) (map[Item]string, error) {
 	var files []*ast.File
 	for _, dir := range dirs {
 		for _, f := range m.dirs[dir] {
-			if scope.has(m.file(f.Pos())) {
+			if scope.Has(m.file(f.Pos())) {
 				files = append(files, f)
 			}
 		}

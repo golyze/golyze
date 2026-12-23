@@ -60,11 +60,12 @@ A test loads the YAML examples and the complete Go files in the README and `docs
 
 ## Linters and copied code
 
-golyze runs linters from other projects, and holds copies of some of their code in `internal/third_party`. Three files record where each comes from and what golyze does not take, so that a change upstream can be noticed:
+golyze runs linters from other projects, and holds copies of some of their code in `internal/third_party`. These files record where each comes from and what golyze does not take, so that a change upstream can be noticed:
 
 - [`internal/upstream/linters.yaml`](internal/upstream/linters.yaml): the modules of each linter, and what golyze takes from golangci-lint
 - [`internal/upstream/options.yaml`](internal/upstream/options.yaml): the options, flags and rules of the linters that golyze offers under another name or not at all
 - [`internal/upstream/copies.yaml`](internal/upstream/copies.yaml): the upstream module, version and files of each copy
+- [`internal/upstream/findings.yaml`](internal/upstream/findings.yaml): why the findings of rules changed with an update
 
 The comments at the top of each file explain its fields. This test compares the files with the code and with the upstream files, which it downloads. Its messages name what is missing and where to add it:
 
@@ -93,6 +94,50 @@ The test reads the options, flags and rules from the code of each linter's modul
 Do not add to `unreviewed`. It holds what nobody had judged when the records began, [issue #191](https://github.com/golyze/golyze/issues/191) lists it, and the test fails when it grows. After judging one, move it, and lower `maxUnreviewed` in `internal/upstream/upstream_test.go`.
 
 It works in the other direction too: the test names an option or rule of golyze that it does not find in the module. Add it to `offered-as` when the module has it under another name, and to `not-found`, with where it is, when the module defines it in a way that the test cannot read, such as a parameter of a function. Remove the records of an option that upstream or golyze removed.
+
+### Update a linter
+
+A release that changes no option can still change what a linter reports. The Linter updates check ([`linter-updates.yaml`](.github/workflows/linter-updates.yaml)) runs on a pull request that changes `go.mod` or a copy. When a module or copy that a linter is built from differs, directly or through another module, it compares golyze from before and after:
+
+- the options, flags and rules of the modules that `linters.yaml` names
+- the findings of every rule of the affected linters, with default options, in the repositories of the `updates` group of the [corpus](bench/README.md)
+- the same in the test code that the new version of the module ships, for the linters that have rules from the module
+
+The summary of the run lists the differences by rule, and says what is left to do:
+
+- **An option, flag or rule is new upstream.** Offer it, or [record why not](#record-an-option-flag-or-rule-that-golyze-does-not-offer).
+- **The findings of a rule changed.** Find out why, in the code of the linter if its release notes do not say. When the change is right, explain it in [`internal/upstream/findings.yaml`](internal/upstream/findings.yaml), in one line for each rule. The summary has the lines to fill in:
+
+  ```yaml
+  modules:
+    github.com/securego/gosec/v2:
+      v2.31.0:
+        gosec/G108: Also reports a regular import of net/http/pprof; intended upstream.
+  ```
+
+  A changed message counts too, and is listed apart from new and lost findings: `golyze migrate golangci-lint` converts exclusions by the text of a message, so check that it still knows the new one.
+- **golyze no longer has a rule**, because upstream removed it. Explain that in `findings.yaml` too: a configuration that names the rule stops working.
+- **A rule lost all of its findings.** A record does not settle this, because nothing shows that the rule still works. If it does, add a repository in which it finds something to the `updates` group.
+- **golyze failed on one side.** It crashed, or took longer than three minutes. The error is in the summary.
+
+Each golyze lints everything twice, and what differs between its own two runs is listed and left out. To compare on your machine, with the update in your checkout and `../base` a checkout of the commit before it:
+
+```sh
+go build -o /tmp/compare-head ./internal/upstream/compare
+(cd ../base && go build -o /tmp/compare-base ./internal/upstream/compare)
+/tmp/compare-head plan -base ../base -out /tmp/plan     # /tmp/plan/plan.json names the linters
+go run ./bench findings -group updates -plan /tmp/plan -linters gosec -base /tmp/compare-base -head /tmp/compare-head -run /tmp/results
+/tmp/compare-head report -plan /tmp/plan -results /tmp/results
+```
+
+The comparison cannot see:
+
+- behavior behind an option that is not the default
+- behavior on an operating system other than the Linux of the runner
+- code that appears neither in the repositories nor in the test code. About 30 of the imported modules ship no test code, so only the repositories cover them.
+- rules that find nothing in this code on either side. The summary lists them as not verified.
+- test code that does not type-check outside its own test, which no rule looks at. The summary counts the files.
+- what a linter finds only inside a Go module, in test code without a `go.mod`
 
 ### Record a copy
 
