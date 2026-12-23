@@ -12,4 +12,7 @@
 # line that the pull request adds or rewrites counts. The others stay as a
 # history; `go test ./internal/upstream` says when one has to go.
 
-modules: {}
+modules:
+  github.com/nunnatsa/ginkgolinter:
+    v0.25.0:
+      ginkgolinter/ginkgo-gomega-usage: Recorded to see that the check passes with a record.
