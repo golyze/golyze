@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -93,9 +94,7 @@ func converts(n int, u uint64) {
 func TestTextsHide(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{"main2.go": strings.NewReplacer("shadowed", "shadowed2", "deprecated(", "deprecated2(", "contexts", "contexts2", "converts", "converts2").Replace(textsModule["main.go"])}
-	for name, content := range textsModule {
-		files[name] = content
-	}
+	maps.Copy(files, textsModule)
 	for name, content := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

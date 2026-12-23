@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -36,9 +37,7 @@ func TestRuleIDs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			files := map[string]string{"golyze.yaml": tc.yaml}
-			for p, s := range tc.files {
-				files[p] = s
-			}
+			maps.Copy(files, tc.files)
 			writeTree(t, dir, files)
 			t.Cleanup(func() { IsWorker, GoRuleModules = false, nil })
 			if tc.worker {

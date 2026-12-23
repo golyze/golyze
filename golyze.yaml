@@ -8,6 +8,7 @@ extends:
   - golyze:gocheckcompilerdirectives
   - golyze:gocritic
   - golyze:misspell
+  - golyze:modernize
   - golyze:reassign
   - golyze:revive
   - golyze:unconvert
@@ -43,6 +44,12 @@ rules:
   gocritic/deprecatedComment: off
   gocritic/ifElseChain: off
   gocritic/offBy1: off
+
+  # No clearer here, and the code is not hot.
+  modernize/embedlit: off
+  modernize/reflecttypeassert: off
+  modernize/stringsbuilder: off
+  modernize/stringsseq: off
 
   # `real` for a resolved path and `old, new` read well here.
   revive/redefines-builtin-id: off

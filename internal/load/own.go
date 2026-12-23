@@ -340,8 +340,7 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 		mod := m.Module
 		p, err := l.load(ip, dir, &mod, false, true)
 		if err != nil {
-			var noGo *gobuild.NoGoError
-			if errors.As(err, &noGo) {
+			if _, ok := errors.AsType[*gobuild.NoGoError](err); ok {
 				continue
 			}
 			return nil, err
@@ -561,9 +560,7 @@ func (l *ownLister) loadAll(matched []*ownPkg) error {
 		}
 		done[p] = true
 		mu.Unlock()
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			sem <- struct{}{}
 			err := l.resolveImports(p)
 			<-sem
@@ -583,7 +580,7 @@ func (l *ownLister) loadAll(matched []*ownPkg) error {
 			for _, q := range p.xtestImports {
 				visit(q)
 			}
-		}()
+		})
 	}
 	for _, p := range matched {
 		visit(p)

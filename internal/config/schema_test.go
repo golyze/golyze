@@ -17,10 +17,10 @@ func TestSchemaHasEveryKey(t *testing.T) {
 
 	tags := func(at string, typ reflect.Type) []string {
 		var keys []string
-		for i := range typ.NumField() {
-			key, _, _ := strings.Cut(typ.Field(i).Tag.Get("yaml"), ",")
+		for field := range typ.Fields() {
+			key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
 			if key == "" {
-				t.Fatalf("%s: field %s has no yaml tag", at, typ.Field(i).Name)
+				t.Fatalf("%s: field %s has no yaml tag", at, field.Name)
 			}
 			keys = append(keys, key)
 		}

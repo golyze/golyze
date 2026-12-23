@@ -323,8 +323,7 @@ func convertRules(in map[string]ruleValue, path string, lines map[string]int, ov
 		if err == nil && pr != nil && override {
 			return nil, fmt.Errorf("%s:%d: rules: %s: premise is allowed under rules only, not in overrides", path, v.Premise.Line, id)
 		}
-		var wrong *premise.Error
-		if errors.As(err, &wrong) {
+		if wrong, ok := errors.AsType[*premise.Error](err); ok {
 			return nil, fmt.Errorf("%s:%d: rules: %s: %v", path, wrong.Line, id, err)
 		}
 		out[id] = Rule{Level: lvl, Options: v.Options, Fix: v.Fix.Value, Premise: pr, Source: path, Line: lines[id]}

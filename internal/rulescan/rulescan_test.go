@@ -233,8 +233,8 @@ func TestScanFails(t *testing.T) {
 func TestKnownAPI(t *testing.T) {
 	pass := reflect.TypeFor[analysis.Pass]()
 	var fields []string
-	for i := range pass.NumField() {
-		if f := pass.Field(i); f.IsExported() {
+	for f := range pass.Fields() {
+		if f.IsExported() {
 			fields = append(fields, f.Name)
 		}
 	}
