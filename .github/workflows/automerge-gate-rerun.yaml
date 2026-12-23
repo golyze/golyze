@@ -1,21 +1,22 @@
 name: Re-run automerge-gate
 
 # automerge-gate judges a commit once, when its checks have finished, so
-# re-running Bench would leave the old verdict. This judges the commit again
-# whenever a re-run of Bench ends, passed or failed.
+# editing the title of the pull request would leave the old verdict. This
+# judges the commit again. Re-running a job of pull-request.yaml needs nothing
+# here, because the gate depends on it and runs again after it.
 on:
   # This runs main's copy of the file with a write token, also for a pull
   # request from a fork. It never checks out or runs the pull request's code.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [Bench]
+    workflows: [PR title]
     types: [completed]
 
 permissions: {}
 
 jobs:
   rerun:
-    # The gate waits for Bench's first attempt by itself.
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.run_attempt > 1
+    # The gate waits for the check of the title that a push starts.
+    if: github.event.workflow_run.display_title == 'PR title (edited)' || github.event.workflow_run.run_attempt > 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -30,20 +31,35 @@ jobs:
           HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          # Re-running the gate of an outdated commit would cancel the gate
-          # of the current one, which shares its concurrency group. The event
-          # lists no pull requests for a fork, so they are looked up.
+          # Only the current commit's verdict matters. The event lists no
+          # pull requests for a fork, so they are looked up.
           current=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
             --jq '[.[] | select(.head.sha == env.SHA)] | length')
           if [ "$current" = 0 ]; then
             echo "$SHA is not the head of an open pull request."
             exit 0
           fi
-          gate=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/automerge-gate.yaml/runs" \
-            -f event=pull_request -f head_sha="$SHA" -F per_page=100 \
-            --jq '[.workflow_runs[] | select((.head_repository.id | tostring) == env.HEAD_REPO_ID and .head_branch == env.HEAD_BRANCH)] | max_by(.run_number) // empty | "\(.id) \(.status)"')
-          case "$gate" in
-            "") echo "No gate has run for $SHA." ;;
-            *" completed") gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/${gate% *}/rerun" ;;
-            *) echo "The gate is still running and waits for Bench by itself: ${gate% *}" ;;
-          esac
+          while true; do
+            run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/pull-request.yaml/runs" \
+              -f event=pull_request -f head_sha="$SHA" -F per_page=100 \
+              --jq '[.workflow_runs[] | select((.head_repository.id | tostring) == env.HEAD_REPO_ID and .head_branch == env.HEAD_BRANCH)] | max_by(.run_number) // empty | "\(.id) \(.status)"')
+            if [ -z "$run" ]; then
+              echo "No gate has run for $SHA."
+              exit 0
+            fi
+            gate=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/${run% *}/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name == "automerge-gate/all-passed") | "\(.id) \(.status)"')
+            case "$run/$gate" in
+              *" completed/"*" completed")
+                gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/${gate% *}/rerun"
+                exit 0
+                ;;
+              # It may have read the old result already, and a run can only be
+              # re-run after it ends.
+              *" in_progress" | *" completed") sleep 5 ;;
+              *)
+                echo "The gate has not started and will judge the new title by itself."
+                exit 0
+                ;;
+            esac
+          done

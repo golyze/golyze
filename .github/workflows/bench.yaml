@@ -7,7 +7,8 @@ name: Bench
 # across jobs or runs. ubuntu-24.04 only: on macos-15 the noise of the same
 # A/A runs was about ten times larger (see bench/README.md, "CI").
 on:
-  pull_request:
+  # pull-request.yaml runs this on pull requests.
+  workflow_call:
   schedule:
     - cron: "17 18 * * *"
   workflow_dispatch:
@@ -45,9 +46,10 @@ permissions:
   contents: read
 
 # A new push supersedes a pull request's run; manual and nightly runs on
-# main each compare their own commits, so one must not cancel another.
+# main each compare their own commits, so one must not cancel another. In a
+# call, github.workflow is the calling workflow, which others share.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: bench-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
