@@ -151,12 +151,16 @@ func publish(last version, isDraft bool) error {
 	if err != nil {
 		return err
 	}
+	released, err := versions("HEAD")
+	if err != nil {
+		return err
+	}
 	var tags []string
 	if isDraft {
 		tags = append(tags, last.String())
 	}
 	for name := range strings.FieldsSeq(out) {
-		if v, ok := parseVersion(strings.TrimPrefix(name, "v")); ok && v != last {
+		if v, ok := parseVersion(strings.TrimPrefix(name, "v")); ok && v != last && slices.Contains(released, v) {
 			tags = append(tags, name)
 		}
 	}
@@ -346,14 +350,26 @@ func list(changes []change, keep func(change) bool) string {
 
 // lastTag is the highest version tag in the history of a commit, or v0.0.0.
 func lastTag(commit string) (version, error) {
-	out, err := output("git", "tag", "--merged", commit, "--list", "v*")
 	var last version
-	for line := range strings.Lines(out) {
-		if v, ok := parseVersion(strings.TrimPrefix(strings.TrimSpace(line), "v")); ok && last.less(v) {
+	tagged, err := versions(commit)
+	for _, v := range tagged {
+		if last.less(v) {
 			last = v
 		}
 	}
 	return last, err
+}
+
+// versions are those with a tag in the history of a commit.
+func versions(commit string) ([]version, error) {
+	out, err := output("git", "tag", "--merged", commit, "--list", "v*")
+	var tagged []version
+	for name := range strings.FieldsSeq(out) {
+		if v, ok := parseVersion(strings.TrimPrefix(name, "v")); ok {
+			tagged = append(tagged, v)
+		}
+	}
+	return tagged, err
 }
 
 // versionAt reads VERSION at a commit, and is v0.0.0 before the first release

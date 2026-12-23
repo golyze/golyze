@@ -344,6 +344,8 @@ func TestSkippedPublication(t *testing.T) {
 		r.commit("feat!: one")
 		r.want("", "chore(release): v0.0.1")
 		r.pass(r.merge())
+		// A draft that a person made has no tag yet.
+		r.write(filepath.Join(r.state, "releases", "v9.0.0"), "true\n")
 		t.Setenv("FAIL", fail)
 		if _, err := r.run(); (err == nil) != (fail == "") {
 			t.Fatal(err)
