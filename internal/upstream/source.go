@@ -21,6 +21,9 @@ type Source struct {
 // Fetch downloads modules that the module cache does not have. It fails when
 // one of them cannot be read.
 func Fetch(modules ...Module) (map[Module]Source, error) {
+	if len(modules) == 0 { // the go command would look for a go.mod
+		return nil, nil
+	}
 	args := []string{"mod", "download", "-json"}
 	for _, m := range modules {
 		args = append(args, m.Module+"@"+m.Version)

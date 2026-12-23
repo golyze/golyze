@@ -11,7 +11,7 @@ func init() { register(musttagLinter()) }
 
 func musttagLinter() *Linter {
 	var funcs []musttag.Func
-	d := newDelegate("musttag", nil, func() (*analysis.Analyzer, error) { return musttag.New(funcs...), nil })
+	d := newDelegate("musttag", nil, func() (*analysis.Analyzer, error) { return withModule(musttag.New(funcs...)), nil })
 	l := &Linter{Name: "musttag", Checks: []*Check{{Name: "missing-tag", Analyzer: d.Analyzer, Default: true}}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{parsedOption("functions", ListType, []any{}, &funcs, musttagFuncs)}

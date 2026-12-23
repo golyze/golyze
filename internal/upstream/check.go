@@ -263,18 +263,7 @@ func checkCopy(p *problems, root, name string, c Copy, src Source) error {
 	}
 
 	dir := filepath.Join(root, CopiesDir, name)
-	files := map[string]bool{}
-	err := filepath.WalkDir(dir, func(full string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, err := filepath.Rel(dir, full)
-		if err != nil {
-			return err
-		}
-		files[filepath.ToSlash(rel)] = true
-		return nil
-	})
+	files, err := filesIn(dir)
 	if err != nil {
 		return err
 	}
@@ -321,6 +310,36 @@ func checkCopy(p *problems, root, name string, c Copy, src Source) error {
 		}
 	}
 	return nil
+}
+
+// filesIn returns the files under dir, by their path from it.
+func filesIn(dir string) (map[string]bool, error) {
+	files := map[string]bool{}
+	err := filepath.WalkDir(dir, func(full string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, full)
+		if err != nil {
+			return err
+		}
+		files[filepath.ToSlash(rel)] = true
+		return nil
+	})
+	return files, err
+}
+
+// sameFile reports whether two files have the same content. One that does not
+// exist counts as empty.
+func sameFile(a, b string) (bool, error) {
+	var data [2][]byte
+	for i, name := range []string{a, b} {
+		var err error
+		if data[i], err = os.ReadFile(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+	}
+	return bytes.Equal(data[0], data[1]), nil
 }
 
 func checkFile(p *problems, at, dir, name string, c Copy, src Source) error {

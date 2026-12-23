@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -109,7 +110,7 @@ func linterModules(root, path string, copies map[string]Copy) (map[string][]stri
 	if err != nil {
 		return nil, nil, err
 	}
-	pkg, err := load(root, path, packages.NeedName|packages.NeedImports|packages.NeedTypes|packages.NeedTypesInfo|packages.NeedSyntax|packages.NeedExportFile)
+	byLinter, _, err := linterPackages(root, path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,22 +121,60 @@ func linterModules(root, path string, copies map[string]Copy) (map[string][]stri
 		byPackage[path] = modulesOf(imported, copies)
 		maps.Copy(all, byPackage[path])
 	}
-
-	r := newReferences(pkg)
 	out := map[string][]string{}
+	for name, paths := range byLinter {
+		used := map[string]bool{}
+		for path := range paths {
+			maps.Copy(used, byPackage[path])
+		}
+		out[name] = slices.Sorted(maps.Keys(used))
+	}
+	return out, slices.Sorted(maps.Keys(all)), nil
+}
+
+// linterPackages returns the paths of the packages that each linter registered
+// in the package at path refers to, by the linter's name, and those that it can
+// depend on without a reference: the packages that its file imports and that no
+// linter refers to, such as one that only changes another when it is imported.
+func linterPackages(root, path string) (named, unnamed map[string]map[string]bool, err error) {
+	pkg, err := load(root, path, packages.NeedName|packages.NeedImports|packages.NeedTypes|packages.NeedTypesInfo|packages.NeedSyntax|packages.NeedExportFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	r := newReferences(pkg)
+	named, unnamed = map[string]map[string]bool{}, map[string]map[string]bool{}
+	byFile := map[string][]string{} // linters
+	referred := map[string]bool{}
 	for _, call := range r.registrations {
 		names := r.linterNames(call.Args[0])
 		if len(names) != 1 {
 			return nil, nil, fmt.Errorf("%s: cannot tell the name of the linter registered here: give register the call of a function with one Linter literal whose Name is a constant",
 				pkg.Fset.Position(call.Pos()))
 		}
-		used := map[string]bool{}
-		for path := range r.packagesFrom(call.Args[0]) {
-			maps.Copy(used, byPackage[path])
-		}
-		out[names[0]] = slices.Sorted(maps.Keys(used))
+		name, file := names[0], pkg.Fset.Position(call.Pos()).Filename
+		named[name], unnamed[name] = r.packagesFrom(call.Args[0]), map[string]bool{}
+		maps.Copy(referred, named[name])
+		byFile[file] = append(byFile[file], name)
 	}
-	return out, slices.Sorted(maps.Keys(all)), nil
+	for _, f := range pkg.Syntax {
+		users := byFile[pkg.Fset.Position(f.Pos()).Filename]
+		if len(users) == 0 {
+			users = slices.Collect(maps.Keys(named))
+		}
+		for _, spec := range f.Imports {
+			imported, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, name := range users {
+				unnamed[name][imported] = !referred[imported]
+			}
+		}
+	}
+	for _, paths := range unnamed {
+		maps.DeleteFunc(paths, func(_ string, alone bool) bool { return !alone })
+	}
+	return named, unnamed, nil
 }
 
 func load(root, path string, mode packages.LoadMode) (*packages.Package, error) {
