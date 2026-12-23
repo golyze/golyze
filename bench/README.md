@@ -198,3 +198,4 @@ go tool pprof -proto tools-*/*.pprof > cmd/golyze/default.pgo
 ```
 
 then compare the build against the one before it with `bench measure -tools golyze,golyze-base`.
+
