@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 )
 
@@ -104,11 +105,7 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		field("Pattern", p.Pattern)
 		if p.Fix != "" {
 			field("Fix", p.Fix)
-			flag := "--fix-suggestions"
-			if x.FixSafe {
-				flag = "--fix"
-			}
-			field("Applied by", "golyze run "+flag)
+			field("Applied by", "golyze run "+fixFlag(x.FixSafe))
 		}
 		for _, c := range []struct {
 			label    string
@@ -174,12 +171,24 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	for _, o := range x.Overrides {
 		globs := printable(strings.Join(o.Place.Overrides, ", "))
 		o.Place.Overrides = nil
-		fmt.Fprintf(&level, "  %s in %s (%s)\n", o.Level, globs, formatPlace(o.Place, rel))
+		fix := ""
+		if o.FixSafe != x.FixSafe && o.Level != config.Off {
+			fix = ", with its fix applied by golyze run " + fixFlag(o.FixSafe)
+		}
+		fmt.Fprintf(&level, "  %s in %s (%s)%s\n", o.Level, globs, formatPlace(o.Place, rel), fix)
 	}
 	if x.DefinedIn != "" {
 		fmt.Fprintf(&level, "Defined in: %s\n", rel(x.DefinedIn))
 	}
 	section(w, level.String())
+}
+
+// fixFlag is the first flag that applies a fix.
+func fixFlag(safe bool) string {
+	if safe {
+		return "--fix"
+	}
+	return "--fix-suggestions"
 }
 
 // section writes lines after a blank line, unless there are none.

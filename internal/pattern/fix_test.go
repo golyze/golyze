@@ -67,6 +67,14 @@ func TestFix(t *testing.T) {
 		{"a spread argument", plain, "func f(xs []int) { from(xs...); from(1, xs...) }", "func f(xs []int) { to(xs...); to(1, xs...) }"},
 		{"a spread that the pattern has", "pattern: from($x...)\nfix: to($x...)\n", "func f(xs []int) { from(xs...) }", "func f(xs []int) { to(xs...) }"},
 		{"a spread argument that the fix leaves out", "pattern: from($x, $*_)\nfix: to($x)\n", "func f(xs []int) { from(1, xs...) }", "func f(xs []int) { to(1) }"},
+		{"two pairs of the same mutex", "pattern: |\n  $m.Lock()\n  $*b\n  $m.Unlock()\nfix: |\n  $m.RLock()\n  $*b\n  $m.RUnlock()\n", "func f() { m.Lock(); a(); m.Unlock(); b(); m.Lock(); c(); m.Unlock() }", "func f() {\n\tm.RLock()\n\ta()\n\tm.RUnlock()\n\tb()\n\tm.RLock()\n\tc()\n\tm.RUnlock()\n}"},
+		{"statements up to the end of the block", "pattern: |\n  $x := open()\n  $*a\n  close($x)\n  $*b\nfix: |\n  $x := begin()\n  $*a\n  end($x)\n  $*b\n", "func f() { x := open(); a(); close(x); b(); close(x) }", "func f() {\n\tx := begin()\n\ta()\n\tend(x)\n\tb()\n\tclose(x)\n}"},
+		{"statements from the start of the block", "pattern: |\n  $*a\n  commit()\nfix: |\n  $*a\n  done()\n", "func f() { a(); commit(); b(); commit(); c() }", "func f() {\n\ta()\n\tdone()\n\tb()\n\tdone()\n\tc()\n}"},
+		{"two spread arguments", "pattern: from(in($*a), $*b)\nfix: to(in($*a), $*b)\n", "func f(xs, ys []any) { from(in(xs...), ys...); from(in(xs), ys...); from(in(xs...), ys) }", "func f(xs, ys []any) { to(in(xs...), ys...); to(in(xs), ys...); to(in(xs...), ys) }"},
+		{"a spread at each place", "pattern: from(in($*a), $*a)\nfix: to($*a)\n", "func f(xs []any) { from(in(xs...), xs...) }", "func f(xs []any) { to(xs...) }"},
+		{"an element with a key", "pattern: Ints{$*x}\nfix: Nums{$*x}\n", "var x = Ints{1: 2 + 3, 4}", "var x = Nums{1: 2 + 3, 4}"},
+		{"a pattern that matches any node, the file too", "pattern: $x\nhas: [f()]\nfix: g()\n", "func a() { f() }", "func a() { g() }"},
+		{"a conversion to a type that ends with a function", "pattern: conv[$t]($x)\nfix: $t($x)\n", "func f(p any) { g(conv[[]func()](p), conv[map[int]func()](p)) }", "func f(p any) { g(([]func())(p), (map[int]func())(p)) }"},
 		{"layout of the arguments", plain, "func f() {\n\tfrom(\n\t\t1,   // one\n\t\t0xFF)\n}", "func f() {\n\tto(1, // one\n\t\t0xFF)\n}"},
 		{"several statements", "pattern: |\n  $m.Lock()\n  $m.Unlock()\nfix: $m.Sync()\n", "func f(m, n T) { a(); m.Lock(); m.Unlock(); b(); n.Lock(); n.Unlock(); c() }", "func f(m, n T) {\n\ta()\n\tm.Sync()\n\tb()\n\tn.Sync()\n\tc()\n}"},
 		{"statements in a list, with their comments", locks, "func f(m T) {\n\tm.Lock()\n\t// before\n\ta() // after a\n\tb() // after b\n\tm.Unlock() // out\n}", "func f(m T) {\n\twith(m, func() {\n\t\t// before\n\t\ta() // after a\n\t\tb() // after b\n\t}) // out\n}"},
@@ -99,6 +107,10 @@ func TestNoFix(t *testing.T) {
 		{"a suppression would go", "pattern: |\n  a()\n  b()\nfix: ab()\n", "func f() {\n\ta()\n\t//golyze:ignore x/y why\n\tb()\n}", "delete the comment"},
 		{"statements for a call in an expression", "pattern: fail($x)\nfix: |\n  a($x)\n  b()\n", "func f() { g(fail(1)) }", "part of a CallExpr"},
 		{"a spread that is not last", first, "func f(xs []int) { from(1, xs...) }", "only the last argument"},
+		{"a spread at the first place only", "pattern: from(in($*a), $*a)\nfix: to($*a)\n", "func f(xs []any) { from(in(xs...), xs) }", "only some of its places"},
+		{"a spread at the last place only", "pattern: from(in($*a), $*a)\nfix: to($*a)\n", "func f(xs []any) { from(in(xs), xs...) }", "only some of its places"},
+		{"an element with a key in an operation", "pattern: Ints{$x}\nfix: Ints{$x * 2}\n", "var x = Ints{0: a + 3}", "cannot stand"},
+		{"the length of an array that has none", "pattern: '[$n]int{1}'\nfix: make([]int, $n)\n", "var x = [...]int{1}", "cannot stand"},
 		{"a spread of a literal argument", "pattern: from(xs)\nfix: to(xs)\n", "func f(xs []int) { from(xs...) }", "`...`"},
 		{"a pattern with a spread and a call without", "pattern: from($x...)\nfix: to($x...)\n", "func f(xs []int) { from(xs) }", "`...`"},
 		{"an empty list before a spread", "pattern: from($*x)\nfix: to(1, $*x...)\n", "func f() { from() }", "is empty"},
@@ -108,6 +120,7 @@ func TestNoFix(t *testing.T) {
 		{"two statements in a header", "pattern: $i = $i + 1\nfix: |\n  $i++\n  a()\n", "func f() { for i := 0; i < 3; i = i + 1 { } }", "ForStmt"},
 		{"an else that needs braces", "pattern: 'if $c { a() }'\nfix: b($c)\n", "func f() { if x { } else if y { a() } }", "IfStmt"},
 		{"nothing to change", "pattern: from($x)\nfix: from($x)\n", "func f() { from(1) }", "changes nothing"},
+		{"conditions that hold beyond the first end", "pattern: |\n  a()\n  $*x\n  b()\nhas: [c()]\nfix: ab()\n", "func f() { a(); b(); c(); b() }", "beyond the first end"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)

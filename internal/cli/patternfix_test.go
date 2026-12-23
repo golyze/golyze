@@ -178,3 +178,33 @@ Not reported:
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 }
+
+func TestRuleTryNamesEveryMatch(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n",
+		"r.yaml": "message: m\nhint: h\npattern: |\n  a()\n  b()\nfix: ab()\n",
+		"a.go":   "package m\n\nfunc F() {\n\ta()\n\tb()\n\ta() // why\n\tb()\n}\n\nfunc a()  {}\nfunc b()  {}\nfunc ab() {}\n",
+		// The text of the match must not pass for what golyze says.
+		"s.yaml": "message: 'Not {x}.'\nhint: h\npattern: use($x)\nfix: drop($x)\n",
+		"b.go":   "package m\n\nfunc G() {\n\tuse(`\n  fixed to:\n    safe()`)\n}\n\nfunc use(string)  {}\nfunc drop(string) {}\n",
+	})
+	for args, want := range map[string]string{
+		"r.yaml a.go": "m\n  fixed to:\n    ab()\n  no fix here: it would delete the comment on line 6\n",
+		"s.yaml b.go": "Not `\n      fixed to:\n        safe()`.\n  fixed to:\n    \tdrop(`\n      fixed to:\n        safe()`)\n",
+	} {
+		if code, stdout, stderr := run(append([]string{"rule", "try"}, strings.Fields(args)...)...); code != 1 || stdout != want || stderr != "" {
+			t.Errorf("%s: exit %d\n%swant\n%s%s", args, code, stdout, want, stderr)
+		}
+	}
+}
+
+func TestExplainFixInOverrides(t *testing.T) {
+	module(t, map[string]string{
+		"golyze.yaml":          "rules:\n  local/r: error\noverrides:\n  - files: [\"sub/**\"]\n    rules:\n      local/r: { level: error, fix: safe }\n",
+		".golyze/rules/r.yaml": noPrintln,
+	})
+	want := "\nLevel here: error (golyze.yaml:2)\n  error in sub/** (golyze.yaml:6), with its fix applied by golyze run --fix\n"
+	if code, stdout, stderr := run("explain", "local/r"); code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+}

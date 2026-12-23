@@ -267,7 +267,7 @@ It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, a
 - **Metavariables** are those of `pattern`, and stand for the source text that they matched. `$_` and `$*_` have no name to use. In a string or a comment of the fix, `$x` is plain text.
 - **Parentheses** are added where the code needs them: with the pattern `double($x)` and the fix `$x + $x`, `double(a) * 3` becomes `(a + a) * 3`.
 - **Kinds of code:** an expression can become an expression or, where it is a statement of its own, statements. Statements become statements, and a function declaration another one.
-- **Several statements:** when `pattern` has more than one, only the matched ones are replaced. The rule reports a block once, and the fix changes every match in it.
+- **Several statements:** when `pattern` has more than one, only the matched ones are replaced. The rule reports a block once, and the fix changes every match in it. Each of them ends at the first statement where it can, so with `$m.Lock()`, `$*body` and `$m.Unlock()`, each `Lock` goes with the next `Unlock`. A `$*rest` at the end takes the rest of the block.
 - **Imports:** golyze adds those of the standard library, and removes those that are left unused. The file has to import any other package already, or the code does not compile with the fix and golyze leaves it out.
 - **No fix:** a match gets none when the fix would delete a comment, or when a `...` after an argument has no place in it. The finding is reported as usual, and `golyze rule try` says why.
 

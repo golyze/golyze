@@ -215,11 +215,8 @@ func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.In
 		ResultOf:  map[*analysis.Analyzer]any{inspect.Analyzer: ins, indexAnalyzer: newCallIndex(ins)},
 		ReadFile:  read,
 		Report: func(d analysis.Diagnostic) {
-			found := Finding{Message: d.Message, edits: editsOf(t.fset, d)}
-			if found.edits == nil {
-				found.NoFix = noFix
-			}
-			out, noFix = append(out, found), nil
+			out = append(out, Finding{Message: d.Message, NoFix: noFix, edits: editsOf(t.fset, d)})
+			noFix = nil
 		},
 	}
 	r.run(pass, opts, func(err error) { noFix = err })

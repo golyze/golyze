@@ -49,11 +49,12 @@ func ruleTry(inv invocation) int {
 		return fail(err)
 	}
 	for _, f := range found {
-		fmt.Fprintln(stdout, f.Message)
-		switch {
-		case f.Fixed != "":
+		// Indented more than the lines below, which it could pass for.
+		fmt.Fprintln(stdout, printableLines(f.Message, "    "))
+		if f.Fixed != "" {
 			fmt.Fprintf(stdout, "  fixed to:\n    %s\n", printableLines(f.Fixed, "    "))
-		case f.NoFix != nil:
+		}
+		if f.NoFix != nil {
 			fmt.Fprintf(stdout, "  no fix here: %s\n", printableLines(f.NoFix.Error(), "    "))
 		}
 	}

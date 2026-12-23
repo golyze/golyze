@@ -34,42 +34,78 @@ type source struct {
 	comments []*ast.Comment
 }
 
-// runAtWithFix is runAt for a rule that has a fix. It reports the same
-// findings. For a pattern of several statements, which gives one finding for a
-// block, the fix replaces every match in the block.
+// runAtWithFix is runAt for a rule that has a fix, and reports the same
+// findings.
 func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]any) {
 	pass, n := x.pass, at.Node()
-	var found *analysis.Diagnostic
 	var edits []analysis.TextEdit
-	end := token.NoPos
-	r.pattern.candidates(pass.Fset, n, nil, false, func(b binding, stmts []ast.Stmt) bool {
-		if len(stmts) > 0 && stmts[0].Pos() < end {
-			return true
-		}
-		m := &matcher{fset: pass.Fset, b: b}
-		if !r.accepts(pass, m, at, stmts, opts) {
-			return found != nil || len(r.has)+len(r.notHas) > 0
-		}
-		if found == nil {
-			found = &analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)}
-		}
+	replace := func(b binding, stmts []ast.Stmt) {
 		if e, err := x.replace(b, at, stmts); err == nil {
 			edits = append(edits, e)
 		} else if x.skipped != nil {
 			x.skipped(err)
 		}
-		if len(stmts) > 0 {
-			end = stmts[len(stmts)-1].End()
+	}
+	var found *analysis.Diagnostic
+	r.pattern.candidates(pass.Fset, n, nil, false, func(b binding, stmts []ast.Stmt) bool {
+		m := &matcher{fset: pass.Fset, b: b}
+		if !r.accepts(pass, m, at, stmts, opts) {
+			return len(r.has)+len(r.notHas) > 0
 		}
-		return true
+		found = &analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)}
+		if stmts == nil {
+			replace(b, nil)
+		}
+		return false
 	})
 	if found == nil {
 		return
+	}
+	if r.pattern.root == nil {
+		any := false
+		r.pattern.nearest(pass.Fset, n.(*ast.BlockStmt), func(b binding, stmts []ast.Stmt) bool {
+			ok := r.accepts(pass, &matcher{fset: pass.Fset, b: b}, at, stmts, opts)
+			if ok {
+				any = true
+				replace(b, stmts)
+			}
+			return ok
+		})
+		if !any && x.skipped != nil {
+			x.skipped(errors.New("the conditions hold only for statements that go beyond the first end of the pattern"))
+		}
 	}
 	if len(edits) > 0 {
 		found.SuggestedFixes = []analysis.SuggestedFix{{Message: "Apply the fix of the rule.", TextEdits: edits}}
 	}
 	pass.Report(*found)
+}
+
+// nearest calls yield with the matches of a statement sequence to replace in a
+// block, in order. Each ends at the first statement where it can, unlike those
+// of candidates: between two pairs of Lock and Unlock is code that the fix is
+// not about. When yield returns true, the next match starts after this one.
+func (c *compiled) nearest(fset *token.FileSet, block *ast.BlockStmt, yield func(binding, []ast.Stmt) bool) {
+	pl, nl := reflect.ValueOf(c.list), reflect.ValueOf(block.List)
+	_, open := listName(c.list[0])
+	_, openEnd := listName(c.list[len(c.list)-1])
+	for first := 0; first < len(block.List); first++ {
+		end := first + 1
+		if openEnd {
+			end = len(block.List)
+		}
+		for ; end <= len(block.List); end++ {
+			m := &matcher{fset: fset, marks: c.marks, nearest: true}
+			if !m.slice(pl, nl.Slice(first, end), 0, 0) {
+				continue
+			}
+			// After a leading $*x, a later start would only cut statements off.
+			if yield(m.b, block.List[first:end]) || open {
+				first = end - 1
+			}
+			break
+		}
+	}
 }
 
 // replace returns the edit that puts the fix in place of a match: of the node
@@ -137,7 +173,6 @@ func (s *source) between(start, end token.Pos) string {
 // inPlace returns code for the place of the node at, in parentheses where the
 // code around it would take it apart otherwise.
 func (x *replacer) inPlace(text string, at inspector.Cursor, src *source) (string, error) {
-	before := src.text[src.file.Offset(at.Node().Pos())-1]
 	switch old := at.Node().(type) {
 	case ast.Decl:
 		if _, err := parser.ParseFile(token.NewFileSet(), "", "package p\n"+text, parser.SkipObjectResolution); err != nil {
@@ -155,7 +190,7 @@ func (x *replacer) inPlace(text string, at inspector.Cursor, src *source) (strin
 			} else if !takes(at, e) {
 				return "", fmt.Errorf("%s cannot stand in the place of the match", describe(e))
 			}
-			return joined(before, text), nil
+			return joined(src.text[src.file.Offset(old.Pos())-1], text), nil
 		}
 		if at.ParentEdgeKind() != edge.ExprStmt_X {
 			return "", fmt.Errorf("the fix is statements, and the match is part of %s", describe(at.Parent().Node()))
@@ -196,12 +231,19 @@ func describe(n ast.Node) string {
 	return "a " + name
 }
 
-// takes reports whether the field that holds the node at has a type for n: the
-// name of a function is an identifier, and what defer runs is a call.
+// takes reports whether n can stand at the place of the node at. The type of
+// the field there says most of it: the name of a function is an identifier,
+// and what defer runs is a call.
 func takes(at inspector.Cursor, n ast.Node) bool {
 	kind, i := at.ParentEdge()
 	if kind == edge.Invalid {
 		return true
+	}
+	switch n.(type) {
+	case *ast.KeyValueExpr: // an ast.Expr, but only an element of a literal
+		return kind == edge.CompositeLit_Elts
+	case *ast.Ellipsis:
+		return kind == edge.ArrayType_Len || kind == edge.Field_Type
 	}
 	t := kind.FieldType()
 	if i >= 0 {
@@ -257,10 +299,14 @@ func needsParens(at inspector.Cursor, e ast.Expr) bool {
 		}
 	case edge.SelectorExpr_X, edge.IndexExpr_X, edge.IndexListExpr_X, edge.SliceExpr_X, edge.TypeAssertExpr_X, edge.CallExpr_Fun:
 		switch e := e.(type) {
-		case *ast.BinaryExpr, *ast.UnaryExpr, *ast.StarExpr, *ast.FuncType, *ast.ChanType:
+		case *ast.BinaryExpr, *ast.UnaryExpr, *ast.StarExpr, *ast.ChanType:
 			return true
 		case *ast.BasicLit:
 			return e.Kind == token.INT // 1.String is not a selector
+		default:
+			if endsInFunc(e) {
+				return true
+			}
 		}
 	case edge.ChanType_Value:
 		if _, ok := e.(*ast.ChanType); ok {
@@ -268,6 +314,24 @@ func needsParens(at inspector.Cursor, e ast.Expr) bool {
 		}
 	}
 	return hasBareLiteral(e) && inHeader(at)
+}
+
+// endsInFunc reports whether e is a type that ends with a function type, such
+// as []func(). It would take parentheses after it for its results.
+func endsInFunc(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.FuncType:
+		return true
+	case *ast.ArrayType:
+		return endsInFunc(e.Elt)
+	case *ast.MapType:
+		return endsInFunc(e.Value)
+	case *ast.ChanType:
+		return endsInFunc(e.Value)
+	case *ast.StarExpr:
+		return endsInFunc(e.X)
+	}
+	return false
 }
 
 // inHeader reports whether the node at is where the parser takes a brace for
@@ -351,11 +415,14 @@ func (f *filling) fill() (string, error) {
 	if f.b.get(mismatch) != nil {
 		return "", errors.New("the match differs from the pattern in a `...` or a `=` that the pattern does not compare")
 	}
-	spread := f.b.get(spreadArg)
+	spreads, err := f.spreads()
+	if err != nil {
+		return "", err
+	}
 	var out strings.Builder
 	at := f.template.start
 	for i, h := range f.holes {
-		text, err := f.text(h, spread)
+		text, err := f.text(h, spreads)
 		if err != nil {
 			return "", err
 		}
@@ -368,11 +435,34 @@ func (f *filling) fill() (string, error) {
 		out.WriteString(f.template.src[at:start] + text)
 		at = end
 	}
-	if spread != nil && !slices.ContainsFunc(f.b, func(v boundVar) bool { return v.name != spreadArg && holds(v.node, spread) }) {
-		return "", errors.New("the last argument of the match has a `...` that the pattern does not have")
-	}
 	out.WriteString(f.template.src[at:f.template.end])
 	return trimBreak(out.String(), f.src.text[f.src.file.Offset(f.end):]), nil
+}
+
+// spreads returns the arguments of the match that have a `...` where the
+// pattern has none. Each has to be what a metavariable stands for, and at each
+// place of that metavariable, since the fix cannot say which place it means.
+func (f *filling) spreads() ([]ast.Node, error) {
+	var all []ast.Node
+	for _, v := range f.b {
+		if v.name == spreadArg {
+			all = append(all, v.node)
+		}
+	}
+	spread := func(v boundVar) bool {
+		return slices.ContainsFunc(all, func(s ast.Node) bool { return holds(v.node, s) })
+	}
+	for _, s := range all {
+		i := slices.IndexFunc(f.b, func(v boundVar) bool { return v.name != spreadArg && holds(v.node, s) })
+		if i < 0 {
+			return nil, errors.New("the last argument of the match has a `...` that the pattern does not have")
+		}
+		name := strings.TrimPrefix(f.b[i].name, repeated)
+		if slices.ContainsFunc(f.b, func(v boundVar) bool { return strings.TrimPrefix(v.name, repeated) == name && !spread(v) }) {
+			return nil, fmt.Errorf("$%s is passed with a `...` at only some of its places", name)
+		}
+	}
+	return all, nil
 }
 
 // trimBreak returns text without the line break after a comment at its end
@@ -385,7 +475,7 @@ func trimBreak(text string, after []byte) string {
 }
 
 // text returns the source text of what a metavariable of the fix matched.
-func (f *filling) text(h hole, spread ast.Node) (string, error) {
+func (f *filling) text(h hole, spreads []ast.Node) (string, error) {
 	n := f.b.get(h.name)
 	nodes, isList := n.(listMatch)
 	if !isList {
@@ -415,7 +505,7 @@ func (f *filling) text(h hole, spread ast.Node) (string, error) {
 	if e, ok := n.(ast.Expr); ok && needsParens(h.at, e) {
 		text = "(" + text + ")"
 	}
-	if spread != nil && holds(n, spread) {
+	if slices.ContainsFunc(spreads, func(s ast.Node) bool { return holds(n, s) }) {
 		call, ok := h.at.Parent().Node().(*ast.CallExpr)
 		if !ok || h.at.ParentEdgeIndex() != len(call.Args)-1 {
 			return "", fmt.Errorf("$%s is passed with a `...`, which only the last argument can have", h.name)
@@ -503,6 +593,7 @@ func (f *filling) cut(i int) (start, end int) {
 const (
 	spreadArg = "..." // an argument with a `...` that the pattern does not have
 	mismatch  = "="   // any other difference
+	repeated  = "+"   // before the name of a metavariable: another place of it
 )
 
 // mark notes where a match has a token that the pattern leaves out, or the

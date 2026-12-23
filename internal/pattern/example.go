@@ -92,7 +92,8 @@ func (r *Rule) Fixable() bool { return r.fix != nil }
 type Finding struct {
 	Message string
 	// Fixed are the lines that the fix changes, as they are afterwards. NoFix
-	// says why there are none, when the rule has a fix.
+	// says why a match has none, when the rule has a fix. One finding can have
+	// both: that of a block with several matches.
 	Fixed string
 	NoFix error
 	edits []report.Edit

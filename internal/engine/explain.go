@@ -32,10 +32,11 @@ type Explanation struct {
 	// Written is the pattern of a pattern rule.
 	Written *pattern.Written
 	// FixSafe: golyze run --fix applies the fix of a pattern rule that has one.
-	FixSafe bool
-	Invalid []pattern.Example
-	Valid   []string
-	Options []linters.Option
+	FixSafe     bool
+	ruleFixSafe bool // what the rule file says
+	Invalid     []pattern.Example
+	Valid       []string
+	Options     []linters.Option
 	// Settable: golyze.yaml can set the rule's level.
 	Settable bool
 	// Recommended is the level in golyze:recommended, which holds no rule of
@@ -45,7 +46,7 @@ type Explanation struct {
 	// Place is where the configuration sets Level; empty when nothing does.
 	Place Place
 	// Overrides lists the entries of overrides that set the rule, when one of
-	// them changes its level.
+	// them changes its level or whether its fix is safe.
 	Overrides []ExplainedOverride
 	DefinedIn string
 }
@@ -59,7 +60,8 @@ type ExplainedRule struct {
 
 // ExplainedOverride is one entry of overrides that sets the rule.
 type ExplainedOverride struct {
-	Level config.Level
+	Level   config.Level
+	FixSafe bool // as for the rule
 	// Place has the globs in Overrides.
 	Place Place
 }
@@ -142,14 +144,21 @@ func Explain(c *config.Config, name string) (*Explanation, error) {
 	for i := range c.Overrides {
 		o := &c.Overrides[i]
 		if r, ok := o.Rules[name]; ok {
-			differs = differs || r.Level != rule.Level
-			out.Overrides = append(out.Overrides, ExplainedOverride{Level: r.Level, Place: placeOf(c, r, o)})
+			safe := out.fixSafe(r)
+			differs = differs || r.Level != rule.Level || r.Level != config.Off && safe != out.FixSafe
+			out.Overrides = append(out.Overrides, ExplainedOverride{Level: r.Level, FixSafe: safe, Place: placeOf(c, r, o)})
 		}
 	}
 	if !differs {
 		out.Overrides = nil
 	}
 	return out, nil
+}
+
+// fixSafe reports whether --fix applies the fix of the pattern rule with the
+// value r. It is false for a rule without one.
+func (x *Explanation) fixSafe(r config.Rule) bool {
+	return x.Written != nil && x.Written.Fix != "" && (r.Fix == config.FixSafe || r.Fix == "" && x.ruleFixSafe)
 }
 
 // explainLocal fills in what only a rule of the repository has.
@@ -166,7 +175,8 @@ func explainLocal(c *config.Config, chk *linters.Check, out *Explanation) error 
 	for _, r := range rules {
 		if r.Name == chk.Name {
 			out.Written, out.Invalid, out.Valid = &r.Written, r.Invalid, r.Valid
-			out.FixSafe = c.Rules[chk.ID()].Fix == config.FixSafe || c.Rules[chk.ID()].Fix == "" && r.FixSafe
+			out.ruleFixSafe = r.FixSafe
+			out.FixSafe = out.fixSafe(c.Rules[chk.ID()])
 			return nil
 		}
 	}
