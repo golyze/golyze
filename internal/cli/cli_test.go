@@ -105,7 +105,7 @@ func TestCommandNames(t *testing.T) {
 		{"", "usage: golyze <command>\n\ncommands: run, rules, explain, config, rule, baseline, migrate, version\n"},
 		{"rule", "usage: golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go> | golyze rule ast <file.go>[:line]\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},
-		{"config", "usage: golyze config show [--config FILE] <file.go>\n"},
+		{"config", "usage: golyze config show [--config FILE] <file.go> | golyze config schema\n"},
 		{"migrate", "usage: golyze migrate golangci-lint [--dry-run] [-config .golangci.yml] [-o golyze.yaml]\n"},
 		{"lint ./...", "golyze: there is no \"lint\" command; use `golyze run` to lint\n"},
 		{"frob", "golyze: unknown command \"frob\"; use `golyze run` to lint\n"},

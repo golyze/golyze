@@ -15,6 +15,7 @@ func nilnilLinter() *Linter {
 	l.Declare = sameOptions(l, func() []Option {
 		checked := listFlagOption("checked-types", &a.Flags, "checked-types")
 		set := checked.Set
+		checked.accepts = nil
 		checked.Set = func(v any) error {
 			list, err := stringList(v)
 			if err != nil || len(list) == 0 {

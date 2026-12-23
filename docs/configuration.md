@@ -194,6 +194,24 @@ rules:
 - **The options that must be the same in every file**, listed under [Options per file](#options-per-file), must be the same in all configurations of a run that turn the rule on. The options of a Go rule can differ between configurations that see different rule modules.
 - **`builds`** must set the same tags in all configurations of a run. Otherwise golyze exits with code 2 and names two files that differ. Run golyze once for each.
 
+## Editor completion
+
+[`golyze config schema`](cli.md#golyze-config-schema) prints a JSON Schema of `golyze.yaml` for the golyze you run. Editors that use [yaml-language-server](https://github.com/redhat-developer/yaml-language-server) then complete rule IDs, options and levels, and mark mistakes. Write it to a file:
+
+```sh
+golyze config schema > golyze.schema.json
+```
+
+and point to the file with a comment in `golyze.yaml`. The path is relative to the `golyze.yaml`:
+
+```yaml
+# yaml-language-server: $schema=./golyze.schema.json
+extends:
+  - golyze:recommended
+```
+
+The schema does not change with the repository: it accepts any `local/` ID. Run the command again after you upgrade golyze.
+
 ## Suppressions
 
 A comment suppresses the findings of the exact rules it names, and can give the reason:

@@ -20,7 +20,7 @@ func exhaustiveLinter() *Linter {
 	// These upstream flags may repeat, one value each.
 	repeated := func(name, flag string) Option {
 		o := FlagOption(name, flags, flag)
-		o.Type, o.Default = StringsType, []string{}
+		o.Type, o.Default, o.accepts = StringsType, []string{}, nil
 		o.Set = func(v any) error {
 			list, err := stringList(v)
 			if err != nil {

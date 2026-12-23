@@ -18,6 +18,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
+| `golyze config schema` | Print a JSON Schema of `golyze.yaml` for editors |
 | `golyze init` *(planned)* | Write `golyze.yaml` and the instructions for agents |
 | `golyze skill get <name>` *(planned)* | Print instructions for agents that match the installed version |
 
@@ -226,6 +227,17 @@ A place is the line of the rule's entry, or the name of the preset. Rules that a
 For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
 
 It exits 0, 2 for a file that does not exist or a mistake in the configuration, or 3 when go cannot list the package. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
+
+## `golyze config schema`
+
+It prints on stdout a JSON Schema (draft 7) of `golyze.yaml`, with each built-in rule, its description and its options with their types and defaults, and the presets. It reads no file, so the output depends only on the golyze you run. `local/` IDs are accepted without a check. How to use it: [Editor completion](configuration.md#editor-completion).
+
+The schema and golyze reject the same unknown keys, unknown built-in rules, and unknown options and wrong types of a rule that is on, with these differences:
+
+- It checks the options of a rule that is `off` too, which golyze does not.
+- It looks no deeper than the type of an option that is a map or a list, and does not check what a text holds, such as a regular expression.
+- It accepts any option of a `local/` rule, and does not look for the rule.
+- It rejects some values that golyze takes by chance, such as `true` or a number for an option that is a list of words, or a number for a path in `ignores`.
 
 ## `golyze migrate golangci-lint`
 

@@ -44,6 +44,7 @@ var commands = []command{
 	rulesCommand,
 	explainCommand,
 	configShowCommand,
+	configSchemaCommand,
 	ruleTestCommand,
 	ruleTryCommand,
 	ruleASTCommand,
