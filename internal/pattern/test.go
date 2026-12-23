@@ -38,13 +38,14 @@ func (r *Rule) Run(src string, opts map[string]any) ([]string, error) {
 	conf := types.Config{Importer: importer.ForCompiler(fset, "source", nil), Error: func(error) {}}
 	pkg, _ := conf.Check("p", fset, []*ast.File{f}, info)
 	var msgs []string
+	ins := inspector.New([]*ast.File{f})
 	pass := &analysis.Pass{
 		Analyzer:  &analysis.Analyzer{Name: "local/" + r.Name},
 		Fset:      fset,
 		Files:     []*ast.File{f},
 		Pkg:       pkg,
 		TypesInfo: info,
-		ResultOf:  map[*analysis.Analyzer]any{inspect.Analyzer: inspector.New([]*ast.File{f})},
+		ResultOf:  map[*analysis.Analyzer]any{inspect.Analyzer: ins, indexAnalyzer: newCallIndex(ins)},
 		Report:    func(d analysis.Diagnostic) { msgs = append(msgs, d.Message) },
 	}
 	r.run(pass, opts)

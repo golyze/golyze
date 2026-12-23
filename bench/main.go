@@ -37,6 +37,7 @@ commands:
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   replay    replay recent single-file commits of each repository as edits, timing golyze's cached run and checking it against a fresh one
+  rules     time golyze with 100 pattern rules, one shape of rule at a time, against a run without rules
   goals     print golyze's status against the Goals (needs -run)
   latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
   diff      compare golyze's diagnostics with golangci-lint's
@@ -68,6 +69,7 @@ func run(args []string) error {
 	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
+	rulesBase := fs.Bool("rules-base", false, "rules: also compare what the rules find with golyze-base (GOLYZE_BENCH_GOLYZE_BASE)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -251,6 +253,32 @@ func run(args []string) error {
 		}
 		logf("results in %s", out)
 		return replay(c, w, repos, ts, replayOpts{commits: *replayCommits, golyze: golyze, out: out}, os.Stdout)
+	case "rules":
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		names := []string{"golyze"}
+		if *rulesBase {
+			names = append(names, "golyze-base")
+		}
+		ts, err := linters(c, w, names)
+		if err != nil {
+			return err
+		}
+		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
+		if err != nil {
+			return err
+		}
+		out := *runDir
+		if out == "" {
+			out = filepath.Join(w.results(), "rules-"+time.Now().Format("20060102-150405"))
+		}
+		if out, err = filepath.Abs(out); err != nil {
+			return err
+		}
+		logf("results in %s", out)
+		return patternRules(c, w, repos, ts, rulesOpts{samples: *samples, golyze: golyze, out: out}, os.Stdout)
 	case "goals":
 		if *runDir == "" {
 			return fmt.Errorf("goals needs -run (a golyze measure run)")

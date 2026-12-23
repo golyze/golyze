@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: measure times the Goals pairs; profile takes golyze's CPU profile, trace and timings; replay replays recent single-file commits as edits.
+        description: measure times the Goals pairs; profile takes golyze's CPU profile, trace and timings; replay replays recent single-file commits as edits; rules times golyze with 100 pattern rules of each shape, with dev_cold_samples runs.
         type: choice
-        options: [measure, profile, replay]
+        options: [measure, profile, replay, rules]
         default: measure
       profile_scenario:
         description: The scenario profile mode runs, with dev_cold_samples plain runs of golyze and guff.
@@ -25,7 +25,7 @@ on:
         type: string
         default: ""
       base:
-        description: In replay mode, a commit to build golyze-base from and time on the same edits; empty times golyze alone.
+        description: In replay mode, a commit to build golyze-base from and time on the same edits; empty times golyze alone. In rules mode, a commit whose golyze must find the same with the rules.
         type: string
         default: ""
       group:
@@ -144,7 +144,7 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/src-head" "$HEAD_REV"
           cd "$RUNNER_TEMP/src-head" && go build -o "$GOLYZE_BENCH_GOLYZE" ./cmd/golyze
-          if [ "$MODE" = replay ] && [ -n "$BASE_REV" ]; then
+          if { [ "$MODE" = replay ] || [ "$MODE" = rules ]; } && [ -n "$BASE_REV" ]; then
             git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/src-base" "$BASE_REV"
             cd "$RUNNER_TEMP/src-base" && go build -o "$RUNNER_TEMP/golyze-base" ./cmd/golyze
             echo "GOLYZE_BENCH_GOLYZE_BASE=$RUNNER_TEMP/golyze-base" >> "$GITHUB_ENV"
@@ -200,11 +200,13 @@ jobs:
           # tools' threads), as a smaller machine would.
           pin=()
           if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
-          if [ "$MODE" = replay ]; then
+          if [ "$MODE" = replay ] || [ "$MODE" = rules ]; then
+            args=("-$MODE-base=$([ -n "$BASE_REV" ] && echo true || echo false)")
+            if [ "$MODE" = rules ]; then args+=(-samples "${DEV_COLD_SAMPLES:-7}"); fi
             status=0
-            "${pin[@]}" go run ./bench replay -repo "$REPO" -replay-base="$([ -n "$BASE_REV" ] && echo true || echo false)" -run "$RUN_DIR" | tee "$RUNNER_TEMP/replay.md" || status=$?
+            "${pin[@]}" go run ./bench "$MODE" -repo "$REPO" "${args[@]}" -run "$RUN_DIR" | tee "$RUNNER_TEMP/$MODE.md" || status=$?
             mkdir -p "$RUN_DIR"
-            cp "$RUNNER_TEMP/replay.md" "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
+            cp "$RUNNER_TEMP/$MODE.md" "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
             grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //' > "$RUN_DIR/cpu.txt"
             exit "$status"
           fi
@@ -279,20 +281,24 @@ jobs:
             go tool pprof -top -nodecount=40 "$all/merged.pb.gz" 2>/dev/null
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Summarize the replays
-        if: env.MODE == 'replay'
+      - name: Summarize the replays or the runs with rules
+        if: env.MODE == 'replay' || env.MODE == 'rules'
         run: |
           all="$RUNNER_TEMP/all"
           mkdir -p "$all"
           echo "ALL=$all" >> "$GITHUB_ENV"
           find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
           {
-            echo "## golyze's edit latency on replayed history"
+            if [ "$MODE" = replay ]; then
+              echo "## golyze's edit latency on replayed history"
+            else
+              echo "## golyze with pattern rules"
+            fi
             echo
             echo "golyze at \`$HEAD_REV\`. Each repository ran on its own runner."
-            find "$RUNNER_TEMP/runs" -name replay.md | sort | while read -r m; do
+            find "$RUNNER_TEMP/runs" -name "$MODE.md" | sort | while read -r m; do
               echo
-              echo "### $(head -1 "$(dirname "$m")/replay/samples.jsonl" | jq -r .repo) ($(cat "$(dirname "$m")/cpu.txt"))"
+              echo "### $(head -1 "$(dirname "$m")/$MODE/samples.jsonl" | jq -r .repo) ($(cat "$(dirname "$m")/cpu.txt"))"
               echo
               sed 's/^### /#### /' "$m"
             done

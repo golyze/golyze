@@ -60,6 +60,24 @@ func TestMatching(t *testing.T) {
 			want: []string{"lock mu"},
 		},
 		{
+			name: "statement sequence with a selected name twice",
+			rule: "message: '{x}'\nhint: h\npattern: |\n  $x = $_\n  $*_\n  $x = $_\n",
+			src:  "type T struct{ a, b int; t *T }\nfunc f(v, w T) { v.a = 1; w.a = 1; v.b = 1 }\nfunc g(v, w T) { v.t.a = 1; w.t.a = 1; v.t.a = 2 }\nfunc h(p *int, i int) { i = 1; (*p) = 1; *p = 2; i = 2 }",
+			want: []string{"v.t.a", "i"},
+		},
+		{
+			name: "the statements between are the longest run",
+			rule: "message: '{x}'\nhint: h\npattern: |\n  a()\n  $*x\n  b()\n",
+			src:  "func a() {}\nfunc b() {}\nfunc f() { b(); a(); c(); b(); d(); b(); a() }",
+			want: []string{"c(), b(), d()"},
+		},
+		{
+			name: "two lists in the arguments",
+			rule: "message: '{x}'\nhint: h\npattern: f($*x, 0, $*_, $y)\n",
+			src:  "func f(...int) {}\nfunc g() { f(0); f(0, 1); f(1, 0, 2, 0, 3); f(1, 0) }",
+			want: []string{"", "1, 0, 2"},
+		},
+		{
 			name: "not-inside",
 			rule: "message: 'panic'\nhint: h\npattern: panic($_)\nnot-inside: ['func init() { $*_ }']\n",
 			src:  "func init() { panic(1) }\nfunc f() { panic(2) }",
