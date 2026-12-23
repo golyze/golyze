@@ -66,7 +66,9 @@ type Options struct {
 	// Select, when set, says which of Analyzers run on a root. Those with
 	// facts run on every root, for its importers.
 	Select func(root *load.Package) *Selection
-	Timing bool
+	// Timer, when set, adds up what the analyzers cost, and has the run fill
+	// Result.Spent.
+	Timer *Timer
 	// Slow, when set, is called once for a run of an analyzer on a package
 	// that has not returned after SlowAfter, while it goes on. Calls come
 	// one at a time, and none is made after Run returns.
@@ -157,8 +159,6 @@ type Result struct {
 	Units       map[*load.Package]*check.Unit
 	Diagnostics []Diagnostic
 	Errors      []error
-	// Time spent per analyzer, summed over packages, when Options.Timing.
-	Time map[*analysis.Analyzer]time.Duration
 	// CheckDone is when the last type check finished.
 	CheckDone time.Duration
 	// Facts holds, per package that ran analyzers with facts, the facts
@@ -167,7 +167,7 @@ type Result struct {
 	// FactsDigest identifies the content of Facts across processes.
 	FactsDigest map[*load.Package][32]byte
 	// Spent sums task time by kind of package ("root", "std", "dep") and
-	// phase ("parse", "check", "analyze"), when Options.Timing.
+	// phase ("parse", "check", "analyze"), when Options.Timer is set.
 	Spent map[[2]string]time.Duration
 }
 
@@ -267,6 +267,9 @@ type node struct {
 	facts map[*analysis.Analyzer]*exports
 
 	reruns map[*analysis.Analyzer]*rerunCopy
+	// works says what each run is counted as, with Options.Timer.
+	works map[*analysis.Analyzer]*Work
+	plan  *workPlan
 }
 
 type objKey struct {
@@ -346,6 +349,10 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		return run
 	}
+	var plan *workPlan
+	if o.Timer != nil {
+		plan = newWorkPlan(o.Timer, o.Analyzers)
+	}
 	copied := newRerunCopies(o)
 	for c, rc := range copied.byCopy {
 		enabled[c] = enabled[rc.orig]
@@ -415,6 +422,13 @@ func Run(g *load.Graph, o Options) *Result {
 				n.consumers[orig]++
 			}
 		}
+		if plan != nil && len(run) > 0 {
+			var sel *Selection
+			if n.root && o.Select != nil {
+				sel = o.Select(p)
+			}
+			n.works, n.plan = plan.of(n, sel), plan
+		}
 		nodes[p] = n
 		for _, dep := range p.Imports {
 			mark(dep)
@@ -438,9 +452,9 @@ func Run(g *load.Graph, o Options) *Result {
 	var resMu sync.Mutex
 	// unshared: some facts could not be encoded, reported once the run is over.
 	unshared := false
-	res := &Result{Units: map[*load.Package]*check.Unit{}, Time: map[*analysis.Analyzer]time.Duration{}, Spent: map[[2]string]time.Duration{}}
+	res := &Result{Units: map[*load.Package]*check.Unit{}, Spent: map[[2]string]time.Duration{}}
 	timed := func(p *load.Package, phase string, f func()) func() {
-		if !o.Timing {
+		if o.Timer == nil {
 			return f
 		}
 		kind := "dep"
@@ -621,14 +635,11 @@ func Run(g *load.Graph, o Options) *Result {
 		for _, a := range n.run {
 			t := &task{priority: 3 * h}
 			t.run = timed(p, "analyze", func() {
-				diags, d, err := runAction(o, n, a, &byTypes, enabled, slow)
+				diags, err := runAction(o, n, a, &byTypes, enabled, slow)
 				resMu.Lock()
 				res.Diagnostics = append(res.Diagnostics, diags...)
 				if err != nil {
 					res.Errors = append(res.Errors, err)
-				}
-				if o.Timing {
-					res.Time[n.original(a)] += d
 				}
 				resMu.Unlock()
 				if n.done(diags) {
@@ -700,10 +711,10 @@ func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Pac
 	return h
 }
 
-func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool, slow *slowRuns) (diags []Diagnostic, d time.Duration, err error) {
+func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool, slow *slowRuns) (diags []Diagnostic, err error) {
 	u := n.unit
 	if n.factless || n.skipped || u.Mode == check.ModeDecl && n.bodyOnly[a] {
-		return nil, 0, nil
+		return nil, nil
 	}
 	hasErrors := u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
 	// The analyzer itself for a copy of a rerun: its Run may be another one
@@ -744,25 +755,26 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		if n.local[self] && n.files != nil {
 			pass.Files = n.files
 		}
-		var t0 time.Time
-		if o.Timing {
-			t0 = time.Now()
-		}
 		var result any
 		done := slow.watch(self, u.Pkg)
 		if alias {
 			result = aliased
-		} else if o.Labels {
-			pprof.Do(context.Background(), pprof.Labels("analyzer", a.Name), func(context.Context) {
-				result, err = runAnalyzer(self, pass)
-			})
 		} else {
-			result, err = runAnalyzer(self, pass)
+			run := func(context.Context) { result, err = runAnalyzer(self, pass) }
+			var labels []string
+			if o.Labels {
+				labels = append(labels, "analyzer", a.Name)
+			}
+			if w := n.works[a]; w != nil {
+				labels, run = append(labels, workLabel, w.label), o.Timer.timed(n, a, pass, run)
+			}
+			if len(labels) > 0 {
+				pprof.Do(context.Background(), pprof.Labels(labels...), run)
+			} else {
+				run(context.Background())
+			}
 		}
 		done()
-		if o.Timing {
-			d = time.Since(t0)
-		}
 		n.share(a)
 		n.mu.Lock()
 		if err != nil {
@@ -795,7 +807,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		}
 	}
 	n.mu.Unlock()
-	return diags, d, err
+	return diags, err
 }
 
 // done records an analyzer task as finished, and reports whether it was

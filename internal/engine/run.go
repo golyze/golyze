@@ -408,6 +408,14 @@ func Run(o Options) (*Result, error) {
 
 	sizes := types.SizesFor("gc", goarchOf(g))
 	res := &Result{NotNeeded: notNeeded}
+	var timer *driver.Timer
+	if o.Timing {
+		res.Times = &Times{timed: map[string]bool{}, all: map[string]bool{}}
+		for _, p := range everyRoot {
+			res.Times.all[timePackage(p)] = true
+		}
+		timer = &res.Times.timer
+	}
 	var all []report.Issue
 	var writes sync.WaitGroup
 	// A thousand writes at once into the cache's few directories took
@@ -611,7 +619,7 @@ func Run(o Options) (*Result, error) {
 			})
 		}
 		dr := driver.Run(g, driver.Options{
-			Fset: fset, Preparse: pre, ReadFile: readOverlaid(o.Overlay), Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timing: o.Timing != nil, Labels: o.Labels,
+			Fset: fset, Preparse: pre, ReadFile: readOverlaid(o.Overlay), Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timer: timer, Labels: o.Labels,
 			Slow: slowWarning(o.Warn), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
@@ -651,11 +659,13 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 		logf("wave %d: computed %d packages (%d linted, %d skipped), checks done at %dms", waves, len(misses)-skipped, len(wroots), skipped, dr.CheckDone.Milliseconds())
-		if o.Timing != nil {
+		if o.Timing {
+			for _, p := range wroots {
+				res.Times.timed[timePackage(p)] = true
+			}
 			if o.Log != nil {
 				logSpent(o.Log, dr)
 			}
-			writeTiming(o.Timing, dr)
 		}
 		res.Errors = append(res.Errors, dr.Errors...)
 		for _, p := range misses {
@@ -698,6 +708,9 @@ func Run(o Options) (*Result, error) {
 			return nil, err
 		}
 		logf("the other golyzes linted %d packages", found.packages)
+		if o.Timing {
+			res.Times.others = found.times
+		}
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
@@ -938,37 +951,6 @@ func logSpent(w io.Writer, dr *driver.Result) {
 	for _, kind := range []string{"root", "dep", "std"} {
 		fmt.Fprintf(w, "golyze:   %-5s parse %7.1fms  check %7.1fms  analyze %7.1fms\n", kind,
 			ms(dr.Spent[[2]string{kind, "parse"}]), ms(dr.Spent[[2]string{kind, "check"}]), ms(dr.Spent[[2]string{kind, "analyze"}]))
-	}
-}
-
-func writeTiming(w io.Writer, dr *driver.Result) {
-	type at struct {
-		name string
-		d    time.Duration
-	}
-	var ts []at
-	for a, d := range dr.Time {
-		ts = append(ts, at{a.Name, d})
-	}
-	sort.Slice(ts, func(i, j int) bool { return ts[i].d > ts[j].d })
-	for i, t := range ts {
-		if i == 15 {
-			break
-		}
-		fmt.Fprintf(w, "golyze:   %-24s %8.1fms\n", t.name, ms(t.d))
-	}
-	// Per linter, for choosing what to port: analyzers that belong to no
-	// check (inspect, buildssa, shared runs) are listed by name.
-	byLinter := map[string]time.Duration{}
-	for a, d := range dr.Time {
-		name := "shared:" + a.Name
-		if c := linters.ForAnalyzer(a); c != nil {
-			name = c.Linter.Name
-		}
-		byLinter[name] += d
-	}
-	for _, name := range slices.Sorted(maps.Keys(byLinter)) {
-		fmt.Fprintf(w, "golyze:   linter %-28s %8.1fms\n", name, ms(byLinter[name]))
 	}
 }
 

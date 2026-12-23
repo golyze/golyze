@@ -74,6 +74,8 @@ type comparison struct {
 	inBaseline int
 	// moves are the entries that an approved suppression may have had before.
 	moves []baseline.Move
+	// times is that of the run on the working tree.
+	times *engine.Times
 }
 
 const excludedReason = "excluded by its build constraints"
@@ -215,7 +217,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.errors, targets.Tags = now.Errors, now.Tags
+	c.errors, c.times, targets.Tags = now.Errors, now.Times, now.Tags
 	for _, n := range now.NotNeeded {
 		ok, err := targets.CoversModule(n.GoMod)
 		if err != nil {
@@ -844,7 +846,7 @@ var findingsCommand = command{
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
 		procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
 		verbose := fs.Bool("v", false, "print phase timings to stderr")
-		timing := fs.Bool("timing", false, "print time per analyzer to stderr")
+		timing := fs.Bool("timing", false, "with -part, tell what the rules cost")
 		names := fs.Bool("names", false, "lint nothing and name the Go rules of this golyze")
 		inFD := fs.Int("in", 0, "file descriptor to read where files are from, and whose end ends this process")
 		outFD := fs.Int("out", 1, "file descriptor to write the findings to")
@@ -877,7 +879,7 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part}
 			if !*part {
 				others.places = &places
 				o.Golyzes = others
@@ -885,11 +887,21 @@ var findingsCommand = command{
 			if *verbose {
 				o.Log, others.stderr = inv.stderr, inv.stderr
 			}
-			if *timing {
-				o.Timing = inv.stderr
+			stop := func() []byte { return nil }
+			if o.Timing {
+				var err error
+				if stop, err = startCPUProfile(""); err != nil {
+					fmt.Fprintln(inv.stderr, "golyze:", err)
+					return 3
+				}
 			}
 			var found findings
-			if res, err := findingsOf(o, *cfgPath, *tree, &places); err != nil {
+			res, err := findingsOf(o, *cfgPath, *tree, &places)
+			profile := stop()
+			if err == nil && res.Times != nil && res.Part != nil {
+				res.Part.Times, err = res.Times.Table(profile)
+			}
+			if err != nil {
 				found.Err = err.Error()
 				var ue *engine.UsageError
 				var ce *engine.ConfigError

@@ -108,6 +108,7 @@ main.go:5:2: at the root (local/call)
 		t.Errorf("the second run was not one without changes:\n%s", stderr)
 	}
 	want("without a cache", ".", 1, all, "--no-cache")
+	wantOneTable(t, want("times", ".", 1, all, "--no-cache", "--timing"), "4 of 4", "local/call", "local/more")
 	want("from a", "a", 1, "a.go:4:2: in a (local/call)\n../b/b.go:4:2: in b (local/more)\n../b/b.go:5:2: at the root (local/call)\n../main.go:5:2: at the root (local/call)\n", "../...")
 	want("from a directory without Go rules", "off", 1, "../a/a.go:4:2: in a (local/call)\n../main.go:5:2: at the root (local/call)\n", "../a", "..")
 	want("a file elsewhere", "off", 1, "../a/a.go:4:2: in a (local/call)\n", "../a/a.go")

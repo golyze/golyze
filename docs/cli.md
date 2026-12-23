@@ -90,7 +90,7 @@ golyze run --fix --diff       # what the safe fixes would change
 | `--no-cache` | Neither read nor write results in the [cache](#cache) |
 | `-j N` | Parallelism. The default is the number of CPUs |
 | `-v` | Print the time of each phase to stderr |
-| `--timing` | Print the time each analyzer took to stderr, for the packages whose results are not in the [cache](#cache) |
+| `--timing` | Print [what each rule costs](#what-each-rule-costs) to stderr. With `-v`, every rule |
 | `--deny-warnings` | Exit with 1 for an issue at the `warn` level too. See [Exit codes](#exit-codes) |
 | `--changed[=REV]` | Report only what was added since the merge base with the default branch, or since `REV` |
 | `--fix` | Apply the safe [fixes](#fixes). Only with `--diff` for now; writing the files is *(planned)* |
@@ -186,6 +186,39 @@ A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configu
 - **Not checked yet:** the diff is the result of one pass. A fix can leave an import unused or need a missing one, so build the code after you apply the diff. Repeating until no fix is left, repairing imports, and dropping fixes that break the build come with writing the files *(planned)*.
 - **Output:** the diff is alone on stdout, whatever `--format` says, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in. The files have to be below that directory; golyze says so on stderr when one is not. What `--changed` and a baseline add to the findings goes to stderr.
 - **Exit codes** are those of `golyze run` without the flags, since nothing is fixed.
+
+### What each rule costs
+
+`golyze run --no-cache --timing` prints what each rule costs to stderr, after the findings:
+
+```text
+times for 94 of 94 packages
+
+rule                                cpu    elapsed  saved if off
+wastedassign/wasted-assignment   1288ms     4195ms        1288ms
+unparam/unused-param              605ms     2426ms         605ms
+...
+218 more (-v lists them)         1439ms     9702ms
+
+linter                              cpu    elapsed  saved if off
+wastedassign                     1288ms     4195ms        1288ms
+staticcheck                       914ms     1667ms        1473ms
+...
+
+shared by several rules             cpu    elapsed         rules
+buildir                           468ms     1572ms            54
+...
+```
+
+Only packages that golyze analyzes have times. Results from the [cache](#cache) have none, so the first line says how many packages the times are for, and `--no-cache` analyzes them all. The times include what rules do on dependencies to learn facts about them.
+
+- `cpu` is the CPU time summed over the packages. It includes the goroutines a rule starts, which are sampled every 10ms and so only roughly known when they take less than 100ms.
+- `elapsed` is the time from start to end, summed over the packages. A rule that waits, for example for a process or a lock, shows only here. On a busy machine it can be several times `cpu`.
+- `saved if off` is the CPU time of the rule and of everything that no other rule needs. What it shares is in the last table instead, and is saved only when every rule that needs it is off. In the table of linters, it is for turning off all rules of the linter.
+
+`saved if off` is an estimate. The time the garbage collector takes for a rule is not in it, and a rule can prepare something that the next one then has to prepare itself. To know, compare the CPU time of two runs, with and without the rule.
+
+A table has the 8 rows with the most `cpu` and the 2 others with the most `elapsed`; `-v` prints them all. With `--changed`, the times are those of the run on the working tree, not of the one on the state before the change. The output is for people and can change.
 
 ## `golyze approve`
 

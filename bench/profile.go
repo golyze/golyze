@@ -28,7 +28,7 @@ type profileOpts struct {
 }
 
 // profile runs golyze on dev-cold or ci-cold once per repository with its
-// phase and analyzer timings, a CPU profile and an execution trace, each from its own
+// phase timings, what each rule costs, a CPU profile and an execution trace, each from its own
 // run so neither profiler's overhead lands in the other. Times are medians
 // of plain runs, golyze and guff alternating.
 func profile(c *Corpus, w Workdir, repos []Repo, golyze, guff linter, o profileOpts) error {

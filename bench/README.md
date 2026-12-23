@@ -189,7 +189,7 @@ The runner's 4 cores also move the dev-cold ratio against guff, which spends les
 
 ### Profiles and PGO
 
-Bench tools in profile mode (`gh workflow run bench-tools.yaml -f mode=profile`, with `-f profile_scenario=ci-cold` for ci-cold) runs `bench profile` on each repository: golyze's phase and analyzer timings (`-v -timing`), a CPU profile and an execution trace, each from its own run, with golyze and guff timed alternately at all of the runner's cores. The summary job merges the CPU profiles and prints their top functions; the artifacts keep each repository's files.
+Bench tools in profile mode (`gh workflow run bench-tools.yaml -f mode=profile`, with `-f profile_scenario=ci-cold` for ci-cold) runs `bench profile` on each repository: golyze's phase timings and what each rule costs (`-v -timing`), a CPU profile and an execution trace, each from its own run, with golyze and guff timed alternately at all of the runner's cores. The summary job merges the CPU profiles and prints their top functions; the artifacts keep each repository's files.
 
 `cmd/golyze/default.pgo` is that merged profile, which `go build` reads for profile-guided optimization. To refresh it after golyze's hot paths change, dispatch profile mode on dev-cold, download the `tools-*` artifacts and merge their profiles:
 
