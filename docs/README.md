@@ -5,6 +5,7 @@ These pages describe the golyze we are building toward. Anything marked *(planne
 ## Using golyze
 
 - [Command line](cli.md): commands, flags, exit codes and output formats
+- [Rules](rules.md): every built-in rule, what it reports, and which preset has it
 - [Configuration](configuration.md): `golyze.yaml`, suppression comments, and moving from golangci-lint
 - [Custom rules](custom-rules.md): `go/analysis` analyzers and pattern rules of your own
 - [Benchmarks](benchmarks.md): how fast golyze is, and how that was measured

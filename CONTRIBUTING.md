@@ -41,7 +41,13 @@ Read the relevant section of the [design doc](docs/design.md) before you change 
 
 ## Documentation
 
-The README and the pages in `docs` describe the golyze we are building toward, and mark what does not work yet as *(planned)*. A pull request that implements a feature also removes its *(planned)* marks and updates the roadmap in the README.
+The README and the pages in `docs` describe the golyze we are building toward, and mark what does not work yet as *(planned)*. A pull request that implements a feature also removes its *(planned)* marks and its row in the roadmap of the README, which lists only what is not done.
+
+`docs/rules.md` is generated from the rules in the code, and a test fails when the two differ. After you add or change a built-in rule, or update a linter, write it again:
+
+```sh
+go test ./internal/doctest -run TestRulesPage -update
+```
 
 A test loads the YAML examples and the complete Go files in the README and `docs`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 

@@ -161,8 +161,10 @@ func Presets(name string) (map[string]config.Rule, error) {
 	}
 	if rest == "recommended" {
 		for _, l := range linters.All() {
-			if l.Recommended {
-				add(l, false)
+			for _, c := range l.Checks {
+				if c.Recommended() {
+					out[c.ID()] = config.Rule{Level: config.Error, Source: name}
+				}
 			}
 		}
 		return out, nil

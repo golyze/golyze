@@ -78,7 +78,7 @@ func gomodguardLinter() *Linter {
 	l := &Linter{Name: "gomodguard", Reporter: true}
 	l.Checks = []*Check{{
 		Name: "blocked-import", Analyzer: gomodguardAnalyzer, Default: true,
-		Doc: "Report imports of modules that are blocked or not allowed.",
+		Doc: "Deprecated upstream in favor of gomodguard_v2, which golyze does not have. Report imports of modules that are blocked or not allowed.",
 	}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{

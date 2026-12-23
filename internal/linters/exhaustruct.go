@@ -20,7 +20,7 @@ func exhaustructLinter() *Linter {
 	})
 	readsComments("exhaustruct", d.Analyzer)
 	l := &Linter{Name: "exhaustruct"}
-	l.Checks = []*Check{{Name: "missing-struct-fields", Analyzer: d.Analyzer, Default: true, Doc: "Report struct literals that leave fields uninitialized."}}
+	l.Checks = []*Check{{Name: "missing-struct-fields", Analyzer: d.Analyzer, Default: true, Doc: "Deprecated, use exhaustruct_v5. Report struct literals that leave fields uninitialized."}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{
 			option("include", &cfg.IncludeRx),

@@ -52,6 +52,9 @@ type Check struct {
 // ID is the rule ID.
 func (c *Check) ID() string { return c.Linter.Name + "/" + c.Name }
 
+// Recommended reports whether the check is in `golyze:recommended`.
+func (c *Check) Recommended() bool { return c.Linter.Recommended && c.Default && !c.AlwaysOn }
+
 // Linter groups checks under one name, the name golangci-lint uses.
 type Linter struct {
 	Name    string

@@ -110,7 +110,7 @@ func reviveLinter() *Linter {
 			Name:     e.name,
 			Analyzer: reviveAnalyzer(e.name),
 			Default:  e.def,
-			Doc:      "revive rule " + e.name,
+			Doc:      reviveDocs[e.name],
 		})
 	}
 	l.Declare = func() map[string][]Option {
@@ -190,7 +190,7 @@ func reviveAnalyzer(name string) *analysis.Analyzer {
 	}
 	return &analysis.Analyzer{
 		Name: name,
-		Doc:  "revive rule " + name,
+		Doc:  reviveDocs[name],
 		URL:  url,
 		Run: func(pass *analysis.Pass) (any, error) {
 			r, _ := reviveRuns.LoadOrStore(pass.Pkg, &reviveRunner{have: map[string]bool{}, failures: map[string][]lint.Failure{}})
