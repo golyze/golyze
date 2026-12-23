@@ -169,7 +169,7 @@ func (s *scan) published(p *load.Package) bool {
 }
 
 func (s *scan) report(pos token.Pos, format string, args ...any) {
-	p := s.fset.Position(pos)
+	p := s.fset.PositionFor(pos, false)
 	s.reasons = append(s.reasons, fmt.Sprintf("%s:%d: %s", p.Filename, p.Line, fmt.Sprintf(format, args...)))
 }
 

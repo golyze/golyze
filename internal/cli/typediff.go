@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"flag"
-	"fmt"
 	"os"
 
 	"github.com/golyze/golyze/internal/typediff"
@@ -28,7 +27,7 @@ func typeDiff(inv invocation) int {
 	}
 	res, err := typediff.Run(typediff.Options{Dir: dir, Patterns: args})
 	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
+		printError(stderr, err)
 		return 3
 	}
 	enc := json.NewEncoder(stdout)

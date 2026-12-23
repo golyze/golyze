@@ -61,11 +61,22 @@ rules:
 
   staticcheck/ST1016: off # another receiver name is fine where `s` is taken
 
+  # In .golyze/rules. Each stands for a mistake made here more than once.
+  local/adjusted-position: error
+  local/raw-error: error
+
 overrides:
-  # A helper that every test calls with the same argument is fine.
+  # A helper that every test calls with the same argument is fine, and tests
+  # have no //line directives but those they are about.
   - files: ["**/*_test.go"]
     rules:
       unparam/unused-param: off
+      local/adjusted-position: off
+  # Neither prints for golyze: bench is run by hand on repositories that
+  # corpus.json pins, and release by CI, with the standard library only.
+  - files: ["bench/**", "release/**"]
+    rules:
+      local/raw-error: off
 
 ignores:
   # Copies of upstream code, kept close to the originals.

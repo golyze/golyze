@@ -351,11 +351,11 @@ func nolintRanges(f *ast.File, fset *token.FileSet, aliases map[string]string) [
 		if n == nil {
 			return true
 		}
-		start := fset.Position(n.Pos())
+		start := fset.PositionFor(n.Pos(), true)
 		for _, r := range inline {
 			if r.to == start.Line-1 && start.Column == r.col {
 				e := r
-				if end := fset.Position(n.End()).Line; e.to < end {
+				if end := fset.PositionFor(n.End(), true).Line; e.to < end {
 					e.to = end
 				}
 				expanded = append(expanded, e)
@@ -372,8 +372,8 @@ func parseNolint(c *ast.Comment, g *ast.CommentGroup, fset *token.FileSet, alias
 	if !ok {
 		return nolintRange{}, false
 	}
-	pos := fset.Position(g.Pos())
-	r := nolintRange{comment: c, from: pos.Line, to: fset.Position(g.End()).Line, col: pos.Column}
+	pos := fset.PositionFor(g.Pos(), true)
+	r := nolintRange{comment: c, from: pos.Line, to: fset.PositionFor(g.End(), true).Line, col: pos.Column}
 	for _, name := range names {
 		name = strings.ToLower(name)
 		if a, ok := aliases[name]; ok {

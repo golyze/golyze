@@ -34,14 +34,14 @@ func ruleAST(inv invocation) int {
 		data, err = os.ReadFile(file)
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", printableLines(err.Error(), "  "))
+		printError(stderr, err)
 		return 2
 	}
 	t := pattern.NewTester()
 	var src *pattern.Source
 	if file != "-" {
 		if src, err = packageSource(t, file, data, stderr); err != nil {
-			fmt.Fprintln(stderr, "golyze:", printableLines(err.Error(), "  "))
+			printError(stderr, err)
 			return 2
 		}
 	}
@@ -52,7 +52,7 @@ func ruleAST(inv invocation) int {
 		}
 	}
 	if err := src.Print(inv.stdout, line); err != nil {
-		fmt.Fprintf(stderr, "golyze: %s: %v\n", printable(inv.args[0]), err)
+		fmt.Fprintf(stderr, "golyze: %s: %s\n", printable(inv.args[0]), printableLines(err.Error(), "  "))
 		return 2
 	}
 	return 0

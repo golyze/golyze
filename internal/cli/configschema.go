@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"flag"
-	"fmt"
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
@@ -36,7 +35,7 @@ func configSchema(inv invocation) int {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(config.Schema(presets, rules)); err != nil {
-		fmt.Fprintln(inv.stderr, "golyze:", err)
+		printError(inv.stderr, err)
 		return 3
 	}
 	return 0

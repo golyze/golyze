@@ -49,17 +49,17 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			return 2
 		}
 		if err := fixes.check(); err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 2
 		}
 		dir, err := os.Getwd()
 		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 3
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 2
 		}
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "run", inv.line, stderr); failed {
@@ -70,7 +70,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if *cpuProfile != "" || *timing {
 			stop, err := startCPUProfile(*cpuProfile)
 			if err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
+				printError(stderr, err)
 				return 2
 			}
 			defer func() {
@@ -79,7 +79,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 					return
 				}
 				if err := times.Write(stderr, profile, *verbose); err != nil {
-					fmt.Fprintln(stderr, "golyze: -timing:", err)
+					printError(stderr, fmt.Errorf("-timing: %w", err))
 				}
 			}()
 		}
@@ -95,12 +95,12 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if *traceFile != "" {
 			f, err := os.Create(*traceFile)
 			if err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
+				printError(stderr, err)
 				return 2
 			}
 			defer func() { _ = f.Close() }()
 			if err := trace.Start(f); err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
+				printError(stderr, err)
 				return 2
 			}
 			defer trace.Stop()
@@ -137,15 +137,15 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		var re *changed.ReferenceError
 		switch {
 		case errors.As(err, &ce), errors.As(err, &ue), errors.As(err, &re):
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 2
 		case err != nil:
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 3
 		}
 		times, analyzed = res.Times, true
 		for _, e := range res.Errors {
-			fmt.Fprintln(stderr, "golyze:", e)
+			printError(stderr, e)
 		}
 		rel := relativeTo(dir)
 		f := *format
@@ -170,7 +170,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		switch {
 		case fixes.diff:
 			if err := fixes.writeDiff(stdout, stderr, res.Issues, dir); err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
+				printError(stderr, err)
 				return 3
 			}
 			summary = stderr
@@ -180,7 +180,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				changes = cmp.changes()
 			}
 			if err := report.WriteJSON(stdout, shown, changes, res.InBaseline, res.NotNeeded...); err != nil {
-				fmt.Fprintln(stderr, "golyze:", err)
+				printError(stderr, err)
 				return 3
 			}
 		case f == "agent":
@@ -190,7 +190,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		}
 		if cmp != nil {
 			for _, e := range cmp.before {
-				fmt.Fprintf(stderr, "golyze: at %s: %s\n", cmp.reference.Name, e)
+				fmt.Fprintf(stderr, "golyze: at %s: %s\n", cmp.reference.Name, printableLines(e, "  "))
 			}
 			if fixes.diff || f != "json" {
 				writeMoves(summary, cmp.moves, dir)

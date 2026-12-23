@@ -127,7 +127,7 @@ func linterModules(root, path string, copies map[string]Copy) (map[string][]stri
 		names := r.linterNames(call.Args[0])
 		if len(names) != 1 {
 			return nil, nil, fmt.Errorf("%s: cannot tell the name of the linter registered here: give register the call of a function with one Linter literal whose Name is a constant",
-				pkg.Fset.Position(call.Pos()))
+				pkg.Fset.PositionFor(call.Pos(), false))
 		}
 		used := map[string]bool{}
 		for path := range r.packagesFrom(call.Args[0]) {

@@ -413,7 +413,7 @@ func position(pass *analysis.Pass, filename string, offset int) token.Pos {
 	}
 	for _, f := range pass.Files {
 		tf := pass.Fset.File(f.Pos())
-		if tf != nil && pass.Fset.Position(f.Pos()).Filename == filename && offset <= tf.Size() {
+		if tf != nil && pass.Fset.PositionFor(f.Pos(), true).Filename == filename && offset <= tf.Size() {
 			return tf.Pos(offset)
 		}
 	}
