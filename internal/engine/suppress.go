@@ -54,6 +54,7 @@ type ruleUse struct {
 	// Unused: the rule ran on the file, and the comment covered none of
 	// its findings.
 	Unused bool
+	Place  report.Place
 }
 
 // readSuppressions reads the comments of a package's files.
@@ -193,7 +194,7 @@ func ownIssue(rule string, level config.Level, pos token.Position, text string) 
 // uses lists the rule IDs of the valid comments in files where
 // golyze/unused-suppression is on, after the package's findings went through
 // covers.
-func (s *suppressions) uses() []ruleUse {
+func (s *suppressions) uses(decls *declFinder) []ruleUse {
 	u := s.unit
 	// The driver skips analyzers on such a package.
 	skipped := u.Types == nil || u.DepErrors || len(u.ParseErrors)+len(u.TypeErrors) > 0
@@ -209,7 +210,9 @@ func (s *suppressions) uses() []ruleUse {
 			for i, r := range c.Rules {
 				unused := f.own && !skipped && !c.used[i] && s.config.LevelFor(r.ID, name) != config.Off
 				if f.own || c.used[i] {
-					out = append(out, ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused})
+					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused}
+					use.Place = decls.at(r.Pos)
+					out = append(out, use)
 				}
 			}
 		}
@@ -232,7 +235,9 @@ func unusedSuppressions(l *config.Lookup, uses []ruleUse) []report.Issue {
 			// A package of the run holds the file, so its configuration was
 			// read without an error.
 			c, _ := l.In(filepath.Dir(u.Pos.Filename))
-			out = append(out, ownIssue(linters.UnusedSuppression, c.LevelFor(linters.UnusedSuppression, u.Pos.Filename), u.Pos, u.Rule+" suppresses nothing here; remove it"))
+			is := ownIssue(linters.UnusedSuppression, c.LevelFor(linters.UnusedSuppression, u.Pos.Filename), u.Pos, u.Rule+" suppresses nothing here; remove it")
+			is.Place = u.Place
+			out = append(out, is)
 		}
 	}
 	return out

@@ -57,11 +57,18 @@ type manifest struct {
 	Issues  []report.Issue
 	Errors  []string
 	Untyped []string
+	// ModuleDirs is that of the Result.
+	ModuleDirs []string
 	// Tags and Tests are the builds of the run, and Configs its golyze.yaml
 	// files: what the next run of edited files need not find again.
 	Tags    []string
 	Tests   bool
 	Configs []string
+	// InBaseline is that of the Result. What the baselines were read from is
+	// apart from Files and Dirs, since the listing stays valid when it changes.
+	InBaseline  int
+	RecordFiles []fileStamp
+	RecordDirs  []dirStamp
 }
 
 type dirStamp struct {
@@ -107,13 +114,13 @@ func Run(o Options) (*Result, error) {
 		prev = readManifest(store, runKey)
 		if prev != nil && prev.unchanged() && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline}
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
 			res.Tags = prev.Tags
 			if o.Compare {
-				res.Untyped = prev.Untyped
+				res.Untyped, res.ModuleDirs = prev.Untyped, prev.ModuleDirs
 				for _, st := range prev.Files {
 					res.Files = append(res.Files, st.Path)
 				}
@@ -221,6 +228,7 @@ func Run(o Options) (*Result, error) {
 			logf("checked the examples of %d pattern rules", n)
 		}
 	}
+	readBaselines := startBaselines(o, g)
 	checks := configs.checks
 	analyzers := make([]*analysis.Analyzer, 0, len(checks))
 	for _, c := range checks {
@@ -492,12 +500,13 @@ func Run(o Options) (*Result, error) {
 			for _, file := range f.Unit.Files {
 				fileMap[fset.PositionFor(file.Package, false).Filename] = file
 			}
-			proc.Files, proc.Ignore = fileMap, st.suppressions.covers
+			decls := newDeclFinder(f.Unit, fset)
+			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
 			proc.Enabled = func(linter string) bool {
 				return slices.ContainsFunc(configs.enabled[configs.files[p]], func(c *linters.Check) bool { return c.Linter.Name == linter })
 			}
 			st.issues = proc.Filter(configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again))
-			st.uses = st.suppressions.uses()
+			st.uses = st.suppressions.uses(decls)
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
 			st := state[p]
@@ -583,37 +592,52 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	manifests = manifests && !configs.aside.unread
-	var uses []ruleUse
+	// whole has what the packages report, also when only files are reported.
+	var whole []report.Issue
+	var uses, wholeUses []ruleUse
 	for _, p := range order {
 		if roots[p] {
 			is, us := t.report(p, state[p].issues, state[p].uses)
 			all = append(all, is...)
 			uses = append(uses, us...)
+			whole, wholeUses = append(whole, state[p].issues...), append(wholeUses, state[p].uses...)
 		}
 	}
 	// After an error some analyzers may not have run.
 	if len(res.Errors) == 0 {
 		all = append(all, unusedSuppressions(lookup, uses)...)
+		whole = append(whole, unusedSuppressions(lookup, wholeUses)...)
 	}
+	res.All = all
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
-	res.All = all
+	records, err := readBaselines()
+	if err != nil {
+		return nil, err
+	}
+	all, res.InBaseline = records.hide(all, whole)
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	res.Tags = lopts.Tags
 	if o.Compare {
 		sources, others := dependedOn(g, configs)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped = untypedFiles(g, state)
+		res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	} else {
 		res.Issues = proc.Finish(all)
+		for i := range res.Issues {
+			// A run with no change need not decode it.
+			res.Issues[i].Place = report.Place{}
+		}
 	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: append(configs.paths(), configs.aside.configs...)}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: append(configs.paths(), configs.aside.configs...), InBaseline: res.InBaseline, ModuleDirs: res.ModuleDirs}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
 		m.record(g, ft, configs, <-dirStamps)
+		records.stamp(m)
 		m.Listing = listing
 		writes.Go(func() {
 			if m.Listing == (cache.Key{}) {
@@ -865,7 +889,7 @@ func runKey(o Options, t *targets) cache.Key {
 		h.String(p)
 	}
 	h.String(disregardKey(o))
-	h.Int(boolInt(o.Compare))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline))
 	h.String(o.lookup().Key())
 	for _, kv := range relevantEnv() {
 		h.String(kv)
@@ -913,7 +937,11 @@ func readManifest(store *cache.Store, k cache.Key) *manifest {
 // unchanged reports whether every file and directory the run depended on
 // is as it was.
 func (m *manifest) unchanged() bool {
-	for _, st := range m.Files {
+	return m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs)
+}
+
+func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
+	for _, st := range files {
 		fi, err := os.Stat(st.Path)
 		if err != nil {
 			if st.Size == -1 && errors.Is(err, fs.ErrNotExist) {
@@ -931,7 +959,7 @@ func (m *manifest) unchanged() bool {
 			}
 		}
 	}
-	for _, d := range m.Dirs {
+	for _, d := range dirs {
 		fi, err := os.Stat(d.Path)
 		if err != nil || fi.ModTime().UnixNano() != d.MTime {
 			return false

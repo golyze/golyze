@@ -58,6 +58,9 @@ type Options struct {
 	// Compare makes a result that can be compared with another run's: every
 	// finding, since the one shown for a line can hide others, and Files.
 	Compare bool
+	// Baseline leaves out the findings within the committed record of each
+	// module.
+	Baseline bool
 	// ExamplesHold tells that a run with this configuration has checked the
 	// examples of its pattern rules.
 	ExamplesHold bool
@@ -69,6 +72,9 @@ type Options struct {
 // Result of one run.
 type Result struct {
 	Issues []report.Issue
+	// InBaseline is the number of findings that Options.Baseline left out,
+	// counted before one per line is kept.
+	InBaseline int
 	// Errors are failures that stop analysis of some package: type errors
 	// in linted code are reported as issues instead.
 	Errors []error
@@ -85,6 +91,8 @@ type Result struct {
 	// Untyped are the files, of a run with Compare, of the packages that did
 	// not parse or type-check, where findings can be missing.
 	Untyped []string
+	// ModuleDirs are the directories of the main modules of a run with Compare.
+	ModuleDirs []string
 	// Tags are the build tags of the run.
 	Tags []string
 }

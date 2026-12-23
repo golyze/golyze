@@ -912,25 +912,70 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 
 The baseline records existing violations so that only new ones fail. It also holds the suppression counts and the configuration summaries that `golyze/new-suppression` and `golyze/weakened-config` compare against. It is the next step after [`--changed`](#changed-files), which needs no record but shows the old violations to nobody and fails no run that omits the flag. The decisions below cover the prototype. [Possible extensions](#possible-extensions) lists what would remove more manual steps.
 
+Built so far are `golyze baseline record` for violations and the comparison in `golyze run`. `golyze baseline move` and `compact`, and recording in `golyze migrate golangci-lint`, follow in [#85](https://github.com/golyze/golyze/issues/85), and approvals in [#88](https://github.com/golyze/golyze/issues/88) and [#89](https://github.com/golyze/golyze/issues/89). Until then `golyze run --changed` does not read the baseline: it reports each violation that the change added, also one that an approval file of the same change allows.
+
 Everything follows from one rule: a pull request never edits the record, the files under `.golyze/baseline/` and `.golyze/config/`. It only adds approval files and [judgments](#measuring-a-rule), and one command rewrites the record. Rules in `.golyze/rules/` are edited like code (see [Changing a rule](#changing-a-rule)).
 
 #### What is committed
 
 ```text
-.golyze/                                    at the module root
-  baseline/<package directory>/snapshot   counts per entry; written only by golyze baseline compact
-  config/<directory of golyze.yaml>         summary of the configuration in effect for that golyze.yaml
-  approvals/<random id>.yaml              one file per approval
-  feedback/<random id>.yaml               one file per judgment of a finding; not part of the baseline
+.golyze/                                      at the module root
+  baseline/<package directory>/snapshot.yaml  counts per entry; written only by golyze baseline compact
+  config/<directory of golyze.yaml>           summary of the configuration in effect for that golyze.yaml
+  approvals/<random id>.yaml                  one file per approval
+  feedback/<random id>.yaml                   one file per judgment of a finding; not part of the baseline
 ```
 
 - An entry is a package directory, whether the code is in the external test package (`foo_test`), a declared name, and a rule ID. It holds the number of violations and the number of suppressions.
   - Declared names are written as in the source: `Open`, `(*Client).Close`, or the name of a package-level type, variable, or constant. `init` functions and `_` declarations can repeat within a package, so they are keyed by file.
-  - Moving a declaration to another file in the same package, splitting a file, and renaming a file leave its entries valid. Renaming a declaration or moving it to another package does not (see `golyze baseline move` below).
+  - Moving a declaration to another file in the same package, splitting a file, and renaming a file leave its entries valid, except those that name the file. Renaming a declaration or moving it to another package does not (see `golyze baseline move` below).
   - Line numbers are not recorded, so edits elsewhere in the file do not invalidate entries. Message text is not used either: golyze rewrites messages when it ports rules.
 - An approval file states what it allows (an entry and a delta, or a configuration change), where the code is, for the reviewer, and the reason. Its name is random, so two identical approvals stay two files.
 - The allowance of an entry is its count in the snapshot plus the approval files not yet folded into it.
 - A package without a snapshot has no allowance: every violation and suppression in it is new. That is the normal state for a clean package.
+
+#### File formats
+
+Snapshots and approval files are YAML with the same sections. A section maps entries to numbers, one per line and sorted, so that a compaction is easy to review.
+
+```yaml
+# .golyze/approvals/7f3a9c.yaml
+violations:
+  "internal/db:(*Client).Close:errcheck/unchecked-error": 2
+  "internal/db:init@client.go:errcheck/unchecked-error": 1
+  "internal/db [test]:TestOpen:staticcheck/SA4006": 1
+```
+
+- **An entry** is written `<package directory>:<declaration>:<rule>`, the same in files, commands and output. Import paths and rule IDs have no colon.
+  - The directory is the one from the module root, and `.` for the root package. ` [test]` after it marks the external test package. Go's own `internal/db_test` could also be a directory.
+  - `@<file>` after `init` and `_` names the file. A finding outside a declaration, such as one about an import, has only `@<file>`, and one in `go.mod` has `@go.mod`.
+  - Receivers are written without type parameters: `(*List).Push`. A declaration of several names goes by the first, and so does what a group (`const (...)`) has outside its parts.
+- **Numbers** are totals in a snapshot, and changes in an approval file. `golyze baseline move` takes from one entry what it adds to another.
+- **A snapshot** is `snapshot.yaml` rather than `snapshot`, which a package in a directory `snapshot` would need for its own.
+- **An unknown key is an error** (exit code 2), like any file that cannot be read. An approval that an older golyze passed over would look as if nobody had approved.
+- **Other commands add sections and keys**, and the files that exist stay valid:
+
+  ```yaml
+  # (planned) golyze approve, for a suppression
+  suppressions:
+    "internal/db:(*Client).Close:errcheck/unchecked-error": 1
+  at: internal/db/client.go:42
+  reason: best-effort cleanup
+  ```
+
+  ```yaml
+  # (planned) golyze approve, for a weaker configuration and a changed rule
+  config:
+    "golyze.yaml:errcheck/unchecked-error": warn
+  rules:
+    "local/no-time-now": "9f2c41d8"
+  reason: too many findings in generated clients
+  ```
+
+  - `suppressions` counts like `violations`, and a snapshot holds both.
+  - `config` and `rules` give what was accepted: a level, and the hash of what a rule detects (`detects` in a [judgment](#measuring-a-rule)). That is the first 8 hex digits of the SHA-256 of the parts that count under [Changing a rule](#changing-a-rule). Each approval stands by itself, so two that accept different values for one key do not depend on an order.
+  - `at` and `reason` are for the reviewer. Judgments use the same names, next to `entry`, `code` and `useful`.
+- **Names of approval files** are 6 random hex digits. In the rare case that two branches pick the same, git reports a conflict.
 
 #### Commands
 
@@ -954,6 +999,9 @@ Everything follows from one rule: a pull request never edits the record, the fil
   ```
 
 - When an entry is above its allowance, all of its diagnostics are shown, as in ESLint and SwiftLint. Showing only the new ones needs a way to tell old from new within an entry (see [Possible extensions](#possible-extensions)).
+- `error` and `warn` findings count, and the entry does not say which level they had. `shadow` findings, syntax errors and type errors are never recorded or hidden.
+- golyze counts and hides before it keeps one finding per line. Otherwise fixing the finding that is shown would bring up another one on its line that was never recorded.
+- With a file as the target, the numbers of its whole package count, and only the findings in the file are reported.
 
 #### Compaction
 
@@ -1079,7 +1127,7 @@ golyze version                   print the version (also --version)
 - `--format text|agent|json`. An explicit `--format` always wins.
 - When golyze detects an agent, the default format is `agent`. Detection reads the same environment variables as Oxlint (`CLAUDECODE`, `AI_AGENT`, `CODEX_SANDBOX`, and others; Oxlint mirrors the `std-env` package, which Vitest uses for the same purpose).
 - golyze does not switch formats in CI. Oxlint switches to GitHub annotations under `GITHUB_ACTIONS`, but the same command should print the same output locally and in CI. For annotations on a pull request, a workflow can register a problem matcher, which reads the `text` format.
-- `agent` prints one line per diagnostic, with the location, rule ID, message, and `hint`. Applied fixes get their own lines. There are no source excerpts, and no summary except with `--changed`. Past the cap, one line gives the number of remaining diagnostics and how to narrow the run.
+- `agent` prints one line per diagnostic, with the location, rule ID, message, and `hint`. Applied fixes get their own lines. There are no source excerpts, and no summary except with `--changed` or when the [baseline](#baseline) hides findings: `0 findings (2949 in the baseline not shown)`. Past the cap, one line gives the number of remaining diagnostics and how to narrow the run.
 - Only `agent` has a cap by default (20, provisional). `--max-diagnostics N` changes it, and `0` removes it. Other formats are not thinned: golangci-lint's default thinning (50 per linter, 3 identical) is a setting migrating users have to turn off.
 - Diagnostics go to stdout. Progress and errors go to stderr. Color is used only on a terminal, and `NO_COLOR` is respected.
 
@@ -1177,7 +1225,7 @@ These were considered and left out on 2026-12-22 and 23. Each has a condition fo
 - **Suppressions:** See [Suppressions](#suppressions) for what is decided. Still open:
   - How suppressed diagnostics appear in JSON output.
 - **Baseline:** See [Baseline](#baseline) for what is decided. Still open:
-  - The exact format of snapshots, configuration summaries, and approval files, and the syntax of entry IDs.
+  - The format of configuration summaries.
   - How counts combine across several builds.
   - Which [possible extensions](#possible-extensions) to build, once the prototype shows where the manual steps cost the most.
 - **Custom rules:** See [Custom rules](#custom-rules) for what is decided. Still open:
