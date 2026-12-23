@@ -1,0 +1,314 @@
+// Package findings compares what golyze finds in the same code when it is built
+// from two commits. It knows nothing of the linters, so that the benchmark
+// harness, which runs the builds, need not compile them.
+package findings
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// Finding is one finding without its column, which can differ between two runs
+// of the same build.
+type Finding struct {
+	Rule string `json:"rule"`
+	File string `json:"file"` // from the directory that was linted
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// Output is what a build of golyze reports on one input.
+type Output struct {
+	Rules    []string  `json:"rules"` // that were on
+	Findings []Finding `json:"findings"`
+	// Untyped are the files of packages that do not type-check, which no rule
+	// looked at.
+	Untyped []string `json:"untyped,omitempty"`
+}
+
+// Run is one run of a build on an input. Without an Output, Error says why.
+type Run struct {
+	Seconds float64 `json:"seconds"`
+	Output  *Output `json:"output,omitempty"`
+	Error   string  `json:"error,omitempty"`
+}
+
+// Input is a repository or a directory of upstream test code, with the runs of
+// the two builds on it.
+type Input struct {
+	Name string `json:"name"`
+	Base []Run  `json:"base"`
+	Head []Run  `json:"head"`
+}
+
+// Located is a finding with the input it is in.
+type Located struct {
+	Input string `json:"input"`
+	Finding
+}
+
+// Message is a finding whose text changed.
+type Message struct {
+	Located        // with the text before
+	After   string `json:"after"`
+}
+
+// Rule is what changed for one rule.
+type Rule struct {
+	Name string `json:"rule"`
+	// Base and Head count the findings of the two builds.
+	Base     int       `json:"base"`
+	Head     int       `json:"head"`
+	New      []Located `json:"new,omitempty"`
+	Lost     []Located `json:"lost,omitempty"`
+	Messages []Message `json:"messages,omitempty"`
+}
+
+// Silent reports whether the rule lost all of its findings.
+func (r Rule) Silent() bool { return r.Base > 0 && r.Head == 0 }
+
+// Failure is an input that a build could not lint.
+type Failure struct {
+	Input string `json:"input"`
+	Build string `json:"build"`
+	Error string `json:"error"`
+}
+
+// Comparison is what differs between the builds over all inputs.
+type Comparison struct {
+	Inputs   []string  `json:"inputs"`
+	Failures []Failure `json:"failures,omitempty"`
+	Changed  []Rule    `json:"changed,omitempty"`
+	// Unstable are the findings that differed between runs of one build. The
+	// rest leaves them out.
+	Unstable []Located `json:"unstable,omitempty"`
+	// Seen counts the findings of the head build by rule, those of the base
+	// build for a rule that has none left.
+	Seen map[string]int `json:"seen"`
+	// Unseen are the rules that found nothing in any input with either build.
+	Unseen []string `json:"unseen,omitempty"`
+	// Added and Removed are the rules that only one of the builds has.
+	Added   []string `json:"added,omitempty"`
+	Removed []string `json:"removed,omitempty"`
+	// Untyped counts the files of Output.Untyped by input.
+	Untyped map[string]int `json:"untyped,omitempty"`
+}
+
+// Changed returns the linters whose findings in the input differ between the
+// builds.
+func (in Input) Changed() []string {
+	var out []string
+	for _, r := range Compare([]Input{in}).Changed {
+		linter, _, _ := strings.Cut(r.Name, "/")
+		out = append(out, linter)
+	}
+	return slices.Compact(out) // sorted, as the rules are
+}
+
+// Compare compares the builds.
+func Compare(inputs []Input) Comparison {
+	c := Comparison{Seen: map[string]int{}, Untyped: map[string]int{}}
+	base, head := map[string]bool{}, map[string]bool{}
+	for _, in := range inputs {
+		for _, side := range []struct {
+			runs  []Run
+			rules map[string]bool
+		}{{in.Base, base}, {in.Head, head}} {
+			for _, r := range side.runs {
+				if r.Output != nil {
+					for _, name := range r.Output.Rules {
+						side.rules[name] = true
+					}
+				}
+			}
+		}
+	}
+	// A rule that one build lacks is a difference between the rules, which the
+	// comparison of the options shows.
+	both := func(rule string) bool { return base[rule] && head[rule] }
+	for name := range base {
+		if !head[name] && len(head) > 0 {
+			c.Removed = append(c.Removed, name)
+		}
+	}
+	for name := range head {
+		if !base[name] && len(base) > 0 {
+			c.Added = append(c.Added, name)
+		}
+	}
+
+	rules := map[string]*Rule{}
+	for _, in := range inputs {
+		c.Inputs = append(c.Inputs, in.Name)
+		if failures := in.failures(); len(failures) > 0 {
+			c.Failures = append(c.Failures, failures...)
+			continue
+		}
+		if n := len(in.Head[0].Output.Untyped); n > 0 {
+			c.Untyped[in.Name] = n
+		}
+		c.add(rules, in, both)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(rules)) {
+		r := rules[name]
+		c.Seen[name] = cmp.Or(r.Head, r.Base)
+		if len(r.New)+len(r.Lost)+len(r.Messages) > 0 {
+			c.Changed = append(c.Changed, *r)
+		}
+	}
+	for name := range base {
+		if both(name) && c.Seen[name] == 0 {
+			c.Unseen = append(c.Unseen, name)
+		}
+	}
+	for _, names := range [][]string{c.Added, c.Removed, c.Unseen} {
+		slices.Sort(names)
+	}
+	return c
+}
+
+func (in Input) failures() []Failure {
+	var out []Failure
+	for _, side := range []struct {
+		name string
+		runs []Run
+	}{{"base", in.Base}, {"head", in.Head}} {
+		// One run alone cannot tell what differs from run to run.
+		if len(side.runs) < 2 {
+			out = append(out, Failure{in.Name, side.name, "was not linted twice"})
+			continue
+		}
+		for _, r := range side.runs {
+			if r.Output == nil {
+				out = append(out, Failure{in.Name, side.name, cmp.Or(r.Error, "no output")})
+				break // the runs of one build usually fail alike
+			}
+		}
+	}
+	return out
+}
+
+func (c *Comparison) add(rules map[string]*Rule, in Input, both func(rule string) bool) {
+	base, unstable := stable(in.Base)
+	head, more := stable(in.Head)
+	maps.Copy(unstable, more)
+	rule := func(name string) *Rule {
+		if rules[name] == nil {
+			rules[name] = &Rule{Name: name}
+		}
+		return rules[name]
+	}
+	for f := range unstable {
+		if both(f.Rule) {
+			c.Unstable = append(c.Unstable, Located{in.Name, f})
+		}
+	}
+	sortLocated(c.Unstable)
+
+	type place struct {
+		rule, file string
+		line       int
+	}
+	lost, added := map[place][]Finding{}, map[place][]Finding{}
+	differences := func(from, other map[Finding]int, count func(*Rule) *int, to map[place][]Finding) {
+		for f, n := range from {
+			if unstable[f] || !both(f.Rule) {
+				continue
+			}
+			*count(rule(f.Rule)) += n
+			for range n - other[f] {
+				p := place{f.Rule, f.File, f.Line}
+				to[p] = append(to[p], f)
+			}
+		}
+	}
+	differences(base, head, func(r *Rule) *int { return &r.Base }, lost)
+	differences(head, base, func(r *Rule) *int { return &r.Head }, added)
+
+	for p, before := range lost {
+		after := added[p]
+		slices.SortFunc(before, compare)
+		slices.SortFunc(after, compare)
+		r := rule(p.rule)
+		n := min(len(before), len(after))
+		for i := range n {
+			r.Messages = append(r.Messages, Message{Located{in.Name, before[i]}, after[i].Text})
+		}
+		r.Lost = append(r.Lost, located(in.Name, before[n:])...)
+		added[p] = after[n:]
+	}
+	for p, after := range added {
+		r := rule(p.rule)
+		r.New = append(r.New, located(in.Name, after)...)
+	}
+	for _, r := range rules {
+		sortLocated(r.New)
+		sortLocated(r.Lost)
+		slices.SortFunc(r.Messages, func(a, b Message) int {
+			return cmp.Or(compareLocated(a.Located, b.Located), cmp.Compare(a.After, b.After))
+		})
+	}
+}
+
+// stable counts the findings that all runs of their rule report equally often,
+// and returns the others.
+func stable(runs []Run) (counts map[Finding]int, unstable map[Finding]bool) {
+	counts, unstable = map[Finding]int{}, map[Finding]bool{}
+	seen := map[string]bool{} // rules
+	for _, r := range runs {
+		now := map[Finding]int{}
+		for _, f := range r.Output.Findings {
+			now[f]++
+		}
+		ran := map[string]bool{}
+		for _, name := range r.Output.Rules {
+			ran[name] = true
+		}
+		for f, n := range now {
+			if seen[f.Rule] && counts[f] != n {
+				unstable[f] = true
+			}
+		}
+		for f, n := range counts {
+			if ran[f.Rule] && now[f] != n {
+				unstable[f] = true
+			}
+		}
+		for f, n := range now {
+			counts[f] = max(counts[f], n)
+		}
+		maps.Copy(seen, ran)
+	}
+	return counts, unstable
+}
+
+func located(input string, fs []Finding) []Located {
+	out := make([]Located, len(fs))
+	for i, f := range fs {
+		out[i] = Located{input, f}
+	}
+	return out
+}
+
+func compare(a, b Finding) int {
+	return cmp.Or(cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Text, b.Text))
+}
+
+func compareLocated(a, b Located) int {
+	return cmp.Or(cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.Input, b.Input), compare(a.Finding, b.Finding))
+}
+
+func sortLocated(fs []Located) { slices.SortFunc(fs, compareLocated) }
+
+// TestCode is a directory of upstream test code to lint, as a build of golyze
+// finds it.
+type TestCode struct {
+	Name string `json:"name"`
+	Dir  string `json:"dir"`
+	// GOPATH is set for code without a go.mod, whose imports are relative to
+	// the directory src of this one. Dir is that directory then.
+	GOPATH string `json:"gopath,omitempty"`
+}

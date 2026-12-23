@@ -1,0 +1,15 @@
+# Why the findings of rules changed when golyze updated a linter. The check of
+# pull requests that change a linter lints the same code with golyze from before
+# and after, and fails until each rule with another result is explained here,
+# in one line: what changed, and why that is right.
+#
+#   modules:
+#     <module>:
+#       <new version>:
+#         <rule>: <reason>
+#
+# When several modules changed, name the one that the change comes from. Only a
+# line that the pull request adds or rewrites counts. The others stay as a
+# history; `go test ./internal/upstream` says when one has to go.
+
+modules: {}
