@@ -886,7 +886,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 - These two rules are off by default, also in `golyze:recommended` ([#77](https://github.com/golyze/golyze/issues/77)). golangci-lint's defaults check neither, so they would fail a repository right after it migrates, and a comment may be needed only under other build tags. A team that wants reasons turns the rule on later, and `golyze run --changed` then fails only new comments.
 - Syntax errors and type errors cannot be suppressed, and neither can golyze's own rules about suppressions, except `golyze/foreign-suppression`. The errors are reported as `golyze/syntax` and `golyze/typecheck`, which `golyze.yaml` cannot name; `golyze explain` describes them.
 - golyze keeps one diagnostic per line. Those of its own rules about suppressions are left out of the limit: all of them are shown, next to the one about the code. Today a `shadow` or `warn` diagnostic can win over an `error`. The highest level is to win, with `shadow` ones outside the limit ([#160](https://github.com/golyze/golyze/issues/160)).
-- Like other diagnostics, these are not reported in generated files and files under `ignores`. In a package with syntax errors they wait until those are fixed, since the scopes depend on the syntax tree.
+- Like other diagnostics, these are not reported in generated files and files under `ignores`. In a package with syntax errors they wait until those are fixed, since the scopes depend on the syntax tree. Only `golyze/new-suppression`, which needs no scopes, goes on in the files without one.
 - A rule renamed by a golyze upgrade makes the comments that name it errors. `golyze migrate` rewrites the comments along with `golyze.yaml`.
 - Suppressions have no expiry date.
   - No linter surveyed (ESLint, Biome, Ruff, RuboCop, staticcheck, golangci-lint) expires suppression comments, and golangci-lint declined to add it (#6962).
@@ -912,8 +912,15 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 - A person approves with `golyze approve` ([#88](https://github.com/golyze/golyze/issues/88) for suppressions, [#89](https://github.com/golyze/golyze/issues/89) for the configuration), which adds one approval file to the pull request. CODEOWNERS can require review of `.golyze/` and of `golyze.yaml`. The skill tells agents to ask the user before running it.
   - Comparing with the merge base in git, as `--changed` does for what to show, gives no way to approve: the diagnostic repeats on every run until the change merges. It also stops reporting on branches that agents push to directly (see [Why this layout](#why-this-layout)).
   - Moving a suppression to another package still looks new until `golyze baseline move` moves its allowance.
+- One suppression is one rule ID of a comment without a mistake, whether it hides a finding or not. Counting only those that hide one would need the rule to run, and the number would differ between builds and between levels.
+  - A `//golyze:ignore-file` counts as `package@<file>`. The comment at an import counts as `@<file>`, as a violation there does. With one name for both, a comment at an import that was approved could become one for the whole file, and `golyze baseline move` refuses that step as well.
+  - What is approved is a number. A suppression that takes the place of an approved one in its declaration passes, as a violation does, also when it hides more.
+  - golyze counts them whatever the level of the rule, so `golyze baseline compact` lowers them where it is off, and an approval works for a CI configuration that has it on. `golyze run`, `golyze baseline record` and `--changed` look only where it is on.
+  - `--changed` reports an entry that has more unapproved suppressions than before, when the change added a comment to it or when there are more of the rule in the module. A renamed function with an old unapproved comment is therefore not new, and a comment that moved out of an approved entry is. A comment that golyze reads for the first time after the change counts as one more, also an old one: in a package that had no file in the build, or in a file outside the build that did not parse. It, or the old comment of a function that the same change renames, can then be reported as new.
+  - Declarations of the same name in files of several builds share an entry, as `Open` in `open_linux.go` and `open_windows.go`. golyze reads the comments of the files that the build leaves out for these entries, and counts them. Otherwise a comment approved for one build would make room for a second one in the file of another, which no build would report. A comment that shares no entry with one of the build waits for a run of its own build.
+  - Not reported: comments in generated files and in files under `ignores`, where golyze reports nothing. A `Code generated` header, or a `//line` directive that names such a file, hides everything in its reach, not only this.
 - When a module has no configuration summary at all, weakened configuration cannot be judged, so `golyze/missing-baseline` is reported instead. A new `golyze.yaml` next to recorded ones is reported as weakened configuration. Deleting `.golyze/` therefore fails the run rather than switching the checks off. A package without a snapshot has no allowance, so every suppression in it is new. `golyze init` writes the baseline last. `golyze migrate golangci-lint` records only the violations.
-- `golyze/new-suppression`, `golyze/weakened-config`, and `golyze/missing-baseline` are `error` in `golyze:recommended`, so a repository is protected without having to find these rules first.
+- `golyze/new-suppression`, `golyze/weakened-config`, and `golyze/missing-baseline` are `error` in `golyze:recommended`, so a repository is protected without having to find these rules first. Until all three exist, `golyze/new-suppression` is off by default ([#89](https://github.com/golyze/golyze/issues/89)).
   - `golyze migrate golangci-lint` turns them off in the `golyze.yaml` it writes, and says how to turn them on. Moving over should not change how a team works with suppressions. The skill for migrating ([#106](https://github.com/golyze/golyze/issues/106)) has the agent ask the user whether to turn them on.
   - They do not run without a `golyze.yaml`, so golyze can be tried without a record.
   - A `golyze.yaml` written by hand gives one `golyze/missing-baseline` finding on the first run, which names the command that writes the record.
@@ -957,7 +964,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 
 The baseline records existing violations so that only new ones fail. It also holds the suppression counts and the configuration summaries that `golyze/new-suppression` and `golyze/weakened-config` compare against. It is the next step after [`--changed`](#changed-files), which needs no record but shows the old violations to nobody and fails no run that omits the flag. The decisions below cover the prototype. [Possible extensions](#possible-extensions) lists what would remove more manual steps.
 
-Violations are built: `golyze baseline record`, `move` and `compact`, the comparison in `golyze run`, and recording in `golyze migrate golangci-lint` ([#85](https://github.com/golyze/golyze/issues/85)). Approvals of suppressions and of weaker configuration follow in [#88](https://github.com/golyze/golyze/issues/88) and [#89](https://github.com/golyze/golyze/issues/89).
+Violations are built: `golyze baseline record`, `move` and `compact`, the comparison in `golyze run`, and recording in `golyze migrate golangci-lint` ([#85](https://github.com/golyze/golyze/issues/85)). So are suppressions: `golyze/new-suppression`, which is still `off` by default, and `golyze approve` ([#88](https://github.com/golyze/golyze/issues/88)). Weaker configuration follows in [#89](https://github.com/golyze/golyze/issues/89).
 
 Everything follows from one rule: a pull request never edits the record, the files under `.golyze/baseline/` and `.golyze/config/`. It only adds approval files and [judgments](#measuring-a-rule), and one command rewrites the record. Rules in `.golyze/rules/` are edited like code (see [Changing a rule](#changing-a-rule)).
 
@@ -993,7 +1000,7 @@ violations:
 
 - **An entry** is written `<package directory>:<declaration>:<rule>`, the same in files, commands and output. Import paths and rule IDs have no colon.
   - The directory is the one from the module root, and `.` for the root package. ` [test]` after it marks the external test package. Go's own `internal/db_test` could also be a directory.
-  - `@<file>` after `init` and `_` names the file. A finding outside a declaration, such as one about an import, has only `@<file>`, and one in `go.mod` has `@go.mod`.
+  - `@<file>` after `init` and `_` names the file. A finding outside a declaration, such as one about an import, has only `@<file>`, and one in `go.mod` has `@go.mod`. `package@<file>` is a comment for the whole file, and stands only under `suppressions`.
   - Receivers are written without type parameters: `(*List).Push`. A declaration of several names goes by the first, and so does what a group (`const (...)`) has outside its parts.
 - **Numbers** are totals in a snapshot, and changes in an approval file. One above 1,000,000 or below -1,000,000 is an error, so that no sum overflows and allows anything, and so is such a sum of all files. `golyze baseline move` takes from one entry what it adds to another.
 - **A snapshot** is `snapshot.yaml` rather than `snapshot`, which a package in a directory `snapshot` would need for its own.
@@ -1001,11 +1008,11 @@ violations:
 - **Other commands add sections and keys**, and the files that exist stay valid:
 
   ```yaml
-  # (planned) golyze approve, for a suppression
+  # .golyze/approvals/93733556431d.yaml
   suppressions:
     "internal/db:(*Client).Close:errcheck/unchecked-error": 1
-  at: internal/db/client.go:42
-  reason: best-effort cleanup
+  at: "internal/db/client.go:42"
+  reason: "best-effort cleanup"
   ```
 
   ```yaml
@@ -1017,7 +1024,7 @@ violations:
   reason: too many findings in generated clients
   ```
 
-  - `suppressions` counts like `violations`, and a snapshot holds both.
+  - `suppressions` counts like `violations`, and a snapshot holds both. `golyze approve` writes one with `at` and `reason`. It was the first section added, so a golyze from before it exits with 2 on a baseline that has one.
   - `config` and `rules` give what was accepted: a level, and the hash of what a rule detects (`detects` in a [judgment](#measuring-a-rule)). That is the first 8 hex digits of the SHA-256 of the parts that count under [Changing a rule](#changing-a-rule). Each approval stands by itself, so two that accept different values for one key do not depend on an order.
   - `at` and `reason` are for the reviewer. Judgments use the same names, next to `entry`, `code` and `useful`.
 - **Names of approval files** are 12 random hex digits. golyze never overwrites a file, but it cannot see the names on other branches. Of 10,000 files, two have the same name with a probability of 1 in 5 million, and git then reports a conflict.
@@ -1045,9 +1052,9 @@ violations:
 - Diagnostics name the next command with its arguments quoted. Method names contain parentheses, which the shell would otherwise parse.
 
   ```text
-  internal/db/client.go:42:2  golyze/new-suppression  this suppression is not approved
+  internal/db/client.go:42:18: this suppression is not approved (golyze/new-suppression)
     next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
-          golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason "..."
+          golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
   ```
 
 - When an entry is above its allowance, all of its diagnostics are shown, as in ESLint and SwiftLint. Showing only the new ones needs a way to tell old from new within an entry (see [Possible extensions](#possible-extensions)).

@@ -187,7 +187,10 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				fmt.Fprintf(stderr, "golyze: at %s: %s\n", cmp.reference.Name, e)
 			}
 			if fixes.diff || f != "json" {
+				writeMoves(summary, cmp.moves, dir)
 				cmp.writeText(summary, rel)
+			} else {
+				writeMoves(stderr, cmp.moves, dir)
 			}
 		}
 		if cmp == nil {

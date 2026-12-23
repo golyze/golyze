@@ -47,13 +47,13 @@ func recordMigrated(dir, out string, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	above, err := found.above(nil)
+	above, err := found.above(recordOnly(nil))
 	if err != nil {
 		return err
 	}
 	files, err := approve(above)
 	for _, f := range files {
-		fmt.Fprintf(stderr, "Recorded %s in %s, which golyze run leaves out from now on.\n", count(f.findings, "finding"), relativeTo(dir)(f.path))
+		fmt.Fprintf(stderr, "Recorded %s in %s, which golyze run leaves out from now on.\n", countOf(f.recorded), relativeTo(dir)(f.path))
 	}
 	if err != nil {
 		return err

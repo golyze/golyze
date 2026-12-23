@@ -33,7 +33,7 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(3, err)
 		}
-		module, err := moduleRoot(dir)
+		module, err := baseline.ModuleRoot(dir)
 		if err != nil {
 			return fail(2, err)
 		}
@@ -83,15 +83,27 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 			if err := c.Write(); err != nil {
 				return fail(3, err)
 			}
-			fmt.Fprintf(inv.stdout, "folded in %s; the baseline has %s, %d fewer than before\n", count(c.Folded, "approval file"), count(c.After, "finding"), c.Before-c.After)
+			fmt.Fprintf(inv.stdout, "folded in %s; the baseline has %s, %d fewer than before", count(c.Folded, "approval file"), count(c.After.Violations, "finding"), c.Before.Violations-c.After.Violations)
+			if c.Before.Suppressions > 0 {
+				fmt.Fprintf(inv.stdout, ", and %s, %d fewer", count(c.After.Suppressions, "suppression"), c.Before.Suppressions-c.After.Suppressions)
+			}
+			fmt.Fprintln(inv.stdout)
 		} else {
-			fmt.Fprintf(inv.stdout, "nothing to compact: the baseline has %s\n", count(c.After, "finding"))
+			fmt.Fprintf(inv.stdout, "nothing to compact: the baseline has %s\n", allOf(c.After, c.Before))
 		}
-		if c.Unseen > 0 {
-			fmt.Fprintf(inv.stdout, "kept %s that this run could not check: the rule is off or not needed, the package or one that it imports does not type-check, or the file is ignored or not in this build\n", count(c.Unseen, "finding"))
+		if c.Unseen != (baseline.Total{}) {
+			fmt.Fprintf(inv.stdout, "kept %s that this run could not check: the rule is off or not needed, the package or one that it imports does not type-check, or the file is ignored or not in this build\n", countOf(c.Unseen))
 		}
 		return 0
 	}
+}
+
+// allOf writes both numbers when the baseline had suppressions, also a zero.
+func allOf(n, before baseline.Total) string {
+	if before.Suppressions == 0 {
+		return count(n.Violations, "finding")
+	}
+	return count(n.Violations, "finding") + " and " + count(n.Suppressions, "suppression")
 }
 
 func sameFile(a, b string) bool {

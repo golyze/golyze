@@ -235,10 +235,11 @@ package foo
 
 A mistake in a comment, such as an unknown rule ID, a space after `//`, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
 
-Two more rules check these comments. Both are off by default:
+Three more rules check these comments. They are off by default:
 
 | Rule | Reports |
 |---|---|
+| `golyze/new-suppression` | A comment that [nobody has approved](#approving-new-suppressions) |
 | `golyze/suppression-reason` | A comment without a reason, or with one that does not match the regular expression in the option `pattern` |
 | `golyze/unused-suppression` | A rule ID that suppressed nothing. A comment can still be needed under other build tags |
 
@@ -270,6 +271,58 @@ rules:
 ```
 
 A comment is listed by its first word: `exhaustive`, `exhaustruct`, `ginkgo-linter`, `gocognit`, `gocyclo`, `godoclint`, `gosec`, `iface`, `lint`, `nolint`, `nosec`, `nozero`, `revive`. For a single place, write `//golyze:ignore golyze/foreign-suppression` and why.
+
+### Approving new suppressions
+
+An agent that gets stuck on a finding can add a comment and pass. With `golyze/new-suppression`, a new comment fails `golyze run` until an approval for it is committed:
+
+```yaml
+rules:
+  golyze/new-suppression: error
+```
+
+```console
+$ golyze run
+internal/db/client.go:42:18: this suppression is not approved (golyze/new-suppression)
+	next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
+	      golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
+```
+
+[`golyze approve`](cli.md#golyze-approve) adds one file to the [baseline](#old-violations) of the module, with the place and the reason for the reviewer:
+
+```yaml
+# .golyze/approvals/93733556431d.yaml
+suppressions:
+  "internal/db:(*Client).Close:errcheck/unchecked-error": 1
+at: "internal/db/client.go:42"
+reason: "best-effort cleanup"
+```
+
+To set it up:
+
+1. **Turn the rule on**, and record the comments that exist with `golyze baseline record --rules golyze/new-suppression`. Commit `.golyze/`.
+2. **Require a review by a code owner** for the files that decide what passes. On GitHub, list them in `CODEOWNERS`, and turn on "Require review from Code Owners" for the default branch:
+
+   ```text
+   /.golyze/    @your-org/lint-owners
+   golyze.yaml  @your-org/lint-owners
+   ```
+
+3. **Tell agents** to ask before they run `golyze approve`. The finding says so too.
+
+golyze makes approvals visible and does not enforce them. It cannot tell who ran `golyze approve` or wrote the file, so an agent can do either. What it guarantees is that the number of approved comments grows only through a new file in the diff. Without step 2, the approval is a person who reads that diff.
+
+- **What is counted:** each rule ID of a comment, by package directory, declaration and rule, as for [violations](#old-violations). A `//golyze:ignore-file` counts as `package@<file>`, so an approval of a comment inside the file never covers one for the whole file.
+- **What is approved is a number**, not a place or a finding. A comment that replaces an approved one of the same rule in the same function passes. So does one that hides more than before, because it now stands above other code.
+- **More comments than approved:** golyze reports all of that rule in that declaration, since it cannot tell which one is new.
+- **Removing a comment** needs nothing. Until the next [compaction](#keep-the-baseline-small), it leaves room for another one in the same place.
+- **Moving code** to another file of its package keeps the approval, except of a comment for a whole file, in an `init` function or a `_` declaration, or outside every declaration. After a rename or a move to another package, [`golyze baseline move`](cli.md#golyze-baseline-move) carries it over.
+- **Violations cannot be approved.** Fix one, or suppress it and have the comment approved.
+- **No comment suppresses this rule**, and turning it off is a change of `golyze.yaml`.
+- **Generated files and files in `ignores`** are left out, since golyze reports nothing in them. A `//line` directive that names such a file hides findings as well, and golyze does not report it.
+- **One run sees one build.** A comment in a file that the build leaves out, such as `x_windows.go` on Linux, is reported by a run of the build that has it. When files of several builds declare the same function, every one of these runs counts the comments of all of them.
+
+An older golyze that does not know the key `suppressions` exits with code 2 on a baseline that has it. Upgrade golyze everywhere, in CI and on every machine, before the first approval.
 
 See [Suppressions in the design doc](design.md#suppressions).
 
@@ -359,7 +412,7 @@ violations:
 
 ### Keep the baseline small
 
-[`golyze baseline compact`](cli.md#golyze-baseline-compact) lowers the numbers of what was fixed, and puts all files into one snapshot for each package, in `.golyze/baseline/`. Run it in one scheduled job on the default branch. In GitHub Actions:
+[`golyze baseline compact`](cli.md#golyze-baseline-compact) lowers the numbers of what was fixed and of the suppressions that were removed, and puts all files into one snapshot for each package, in `.golyze/baseline/`. Run it in one scheduled job on the default branch. In GitHub Actions:
 
 ```yaml
 # .github/workflows/baseline.yaml
@@ -410,6 +463,6 @@ jobs:
 - **Use the runner that lints.** The run only lowers what it can see. When CI lints for several operating systems, compact on the one where golyze finds the most.
 - **Without such a job**, run the command yourself now and then, or let an agent do it.
 
-Later, new suppressions and weaker configuration will need `golyze approve` ([#88](https://github.com/golyze/golyze/issues/88), [#89](https://github.com/golyze/golyze/issues/89)).
+The baseline also holds the [approved suppressions](#approving-new-suppressions). Later, weaker configuration will need an approval too ([#89](https://github.com/golyze/golyze/issues/89)).
 
 See [Baseline in the design doc](design.md#baseline).

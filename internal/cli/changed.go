@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
@@ -71,6 +72,8 @@ type comparison struct {
 	// inBaseline is the number of findings that the change added and also allows
 	// in the baseline, counted before one per line is kept.
 	inBaseline int
+	// moves are the entries that an approved suppression may have had before.
+	moves []baseline.Move
 }
 
 const excludedReason = "excluded by its build constraints"
@@ -236,6 +239,15 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 			covered[is] = true
 		}
 	}
+	coversSuppressions := func(s *suppressedNow) (bool, error) { return s.covered(targets.Covers) }
+	unapproved, toReport := records.unapproved(), false
+	for _, s := range unapproved {
+		ok, err := coversSuppressions(s)
+		if err != nil {
+			return nil, err
+		}
+		toReport = toReport || ok
+	}
 	findDiff := sync.OnceValues(func() (*changed.Diff, error) { return repo.Diff(c.reference) })
 	var wg sync.WaitGroup
 	wg.Go(func() { _, _ = findDiff() })
@@ -274,7 +286,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	for i, s := range c.suppressions {
 		c.suppressions[i].File = spell(s.File)
 	}
-	if len(covered) == 0 {
+	if len(covered) == 0 && !toReport {
 		return c, nil
 	}
 	then, moved := o, move{}
@@ -317,7 +329,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	}
 	added, existing, gone := changed.Match(diff, tree, now.Issues, before.Issues)
 	unread := map[string]bool{}
-	for _, m := range tree.Now(diff, unparsed(before.Untyped, added)) {
+	for _, m := range tree.Now(diff, unparsed(before.Untyped, added, toReport)) {
 		unread[m.File] = true
 	}
 	untyped := map[string]bool{}
@@ -342,21 +354,47 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		name, ok := repo.Rel(is.Pos.Filename)
 		return ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
 	})
-	added, allowed, err := records.divide(added, gone, before, tree, moduleBefore(repo, c.reference, findDiff))
+	was := moduleBefore(repo, c.reference, findDiff)
+	added, allowed, err := records.divide(added, gone, before, tree, was)
 	if err != nil {
 		return nil, err
 	}
 	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
 	c.added, c.existing = shown(added), shown(existing)
+	if !toReport {
+		return c, nil
+	}
+	isAdded := c.isAdded(repo)
+	news, olds, err := divideSuppressions(unapproved, suppressionsBefore{before, tree, was, isAdded, func(s engine.Suppression) bool {
+		name, ok := repo.Rel(s.Pos.Filename)
+		return ok && unread[name]
+	}})
+	if err != nil {
+		return nil, err
+	}
+	none := func(s *suppressedNow) bool {
+		ok, err := coversSuppressions(s)
+		return err != nil || !ok
+	}
+	news, olds = slices.DeleteFunc(news, none), slices.DeleteFunc(olds, none)
+	for _, s := range news {
+		c.added = append(c.added, s.issues(o, isAdded)...)
+	}
+	for _, s := range olds {
+		c.existing = append(c.existing, s.issues(o, func(engine.Suppression) bool { return true })...)
+	}
+	report.Sort(c.added)
+	c.moves = records.moves(news)
 	return c, nil
 }
 
 // unparsed returns those of the files whose package did not parse. It is asked
 // for the comments of other tools among the findings, which the engine reads
 // without types, but not in such a package. A syntax error is not always a
-// finding: one in a generated file is none.
-func unparsed(files []string, found []report.Issue) []string {
-	if !slices.ContainsFunc(found, func(is report.Issue) bool { return is.Rule == linters.ForeignSuppression }) {
+// finding: one in a generated file is none. With always, something else than the
+// findings needs it.
+func unparsed(files []string, found []report.Issue, always bool) []string {
+	if !always && !slices.ContainsFunc(found, func(is report.Issue) bool { return is.Rule == linters.ForeignSuppression }) {
 		return nil
 	}
 	broken := map[string]bool{}
@@ -574,8 +612,9 @@ type findings struct {
 	Issues  []report.Issue
 	Errors  []string
 	Untyped []string
-	// ModuleDirs is that of the engine's Result.
-	ModuleDirs []string
+	// ModuleDirs and Suppressions are those of the engine's Result.
+	ModuleDirs   []string
+	Suppressions []engine.Suppression
 	// Unmatched are the patterns that matched nothing, and Err is why the
 	// run failed; with either there is no result.
 	Unmatched []string
@@ -856,7 +895,7 @@ var findingsCommand = command{
 				}
 				found.Config = errors.As(err, &ce)
 			} else if found.Part = res.Part; found.Part == nil {
-				found.Issues, found.Untyped, found.ModuleDirs = res.Issues, res.Untyped, res.ModuleDirs
+				found.Issues, found.Untyped, found.ModuleDirs, found.Suppressions = res.Issues, res.Untyped, res.ModuleDirs, res.Suppressions
 				for _, e := range res.Errors {
 					found.Errors = append(found.Errors, e.Error())
 				}

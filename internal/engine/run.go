@@ -75,6 +75,8 @@ type manifest struct {
 	Moves       []baseline.Move
 	RecordFiles []fileStamp
 	RecordDirs  []dirStamp
+	// Suppressions are those of the Result.
+	Suppressions []Suppression
 	// Golyzes are the others that linted a part.
 	Golyzes []golyzeWith
 }
@@ -132,7 +134,7 @@ func Run(o Options) (*Result, error) {
 			}
 			res.Tags = prev.Tags
 			if o.Compare {
-				res.Untyped, res.Configs = prev.Untyped, prev.Configs
+				res.Untyped, res.Configs, res.Suppressions = prev.Untyped, prev.Configs, prev.Suppressions
 				for _, st := range prev.Files {
 					res.Files = append(res.Files, st.Path)
 				}
@@ -719,7 +721,16 @@ func Run(o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, res.InBaseline, res.Moves = records.hide(all, whole)
+	var suppressed, counted []Suppression
+	if o.Compare || len(records) > 0 {
+		counted = suppressionsOf(lookup, wholeUses)
+		leftOut := leftOutSuppressions(o, full, lookup, g, counted)
+		suppressed, counted = append(suppressionsOf(lookup, uses), leftOut...), append(counted, leftOut...)
+		sortSuppressions(suppressed)
+	}
+	unapproved, above := records.unapproved(o, suppressed, counted)
+	all, res.InBaseline, res.Moves = records.hide(all, whole, above)
+	all = append(all, unapproved...)
 	res.Linted = func() []File { return lintedFiles(configs, g, state, ft) }
 	if o.Fresh && !o.Part {
 		all := newSeen(configs, res.Linted(), g, state)
@@ -735,7 +746,7 @@ func Run(o Options) (*Result, error) {
 	if o.Compare {
 		sources, others := dependedOn(g, full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
-		res.Untyped, res.Configs = untyped, full.paths()
+		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressed
 	} else {
 		res.Issues = proc.Finish(all)
 		for i := range res.Issues {
@@ -745,7 +756,7 @@ func Run(o Options) (*Result, error) {
 	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, Suppressions: res.Suppressions}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}

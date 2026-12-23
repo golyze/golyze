@@ -15,6 +15,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -68,19 +69,26 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 				return fail(exitCodeOf(err), err)
 			}
 		}
-		above, err := found.above(only)
+		above, err := found.above(recordOnly(only))
 		if err != nil {
 			return fail(2, err)
 		}
 		files, err := approve(above)
 		for _, f := range files {
-			fmt.Fprintf(stdout, "recorded %s in %s\n", count(f.findings, "finding"), relativeTo(dir)(f.path))
+			fmt.Fprintf(stdout, "recorded %s in %s\n", countOf(f.recorded), relativeTo(dir)(f.path))
 		}
 		if err != nil {
 			return fail(3, err)
 		}
 		if len(files) == 0 {
-			fmt.Fprintln(stdout, "nothing to record: no finding at the error or warn level is outside the baseline")
+			what := "no finding at the error or warn level is"
+			if slices.Contains(only, linters.NewSuppression) {
+				what = "no finding at the error or warn level and no suppression is"
+			}
+			fmt.Fprintf(stdout, "nothing to record: %s outside the baseline\n", what)
+		}
+		if err := found.writeLeftOut(stdout, only); err != nil {
+			return fail(2, err)
 		}
 		return found.writeUnrecordable(stderr, relativeTo(dir))
 	}
@@ -105,21 +113,63 @@ func findUnrecorded(o engine.Options, stderr io.Writer) (unrecorded, error) {
 	return unrecorded{res}, err
 }
 
-// above returns what the findings of some rules, or of all when only is nil,
-// have beyond the baseline of each module.
-func (u unrecorded) above(only []string) (map[string]map[baseline.Entry]int, error) {
-	entries, out := u.Entries(), map[string]map[baseline.Entry]int{}
+// writeLeftOut says how many suppressions a person who records these rules, or
+// all when only is nil, may take for recorded.
+func (u unrecorded) writeLeftOut(w io.Writer, only []string) error {
+	n, why := 0, "without an approval ("+linters.NewSuppression+")"
+	switch {
+	case slices.Contains(only, linters.NewSuppression):
+		why = "where " + linters.NewSuppression + " is off"
+		for _, s := range engine.OfTheBuild(u.Suppressions) {
+			if _, _, ok := u.EntryOfSuppression(s); ok && !s.On() {
+				n++
+			}
+		}
+	case only == nil:
+		left, err := u.above(func(_ string, suppression bool) bool { return suppression })
+		if err != nil {
+			return err
+		}
+		for _, more := range left {
+			n += more.Total().Suppressions
+		}
+	}
+	if n > 0 {
+		fmt.Fprintf(w, "left out %s %s\n", count(n, "suppression"), why)
+	}
+	return nil
+}
+
+// recordable tells what of the violations and suppressions of a rule to record.
+type recordable func(rule string, suppression bool) bool
+
+// recordOnly records the violations of some rules, or of all when only is nil,
+// and the suppressions when golyze/new-suppression is one of them.
+func recordOnly(only []string) recordable {
+	return func(rule string, suppression bool) bool {
+		if suppression {
+			return slices.Contains(only, linters.NewSuppression)
+		}
+		return only == nil || slices.Contains(only, rule)
+	}
+}
+
+// above returns what the code has beyond the baseline of each module, of what is
+// to be recorded.
+func (u unrecorded) above(want recordable) (map[string]baseline.Counts, error) {
+	entries, suppressed, out := u.Entries(), u.Suppressed(engine.Suppression.On), map[string]baseline.Counts{}
 	for _, module := range u.ModuleDirs {
 		r, err := baseline.Load(module)
 		if err != nil {
 			return nil, err
 		}
-		more := r.Above(entries[module])
-		maps.DeleteFunc(more, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
+		more := r.Above(baseline.Counts{Violations: entries[module], Suppressions: suppressed[module]})
+		maps.DeleteFunc(more.Violations, func(e baseline.Entry, _ int) bool { return !want(e.Rule, false) })
+		maps.DeleteFunc(more.Suppressions, func(e baseline.Entry, _ int) bool { return !want(e.Rule, true) })
 		if err := r.Fits(more); err != nil {
 			return nil, err
 		}
-		if len(more) > 0 {
+		if more.Total() != (baseline.Total{}) {
 			out[module] = more
 		}
 	}
@@ -128,22 +178,18 @@ func (u unrecorded) above(only []string) (map[string]map[baseline.Entry]int, err
 
 type recordedIn struct {
 	path     string
-	findings int
+	recorded baseline.Total
 }
 
 // approve writes one approval file for each module, and returns those it wrote.
-func approve(above map[string]map[baseline.Entry]int) ([]recordedIn, error) {
+func approve(above map[string]baseline.Counts) ([]recordedIn, error) {
 	var out []recordedIn
 	for _, module := range slices.Sorted(maps.Keys(above)) {
 		path, err := baseline.Approve(module, above[module])
 		if err != nil {
 			return out, err
 		}
-		n := 0
-		for _, more := range above[module] {
-			n += more
-		}
-		out = append(out, recordedIn{path, n})
+		out = append(out, recordedIn{path, above[module].Total()})
 	}
 	return out, nil
 }

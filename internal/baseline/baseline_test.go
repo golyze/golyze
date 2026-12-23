@@ -143,8 +143,8 @@ func TestRecordAddsUp(t *testing.T) {
 		}
 		return e
 	}
-	above := r.Above(map[Entry]int{entry("a:F:l/c"): 7, entry("a [test]:F:l/c"): 1, entry("a/b:F:l/c"): 1, entry("a/b:G:l/c"): 1, entry("new:F:l/c"): 2})
-	if want := map[Entry]int{entry("a:F:l/c"): 2, entry("a/b:F:l/c"): 1, entry("new:F:l/c"): 2}; !maps.Equal(above, want) {
+	above := r.Above(Counts{Violations: map[Entry]int{entry("a:F:l/c"): 7, entry("a [test]:F:l/c"): 1, entry("a/b:F:l/c"): 1, entry("a/b:G:l/c"): 1, entry("new:F:l/c"): 2}})
+	if want := map[Entry]int{entry("a:F:l/c"): 2, entry("a/b:F:l/c"): 1, entry("new:F:l/c"): 2}; !maps.Equal(above.Violations, want) {
 		t.Errorf("above the record: %v, want %v", above, want)
 	}
 	path, err := Approve(root, above)
@@ -198,7 +198,7 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 	} {
 		e := entryOf(t, "a:F:l/c")
 		r := load(t, tree(t, map[string]string{"approvals/1.yaml": fmt.Sprintf("violations:\n  \"a:F:l/c\": %d\n", tc.allowed)}))
-		if err := r.Fits(map[Entry]int{e: tc.more}); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+		if err := r.Fits(Counts{Violations: map[Entry]int{e: tc.more}}); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%d more than %d: %v, want %q", tc.more, tc.allowed, err, tc.want)
 		}
 	}
@@ -220,13 +220,13 @@ func TestErrorsEscapeThePath(t *testing.T) {
 			t.Errorf("%s: %q", what, err)
 		}
 	}
-	all := func(Entry) bool { return false }
+	all := func(Entry, bool) bool { return false }
 	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": -5\n  \"a:G:l/c\": 1\n")
-	_, err := load(t, root).Compact(map[Entry]int{entryOf(t, "a:G:l/c"): 1}, all)
+	_, err := load(t, root).Compact(Counts{Violations: map[Entry]int{entryOf(t, "a:G:l/c"): 1}}, all)
 	check("below zero", err)
 
 	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\n")
-	c, err := load(t, root).Compact(nil, all)
+	c, err := load(t, root).Compact(Counts{}, all)
 	if err != nil {
 		t.Fatal(err)
 	}

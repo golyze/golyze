@@ -55,10 +55,13 @@ type comment struct {
 type ruleUse struct {
 	Pos  token.Position
 	Rule string
-	// Unused: the rule ran on the file, and the comment covered none of
-	// its findings.
+	// Unused: golyze/unused-suppression is on, the rule ran on the file, and
+	// the comment covered none of its findings.
 	Unused bool
 	Place  report.Place
+	// File: the comment is for the whole file. Reason is that of the comment.
+	File   bool
+	Reason string
 }
 
 // readSuppressions reads the comments of a package's files.
@@ -203,26 +206,32 @@ func ownIssue(rule string, level config.Level, pos token.Position, text string) 
 	return report.Issue{Rule: rule, Linter: report.OwnLinter, Level: level.String(), Text: text, Pos: pos}
 }
 
-// uses lists the rule IDs of the valid comments in files where
-// golyze/unused-suppression is on, after the package's findings went through
-// covers.
+// uses lists the rule IDs of the valid comments, after the package's findings
+// went through covers. A file that golyze reports nothing of has only those that
+// hid a finding all the same, which a //line directive put into another file.
 func (s *suppressions) uses(decls *declFinder) []ruleUse {
 	u := s.unit
 	skipped := untyped(u)
+	broken := map[string]bool{}
+	for _, err := range u.ParseErrors {
+		broken[errPos(err).Filename] = true // its tree lacks code, and so declarations
+	}
 	var out []ruleUse
 	for name, f := range s.files {
-		if f.generated || s.config.Ignored(name) || s.config.LevelFor(linters.UnusedSuppression, name) == config.Off {
+		if len(f.comments) == 0 || broken[name] {
 			continue
 		}
+		listed := f.own && !f.generated && !s.config.Ignored(name)
+		judged := listed && !skipped && s.config.LevelFor(linters.UnusedSuppression, name) != config.Off
 		for _, c := range f.comments {
 			if len(c.Problems) > 0 {
 				continue
 			}
 			for i, r := range c.Rules {
 				chk, _ := s.find(s.config, r.ID)
-				unused := f.own && !skipped && !c.used[i] && s.config.LevelFor(r.ID, name) != config.Off && !s.retired[u.Pkg][chk]
-				if f.own || c.used[i] {
-					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused}
+				unused := judged && !c.used[i] && s.config.LevelFor(r.ID, name) != config.Off && !s.retired[u.Pkg][chk]
+				if listed || c.used[i] {
+					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, File: c.WholeFile, Reason: c.Reason}
 					use.Place = decls.at(r.Pos)
 					out = append(out, use)
 				}

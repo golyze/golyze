@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 
 	"github.com/golyze/golyze/internal/baseline"
 )
@@ -30,7 +29,7 @@ func setupBaselineMove(*flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(3, err)
 		}
-		module, err := moduleRoot(dir)
+		module, err := baseline.ModuleRoot(dir)
 		if err != nil {
 			return fail(2, err)
 		}
@@ -48,32 +47,27 @@ func setupBaselineMove(*flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(2, err)
 		}
-		fmt.Fprintf(inv.stdout, "moved %s to %s in %s\n", count(n, "finding"), entries[1], relativeTo(dir)(path))
+		fmt.Fprintf(inv.stdout, "moved %s to %s in %s\n", countOf(n), entries[1], relativeTo(dir)(path))
 		return 0
 	}
 }
 
-// moduleRoot returns the directory of the module that dir is in, whose
-// baseline a command is about.
-func moduleRoot(dir string) (string, error) {
-	for at := dir; ; at = filepath.Dir(at) {
-		if fi, err := os.Stat(filepath.Join(at, "go.mod")); err == nil && !fi.IsDir() {
-			return at, nil
-		}
-		if at == filepath.Dir(at) {
-			return "", fmt.Errorf("there is no go.mod in %s or above it: run this in the module that has the baseline", dir)
-		}
+// countOf writes a number of violations and one of suppressions, without a zero
+// that says nothing.
+func countOf(n baseline.Total) string {
+	switch {
+	case n.Suppressions == 0:
+		return count(n.Violations, "finding")
+	case n.Violations == 0:
+		return count(n.Suppressions, "suppression")
 	}
+	return count(n.Violations, "finding") + " and " + count(n.Suppressions, "suppression")
 }
 
 // writeMoves names the command for each entry that a declaration that is gone
 // may have become. dir is where golyze runs.
 func writeMoves(w io.Writer, moves []baseline.Move, dir string) {
 	for _, m := range moves {
-		command := m.Command()
-		if module, err := moduleRoot(dir); err != nil || module != m.Module {
-			command = "(cd " + baseline.ShellQuote(relativeTo(dir)(m.Module)) + " && " + command + ")"
-		}
-		fmt.Fprintf(w, "%s is gone from %s. If it is %s now, run: %s\n", m.Old.Decl, m.Old.Dir, m.New.Decl, command)
+		fmt.Fprintf(w, "%s is gone from %s. If it is %s now, run: %s\n", m.Old.Decl, m.Old.Dir, m.New.Decl, baseline.CommandIn(dir, m.Module, m.Command()))
 	}
 }

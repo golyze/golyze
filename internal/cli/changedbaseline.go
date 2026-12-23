@@ -85,6 +85,10 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 // moduleBefore returns where a module was at the reference.
 func moduleBefore(repo *changed.Repo, ref changed.Reference, diff func() (*changed.Diff, error)) func(string) (string, error) {
 	return func(module string) (string, error) {
+		// Rel resolves the links above a file, not one that is the directory.
+		if real, err := filepath.EvalSymlinks(module); err == nil {
+			module = real
+		}
 		if name, ok := repo.Rel(module); ok {
 			module = filepath.Join(repo.Root, filepath.FromSlash(name))
 		}

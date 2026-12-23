@@ -20,6 +20,7 @@ const (
 	SuppressionReason  = "golyze/suppression-reason"
 	UnusedSuppression  = "golyze/unused-suppression"
 	ForeignSuppression = "golyze/foreign-suppression"
+	NewSuppression     = "golyze/new-suppression"
 )
 
 // ReasonPattern reads the option `pattern` of SuppressionReason from the
@@ -69,6 +70,21 @@ The option allow is for a repository that still runs the other tool. It lists
 the first words of the comments that stay without a report, such as nolint,
 nosec or lint. golyze does not honor these comments either.`
 
+const newDoc = `Report a //golyze:ignore or //golyze:ignore-file comment that nobody has approved.
+Each rule ID in a comment needs an approval of its own. The baseline of the
+module, in .golyze/, has the number of them for each declaration and rule, and
+golyze reports the comments of a declaration that has more.
+
+Fix the code instead of suppressing the finding. If it cannot be fixed, ask the
+user, and after they agree run the golyze approve command that the message
+gives. It adds a file to commit, so the approval shows in the diff.
+
+For a repository that has suppressions when it turns the rule on, a person
+records them all with golyze baseline record --rules golyze/new-suppression.
+
+golyze cannot tell who ran a command. To enforce the approval, require a review
+by a code owner for .golyze/. No comment suppresses this rule.`
+
 // suppressionLinter declares the rules about suppression comments. The
 // engine reports them, since it alone knows what a comment suppressed, so
 // their analyzers do nothing.
@@ -83,7 +99,8 @@ func suppressionLinter() *Linter {
 	unused := check("unused-suppression", "Report a rule ID in a //golyze:ignore comment that suppressed nothing.")
 	foreign := check("foreign-suppression", foreignDoc)
 	foreign.Default = true
-	l := &Linter{Name: "golyze", Recommended: true, Checks: []*Check{invalid, reason, unused, foreign}}
+	unapproved := check("new-suppression", newDoc)
+	l := &Linter{Name: "golyze", Recommended: true, Checks: []*Check{invalid, reason, unused, foreign, unapproved}}
 	// Declared to be checked; the engine takes them from ReasonPattern and
 	// AllowedForeign, because they differ between files and these analyzers do
 	// not use them.

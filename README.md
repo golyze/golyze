@@ -188,7 +188,8 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options, tests
 | [`golyze init`](https://github.com/golyze/golyze/issues/92) | Planned |
 | Analyzers enabled in `go.vet` files | Later |
 | [Shared configurations](https://github.com/golyze/golyze/issues/84) | Later |
-| Approval of [new suppressions](https://github.com/golyze/golyze/issues/88) and [weaker configuration](https://github.com/golyze/golyze/issues/89) | Later |
+| [`golyze/new-suppression`](https://github.com/golyze/golyze/issues/88) on by default | Later |
+| Approval of [weaker configuration](https://github.com/golyze/golyze/issues/89) | Later |
 
 ## Documentation
 

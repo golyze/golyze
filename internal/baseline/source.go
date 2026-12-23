@@ -59,7 +59,7 @@ func (s *Source) Has(e Entry) bool {
 // Has reports whether the file has the declaration of an entry.
 func (f SourceFile) Has(e Entry) bool {
 	d := f.Decls
-	return d.Test == e.Test && (e.Decl == FileMark+d.file || slices.ContainsFunc(d.spans, func(s span) bool { return s.name == e.Decl }))
+	return d.Test == e.Test && (e.Decl == FileMark+d.file || e.Decl == clause+d.file || slices.ContainsFunc(d.spans, func(s span) bool { return s.name == e.Decl }))
 }
 
 // otherFile returns the name of the file of an entry about none in Go: go.mod.

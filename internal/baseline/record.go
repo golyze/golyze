@@ -40,6 +40,12 @@ type document struct {
 	// Violations maps entries to their number: in a snapshot all that are
 	// allowed, in an approval file those it adds or, below zero, takes away.
 	Violations map[string]int `yaml:"violations"`
+	// Suppressions does so for the comments that name the rule of the entry.
+	Suppressions map[string]int `yaml:"suppressions"`
+	// At and Reason tell whoever reviews an approval where the code is, and
+	// why it stays.
+	At     string `yaml:"at"`
+	Reason string `yaml:"reason"`
 }
 
 // Record is the baseline of one module.
@@ -52,8 +58,11 @@ type Record struct {
 
 	root string
 	// snapshots is how many of Files are, before the approval files.
-	snapshots  int
-	violations map[Entry]int
+	snapshots int
+	Counts
+	// reasons has those that the approval files with a place give for the
+	// suppressions of an entry.
+	reasons map[Entry][]string
 }
 
 // File is a file of a record as it was read.
@@ -72,7 +81,7 @@ type Dir struct {
 // Load reads the baseline of the module in root. A module without one has an
 // empty record.
 func Load(root string) (*Record, error) {
-	r := &Record{root: root, violations: map[Entry]int{}}
+	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, reasons: map[Entry][]string{}}
 	snapshots, approvals := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir)
 	var files []string
 	if err := r.list(snapshots, true, func(name string) bool { return name == snapshotName }, &files); err != nil {
@@ -91,7 +100,7 @@ func Load(root string) (*Record, error) {
 	}
 	// Each package has a snapshot, so a large module has hundreds.
 	r.Files = make([]File, len(files))
-	entries, errs := make([]map[Entry]int, len(files)), make([]error, len(files))
+	entries, reasons, errs := make([]Counts, len(files)), make([]string, len(files)), make([]error, len(files))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, path := range files {
@@ -99,8 +108,10 @@ func Load(root string) (*Record, error) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			var err error
-			if r.Files[i], entries[i], err = read(path); err == nil && i < r.snapshots {
-				err = checkSnapshot(filepath.Dir(path), snapshots, entries[i])
+			if r.Files[i], entries[i], reasons[i], err = read(path); err == nil && i < r.snapshots {
+				for _, s := range entries[i].sections() {
+					err = errors.Join(err, checkSnapshot(filepath.Dir(path), snapshots, s.of))
+				}
 			}
 			if err != nil {
 				errs[i] = fmt.Errorf("%s: %w", escape(path), err)
@@ -108,15 +119,25 @@ func Load(root string) (*Record, error) {
 		})
 	}
 	wg.Wait()
-	for _, in := range entries {
-		for e, n := range in {
-			r.violations[e] += n
+	all := r.sections()
+	for i, in := range entries {
+		for j, s := range in.sections() {
+			for e, n := range s.of {
+				all[j].of[e] += n
+			}
+		}
+		if reasons[i] != "" {
+			for e := range in.Suppressions {
+				r.reasons[e] = append(r.reasons[e], reasons[i])
+			}
 		}
 	}
-	for _, e := range slices.SortedFunc(maps.Keys(r.violations), compare) {
-		// golyze would write it into one file, and could not read that.
-		if n := r.violations[e]; n < -most || n > most {
-			errs = append(errs, fmt.Errorf("%s: together, the files have the number %d for %q, and at most %d is allowed", escape(filepath.Join(root, dirName)), n, e, most))
+	for _, s := range all {
+		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
+			// golyze would write it into one file, and could not read that.
+			if n := s.of[e]; n < -most || n > most {
+				errs = append(errs, fmt.Errorf("%s: together, the files have the number %d for %q, and at most %d is allowed", escape(filepath.Join(root, dirName)), n, e, most))
+			}
 		}
 	}
 	return r, errors.Join(errs...)
@@ -177,32 +198,42 @@ func (r *Record) list(dir string, below bool, want func(name string) bool, files
 	return nil
 }
 
-func read(path string) (File, map[Entry]int, error) {
-	f := File{Path: path}
-	var err error
+// read returns a file with its numbers, and the reason if it approves one place.
+func read(path string) (f File, counts Counts, reason string, err error) {
+	f.Path = path
 	if f.Info, err = os.Stat(path); err != nil {
-		return f, nil, errors.Unwrap(err)
+		return f, counts, "", errors.Unwrap(err)
 	}
 	if f.Data, err = os.ReadFile(path); err != nil {
-		return f, nil, errors.Unwrap(err)
+		return f, counts, "", errors.Unwrap(err)
 	}
 	doc, err := parse(f.Data)
 	if err != nil {
-		return f, nil, err
+		return f, counts, "", err
 	}
-	entries := make(map[Entry]int, len(doc.Violations))
-	for _, key := range slices.Sorted(maps.Keys(doc.Violations)) {
+	if counts.Violations, err = readEntries(doc.Violations); err == nil {
+		counts.Suppressions, err = readEntries(doc.Suppressions)
+	}
+	if doc.At != "" {
+		reason = doc.Reason
+	}
+	return f, counts, reason, err
+}
+
+func readEntries(numbers map[string]int) (map[Entry]int, error) {
+	entries := make(map[Entry]int, len(numbers))
+	for _, key := range slices.Sorted(maps.Keys(numbers)) {
 		e, err := ParseEntry(key)
 		if err != nil {
-			return f, nil, err
+			return nil, err
 		}
-		n := doc.Violations[key]
+		n := numbers[key]
 		if n < -most || n > most {
-			return f, nil, fmt.Errorf("%q has the number %d, and at most %d is allowed", e, n, most)
+			return nil, fmt.Errorf("%q has the number %d, and at most %d is allowed", e, n, most)
 		}
 		entries[e] = n
 	}
-	return f, entries, nil
+	return entries, nil
 }
 
 // checkSnapshot reports what `golyze baseline compact` never writes.
@@ -253,10 +284,14 @@ func parse(data []byte) (document, error) {
 }
 
 // Empty reports whether the record allows nothing.
-func (r *Record) Empty() bool { return len(r.violations) == 0 }
+func (r *Record) Empty() bool { return r.empty() }
 
 // Allowed is the number of violations that the record allows for an entry.
-func (r *Record) Allowed(e Entry) int { return r.violations[e] }
+func (r *Record) Allowed(e Entry) int { return r.Violations[e] }
+
+// ApprovedFor returns the reasons that the approval files give for single ones of
+// the suppressions of an entry.
+func (r *Record) ApprovedFor(e Entry) []string { return r.reasons[e] }
 
 // Grown is how many more violations of each rule the record allows in total
 // than old did. A move adds nothing to it, whatever becomes of the old entry.
@@ -264,12 +299,12 @@ func (r *Record) Allowed(e Entry) int { return r.violations[e] }
 // it that the code no longer has: those left no room.
 func (r *Record) Grown(old *Record, gone map[Entry]int) map[string]int {
 	out := map[string]int{}
-	for e, n := range r.violations {
+	for e, n := range r.Violations {
 		out[e.Rule] += n
 	}
-	for e, n := range old.violations {
+	for e, n := range old.Violations {
 		out[e.Rule] -= n
-		if lost := n - r.violations[e]; lost > 0 {
+		if lost := n - r.Violations[e]; lost > 0 {
 			out[e.Rule] += min(lost, gone[e])
 		}
 	}
@@ -278,42 +313,69 @@ func (r *Record) Grown(old *Record, gone map[Entry]int) map[string]int {
 
 // Above returns what each entry has beyond the record, given the numbers in
 // the code.
-func (r *Record) Above(violations map[Entry]int) map[Entry]int {
-	out := map[Entry]int{}
-	for e, n := range violations {
-		if more := n - r.Allowed(e); more > 0 {
-			out[e] = more
+func (r *Record) Above(found Counts) Counts {
+	above := func(found, allowed map[Entry]int) map[Entry]int {
+		out := map[Entry]int{}
+		for e, n := range found {
+			if more := n - allowed[e]; more > 0 {
+				out[e] = more
+			}
 		}
+		return out
 	}
-	return out
+	return Counts{above(found.Violations, r.Violations), above(found.Suppressions, r.Suppressions)}
 }
 
 // Fits returns an error when a file with these changes, or the record with it,
-// would have a number that Load refuses.
-func (r *Record) Fits(changes map[Entry]int) error {
-	for _, e := range slices.SortedFunc(maps.Keys(changes), compare) {
-		if n := changes[e]; n < -most || n > most {
-			return fmt.Errorf("%q would have the number %d in the new file, and at most %d is allowed", e, n, most)
-		}
-		if n := r.Allowed(e) + changes[e]; n < -most || n > most {
-			return fmt.Errorf("%q would have the number %d, and at most %d is allowed", e, n, most)
+// would have an entry or a number that Load refuses.
+func (r *Record) Fits(changes Counts) error {
+	had := r.sections()
+	for i, s := range changes.sections() {
+		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
+			if _, err := ParseEntry(e.String()); err != nil {
+				return err
+			}
+			if n := s.of[e]; n < -most || n > most {
+				return fmt.Errorf("%q would have the number %d in the new file, and at most %d is allowed", e, n, most)
+			}
+			if n := had[i].of[e] + s.of[e]; n < -most || n > most {
+				return fmt.Errorf("%q would have the number %d, and at most %d is allowed", e, n, most)
+			}
 		}
 	}
 	return nil
 }
 
-// Approve adds a file to the module in root that allows more violations, and
-// returns its path.
-func Approve(root string, violations map[Entry]int) (string, error) {
-	return create(root, format("Violations that `golyze baseline record` found in the code and allows.\n# <package directory>:<declaration>:<rule>: how many more", violations))
+// Approve adds a file to the module in root that allows more, and returns its
+// path.
+func Approve(root string, more Counts) (string, error) {
+	what := more.kinds()
+	return create(root, format(strings.ToUpper(what[:1])+what[1:]+" that `golyze baseline record` found in the code and allows.\n# <package directory>:<declaration>:<rule>: how many more", more))
+}
+
+// ApproveSuppression adds a file to the module in root that allows one more
+// suppression of an entry. at says where it is, and reason why it stays.
+func ApproveSuppression(root string, e Entry, at, reason string) (string, error) {
+	data := format("A suppression that `golyze approve` allows.\n# <package directory>:<declaration>:<rule>: how many more", Counts{Suppressions: map[Entry]int{e: 1}})
+	data = fmt.Appendf(data, "at: %s\nreason: %s\n", strconv.Quote(at), strconv.Quote(reason))
+	if _, err := parse(data); err != nil {
+		return "", err
+	}
+	return create(root, data)
 }
 
 // format writes a document that parse reads, one entry a line.
-func format(comment string, violations map[Entry]int) []byte {
+func format(comment string, counts Counts) []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "# %s\nviolations:\n", comment)
-	for _, e := range slices.SortedFunc(maps.Keys(violations), compare) {
-		fmt.Fprintf(&b, "  %s: %d\n", strconv.Quote(e.String()), violations[e])
+	fmt.Fprintf(&b, "# %s\n", comment)
+	for _, s := range counts.sections() {
+		if len(s.of) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "%s:\n", s.name)
+		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
+			fmt.Fprintf(&b, "  %s: %d\n", strconv.Quote(e.String()), s.of[e])
+		}
 	}
 	return b.Bytes()
 }
