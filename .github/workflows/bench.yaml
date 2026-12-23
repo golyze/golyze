@@ -6,7 +6,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - run: sleep 5
+      - run: sleep 60
   compare:
     needs: measure
     runs-on: ubuntu-24.04
