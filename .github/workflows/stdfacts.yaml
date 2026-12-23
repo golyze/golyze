@@ -1,6 +1,6 @@
 name: Standard library facts
 
-# Generates the standard library bundles golyze embeds, on each platform CI
+# Generates  the standard library bundles golyze embeds, on each platform CI
 # measures, for a person to commit: `just stdfacts` can only describe the
 # platform it runs on, because cgo packages need that platform's C compiler.
 on:
