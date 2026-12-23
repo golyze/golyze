@@ -65,6 +65,9 @@ jobs:
 
   publish:
     needs: attest
+    # One version at a time, so that the highest one ends up as the latest.
+    concurrency:
+      group: publish-latest
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

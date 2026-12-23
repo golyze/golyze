@@ -27,7 +27,7 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
+      tags: ${{ steps.release.outputs.tags }}
     steps:
       - uses: actions/checkout@v6.0.2
         with:
@@ -50,7 +50,7 @@ jobs:
     needs: release
     # A failure to update the release pull request does not hold back a version
     # that is tagged.
-    if: ${{ !cancelled() && needs.release.outputs.tag }}
+    if: ${{ !cancelled() && needs.release.outputs.tags }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -59,14 +59,16 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.release.outputs.tag }}
+      TAGS: ${{ needs.release.outputs.tags }}
     steps:
-      - name: Refuse a tag that is not on main
-        run: |
-          status=$(gh api "repos/$GH_REPO/compare/main...$TAG" --jq .status)
-          if [ "$status" != identical ] && [ "$status" != behind ]; then
-            echo "::error::$TAG is $status of main"
-            exit 1
-          fi
       # A tag pushed with GITHUB_TOKEN starts no workflow, but a dispatch does.
-      - run: gh workflow run publish.yaml --ref "$TAG"
+      - name: Start Publish on each tag that is on main
+        run: |
+          for tag in $TAGS; do
+            status=$(gh api "repos/$GH_REPO/compare/main...$tag" --jq .status)
+            if [ "$status" != identical ] && [ "$status" != behind ]; then
+              echo "::error::$tag is $status of main"
+              exit 1
+            fi
+            gh workflow run publish.yaml --ref "$tag"
+          done

@@ -60,6 +60,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Also before the next tag: a run may have stopped after the last one.
+	if err := draft(last); err != nil {
+		return err
+	}
 	waiting := false
 	if last.less(merged) {
 		commit, err := taggable(merged)
@@ -74,12 +78,13 @@ func run() error {
 				return err
 			}
 			last = merged
+			if err := draft(last); err != nil {
+				return err
+			}
 		}
 	}
-	if last != (version{}) {
-		if err := publish(last); err != nil {
-			return err
-		}
+	if err := publish(); err != nil {
+		return err
 	}
 	// What is merged while a version waits becomes part of that version.
 	if waiting {
@@ -107,9 +112,16 @@ func tag(last, merged version, commit string) error {
 	return nil
 }
 
-// draft drafts the release of v. It follows the tag, so that the notes cover
-// what the tag holds even when a run stops between the two.
+// draft drafts the release of v, a tagged version, unless there is one. It
+// follows the tag, so that the notes cover what the tag holds even when a run
+// stops between the two.
 func draft(v version) error {
+	if v == (version{}) {
+		return nil
+	}
+	if _, err := output("gh", "release", "view", v.String()); err == nil || !strings.Contains(err.Error(), "release not found") {
+		return err
+	}
 	previous, err := lastTag(v.String() + "^")
 	if err != nil {
 		return err
@@ -129,25 +141,27 @@ func draft(v version) error {
 	return err
 }
 
-// publish hands v to the workflow that publishes, unless its release is
-// published already.
-func publish(v version) error {
-	isDraft, err := output("gh", "release", "view", v.String(), "--json", "isDraft", "--jq", ".isDraft")
-	switch {
-	case err != nil && !strings.Contains(err.Error(), "release not found"):
+// publish hands every version whose release is still a draft to the workflow
+// that publishes. An older one is there when its publication failed.
+func publish() error {
+	out, err := output("gh", "api", "--paginate", "repos/{owner}/{repo}/releases", "--jq", ".[] | select(.draft).tag_name")
+	if err != nil {
 		return err
-	case err != nil:
-		if err := draft(v); err != nil {
-			return err
+	}
+	var tags []string
+	for name := range strings.FieldsSeq(out) {
+		if _, ok := parseVersion(strings.TrimPrefix(name, "v")); ok {
+			tags = append(tags, name)
 		}
-	case isDraft != "true":
+	}
+	if len(tags) == 0 {
 		return nil
 	}
 	f, err := os.OpenFile(os.Getenv("GITHUB_OUTPUT"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(f, "tag=%s\n", v)
+	_, err = fmt.Fprintf(f, "tags=%s\n", strings.Join(tags, " "))
 	return errors.Join(err, f.Close())
 }
 
@@ -185,10 +199,15 @@ func propose(last version, changes []change) error {
 }
 
 // pushVersion makes the release branch one commit on top of HEAD that sets
-// VERSION to next. An open pull request that does so already is left alone.
+// VERSION to next. An open pull request that does so already, and nothing else,
+// is left alone.
 func pushVersion(next version, open bool) error {
 	if _, err := output("git", "fetch", "origin", branch); err == nil && open {
-		if now, err := versionAt("FETCH_HEAD"); err == nil && now == next {
+		files, err := output("git", "diff", "--name-only", "HEAD...FETCH_HEAD")
+		if err != nil {
+			return err
+		}
+		if now, err := versionAt("FETCH_HEAD"); err == nil && now == next && files == versionFile {
 			return nil
 		}
 	}
