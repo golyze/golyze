@@ -5,7 +5,7 @@ name: automerge-gate
 # needs no change there.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, auto_merge_enabled]
+    types: [opened, synchronize, reopened, edited, auto_merge_enabled]
 
 permissions: {}
 

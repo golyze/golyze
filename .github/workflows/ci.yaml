@@ -55,6 +55,18 @@ jobs:
         env:
           PART: ${{ matrix.part }}
 
+  # The other jobs build for Linux on amd64 only. A tag cannot be taken back,
+  # so a platform that does not build has to fail before it.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - run: release/build.sh
+
   lint-actions:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

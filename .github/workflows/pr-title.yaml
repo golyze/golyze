@@ -1,0 +1,30 @@
+name: PR title
+
+# The title of a pull request becomes the commit on main, which decides the
+# next version. A title in another form would be left out without a word.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go run ./release title "$TITLE"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
