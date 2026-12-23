@@ -338,6 +338,14 @@ func TestRewrite(t *testing.T) {
 			differ: []string{"new a.go:10 golyze/unused-suppression"},
 		},
 		{
+			name: "text that would be lost",
+			yaml: "rules: { errcheck/unchecked-error: error, godoclint/max-len: error }\n",
+			files: map[string]string{
+				"a.go": "package m\n\n" + imports + "// b reads the long file. //godoclint:disable max-len\nfunc b() {}\n\n//godoclint:disable max-len\nfunc c() {}\n\nfunc a() {\n\tos.Remove(\"a\") //nolint:all legacy code\n}\n",
+				"c.go": "package m\n\n// // the next is C, too:\n// //nolint:errcheck // for lint\nimport \"C\"\n",
+			},
+		},
+		{
 			name: "use that is not analyzed",
 			yaml: "rules: { exhaustruct_v5/missing-struct-fields: error }\n",
 			files: map[string]string{

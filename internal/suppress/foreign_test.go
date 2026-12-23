@@ -18,6 +18,7 @@ func TestParseForeign(t *testing.T) {
 		{"// nolint because it is fine", []string{"nolint (because it is fine)"}},
 		{"//nolint:errcheck, GoSec // a reason", []string{"nolint errcheck,GoSec (a reason)"}},
 		{"//nolint:all // a reason", []string{"nolint (a reason)"}},
+		{"//nolint:all legacy code", []string{"nolint (legacy code)"}},
 		{"//nolint:errcheck,ALL", []string{"nolint"}},
 		{"//nolintlint", nil},
 		{"//nolint:contextcheck // a reason", []string{"nolint contextcheck (a reason)", "contextcheck (a reason)"}},

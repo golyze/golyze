@@ -63,6 +63,8 @@ type foreignComment struct {
 	reason   string
 	// ignored are the names in it that no reader takes.
 	ignored []name
+	// behind are the readers of the comments behind this one in it.
+	behind []string
 	// keep is why it cannot be replaced, whatever it hides.
 	keep string
 
@@ -187,6 +189,7 @@ func (s *goSource) readComments() {
 		// A #nosec behind a //nolint has no effect of its own, but says which
 		// of gosec's rules the //nolint is for.
 		for _, inner := range nested {
+			c.behind = append(c.behind, inner.Reader)
 			if f.Reader == suppress.Nolint && inner.Reader == "gosec" && len(inner.Names) > 0 && hidesByName(f, report.Issue{Linter: "gosec"}) {
 				c.readings = append(c.readings, inner)
 				continue
@@ -205,8 +208,13 @@ func (s *goSource) readComments() {
 			directives[c.group]++
 		}
 	}
+	preambles := s.preambles()
 	for _, c := range s.comments {
-		switch {
+		switch lost := c.unread(); {
+		case slices.Contains(preambles, c.group):
+			c.keep = "it is in the C code of cgo"
+		case lost != "" && c.keep == "":
+			c.keep = fmt.Sprintf("it also says %q", lost)
 		case c.long():
 			c.keep = "it goes over several lines"
 		case c.reads("gosec") && directives[c.group] > 1:
@@ -220,6 +228,63 @@ func (s *goSource) readComments() {
 		})
 	}
 }
+
+// readerWords are the words by which the readers know their comments.
+var readerWords = map[string]string{
+	suppress.Nolint: "nolint all", "contextcheck": "nolint contextcheck", "exhaustive": "exhaustive ignore default case required defrequire 0",
+	"exhaustruct": "exhaustruct ignore", "exhaustruct_v5": "exhaustruct ignore",
+	"ginkgolinter": "ginkgo linter ignore len nil err compare async focus container type assert warning",
+	"gocognit":     "gocognit ignore", "gocyclo": "gocyclo ignore", "godoclint": "godoclint disable", "gosec": "gosec disable nosec",
+	"iface": "iface ignore", "makezero": "nozero", "nilerr": "lint ignore nilerr", "revive": "revive enable disable line next",
+	"unused": "lint file ignore U1000",
+}
+
+func wordsOf(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// unread returns the words of the comment that no reader took for a name or
+// for the reason, which replacing the comment would lose without a word.
+func (c *foreignComment) unread() string {
+	known := wordsOf(c.reason)
+	for _, f := range c.readings {
+		known = append(known, wordsOf(readerWords[f.Reader]+" "+strings.Join(f.Names, " ")+" "+strings.Join(f.Others, " "))...)
+		if f.Reader == "gosec" {
+			known = append(known, wordsOf(strings.Join(linters.GosecTags(), " "))...)
+		}
+	}
+	for _, n := range c.ignored {
+		known = append(known, wordsOf(n.text)...)
+	}
+	for _, reader := range c.behind {
+		known = append(known, wordsOf(readerWords[reader])...)
+	}
+	return strings.Join(slices.DeleteFunc(wordsOf(c.comment.Text), func(w string) bool {
+		return slices.ContainsFunc(known, func(k string) bool { return strings.EqualFold(k, w) })
+	}), " ")
+}
+
+// preambles are the comments that cgo takes for C code.
+func (s *goSource) preambles() []*ast.CommentGroup {
+	var out []*ast.CommentGroup
+	for _, d := range s.file.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.IMPORT {
+			continue
+		}
+		for _, spec := range g.Specs {
+			if i := spec.(*ast.ImportSpec); isC(i) {
+				out = append(out, i.Doc)
+				if len(g.Specs) == 1 {
+					out = append(out, g.Doc)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func isC(i *ast.ImportSpec) bool { return i.Path.Value == `"C"` }
 
 // reads says whether a linter reads the comment, and not only what is behind
 // another one in it.
@@ -792,8 +857,12 @@ func (s *goSource) startsAround(line int) []int {
 		case *ast.File:
 			return true
 		case *ast.GenDecl:
-			if n.Tok == token.IMPORT && len(n.Specs) == 1 && n.Specs[0].(*ast.ImportSpec).Path.Value == `"C"` {
+			if n.Tok == token.IMPORT && len(n.Specs) == 1 && isC(n.Specs[0].(*ast.ImportSpec)) {
 				return false // the comment above it is C code
+			}
+		case *ast.ImportSpec:
+			if isC(n) {
+				return false
 			}
 		}
 		from, to := s.line(n.Pos()), s.line(n.End())

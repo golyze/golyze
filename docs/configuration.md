@@ -246,7 +246,7 @@ os.Remove(tmp) //golyze:ignore errcheck/unchecked-error,gosec/G104 best-effort c
 - **A comment that hides nothing** is rewritten when it names exact rules (`#nosec G304`) or linters that have a single rule in golyze. The rest stay as they are, and the report lists them. They may be needed on another OS.
 - **Files that stay as they are:** generated files, files under `ignores`, symbolic links, files of packages that do not compile or that import one, and files that are not part of the build on your machine. The report names the build.
 
-golyze lints again with the new comments before it writes them, and lists what differs. It changes your Go files in place and names each one, so look at them with `git diff`. Commit your own edits first to keep the two apart. Until that change is merged, `golyze run --changed` lists the rewritten comments as [new suppressions](cli.md#only-what-a-change-added), which does not fail the run.
+golyze lints again with the new comments before it writes them, and lists what differs. It changes your Go files in place and names each one, so look at them with `git diff`. Commit your own edits first to keep the two apart. Until that change is merged, `golyze run --changed` lists the rewritten comments as [new suppressions](cli.md#only-what-a-change-added), and counts the findings about them, such as those of `golyze/unused-suppression`, as new.
 
 ### The report
 

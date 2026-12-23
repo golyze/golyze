@@ -41,7 +41,7 @@ func changedRepo(t *testing.T) {
 	} {
 		t.Setenv(k, v)
 	}
-	for _, k := range []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"} {
+	for _, k := range agentVariables {
 		t.Setenv(k, "")
 	}
 	dir := t.TempDir()

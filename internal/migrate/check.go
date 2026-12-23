@@ -347,9 +347,9 @@ func (c *checker) rewriteComments(res *Result, first *engine.Result, lint func(L
 		}
 	}
 	comments.compare(visible, hidden, c.unique(comments.onDisk(all.All)))
-	if len(comments.Back) > 0 || comments.active {
-		// A comment that stays can still hide findings, and leave nothing for a
-		// new one.
+	if len(comments.Back) > 0 || comments.active || len(comments.New) > 0 && len(comments.Left) > 0 {
+		// A comment that stays can still hide findings, also new ones, and leave
+		// nothing for a new comment.
 		if all, err = lint(Lint{YAML: res.YAML, Overlay: comments.Files}); err != nil {
 			return nil, nil, err
 		}

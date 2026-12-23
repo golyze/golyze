@@ -221,6 +221,8 @@ func readNolint(text string) (Foreign, bool) {
 		}
 		return f, true
 	case strings.HasPrefix(names, "all"):
+		_, text, _ := strings.Cut(names, " ")
+		f.Reason = strings.TrimSpace(strings.TrimSpace(text) + " " + f.Reason)
 		return f, true
 	}
 	for name := range strings.SplitSeq(names, ",") {

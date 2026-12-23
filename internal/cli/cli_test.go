@@ -439,6 +439,25 @@ func TestMigrateComments(t *testing.T) {
 	}
 }
 
+// A comment that hid nothing, and so stays, can hide what the rewrite adds.
+func TestMigrateDryRunHonorsACommentThatStays(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":        goMod,
+		".golangci.yml": commented[".golangci.yml"],
+		"m.go":          "package m\n\n//nolint\nfunc F() {\n\t_ = 1 //nolint:errcheck // nothing to check here at all\n}\n",
+	})
+	code, dry, stderr := run("migrate", "golangci-lint", "--dry-run")
+	if code != 0 || strings.Contains(dry, "lll/long-line") || !strings.Contains(dry, "Would rewrite 1 of 2 ") {
+		t.Errorf("dry run: exit %d, stderr %q, stdout:\n%s", code, stderr, dry)
+	}
+	if code, _, stderr := run("migrate", "golangci-lint"); code != 0 {
+		t.Fatalf("migrate: exit %d, stderr %q", code, stderr)
+	}
+	if code, stdout, stderr := run("run"); code != 0 {
+		t.Errorf("run: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
 // When one file cannot be written, migrate writes none.
 func TestMigrateWritesAllOrNothing(t *testing.T) {
 	for name, block := range map[string]func() error{
