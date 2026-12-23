@@ -28,6 +28,12 @@ func runWithGoRules(cfg *config.Config, command string, args []string, stderr io
 	if len(dirs) == 0 {
 		return 0, false
 	}
+	return execWithGoRules(dirs, command, args, stderr), true
+}
+
+// execWithGoRules is runWithGoRules once the rule directories are known. It
+// returns only when it fails.
+func execWithGoRules(dirs []string, command string, args []string, stderr io.Writer) int {
 	cacheDir := cache.DefaultDir()
 	if cacheDir == "" {
 		cacheDir = filepath.Join(os.TempDir(), "golyze")
@@ -40,12 +46,12 @@ func runWithGoRules(cfg *config.Config, command string, args []string, stderr io
 	bin, err := worker.Build(worker.Options{CacheDir: cacheDir, RuleDirs: dirs, SourceDir: engine.SourceDir(), BuildID: id})
 	if err != nil {
 		fmt.Fprintln(stderr, "golyze:", err)
-		return 2, true
+		return 2
 	}
 	// Not a child process: SIGKILL cannot be passed on, and a rule that never
 	// returns would outlive golyze.
 	argv := append(append([]string{bin}, strings.Fields(command)...), args...)
 	err = syscall.Exec(bin, argv, os.Environ())
 	fmt.Fprintln(stderr, "golyze:", &os.PathError{Op: "exec", Path: bin, Err: err})
-	return 3, true
+	return 3
 }

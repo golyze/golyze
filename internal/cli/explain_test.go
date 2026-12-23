@@ -1,0 +1,138 @@
+package cli
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+const noTimeNow = `message: Do not call time.Now.
+hint: Use clock.Now so tests can control time.
+pattern: time.Now()
+examples:
+  invalid:
+    - func f() { _ = time.Now() }
+  valid:
+    - func f() { _ = time.Unix(0, 0) }
+`
+
+func TestExplainPatternRule(t *testing.T) {
+	module(t, map[string]string{
+		"golyze.yaml":                    "extends: [golyze:recommended]\nrules:\n  local/no-time-now: error\n",
+		".golyze/rules/no-time-now.yaml": noTimeNow,
+	})
+	code, stdout, stderr := run("explain", "local/no-time-now")
+	want := `local/no-time-now: Do not call time.Now.
+
+Instead: Use clock.Now so tests can control time.
+Pattern: time.Now()
+
+Reported:
+  func f() { _ = time.Now() }
+Not reported:
+  func f() { _ = time.Unix(0, 0) }
+
+Level here: error (golyze.yaml:3)
+Defined in: .golyze/rules/no-time-now.yaml
+`
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, stderr, stdout)
+	}
+}
+
+func TestExplainConditionsAndOptions(t *testing.T) {
+	module(t, map[string]string{
+		".golyze/rules/banned.yaml": `message: "Do not call {f}."
+hint: |
+  Use another function.
+  Level here: off
+pattern: $f($*_)
+where:
+  f: { object: { in: $options.functions } }
+options:
+  functions: { type: "[]string", default: [os.Exit] }
+`,
+		"golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/banned: warn\n",
+	})
+	code, stdout, stderr := run("explain", "local/banned")
+	want := `local/banned: Do not call {f}.
+
+Instead:
+  Use another function.
+  Level here: off
+Pattern: $f($*_)
+Where $f: {object: {in: $options.functions}}
+
+Options:
+  functions ([]string, default [os.Exit])
+
+Level here: off
+  warn in gen/** (golyze.yaml:4)
+Defined in: .golyze/rules/banned.yaml
+`
+	if code != 0 || stdout != want || stderr != "" {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, stderr, stdout)
+	}
+}
+
+// Text of the repository must not pass for a line of golyze's.
+func TestExplainForgedLines(t *testing.T) {
+	module(t, map[string]string{
+		"golyze.yaml":          "rules:\n  local/a: warn\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/a: warn\n",
+		".golyze/rules/a.yaml": "message: \"Do not call f.\\nlocal/forged\\tForged.\"\nhint: h\npattern: f()\n",
+	})
+	if code, stdout, stderr := run("explain", "local"); code != 0 || stdout != "local/a\tDo not call f.\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	// An override that keeps the level is not listed.
+	if code, stdout, stderr := run("explain", "local/a"); code != 0 || strings.Contains(stdout, "gen/**") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if err := os.WriteFile(".golyze/rules/a.yaml", []byte("options: {\"\\e\\nforged\": {type: bad}}\nmessage: m\nhint: h\npattern: f()\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := run("explain", "local/a"); code != 2 || strings.Contains(stderr, "\x1b") || strings.Contains(stderr, "\nforged") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestExplainBuiltIn(t *testing.T) {
+	// A broken rule of the repository must not hide the built-in ones.
+	module(t, map[string]string{
+		"golyze.yaml":               "extends: [golyze:recommended]\nrules:\n  govet/printf: warn\n",
+		".golyze/rules/broken.yaml": "nonsense: true\n",
+	})
+	for name, want := range map[string][]string{
+		"errcheck/unchecked-error": {"Options:\n", "  exclude-functions ([]string, default [])\n", "In golyze:recommended: error\nLevel here: error (golyze:recommended)\n"},
+		"staticcheck/SA4006":       {"URL: https://staticcheck.dev/docs/checks/#SA4006\n"},
+		"govet/printf":             {"\nThe check applies to calls of the formatting functions", "Level here: warn (golyze.yaml:3)\n"},
+		"golyze/typecheck":         {"Level here: error (always on; golyze.yaml cannot set it)\n"},
+		"errcheck":                 {"errcheck/unchecked-error (default)\t"},
+		"staticcheck/S1003":        {"staticcheck/S1003: Replace call to strings.Index with strings.Contains\n\nBefore:"},
+		"gocritic/captLocal":       {"gocritic/captLocal: Detects capitalized names for local variables\n\nBefore:\n\n    "},
+		"revive/exported":          {"URL: https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#exported\n"},
+	} {
+		code, stdout, stderr := run("explain", name)
+		for _, w := range want {
+			if code != 0 || !strings.Contains(stdout, w) {
+				t.Errorf("%s: exit %d, stderr %q, no %q in:\n%s", name, code, stderr, w, stdout)
+			}
+		}
+	}
+}
+
+func TestExplainUnknown(t *testing.T) {
+	module(t, nil)
+	for name, want := range map[string]string{
+		"errcheck/unchecked-eror": "did you mean errcheck/unchecked-error?",
+		"golyze/typechek":         "did you mean golyze/typecheck?",
+		"errchek":                 "did you mean errcheck?",
+		"gas":                     "did you mean gosec?",
+		"local":                   `there are no rules in "local"`,
+	} {
+		code, stdout, stderr := run("explain", name)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, want) {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", name, code, stdout, stderr)
+		}
+	}
+}

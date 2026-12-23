@@ -162,3 +162,39 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		t.Errorf("trace: %d bytes, %v", len(b), err)
 	}
 }
+
+// A Go rule is built to be explained, also when it is off.
+func TestExplainGoRule(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{r}
+
+var r = &analysis.Analyzer{Name: "r", Doc: "Report the thing.\n\nThe whole story.", URL: "https://example.com/r", Run: func(*analysis.Pass) (any, error) { return nil, nil }}
+
+func init() { r.Flags.Int("limit", 3, "") }
+`)
+	if err := os.WriteFile("golyze.yaml", []byte("rules:\n  local/r: off\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := `local/r: Report the thing.
+
+  The whole story.
+
+URL: https://example.com/r
+
+Options:
+  limit (int, default 3)
+
+Level here: off (golyze.yaml:2)
+Defined in: .golyze/rules
+`
+	if out, err := exec.Command(bin, "explain", "local/r").CombinedOutput(); err != nil || string(out) != want {
+		t.Errorf("%v:\n%s", err, out)
+	}
+	out, err := exec.Command(bin, "explain", "local/q").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), `unknown rule "local/q" (did you mean local/r?)`) {
+		t.Errorf("%v:\n%s", err, out)
+	}
+}

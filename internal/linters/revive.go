@@ -183,9 +183,15 @@ type reviveRunner struct {
 var reviveRuns sync.Map // *types.Package -> *reviveRunner
 
 func reviveAnalyzer(name string) *analysis.Analyzer {
+	url := ""
+	// RULES_DESCRIPTIONS.md has no section for the directive checks.
+	if !slices.Contains(reviveDirectives, name) {
+		url = "https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#" + name
+	}
 	return &analysis.Analyzer{
 		Name: name,
 		Doc:  "revive rule " + name,
+		URL:  url,
 		Run: func(pass *analysis.Pass) (any, error) {
 			r, _ := reviveRuns.LoadOrStore(pass.Pkg, &reviveRunner{have: map[string]bool{}, failures: map[string][]lint.Failure{}})
 			failures, err := r.(*reviveRunner).get(pass, name)

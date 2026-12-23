@@ -1,0 +1,195 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/golyze/golyze/internal/engine"
+)
+
+var explainCommand = command{
+	name:    "explain",
+	usage:   "golyze explain [--config FILE] <rule or linter>",
+	minArgs: 1,
+	maxArgs: 1,
+	setup:   setupExplain,
+}
+
+func setupExplain(flags *flag.FlagSet) runFunc {
+	cfgPath := flags.String("config", "", "use this configuration, as golyze run does")
+	return func(inv invocation) int {
+		stdout, stderr := inv.stdout, inv.stderr
+		dir, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, "golyze:", err)
+			return 3
+		}
+		// Errors quote names from the repository.
+		fail := func(code int, err error) int {
+			fmt.Fprintln(stderr, "golyze:", printableLines(err.Error(), "  "))
+			return code
+		}
+		cfg, err := loadConfig(*cfgPath, dir)
+		if err != nil {
+			return fail(2, err)
+		}
+		dirs, err := engine.ExplainGoRuleDirs(cfg, inv.args[0])
+		if err != nil {
+			return fail(2, err)
+		}
+		if len(dirs) > 0 {
+			return execWithGoRules(dirs, "explain", inv.line, stderr)
+		}
+		x, err := engine.Explain(cfg, inv.args[0])
+		var ce *engine.ConfigError
+		switch {
+		case errors.As(err, &ce):
+			return fail(2, err)
+		case err != nil:
+			return fail(3, err)
+		}
+		printExplanation(stdout, x, func(p string) string {
+			if r, err := filepath.Rel(dir, p); err == nil {
+				return printable(filepath.ToSlash(r))
+			}
+			return printable(p)
+		})
+		return 0
+	}
+}
+
+func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) string) {
+	if x.Rules != nil {
+		for _, r := range x.Rules {
+			def := ""
+			if r.Default {
+				def = " (default)"
+			}
+			fmt.Fprintf(w, "%s%s\t%s\n", printable(r.ID), def, printable(r.Doc))
+		}
+		return
+	}
+	fmt.Fprint(w, printable(x.ID))
+	if x.Summary != "" {
+		fmt.Fprint(w, ": ", printableLines(x.Summary, ""))
+	}
+	fmt.Fprintln(w)
+	// Indented, so that text of the repository cannot pass for a line of
+	// golyze's own.
+	indent := ""
+	if x.DefinedIn != "" {
+		indent = "  "
+	}
+	if d := strings.Trim(x.Description, "\n"); d != "" {
+		fmt.Fprintf(w, "\n%s%s\n", indent, printableLines(d, indent))
+	}
+
+	var about strings.Builder
+	field := func(label, text string) {
+		text = strings.TrimRight(text, "\n")
+		switch {
+		case text == "":
+		case strings.Contains(text, "\n"):
+			fmt.Fprintf(&about, "%s:\n  %s\n", label, printableLines(text, "  "))
+		default:
+			fmt.Fprintf(&about, "%s: %s\n", label, printableLines(text, ""))
+		}
+	}
+	field("URL", x.URL)
+	field("Instead", x.Hint)
+	if p := x.Written; p != nil {
+		field("Pattern", p.Pattern)
+		for _, c := range []struct {
+			label    string
+			patterns []string
+		}{{"Inside", p.Inside}, {"Not inside", p.NotInside}, {"Has", p.Has}, {"Not has", p.NotHas}} {
+			for _, s := range c.patterns {
+				field(c.label, s)
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(p.Where)) {
+			field("Where "+printable("$"+name), formatValue(p.Where[name]))
+		}
+	}
+	section(w, about.String())
+
+	var options strings.Builder
+	for _, o := range x.Options {
+		fmt.Fprintf(&options, "  %s (%s, default %s)\n", printable(o.Name), o.Type, formatValue(o.Default))
+	}
+	if options.Len() > 0 {
+		section(w, "Options:\n"+options.String())
+	}
+
+	var examples strings.Builder
+	for _, e := range []struct {
+		label    string
+		examples []string
+	}{{"Reported", x.Invalid}, {"Not reported", x.Valid}} {
+		if len(e.examples) == 0 {
+			continue
+		}
+		fmt.Fprintf(&examples, "%s:\n", e.label)
+		for i, s := range e.examples {
+			// A blank line tells where an example of several lines ends.
+			if i > 0 && (strings.Contains(strings.TrimRight(s, "\n"), "\n") || strings.Contains(strings.TrimRight(e.examples[i-1], "\n"), "\n")) {
+				examples.WriteString("\n")
+			}
+			fmt.Fprintf(&examples, "  %s\n", printableLines(strings.TrimRight(s, "\n"), "  "))
+		}
+	}
+	section(w, examples.String())
+
+	var level strings.Builder
+	if x.Recommended != nil {
+		fmt.Fprintf(&level, "In golyze:recommended: %s\n", x.Recommended)
+	}
+	fmt.Fprintf(&level, "Level here: %s", x.Level)
+	switch place := formatPlace(x.Place, rel); {
+	case !x.Settable:
+		level.WriteString(" (always on; golyze.yaml cannot set it)")
+	case place != "":
+		fmt.Fprintf(&level, " (%s)", place)
+	}
+	level.WriteString("\n")
+	for _, o := range x.Overrides {
+		globs := printable(strings.Join(o.Place.Overrides, ", "))
+		o.Place.Overrides = nil
+		fmt.Fprintf(&level, "  %s in %s (%s)\n", o.Level, globs, formatPlace(o.Place, rel))
+	}
+	if x.DefinedIn != "" {
+		fmt.Fprintf(&level, "Defined in: %s\n", rel(x.DefinedIn))
+	}
+	section(w, level.String())
+}
+
+// section writes lines after a blank line, unless there are none.
+func section(w io.Writer, lines string) {
+	if lines != "" {
+		fmt.Fprintf(w, "\n%s", lines)
+	}
+}
+
+// printableLines is printable for text of several lines, each but the first
+// behind indent. Tabs stay, since Go code is indented with them.
+func printableLines(s, indent string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		parts := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
+		for j := range parts {
+			parts[j] = printable(parts[j])
+		}
+		lines[i] = strings.Join(parts, "\t")
+		if i > 0 && lines[i] != "" {
+			lines[i] = indent + lines[i]
+		}
+	}
+	return strings.Join(lines, "\n")
+}

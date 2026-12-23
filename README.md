@@ -159,11 +159,12 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | Migration of exclusions from golangci-lint by path, rule and preset, and by message text where a rule has an option for it | Done |
 | Your own and published `go/analysis` analyzers, and pattern rules | Done |
 | [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
+| [`golyze explain`](docs/cli.md#golyze-explain): what a rule checks, its options and its level | Done |
 | Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Next |
 | A committed [baseline](https://github.com/golyze/golyze/issues/85) of old violations | Planned |
 | First release | Planned |
 | Safe fixes: [`--fix`](https://github.com/golyze/golyze/issues/81) | Planned |
-| [`golyze explain`](https://github.com/golyze/golyze/issues/87) and [`golyze init`](https://github.com/golyze/golyze/issues/92) | Planned |
+| [`golyze init`](https://github.com/golyze/golyze/issues/92) | Planned |
 | Analyzers enabled in `go.vet` files | Later |
 | [Shared configurations](https://github.com/golyze/golyze/issues/84) | Later |
 | Approval of [new suppressions](https://github.com/golyze/golyze/issues/88) and [weaker configuration](https://github.com/golyze/golyze/issues/89) | Later |
