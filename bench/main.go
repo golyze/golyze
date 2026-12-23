@@ -143,7 +143,7 @@ func run(args []string) error {
 		if out == "" {
 			out = filepath.Join(w.results(), "measure-"+time.Now().Format("20060102-150405"))
 		}
-		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yml"))
+		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yaml"))
 		if err != nil {
 			return err
 		}
@@ -165,7 +165,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yml"))
+		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yaml"))
 		if err != nil {
 			return err
 		}
@@ -289,7 +289,7 @@ func run(args []string) error {
 		if scenario != scenarioDevCold && scenario != scenarioCICold {
 			return fmt.Errorf("profile takes -scenario %s or %s", scenarioDevCold, scenarioCICold)
 		}
-		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yml"))
+		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yaml"))
 		if err != nil {
 			return err
 		}

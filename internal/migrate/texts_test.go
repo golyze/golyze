@@ -182,7 +182,7 @@ func TestTextsOfExistingOptions(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "..", "bench", "compat", "text-exclusions-options"))); err != nil {
 		t.Fatal(err)
 	}
-	g, err := migrate.Read(filepath.Join(dir, ".golangci.yml"))
+	g, err := migrate.Read(filepath.Join(dir, ".golangci.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
