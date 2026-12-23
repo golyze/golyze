@@ -13,7 +13,7 @@ go test ./...
 go vet ./...
 go run ./cmd/golyze run ./...                  # golyze lints itself with golyze.yaml
 (cd hint && go vet ./... && go test ./...)     # a Go module of its own
-gofmt -l cmd bench hint internal golyzemain    # lists files that need formatting
+gofmt -l cmd bench hint internal golyzemain release  # lists files that need formatting
 ```
 
 Tasks run through [just](https://github.com/casey/just), and CI runs the same recipes. A [Nix](https://nixos.org) dev shell provides just and every other tool the repository uses:
@@ -35,6 +35,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 | `cmd/golyze`, `golyzemain`, `internal` | golyze itself: loading, type checking, the analysis driver, the cache, built-in and custom rules |
 | `hint` | The Go package that Go rules use to attach a hint, a Go module of its own |
 | `bench` | The benchmark corpus and the harness that measures golyze, golangci-lint and guff on it ([README](bench/README.md)) |
+| `release` | The command and the build script that the release workflows run ([Releases](#releases)) |
 | `docs` | Documentation ([contents](docs/README.md)) |
 
 Read the relevant section of the [design doc](docs/design.md) before you change behavior, and update it when a decision changes.
@@ -118,7 +119,32 @@ When a later upstream version changes nothing that matters for a copy, keep the 
 ## Pull requests
 
 - By opening a pull request, you provide your contribution under [GPL-3.0-only](LICENSE), the license of golyze.
-- Commit messages and titles follow [Conventional Commits](https://www.conventionalcommits.org), with a scope when one fits: `fix(worker): ...`.
+- Commit messages and titles follow [Conventional Commits](https://www.conventionalcommits.org), with a scope when one fits: `fix(worker): ...`. The title becomes the commit on `main` and decides the next version, so the PR title check fails on another form. Mark a breaking change with `!`: `feat(config)!: ...`.
 - Code, comments, commit messages and documentation are in English.
 - A pull request that makes golyze slower fails the Bench check. When the cost is worth it, a maintainer adds the `bench-accept` label, which re-runs the failed jobs. A new push removes the label.
 - The `automerge-gate/all-passed` check waits for every other check on the pull request and passes only if none of them failed. It runs again by itself after a re-run of Bench. After a re-run of any other check, re-run it too.
+
+## Releases
+
+Merging the release pull request is all it takes to release. The [Release](.github/workflows/release.yaml) workflow opens and updates that pull request, which changes only `VERSION`, after CI has run on `main`. Its checks wait for an approval that is not needed. After the merge:
+
+1. The first commit on `main` that passes CI gets the tag. If CI fails, nothing is tagged; merge a fix, and leave `VERSION` as it is.
+2. The [Publish](.github/workflows/publish.yaml) workflow builds the archives, signs them with an attestation and publishes the release, which cannot be changed afterwards. If it fails, re-run its failed jobs.
+3. [golyze/homebrew-tap](https://github.com/golyze/homebrew-tap) finds the release, verifies it and updates its formula.
+
+A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or breaking change, and changes a file that reaches users: `cmd`, `golyzemain`, `internal`, `go.mod` or `go.sum`, tests aside. Other commits are part of the next release.
+
+| Version | Meant for | Next version |
+|---|---|---|
+| `0.0.x` | Trying out the release process | Always the next patch version |
+| `0.x`, from `0.1.0` | General use | Minor for `feat` and breaking changes, otherwise patch |
+
+To choose the version yourself, as for `0.1.0`, change `VERSION` in a pull request of your own.
+
+To correct a bad release, release a fix, or a revert of the change when the cause is not clear yet. Only for a version that does harm, such as one that misses violations or breaks code with a fix, also add a [`retract`](https://go.dev/ref/mod#go-mod-file-retract) line to `go.mod`.
+
+To check that this repository built a file you downloaded:
+
+```sh
+gh attestation verify golyze_linux_amd64.tar.gz --repo golyze/golyze --signer-workflow golyze/golyze/.github/workflows/publish.yaml
+```

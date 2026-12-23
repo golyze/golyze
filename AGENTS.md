@@ -11,6 +11,7 @@ The core is written in Go (see "Alternatives considered" in the design doc for w
 - `cmd/golyze`, `golyzemain` and `internal/...`: the core, in the Go module `github.com/golyze/golyze` at the repository root. A run with the repository's Go rules builds golyze again with them through `golyzemain` (see `internal/worker`).
 - `hint`: the Go package that Go rules use to attach a hint. It is a Go module of its own, so that a rule module can require it without golyze's dependencies.
 - `bench`: the benchmark corpus and the harness that measures golyze, golangci-lint, and guff on it (see [bench/README.md](bench/README.md)).
+- `release`: the command and the build script that the release workflows run (see "Releases" in [CONTRIBUTING.md](CONTRIBUTING.md)). It uses the standard library only.
 
 ## Canonical workflow
 
@@ -50,6 +51,7 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 ## Commits and PRs
 
 - Use Conventional Commits, with a scope when one fits: `feat(cache): ...`, `fix(worker): ...`, `docs(design): ...`, `build(nix): ...`, `ci: ...`.
+- The title of a PR becomes the commit on `main` and decides the next version, and CI checks its form. Mark a breaking change with `!`. Do not change `VERSION`; the release pull request does.
 
 ## Language
 

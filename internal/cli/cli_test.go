@@ -116,7 +116,7 @@ func TestCommandNames(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"version", "--version"} {
-		if code, stdout, _ := run(name); code != 0 || stdout != "golyze "+version+"\n" {
+		if code, stdout, _ := run(name); code != 0 || stdout != "golyze "+version()+"\n" {
 			t.Errorf("golyze %s: exit %d, stdout %q", name, code, stdout)
 		}
 	}

@@ -1,0 +1,70 @@
+name: Release
+
+# Keeps the release pull request. After its merge, tags the first commit that
+# passes CI and starts publish.yaml on the tag. See release/main.go.
+on:
+  # This runs main's copy of the file with a write token, and only for pushes
+  # to main. It checks out main, never the code of a pull request.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# A pull request from a fork's main branch gets here too. It has a group of its
+# own, so that it cannot take the place of a waiting release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.event }}
+
+jobs:
+  release:
+    if: github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          go run ./release
+
+  publish:
+    needs: release
+    if: needs.release.outputs.tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - name: Refuse a tag that is not on main
+        run: |
+          status=$(gh api "repos/$GH_REPO/compare/main...$TAG" --jq .status)
+          if [ "$status" != identical ] && [ "$status" != behind ]; then
+            echo "::error::$TAG is $status of main"
+            exit 1
+          fi
+      # A tag pushed with GITHUB_TOKEN starts no workflow, but a dispatch does.
+      - run: gh workflow run publish.yaml --ref "$TAG"

@@ -5,10 +5,10 @@ default:
 check: format-check lint test lint-actions
 
 format:
-    gofmt -w cmd bench hint internal golyzemain
+    gofmt -w cmd bench hint internal golyzemain release
 
 format-check:
-    test -z "$(gofmt -l cmd bench hint internal golyzemain)" || (gofmt -l cmd bench hint internal golyzemain && exit 1)
+    test -z "$(gofmt -l cmd bench hint internal golyzemain release)" || (gofmt -l cmd bench hint internal golyzemain release && exit 1)
 
 # golyze is built rather than run with `go run`, which turns every exit code
 # into 1. A merge resolved in an editor can leave diff3's base marker behind, which
