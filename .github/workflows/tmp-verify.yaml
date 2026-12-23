@@ -1,0 +1,8 @@
+name: tmp-verify
+on: pull_request
+permissions: {}
+jobs:
+  call:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tmp-called.yaml # zizmor: ignore[self-repository]
