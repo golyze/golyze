@@ -252,7 +252,7 @@ jobs:
             echo "The pull request carries bench-accept: the slower rows are accepted." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          echo "::error::golyze got slower in wall time; see the verdict in the summary. Add the bench-accept label and re-run the failed jobs to accept it."
+          echo "::error::golyze got slower in wall time; see the verdict in the summary. Add the bench-accept label to accept it, which re-runs the failed jobs."
           exit 1
       - name: Details
         if: always() && env.ALL != ''
