@@ -203,4 +203,6 @@ Bug reports and issues are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for t
 
 ## License
 
-[MIT](LICENSE)
+Copyright (c) 2026 wadackel
+
+golyze is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). The code of other projects that it contains stays under their own licenses, listed in [Third-party licenses](docs/third-party-licenses.md).

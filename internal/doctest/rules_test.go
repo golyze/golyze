@@ -12,7 +12,7 @@ import (
 	"github.com/golyze/golyze/internal/linters"
 )
 
-var update = flag.Bool("update", false, "write docs/rules.md")
+var update = flag.Bool("update", false, "write the generated pages in docs")
 
 const updateRules = "go test ./internal/doctest -run TestRulesPage -update"
 

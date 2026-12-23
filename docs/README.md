@@ -16,4 +16,5 @@ These pages describe the golyze we are building toward. Anything marked *(planne
 - [Performance log](performance-log.md): what was measured and tried, and what came of it
 - [Benchmark corpus](../bench/README.md): the repositories and the harness behind the numbers
 - [Contributing](../CONTRIBUTING.md): the development setup
+- [Third-party licenses](third-party-licenses.md): the code of other projects that golyze contains, and its licenses
 - [Brand](brand/README.md): the logo and how to use it
