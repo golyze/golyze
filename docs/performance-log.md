@@ -613,9 +613,9 @@ Before is main at d40b452:
 
 | | Before, CPU | After, CPU | Before, wall | After, wall |
 |---|---|---|---|---|
-| No rules | – | 0.71s | – | 0.45s |
-| 100 rules without `fix` | 0.91s | 0.93s | 0.53s | 0.53s |
-| 100 rules with `fix`, 8,986 findings | – | 1.54s | – | 0.81s |
+| No rules | – | 0.72s | – | 0.49s |
+| 100 rules without `fix` | 0.94s | 0.93s | 0.63s | 0.64s |
+| 100 rules with `fix`, 8,986 findings | – | 1.57s | – | 0.93s |
 
 ### 2026-12-23: entries that no run uses are removed from the cache
 

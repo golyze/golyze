@@ -271,7 +271,7 @@ A rule that is new or at `shadow` can carry `fix-safety: safe` without an approv
 - **Kinds of code:** an expression can become an expression or, where it is a statement of its own, statements. Statements become statements, and a function declaration another one.
 - **Several statements:** when `pattern` has more than one, only the matched ones are replaced. The rule reports a block once, and the fix changes every match in it. Each of them ends at the first statement where it can, so with `$m.Lock()`, `$*body` and `$m.Unlock()`, each `Lock` goes with the next `Unlock`. A `$*rest` at the end takes the rest of the block.
 - **Imports:** golyze adds those of the standard library, and removes those that are left unused. The file has to import any other package already, or the code does not compile with the fix and golyze leaves it out.
-- **No fix:** a match gets none when the fix would delete a comment, when a `...` after an argument has no place in it, or when `gofmt` would drop parentheses that the code needs. The finding is reported as usual, and `golyze rule try` says why.
+- **No fix:** a match gets none when the fix would delete a comment, when a `...` after an argument has no place in it, when `gofmt` would drop parentheses that the code needs, or when Go does not allow the code there, such as a call on the left of an assignment. The finding is reported as usual, and `golyze rule try` says why.
 
 `golyze rule try` prints the fixed code below a finding:
 
