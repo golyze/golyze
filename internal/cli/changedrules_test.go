@@ -36,6 +36,20 @@ func TestChangedRules(t *testing.T) {
 		{"an exclusion", nil, map[string]string{ruleFile: noExit + "not-has: [$x]\n"}, []string{ruleFile + ":1 local/no-exit"}},
 		{"a condition", nil, map[string]string{ruleFile: noExit + "where:\n  code: {type: int}\n"}, []string{ruleFile + ":1 local/no-exit"}},
 		{"a premise in the rule", nil, map[string]string{ruleFile: noExit + "premise: {go: \"<1.99\"}\n"}, []string{ruleFile + ":1 local/no-exit"}},
+		{"a fix", nil, map[string]string{ruleFile: noExit + "fix: panic($code)\n"}, []string{ruleFile + ":1 local/no-exit"}},
+		{
+			"another fix", map[string]string{ruleFile: noExit + "fix: panic($code)\n"},
+			map[string]string{ruleFile: noExit + "fix: panic(1)\n"}, []string{ruleFile + ":1 local/no-exit"},
+		},
+		{
+			"a fix that is declared safe", map[string]string{ruleFile: noExit + "fix: panic($code)\n"},
+			map[string]string{ruleFile: noExit + "fix: panic($code)\nfix-safety: safe\n"}, []string{ruleFile + ":1 local/no-exit"},
+		},
+		{
+			"a fix that is declared safe at shadow", map[string]string{"golyze.yaml": ownRule + "  local/quiet: shadow\n"},
+			map[string]string{quietFile: quiet + "fix: print($x)\nfix-safety: safe\n"}, nil,
+		},
+		{"a new rule with a fix that is declared safe", nil, map[string]string{".golyze/rules/new.yaml": quiet + "fix: print($x)\nfix-safety: safe\n", "golyze.yaml": ownRule + "  local/new: error\n"}, nil},
 		{"a premise in golyze.yaml", nil, map[string]string{"golyze.yaml": withPremise}, []string{"golyze.yaml:4 golyze.yaml:local/no-exit premise"}},
 		{
 			"another premise in golyze.yaml", map[string]string{"golyze.yaml": withPremise},
