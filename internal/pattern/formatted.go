@@ -1,0 +1,94 @@
+package pattern
+
+import (
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"reflect"
+	"slices"
+
+	"golang.org/x/tools/go/ast/inspector"
+)
+
+// gofmtCanBreak reports whether the code n has a part around which gofmt drops
+// parentheses that the parser needs: a function type, as in
+// []func() (func())(x), or a literal of a generic type, as in
+// for range (Set[int]{1}) {}.
+func gofmtCanBreak(n ast.Node) bool {
+	found := false
+	var own *ast.FuncType // of a function with a body, which needs none
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			own = n.Type
+		case *ast.FuncLit:
+			own = n.Type
+		case *ast.FuncType:
+			found = found || n != own
+		case *ast.CompositeLit:
+			switch ast.Unparen(n.Type).(type) {
+			case *ast.IndexExpr, *ast.IndexListExpr:
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// staysFormatted reports whether the code around the node at still means the
+// same after gofmt when text replaces what is from start to end. It asks gofmt,
+// since where that drops parentheses depends on its version.
+func (s *source) staysFormatted(at inspector.Cursor, start, end token.Pos, text string) bool {
+	for ; ; at = at.Parent() {
+		before, after := "package p\n", "\n"
+		switch at.Node().(type) {
+		case nil, *ast.File:
+			return true
+		case ast.Decl:
+		case *ast.CaseClause, *ast.CommClause:
+			continue
+		case ast.Stmt:
+			if _, i := at.ParentEdge(); i < 0 {
+				continue // the header of a statement, or a body
+			}
+			before, after = before+"func _() {\n", "\n}\n"
+		default:
+			continue
+		}
+		n := at.Node()
+		code := []byte(before + s.between(n.Pos(), start) + text + s.between(end, n.End()) + after)
+		formatted, err := format.Source(code)
+		return err == nil && slices.Equal(shape(code), shape(formatted))
+	}
+}
+
+// shape lists the nodes of a file with the names in it, without parentheses.
+// It is nil for code that does not parse.
+func shape(code []byte) []string {
+	f, err := parser.ParseFile(token.NewFileSet(), "", code, parser.SkipObjectResolution)
+	if err != nil {
+		return nil
+	}
+	list := []string{"file"}
+	var parens []bool
+	ast.Inspect(f, func(n ast.Node) bool {
+		if n == nil {
+			if !parens[len(parens)-1] {
+				list = append(list, "end")
+			}
+			parens = parens[:len(parens)-1]
+			return true
+		}
+		_, paren := n.(*ast.ParenExpr)
+		parens = append(parens, paren)
+		if id, ok := n.(*ast.Ident); ok {
+			list = append(list, id.Name)
+		} else if !paren {
+			list = append(list, reflect.TypeOf(n).Elem().Name())
+		}
+		return true
+	})
+	return list
+}

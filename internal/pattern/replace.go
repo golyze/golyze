@@ -124,16 +124,22 @@ func (x *replacer) replace(b binding, at inspector.Cursor, stmts []ast.Stmt) (an
 	if err != nil {
 		return analysis.TextEdit{}, err
 	}
+	var code ast.Node
 	if len(stmts) == 0 {
-		if text, err = x.inPlace(text, at, src); err != nil {
-			return analysis.TextEdit{}, err
-		}
-	} else if _, err := parseStatements(text); err != nil {
+		text, code, err = x.inPlace(text, at, src)
+	} else {
+		code, err = parseStatements(text)
+	}
+	if err != nil {
 		return analysis.TextEdit{}, err
+	}
+	if gofmtCanBreak(code) && !src.staysFormatted(at, start, end, text) {
+		return analysis.TextEdit{}, errors.New("gofmt would drop parentheses that the code needs")
 	}
 	for _, c := range src.comments {
 		if start <= c.Pos() && c.Pos() < end && !slices.ContainsFunc(f.kept, func(s span) bool { return s.start <= c.Pos() && c.Pos() < s.end }) {
-			return analysis.TextEdit{}, fmt.Errorf("it would delete the comment on line %d", x.pass.Fset.PositionFor(c.Pos(), false).Line)
+			line, _, _ := strings.Cut(c.Text, "\n")
+			return analysis.TextEdit{}, fmt.Errorf("it would delete the comment %q", line)
 		}
 	}
 	if text == src.between(start, end) {
@@ -171,49 +177,47 @@ func (s *source) between(start, end token.Pos) string {
 }
 
 // inPlace returns code for the place of the node at, in parentheses where the
-// code around it would take it apart otherwise.
-func (x *replacer) inPlace(text string, at inspector.Cursor, src *source) (string, error) {
+// code around it would take it apart otherwise, and its syntax.
+func (x *replacer) inPlace(text string, at inspector.Cursor, src *source) (string, ast.Node, error) {
 	switch old := at.Node().(type) {
 	case ast.Decl:
-		if _, err := parser.ParseFile(token.NewFileSet(), "", "package p\n"+text, parser.SkipObjectResolution); err != nil {
-			return "", fmt.Errorf("the result is not Go code: %w", err)
+		f, err := parser.ParseFile(token.NewFileSet(), "", "package p\n"+text, parser.SkipObjectResolution)
+		if err != nil {
+			return "", nil, fmt.Errorf("the result is not Go code: %w", err)
 		}
-		return text, nil
+		return text, f, nil
 	case ast.Expr:
 		if x.fix.expr {
 			e, err := parser.ParseExpr(text)
 			if err != nil {
-				return "", fmt.Errorf("the result is not Go code: %w", err)
-			}
-			if _, lost := endsConversion(at, e); lost {
-				return "", errLostParens
+				return "", nil, fmt.Errorf("the result is not Go code: %w", err)
 			}
 			if needsParens(at, e) {
 				text = "(" + text + ")"
 			} else if !takes(at, e) {
-				return "", fmt.Errorf("%s cannot stand in the place of the match", describe(e))
+				return "", nil, fmt.Errorf("%s cannot stand in the place of the match", describe(e))
 			}
-			return joined(src.text[src.file.Offset(old.Pos())-1], text), nil
+			return joined(src.text[src.file.Offset(old.Pos())-1], text), e, nil
 		}
 		if at.ParentEdgeKind() != edge.ExprStmt_X {
-			return "", fmt.Errorf("the fix is statements, and the match is part of %s", describe(at.Parent().Node()))
+			return "", nil, fmt.Errorf("the fix is statements, and the match is part of %s", describe(at.Parent().Node()))
 		}
 		at = at.Parent()
 	case ast.Stmt:
 	default:
-		return "", fmt.Errorf("%s cannot be replaced", describe(old))
+		return "", nil, fmt.Errorf("%s cannot be replaced", describe(old))
 	}
 	list, err := parseStatements(text)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if !takesStatements(at, list) {
-		return "", fmt.Errorf("the fix cannot stand in the place of the match in %s", describe(at.Parent().Node()))
+	if !takesStatements(at, list.List) {
+		return "", nil, fmt.Errorf("the fix cannot stand in the place of the match in %s", describe(at.Parent().Node()))
 	}
-	return text, nil
+	return text, list, nil
 }
 
-func parseStatements(text string) ([]ast.Stmt, error) {
+func parseStatements(text string) (*ast.BlockStmt, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), "", "package p; func _() {\n"+text+"\n}", parser.SkipObjectResolution)
 	if err != nil {
 		return nil, fmt.Errorf("the result is not Go code: %w", err)
@@ -222,7 +226,7 @@ func parseStatements(text string) ([]ast.Stmt, error) {
 	if err != nil {
 		return nil, err
 	}
-	return b.(*ast.BlockStmt).List, nil
+	return b.(*ast.BlockStmt), nil
 }
 
 // describe names a node in a message, such as "a BinaryExpr".
@@ -283,8 +287,6 @@ func takesStatements(at inspector.Cursor, list []ast.Stmt) bool {
 	return false
 }
 
-var errLostParens = errors.New("gofmt would drop the parentheses that a function type needs there")
-
 // needsParens reports whether e has to be in parentheses to stay one operand
 // at the place of the node at.
 func needsParens(at inspector.Cursor, e ast.Expr) bool {
@@ -314,7 +316,7 @@ func needsParens(at inspector.Cursor, e ast.Expr) bool {
 			return true
 		}
 	}
-	if parens, _ := endsConversion(at, e); parens {
+	if endsConversion(at, e) {
 		return true
 	}
 	return hasBareLiteral(e) && inHeader(at)
@@ -322,31 +324,22 @@ func needsParens(at inspector.Cursor, e ast.Expr) bool {
 
 // endsConversion reports whether e, at the place of the node at, would take the
 // parentheses of a conversion for its parameters or results, as func() does in
-// []$t(x). lost: gofmt drops the parentheses that keep them apart. It does so
-// for the only result of a function that ends a longer type, []func() (func())(x).
-func endsConversion(at inspector.Cursor, e ast.Expr) (parens, lost bool) {
-	if !endsInFunc(e) {
-		return false, false
-	}
-	parens = true
-	result := false
-	for ; ; at = at.Parent() {
+// []$t(x).
+func endsConversion(at inspector.Cursor, e ast.Expr) bool {
+	for ; endsInFunc(e); at = at.Parent() {
 		switch at.ParentEdgeKind() {
-		case edge.ArrayType_Elt, edge.MapType_Value, edge.ChanType_Value, edge.StarExpr_X:
-			lost = lost || result
-		case edge.Field_Type, edge.FieldList_List:
+		case edge.ArrayType_Elt, edge.MapType_Value, edge.ChanType_Value, edge.StarExpr_X, edge.Field_Type, edge.FieldList_List:
 		case edge.FuncType_Results:
-			results := at.Node().(*ast.FieldList)
-			if len(results.List) > 1 || len(results.List[0].Names) > 0 {
-				return false, false
+			if at.Node().(*ast.FieldList).Opening.IsValid() {
+				return false
 			}
-			result, parens = true, parens && !results.Opening.IsValid()
 		case edge.CallExpr_Fun:
-			return parens, lost
+			return true
 		default:
-			return false, false
+			return false
 		}
 	}
+	return false
 }
 
 // endsInFunc reports whether e is a type that ends with a function type, such
@@ -539,9 +532,6 @@ func (f *filling) text(h hole, spreads []ast.Node) (string, error) {
 	f.kept = append(f.kept, s)
 	text := f.src.between(s.start, s.end) + after
 	if e, ok := n.(ast.Expr); ok {
-		if _, lost := endsConversion(h.at, e); lost {
-			return "", errLostParens
-		}
 		if needsParens(h.at, e) {
 			text = "(" + text + ")"
 		}

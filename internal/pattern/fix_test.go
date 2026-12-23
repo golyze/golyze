@@ -75,6 +75,9 @@ func TestFix(t *testing.T) {
 		{"a type inside a conversion", "pattern: Old\nfix: func()\n", "func f(p any) { g([]Old(p), map[int][]Old{}) }", "func f(p any) { g([](func())(p), map[int][]func(){}) }"},
 		{"a function as the result of a function", "pattern: conv[$t]($x)\nfix: func() $t($x)\n", "func f(p any) { g(conv[func()](p), conv[[]func()](p), conv[int](p)) }", "func f(p any) { g((func() func())(p), (func() []func())(p), (func() int)(p)) }"},
 		{"a function among results", "pattern: conv[$t]($x)\nfix: '[]func() (int, $t)($x)'\n", "func f(p any) { g(conv[func()](p)) }", "func f(p any) { g([]func() (int, func())(p)) }"},
+		{"a function in an element of a result", "pattern: conv[$t]($x)\nfix: '[]func() []$t($x)'\n", "func f(p any) { g(conv[func()](p)) }", "func f(p any) { g([]func() [](func())(p)) }"},
+		{"a function with a result of its own", "pattern: conv[$t]($x)\nfix: '[]func() $t($x)'\n", "func f(p any) { g(conv[func() error](p)) }", "func f(p any) { g([]func() func() error(p)) }"},
+		{"a generic literal", "pattern: mk($x)\nfix: 'Set[int]{$x}'\n", "func f() {\n\tif mk(1).ok() {\n\t}\n\tif mk(2) == t {\n\t}\n\tfor _, x := range all(mk(3)) {\n\t}\n}", "func f() {\n\tif (Set[int]{1}).ok() {\n\t}\n\tif (Set[int]{2}) == t {\n\t}\n\tfor _, x := range all(Set[int]{3}) {\n\t}\n}"},
 		{"a spread after a list without a name", "pattern: from($*a, $*_)\nfix: to($*a)\n", "func f(xs []any) { from(1, xs...) }", "func f(xs []any) { to(1, xs...) }"},
 		{"a spread before a list without a name", "pattern: from($*a, $x, $*_)\nfix: to($x)\n", "func f(xs []any) { from(1, 2, xs...) }", "func f(xs []any) { to(xs...) }"},
 		{"a spread at each place", "pattern: from(in($*a), $*a)\nfix: to($*a)\n", "func f(xs []any) { from(in(xs...), xs...) }", "func f(xs []any) { to(xs...) }"},
@@ -108,8 +111,8 @@ func TestFix(t *testing.T) {
 
 func TestNoFix(t *testing.T) {
 	for _, tc := range []struct{ name, rule, src, why string }{
-		{"a comment would go", plain, "func f() {\n\tfrom(1 /* one */)\n}", "delete the comment on line 4"},
-		{"a comment of statements would go", "pattern: |\n  a()\n  b()\nfix: ab()\n", "func f() {\n\ta() // why\n\tb()\n}", "delete the comment on line 4"},
+		{"a comment would go", plain, "func f() {\n\tfrom(1 /* one */)\n}", "delete the comment \"/* one */\""},
+		{"a comment of statements would go", "pattern: |\n  a()\n  b()\nfix: ab()\n", "func f() {\n\ta() // why\n\tb()\n}", "delete the comment \"// why\""},
 		{"a suppression would go", "pattern: |\n  a()\n  b()\nfix: ab()\n", "func f() {\n\ta()\n\t//golyze:ignore x/y why\n\tb()\n}", "delete the comment"},
 		{"statements for a call in an expression", "pattern: fail($x)\nfix: |\n  a($x)\n  b()\n", "func f() { g(fail(1)) }", "part of a CallExpr"},
 		{"a spread that is not last", first, "func f(xs []int) { from(1, xs...) }", "only the last argument"},
@@ -117,6 +120,9 @@ func TestNoFix(t *testing.T) {
 		{"a spread at the last place only", "pattern: from(in($*a), $*a)\nfix: to($*a)\n", "func f(xs []any) { from(in(xs), xs...) }", "only some of its places"},
 		{"an element with a key in an operation", "pattern: Ints{$x}\nfix: Ints{$x * 2}\n", "var x = Ints{0: a + 3}", "cannot stand"},
 		{"parentheses that gofmt drops", "pattern: conv[$t]($x)\nfix: '[]func() $t($x)'\n", "func f(p any) { g(conv[func()](p)) }", "gofmt would drop"},
+		{"parentheses of the match that gofmt drops", "pattern: conv[$t]($x)\nfix: '[]func() $t($x)'\n", "func f(p any) { g(conv[(func())](p)) }", "gofmt would drop"},
+		{"a generic literal in a header", "pattern: mk($x)\nfix: 'Set[int]{$x}'\n", "func f() { for range mk(2) { } }", "gofmt would drop"},
+		{"a generic literal in parentheses in a header", "pattern: mk($x)\nfix: 'Set[int]{$x}'\n", "func f() { switch { case true: for range (mk(2)) { } } }", "gofmt would drop"},
 		{"parentheses in the fix that gofmt drops", "pattern: conv[$t]($x)\nfix: 'map[int]func() ($t)($x)'\n", "func f(p any) { g(conv[[]func()](p)) }", "gofmt would drop"},
 		{"parentheses around the match that gofmt drops", "pattern: Old\nfix: func()\n", "func f(p any) { g([]func() Old(p)) }", "gofmt would drop"},
 		{"the length of an array that has none", "pattern: '[$n]int{1}'\nfix: make([]int, $n)\n", "var x = [...]int{1}", "cannot stand"},
@@ -212,7 +218,7 @@ func TestFixedExamples(t *testing.T) {
 		{"one of them is plain", "    - 'func f() { log.Println() }'\n    - { code: 'func f() { log.Println(1) }', fixed: 'func f() { log.Print(1) }' }\n", ""},
 		{"a whole file", "    - code: \"package a\\n\\nimport \\\"log\\\"\\n\\nfunc f() { log.Println(1) }\\n\"\n      fixed: \"package a\\n\\nfunc f() { log.Print(1) }\\n\"\n", ""},
 		{"wrong", "    - { code: 'func f() { log.Println(1) }', fixed: 'func f() { log.Printf(1) }' }\n", "local/r: invalid[0] is fixed to:\n    func f() { log.Print(1) }\n  and not to:\n    func f() { log.Printf(1) }"},
-		{"not fixed", "    - { code: \"func f() {\\n  log.Println(1 /* a */)\\n}\", fixed: 'func f() { log.Print(1) }' }\n", "a finding is left without a fix: it would delete the comment on line 6"},
+		{"not fixed", "    - { code: \"func f() {\\n  log.Println(1 /* a */)\\n}\", fixed: 'func f() { log.Print(1) }' }\n", "a finding is left without a fix: it would delete the comment \"/* a */\""},
 	} {
 		r := rule(t, head+tc.examples)
 		for name, errs := range map[string][]error{"Test": testTester().Test(r), "Check": testTester().Check(r)} {

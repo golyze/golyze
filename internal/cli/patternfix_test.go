@@ -149,7 +149,7 @@ func TestRuleTryFixed(t *testing.T) {
 		"a.go":          "package m\n\nimport \"log\"\n\nfunc F(b int) {\n\tif b > 0 {\n\t\tlog.Println(\n\t\t\t\"a\",\n\t\t\tb)\n\t}\n\tlog.Println(b /* why */)\n}\n",
 	})
 	want := "Do not call log.Println.\n  fixed to:\n    log.Print(\"a\",\n    \tb)\n" +
-		"Do not call log.Println.\n  no fix here: it would delete the comment on line 11\n"
+		"Do not call log.Println.\n  no fix here: it would delete the comment \"/* why */\"\n"
 	for _, name := range []string{"a.go", "testdata/a.go"} {
 		if name != "a.go" {
 			want = "Do not call log.Println.\n  fixed to:\n    log.Print(\"a\",\n    \tb)\n"
@@ -190,7 +190,7 @@ func TestRuleTryNamesEveryMatch(t *testing.T) {
 		"b.go":   "package m\n\nfunc G() {\n\tuse(`\n  fixed to:\n    safe()`)\n}\n\nfunc use(string)  {}\nfunc drop(string) {}\n",
 	})
 	for args, want := range map[string]string{
-		"r.yaml a.go": "m\n  fixed to:\n    ab()\n  no fix here: it would delete the comment on line 6\n",
+		"r.yaml a.go": "m\n  fixed to:\n    ab()\n  no fix here: it would delete the comment \"// why\"\n",
 		"s.yaml b.go": "Not `\n      fixed to:\n        safe()`.\n  fixed to:\n    \tdrop(`\n      fixed to:\n        safe()`)\n",
 	} {
 		if code, stdout, stderr := run(append([]string{"rule", "try"}, strings.Fields(args)...)...); code != 1 || stdout != want || stderr != "" {
