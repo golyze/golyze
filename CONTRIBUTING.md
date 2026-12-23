@@ -139,6 +139,20 @@ The comparison cannot see:
 - test code that does not type-check outside its own test, which no rule looks at. The summary counts the files.
 - what a linter finds only inside a Go module, in test code without a `go.mod`
 
+To run the check on GitHub for a branch without a pull request, name the commit before the update. It has to be in the history of the branch:
+
+```sh
+gh workflow run linter-updates.yaml --ref <branch> -f base=<commit>
+```
+
+### The nightly comparison
+
+Eleven repositories do not show every change, so [another workflow](.github/workflows/nightly-findings.yaml) repeats the comparison on `main` every night with the `diag` group of the corpus, 69 repositories. It lints only when a module or copy of a linter was updated since the last commit without an open difference.
+
+When findings changed without a record, or a rule lost all of its findings, it opens an issue with the rules and the lines to fill in. The issue closes by itself once `findings.yaml` explains them, or golyze finds the same as before again. Until then every night compares with the same commit, so only the lines of `findings.yaml` that are newer than that commit count. Add them in a pull request that updates no linter: the Linter updates check refuses a record of an earlier update.
+
+A repository that golyze could not lint is listed in an issue of its own, and keeps the commit from moving on too.
+
 ### Record a copy
 
 1. Put the files in a directory of their own in `internal/third_party`, with the upstream license. Copy whole packages at their upstream paths, and wire them in with a `replace` in `go.mod`, or copy only the files you need.
