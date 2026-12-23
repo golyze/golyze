@@ -193,8 +193,8 @@ func isDirPattern(pattern string) bool {
 
 // startOf returns the directory that a pattern of directories starts in.
 func startOf(pattern string) string {
-	if i := strings.Index(pattern, "..."); i >= 0 {
-		return filepath.Dir(pattern[:i] + "x")
+	if before, _, ok := strings.Cut(pattern, "..."); ok {
+		return filepath.Dir(before + "x")
 	}
 	return pattern
 }

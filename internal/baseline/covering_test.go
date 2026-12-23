@@ -1,6 +1,7 @@
 package baseline
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,9 +42,7 @@ func TestCompactGoMod(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := map[string]string{"config/summary.yaml": strict}
-			for name, text := range tc.files {
-				files[name] = text
-			}
+			maps.Copy(files, tc.files)
 			root := tree(t, files)
 			c, err := load(t, root).Compact(Counts{}, func(Entry, bool) bool { return false }, Configs{Read: readsOnly(now, tc.ignores...), Known: every})
 			if err != nil {
