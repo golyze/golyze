@@ -28,12 +28,12 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 		stdout, stderr := inv.stdout, inv.stderr
 		dir, err := os.Getwd()
 		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 3
 		}
 		// Errors quote names from the repository.
 		fail := func(code int, err error) int {
-			fmt.Fprintln(stderr, "golyze:", printableLines(err.Error(), "  "))
+			printError(stderr, err)
 			return code
 		}
 		cfg, err := loadConfig(*cfgPath, dir)
@@ -171,6 +171,12 @@ func section(w io.Writer, lines string) {
 	if lines != "" {
 		fmt.Fprintf(w, "\n%s", lines)
 	}
+}
+
+// printError prints an error of golyze. The text can hold names and values from
+// the repository, which must not look like a line of golyze's own.
+func printError(w io.Writer, err error) {
+	fmt.Fprintln(w, "golyze:", printableLines(err.Error(), "  "))
 }
 
 // printableLines is printable for text of several lines, each but the first

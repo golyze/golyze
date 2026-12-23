@@ -1,0 +1,13 @@
+message: Position follows //line directives, so its file and line can be ones that are not in the source.
+hint: Call PositionFor, with false for the place in the file that golyze reads, or true for what a //line directive says.
+pattern: $f.Position($_)
+where:
+  f: { type: "*go/token.FileSet" }
+not-inside: ["$_.Position($_).Offset"]
+examples:
+  invalid:
+    - 'func f(fset *token.FileSet, p token.Pos) int { return fset.Position(p).Line }'
+  valid:
+    - 'func f(fset *token.FileSet, p token.Pos) int { return fset.PositionFor(p, false).Line }'
+    - 'func f(fset *token.FileSet, p token.Pos) int { return fset.Position(p).Offset }'
+    - 'func f(file *token.File, p token.Pos) int { return file.Position(p).Line }'

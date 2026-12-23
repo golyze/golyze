@@ -49,7 +49,7 @@ func lintWithGoRules(lookup *config.Lookup, dir, command string, args []string, 
 	case err == nil:
 		return become(bin, command, args, stderr), true
 	case lookup.Every() != nil:
-		fmt.Fprintln(stderr, "golyze:", err)
+		printError(stderr, err)
 		return 2, true
 	}
 	return 0, false
@@ -60,7 +60,7 @@ func lintWithGoRules(lookup *config.Lookup, dir, command string, args []string, 
 func execWithGoRules(dirs []string, command string, args []string, stderr io.Writer) int {
 	bin, err := findGolyze(dirs)
 	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
+		printError(stderr, err)
 		return 2
 	}
 	return become(bin, command, args, stderr)
@@ -71,7 +71,7 @@ func become(bin, command string, args []string, stderr io.Writer) int {
 	// Not a child process: SIGKILL cannot be passed on, and a rule that never
 	// returns would outlive golyze.
 	err := worker.Exec(bin, append(strings.Fields(command), args...))
-	fmt.Fprintln(stderr, "golyze:", err)
+	printError(stderr, err)
 	return 3
 }
 

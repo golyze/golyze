@@ -860,7 +860,7 @@ var findingsCommand = command{
 			}
 			var places changed.Places
 			if err := json.NewDecoder(in).Decode(&places); err != nil {
-				fmt.Fprintln(inv.stderr, "golyze:", err)
+				printError(inv.stderr, err)
 				return 3
 			}
 			go func() {
@@ -872,7 +872,7 @@ var findingsCommand = command{
 			out := json.NewEncoder(os.NewFile(uintptr(*outFD), "findings"))
 			if *names {
 				if err := out.Encode(findings{Part: &engine.Part{Rules: engine.GoRuleNames()}}); err != nil {
-					fmt.Fprintln(inv.stderr, "golyze:", err)
+					printError(inv.stderr, err)
 					return 3
 				}
 				return 0
@@ -903,7 +903,7 @@ var findingsCommand = command{
 				}
 			}
 			if err := out.Encode(found); err != nil {
-				fmt.Fprintln(inv.stderr, "golyze:", err)
+				printError(inv.stderr, err)
 				return 3
 			}
 			return 0

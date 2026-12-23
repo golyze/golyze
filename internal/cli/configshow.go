@@ -32,7 +32,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 		stdout, stderr := inv.stdout, inv.stderr
 		dir, err := os.Getwd()
 		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 3
 		}
 		file := inv.args[0]
@@ -44,7 +44,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 			fmt.Fprintf(stderr, "golyze: %s: no such file\n", inv.args[0])
 			return 2
 		case err != nil:
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 2
 		case info.IsDir():
 			fmt.Fprintf(stderr, "golyze: %s is a directory; config show takes a file\n", inv.args[0])
@@ -52,7 +52,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 		}
 		cfg, err := fileConfig(*cfgPath, file)
 		if err != nil {
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 2
 		}
 		// Only that golyze knows the Go rules' options and their defaults.
@@ -63,10 +63,10 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 		var ce *engine.ConfigError
 		switch {
 		case errors.As(err, &ce):
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 2
 		case err != nil:
-			fmt.Fprintln(stderr, "golyze:", err)
+			printError(stderr, err)
 			return 3
 		}
 		printShown(stdout, shown, cfg.Path, func(p string) string {

@@ -46,7 +46,7 @@ func TestRunChecksExamples(t *testing.T) {
 		if code != step.code || strings.Contains(stderr, "checked the examples of 1 ") != step.checked {
 			t.Errorf("%q: exit %d, stderr %q", step.rule, code, stderr)
 		}
-		if code == 2 && (stdout != "" || !strings.Contains(stderr, ".golyze/rules/no-time-now.yaml: local/no-time-now: invalid[0] is not reported:\n    func f() { _ = time.Now() }")) {
+		if code == 2 && (stdout != "" || !strings.Contains(stderr, ".golyze/rules/no-time-now.yaml: local/no-time-now: invalid[0] is not reported:\n      func f() { _ = time.Now() }")) {
 			t.Errorf("broken rule: stdout %q, stderr %q", stdout, stderr)
 		}
 	}

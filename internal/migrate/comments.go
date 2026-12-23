@@ -768,7 +768,7 @@ func (c *foreignComment) inEffect() bool {
 		switch f.Reader {
 		case suppress.Nolint:
 			return c.source.lines[c.line].code || slices.ContainsFunc(c.scopes, func(s report.NolintScope) bool {
-				return s.To > c.source.fset.Position(c.group.End()).Line
+				return s.To > c.source.fset.PositionFor(c.group.End(), true).Line
 			})
 		case "contextcheck", "gocognit":
 			_, ok := c.documents().(*ast.FuncDecl)

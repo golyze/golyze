@@ -96,6 +96,20 @@ func TestExplainForgedLines(t *testing.T) {
 	}
 }
 
+func TestErrorsWithForgedLines(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.25\n",
+		"a.go":        "package m\n",
+		"golyze.yaml": "rules: {\"\\e]52;x\\a\\ngolyze: forged\": bogus}\n",
+	})
+	for _, args := range [][]string{{"run"}, {"config", "show", "a.go"}, {"baseline", "record"}, {"rule", "test"}, {"explain", "local"}} {
+		code, _, stderr := run(args...)
+		if code == 0 || !strings.Contains(stderr, "forged") || strings.ContainsRune(stderr, '\x1b') || strings.Contains(stderr, "\ngolyze: forged") {
+			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
+		}
+	}
+}
+
 func TestExplainBuiltIn(t *testing.T) {
 	// A broken rule of the repository must not hide the built-in ones.
 	module(t, map[string]string{

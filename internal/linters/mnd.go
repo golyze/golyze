@@ -54,7 +54,7 @@ func mndLinter() *Linter {
 				checker := c.make(pass, conf)
 				pass.ResultOf[inspect.Analyzer].(*inspector.Inspector).Preorder(checker.NodeFilter(), func(n ast.Node) {
 					for _, re := range conf.IgnoredFiles {
-						if re.String() != "" && re.MatchString(pass.Fset.Position(n.Pos()).Filename) {
+						if re.String() != "" && re.MatchString(pass.Fset.PositionFor(n.Pos(), true).Filename) {
 							return
 						}
 					}

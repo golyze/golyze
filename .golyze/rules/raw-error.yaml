@@ -1,0 +1,14 @@
+message: This prints {err} as it is, so a line break or an escape sequence in it can forge golyze's output.
+hint: Print it with printError, or pass err.Error() through printableLines.
+pattern: $print($*_, $err, $*_)
+where:
+  print: { object: { in: [fmt.Fprint, fmt.Fprintf, fmt.Fprintln] } }
+  err: { implements: error }
+examples:
+  invalid:
+    - 'func f(w io.Writer, err error) { fmt.Fprintln(w, "golyze:", err) }'
+    - 'func f(w io.Writer, name string, err error) { fmt.Fprintf(w, "golyze: %s: %v\n", name, err) }'
+    - 'func f(w io.Writer, errs []error) { for _, e := range errs { fmt.Fprintln(w, "golyze:", e) } }'
+  valid:
+    - 'func f(w io.Writer, err error) { fmt.Fprintln(w, "golyze:", clean(err.Error())) }; func clean(s string) string { return s }'
+    - 'func f(w io.Writer, name string) { fmt.Fprintln(w, "golyze:", name) }'
