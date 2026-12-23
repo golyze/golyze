@@ -369,6 +369,16 @@ func TestRewrite(t *testing.T) {
 			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\n\t\t\"a\",\n\t) //revive:disable-line:unhandled-error\n}\n\nfunc b(p int) int {\n\tp++\n\t//revive:disable:function-length\n\tp++\n\treturn p\n}\n\n//revive:enable:function-length\n\n//revive:disable-next-line:unused-parameter\n// Of the next line.\nfunc c(p int) {}\n"},
 		},
 		{
+			name:  "revive at the end of a doc comment",
+			yaml:  "rules: { revive/exported: error }\n",
+			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n// Wrong.\n//revive:disable:exported\nfunc A() {}\n\nfunc B() {}\n\n//revive:enable-line:exported\nfunc C() {}\n\n//revive:enable:exported\n"},
+		},
+		{
+			name:  "makezero inside a statement",
+			yaml:  "rules: { makezero/non-zero-length-append: { level: error, options: { always: true } } }\n",
+			files: map[string]string{"a.go": "package m\n\nfunc f() []int { return nil }\n\nfunc a() {\n\tx, y :=\n\t\tmake([]int, 3), //nozero\n\t\tf()\n\t_, _ = x, y\n}\n"},
+		},
+		{
 			name:  "all among other names",
 			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\"a\") //nolint:gosec,all // why\n\tos.Remove(\"b\") //nolint:all,errcheck\n\tos.Remove(\"c\") //nolint:wsl_v5,all\n}\n"},
 		},

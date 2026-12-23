@@ -450,6 +450,10 @@ func (c *foreignComment) hides(is report.Issue) bool {
 		if f.Reader == "gosec" && file == c.source.path && (is.Rule == "gosec/G116" || c.within(line)) {
 			return true
 		}
+		// makezero reads the line of the make, and reports the assignment.
+		if f.Reader == "makezero" && file == c.source.path && c.within(line) {
+			return true
+		}
 		return file == c.source.path && (c.wholeFile(f) || c.near(f, is.Rule, line))
 	})
 }
@@ -469,7 +473,7 @@ func (c *foreignComment) namedIn(text string) bool {
 }
 
 // within says whether the comment is inside an expression or a simple statement
-// that starts on a line, where golyze has gosec's findings about all of it.
+// that starts on a line, where golyze has the findings about all of it.
 func (c *foreignComment) within(line int) bool {
 	s, found := c.source, false
 	ast.Inspect(s.file, func(n ast.Node) bool {
@@ -507,14 +511,15 @@ func (c *foreignComment) onType(text string) bool {
 func anywhere(reader string) bool { return reader == "contextcheck" || reader == "exhaustruct_v5" }
 
 // dependsOnMore: what a comment of the reader hides depends on more than its
-// place: unused follows calls, iface compares interfaces, and godoclint counts the
-// files that document a package.
+// place: unused follows calls, iface compares interfaces, godoclint counts the
+// files that document a package, and revive goes by the end of code that a
+// finding does not name.
 func dependsOnMore(is report.Issue) bool {
 	switch is.Rule {
 	case "godoclint/single-pkg-doc", "godoclint/require-pkg-doc":
 		return true
 	}
-	return is.Linter == "unused" || is.Linter == "iface" || anywhere(is.Linter)
+	return is.Linter == "unused" || is.Linter == "iface" || is.Linter == "revive" || anywhere(is.Linter)
 }
 
 // documents is the declaration whose doc comment holds the comment.
@@ -601,11 +606,12 @@ func (c *foreignComment) near(f suppress.Foreign, rule string, line int) bool {
 		case "next-line":
 			return line == at+1
 		}
-		// The line of a //revive:enable is still in the region.
+		// The line of a //revive:enable is still in the region, which one
+		// for a single line does not end.
 		return at <= line && !slices.ContainsFunc(s.comments, func(end *foreignComment) bool {
 			return at < s.line(end.group.End()) && s.line(end.group.End()) < line && slices.ContainsFunc(end.readings, func(r suppress.Foreign) bool {
 				_, name, _ := strings.Cut(rule, "/")
-				return r.Reader == "revive" && r.Ends && (len(r.Names) == 0 || slices.Contains(r.Names, name))
+				return r.Reader == "revive" && r.Ends && end.reviveForm() == "" && (len(r.Names) == 0 || slices.Contains(r.Names, name))
 			})
 		})
 	}
@@ -658,7 +664,7 @@ func (r *rewriter) attribute(hidden []*hiddenFinding) {
 		}
 		reasons, near := map[string]bool{}, []*foreignComment{}
 		for _, c := range all {
-			if (!outside(c) || anywhere(h.Linter)) && slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool {
+			if (!outside(c) || anywhere(h.Linter)) && (h.Linter != "revive" || c.source.path == file) && slices.ContainsFunc(c.readings, func(f suppress.Foreign) bool {
 				return f.Reader != suppress.Nolint && hidesByName(f, h.Issue)
 			}) {
 				h.known, h.assumed = true, true
@@ -683,9 +689,15 @@ func (c *foreignComment) hidesEnd(is report.Issue, ends []int) bool {
 	})
 }
 
-// endsFrom lists the lines where the code that starts on a line ends.
+// endsFrom lists the lines where the code or the comments that start on a line
+// end.
 func (s *goSource) endsFrom(line int) []int {
 	var ends []int
+	for _, g := range s.file.Comments {
+		if s.line(g.Pos()) == line {
+			ends = append(ends, s.line(g.End()))
+		}
+	}
 	ast.Inspect(s.file, func(n ast.Node) bool {
 		if n == nil || s.line(n.Pos()) > line || s.line(n.End()) < line {
 			return false
