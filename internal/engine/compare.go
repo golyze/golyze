@@ -1,8 +1,15 @@
 package engine
 
 import (
+	"go/token"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
@@ -100,4 +107,74 @@ func moduleDir(dir string) string {
 		}
 		dir = parent
 	}
+}
+
+// CoversPackage reports whether a run of the targets alone would check the
+// package in dir.
+func (t *Targets) CoversPackage(dir string) (bool, error) {
+	return t.Covers(report.Issue{Linter: "typecheck", Pos: token.Position{Filename: filepath.Join(dir, "_.go")}})
+}
+
+// CoversFile is Covers for a Go file that the build can leave out. go lists
+// no directory that holds only such files, so the patterns are matched
+// against its path too.
+func (t *Targets) CoversFile(name string) (bool, error) {
+	ok, err := t.Covers(report.Issue{Pos: token.Position{Filename: name}})
+	if ok || err != nil {
+		return ok, err
+	}
+	dir := t.realDir(filepath.Dir(name))
+	return slices.ContainsFunc(t.t.whole, func(p string) bool { return t.matches(p, dir) }), nil
+}
+
+// matches reports whether a package pattern matches a directory.
+func (t *Targets) matches(pattern, dir string) bool {
+	if pattern == "all" {
+		return true
+	}
+	name := filepath.ToSlash(dir)
+	if filepath.IsAbs(pattern) || pattern == "." || pattern == ".." || strings.HasPrefix(pattern, "./") || strings.HasPrefix(pattern, "../") {
+		if !filepath.IsAbs(pattern) {
+			pattern = filepath.Join(t.realDir(t.o.Dir), pattern)
+		}
+		from := pattern
+		if i := strings.Index(pattern, "..."); i >= 0 {
+			from = filepath.Dir(pattern[:i] + "x")
+		}
+		// As go has it, a directory pattern stops at another module.
+		if mod := moduleDir(t.realDir(from)); mod != "" && moduleDir(dir) != mod {
+			return false
+		}
+		// dir has no symbolic links, so the pattern must have none.
+		pattern = filepath.ToSlash(t.realDir(from) + pattern[len(from):])
+	} else {
+		mod := moduleDir(dir)
+		data, err := os.ReadFile(filepath.Join(mod, "go.mod"))
+		rel, relErr := filepath.Rel(mod, dir)
+		if mod == "" || err != nil || relErr != nil {
+			return false
+		}
+		name = path.Join(modfile.ModulePath(data), filepath.ToSlash(rel))
+	}
+	re := strings.ReplaceAll(regexp.QuoteMeta(pattern), `\.\.\.`, ".*")
+	if p, ok := strings.CutSuffix(re, "/.*"); ok {
+		re = p + "(/.*)?"
+	}
+	return regexp.MustCompile("^" + re + "$").MatchString(name)
+}
+
+// Lints reports whether a run checks the Go file name of the module, were it
+// part of the build. loaded says that the run listed it, as it can also a file
+// that `./...` skips.
+func (t *Targets) Lints(module, name string, loaded bool) bool {
+	if skipReason(t.o.Dir, t.o.Config, name) != "" || t.o.Config.IgnoresTests() && strings.HasSuffix(name, "_test.go") {
+		return false
+	}
+	rel, err := filepath.Rel(module, filepath.Dir(name))
+	if err != nil || !loaded && load.IgnoredByGoMod(module, filepath.Dir(name)) {
+		return false
+	}
+	return loaded || rel == "." || !slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(d string) bool {
+		return d == "testdata" || d == "vendor" || strings.HasPrefix(d, ".") || strings.HasPrefix(d, "_")
+	})
 }

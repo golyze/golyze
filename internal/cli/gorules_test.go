@@ -265,3 +265,26 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		}
 	}
 }
+
+// A finding of a Go rule at warn fails the run that denies warnings.
+func TestDenyWarningsWithGoRules(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+	pass.Reportf(pass.Files[0].Name.Pos(), "found")
+	return nil, nil
+}}}
+`)
+	if err := os.WriteFile("golyze.yaml", []byte("rules:\n  local/r: warn\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for code, args := range [][]string{{"run"}, {"run", "--deny-warnings"}} {
+		cmd := exec.Command(bin, append(args, "--format", "text")...)
+		out, err := cmd.CombinedOutput()
+		if cmd.ProcessState.ExitCode() != code || !strings.Contains(string(out), "found (local/r)") {
+			t.Errorf("%v: %v, exit %d, want %d:\n%s", args, err, cmd.ProcessState.ExitCode(), code, out)
+		}
+	}
+}

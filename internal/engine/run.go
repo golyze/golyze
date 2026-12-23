@@ -54,6 +54,7 @@ type manifest struct {
 	Dirs     []dirStamp
 	Issues   []report.Issue
 	Errors   []string
+	Untyped  []string
 }
 
 type dirStamp struct {
@@ -108,6 +109,7 @@ func Run(o Options) (*Result, error) {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
 			if o.Compare {
+				res.Untyped = prev.Untyped
 				for _, st := range prev.Files {
 					res.Files = append(res.Files, st.Path)
 				}
@@ -326,7 +328,7 @@ func Run(o Options) (*Result, error) {
 			case ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p)):
 				st.decided = true
 				st.api, st.digest, st.facts = st.entry.API, st.entry.FactsDigest, st.entry.Facts
-				st.issues, st.uses = st.entry.Issues, st.entry.Uses
+				st.issues, st.uses, st.untyped = st.entry.Issues, st.entry.Uses, st.entry.Untyped
 				if st.rewrite && store != nil {
 					e := *st.entry
 					e.Deps = depRefs(p, state)
@@ -432,6 +434,8 @@ func Run(o Options) (*Result, error) {
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
 			cut.finish(p, f.Unit)
+			u := f.Unit
+			st.untyped = u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if roots[p] {
 				st.suppressions = readSuppressions(o.Config, f.Unit, fset)
@@ -465,7 +469,7 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Uses: st.uses}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Uses: st.uses, Untyped: st.untyped}
 			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
@@ -545,12 +549,13 @@ func Run(o Options) (*Result, error) {
 	if o.Compare {
 		sources, others := dependedOn(g, o)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
+		res.Untyped = untypedFiles(g, state)
 	} else {
 		res.Issues = proc.Finish(all)
 	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, Untyped: res.Untyped}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -591,6 +596,31 @@ func Run(o Options) (*Result, error) {
 	}
 	writes.Wait()
 	return res, nil
+}
+
+// untypedFiles lists the files that only roots that did not type-check hold:
+// a package and its test variants share files.
+func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
+	typed := map[string]bool{}
+	for _, p := range g.Roots {
+		if !state[p].untyped {
+			for _, f := range p.Sources {
+				typed[f] = true
+			}
+		}
+	}
+	var files []string
+	for _, p := range g.Roots {
+		if state[p].untyped {
+			for _, f := range p.Sources {
+				if !typed[f] {
+					files = append(files, f)
+				}
+			}
+		}
+	}
+	slices.Sort(files)
+	return slices.Compact(files)
 }
 
 // unitIssues turns one linted package's errors and diagnostics into issues

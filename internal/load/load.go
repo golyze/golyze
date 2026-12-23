@@ -345,6 +345,35 @@ func Dirs(o Options) ([]string, error) {
 	return dirs, nil
 }
 
+// Excluded returns the Go files that the build leaves out, by their build
+// constraints or names, in the directories that o.Patterns name.
+func Excluded(o Options) ([]string, error) {
+	// Quoted: a file name can hold a line break.
+	const format = `{{$dir := .Dir}}{{range .IgnoredGoFiles}}{{printf "%q" $dir}} {{printf "%q" .}}
+{{end}}`
+	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", format}
+	if len(o.Tags) > 0 {
+		args = append(args, "-tags", strings.Join(o.Tags, ","))
+	}
+	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
+	cmd.Dir = o.Dir
+	cmd.Env = o.Env
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	var files []string
+	for line := range strings.Lines(string(out)) {
+		var dir, name string
+		if _, err := fmt.Sscanf(line, "%q %q", &dir, &name); err == nil {
+			files = append(files, filepath.Join(dir, name))
+		}
+	}
+	return files, nil
+}
+
 // FileStatus tells what go makes of the Go file name in the directory
 // o.Patterns names: excluded by the build, or not loaded at all, with go's
 // reason.

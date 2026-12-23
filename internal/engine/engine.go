@@ -74,6 +74,9 @@ type Result struct {
 	// the standard library, set only with Options.Compare. Some may not
 	// exist.
 	Files []string
+	// Untyped are the files, of a run with Compare, of the packages that did
+	// not parse or type-check, where findings can be missing.
+	Untyped []string
 }
 
 // Build is what a run linted.

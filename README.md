@@ -161,7 +161,7 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | Your own and published `go/analysis` analyzers, and pattern rules | Done |
 | [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
 | [`golyze explain`](docs/cli.md#golyze-explain): what a rule checks, its options and its level | Done |
-| Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Done, except listing added suppressions and files outside the build |
+| Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Done |
 | A committed [baseline](https://github.com/golyze/golyze/issues/85) of old violations | Planned |
 | First release | Planned |
 | Safe fixes: [`--fix`](https://github.com/golyze/golyze/issues/81) | Planned |
