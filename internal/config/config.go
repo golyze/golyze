@@ -65,6 +65,16 @@ type Rule struct {
 	Replaces *Rule
 }
 
+// replacing returns r with prev at the end of what it replaces: removing r
+// and those brings prev back.
+func (r Rule) replacing(prev Rule) Rule {
+	if r.Replaces != nil {
+		prev = r.Replaces.replacing(prev)
+	}
+	r.Replaces = &prev
+	return r
+}
+
 // The values of `fix`.
 const (
 	FixSafe       = "safe"
@@ -227,8 +237,8 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 		for id, r := range base.Rules {
 			// Of two files of extends that set a rule, the first applies again
 			// without the second.
-			if prev, ok := c.Rules[id]; ok && r.Replaces == nil && !strings.HasPrefix(prev.Source, "golyze:") {
-				r.Replaces = &prev
+			if prev, ok := c.Rules[id]; ok && !strings.HasPrefix(prev.Source, "golyze:") {
+				r = r.replacing(prev)
 			}
 			c.Rules[id] = r
 		}
@@ -249,7 +259,7 @@ func parse(path string, data []byte, presets Presets, stack []string) (*Config, 
 	for id, r := range rules {
 		base, ok := c.Rules[id]
 		if ok && !strings.HasPrefix(base.Source, "golyze:") {
-			r.Replaces = &base
+			r = r.replacing(base)
 		}
 		c.Rules[id] = r
 	}

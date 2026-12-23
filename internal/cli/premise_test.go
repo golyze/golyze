@@ -38,21 +38,36 @@ func TestRunNotNeeded(t *testing.T) {
 	}
 }
 
+// --changed judges both sides by the go.mod of now.
 func TestRunChangedNotNeeded(t *testing.T) {
+	gomod := func(version string) string { return "module example.com/m\n\ngo " + version + "\n" }
 	module(t, map[string]string{
-		"go.mod": "module example.com/m\n\ngo 1.21\n", "a.go": anyParam,
-		"golyze.yaml":          "rules:\n  local/r: error\n",
+		"go.mod": gomod("1.21"), "a.go": anyParam,
+		"b.go":                 "package m\n\nimport \"os\"\n\nfunc G() { os.Remove(\"x\") }\n",
+		"golyze.yaml":          "rules:\n  local/r: error\n  local/s: error\n",
 		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n",
+		".golyze/rules/s.yaml": "message: m\nhint: h\npattern: os.Remove($_)\n",
 	})
 	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "base")
-	if err := os.WriteFile("go.mod", []byte("module example.com/m\n\ngo 1.24\n"), 0o644); err != nil {
-		t.Fatal(err)
+	check := func(version, existing string, notNeeded bool) {
+		t.Helper()
+		put(t, map[string]string{"go.mod": gomod(version)})
+		code, stdout, stderr := run("run", "--changed=HEAD", "--format", "text", "a.go", "b.go")
+		want := "0 new since HEAD (" + existing + " existing not shown)\n"
+		if code != 0 || stdout != want || strings.HasPrefix(stderr, "local/r is no longer needed") != notNeeded {
+			t.Errorf("go %s: exit %d, %s%s", version, code, stdout, stderr)
+		}
 	}
-	code, stdout, stderr := run("run", "--changed=HEAD", "--format", "text", "a.go")
-	if code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD") || !strings.HasPrefix(stderr, "local/r is no longer needed") {
-		t.Errorf("exit %d, %s%s", code, stdout, stderr)
-	}
+	check("1.24", "1", true)
+	// The code before the change is as cached, and its premise holds now.
+	check("1.20", "2", false)
+	// The premise starts to hold with the change.
+	git(t, "commit", "-q", "-a", "-m", "old go")
+	git(t, "switch", "-q", "-c", "raised")
+	put(t, map[string]string{"go.mod": gomod("1.24")})
+	git(t, "commit", "-q", "-a", "-m", "new go")
+	check("1.21", "2", false)
 }

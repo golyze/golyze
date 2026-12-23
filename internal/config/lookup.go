@@ -79,6 +79,10 @@ func (l *Lookup) placed(dir string, goMod bool) string {
 	return l.place(dir, goMod)
 }
 
+// Current returns where file is now, when the files that the configuration
+// applies to are a copy of them as they were.
+func (c *Config) Current(file string) string { return c.placed(file) }
+
 func (c *Config) placed(file string) string {
 	if c.place == nil {
 		return file

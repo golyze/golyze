@@ -116,10 +116,15 @@ func (s *scope) checkPremises(roots []*load.Package) []report.NotNeeded {
 			if pr == nil {
 				continue
 			}
-			f, read := files[dir]
+			// --changed judges the code before the change by the go.mod of
+			// now, as it does by the current configuration: otherwise a change
+			// that makes a premise hold would add every old finding.
+			path := c.Current(filepath.Join(dir, "go.mod"))
+			f, read := files[path]
 			if !read {
-				f = moduleFile(dir)
-				files[dir] = f
+				f = moduleFile(filepath.Dir(path))
+				files[path] = f
+				s.premiseFiles = append(s.premiseFiles, path)
 			}
 			if f == nil {
 				continue
@@ -220,7 +225,7 @@ func (s *scope) modulesUnder(root string) map[string]*modfile.File {
 		} else if name == "go.mod" {
 			if rel, err := filepath.Rel(real, path); err == nil {
 				path = filepath.Join(root, rel)
-				s.nestedModules = append(s.nestedModules, path)
+				s.premiseFiles = append(s.premiseFiles, path)
 				out[filepath.Dir(path)] = moduleFile(filepath.Dir(path))
 			}
 		}

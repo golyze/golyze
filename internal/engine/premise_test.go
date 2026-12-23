@@ -190,6 +190,21 @@ func TestPremisesThatConfigurationsDifferIn(t *testing.T) {
 	n.wantNotNeeded("one failing part", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:2,b/golyze.yaml:2 false")
 }
 
+// Of two files of extends that set a rule, removing what the line lists must
+// not bring back the first, also when the second replaces an entry itself.
+func TestPremiseWithTwoExtendedFiles(t *testing.T) {
+	const own = "  local/r: {level: error, premise: {go: \"<1.22\"}}\n"
+	n := newNestedTree(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.24\n", "m.go": removes("m"), "a/a.go": removes("a"), "b/b.go": removes("b"),
+		"golyze.yaml":          "rules:\n" + own,
+		"b/golyze.yaml":        "extends: [../golyze.yaml]\nrules:\n" + own,
+		"a/golyze.yaml":        "extends: [../lint/base.yaml, ../b/golyze.yaml]\nrules:\n" + own,
+		"lint/base.yaml":       removeConfig,
+		".golyze/rules/r.yaml": noRemove,
+	})
+	n.wantNotNeeded("chain", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:3,b/golyze.yaml:3,golyze.yaml:2 false")
+}
+
 func TestPremiseOfAGoRule(t *testing.T) {
 	GoRules = []*analysis.Analyzer{{Name: "g", Doc: "g", Run: func(pass *analysis.Pass) (any, error) {
 		pass.Reportf(pass.Files[0].Package, "found")

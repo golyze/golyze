@@ -1101,7 +1101,7 @@ func dependedOn(g *load.Graph, s *scope) (sources, others []string) {
 	for _, c := range s.configs {
 		others = append(others, configFiles(c)...)
 	}
-	others = slices.Concat(others, s.aside.configs, s.aside.files, s.nestedModules)
+	others = slices.Concat(others, s.aside.configs, s.aside.files, s.premiseFiles)
 	slices.Sort(others)
 	others = slices.Compact(others)
 	for dir := range replaced {

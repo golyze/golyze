@@ -47,9 +47,10 @@ type scope struct {
 	// retired are the rules that a root reports nothing of, as their premise
 	// does not hold in its module.
 	retired map[*load.Package]map[*linters.Check]bool
-	// nestedModules are the go.mod files read to tell whether another module
-	// keeps a premise.
-	nestedModules []string
+	// premiseFiles are the go.mod files read for premises. Those of the run on
+	// the code before a change, and of nested modules, are no files of its
+	// packages.
+	premiseFiles []string
 	// under are the modules found under a directory.
 	under map[string]map[string]*modfile.File
 }
