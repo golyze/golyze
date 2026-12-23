@@ -284,7 +284,7 @@ Linters with several rules: [clickhouselint](#clickhouselint) (2), [decorder](#d
 | `golyze/unused-suppression` | Report a rule ID in a //golyze:ignore comment that suppressed nothing. |  |  | ✓ |
 | `golyze/foreign-suppression` | Report a suppression comment of another tool, such as //nolint or #nosec. | ✓ | ✓ |  |
 | `golyze/new-suppression` | Report a //golyze:ignore or //golyze:ignore-file comment that nobody has approved. | ✓ | ✓ |  |
-| `golyze/weakened-config` | Report a golyze.yaml that is weaker than the approved one. | ✓ | ✓ |  |
+| `golyze/weakened-config` | Report a weaker golyze.yaml or a changed rule of the repository without approval. | ✓ | ✓ |  |
 | `golyze/missing-baseline` | Report a module that has no approved configuration in its baseline. | ✓ | ✓ |  |
 
 ## gosec

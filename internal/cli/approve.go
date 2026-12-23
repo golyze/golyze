@@ -22,8 +22,8 @@ var approveCommand = command{
 }
 
 // setupApprove is `golyze approve`: it allows, in a new file, one more
-// suppression of an entry that has one that is not approved, or one change that
-// makes a configuration weaker.
+// suppression of an entry that has one that is not approved, or one change: to a
+// rule of the repository, or one that makes a configuration weaker.
 func setupApprove(fs *flag.FlagSet) runFunc {
 	reason := fs.String("reason", "", "why the finding or the change stays, for whoever reviews the approval")
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
@@ -39,6 +39,14 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(3, err)
 		}
+		if key := inv.args[0]; isRuleKey(key) {
+			path, err := approveRule(dir, key, *reason)
+			if err != nil {
+				return fail(2, err)
+			}
+			fmt.Fprintf(inv.stdout, "approved %s in %s\n", key, relativeTo(dir)(path))
+			return 0
+		}
 		if name := inv.args[0]; isConfigEntry(name, *cfgPath) {
 			module, err := baseline.ModuleRoot(dir)
 			if err != nil {
@@ -48,11 +56,14 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 			if err != nil {
 				return fail(2, err)
 			}
-			path, err := approveConfig(engine.Options{Dir: dir, Config: lookup.Every(), Configs: lookup}, module, name, *reason)
+			paths, err := approveConfig(engine.Options{Dir: dir, Config: lookup.Every(), Configs: lookup}, module, name, *reason)
 			if err != nil {
 				return fail(2, err)
 			}
-			fmt.Fprintf(inv.stdout, "approved %s in %s\n", name, relativeTo(dir)(path))
+			fmt.Fprintf(inv.stdout, "approved %s in %s\n", name, relativeTo(dir)(paths[0]))
+			for _, path := range paths[1:] {
+				fmt.Fprintf(inv.stdout, "recorded rules that it uses in %s\n", relativeTo(dir)(path))
+			}
 			return 0
 		}
 		entry, err := baseline.ParseEntry(inv.args[0])

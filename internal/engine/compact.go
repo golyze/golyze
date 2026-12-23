@@ -184,7 +184,7 @@ func (r *Result) Compact(o Options, dir string, record *baseline.Record) (*basel
 		// Whatever the level of golyze/new-suppression, which hides none.
 		Suppressions: r.Suppressed(func(Suppression) bool { return true })[dir],
 	}
-	sources := map[string]*baseline.Source{}
+	sources, rules := map[string]*baseline.Source{}, r.RuleReader()
 	return record.Compact(found, func(e baseline.Entry, suppressions bool) bool {
 		if sources[e.Dir] == nil {
 			sources[e.Dir] = baseline.ReadSource(filepath.Join(dir, filepath.FromSlash(e.Dir)))
@@ -193,7 +193,9 @@ func (r *Result) Compact(o Options, dir string, record *baseline.Record) (*basel
 			return r.sight.unread(e, sources[e.Dir], func(string) bool { return false })
 		}
 		return r.sight.misses(e, sources[e.Dir])
-	}, baseline.Configs{Read: configReader(o, dir), Known: knownRule})
+	}, baseline.Configs{Read: configReader(o, dir), Known: knownRule}, baseline.Rules{
+		Parts: func(c *config.Config) []baseline.RulePart { return rules.partsOf(o.Dir, c) }, Now: rules.now,
+	})
 }
 
 // configReader returns a function that reads a configuration of the module in

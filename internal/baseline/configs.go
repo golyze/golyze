@@ -26,6 +26,8 @@ type configurations struct {
 	summaries map[string][]config.Summary
 	// accepted has, by configEntry, what was accepted besides.
 	accepted map[string][]string
+	// rules has, by the key of a RulePart, the hashes accepted for it.
+	rules map[string][]string
 }
 
 // What an approval accepts, besides a level.
@@ -38,7 +40,7 @@ const (
 )
 
 func newConfigurations() configurations {
-	return configurations{map[string][]config.Summary{}, map[string][]string{}}
+	return configurations{map[string][]config.Summary{}, map[string][]string{}, map[string][]string{}}
 }
 
 func (c configurations) add(more configurations) {
@@ -47,6 +49,9 @@ func (c configurations) add(more configurations) {
 	}
 	for entry, values := range more.accepted {
 		c.accepted[entry] = append(c.accepted[entry], values...)
+	}
+	for key, hashes := range more.rules {
+		c.rules[key] = append(c.rules[key], hashes...)
 	}
 }
 
@@ -104,7 +109,7 @@ func readConfigurations(doc document) (configurations, error) {
 		}
 		out.accepted[entry] = []string{value}
 	}
-	return out, nil
+	return out, readRules(doc.Rules, out.rules)
 }
 
 func rulesOf(s config.Summary) map[string]config.Level {
@@ -224,12 +229,13 @@ func (r *Record) ConfigChanges(file string, now *config.Config, known func(id st
 	}
 }
 
-// ApproveConfig adds a file to the module in root that accepts one change.
-func ApproveConfig(root string, c ConfigChange, at, reason string) (string, error) {
+// ApproveConfig adds a file to the module in root that accepts one change. With a
+// new configuration it accepts rules too, by the key of a RulePart.
+func ApproveConfig(root string, c ConfigChange, rules map[string]string, at, reason string) (string, error) {
 	doc := document{Config: map[string]string{c.Entry: c.To.String()}}
 	switch {
 	case c.New:
-		doc = document{Summaries: map[string]config.Summary{c.Entry: c.whole}}
+		doc = document{Summaries: map[string]config.Summary{c.Entry: c.whole}, Rules: each(rules)}
 	case c.Gone:
 		doc.Config[c.Entry] = removed
 	case c.Rule == "":
@@ -250,7 +256,7 @@ func ApproveConfig(root string, c ConfigChange, at, reason string) (string, erro
 	return create(root, data)
 }
 
-// formatConfigurations writes the sections about configurations.
+// formatConfigurations writes the sections about configurations and rules.
 func formatConfigurations(doc document) ([]byte, error) {
 	var b bytes.Buffer
 	if len(doc.Config) > 0 {
@@ -269,6 +275,7 @@ func formatConfigurations(doc document) ([]byte, error) {
 			return nil, err
 		}
 	}
+	b.WriteString(writeRules(doc.Rules))
 	return b.Bytes(), nil
 }
 
@@ -281,20 +288,21 @@ type Configs struct {
 	Known func(id string) bool
 }
 
-const summaryComment = "# The configurations that the baseline allows. Only `golyze baseline compact` writes this file.\n"
+const summaryComment = "# The configurations and rules that the baseline allows. Only `golyze baseline compact` writes this file.\n"
 
 func (r *Record) summaryPath() string {
 	return filepath.Join(r.root, dirName, configDir, summaryName)
 }
 
-// tighten returns the summary file that takes the place of what the record has
-// about configurations, or nil when nothing is left, and the changes that nobody
+// tighten returns what takes the place of what the record has about
+// configurations, those that it has as they are now, and the changes that nobody
 // accepted, for which it stays as it was.
 //
 // It has no summary of a configuration that had none, or removing the record and
 // compacting would accept anything.
-func (r *Record) tighten(in Configs) ([]byte, []ConfigChange, error) {
+func (r *Record) tighten(in Configs) (document, map[string]*config.Config, []ConfigChange, error) {
 	doc := document{Config: map[string]string{}, Summaries: map[string]config.Summary{}}
+	used := map[string]*config.Config{}
 	var left []ConfigChange
 	files := r.Summarized()
 	if len(files) > 0 && !slices.Contains(files, GoMod) {
@@ -303,7 +311,7 @@ func (r *Record) tighten(in Configs) ([]byte, []ConfigChange, error) {
 	for _, file := range files {
 		now, err := in.Read(file)
 		if err != nil {
-			return nil, nil, err
+			return doc, nil, nil, err
 		}
 		changes := r.ConfigChanges(file, now, in.Known)
 		left = append(left, changes...)
@@ -315,6 +323,7 @@ func (r *Record) tighten(in Configs) ([]byte, []ConfigChange, error) {
 		if now == nil {
 			doc.Summaries[file] = config.Loosest(r.summariesOf(file))
 		} else {
+			used[file] = now
 			summary, weaker := now.Tightened(r.summariesOf(file), r.acceptedFor(file), in.Known)
 			if file != GoMod || len(summary.Ignores) > 0 {
 				doc.Summaries[file] = summary
@@ -335,8 +344,7 @@ func (r *Record) tighten(in Configs) ([]byte, []ConfigChange, error) {
 		}
 	}
 	if _, ok := doc.Summaries[GoMod]; len(doc.Summaries) == 0 || ok && len(doc.Summaries) == 1 {
-		return nil, left, nil
+		return document{}, nil, left, nil
 	}
-	data, err := formatConfigurations(doc)
-	return append([]byte(summaryComment), data...), left, err
+	return doc, used, left, nil
 }

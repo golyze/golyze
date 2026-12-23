@@ -11,7 +11,6 @@ import (
 	"sync"
 
 	"github.com/golyze/golyze/internal/baseline"
-	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
@@ -113,21 +112,10 @@ func (b baselines) stamp(m *manifest) {
 			if data, err := os.ReadFile(path); err != nil {
 				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
 			} else if fi, err := os.Stat(path); err == nil {
-				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano(), Hash: contentHash(data)})
+				m.RecordFiles = append(m.RecordFiles, stampOf(path, fi, data))
 			}
 		}
-		for _, d := range r.Dirs {
-			m.RecordDirs = append(m.RecordDirs, dirStamp{d.Path, d.Info.ModTime().UnixNano()})
-		}
-		for _, f := range r.Files {
-			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: f.Path, Size: f.Info.Size(), MTime: f.Info.ModTime().UnixNano(), Hash: cache.NewHasher("file").Bytes(f.Data).Sum()})
-		}
-		for _, path := range r.Absent {
-			// Its directory's stamp shows one that appears.
-			if !stamped[filepath.Dir(path)] {
-				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
-			}
-		}
+		m.stampRecord(r, func(dir string) bool { return stamped[dir] })
 	}
 }
 

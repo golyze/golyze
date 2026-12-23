@@ -75,12 +75,16 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 			return fail(2, err)
 		}
 		var weaker map[string]acceptedConfigs
+		var changed map[string]acceptedRules
 		if slices.Contains(only, linters.WeakenedConfig) {
 			if weaker, err = found.configsToRecord(o); err != nil {
 				return fail(2, err)
 			}
+			if changed, err = found.rulesToRecord(o); err != nil {
+				return fail(2, err)
+			}
 		}
-		files, err := approve(above, weaker)
+		files, err := approve(above, weaker, changed)
 		for _, f := range files {
 			fmt.Fprintf(stdout, "recorded %s in %s\n", f, relativeTo(dir)(f.path))
 		}
@@ -93,7 +97,7 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 				what = append(what, "no suppression")
 			}
 			if slices.Contains(only, linters.WeakenedConfig) {
-				what = append(what, "no weaker configuration")
+				what = append(what, "no weaker configuration", "no change to a rule")
 			}
 			fmt.Fprintf(stdout, "nothing to record: %s is outside the baseline\n", strings.Join(what, " and "))
 		}
@@ -215,34 +219,43 @@ type recordedIn struct {
 	path     string
 	recorded baseline.Total
 	configs  int
+	rules    int
 }
 
 func (r recordedIn) String() string {
-	switch {
-	case r.configs == 0:
-		return countOf(r.recorded)
-	case r.recorded == (baseline.Total{}):
-		return count(r.configs, "configuration")
+	var what []string
+	if r.recorded != (baseline.Total{}) {
+		what = append(what, countOf(r.recorded))
 	}
-	return countOf(r.recorded) + " and " + count(r.configs, "configuration")
+	if r.configs > 0 {
+		what = append(what, count(r.configs, "configuration"))
+	}
+	if r.rules > 0 {
+		what = append(what, count(r.rules, "rule"))
+	}
+	return strings.Join(what, " and ")
 }
 
-// approve writes one approval file for each module, and returns those it wrote.
-func approve(above map[string]baseline.Counts, configs map[string]acceptedConfigs) ([]recordedIn, error) {
+// approve writes one approval file for each module, and for each other directory
+// with rules, and returns those it wrote.
+func approve(above map[string]baseline.Counts, configs map[string]acceptedConfigs, rules map[string]acceptedRules) ([]recordedIn, error) {
 	modules := map[string]bool{}
 	for module := range above {
 		modules[module] = true
+	}
+	for dir := range rules {
+		modules[dir] = true
 	}
 	for module := range configs {
 		modules[module] = true
 	}
 	var out []recordedIn
 	for _, module := range slices.Sorted(maps.Keys(modules)) {
-		path, err := baseline.Approve(module, above[module], configs[module])
+		path, err := baseline.Approve(module, above[module], configs[module], rules[module])
 		if err != nil {
 			return out, err
 		}
-		out = append(out, recordedIn{path, above[module].Total(), len(configs[module])})
+		out = append(out, recordedIn{path, above[module].Total(), len(configs[module]), len(rules[module])})
 	}
 	return out, nil
 }

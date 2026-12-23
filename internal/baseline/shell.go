@@ -29,8 +29,14 @@ func CommandIn(dir, module, command string) string {
 	if root, err := ModuleRoot(dir); err == nil && root == module {
 		return command
 	}
-	if rel, err := filepath.Rel(dir, module); err == nil && len(rel) < len(module) {
-		module = rel
+	return CommandAt(dir, module, command)
+}
+
+// CommandAt returns what a shell in dir runs for a command to run in another
+// directory.
+func CommandAt(dir, to, command string) string {
+	if rel, err := filepath.Rel(dir, to); err == nil && len(rel) < len(to) {
+		to = rel
 	}
-	return "(cd " + ShellQuote(module) + " && " + command + ")"
+	return "(cd " + ShellQuote(to) + " && " + command + ")"
 }

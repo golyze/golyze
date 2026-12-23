@@ -123,7 +123,7 @@ func TestCompactConfigurations(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tree(t, tc.files)
-			c, err := load(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every})
+			c, err := load(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every}, noRules)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +142,7 @@ func TestCompactConfigurations(t *testing.T) {
 				}
 			}
 			once := committed(t, root)
-			again, err := load(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every})
+			again, err := load(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every}, noRules)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -170,7 +170,7 @@ func TestApproveConfig(t *testing.T) {
 		if len(found) != 1 {
 			t.Fatalf("%s: %q", tc.file, entriesOfChanges(found))
 		}
-		if _, err := ApproveConfig(root, found[0], tc.file+":1", "because: \"it\" is\nso"); err != nil {
+		if _, err := ApproveConfig(root, found[0], nil, tc.file+":1", "because: \"it\" is\nso"); err != nil {
 			t.Fatal(err)
 		}
 		if left := changes(tc.file, tc.now); len(left) != 0 {

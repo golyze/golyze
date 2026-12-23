@@ -264,17 +264,26 @@ $ golyze approve 'golyze.yaml:errcheck/unchecked-error' --reason 'too many findi
 approved golyze.yaml:errcheck/unchecked-error in .golyze/approvals/1c5be20a7f94.yaml
 ```
 
+So is a [change to a rule of the repository](configuration.md#changes-to-your-own-rules), with the ID of the rule, or `local/*.go` for its Go rules:
+
+```console
+$ golyze approve 'local/no-time-now' --reason 'the clock package may call it'
+approved local/no-time-now in .golyze/approvals/5d07c4b19e2a.yaml
+```
+
 | Flag | Meaning |
 |---|---|
 | `--reason TEXT` | Why the finding or the change stays, for the reviewer. Required. The command that golyze prints has the reason from the comment, or `'...'` to fill in |
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
 
 - **One call approves one comment**, or one of several rule IDs in it. When the entry has more that are not approved, golyze says how many.
-- **It works anywhere in the module**, and lints the package of the entry. For a configuration it lints nothing.
+- **It works anywhere in the module**, and lints the package of the entry. For a configuration or a rule it lints nothing. A rule needs no `go.mod`: golyze takes the nearest `.golyze/rules/` that has it.
+- **For a rule, one call approves all of it** as it is now, for every module that uses it.
+- **With a new `golyze.yaml`**, golyze also records its new rules. For rules in another directory that is a file of its own, which golyze names.
 - **For a configuration, one call approves one change** as it is now: a rule in some files, a glob of `ignores`, or a file that is new or gone. A change that `golyze.yaml` does not have cannot be approved ahead.
-- **Violations** cannot be approved, only suppressions.
+- **Violations** cannot be approved.
 
-It exits with 2 and writes nothing when the entry has no suppression without an approval, or when the reason is missing.
+It exits with 2 and writes nothing when the entry has nothing without an approval, or when the reason is missing.
 
 ## `golyze baseline record`
 
@@ -295,7 +304,7 @@ It lints like `golyze run` and records the issues at the `error` and `warn` leve
 With packages or files, only their issues are recorded.
 
 - **Run it yourself**, for issues that come without new code: when you adopt golyze or a rule, or after an upgrade that finds more. Do not put it into a hook or an agent's instructions, since it records what an agent just added as well.
-- **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on, and the `golyze.yaml` files that apply to the packages only with `--rules golyze/weakened-config`, whatever its level, with the `ignore` directives of `go.mod`. Without `--rules`, golyze says how many suppressions without an approval it left out. Use both once, for the [first record](configuration.md#set-it-up).
+- **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on, and the `golyze.yaml` files that apply to the packages only with `--rules golyze/weakened-config`, whatever its level, with the `ignore` directives of `go.mod` and what the [rules of the repository](configuration.md#changes-to-your-own-rules) detect that these files have at `warn` or `error`. Without `--rules`, golyze says how many suppressions without an approval it left out. Use both once, for the [first record](configuration.md#set-it-up).
 - **Syntax and type errors** are not recorded. golyze prints them, records the rest and exits with 1. Fix them and record again, because they hide other issues of their packages.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. Each run adds a file with what is still missing.
 
@@ -330,11 +339,12 @@ $ golyze baseline compact
 folded in 12 approval files; the baseline has 2931 findings, 18 fewer than before
 ```
 
-It lints the whole module that the current directory is in, lowers each number to what is left in the code, and puts the files of `.golyze/approvals/` into one `snapshot.yaml` for each package, in `.golyze/baseline/`, and one `.golyze/config/summary.yaml`. Run it in [one scheduled job](configuration.md#keep-the-baseline-small) on the default branch, not in pull requests: two that both compact conflict.
+It lints the whole module that the current directory is in, lowers each number to what is left in the code, and puts the files of `.golyze/approvals/` into one `snapshot.yaml` for each package, in `.golyze/baseline/`, and one `.golyze/config/summary.yaml`. Rules in another directory have theirs there. Run it in [one scheduled job](configuration.md#keep-the-baseline-small) on the default branch, not in pull requests: two that both compact conflict.
 
 - **It never raises a number**, so an agent can run it where there is no such job. Issues above the baseline stay above it.
 - **Approved suppressions** are lowered to the comments that are left, whether `golyze/new-suppression` is on or not. The first line then has their number too: `the baseline has 2931 findings, 18 fewer than before, and 41 suppressions, 2 fewer`.
 - **The summary of the configurations** takes over what is approved or stricter in `golyze.yaml`. What is weaker without an approval stays as it was recorded, and golyze names it. A configuration without a summary gets none, so removing `.golyze/` and compacting accepts nothing.
+- **What the rules of the repository detect** is recorded in the same way. For a rule in another directory, golyze writes to the `.golyze/` there, and folds in the approvals of rules that it has.
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, and functions in files that the build leaves out, such as `x_linux.go` on macOS. golyze prints how many issues that are.
 - **Run it with the build of `golyze run`.** When CI lints for several, an issue that only another build finds in a file they share is lowered away.
 - **Only the files that it read are removed**, so a pull request with a new file passes also when it is merged later. For the same reason, golyze puts a `README.md` into `.golyze/approvals/`: without a file that stays, git can take the directory for renamed and report a conflict.

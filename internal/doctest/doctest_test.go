@@ -122,7 +122,8 @@ func checkYAML(t *testing.T, e example) error {
 	if _, ok := keys["jobs"]; ok {
 		return checkWorkflow(e)
 	}
-	if slices.ContainsFunc([]string{"violations", "suppressions", "summaries", "config"}, func(section string) bool { return keys[section] != nil }) {
+	// A golyze.yaml has rules as well.
+	if strings.HasPrefix(e.text, "# .golyze/approvals/") || slices.ContainsFunc([]string{"violations", "suppressions", "summaries", "config"}, func(section string) bool { return keys[section] != nil }) {
 		return checkBaseline(t, e)
 	}
 	return checkConfig(t, e)

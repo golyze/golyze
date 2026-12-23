@@ -29,12 +29,13 @@ type moduleFindings struct {
 // configurations that the targets have files of.
 func (b *changedBaseline) configFindings(o engine.Options, targets *engine.Targets) ([]moduleFindings, error) {
 	var out []moduleFindings
+	rules := b.now.RuleReader()
 	for _, module := range b.linted() {
 		record, err := b.recordOf(module)
 		if err != nil {
 			return nil, err
 		}
-		found, err := engine.ConfigFindings(o, module, b.now.ModuleConfigs[module], record)
+		found, err := engine.ConfigFindings(o, module, b.now.ModuleConfigs[module], record, rules)
 		if err != nil {
 			return nil, err
 		}
@@ -42,9 +43,9 @@ func (b *changedBaseline) configFindings(o engine.Options, targets *engine.Targe
 		for _, f := range found {
 			below, concerns := module, func(file string) bool { return b.moduleOf(file) == module }
 			// Every package of the module has its go.mod, with what applies to that.
-			if f.Change != nil && !f.Change.Gone && f.Change.File != baseline.GoMod && o.Config == nil &&
-				o.Configs.GoModPath(module) != filepath.Join(module, filepath.FromSlash(f.Change.File)) {
-				path := filepath.Join(module, filepath.FromSlash(f.Change.File))
+			if name := f.Config(); name != "" && name != baseline.GoMod && o.Config == nil &&
+				o.Configs.GoModPath(module) != filepath.Join(module, filepath.FromSlash(name)) {
+				path := filepath.Join(module, filepath.FromSlash(name))
 				if dir := filepath.Dir(path); len(dir) > len(below) {
 					below = dir
 				}
@@ -52,9 +53,11 @@ func (b *changedBaseline) configFindings(o engine.Options, targets *engine.Targe
 					return b.moduleOf(file) == module && o.Configs.Path(filepath.Dir(file)) == path
 				}
 			}
+			// Named, the file of a rule stands for what is linted with it.
+			ofRule := f.Part != nil && len(targets.Patterns()) > 0 && targets.NamesUnlinted(filepath.Join(f.Part.Dir, ".golyze"))
 			if ok, err := covers(targets, b.now.Files, below, concerns); err != nil {
 				return nil, err
-			} else if ok {
+			} else if ok || ofRule {
 				covered = append(covered, f)
 			}
 		}
@@ -390,7 +393,7 @@ func (b *changedBaseline) divideConfigs(o engine.Options, now []moduleFindings, 
 		if err != nil {
 			return nil, nil, err
 		}
-		before := (&olderModule{o, repo, tree, m.module, tree.Path(from)}).findings(b.now.ModuleConfigs[m.module], m.around)
+		before := (&olderModule{o, repo, tree, b.now.RuleReader(), m.module, tree.Path(from)}).findings(b.now.ModuleConfigs[m.module], m.around)
 		news, olds := moduleFindings{module: m.module}, moduleFindings{module: m.module}
 		for _, f := range m.found {
 			if slices.ContainsFunc(before, f.Same) {
@@ -409,6 +412,8 @@ type olderModule struct {
 	o    engine.Options // of the working tree
 	repo *changed.Repo
 	tree *changed.Tree
+	// rules is what is known of the Go rules now.
+	rules *engine.RuleReader
 	// now is its directory in the working tree, and dir in tree.
 	now, dir string
 }
@@ -449,7 +454,7 @@ func (m *olderModule) findings(paths, around []string) []engine.ConfigFinding {
 			}
 		}
 	}
-	found, err := engine.ConfigFindings(then, m.dir, were, record)
+	found, err := engine.ConfigFindings(then, m.dir, were, record, m.rules.At(m.path))
 	if err != nil {
 		return nil
 	}
@@ -480,7 +485,7 @@ func issuesOf(modules []moduleFindings) []report.Issue {
 			out = append(out, f.Issue)
 		}
 	}
-	return out
+	return engine.DistinctIssues(out)
 }
 
 // withoutRecord reports whether the change made one of the findings that a

@@ -308,7 +308,7 @@ golyze.yaml:1:1: no record to compare suppressions and the configuration with (g
 2. **Require a review by a code owner** for the files that decide what passes. On GitHub, list them in `CODEOWNERS`, and turn on "Require review from Code Owners" for the default branch:
 
    ```text
-   /.golyze/    @your-org/lint-owners
+   .golyze/     @your-org/lint-owners
    golyze.yaml  @your-org/lint-owners
    ```
 
@@ -372,8 +372,33 @@ reason: "too many findings in generated clients"
 - **A record covers every directory at and below the one with its `.golyze/`**, whatever `go.mod` or `golyze.yaml` files lie below, until a module further down has a record of its own. A module without one gets `golyze/missing-baseline`, at least at the level that the rule has in the record, also when its own `golyze.yaml` lowers it or there is none. So does a module that took over a directory with the record of another.
 - **`golyze run` lints and reports one module.** In the module above, it does not report a new `go.mod` that takes files out of it, so run golyze in each module. `golyze run --changed` reports that `go.mod` in the module above as well.
 - **With `--config FILE`**, golyze compares that file and `go.mod`, and no other configuration. Record it too: `golyze baseline record --rules golyze/weakened-config --config FILE`.
-- **Not compared:** options, fixes, premises, build tags, and what the [repository's own rules](custom-rules.md) detect. A rule that the installed golyze no longer has is not reported either.
+- **Not compared:** options, fixes and build tags. A rule that the installed golyze no longer has is not reported either.
 - **One run** compares the `golyze.yaml` files that apply to the files it lints. One that is gone is reported by every run in the module.
+
+#### Changes to your own rules
+
+An exclusion added to the file of a [rule of your own](custom-rules.md) also makes a run pass. So `golyze/weakened-config` reports a change to what such a rule detects:
+
+```console
+$ golyze run
+.golyze/rules/no-time-now.yaml:1:1: what local/no-time-now detects changed, which is not approved (golyze/weakened-config)
+	next: undo the change, and fix the code instead; if it has to stay, ask the user, and after they agree run:
+	      golyze approve 'local/no-time-now' --reason '...'
+```
+
+| Change | What to approve |
+|---|---|
+| Any key of a pattern rule but `message`, `hint` and `examples` | `local/no-time-now` |
+| A Go file of the module with the [Go rules](custom-rules.md#analyzers), except tests | `local/*.go`, once for all rules of the module |
+| A [premise](#premises) in `golyze.yaml`, new or another one | `golyze.yaml:local/pooled premise` |
+
+- **A rule at `shadow` or `off`** in every configuration changes freely, so write and refine a rule at `shadow`. Lowering it to that is a weaker configuration.
+- **A new rule** needs no approval. The next [compaction](#keep-the-baseline-small) records what it detects. A new Go rule in a module with others changes that module, so it does.
+- **Dependencies of the Go rules:** new versions need no approval, unless a directory replaces the module for one version only. Adding or removing a `replace` directive does, and so does a change to the packages that the rules import from a directory that one names. When they import none, all packages in it count, unless the rules are inside it.
+- **A rule that was removed and comes back** is compared with what was approved before.
+- **The approval is in the `.golyze/` beside the rule**, so that one is enough for all modules that use it. golyze finds the rule from any directory below.
+- **Not seen:** files that a Go rule reads while it runs, the code of its dependencies, and [options](#order) in `golyze.yaml`.
+- **From before golyze compared rules,** a baseline has nothing about them, so golyze reports each once. Look at the rules, and record them all with `golyze baseline record --rules golyze/weakened-config`, in every module, before the next compaction. A module for which a shared rule is new would record it as it is then. It accepts everything that `golyze/weakened-config` reports.
 
 ## Moving from golangci-lint
 
@@ -493,12 +518,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$(git status --porcelain -- .golyze)" ]; then exit 0; fi
+          # Rules that a nested configuration uses have a .golyze of their own.
+          if [ -z "$(git status --porcelain -- ':(glob)**/.golyze/**')" ]; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           gh auth setup-git
           git switch -c golyze-baseline
-          git add .golyze
+          git add -- ':(glob)**/.golyze/**'
           git commit -m "chore: compact the golyze baseline"
           git push --force origin golyze-baseline
           # Without the pull requests of forks, whose branches can have any name.
@@ -507,12 +533,12 @@ jobs:
           fi
 ```
 
-- **The pull request** only lowers numbers, records what is approved or stricter in `golyze.yaml`, and removes files that are part of the snapshots now. Other pull requests do not conflict with it, also those that add files to `.golyze/approvals/`.
+- **The pull request** only lowers numbers, records what is approved, stricter in `golyze.yaml` or a new rule, and removes files that are part of the snapshots now. Other pull requests do not conflict with it, also those that add files to `.golyze/approvals/`.
 - **Permissions:** the repository setting that lets GitHub Actions create pull requests must be on. A pull request opened with `github.token` starts no other workflows, so when yours needs checks to merge, use the token of a GitHub App.
-- **Go rules run in this job**, as code of the repository and its dependencies, and what they leave behind can reach the token of the step after them. To keep the two apart, compact in a job with `contents: read`, and give a second job the change as a patch: `git add .golyze && git diff --cached --binary`, and there `git apply --index --allow-empty`. Go rules can also have written that patch, so let the second job fail when `git diff --cached --quiet --no-renames -- . ':!.golyze/baseline' ':!.golyze/config' ':!.golyze/approvals'` does, which finds a change to any other file. A copy of the directory is not enough, since the removed files would stay and count twice.
+- **Go rules run in this job**, as code of the repository and its dependencies, and what they leave behind can reach the token of the step after them. To keep the two apart, compact in a job with `contents: read`, and give a second job the change as a patch: `git add -- ':(glob)**/.golyze/**' && git diff --cached --binary`, and there `git apply --index --allow-empty`. Go rules can also have written that patch, so let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/.golyze/baseline/**' ':(exclude,glob)**/.golyze/config/**' ':(exclude,glob)**/.golyze/approvals/**'` does, which finds a change to any other file. A copy of the directory is not enough, since the removed files would stay and count twice.
 - **Use the runner that lints.** The run only lowers what it can see. When CI lints for several operating systems, compact on the one where golyze finds the most.
 - **Without such a job**, run the command yourself now and then, or let an agent do it.
 
-The baseline also holds the [approved suppressions](#approving-new-suppressions) and [configurations](#approving-weaker-configuration).
+The baseline also holds the [approved suppressions](#approving-new-suppressions), [configurations](#approving-weaker-configuration) and [rules](#changes-to-your-own-rules).
 
 See [Baseline in the design doc](design.md#baseline).

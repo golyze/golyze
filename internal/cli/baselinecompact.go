@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"syscall"
 
@@ -97,6 +98,12 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 		}
 		for _, w := range c.Weaker {
 			fmt.Fprintf(inv.stdout, "kept what the summary has for %s: the change is not approved\n", w.Entry)
+		}
+		for _, in := range c.RulesIn {
+			fmt.Fprintf(inv.stdout, "updated the summary of the rules in %s\n", relativeTo(dir)(filepath.Join(in, ".golyze")))
+		}
+		for _, p := range c.Rules {
+			fmt.Fprintf(inv.stdout, "kept what the summary has for %s: the change is not approved\n", p.Key)
 		}
 		if c.Unseen != (baseline.Total{}) {
 			fmt.Fprintf(inv.stdout, "kept %s that this run could not check: the rule is off or not needed, the package or one that it imports does not type-check, or the file is ignored or not in this build\n", countOf(c.Unseen))

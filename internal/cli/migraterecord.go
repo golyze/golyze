@@ -72,7 +72,7 @@ func recordMigrated(dir, out string, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	files, err := approve(above, nil)
+	files, err := approve(above, nil, nil)
 	for _, f := range files {
 		fmt.Fprintf(stderr, "Recorded %s in %s, which golyze run leaves out from now on.\n", f, relativeTo(dir)(f.path))
 	}

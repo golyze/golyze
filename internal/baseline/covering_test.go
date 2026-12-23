@@ -44,7 +44,7 @@ func TestCompactGoMod(t *testing.T) {
 			files := map[string]string{"config/summary.yaml": strict}
 			maps.Copy(files, tc.files)
 			root := tree(t, files)
-			c, err := load(t, root).Compact(Counts{}, func(Entry, bool) bool { return false }, Configs{Read: readsOnly(now, tc.ignores...), Known: every})
+			c, err := load(t, root).Compact(Counts{}, func(Entry, bool) bool { return false }, Configs{Read: readsOnly(now, tc.ignores...), Known: every}, noRules)
 			if err != nil {
 				t.Fatal(err)
 			}

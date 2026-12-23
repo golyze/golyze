@@ -789,7 +789,8 @@ func Run(o Options) (*Result, error) {
 		sortSuppressions(suppressed)
 	}
 	res.ModuleConfigs = compared
-	weakened, missing, err := records.compareConfigs(o, res.ModuleConfigs)
+	rules := res.RuleReader()
+	weakened, missing, err := records.compareConfigs(o, res.ModuleConfigs, rules)
 	if err != nil {
 		return nil, err
 	}
@@ -835,6 +836,7 @@ func Run(o Options) (*Result, error) {
 		}
 		m.record(g, ft, full, <-dirStamps)
 		records.stamp(m)
+		rules.stamp(m)
 		m.Listing = listing
 		writes.Go(func() {
 			if m.Listing == (cache.Key{}) {

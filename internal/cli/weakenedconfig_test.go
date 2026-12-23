@@ -47,7 +47,7 @@ func TestMissingBaseline(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	wantFindings(t, "recorded", 0, "")
-	record(t, 0, "nothing to record: no finding at the error or warn level and no suppression and no weaker configuration is outside the baseline\n", "--rules", recordGuard)
+	record(t, 0, "nothing to record: no finding at the error or warn level and no suppression and no weaker configuration and no change to a rule is outside the baseline\n", "--rules", recordGuard)
 
 	compacted(t, "folded in 1 approval file; the baseline has 0 findings, 0 fewer than before, and 20 suppressions, 0 fewer\nupdated the summary of the configurations\n")
 	wantFindings(t, "compacted", 0, "")
