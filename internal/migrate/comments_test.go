@@ -379,6 +379,11 @@ func TestRewrite(t *testing.T) {
 			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported // C names\n\n// Mirrors a name.\nfunc A() {}\n\ntype (\n\t// Mirrors another.\n\tT int\n)\n\n//revive:enable:exported\n\n// B is seen.\nfunc B() {}\n"},
 		},
 		{
+			name:  "region over a doc comment with a finding",
+			yaml:  "rules: { godot/comment-period: error, revive/exported: error }\n",
+			files: map[string]string{"a.go": "// Package m is m.\npackage m\n\n//revive:disable:exported\n\n// Mirrors a name\nfunc A() {}\n\n//revive:enable:exported\n"},
+		},
+		{
 			name:  "region over the doc comment of an import",
 			yaml:  "rules: { revive/comment-spacings: error }\n",
 			files: map[string]string{"a.go": "package m\n\nimport (\n\t//revive:disable:comment-spacings\n\n\t//Hidden.\n\t_ \"os\"\n\n\t//revive:enable:comment-spacings\n\n\t_ \"io\" //Seen.\n)\n"},

@@ -984,7 +984,8 @@ func (r *rewriter) place(h *hiddenFinding) bool {
 	}
 	for _, n := range s.startsAround(line) {
 		covers := s.scopeAbove(n)
-		if covers(line) && !slices.ContainsFunc(visible, covers) {
+		// godot, for one, does not check a doc comment that ends in a directive.
+		if covers(line) && !slices.ContainsFunc(visible, covers) && !r.visibleAbove(s, n) {
 			r.addTo(r.above, s, n, h)
 			return true
 		}
@@ -996,6 +997,21 @@ func (r *rewriter) place(h *hiddenFinding) bool {
 		}
 		r.whole[s].add(h.Rule, h.reason)
 		return true
+	}
+	return false
+}
+
+// visibleAbove says whether the comments directly above a line have a visible
+// finding of any rule.
+func (r *rewriter) visibleAbove(s *goSource, n int) bool {
+	first := n
+	for first > 1 && s.lines[first-1].comment != nil && !s.lines[first-1].code {
+		first--
+	}
+	for _, lines := range r.visible[s.path] {
+		if slices.ContainsFunc(lines, func(line int) bool { return first <= line && line < n }) {
+			return true
+		}
 	}
 	return false
 }
