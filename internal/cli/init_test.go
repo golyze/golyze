@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -362,4 +363,86 @@ func TestInitWritesNothingThroughALink(t *testing.T) {
 		link(t, "nowhere", "golyze.yaml")
 		wantRefused(t, 2, "golyze.yaml already exists")
 	})
+}
+
+// Between the checks and the writes is the lint, in which anything can happen.
+func TestInitWriteChecksAgain(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(t *testing.T)
+		want   string
+	}{
+		{"AGENTS.md has grown", func(t *testing.T) { put(t, map[string]string{"AGENTS.md": "a\nb\n"}) }, "AGENTS.md changed while golyze init ran"},
+		{"a file is there", func(t *testing.T) { put(t, map[string]string{"golyze.yaml": "mine\n"}) }, "golyze.yaml was created while golyze init ran"},
+		{"AGENTS.md is a link", func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "out")
+			put(t, map[string]string{out: "a\n"})
+			if err := os.Remove("AGENTS.md"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(out, "AGENTS.md"); err != nil {
+				t.Skip(err)
+			}
+		}, "AGENTS.md is no regular file any more"},
+		{"a directory is a link", func(t *testing.T) {
+			if err := os.Symlink(t.TempDir(), ".claude"); err != nil {
+				t.Skip(err)
+			}
+		}, ".claude became a symbolic link"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			initRepo(t, map[string]string{"go.mod": goMod, "AGENTS.md": "a\n"})
+			root, err := os.Getwd()
+			if err == nil {
+				root, err = filepath.EvalSymlinks(root)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := planInit(root, root, root, relativeTo(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.change(t)
+			before := files(t, ".")
+			if _, err := plan.write(initRecord{}); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("write: %v, want %q", err, c.want)
+			}
+			if after := files(t, "."); !maps.Equal(before, after) {
+				t.Errorf("write changed the files:\n%q\nbefore\n%q", after, before)
+			}
+		})
+	}
+}
+
+// The golyze with the Go rules lints all of the module, wherever in it golyze
+// init runs.
+func TestInitWithGoRulesFromASubdirectory(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(p *analysis.Pass) (any, error) {
+	for _, f := range p.Files {
+		p.Reportf(f.Package, "found")
+	}
+	return nil, nil
+}}}
+`)
+	if err := os.MkdirAll("sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(".golyze", "sub/.golyze"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("golyze.yaml", "sub/golyze.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"sub/s.go": "package sub\n", "other/o.go": "package other\n"})
+	t.Chdir("other")
+	for _, args := range [][]string{{"init"}, {"run"}} {
+		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+			t.Fatalf("golyze %s: %v\n%s", args[0], err, out)
+		}
+	}
 }

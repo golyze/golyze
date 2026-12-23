@@ -248,9 +248,9 @@ func toRecord(found unrecorded, o engine.Options, module string, rel func(string
 type initPlan struct {
 	files []initFile // new ones
 	// agents is the AGENTS.md to append suffix to, or "".
-	agents string
-	suffix []byte
-	notes  []string
+	agents         string
+	before, suffix []byte
+	notes          []string
 }
 
 type initFile struct {
@@ -380,7 +380,7 @@ func (p *initPlan) planAgents(path string, rel func(string) string) error {
 		eol = "\r\n"
 	}
 	// A last line without a newline stays one.
-	p.agents, p.suffix = path, []byte(initAgentsLine+eol)
+	p.agents, p.before, p.suffix = path, data, []byte(initAgentsLine+eol)
 	if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n")) {
 		p.suffix = []byte(eol + initAgentsLine)
 	}
@@ -483,6 +483,10 @@ func (p *initPlan) write(record initRecord) (recorded []recordedIn, err error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
+		// create names flags that golyze init does not have.
+		if _, err := os.Lstat(f.path); err == nil {
+			return nil, fmt.Errorf("%s was created while golyze init ran", f.path)
+		}
 		if err := create(f.path, f.data); err != nil {
 			return nil, err
 		}
@@ -500,8 +504,13 @@ func (p *initPlan) write(record initRecord) (recorded []recordedIn, err error) {
 		if err != nil {
 			return nil, err
 		}
+		// Another golyze init, in another module, may have added the line.
 		info, err := f.Stat()
-		if err != nil || !os.SameFile(before, info) {
+		var now []byte
+		if err == nil {
+			now, err = os.ReadFile(p.agents)
+		}
+		if err != nil || !os.SameFile(before, info) || !bytes.Equal(now, p.before) {
 			return nil, errors.Join(err, f.Close(), fmt.Errorf("%s changed while golyze init ran", p.agents))
 		}
 		size = info.Size()
