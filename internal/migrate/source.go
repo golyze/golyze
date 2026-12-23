@@ -135,7 +135,10 @@ func (s *goSource) scopeAbove(n int) func(line int) bool {
 	at := s.lines[n].from
 	comments := parseOwn(slices.Concat(s.src[:at], []byte("//golyze:ignore "+probe+"\n"), s.src[at:]))
 	return func(line int) bool {
-		return comments[n] != nil && comments[n].Covers(line+1)
+		if line >= n {
+			line++ // below the new line
+		}
+		return comments[n] != nil && comments[n].Covers(line)
 	}
 }
 

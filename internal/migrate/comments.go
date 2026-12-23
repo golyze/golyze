@@ -1054,6 +1054,8 @@ func docOf(n ast.Node) *ast.CommentGroup {
 		return n.Doc
 	case *ast.GenDecl:
 		return n.Doc
+	case *ast.ImportSpec:
+		return n.Doc
 	case *ast.TypeSpec:
 		return n.Doc
 	case *ast.ValueSpec:
