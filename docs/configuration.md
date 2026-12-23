@@ -1,6 +1,6 @@
 # Configuration
 
-Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets `golyze:recommended`: golangci-lint's default linters (errcheck, govet, ineffassign, staticcheck and unused) and [`golyze/foreign-suppression`](#comments-of-other-tools).
+Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets `golyze:recommended`, except for the rules that need [a record](#approving-new-suppressions): golangci-lint's default linters (errcheck, govet, ineffassign, staticcheck and unused) and [`golyze/foreign-suppression`](#comments-of-other-tools).
 
 ```yaml
 extends:
@@ -107,7 +107,7 @@ golyze reads the `require` line of the module's `go.mod`. A `replace` to another
 
 | Preset | Rules |
 |---|---|
-| `golyze:recommended` | golangci-lint's default linters, and [`golyze/foreign-suppression`](#comments-of-other-tools) |
+| `golyze:recommended` | golangci-lint's default linters, [`golyze/foreign-suppression`](#comments-of-other-tools), and the rules that ask for an approval of [new suppressions](#approving-new-suppressions) and [weaker configuration](#approving-weaker-configuration) |
 | `golyze:<linter>` | The checks that a linter enables by default |
 | `golyze:<linter>/all` | Every check of a linter |
 
@@ -235,11 +235,10 @@ package foo
 
 A mistake in a comment, such as an unknown rule ID, a space after `//`, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
 
-Three more rules check these comments. They are off by default:
+[`golyze/new-suppression`](#approving-new-suppressions) reports a comment that nobody has approved. Two more rules check these comments. They are off by default:
 
 | Rule | Reports |
 |---|---|
-| `golyze/new-suppression` | A comment that [nobody has approved](#approving-new-suppressions) |
 | `golyze/suppression-reason` | A comment without a reason, or with one that does not match the regular expression in the option `pattern` |
 | `golyze/unused-suppression` | A rule ID that suppressed nothing. A comment can still be needed under other build tags |
 
@@ -274,12 +273,7 @@ A comment is listed by its first word: `exhaustive`, `exhaustruct`, `ginkgo-lint
 
 ### Approving new suppressions
 
-An agent that gets stuck on a finding can add a comment and pass. With `golyze/new-suppression`, a new comment fails `golyze run` until an approval for it is committed:
-
-```yaml
-rules:
-  golyze/new-suppression: error
-```
+An agent that gets stuck on a finding can add a comment and pass. With `golyze/new-suppression`, which is an `error` in `golyze:recommended`, a new comment fails `golyze run` until an approval for it is committed:
 
 ```console
 $ golyze run
@@ -298,9 +292,18 @@ at: "internal/db/client.go:42"
 reason: "best-effort cleanup"
 ```
 
-To set it up:
+#### Set it up
 
-1. **Turn the rule on**, and record the comments that exist with `golyze baseline record --rules golyze/new-suppression`. Commit `.golyze/`.
+The first run with a new `golyze.yaml` that extends `golyze:recommended` has one finding about this, `golyze/missing-baseline`, however many comments there are:
+
+```console
+$ golyze run
+golyze.yaml:1:1: no record to compare suppressions and the configuration with (golyze/missing-baseline)
+	next: ask the user whether to set the three rules to off in golyze.yaml, or to record what is there with:
+	      golyze baseline record --rules golyze/new-suppression,golyze/weakened-config
+```
+
+1. **Record what is there** with that command: the comments, and the [configuration](#approving-weaker-configuration). Commit `.golyze/`. If you do not want these checks, set `golyze/missing-baseline`, `golyze/new-suppression` and `golyze/weakened-config` to `off` instead.
 2. **Require a review by a code owner** for the files that decide what passes. On GitHub, list them in `CODEOWNERS`, and turn on "Require review from Code Owners" for the default branch:
 
    ```text
@@ -310,7 +313,11 @@ To set it up:
 
 3. **Tell agents** to ask before they run `golyze approve`. The finding says so too.
 
+Without a `golyze.yaml` the three rules do not run, so you can try golyze first.
+
 golyze makes approvals visible and does not enforce them. It cannot tell who ran `golyze approve` or wrote the file, so an agent can do either. What it guarantees is that the number of approved comments grows only through a new file in the diff. Without step 2, the approval is a person who reads that diff.
+
+#### What counts
 
 - **What is counted:** each rule ID of a comment, by package directory, declaration and rule, as for [violations](#old-violations). A `//golyze:ignore-file` counts as `package@<file>`, so an approval of a comment inside the file never covers one for the whole file.
 - **What is approved is a number**, not a place or a finding. A comment that replaces an approved one of the same rule in the same function passes. So does one that hides more than before, because it now stands above other code.
@@ -318,13 +325,52 @@ golyze makes approvals visible and does not enforce them. It cannot tell who ran
 - **Removing a comment** needs nothing. Until the next [compaction](#keep-the-baseline-small), it leaves room for another one in the same place.
 - **Moving code** to another file of its package keeps the approval, except of a comment for a whole file, in an `init` function or a `_` declaration, or outside every declaration. After a rename or a move to another package, [`golyze baseline move`](cli.md#golyze-baseline-move) carries it over.
 - **Violations cannot be approved.** Fix one, or suppress it and have the comment approved.
-- **No comment suppresses this rule**, and turning it off is a change of `golyze.yaml`.
+- **No comment suppresses this rule**, and turning it off is a [weaker configuration](#approving-weaker-configuration).
 - **Generated files and files in `ignores`** are left out, since golyze reports nothing in them. A `//line` directive that names such a file hides findings as well, and golyze does not report it.
 - **One run sees one build.** A comment in a file that the build leaves out, such as `x_windows.go` on Linux, is reported by a run of the build that has it. When files of several builds declare the same function, every one of these runs counts the comments of all of them.
 
-An older golyze that does not know the key `suppressions` exits with code 2 on a baseline that has it. Upgrade golyze everywhere, in CI and on every machine, before the first approval.
+An older golyze that does not know a key of the baseline, such as `suppressions` or `summaries`, exits with code 2. Upgrade golyze everywhere, in CI and on every machine, before the first approval.
 
 See [Suppressions in the design doc](design.md#suppressions).
+
+### Approving weaker configuration
+
+Turning the rule off would be as easy as a comment. `golyze/weakened-config`, also an `error` in `golyze:recommended`, compares each `golyze.yaml` with a summary of it in the [baseline](#old-violations), and reports what is weaker:
+
+```console
+$ golyze run
+golyze.yaml:5:1: errcheck/unchecked-error went from error to off, which is not approved (golyze/weakened-config)
+	next: undo the change, and fix the code instead; if it has to stay, ask the user, and after they agree run:
+	      golyze approve 'golyze.yaml:errcheck/unchecked-error' --reason '...'
+```
+
+| Change | What to approve |
+|---|---|
+| A rule has a lower level, or is no longer there | `golyze.yaml:errcheck/unchecked-error` |
+| An override gives some files a lower level | `golyze.yaml:errcheck/unchecked-error in **/*_test.go` |
+| `ignores` has another glob | `golyze.yaml:ignores gen/**` |
+| A `golyze.yaml` is new beside recorded ones, or a recorded one is gone | `api/golyze.yaml` |
+
+The approval is a file in `.golyze/approvals/` as for a suppression, to commit with the change:
+
+```yaml
+# .golyze/approvals/1c5be20a7f94.yaml
+config:
+  "golyze.yaml:errcheck/unchecked-error": "off"
+at: "golyze.yaml:5"
+reason: "too many findings in generated clients"
+```
+
+- **The levels in effect are compared**, whatever set them. Replacing a preset by one with the same rules reports nothing, and removing one from `extends` reports the rules that it turned on.
+- **A stricter configuration** needs no approval. The next [compaction](#keep-the-baseline-small) records it, and from then on going back needs one.
+- **What was approved** is that level. Lowering the rule further needs another approval, and so does the same rule in other files.
+- **Overrides and `ignores`** are compared by their globs as written, not by the files that they match now. Writing a glob in another way can therefore be reported although nothing changes.
+- **Turning off `golyze/weakened-config`** is reported as well, until that is approved: the rule keeps the level that the summary has for it.
+- **Removing `.golyze/`** gives `golyze/missing-baseline`, and `golyze baseline compact` does not write a new summary. Someone who removes `.golyze/` and turns the three rules off in the same change leaves nothing to compare with, so have a code owner review both, as [above](#set-it-up).
+- **Each Go module has its own `.golyze/`.** One without a record, in a directory of a module that has one, gets `golyze/missing-baseline` also when its own `golyze.yaml` turns that off: adding a `go.mod` would otherwise be a way around the record. Record that module too.
+- **With `--config FILE`**, golyze compares that file and no other. Record it too: `golyze baseline record --rules golyze/weakened-config --config FILE`.
+- **Not compared:** options, fixes, premises, build tags, and what the [repository's own rules](custom-rules.md) detect. A rule that the installed golyze no longer has is not reported either.
+- **One run** compares the `golyze.yaml` files that apply to the files it lints. One that is gone is reported by every run in the module.
 
 ## Moving from golangci-lint
 
@@ -339,6 +385,7 @@ This reads `.golangci.yml` or `.golangci.yaml` (version 2), which stays as it is
 - **Names from your code:** a `text` such as `SA1019: .*NewClient` or `.*Close` gives only part of a name. The option then lists the matching symbols and functions that your code uses now, and for errcheck also those of the standard library.
 - **`nolintlint`:** it becomes `golyze/unused-suppression`, and `golyze/suppression-reason` when it has `require-explanation`.
 - **Added:** [`golyze/foreign-suppression`](#comments-of-other-tools), so that nobody adds another `//nolint`. It is an `error` when no comment of another tool is left in the files that this `golyze.yaml` is for, also in those of other builds and other modules, and a `warn` otherwise.
+- **Off:** the rules that ask for an approval of [new suppressions](#approving-new-suppressions) and [weaker configuration](#approving-weaker-configuration), so that moving over does not change how your team works. To turn them on, set `golyze/missing-baseline`, `golyze/new-suppression` and `golyze/weakened-config` to `error` in the new file, and run `golyze baseline record --rules golyze/new-suppression,golyze/weakened-config`.
 - **Not converted:** exclusions by `source`, and by any other `text`. The rule stays on, so expect findings that golangci-lint hid.
 - **Out of scope:** formatters.
 
@@ -412,7 +459,7 @@ violations:
 
 ### Keep the baseline small
 
-[`golyze baseline compact`](cli.md#golyze-baseline-compact) lowers the numbers of what was fixed and of the suppressions that were removed, and puts all files into one snapshot for each package, in `.golyze/baseline/`. Run it in one scheduled job on the default branch. In GitHub Actions:
+[`golyze baseline compact`](cli.md#golyze-baseline-compact) lowers the numbers of what was fixed and of the suppressions that were removed, and puts all files into one snapshot for each package, in `.golyze/baseline/`, and one summary of the configurations, `.golyze/config/summary.yaml`. Run it in one scheduled job on the default branch. In GitHub Actions:
 
 ```yaml
 # .github/workflows/baseline.yaml
@@ -457,12 +504,12 @@ jobs:
           fi
 ```
 
-- **The pull request** only lowers numbers and removes files that are part of the snapshots now. Other pull requests do not conflict with it, also those that add files to `.golyze/approvals/`.
+- **The pull request** only lowers numbers, records what is approved or stricter in `golyze.yaml`, and removes files that are part of the snapshots now. Other pull requests do not conflict with it, also those that add files to `.golyze/approvals/`.
 - **Permissions:** the repository setting that lets GitHub Actions create pull requests must be on. A pull request opened with `github.token` starts no other workflows, so when yours needs checks to merge, use the token of a GitHub App.
-- **Go rules run in this job**, as code of the repository and its dependencies, and what they leave behind can reach the token of the step after them. To keep the two apart, compact in a job with `contents: read`, and give a second job the change as a patch: `git add .golyze && git diff --cached --binary`, and there `git apply --index --allow-empty`. Go rules can also have written that patch, so let the second job fail when `git diff --cached --quiet --no-renames -- . ':!.golyze/baseline' ':!.golyze/approvals'` does, which finds a change to any other file. A copy of the directory is not enough, since the removed files would stay and count twice.
+- **Go rules run in this job**, as code of the repository and its dependencies, and what they leave behind can reach the token of the step after them. To keep the two apart, compact in a job with `contents: read`, and give a second job the change as a patch: `git add .golyze && git diff --cached --binary`, and there `git apply --index --allow-empty`. Go rules can also have written that patch, so let the second job fail when `git diff --cached --quiet --no-renames -- . ':!.golyze/baseline' ':!.golyze/config' ':!.golyze/approvals'` does, which finds a change to any other file. A copy of the directory is not enough, since the removed files would stay and count twice.
 - **Use the runner that lints.** The run only lowers what it can see. When CI lints for several operating systems, compact on the one where golyze finds the most.
 - **Without such a job**, run the command yourself now and then, or let an agent do it.
 
-The baseline also holds the [approved suppressions](#approving-new-suppressions). Later, weaker configuration will need an approval too ([#89](https://github.com/golyze/golyze/issues/89)).
+The baseline also holds the [approved suppressions](#approving-new-suppressions) and [configurations](#approving-weaker-configuration).
 
 See [Baseline in the design doc](design.md#baseline).

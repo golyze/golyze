@@ -91,7 +91,10 @@ func (r *Result) Suppressed(want func(Suppression) bool) map[string]map[baseline
 // unapproved reports, of the suppressions to report, those of the entries that
 // have more than the records allow, and returns by how many. counted has all of
 // the packages, also when only a file of one is reported.
-func (b baselines) unapproved(o Options, reported, counted []Suppression) ([]report.Issue, map[string]map[baseline.Entry]int) {
+//
+// It leaves out those of a module in missing, which has one finding at that level
+// that it has no record.
+func (b baselines) unapproved(o Options, reported, counted []Suppression, missing map[string]string) ([]report.Issue, map[string]map[baseline.Entry]int) {
 	modules := map[string]bool{}
 	for module := range b {
 		modules[module] = true
@@ -104,7 +107,7 @@ func (b baselines) unapproved(o Options, reported, counted []Suppression) ([]rep
 	above := map[string]map[baseline.Entry]int{}
 	for _, s := range reported {
 		module, e, ok := entryOfSuppression(s, modules)
-		if !ok {
+		if level, none := missing[module]; !ok || none && AtLeast(level, s.Level) {
 			continue
 		}
 		allowed, count := b[module].Suppressions[e], counts[module][e]
@@ -135,16 +138,7 @@ func Unapproved(o Options, module string, s Suppression, e baseline.Entry, count
 		text = fmt.Sprintf("%d of the %d suppressions of %s in %s %s not approved", count-allowed, count, e.Rule, e.Decl, verb)
 	}
 	is := report.Issue{Rule: linters.NewSuppression, Linter: report.OwnLinter, Level: s.Level, Text: text, Pos: s.Pos, Place: s.Place}
-	command := "golyze approve " + baseline.ShellQuote(e.String())
-	if c := o.lookup().Every(); c != nil && c.Path != "" {
-		path := c.Path
-		if root, err := baseline.ModuleRoot(o.Dir); err != nil || root != module {
-			path, _ = filepath.Abs(path)
-		} else if rel, err := filepath.Rel(o.Dir, path); err == nil && len(rel) < len(path) {
-			path = rel
-		}
-		command += " --config " + baseline.ShellQuote(path)
-	}
+	command := "golyze approve " + baseline.ShellQuote(e.String()) + configFlag(o, module)
 	reason := s.Reason
 	if reason == "" || !baseline.Printable(reason) {
 		reason = "..."

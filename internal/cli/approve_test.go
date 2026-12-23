@@ -63,16 +63,21 @@ func wantFindings(t *testing.T, what string, code int, want string, args ...stri
 	t.Helper()
 	for range 2 { // the second answers from the cache
 		got, stdout, stderr := run(append([]string{"run"}, args...)...)
-		var out strings.Builder
-		for line := range strings.Lines(message.ReplaceAllString(stdout, "$1 $2")) {
-			if !strings.HasPrefix(line, "\t") {
-				out.WriteString(line)
-			}
-		}
-		if got != code || out.String() != want {
-			t.Errorf("%s: golyze run %s: exit %d, want %d\n%swant\n%sstderr: %s", what, strings.Join(args, " "), got, code, out.String(), want, stderr)
+		if out := findingLines(stdout); got != code || out != want {
+			t.Errorf("%s: golyze run %s: exit %d, want %d\n%swant\n%sstderr: %s", what, strings.Join(args, " "), got, code, out, want, stderr)
 		}
 	}
+}
+
+// findingLines returns the lines of an output but those of the hints.
+func findingLines(stdout string) string {
+	var out strings.Builder
+	for line := range strings.Lines(message.ReplaceAllString(stdout, "$1 $2")) {
+		if !strings.HasPrefix(line, "\t") {
+			out.WriteString(line)
+		}
+	}
+	return out.String()
 }
 
 func TestApprove(t *testing.T) {

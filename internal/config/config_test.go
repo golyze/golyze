@@ -8,7 +8,7 @@ import (
 )
 
 func presets(name string) (map[string]Rule, error) {
-	if name == "golyze:recommended" {
+	if name == "golyze:recommended" || name == NoFile {
 		return map[string]Rule{"a/x": {Level: Error}, "a/y": {Level: Error}}, nil
 	}
 	return nil, os.ErrNotExist

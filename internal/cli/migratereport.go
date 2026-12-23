@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/migrate"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -104,6 +105,8 @@ func (r migrationReport) write(w io.Writer, listOther func()) {
 	for _, s := range append([]reportSection{left, check, unconfirmed, lost, broken, decide}, r.comments()...) {
 		s.write(w)
 	}
+	defer fmt.Fprintf(w, "%s, %s and %s are off. They report new suppressions and weaker configuration until a person approves them. To turn them on, set the three to error in the new file, and run %s\n",
+		linters.MissingBaseline, linters.NewSuppression, linters.WeakenedConfig, migrate.GuardCommand)
 	if r.Lint == nil {
 		fmt.Fprintln(w, "golyze could not lint the code, so nothing here confirms what was carried over, and suppression comments stay as they are.")
 		r.leftComments(w)

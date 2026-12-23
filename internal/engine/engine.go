@@ -117,6 +117,9 @@ type Result struct {
 	Suppressions []Suppression
 	// ModuleDirs are the directories of the main modules.
 	ModuleDirs []string
+	// ModuleConfigs are, by those, the golyze.yaml files that apply to the linted
+	// files of the module and its go.mod, the nearest to that first.
+	ModuleConfigs map[string][]string
 	// NotNeeded are the rules whose premise does not hold, per module.
 	NotNeeded []report.NotNeeded
 	// Tags are the build tags of the run.
@@ -160,6 +163,15 @@ func (e *ConfigError) Error() string { return e.Err.Error() }
 
 // Presets resolves golyze's built-in presets.
 func Presets(name string) (map[string]config.Rule, error) {
+	if name == config.NoFile {
+		rules, err := Presets(recommended)
+		for _, c := range linters.Get(report.OwnLinter).Checks {
+			if c.NeedsRecord {
+				delete(rules, c.ID())
+			}
+		}
+		return rules, err
+	}
 	rest, ok := strings.CutPrefix(name, "golyze:")
 	if !ok {
 		return nil, fmt.Errorf("unknown preset %q", name)

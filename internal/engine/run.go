@@ -58,8 +58,9 @@ type manifest struct {
 	Issues  issueList
 	Errors  []string
 	Untyped []string
-	// ModuleDirs is that of the Result.
-	ModuleDirs []string
+	// ModuleDirs and ModuleConfigs are those of the Result.
+	ModuleDirs    []string
+	ModuleConfigs map[string][]string
 	// NotNeeded is that of the result.
 	NotNeeded []report.NotNeeded
 	// Tags and Tests are the builds of the run, Configs the golyze.yaml files
@@ -128,7 +129,7 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && !o.Part && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, NotNeeded: prev.NotNeeded, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, golyzes: prev.Golyzes}
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
@@ -180,7 +181,7 @@ func Run(o Options) (*Result, error) {
 			if sameListing(rg, edited, prevHeaders) {
 				g, listing = rg, prev.Listing
 				// The names in every directory are as they were.
-				lookup = lookup.Among(slices.Concat(prev.Configs, prev.OtherConfigs))
+				lookup = lookup.Among(slices.Concat(append(slices.Collect(maps.Values(prev.ModuleConfigs)), prev.Configs, prev.OtherConfigs)...))
 				logf("reused the package listing (%d edited files)", len(edited))
 			} else {
 				logf("listing: an edit changes imports, names or constraints")
@@ -743,9 +744,15 @@ func Run(o Options) (*Result, error) {
 		suppressed, counted = append(suppressionsOf(lookup, uses), leftOut...), append(counted, leftOut...)
 		sortSuppressions(suppressed)
 	}
-	unapproved, above := records.unapproved(o, suppressed, counted)
+	res.ModuleConfigs = moduleConfigs(lookup, g)
+	weakened, missing, err := records.compareConfigs(o, res.ModuleConfigs)
+	if err != nil {
+		return nil, err
+	}
+	unapproved, above := records.unapproved(o, suppressed, counted, missing)
 	all, res.InBaseline, res.Moves = records.hide(all, whole, above)
-	all = append(all, unapproved...)
+	// Nothing hides these, neither a comment, nor `ignores`, nor the record.
+	all = slices.Concat(all, unapproved, weakened)
 	res.Linted = func() []File { return lintedFiles(configs, g, state, ft) }
 	if o.Fresh && !o.Part {
 		all := newSeen(configs, res.Linted(), g, state)
@@ -771,7 +778,7 @@ func Run(o Options) (*Result, error) {
 	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, Suppressions: res.Suppressions}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Suppressions: res.Suppressions}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}

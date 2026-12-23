@@ -1,4 +1,14 @@
 # golyze's equivalent of golangci-default.yaml: golangci-lint's default linters
 # with their default checks, tests included, and golyze/foreign-suppression.
+#
+# Not golyze:recommended with the rules off that need a record: golyze-base has
+# to read this file too, and exits with 2 on a rule that is newer than it.
 extends:
-  - golyze:recommended
+  - golyze:errcheck
+  - golyze:govet
+  - golyze:ineffassign
+  - golyze:staticcheck
+  - golyze:unused
+
+rules:
+  golyze/foreign-suppression: error

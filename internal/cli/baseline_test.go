@@ -188,7 +188,7 @@ func TestBaselineCountsBeforeOnePerLine(t *testing.T) {
 func TestBaselineRecordArguments(t *testing.T) {
 	textFormat(t)
 	files := map[string]string{
-		"go.mod": goMod, "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: error\n",
+		"go.mod": goMod, "golyze.yaml": "extends: [golyze:recommended]\nrules:\n" + noGuards + "  local/f: error\n",
 		".golyze/rules/f.yaml": "message: m\nhint: h\npattern: os.Remove($_)\n",
 		"a.go":                 removeA, "p/p.go": strings.Replace(removeA, "package m", "package p", 1),
 	}
@@ -219,7 +219,7 @@ func TestBaselineEntries(t *testing.T) {
 	const remove = "\tos.Remove(\"a\")\n"
 	module(t, map[string]string{
 		"go.mod":      goMod,
-		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  golyze/unused-suppression: error\n  golyze/suppression-reason: warn\n",
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n" + noGuards + "  golyze/unused-suppression: error\n  golyze/suppression-reason: warn\n",
 		"p/p.go":      "package p\n\nimport \"os\"\nimport osagain \"os\"\n\ntype T struct{}\n\nfunc (*T) M() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nvar _ = osagain.Args\n",
 		"p/q.go":      "package p\n\nimport \"os\"\n\nfunc init() {\n" + remove + "}\n\n//golyze:ignore errcheck/unchecked-error\nfunc Fine() {}\n",
 		"p/p_test.go": "package p\n\nimport \"os\"\n\nfunc helper() {\n" + remove + "}\n\nvar _ = helper\n",

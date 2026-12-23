@@ -59,7 +59,8 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "baseline record", inv.line, stderr); failed {
 			return code
 		}
-		found, err := findUnrecorded(engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr}, stderr)
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr}
+		found, err := findUnrecorded(o, stderr)
 		if err != nil {
 			return fail(exitCodeOf(err), err)
 		}
@@ -73,19 +74,28 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(2, err)
 		}
-		files, err := approve(above)
+		var weaker map[string]acceptedConfigs
+		if slices.Contains(only, linters.WeakenedConfig) {
+			if weaker, err = found.configsToRecord(o); err != nil {
+				return fail(2, err)
+			}
+		}
+		files, err := approve(above, weaker)
 		for _, f := range files {
-			fmt.Fprintf(stdout, "recorded %s in %s\n", countOf(f.recorded), relativeTo(dir)(f.path))
+			fmt.Fprintf(stdout, "recorded %s in %s\n", f, relativeTo(dir)(f.path))
 		}
 		if err != nil {
 			return fail(3, err)
 		}
 		if len(files) == 0 {
-			what := "no finding at the error or warn level is"
+			what := []string{"no finding at the error or warn level"}
 			if slices.Contains(only, linters.NewSuppression) {
-				what = "no finding at the error or warn level and no suppression is"
+				what = append(what, "no suppression")
 			}
-			fmt.Fprintf(stdout, "nothing to record: %s outside the baseline\n", what)
+			if slices.Contains(only, linters.WeakenedConfig) {
+				what = append(what, "no weaker configuration")
+			}
+			fmt.Fprintf(stdout, "nothing to record: %s is outside the baseline\n", strings.Join(what, " and "))
 		}
 		if err := found.writeLeftOut(stdout, only); err != nil {
 			return fail(2, err)
@@ -176,20 +186,63 @@ func (u unrecorded) above(want recordable) (map[string]baseline.Counts, error) {
 	return out, nil
 }
 
+// acceptedConfigs are configurations to accept as they are, as baseline.Approve
+// takes them.
+type acceptedConfigs map[string]*config.Summary
+
+// configsToRecord returns, by module, the configurations that the baselines have
+// not, or that are weaker than there, whatever their level of
+// golyze/weakened-config.
+func (u unrecorded) configsToRecord(o engine.Options) (map[string]acceptedConfigs, error) {
+	out := map[string]acceptedConfigs{}
+	for _, module := range u.ModuleDirs {
+		r, err := baseline.Load(module)
+		if err != nil {
+			return nil, err
+		}
+		found, err := u.ConfigsToRecord(o, module, r)
+		if err != nil {
+			return nil, err
+		}
+		if len(found) > 0 {
+			out[module] = found
+		}
+	}
+	return out, nil
+}
+
 type recordedIn struct {
 	path     string
 	recorded baseline.Total
+	configs  int
+}
+
+func (r recordedIn) String() string {
+	switch {
+	case r.configs == 0:
+		return countOf(r.recorded)
+	case r.recorded == (baseline.Total{}):
+		return count(r.configs, "configuration")
+	}
+	return countOf(r.recorded) + " and " + count(r.configs, "configuration")
 }
 
 // approve writes one approval file for each module, and returns those it wrote.
-func approve(above map[string]baseline.Counts) ([]recordedIn, error) {
+func approve(above map[string]baseline.Counts, configs map[string]acceptedConfigs) ([]recordedIn, error) {
+	modules := map[string]bool{}
+	for module := range above {
+		modules[module] = true
+	}
+	for module := range configs {
+		modules[module] = true
+	}
 	var out []recordedIn
-	for _, module := range slices.Sorted(maps.Keys(above)) {
-		path, err := baseline.Approve(module, above[module])
+	for _, module := range slices.Sorted(maps.Keys(modules)) {
+		path, err := baseline.Approve(module, above[module], configs[module])
 		if err != nil {
 			return out, err
 		}
-		out = append(out, recordedIn{path, above[module].Total()})
+		out = append(out, recordedIn{path, above[module].Total(), len(configs[module])})
 	}
 	return out, nil
 }

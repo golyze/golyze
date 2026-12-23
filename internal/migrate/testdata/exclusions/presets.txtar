@@ -108,6 +108,13 @@ rules:
         - os.Unsetenv
         - syscall.Close
   golyze/foreign-suppression: error
+  # golyze/missing-baseline, golyze/new-suppression and
+  # golyze/weakened-config report new suppressions and weaker configuration until
+  # a person approves them. To turn them on, set the three to error, and run:
+  # golyze baseline record --rules golyze/new-suppression,golyze/weakened-config
+  golyze/missing-baseline: "off"
+  golyze/new-suppression: "off"
+  golyze/weakened-config: "off"
   gosec/G103: off
   gosec/G104: off
   gosec/G204: off

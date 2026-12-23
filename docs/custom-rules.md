@@ -1,6 +1,6 @@
 # Custom rules
 
-Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `golyze.yaml` lists it.
+Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `golyze.yaml` lists it. Lowering its level there, or removing it, needs [an approval](configuration.md#approving-weaker-configuration) as for a built-in rule. A change to what the rule itself detects does not yet *(planned)*.
 
 | | Use it for | Needs a build |
 |---|---|---|

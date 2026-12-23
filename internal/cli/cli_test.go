@@ -295,7 +295,7 @@ func TestMigrateDryRun(t *testing.T) {
 		"\nExclusions that need a decision, since golyze still reports findings they match:\n  linters.exclusions.rules: source \"mustNot\", linters errcheck: 1 finding\n    errcheck/unchecked-error: 1 (first at m.go:9:9)\n",
 		"\nOther findings:\n" + other + "\n",
 		": module example.com/m.",
-		"golyze finds 2 findings: 1 that exclusions above match, and 1 other.\nMigrating records the findings in a baseline, so that golyze run reports only what comes on top.\nNothing was written.\n",
+		"golyze finds 2 findings: 1 that exclusions above match, and 1 other.\nMigrating records the findings in a baseline, so that golyze run reports only what comes on top.\n" + guardsOff + "Nothing was written.\n",
 	} {
 		if !strings.Contains("\n"+dry, want) {
 			t.Errorf("no %q in:\n%s", want, dry)
@@ -392,14 +392,14 @@ func TestMigrateComments(t *testing.T) {
 		"m.go:12:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)\n",
 		"Would rewrite 2 of 3 suppression comments to golyze's, in 1 file.\n",
 		"The Go files keep 1 suppression comment of other tools, the first at m.go:13. ",
-		"golyze finds 3 findings.\nMigrating records the findings in a baseline, so that golyze run reports only what comes on top.\nNothing was written.\n",
+		"golyze finds 3 findings.\nMigrating records the findings in a baseline, so that golyze run reports only what comes on top.\n" + guardsOff + "Nothing was written.\n",
 	} {
 		if !strings.Contains(dry, want) {
 			t.Errorf("no %q in:\n%s", want, dry)
 		}
 	}
 	code, stdout, stderr := run("migrate", "golangci-lint", "-o", "-")
-	if code != 0 || !strings.Contains(stdout, "\nrules:\n") || !strings.Contains(stderr, "-o - changes no Go file") || strings.Contains(stderr, "Other findings") || strings.Contains(stderr, "ecord") {
+	if code != 0 || !strings.Contains(stdout, "\nrules:\n") || !strings.Contains(stderr, "-o - changes no Go file") || strings.Contains(stderr, "Other findings") || strings.Contains(stderr, "ecords the") || strings.Contains(stderr, "Recorded") {
 		t.Errorf("-o -: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if after := tree(t); !maps.Equal(before, after) {

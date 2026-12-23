@@ -250,6 +250,10 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		}
 		toReport = toReport || ok
 	}
+	weakened, err := records.configFindings(o, targets)
+	if err != nil {
+		return nil, err
+	}
 	findDiff := sync.OnceValues(func() (*changed.Diff, error) { return repo.Diff(c.reference) })
 	var wg sync.WaitGroup
 	wg.Go(func() { _, _ = findDiff() })
@@ -288,7 +292,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	for i, s := range c.suppressions {
 		c.suppressions[i].File = spell(s.File)
 	}
-	if len(covered) == 0 && !toReport {
+	if len(covered) == 0 && !toReport && len(weakened) == 0 {
 		return c, nil
 	}
 	then, moved := o, move{}
@@ -363,6 +367,12 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	}
 	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
 	c.added, c.existing = shown(added), shown(existing)
+	weaker, weakBefore, err := records.divideConfigs(o, weakened, repo, tree, was)
+	if err != nil {
+		return nil, err
+	}
+	c.added, c.existing = append(c.added, issuesOf(weaker)...), append(c.existing, issuesOf(weakBefore)...)
+	report.Sort(c.added)
 	if !toReport {
 		return c, nil
 	}
@@ -376,7 +386,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	}
 	none := func(s *suppressedNow) bool {
 		ok, err := coversSuppressions(s)
-		return err != nil || !ok
+		return err != nil || !ok || withoutRecord(weaker, s.module, s.found[0].Level)
 	}
 	news, olds = slices.DeleteFunc(news, none), slices.DeleteFunc(olds, none)
 	for _, s := range news {

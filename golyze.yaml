@@ -25,6 +25,10 @@ rules:
       # What golyze and its benchmark print goes to stdout, stderr or a
       # buffer, so a failed write has nowhere to be reported.
       exclude-functions: [fmt.Fprint, fmt.Fprintf, fmt.Fprintln]
+  # Off until a maintainer records what is there.
+  golyze/missing-baseline: off
+  golyze/new-suppression: off
+  golyze/weakened-config: off
 
   govet/nilness: error
   govet/reflectvaluecompare: error

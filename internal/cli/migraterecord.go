@@ -51,9 +51,9 @@ func recordMigrated(dir, out string, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	files, err := approve(above)
+	files, err := approve(above, nil)
 	for _, f := range files {
-		fmt.Fprintf(stderr, "Recorded %s in %s, which golyze run leaves out from now on.\n", countOf(f.recorded), relativeTo(dir)(f.path))
+		fmt.Fprintf(stderr, "Recorded %s in %s, which golyze run leaves out from now on.\n", f, relativeTo(dir)(f.path))
 	}
 	if err != nil {
 		return err

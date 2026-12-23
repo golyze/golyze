@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -85,7 +86,26 @@ func (b baselines) hide(reported, counted []report.Issue, unapproved map[string]
 
 // stamp notes in the manifest what the records were read from.
 func (b baselines) stamp(m *manifest) {
-	for _, r := range b {
+	var records []*baseline.Record
+	for module, r := range b {
+		records = append(append(records, r), r.Around...)
+		// One that is gone is reported, also when no file of the run has it.
+		configs := slices.Clone(m.ModuleConfigs[module])
+		for _, name := range r.Summarized() {
+			configs = append(configs, filepath.Join(module, filepath.FromSlash(name)))
+		}
+		for _, path := range configs {
+			if slices.Contains(m.Configs, path) {
+				continue
+			}
+			if data, err := os.ReadFile(path); err != nil {
+				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+			} else if fi, err := os.Stat(path); err == nil {
+				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano(), Hash: contentHash(data)})
+			}
+		}
+	}
+	for _, r := range records {
 		for _, d := range r.Dirs {
 			m.RecordDirs = append(m.RecordDirs, dirStamp{d.Path, d.Info.ModTime().UnixNano()})
 		}

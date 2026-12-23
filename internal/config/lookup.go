@@ -113,13 +113,18 @@ func (c *Config) placed(file string) string {
 
 func newLookup(load func(string) (*Config, error)) *Lookup {
 	return &Lookup{
-		loader: &loader{load: load, files: map[string]func() (*Config, error){}},
-		exists: func(path string) bool {
-			_, err := os.Stat(path)
-			return err == nil
-		},
+		loader:  &loader{load: load, files: map[string]func() (*Config, error){}},
+		exists:  Exists,
 		nearest: map[string]string{},
 	}
+}
+
+// Exists reports whether there is a configuration file at path. A symbolic link
+// that leads nowhere, or to itself, is one that cannot be read: were it none, the
+// configuration above would apply without a word.
+func Exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 // Among returns a lookup that takes only these files to exist, without asking
