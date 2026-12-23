@@ -1,7 +1,22 @@
 # golyze lints its own code; `just lint` and CI run it.
 extends:
   - golyze:recommended
+  - golyze:staticcheck/all
+  - golyze:asasalint
+  - golyze:bidichk
+  - golyze:durationcheck
+  - golyze:gocheckcompilerdirectives
+  - golyze:gocritic
+  - golyze:misspell
+  - golyze:reassign
+  - golyze:revive
+  - golyze:unconvert
+  - golyze:unparam
+  - golyze:wastedassign
+  - golyze:whitespace
 
+# A rule of the presets is off when most of what it reported here was wrong or
+# only a matter of taste.
 rules:
   errcheck/unchecked-error:
     level: error
@@ -9,6 +24,41 @@ rules:
       # What golyze and its benchmark print goes to stdout, stderr or a
       # buffer, so a failed write has nowhere to be reported.
       exclude-functions: [fmt.Fprint, fmt.Fprintf, fmt.Fprintln]
+
+  govet/nilness: error
+  govet/reflectvaluecompare: error
+  govet/sortslice: error
+  govet/unusedwrite: error
+
+  golyze/suppression-reason: error
+  golyze/unused-suppression: error
+
+  misspell/misspelling:
+    level: error
+    options:
+      ignore-rules: [importas] # the name of a linter
+
+  # Slices built for one use, and texts that quote a linter's message.
+  gocritic/appendAssign: off
+  gocritic/deprecatedComment: off
+  gocritic/ifElseChain: off
+  gocritic/offBy1: off
+
+  # `real` for a resolved path and `old, new` read well here.
+  revive/redefines-builtin-id: off
+  revive/blank-imports: off
+  revive/empty-block: off
+  revive/error-return: off
+  revive/exported: off
+  revive/unused-parameter: off # unparam knows when a signature is given
+
+  staticcheck/ST1016: off # another receiver name is fine where `s` is taken
+
+overrides:
+  # A helper that every test calls with the same argument is fine.
+  - files: ["**/*_test.go"]
+    rules:
+      unparam/unused-param: off
 
 ignores:
   # Copies of upstream code, kept close to the originals.

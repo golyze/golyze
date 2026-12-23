@@ -119,12 +119,12 @@ func admitOne(c *Corpus, w Workdir, r Repo, gcl linter, fixedConfig string) Admi
 		a.Problems = append(a.Problems, "fetch: "+firstLine(err.Error()))
 		return a
 	}
-	if s, err := measureShape(c, w, r); err != nil {
+	shape, err := measureShape(c, w, r)
+	if err != nil {
 		a.Problems = append(a.Problems, "go list: "+firstLine(err.Error()))
 		return a
-	} else {
-		a.Shape = &s
 	}
+	a.Shape = &shape
 	pkgs, _ := goList(c, w, r)
 	for _, p := range pkgs {
 		if p.isVariant() || p.Standard || p.Error == nil {

@@ -86,10 +86,11 @@ type found struct {
 
 // listOwn lists o's packages as `go list -e -deps [-test] -json` would,
 // in dependency order, or returns *unsupported.
-func listOwn(o Options, env map[string]string) ([]*listed, *Sources, error) {
+func listOwn(o Options, env map[string]string) ([]*listed, error) {
 	c := startOwnContext(o)
 	defer c.stop()
-	return listOwnWith(o, env, c)
+	out, _, err := listOwnWith(o, env, c)
+	return out, err
 }
 
 func listOwnWith(o Options, env map[string]string, c *ownContextCall) ([]*listed, *Sources, error) {

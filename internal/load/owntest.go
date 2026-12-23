@@ -33,7 +33,7 @@ func (l *ownLister) output(matched []*ownPkg) ([]*listed, error) {
 		}
 		n := &vnode{rec: l.record(p, p.bp.GoFiles, p.embed), sorted: true}
 		nodes[p] = n
-		n.raw, n.imps = l.aligned(p, p.bp.Imports, p.imports, plain)
+		n.raw, n.imps = l.aligned(p.bp.Imports, p.imports, plain)
 		for _, q := range p.deps {
 			n.extra = append(n.extra, plain(q))
 		}
@@ -116,7 +116,7 @@ func (l *ownLister) output(matched []*ownPkg) ([]*listed, error) {
 
 // aligned pairs the imports as written with the packages they resolved
 // to; resolved lacks "C".
-func (l *ownLister) aligned(p *ownPkg, written []string, resolved []*ownPkg, plain func(*ownPkg) *vnode) ([]string, []*vnode) {
+func (l *ownLister) aligned(written []string, resolved []*ownPkg, plain func(*ownPkg) *vnode) ([]string, []*vnode) {
 	raw := make([]string, 0, len(written))
 	imps := make([]*vnode, 0, len(written))
 	j := 0
@@ -144,8 +144,8 @@ func (l *ownLister) testVariants(p *ownPkg, plain func(*ownPkg) *vnode) ([]*vnod
 			return nil, decline("%s: a test file imports C", p.path)
 		}
 	}
-	tRaw, tImps := l.aligned(p, bp.TestImports, p.testImports, plain)
-	xRaw, xImps := l.aligned(p, bp.XTestImports, p.xtestImports, plain)
+	tRaw, tImps := l.aligned(bp.TestImports, p.testImports, plain)
+	xRaw, xImps := l.aligned(bp.XTestImports, p.xtestImports, plain)
 
 	ptest := base
 	if len(bp.TestGoFiles) > 0 || bp.Name == "main" {

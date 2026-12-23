@@ -209,7 +209,7 @@ func (m *matcher) bind(name string, n ast.Node) bool {
 
 // The matcher skips these fields, so it has to name their deprecated types.
 //
-//golyze:ignore staticcheck/SA1019
+//golyze:ignore staticcheck/SA1019 the parser still fills them in
 var (
 	posType   = reflect.TypeOf(token.NoPos)
 	objType   = reflect.TypeOf((*ast.Object)(nil))

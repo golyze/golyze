@@ -55,6 +55,7 @@ func (c command) run() (Usage, error) {
 		u.User = ps.UserTime()
 		u.Sys = ps.SystemTime()
 		if ru, ok := ps.SysUsage().(*syscall.Rusage); ok {
+			//golyze:ignore unconvert/unnecessary-conversion Maxrss is an int32 on 32-bit platforms
 			u.MaxRSS = int64(ru.Maxrss)
 			if runtime.GOOS == "linux" {
 				u.MaxRSS *= 1024 // kilobytes on Linux, bytes on Darwin

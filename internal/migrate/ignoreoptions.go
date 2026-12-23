@@ -164,7 +164,7 @@ func selectUnchecked(a alternative, opts map[string]any) selection {
 	onResults := true // whether it matches calls such as open().Close(), which have the full name
 	for _, name := range appendNew(slices.Clone(stdErrors()), a.seen) {
 		i := strings.LastIndex(name, ".")
-		matches := false
+		var matches bool
 		switch {
 		case opts["verbose"] == true:
 			matches = says(name)
