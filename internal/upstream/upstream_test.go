@@ -11,6 +11,10 @@ import (
 
 const root = "../.."
 
+// maxUnreviewed is the number of items under unreviewed in options.yaml. It may
+// only go down: something new upstream needs a decision.
+const maxUnreviewed = 15
+
 func records(t *testing.T) *Records {
 	t.Helper()
 	r, err := Load(root)
@@ -34,6 +38,36 @@ func TestLinters(t *testing.T) {
 		t.Fatal(err)
 	}
 	report(t, r.CheckLinters(code))
+}
+
+func TestOptions(t *testing.T) {
+	r := records(t)
+	code, err := ReadCode(root, r.Copies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modules, err := r.OptionModules(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetched, err := Fetch(modules...)
+	if err != nil {
+		t.Fatalf("the records could not be compared with the upstream code: %v", err)
+	}
+	x, err := NewExtractor(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, items := map[string]Source{}, map[string]map[Item]string{}
+	for m, src := range fetched {
+		sources[m.Module] = src
+		if items[m.Module], err = x.Items(src, r.Options[m.Module].Scope()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report(t, r.CheckScopes(sources))
+	report(t, r.CheckOptions(code, items))
+	report(t, r.CheckUnreviewed(maxUnreviewed))
 }
 
 func TestGoMod(t *testing.T) {

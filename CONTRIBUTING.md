@@ -59,12 +59,13 @@ A test loads the YAML examples and the complete Go files in the README and `docs
 
 ## Linters and copied code
 
-golyze runs linters from other projects, and holds copies of some of their code in `internal/third_party`. Two files record where each comes from, so that a change upstream can be noticed:
+golyze runs linters from other projects, and holds copies of some of their code in `internal/third_party`. Three files record where each comes from and what golyze does not take, so that a change upstream can be noticed:
 
 - [`internal/upstream/linters.yaml`](internal/upstream/linters.yaml): the modules of each linter, and what golyze takes from golangci-lint
+- [`internal/upstream/options.yaml`](internal/upstream/options.yaml): the options, flags and rules of the linters that golyze offers under another name or not at all
 - [`internal/upstream/copies.yaml`](internal/upstream/copies.yaml): the upstream module, version and files of each copy
 
-The comments at the top of each file explain its fields. This test compares both files with the code and with the upstream files, which it downloads. Its messages name what is missing and where to add it:
+The comments at the top of each file explain its fields. This test compares the files with the code and with the upstream files, which it downloads. Its messages name what is missing and where to add it:
 
 ```sh
 go test ./internal/upstream
@@ -74,14 +75,33 @@ go test ./internal/upstream
 
 Add its record to `linters.yaml` or remove it. List a module under `modules` of the linter when golyze takes rules or options from it, and under `libraries` when the linter only uses it. Record under `golangci-lint` of the linter when golyze has its own version of code in golangci-lint, or follows a value that golangci-lint sets in place of the linter's default. The test cannot find every missing entry there, so compare golangci-lint's `pkg/golinters/<linter>`, the helpers it calls, and the defaults in `pkg/config/linters_settings.go`. A helper that several linters use goes under `files` of `golangci-lint` at the top of the file.
 
+### Record an option, flag or rule that golyze does not offer
+
+The test reads the options, flags and rules from the code of each linter's module, and fails for one that golyze neither offers nor records. It does so for a linter you add, and after an update that brings a new one. Then do one of these:
+
+- **Offer it.** Nothing to record when golyze has an option of the same name for the whole linter, or a rule of that name. When the name differs, or only some of the linter's rules have the option, add it to `offered-as` of the module in `options.yaml`, with golyze's name.
+- **Decide not to offer it.** Add it to `not-offered` of the module, with a reason that a user who misses it can judge:
+
+  ```yaml
+    github.com/fzipp/gocyclo:
+      not-offered:
+        - reason: golyze.yaml leaves files out.
+          items: [flag ignore]
+  ```
+
+Do not add to `unreviewed`. It holds what nobody had judged when the records began, [issue #191](https://github.com/golyze/golyze/issues/191) lists it, and the test fails when it grows. After judging one, move it, and lower `maxUnreviewed` in `internal/upstream/upstream_test.go`.
+
+It works in the other direction too: the test names an option or rule of golyze that it does not find in the module. Add it to `offered-as` when the module has it under another name, and to `not-found`, with where it is, when the module defines it in a way that the test cannot read, such as a parameter of a function. Remove the records of an option that upstream or golyze removed.
+
 ### Record a copy
 
 1. Put the files in a directory of their own in `internal/third_party`, with the upstream license. Copy whole packages at their upstream paths, and wire them in with a `replace` in `go.mod`, or copy only the files you need.
-2. Add the directory to `copies.yaml`, with the upstream `module` and the `version` you copied.
-3. Under `files`, list each file that you changed, with the change in a sentence. List a file that has another path upstream or holds parts of upstream files with the paths in `from`.
-4. Under `own`, list the files that are not from upstream, such as tests you wrote.
-5. Leave out files that are identical to the upstream file at the same path. The test takes every file that is not listed for one, and fails when it differs.
-6. Say in a `GOLYZE.md` or `README.md` in the directory why the copy exists, and why its output stays the same.
+2. For a copy with a `replace`, add the module to the list of copies in [`renovate.json5`](renovate.json5), so that Renovate does not raise its version in `go.mod` alone. `go test ./internal/renovatetest` compares the two.
+3. Add the directory to `copies.yaml`, with the upstream `module` and the `version` you copied.
+4. Under `files`, list each file that you changed, with the change in a sentence. List a file that has another path upstream or holds parts of upstream files with the paths in `from`.
+5. Under `own`, list the files that are not from upstream, such as tests you wrote.
+6. Leave out files that are identical to the upstream file at the same path. The test takes every file that is not listed for one, and fails when it differs.
+7. Say in a `GOLYZE.md` or `README.md` in the directory why the copy exists, and why its output stays the same.
 
 Text or code that you take from the module into a file outside `internal/third_party` goes under `outside`, by the file's path from the root. Nothing finds such a file for you, so record it when you add it.
 

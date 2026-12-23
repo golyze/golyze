@@ -29,7 +29,7 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 
 ## Linters and copied code
 
-- Every linter has a record in `internal/upstream/linters.yaml`, and every directory of `internal/third_party` one in `internal/upstream/copies.yaml`. After adding, changing or removing either, update the record as [CONTRIBUTING.md](CONTRIBUTING.md#linters-and-copied-code) says; `go test ./internal/upstream` names what is missing.
+- Every linter has a record in `internal/upstream/linters.yaml`, and every directory of `internal/third_party` one in `internal/upstream/copies.yaml`. Every option, flag or rule of a linter that golyze does not offer has one in `internal/upstream/options.yaml`. After adding, changing or removing any of them, update the record as [CONTRIBUTING.md](CONTRIBUTING.md#linters-and-copied-code) says; `go test ./internal/upstream` names what is missing.
 
 ## File names
 

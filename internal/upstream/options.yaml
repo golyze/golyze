@@ -1,0 +1,767 @@
+# What golyze does about the options, flags and rules of the linters it imports.
+# `go test ./internal/upstream` finds them in the code of each module that
+# linters.yaml names, and compares them with golyze's and with this file. An item
+# that golyze offers under the same name is not listed; max-len and MaxLen count
+# as the same name, and an option that only some rules of a linter have goes by
+# the rule's name and its own. CONTRIBUTING.md says what to do when the test
+# fails.
+#
+# An item is one of:
+#
+#   flag <name>             A flag of an analyzer or a command.
+#   flag <analyzer>.<name>  The same, when several analyzers of the module have
+#                           flags.
+#   flag (<import path>)    The flags of a command that defines them with another
+#                           package than flag. Nobody notices when they change.
+#   option <Type>.<Field>   A field of a struct with settings that no flag sets.
+#   option <Func>           A function that returns an option.
+#   key <rule>.<name>       An entry of a map with settings, with its rule when the
+#                           code tells it.
+#   rule <name>             A rule or an analyzer.
+#
+# A name in parentheses is code that computes the name. An item can end in * and
+# then stands for every item that starts like it, those of later versions too:
+# use it only where golyze needs no change for a new one.
+#
+# A module, by its path, has:
+#
+#   within        The directories to look in. Without it the whole module counts.
+#   leave-out     Directories and files not to look in, with the reason.
+#   offered-as    Items that golyze offers under another name, with that name: an
+#                 option, or a rule without its linter.
+#   not-offered   Items that golyze does not offer, by the reason.
+#   unreviewed    Items that nobody has judged since the records began. Their
+#                 number only goes down. https://github.com/golyze/golyze/issues/191
+#                 lists them.
+#   not-found     Options and rules of golyze that no item stands for, with where
+#                 the module has them. The test cannot tell when upstream changes
+#                 one of these.
+#
+# Settings that golangci-lint fixes are under golangci-lint.fixed in linters.yaml
+# and need no entry here.
+
+modules:
+  codeberg.org/polyfloyd/go-errorlint:
+    offered-as:
+      flag errorf-multi: errorf-multi
+      option WithAllowedErrors: allowed-errors
+      option WithAllowedWildcard: allowed-errors-wildcard
+
+  dev.gaijin.team/go/exhaustruct/v4:
+    offered-as:
+      flag e: exclude
+      flag exclude-rx: exclude
+      flag i: include
+      flag include-rx: include
+    not-offered:
+      - reason: A stub for `go vet`, which passes it to every tool.
+        items: [flag unsafeptr]
+
+  dev.gaijin.team/go/exhaustruct/v5:
+    offered-as:
+      flag allow-empty-rx: allow-empty-patterns
+      flag enforce-rx: enforce-patterns
+      flag explicit: explicit-mode
+      flag ignore-rx: ignore-patterns
+      flag optional-rx: optional-patterns
+      rule exhaustruct: missing-struct-fields
+    not-offered:
+      - reason: A stub for `go vet`, which passes it to every tool.
+        items: [flag unsafeptr]
+    unreviewed:
+      - flag report-full-type-path
+
+  github.com/4meepo/tagalign:
+    offered-as:
+      flag noalign: align
+      option WithStrictStyle: strict
+
+  github.com/Abirdcfly/dupword:
+    not-offered:
+      - reason: Prints the version of the command.
+        items: [flag V]
+    not-found:
+      keywords: The flag keyword. golyze has both names, keywords as in golangci-lint.
+
+  github.com/Antonboom/testifylint:
+    not-offered:
+      - reason: golyze.yaml turns rules on and off, and each checker is a rule.
+        items: [flag disable, flag disable-all, flag enable, flag enable-all]
+
+  github.com/MirrexOne/unqueryvet:
+    leave-out:
+      cmd/unqueryvet-lsp: A language server, which golyze does not run.
+      internal/analyzer/sqlbuilders: The names of the SQL builders, which SQLBuildersConfig has a field for each of.
+    offered-as:
+      flag n1: n1-queries
+      flag sqli: sql-injection
+      flag tx-leak: tx-leaks
+      option CustomRule.Action: custom-rules
+      option CustomRule.ID: custom-rules
+      option CustomRule.Message: custom-rules
+      option CustomRule.Pattern: custom-rules
+      option CustomRule.Patterns: custom-rules
+      option CustomRule.When: custom-rules
+      option SQLBuildersConfig.Bun: sql-builders
+      option SQLBuildersConfig.Ent: sql-builders
+      option SQLBuildersConfig.GORM: sql-builders
+      option SQLBuildersConfig.Jet: sql-builders
+      option SQLBuildersConfig.PGX: sql-builders
+      option SQLBuildersConfig.SQLBoiler: sql-builders
+      option SQLBuildersConfig.SQLx: sql-builders
+      option SQLBuildersConfig.Squirrel: sql-builders
+      option UnqueryvetSettings.Allow: allow
+      option UnqueryvetSettings.AllowedPatterns: allowed-patterns
+      option UnqueryvetSettings.CheckAliasedWildcard: check-aliased-wildcard
+      option UnqueryvetSettings.CheckFormatStrings: check-format-strings
+      option UnqueryvetSettings.CheckSQLBuilders: check-sql-builders
+      option UnqueryvetSettings.CheckStringBuilder: check-string-builder
+      option UnqueryvetSettings.CheckStringConcat: check-string-concat
+      option UnqueryvetSettings.CheckSubqueries: check-subqueries
+      option UnqueryvetSettings.CustomRules: custom-rules
+      option UnqueryvetSettings.IgnoredFunctions: ignored-functions
+      option UnqueryvetSettings.N1DetectionEnabled: n1-queries
+      option UnqueryvetSettings.SQLBuilders: sql-builders
+      option UnqueryvetSettings.SQLInjectionDetectionEnabled: sql-injection
+      option UnqueryvetSettings.TxLeakDetectionEnabled: tx-leaks
+      rule unqueryvet-dsl: custom-rules
+    not-offered:
+      - reason: About the output of the command.
+        items: [flag no-color, flag quiet, flag stats, flag verbose, flag version]
+      - reason: golyze applies fixes itself, with `golyze run --fix`.
+        items: [flag fix]
+      - reason: golyze.yaml sets the level of a rule, and turns rules off by file.
+        items:
+          - option CustomRule.Severity
+          - option UnqueryvetSettings.Ignore
+          - option UnqueryvetSettings.IgnoredFiles
+          - option UnqueryvetSettings.Rules
+          - option UnqueryvetSettings.Severity
+    unreviewed:
+      - option CustomRule.Fix
+      - option SQLBuildersConfig.Goqu
+      - option SQLBuildersConfig.Reform
+      - option SQLBuildersConfig.Rel
+      - option SQLBuildersConfig.Sqlc
+    not-found:
+      select-star: A name in UnqueryvetSettings.Rules.
+
+  github.com/OpenPeeDeeP/depguard/v2:
+    offered-as:
+      option List.Allow: rules
+      option List.Deny: rules
+      option List.Files: rules
+      option List.ListMode: rules
+
+  github.com/alecthomas/go-check-sumtype:
+    offered-as:
+      rule sumtype: non-exhaustive-sumtype
+
+  github.com/alexkohler/nakedret/v2:
+    offered-as:
+      flag l: max-func-lines
+    not-offered:
+      - reason: Prints the version of the command.
+        items: [flag V]
+      - reason: golyze.yaml turns rules off by file, test files included.
+        items: [flag skip-test-files]
+
+  github.com/alingse/asasalint:
+    offered-as:
+      flag e: exclude
+      flag no-builtin-exclude: use-builtin-exclusions
+      option LinterSetting.NoBuiltinExclusions: use-builtin-exclusions
+    not-offered:
+      - reason: golyze.yaml turns rules off by file, test files included.
+        items: [flag ignore-test, option LinterSetting.IgnoreTest]
+
+  github.com/ashanbrown/forbidigo/v2:
+    offered-as:
+      flag examples: exclude-godoc-examples
+      flag p: forbid
+    not-offered:
+      - reason: golyze sets its own exit status.
+        items: [flag set_exit_status]
+      - reason: golyze.yaml turns rules off by file, test files included.
+        items: [flag tests]
+      - reason: The other way to set the flag permit, which golyze fixes as golangci-lint does.
+        items: [option OptionIgnorePermitDirectives]
+      - reason: What the caller hands to a run, not a setting.
+        items: [option RunConfig.DebugLog, option RunConfig.Fset, option RunConfig.TypesInfo]
+
+  github.com/ashanbrown/makezero/v2:
+    not-offered:
+      - reason: golyze sets its own exit status.
+        items: [flag set_exit_status]
+
+  github.com/bkielbasa/cyclop:
+    not-offered:
+      - reason: golyze.yaml turns rules off by file, test files included.
+        items: [flag skipTests]
+
+  github.com/bombsimon/wsl/v5:
+    offered-as:
+      option Configuration.Checks: enable
+      # golyze hands the names to wsl.NewCheckSet, which knows every check.
+      rule Check*: enable
+      rule wsl: whitespace
+    not-offered:
+      - reason: Prints the version of the command.
+        items: [flag V]
+
+  github.com/breml/bidichk:
+    not-offered:
+      - reason: Prints the version of the command.
+        items: [flag V]
+      - reason: golyze has an option for each rune instead, like golangci-lint.
+        items: [flag disallowed-runes]
+    not-found:
+      first-strong-isolate: A name that the flag disallowed-runes takes.
+      left-to-right-embedding: A name that the flag disallowed-runes takes.
+      left-to-right-isolate: A name that the flag disallowed-runes takes.
+      left-to-right-override: A name that the flag disallowed-runes takes.
+      pop-directional-formatting: A name that the flag disallowed-runes takes.
+      pop-directional-isolate: A name that the flag disallowed-runes takes.
+      right-to-left-embedding: A name that the flag disallowed-runes takes.
+      right-to-left-isolate: A name that the flag disallowed-runes takes.
+      right-to-left-override: A name that the flag disallowed-runes takes.
+
+  github.com/breml/errchkjson:
+    offered-as:
+      flag omit-safe: check-error-free-encoding
+    not-offered:
+      - reason: Prints the version of the command.
+        items: [flag V]
+
+  github.com/butuzov/mirror:
+    not-offered:
+      - reason: For the development of mirror, as its description says.
+        items: [flag with-debug]
+
+  github.com/curioswitch/go-reassign:
+    offered-as:
+      flag pattern: patterns
+
+  github.com/fzipp/gocyclo:
+    offered-as:
+      flag over: min-complexity
+    not-offered:
+      - reason: About what the command prints, such as statistics of all functions.
+        items: [flag avg, flag avg-short, flag top]
+      - reason: golyze.yaml leaves files out.
+        items: [flag ignore]
+
+  github.com/go-critic/go-critic:
+    not-offered:
+      - reason: Flags named after a rule and its parameter, which are items of their own as keys.
+        items: [flag (key)]
+      - reason: The rules of checkers/rules, which checkers/rulesdata names.
+        items: [rule (g.Name)]
+      - reason: golyze.yaml turns rules on and off.
+        items: [flag disable, flag enable, flag enable-all, flag enableAll]
+      - reason: golyze.yaml turns rules off by file, and golyze skips generated files.
+        items: [flag checkGenerated, flag checkTests]
+      - reason: golyze takes the Go version from go.mod.
+        items: [flag go]
+      - reason: About how the command runs, what it prints and its exit status.
+        items:
+          - flag concurrency
+          - flag cpuprofile
+          - flag debug-init
+          - flag exitCode
+          - flag memprofile
+          - flag shorterErrLocation
+          - flag v
+
+  github.com/godoc-lint/godoc-lint:
+    leave-out:
+      pkg/check/stdlib_doclink/internal/gen: Generates a list of the standard library.
+    not-offered:
+      - reason: Prints the version of the command.
+        items: [flag V]
+      - reason: golyze.yaml turns rules on and off, and leaves files out.
+        items:
+          - flag config
+          - flag default
+          - flag disable
+          - flag enable
+          - flag exclude
+          - flag include
+          - option PlainConfig.Default
+          - option PlainConfig.Disable
+          - option PlainConfig.Enable
+          - option PlainConfig.Exclude
+          - option PlainConfig.Include
+      - reason: The version of the format of the command's configuration file.
+        items: [option PlainConfig.Version]
+      - reason: What the caller hands to the linter, not a setting.
+        items:
+          - option CompositionConfig.BaseDir
+          - option CompositionConfig.BaseDirPlainConfig
+          - option CompositionConfig.ExitFunc
+      - reason: Holds the options of the rules, which are items of their own.
+        items: [option PlainConfig.Options]
+      - reason: >-
+          golangci-lint sets them to false, the linter's default, and has no option for
+          them. golyze does the same.
+        items:
+          - option PlainRuleOptions.PkgDocIncludeTests
+          - option PlainRuleOptions.RequirePkgDocIncludeTests
+          - option PlainRuleOptions.StartWithNameIncludeTests
+          - option RuleOptions.PkgDocIncludeTests
+          - option RuleOptions.RequirePkgDocIncludeTests
+          - option RuleOptions.StartWithNameIncludeTests
+
+  github.com/golangci/dupl:
+    offered-as:
+      flag t: threshold
+    not-offered:
+      - reason: About the files that the command reads and what it prints.
+        items: [flag files, flag html, flag plumbing, flag v, flag vendor, flag verbose]
+
+  github.com/golangci/go-printf-func-name:
+    not-offered:
+      - reason: A stub for `go vet`, which passes it to every tool.
+        items: [flag unsafeptr]
+
+  github.com/golangci/misspell:
+    offered-as:
+      flag dict: extra-words
+      flag i: ignore-rules
+      flag source: mode
+    not-offered:
+      - reason: About how the command runs, what it prints and its exit status.
+        items: [flag debug, flag error, flag f, flag j, flag legal, flag o, flag q, flag v]
+      - reason: golyze applies fixes itself, with `golyze run --fix`.
+        items: [flag w]
+
+  github.com/golangci/rowserrcheck:
+    not-found:
+      packages: The parameters of rowserr.NewAnalyzer.
+
+  github.com/golangci/unconvert:
+    not-found:
+      fast-math: The function SetFastMath.
+      safe: The function SetSafe.
+
+  github.com/gordonklaus/ineffassign:
+    not-offered:
+      - reason: The command has every flag of the analyzer, which are items of their own.
+        items: [flag (f.Name)]
+      - reason: Does nothing, as its description says.
+        items: [flag n]
+      - reason: Prints the version of the command.
+        items: [flag version]
+    unreviewed:
+      - flag check-escaping-errors
+
+  github.com/jgautheron/goconst:
+    offered-as:
+      flag eval-const-expr: eval-const-expressions
+      flag ignore-composite-literals: exclude-types
+      flag ignore-strings: ignore-string-values
+      flag min-length: min-len
+      option Config.IgnoreStrings: ignore-string-values
+      option Config.MatchWithConstants: match-constant
+      option Config.MinStringLength: min-len
+      option Config.NumberMax: max
+      option Config.NumberMin: min
+      option Config.ParseNumbers: numbers
+    not-offered:
+      - reason: golyze.yaml leaves files out.
+        items: [flag ignore]
+      - reason: About what the command prints and its exit status.
+        items: [flag grouped, flag output, flag set-exit-status]
+
+  github.com/jjti/go-spancheck:
+    offered-as:
+      flag ignore-check-signatures: ignore-check-signatures
+      option Config.IgnoreChecksSignaturesSlice: ignore-check-signatures
+      option Config.StartSpanMatchersSlice: extra-start-span-signatures
+      rule EndCheck: end
+      rule RecordErrorCheck: record-error
+      rule SetStatusCheck: set-status
+    not-offered:
+      - reason: golyze.yaml turns rules on and off, and each check is a rule.
+        items: [flag checks, option Config.EnabledChecks]
+    not-found:
+      unassigned-span: The analyzer always reports it, and gives it no name.
+
+  github.com/julz/importas:
+    offered-as:
+      option Config.Rules: alias
+      option Rule.Regexp: alias
+
+  github.com/kisielk/errcheck:
+    offered-as:
+      flag assert: check-type-assertions
+      flag asserts: check-type-assertions
+      flag blank: check-blank
+      flag exclude: exclude-functions
+      flag excludeonly: disable-default-exclusions
+    not-offered:
+      - reason: About the packages that the command loads and what it prints.
+        items: [flag abspath, flag mod, flag tags, flag version]
+      - reason: golyze.yaml turns rules off by file, and golyze skips generated files.
+        items: [flag ignoregenerated, flag ignoretests]
+      - reason: Upstream deprecated it.
+        items: [flag ignore]
+    unreviewed:
+      - flag ignorepkg
+
+  github.com/kkHAIKE/contextcheck:
+    not-offered:
+      - reason: Works only in the command, as its description says.
+        items: [flag pkgprefix]
+      - reason: >-
+          Keeps the facts about packages in memory. golyze hands them from package to
+          package, and keeps them in its cache.
+        items: [option Configuration.DisableFact]
+
+  github.com/kulti/thelper:
+    leave-out:
+      scripts: Generates tests.
+    not-offered:
+      - reason: golyze.yaml turns rules on and off, and each check is a rule.
+        items: [flag checks]
+
+  github.com/kunwardeep/paralleltest:
+    offered-as:
+      flag i: ignore-missing
+    not-offered:
+      - reason: >-
+          golyze turns it on from Go 1.22 on, where each iteration has a loop variable of
+          its own.
+        items: [flag ignoreloopVar]
+
+  github.com/lasiar/canonicalheader:
+    leave-out:
+      cmd/initialismer: Generates a list of headers.
+    offered-as:
+      flag useDefaultExclusion: use-default-exclusions
+
+  github.com/ldez/gomoddirectives:
+    leave-out:
+      cmd: The command, whose flags set the fields of Options.
+    offered-as:
+      option Options.ReplaceAllowLocal: replace-local
+
+  github.com/ldez/tagliatelle:
+    offered-as:
+      option Base.ExtendedRules: case
+      option Base.Ignore: case
+      option Base.IgnoredFields: case
+      option Base.Rules: case
+      option Base.UseFieldName: case
+      option Config.Base: case
+      option Config.Overrides: case
+      option ExtendedRule.ExtraInitialisms: case
+      option ExtendedRule.InitialismOverrides: case
+      option Overrides.Base: case
+      option Overrides.Package: case
+
+  github.com/leonklingele/grouper:
+    not-offered:
+      - reason: The flags set them, one of each for constants, imports, types and variables.
+        items:
+          - option Config.ConstsConfig
+          - option Config.ImportsConfig
+          - option Config.RequireGrouping
+          - option Config.RequireSingleConst
+          - option Config.RequireSingleImport
+          - option Config.RequireSingleType
+          - option Config.RequireSingleVar
+          - option Config.TypesConfig
+          - option Config.VarsConfig
+
+  github.com/manuelarte/embeddedstructfieldcheck:
+    not-found:
+      misplaced-embedded-field: The analyzer always reports it, and gives it no name.
+
+  github.com/manuelarte/funcorder:
+    offered-as:
+      flag alphabetical: alphabetical
+
+  github.com/matoous/godox:
+    not-found:
+      keywords: The parameters of godox.Run.
+
+  github.com/mgechev/revive:
+    leave-out:
+      cli: The command. The file that its flags name has the fields of Config.
+      formatter: Prints the findings of the command.
+    offered-as:
+      # golyze hands the arguments to the rules as they are.
+      key *: arguments
+      option Config.Confidence: confidence
+      option Config.Exclude: exclude
+      option RuleConfig.Arguments: arguments
+      option RuleConfig.Exclude: exclude
+    not-offered:
+      - reason: golyze.yaml turns rules on and off.
+        items: [option Config.EnableAllRules, option Config.EnableDefaultRules, option RuleConfig.Disabled]
+      - reason: Hold the settings of each rule, which are items of their own.
+        items: [option Config.Directives, option Config.Rules]
+      - reason: golyze sets its own exit status.
+        items: [option Config.ErrorCode, option Config.WarningCode]
+      - reason: golyze takes the Go version from go.mod.
+        items: [option Config.GoVersion]
+      - reason: golyze skips generated files.
+        items: [option Config.IgnoreGeneratedHeader]
+      - reason: Kinds of findings of the rule exported, which its arguments choose.
+        items: [rule privateReceivers, rule publicInterfaces, rule stuttering]
+    not-found:
+      specify-disable-reason: The constant directiveSpecifyDisableReason of lint/file.go.
+
+  github.com/nakabonne/nestif:
+    not-offered:
+      - reason: About the files that the command reads and what it prints, besides min.
+        items: [flag (github.com/spf13/pflag)]
+    not-found:
+      min-complexity: The field MinComplexity of Checker, and the command's flag min.
+
+  github.com/nishanths/exhaustive:
+    offered-as:
+      flag enumerated.B: disregard-constants-bitwise
+      flag enumerated.i: only-iota-constants
+      flag enumerated.p: package-scope-only
+      flag exhaustive.casenil: case-nil-required
+      flag exhaustive.constignore: ignore-constants
+      flag exhaustive.d: default-signifies-exhaustive
+      flag exhaustive.defrequire: default-case-required
+      flag exhaustive.e: explicit-exhaustive
+      flag exhaustive.typeignore: ignore-types
+      flag exhaustive.typeonly: only-types
+    not-offered:
+      - reason: The command has every flag of the analyzers, which are items of their own.
+        items: [flag (f.Name)]
+
+  github.com/nishanths/predeclared:
+    offered-as:
+      flag q: qualified-name
+    unreviewed:
+      - flag pkglevel
+
+  github.com/nunnatsa/ginkgolinter:
+    leave-out:
+      tools: Updates the test data.
+    offered-as:
+      flag allow-havelen-0: allow-havelen-zero
+
+  github.com/raeperd/recvcheck:
+    offered-as:
+      flag no-builtin-exclude-method: disable-builtin
+
+  github.com/ryancurrah/gomodguard:
+    offered-as:
+      option Allowed.Domains: allowed
+      option Allowed.Modules: allowed
+      option Blocked.LocalReplaceDirectives: blocked
+      option Blocked.Modules: blocked
+      option Blocked.Versions: blocked
+      option BlockedModule.Reason: blocked
+      option BlockedModule.Recommendations: blocked
+      option BlockedVersion.Reason: blocked
+      option BlockedVersion.Version: blocked
+    not-offered:
+      - reason: About what the command prints and its exit status.
+        items:
+          - flag f
+          - flag file
+          - flag h
+          - flag help
+          - flag i
+          - flag issues-exit-code
+          - flag r
+          - flag report
+      - reason: golyze.yaml turns rules off by file, test files included.
+        items: [flag n, flag no-test]
+
+  github.com/ryanrolds/sqlclosecheck:
+    unreviewed:
+      - flag mode
+
+  github.com/sashamelentyev/usestdlibvars:
+    offered-as:
+      flag rpc-default-path: default-rpc-path
+    not-offered:
+      - reason: Upstream deprecated them.
+        items: [flag os-dev-null, flag syslog-priority]
+
+  github.com/securego/gosec/v2:
+    leave-out:
+      autofix: Asks an AI service for fixes.
+      cmd/gosecutil: Prints syntax trees, for the development of gosec.
+      cmd/tlsconfig: Generates the rules about TLS.
+      report: Prints the findings of the command.
+      taint: Runs the rules that the package analyzers lists.
+      testutils: For gosec's tests.
+    offered-as:
+      # golyze hands the map to the rules as it is.
+      key *: config
+      flag conf: config
+      flag enable-audit: config
+      flag nosec: config
+      flag nosec-require-justification: config
+      flag nosec-require-rules: config
+      flag nosec-tag: config
+      flag show-ignored: config
+    not-offered:
+      - reason: golyze.yaml turns rules on and off, also by file, and golyze skips generated files.
+        items:
+          - flag exclude
+          - flag exclude-dir
+          - flag exclude-generated
+          - flag exclude-rules
+          - flag include
+          - flag tests
+      - reason: Asks an AI service for fixes.
+        items: [flag ai-api-key, flag ai-api-provider, flag ai-base-url, flag ai-skip-ssl]
+      - reason: About the packages that the command loads, what it prints and its exit status.
+        items:
+          - flag color
+          - flag fmt
+          - flag log
+          - flag no-fail
+          - flag out
+          - flag quiet
+          - flag r
+          - flag sort
+          - flag stdout
+          - flag tags
+          - flag terse
+          - flag track-suppressions
+          - flag verbose
+          - flag version
+      - reason: The parameter of a function that the listed rules call.
+        items: [rule (id)]
+    not-found:
+      ignore-conversions: golyze's own option, for the conversions that G115 names in its message.
+
+  github.com/sonatard/noctx:
+    not-found:
+      ignore-functions: golyze's own option.
+
+  github.com/timonwong/loggercheck:
+    offered-as:
+      flag rulefile: rules
+      option WithRules: rules
+    not-offered:
+      - reason: golyze.yaml turns rules on and off, and each logger is a rule.
+        items: [flag disable, option WithDisable]
+    not-found:
+      custom-rules: What the analyzer reports with the option rules.
+
+  github.com/tommy-muehle/go-mnd/v2:
+    not-offered:
+      - reason: golyze.yaml turns rules on and off, and each check is a rule.
+        items: [flag checks, option Config.Checks, option WithCustomChecks]
+      - reason: Upstream deprecated it in favor of ignored-files.
+        items: [flag excludes]
+
+  github.com/ultraware/funlen:
+    not-found:
+      ignore-comments: A parameter of funlen.NewAnalyzer.
+      lines: A parameter of funlen.NewAnalyzer.
+      statements: A parameter of funlen.NewAnalyzer.
+
+  github.com/uudashr/gocognit:
+    offered-as:
+      flag over: min-complexity
+    not-offered:
+      - reason: About what the command prints, such as statistics of all functions.
+        items: [flag avg, flag d, flag f, flag json, flag top]
+      - reason: golyze.yaml turns rules off by file, test files included.
+        items: [flag ignore, flag test]
+    unreviewed:
+      - flag exact-recursion
+
+  github.com/yeya24/promlinter:
+    offered-as:
+      option Setting.DisabledLintFuncs: disabled-linters
+    not-offered:
+      - reason: >-
+          About the files that the command reads and what it prints, besides strict and
+          disable, which set the fields of Setting.
+        items: [flag (gopkg.in/alecthomas/kingpin.v2)]
+
+  gitlab.com/bosi/decorder:
+    offered-as:
+      flag disable-const-dec-num-check: disable-const-dec-num-check
+      flag disable-dec-num-check: dec-num
+      flag disable-dec-order-check: dec-order
+      flag disable-init-func-first-check: init-func-first
+      flag disable-type-dec-num-check: disable-type-dec-num-check
+      flag disable-var-dec-num-check: disable-var-dec-num-check
+      flag ignore-underscore-vars: ignore-underscore-vars
+
+  go-simpler.org/musttag:
+    offered-as:
+      flag fn: functions
+    not-offered:
+      - reason: Prints the version of the command.
+        items: [flag V]
+
+  go-simpler.org/sloglint:
+    offered-as:
+      flag const-keys: no-raw-keys
+      flag ctx-only: context
+      flag fn: custom-funcs
+      option Func.ArgumentsPos: custom-funcs
+      option Func.FullName: custom-funcs
+      option Func.MessagePos: custom-funcs
+    not-offered:
+      - reason: Flags for fields of Options that hold a list, which are items of their own.
+        items: [flag (name)]
+      - reason: Prints the version of the command.
+        items: [flag V]
+
+  golang.org/x/tools:
+    within: [go/analysis/passes]
+    not-offered:
+      - reason: >-
+          modernize.Suite leaves it out, because its fix can change what the code does, a
+          benchmark's result or the code's clarity. golyze runs the suite.
+        items:
+          - rule appendclipped
+          - rule bloop
+          - rule fmtappendf
+          - rule omitzero
+          - rule slicesdelete
+      - reason: Finds a fact about a package, not a problem.
+        items: [rule usesgenerics]
+      - reason: An example of an analyzer with facts about packages.
+        items: [rule pkgfact]
+    unreviewed:
+      - rule gofixdirective
+      - rule scannererr
+      - rule sqlrowserr
+    not-found:
+      ignore-names: golyze's own option of shadow.
+
+  honnef.co/go/tools:
+    within: [config, quickfix, simple, staticcheck, stylecheck, unused]
+    offered-as:
+      option Config.DotImportWhitelist: dot-import-whitelist
+      option Config.HTTPStatusCodeWhitelist: http-status-code-whitelist
+      option Config.Initialisms: initialisms
+    not-offered:
+      - reason: Names in the patterns that a check matches code with, not settings.
+        items: [key *]
+      - reason: golyze.yaml turns rules on and off.
+        items: [option Config.Checks]
+      - reason: "Broken: it panics when it runs, and staticcheck leaves it out."
+        items: [rule SA5011]
+    unreviewed:
+      - option Options.ExportedIsUsed
+    not-found:
+      ignore-symbols: golyze's own option of SA1019.
+
+  mvdan.cc/unparam:
+    offered-as:
+      flag exported: check-exported
+    not-offered:
+      - reason: About what the command prints.
+        items: [flag debug]
+      - reason: golyze.yaml turns rules off by file, test files included.
+        items: [flag tests]

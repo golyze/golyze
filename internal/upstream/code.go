@@ -32,10 +32,20 @@ type LinterCode struct {
 	// golyze. A copy in CopiesDir counts as the module it was taken from.
 	Modules []string
 	Options []string
-	Flags   []string // of its analyzers, under upstream's names
+	Rules   []RuleCode
+	// Analyzers are the names of its analyzers, those included that its rules
+	// only take a result from.
+	Analyzers []string
+	Flags     []string // of its analyzers, under upstream's names
 	// Changed are the flags that no analyzer of the linter leaves at the value
 	// upstream gives them.
 	Changed []string
+}
+
+// RuleCode is a rule with its options.
+type RuleCode struct {
+	Name    string
+	Options []string
 }
 
 // ReadCode reads the linters from the code of the repository at root.
@@ -52,17 +62,22 @@ func ReadCode(root string, copies map[string]Copy) (Code, error) {
 		}
 		c := LinterCode{Modules: used}
 		for _, check := range l.Checks {
+			rule := RuleCode{Name: check.Name}
 			for _, o := range check.Options() {
-				c.Options = append(c.Options, o.Name)
+				rule.Options = append(rule.Options, o.Name)
 			}
+			c.Options = append(c.Options, rule.Options...)
+			c.Rules = append(c.Rules, rule)
 		}
-		c.Flags, c.Changed = flags(l)
+		c.Analyzers, c.Flags, c.Changed = analyzers(l)
 		code.Linters[l.Name] = c
 	}
 	return code, nil
 }
 
-func flags(l *linters.Linter) (all, changed []string) {
+// analyzers returns the names of the linter's analyzers, of all their flags,
+// and of the flags for LinterCode.Changed.
+func analyzers(l *linters.Linter) (names, flags, changed []string) {
 	unchanged := map[string]bool{}
 	seen := map[*analysis.Analyzer]bool{}
 	var visit func(a *analysis.Analyzer)
@@ -71,6 +86,7 @@ func flags(l *linters.Linter) (all, changed []string) {
 			return
 		}
 		seen[a] = true
+		names = append(names, a.Name)
 		a.Flags.VisitAll(func(f *flag.Flag) {
 			unchanged[f.Name] = unchanged[f.Name] || f.Value.String() == f.DefValue
 		})
@@ -81,8 +97,8 @@ func flags(l *linters.Linter) (all, changed []string) {
 	for _, c := range l.Checks {
 		visit(c.Analyzer)
 	}
-	all = slices.Sorted(maps.Keys(unchanged))
-	return all, slices.DeleteFunc(slices.Clone(all), func(name string) bool { return unchanged[name] })
+	flags = slices.Sorted(maps.Keys(unchanged))
+	return names, flags, slices.DeleteFunc(slices.Clone(flags), func(name string) bool { return unchanged[name] })
 }
 
 // linterModules returns the modules each linter refers to, by the linter's
