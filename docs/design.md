@@ -127,6 +127,32 @@ The go.vet files of golang/go#82464 (`GOEXPERIMENT=vetfiles` in Go 1.28) let a r
   - whether the conventions that recur are worth enforcing;
   - whether maintainers accept rules an agent wrote.
 
+### Rules at `shadow` over past commits (2026-12-23)
+
+The question of this experiment was whether `golyze run` over the last commits of a repository, with a rule at `shadow`, is enough to decide on the rule ([#93](https://github.com/golyze/golyze/issues/93)).
+
+- **Setup:**
+  - 424 commits that touch Go files, on the main branches of caddy (102, December 2025 to April 2026), cli (88, the same months) and lazygit (234, May to December 2026). Half of the commits took less than 0.5 to 1.1 seconds, depending on the repository.
+  - 23 built-in rules, and 7 pattern rules written for this: five from conventions in the repositories' `AGENTS.md` and testing guide, two from one fixed bug each.
+  - Findings were followed from commit to commit much as `--changed` matches them ([#59](https://github.com/golyze/golyze/issues/59)). One reader looked at up to 12 added findings of each rule, and at all findings of the rules discussed below, and judged whether acting on them would improve the code by that repository's own standards.
+- **Counting shows how often a rule fires, not whether it is right.**
+  - Two rules for cli's tests looked the same: 55 and 53 findings added in 88 commits, and none of them gone at the end.
+  - All 53 of the one (check errors with `require`, not `assert`) broke the convention. 42 of the 55 of the other (verify the registry of HTTP stubs) were wrong, because its pattern did not look at the lines below, which verify it.
+- **In merged code, almost nothing is fixed.**
+  - Of 1,467 findings added, 1,434 (98%) were still there at the last commit. 12 were fixed, all by commits that applied one rule to the whole repository.
+  - What an author or an agent fixes before merging never shows in the history.
+- **A finding that is gone was mostly not fixed.**
+  - 216 findings disappeared, old ones included. For 100 their declaration or file was gone, for 98 their line had changed, and 5 were suppressed.
+  - Of the 98 changed lines, 60 did what the rule asks.
+- **Few rules meet the 10% bar as first written, but it can be met.**
+  - Of the 26 rules whose added findings were read, 3 met it: errors checked with `require`, `deadlock.Mutex` instead of `sync.Mutex`, and `for i := range n`. Each asks for a spelling that can be replaced mechanically.
+  - A rule from one fixed bug (lazygit: a goroutine must run `utils.Safe`) was right in 17 of 34 findings. Without test files, and with a wrapper that one package has of its own allowed, it was right in 17 of 17.
+  - The other rule from a fixed bug (caddy: compare host names without their case) was clearly right in 2 of 22. One was the bug itself. The other was the same bug in a second function, which was fixed two days later. Both were in the code from the start.
+- **New findings are too few to judge a rule by.** With 30 findings read and none wrong, the share of wrong ones is below 10% with 95% confidence. Of 64 pairs of a rule and a repository, 9 gained 30 findings in these commits, while 30 had that many before the first one.
+- **One comparison does almost as well as following every commit.** Comparing only the first commit with the last gave 1,353 of the 1,434 findings that were added and still there.
+- **A finding at `shadow` can hide an `error`.** golyze keeps one finding per line and does not look at the levels. Turning on a second rule at `shadow`, or at `warn`, made a run with an `error` exit 0. With the rules above, 1,506 of 12,165 findings were hidden by another one on their line.
+- **Limits:** One reader judged, without asking the maintainers. The commits are merged ones, so they do not show how an agent reacts to a finding. The runs on caddy and cli stopped after a quarter and a third of the planned commits, when the disk was full.
+
 ## Goals
 
 The time targets below apply to running rules equivalent to golangci-lint's five default linters, including `*_test.go`. They are measured on the `speed` group of the [benchmark corpus](../bench/README.md), which pins the repositories, the Go toolchain, and the golangci-lint and guff revisions.
