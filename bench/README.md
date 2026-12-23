@@ -38,7 +38,7 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 | `stretch` | Speed at kubernetes scale | By hand |
 | `diag` | Diagnostics compared with golangci-lint under each repository's own configuration | By hand, with `go run ./bench diff -own` |
 
-Speed groups use the fixed rule set in [`golangci-default.yml`](golangci-default.yml) (golangci-lint's five default linters, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. The `diag` group uses each repository's own golangci-lint configuration, so it tests configurations people actually run.
+Speed groups use the fixed rule set in [`golangci-default.yaml`](golangci-default.yaml) (golangci-lint's five default linters, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. The `diag` group uses each repository's own golangci-lint configuration, so it tests configurations people actually run.
 
 ## Admission
 

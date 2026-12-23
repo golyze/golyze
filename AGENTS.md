@@ -25,9 +25,12 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 - `README.md` and the pages in `docs` describe the target product. What does not work yet is marked *(planned)*. A pull request that implements a feature removes its marks and updates the roadmap in `README.md`.
 - `internal/doctest` loads the YAML examples and the complete Go files. An example of something planned starts with a comment that contains `(planned)`, which skips it.
 
+## File names
+
+- YAML files use the `.yaml` extension, and `just lint` fails on `.yml`. Third-party code in `internal/third_party` keeps its names, and text about a user's golangci-lint configuration still says `.golangci.yml`.
+
 ## GitHub Actions
 
-- Workflow files use the `.yaml` extension.
 - `uses:` lines stay on version tags, and `.github/workflows/actions.lock` pins them to commits. After adding or changing a `uses:` line, run `gh actions-lock` and commit the updated lockfile. Same-repository actions use the `$/` prefix (`uses: $/.github/actions/...`).
 
 ## Commits and PRs

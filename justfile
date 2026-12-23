@@ -14,11 +14,21 @@ format-check:
 # into 1. A merge resolved in an editor can leave diff3's base marker behind, which
 # neither the Go tools nor Markdown complain about. `=======` is left out
 # because Markdown uses it for headings.
-lint:
+lint: yaml-extension
     go vet ./...
     go build -o dist/golyze ./cmd/golyze
     dist/golyze run ./...
     ! git grep -n -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)'
+
+# Third-party code keeps the names its upstream uses.
+yaml-extension:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    files=$(git ls-files --cached --others --exclude-standard -- '*.yml' ':!internal/third_party')
+    if [ -n "$files" ]; then
+        printf 'rename these files to .yaml:\n%s\n' "$files" >&2
+        exit 1
+    fi
 
 test *args:
     go test {{ args }} ./...

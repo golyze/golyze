@@ -50,7 +50,7 @@ func admit(c *Corpus, w Workdir, corpusDir string, repos []Repo, gcl linter, for
 			return err
 		}
 	}
-	fixed, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yml"))
+	fixed, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yaml"))
 	if err != nil {
 		return err
 	}
