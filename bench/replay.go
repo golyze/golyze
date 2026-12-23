@@ -327,7 +327,7 @@ func replayEditOf(repoDir string, cf commitFile) (e replayEdit, ok bool, err err
 	}
 	before, err := gitOut(repoDir, "show", cf.commit+"^:"+cf.file)
 	if err != nil {
-		return e, false, nil
+		return e, false, err
 	}
 	if generatedHeader.MatchString(before) || generatedHeader.MatchString(after) {
 		return e, false, nil
