@@ -363,9 +363,9 @@ func TestRewrite(t *testing.T) {
 			files: map[string]string{"a.go": "package m\n\n" + imports + "func a() {\n\tos.Remove(\"a\") //nolint:gosec,all // why\n\tos.Remove(\"b\") //nolint:all,errcheck\n\tos.Remove(\"c\") //nolint:wsl_v5,all\n}\n"},
 		},
 		{
-			name:  "godoclint behind another comment",
+			name:  "comments behind another",
 			yaml:  "rules: { errcheck/unchecked-error: error, godoclint/max-len: error }\n",
-			files: map[string]string{"a.go": "package m\n\n" + imports + "//nolint:errcheck //godoclint:disable max-len\nfunc a() {\n\tos.Remove(\"a\")\n}\n"},
+			files: map[string]string{"a.go": "package m\n\n" + imports + "//nolint:errcheck //godoclint:disable max-len\nfunc a() {\n\tos.Remove(\"a\")\n\tos.Remove(\"b\") //nolint:errcheck //gosec:disable G304\n\tos.Remove(\"c\") //nolint:errcheck //exhaustive:ignore\n\tos.Remove(\"d\") //nolint:errcheck // #nosec G304 -- why\n}\n"},
 		},
 		{
 			name:  "block comment at the end",

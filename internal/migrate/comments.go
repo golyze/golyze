@@ -402,9 +402,15 @@ func nestedComments(reason string) (string, []suppress.Foreign) {
 		if !nestedRe.MatchString(reason) && !slices.ContainsFunc(linters.GosecTags(), isTag) {
 			break
 		}
-		text := "// " + strings.TrimLeft(reason, "/ \t")
-		c := &ast.Comment{Slash: 1, Text: text}
-		found := suppress.ParseForeign(&ast.File{Comments: []*ast.CommentGroup{{List: []*ast.Comment{c}}}}, linters.GosecTags()...)
+		// Some readers want no space after the slashes, and gosec does not see a
+		// tag like "x:y" without one, which go/ast takes for a directive.
+		var found []suppress.Foreign
+		for _, start := range []string{"//", "// "} {
+			c := &ast.Comment{Slash: 1, Text: start + strings.TrimLeft(reason, "/ \t")}
+			if found = suppress.ParseForeign(&ast.File{Comments: []*ast.CommentGroup{{List: []*ast.Comment{c}}}}, linters.GosecTags()...); len(found) > 0 {
+				break
+			}
+		}
 		if len(found) == 0 {
 			break
 		}
