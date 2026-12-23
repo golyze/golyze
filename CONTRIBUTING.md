@@ -57,6 +57,44 @@ go test ./internal/doctest -run TestThirdPartyLicenses -update
 
 A test loads the YAML examples and the complete Go files in the README and `docs`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 
+## Linters and copied code
+
+golyze runs linters from other projects, and holds copies of some of their code in `internal/third_party`. Two files record where each comes from, so that a change upstream can be noticed:
+
+- [`internal/upstream/linters.yaml`](internal/upstream/linters.yaml): the modules of each linter, and what golyze takes from golangci-lint
+- [`internal/upstream/copies.yaml`](internal/upstream/copies.yaml): the upstream module, version and files of each copy
+
+The comments at the top of each file explain its fields. This test compares both files with the code and with the upstream files, which it downloads. Its messages name what is missing and where to add it:
+
+```sh
+go test ./internal/upstream
+```
+
+### Add or remove a linter
+
+Add its record to `linters.yaml` or remove it. List a module under `modules` of the linter when golyze takes rules or options from it, and under `libraries` when the linter only uses it. Record under `golangci-lint` of the linter when golyze has its own version of code in golangci-lint, or follows a value that golangci-lint sets in place of the linter's default. The test cannot find every missing entry there, so compare golangci-lint's `pkg/golinters/<linter>`, the helpers it calls, and the defaults in `pkg/config/linters_settings.go`. A helper that several linters use goes under `files` of `golangci-lint` at the top of the file.
+
+### Record a copy
+
+1. Put the files in a directory of their own in `internal/third_party`, with the upstream license. Copy whole packages at their upstream paths, and wire them in with a `replace` in `go.mod`, or copy only the files you need.
+2. Add the directory to `copies.yaml`, with the upstream `module` and the `version` you copied.
+3. Under `files`, list each file that you changed, with the change in a sentence. List a file that has another path upstream or holds parts of upstream files with the paths in `from`.
+4. Under `own`, list the files that are not from upstream, such as tests you wrote.
+5. Leave out files that are identical to the upstream file at the same path. The test takes every file that is not listed for one, and fails when it differs.
+6. Say in a `GOLYZE.md` or `README.md` in the directory why the copy exists, and why its output stays the same.
+
+Text or code that you take from the module into a file outside `internal/third_party` goes under `outside`, by the file's path from the root. Nothing finds such a file for you, so record it when you add it.
+
+To update a copy, take the upstream files again, reapply the changes, and set the new `version`, in `go.mod` too when it replaces the module. A new version in `go.mod` alone fails the test, because the copy would stay as it is.
+
+When a later upstream version changes nothing that matters for a copy, keep the copy and record the version you looked at:
+
+```yaml
+    reviewed:
+      version: v1.3.0
+      reason: Only the command changed, which the copy leaves out.
+```
+
 ## Pull requests
 
 - By opening a pull request, you provide your contribution under [GPL-3.0-only](LICENSE), the license of golyze.

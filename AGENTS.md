@@ -27,6 +27,10 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 - `docs/rules.md` is generated. After a change of a built-in rule, `go test ./internal/doctest -run TestRulesPage -update` writes it.
 - `internal/doctest` loads the YAML examples and the complete Go files. An example of something planned starts with a comment that contains `(planned)`, which skips it.
 
+## Linters and copied code
+
+- Every linter has a record in `internal/upstream/linters.yaml`, and every directory of `internal/third_party` one in `internal/upstream/copies.yaml`. After adding, changing or removing either, update the record as [CONTRIBUTING.md](CONTRIBUTING.md#linters-and-copied-code) says; `go test ./internal/upstream` names what is missing.
+
 ## File names
 
 - YAML files use the `.yaml` extension, and `just lint` fails on `.yml`. Third-party code in `internal/third_party` keeps its names, and text about a user's golangci-lint configuration still says `.golangci.yml`.

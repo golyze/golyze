@@ -1,4 +1,4 @@
-// Package sa1020 is a copy of honnef.co/go/tools/staticcheck/sa1020 from v0.8.2
+// Package sa1020 is a copy of honnef.co/go/tools/staticcheck/sa1020
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package sa1020
 

@@ -1,7 +1,10 @@
 # revive (golyze copy)
 
-A copy of the packages golyze uses from github.com/mgechev/revive v1.17.1
+A copy of the packages golyze uses from github.com/mgechev/revive
 (MIT, see LICENSE), wired in with a `replace` in golyze's go.mod.
+
+The version, and the files that differ from upstream, are in
+[copies.yaml](../../upstream/copies.yaml).
 
 Two changes. `lint.NewImporter` makes the importer `Package.TypeCheck` uses,
 in place of a fresh `importer.Default()` per package. That importer finds

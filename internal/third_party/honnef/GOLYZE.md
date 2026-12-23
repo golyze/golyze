@@ -1,9 +1,12 @@
 # honnef.co/go/tools (golyze copy)
 
-A copy of the packages golyze uses from honnef.co/go/tools v0.8.2 (MIT, see
+A copy of the packages golyze uses from honnef.co/go/tools (MIT, see
 LICENSE and LICENSE-THIRD-PARTY), wired in with a `replace` in golyze's
 go.mod. The test data stays upstream: `go test ./internal/third_party/staticcheck`
 runs every check's test data from the upstream module in the module cache.
+
+The version, and the files that differ from upstream, are in
+[copies.yaml](../../upstream/copies.yaml).
 
 Changes, all in `pattern/match.go`, keep what the pattern matcher matches:
 

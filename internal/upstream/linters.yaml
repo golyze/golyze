@@ -1,0 +1,465 @@
+# Where each linter of golyze comes from. `go test ./internal/upstream` compares
+# this file with the code; CONTRIBUTING.md says what to do when it fails.
+#
+# A linter, by its name in golyze, has at least one of:
+#
+#   modules        The upstream modules whose rules it runs. A copy in
+#                  internal/third_party counts as the module it was taken from.
+#   golangci-lint  What golyze takes from golangci-lint:
+#     files          Files there whose code golyze has its own version of: they
+#                    report findings themselves, or decide something that is not
+#                    a setting. Changes of them are to be followed here.
+#     fixed          Settings that golangci-lint sets to another value than the
+#                    linter's default and gives no option for, by the linter's
+#                    name of the setting, with both values.
+#     defaults       Defaults that golangci-lint sets in place of the linter's
+#                    own, with both values: by golyze's option, by the linter's
+#                    flag when golyze sets one, or `rules` for which are on. The
+#                    test finds a missing default or fixed setting only when
+#                    golyze sets it through a flag of the linter's analyzer and
+#                    does not wrap that analyzer in one of its own.
+#   own            For a linter that golyze wrote, what it is.
+
+# The commit that bench/corpus.json compares golyze with. files are those whose
+# code golyze has its own version of for several linters or outside the linters.
+golangci-lint:
+  module: github.com/golangci/golangci-lint/v2
+  version: v2.16.1-0.20261215225338-a6dc024d78db
+  files:
+    pkg/config/config.go: Finds the Go version that turns copyloopvar and intrange off.
+    pkg/config/placeholders.go: Expands ${config-path} and ${base-path}, which `golyze migrate` converts.
+    pkg/fsutils/basepath.go: Finds the directory that paths are relative to, for `golyze migrate`.
+    pkg/goanalysis/position.go: Places findings under //line directives, and skips files that are not Go's.
+    pkg/goanalysis/runners.go: Makes findings of diagnostics and their related information, in the order that decides which one a line keeps.
+    pkg/golinters/internal/util.go: Quotes code in messages, and lists a package's Go files.
+    pkg/goutil/version.go: Shortens the Go version for gocritic and revive.
+    pkg/lint/lintersdb/builder_linter.go: Says which linters are on by default, as in golyze:recommended.
+    pkg/result/processors/base_rule.go: Matches exclusion rules, which `golyze migrate` converts.
+    pkg/result/processors/exclusion_generated_file_matcher.go: Tells generated files.
+    pkg/result/processors/exclusion_paths.go: Matches excluded paths, which `golyze migrate` converts.
+    pkg/result/processors/exclusion_presets.go: Holds the presets, which `golyze migrate` converts.
+    pkg/result/processors/filename_unadjuster.go: Places findings in files that a //line directive renames.
+    pkg/result/processors/invalid_issue.go: Drops findings outside Go files and go.mod.
+    pkg/result/processors/nolint_filter.go: Reads //nolint comments.
+    pkg/result/processors/uniq_by_line.go: Keeps one finding per line.
+
+# Modules that linters use without taking a rule or an option from them, or that
+# every linter uses. A linter whose rules are in one names it in modules too.
+libraries:
+  github.com/ccojocar/zxcvbn-go: Rates the strength of a password for gosec's G101.
+  github.com/gostaticanalysis/comment: Finds the comments that linters read as suppressions.
+  github.com/hashicorp/go-version: Compares the Go versions that revive's rules need.
+  github.com/ldez/grignotin: Lists the main modules for gomoddirectives.
+  github.com/quasilyte/go-ruleguard: Runs the rules that go-critic embeds.
+  go.yaml.in/yaml/v3: Writes the patterns that forbidigo parses.
+  golang.org/x/mod: Reads go.mod files.
+  golang.org/x/tools: The analysis framework.
+  gopkg.in/yaml.v3: Reads options.
+
+linters:
+  arangolint:
+    modules: [go.augendre.info/arangolint]
+  asasalint:
+    modules: [github.com/alingse/asasalint]
+  asciicheck:
+    modules: [github.com/golangci/asciicheck]
+  bidichk:
+    modules: [github.com/breml/bidichk]
+    golangci-lint:
+      files: [pkg/golinters/bidichk/bidichk.go]
+  bodyclose:
+    modules: [github.com/timakin/bodyclose]
+  canonicalheader:
+    modules: [github.com/lasiar/canonicalheader]
+  clickhouselint:
+    modules: [github.com/ClickHouse/clickhouse-go-linter]
+  containedctx:
+    modules: [github.com/sivchari/containedctx]
+  contextcheck:
+    modules: [github.com/kkHAIKE/contextcheck]
+    golangci-lint:
+      files: [pkg/golinters/contextcheck/contextcheck.go]
+  copyloopvar:
+    modules: [github.com/karamaru-alpha/copyloopvar]
+    golangci-lint:
+      # Turns the linter off below Go 1.22.
+      files: [pkg/lint/linter/config.go]
+  cyclop:
+    modules: [github.com/bkielbasa/cyclop]
+  decorder:
+    modules: [gitlab.com/bosi/decorder]
+    golangci-lint:
+      defaults:
+        rules: all three are off; decorder runs them
+  depguard:
+    modules: [github.com/OpenPeeDeeP/depguard/v2]
+    golangci-lint:
+      files: [pkg/golinters/depguard/depguard.go]
+  dogsled:
+    golangci-lint:
+      files: [pkg/golinters/dogsled/dogsled.go]
+      defaults:
+        max-blank-identifiers: 2
+  dupl:
+    modules: [github.com/golangci/dupl]
+    golangci-lint:
+      files: [pkg/golinters/dupl/dupl.go]
+      defaults:
+        threshold: 150; dupl's command has 100
+  dupword:
+    modules: [github.com/Abirdcfly/dupword]
+  durationcheck:
+    modules: [github.com/charithe/durationcheck]
+  embeddedstructfieldcheck:
+    modules: [github.com/manuelarte/embeddedstructfieldcheck]
+  err113:
+    modules: [github.com/Djarvur/go-err113]
+  errcheck:
+    modules: [github.com/kisielk/errcheck]
+    golangci-lint:
+      files: [pkg/golinters/errcheck/errcheck.go]
+  errchkjson:
+    modules: [github.com/breml/errchkjson]
+    golangci-lint:
+      defaults:
+        omit-safe: true, as the opposite of check-error-free-encoding; errchkjson has false
+  errname:
+    modules: [github.com/Antonboom/errname]
+  errorlint:
+    modules: [codeberg.org/polyfloyd/go-errorlint]
+    golangci-lint:
+      defaults:
+        errorf: true, which turns on the rule; errorlint has false
+  exhaustive:
+    modules: [github.com/nishanths/exhaustive]
+    golangci-lint:
+      fixed:
+        g: true, so that generated files are checked; exhaustive has false
+  exhaustruct:
+    modules: [dev.gaijin.team/go/exhaustruct/v4]
+  exhaustruct_v5:
+    modules: [dev.gaijin.team/go/exhaustruct/v5]
+  exptostd:
+    modules: [github.com/ldez/exptostd]
+  fatcontext:
+    modules: [go.augendre.info/fatcontext]
+  forbidigo:
+    modules: [github.com/ashanbrown/forbidigo/v2]
+    golangci-lint:
+      files: [pkg/golinters/forbidigo/forbidigo.go]
+      fixed:
+        permit: false, so that //permit comments suppress nothing; forbidigo has true
+  forcetypeassert:
+    modules: [github.com/gostaticanalysis/forcetypeassert]
+  funcorder:
+    modules: [github.com/manuelarte/funcorder]
+  funlen:
+    modules: [github.com/ultraware/funlen]
+    golangci-lint:
+      defaults:
+        ignore-comments: true; funlen leaves it to the caller
+  ginkgolinter:
+    modules: [github.com/nunnatsa/ginkgolinter]
+  gocheckcompilerdirectives:
+    modules: [4d63.com/gocheckcompilerdirectives]
+  gochecknoglobals:
+    modules: [4d63.com/gochecknoglobals]
+  gochecknoinits:
+    golangci-lint:
+      files: [pkg/golinters/gochecknoinits/gochecknoinits.go]
+  gochecksumtype:
+    modules: [github.com/alecthomas/go-check-sumtype]
+  gocognit:
+    modules: [github.com/uudashr/gocognit]
+    golangci-lint:
+      files: [pkg/golinters/gocognit/gocognit.go]
+      defaults:
+        min-complexity: 30; gocognit's command has 0
+  goconst:
+    modules: [github.com/jgautheron/goconst]
+    golangci-lint:
+      files: [pkg/golinters/goconst/goconst.go]
+      defaults:
+        exclude-types: Call; goconst's command leaves nothing out
+        ignore-calls: true, the older setting for exclude-types
+        ignore-tests: false; goconst's command has true
+        match-constant: true; goconst's command has false
+        max: 3; goconst's command has 0
+        min: 3; goconst's command has 0
+        min-occurrences: 3; goconst's command has 2
+  gocritic:
+    modules: [github.com/go-critic/go-critic]
+    golangci-lint:
+      files:
+        - pkg/golinters/gocritic/gocritic.go
+        - pkg/golinters/gocritic/gocritic_settings.go
+  gocyclo:
+    modules: [github.com/fzipp/gocyclo]
+    golangci-lint:
+      files: [pkg/golinters/gocyclo/gocyclo.go]
+      defaults:
+        min-complexity: 30; gocyclo's command has 0
+  godoclint:
+    modules: [github.com/godoc-lint/godoc-lint]
+    golangci-lint:
+      fixed:
+        max-len/ignore-patterns: '^\+kubebuilder: is left out; godoclint has no pattern'
+        max-len/include-tests: true; godoclint has false
+        no-unused-link/include-tests: true; godoclint has false
+        require-doc/include-tests: true; godoclint has false
+        require-stdlib-doclink/include-tests: true; godoclint has false
+        single-pkg-doc/include-tests: true; godoclint has false
+  godot:
+    modules: [github.com/tetafro/godot]
+    golangci-lint:
+      files: [pkg/golinters/godot/godot.go]
+  godox:
+    modules: [github.com/matoous/godox]
+    golangci-lint:
+      files: [pkg/golinters/godox/godox.go]
+  goheader:
+    modules: [github.com/denis-tingaikin/go-header]
+    golangci-lint:
+      files: [pkg/golinters/goheader/goheader.go]
+  golyze:
+    own: The rules about golyze's own suppression comments.
+  gomoddirectives:
+    modules: [github.com/ldez/gomoddirectives]
+    golangci-lint:
+      files: [pkg/golinters/gomoddirectives/gomoddirectives.go]
+  gomodguard:
+    modules: [github.com/ryancurrah/gomodguard]
+    golangci-lint:
+      files: [pkg/golinters/gomodguard/gomodguard.go]
+  goprintffuncname:
+    modules: [github.com/golangci/go-printf-func-name]
+  gosec:
+    modules: [github.com/securego/gosec/v2]
+    golangci-lint:
+      files: [pkg/golinters/gosec/gosec.go]
+  gosmopolitan:
+    modules: [github.com/xen0n/gosmopolitan]
+    golangci-lint:
+      fixed:
+        lookattests: true, so that tests are checked; gosmopolitan has false
+  govet:
+    modules: [golang.org/x/tools]
+    golangci-lint:
+      files: [pkg/golinters/govet/govet.go]
+      defaults:
+        rules: >-
+          atomicalign, deepequalerrors, fieldalignment, findcall, httpmux, nilness,
+          reflectvaluecompare, shadow, sortslice and unusedwrite are off; x/tools has no
+          default set
+  grouper:
+    modules: [github.com/leonklingele/grouper]
+  iface:
+    modules: [github.com/uudashr/iface]
+    golangci-lint:
+      files: [pkg/golinters/iface/iface.go]
+      defaults:
+        rules: only identical is on; iface runs every analyzer
+  importas:
+    modules: [github.com/julz/importas]
+    golangci-lint:
+      files: [pkg/golinters/importas/importas.go]
+  inamedparam:
+    modules: [github.com/macabu/inamedparam]
+  ineffassign:
+    modules: [github.com/gordonklaus/ineffassign]
+  interfacebloat:
+    modules: [github.com/sashamelentyev/interfacebloat]
+  intrange:
+    modules: [github.com/ckaznocha/intrange]
+    golangci-lint:
+      # Turns the linter off below Go 1.22.
+      files: [pkg/lint/linter/config.go]
+  iotamixing:
+    modules: [github.com/AdminBenni/iota-mixing]
+  ireturn:
+    modules: [github.com/butuzov/ireturn]
+    golangci-lint:
+      fixed:
+        nonolint: true, so that ireturn leaves //nolint alone; ireturn has false
+  lll:
+    golangci-lint:
+      files: [pkg/golinters/lll/lll.go]
+      defaults:
+        line-length: 120
+        tab-width: 1
+  loggercheck:
+    modules: [github.com/timonwong/loggercheck]
+    golangci-lint:
+      defaults:
+        rules: kitlog is on; loggercheck leaves it off
+  maintidx:
+    modules: [github.com/yagipy/maintidx]
+  makezero:
+    modules: [github.com/ashanbrown/makezero/v2]
+    golangci-lint:
+      files: [pkg/golinters/makezero/makezero.go]
+  mirror:
+    modules: [github.com/butuzov/mirror]
+    golangci-lint:
+      fixed:
+        with-tests: true, so that tests are checked; mirror has false
+  misspell:
+    modules: [github.com/golangci/misspell]
+    golangci-lint:
+      files: [pkg/golinters/misspell/misspell.go]
+  mnd:
+    modules: [github.com/tommy-muehle/go-mnd/v2]
+  modernize:
+    modules: [golang.org/x/tools]
+  musttag:
+    modules: [go-simpler.org/musttag]
+  nakedret:
+    modules: [github.com/alexkohler/nakedret/v2]
+    golangci-lint:
+      defaults:
+        max-func-lines: 30; nakedret's command has 5
+  nestif:
+    modules: [github.com/nakabonne/nestif]
+    golangci-lint:
+      files: [pkg/golinters/nestif/nestif.go]
+      defaults:
+        min-complexity: 5; nestif's command has 1
+  nilerr:
+    modules: [github.com/gostaticanalysis/nilerr]
+  nilnesserr:
+    modules: [github.com/alingse/nilnesserr]
+  nilnil:
+    modules: [github.com/Antonboom/nilnil]
+  nlreturn:
+    modules: [github.com/ssgreg/nlreturn/v2]
+    golangci-lint:
+      defaults:
+        block-size: 0; nlreturn has 1
+  noctx:
+    modules: [github.com/sonatard/noctx]
+  noinlineerr:
+    modules: [github.com/AlwxSin/noinlineerr]
+  nonamedreturns:
+    modules: [github.com/firefart/nonamedreturns]
+  nosprintfhostport:
+    modules: [github.com/stbenjam/no-sprintf-host-port]
+  paralleltest:
+    modules: [github.com/kunwardeep/paralleltest]
+    golangci-lint:
+      # Leaves loop variables out from Go 1.22 on.
+      files: [pkg/golinters/paralleltest/paralleltest.go]
+  perfsprint:
+    modules: [github.com/catenacyber/perfsprint]
+    golangci-lint:
+      fixed:
+        fiximports: false; perfsprint has true
+  prealloc:
+    modules: [github.com/alexkohler/prealloc]
+  predeclared:
+    modules: [github.com/nishanths/predeclared]
+    golangci-lint:
+      files: [pkg/golinters/predeclared/predeclared.go]
+  promlinter:
+    modules: [github.com/yeya24/promlinter]
+    golangci-lint:
+      files: [pkg/golinters/promlinter/promlinter.go]
+  protogetter:
+    modules: [github.com/ghostiam/protogetter]
+  reassign:
+    modules: [github.com/curioswitch/go-reassign]
+  recvcheck:
+    modules: [github.com/raeperd/recvcheck]
+  revive:
+    modules: [github.com/mgechev/revive]
+    golangci-lint:
+      files: [pkg/golinters/revive/revive.go]
+  rowserrcheck:
+    modules: [github.com/golangci/rowserrcheck]
+  sloglint:
+    modules: [go-simpler.org/sloglint]
+  spancheck:
+    modules: [github.com/jjti/go-spancheck]
+  sqlclosecheck:
+    modules: [github.com/ryanrolds/sqlclosecheck]
+    golangci-lint:
+      # Chooses the analyzer that only accepts a deferred Close.
+      files: [pkg/golinters/sqlclosecheck/sqlclosecheck.go]
+  staticcheck:
+    modules: [honnef.co/go/tools]
+    golangci-lint:
+      files: [pkg/golinters/staticcheck/staticcheck.go]
+      defaults:
+        rules: >-
+          SA9003 and ST1023 are on; staticcheck leaves them off, and like golangci-lint
+          ST1000, ST1003, ST1016, ST1020, ST1021 and ST1022
+  tagalign:
+    modules: [github.com/4meepo/tagalign]
+    golangci-lint:
+      files: [pkg/golinters/tagalign/tagalign.go]
+      defaults:
+        sort: true; tagalign's command has false
+  tagliatelle:
+    modules: [github.com/ldez/tagliatelle]
+    golangci-lint:
+      files: [pkg/golinters/tagliatelle/tagliatelle.go]
+      defaults:
+        case: >-
+          camel for json and yaml, and header for header; tagliatelle's command also has
+          rules for xml, bson, avro, envconfig and env
+  testableexamples:
+    modules: [github.com/maratori/testableexamples]
+  testifylint:
+    modules: [github.com/Antonboom/testifylint]
+    golangci-lint:
+      defaults:
+        require-string-msg: false; testifylint has true
+  testpackage:
+    modules: [github.com/maratori/testpackage]
+  thelper:
+    modules: [github.com/kulti/thelper]
+  tparallel:
+    modules: [github.com/moricho/tparallel]
+  unconvert:
+    modules: [github.com/golangci/unconvert]
+    golangci-lint:
+      files: [pkg/golinters/unconvert/unconvert.go]
+  unparam:
+    modules: [mvdan.cc/unparam]
+    golangci-lint:
+      files: [pkg/golinters/unparam/unparam.go]
+  unqueryvet:
+    modules: [github.com/MirrexOne/unqueryvet]
+    golangci-lint:
+      defaults:
+        rules: n1-queries, sql-injection and tx-leaks are off; unqueryvet runs them
+  unused:
+    modules: [honnef.co/go/tools]
+    golangci-lint:
+      files: [pkg/golinters/unused/unused.go]
+  usestdlibvars:
+    modules: [github.com/sashamelentyev/usestdlibvars]
+  usetesting:
+    modules: [github.com/ldez/usetesting]
+    golangci-lint:
+      defaults:
+        ossetenv: true, the flag of os-setenv; usetesting has false
+  varnamelen:
+    modules: [github.com/blizzy78/varnamelen]
+  wastedassign:
+    modules: [github.com/sanposhiho/wastedassign/v2]
+  whitespace:
+    modules: [github.com/ultraware/whitespace]
+  wrapcheck:
+    modules: [github.com/tomarrell/wrapcheck/v2]
+  wsl:
+    modules: [github.com/bombsimon/wsl/v4]
+    golangci-lint:
+      fixed:
+        include-generated: true, so that generated files are checked; wsl has false
+  wsl_v5:
+    modules: [github.com/bombsimon/wsl/v5]
+    golangci-lint:
+      fixed:
+        include-generated: true, so that generated files are checked; wsl has false
+  zerologlint:
+    modules: [github.com/ykadowak/zerologlint]

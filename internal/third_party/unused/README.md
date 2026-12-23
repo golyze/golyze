@@ -1,10 +1,13 @@
 # unused
 
-A copy of `honnef.co/go/tools/unused` from v0.8.2 (MIT, see LICENSE), with
+A copy of `honnef.co/go/tools/unused` (MIT, see LICENSE), with
 one change: object paths come from one `objectpath.Encoder` per analysis
 instead of `objectpath.For` per object. `objectpath.For` traverses the whole
 package scope on each call, which made the check quadratic in the number of
 exported objects (U1000 took 640ms on samber/lo).
+
+The version, and the files that differ from upstream, are in
+[copies.yaml](../../upstream/copies.yaml).
 
 A node keeps its `types.Object`, converted to an `Object` (name, kind,
 object path, positions) only when reported: converting every node made

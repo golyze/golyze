@@ -1,4 +1,4 @@
-// Package s1008 is a copy of honnef.co/go/tools/simple/s1008 from v0.8.2
+// Package s1008 is a copy of honnef.co/go/tools/simple/s1008
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package s1008
 

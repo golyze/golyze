@@ -1,4 +1,4 @@
-// Package sa1018 is a copy of honnef.co/go/tools/staticcheck/sa1018 from v0.8.2
+// Package sa1018 is a copy of honnef.co/go/tools/staticcheck/sa1018
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package sa1018
 

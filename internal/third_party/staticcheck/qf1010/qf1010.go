@@ -1,4 +1,4 @@
-// Package qf1010 is a copy of honnef.co/go/tools/quickfix/qf1010 from v0.8.2
+// Package qf1010 is a copy of honnef.co/go/tools/quickfix/qf1010
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package qf1010
 

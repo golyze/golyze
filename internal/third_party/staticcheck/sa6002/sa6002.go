@@ -1,4 +1,4 @@
-// Package sa6002 is a copy of honnef.co/go/tools/staticcheck/sa6002 from v0.8.2
+// Package sa6002 is a copy of honnef.co/go/tools/staticcheck/sa6002
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package sa6002
 

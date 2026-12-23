@@ -1,5 +1,5 @@
 // Package gocritic is a copy of go-critic's embedded ruleguard checkers
-// (github.com/go-critic/go-critic/checkers, v0.15.0, MIT, see LICENSE);
+// (github.com/go-critic/go-critic/checkers, MIT, see LICENSE);
 // see README.md for the changes, marked golyze:.
 package gocritic
 

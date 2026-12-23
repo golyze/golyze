@@ -1,4 +1,4 @@
-// Package sa4015 is a copy of honnef.co/go/tools/staticcheck/sa4015 from v0.8.2
+// Package sa4015 is a copy of honnef.co/go/tools/staticcheck/sa4015
 // (MIT, see ../LICENSE); see ../README.md for the changes.
 package sa4015
 

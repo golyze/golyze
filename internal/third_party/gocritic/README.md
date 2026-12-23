@@ -2,9 +2,12 @@
 
 go-critic's embedded ruleguard checkers
 (`github.com/go-critic/go-critic/checkers/embedded_rules.go` and
-`runRuleguardEngine` from `ruleguard_checker.go`, v0.15.0, MIT, see
+`runRuleguardEngine` from `ruleguard_checker.go`, MIT, see
 LICENSE), copied so golyze registers them in place of upstream's
 `InitEmbeddedRules`. go-critic's native checkers are used as they are.
+
+The version, and the files that differ from upstream, are in
+[copies.yaml](../../upstream/copies.yaml).
 
 Upstream loads all rules into one engine to list the rule groups, then
 loads each group into an engine of its own when its checker first runs.

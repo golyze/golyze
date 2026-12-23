@@ -1,4 +1,4 @@
-// Package taint is a copy of gosec's taint package (v2.30.0, Apache-2.0, see
+// Package taint is a copy of gosec's taint package (Apache-2.0, see
 // ../LICENSE.txt) whose analyzers build the call graph only when the analysis
 // first reads it; see ../README.md. The changed lines are marked golyze:.
 //

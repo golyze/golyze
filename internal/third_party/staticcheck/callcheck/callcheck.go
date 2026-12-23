@@ -1,5 +1,5 @@
-// Package callcheck is a copy of honnef.co/go/tools/analysis/callcheck from
-// v0.8.2 (MIT, see ../LICENSE); see ../README.md for the changes.
+// Package callcheck is a copy of honnef.co/go/tools/analysis/callcheck
+// (MIT, see ../LICENSE); see ../README.md for the changes.
 package callcheck
 
 import (

@@ -377,7 +377,7 @@ func goCommand(env []string, args ...string) ([]byte, error) {
 
 const licensesIntro = `# Third-party licenses
 
-golyze is licensed under [GPL-3.0-only](../LICENSE). It contains the code of other projects, which stays under their own licenses. This page lists that code with its license texts and notices. ` + "`go.mod`" + ` has the versions.
+golyze is licensed under [GPL-3.0-only](../LICENSE). It contains the code of other projects, which stays under their own licenses. This page lists that code with its license texts and notices. ` + "`go.mod`" + ` has the versions of the modules, and [copies.yaml](../internal/upstream/copies.yaml) those of the copies.
 
 `
 
