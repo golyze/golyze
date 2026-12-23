@@ -19,9 +19,11 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/cli"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/pattern"
+	"github.com/golyze/golyze/internal/schematest"
 )
 
 const root = "../.."
@@ -190,8 +192,17 @@ func checkConfig(t *testing.T, e example) error {
 	if c, err = config.Load(path, engine.Presets); err != nil {
 		return err
 	}
-	_, err = engine.Checks(c)
-	return err
+	if _, err = engine.Checks(c); err != nil {
+		return err
+	}
+	var schema, stderr strings.Builder
+	if code := cli.Main([]string{"config", "schema"}, &schema, &stderr); code != 0 {
+		return fmt.Errorf("config schema: %s", stderr.String())
+	}
+	if err := schematest.Compile(t, []byte(schema.String()))(e.text); err != nil {
+		return fmt.Errorf("golyze accepts it, golyze config schema does not: %w", err)
+	}
+	return nil
 }
 
 // checkGo type-checks the example. A path under example.com, or one the

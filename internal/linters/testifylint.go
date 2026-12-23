@@ -55,6 +55,7 @@ func testifylintLinter() *Linter {
 			for _, k := range options {
 				o := FlagOption(k, &a.Flags, name+"."+k)
 				set := o.Set
+				o.accepts = nil
 				o.Set = func(v any) error {
 					if o.Type == BoolType {
 						if _, err := boolOpt(v); err != nil {

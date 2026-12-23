@@ -106,6 +106,88 @@ func compareGo(have, bound string) int {
 	return version.Compare(a, b)
 }
 
+// part is one key of a premise. The table of them is what Parse reads and what
+// Schema describes, so that neither can miss a key of the other.
+type part struct {
+	key    string
+	schema map[string]any
+	parse  func(p *Premise, e entry) error
+}
+
+// rangeSchema is what parseRange reads, but for the versions themselves.
+const rangeSchema = `^(\s*(<=|>=|<|>|=)\s*[^\s<>=]+(\s|$))+\s*$`
+
+var parts = []part{
+	{"go", map[string]any{
+		"type": "string", "pattern": rangeSchema,
+		"description": "A range that the go line of go.mod is in, such as \"<1.22\".",
+	}, parseGo},
+	{"require", map[string]any{
+		"type": "object", "minProperties": 1,
+		"description": "Modules that go.mod requires, each with a range of versions or \"\" for any.",
+		"additionalProperties": map[string]any{"anyOf": []any{
+			map[string]any{"type": "null"},
+			map[string]any{"const": ""},
+			map[string]any{"type": "string", "pattern": rangeSchema},
+		}},
+	}, parseRequire},
+}
+
+func keyNames() string {
+	var names []string
+	for _, p := range parts {
+		names = append(names, p.key)
+	}
+	return strings.Join(names, " or ")
+}
+
+// Schema is the JSON Schema of each key of a premise.
+func Schema() map[string]any {
+	out := map[string]any{}
+	for _, p := range parts {
+		out[p.key] = p.schema
+	}
+	return out
+}
+
+func parseGo(p *Premise, e entry) error {
+	s, err := text(e.value)
+	if err == nil {
+		p.goLine, err = parseRange(s, validGo)
+	}
+	if err != nil {
+		return errorAt(e.value, "go: %v", err)
+	}
+	return nil
+}
+
+func parseRequire(p *Premise, e entry) error {
+	modules, err := entries(e.value)
+	if err == nil && len(modules) == 0 {
+		err = errors.New("names no module")
+	}
+	if err != nil {
+		return errorAt(e.value, "require: %v", err)
+	}
+	for _, m := range modules {
+		r := requirement{path: m.key}
+		// Not CheckPath, which also rejects a path without a dot, that
+		// go.mod can require with a replace.
+		if err := module.CheckImportPath(m.key); err != nil {
+			return errorAt(m.at, "require: %q is not a module path", m.key)
+		}
+		s, err := text(m.value)
+		if err == nil && s != "" {
+			r.versions, err = parseRange(s, validModule)
+		}
+		if err != nil {
+			return errorAt(m.value, "require: %s: %v", m.key, err)
+		}
+		p.requires = append(p.requires, r)
+	}
+	return nil
+}
+
 // Parse reads the value of a `premise` key. It returns nil for no key, and
 // an *Error for a mistake.
 func Parse(n *yaml.Node) (*Premise, error) {
@@ -121,41 +203,12 @@ func Parse(n *yaml.Node) (*Premise, error) {
 	}
 	p := &Premise{}
 	for _, e := range keys {
-		switch e.key {
-		case "go":
-			s, err := text(e.value)
-			if err == nil {
-				p.goLine, err = parseRange(s, validGo)
-			}
-			if err != nil {
-				return nil, errorAt(e.value, "go: %v", err)
-			}
-		case "require":
-			modules, err := entries(e.value)
-			if err == nil && len(modules) == 0 {
-				err = errors.New("names no module")
-			}
-			if err != nil {
-				return nil, errorAt(e.value, "require: %v", err)
-			}
-			for _, m := range modules {
-				r := requirement{path: m.key}
-				// Not CheckPath, which also rejects a path without a dot, that
-				// go.mod can require with a replace.
-				if err := module.CheckImportPath(m.key); err != nil {
-					return nil, errorAt(m.at, "require: %q is not a module path", m.key)
-				}
-				s, err := text(m.value)
-				if err == nil && s != "" {
-					r.versions, err = parseRange(s, validModule)
-				}
-				if err != nil {
-					return nil, errorAt(m.value, "require: %s: %v", m.key, err)
-				}
-				p.requires = append(p.requires, r)
-			}
-		default:
-			return nil, errorAt(e.at, "unknown key %q (want go or require)", e.key)
+		i := slices.IndexFunc(parts, func(part part) bool { return part.key == e.key })
+		if i < 0 {
+			return nil, errorAt(e.at, "unknown key %q (want %s)", e.key, keyNames())
+		}
+		if err := parts[i].parse(p, e); err != nil {
+			return nil, err
 		}
 	}
 	slices.SortFunc(p.requires, func(a, b requirement) int { return strings.Compare(a.path, b.path) })

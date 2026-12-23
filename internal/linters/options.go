@@ -47,6 +47,8 @@ type Option struct {
 	Set func(v any) error
 	// Reset returns to the default.
 	Reset func()
+	// accepts is Schema's answer when Set takes more than Type says.
+	accepts map[string]any
 	// anyCase: the name matches without regard to case.
 	anyCase bool
 	// store tells where the value is kept: copies of one Option, in several
@@ -240,7 +242,8 @@ func option(name string, p any) Option {
 	case *[]string:
 		// Copies, because an analyzer may sort or extend the list it is given.
 		def := slices.Clone(*p)
-		o.Type, o.Default, o.Reset = StringsType, slices.Clone(def), func() { *p = slices.Clone(def) }
+		// A nil default is an empty list, not the null that JSON writes it as.
+		o.Type, o.Default, o.Reset = StringsType, append([]string{}, def...), func() { *p = slices.Clone(def) }
 	default:
 		panic(fmt.Sprintf("option %s: unsupported %T", name, p))
 	}
@@ -297,6 +300,7 @@ func FlagOption(name string, fs *flag.FlagSet, flagName string) Option {
 			o.Type, o.Default = FloatType, v
 		}
 	}
+	o.accepts = flagAccepts(o.Type)
 	return o
 }
 
@@ -315,6 +319,7 @@ func flagOptions(fs *flag.FlagSet, flags map[string]string) []Option {
 func boolFlagOptions(fs *flag.FlagSet, flags map[string]string) []Option {
 	out := flagOptions(fs, flags)
 	for i, o := range out {
+		out[i].accepts = nil
 		out[i].Set = func(v any) error {
 			if _, err := boolOpt(v); err != nil {
 				return err
@@ -332,7 +337,7 @@ func listFlagOption(name string, fs *flag.FlagSet, flagName string) Option {
 	if s := fs.Lookup(flagName).Value.String(); s != "" {
 		list = strings.Split(s, ",")
 	}
-	o.Type, o.Default = StringsType, list
+	o.Type, o.Default, o.accepts = StringsType, list, flagAccepts(StringsType)
 	return o
 }
 

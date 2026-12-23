@@ -20,6 +20,10 @@ func predeclaredLinter() *Linter {
 	l.Declare = sameOptions(l, func() []Option {
 		ignore := listFlagOption("ignore", &a.Flags, "ignore")
 		setIgnore := ignore.Set
+		ignore.accepts = map[string]any{"anyOf": []any{
+			map[string]any{"type": []any{"string", "number", "boolean"}},
+			map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		}}
 		ignore.Set = func(v any) error {
 			if _, ok := v.([]any); ok {
 				if _, err := stringList(v); err != nil {
@@ -30,7 +34,7 @@ func predeclaredLinter() *Linter {
 		}
 		// The flag adds to the modes it holds, so "shadow" stays on.
 		mode := FlagOption("mode", &a.Flags, "mode")
-		mode.Type, mode.Default = StringsType, []string{"shadow"}
+		mode.Type, mode.Default, mode.accepts = StringsType, []string{"shadow"}, nil
 		mode.Set = func(v any) error {
 			flags, err := predeclaredModes(v)
 			if err != nil {
