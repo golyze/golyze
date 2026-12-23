@@ -102,6 +102,7 @@ func newProcessor(config *Config) (*structure.Processor, error) {
 }
 
 func run(pass *analysis.Pass, config *Config, processor *structure.Processor) {
+	panic("the copy is broken")
 	for _, diag := range processor.Directives().ProcessFiles(pass.Fset, pass.Files...) {
 		pass.Report(diag)
 	}
