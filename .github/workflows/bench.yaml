@@ -54,9 +54,11 @@ env:
   BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
 
 jobs:
+  # Also builds what the other jobs run: compiling golyze's dependencies in each
+  # of them took longer than most repositories take to measure.
   plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       repos: ${{ steps.plan.outputs.repos }}
       head: ${{ steps.plan.outputs.head }}
@@ -93,6 +95,32 @@ jobs:
             echo "head=$(git rev-parse "$head")"
             echo "base=$(git rev-parse "$base")"
           } >> "$GITHUB_OUTPUT"
+      # The key is the one CI's jobs share, so this restores what they saved.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build golyze at the head and at the base, and the tools
+        env:
+          HEAD_REV: ${{ steps.plan.outputs.head }}
+          BASE_REV: ${{ steps.plan.outputs.base }}
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          build() {
+            git worktree add --detach "$RUNNER_TEMP/src-$1" "$2"
+            (cd "$RUNNER_TEMP/src-$1" && go build -o "$RUNNER_TEMP/bin/golyze-$1" ./cmd/golyze)
+          }
+          build head "$HEAD_REV"
+          build base "$BASE_REV"
+          go build -o "$RUNNER_TEMP/bin/bench" ./bench
+          GOBIN="$RUNNER_TEMP/bin" go install "$BENCHSTAT"
+      # The name stays outside bench-*, which compare downloads as samples.
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/bin
+          compression-level: 1
+          if-no-files-found: error
 
   measure:
     needs: plan
@@ -114,7 +142,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6.0.2
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
@@ -133,21 +160,19 @@ jobs:
       - name: Describe the runner
         run: |
           {
-            echo "GOLYZE_BENCH_GOLYZE=$RUNNER_TEMP/golyze-head"
-            echo "GOLYZE_BENCH_GOLYZE_BASE=$RUNNER_TEMP/golyze-base"
+            echo "GOLYZE_BENCH_GOLYZE=$RUNNER_TEMP/bin/golyze-head"
+            echo "GOLYZE_BENCH_GOLYZE_BASE=$RUNNER_TEMP/bin/golyze-base"
             echo "RUN_DIR=$RUNNER_TEMP/run"
           } >> "$GITHUB_ENV"
           nproc
           grep -m1 'model name' /proc/cpuinfo
           df -h "$GITHUB_WORKSPACE"
-      - name: Build golyze at the head and at the base
-        run: |
-          build() {
-            git worktree add --detach "$RUNNER_TEMP/src-$1" "$2"
-            (cd "$RUNNER_TEMP/src-$1" && go build -o "$3" ./cmd/golyze)
-          }
-          build head "$HEAD_REV" "$GOLYZE_BENCH_GOLYZE"
-          build base "$BASE_REV" "$GOLYZE_BENCH_GOLYZE_BASE"
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/bin
+      # An artifact does not keep the executable bit.
+      - run: chmod +x "$RUNNER_TEMP"/bin/*
       # Only clones and downloaded modules are cached: every scenario
       # starts from the Go build cache and tool cache it defines.
       - id: cache
@@ -158,7 +183,8 @@ jobs:
             .bench/repos/${{ matrix.repo }}
           key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
       - name: Fetch the corpus
-        run: go run ./bench fetch -repo "$REPO"
+        run: |
+          "$RUNNER_TEMP/bin/bench" fetch -repo "$REPO"
       # Pull requests only read the cache, so a pull request from a fork
       # cannot plant modules that later runs on main would measure.
       - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
@@ -173,7 +199,7 @@ jobs:
       - name: Measure
         run: |
           set -o pipefail
-          go run ./bench measure -complete -repo "$REPO" -tools golyze,golyze-base \
+          "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPO" -tools golyze,golyze-base \
             -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
       - uses: actions/upload-artifact@v7.0.2
@@ -205,10 +231,12 @@ jobs:
       - uses: actions/checkout@v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/download-artifact@v8.0.2
         with:
-          go-version-file: go.mod
-          cache: false
+          name: binaries
+          path: ${{ runner.temp }}/bin
+      # An artifact does not keep the executable bit.
+      - run: chmod +x "$RUNNER_TEMP"/bin/*
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: bench-*
@@ -220,9 +248,9 @@ jobs:
           # With one artifact, download-artifact unpacks it without its
           # directory, so the files are found wherever they landed.
           find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
-          go run ./bench benchfmt -run "$all"
+          "$RUNNER_TEMP/bin/bench" benchfmt -run "$all"
           for format in text csv; do
-            go run "$BENCHSTAT" -format "$format" \
+            "$RUNNER_TEMP/bin/benchstat" -format "$format" \
               "golyze-base=$all/golyze-base.bench.txt" "golyze=$all/golyze.bench.txt" > "$all/benchstat.$format"
           done
           {
@@ -245,7 +273,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -o pipefail
-          if go run ./bench judge -run "$ALL" | tee -a "$GITHUB_STEP_SUMMARY"; then
+          if "$RUNNER_TEMP/bin/bench" judge -run "$ALL" | tee -a "$GITHUB_STEP_SUMMARY"; then
             exit 0
           fi
           if [ -n "$PR" ] && gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq ".labels[].name" | grep -qx bench-accept; then
