@@ -1,0 +1,81 @@
+name: automerge-gate
+
+# Reports one check, automerge-gate/all-passed, for every other check on the
+# pull request, so that a ruleset can require it alone and a new workflow
+# needs no change there.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, auto_merge_enabled]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # No `if:` here: GitHub counts a skipped required check as passed.
+  gate:
+    # The name is the check a ruleset requires.
+    name: automerge-gate/all-passed
+    runs-on: ubuntu-24.04
+    # The only limit on the wait. Bench has taken 13 minutes at most, but the
+    # checks of a pull request that changes bench-tools.yaml have taken 74.
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      checks: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # A fork can push the same commit and leave runs that wait for
+      # approval, so only runs from this head repository count.
+      HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+      RUNS: repos/${{ github.repository }}/actions/runs?head_sha=${{ github.event.pull_request.head.sha }}&per_page=100
+    steps:
+      # The action sees a job only once it exists. Bench creates `compare`
+      # after its last `measure` job ends, and a poll between the two would
+      # find every check passed before the judgment had started.
+      - name: Wait for the other workflow runs
+        run: |
+          while true; do
+            # One request every 15 seconds: GITHUB_TOKEN gets 1,000 an hour
+            # for the whole repository. A failed request is tried again.
+            if waiting=$(gh api --paginate "$RUNS" --jq '.workflow_runs[] | select((.head_repository.id | tostring) == env.HEAD_REPO_ID and .status != "completed" and .path != ".github/workflows/automerge-gate.yaml") | .name'); then
+              if [ -z "$waiting" ]; then break; fi
+              echo "$(date -u +%T) waiting for: ${waiting//$'\n'/, }"
+            fi
+            sleep 15
+          done
+      - uses: pkgdeps/automerge-gate@v5.1.0
+        with:
+          # Private mode writes a commit status, which the read-only token of
+          # a pull request from a fork cannot do.
+          gate-mode: public
+          poll-interval-seconds: "15"
+      # The action judges check runs. A workflow run that failed before it
+      # created a job, such as one with a broken workflow file, has none, so
+      # the action alone would pass a pull request whose tests never ran.
+      - name: Fail on a workflow run that ended without a job
+        run: |
+          # Each listing is assigned first, because bash -e ignores a command
+          # that fails in the list of a for loop. Only the newest run of a
+          # workflow counts: closing and reopening a pull request runs a
+          # fixed workflow again on the same commit.
+          runs=$(gh api --paginate "$RUNS" --jq '.workflow_runs[] | select((.head_repository.id | tostring) == env.HEAD_REPO_ID) | {id, path, event, status, conclusion}')
+          # This run is always in the listing. Without it, no run matched the
+          # head repository, as when a fork was deleted, and none was checked.
+          if ! jq -es 'any(.id == (env.GITHUB_RUN_ID | tonumber))' <<< "$runs" > /dev/null; then
+            echo "::error::The workflow runs of this pull request's head repository were not found."
+            exit 1
+          fi
+          failed_runs=$(jq -rs 'group_by([.path, .event])[] | max_by(.id) | select(.status == "completed" and (.conclusion | IN("success", "skipped", "neutral", "cancelled") | not)) | .id' <<< "$runs")
+          failed=0
+          for run in $failed_runs; do
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all" --jq .total_count)
+            if [ "$jobs" = 0 ]; then
+              echo "::error::Workflow run $run ended without a job: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+              failed=1
+            fi
+          done
+          exit "$failed"

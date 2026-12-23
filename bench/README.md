@@ -127,6 +127,7 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 - A failed sample fails its repository's job, and the run fails unless every repository was measured; the `bench-accept` label does not change that. Re-running the failed jobs measures those repositories again.
 - When only the comparison failed, re-running the failed jobs judges the same samples again. To measure again after a failure that looks like noise, re-run the whole run.
 - To accept a slower row, add the `bench-accept` label to the pull request and re-run the failed jobs: the judgment reads the label when it runs, so nothing is measured again.
+- When a re-run on a pull request's latest commit ends, [`automerge-gate-rerun.yaml`](../.github/workflows/automerge-gate-rerun.yaml) re-runs the `automerge-gate/all-passed` check, which sums up every check of the pull request.
 - A manual run needs at least 6 samples: with 5, benchstat gives no interval (`± ∞`) and finds nothing significant.
 
 A/A runs on 2026-12-20, `speed-short`, all four scenarios, 10 samples, three runs per runner. The minimum detectable effect is 3.96 × CV / √n (two-sided α = 0.05, power 0.8), with a robust CV from the median absolute deviation.
