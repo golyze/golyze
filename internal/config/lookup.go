@@ -65,7 +65,12 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 		if p == "" {
 			return Default("", presets)
 		}
-		return load(p, from, nil)
+		c, err := load(p, from, nil)
+		// The cache of a package tells configurations apart by their content.
+		if err == nil && p == path {
+			c.Unsaved = data
+		}
+		return c, err
 	})
 	onDisk := l.exists
 	l.exists = func(p string) bool { return p == path || onDisk(p) }

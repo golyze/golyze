@@ -161,7 +161,8 @@ func keptRecord(module, repo string, dirs []string, rel func(string) string) (st
 		at, err := filepath.Rel(root, dir)
 		return err == nil && filepath.IsLocal(at)
 	}
-	for dir := filepath.Dir(module); within(dir, repo); dir = filepath.Dir(dir) {
+	for dir := module; dir != repo && dir != filepath.Dir(dir); {
+		dir = filepath.Dir(dir)
 		others = append(others, dir)
 	}
 	for _, dir := range dirs {
@@ -224,7 +225,7 @@ func toRecord(found unrecorded, o engine.Options, module string, rel func(string
 			continue
 		}
 		// Through a link, or in another module, golyze init would write a record
-		// elsewhere, and accept there what another module reports.
+		// elsewhere, in a record that another module goes by.
 		real, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			return r, "", err

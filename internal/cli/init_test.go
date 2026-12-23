@@ -446,3 +446,16 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(p *analysis
 		}
 	}
 }
+
+// Without Git, or with one at the root of the file system, the walk up ends.
+func TestInitRecordAboveEnds(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod})
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.VolumeName(dir) + string(filepath.Separator)
+	if kept, err := keptRecord(dir, root, nil, relativeTo(dir)); kept != "" || err != nil {
+		t.Errorf("keptRecord: %q, %v", kept, err)
+	}
+}
