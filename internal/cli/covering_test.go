@@ -265,8 +265,9 @@ func TestRunChangedReportsModules(t *testing.T) {
 	ownGit(t)
 	const allows = guarded + "rules:\n  golyze/missing-baseline: \"off\"\n"
 	module(t, map[string]string{
-		".tools/go.mod": goMod, ".tools/a.go": cleanA, ".tools/golyze.yaml": guarded, ".tools/lib/a.go": "package lib\n",
+		".tools/go.mod": goMod + "\nignore ./gone\n", ".tools/a.go": cleanA, ".tools/golyze.yaml": guarded, ".tools/lib/a.go": "package lib\n",
 		".tools/_examples/go.mod": nestedMod, ".tools/_examples/a.go": "package nested\n", ".tools/_examples/golyze.yaml": guarded,
+		".tools/gone/go.mod": nestedMod, ".tools/gone/a.go": "package nested\n", ".tools/gone/golyze.yaml": guarded, ".tools/_gen/a.go": "package gen\n", ".tools/_gen/in/a.go": "package in\n",
 		".tools/app/go.mod": nestedMod, ".tools/app/a.go": "package nested\n", ".tools/app/golyze.yaml": allows, ".tools/app/x/a.go": "package x\n",
 	})
 	git(t, "init", "-q", "-b", "main")
@@ -275,7 +276,8 @@ func TestRunChangedReportsModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{".", "_examples", "app"} {
+	record(t, 0, "recorded 2 configurations in FILE\n", "--rules", recordGuard)
+	for _, dir := range []string{"_examples", "app", "gone"} {
 		t.Chdir(filepath.Join(top, dir))
 		record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 	}
@@ -290,22 +292,30 @@ func TestRunChangedReportsModules(t *testing.T) {
 	wantGuardsSinceHead(t, 1, one("lib/go.mod"))
 	wantGuardsSinceHead(t, 1, one("lib/go.mod"), "./...")
 	wantGuardsSinceHead(t, 0, none, ".")
-	// The one further down is reported once the one above has a record.
+	// The one above stands for those in it, whatever their names.
 	put(t, map[string]string{"lib/in/go.mod": nestedMod, "lib/in/a.go": "package in\n", "lib/zz/go.mod": nestedMod, "lib/zz/a.go": "package zz\n"})
 	wantGuardsSinceHead(t, 1, one("lib/go.mod"))
 	removed(t, "lib/in", "lib/zz", "lib/go.mod", "lib/golyze.yaml")
 
-	// The nearest record covers it, which a person approved without the rule.
+	// Its files were in app before, which is not linted here.
 	put(t, map[string]string{"app/x/go.mod": nestedMod})
 	wantGuardsSinceHead(t, 0, none)
 	removed(t, "app/x/go.mod")
 
-	removed(t, "_examples/go.mod")
-	put(t, map[string]string{"_examples/golyze.yaml": offAll})
-	wantGuardsSinceHead(t, 1, one("golyze.yaml"))
-	wantGuardsSinceHead(t, 1, one("golyze.yaml"), "./...")
-	if _, stdout, _ := run("run", "--changed=HEAD"); !strings.Contains(stdout, "_examples/.golyze has a record that nothing reads") {
-		t.Errorf("a record that is left: %s", stdout)
+	// Only a pattern that starts there looks into the directory.
+	put(t, map[string]string{"_gen/in/go.mod": nestedMod})
+	wantGuardsSinceHead(t, 0, none, "./...")
+	wantGuardsSinceHead(t, 1, one("_gen/in/go.mod"), "./_gen/...")
+	removed(t, "_gen/in/go.mod")
+
+	for _, dir := range []string{"_examples", "gone"} {
+		removed(t, dir+"/go.mod")
+		put(t, map[string]string{dir + "/golyze.yaml": offAll})
+		wantGuardsSinceHead(t, 1, one("golyze.yaml"), "./...")
+		if _, stdout, _ := run("run", "--changed=HEAD"); !strings.Contains(stdout, dir+"/.golyze has a record that nothing reads") {
+			t.Errorf("a record that is left in %s: %s", dir, stdout)
+		}
+		git(t, "checkout", "-q", ".")
 	}
 }
 
@@ -313,11 +323,15 @@ func TestRunChangedReportsModules(t *testing.T) {
 // it only imports.
 func TestGuardsStayInTheModule(t *testing.T) {
 	textFormat(t)
+	ownGit(t)
+	const work = "go 1.25\n\nuse (\n\t./a\n\t./b\n"
 	module(t, map[string]string{
-		"go.work":  "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n",
-		"a/go.mod": "module example.com/a\n\ngo 1.25\n", "a/golyze.yaml": guarded, "a/a.go": "package a\n\nimport \"example.com/b\"\n\nfunc A() { b.B() }\n",
-		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/golyze.yaml": guarded, "b/b.go": "package b\n\nfunc B() {}\n",
+		"go.work":  work + ")\n",
+		"a/go.mod": "module example.com/a\n\ngo 1.25\n", "a/golyze.yaml": guarded, "a/lib/lib.go": "package lib\n\nfunc L() {}\n",
+		"a/a.go":   "package a\n\nimport (\n\t\"example.com/a/lib\"\n\t\"example.com/b\"\n)\n\nfunc A() {\n\tb.B()\n\tlib.L()\n}\n",
+		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/golyze.yaml": guarded, "b/b.go": "package b\n\nfunc B() {}\n", "b/in/in.go": "package in\n",
 	})
+	git(t, "init", "-q", "-b", "main")
 	t.Chdir("a")
 	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 	wantFindings(t, "in a", 0, "")
@@ -326,6 +340,16 @@ func TestGuardsStayInTheModule(t *testing.T) {
 	}
 	t.Chdir("../b")
 	wantFindings(t, "in b", 1, "golyze.yaml:1 golyze/missing-baseline\n")
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	commitAll(t)
+	t.Chdir("../a")
+	put(t, map[string]string{"../b/in/go.mod": nestedMod})
+	wantGuardsSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n")
+	// A new module is still loaded when the workspace has it, and not linted.
+	put(t, map[string]string{"../go.work": work + "\t./a/lib\n)\n", "lib/go.mod": "module example.com/a/lib\n\ngo 1.25\n", "lib/golyze.yaml": offAll})
+	for _, args := range [][]string{nil, {"./..."}} {
+		wantGuardsSinceHead(t, 1, "lib/go.mod:1 golyze/missing-baseline\n1 new since HEAD (0 existing not shown)\n", args...)
+	}
 }
 
 // An ignore directive of the go.mod takes a directory out of ./... with its

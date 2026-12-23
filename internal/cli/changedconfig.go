@@ -73,6 +73,17 @@ func (b *changedBaseline) linted() []string {
 	})
 }
 
+// lintedAbove returns the nearest of linted that a directory is in, or "".
+func (b *changedBaseline) lintedAbove(dir string) string {
+	in := ""
+	for _, module := range b.linted() {
+		if isBelow(module, dir) && len(module) > len(in) {
+			in = module
+		}
+	}
+	return in
+}
+
 // recordOf returns the record of a module, with those around it.
 func (b *changedBaseline) recordOf(module string) (*baseline.Record, error) {
 	record, err := baseline.Load(module)
@@ -95,8 +106,10 @@ func (b *changedBaseline) newModules(o engine.Options, targets *engine.Targets, 
 	var out []report.Issue
 	var reported []string
 	for _, dir := range added {
-		module := b.moduleOf(filepath.Join(dir, "go.mod"))
-		if module == "" || module == dir || leftOutByGo(module, dir) || slices.ContainsFunc(reported, func(above string) bool { return isBelow(above, dir) }) {
+		module := b.lintedAbove(dir)
+		// Files that were in another module before did not leave this one.
+		if module == "" || module == dir || nestedIn(module, filepath.Dir(dir), added...) || !targets.LooksInto(module, dir) ||
+			slices.ContainsFunc(reported, func(above string) bool { return isBelow(above, dir) }) {
 			continue
 		}
 		record, err := baseline.Load(dir)
@@ -122,14 +135,21 @@ func (b *changedBaseline) newModules(o engine.Options, targets *engine.Targets, 
 }
 
 // unreadRecords returns the findings about the records whose go.mod the change
-// removed in a directory that `./...` leaves out, such as testdata. A run in the
-// module around it has no package there, so it does not come across them.
+// removed in a directory where the module around it has no package to lint, such
+// as testdata, so that the run does not come across them.
 func (b *changedBaseline) unreadRecords(o engine.Options, targets *engine.Targets, repo *changed.Repo, diff *changed.Diff) ([]report.Issue, error) {
 	var out []report.Issue
 	for _, dir := range b.modulesOf(repo, diff.Removed(), func(_, dir string) bool { return hasDir(dir) && !isModule(dir) }) {
-		module := b.moduleOf(filepath.Join(dir, "go.mod"))
-		if module == "" || !leftOutByGo(module, dir) || nestedIn(module, dir) {
+		module := b.lintedAbove(dir)
+		if module == "" || nestedIn(module, dir) {
 			continue
+		}
+		around, err := b.recordOf(module)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(around.AroundDirs(), dir) {
+			continue // configFindings has it
 		}
 		record, err := baseline.Load(dir)
 		if err != nil {
@@ -189,15 +209,6 @@ func (b *changedBaseline) spelled(repo *changed.Repo, dir string) string {
 		}
 	}
 	return at
-}
-
-// leftOutByGo reports whether `./...` in a module never has the packages of a
-// directory below it.
-func leftOutByGo(module, dir string) bool {
-	rel, err := filepath.Rel(module, dir)
-	return err == nil && slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(elem string) bool {
-		return elem == "testdata" || elem == "vendor" || strings.HasPrefix(elem, "_") || strings.HasPrefix(elem, ".") && elem != "."
-	})
 }
 
 func isModule(dir string) bool {
@@ -306,10 +317,11 @@ func hasDir(name string) bool {
 	return err == nil && info.IsDir()
 }
 
-// nestedIn reports whether a directory below that of a module is in another one.
-func nestedIn(module, dir string) bool {
+// nestedIn reports whether a directory below that of a module is in another one
+// that is none of except.
+func nestedIn(module, dir string, except ...string) bool {
 	for ; len(dir) > len(module) && isBelow(module, dir); dir = filepath.Dir(dir) {
-		if isModule(dir) {
+		if isModule(dir) && !slices.Contains(except, dir) {
 			return true
 		}
 	}

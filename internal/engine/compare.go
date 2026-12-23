@@ -143,20 +143,72 @@ func (t *Targets) CoversFile(name string) (bool, error) {
 	return slices.ContainsFunc(t.t.whole, func(p string) bool { return t.matches(p, dir) }), nil
 }
 
+// LooksInto reports whether the targets have a directory below the module, or one
+// in it, as far as the names on the way tell: go skips some of those that it
+// comes across, but not one that a pattern starts in or below.
+func (t *Targets) LooksInto(module, dir string) bool {
+	starts := []string{module}
+	switch {
+	case len(t.o.Patterns) == 0:
+		starts = append(starts, t.o.Dir)
+	case !slices.ContainsFunc(t.t.whole, func(p string) bool { return !isDirPattern(p) }):
+		starts = nil
+	}
+	for _, p := range t.t.whole {
+		if isDirPattern(p) {
+			if !filepath.IsAbs(p) {
+				p = filepath.Join(t.o.Dir, p)
+			}
+			starts = append(starts, startOf(p))
+		}
+	}
+	for _, f := range t.t.files {
+		starts = append(starts, f.dir)
+	}
+	dir = t.realDir(dir)
+	return slices.ContainsFunc(starts, func(start string) bool {
+		start = t.realDir(start)
+		if rel, err := filepath.Rel(dir, start); err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+		rel, err := filepath.Rel(start, dir)
+		return err == nil && filepath.IsLocal(rel) && !leftOutByGo(rel)
+	})
+}
+
+// leftOutByGo reports whether go skips a directory, given by its path from where
+// a pattern such as ./... starts.
+func leftOutByGo(rel string) bool {
+	return slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(d string) bool {
+		return d == "testdata" || d == "vendor" || strings.HasPrefix(d, "_") || strings.HasPrefix(d, ".") && d != "."
+	})
+}
+
+// isDirPattern reports whether a package pattern names directories, and not
+// import paths.
+func isDirPattern(pattern string) bool {
+	return filepath.IsAbs(pattern) || pattern == "." || pattern == ".." || strings.HasPrefix(pattern, "./") || strings.HasPrefix(pattern, "../")
+}
+
+// startOf returns the directory that a pattern of directories starts in.
+func startOf(pattern string) string {
+	if i := strings.Index(pattern, "..."); i >= 0 {
+		return filepath.Dir(pattern[:i] + "x")
+	}
+	return pattern
+}
+
 // matches reports whether a package pattern matches a directory.
 func (t *Targets) matches(pattern, dir string) bool {
 	if pattern == "all" {
 		return true
 	}
 	name := filepath.ToSlash(dir)
-	if filepath.IsAbs(pattern) || pattern == "." || pattern == ".." || strings.HasPrefix(pattern, "./") || strings.HasPrefix(pattern, "../") {
+	if isDirPattern(pattern) {
 		if !filepath.IsAbs(pattern) {
 			pattern = filepath.Join(t.realDir(t.o.Dir), pattern)
 		}
-		from := pattern
-		if i := strings.Index(pattern, "..."); i >= 0 {
-			from = filepath.Dir(pattern[:i] + "x")
-		}
+		from := startOf(pattern)
 		// As go has it, a directory pattern stops at another module.
 		if mod := moduleDir(t.realDir(from), t.joined...); mod != "" && moduleDir(dir, t.joined...) != mod {
 			return false
@@ -195,7 +247,5 @@ func (t *Targets) Lints(module, name string, loaded bool) bool {
 	if err != nil || !loaded && load.IgnoredByGoMod(module, filepath.Dir(name)) {
 		return false
 	}
-	return loaded || rel == "." || !slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(d string) bool {
-		return d == "testdata" || d == "vendor" || strings.HasPrefix(d, ".") || strings.HasPrefix(d, "_")
-	})
+	return loaded || !leftOutByGo(rel)
 }

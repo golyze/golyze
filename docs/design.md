@@ -928,6 +928,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   - What the rule does not cover:
     - A `.golyze/` that is itself edited or removed. The diff and CODEOWNERS show both, and `--changed` reports one that is removed.
     - A rule that a person approved at a lower level.
+    - What lies above the record. In a workspace, go can take the `ignore` directives of a `go.mod` further up for the directories of the module.
     - Files that move to where `./...` never looks, such as `testdata` or a directory that starts with `_`. A `golyze.yaml` that moves with them is reported as gone.
     - For `--changed`, a new `go.mod` or `golyze.yaml` that git ignores. A plain run in its module reports it, and no checkout in CI has it.
 - What counts as weaker, for each `golyze.yaml` that applies to a file of the run:
