@@ -99,15 +99,27 @@ jobs:
             echo "No module or copy that a linter is built from changed." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # The first shard, without a name, lints the upstream test code. The rules
-          # of a few linters take seconds for each repository, those of all linters
-          # up to a minute. More than 12 shards would keep most of the runners from
+          # The first shard, without a repository, lints the upstream test code. The
+          # rules of a few linters take seconds for each repository, those of all
+          # linters more than a minute, so a pull request gets two jobs for each
+          # repository then, with half of the linters. A large group has no one who
+          # waits for it, and more than 12 jobs would keep most of the runners from
           # other workflows.
           jq -c --arg g "$GROUP" --slurpfile plan plan/plan.json '
-            [.repos[] | select(.groups | index($g)) | .name] as $repos
+            $plan[0].linters as $linters
+            | [.repos[] | select(.groups | index($g)) | .name] as $repos
             | (if ($repos | length) == 0 then error("no repository in the group \($g)") else . end)
-            | (if ($plan[0].linters | length) > 10 or ($repos | length) > 30 then 12 else 3 end) as $n
-            | [""] + [range($n) as $i | [range($i; $repos | length; $n) as $j | $repos[$j]] | select(length > 0) | join(",")]
+            | (if ($repos | length) > 30 then [12, 1] elif ($linters | length) > 10 then [($repos | length), 2] else [3, 1] end) as [$shards, $parts]
+            | [{name: "upstream test code", repos: "", linters: ($linters | join(","))}] + [
+                range($shards) as $i
+                | ([range($i; $repos | length; $shards) as $j | $repos[$j]] | select(length > 0) | join(",")) as $names
+                | range($parts) as $p
+                | {
+                    name: (if $parts > 1 then "\($names), part \($p + 1)" else $names end),
+                    repos: $names,
+                    linters: ([range($p; $linters | length; $parts) as $j | $linters[$j]] | join(","))
+                  }
+              ]
           ' bench/corpus.json > plan/shards.json
           {
             echo "linters=$linters"
@@ -134,7 +146,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repos: ${{ fromJSON(needs.plan.outputs.shards) }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    name: findings (${{ matrix.shard.name }})
     runs-on: ubuntu-24.04
     # A pull request takes minutes, the whole diag group with all linters hours.
     timeout-minutes: 240
@@ -149,7 +162,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - uses: $/.github/actions/cgo-headers
-        if: contains(matrix.repos, 'fyne') || contains(matrix.repos, 'ebiten')
+        if: contains(matrix.shard.repos, 'fyne') || contains(matrix.shard.repos, 'ebiten')
       - uses: actions/download-artifact@v8.0.2
         with:
           name: plan
@@ -157,8 +170,8 @@ jobs:
       - run: chmod +x bin/*
       - name: Lint with golyze from both commits
         env:
-          LINTERS: ${{ needs.plan.outputs.linters }}
-          REPOS: ${{ matrix.repos }}
+          LINTERS: ${{ matrix.shard.linters }}
+          REPOS: ${{ matrix.shard.repos }}
           TIMEOUT: ${{ inputs.timeout || '3m' }}
         run: |
           if [ -n "$REPOS" ]; then code=(-repo "$REPOS"); else code=(-no-repos -plan plan); fi
@@ -191,7 +204,6 @@ jobs:
         with:
           pattern: findings-*
           path: results
-          merge-multiple: true
       - name: Compare
         run: |
           chmod +x bin/compare-head

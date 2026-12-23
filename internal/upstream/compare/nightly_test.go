@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -76,6 +77,11 @@ func TestNightly(t *testing.T) {
 			keep:   []string{changedKey},
 		},
 		{
+			name: "two jobs with a part of the linters each", plan: changed, repos: []string{"broken", "same"}, in: []findings.Input{broken, same, broken},
+			failed: []scheduled.Failure{{Key: "broken", Error: "golyze from the head commit: exit 2: panic; golyze from the head commit: exit 2: panic"}},
+			keep:   []string{changedKey},
+		},
+		{
 			name: "results are missing",
 			plan: with(func(p *Plan) { p.TestCode = []findings.TestCode{{Name: m + "@v1.1.0/a (2)"}} }), repos: []string{"more", "gone"}, in: []findings.Input{more},
 			title: "Explain why findings changed: up/naming",
@@ -91,8 +97,8 @@ func TestNightly(t *testing.T) {
 			if err := writeJSON(filepath.Join(o.plan, planFile), tt.plan); err != nil {
 				t.Fatal(err)
 			}
-			for _, in := range tt.in {
-				if err := writeJSON(filepath.Join(o.results, in.Name+".json"), in); err != nil {
+			for i, in := range tt.in {
+				if err := writeJSON(filepath.Join(o.results, fmt.Sprintf("findings-%d", i), in.Name+".json"), in); err != nil {
 					t.Fatal(err)
 				}
 			}

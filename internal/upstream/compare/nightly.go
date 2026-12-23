@@ -96,8 +96,8 @@ func (r *Result) unlinted() []scheduled.Failure {
 		text := fmt.Sprintf("golyze from the %s commit: %s", f.Build, firstLine(f.Error))
 		// The name of upstream test code can have a space.
 		key := strings.ReplaceAll(f.Input, " ", "-")
-		if n := len(out); n > 0 && out[n-1].Key == key {
-			out[n-1].Error += "; " + text
+		if i := slices.IndexFunc(out, func(o scheduled.Failure) bool { return o.Key == key }); i >= 0 {
+			out[i].Error += "; " + text
 			continue
 		}
 		out = append(out, scheduled.Failure{Key: key, Error: text})

@@ -81,13 +81,12 @@ jobs:
         with:
           pattern: findings-*
           path: results
-          merge-multiple: true
       - id: report
         run: |
           set -o pipefail
           chmod +x bin/compare-head
           bin/compare-head nightly -plan plan -results results -out out \
-            -base "$(cat plan/base)" -repos "$(jq -r 'join(",")' plan/shards.json)" | tee -a "$GITHUB_STEP_SUMMARY"
+            -base "$(cat plan/base)" -repos "$(jq -r 'map(.repos) | join(",")' plan/shards.json)" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -e out/settled ]; then echo "settled=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/upload-artifact@v7.0.2
         with:
