@@ -31,6 +31,8 @@ type Issue struct {
 	// Source is where the finding stands in its file as written; a //line
 	// directive moves Pos. Filter clears it, to keep it out of the cache.
 	Source token.Position
+	// Place is what the baseline knows the finding by.
+	Place Place
 	// ExpectNoLint marks a nolintlint candidate for an unused //nolint
 	// directive, kept only if no issue fell under the directive:
 	// ExpectedLinter is the linter it names, or empty for a bare one.
@@ -41,6 +43,16 @@ type Issue struct {
 	About string
 
 	fix *Fix // see SetFix
+}
+
+// Place says in which code a finding is without a line number.
+type Place struct {
+	// Dir is the directory of the file as written.
+	Dir string
+	// Decl is the declaration, as baseline.Decls names it.
+	Decl string
+	// ExternalTest: the file is of the external test package.
+	ExternalTest bool
 }
 
 // NolintLinter is the linter whose issues a bare //nolint does not cover.
@@ -82,6 +94,8 @@ type Processor struct {
 	// asked about every issue such a comment could hide, also when a
 	// //nolint covers it, so it learns which comments are used.
 	Ignore func(Issue) bool
+	// Place finds the Place of a position in a file as written; nil finds none.
+	Place func(token.Position) Place
 
 	generated map[string]bool
 	ranges    map[string][]nolintRange
@@ -122,8 +136,7 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		if p.Nolint && p.suppressed(is) || ignored {
 			continue
 		}
-		is.Source = token.Position{}
-		out = append(out, is)
+		out = append(out, p.keep(is))
 	}
 	// Whether a directive is unused depends on the other issues, so the
 	// candidates wait until all of them have been matched against it.
@@ -131,10 +144,23 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		if !p.unusedDirective(is) || p.ignored(is) {
 			continue
 		}
-		is.ExpectNoLint, is.Source = false, token.Position{}
-		out = append(out, is)
+		is.ExpectNoLint = false
+		out = append(out, p.keep(is))
 	}
 	return out
+}
+
+// keep turns what only a file as written tells into what the cache holds.
+func (p *Processor) keep(is Issue) Issue {
+	if p.Place != nil {
+		at := is.Source
+		if at.Filename == "" {
+			at = is.Pos
+		}
+		is.Place = p.Place(at)
+	}
+	is.Source = token.Position{}
+	return is
 }
 
 func (p *Processor) ignored(is Issue) bool {
@@ -398,8 +424,9 @@ type NotCompared struct{ Dir, Reason string }
 
 // WriteJSON writes issues in the shape of golangci-lint's JSON report, so
 // tools that read it read golyze's too. changes is nil for a run that
-// reports every issue.
-func WriteJSON(w io.Writer, issues []Issue, changes *Changes) error {
+// reports every issue. inBaseline is the number of issues that the baseline hides,
+// and is left out when it hides none.
+func WriteJSON(w io.Writer, issues []Issue, changes *Changes, inBaseline int) error {
 	type issue struct {
 		FromLinter string
 		Rule       string
@@ -409,9 +436,10 @@ func WriteJSON(w io.Writer, issues []Issue, changes *Changes) error {
 		Pos        Position
 	}
 	out := struct {
-		Issues []issue
+		Issues     []issue
+		InBaseline int `json:",omitempty"`
 		*Changes
-	}{Issues: make([]issue, 0, len(issues)), Changes: changes}
+	}{Issues: make([]issue, 0, len(issues)), InBaseline: inBaseline, Changes: changes}
 	for _, is := range issues {
 		out.Issues = append(out.Issues, issue{
 			FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: is.Text, Hint: is.Hint,

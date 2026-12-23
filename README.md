@@ -162,7 +162,8 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options and te
 | [Suppression comments](docs/configuration.md#suppressions) that name the exact rule | Done |
 | [`golyze explain`](docs/cli.md#golyze-explain): what a rule checks, its options and its level | Done |
 | Report only what a change added: [`--changed`](https://github.com/golyze/golyze/issues/59) | Done |
-| A committed [baseline](https://github.com/golyze/golyze/issues/85) of old violations | Planned |
+| A committed [baseline](docs/configuration.md#old-violations) of old violations | Done |
+| [Moving and shrinking the baseline](https://github.com/golyze/golyze/issues/85), and recording it when migrating | Planned |
 | First release | Planned |
 | Safe fixes: [`--fix`](https://github.com/golyze/golyze/issues/81) | Planned |
 | [`golyze init`](https://github.com/golyze/golyze/issues/92) | Planned |

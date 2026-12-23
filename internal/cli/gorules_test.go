@@ -116,7 +116,7 @@ func waitForPID(t *testing.T, cmd *exec.Cmd, stderr *bytes.Buffer) int {
 }
 
 // The profile flags describe the golyze that runs the rules, whose output and
-// exit code are golyze's.
+// exit code are golyze's. A baseline holds what they report too.
 func TestProfilesWithGoRules(t *testing.T) {
 	bin := goRuleModule(t, `package rules
 
@@ -160,6 +160,12 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	}
 	if b, err := os.ReadFile("trace"); err != nil || !bytes.HasPrefix(b, []byte("go 1.")) {
 		t.Errorf("trace: %d bytes, %v", len(b), err)
+	}
+	if out, err := exec.Command(bin, "baseline", "record").CombinedOutput(); err != nil || !strings.HasPrefix(string(out), "recorded 1 finding in ") {
+		t.Errorf("baseline record: %v:\n%s", err, out)
+	}
+	if out, err := exec.Command(bin, "run", "--format", "text").CombinedOutput(); err != nil || string(out) != "0 findings (1 in the baseline not shown)\n" {
+		t.Errorf("run with a baseline: %v:\n%s", err, out)
 	}
 }
 

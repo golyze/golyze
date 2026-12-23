@@ -245,6 +245,35 @@ Read what it prints:
 ## Old violations
 
 - **While you work:** [`golyze run --changed`](cli.md#only-what-a-change-added) reports only what a change added, and needs no file in the repository.
-- **Baseline** *(planned, [#85](https://github.com/golyze/golyze/issues/85))*: golyze will also keep a committed record of old violations per declaration and rule, so that a full run fails only on new ones. New suppressions and weaker configuration will need `golyze approve`.
+- **For the whole module:** a baseline is a committed record of the violations that exist. [`golyze run`](cli.md#with-a-baseline) then fails only on what exceeds it.
+
+```console
+$ golyze baseline record
+recorded 2949 findings in .golyze/approvals/7f3a9c.yaml
+$ git add .golyze
+```
+
+golyze counts by package directory, declaration and rule, without line numbers:
+
+```yaml
+# .golyze/approvals/7f3a9c.yaml
+violations:
+  "internal/db:(*Client).Close:errcheck/unchecked-error": 2
+  "internal/db [test]:TestOpen:staticcheck/SA4006": 1
+```
+
+- **Edits elsewhere** change nothing, and neither does moving a function to another file of its package. A function that is renamed, or moved to another package, no longer matches, and its violations are reported.
+- **The files are at the root of the module**, also when a directory below has a `golyze.yaml` of its own. Of a workspace, each module has its own.
+- **Pull requests do not conflict**, since each recording is a new file with a random name. All files add up.
+- **`[test]`** marks the external test package (`foo_test`), and `init@a.go` an `init` function in `a.go`.
+- **When you turn on a rule**, record what it finds with [`golyze baseline record --rules <ID>`](cli.md#golyze-baseline-record).
+
+*(planned, [#85](https://github.com/golyze/golyze/issues/85))*:
+
+- `golyze baseline move` carries the number over to a function that was renamed or moved to another package.
+- `golyze baseline compact` puts all files into one snapshot for each package, in `.golyze/baseline/`, and lowers the numbers of what was fixed. Until then a fixed violation leaves room for another one of the same rule in the same declaration.
+- `golyze migrate golangci-lint` records the findings that remain.
+
+Later, new suppressions and weaker configuration will need `golyze approve` ([#88](https://github.com/golyze/golyze/issues/88), [#89](https://github.com/golyze/golyze/issues/89)).
 
 See [Baseline in the design doc](design.md#baseline).

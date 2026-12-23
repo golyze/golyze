@@ -13,6 +13,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
+| `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`, or show with `--dry-run` what golyze would report with it |
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
@@ -99,6 +100,23 @@ For a file, golyze loads the file's whole package and reports the issues of that
 
 A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or a pattern that matches no packages, such as `./empty/...`, is a usage error (exit code 2). So is a file that go cannot load from the current module, such as one of a nested module: run golyze in that module.
 
+### With a baseline
+
+When the module has a [baseline](configuration.md#old-violations), the issues it holds are not shown and do not change the exit code. The `text` and `agent` formats then end with a line that says how many there are:
+
+```console
+$ golyze run
+api/client.go:31:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+1 finding (2949 in the baseline not shown)
+```
+
+- **Above the recorded number**, golyze shows all issues of that rule in that declaration, since it cannot tell which one is new.
+- **Fixing an issue never fails a run.** Until the recorded number is lowered, another issue of the same rule in the same declaration passes too.
+- **With files or packages as targets**, only the issues in them are judged and counted in the last line.
+- **`json`** has the number in `InBaseline`, which is left out when it is 0.
+- **`--changed`** does not use the baseline yet. It reports every issue that the change added.
+- **A baseline that cannot be read** exits with code 2 and names the file.
+
 ### Only what a change added
 
 `golyze run --changed` reports only the issues that a change added. The change is the difference between the working tree, uncommitted and untracked files included, and the merge base with the default branch of the remote. `--changed=REV` compares with the revision `REV` itself.
@@ -150,13 +168,37 @@ $ golyze run --fix --diff
 
 A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, and `golyze.yaml` can change it.
 
-- **Which findings:** those at `warn` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and with `--changed` neither are those that existed before. A fix that also edits such a file, or a file of another package, is left out.
+- **Which findings:** those at `warn` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline) or, with `--changed`, those that existed before. A fix that also edits such a file, or a file of another package, is left out.
 - **Hints** are no fixes, and golyze never applies them.
 - **Several fixes in one file:** the same edit from two fixes, such as an added import, is made once. Of fixes that overlap or touch otherwise, the first one is in the diff, and a line on stderr counts the others.
 - **Formatting:** a file that `gofmt` accepts stays so. Other files are not reformatted.
 - **Not checked yet:** the diff is the result of one pass. A fix can leave an import unused or need a missing one, so build the code after you apply the diff. Repeating until no fix is left, repairing imports, and dropping fixes that break the build come with writing the files *(planned)*.
-- **Output:** the diff is alone on stdout, whatever `--format` says, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in. The files have to be below that directory; golyze says so on stderr when one is not. What `--changed` adds to the findings goes to stderr.
+- **Output:** the diff is alone on stdout, whatever `--format` says, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in. The files have to be below that directory; golyze says so on stderr when one is not. What `--changed` and a baseline add to the findings goes to stderr.
 - **Exit codes** are those of `golyze run` without the flags, since nothing is fixed.
+
+## `golyze baseline record`
+
+```console
+$ golyze baseline record
+recorded 2949 findings in .golyze/approvals/7f3a9c.yaml
+$ golyze run
+0 findings (2949 in the baseline not shown)
+```
+
+It lints like `golyze run` and records the issues at the `error` and `warn` levels that the [baseline](configuration.md#old-violations) does not hold yet, in one new file for each module. Commit that file. The number can be higher than that of `golyze run`, which shows one issue per line.
+
+| Flag | Meaning |
+|---|---|
+| `--rules ID,...` | Record only the issues of these rules, for example after turning one on |
+| `--config FILE` | Use this configuration for every file, as `golyze run` does |
+
+With packages or files, only their issues are recorded.
+
+- **Run it yourself**, for issues that come without new code: when you adopt golyze or a rule, or after an upgrade that finds more. Do not put it into a hook or an agent's instructions, since it records what an agent just added as well.
+- **Syntax and type errors** are not recorded. golyze prints them, records the rest and exits with 1. Fix them and record again, because they hide other issues of their packages.
+- **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. Each run adds a file with what is still missing.
+
+It exits with 0 also when there is nothing to record, with 2 for wrong usage or configuration, and with 3 when golyze could not analyze some code.
 
 ## `golyze config show`
 
@@ -236,7 +278,7 @@ An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 
 | Code | Meaning |
 |---|---|
-| 0 | No issue at the `error` level |
+| 0 | No issue at the `error` level, apart from those in the [baseline](configuration.md#old-violations) |
 | 1 | At least one issue at the `error` level, or code that does not parse or type-check |
 | 2 | Wrong usage or configuration: an unknown flag, rule ID or option, a target that matches nothing, or a pattern rule whose [example](custom-rules.md#pattern-rules) does not hold |
 | 3 | golyze could not analyze the code |

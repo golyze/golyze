@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"gopkg.in/yaml.v3"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/pattern"
@@ -114,7 +115,26 @@ func checkYAML(t *testing.T, e example) error {
 	if _, ok := keys["pattern"]; ok {
 		return checkRule(t, e)
 	}
+	if _, ok := keys["violations"]; ok {
+		return checkBaseline(t, e)
+	}
 	return checkConfig(t, e)
+}
+
+// checkBaseline reads a file of a baseline, which the first line names.
+func checkBaseline(t *testing.T, e example) error {
+	first, _, _ := strings.Cut(e.text, "\n")
+	name, ok := strings.CutPrefix(first, "# .golyze/")
+	if !ok {
+		return errors.New("a file of a baseline starts with the comment `# .golyze/<path>.yaml`")
+	}
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, ".golyze", name), e.text)
+	r, err := baseline.Load(dir)
+	if err == nil && r.Empty() {
+		err = errors.New("golyze reads no file of this name")
+	}
+	return err
 }
 
 // ruleFile is the comment that names a rule's file, which is also its ID.

@@ -47,6 +47,7 @@ var commands = []command{
 	ruleTestCommand,
 	ruleTryCommand,
 	ruleASTCommand,
+	baselineRecordCommand,
 	migrateCommand,
 	versionCommand,
 	findingsCommand,
