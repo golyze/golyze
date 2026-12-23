@@ -33,7 +33,7 @@ A rule ID has the form `linter/check`: `govet/printf`, `staticcheck/SA4006`. `go
 
 A linter's older golangci-lint names, `vet`, `vetshadow`, `gosimple` and `stylecheck`, are unknown in rule IDs and presets. They work in `//nolint` comments and in the `.golangci.yml` that `golyze migrate golangci-lint` reads, which writes `govet/...` and `staticcheck/...` for them.
 
-The value is a level, or a level with options and [`fix`](#fixes):
+The value is a level, or a level with options, [`fix`](#fixes) and [`premise`](#premises):
 
 | Level | Effect |
 |---|---|
@@ -79,6 +79,30 @@ rules:
 - `fix` is part of the value, as the options are: an override that gives the rule another value without `fix` returns to the rule's default.
 - `fix` is an error on a rule that offers no fixes: a pattern rule, or a built-in rule whose analyzer returns none in golyze. That includes some that golangci-lint can fix, such as `misspell`, `godot`, `gocritic` and `revive`.
 
+### Premises
+
+A rule of your own can declare what it depends on. A pattern rule does so [in its file](custom-rules.md#premises), and a Go rule here, under `rules` only:
+
+```yaml
+rules:
+  local/pooled:
+    level: error
+    premise:
+      go: "<1.22"
+      require:
+        golang.org/x/sync: ">=v0.5.0 <v1.0.0" # a range
+        github.com/pkg/errors: # any version
+```
+
+In a module where the premise does not hold, the rule reports nothing, and `golyze run` prints one of these lines on standard error:
+
+```text
+local/pooled is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:2
+local/pooled is not needed in this module: it applies to go <1.22, and api/go.mod has 1.24 (set in golyze.yaml:2)
+```
+
+golyze reads the `require` line of the module's `go.mod`. A `replace` to another version, and a workspace that selects a newer one, are not seen. [Premises](custom-rules.md#premises) has the rest.
+
 ## Presets
 
 | Preset | Rules |
@@ -91,7 +115,7 @@ Every rule in a preset is an `error`.
 
 ## Order
 
-`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults.
+`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The one exception is [`premise`](#premises): only the entry under `rules` has it, and an override does not change it.
 
 `extends` takes presets and other `golyze.yaml` files by relative path:
 
@@ -133,7 +157,7 @@ overrides:
 
 An issue follows the options for the file it is in. A rule that compares files, such as `goconst` or `dupl`, still looks at the whole package.
 
-An override replaces the whole value. With `gocyclo/high-complexity: warn` above, files under `cmd` would get the default limit, not 15.
+An override replaces the whole value, but for a [`premise`](#premises). With `gocyclo/high-complexity: warn` above, files under `cmd` would get the default limit, not 15.
 
 A few options must be the same in every file where the rule is on, or golyze exits with code 2 and names the rule and the option:
 

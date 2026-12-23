@@ -245,6 +245,56 @@ An option's type is `string`, `int`, `bool` or `[]string`.
 
 Fixes in pattern rules are *(planned)*.
 
+## Premises
+
+A rule can become wrong when something it relies on changes: a rule against closures that capture loop variables reports only false positives once a module's `go` line reaches 1.22. A rule declares what it depends on under `premise`, and golyze proposes removing it where that no longer holds.
+
+A pattern rule declares it in its file:
+
+```yaml
+# .golyze/rules/no-loop-capture.yaml
+message: This closure captures the loop variable.
+hint: Pass it as an argument.
+pattern: "for $i := range $_ { go func() { $*_ }() }"
+has: ["$i"]
+premise:
+  go: "<1.22"
+```
+
+A Go rule, a published one too, declares it in `golyze.yaml` next to the level:
+
+```yaml
+rules:
+  local/pooled:
+    level: error
+    premise:
+      require:
+        golang.org/x/sync: ">=v0.5.0 <v1.0.0"
+        github.com/pkg/errors: # any version
+```
+
+- **`go`** is compared with the `go` line of the module's `go.mod`, as precisely as it is written: `<=1.21` holds for `go 1.21.5`. A `go.mod` without the line counts as 1.16, as the go command reads it.
+- **`require`** maps a module that `go.mod` has to require to a range of versions, or to nothing for any version. A version starts with `v` as in `go.mod`, versions are in semantic version order, and a line marked `// indirect` counts.
+- A range is one or more of `<`, `<=`, `>`, `>=` and `=`, each with a version, separated by spaces. Everything under `premise` has to hold.
+
+The version is the one on the `require` line of the `go.mod` of the module that the linted file is in. A `replace` to another version, and a workspace that selects a newer one, are not seen.
+
+While the premise holds, the rule works as usual. In a module where it does not, the rule reports nothing, and `golyze run` says so on standard error, one line for each rule and module, or for each failing part where configurations of the module give the rule different premises:
+
+```text
+local/no-loop-capture is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:6
+```
+
+The line names every entry to remove: the one under `rules` and the overrides that turn the rule on. It says only that the rule is not needed in this module when removing them may not be safe: the rule is set in a file that the configuration extends or one above the module, the entry replaces one of an extended file, or another module keeps the premise, one of the run or one nested below the `golyze.yaml`. A module that is neither, such as one beside it whose configuration extends this file by path, is not looked at, and neither is one under `vendor`, `testdata` or a directory whose name starts with `.` or `_`:
+
+```text
+local/pooled is not needed in this module: it applies to golang.org/x/sync >=v0.5.0 <v1.0.0, and api/go.mod does not require it (set in golyze.yaml:3)
+```
+
+The line does not change the exit code. The `json` format has the same in `NotNeeded`, and [`golyze config show`](cli.md#golyze-config-show) prints the premise of each rule.
+
+A premise is for the repository's own rules. It is an error on a built-in rule, under `overrides`, which do not change it, and in `golyze.yaml` for a pattern rule that declares one itself. Like [options](configuration.md#order), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it.
+
 ## Sharing rules in a monorepo
 
 Rules belong to the `golyze.yaml` next to them. A configuration that extends another one by path gets its rules too:

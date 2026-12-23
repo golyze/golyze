@@ -59,6 +59,8 @@ type manifest struct {
 	Untyped []string
 	// ModuleDirs is that of the Result.
 	ModuleDirs []string
+	// NotNeeded is that of the result.
+	NotNeeded []report.NotNeeded
 	// Tags and Tests are the builds of the run, and Configs its golyze.yaml
 	// files: what the next run of edited files need not find again.
 	Tags    []string
@@ -118,7 +120,7 @@ func Run(o Options) (*Result, error) {
 		prev = readManifest(store, runKey)
 		if prev != nil && prev.unchanged() && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, NotNeeded: prev.NotNeeded}
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
@@ -233,6 +235,7 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 	readBaselines := startBaselines(o, g)
+	notNeeded := configs.checkPremises(g.Roots)
 	checks := configs.checks
 	analyzers := make([]*analysis.Analyzer, 0, len(checks))
 	for _, c := range checks {
@@ -361,7 +364,7 @@ func Run(o Options) (*Result, error) {
 	skipUnreferenced(g, order, state)
 
 	sizes := types.SizesFor("gc", goarchOf(g))
-	res := &Result{}
+	res := &Result{NotNeeded: notNeeded}
 	var all []report.Issue
 	var writes sync.WaitGroup
 	// A thousand writes at once into the cache's few directories took
@@ -519,7 +522,7 @@ func Run(o Options) (*Result, error) {
 			decls := newDeclFinder(f.Unit, fset)
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
 			proc.Enabled = func(linter string) bool {
-				return slices.ContainsFunc(configs.enabled[configs.files[p]], func(c *linters.Check) bool { return c.Linter.Name == linter })
+				return slices.ContainsFunc(configs.enabled[configs.files[p]], func(c *linters.Check) bool { return c.Linter.Name == linter && !configs.retired[p][c] })
 			}
 			st.issues = proc.Filter(configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again))
 			st.uses = st.suppressions.uses(decls)
@@ -654,7 +657,7 @@ func Run(o Options) (*Result, error) {
 	}
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: append(configs.paths(), configs.aside.configs...), InBaseline: res.InBaseline, ModuleDirs: res.ModuleDirs}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: append(configs.paths(), configs.aside.configs...), InBaseline: res.InBaseline, ModuleDirs: res.ModuleDirs}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -747,7 +750,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		}
 		// Another configuration can turn chk on, or mean another rule by its ID.
 		c := s.of(pos.Filename, u.Pkg)
-		if !s.on(c, chk) {
+		if !s.on(c, chk) || s.retired[u.Pkg][chk] {
 			continue
 		}
 		lvl := c.LevelFor(chk.ID(), pos.Filename)
@@ -1098,7 +1101,7 @@ func dependedOn(g *load.Graph, s *scope) (sources, others []string) {
 	for _, c := range s.configs {
 		others = append(others, configFiles(c)...)
 	}
-	others = slices.Concat(others, s.aside.configs, s.aside.files)
+	others = slices.Concat(others, s.aside.configs, s.aside.files, s.premiseFiles)
 	slices.Sort(others)
 	others = slices.Compact(others)
 	for dir := range replaced {

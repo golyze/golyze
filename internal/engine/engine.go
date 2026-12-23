@@ -98,6 +98,8 @@ type Result struct {
 	Untyped []string
 	// ModuleDirs are the directories of the main modules of a run with Compare.
 	ModuleDirs []string
+	// NotNeeded are the rules whose premise does not hold, per module.
+	NotNeeded []report.NotNeeded
 	// Tags are the build tags of the run.
 	Tags []string
 	// Linted lists the Go files, as written, whose findings the run reports, and
@@ -240,6 +242,9 @@ func (f *fileOptions) resolve(c *config.Config, forFiles bool) ([]*linters.Check
 		}
 		if err := checkFixable(c, chk); err != nil {
 			return nil, err
+		}
+		if err := f.checkPremise(c, id, chk); err != nil {
+			return nil, at(err)
 		}
 		if _, enabled := slices.BinarySearch(on, id); !enabled {
 			continue

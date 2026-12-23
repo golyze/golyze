@@ -117,6 +117,10 @@ api/client.go:31:11: Error return value of `os.Remove` is not checked (errcheck/
 - **`--changed`** does not use the baseline yet. It reports every issue that the change added.
 - **A baseline that cannot be read** exits with code 2 and names the file.
 
+### Rules that are not needed
+
+A rule whose [premise](custom-rules.md#premises) does not hold in a module reports nothing there, and `golyze run` says so on stderr, also with `--changed` and `--fix --diff`. The exit code does not change. The `json` format lists the same in `NotNeeded`, which is left out when there is none; `Removable` tells whether the line proposes removing the rule. `--changed` judges the premise for the code before the change by the current `go.mod` too, as it judges it by the current configuration, so a change that makes a premise hold, such as a new requirement, adds no findings of unchanged code.
+
 ### Only what a change added
 
 `golyze run --changed` reports only the issues that a change added. The change is the difference between the working tree, uncommitted and untracked files included, and the merge base with the default branch of the remote. `--changed=REV` compares with the revision `REV` itself.
@@ -215,7 +219,7 @@ local/no-time-now           warn    golyze.yaml:5
 staticcheck/SA4006          error   golyze:recommended
 ```
 
-It prints the rules in effect for one Go file, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, and `fix` where the rule's entry sets it. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
+It prints the rules in effect for one Go file, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, `fix` where the rule's entry sets it, and the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
 
 A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off.
 

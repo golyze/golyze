@@ -15,6 +15,7 @@ package pattern
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"os"
@@ -25,6 +26,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/premise"
 )
 
 // Rule is one loaded pattern rule.
@@ -43,6 +46,8 @@ type Rule struct {
 	outside []*compiled
 	has     []*compiled
 	notHas  []*compiled
+	// Premise is what the rule depends on, or nil.
+	Premise *premise.Premise
 	// Examples must match (Invalid) or not match (Valid).
 	Invalid, Valid []string
 }
@@ -97,6 +102,7 @@ type file struct {
 		Invalid []string `yaml:"invalid"`
 		Valid   []string `yaml:"valid"`
 	} `yaml:"examples"`
+	Premise yaml.Node `yaml:"premise"`
 }
 
 type condFile struct {
@@ -198,6 +204,10 @@ func LoadFile(path string) (*Rule, error) {
 			}
 			*k.into = append(*k.into, c)
 		}
+	}
+	var wrong *premise.Error
+	if r.Premise, err = premise.Parse(&f.Premise); errors.As(err, &wrong) {
+		return nil, fmt.Errorf("%s:%d: %v", path, wrong.Line, err)
 	}
 	for name, o := range f.Options {
 		switch o.Type {
