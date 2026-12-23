@@ -87,7 +87,7 @@ func TestIndexHidesNoMatch(t *testing.T) {
 		{"pattern: clock.Now()", 4},
 		{"pattern: $f()\nwhere:\n  f: { object: { in: [time.Now] } }", 5},
 		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: [strings.TrimSpace, time.Now, strings.Contains, time.Now] } }", 7},
-		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: [p.conv, p.pair] } }", 2},
+		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: [p.conv, p.pair] } }", 3},
 		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: ['(sync.Mutex).Lock'] } }", 5},
 		{"pattern: $f($*_)\nwhere:\n  f: { not: { object: { in: [time.Now] } } }", 20},
 		{"pattern: $_.$m()\nwhere:\n  m: { object: { in: ['(sync.Mutex).Unlock'] } }", 5},

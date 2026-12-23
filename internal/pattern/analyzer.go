@@ -302,6 +302,8 @@ func objectOf(info *types.Info, n ast.Node) types.Object {
 		return info.ObjectOf(n.Sel)
 	case *ast.IndexExpr:
 		return objectOf(info, n.X)
+	case *ast.IndexListExpr:
+		return objectOf(info, n.X)
 	case *ast.ParenExpr:
 		return objectOf(info, n.X)
 	}

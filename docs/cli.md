@@ -4,7 +4,7 @@
 golyze <command> [flags] [arguments]
 ```
 
-Flags can come before, between or after the arguments of a command. After `--`, everything is an argument, and `-` on its own is one too. An unknown flag, or an argument a command does not take, is a usage error.
+Flags can come before, between or after the arguments of a command. After `--`, everything is an argument, and `-` on its own is one too, as is `-:6`. An unknown flag, or an argument a command does not take, is a usage error.
 
 | Command | What it does |
 |---|---|
@@ -12,6 +12,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rules` | List every built-in rule with a one-line description |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file |
+| `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`, or show with `--dry-run` what golyze would report with it |
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
@@ -35,6 +36,36 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 - for a rule of the repository, where it is defined.
 
 `local`, or a `local/` name that no pattern rule defines, builds the Go rule modules and runs them first, also when no Go rule is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
+
+## `golyze rule ast`
+
+```sh
+golyze rule ast a.go      # the whole file
+golyze rule ast a.go:6    # the statement or declaration at line 6
+golyze rule ast -         # code from standard input
+```
+
+It prints what a pattern rule sees, for writing one:
+
+```console
+$ golyze rule ast a.go:6
+6:2   ExprStmt
+6:2     CallExpr              error
+6:2       SelectorExpr        func(name string) error   object: os.Remove
+6:2         Ident os
+6:5         Ident Remove      func(name string) error   object: os.Remove
+6:12      BasicLit "x"        string
+```
+
+Each line has the position, the syntax node and, for an expression, its type. A name that refers to a function, method, type, variable or constant also has the spelling that `object: { in: [...] }` takes, such as `(net/http.Client).Do`.
+
+With a line, it prints the innermost statement or declaration that contains the line. A statement in the header of another one, such as the `err := f()` of an `if`, is printed with that one.
+
+The file is checked together with its package, so the names are those that `golyze run` matches. Code that does not type-check is printed without the types that are missing. A file that go does not build as part of a package, for example one excluded by a build constraint, is checked alone, and golyze says so on standard error. Code from standard input, or a file without a `package` clause, is checked alone, as the [examples of a rule](custom-rules.md#pattern-rules) are.
+
+The only setting of `golyze.yaml` that `rule ast` and `rule try` use is its build tags.
+
+A file that cannot be read or parsed, or a line with no statement or declaration, exits with code 2.
 
 ## `golyze run`
 

@@ -20,25 +20,33 @@ var ruleTryCommand = command{
 // loop.
 func ruleTry(inv invocation) int {
 	args, stdout, stderr := inv.args, inv.stdout, inv.stderr
+	// Errors quote names and source from the repository.
+	fail := func(err error) int {
+		fmt.Fprintln(stderr, "golyze:", printableLines(err.Error(), "  "))
+		return 2
+	}
 	r, err := pattern.LoadFile(args[0])
 	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2
+		return fail(err)
 	}
 	src, err := os.ReadFile(args[1])
 	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2
+		return fail(err)
 	}
 	opts, err := r.Resolve(nil)
 	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2
+		return fail(err)
 	}
-	msgs, err := pattern.NewTester().Run(r, string(src), opts)
+	t := pattern.NewTester()
+	pkg, err := packageSource(t, args[1], src, stderr)
 	if err != nil {
-		fmt.Fprintln(stderr, "golyze:", err)
-		return 2
+		return fail(err)
+	}
+	var msgs []string
+	if pkg != nil {
+		msgs = pkg.Report(r, opts)
+	} else if msgs, err = t.Run(r, string(src), opts); err != nil {
+		return fail(err)
 	}
 	for _, m := range msgs {
 		fmt.Fprintln(stdout, m)

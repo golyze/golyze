@@ -86,6 +86,8 @@ func lastName(fun ast.Expr) string {
 		return fun.Sel.Name
 	case *ast.IndexExpr:
 		return lastName(fun.X)
+	case *ast.IndexListExpr:
+		return lastName(fun.X)
 	case *ast.ParenExpr:
 		return lastName(fun.X)
 	}
