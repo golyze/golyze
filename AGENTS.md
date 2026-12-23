@@ -26,6 +26,7 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 
 - `README.md` and the pages in `docs` describe the target product. What does not work yet is marked *(planned)*. A pull request that implements a feature removes its marks and its row in the roadmap of `README.md`, which lists only what is not done.
 - `docs/rules.md` is generated. After a change of a built-in rule, `go test ./internal/doctest -run TestRulesPage -update` writes it.
+- `internal/skill/*.md` is what `golyze skill get` prints for agents that use golyze. A pull request that changes a command, or what an agent should do with a finding, updates it.
 - `internal/doctest` loads the YAML examples and the complete Go files. An example of something planned starts with a comment that contains `(planned)`, which skips it.
 
 ## Linters and copied code

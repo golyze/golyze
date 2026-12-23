@@ -1,0 +1,145 @@
+package cli
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/golyze/golyze/internal/skill"
+)
+
+func TestSkillCommands(t *testing.T) {
+	skills, err := skill.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Outside a Go module, and without a go command that could reach the
+	// network.
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", "")
+	var list strings.Builder
+	var names []string
+	for _, s := range skills {
+		list.WriteString(s.Name + "\t" + s.Description + "\n")
+		names = append(names, s.Name)
+		if code, stdout, stderr := run("skill", "get", s.Name); code != 0 || stdout != s.Text || stderr != "" {
+			t.Errorf("skill get %s: exit %d, stdout %q, stderr %q", s.Name, code, stdout, stderr)
+		}
+	}
+	if !slices.Contains(names, "golyze") {
+		t.Errorf("the skills are %q, want golyze among them", names)
+	}
+	if code, stdout, stderr := run("skill", "list"); code != 0 || stdout != list.String() || stderr != "" {
+		t.Errorf("skill list: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	want := "golyze: unknown skill \"nothing\"; the skills are: " + strings.Join(names, ", ") + "\n"
+	if code, stdout, stderr := run("skill", "get", "nothing"); code != 2 || stdout != "" || stderr != want {
+		t.Errorf("unknown skill: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// filled has the commands that a skill names without the arguments they need.
+var filled = map[string][]string{
+	"golyze explain <rule>": {"explain", "errcheck/unchecked-error"},
+	"golyze approve":        {"approve", "internal/db:Close:errcheck/unchecked-error", "--reason", "r"},
+	"golyze baseline move":  {"baseline", "move", "internal/db:Old:errcheck/unchecked-error", "internal/db:Close:errcheck/unchecked-error"},
+}
+
+var (
+	shellBlock = regexp.MustCompile("(?ms)^ *```sh\n(.*?)^ *```$")
+	anyBlock   = regexp.MustCompile("(?ms)^ *```.*?^ *```$")
+	fence      = regexp.MustCompile("(?m)^ *```(.*)$")
+	codeSpan   = regexp.MustCompile("`([^`\n]+)`")
+	// A call of golyze, behind the variables that are set for it.
+	golyzeCall = regexp.MustCompile(`^((?:[A-Z]+=\S+ )*)golyze( |$)`)
+)
+
+// skillCommandsIn returns the commands of golyze in the text of a skill: the
+// lines of shell blocks, and in the text between them the calls, and the flags
+// on their own as flags of golyze run.
+func skillCommandsIn(text string) []string {
+	var found []string
+	for _, m := range shellBlock.FindAllStringSubmatch(text, -1) {
+		for line := range strings.SplitSeq(m[1], "\n") {
+			line, _, _ = strings.Cut(line, " #")
+			if line = strings.TrimSpace(line); line != "" {
+				found = append(found, line)
+			}
+		}
+	}
+	for _, m := range codeSpan.FindAllStringSubmatch(anyBlock.ReplaceAllString(text, ""), -1) {
+		switch span := m[1]; {
+		case strings.HasPrefix(span, "-"):
+			found = append(found, "golyze run "+span)
+		// The name of the tool alone is no call.
+		case golyzeCall.MatchString(span) && span != "golyze":
+			found = append(found, span)
+		}
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
+}
+
+// Every command that a skill names has to run. An unknown command or flag, and
+// a file or package that does not exist, exits with 2.
+func TestSkillsNameWorkingCommands(t *testing.T) {
+	skills, err := skill.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range skills {
+		commands := skillCommandsIn(s.Text)
+		if len(commands) == 0 {
+			t.Errorf("%s: found no command", s.Name)
+		}
+		for i, m := range fence.FindAllStringSubmatch(s.Text, -1) {
+			if i%2 == 0 && !slices.Contains([]string{"sh", "go", "yaml"}, m[1]) {
+				t.Errorf("%s: a block starts with ```%s, whose commands no test runs; use sh for commands", s.Name, m[1])
+			}
+		}
+		for _, line := range commands {
+			t.Run(s.Name+"/"+line, func(t *testing.T) {
+				skillModule(t)
+				call := golyzeCall.FindStringSubmatch(line)
+				if call == nil {
+					t.Fatalf("%q does not run golyze", line)
+				}
+				for variable := range strings.FieldsSeq(call[1]) {
+					name, value, _ := strings.Cut(variable, "=")
+					t.Setenv(name, value)
+				}
+				args, ok := filled[line]
+				if !ok {
+					args = strings.Fields(line[len(call[0]):])
+				}
+				if code, stdout, stderr := run(args...); code != 0 && code != 1 {
+					t.Errorf("exit %d, stdout %q, stderr %q\nFix the skill in internal/skill, or add the arguments that the command needs to filled.", code, stdout, stderr)
+				}
+			})
+		}
+	}
+}
+
+// skillModule makes a repository with what the commands of the skills name.
+func skillModule(t *testing.T) {
+	t.Helper()
+	changedRepo(t)
+	put(t, map[string]string{
+		"golyze.yaml":                "extends: [golyze:recommended]\n",
+		"x_windows.go":               "package m\n",
+		"m.go":                       "package m\n",
+		"internal/db/db.go":          "package db\n\nimport \"os\"\n\nfunc Close() {\n\tos.Remove(\"x\") //golyze:ignore errcheck/unchecked-error r\n}\n",
+		".golyze/approvals/one.yaml": "violations:\n  \"internal/db:Old:errcheck/unchecked-error\": 1\n",
+	})
+}
+
+func TestSkillCommandsIn(t *testing.T) {
+	const text = "# golyze\n\n```sh\ngolyze run --changed\ngolyze rules # all\n```\n\n" +
+		"Run `golyze explain <rule>` or `GOOS=windows golyze run x.go`, with `--fix` too, `golyze`, `golyze.yaml` and `golyze/typecheck`.\n\n" +
+		"- like\n\n  ```go\n  f() //golyze:ignore a/b `golyze no`\n  ```\n"
+	want := []string{"GOOS=windows golyze run x.go", "golyze explain <rule>", "golyze rules", "golyze run --changed", "golyze run --fix"}
+	if got := skillCommandsIn(text); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

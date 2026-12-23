@@ -53,6 +53,8 @@ var commands = []command{
 	baselineMoveCommand,
 	baselineCompactCommand,
 	migrateCommand,
+	skillListCommand,
+	skillGetCommand,
 	versionCommand,
 	findingsCommand,
 	passCommand,

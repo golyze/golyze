@@ -23,7 +23,8 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze config schema` | Print a JSON Schema of `golyze.yaml` for editors |
 | `golyze init` *(planned)* | Write `golyze.yaml` and the instructions for agents |
-| `golyze skill get <name>` *(planned)* | Print instructions for agents that match the installed version |
+| `golyze skill list` | List the [instructions for agents](#golyze-skill) |
+| `golyze skill get <name>` | Print instructions for agents that match the installed version |
 
 ## `golyze explain`
 
@@ -426,6 +427,20 @@ Nothing was written.
 With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating, without the baseline. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same, except that `golyze/foreign-suppression` has the level and `allow` of its own there. Without `--dry-run`, the report goes to stderr, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found. Errors in the code are not recorded, so `golyze run` still reports those. With `-o other.yaml`, the record is for `golyze run --config other.yaml`.
 
 Exit code 2 means that the configuration cannot be converted, that the file to write exists, that there is a baseline that cannot be read, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. Exit code 3 means that the code could not be linted. `golyze.yaml` is written then too, but nothing confirms that it matches the exclusions, comments that golyze could not check stay as they are, and the findings are not recorded.
+
+## `golyze skill`
+
+```console
+$ golyze skill list
+golyze	Lint Go code with golyze and fix what it reports. Use after editing Go files, and before adding a suppression comment or changing golyze.yaml.
+$ golyze skill get golyze
+```
+
+A skill tells a coding agent how to work with golyze. It is part of the binary, so it describes the version that is installed. `golyze skill get` prints it as Markdown in the [Agent Skills](https://agentskills.io) format.
+
+The skill `golyze` covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it approves a suppression, records a baseline or weakens a rule.
+
+Both commands work in any directory and without network access. An unknown name exits with code 2 and lists the skills.
 
 ## Output formats
 

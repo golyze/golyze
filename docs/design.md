@@ -1280,8 +1280,9 @@ golyze version                   print the version (also --version)
 #### Instructions for agents
 
 - `golyze skill list` and `golyze skill get <name>` print usage instructions in the Agent Skills format. The text is embedded in the binary, so it always matches the installed version.
-  - The prototype ships one skill. It covers running golyze, the fix levels, reading `agent` output, `golyze explain`, writing suppressions, and asking the user before running `golyze approve` for a new suppression or a weaker configuration.
-  - Skills for writing rules and for migration come with those features.
+  - Each skill is one file in `internal/skill`. A test runs every command that a skill names, so a renamed command or flag fails it. What a finding or `golyze explain` already says is left out, since each sentence costs tokens in every session that loads the skill.
+  - The skill `golyze` covers running golyze, the fix levels, reading `agent` output, `golyze explain`, writing suppressions, and asking the user before running `golyze approve` or `golyze baseline record` and before changing a rule at `warn` or `error`.
+  - Skills for writing rules and for migrating from golangci-lint come next ([#106](https://github.com/golyze/golyze/issues/106)).
 - `golyze init` writes a stub `SKILL.md` to `.claude/skills/golyze/` (Claude Code) and `.agents/skills/golyze/` (Codex, Cursor, Gemini CLI, and others). It also adds one line to AGENTS.md for agents without skill support.
   - The stub does not change between releases. It tells the agent to run `golyze skill get`. agent-browser uses the same pattern to avoid version drift.
   - Playwright and Prisma copy full skills into the repository and warn when the copies go stale.

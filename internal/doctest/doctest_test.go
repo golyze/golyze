@@ -79,7 +79,11 @@ func TestExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files = append(files, filepath.Join(root, "README.md"))
+	skills, err := filepath.Glob(filepath.Join(root, "internal", "skill", "*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(append(files, filepath.Join(root, "README.md")), skills...)
 	checked := 0
 	for _, f := range files {
 		es, err := examples(f)
