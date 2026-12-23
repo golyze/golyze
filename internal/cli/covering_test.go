@@ -295,7 +295,18 @@ func TestRunChangedReportsModules(t *testing.T) {
 	// The one above stands for those in it, whatever their names.
 	put(t, map[string]string{"lib/in/go.mod": nestedMod, "lib/in/a.go": "package in\n", "lib/zz/go.mod": nestedMod, "lib/zz/a.go": "package zz\n"})
 	wantGuardsSinceHead(t, 1, one("lib/go.mod"))
-	removed(t, "lib/in", "lib/zz", "lib/go.mod", "lib/golyze.yaml")
+	removed(t, "lib/in", "lib/zz")
+	// A file that the new golyze.yaml ignores is not linted when it is named.
+	put(t, map[string]string{"lib/golyze.yaml": "ignores: [\"**\"]\n"})
+	wantGuardsSinceHead(t, 1, one("lib/go.mod"), "lib/a.go")
+	wantGuardsSinceHead(t, 1, one("lib/go.mod"), "a.go", "lib/a.go")
+	wantGuardsSinceHead(t, 0, none, "a.go")
+	removed(t, "lib/go.mod", "lib/golyze.yaml")
+	// A directory is no go.mod.
+	put(t, map[string]string{"lib/go.mod/keep": "", "lib/in/go.mod": nestedMod, "lib/in/a.go": "package in\n"})
+	wantGuardsSinceHead(t, 1, one("lib/in/go.mod"))
+	wantGuardsSinceHead(t, 1, one("lib/in/go.mod"), "./...")
+	removed(t, "lib/in", "lib/go.mod")
 
 	// Its files were in app before, which is not linted here.
 	put(t, map[string]string{"app/x/go.mod": nestedMod})
@@ -317,6 +328,21 @@ func TestRunChangedReportsModules(t *testing.T) {
 		}
 		git(t, "checkout", "-q", ".")
 	}
+
+	// It counts as removed whatever takes its place.
+	moved(t, "_examples/go.mod", "_examples/x/go.mod")
+	moved(t, "_examples/a.go", "_examples/x/a.go")
+	wantGuardsSinceHead(t, 1, one("golyze.yaml"), "./...")
+	removed(t, "_examples/x")
+	git(t, "checkout", "-q", ".")
+	removed(t, "gone/go.mod")
+	put(t, map[string]string{"gone/go.mod/keep": ""})
+	wantGuardsSinceHead(t, 1, one("golyze.yaml"), "./...")
+	removed(t, "gone/go.mod")
+	if err := os.Symlink("nothing", "gone/go.mod"); err != nil {
+		t.Fatal(err)
+	}
+	wantGuardsSinceHead(t, 1, one("golyze.yaml"), "./...")
 }
 
 // A run in one module of a workspace neither judges nor records another one that

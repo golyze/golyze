@@ -114,7 +114,7 @@ func (t *Targets) realDir(dir string) string {
 // is none of joined.
 func moduleDir(dir string, joined ...string) string {
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && !slices.Contains(joined, dir) {
+		if info, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && !info.IsDir() && !slices.Contains(joined, dir) {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -149,7 +149,7 @@ func (t *Targets) CoversFile(name string) (bool, error) {
 func (t *Targets) LooksInto(module, dir string) bool {
 	starts := []string{module}
 	switch {
-	case len(t.o.Patterns) == 0:
+	case len(t.t.patterns) == 0: // also when only files were named that are never linted
 		starts = append(starts, t.o.Dir)
 	case !slices.ContainsFunc(t.t.whole, func(p string) bool { return !isDirPattern(p) }):
 		starts = nil
@@ -165,6 +165,7 @@ func (t *Targets) LooksInto(module, dir string) bool {
 	for _, f := range t.t.files {
 		starts = append(starts, f.dir)
 	}
+	starts = append(starts, t.t.skipped...)
 	dir = t.realDir(dir)
 	return slices.ContainsFunc(starts, func(start string) bool {
 		start = t.realDir(start)
@@ -196,6 +197,13 @@ func startOf(pattern string) string {
 		return filepath.Dir(pattern[:i] + "x")
 	}
 	return pattern
+}
+
+// NamesBeside reports whether a file was named in the directory of another one
+// that a run never lints, such as a golyze.yaml or what that one ignores.
+func (t *Targets) NamesBeside(name string) bool {
+	dir := t.realDir(filepath.Dir(name))
+	return slices.ContainsFunc(t.t.skipped, func(d string) bool { return t.realDir(d) == dir })
 }
 
 // matches reports whether a package pattern matches a directory.

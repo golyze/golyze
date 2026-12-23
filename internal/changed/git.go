@@ -312,6 +312,5 @@ func emptyBlob(commit string) string {
 // Has reports whether git has a file at ref, given relative to the working
 // tree's top.
 func (r *Repo) Has(ref Reference, name string) bool {
-	_, err := r.git(call{}, "cat-file", "-e", ref.Commit+":"+name)
-	return err == nil
+	return r.ask("cat-file", "-t", ref.Commit+":"+name) == "blob"
 }

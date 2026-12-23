@@ -100,7 +100,7 @@ func (b *changedBaseline) recordOf(module string) (*baseline.Record, error) {
 // directories that a record covers, and that have none themselves. The run lints
 // nothing of them, so without this their files would leave without a word.
 func (b *changedBaseline) newModules(o engine.Options, targets *engine.Targets, repo *changed.Repo, ref changed.Reference, diff *changed.Diff) ([]report.Issue, error) {
-	added := b.modulesOf(repo, diff.Changed(), func(name, dir string) bool { return isModule(dir) && !repo.Has(ref, name) })
+	added := b.addedModules(repo, ref, diff)
 	// The patterns go by where the files were.
 	targets = targets.Joining(added)
 	var out []report.Issue
@@ -137,9 +137,15 @@ func (b *changedBaseline) newModules(o engine.Options, targets *engine.Targets, 
 // unreadRecords returns the findings about the records whose go.mod the change
 // removed in a directory where the module around it has no package to lint, such
 // as testdata, so that the run does not come across them.
-func (b *changedBaseline) unreadRecords(o engine.Options, targets *engine.Targets, repo *changed.Repo, diff *changed.Diff) ([]report.Issue, error) {
+func (b *changedBaseline) unreadRecords(o engine.Options, targets *engine.Targets, repo *changed.Repo, ref changed.Reference, diff *changed.Diff) ([]report.Issue, error) {
+	targets = targets.Joining(b.addedModules(repo, ref, diff))
+	// A go.mod can also have become a link to nothing.
+	names := slices.Concat(diff.Removed(), diff.Changed())
+	slices.Sort(names)
 	var out []report.Issue
-	for _, dir := range b.modulesOf(repo, diff.Removed(), func(_, dir string) bool { return hasDir(dir) && !isModule(dir) }) {
+	for _, dir := range b.modulesOf(repo, slices.Compact(names), func(name, dir string) bool {
+		return hasDir(dir) && !isModule(dir) && repo.Has(ref, name)
+	}) {
 		module := b.lintedAbove(dir)
 		if module == "" || nestedIn(module, dir) {
 			continue
@@ -148,8 +154,8 @@ func (b *changedBaseline) unreadRecords(o engine.Options, targets *engine.Target
 		if err != nil {
 			return nil, err
 		}
-		if slices.Contains(around.AroundDirs(), dir) {
-			continue // configFindings has it
+		if _, by := around.LevelAround(linters.MissingBaseline); by == dir {
+			continue // the one that configFindings has for the module
 		}
 		record, err := baseline.Load(dir)
 		if err != nil {
@@ -173,6 +179,11 @@ func (b *changedBaseline) unreadRecords(o engine.Options, targets *engine.Target
 		out = append(out, f.Issue)
 	}
 	return out, nil
+}
+
+// addedModules returns the directories that the change gave a go.mod.
+func (b *changedBaseline) addedModules(repo *changed.Repo, ref changed.Reference, diff *changed.Diff) []string {
+	return b.modulesOf(repo, diff.Changed(), func(name, dir string) bool { return isModule(dir) && !repo.Has(ref, name) })
 }
 
 // modulesOf returns the directories of the go.mod files among names that want
@@ -212,8 +223,8 @@ func (b *changedBaseline) spelled(repo *changed.Repo, dir string) string {
 }
 
 func isModule(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, "go.mod"))
-	return err == nil
+	info, err := os.Stat(filepath.Join(dir, "go.mod"))
+	return err == nil && !info.IsDir()
 }
 
 func isBelow(dir, name string) bool {
@@ -337,7 +348,9 @@ func covers(targets *engine.Targets, linted []string, dir string, concerns func(
 	covered := false
 	try := func(file string) (err error) {
 		if !covered && filepath.Ext(file) == ".go" && concerns(file) {
-			covered, err = targets.CoversFile(file)
+			if covered, err = targets.CoversFile(file); err == nil {
+				covered = covered || targets.NamesBeside(file)
+			}
 		}
 		return err
 	}

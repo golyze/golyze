@@ -299,7 +299,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	if c.added, err = records.newModules(o, targets, repo, c.reference, diff); err != nil {
 		return nil, err
 	}
-	ownerless, err := records.unreadRecords(o, targets, repo, diff)
+	ownerless, err := records.unreadRecords(o, targets, repo, c.reference, diff)
 	if err != nil {
 		return nil, err
 	}
