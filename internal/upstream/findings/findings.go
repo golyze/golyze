@@ -40,12 +40,19 @@ type Input struct {
 	Name string `json:"name"`
 	Base []Run  `json:"base"`
 	Head []Run  `json:"head"`
+	// Without are the linters that neither build ran here, each with the reason.
+	Without []string `json:"without,omitempty"`
 }
 
-// Failed returns the Input of code that neither build got to lint.
-func Failed(name, why string) Input {
-	runs := []Run{{Error: why}, {Error: why}}
+// Unlinted returns the Input of code that neither build got to lint.
+func Unlinted(name, why string) Input {
+	runs := []Run{{Error: why}}
 	return Input{Name: name, Base: runs, Head: runs}
+}
+
+// Failed reports whether a run of a build failed.
+func (in Input) Failed() bool {
+	return slices.ContainsFunc(slices.Concat(in.Base, in.Head), func(r Run) bool { return r.Output == nil })
 }
 
 // Located is a finding with the input it is in.
@@ -99,6 +106,8 @@ type Comparison struct {
 	Removed []string `json:"removed,omitempty"`
 	// Untyped counts the files of Output.Untyped by input.
 	Untyped map[string]int `json:"untyped,omitempty"`
+	// Without is Input.Without by input.
+	Without map[string][]string `json:"without,omitempty"`
 }
 
 // Changed returns the rules whose findings in the input differ between the
@@ -113,7 +122,7 @@ func (in Input) Changed() []string {
 
 // Compare compares the builds.
 func Compare(inputs []Input) Comparison {
-	c := Comparison{Seen: map[string]int{}, Untyped: map[string]int{}}
+	c := Comparison{Seen: map[string]int{}, Untyped: map[string]int{}, Without: map[string][]string{}}
 	base, head := map[string]bool{}, map[string]bool{}
 	for _, in := range inputs {
 		for _, side := range []struct {
@@ -146,6 +155,9 @@ func Compare(inputs []Input) Comparison {
 	rules := map[string]*Rule{}
 	for _, in := range inputs {
 		c.Inputs = append(c.Inputs, in.Name)
+		if len(in.Without) > 0 {
+			c.Without[in.Name] = in.Without
+		}
 		if failures := in.failures(); len(failures) > 0 {
 			c.Failures = append(c.Failures, failures...)
 			continue
@@ -180,8 +192,9 @@ func (in Input) failures() []Failure {
 		name string
 		runs []Run
 	}{{"base", in.Base}, {"head", in.Head}} {
-		// One run alone cannot tell what differs from run to run.
-		if len(side.runs) < 2 {
+		// One run alone cannot tell what differs from run to run. After a failure
+		// there is no second one.
+		if len(side.runs) < 2 && !in.Failed() {
 			out = append(out, Failure{in.Name, side.name, "was not linted twice"})
 			continue
 		}

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,9 +36,9 @@ func TestLintBoth(t *testing.T) {
 	}{
 		{name: "same", base: finds("a/one"), head: finds("a/one"), calls: "a,b a,b a,b a,b"},
 		{name: "one linter differs", base: finds("a/one"), head: finds("a/one", "b/two"), calls: "a,b a,b a,b a,b b/two b/two b/two b/two"},
-		{name: "fails", base: finds("a/one"), head: "echo it broke >&2; exit 1", calls: "a,b a,b a,b a,b", headError: "exit 1: it broke"},
-		{name: "prints no JSON", base: finds("a/one"), head: "echo nothing", calls: "a,b a,b a,b a,b", headError: "unreadable output"},
-		{name: "hangs", base: finds("a/one"), head: "exec sleep 60", calls: "a,b a,b a,b a,b", headError: "timed out"},
+		{name: "fails", base: finds("a/one"), head: "echo it broke >&2; exit 1", calls: "a,b a,b", headError: "exit 1: it broke"},
+		{name: "prints no JSON", base: finds("a/one"), head: "echo nothing", calls: "a,b a,b", headError: "unreadable output"},
+		{name: "hangs", base: finds("a/one"), head: "exec sleep 60", calls: "a,b a,b", headError: "timed out"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -67,5 +68,52 @@ func TestLintBoth(t *testing.T) {
 				t.Errorf("head: %+v, want the error %q", head, tt.headError)
 			}
 		})
+	}
+}
+
+func TestLintBothWithout(t *testing.T) {
+	compare := filepath.Join(t.TempDir(), "compare")
+	if err := os.WriteFile(compare, []byte("#!/bin/sh\necho \"$3\" >>calls\necho '{\"rules\": [], \"findings\": []}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for linters, calls := range map[string]string{"a,b": "b b b b", "a": ""} {
+		dir, out := t.TempDir(), t.TempDir()
+		o := findingsOpts{base: compare, head: compare, out: out, timeout: 30 * time.Second}
+		if err := o.lintBoth(findingsRun{name: "x", linters: linters, without: map[string]string{"a": "It hangs."}, dir: dir, env: os.Environ()}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "calls"))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if got := strings.Join(strings.Fields(string(got)), " "); got != calls {
+			t.Errorf("%s: ran with the rules %q, want %q", linters, got, calls)
+		}
+		var in findings.Input
+		if err := readJSON(filepath.Join(out, "x.json"), &in); err != nil {
+			t.Fatal(err)
+		}
+		c := findings.Compare([]findings.Input{in})
+		if want := []string{"a: It hangs."}; len(c.Failures) > 0 || !slices.Equal(c.Without["x"], want) {
+			t.Errorf("%s: failures %v, without %q, want %q", linters, c.Failures, c.Without["x"], want)
+		}
+	}
+}
+
+func TestLintBothUnfetched(t *testing.T) {
+	work, out := Workdir(t.TempDir()), t.TempDir()
+	gone := Repo{Name: "gone", URL: filepath.Join(t.TempDir(), "none"), Rev: strings.Repeat("0", 40)}
+	err := lintBoth(&Corpus{}, work, []Repo{gone, {Name: "too", URL: gone.URL, Rev: gone.Rev}}, findingsOpts{linters: "a", out: out})
+	if err == nil {
+		t.Error("the command does not fail")
+	}
+	for _, name := range []string{"gone", "too"} {
+		var in findings.Input
+		if err := readJSON(filepath.Join(out, name+".json"), &in); err != nil {
+			t.Fatal(err)
+		}
+		if !in.Failed() || !strings.HasPrefix(in.Base[0].Error, "fetch "+name+": ") {
+			t.Errorf("%s: %+v", name, in)
+		}
 	}
 }

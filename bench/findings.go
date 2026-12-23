@@ -30,7 +30,8 @@ type findingsOpts struct {
 // findingsRun is one directory to lint with both builds.
 type findingsRun struct {
 	name     string
-	linters  string // separated by commas
+	linters  string            // separated by commas
+	without  map[string]string // why it leaves out some of them
 	dir      string
 	patterns []string
 	env      []string
@@ -54,13 +55,13 @@ func lintBoth(c *Corpus, w Workdir, repos []Repo, o findingsOpts) error {
 		if err := fetchOne(c, w, r); err != nil {
 			err = fmt.Errorf("fetch %s: %w", r.Name, err)
 			unfetched = append(unfetched, err)
-			if err := o.write(findings.Failed(r.Name, err.Error())); err != nil {
+			if err := o.write(findings.Unlinted(r.Name, err.Error())); err != nil {
 				return err
 			}
 			continue
 		}
 		err := o.lintBoth(findingsRun{
-			name: r.Name, linters: o.linters, dir: w.repo(r), patterns: r.patterns(w.repo(r)),
+			name: r.Name, linters: o.linters, without: r.Without, dir: w.repo(r), patterns: r.patterns(w.repo(r)),
 			env: c.env(w, r, map[string]string{"GOCACHE": w.gocache("warm", r), "GOPROXY": "off"}),
 		})
 		if err != nil {
@@ -129,9 +130,26 @@ func lintTestCode(c *Corpus, w Workdir, o findingsOpts) error {
 
 func (o findingsOpts) lintBoth(r findingsRun) error {
 	in := findings.Input{Name: r.name}
-	// Both at once, because much of a run is spent in one thread.
+	var linters []string
+	for name := range strings.SplitSeq(r.linters, ",") {
+		if why, ok := r.without[name]; ok {
+			in.Without = append(in.Without, name+": "+why)
+		} else {
+			linters = append(linters, name)
+		}
+	}
+	if len(linters) == 0 {
+		none := []findings.Run{{Output: &findings.Output{}}, {Output: &findings.Output{}}}
+		in.Base, in.Head = none, none
+		return o.write(in)
+	}
+	// Both at once, because much of a run is spent in one thread. A build that
+	// failed would fail again, for as long as the limit in the worst case.
 	twice := func(rules string) {
 		for range 2 {
+			if in.Failed() {
+				return
+			}
 			var base, head findings.Run
 			var wg sync.WaitGroup
 			wg.Go(func() { base = o.lint(o.base, rules, r) })
@@ -140,7 +158,7 @@ func (o findingsOpts) lintBoth(r findingsRun) error {
 			in.Base, in.Head = append(in.Base, base), append(in.Head, head)
 		}
 	}
-	twice(r.linters)
+	twice(strings.Join(linters, ","))
 	// A finding that comes and goes can be the same in both runs of a build by
 	// chance.
 	if changed := in.Changed(); len(changed) > 0 {

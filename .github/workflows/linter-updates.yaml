@@ -30,6 +30,10 @@ on:
         description: Corpus group to lint.
         type: string
         required: true
+      timeout:
+        description: Limit for one run of golyze on a repository.
+        type: string
+        required: true
       artifacts_only:
         description: Leave the judgement to the caller, which reads the artifacts plan and findings-*.
         type: boolean
@@ -132,7 +136,8 @@ jobs:
       matrix:
         repos: ${{ fromJSON(needs.plan.outputs.shards) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # A pull request takes minutes, the whole diag group with all linters hours.
+    timeout-minutes: 240
     env:
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
     steps:
@@ -154,9 +159,10 @@ jobs:
         env:
           LINTERS: ${{ needs.plan.outputs.linters }}
           REPOS: ${{ matrix.repos }}
+          TIMEOUT: ${{ inputs.timeout || '3m' }}
         run: |
           if [ -n "$REPOS" ]; then code=(-repo "$REPOS"); else code=(-no-repos -plan plan); fi
-          bin/bench findings "${code[@]}" -linters "$LINTERS" -base bin/compare-base -head bin/compare-head -run results
+          bin/bench findings "${code[@]}" -linters "$LINTERS" -base bin/compare-base -head bin/compare-head -timeout "$TIMEOUT" -run results
       # Also when a repository could not be fetched, which its result says.
       - uses: actions/upload-artifact@v7.0.2
         if: always()

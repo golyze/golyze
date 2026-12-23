@@ -47,7 +47,7 @@ func nightly(o nightlyOpts, stdout io.Writer) error {
 		}
 		for _, name := range expected {
 			if !slices.ContainsFunc(inputs, func(in findings.Input) bool { return in.Name == name }) {
-				inputs = append(inputs, findings.Failed(name, "the job that lints it did not finish"))
+				inputs = append(inputs, findings.Unlinted(name, "the job that lints it did not finish"))
 			}
 		}
 		if len(inputs) == 0 {
@@ -59,7 +59,10 @@ func nightly(o nightlyOpts, stdout io.Writer) error {
 	if err := os.MkdirAll(o.out, 0o755); err != nil {
 		return err
 	}
-	report := scheduled.Report{Check: "findings", Subject: "repositories of the nightly comparison", Failed: r.unlinted()}
+	report := scheduled.Report{
+		Check: "findings", Subject: "repositories of the nightly comparison", Failed: r.unlinted(),
+		Advice: "do what [CONTRIBUTING.md](" + contributing + "#the-nightly-comparison) says about it.",
+	}
 	r.judgeRules()
 	switch {
 	case len(r.Open) > 0:

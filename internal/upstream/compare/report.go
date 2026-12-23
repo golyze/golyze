@@ -201,6 +201,11 @@ func (r *Result) markdown() string {
 	if len(r.Unseen) > 0 {
 		p("- Rules that find nothing in this code, before or after: %s", strings.Join(r.Unseen, ", "))
 	}
+	for _, in := range slices.Sorted(maps.Keys(r.Without)) {
+		for _, linter := range r.Without[in] {
+			p("- %s: without %s", in, linter)
+		}
+	}
 	for _, in := range slices.Sorted(maps.Keys(r.Untyped)) {
 		p("- %s: %d files do not type-check, so no rule looked at them", in, r.Untyped[in])
 	}

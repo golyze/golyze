@@ -28,6 +28,9 @@ type Report struct {
 	// Failed are keys that could not be checked, or not completely. An issue of
 	// its own lists them, and theirs stay as they are unless Issues has them.
 	Failed []Failure `json:",omitempty"`
+	// Advice ends the sentence "If the error stays, ..." of that issue. The
+	// default is for a check of other projects.
+	Advice string `json:",omitempty"`
 }
 
 // Issue is one that has to be open.

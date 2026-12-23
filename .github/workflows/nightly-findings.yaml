@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "43 19 * * *"
   workflow_dispatch:
+    inputs:
+      base:
+        description: Commit of main to compare with. Empty means the last one without an open difference.
+        type: string
+        default: ""
   pull_request:
     paths:
       - .github/workflows/nightly-findings.yaml
@@ -38,7 +43,7 @@ jobs:
       # called main in a fork.
       - id: base
         name: Find the last commit without an open difference
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && inputs.base == ''
         env:
           GH_TOKEN: ${{ github.token }}
           # The commit that added the comparison. It stands in when no artifact
@@ -54,8 +59,11 @@ jobs:
     needs: base
     uses: $/.github/workflows/linter-updates.yaml
     with:
-      base: ${{ needs.base.outputs.commit }}
+      base: ${{ inputs.base || needs.base.outputs.commit }}
       group: diag
+      # With the rules of all linters, the largest repositories take a quarter of
+      # an hour.
+      timeout: 40m
       artifacts_only: true
 
   report:

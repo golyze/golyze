@@ -151,7 +151,14 @@ Eleven repositories do not show every change, so [another workflow](.github/work
 
 When findings changed without a record, or a rule lost all of its findings, it opens an issue with the rules and the lines to fill in. The issue closes by itself once `findings.yaml` explains them, or golyze finds the same as before again. Until then every night compares with the same commit, so only the lines of `findings.yaml` that are newer than that commit count. Add them in a pull request that updates no linter: the Linter updates check refuses a record of an earlier update.
 
-A repository that golyze could not lint is listed in an issue of its own, and keeps the commit from moving on too.
+A repository that could not be compared is listed in an issue of its own, and keeps the commit from moving on too. When the next night does not settle it, look at who fails:
+
+- **Both golyzes, or the newer one**: fix golyze. For a bug of a linter that only its upstream can fix, leave the linter out in that repository with `without` in [`bench/corpus.json`](bench/corpus.json), and say why. The summary of each run lists what is left out.
+- **Only the older one**, such as with a crash that is fixed since: the two can never be compared. Look at what the newer one finds in the repository, then go on from a commit of `main` that works. No run compares what changed before it:
+
+  ```sh
+  gh workflow run nightly-findings.yaml -f base=<commit>
+  ```
 
 ### Record a copy
 

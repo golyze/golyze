@@ -51,6 +51,8 @@ A repository stays in a group only while `admit` shows that:
 
 A repository that fails moves to `excluded` in `corpus.json` with the reason `admit` reported.
 
+`without` of a repository names linters that `findings` leaves out there, because they fail in it, each with the reason.
+
 ## Shapes
 
 `shapes` fails when a required input shape (generics, cgo, `vendor/`, `go.work`, generated code, very large files and packages, build constraints, external tests, assembly, `go:linkname`, embed, a large dependency closure) has no admitted repository in its group above the threshold. Dropping or re-pinning a repository cannot silently lose coverage.
