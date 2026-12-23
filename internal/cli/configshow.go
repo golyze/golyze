@@ -113,6 +113,9 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 			}
 			fmt.Fprintln(w)
 		}
+		if r.Fix != "" {
+			fmt.Fprintf(w, "    fix: %s\n", r.Fix)
+		}
 		if r.DefinedIn != "" {
 			fmt.Fprintf(w, "    defined in %s\n", rel(r.DefinedIn))
 		}

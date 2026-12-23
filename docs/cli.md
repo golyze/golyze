@@ -74,7 +74,7 @@ golyze run                    # the whole module
 golyze run ./internal/...     # some packages
 golyze run internal/api/a.go  # one file
 golyze run --changed          # only what your change added
-golyze run --fix              # apply safe fixes (planned)
+golyze run --fix --diff       # what the safe fixes would change
 ```
 
 | Flag | Meaning |
@@ -87,7 +87,9 @@ golyze run --fix              # apply safe fixes (planned)
 | `-v` | Print the time of each phase to stderr |
 | `--deny-warnings` | Exit with 1 for an issue at the `warn` level too. See [Exit codes](#exit-codes) |
 | `--changed[=REV]` | Report only what was added since the merge base with the default branch, or since `REV` |
-| `--fix` *(planned)* | Apply safe fixes. `--fix-suggestions` goes further |
+| `--fix` | Apply the safe [fixes](#fixes). Only with `--diff` for now; writing the files is *(planned)* |
+| `--fix-suggestions` | The same for the safe fixes and the suggestions |
+| `--diff` | With one of these two flags, print what the fixes change as a unified diff instead of the findings, and write no file |
 
 ### Targets
 
@@ -128,6 +130,34 @@ Before the last line, golyze says what the issues alone do not show. None of the
 
 In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `NewSuppressions`, `NotChecked` and `NotCompared`.
 
+### Fixes
+
+Many rules offer a fix with a finding. `golyze run --fix --diff` prints what the safe ones would change, and `golyze run --fix-suggestions --diff` adds the ones that may change what the code does:
+
+```console
+$ golyze run --fix --diff
+--- a/internal/api/client.go
++++ b/internal/api/client.go
+@@ -2,6 +2,6 @@
+ 
+ import "encoding/json"
+ 
+-func Encode(v interface{}) ([]byte, error) {
++func Encode(v any) ([]byte, error) {
+ 	return json.Marshal(v)
+ }
+```
+
+A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, and `golyze.yaml` can change it.
+
+- **Which findings:** those at `warn` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and with `--changed` neither are those that existed before. A fix that also edits such a file, or a file of another package, is left out.
+- **Hints** are no fixes, and golyze never applies them.
+- **Several fixes in one file:** the same edit from two fixes, such as an added import, is made once. Of fixes that overlap or touch otherwise, the first one is in the diff, and a line on stderr counts the others.
+- **Formatting:** a file that `gofmt` accepts stays so. Other files are not reformatted.
+- **Not checked yet:** the diff is the result of one pass. A fix can leave an import unused or need a missing one, so build the code after you apply the diff. Repeating until no fix is left, repairing imports, and dropping fixes that break the build come with writing the files *(planned)*.
+- **Output:** the diff is alone on stdout, whatever `--format` says, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in. The files have to be below that directory; golyze says so on stderr when one is not. What `--changed` adds to the findings goes to stderr.
+- **Exit codes** are those of `golyze run` without the flags, since nothing is fixed.
+
 ## `golyze config show`
 
 ```console
@@ -143,7 +173,7 @@ local/no-time-now           warn    golyze.yaml:5
 staticcheck/SA4006          error   golyze:recommended
 ```
 
-It prints the rules in effect for one Go file, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
+It prints the rules in effect for one Go file, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, and `fix` where the rule's entry sets it. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
 
 A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off.
 

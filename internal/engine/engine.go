@@ -61,6 +61,9 @@ type Options struct {
 	// ExamplesHold tells that a run with this configuration has checked the
 	// examples of its pattern rules.
 	ExamplesHold bool
+	// Fixes asks for the fixes of the issues (see report.Issue.Fix), which a
+	// result without a change since the last run leaves out otherwise.
+	Fixes bool
 }
 
 // Result of one run.
@@ -203,6 +206,9 @@ func (f *fileOptions) resolve(c *config.Config, forFiles bool) ([]*linters.Check
 		}
 		if chk != nil && chk.AlwaysOn {
 			return nil, at(fmt.Errorf("%s cannot be set: it is always an error", id))
+		}
+		if err := checkFixable(c, chk); err != nil {
+			return nil, err
 		}
 		if _, enabled := slices.BinarySearch(on, id); !enabled {
 			continue

@@ -82,7 +82,7 @@ func registerLocal(configs []*config.Config, built []string) (*localRules, error
 	}
 	var goChecks []*linters.Check
 	for _, a := range GoRules {
-		goChecks = append(goChecks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: len(GoRulesHeld) > 0, IgnoresGoMod: len(GoRulesHeld) == 0})
+		goChecks = append(goChecks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: len(GoRulesHeld) > 0, IgnoresGoMod: len(GoRulesHeld) == 0, Fixable: true})
 	}
 	for _, c := range configs {
 		for i, chk := range goChecks {

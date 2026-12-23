@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime/pprof"
 	"runtime/trace"
+	"slices"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/changed"
@@ -37,8 +38,18 @@ func setupRun(fs *flag.FlagSet) runFunc {
 	denyWarnings := fs.Bool("deny-warnings", false, "exit with 1 for findings at warn too")
 	var since changedFlag
 	fs.Var(&since, "changed", "report only what was added since the merge base with the default branch, or since --changed=`REV`")
+	var fixes fixFlags
+	fixes.declare(fs)
 	return func(inv invocation) int {
 		stdout, stderr := inv.stdout, inv.stderr
+		if !slices.Contains([]string{"", "text", "agent", "json"}, *format) {
+			fmt.Fprintf(stderr, "golyze: unknown format %q\n", *format)
+			return 2
+		}
+		if err := fixes.check(); err != nil {
+			fmt.Fprintln(stderr, "golyze:", err)
+			return 2
+		}
 		dir, err := os.Getwd()
 		if err != nil {
 			fmt.Fprintln(stderr, "golyze:", err)
@@ -99,7 +110,7 @@ func setupRun(fs *flag.FlagSet) runFunc {
 		if *noCache {
 			cacheDir = ""
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, Fixes: fixes.diff}
 		var res *engine.Result
 		var cmp *comparison
 		if since.set {
@@ -142,8 +153,15 @@ func setupRun(fs *flag.FlagSet) runFunc {
 			}
 			shown = append(shown, is)
 		}
-		switch f {
-		case "json":
+		summary := stdout
+		switch {
+		case fixes.diff:
+			if err := fixes.writeDiff(stdout, stderr, res.Issues, dir); err != nil {
+				fmt.Fprintln(stderr, "golyze:", err)
+				return 3
+			}
+			summary = stderr
+		case f == "json":
 			var changes *report.Changes
 			if cmp != nil {
 				changes = cmp.changes()
@@ -152,20 +170,17 @@ func setupRun(fs *flag.FlagSet) runFunc {
 				fmt.Fprintln(stderr, "golyze:", err)
 				return 3
 			}
-		case "agent":
+		case f == "agent":
 			report.WriteAgent(stdout, shown, rel, *maxDiag)
-		case "text":
+		case f == "text":
 			report.WriteText(stdout, shown, rel)
-		default:
-			fmt.Fprintf(stderr, "golyze: unknown format %q\n", f)
-			return 2
 		}
 		if cmp != nil {
 			for _, e := range cmp.before {
 				fmt.Fprintf(stderr, "golyze: at %s: %s\n", cmp.reference.Name, e)
 			}
-			if f != "json" {
-				cmp.writeText(stdout, rel)
+			if fixes.diff || f != "json" {
+				cmp.writeText(summary, rel)
 			}
 		}
 		if len(res.Errors) > 0 {

@@ -31,6 +31,8 @@ type ShownRule struct {
 	// Place is empty for a rule that is always on.
 	Place   Place
 	Options []ShownOption
+	// Fix is what the entry says about the fixes of the rule, or "".
+	Fix string
 	// DefinedIn is the file of a pattern rule or the directory of the Go
 	// rule module; empty for a built-in rule.
 	DefinedIn string
@@ -86,7 +88,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 		if err != nil {
 			return nil, &ConfigError{err}
 		}
-		s := ShownRule{ID: id, Level: r.Level, Place: placeOf(c, r, override), DefinedIn: defined[id], Unchecked: chk == nil && defined[id] == ""}
+		s := ShownRule{ID: id, Level: r.Level, Place: placeOf(c, r, override), DefinedIn: defined[id], Fix: r.Fix, Unchecked: chk == nil && defined[id] == ""}
 		if chk != nil && r.Level != config.Off {
 			opts, ok := set[chk.Linter]
 			if !ok {

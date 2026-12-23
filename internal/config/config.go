@@ -48,15 +48,26 @@ func parseLevel(s string) (Level, error) {
 type Rule struct {
 	Level   Level
 	Options map[string]any
+	// Fix says whether the fixes of the rule are safe: FixSafe, FixSuggestion,
+	// or "" for the default of the rule.
+	Fix string
 	// Source is the file or preset that set the value.
 	Source string
 	// Line is the line of the rule's entry in Source; 0 for a preset.
 	Line int
 }
 
+// The values of `fix`.
+const (
+	FixSafe       = "safe"
+	FixSuggestion = "suggestion"
+)
+
 type ruleValue struct {
 	Level   string         `yaml:"level"`
 	Options map[string]any `yaml:"options"`
+	// A node, which tells an empty value from no value.
+	Fix yaml.Node `yaml:"fix"`
 }
 
 func (r *ruleValue) UnmarshalYAML(n *yaml.Node) error {
@@ -266,7 +277,10 @@ func convertRules(in map[string]ruleValue, path string, lines map[string]int) (m
 		if err != nil {
 			return nil, fmt.Errorf("%s: rules: %s: %v", path, id, err)
 		}
-		out[id] = Rule{Level: lvl, Options: v.Options, Source: path, Line: lines[id]}
+		if fix := v.Fix; !fix.IsZero() && fix.Value != FixSafe && fix.Value != FixSuggestion {
+			return nil, fmt.Errorf("%s: rules: %s: unknown fix %q (want %s or %s)", path, id, fix.Value, FixSafe, FixSuggestion)
+		}
+		out[id] = Rule{Level: lvl, Options: v.Options, Fix: v.Fix.Value, Source: path, Line: lines[id]}
 	}
 	return out, nil
 }

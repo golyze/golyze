@@ -33,7 +33,7 @@ A rule ID has the form `linter/check`: `govet/printf`, `staticcheck/SA4006`. `go
 
 A linter's older golangci-lint names, `vet`, `vetshadow`, `gosimple` and `stylecheck`, are unknown in rule IDs and presets. They work in `//nolint` comments and in the `.golangci.yml` that `golyze migrate golangci-lint` reads, which writes `govet/...` and `staticcheck/...` for them.
 
-The value is a level, or a level with options:
+The value is a level, or a level with options and [`fix`](#fixes):
 
 | Level | Effect |
 |---|---|
@@ -60,6 +60,25 @@ rules:
   gosec/G115: { level: error, options: { ignore-conversions: ["int -> uint32"] } }
 ```
 
+### Fixes
+
+[`golyze run --fix`](cli.md#fixes) applies the fixes that are safe, and `--fix-suggestions` the others too. For now both only show the changes, with `--diff`. The fixes of these built-in rules are safe:
+
+- `nlreturn`, `wsl` and `wsl_v5`, which add and remove blank lines (`wsl_v5` also groups declarations);
+- `whitespace`, unless its option `multi-if` or `multi-func` is on, since its fix then deletes a comment at the end of a function;
+- `modernize`, except `importcomment`, `reflecttypeassert` and `slicesclip`. These are the fixes that `go fix` applies by default.
+
+The fixes of other built-in rules and of [Go rules](custom-rules.md#analyzers) are suggestions. The key `fix` changes that for a rule:
+
+```yaml
+rules:
+  local/oldlog: { level: error, fix: safe }
+  modernize/any: { level: error, fix: suggestion }
+```
+
+- `fix` is part of the value, as the options are: an override that gives the rule another value without `fix` returns to the rule's default.
+- `fix` is an error on a rule that offers no fixes: a pattern rule, or a built-in rule whose analyzer returns none in golyze. That includes some that golangci-lint can fix, such as `misspell`, `godot`, `gocritic` and `revive`.
+
 ## Presets
 
 | Preset | Rules |
@@ -72,7 +91,7 @@ Every rule in a preset is an `error`.
 
 ## Order
 
-`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options included: a value that gives only a level puts the options back to the rule's defaults.
+`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults.
 
 `extends` takes presets and other `golyze.yaml` files by relative path:
 
