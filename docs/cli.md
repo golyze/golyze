@@ -19,6 +19,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
 | `golyze baseline compact` | Lower the recorded numbers to what is left in the code |
+| [`golyze migrate`](#golyze-migrate) | Rewrite the names of rules, options and presets that the installed golyze renamed or removed |
 | `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`, rewrite `//nolint` comments and record the findings that remain, or show with `--dry-run` what golyze would find |
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
@@ -130,7 +131,7 @@ Another rule with the same ID, in a module that does not see this one, is left a
 
 It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when:
 
-- one of the IDs does not start with `local/`: built-in rules cannot be renamed;
+- one of the IDs does not start with `local/`: only golyze renames built-in rules, and [`golyze migrate`](#golyze-migrate) follows;
 - a pattern rule has no file for the old ID, or the Go rules have no analyzer with the new `Name`, or still one with the old;
 - the baseline has the Go rules and more than the text after `Name` changed in them, so that the analyzer could be another rule, or nothing names the old ID of a Go rule;
 - the new ID is taken, by a rule, a configuration, a comment or a baseline of the repository, also of a rule that is gone. That an analyzer had the new `Name` before, golyze only knows from a baseline that has the rules;
@@ -461,6 +462,29 @@ The schema and golyze reject the same unknown keys, unknown built-in rules, and 
 - It looks no deeper than the type of an option that is a map or a list, and does not check what a text holds, such as a regular expression.
 - It accepts any option of a `local/` rule, and does not look for the rule.
 - It rejects some values that golyze takes by chance, such as `true` or a number for an option that is a list of words, or a number for a path in `ignores`.
+
+## `golyze migrate`
+
+Run it after an upgrade of golyze that renamed or removed a rule, an option or a preset. `golyze run` exits with code 2 then, and names this command.
+
+```console
+$ golyze migrate
+golyze.yaml:4: vet/printf -> govet/printf
+golyze.yaml:7: nolintlint/directive was removed; use golyze/unused-suppression and golyze/suppression-reason for the comments of golyze
+internal/db/client.go:42: vet/printf -> govet/printf
+.golyze/approvals/2b8e04d6c1f3.yaml: what the baseline has for vet/printf counts for govet/printf
+```
+
+It changes the whole git repository, wherever you run it:
+
+- **Configurations:** every `golyze.yaml` and every file that one extends, whatever its name, `overrides` included. Comments and formatting stay. When the new name is there already, its value stays, and the output says so when the two differ.
+- **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments, also in files that the build leaves out. The reasons stay.
+- **What was removed** is taken out, and the output names what to use instead. It turns no rule on that was off. A comment that names no other rule goes whole, and the output has its text.
+- **Baselines:** each one with an old ID gets an approval file, to commit with the rest. It approves nothing new. [`golyze baseline compact`](#golyze-baseline-compact) folds the file in, and drops what is recorded for removed rules.
+
+A second run changes nothing. When another branch adds an old name later, run it again after the merge. An ID that golyze never had, such as a typo, stays, and `golyze run` suggests the right one.
+
+It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when a file with an old name is outside the repository or below `vendor` or `node_modules`, when golyze cannot edit it, as with a YAML alias, when a baseline cannot be read, or when the directory is in no git repository. When a file cannot be written, it exits with code 3 and puts back what it wrote.
 
 ## `golyze migrate golangci-lint`
 

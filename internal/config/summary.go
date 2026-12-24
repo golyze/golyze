@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/gone"
 )
 
 // Summary is a configuration as the baseline records it: the level of each rule
@@ -66,8 +68,9 @@ func (c *Config) Summary() Summary {
 	return out
 }
 
-// Renamed returns the summary with other rule IDs. Of two that become one, the
-// stricter level stays.
+// Renamed returns the summary with other rule IDs, and with the presets that golyze
+// renamed under their new names. Of two rules that become one, the stricter level
+// stays.
 func (s Summary) Renamed(to func(id string) string) Summary {
 	rename := func(rules map[string]Level) map[string]Level {
 		if rules == nil {
@@ -79,9 +82,34 @@ func (s Summary) Renamed(to func(id string) string) Summary {
 		}
 		return out
 	}
+	// Of two that become one, the level can be the one that golyze.yaml gave.
+	fromPresets, own := slices.Concat(slices.Collect(maps.Values(s.Presets))...), map[string]bool{}
+	for id := range s.Rules {
+		if !slices.Contains(fromPresets, id) {
+			own[to(id)] = true
+		}
+	}
+	isOwn := func(id string, _ Level) bool { return own[id] }
 	s.Rules, s.Overrides = rename(s.Rules), slices.Clone(s.Overrides)
 	for i := range s.Overrides {
 		s.Overrides[i].Rules = rename(s.Overrides[i].Rules)
+		if s.Overrides[i].Preset {
+			maps.DeleteFunc(s.Overrides[i].Rules, isOwn)
+		}
+	}
+	presets := s.Presets
+	if presets != nil { // an empty map differs from none where summaries are compared
+		s.Presets = map[string][]string{}
+	}
+	for name, ids := range presets {
+		if f, ok := gone.Preset(name); ok && f.Now != "" {
+			name = f.Now
+		}
+		for _, id := range ids {
+			if !own[to(id)] {
+				s.addPresets(map[string][]string{name: {to(id)}})
+			}
+		}
 	}
 	return s
 }

@@ -147,7 +147,7 @@ type Config struct {
 	presets []preset
 	// ignoresDir is Override.dir of Ignores.
 	ignoresDir string
-	// OldIDs is set by Lookup.WithOldIDs.
+	// OldIDs is set by Lookup.WithOldIDs. A rule that was removed has "".
 	OldIDs map[string]string
 	// place is that of the Lookup the configuration is from.
 	place Place

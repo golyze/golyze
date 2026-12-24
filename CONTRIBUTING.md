@@ -57,6 +57,14 @@ The README and the pages in `docs` describe the golyze we are building toward, a
 go test ./internal/doctest -run TestRulesPage -update
 ```
 
+`internal/linters/testdata/names.txt` lists every linter, rule and option that golyze has ever had. A new one is added with:
+
+```sh
+go test ./internal/linters -run TestEverythingThatWas -update
+```
+
+When you rename or remove one, or an update of a linter does, its line stays, and the table in `internal/gone/gone.go` says what it is now or what to use instead. `golyze run` and `golyze migrate` tell users from there.
+
 `docs/third-party-licenses.md` is generated too, from the dependencies golyze links and the copies in `internal/third_party`. Its test also fails when the license of one of them is not known to allow distribution with GPL-3.0-only code, and says what to do. After you add or remove a dependency, write it again:
 
 ```sh

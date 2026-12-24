@@ -1,7 +1,9 @@
 package config
 
 import (
+	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -113,6 +115,49 @@ func TestRuleNotInTests(t *testing.T) {
 		}
 		if r, _ := c.RuleFor("x/one", filepath.Join(dir, "a", "a.go")); r.Level == Off {
 			t.Errorf("%s: off outside tests", data)
+		}
+	}
+}
+
+// An upgrade can rename a preset and take a rule out of it at once.
+func TestWeakerAfterAPresetWasRenamed(t *testing.T) {
+	presets := func(name string) (map[string]Rule, error) {
+		return map[string]Rule{"govet/printf": {Level: Error, Source: name}}, nil
+	}
+	c, err := Parse(filepath.Join(t.TempDir(), "golyze.yaml"), []byte("extends: [golyze:govet]"), presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := Summary{
+		// golyze.yaml gave vet/assign its level, and the preset the one of govet/assign.
+		Rules:     map[string]Level{"vet/printf": Error, "vet/shadow": Error, "vet/copylocks": Error, "vet/assign": Error, "govet/assign": Warn, "vet/slog": Error, "govet/slog": Error},
+		Presets:   map[string][]string{"golyze:vet": {"vet/printf", "vet/shadow", "govet/assign", "vet/slog", "govet/slog"}},
+		Overrides: []SummaryOverride{{Files: []string{testFiles}, Rules: map[string]Level{"govet/assign": Off, "vet/printf": Off}, Preset: true}},
+	}
+	was = was.Renamed(func(id string) string { return "govet/" + strings.SplitN(id, "/", 2)[1] })
+	if want := map[string]Level{"govet/printf": Off}; !maps.Equal(was.Overrides[0].Rules, want) {
+		t.Errorf("the preset limits %v, want %v", was.Overrides[0].Rules, want)
+	}
+	var got []string
+	for _, w := range c.Weaker([]Summary{was}, func(string) (Level, bool) { return Off, false }, func(string) bool { return true }) {
+		got = append(got, w.Key)
+	}
+	if want := []string{"govet/assign", "govet/copylocks"}; !slices.Equal(got, want) {
+		t.Errorf("weaker: %q, want %q", got, want)
+	}
+}
+
+// Summaries from before and after a change are compared, also those without presets.
+func TestRenamedKeepsASummary(t *testing.T) {
+	for _, data := range []string{"rules: {x/one: error}", "extends: [golyze:a]\noverrides: [{files: [a], rules: {x/one: off}}]"} {
+		c, err := Parse(filepath.Join(t.TempDir(), "golyze.yaml"), []byte(data), func(name string) (map[string]Rule, error) {
+			return map[string]Rule{"x/one": {Level: Error, Source: name, NotInTests: true}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Summary().Renamed(func(id string) string { return id }); !reflect.DeepEqual(got, c.Summary()) {
+			t.Errorf("%s: %+v, want %+v", data, got, c.Summary())
 		}
 	}
 }

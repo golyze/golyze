@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/gone"
 )
 
 // OptionType is the type of an option's value in golyze.yaml. The names are
@@ -114,6 +116,9 @@ func (l *Linter) Configure(opts map[string]map[string]any) error {
 		}
 		for _, k := range slices.Sorted(maps.Keys(opts[name])) {
 			o, ok := findOption(declared[name], k)
+			if f, was := gone.Option(id, k); !ok && was {
+				return unknownOption(k, "%s: unknown option %q: %s", id, k, f)
+			}
 			if !ok {
 				return unknownOption(k, "%s: unknown option %q (%s)", id, k, optionNames(declared[name]))
 			}

@@ -33,7 +33,10 @@ import (
 // counts by it: of two lines with the same text, the one that a change records
 // has to be the added one. A golyze/foreign-suppression is known by its
 // comment, as in NewSuppressions: its message follows the findings under it.
-func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing, gone []report.Issue) {
+//
+// text returns a file of the reference as its lines are to be compared: with the new
+// IDs of the rules that a comment on the line of a finding names.
+func Match(diff *Diff, tree *Tree, now, before []report.Issue, text func(name string, data []byte) []byte) (added, existing, gone []report.Issue) {
 	texts := lineTexts{}
 	olds, oldIssues := make([]*finding, 0, len(before)), make([]report.Issue, 0, len(before))
 	for _, is := range before {
@@ -47,6 +50,9 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue) (added, existing,
 		}
 		oldIssues = append(oldIssues, is)
 		olds = append(olds, &finding{rule: is.Rule, message: withoutNumbers(is.Text), decl: declIn(name, is.Place), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
+		if ok {
+			olds[len(olds)-1].edited = func(data []byte) []byte { return text(name, data) }
+		}
 		texts.foreign(olds[len(olds)-1], is)
 	}
 	news, resolved := make([]*finding, 0, len(now)), tree.resolver()
@@ -151,6 +157,7 @@ type finding struct {
 	line          int    // 0 when the line was not there
 	path          string // the file on disk that has the line
 	pathLine      int
+	edited        func(data []byte) []byte // what path is read as, if not nil
 	matched       bool
 	// Of a suppression comment: see commentAt.
 	alone, wholeFile bool
@@ -194,6 +201,9 @@ func (t lineTexts) line(f *finding) []byte {
 	lines, ok := t[f.path]
 	if !ok {
 		if data, err := os.ReadFile(f.path); err == nil {
+			if f.edited != nil {
+				data = f.edited(data)
+			}
 			lines = bytes.Split(data, []byte("\n"))
 		}
 		t[f.path] = lines

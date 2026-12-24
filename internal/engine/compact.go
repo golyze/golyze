@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/rename"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -186,16 +188,32 @@ func (r *Result) Compact(o Options, dir string, record *baseline.Record) (*basel
 	}
 	sources, rules := map[string]*baseline.Source{}, r.RuleReader()
 	return record.Compact(found, func(e baseline.Entry, suppressions bool) bool {
+		// No run finds anything of a rule under its old name. What was approved for it
+		// waits for golyze migrate, unless the rule was removed.
+		if f, ok := linters.Gone(e.Rule); ok {
+			return f.Now != ""
+		}
 		if sources[e.Dir] == nil {
 			sources[e.Dir] = baseline.ReadSource(filepath.Join(dir, filepath.FromSlash(e.Dir)))
 		}
 		if suppressions {
-			return r.sight.unread(e, sources[e.Dir], func(string) bool { return false })
+			return r.sight.unread(e, sources[e.Dir], hasGoneRule)
 		}
 		return r.sight.misses(e, sources[e.Dir])
 	}, baseline.Configs{Read: configReader(o, dir), Known: knownRule}, baseline.Rules{
 		Parts: func(c *config.Config) []baseline.RulePart { return rules.partsOf(o.Dir, c) }, Now: rules.now,
 	})
+}
+
+// hasGoneRule reports whether a comment in a file waits for golyze migrate. Until
+// then it is a mistake, and nothing counts for its other rules either.
+func hasGoneRule(file string) bool {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return true
+	}
+	_, changes := rename.UpgradeComments(data, linters.Gone)
+	return len(changes) > 0
 }
 
 // configReader returns a function that reads a configuration of the module in
@@ -230,7 +248,10 @@ func (s *sight) misses(e baseline.Entry, src *baseline.Source) bool {
 	if e.Rule == linters.UnusedSuppression && s.silenced[report.Place{Dir: src.Dir, Decl: e.Decl, ExternalTest: e.Test}] {
 		return true
 	}
-	return s.unread(e, src, func(file string) bool { return s.levelIn(e.Rule, file) == config.Off })
+	aboutComments := e.Rule == linters.UnusedSuppression || e.Rule == linters.SuppressionReason
+	return s.unread(e, src, func(file string) bool {
+		return s.levelIn(e.Rule, file) == config.Off || aboutComments && hasGoneRule(file)
+	})
 }
 
 // unread reports whether the run could have left out what an entry counts in a

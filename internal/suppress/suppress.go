@@ -3,6 +3,7 @@
 package suppress
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -64,7 +65,7 @@ func Parse(fset *token.FileSet, f *ast.File) []*Comment {
 	var out []*Comment
 	for _, g := range f.Comments {
 		for _, c := range g.List {
-			if r := parse(fset, c); r != nil {
+			if r := Read(fset.PositionFor(c.Pos(), false), c.Text); r != nil {
 				if len(r.Problems) == 0 {
 					r.place(fset, f, g, c)
 				}
@@ -75,19 +76,34 @@ func Parse(fset *token.FileSet, f *ast.File) []*Comment {
 	return out
 }
 
-// RulesIn returns the rules that the text of a comment names. The offsets of their
-// positions are from its start.
-func RulesIn(text string) []Rule {
-	if c := parse(token.NewFileSet(), &ast.Comment{Text: text}); c != nil {
-		return c.Rules
+// Keep returns the edit of the comment's file, a part of src and what comes there,
+// that leaves only these rules in it. Without any, the whole comment goes, with the
+// space before it, or with its line when nothing else is on it.
+func (c *Comment) Keep(src []byte, ids []string) (start, end int, text string) {
+	if len(ids) > 0 {
+		last := c.Rules[len(c.Rules)-1]
+		return c.Rules[0].Pos.Offset, last.Pos.Offset + len(last.ID), strings.Join(ids, ",")
 	}
-	return nil
+	at := c.Pos.Offset
+	line := bytes.LastIndexByte(src[:at], '\n') + 1
+	end = len(src)
+	if i := bytes.IndexByte(src[at:], '\n'); i >= 0 {
+		end = at + i
+	}
+	start = line + len(bytes.TrimRight(src[line:at], " \t"))
+	if start == line && end < len(src) {
+		return start, end + 1, ""
+	}
+	if end > at && src[end-1] == '\r' {
+		end--
+	}
+	return start, end, ""
 }
 
-// parse reads the text of a comment, and returns nil for one that is not
-// golyze's.
-func parse(fset *token.FileSet, c *ast.Comment) *Comment {
-	body, ok := strings.CutPrefix(c.Text, "//")
+// Read reads the text of a comment at a position, without what it covers, and
+// returns nil for one that is not golyze's.
+func Read(pos token.Position, comment string) *Comment {
+	body, ok := strings.CutPrefix(comment, "//")
 	if !ok {
 		return nil
 	}
@@ -97,7 +113,7 @@ func parse(fset *token.FileSet, c *ast.Comment) *Comment {
 	}
 	form, rest := cutSpace(text)
 	known := form == lineForm || form == fileForm
-	r := &Comment{Pos: fset.PositionFor(c.Pos(), false), Scope: Scope{WholeFile: form == fileForm}}
+	r := &Comment{Pos: pos, Scope: Scope{WholeFile: form == fileForm}}
 	switch {
 	case len(text) < len(body) && !known:
 		return nil // prose
@@ -110,8 +126,8 @@ func parse(fset *token.FileSet, c *ast.Comment) *Comment {
 	}
 	list := strings.TrimLeft(rest, " \t")
 	at := r.Pos
-	at.Column += len(c.Text) - len(list)
-	at.Offset += len(c.Text) - len(list)
+	at.Column += len(comment) - len(list)
+	at.Offset += len(comment) - len(list)
 	list, reason := cutSpace(list)
 	r.Reason = strings.TrimSpace(reason)
 	if r.Reason != "" {

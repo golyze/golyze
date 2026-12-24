@@ -24,6 +24,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
+	"github.com/golyze/golyze/internal/gone"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pattern"
@@ -234,14 +235,13 @@ func Presets(name string) (map[string]config.Rule, error) {
 		}
 		return out, nil
 	}
+	if f, ok := gone.Preset(name); ok {
+		return nil, fmt.Errorf("unknown preset %q: %w", name, f)
+	}
 	ln, all := strings.CutSuffix(rest, "/all")
 	l := linters.Get(ln)
 	if l == nil {
-		var hint string
-		if c := linters.Canonical(ln); c != ln {
-			hint = fmt.Sprintf(" (did you mean golyze:%s%s?)", c, strings.TrimPrefix(rest, ln))
-		}
-		return nil, fmt.Errorf("unknown preset %q%s", name, hint)
+		return nil, fmt.Errorf("unknown preset %q", name)
 	}
 	add(l, all)
 	return out, nil
@@ -485,8 +485,11 @@ func unbuiltGoRules(c *config.Config, built []string) bool {
 }
 
 // suggest names the rule ID nearest to id, among those of the visible checks
-// and others.
+// and others. The error for one that golyze had once says what it is now.
 func suggest(id string, visible func(*linters.Check) bool, others ...string) string {
+	if _, ok := linters.Gone(id); ok {
+		return ""
+	}
 	if ln, cn, ok := strings.Cut(id, "/"); ok {
 		id = linters.Canonical(ln) + "/" + cn
 	}

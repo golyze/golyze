@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -136,30 +135,8 @@ func without(name string, src []byte, c *suppress.Comment, unused map[int]bool) 
 			left = append(left, r.ID)
 		}
 	}
-	last := c.Rules[len(c.Rules)-1]
-	start, end := c.Rules[0].Pos.Offset, last.Pos.Offset+len(last.ID)
-	if len(left) == 0 {
-		start, end = wholeComment(src, c.Pos.Offset)
-	}
-	return report.Edit{File: name, Start: start, End: end, Text: strings.Join(left, ",")}, end <= len(src)
-}
-
-// wholeComment returns the place of the line comment at an offset, with the
-// space before it, or with its line when nothing else is on it.
-func wholeComment(src []byte, at int) (start, end int) {
-	line := bytes.LastIndexByte(src[:at], '\n') + 1
-	end = len(src)
-	if i := bytes.IndexByte(src[at:], '\n'); i >= 0 {
-		end = at + i
-	}
-	start = line + len(bytes.TrimRight(src[line:at], " \t"))
-	if start == line && end < len(src) {
-		return start, end + 1
-	}
-	if end > at && src[end-1] == '\r' {
-		end--
-	}
-	return start, end
+	start, end, text := c.Keep(src, left)
+	return report.Edit{File: name, Start: start, End: end, Text: text}, end <= len(src)
 }
 
 // keepWritable drops the fixes that change a file golyze must not write.

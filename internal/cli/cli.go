@@ -56,6 +56,7 @@ var commands = []command{
 	baselineMoveCommand,
 	baselineCompactCommand,
 	migrateCommand,
+	migrateNamesCommand, // after the one whose name starts with its
 	skillListCommand,
 	skillGetCommand,
 	versionCommand,

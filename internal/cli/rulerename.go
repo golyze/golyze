@@ -54,13 +54,8 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 		if err := r.plan(*cfgPath); err != nil {
 			return fail(2, err)
 		}
-		// An interrupt would leave half of it.
-		interrupts := make(chan os.Signal, 1)
-		signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-		defer signal.Stop(interrupts)
-		files := slices.Collect(maps.Values(r.edits))
-		slices.SortFunc(files, func(a, b fix.File) int { return strings.Compare(a.Name, b.Name) })
-		if err := fix.WriteAll(r.top, files, r.moves); err != nil {
+		files, err := writeEdits(r.top, r.edits, r.moves)
+		if err != nil {
 			return fail(3, fmt.Errorf("no rule was renamed: %w", err))
 		}
 		fmt.Fprintf(inv.stdout, "renamed %s to %s in %s\n", r.old, r.new, count(len(files)+len(r.moves), "file"))
@@ -72,6 +67,18 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 		}
 		return 0
 	}
+}
+
+// writeEdits writes all files below top and moves others, or changes nothing. It
+// returns the files in their order.
+func writeEdits(top string, edits map[string]fix.File, moves []fix.Move) ([]fix.File, error) {
+	// An interrupt would leave half of it.
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(interrupts)
+	files := slices.Collect(maps.Values(edits))
+	slices.SortFunc(files, func(a, b fix.File) int { return strings.Compare(a.Name, b.Name) })
+	return files, fix.WriteAll(top, files, moves)
 }
 
 // ruleName is what a new name can have: it is written without quotes into comments,
@@ -359,9 +366,11 @@ func real(path string) string {
 
 // at is real with the spelling of an edit of the same file: `extends` can have
 // another case than the directory, where the file system ignores it.
-func (r *renamer) at(path string) string {
+func (r *renamer) at(path string) string { return spelledIn(r.edits, path) }
+
+func spelledIn(edits map[string]fix.File, path string) string {
 	path = real(path)
-	for name := range r.edits {
+	for name := range edits {
 		if name != path && strings.EqualFold(name, path) && sameFile(name, path) {
 			return name
 		}
