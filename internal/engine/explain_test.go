@@ -20,7 +20,7 @@ func TestExplainedOptionsAreAccepted(t *testing.T) {
 	rules := map[string]any{}
 	for _, l := range linters.All() {
 		for _, chk := range l.Checks {
-			x, err := Explain(c, chk.ID())
+			x, err := Explain(t.TempDir(), c, chk.ID())
 			if err != nil {
 				t.Fatalf("%s: %v", chk.ID(), err)
 			}

@@ -48,7 +48,7 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 		if len(dirs) > 0 && !engine.IsWorker {
 			return execWithGoRules(dirs, "explain", inv.line, stderr)
 		}
-		x, err := engine.Explain(cfg, inv.args[0])
+		x, err := engine.Explain(dir, cfg, inv.args[0])
 		var ce *engine.ConfigError
 		switch {
 		case errors.As(err, &ce):
@@ -180,6 +180,9 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 			fix = ", with its fix applied by golyze run " + fixFlag(o.FixSafe)
 		}
 		fmt.Fprintf(&level, "  %s in %s (%s)%s\n", o.Level, globs, formatPlace(o.Place, rel), fix)
+	}
+	if x.Premise != "" {
+		fmt.Fprintf(&level, "Premise: %s\n", premiseText(x.Premised))
 	}
 	if x.DefinedIn != "" {
 		fmt.Fprintf(&level, "Defined in: %s\n", rel(x.DefinedIn))

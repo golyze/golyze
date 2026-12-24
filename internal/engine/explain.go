@@ -47,6 +47,9 @@ type Explanation struct {
 	Level      config.Level
 	// Place is where the configuration sets Level; empty when nothing does.
 	Place Place
+	// Premised is judged by the module of the current directory, as Level is
+	// the level there.
+	Premised
 	// Overrides lists the entries of overrides that set the rule, when one of
 	// them changes its level or whether its fix is safe.
 	Overrides []ExplainedOverride
@@ -86,10 +89,10 @@ func ExplainGoRuleDirs(c *config.Config, name string) ([]string, error) {
 	return goModules(c.RuleDirs), nil
 }
 
-// Explain describes a rule, or lists the rules of a linter, as a run with this
-// configuration knows them. It does not check the rest of the configuration.
+// Explain describes a rule, or lists the rules of a linter, as a run from dir
+// with this configuration knows them. It does not check the rest of the configuration.
 // An unknown name is a ConfigError.
-func Explain(c *config.Config, name string) (*Explanation, error) {
+func Explain(dir string, c *config.Config, name string) (*Explanation, error) {
 	linterName, _, isRule := strings.Cut(name, "/")
 	// The repository's rules are loaded only for a name that may be one of
 	// theirs or a mistake, so that a broken one does not hide the rest.
@@ -118,7 +121,7 @@ func Explain(c *config.Config, name string) (*Explanation, error) {
 	out.URL, out.Hint, out.Options = chk.Analyzer.URL, chk.Hint, slices.Clone(chk.Options())
 	slices.SortFunc(out.Options, func(a, b linters.Option) int { return cmp.Compare(a.Name, b.Name) })
 	if chk.Linter.Name == "local" {
-		if err := explainLocal(c, chk, out); err != nil {
+		if err := explainLocal(dir, c, chk, out); err != nil {
 			return nil, &ConfigError{err}
 		}
 	} else {
@@ -164,7 +167,7 @@ func (x *Explanation) fixSafe(r config.Rule) bool {
 }
 
 // explainLocal fills in what only a rule of the repository has.
-func explainLocal(c *config.Config, chk *linters.Check, out *Explanation) error {
+func explainLocal(dir string, c *config.Config, chk *linters.Check, out *Explanation) error {
 	defined, err := definitions(c)
 	if err != nil {
 		return err
@@ -179,10 +182,12 @@ func explainLocal(c *config.Config, chk *linters.Check, out *Explanation) error 
 			out.Written, out.Invalid, out.Valid = &r.Written, r.Invalid, r.Valid
 			out.ruleFixSafe = r.FixSafe
 			out.FixSafe = out.fixSafe(c.Rules[chk.ID()])
+			out.Premised = premisedIn(premiseOf(c, chk, r), dir)
 			return nil
 		}
 	}
 	// A Go rule.
+	out.Premised = premisedIn(premiseOf(c, chk, nil), dir)
 	out.Summary, out.Description, _ = strings.Cut(strings.TrimSpace(chk.Analyzer.Doc), "\n")
 	return nil
 }

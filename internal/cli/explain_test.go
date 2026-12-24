@@ -154,3 +154,76 @@ func TestExplainUnknown(t *testing.T) {
 		}
 	}
 }
+
+// explain judges a premise by the module of the current directory, and says of
+// it what config show says.
+func TestExplainPremise(t *testing.T) {
+	gomod := func(lines string) string { return "module example.com/m\n\n" + lines }
+	const (
+		inFile  = "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n"
+		without = "message: m\nhint: h\npattern: interface{}\n"
+		on      = "rules:\n  local/r: error\n"
+		given   = "rules:\n  local/r:\n    level: error\n    premise:\n      require:\n        golang.org/x/sync: \"<v1.0.0\"\n"
+		unmet   = "go <1.22  (does not hold: go.mod has 1.24)"
+	)
+	for name, c := range map[string]struct {
+		files map[string]string
+		// dir is where explain runs, args what it gets before the rule.
+		dir, args string
+		level     string
+		premise   string // "" for no premise line
+	}{
+		"holds": {
+			files: map[string]string{"go.mod": gomod("go 1.21\n"), "golyze.yaml": on, ".golyze/rules/r.yaml": inFile},
+			level: "error (golyze.yaml:2)", premise: "go <1.22",
+		},
+		"does not hold": {
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": on, ".golyze/rules/r.yaml": inFile},
+			level: "error (golyze.yaml:2)", premise: unmet,
+		},
+		"no go line": {
+			files: map[string]string{"go.mod": gomod(""), "golyze.yaml": on, ".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \">=1.22\"\n"},
+			level: "error (golyze.yaml:2)", premise: "go >=1.22  (does not hold: go.mod has no go line, which means 1.16)",
+		},
+		"module not required": {
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": given, ".golyze/rules/r.yaml": without},
+			level: "error (golyze.yaml:2)", premise: "golang.org/x/sync <v1.0.0  (does not hold: go.mod does not require it)",
+		},
+		"module at another version": {
+			files: map[string]string{"go.mod": gomod("go 1.24\n\nrequire golang.org/x/sync v1.2.0\n"), "golyze.yaml": given, ".golyze/rules/r.yaml": without},
+			level: "error (golyze.yaml:2)", premise: "golang.org/x/sync <v1.0.0  (does not hold: go.mod has v1.2.0)",
+		},
+		"outside a module": {
+			files: map[string]string{"golyze.yaml": on, ".golyze/rules/r.yaml": inFile},
+			level: "error (golyze.yaml:2)", premise: "go <1.22",
+		},
+		"level from extends": {
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": "extends: [./base/golyze.yaml]\n", "base/golyze.yaml": on, "base/.golyze/rules/r.yaml": inFile},
+			level: "error (base/golyze.yaml:2 (extends))", premise: unmet,
+		},
+		"level from an override": {
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/r: warn\n", ".golyze/rules/r.yaml": inFile},
+			level: "off\n  warn in gen/** (golyze.yaml:4)", premise: unmet,
+		},
+		"golyze.yaml above the module": {
+			files: map[string]string{"go.mod": gomod("go 1.21\n"), "golyze.yaml": on, ".golyze/rules/r.yaml": inFile, "sub/go.mod": "module example.com/sub\n\ngo 1.24\n"},
+			dir:   "sub", level: "error (../golyze.yaml:2)", premise: unmet,
+		},
+		"configuration of another directory": {
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "other/go.mod": "module example.com/other\n\ngo 1.21\n", "other/golyze.yaml": on, "other/.golyze/rules/r.yaml": inFile},
+			args:  "--config other/golyze.yaml", level: "error (other/golyze.yaml:2)", premise: unmet,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			module(t, c.files)
+			if c.dir != "" {
+				t.Chdir(c.dir)
+			}
+			code, stdout, stderr := run(append(append([]string{"explain"}, strings.Fields(c.args)...), "local/r")...)
+			want := "Level here: " + c.level + "\nPremise: " + c.premise + "\nDefined in: "
+			if code != 0 || !strings.Contains(stdout, want) || stderr != "" {
+				t.Errorf("exit %d, stderr %q, want %q in:\n%s", code, stderr, want, stdout)
+			}
+		})
+	}
+}
