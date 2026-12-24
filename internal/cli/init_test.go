@@ -214,6 +214,12 @@ func TestInitRecordsNothingBesideARecord(t *testing.T) {
 		t.Chdir("sub")
 		wantInit(t, 0, "Recorded nothing, because there is a record in ../.golyze")
 	})
+	// Without the summary of a configuration, it covers nothing for golyze run.
+	t.Run("an approval recorded above", func(t *testing.T) {
+		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", ".golyze/approvals/a.yaml": "config:\n  \"golyze.yaml:golyze/missing-baseline\": off\n", "sub/go.mod": goMod, "sub/a.go": code})
+		t.Chdir("sub")
+		wantInit(t, 0, "Recorded nothing, because there is a record in ../.golyze")
+	})
 	// A new module must not approve the rule that another one reports.
 	for _, c := range []struct{ name, rules string }{{"of another module", "one"}, {"of no module", "shared"}} {
 		t.Run("rules "+c.name, func(t *testing.T) {
