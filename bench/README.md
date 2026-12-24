@@ -36,7 +36,7 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 | `speed-short` | Speed, small enough to run on every change | Every change to the core |
 | `speed` | Speed, the full set that decisions rest on | Before a design decision or a target change |
 | `stretch` | Speed at kubernetes scale | By hand |
-| `diag` | Diagnostics compared with golangci-lint under each repository's own configuration | By hand, with `go run ./bench diff -own` |
+| `diag` | Diagnostics compared with golangci-lint under each repository's own configuration, and what golyze finds on `main` before and after an update of a linter | By hand, with `go run ./bench diff -own`; every night by the Nightly findings workflow |
 | `updates` | What golyze finds before and after an update of a linter | By the Linter updates check, or by hand with `go run ./bench findings` |
 
 Speed groups use the fixed rule set in [`golangci-default.yaml`](golangci-default.yaml) (golangci-lint's five default linters, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. The `diag` group uses each repository's own golangci-lint configuration, so it tests configurations people actually run.
@@ -50,6 +50,8 @@ A repository stays in a group only while `admit` shows that:
 - for `diag`, golangci-lint also runs cleanly with the repository's own configuration.
 
 A repository that fails moves to `excluded` in `corpus.json` with the reason `admit` reported.
+
+`without` of a repository names linters that `findings` leaves out there, because they fail in it, each with the reason.
 
 ## Shapes
 

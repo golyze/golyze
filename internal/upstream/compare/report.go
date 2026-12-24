@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/scheduled"
 	"github.com/golyze/golyze/internal/upstream"
 	"github.com/golyze/golyze/internal/upstream/findings"
 )
@@ -35,29 +36,19 @@ func report(planDir, resultsDir, jsonFile string, stdout io.Writer) error {
 	if err := readJSON(filepath.Join(planDir, planFile), &r.Plan); err != nil {
 		return err
 	}
-	files, err := filepath.Glob(filepath.Join(resultsDir, "*.json"))
+	inputs, err := readInputs(resultsDir)
 	if err != nil {
 		return err
-	}
-	var inputs []findings.Input
-	for _, f := range files {
-		var in findings.Input
-		if err := readJSON(f, &in); err != nil {
-			return err
-		}
-		inputs = append(inputs, in)
 	}
 	if len(inputs) == 0 {
 		return fmt.Errorf("%s has no results: nothing was linted", resultsDir)
 	}
 	r.Comparison = findings.Compare(inputs)
-	r.judge()
+	r.judgePlan()
+	r.judgeFailures()
+	r.judgeRules()
 	if jsonFile != "" {
-		data, err := json.Marshal(r)
-		if err != nil {
-			return err
-		}
-		if err := writeFile(jsonFile, data); err != nil {
+		if err := writeJSON(jsonFile, r); err != nil {
 			return err
 		}
 	}
@@ -68,6 +59,36 @@ func report(planDir, resultsDir, jsonFile string, stdout io.Writer) error {
 		return errOpen
 	}
 	return nil
+}
+
+// readInputs reads the results in dir, or in a directory in it for each job.
+func readInputs(dir string) ([]findings.Input, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	more, err := filepath.Glob(filepath.Join(dir, "*", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, more...)
+	var inputs []findings.Input
+	for _, f := range files {
+		var in findings.Input
+		if err := readJSON(f, &in); err != nil {
+			return nil, err
+		}
+		inputs = append(inputs, in)
+	}
+	return inputs, nil
+}
+
+func writeJSON(name string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return writeFile(name, data)
 }
 
 func readJSON(name string, v any) error {
@@ -81,29 +102,40 @@ func readJSON(name string, v any) error {
 	return nil
 }
 
-func (r *Result) judge() {
-	open := func(format string, args ...any) { r.Open = append(r.Open, fmt.Sprintf(format, args...)) }
+func (r *Result) open(format string, args ...any) {
+	r.Open = append(r.Open, fmt.Sprintf(format, args...))
+}
+
+// judgePlan opens what is wrong with the options and the records.
+func (r *Result) judgePlan() {
 	for _, d := range r.Items {
 		for _, p := range d.Problems {
-			open("%s", p)
+			r.open("%s", p)
 		}
 	}
 	for _, p := range r.Problems {
-		open("%s", p)
+		r.open("%s", p)
 	}
+}
+
+func (r *Result) judgeFailures() {
 	for _, f := range r.Failures {
-		open("%s could not be linted with golyze from the %s commit: %s", f.Input, f.Build, firstLine(f.Error))
+		r.open("%s could not be linted with golyze from the %s commit: %s", f.Input, f.Build, code(firstLine(f.Error)))
 	}
+}
+
+// judgeRules opens the rules whose findings changed.
+func (r *Result) judgeRules() {
 	for _, c := range r.Changed {
 		if c.Silent() {
-			open("%s lost all of its %d findings: nothing shows that it still works", c.Name, c.Base)
+			r.open("%s lost all of its %d findings: nothing shows that it still works", c.Name, c.Base)
 		}
 		if len(r.Explained[c.Name]) == 0 {
 			r.Unexplained = append(r.Unexplained, c.Name)
 		}
 	}
 	if len(r.Unexplained) > 0 {
-		open("%s does not explain why the findings of these rules changed: %s", upstream.FindingsFile, strings.Join(r.Unexplained, ", "))
+		r.open("%s does not explain why the findings of these rules changed: %s", upstream.FindingsFile, strings.Join(r.Unexplained, ", "))
 	}
 	var lost []string
 	for _, name := range r.Removed {
@@ -112,7 +144,7 @@ func (r *Result) judge() {
 		}
 	}
 	if len(lost) > 0 {
-		open("golyze no longer has the rules %s, which users may have configured, and %s does not explain it", strings.Join(lost, ", "), upstream.FindingsFile)
+		r.open("golyze no longer has the rules %s, which users may have configured, and %s does not explain it", strings.Join(lost, ", "), upstream.FindingsFile)
 		r.Unexplained = append(r.Unexplained, lost...)
 	}
 }
@@ -126,38 +158,20 @@ func firstLine(s string) string {
 // summary of a job can hold 1 MiB.
 const shown = 20
 
+const contributing = "https://github.com/golyze/golyze/blob/main/CONTRIBUTING.md"
+
 func (r *Result) markdown() string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	section := func(title string) { p("\n### %s\n", title) }
 
 	p("## Updates of linters\n")
-	p("| Module | From | To | Linters |\n|---|---|---|---|")
-	for _, c := range r.Changes {
-		name := c.Module
-		if c.Copy != "" {
-			name += ", copied to " + upstream.CopiesDir + "/" + c.Copy
-		}
-		to := orNone(c.Head)
-		if c.Base == c.Head {
-			to += ", other code"
-		}
-		linters := strings.Join(c.Linters, ", ")
-		if len(c.Linters) > 10 {
-			linters = fmt.Sprintf("%d linters", len(c.Linters))
-		}
-		p("| %s | %s | %s | %s |", name, orNone(c.Base), to, linters)
-	}
+	r.modules(p)
 
 	if len(r.Open) > 0 {
 		section("To do")
-		for _, o := range r.Open {
-			p("- %s", o)
-		}
-		if len(r.Unexplained) > 0 {
-			p("\nSay for each rule what changed and why that is right:\n\n```yaml\n%s```", r.suggestion())
-		}
-		p("\n[CONTRIBUTING.md](https://github.com/golyze/golyze/blob/main/CONTRIBUTING.md#update-a-linter) describes the steps.")
+		r.todo(p)
+		p("\n[CONTRIBUTING.md](%s#update-a-linter) describes the steps.", contributing)
 	}
 
 	r.items(section, p)
@@ -193,16 +207,51 @@ func (r *Result) markdown() string {
 	if len(r.Unseen) > 0 {
 		p("- Rules that find nothing in this code, before or after: %s", strings.Join(r.Unseen, ", "))
 	}
+	for _, in := range slices.Sorted(maps.Keys(r.Without)) {
+		for _, linter := range r.Without[in] {
+			p("- %s: without %s", in, linter)
+		}
+	}
 	for _, in := range slices.Sorted(maps.Keys(r.Untyped)) {
 		p("- %s: %d files do not type-check, so no rule looked at them", in, r.Untyped[in])
 	}
 	p("- Options that are not the default, other operating systems, and code that appears in none of these places")
 	if len(r.Unstable) > 0 {
 		p("\n<details><summary>%d findings that came and went between two runs of the same golyze are left out</summary>\n", len(r.Unstable))
-		listing(p, r.Unstable, true)
+		listing(p, r.Unstable, shown, true)
 		p("\n</details>")
 	}
 	return b.String()
+}
+
+// modules lists the modules and copies that changed.
+func (r *Result) modules(p func(string, ...any)) {
+	p("| Module | From | To | Linters |\n|---|---|---|---|")
+	for _, c := range r.Changes {
+		name := c.Module
+		if c.Copy != "" {
+			name += ", copied to " + upstream.CopiesDir + "/" + c.Copy
+		}
+		to := orNone(c.Head)
+		if c.Base == c.Head {
+			to += ", other code"
+		}
+		linters := strings.Join(c.Linters, ", ")
+		if len(c.Linters) > 10 {
+			linters = fmt.Sprintf("%d linters", len(c.Linters))
+		}
+		p("| %s | %s | %s | %s |", name, orNone(c.Base), to, linters)
+	}
+}
+
+// todo lists what is open, with the records to fill in.
+func (r *Result) todo(p func(string, ...any)) {
+	for _, o := range r.Open {
+		p("- %s", o)
+	}
+	if len(r.Unexplained) > 0 {
+		p("\nSay for each rule what changed and why that is right:\n\n```yaml\n%s```", r.suggestion())
+	}
 }
 
 func orNone(version string) string {
@@ -276,30 +325,35 @@ func (r *Result) rules(section func(string), p func(string, ...any)) {
 		p("No difference in %d rules that found something.", len(r.Seen))
 		return
 	}
+	r.changed(r.Changed, shown, p)
+}
+
+// changed lists the rules, with up to limit findings of a kind for each.
+func (r *Result) changed(rules []findings.Rule, limit int, p func(string, ...any)) {
 	p("| Rule | Before | After | New | Lost | Other message | Explanation |\n|---|---|---|---|---|---|---|")
-	for _, c := range r.Changed {
+	for _, c := range rules {
 		var why []string
 		for _, e := range r.Explained[c.Name] {
 			why = append(why, e.Reason)
 		}
 		p("| %s | %d | %d | %d | %d | %d | %s |", c.Name, c.Base, c.Head, len(c.New), len(c.Lost), len(c.Messages), cell(strings.Join(why, " ")))
 	}
-	for _, c := range r.Changed {
+	for _, c := range rules {
 		p("\n<details><summary>%s</summary>\n", c.Name)
 		if len(c.New) > 0 {
 			p("New:\n")
-			listing(p, c.New, false)
+			listing(p, c.New, limit, false)
 		}
 		if len(c.Lost) > 0 {
 			p("\nLost:\n")
-			listing(p, c.Lost, false)
+			listing(p, c.Lost, limit, false)
 		}
 		if len(c.Messages) > 0 {
 			p("\nWith another message, which `golyze migrate golangci-lint` may convert exclusions by:\n")
-			for _, m := range c.Messages[:min(len(c.Messages), shown)] {
+			for _, m := range c.Messages[:min(len(c.Messages), limit)] {
 				p("- %s\n  - before: %s\n  - after: %s", where(m.Located), code(m.Text), code(m.After))
 			}
-			more(p, len(c.Messages))
+			more(p, len(c.Messages)-limit)
 		}
 		p("\n</details>")
 	}
@@ -322,20 +376,20 @@ func places(inputs []string) []string {
 	return slices.Compact(out)
 }
 
-func listing(p func(string, ...any), fs []findings.Located, rules bool) {
-	for _, f := range fs[:min(len(fs), shown)] {
+func listing(p func(string, ...any), fs []findings.Located, limit int, rules bool) {
+	for _, f := range fs[:min(len(fs), limit)] {
 		text := code(f.Text)
 		if rules {
 			text = f.Rule + ": " + text
 		}
 		p("- %s: %s", where(f), text)
 	}
-	more(p, len(fs))
+	more(p, len(fs)-limit)
 }
 
 func more(p func(string, ...any), n int) {
-	if n > shown {
-		p("- and %d more, which the artifact of this run lists", n-shown)
+	if n > 0 {
+		p("- and %d more, which the artifact `comparison` of the run lists", n)
 	}
 }
 
@@ -345,11 +399,7 @@ func where(f findings.Located) string {
 
 // code shows text that comes from the linted code as it is, in one line.
 func code(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > 300 {
-		s = string(r[:300]) + "..."
-	}
-	return "`` " + strings.ReplaceAll(s, "``", "` `") + " ``"
+	return scheduled.Code(scheduled.Shorten(strings.Join(strings.Fields(s), " "), 300))
 }
 
 func cell(s string) string {

@@ -30,7 +30,8 @@ type findingsOpts struct {
 // findingsRun is one directory to lint with both builds.
 type findingsRun struct {
 	name     string
-	linters  string // separated by commas
+	linters  string            // separated by commas
+	without  map[string]string // why it leaves out some of them
 	dir      string
 	patterns []string
 	env      []string
@@ -47,22 +48,43 @@ func lintBoth(c *Corpus, w Workdir, repos []Repo, o findingsOpts) error {
 	if old, err := filepath.Glob(filepath.Join(o.out, "*.json")); err != nil || len(old) > 0 {
 		return cmp.Or(err, fmt.Errorf("%s has results already", o.out))
 	}
+	// A repository that cannot be fetched fails the command, after the others: a
+	// run of the command again may get it.
+	var unfetched []error
 	for _, r := range repos {
 		if err := fetchOne(c, w, r); err != nil {
-			return fmt.Errorf("fetch %s: %w", r.Name, err)
+			err = fmt.Errorf("fetch %s: %w", r.Name, err)
+			unfetched = append(unfetched, err)
+			if err := o.write(findings.Unlinted(r.Name, err.Error())); err != nil {
+				return err
+			}
+			continue
 		}
 		err := o.lintBoth(findingsRun{
-			name: r.Name, linters: o.linters, dir: w.repo(r), patterns: r.patterns(w.repo(r)),
+			name: r.Name, linters: o.linters, without: r.Without, dir: w.repo(r), patterns: r.patterns(w.repo(r)),
 			env: c.env(w, r, map[string]string{"GOCACHE": w.gocache("warm", r), "GOPROXY": "off"}),
 		})
 		if err != nil {
 			return err
 		}
+		w.dropGocaches(r)
 	}
-	if o.plan == "" {
-		return nil
+	if o.plan != "" {
+		if err := lintTestCode(c, w, o); err != nil {
+			return err
+		}
 	}
-	return lintTestCode(c, w, o)
+	return errors.Join(unfetched...)
+}
+
+// write puts the results in place as a whole: the report of all repositories
+// would fail on a file that a job began and could not finish.
+func (o findingsOpts) write(in findings.Input) error {
+	name := filepath.Join(o.out, url.PathEscape(in.Name)+".json")
+	if err := writeJSON(name+".part", in); err != nil {
+		return err
+	}
+	return os.Rename(name+".part", name)
 }
 
 func lintTestCode(c *Corpus, w Workdir, o findingsOpts) error {
@@ -114,25 +136,49 @@ func lintTestCode(c *Corpus, w Workdir, o findingsOpts) error {
 
 func (o findingsOpts) lintBoth(r findingsRun) error {
 	in := findings.Input{Name: r.name}
-	// Both at once, because much of a run is spent in one thread.
-	twice := func(rules string) {
+	var linters []string
+	for name := range strings.SplitSeq(r.linters, ",") {
+		if why, ok := r.without[name]; ok {
+			in.Without = append(in.Without, name+": "+why)
+		} else {
+			linters = append(linters, name)
+		}
+	}
+	if len(linters) == 0 {
+		none := []findings.Run{{Output: &findings.Output{}}, {Output: &findings.Output{}}}
+		in.Base, in.Head = none, none
+		return o.write(in)
+	}
+	// Both at once, because much of a run is spent in one thread. A build that
+	// failed would fail again, for as long as the limit in the worst case.
+	twice := func(rules string) (both findings.Repeat) {
 		for range 2 {
 			var base, head findings.Run
 			var wg sync.WaitGroup
 			wg.Go(func() { base = o.lint(o.base, rules, r) })
 			wg.Go(func() { head = o.lint(o.head, rules, r) })
 			wg.Wait()
-			in.Base, in.Head = append(in.Base, base), append(in.Head, head)
+			both.Base, both.Head = append(both.Base, base), append(both.Head, head)
+			if base.Output == nil || head.Output == nil {
+				break
+			}
 		}
+		return both
 	}
-	twice(r.linters)
-	// A finding that comes and goes can be the same in both runs of a build by
-	// chance.
-	if changed := in.Changed(); len(changed) > 0 {
-		twice(strings.Join(changed, ","))
+	first := twice(strings.Join(linters, ","))
+	in.Base, in.Head = first.Base, first.Head
+	// A finding that comes and goes is often the same by chance in all runs of a
+	// build. With all linters a repository can have dozens of them, so a single
+	// repetition would still leave some.
+	for range 3 {
+		changed := in.Changed()
+		if len(changed) == 0 || in.Failed() {
+			break
+		}
+		in.Repeats = append(in.Repeats, twice(strings.Join(changed, ",")))
 	}
-	logf("findings %s: %d and %d, %.1fs a run", r.name, count(in.Base), count(in.Head), in.Head[0].Seconds)
-	return writeJSON(filepath.Join(o.out, url.PathEscape(r.name)+".json"), in)
+	logf("findings %s: %d and %d, %.1fs and %d MB a run", r.name, count(in.Base), count(in.Head), in.Head[0].Seconds, in.Head[0].MemoryMB)
+	return o.write(in)
 }
 
 func count(runs []findings.Run) int {
@@ -146,10 +192,11 @@ func (o findingsOpts) lint(bin, rules string, r findingsRun) findings.Run {
 	var stdout, stderr bytes.Buffer
 	u, err := command{
 		dir: r.dir, args: append([]string{bin, "lint", "-rules", rules}, r.patterns...), stdout: &stdout, stderr: &stderr, timeout: o.timeout,
-		// As golyze sets them for itself.
-		env: slices.Concat(r.env, []string{"GOGC=off", "GOMEMLIMIT=3GiB"}),
+		// golyze takes 3GiB for itself. The rules of all linters hold more than that
+		// in a large repository, and it would collect garbage most of the time.
+		env: slices.Concat(r.env, []string{"GOGC=off", "GOMEMLIMIT=5GiB"}),
 	}.run()
-	run := findings.Run{Seconds: u.Wall.Seconds()}
+	run := findings.Run{Seconds: u.Wall.Seconds(), MemoryMB: u.MaxRSS >> 20}
 	var out findings.Output
 	switch {
 	case err != nil:
