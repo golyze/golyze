@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 )
@@ -159,13 +160,12 @@ var V X
 		for i, src := range []string{declared, missing, declared, missing} {
 			writeTree(t, dir, map[string]string{"b/x.go": src})
 			for _, pattern := range []string{"./...", "./field"} {
-				got, unused, _ := run(t, dir, cacheDir, pattern)
-				want, _, _ := run(t, dir, "", pattern)
-				if !slices.Equal(got, want) {
-					t.Errorf("run %d of %s: with the cache:\n%s\nwithout:\n%s", i, pattern, strings.Join(got, "\n"), strings.Join(want, "\n"))
-				}
-				if src == declared && pattern == "./..." && !slices.Equal(unused, all) {
-					t.Errorf("run %d: analyzed %q, want %q", i, unused, all)
+				_, analyzed := cachetest.Check(t, fmt.Sprintf("run %d of %s", i, pattern), cacheDir, func(cacheDir string) ([]string, string) {
+					found, unused, _ := run(t, dir, cacheDir, pattern)
+					return found, strings.Join(unused, " ")
+				})
+				if want := strings.Join(all, " "); src == declared && pattern == "./..." && analyzed != want {
+					t.Errorf("run %d: analyzed %q, want %q", i, analyzed, want)
 				}
 			}
 		}

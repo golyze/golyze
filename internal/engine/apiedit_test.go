@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // apiEditBase is a module whose importers depend on a dependency's API in
@@ -55,7 +57,7 @@ func New() T { return T{} }
 
 // TestAPIEditsMatchUncached edits the dependency's API in each way an
 // importer's type check can see and checks that a run through the cache
-// gives the issues of a run without one, after the edit and after it is
+// gives the issues of a run on an empty one, after the edit and after it is
 // undone. Each edit starts from the base.
 func TestAPIEditsMatchUncached(t *testing.T) {
 	d := apiEditBase["d/d.go"]
@@ -85,6 +87,7 @@ func TestAPIEditsMatchUncached(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, cache := t.TempDir(), t.TempDir()
+			lint := func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) }
 			writeTree(t, dir, apiEditBase)
 			if base, _ := lintTree(t, dir, ""); slices.ContainsFunc(base, func(s string) bool { return strings.Contains(s, "golyze/typecheck") }) {
 				t.Fatalf("the base does not type-check: %q", base)
@@ -100,11 +103,7 @@ func TestAPIEditsMatchUncached(t *testing.T) {
 				computed int
 			}{{"edited", tc.files, tc.computed}, {"undone", base, tc.undone}} {
 				writeTree(t, dir, step.files)
-				got, log := lintTree(t, dir, cache)
-				want, _ := lintTree(t, dir, "")
-				if !slices.Equal(got, want) {
-					t.Errorf("%s, through the cache:\n%s\nwithout:\n%s\nlog:\n%s", step.name, strings.Join(got, "\n"), strings.Join(want, "\n"), log)
-				}
+				_, log := cachetest.Check(t, step.name, cache, lint)
 				if n := computed(log); step.computed != 0 && n != step.computed {
 					t.Errorf("%s: computed %d packages, want %d\n%s", step.name, n, step.computed, log)
 				}
@@ -165,7 +164,7 @@ func F() A { return A{} }
 }
 
 // TestAPIEditSequences runs edits one after another through one cache and
-// compares each run with one without a cache. Each sequence starts from
+// compares each run with one on an empty cache. Each sequence starts from
 // the base.
 func TestAPIEditSequences(t *testing.T) {
 	d := apiEditBase["d/d.go"]
@@ -203,15 +202,12 @@ func TestAPIEditSequences(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, cache := t.TempDir(), t.TempDir()
+			lint := func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) }
 			writeTree(t, dir, apiEditBase)
 			lintTree(t, dir, cache)
 			for i, step := range tc.steps {
 				writeTree(t, dir, step)
-				got, log := lintTree(t, dir, cache)
-				want, _ := lintTree(t, dir, "")
-				if !slices.Equal(got, want) {
-					t.Errorf("step %d, through the cache:\n%s\nwithout:\n%s\nlog:\n%s", i, strings.Join(got, "\n"), strings.Join(want, "\n"), log)
-				}
+				cachetest.Check(t, fmt.Sprintf("step %d", i), cache, lint)
 			}
 		})
 	}

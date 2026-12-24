@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 )
 
@@ -210,7 +211,8 @@ overrides:
 }
 
 // TestOverrideOptionsCached changes only the options under overrides, and
-// then only a dependency, and compares runs with the cache to runs without.
+// then only a dependency, and compares runs with the cache to runs on an
+// empty one.
 func TestOverrideOptionsCached(t *testing.T) {
 	yaml := func(limit string) string {
 		return `rules:
@@ -233,10 +235,9 @@ overrides:
 	check := func(step, want string) {
 		t.Helper()
 		for range 2 {
-			got, _ := lintTree(t, dir, cache)
-			fresh, _ := lintTree(t, dir, "")
-			if !slices.Equal(got, fresh) || filesOf(got) != want {
-				t.Errorf("%s: got %q, without the cache %q, want findings in %q", step, got, fresh, want)
+			got, _ := cachetest.Check(t, step, cache, func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) })
+			if filesOf(got) != want {
+				t.Errorf("%s: got %q, want findings in %q", step, got, want)
 			}
 		}
 	}
