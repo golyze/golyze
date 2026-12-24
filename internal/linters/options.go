@@ -37,10 +37,13 @@ type Option struct {
 	// Default is the value without the option: a bool, int, float64, string,
 	// []string, []any or map[string]any, as Type says.
 	Default any
-	// Path: the value holds comma-separated file paths; relative ones are
-	// resolved against the directory of the golyze.yaml that sets them,
-	// before Configure sees them.
+	// Path: the value is the path of a file. A relative one is resolved against
+	// the directory of the golyze.yaml that sets it, before Configure sees it,
+	// and one outside the repository is an error. An option that makes a linter
+	// read files is a Path or has Globs.
 	Path bool
+	// Globs: the same for comma-separated globs of files.
+	Globs bool
 	// Resolve does the same for a value that holds paths in another form.
 	Resolve func(v any, dir string) any
 	// Uniform: the option must have the same value in every file, because
@@ -74,6 +77,22 @@ func findOption(opts []Option, name string) (Option, bool) {
 		return Option{}, false
 	}
 	return opts[i], true
+}
+
+// Paths lists the paths in a value of the option, nil for an option that holds
+// none.
+func (o Option) Paths(value string) []string {
+	switch {
+	case o.Path:
+		return []string{value}
+	case o.Globs:
+		paths := strings.Split(value, ",")
+		for i, p := range paths {
+			paths[i] = strings.TrimSpace(p) // as go-critic does
+		}
+		return paths
+	}
+	return nil
 }
 
 // options runs Declare on first use, before anything can change an option,

@@ -800,7 +800,7 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 				patterns = append(patterns, p)
 			}
 		}
-		args := []string{findingsCommand.name, "-options-dir", o.Dir, "-cache", tree.CacheDir, "-j", strconv.Itoa(o.Procs), "-tree", tree.Path(string(filepath.Separator))}
+		args := []string{findingsCommand.name, "-start", o.Dir, "-cache", tree.CacheDir, "-j", strconv.Itoa(o.Procs), "-tree", tree.Path(string(filepath.Separator))}
 		if o.Config != nil {
 			args = append(args, "-config", o.Config.Path)
 		}
@@ -1021,7 +1021,7 @@ var findingsCommand = command{
 		tree := fs.String("tree", "", "copy of the file system's root that the packages are in; -in says where they are in the original")
 		part := fs.Bool("part", false, "lint only the files that need the Go rules of this golyze")
 		fresh := fs.Bool("fresh", false, "with -part, tell what this golyze could report on")
-		optionsDir := fs.String("options-dir", "", "directory that file names in options are relative to")
+		start := fs.String("start", "", "with -tree, directory where the run on the working tree was started")
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
 		procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
 		verbose := fs.Bool("v", false, "print phase timings to stderr")
@@ -1034,7 +1034,7 @@ var findingsCommand = command{
 			others := &golyzes{}
 			if *tree != "" {
 				others.lock = changed.KeepLock()
-				others.args = []string{"-tree", *tree, "-options-dir", *optionsDir}
+				others.args = []string{"-tree", *tree, "-start", *start}
 			}
 			var input findingsInput
 			err := json.NewDecoder(in).Decode(&input)
@@ -1051,7 +1051,6 @@ var findingsCommand = command{
 				input.remove()
 				os.Exit(2)
 			}()
-			linters.OptionsDir = *optionsDir
 			out := json.NewEncoder(results)
 			if *names {
 				if err := out.Encode(findings{Part: &engine.Part{Rules: engine.GoRuleNames()}}); err != nil {
@@ -1077,7 +1076,7 @@ var findingsCommand = command{
 				}
 			}
 			var found findings
-			res, err := findingsOf(o, *cfgPath, *tree, &input.Places)
+			res, err := findingsOf(o, *cfgPath, *tree, *start, &input.Places)
 			profile := stop()
 			if err == nil && res.Times != nil && res.Part != nil {
 				res.Part.Times, err = res.Times.Table(profile)
@@ -1116,7 +1115,7 @@ func (w *warningEncoder) Write(p []byte) (int, error) {
 	return len(p), w.out.Encode(findings{Warning: string(p)})
 }
 
-func findingsOf(o engine.Options, cfgPath, tree string, places *changed.Places) (*engine.Result, error) {
+func findingsOf(o engine.Options, cfgPath, tree, start string, places *changed.Places) (*engine.Result, error) {
 	var err error
 	if o.Dir, err = os.Getwd(); err != nil {
 		return nil, err
@@ -1136,6 +1135,6 @@ func findingsOf(o engine.Options, cfgPath, tree string, places *changed.Places) 
 	if tree == "" {
 		return engine.Run(o)
 	}
-	o.Configs = o.Configs.For(placedIn(tree, linters.OptionsDir, places), string(key)).WithOldIDs(places.OldIDs)
+	o.Configs = o.Configs.For(placedIn(tree, start, places), string(key)).WithOldIDs(places.OldIDs)
 	return engine.Run(o)
 }

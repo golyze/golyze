@@ -54,6 +54,11 @@ func (f *fileOptions) configureLinters(configs []*config.Config) error {
 			order = append(order, l)
 		}
 		entries, on := f.entries(configs, chk)
+		for _, e := range entries {
+			if err := checkPaths(chk, e.Options, filepath.Dir(e.Source)); err != nil {
+				return fmt.Errorf("%s: %w", e.place(), err)
+			}
+		}
 		if len(on[0].Options) > 0 {
 			f.first[l][chk.Name] = resolvePaths(chk, on[0].Options, filepath.Dir(on[0].Source))
 		}

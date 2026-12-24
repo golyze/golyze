@@ -246,6 +246,9 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 		if err != nil {
 			return nil, err
 		}
+		if err := relativeToOut(l, checks, g.Linters.Settings[name], o); err != nil {
+			return nil, err
+		}
 		dropUnknown(l, checks, func(key string) {
 			note("linters.settings.%s: %q is not a setting golyze reads; golangci-lint ignores keys it does not know, so it was dropped", name, key)
 		})
@@ -548,6 +551,46 @@ func placeholders(o Options, base string) (func(map[string]any) map[string]any, 
 		}
 		return walk(m).(map[string]any)
 	}, nil
+}
+
+// relativeToOut rewrites the relative paths in options, which golangci-lint
+// reads from the directory it runs in, for a golyze.yaml in another one. Those
+// that start with a placeholder are written for it already.
+func relativeToOut(l *linters.Linter, checks map[string]map[string]any, settings map[string]any, o Options) error {
+	if o.LintDir == "" || o.LintDir == o.OutDir {
+		return nil
+	}
+	base, err := filepath.Rel(o.OutDir, o.LintDir)
+	if err != nil {
+		return err
+	}
+	written, err := l.FromGolangci(settings)
+	if err != nil {
+		return err
+	}
+	for _, chk := range l.Checks {
+		opts := checks[chk.Name]
+		for name, v := range opts {
+			opt, _ := chk.Option(name)
+			s, _ := v.(string)
+			as, _ := written[chk.Name][name].(string)
+			paths, before := opt.Paths(s), opt.Paths(as)
+			if paths == nil || len(paths) != len(before) {
+				continue
+			}
+			for i, p := range paths {
+				if p != "" && !filepath.IsAbs(p) && !strings.HasPrefix(before[i], "${") {
+					paths[i] = filepath.ToSlash(filepath.Join(base, p))
+				}
+			}
+			opts = maps.Clone(opts) // checks can share it
+			opts[name] = strings.Join(paths, ",")
+		}
+		if opts != nil {
+			checks[chk.Name] = opts
+		}
+	}
+	return nil
 }
 
 // laxMarkers are the phrases golangci-lint's `generated: lax` looks for in

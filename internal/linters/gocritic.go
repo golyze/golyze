@@ -176,8 +176,8 @@ func gocriticOption(name string, p *gocriticlinter.CheckerParam) Option {
 	default:
 		panic(fmt.Sprintf("gocritic: parameter %s has unsupported type %T", name, p.Value))
 	}
-	o.anyCase = true         // as in golangci-lint
-	o.Path = name == "rules" // ruleguard's, the only parameter that names files
+	o.anyCase = true          // as in golangci-lint
+	o.Globs = name == "rules" // ruleguard's, the only parameter that names files
 	return o
 }
 
