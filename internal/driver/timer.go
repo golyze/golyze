@@ -149,11 +149,11 @@ type planKey struct {
 	sel  *Selection
 }
 
-func newWorkPlan(t *Timer, all []*analysis.Analyzer) *workPlan {
+func newWorkPlan(t *Timer, x *exactCopies, all []*analysis.Analyzer) *workPlan {
 	p := &workPlan{timer: t, all: all, bits: map[*analysis.Analyzer]int{}, forFacts: map[*analysis.Analyzer]*big.Int{}, made: map[planKey]map[*analysis.Analyzer]*Work{}}
 	for i, a := range all {
 		p.bits[a] = i
-		for _, f := range closure([]*analysis.Analyzer{a}) {
+		for _, f := range x.closure([]*analysis.Analyzer{a}) {
 			if len(f.FactTypes) == 0 {
 				continue
 			}

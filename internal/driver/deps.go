@@ -27,7 +27,8 @@ const (
 	// depSkip: the facts need bodies and dependencies go without them.
 	// Analyzing every dependency body costs several times guff's whole run
 	// on large repositories (design.md, "Facts and dependency packages");
-	// on the corpus these facts changed no diagnostic.
+	// on the corpus these facts changed no diagnostic. That another analyzer
+	// needs the bodies does not change it (see exactCopies).
 	depSkip
 )
 
@@ -114,18 +115,21 @@ func (p depPlan) factless(srcs [][]byte) bool {
 	return true
 }
 
-func planDeps(withFacts []*analysis.Analyzer) depPlan {
-	var decl []*analysis.Analyzer
+func planDeps(x *exactCopies, withFacts []*analysis.Analyzer) depPlan {
+	var bodies, decl []*analysis.Analyzer
 	for _, a := range withFacts {
 		if len(a.FactTypes) == 0 {
 			continue
 		}
-		switch depTiers[factType(a)] {
+		switch x.tier(a) {
 		case depBodies:
-			return depPlan{mode: check.ModeFull, run: withFacts}
+			bodies = append(bodies, a)
 		case depDecl:
 			decl = append(decl, a)
 		}
+	}
+	if len(bodies) > 0 {
+		return depPlan{mode: check.ModeFull, run: x.closure(append(bodies, decl...))}
 	}
 	if len(decl) == 0 {
 		return depPlan{mode: check.ModeAPI}

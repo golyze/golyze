@@ -77,12 +77,13 @@ func newRerunCopies(o Options) rerunCopies {
 	return out
 }
 
-// original is the analyzer that a stands for: itself, but for a copy.
+// original is the analyzer that a stands for: itself, but for a copy of a
+// rerun or of exactCopies.
 func (n *node) original(a *analysis.Analyzer) *analysis.Analyzer {
 	if rc := n.reruns[a]; rc != nil {
 		return rc.orig
 	}
-	return a
+	return n.exact.original(a)
 }
 
 // separateReruns returns a task for each rerun that prepares it, after every

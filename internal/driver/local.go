@@ -36,8 +36,8 @@ func views(all []*analysis.Analyzer, o Options) map[*analysis.Analyzer]*analysis
 }
 
 // requirement is the analyzer whose result a, run on a root, takes for r:
-// the view of r for a local analyzer or a view, and the copy of r in the same
-// rerun when it has one.
+// the view of r for a local analyzer or a view, the copy of r in the same
+// rerun when it has one, and on any package the copy that exactCopies gives a.
 func (n *node) requirement(a, r *analysis.Analyzer) *analysis.Analyzer {
 	if rc := n.reruns[a]; rc != nil {
 		if c := rc.required[r]; c != nil {
@@ -50,7 +50,7 @@ func (n *node) requirement(a, r *analysis.Analyzer) *analysis.Analyzer {
 			return v
 		}
 	}
-	return r
+	return n.exact.requirement(a, r)
 }
 
 // keptFiles lists the files whose diagnostics can be reported: those Skip

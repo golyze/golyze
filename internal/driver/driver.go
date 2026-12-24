@@ -78,6 +78,10 @@ type Options struct {
 	// Result.Facts holds them. A package with facts is checked without
 	// function bodies and runs no analyzers.
 	Facts func(p *load.Package) ([]byte, bool)
+	// StdFacts returns the facts golyze ships about a standard library
+	// package, those of every analyzer it knows (KnownFacts). Only the others
+	// run on such a package, and only theirs are in Facts and Finished.
+	StdFacts func(p *load.Package) ([]byte, bool)
 	// FactsOnly runs only analyzers with facts, and what they require, on
 	// the roots too.
 	FactsOnly bool
@@ -172,17 +176,22 @@ type Result struct {
 // NeedsFacts reports whether running analyzers requires running some
 // analyzer on dependencies too.
 func NeedsFacts(analyzers []*analysis.Analyzer) bool {
-	return len(factAnalyzers(closure(analyzers))) > 0
+	return len(factsAmong(closure(analyzers))) > 0
 }
 
 // FactAnalyzers lists the analyzers that running analyzers also runs on
 // dependencies: those with facts and what they require.
 func FactAnalyzers(analyzers []*analysis.Analyzer) []*analysis.Analyzer {
-	return factAnalyzers(closure(analyzers))
+	return closure(factsAmong(closure(analyzers)))
 }
 
 // closure lists analyzers with everything they require, requirements first.
 func closure(analyzers []*analysis.Analyzer) []*analysis.Analyzer {
+	return closureOf(analyzers, func(_, r *analysis.Analyzer) *analysis.Analyzer { return r })
+}
+
+// closureOf is closure where a takes requirement(a, r) for r.
+func closureOf(analyzers []*analysis.Analyzer, requirement func(a, r *analysis.Analyzer) *analysis.Analyzer) []*analysis.Analyzer {
 	var out []*analysis.Analyzer
 	seen := map[*analysis.Analyzer]bool{}
 	var visit func(a *analysis.Analyzer)
@@ -192,7 +201,7 @@ func closure(analyzers []*analysis.Analyzer) []*analysis.Analyzer {
 		}
 		seen[a] = true
 		for _, r := range a.Requires {
-			visit(r)
+			visit(requirement(a, r))
 		}
 		out = append(out, a)
 	}
@@ -202,16 +211,15 @@ func closure(analyzers []*analysis.Analyzer) []*analysis.Analyzer {
 	return out
 }
 
-// factAnalyzers is the part of a closure that must also run on
-// dependencies: analyzers with facts and what they require.
-func factAnalyzers(all []*analysis.Analyzer) []*analysis.Analyzer {
+// factsAmong lists the analyzers of all with facts.
+func factsAmong(all []*analysis.Analyzer) []*analysis.Analyzer {
 	var withFacts []*analysis.Analyzer
 	for _, a := range all {
 		if len(a.FactTypes) > 0 {
 			withFacts = append(withFacts, a)
 		}
 	}
-	return closure(withFacts)
+	return withFacts
 }
 
 type node struct {
@@ -241,8 +249,8 @@ type node struct {
 	static  bool
 	skipped bool
 
-	given    []byte // facts from Options.Facts
-	hasGiven bool
+	given   []byte // facts from Options.Facts
+	shipped []byte // facts from Options.StdFacts
 
 	// On roots, when Options.Skip is set: views holds the copy of each
 	// view, copyOf the reverse, and local the analyzers that take views'
@@ -265,6 +273,12 @@ type node struct {
 	facts map[*analysis.Analyzer]*exports
 
 	reruns map[*analysis.Analyzer]*rerunCopy
+	exact  *exactCopies
+	// twins has the original of each copy of exact, where both run. differs
+	// are the copies that read another fact than the original, or took the
+	// result of one that did.
+	twins   map[*analysis.Analyzer]*analysis.Analyzer
+	differs map[*analysis.Analyzer]bool
 	// works says what each run is counted as, with Options.Timer.
 	works map[*analysis.Analyzer]*Work
 	plan  *workPlan
@@ -281,11 +295,16 @@ func Run(g *load.Graph, o Options) *Result {
 	if procs <= 0 {
 		procs = runtime.GOMAXPROCS(0)
 	}
-	all := closure(o.Analyzers)
-	withFacts := factAnalyzers(all)
+	exact := newExactCopies(nil)
+	if !o.FactsOnly { // which runs every analyzer with facts on every package
+		exact = newExactCopies(o.Analyzers)
+	}
+	all := exact.closure(o.Analyzers)
+	withFacts := exact.closure(factsAmong(all))
 	if o.FactsOnly {
 		all = withFacts
 	}
+	unknown := exact.unknown(withFacts)
 	registerFacts(withFacts)
 	owners := map[factOwner]*analysis.Analyzer{}
 	for _, a := range withFacts {
@@ -308,7 +327,7 @@ func Run(g *load.Graph, o Options) *Result {
 	copts := check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers, ReadFile: g.Sources.ReadFile}
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
-	deps := planDeps(withFacts)
+	deps := planDeps(exact, withFacts)
 	copies := views(all, o)
 	copyOf := map[*analysis.Analyzer]*analysis.Analyzer{}
 	local := map[*analysis.Analyzer]bool{}
@@ -335,7 +354,7 @@ func Run(g *load.Graph, o Options) *Result {
 		run, ok := selected[sel]
 		if !ok {
 			keep := map[*analysis.Analyzer]bool{}
-			for _, a := range closure(append(slices.Clone(sel.Analyzers), withFacts...)) {
+			for _, a := range exact.closure(append(slices.Clone(sel.Analyzers), withFacts...)) {
 				keep[a] = true
 			}
 			for _, a := range rootRun {
@@ -349,7 +368,7 @@ func Run(g *load.Graph, o Options) *Result {
 	}
 	var plan *workPlan
 	if o.Timer != nil {
-		plan = newWorkPlan(o.Timer, o.Analyzers)
+		plan = newWorkPlan(o.Timer, exact, o.Analyzers)
 	}
 	copied := newRerunCopies(o)
 	for c, rc := range copied.byCopy {
@@ -366,19 +385,25 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		mode := check.ModeAPI
 		run := []*analysis.Analyzer(nil)
-		var given []byte
-		hasGiven := false
+		var given, shipped []byte
+		var hasGiven, hasShipped bool
 		if roots[p] {
 			mode, run = check.ModeFull, append(slices.Clip(runOn(p)), copied.run[p]...)
 		} else if len(withFacts) > 0 {
 			if o.Facts != nil {
 				given, hasGiven = o.Facts(p)
 			}
-			if !hasGiven {
+			if p.Standard && o.StdFacts != nil {
+				shipped, hasShipped = o.StdFacts(p)
+			}
+			switch {
+			case hasGiven:
+			case !p.Standard:
+				mode, run = deps.mode, deps.run
+			case !hasShipped:
 				mode, run = check.ModeFull, withFacts
-				if !p.Standard {
-					mode, run = deps.mode, deps.run
-				}
+			case len(unknown) > 0:
+				mode, run = check.ModeFull, unknown
 			}
 		}
 		n := &node{
@@ -391,6 +416,9 @@ func Run(g *load.Graph, o Options) *Result {
 			consumers: map[*analysis.Analyzer]int{},
 			facts:     map[*analysis.Analyzer]*exports{},
 			reruns:    copied.byCopy,
+			exact:     exact,
+			twins:     exact.twinsAmong(run),
+			differs:   map[*analysis.Analyzer]bool{},
 		}
 		if mode == check.ModeDecl {
 			n.bodyOnly = deps.bodyOnly
@@ -398,14 +426,13 @@ func Run(g *load.Graph, o Options) *Result {
 		if roots[p] && len(copies) > 0 {
 			n.views, n.copyOf, n.local = copies, copyOf, local
 		}
-		if p.Standard && !roots[p] && o.StdTypes != nil && (hasGiven || len(withFacts) == 0) {
+		if p.Standard && !roots[p] && o.StdTypes != nil && len(run) == 0 {
 			n.export = o.StdTypes(p)
 		}
 		facts := run
-		if hasGiven {
+		if hasGiven || hasShipped {
 			facts = withFacts
-			n.given = given
-			n.hasGiven = true
+			n.given, n.shipped = given, shipped
 		}
 		for _, a := range facts {
 			if len(a.FactTypes) > 0 {
@@ -416,7 +443,7 @@ func Run(g *load.Graph, o Options) *Result {
 			for _, r := range a.Requires {
 				n.consumers[n.requirement(a, r)]++
 			}
-			if orig := n.copyOf[a]; orig != nil {
+			if orig := n.like(a); orig != nil {
 				n.consumers[orig]++
 			}
 		}
@@ -611,13 +638,10 @@ func Run(g *load.Graph, o Options) *Result {
 				})
 			}
 			if u.Types != nil {
-				if n.hasGiven {
-					if err := decodeFacts(n, n.given, owners); err != nil {
-						resMu.Lock()
-						res.Errors = append(res.Errors, err)
-						resMu.Unlock()
-					}
-					n.given = nil
+				if err := n.decodeFacts(owners); err != nil {
+					resMu.Lock()
+					res.Errors = append(res.Errors, err)
+					resMu.Unlock()
 				}
 				byTypes.Store(u.Types, n)
 			}
@@ -654,7 +678,7 @@ func Run(g *load.Graph, o Options) *Result {
 			for _, r := range a.Requires {
 				t.after(n.actions[n.requirement(a, r)])
 			}
-			if orig := n.copyOf[a]; orig != nil {
+			if orig := n.like(a); orig != nil {
 				t.after(n.actions[orig])
 			}
 			if len(a.FactTypes) > 0 {
@@ -734,9 +758,14 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 	for _, r := range a.Requires {
 		resultOf[r] = n.results[n.requirement(a, r)]
 	}
-	// A copy on a root that sees all its files gives the original's result.
-	orig := n.copyOf[a]
+	// A view of a root that sees all its files gives the original's result, and
+	// so does a copy that takes what is the same as for the original.
+	orig := n.like(a)
 	alias := orig != nil && n.files == nil
+	if n.twins[a] != nil {
+		n.differs[a] = slices.ContainsFunc(a.Requires, func(r *analysis.Analyzer) bool { return n.differs[n.requirement(a, r)] })
+		alias = n.exact.shares[a] && !n.differs[a]
+	}
 	var aliased any
 	if alias {
 		skip = skip || n.failed[orig]
@@ -765,7 +794,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 			run := func(context.Context) { result, err = runAnalyzer(self, pass) }
 			var labels []string
 			if o.Labels {
-				labels = append(labels, "analyzer", a.Name)
+				labels = append(labels, "analyzer", n.original(a).Name)
 			}
 			if w := n.works[a]; w != nil {
 				labels, run = append(labels, workLabel, w.label), o.Timer.timed(n, a, pass, run)
@@ -784,10 +813,11 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		} else if n.consumers[a] > 0 {
 			n.results[a] = result
 		}
+		reported := n.failed[n.twins[a]]
 		n.mu.Unlock()
 		if err != nil {
-			if n.root {
-				err = fmt.Errorf("%s: %s: %w", u.Pkg.ID, a.Name, err)
+			if n.root && !reported {
+				err = fmt.Errorf("%s: %s: %w", u.Pkg.ID, n.original(a).Name, err)
 			} else {
 				err = nil
 			}
@@ -854,8 +884,20 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		}
 		return nil
 	}
+	// compare notes in n.differs when a copy reads another fact about on than
+	// its twin does, whose runs on n and all that n imports are over.
+	compare := func(on *node, read func(factSet) (analysis.Fact, bool)) {
+		twin := n.twins[a]
+		if twin == nil || on == n {
+			return
+		}
+		f, ok := read(on.readFacts(n, a))
+		if g, had := read(on.readFacts(n, twin)); had != ok || !reflect.DeepEqual(f, g) {
+			n.setDiffers(a)
+		}
+	}
 	pass := &analysis.Pass{
-		Analyzer:     a,
+		Analyzer:     n.exact.original(a),
 		Fset:         o.Fset,
 		Files:        u.Files,
 		OtherFiles:   u.Pkg.OtherFiles,
@@ -877,7 +919,12 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		if on == nil {
 			return false
 		}
-		f, ok := on.readFacts(n, a).obj[objKey{obj, reflect.TypeOf(fact)}]
+		read := func(s factSet) (analysis.Fact, bool) {
+			f, ok := s.obj[objKey{obj, reflect.TypeOf(fact)}]
+			return f, ok
+		}
+		compare(on, read)
+		f, ok := read(on.readFacts(n, a))
 		if ok {
 			reflect.ValueOf(fact).Elem().Set(reflect.ValueOf(f).Elem())
 		}
@@ -894,7 +941,12 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		if on == nil {
 			return false
 		}
-		f, ok := on.readFacts(n, a).pkg[reflect.TypeOf(fact)]
+		read := func(s factSet) (analysis.Fact, bool) {
+			f, ok := s.pkg[reflect.TypeOf(fact)]
+			return f, ok
+		}
+		compare(on, read)
+		f, ok := read(on.readFacts(n, a))
 		if ok {
 			reflect.ValueOf(fact).Elem().Set(reflect.ValueOf(f).Elem())
 		}
@@ -904,6 +956,7 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		n.facts[a].own.pkg[reflect.TypeOf(fact)] = fact
 	}
 	pass.AllObjectFacts = func() []analysis.ObjectFact {
+		n.setDiffers(a)
 		var out []analysis.ObjectFact
 		for _, on := range n.visible(owner) {
 			for k, f := range on.readFacts(n, a).obj {
@@ -913,6 +966,7 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		return out
 	}
 	pass.AllPackageFacts = func() []analysis.PackageFact {
+		n.setDiffers(a)
 		var out []analysis.PackageFact
 		for _, on := range n.visible(owner) {
 			for _, f := range on.readFacts(n, a).pkg {
