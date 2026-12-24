@@ -10,6 +10,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 |---|---|
 | `golyze run [packages or files]` | Lint. With no arguments, `./...` |
 | `golyze rules` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
+| `golyze rule new <name>` | Write a [pattern rule](custom-rules.md#pattern-rules) to start from |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file, and the fixed code |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |

@@ -147,9 +147,22 @@ A rule that looks beyond the package it checks, for example by reading a file or
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` without `--dry-run`, when a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so does `golyze baseline record --rules` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. Pattern rules run no code.
+> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` without `--dry-run`, when a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so does `golyze baseline record --rules` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. Pattern rules run no code.
 
 ## Pattern rules
+
+`golyze rule new` writes a rule to start from:
+
+```console
+$ golyze rule new no-time-now
+wrote .golyze/rules/no-time-now.yaml
+next: edit the pattern and the examples, run `golyze rule test`, then add local/no-time-now: shadow under rules in golyze.yaml
+```
+
+- The file goes to `.golyze/rules/` next to the `golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which records what is there and is therefore the user's decision.
+- The rule passes its examples as it is, so that a later failure comes from your edit. Comments in the file name the optional keys.
+- A name has lower-case letters, digits and `-`. An existing file, or a name that a Go rule or a rule of an extended configuration already has, is an error, and nothing is written. A `golyze.yaml` below that extends this one is not looked at: where it has a rule of the same name, a pattern rule there then fails as defined twice. A Go rule of that name there fails the same way, or, when it is the only Go rule that is on, no longer runs.
+- At `shadow`, the rule's findings fail no run, and changing it [needs no approval](configuration.md#changes-to-your-own-rules) while you refine it. A rule that does not load, or whose examples do not hold, still stops `golyze run`.
 
 A pattern rule is one YAML file. The file name is the rule's ID, here `local/no-time-now`:
 
