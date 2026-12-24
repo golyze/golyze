@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -101,6 +102,12 @@ func TestSkillsNameWorkingCommands(t *testing.T) {
 		for _, line := range commands {
 			t.Run(s.Name+"/"+line, func(t *testing.T) {
 				skillModule(t)
+				// It refuses where golyze is set up.
+				if line == "golyze init" {
+					if err := os.Remove("golyze.yaml"); err != nil {
+						t.Fatal(err)
+					}
+				}
 				call := golyzeCall.FindStringSubmatch(line)
 				if call == nil {
 					t.Fatalf("%q does not run golyze", line)

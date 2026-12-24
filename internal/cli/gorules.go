@@ -136,6 +136,8 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 		args = append(args, "-fresh")
 	}
 	cmd := exec.CommandContext(ctx, bin, slices.Concat(args, g.args, []string{"--"}, o.Patterns)...)
+	// The patterns are relative to it, and the default ./... is what is below it.
+	cmd.Dir = o.Dir
 	cmd.ExtraFiles = g.lock
 	input := findingsInput{passFiles: passFiles{Edited: o.Edited, Temp: o.TempDir}, Listed: o.Listed}
 	if g.places != nil {

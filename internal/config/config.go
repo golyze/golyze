@@ -147,9 +147,9 @@ type Config struct {
 	RuleDirs []string
 	// Files lists every configuration file read, extended ones included.
 	Files []string
-	// Unsaved is the content of Path when it came from Parse. The file can hold
-	// something else or not exist.
-	Unsaved []byte
+	// Unsaved holds, by path, the content of those of Files that did not come
+	// from disk. A file there can hold something else or not exist.
+	Unsaved map[string][]byte
 }
 
 // Presets maps a preset name to rule IDs; it is filled in by the caller,
@@ -184,7 +184,7 @@ func Parse(path string, data []byte, presets Presets) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.Unsaved = data
+	c.Unsaved = map[string][]byte{abs: data}
 	return c, nil
 }
 

@@ -22,7 +22,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze config schema` | Print a JSON Schema of `golyze.yaml` for editors |
-| `golyze init` *(planned)* | Write `golyze.yaml` and the instructions for agents |
+| [`golyze init`](#golyze-init) | Set golyze up in a module: `golyze.yaml`, the instructions for agents, and the record of what is there |
 | `golyze skill list` | List the [instructions for agents](#golyze-skill) |
 | `golyze skill get <name>` | Print instructions for agents that match the installed version |
 
@@ -72,6 +72,39 @@ The file is checked together with its package, so the names are those that `goly
 The only setting of `golyze.yaml` that `rule ast` and `rule try` use is its build tags.
 
 A file that cannot be read or parsed, or a line with no statement or declaration, exits with code 2.
+
+## `golyze init`
+
+```console
+$ golyze init
+Wrote golyze.yaml.
+Wrote .claude/skills/golyze/SKILL.md.
+Wrote .agents/skills/golyze/SKILL.md.
+Added a line to AGENTS.md.
+Recorded 3 findings and 1 suppression and 1 configuration in .golyze/approvals/4afdbb5773c7.yaml, which golyze run leaves out from now on.
+```
+
+Run it in a Go module to set golyze up there. It asks nothing, so an agent can run it too, but it [records](configuration.md#old-violations) what is in the code, which is a decision to ask the user about.
+
+| File | Where | Content |
+|---|---|---|
+| `golyze.yaml` | The module's root | `extends: [golyze:recommended]` |
+| `.claude/skills/golyze/SKILL.md`, `.agents/skills/golyze/SKILL.md` | The repository's root | A short text that has the agent run [`golyze skill get golyze`](#golyze-skill). It is the same in every version of golyze |
+| `AGENTS.md` | The repository's root | One line for agents without skills. The file is created when there is none |
+
+The repository's root is that of the Git working tree, or the module's root without one.
+
+Then golyze lints the module and records the findings, the suppression comments, the configuration and what [your own rules](custom-rules.md) detect, as [`golyze baseline record`](#golyze-baseline-record) does, so that `golyze run` passes right after it. Commit the files with `.golyze/`.
+
+It records nothing when a record says something about the module already: one in its `.golyze/`, one of a directory above it in the repository, or one below it in a directory of its packages or on the way to one, such as one left where a `go.mod` was removed. A record above the repository counts too when it holds a configuration. So it is in a module nested in one that has a record. It records nothing either when it would have to record rules of another module or of no module, rules behind a symbolic link, or rules that have a record beside them already. Rules that a record accepts as they are need no new one and do not stop it. It then writes the other files, and `golyze run` reports what nobody approved. With such a record in its `.golyze/` or above it, `golyze init` does not lint, so it writes them also when the code does not compile.
+
+In another module of the repository, `golyze init` writes a `golyze.yaml` and the record, since the other files are there.
+
+- **It overwrites nothing.** When `golyze.yaml` or a skill file with other content exists, it writes nothing.
+- **It writes nothing through a symbolic link.** When `AGENTS.md` or a skill's directory is one, it leaves it and says what to add. A skill directory that links to the other one needs nothing.
+- **With a golangci-lint configuration** in the module or above it in the repository, it writes nothing: use [`golyze migrate golangci-lint`](#golyze-migrate-golangci-lint), which converts it.
+
+Exit code 2 means that it is not in a Go module, that a file is in the way or cannot be written, or that golyze cannot read the configuration or the record. Exit code 3 means that the code does not compile or could not be analyzed. Nothing is written in either case.
 
 ## `golyze run`
 
