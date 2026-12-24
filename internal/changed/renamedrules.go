@@ -177,13 +177,23 @@ func (r *Repo) renamedAnalyzers(ref Reference, d *Diff) ([]RenamedRule, error) {
 			continue
 		}
 		for _, old := range slices.Sorted(maps.Keys(names)) {
-			// Two that swapped their IDs would lead back to each other, which has no order.
-			if to := names[old]; to != old && taken[old] == "" {
-				out = append(out, RenamedRule{r.path(dir), old, to})
+			if !leadsBack(names, old) {
+				out = append(out, RenamedRule{r.path(dir), old, names[old]})
 			}
 		}
 	}
 	return out, nil
+}
+
+// leadsBack reports whether a name is as it was, or part of a swap, where each of
+// the new IDs is the old one of another rule and nothing has an order. No two names
+// become the same one.
+func leadsBack(names map[string]string, old string) bool {
+	at := names[old]
+	for at != "" && at != old {
+		at = names[at]
+	}
+	return at == old
 }
 
 // lines returns a text with the line ends that git stores.
