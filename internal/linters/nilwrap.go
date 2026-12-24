@@ -24,6 +24,9 @@ text, and Wrap, WithMessage and Annotate of an errors package return nil, so the
 failure looks like success. Wrap the error that holds the failure, or make a new
 error without wrapping.
 
+The rule takes every such function of an errors package to return nil for nil,
+as that of github.com/pkg/errors does.
+
 A literal nil is not reported, nor are errors.Trace and errors.WithStack, which
 are used to return success, nor test files, nor functions with a second error
 parameter, as Wrap(err, replacement) of github.com/juju/errors. The rule does

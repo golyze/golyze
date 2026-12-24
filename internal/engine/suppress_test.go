@@ -319,3 +319,29 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		}
 	}
 }
+
+// golyze/nil-wrap looks at code, so unlike golyze's rules about itself a comment
+// suppresses it and it takes its turn in the one issue per line.
+func TestNilWrapLikeAnyRule(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.24\n",
+		"golyze.yaml": "rules:\n  golyze/nil-wrap: error\n  govet/printf: error\n",
+		"a.go": `package m
+
+import "fmt"
+
+func a() (error, error) {
+	var err error
+	//golyze:ignore golyze/nil-wrap tried
+	first := fmt.Errorf("%w", err)
+	second := fmt.Errorf("%d: %w", "x", err)
+	return first, second
+}
+`,
+	})
+	got, _ := lintTree(t, dir, "")
+	if len(got) != 1 || !strings.Contains(got[0], "a.go:9:") {
+		t.Errorf("got %q, want one issue, at line 9", got)
+	}
+}
