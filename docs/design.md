@@ -867,6 +867,7 @@ builds:
 | `staticcheck.checks: ["all", "-ST1000"]` | `extends: [golyze:staticcheck/all]` and `staticcheck/ST1000: off` |
 | `govet.enable-all: true` | `extends: [golyze:govet/all]` |
 | `linters.settings.<linter>.*` | options of the rules that read them |
+| settings that select what a linter reports, such as funcorder's `function`, godoclint's `default` and `enable`, or iface's `enable` | the rules they select, on or off |
 | `linters.exclusions.paths` and `paths-except` | `ignores` |
 | `linters.exclusions.rules` with `path` and `linters` | `overrides`; `off` under `rules` when the path matches every Go file, as `(.+)\.go$` does |
 | `path-except` | a `!` glob |

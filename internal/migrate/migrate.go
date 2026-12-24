@@ -242,16 +242,20 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 			note("linter %s: golyze does not have it", name)
 			continue
 		}
-		checks, err := l.FromGolangci(expand(g.Linters.Settings[name]))
+		checks, unknown, err := l.FromGolangci(expand(g.Linters.Settings[name]))
 		if err != nil {
 			return nil, err
 		}
 		if err := relativeToOut(l, checks, g.Linters.Settings[name], o); err != nil {
 			return nil, err
 		}
-		dropUnknown(l, checks, func(key string) {
+		dropped := func(key string) {
 			note("linters.settings.%s: %q is not a setting golyze reads; golangci-lint ignores keys it does not know, so it was dropped", name, key)
-		})
+		}
+		for _, key := range unknown {
+			dropped(key)
+		}
+		dropUnknown(l, checks, dropped)
 		for _, check := range slices.Sorted(maps.Keys(checks)) {
 			id := name + "/" + check
 			if opts := checks[check]; len(opts) > 0 {
@@ -429,8 +433,8 @@ func nolintlint(settings, rules map[string]any, note func(string, ...any)) error
 	return nil
 }
 
-// dropUnknown removes from the checks' options the keys the linter rejects
-// as unknown, which golangci-lint ignores, reporting each.
+// dropUnknown removes the keys that the linter rejects as unknown inside the
+// values of the checks' options, which golangci-lint ignores, reporting each.
 func dropUnknown(l *linters.Linter, checks map[string]map[string]any, dropped func(key string)) {
 	for range 100 {
 		opts := map[string]map[string]any{}
@@ -564,7 +568,7 @@ func relativeToOut(l *linters.Linter, checks map[string]map[string]any, settings
 	if err != nil {
 		return err
 	}
-	written, err := l.FromGolangci(settings)
+	written, _, err := l.FromGolangci(settings)
 	if err != nil {
 		return err
 	}

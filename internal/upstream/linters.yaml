@@ -156,6 +156,7 @@ linters:
   exhaustive:
     modules: [github.com/nishanths/exhaustive]
     golangci-lint:
+      files: [pkg/golinters/exhaustive/exhaustive.go]
       fixed:
         g: true, so that generated files are checked; exhaustive has false
   exhaustruct:

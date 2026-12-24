@@ -262,7 +262,6 @@ func gocriticTags(name string) []string {
 // default set (or all, or none), plus enabled tags and checks, minus
 // disabled tags and checks, in that order.
 func migrateGocritic(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
 	var all, none bool
 	var enabledTags, disabledTags, enabledChecks, disabledChecks []string
 	var perCheck map[string]any

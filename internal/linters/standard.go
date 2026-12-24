@@ -321,6 +321,9 @@ func errcheckLinter() *Linter {
 func ineffassignLinter() *Linter {
 	l := &Linter{Name: "ineffassign"}
 	l.Checks = []*Check{{Name: "ineffectual-assignment", Analyzer: ineffassign.Analyzer, Default: true, Local: true, IgnoresGoMod: true}}
+	l.Declare = sameOptions(l, func() []Option {
+		return boolFlagOptions(&ineffassign.Analyzer.Flags, map[string]string{"check-escaping-errors": "check-escaping-errors"})
+	})
 	return l
 }
 

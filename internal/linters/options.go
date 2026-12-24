@@ -376,6 +376,8 @@ func flagValue(v any) string {
 			parts[i] = fmt.Sprint(e)
 		}
 		return strings.Join(parts, ",")
+	case []string:
+		return strings.Join(v, ",")
 	default:
 		return fmt.Sprint(v)
 	}

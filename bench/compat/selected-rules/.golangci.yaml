@@ -1,0 +1,50 @@
+# Settings that select what a linter reports, with other values than
+# golangci-lint's defaults, and deprecated names that golangci-lint still reads.
+version: "2"
+linters:
+  default: none
+  enable:
+    - embeddedstructfieldcheck
+    - exhaustive
+    - funcorder
+    - goconst
+    - godoclint
+    - iface
+    - ineffassign
+    - unqueryvet
+  settings:
+    embeddedstructfieldcheck:
+      forbid-mutex: true
+      empty-line: false
+    exhaustive:
+      explicit-exhaustive-switch: true
+      ignore-enum-members: \.skip
+    funcorder:
+      constructor: false
+      struct-method: false
+      function: true
+    goconst:
+      ignore-strings: ignored
+    godoclint:
+      default: none
+      enable: [max-len, require-doc, start-with-name]
+      options:
+        max-len:
+          length: 40
+        require-doc:
+          ignore-exported: true
+          ignore-unexported: false
+        start-with-name:
+          include-unexported: true
+    iface:
+      enable: [unused, unexported]
+      settings:
+        unused:
+          exclude: [example.com/selected/ifaces/excluded]
+    ineffassign:
+      check-escaping-errors: true
+    unqueryvet:
+      check-n1: true
+      check-sql-injection: true
+      check-tx-leaks: true
+      check-string-concat: false

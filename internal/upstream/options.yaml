@@ -43,7 +43,7 @@
 # only goes down, when one is judged or its linter is removed: something new
 # upstream needs a decision.
 
-max-unreviewed: 14
+max-unreviewed: 13
 
 modules:
   codeberg.org/polyfloyd/go-errorlint:
@@ -360,8 +360,6 @@ modules:
         items: [flag n]
       - reason: Prints the version of the command.
         items: [flag version]
-    unreviewed:
-      - flag check-escaping-errors
 
   github.com/jgautheron/goconst:
     offered-as:
