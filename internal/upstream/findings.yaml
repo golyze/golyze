@@ -1,7 +1,8 @@
 # Why the findings of rules changed when golyze updated a linter. The check of
 # pull requests that change a linter lints the same code with golyze from before
 # and after, and fails until each rule with another result is explained here,
-# in one line: what changed, and why that is right.
+# in one line: what changed, and why that is right. Every night the same runs over
+# more code on main, and an issue stays open until this file explains the rest.
 #
 #   modules:
 #     <module>:
@@ -9,7 +10,9 @@
 #         <rule>: <reason>
 #
 # When several modules changed, name the one that the change comes from, or for a
-# module that golyze stopped using, its last version. Only a line that the pull
-# request adds or rewrites counts. The others stay as a history.
+# module that golyze stopped using, its last version. Only a line that is newer
+# than the commit compared with counts: one that the pull request adds or
+# rewrites, or for the issue, one added on main since the commit it names. The
+# others stay as a history.
 
 modules: {}

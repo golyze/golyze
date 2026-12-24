@@ -240,7 +240,11 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "contextcheck": "contextcheck v1.1.6 needs 10 GB of memory, and the comparison runs golyze twice at once.",
+        "godot": "godot v1.5.6 panics."
+      }
     },
     {
       "name": "grafana",
@@ -250,6 +254,10 @@
         "diag"
       ],
       "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "contextcheck": "contextcheck v1.1.6 needs 14 GB of memory, and the comparison runs golyze twice at once.",
+        "wastedassign": "wastedassign v2.1.0 builds an SSA program of all dependencies for every package, and needs more memory than a runner has."
+      },
       "workspace": true
     },
     {
@@ -306,7 +314,10 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "wastedassign": "wastedassign v2.1.0 builds an SSA program of all dependencies for every package, and did not end within 40 minutes."
+      }
     },
     {
       "name": "cli-cli",
@@ -539,7 +550,10 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "gocritic": "evalOrder of go-critic v0.15.0 panics."
+      }
     },
     {
       "name": "lipgloss",
@@ -780,7 +794,10 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "godoclint": "It reads .godoclint.yaml of the repository by itself, which enables a rule that no release has."
+      }
     },
     {
       "name": "validator",
@@ -798,7 +815,10 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "Has its own golangci-lint config (undefined).",
+      "without": {
+        "gosec": "gosec v2.30.0 does not end within 7 minutes. v2.31.0 takes seconds, so remove this with the update."
+      }
     },
     {
       "name": "fx",

@@ -93,7 +93,7 @@ func start(t *testing.T) (*fakeGitHub, *GitHub) {
 func TestSync(t *testing.T) {
 	f, g := start(t)
 	report := func(edit func(*Report)) *Report {
-		r := &Report{Check: "copies", Subject: "copies", Issues: []Issue{
+		r := &Report{Check: "copies", Subject: "copies", Advice: "ask someone.", Issues: []Issue{
 			{Key: "a", Title: "Update a", Body: "Changed.\n\n" + FindingsMark, Findings: "a"},
 			{Key: "b", Title: "Update b", Body: "Changed."},
 		}}
@@ -141,8 +141,8 @@ func TestSync(t *testing.T) {
 		r.Issues, r.Failed = r.Issues[:1], []Failure{{Key: "b", Error: "no such host @someone"}}
 	}
 	step("unreachable", report(failed), []string{"opened #5 for unchecked"}, "Update a open", "Update b again open", "Some copies could not be checked open")
-	if body := f.issues[4]["body"].(string); !strings.Contains(body, "- `b`: `no such host @someone`") {
-		t.Errorf("the issue does not name what failed:\n%s", body)
+	if body := f.issues[4]["body"].(string); !strings.Contains(body, "- `b`: `no such host @someone`") || !strings.Contains(body, "If the error stays, ask someone.") {
+		t.Errorf("the issue does not name what failed and what to do:\n%s", body)
 	}
 
 	step("failed before, and not looked at since", report(func(r *Report) { r.Issues, r.Keep = r.Issues[:1], []string{"b"} }), nil,

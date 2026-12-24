@@ -40,6 +40,9 @@ type Repo struct {
 	// AllModules lints every module go.work uses in one run. In workspace
 	// mode ./... still matches only the module in the current directory.
 	AllModules bool `json:"allModules,omitempty"`
+	// Without are linters that fail in the repository, and why. The command
+	// findings leaves them out there.
+	Without map[string]string `json:"without,omitempty"`
 }
 
 type Exclusion struct {

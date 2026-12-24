@@ -1,0 +1,126 @@
+name: Nightly findings
+
+# Lints the whole diag group of the corpus with golyze from main and from the
+# last commit without an open difference, when a linter was updated in between,
+# and opens an issue for findings that changed without a record (see
+# CONTRIBUTING.md, "The nightly comparison"). A pull request that changes the
+# check runs it without the issues.
+on:
+  schedule:
+    - cron: "43 19 * * *"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit of main to compare with. Empty means the last one without an open difference.
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/nightly-findings.yaml
+      - .github/workflows/linter-updates.yaml
+      - internal/upstream/compare/nightly.go
+
+permissions:
+  contents: read
+
+# Not github.workflow, which the called workflow has in its own group.
+concurrency:
+  group: nightly-findings-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  base:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # the artifacts of earlier runs
+    outputs:
+      # Empty for a pull request, which is compared with its base branch.
+      commit: ${{ steps.base.outputs.commit }}
+    steps:
+      # A run on main that leaves nothing open uploads the artifact. A pull request
+      # can upload one of the same name, also from a branch called main in a fork,
+      # and so can a run of a tag called main.
+      - id: base
+        name: Find the last commit without an open difference
+        if: github.event_name != 'pull_request' && inputs.base == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The commit that added the comparison. It stands in when no artifact
+          # is left, so that no update goes unseen.
+          FIRST: 9b150549f54d9ababf682bce8457f1fe32817de2
+        run: |
+          commit=$FIRST
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=nightly-findings-settled&per_page=100" --jq '
+            [.artifacts[].workflow_run | select(.head_branch == "main" and .head_repository_id == .repository_id) | .id]
+            | unique | reverse | .[]')
+          for run in $runs; do
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '
+              select((.path | split("@")[0]) == ".github/workflows/nightly-findings.yaml" and .event != "pull_request") | .head_sha')
+            if [ -z "$sha" ]; then continue; fi
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA?per_page=1" --jq .status)
+            if [ "$status" = ahead ] || [ "$status" = identical ]; then
+              commit=$sha
+              break
+            fi
+          done
+          echo "commit=$commit" | tee -a "$GITHUB_OUTPUT"
+
+  compare:
+    needs: base
+    uses: $/.github/workflows/linter-updates.yaml
+    with:
+      base: ${{ inputs.base || needs.base.outputs.commit }}
+      group: diag
+      # With the rules of all linters, the largest repository takes up to 24 minutes.
+      timeout: 40m
+      artifacts_only: true
+
+  report:
+    needs: [base, compare]
+    # Also when a repository could not be linted, which the issue then says.
+    if: always() && needs.base.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Fails when nothing was planned, because there is no such artifact then.
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: plan
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: findings-*
+          path: results
+      - id: report
+        run: |
+          set -o pipefail
+          chmod +x bin/compare-head
+          bin/compare-head nightly -plan plan -results results -out out \
+            -base "$(cat plan/base)" -repos "$(jq -r 'map(.repos) | join(",")' plan/shards.json)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -e out/settled ]; then echo "settled=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: report
+          path: out/report.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: comparison
+          path: out/result.json
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.ref == 'refs/heads/main' && steps.report.outputs.settled == 'true'
+        with:
+          name: nightly-findings-settled
+          path: out/settled
+          if-no-files-found: error
+
+  issues:
+    needs: report
+    if: always() && needs.report.result == 'success'
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/scheduled-issues.yaml
+    with:
+      report: report

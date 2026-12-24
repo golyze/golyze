@@ -1,0 +1,12 @@
+name: cgo headers
+description: Install the headers that fyne and ebiten of the benchmark corpus run cgo over (OpenGL, EGL, X11 and Wayland). The runner does not have them, and a missing one leaves packages with type errors.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          libgl-dev libegl-dev libgles-dev libx11-dev libxcursor-dev libxext-dev libxi-dev \
+          libxinerama-dev libxrandr-dev libxxf86vm-dev libxkbcommon-dev \
+          libwayland-dev wayland-protocols
