@@ -374,7 +374,7 @@ func TestNilWrap(t *testing.T) {
 // linters, unlike those about golyze itself.
 func TestAboutGolyze(t *testing.T) {
 	for _, c := range Get(report.OwnLinter).Checks {
-		if got, want := report.AboutGolyze(report.OwnLinter, c.ID()), c.Name != "nil-wrap" && c.Name != "lost-write"; got != want {
+		if got, want := report.AboutGolyze(report.OwnLinter, c.ID()), c.Name != "nil-wrap" && c.Name != "lost-write" && c.Name != "late-header"; got != want {
 			t.Errorf("report.AboutGolyze(%q) = %v", c.ID(), got)
 		}
 	}
