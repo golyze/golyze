@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -234,4 +235,45 @@ var V X
 			})
 		}
 	})
+}
+
+// TestMissingTypesBack takes away the name that b finds its import a by, and
+// gives it back. b has a test, so that c imports a b that is not linted, whose
+// entry has only the dependencies that its source names. c calls a method of a
+// type of a without importing it.
+func TestMissingTypesBack(t *testing.T) {
+	const a = "package a\n\ntype X struct{}\n\nfunc (X) Old() error { return nil }\n"
+	for name, edited := range map[string]string{
+		"file deleted":           "",
+		"file left out":          "//go:build never\n\n" + a,
+		"package clause changed": strings.Replace(a, "package a", "package z", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, cacheDir := t.TempDir(), t.TempDir()
+			writeTree(t, dir, map[string]string{
+				"go.mod":      "module example.com/m\n\ngo 1.27\n",
+				"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n",
+				"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.X }\n\nfunc New() T { return T{} }\n",
+				"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestNew(t *testing.T) { t.Log(New()) }\n",
+				"c/c.go":      "package c\n\nimport \"example.com/m/b\"\n\nfunc F() { b.New().F.Old() }\n",
+			})
+			for i, src := range []string{a, edited, a, edited, a} {
+				if src != "" {
+					writeTree(t, dir, map[string]string{"a/a.go": src})
+				} else if err := os.Remove(filepath.Join(dir, "a", "a.go")); err != nil {
+					t.Fatal(err)
+				}
+				want := "errcheck/unchecked-error"
+				if src != a {
+					want = "this package was not analyzed"
+				}
+				for _, run := range []string{"after the edit", "without a change"} {
+					fresh, _ := cachetest.Check(t, fmt.Sprintf("edit %d, %s", i, run), cacheDir, func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) })
+					if !slices.ContainsFunc(fresh, func(s string) bool { return strings.HasPrefix(s, "c/c.go") && strings.Contains(s, want) }) {
+						t.Fatalf("edit %d: on an empty cache, no %q in c: %q", i, want, fresh)
+					}
+				}
+			}
+		})
+	}
 }

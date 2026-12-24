@@ -80,9 +80,9 @@ func TestCachedEdits(t *testing.T) {
 		// c does not import a, whose method it calls.
 		{name: "method of an indirect import deprecated", rules: []string{deprecated}, edit: cachetest.Edit{Write: replaced("m/a/a.go", "func (X) Old()", "// Old is old.\n//\n// Deprecated: use another.\nfunc (X) Old()")}},
 		// b has a test, and c calls a method of a type of a.
-		{name: "indirect import deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"m/a/a.go"}}, staleUndone: "#262"},
-		// Without that call, c is stale only after the next edit.
-		{name: "indirect import deleted, restored and broken", rules: []string{"local/impl: error"}, files: replaced("m/c/c.go", "func G() { b.New().F.Old() }\n", ""), earlier: cachetest.Edit{Remove: []string{"m/a/a.go"}}, edit: cachetest.Edit{Write: appended("m/a/a.go", "func Broken(")}, stale: "#262"},
+		{name: "indirect import deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"m/a/a.go"}}},
+		// Without that call, a stale c would show only after the next edit.
+		{name: "indirect import deleted, restored and broken", rules: []string{"local/impl: error"}, files: replaced("m/c/c.go", "func G() { b.New().F.Old() }\n", ""), earlier: cachetest.Edit{Remove: []string{"m/a/a.go"}}, edit: cachetest.Edit{Write: appended("m/a/a.go", "func Broken(")}},
 		{name: "field of an import made optional", rules: []string{"exhaustruct_v5/missing-struct-fields: error"}, edit: cachetest.Edit{Write: replaced("m/a/a.go", "S string", "S string //exhaustruct:optional")}, stale: "#150"},
 
 		// What only one rule reads.
