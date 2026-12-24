@@ -15,4 +15,7 @@
 # rewrites, or for the issue, one added on main since the commit it names. The
 # others stay as a history.
 
-modules: {}
+modules:
+  golang.org/x/mod:
+    v0.44.0:
+      dupl/duplicate-code: "The message names the other file by its path from the root of its module, no longer from the directory golyze runs in, so that a cached run from another directory reports the right path. The adapter of golyze changed, not x/mod, which is listed only because the package that the adapter now finds the root with imports it."
