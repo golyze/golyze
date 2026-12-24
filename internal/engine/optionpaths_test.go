@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -53,7 +54,8 @@ func TestCheckPaths(t *testing.T) {
 		{header, "repo", "missing.txt", true},
 		{header, "repo", "missing/h.txt", true},
 		{header, "repo", "dir/missing/h.txt", false},
-		{header, "way", "../../h.txt", false}, // resolved from the path as written
+		{header, "way", "../../h.txt", true},
+		{header, "way", "../../../other/h.txt", false},
 		{header, "way", "other.txt", true},
 		{header, "repo/m/sub", "../../../other/h.txt", false},
 		{header, "repo", "../missing.txt", false},
@@ -85,5 +87,36 @@ func TestCheckPaths(t *testing.T) {
 		if (err == nil) != tc.ok {
 			t.Errorf("%s of %s in %s: %v, want ok %v", option, tc.value, tc.dir, err, tc.ok)
 		}
+	}
+}
+
+// TestCheckPathsTooLong checks a file that can be opened only by its short
+// path, through a link, while the path without links is over the limit.
+func TestCheckPathsTooLong(t *testing.T) {
+	limit := 4096
+	if runtime.GOOS == "darwin" {
+		limit = 1024
+	}
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"other.txt": "h", "repo/go.mod": "module m"})
+	t.Chdir(filepath.Join(root, "repo"))
+	deep := strings.Repeat(strings.Repeat("d", 99)+"/", limit/100-1) + strings.Repeat("e", limit%100+80)
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range [][2]string{{deep, "l"}, {filepath.Join(root, "other.txt"), "l/out"}} {
+		if err := os.Symlink(link[0], link[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.ReadFile("l/out"); err != nil {
+		t.Fatal(err)
+	}
+	chks, err := Checks(&config.Config{Rules: map[string]config.Rule{"goheader/header-mismatch": {Level: config.Error}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPaths(chks[0], map[string]any{"template-path": "l/out"}, filepath.Join(root, "repo")); err == nil {
+		t.Error("no error for a file outside")
 	}
 }

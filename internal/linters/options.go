@@ -79,6 +79,22 @@ func findOption(opts []Option, name string) (Option, bool) {
 	return opts[i], true
 }
 
+// Paths lists the paths in a value of the option, nil for an option that holds
+// none.
+func (o Option) Paths(value string) []string {
+	switch {
+	case o.Path:
+		return []string{value}
+	case o.Globs:
+		paths := strings.Split(value, ",")
+		for i, p := range paths {
+			paths[i] = strings.TrimSpace(p) // as go-critic does
+		}
+		return paths
+	}
+	return nil
+}
+
 // options runs Declare on first use, before anything can change an option,
 // so a run that sets none does not pay for the declarations.
 func (l *Linter) options() map[string][]Option {

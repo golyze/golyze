@@ -185,7 +185,7 @@ func TestIgnoredFiles(t *testing.T) {
 // TestResolvePaths checks that a path option is resolved against the
 // directory of the golyze.yaml that sets it, element by element.
 func TestResolvePaths(t *testing.T) {
-	dir := t.TempDir()
+	dir := realDir(t.TempDir())
 	writeTree(t, dir, map[string]string{"sub/golyze.yaml": "rules:\n  gocritic/ruleguard:\n    level: error\n    options:\n      rules: \"r/a.go, " + dir + "/sub/b.go\"\n      failOn: dsl\n"})
 	cfg, err := config.Load(filepath.Join(dir, "sub", "golyze.yaml"), Presets)
 	if err != nil {

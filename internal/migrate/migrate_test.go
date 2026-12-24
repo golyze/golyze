@@ -337,3 +337,39 @@ linters:
 		}
 	}
 }
+
+// TestConvertPathsForAnotherDirectory checks that a path which golangci-lint
+// reads from where it runs still names the same file.
+func TestConvertPathsForAnotherDirectory(t *testing.T) {
+	g, err := migrate.Parse([]byte(`version: "2"
+linters:
+  default: none
+  enable: [gocritic, goheader]
+  settings:
+    goheader:
+      template-path: header.txt
+    gocritic:
+      enabled-checks: [ruleguard]
+      settings:
+        ruleguard:
+          rules: "rules/*.go, ${config-path}/a.go, /abs/b.go"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for out, want := range map[string][]string{
+		root:                       {"template-path: header.txt", "rules/*.go, a.go, /abs/b.go"},
+		filepath.Join(root, "sub"): {"template-path: ../header.txt", "../rules/*.go,../a.go,/abs/b.go"},
+	} {
+		res, err := migrate.Convert(g, migrate.Options{ConfigDir: root, LintDir: root, OutDir: out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range want {
+			if !strings.Contains(string(res.YAML), line) {
+				t.Errorf("%s lacks %q:\n%s", out, line, res.YAML)
+			}
+		}
+	}
+}

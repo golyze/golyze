@@ -23,7 +23,7 @@ var goheaderAnalyzer = &analysis.Analyzer{
 	Name: "goheader",
 	Doc:  "Check if file header matches to pattern",
 	Run: func(pass *analysis.Pass) (any, error) {
-		conf := &goheaderConf
+		conf := goheaderConf // GetTemplate writes to it, and packages are checked at once
 		if conf.TemplatePath == "" && conf.Template == "" {
 			return nil, nil
 		}

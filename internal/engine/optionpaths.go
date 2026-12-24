@@ -2,7 +2,9 @@ package engine
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -30,7 +32,7 @@ func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[strin
 		if !ok {
 			continue
 		}
-		paths := optionPaths(o, s)
+		paths := o.Paths(s)
 		if paths == nil {
 			continue
 		}
@@ -40,28 +42,12 @@ func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[strin
 			case filepath.IsAbs(p):
 				paths[i] = filepath.Clean(p)
 			default:
-				paths[i] = filepath.Join(dir, p)
+				paths[i] = filepath.Join(realDir(dir), p)
 			}
 		}
 		out[k] = strings.Join(paths, ",")
 	}
 	return out
-}
-
-// optionPaths lists the paths in the value of an option, nil for one that
-// holds none.
-func optionPaths(o linters.Option, value string) []string {
-	switch {
-	case o.Path:
-		return []string{value}
-	case o.Globs:
-		paths := strings.Split(value, ",")
-		for i, p := range paths {
-			paths[i] = strings.TrimSpace(p) // as go-critic does
-		}
-		return paths
-	}
-	return nil
 }
 
 // checkPaths returns an error when an option of a golyze.yaml in dir names a
@@ -74,7 +60,7 @@ func checkPaths(chk *linters.Check, opts map[string]any, dir string) error {
 			continue
 		}
 		o, _ := chk.Option(name)
-		for _, p := range optionPaths(o, s) {
+		for _, p := range o.Paths(s) {
 			if p == "" {
 				continue
 			}
@@ -92,13 +78,18 @@ func checkPaths(chk *linters.Check, opts map[string]any, dir string) error {
 	return nil
 }
 
+// realDir returns a directory without links, whose own parents ".." means.
+func realDir(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
+
 // repositoryOf returns the git repository that a directory is in. Without one
 // it is the module, and without that the directory.
 func repositoryOf(dir string) string {
-	// The parents of a link are not those of the directory.
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
+	dir = realDir(dir)
 	if top, err := rename.Top(dir); err == nil {
 		return top
 	}
@@ -108,11 +99,16 @@ func repositoryOf(dir string) string {
 // ofRepository reports whether a file, or what a link there leads to, is in
 // the repository at top and not in a .git directory.
 func ofRepository(top, file string) bool {
-	// What is not there yet can still be below a link.
+	// What is not there yet can still be below a link. After another error, such as
+	// for a path that is too long without its links, the file can be anywhere.
 	for at := file; at != filepath.Dir(at); at = filepath.Dir(at) {
-		if real, err := filepath.EvalSymlinks(at); err == nil {
+		real, err := filepath.EvalSymlinks(at)
+		if err == nil {
 			file = real + strings.TrimPrefix(file, at)
 			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return false
 		}
 	}
 	rel, err := filepath.Rel(top, file)
