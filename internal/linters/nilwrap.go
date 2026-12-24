@@ -458,7 +458,7 @@ func (w *nilFlow) stmt(stmt ast.Stmt, s nilVars, label string) nilVars {
 		return w.stmt(n.Stmt, s, n.Label.Name)
 	case *ast.ExprStmt:
 		w.expr(n.X, s)
-		if call, ok := ast.Unparen(n.X).(*ast.CallExpr); ok && w.ends(call) {
+		if call, ok := ast.Unparen(n.X).(*ast.CallExpr); ok && noReturn(w.pass.TypesInfo, call) {
 			return nil
 		}
 	case *ast.AssignStmt:
@@ -676,9 +676,9 @@ func (w *nilFlow) typeSwitched(n *ast.TypeSwitchStmt, s nilVars, label string) n
 	return join(out, breaks)
 }
 
-// ends reports whether a call does not return.
-func (w *nilFlow) ends(call *ast.CallExpr) bool {
-	switch f := typeutil.Callee(w.pass.TypesInfo, call).(type) {
+// noReturn reports whether a call does not return.
+func noReturn(info *types.Info, call *ast.CallExpr) bool {
+	switch f := typeutil.Callee(info, call).(type) {
 	case *types.Builtin:
 		return f.Name() == "panic"
 	case *types.Func:

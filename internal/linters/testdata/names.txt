@@ -1364,6 +1364,7 @@ rule godox/todo-comment
 rule goheader/header-mismatch
 rule golyze/foreign-suppression
 rule golyze/invalid-suppression
+rule golyze/late-header
 rule golyze/lost-write
 rule golyze/missing-baseline
 rule golyze/new-suppression
