@@ -182,8 +182,7 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 				continue
 			}
 			// go adds such a package also for a wildcard that matched
-			// others, when a directory below it could not be read or
-			// named.
+			// others, when it could not read or name a directory.
 			if severalPackages(pat) {
 				o.Patterns = []string{pat}
 				dirs, err := load.Dirs(o)
@@ -191,6 +190,12 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 					return err
 				}
 				if len(dirs) > 0 {
+					// go names directories after walking all of them, and
+					// reports an error of the walk first. That one ends the
+					// walk, so the listing lacks what comes after.
+					if msg := strings.Join(p.Errors, "; "); !strings.HasPrefix(msg, "pattern "+p.ID+": directory ") {
+						return errors.New("go list: " + msg)
+					}
 					continue
 				}
 			}
@@ -208,9 +213,20 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 		}
 	}
 	if len(msgs) == 0 {
-		return nil
+		return unreadTarget(g, o.Tags)
 	}
 	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
+}
+
+// unreadTarget returns go's error for a target that may not be read, which has
+// none or not all of its files, so that its findings would be missing.
+func unreadTarget(g *load.Graph, tags []string) error {
+	for _, p := range g.Packages {
+		if p.Target && p.Dir != "" && len(p.Errors) > 0 && len(load.Unreadable(g, tags, p.Dir)) > 0 {
+			return fmt.Errorf("go list: %s", strings.Join(p.Errors, "; "))
+		}
+	}
+	return nil
 }
 
 // severalPackages reports whether pattern is a wildcard or one of go's

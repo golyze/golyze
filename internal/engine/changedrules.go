@@ -336,7 +336,7 @@ func (rr *RuleReader) stamp(m *manifest) {
 		m.RecordFiles = append(m.RecordFiles, stampOf(f.Path, f.Info, f.Data))
 	}
 	for _, d := range rr.dirs {
-		m.RecordDirs = append(m.RecordDirs, dirStamp{d.Path, d.Info.ModTime().UnixNano()})
+		m.RecordDirs = append(m.RecordDirs, newDirStamp(d.Path, d.Info))
 	}
 	for _, r := range rr.records {
 		m.stampRecord(r, func(string) bool { return false })
@@ -347,7 +347,7 @@ func (rr *RuleReader) stamp(m *manifest) {
 // that have a stamp already.
 func (m *manifest) stampRecord(r *baseline.Record, stamped func(dir string) bool) {
 	for _, d := range r.Dirs {
-		m.RecordDirs = append(m.RecordDirs, dirStamp{d.Path, d.Info.ModTime().UnixNano()})
+		m.RecordDirs = append(m.RecordDirs, newDirStamp(d.Path, d.Info))
 	}
 	for _, f := range r.Files {
 		m.RecordFiles = append(m.RecordFiles, stampOf(f.Path, f.Info, f.Data))
@@ -361,5 +361,7 @@ func (m *manifest) stampRecord(r *baseline.Record, stamped func(dir string) bool
 }
 
 func stampOf(path string, info fs.FileInfo, data []byte) fileStamp {
-	return fileStamp{Path: path, Size: info.Size(), MTime: info.ModTime().UnixNano(), Hash: contentHash(data)}
+	st := newFileStamp(path, info)
+	st.Hash = contentHash(data)
+	return st
 }

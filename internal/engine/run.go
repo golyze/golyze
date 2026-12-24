@@ -89,6 +89,19 @@ type manifest struct {
 type dirStamp struct {
 	Path  string
 	MTime int64
+	// Mode is what modeOf makes of a directory's permissions.
+	Mode uint32
+}
+
+func newDirStamp(path string, fi fs.FileInfo) dirStamp {
+	return dirStamp{path, fi.ModTime().UnixNano(), modeOf(fi, 0o755)}
+}
+
+// modeOf is the permissions of a file, which decide whether go can read it and
+// change without its modification time. Against the usual ones it is zero,
+// which gob leaves out: a field more in each stamp cost a run with no change.
+func modeOf(fi fs.FileInfo, usual fs.FileMode) uint32 {
+	return uint32(fi.Mode().Perm() ^ usual)
 }
 
 // Run lints.
@@ -1256,7 +1269,7 @@ func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
 			}
 			return false
 		}
-		if fi.Size() != st.Size || fi.ModTime().UnixNano() != st.MTime {
+		if !st.holds(fi) {
 			return false
 		}
 		if st.MTime >= m.Written-mtimeSlack {
@@ -1268,7 +1281,7 @@ func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
 	}
 	for _, d := range dirs {
 		fi, err := os.Stat(d.Path)
-		if err != nil || fi.ModTime().UnixNano() != d.MTime {
+		if err != nil || fi.ModTime().UnixNano() != d.MTime || modeOf(fi, 0o755) != d.Mode {
 			return false
 		}
 	}
@@ -1284,6 +1297,11 @@ func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
 	for _, p := range g.Packages {
 		if immutable(p, modcache) {
 			continue
+		}
+		// go lists none or part of the files of a package that it cannot read.
+		// Recorded as missing, what it may not open is looked at again.
+		if p.Dir != "" && len(p.Errors) > 0 {
+			others = append(others, load.Unreadable(g, in.tags, p.Dir)...)
 		}
 		for _, l := range [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed} {
 			sources = append(sources, l...)
@@ -1323,7 +1341,7 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 		switch {
 		case err != nil && dirs.shows(name):
 		case err == nil && fi.IsDir(): // go takes no directory for a go.mod or go.work
-			m.Dirs = append(m.Dirs, dirStamp{name, fi.ModTime().UnixNano()})
+			m.Dirs = append(m.Dirs, newDirStamp(name, fi))
 		default:
 			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
 		}
