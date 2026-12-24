@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 // configurations are what a record, or a file of it, has about golyze.yaml
@@ -57,7 +58,7 @@ func (c configurations) add(more configurations) {
 
 // IsConfigName reports whether a record can name a configuration so.
 func IsConfigName(file string) bool {
-	return file != "" && path.Clean(file) == file && !path.IsAbs(file) && !strings.Contains(file, ":") && Printable(file)
+	return file != "" && path.Clean(file) == file && !path.IsAbs(file) && !strings.Contains(file, ":") && !escape.Needed(file)
 }
 
 // configEntry is what an approval names a weakening by, such as
@@ -87,7 +88,7 @@ func readConfigurations(doc document) (configurations, error) {
 		}
 		s := doc.Summaries[file]
 		for _, id := range slices.Sorted(maps.Keys(rulesOf(s))) {
-			if linter, check, _ := strings.Cut(id, "/"); linter == "" || check == "" || !Printable(id) || strings.Contains(id, " ") {
+			if linter, check, _ := strings.Cut(id, "/"); linter == "" || check == "" || escape.Needed(id) || strings.Contains(id, " ") {
 				return out, fmt.Errorf("%q is no rule ID", id)
 			}
 		}
@@ -95,7 +96,7 @@ func readConfigurations(doc document) (configurations, error) {
 	}
 	for _, entry := range slices.Sorted(maps.Keys(doc.Config)) {
 		value := doc.Config[entry]
-		if _, ok := ConfigFile(entry); !ok || !Printable(entry) {
+		if _, ok := ConfigFile(entry); !ok || escape.Needed(entry) {
 			return out, fmt.Errorf("%q is no entry of a configuration (want <golyze.yaml>:<rule>)", entry)
 		}
 		want := []string{config.Off.String(), config.Shadow.String(), config.Warning.String()}

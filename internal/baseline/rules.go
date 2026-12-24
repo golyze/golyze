@@ -14,6 +14,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/detects"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 // RulePart is a part of what a repository's own rule detects: the file of a
@@ -72,7 +73,7 @@ func ParseRuleKey(key string) (RuleKey, bool) {
 	}
 	name, ok := strings.CutPrefix(key, localRule)
 	out.Name = name
-	return out, ok && name != "" && Printable(name) && filepath.Ext(name) != extension && !strings.ContainsAny(name, "/:*") && !strings.ContainsFunc(name, unicode.IsSpace)
+	return out, ok && name != "" && !escape.Needed(name) && filepath.Ext(name) != extension && !strings.ContainsAny(name, "/:*") && !strings.ContainsFunc(name, unicode.IsSpace)
 }
 
 // hashes are those that a file accepts for a part: one, or a list in the summary
@@ -328,7 +329,7 @@ func (p RulePart) Same(other RulePart) bool { return p.Dir == other.Dir && p.Key
 // Recordable returns an error when a record cannot name the part.
 func (p RulePart) Recordable() error {
 	if _, ok := ParseRuleKey(p.Key); !ok {
-		return fmt.Errorf("%s cannot be recorded, because its name has a character that the baseline does not take", escape(p.Rule))
+		return fmt.Errorf("%s cannot be recorded, because its name has a character that the baseline does not take", escape.Text(p.Rule))
 	}
 	return nil
 }

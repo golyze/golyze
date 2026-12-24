@@ -9,6 +9,7 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -140,12 +141,12 @@ func Unapproved(o Options, module string, s Suppression, e baseline.Entry, count
 	is := report.Issue{Rule: linters.NewSuppression, Linter: report.OwnLinter, Level: s.Level, Text: text, Pos: s.Pos, Place: s.Place}
 	command := "golyze approve " + baseline.ShellQuote(e.String()) + configFlag(o, module)
 	reason := s.Reason
-	if reason == "" || !baseline.Printable(reason) {
+	if reason == "" || escape.Needed(reason) {
 		reason = "..."
 	}
 	command = baseline.CommandIn(o.Dir, module, command+" --reason "+baseline.ShellQuote(reason))
 	is.Hint = "fix the code; if it cannot be fixed, ask the user, and after they agree run:\n" + command
-	if !baseline.Printable(command) {
+	if escape.Needed(command) {
 		is.Hint = "fix the code; it cannot be approved, because a path has a character that cannot be printed"
 	}
 	return is

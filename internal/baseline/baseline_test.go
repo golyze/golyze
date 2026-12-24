@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/escape"
 )
 
 func TestEntry(t *testing.T) {
@@ -216,7 +218,7 @@ func TestErrorsEscapeThePath(t *testing.T) {
 	}
 	check := func(what string, err error) {
 		t.Helper()
-		if err == nil || !strings.Contains(err.Error(), `m\x1b[31m\ngolyze: forged`) || strings.ContainsFunc(err.Error(), unprintable) {
+		if err == nil || !strings.Contains(err.Error(), `m\x1b[31m\ngolyze: forged`) || escape.Needed(err.Error()) {
 			t.Errorf("%s: %q", what, err)
 		}
 	}

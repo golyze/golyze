@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 const (
@@ -150,7 +151,7 @@ func loadWith(root string, unclear func(r *Record, paths []string, contents []co
 				}
 			}
 			if err != nil {
-				errs[i] = fmt.Errorf("%s: %w", escape(path), err)
+				errs[i] = fmt.Errorf("%s: %w", escape.Text(path), err)
 			}
 		})
 	}
@@ -169,7 +170,7 @@ func loadWith(root string, unclear func(r *Record, paths []string, contents []co
 			}
 		}
 		if err := r.renames.add(in.renames); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", escape(files[i]), printable(err)))
+			errs = append(errs, fmt.Errorf("%s: %w", escape.Text(files[i]), printable(err)))
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -184,7 +185,7 @@ func loadWith(root string, unclear func(r *Record, paths []string, contents []co
 		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
 			// golyze would write it into one file, and could not read that.
 			if n := s.of[e]; n < -most || n > most {
-				errs = append(errs, fmt.Errorf("%s: together, the files have the number %d for %q, and at most %d is allowed", escape(filepath.Join(root, dirName)), n, e, most))
+				errs = append(errs, fmt.Errorf("%s: together, the files have the number %d for %q, and at most %d is allowed", escape.Text(filepath.Join(root, dirName)), n, e, most))
 			}
 		}
 	}
@@ -202,7 +203,7 @@ func InPlace(root string) error {
 }
 
 func linkError(path string) error {
-	return fmt.Errorf("%s: golyze keeps the baseline in directories and regular files, and this is neither, such as a symbolic link", escape(path))
+	return fmt.Errorf("%s: golyze keeps the baseline in directories and regular files, and this is neither, such as a symbolic link", escape.Text(path))
 }
 
 // list adds the files of dir that want names to files. A symbolic link is an
@@ -228,7 +229,7 @@ func (r *Record) list(dir string, below bool, want func(name string) bool, files
 	for _, e := range in {
 		path := filepath.Join(dir, e.Name())
 		switch {
-		case strings.ContainsFunc(e.Name(), unprintable):
+		case escape.Needed(e.Name()):
 			return fmt.Errorf("%s: the name has a character that cannot be printed", path)
 		case !e.IsDir() && !e.Type().IsRegular():
 			return linkError(path)
@@ -348,7 +349,7 @@ func parse(data []byte) (document, error) {
 			if m := unknownField.FindStringSubmatch(s); m != nil {
 				s = m[1] + strconv.Quote(m[2]) + " is unknown to this version of golyze"
 			}
-			te.Errors[i] = escape(s)
+			te.Errors[i] = escape.Text(s)
 		}
 		return doc, te
 	}

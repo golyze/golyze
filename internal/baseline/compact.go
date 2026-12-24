@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/golyze/golyze/internal/escape"
 )
 
 // Compaction is what `golyze baseline compact` makes of a record.
@@ -166,7 +168,7 @@ func (r *Record) lower(what string, had, found map[Entry]int, unseen func(Entry)
 	}
 	for _, e := range slices.SortedFunc(maps.Keys(had), compare) {
 		if had[e] < 0 && net[e.Rule] < 0 {
-			return 0, 0, 0, fmt.Errorf("%q is at %d, since more was moved away from it than it had, and folded in, that would allow more %s of the rule than now: correct the files in %s that move it, so that they take away no more than it had and add as many", e, had[e], what, escape(filepath.Join(r.root, dirName, approvalsDir)))
+			return 0, 0, 0, fmt.Errorf("%q is at %d, since more was moved away from it than it had, and folded in, that would allow more %s of the rule than now: correct the files in %s that move it, so that they take away no more than it had and add as many", e, had[e], what, escape.Text(filepath.Join(r.root, dirName, approvalsDir)))
 		}
 	}
 	return before, after, unchecked, nil

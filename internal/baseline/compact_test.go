@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/escape"
 )
 
 func entryOf(t *testing.T, s string) Entry {
@@ -212,7 +214,7 @@ func TestMovesOfForgedEntries(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"p:F\nrun x:l/c", "p:F\x1b[2K:l/c", "p:F\u202e:l/c", "p:F:l/c\r"} {
-		if _, err := ParseEntry(s); err == nil || strings.ContainsFunc(err.Error(), unprintable) {
+		if _, err := ParseEntry(s); err == nil || escape.Needed(err.Error()) {
 			t.Errorf("%q: %v", s, err)
 		}
 	}

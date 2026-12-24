@@ -9,7 +9,8 @@ import (
 // position it had then.
 func WriteFixedText(w io.Writer, fixed []Issue, rel func(string) string) {
 	for _, is := range fixed {
-		fmt.Fprintf(w, "%s:%d:%d: fixed: %s (%s)\n", rel(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Text, is.Rule)
+		at, rule, text := is.parts(rel)
+		fmt.Fprintf(w, "%s: fixed: %s (%s)\n", at, text, rule)
 	}
 }
 
@@ -21,6 +22,7 @@ func WriteFixedAgent(w io.Writer, fixed []Issue, rel func(string) string, limit 
 			fmt.Fprintf(w, "... %d more fixed\n", len(fixed)-limit)
 			return
 		}
-		fmt.Fprintf(w, "%s:%d:%d: fixed: %s: %s\n", rel(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Rule, is.Text)
+		at, rule, text := is.parts(rel)
+		fmt.Fprintf(w, "%s: fixed: %s: %s\n", at, rule, text)
 	}
 }

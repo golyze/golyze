@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/golyze/golyze/internal/escape"
 )
 
 // Move takes the allowance of a declaration that is gone to another one.
@@ -41,7 +43,7 @@ func (r *Record) Moves(above Counts) []Move {
 		dir, rule string
 		test      bool
 	}
-	if strings.ContainsFunc(r.root, unprintable) {
+	if escape.Needed(r.root) {
 		return nil // it can be part of the command
 	}
 	of := func(e Entry) group { return group{e.Dir, e.Rule, e.Test} }
@@ -134,7 +136,7 @@ func (r *Record) Move(from, to Entry) (string, Total, error) {
 	if s := ReadSource(r.dirOf(from)); s.Has(from) {
 		for _, f := range s.Files {
 			if f.Broken && !slices.ContainsFunc(s.Files, func(f SourceFile) bool { return f.Has(from) }) {
-				return "", Total{}, fmt.Errorf("%s does not parse, so it can still have %s", escape(f.Path), from.Decl)
+				return "", Total{}, fmt.Errorf("%s does not parse, so it can still have %s", escape.Text(f.Path), from.Decl)
 			}
 		}
 		return "", Total{}, fmt.Errorf("%s is still in %s, and only the number of a declaration that is gone can be moved", from.Decl, place(from))

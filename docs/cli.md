@@ -576,7 +576,8 @@ Both commands work in any directory and without network access. An unknown name 
 - **`text`**: the default everywhere else, with the hint on a line of its own.
 
   For golyze's rules about its comments and configuration, both formats have `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
-- **`json`**: every issue, including those of rules at the `shadow` level.
+  A message or hint of several lines is on one line in `agent`, and so is a message in `text`. Control characters are written as in Go, such as `\x1b`.
+- **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them.
 
 An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 
