@@ -366,7 +366,7 @@ func (r *Record) foldRules(c *Compaction, rules map[string]hashes) error {
 		if len(approval.Renames) > 0 && !onlyRules {
 			// The hash of a new rule with an old ID would count for the renamed one.
 			for _, key := range slices.Sorted(maps.Keys(rules)) {
-				if to := r.renames.part(key); to != key {
+				if to := r.renames.recorded(key); to != key {
 					return printable(pending(r.root, key, to))
 				}
 			}

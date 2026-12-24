@@ -321,10 +321,19 @@ func TestChangedWithARename(t *testing.T) {
 // Two modules share the rule, each with a baseline, and a third has another rule
 // with the ID.
 func TestRenameSharedRule(t *testing.T) {
+	for name, shared := range map[string]string{
+		"names the rule":    "rules:\n  local/no-exit: warn # shared\n",
+		"names another one": "rules:\n  errcheck/unchecked-error: error\n",
+	} {
+		t.Run(name, func(t *testing.T) { renameShared(t, shared) })
+	}
+}
+
+func renameShared(t *testing.T, shared string) {
 	const nested = "extends: [golyze:recommended, ../lint/shared.conf]\nrules:\n  local/no-exit: error\n"
 	in := func(name string) string { return strings.Replace(exits, "package m", "package "+name, 1) }
 	repository(t, map[string]string{
-		"lint/shared.conf": "rules:\n  local/no-exit: warn # shared\n", "lint/" + ruleFile: noExit,
+		"lint/shared.conf": shared, "lint/" + ruleFile: noExit,
 		"a/go.mod": "module example.com/a\n\ngo 1.24\n", "a/golyze.yaml": nested, "a/a.go": in("a"),
 		"b/go.mod": "module example.com/b\n\ngo 1.24\n", "b/golyze.yaml": nested, "b/b.go": in("b"),
 		"c/go.mod": "module example.com/c\n\ngo 1.24\n", "c/golyze.yaml": ownRule, "c/" + ruleFile: noExit, "c/c.go": in("c"),
@@ -354,9 +363,11 @@ func TestRenameSharedRule(t *testing.T) {
 	commitAll(t)
 	was := outsideGit(t)
 	t.Chdir("b")
-	if got, want := renames(t), []string{
-		"../lint/" + ruleFile + " -> ../lint/" + newRuleFile, "../a/FILE", "../a/a.go", "../a/golyze.yaml", "FILE", "b.go", "golyze.yaml", "../lint/FILE", "../lint/shared.conf",
-	}; !slices.Equal(got, want) {
+	want := []string{"../lint/" + ruleFile + " -> ../lint/" + newRuleFile, "../a/FILE", "../a/a.go", "../a/golyze.yaml", "FILE", "b.go", "golyze.yaml", "../lint/FILE"}
+	if strings.Contains(shared, "no-exit") {
+		want = append(want, "../lint/shared.conf")
+	}
+	if got := renames(t); !slices.Equal(got, want) {
 		t.Errorf("listed %q, want %q", got, want)
 	}
 	t.Chdir(top)
@@ -1000,6 +1011,30 @@ func TestRenameBesideAConfigurationElsewhere(t *testing.T) {
 		renames(t, "--config", "ci/ci.yaml")
 		another(t, "")
 	})
+}
+
+// A configuration that is deleted after the rename gives its room to no other rule,
+// and nothing that --changed takes for approved.
+func TestDeleteAConfigurationAfterARename(t *testing.T) {
+	in := func(name string) string { return strings.Replace(exits, "package m", "package "+name, 1) }
+	repository(t, map[string]string{
+		"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": exits, "mid/golyze.yaml": ownRule, "mid/" + ruleFile: noExit, "mid/a.go": in("mid"),
+		"mid/third/golyze.yaml": "extends: [../../golyze.yaml]\n", "mid/third/a.go": in("third"),
+	})
+	if code, stdout, stderr := run("baseline", "record", "--rules", "golyze/new-suppression,local/no-exit"); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	commitAll(t)
+	renames(t)
+	commitAll(t)
+	removed(t, "mid/third/golyze.yaml")
+	put(t, map[string]string{"mid/third/a.go": in("third")})
+	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}, {"baseline", "compact"}} {
+		code, stdout, stderr := run(args...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "mid/third/golyze.yaml is gone, and its key ") || !strings.Contains(stderr, "than that of mid/golyze.yaml, which applies in mid/third now") {
+			t.Errorf("golyze %q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+	}
 }
 
 // After the rename, a configuration that no longer has the rule is as clear as before.

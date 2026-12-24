@@ -63,12 +63,12 @@ func TestScopedRenames(t *testing.T) {
 	}
 }
 
-// The key of a configuration that is gone does not overrule that of the one that
-// applies, whichever of them keeps the ID.
+// The key of a configuration that is gone cannot make room where the one that applies
+// has another rule.
 func TestRenamesOfAConfigurationThatIsGone(t *testing.T) {
 	for _, tc := range []struct{ gone, mid, want string }{
 		{"local/b", "local/b", "local/b"},
-		{"local/b", "local/a", "local/a"},
+		{"local/b", "local/a", ""},
 		{"local/a", "local/b", "local/a"},
 	} {
 		root := tree(t, map[string]string{
@@ -77,6 +77,12 @@ func TestRenamesOfAConfigurationThatIsGone(t *testing.T) {
 		})
 		if err := errors.Join(os.Mkdir(filepath.Join(root, "mid"), 0o755), os.WriteFile(filepath.Join(root, "mid", "golyze.yaml"), nil, 0o644)); err != nil {
 			t.Fatal(err)
+		}
+		if tc.want == "" {
+			if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "golyze.yaml is gone, and its key \"mid/third/golyze.yaml:local/a\" under `renames` in ") {
+				t.Errorf("%v: error %v", tc, err)
+			}
+			continue
 		}
 		if r := loadRecord(t, root); r.Allowed(entryOf(t, "mid/third:A:"+tc.want)) != 1 {
 			t.Errorf("%v: %v", tc, r.Violations)
@@ -163,6 +169,10 @@ func TestApproveRenames(t *testing.T) {
 	}
 	if _, err := Approve(root, Counts{}, nil, map[string]string{"local/a": hashA}); err == nil || !strings.Contains(err.Error(), "local/a is the old name of local/b") {
 		t.Errorf("error %v", err)
+	}
+	bare := tree(t, map[string]string{"approvals/1.yaml": "renames: {\"../golyze.yaml:local/a\": local/b, local/a: local/b}\n"})
+	if _, err := Approve(bare, Counts{}, nil, map[string]string{"local/a": hashA}); err == nil || !strings.Contains(err.Error(), "local/a is the old name of local/b") {
+		t.Errorf("no key beside the rule: error %v", err)
 	}
 	if _, err := Approve(root, Counts{Violations: map[Entry]int{entryOf(t, ".:A:local/b"): 1}}, nil, nil); err != nil {
 		t.Error(err)

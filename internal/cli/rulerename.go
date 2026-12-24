@@ -520,6 +520,14 @@ func (r *renamer) ownerOfMention(dir string, record *baseline.Record, m baseline
 	}
 	rules, file := filepath.Join(dir, ".golyze", "rules"), name(filepath.Join(dir, config.FileName))
 	if sameFile(rules, r.home) {
+		// The one beside the rule can have any name, and need not name the rule.
+		for _, c := range r.seeing {
+			for _, path := range c.Files {
+				if file == "" && sameFile(filepath.Dir(path), dir) {
+					file = name(filepath.Join(dir, filepath.Base(path)))
+				}
+			}
+		}
 		return ours, file, nil
 	}
 	has, err := r.defines(rules, id)
