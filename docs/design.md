@@ -1306,12 +1306,19 @@ golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as 
 
 #### Targets
 
-- `golyze run` takes Go package patterns and file paths. With no arguments, it lints `./...`.
+- A target is a path, with or without `./`: a file, a directory, or a directory with `/...` for all below it. An import path of the module works where no such path exists. With no arguments, golyze lints `./...`. This holds for every command that takes targets ([#309](https://github.com/golyze/golyze/issues/309)).
+  - Targets were Go package patterns before, where a word without `./` is an import path. So `golyze run internal/...` linted the packages of that name in the standard library, reported findings there that nobody can fix, and left out the module's own `internal`. golangci-lint reads the same words as paths, and so do the file targets of golyze.
+  - golyze never lints the standard library because a directory has the name of one of its packages. A name such as `net/http` that is no path in the current directory still goes to the go command as it is.
+  - Rejected: every target is a path, as in golangci-lint. `golyze run example.com/m/internal/db` worked, and findings, `go list` and `go test` name packages that way.
+  - The cost is that a directory hides an import path, or a name such as `work`, that worked before: in the module `app` with a directory `app`, `app/...` is the directory and no longer the whole module. When the directory has no packages, the error says so and names the path to use instead.
+  - A wildcard within a name is a path when a directory matches it, and else an import path: with a directory `examples`, `example...` is that directory and no longer all of a module `example.com/m`.
+  - A target without `./` is no path when a part of it cannot be in an import path, such as a name with a space. go lists such a package without its files, so with `./` in front golyze finds nothing in it ([#357](https://github.com/golyze/golyze/issues/357)).
+  - A target that starts with `...` is matched against import paths as before. It names no directory, and as a path `.../lib` would leave out a `lib` directly in the current directory.
 - For a file, golyze loads and type-checks the file's whole package and reports diagnostics for that file only.
   - golangci-lint, staticcheck, and `go vet` load a lone file as a package of its own, so symbols from the package's other files are reported as undefined (golangci-lint issue #1574). An agent passes exactly that: the edited file.
   - ESLint with typescript-eslint and `oxlint --type-aware` behave the same way: given one file, they resolve types across the project and report diagnostics for that file only (checked locally).
   - Problems that an edit causes elsewhere, such as a broken caller in another package, are not shown. `golyze run --new` reports them.
-- A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules`, or not a Go file is not linted, and the exit code is 0, so a hook can pass every edited file. When nothing is left to lint, the last line of the run says why ([#316](https://github.com/golyze/golyze/issues/316)). A path that does not exist, or a pattern that matches no packages, is a usage error.
+- A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules`, or not a Go file is not linted, and the exit code is 0, so a hook can pass every edited file. When nothing is left to lint, the last line of the run says why ([#316](https://github.com/golyze/golyze/issues/316)). A path that does not exist, or that has no packages, is a usage error, and the message says what to type instead where golyze can tell. It proposes only what names a package.
   - Rejected: exit code 2 when nothing is left. With an edit hook that ran golyze on a `README.md`, an agent reported an error of the hook after a correct edit in 3 of 3 runs, and in none of 3 with exit code 0.
   - A named file that go cannot load from the current module, such as one of a nested module, is a usage error.
   - Type and syntax errors elsewhere in a named file's package are reported too. The package's analyzers are skipped, so hiding them would make the file look clean.

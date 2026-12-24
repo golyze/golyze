@@ -367,18 +367,15 @@ func FirstDir(dir string, targets []string) string {
 	if len(targets) == 0 {
 		return dir
 	}
-	first, _, _ := strings.Cut(targets[0], "...")
-	path := first
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
+	if file := absolute(dir, targets[0]); !isDir(file) && exists(file) {
+		return filepath.Dir(file)
 	}
-	if info, err := os.Stat(path); err == nil && !info.IsDir() {
-		return filepath.Dir(path)
+	pattern := packagePattern(dir, targets[0])
+	if !isDirPattern(pattern) {
+		return dir
 	}
-	if build.IsLocalImport(strings.TrimSuffix(first, "/")) || filepath.IsAbs(first) {
-		return filepath.Clean(path)
-	}
-	return dir
+	first, _, _ := strings.Cut(pattern, "...")
+	return filepath.Clean(absolute(dir, first))
 }
 
 // guessBuilds returns the builds a run most likely has: those of the last

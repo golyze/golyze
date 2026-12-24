@@ -13,7 +13,7 @@ After you edit Go code, run this in its module, fix what it reports, and repeat 
 golyze run --new
 ```
 
-It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --new=HEAD` needs no remote, but misses what you already committed. `nothing to compare:` means that no file differs from the revision, as on the default branch after a push, so the run checked nothing new: compare with an earlier commit instead. Add packages or files to see less, as in `golyze run --new ./internal/db`, but finish with a run of the whole module.
+It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --new=HEAD` needs no remote, but misses what you already committed. `nothing to compare:` means that no file differs from the revision, as on the default branch after a push, so the run checked nothing new: compare with an earlier commit instead. Add files or directories to see less, as in `golyze run --new internal/db` or `internal/...` for all below it, but finish with a run of the whole module.
 
 | Exit code | Meaning |
 |---|---|
@@ -34,7 +34,7 @@ Each finding is a line `file:line:column: rule: message`, some with a `hint:` or
 These lines are no findings:
 
 - `not checked: x_windows.go`: this build leaves the file out. Run `GOOS=windows golyze run x_windows.go`, or set `GOFLAGS=-tags=<tag>` for a tag other than `ignore`.
-- `not compared: internal/db`: new findings there can be missing. `golyze run ./internal/db` lists all of them, also old ones: fix only yours.
+- `not compared: internal/db`: new findings there can be missing. `golyze run internal/db` lists all of them, also old ones: fix only yours.
 - `new suppression:` lists a comment that you added.
 
 ## When a finding cannot be fixed

@@ -8,7 +8,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 
 | Command | What it does |
 |---|---|
-| `golyze run [packages or files]` | Lint. With no arguments, `./...` |
+| `golyze run [paths]` | Lint. Without paths, `./...` |
 | `golyze rules` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
 | `golyze rule new <name>` | Write a [pattern rule](custom-rules.md#pattern-rules) to start from |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
@@ -16,7 +16,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
-| `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
+| `golyze baseline record [paths]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
 | `golyze baseline compact` | Lower the recorded numbers to what is left in the code |
 | [`golyze migrate`](#golyze-migrate) | Rewrite the names of rules, options and presets that the installed golyze renamed or removed |
@@ -169,7 +169,7 @@ A `golyze.yaml` that is added after the rename, or on another branch, can have s
 
 ```sh
 golyze run                    # the whole module
-golyze run ./internal/...     # some packages
+golyze run internal/...       # some packages
 golyze run internal/api/a.go  # one file
 golyze run --new              # only what your change added
 golyze run --fix              # apply the safe fixes
@@ -193,7 +193,16 @@ golyze run --fix --diff       # only show what they would change
 
 ### Targets
 
-`golyze run` takes Go package patterns and file paths, also together.
+A target is a path, with or without `./`. Several can be given together:
+
+| Target | What it means |
+|---|---|
+| `internal/db/a.go` | That file |
+| `internal/db` | The package in that directory |
+| `internal/...` | The packages in that directory and below it. As for the go command, `...` stands for any text, so `a/.../b` and `exam...` work too |
+| `example.com/m/internal/db` | An import path of the module, which works only where no such path exists |
+
+A path wins over a package of the same name: with a directory `net`, `golyze run net/...` lints that directory and not the packages of the standard library, and in the module `app` with a directory `app`, `app/...` is the directory. When that directory has no packages, the error says which path to use for the import path. A target that starts with `...` names no directory, so it is matched against import paths, as the go command does.
 
 For a file, golyze loads the file's whole package and reports the issues of that file only, so names declared in its other files resolve. What the file breaks elsewhere, such as a caller in another package, is not reported. When the package does not type-check, golyze reports those errors even where they are in another of its files, since they keep the named file from being checked. A package can also use what another one declares with a type that does not exist, and have no error of its own. golyze does not analyze it either, and reports that at the first such use, with the package to fix. A use in a generated file or a file in `ignores` is taken only when the package has no other, so that the package is not left out silently. Nothing is reported when `ignores` matches all of its files.
 
@@ -201,7 +210,7 @@ When the C compiler or cgo fails on a package, for example because a C header is
 
 An error in a `.c` file, a library that is missing, a `pkg-config --libs` that fails and a refused flag for the linker or the C++ compiler are not reported, because the Go code can be checked without them. It cannot when only the go command may run cgo on the package, which is the case with `CGO_CFLAGS_DISALLOW` or `CGO_CPPFLAGS_DISALLOW`, and with a flag that `CGO_CFLAGS_ALLOW` or `CGO_CPPFLAGS_ALLOW` permits. The go command also builds the C code, so such an error is then one of the package, and a refused flag or a failure of pkg-config ends the run.
 
-A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or a pattern that matches no packages, such as `./empty/...`, is a usage error (exit code 2). So is a file that go cannot load from the current module, such as one of a nested module: run golyze in that module.
+A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The message says what to type instead where golyze can tell.
 
 ### With a baseline
 
@@ -239,7 +248,7 @@ not compared: pkg/a (does not type-check at origin/main)
 2 new since origin/main (1925 existing not shown)
 ```
 
-golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --new ./internal/...`, only narrow what is reported.
+golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --new internal/...`, only narrow what is reported.
 
 - **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same file, and one that moved with its code to another file. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported. An old `//nolint` is not new either when other issues are under it now.
 - **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
@@ -406,7 +415,7 @@ It lints like `golyze run` and records the issues at the `error` and `warning` l
 | `--rules ID,...` | Record only the issues of these rules, for example after turning one on. For the ID of a Go rule that is off for the linted files, or an unknown `local/` ID, golyze builds and runs the repository's [Go rules](custom-rules.md#analyzers) to look it up |
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
 
-With packages or files, only their issues are recorded.
+With paths, which mean what they do for [`golyze run`](#targets), only the issues in them are recorded.
 
 - **Run it yourself**, for issues that come without new code: when you adopt golyze or a rule, or after an upgrade that finds more. Do not put it into a hook or an agent's instructions, since it records what an agent just added as well.
 - **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on, and the `golyze.yaml` files that apply to the packages only with `--rules golyze/weakened-config`, whatever its level, with the `ignore` directives of `go.mod` and what the [rules of the repository](configuration.md#changes-to-your-own-rules) detect that these files have at `warning` or `error`. Without `--rules`, golyze says how many suppressions without an approval it left out. Use both once, for the [first record](configuration.md#set-it-up).

@@ -429,6 +429,34 @@ func Dirs(o Options) ([]string, error) {
 	return dirs, nil
 }
 
+// Listed returns the directories of the packages with Go files for this build
+// that o's patterns match, or none when go cannot list them. A package that go
+// only reports an error for is not among them, unlike in Dirs.
+func Listed(o Options) []string {
+	files := ".GoFiles .CgoFiles .InvalidGoFiles"
+	if o.Tests {
+		files += " .TestGoFiles .XTestGoFiles"
+	}
+	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", "{{if or " + files + "}}{{.Dir}}{{end}}"}
+	if len(o.Tags) > 0 {
+		args = append(args, "-tags", strings.Join(o.Tags, ","))
+	}
+	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
+	cmd.Dir = o.Dir
+	cmd.Env = o.Env
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	var dirs []string
+	for line := range strings.Lines(string(out)) {
+		if line = strings.TrimRight(line, "\r\n"); line != "" {
+			dirs = append(dirs, line)
+		}
+	}
+	return dirs
+}
+
 // Excluded returns the Go files that the build leaves out, by their build
 // constraints or names, in the directories that o.Patterns name.
 func Excluded(o Options) ([]string, error) {

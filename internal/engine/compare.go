@@ -256,11 +256,16 @@ func (t *Targets) matches(pattern, dir string) bool {
 		}
 		name = path.Join(modfile.ModulePath(data), filepath.ToSlash(rel))
 	}
+	return patternRegexp(pattern).MatchString(name)
+}
+
+// patternRegexp matches what go has a package pattern match.
+func patternRegexp(pattern string) *regexp.Regexp {
 	re := strings.ReplaceAll(regexp.QuoteMeta(pattern), `\.\.\.`, ".*")
 	if p, ok := strings.CutSuffix(re, "/.*"); ok {
 		re = p + "(/.*)?"
 	}
-	return regexp.MustCompile("^" + re + "$").MatchString(name)
+	return regexp.MustCompile("^" + re + "$")
 }
 
 // Lints reports whether a run checks the Go file name of the module, were it
