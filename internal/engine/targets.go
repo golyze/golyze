@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -136,34 +135,40 @@ func isPath(dir, word string) bool {
 	if errors.Is(err, fs.ErrPermission) {
 		return true
 	}
-	// Such as exam.../lib, where any directory examples is not enough.
-	matches := patternRegexp("./" + word)
-	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-		name := parent + e.Name()
-		if !strings.HasPrefix(e.Name(), prefix) || importable(name) != nil || !isDir(absolute(dir, name)) {
-			return false
+	var level []string
+	for _, e := range entries {
+		if name := parent + e.Name(); strings.HasPrefix(e.Name(), prefix) && importable(name) == nil && walked(absolute(dir, name), e) {
+			level = append(level, name)
 		}
-		return after == "" || after == "/..." || matchesBelow(absolute(dir, name), "./"+name, matches)
-	})
+	}
+	if after == "" || after == "/..." {
+		return len(level) > 0
+	}
+	// Such as exam.../lib, where any directory examples is not enough. By level,
+	// since a match is most often near the top of a large tree.
+	matches := patternRegexp(word)
+	for len(level) > 0 {
+		if slices.ContainsFunc(level, matches.MatchString) {
+			return true
+		}
+		var next []string
+		for _, name := range level {
+			entries, _ := os.ReadDir(absolute(dir, name))
+			for _, e := range entries {
+				if below := name + "/" + e.Name(); walked(absolute(dir, below), e) {
+					next = append(next, below)
+				}
+			}
+		}
+		level = next
+	}
+	return false
 }
 
-// matchesBelow reports whether the name of at, or of a directory below it that go
-// looks at, matches.
-func matchesBelow(at, name string, matches *regexp.Regexp) bool {
-	found := false
-	_ = filepath.WalkDir(at, func(p string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil || !d.IsDir():
-			return nil
-		case p != at && (load.SkippedDir(d.Name()) || load.IsModuleRoot(p)):
-			return filepath.SkipDir
-		case matches.MatchString(name + filepath.ToSlash(p[len(at):])):
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found
+// walked reports whether go looks into a directory that it comes across for a
+// wildcard, and not at a link, another module or testdata.
+func walked(name string, d fs.DirEntry) bool {
+	return d.IsDir() && !load.SkippedDir(d.Name()) && !load.IsModuleRoot(name)
 }
 
 // isDir takes a path that may not be read for a directory: go then says so.

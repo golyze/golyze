@@ -517,3 +517,36 @@ func TestTargetErrorsProposeWhatWorks(t *testing.T) {
 		})
 	}
 }
+
+// A directory that go does not look into for a wildcard makes no path of it, so
+// the word stays an import path.
+func TestTargetWildcardOverOtherDirectories(t *testing.T) {
+	const src = "package p\n\nvar bad int\n"
+	for name, add := range map[string]func(t *testing.T, root string){
+		"nested module": func(t *testing.T, root string) {
+			writeTree(t, root, map[string]string{"m/examples/go.mod": "module example.com/examples\n\ngo 1.25\n", "m/examples/lib/l.go": src, "m/examples/x.go": src})
+		},
+		"link": func(t *testing.T, root string) {
+			writeTree(t, root, map[string]string{"m/below/one/lib/l.go": "package p\n"})
+			if err := os.Symlink(filepath.Join("below", "one"), filepath.Join(root, "m", "examples")); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, lint := targetsTree(t)
+			if err := os.RemoveAll(filepath.Join(root, "m", "example.com")); err != nil {
+				t.Fatal(err)
+			}
+			add(t, root)
+			for arg, want := range map[string]string{
+				"example...":  "below/one/o.go k/lib/l.go lib/l.go m.go s/in/i.go s/s.go",
+				"exam.../lib": "k/lib/l.go lib/l.go",
+			} {
+				if got, err := lint("m", arg); got != want || err != nil {
+					t.Errorf("%s: findings in %q, %v, want %q", arg, got, err, want)
+				}
+			}
+		})
+	}
+}
