@@ -88,7 +88,7 @@ formatters:
 		ids[c.ID()] = true
 	}
 	for id, want := range map[string]bool{
-		"govet/shadow": false, "govet/nilness": true, "govet/printf": true,
+		"govet/shadow": false, "govet/nilness": true, "govet/printf": true, "govet/sqlrowserr": false,
 		"staticcheck/ST1000": false, "staticcheck/SA1000": true, "staticcheck/ST1003": true,
 		"unused/unused-identifier": false,
 		"modernize/omitzero":       false, "modernize/minmax": true,

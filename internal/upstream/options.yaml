@@ -43,7 +43,7 @@
 # only goes down, when one is judged or its linter is removed: something new
 # upstream needs a decision.
 
-max-unreviewed: 15
+max-unreviewed: 14
 
 modules:
   codeberg.org/polyfloyd/go-errorlint:
@@ -740,7 +740,6 @@ modules:
     unreviewed:
       - rule gofixdirective
       - rule scannererr
-      - rule sqlrowserr
     not-found:
       ignore-names: golyze's own option of shadow.
 
