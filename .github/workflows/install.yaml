@@ -98,7 +98,8 @@ jobs:
         with:
           install: false
           cache: false
-      # mise hides a release from `latest` for its first day.
+      # mise hides a release from `latest` for its first day, and the server that
+      # it asks for versions by default lists a release later than GitHub does.
       - run: |
           mkdir "$RUNNER_TEMP/project"
           cd "$RUNNER_TEMP/project"
@@ -107,6 +108,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MISE_MINIMUM_RELEASE_AGE: 0s
+          MISE_USE_VERSIONS_HOST: "0"
 
   nix:
     needs: flake
