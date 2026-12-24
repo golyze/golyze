@@ -38,8 +38,8 @@ func plain(s string) bool {
 
 // Moves suggests, for the entries that are above the record, those of the same
 // package and rule whose declaration is gone. Each is in one suggestion, for
-// the entry with the most similar number and name. Those of several rules that
-// agree on where a declaration went are one suggestion.
+// the entry with the most similar number and name. When they take every entry of
+// a declaration to the same one, they are one suggestion.
 func (r *Record) Moves(above Counts) []Move {
 	type group struct {
 		dir, rule string
@@ -97,9 +97,10 @@ func (r *Record) Moves(above Counts) []Move {
 	return r.together(out)
 }
 
-// together makes one move of a declaration out of the moves of several of its
-// rules to the same one. moves are sorted by their old entry. Rules that went to
-// different declarations stay apart, since a move of one would take the others.
+// together makes one move of a declaration out of the moves of its rules. moves
+// are sorted by their old entry. It needs a move for every entry that the record
+// has for the declaration, all to the same one: a move of the declaration would
+// also take a rule whose findings may be where this run does not show them.
 func (r *Record) together(moves []Move) []Move {
 	var out []Move
 	for len(moves) > 0 {
@@ -108,7 +109,7 @@ func (r *Record) together(moves []Move) []Move {
 		for ; n < len(moves) && declarationOf(moves[n].Old) == old; n++ {
 			agree = agree && declarationOf(moves[n].New) == to
 		}
-		if n > 1 && agree && r.Fits(r.moving(to, r.entriesAt(old)...)) == nil {
+		if agree && n > 1 && n == len(r.entriesAt(old)) {
 			out = append(out, Move{r.root, old, to})
 		} else {
 			out = append(out, moves[:n]...)

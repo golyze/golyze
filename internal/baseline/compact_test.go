@@ -256,16 +256,17 @@ func TestMoves(t *testing.T) {
 	}
 }
 
-// Rules of a declaration are moved together only when they agree on where it went.
+// Rules of a declaration are moved together only when all of them go to one.
 func TestMovesOfSeveralRules(t *testing.T) {
 	root := tree(t, map[string]string{"approvals/1.yaml": "violations:\n  \"p:F:l/c\": 1\n  \"p:F:l/d\": 2\n  \"p:F:l/e\": 1\n"})
 	for _, tt := range []struct {
 		above []string
 		want  []string
 	}{
-		{[]string{"p:G:l/c", "p:G:l/d"}, []string{"golyze baseline move 'p:F' 'p:G'"}},
+		{[]string{"p:G:l/c", "p:G:l/d", "p:G:l/e"}, []string{"golyze baseline move 'p:F' 'p:G'"}},
+		{[]string{"p:G:l/c", "p:G:l/d"}, []string{"golyze baseline move 'p:F:l/c' 'p:G:l/c'", "golyze baseline move 'p:F:l/d' 'p:G:l/d'"}},
 		{[]string{"p:G:l/c"}, []string{"golyze baseline move 'p:F:l/c' 'p:G:l/c'"}},
-		{[]string{"p:G:l/c", "p:H:l/d"}, []string{"golyze baseline move 'p:F:l/c' 'p:G:l/c'", "golyze baseline move 'p:F:l/d' 'p:H:l/d'"}},
+		{[]string{"p:G:l/c", "p:G:l/d", "p:H:l/e"}, []string{"golyze baseline move 'p:F:l/c' 'p:G:l/c'", "golyze baseline move 'p:F:l/d' 'p:G:l/d'", "golyze baseline move 'p:F:l/e' 'p:H:l/e'"}},
 	} {
 		above := Counts{Violations: map[Entry]int{}}
 		for _, s := range tt.above {

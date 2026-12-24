@@ -479,7 +479,7 @@ $ golyze baseline move 'internal/db:(*Client).Close' 'internal/db:(*Client).Shut
 moved 3 findings to internal/db:(*Client).Shutdown in .golyze/approvals/5d1f0a9b7c24.yaml
 ```
 
-When several rules of a declaration are affected and golyze suggests the same new declaration for each, `golyze run` prints this one command. It also moves what the declaration has of rules that the run did not report.
+`golyze run` prints this one command when its suggestions take every entry that the baseline has for the old declaration to the same new one. Otherwise it prints one command for each rule that it can place: for a rule that it did not report, such as one whose issues are fixed or that `--rules` or a target leaves out, golyze cannot tell where the issues went, and a split function can have them in another package. The command without rules moves every rule whenever you type it.
 
 `golyze run` looks for the old declaration in the same package only. For code that moved to another package, write the entries yourself, with the directory from the module root.
 

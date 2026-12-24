@@ -155,3 +155,42 @@ func TestBaselineMoveOfEveryRule(t *testing.T) {
 		t.Errorf("the other rule is left: %q", stdout)
 	}
 }
+
+// A function split over two packages: the rules that stayed agree, and a move of
+// the whole declaration would take the others with them.
+func TestBaselineMoveOfASplitDeclaration(t *testing.T) {
+	textFormat(t)
+	const (
+		printf = "\tfmt.Printf(\"%d\", \"s\")\n"
+		assign = "\tx := 1\n\tx = x\n\tfmt.Println(x)\n"
+	)
+	source := func(pkg, name, body string) string {
+		return "package " + pkg + "\n\nimport \"fmt\"\n\nfunc " + name + "() {\n" + body + "}\n"
+	}
+	module(t, map[string]string{"go.mod": goMod, "p/a.go": source("p", "F", printf+assign), "q/h.go": "package q\n"})
+	record(t, 0, "recorded 4 findings in FILE\n")
+	put(t, map[string]string{"p/a.go": source("p", "G", printf), "q/h.go": source("q", "H", assign)})
+	stayed, left := []string{"govet/printf", "staticcheck/SA5009"}, []string{"govet/assign", "staticcheck/SA4018"}
+	var suggested []string
+	for _, rule := range stayed {
+		suggested = append(suggested, "golyze baseline move 'p:F:"+rule+"' 'p:G:"+rule+"'")
+	}
+	for _, args := range [][]string{{"run"}, {"run", "p/a.go"}} {
+		_, stdout, _ := run(args...)
+		if strings.Count(stdout, "baseline move") != len(suggested) || !strings.Contains(stdout, suggested[0]+"\n") || !strings.Contains(stdout, suggested[1]+"\n") {
+			t.Errorf("%q: stdout %q", args, stdout)
+		}
+	}
+	for _, command := range suggested {
+		if code, stdout, stderr := paste(t, command); code != 0 {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q", command, code, stdout, stderr)
+		}
+	}
+	// What golyze showed no destination for is where it was.
+	for _, rule := range left {
+		if code, stdout, stderr := run("baseline", "move", "p:F:"+rule, "q:H:"+rule); code != 0 {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", rule, code, stdout, stderr)
+		}
+	}
+	wantRun(t, "moved", 0, "0 findings (4 in the baseline not shown)\n")
+}
