@@ -1,14 +1,17 @@
 package linters
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"go/types"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 
 	hcversion "github.com/hashicorp/go-version"
@@ -319,6 +322,38 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 	return nil
 }
 
+// Revive's rules print Go types for a wrong argument. The types are replaced
+// only after the words that lead to them there, because the messages also quote
+// what golyze.yaml says.
+var reviveGoType = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`([Gg]ot |of type |but \[|but |\(|expected |need (?:positive )?|Expecting |string or |rule, )` +
+		`(map\[(?:string|interface \{\})\](?:interface \{\}|any|string)|\[\]interface \{\}|\[\]string|u?int(?:64)?\b|float64|time\.Time|<nil>)`)
+})
+
+func reviveWords(msg string) string {
+	return reviveGoType().ReplaceAllStringFunc(msg, func(found string) string {
+		m := reviveGoType().FindStringSubmatch(found)
+		word := "mapping"
+		switch t := m[2]; {
+		case t == "[]string":
+			word = "list of strings"
+		case strings.HasPrefix(t, "[]"):
+			word = "list"
+		case t == "float64":
+			word = "number"
+		case t == "<nil>":
+			word = "null"
+		case t == "time.Time":
+			word = "date"
+		case t == "map[string]string":
+			word = "mapping of strings"
+		case !strings.HasPrefix(t, "map"):
+			word = "integer"
+		}
+		return m[1] + word
+	})
+}
+
 // reviveRules returns the named rules, configuring each once a run.
 // Revive keeps a rule's arguments in the rule value, which every package
 // shares, and Configure first resets them to the defaults: configuring a
@@ -339,7 +374,7 @@ func reviveRules(conf *lint.Config, names []string) ([]lint.Rule, error) {
 			var err error
 			rules, err = reviveConfig.GetLintingRules(&lint.Config{Rules: lint.RulesConfig{n: conf.Rules[n]}}, nil)
 			if err != nil {
-				return nil, err
+				return nil, errors.New(reviveWords(err.Error()))
 			}
 			reviveConfigured[n] = rules
 		}
