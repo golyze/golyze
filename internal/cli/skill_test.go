@@ -42,9 +42,12 @@ func TestSkillCommands(t *testing.T) {
 
 // filled has the commands that a skill names without the arguments they need.
 var filled = map[string][]string{
-	"golyze explain <rule>": {"explain", "errcheck/unchecked-error"},
-	"golyze approve":        {"approve", "internal/db:Close:errcheck/unchecked-error", "--reason", "r"},
-	"golyze baseline move":  {"baseline", "move", "internal/db:Old:errcheck/unchecked-error", "internal/db:Close:errcheck/unchecked-error"},
+	"golyze explain <rule>":  {"explain", "errcheck/unchecked-error"},
+	"golyze approve":         {"approve", "internal/db:Close:errcheck/unchecked-error", "--reason", "r"},
+	"golyze baseline move":   {"baseline", "move", "internal/db:Old:errcheck/unchecked-error", "internal/db:Close:errcheck/unchecked-error"},
+	"golyze rule new":        {"rule", "new", "no-sleep"},
+	"golyze rule try":        {"rule", "try", ".golyze/rules/no-time-now.yaml", "internal/db/db.go"},
+	"golyze rule new <name>": {"rule", "new", "no-sleep"},
 }
 
 var (
@@ -95,15 +98,19 @@ func TestSkillsNameWorkingCommands(t *testing.T) {
 			t.Errorf("%s: found no command", s.Name)
 		}
 		for i, m := range fence.FindAllStringSubmatch(s.Text, -1) {
-			if i%2 == 0 && !slices.Contains([]string{"sh", "go", "yaml"}, m[1]) {
+			if i%2 == 0 && !slices.Contains([]string{"sh", "go", "yaml", "md"}, m[1]) {
 				t.Errorf("%s: a block starts with ```%s, whose commands no test runs; use sh for commands", s.Name, m[1])
 			}
 		}
 		for _, line := range commands {
 			t.Run(s.Name+"/"+line, func(t *testing.T) {
 				skillModule(t)
-				// It refuses where golyze is set up.
-				if line == "golyze init" {
+				migrates := strings.Contains(line, "golyze migrate golangci-lint")
+				if migrates {
+					put(t, map[string]string{".golangci.yaml": "version: \"2\"\n", "../.golangci.yaml": "version: \"2\"\n"})
+				}
+				// They refuse where golyze is set up.
+				if migrates || line == "golyze init" {
 					if err := os.Remove("golyze.yaml"); err != nil {
 						t.Fatal(err)
 					}
@@ -133,11 +140,12 @@ func skillModule(t *testing.T) {
 	t.Helper()
 	changedRepo(t)
 	put(t, map[string]string{
-		"golyze.yaml":                "extends: [golyze:recommended]\n",
-		"x_windows.go":               "package m\n",
-		"m.go":                       "package m\n",
-		"internal/db/db.go":          "package db\n\nimport \"os\"\n\nfunc Close() {\n\tos.Remove(\"x\") //golyze:ignore errcheck/unchecked-error r\n}\n",
-		".golyze/approvals/one.yaml": "violations:\n  \"internal/db:Old:errcheck/unchecked-error\": 1\n",
+		"golyze.yaml":                    "extends: [golyze:recommended]\nrules:\n  local/no-time-now: shadow\n",
+		".golyze/rules/no-time-now.yaml": "message: no time.Now\nhint: inject a clock\npattern: time.Now()\nexamples:\n  invalid: [\"func f() { time.Now() }\"]\n  valid: [\"func f() {}\"]\n",
+		"x_windows.go":                   "package m\n",
+		"m.go":                           "package m\n",
+		"internal/db/db.go":              "package db\n\nimport \"os\"\n\nfunc Close() {\n\tos.Remove(\"x\") //golyze:ignore errcheck/unchecked-error r\n}\n",
+		".golyze/approvals/one.yaml":     "violations:\n  \"internal/db:Old:errcheck/unchecked-error\": 1\n",
 	})
 }
 
