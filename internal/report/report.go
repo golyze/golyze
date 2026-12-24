@@ -73,7 +73,7 @@ const OwnLinter = "golyze"
 
 // codeRules are those of them that look at code. Comments and ignores hide
 // their issues like those of any linter.
-var codeRules = map[string]bool{"golyze/nil-wrap": true, "golyze/lost-write": true, "golyze/late-header": true}
+var codeRules = map[string]bool{"golyze/nil-wrap": true, "golyze/lost-write": true, "golyze/late-header": true, "golyze/new-pointer-comparison": true}
 
 // AboutGolyze reports whether a rule is about golyze's comments or
 // configuration. All issues of such rules are shown, however many share a line.
