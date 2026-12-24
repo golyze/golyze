@@ -547,3 +547,31 @@ func TestRunDenyWarnings(t *testing.T) {
 		}
 	}
 }
+
+// Trying a rule at shadow changes only the json output, and one at warn takes
+// no line from an error.
+func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
+	const on = "rules:\n  gosec/G304: error\n  golyze/foreign-suppression: warn\n  golyze/unused-suppression: error\n"
+	module(t, map[string]string{
+		"go.mod": goMod,
+		"a.go":   "package m\n\nimport \"os\"\n\nfunc F(p string) { os.Open(p) }\n\nfunc G(p string) {\n\tos.Remove(p) //nolint:errcheck\n\tprintln() //golyze:ignore errcheck/unchecked-error\n}\n",
+	})
+	alone := map[string]string{}
+	for _, level := range []string{"off", "shadow", "warn"} {
+		put(t, map[string]string{"golyze.yaml": on + "  errcheck/unchecked-error: " + level + "\n"})
+		for _, format := range []string{"text", "agent"} {
+			code, stdout, stderr := run("run", "--format", format)
+			if level == "off" {
+				alone[format] = stdout
+			}
+			if code != 1 || !strings.Contains(stdout, "a.go:5:20: ") || strings.Contains(stdout, "a.go:5:27: ") || level == "shadow" && stdout != alone[format] {
+				t.Errorf("%s %s: exit %d, stdout %q, stderr %q, with the rule off %q", level, format, code, stdout, stderr, alone[format])
+			}
+		}
+	}
+	put(t, map[string]string{"golyze.yaml": on + "  errcheck/unchecked-error: shadow\n"})
+	_, stdout, _ := run("run", "--format", "json")
+	if strings.Count(stdout, `"shadow"`) != 2 || strings.Count(stdout, `"gosec/G304"`) != 1 {
+		t.Errorf("json: %s", stdout)
+	}
+}

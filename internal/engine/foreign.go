@@ -122,7 +122,8 @@ func (s *suppressions) reportedForeign(decls *declFinder) []foreignComment {
 }
 
 // foreignSuppressions reports the comments of other tools, each with the
-// //golyze:ignore comment for those of the run's findings that it is for.
+// //golyze:ignore comment for those of the run's findings that it is for, but
+// for the ones at shadow, since trying a rule changes no other finding.
 func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []report.Issue) []report.Issue {
 	if len(comments) == 0 {
 		return nil
@@ -133,7 +134,7 @@ func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []re
 	}
 	for _, is := range found {
 		at := is.Written().Filename
-		if _, ok := inFile[at]; ok && is.Linter != "typecheck" && is.Linter != report.OwnLinter {
+		if _, ok := inFile[at]; ok && is.Linter != "typecheck" && is.Linter != report.OwnLinter && is.Level != config.Shadow.String() {
 			inFile[at] = append(inFile[at], is)
 		}
 	}

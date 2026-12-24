@@ -97,6 +97,9 @@ type comparison struct {
 	notNeeded               []report.NotNeeded
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
+	// unknown are the directories with findings at shadow of which golyze could
+	// not tell whether the change added them.
+	unknown []string
 	// inBaseline is the number of findings that the change added and also allows
 	// in the baseline, counted before one per line is kept.
 	inBaseline int
@@ -165,13 +168,18 @@ func (c *comparison) changes() *report.Changes {
 	for _, d := range c.notCompared {
 		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: d, Reason: c.notComparedReason()})
 	}
+	for _, d := range c.unknown {
+		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: d, Reason: "cannot be linted at " + c.reference.Name})
+	}
 	return out
 }
 
 // runChanged lints the working tree and the state before the change, both
 // whole and with the current configuration, and compares them. The targets
-// only choose what is reported, so that code moved into them is known.
-func runChanged(o engine.Options, since newFlag) (*comparison, error) {
+// only choose what is reported, so that code moved into them is known. Findings
+// at shadow decide neither whether it compares nor whether it fails, and without
+// listShadow they can be missing.
+func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *comparison, err error) {
 	if since.empty {
 		return nil, &changed.ReferenceError{Msg: "--new= needs a revision after the ="}
 	}
@@ -273,6 +281,15 @@ func runChanged(o engine.Options, since newFlag) (*comparison, error) {
 			covered[is] = true
 		}
 	}
+	// The directories of what is there to compare, by whether it is at shadow.
+	toCompare := map[bool][]string{}
+	compares := func(level, file string) {
+		shadow := level == config.Shadow.String()
+		toCompare[shadow] = append(toCompare[shadow], filepath.Dir(file))
+	}
+	for is := range covered {
+		compares(is.Level, is.Pos.Filename)
+	}
 	coversSuppressions := func(s *suppressedNow) (bool, error) { return s.covered(targets.Covers) }
 	unapproved, toReport := records.unapproved(), false
 	for _, s := range unapproved {
@@ -280,11 +297,19 @@ func runChanged(o engine.Options, since newFlag) (*comparison, error) {
 		if err != nil {
 			return nil, err
 		}
-		toReport = toReport || ok
+		if ok {
+			toReport = true
+			for _, f := range s.found { // an override can give their files other levels
+				compares(f.Level, f.Pos.Filename)
+			}
+		}
 	}
 	weakened, err := records.configFindings(o, targets)
 	if err != nil {
 		return nil, err
+	}
+	for _, is := range issuesOf(weakened) {
+		compares(is.Level, is.Pos.Filename)
 	}
 	findDiff := sync.OnceValues(func() (*changed.Diff, error) { return repo.Diff(c.reference) })
 	var wg sync.WaitGroup
@@ -345,8 +370,19 @@ func runChanged(o engine.Options, since newFlag) (*comparison, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(covered) == 0 && !toReport && len(weakened) == 0 && len(lost) == 0 {
-		return c, nil
+	if len(toCompare[false]) == 0 && len(lost) == 0 {
+		if len(toCompare[true]) == 0 || !listShadow {
+			return c, nil
+		}
+		without := *c
+		slices.Sort(toCompare[true])
+		without.unknown = slices.Compact(toCompare[true])
+		defer func() {
+			if err != nil {
+				without.before = []string{"the findings at shadow are not compared: " + err.Error()}
+				compared, err = &without, nil
+			}
+		}()
 	}
 	then, moved := o, move{}
 	then.Patterns = whole

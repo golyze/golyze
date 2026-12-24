@@ -181,6 +181,100 @@ func TestRunChangedDeniesOnlyAddedWarnings(t *testing.T) {
 	wantChanged(t, 1, one, "--deny-warnings")
 }
 
+// Which finding a line shows can differ between the two sides, but not which
+// of its findings are new.
+func TestRunChangedWithOtherLevels(t *testing.T) {
+	changedRepo(t)
+	levels := func(gosec, errcheck string) map[string]string {
+		return map[string]string{"golyze.yaml": "rules:\n  gosec/G304: " + gosec + "\n  errcheck/unchecked-error: " + errcheck + "\n"}
+	}
+	const opens = "package lib\n\nimport \"os\"\n\nfunc Open(p string) { os.Open(p) }\n\nfunc Load() {}\n"
+	put(t, map[string]string{"lib/lib.go": opens})
+	put(t, levels("error", "warn"))
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "opens")
+	for _, l := range [][2]string{{"error", "warn"}, {"warn", "error"}, {"error", "shadow"}, {"shadow", "error"}} {
+		put(t, levels(l[0], l[1]))
+		wantChanged(t, 0, "0 new since HEAD (1 existing not shown)\n", "--new=HEAD")
+	}
+
+	// A new error stands on the line of an old warning.
+	put(t, map[string]string{"lib/lib.go": strings.Replace(opens, "os.Open(p)", "os.Open(\"x\")", 1)})
+	put(t, levels("error", "warn"))
+	git(t, "commit", "-q", "-a", "-m", "constant")
+	put(t, map[string]string{"lib/lib.go": opens})
+	wantChanged(t, 1, "lib/lib.go:5:23: G304: Potential file inclusion via variable (gosec/G304)\n1 new since HEAD (1 existing not shown)\n", "--new=HEAD")
+}
+
+// Trying a rule at shadow makes no run fail because of the code before the
+// change, and adds nothing to what the text formats print.
+func TestRunChangedWithOnlyShadowFindings(t *testing.T) {
+	const removes = "package lib\n\nimport \"os\"\n\nfunc Load() { os.Remove(\"a\") }\n"
+	for name, before := range map[string]map[string]string{
+		"go.mod does not parse": {"go.mod": "module example.com/m\n\nrequire (\n"},
+		"a type error":          {"lib/lib.go": removes + "\nvar _ = missing\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changedRepo(t)
+			put(t, map[string]string{"lib/lib.go": removes})
+			put(t, before)
+			git(t, "commit", "-q", "-a", "-m", "broken")
+			put(t, map[string]string{"go.mod": goMod, "lib/lib.go": removes})
+			for _, rules := range []string{"  errcheck/unchecked-error: shadow\n", "  golyze/weakened-config: shadow\n  golyze/missing-baseline: shadow\n"} {
+				for _, format := range []string{"text", "agent"} {
+					put(t, map[string]string{"golyze.yaml": "rules:\n  gosec/G304: error\n"})
+					code, stdout, stderr := run("run", "--new=HEAD", "--format", format)
+					put(t, map[string]string{"golyze.yaml": "rules:\n  gosec/G304: error\n" + rules})
+					if c, out, errs := run("run", "--new=HEAD", "--format", format); code != 0 || c != code || out != stdout || errs != stderr {
+						t.Errorf("%s with\n%sexit %d, stdout %q, stderr %q\nwithout: exit %d, stdout %q, stderr %q", format, rules, c, out, errs, code, stdout, stderr)
+					}
+				}
+			}
+			put(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/unchecked-error: shadow\n"})
+			code, stdout, stderr := run("run", "--new=HEAD", "--format", "json")
+			if code != 0 || !strings.Contains(stdout, `"Issues":[]`) || strings.Count(stdout, `"Reason":`) != 1 {
+				t.Errorf("json: exit %d, stdout %s, stderr %s", code, stdout, stderr)
+			}
+			git(t, "commit", "-q", "-a", "-m", "fixed")
+			put(t, map[string]string{"lib/lib.go": removes + "\nfunc New() { os.Remove(\"b\") }\n"})
+			code, stdout, stderr = run("run", "--new=HEAD", "--format", "json")
+			if code != 0 || strings.Count(stdout, `"shadow"`) != 1 || !strings.Contains(stdout, `"NotCompared":[]`) {
+				t.Errorf("json with an added finding: exit %d, stdout %s, stderr %s", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+// The suppressions of one entry can have several levels, and the first one be
+// at shadow.
+func TestRunChangedWithASuppressionAtShadowFirst(t *testing.T) {
+	const removes = "\nimport \"os\"\n\nfunc F() { os.Remove(\"a\") } //golyze:ignore errcheck/unchecked-error // x\n"
+	const never = "//go:build never\n\npackage m\n"
+	for name, tc := range map[string]struct{ shadow, a, b string }{
+		"the first is not in the build": {"a.go", never, "package m\n"},
+		"the last is not in the build":  {"b.go", "package m\n", never},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changedRepo(t)
+			put(t, map[string]string{
+				"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  golyze/new-suppression: error\noverrides:\n  - files: [" + tc.shadow + "]\n    rules:\n      golyze/new-suppression: shadow\n",
+				"a.go":        tc.a + "\nfunc F() {}\n",
+				"b.go":        tc.b + "\nfunc F() {}\n",
+				"lib/lib.go":  "package lib\n\nfunc Load() {}\n", // another finding would do to compare
+			})
+			git(t, "add", "-A")
+			git(t, "commit", "-q", "-m", "F")
+			put(t, map[string]string{"a.go": tc.a + removes, "b.go": tc.b + removes})
+			for _, format := range []string{"text", "agent", "json"} {
+				code, stdout, stderr := run("run", "--new=HEAD", "--format", format)
+				if code != 1 || !strings.Contains(stdout, "golyze/new-suppression") {
+					t.Errorf("%s: exit %d, stdout %q, stderr %q", format, code, stdout, stderr)
+				}
+			}
+		})
+	}
+}
+
 // carrySlowRule makes this process a golyze built with the Go rule
 // local/slow, which is slow where the package has a file named slow and
 // prints to standard output.

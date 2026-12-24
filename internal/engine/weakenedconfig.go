@@ -464,15 +464,9 @@ func DistinctIssues(issues []report.Issue) []report.Issue {
 		})
 		if i < 0 {
 			out = append(out, is)
-		} else if !AtLeast(out[i].Level, is.Level) {
+		} else if !config.AtLeast(out[i].Level, is.Level) {
 			out[i].Level = is.Level
 		}
 	}
 	return out
-}
-
-// AtLeast reports whether a level is as high as another one.
-func AtLeast(level, other string) bool {
-	order := []string{config.Off.String(), config.Shadow.String(), config.Warn.String(), config.Error.String()}
-	return slices.Index(order, level) >= slices.Index(order, other)
 }

@@ -107,7 +107,7 @@ func (b baselines) unapproved(o Options, reported, counted []Suppression, missin
 	above := map[string]map[baseline.Entry]int{}
 	for _, s := range reported {
 		module, e, ok := entryOfSuppression(s, modules)
-		if level, none := missing[module]; !ok || none && AtLeast(level, s.Level) {
+		if level, none := missing[module]; !ok || none && config.AtLeast(level, s.Level) {
 			continue
 		}
 		allowed, count := b[module].Suppressions[e], counts[module][e]

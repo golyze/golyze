@@ -137,8 +137,8 @@ type sight struct {
 	files map[string]bool // see seen
 	// levelIn is the level of a rule in a file, off where its premise does not hold.
 	levelIn func(rule, file string) config.Level
-	// silenced are the places of suppressions of a rule that is off, of which
-	// golyze cannot tell whether they are used.
+	// silenced are the places of suppressions of a rule at off or shadow, of which
+	// golyze does not say whether they are used.
 	silenced map[report.Place]bool
 }
 
@@ -164,7 +164,7 @@ func newSight(lookup *config.Lookup, by *seen, uses []ruleUse) *sight {
 		return c.LevelFor(rule, file)
 	}
 	for _, u := range uses {
-		if out.levelIn(u.Rule, u.Pos.Filename) == config.Off {
+		if out.levelIn(u.Rule, u.Pos.Filename) <= config.Shadow {
 			out.silenced[u.Place] = true
 		}
 	}

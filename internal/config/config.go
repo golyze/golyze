@@ -46,6 +46,12 @@ func parseLevel(s string) (Level, error) {
 	return Off, fmt.Errorf("unknown level %q (want off, shadow, warn or error)", s)
 }
 
+// AtLeast reports whether a level is as high as another one, both by name.
+func AtLeast(level, other string) bool {
+	order := []string{Off.String(), Shadow.String(), Warn.String(), Error.String()}
+	return slices.Index(order, level) >= slices.Index(order, other)
+}
+
 // Rule is the value of one rule.
 type Rule struct {
 	Level   Level
