@@ -220,33 +220,53 @@ func (t *tag) nothing()          {}
 func (t *tag) recurse()          { t.n = 1; t.recurse() }
 func (t *embedded) set()         { t.x = 1 }
 
+var shared tag
+
+func redirect(t **tag) { *t = &shared }
+func setShared(t *tag) {
+	redirect(&t)
+	t.n = 1
+}
+func (t *tag) counted() {
+	t.n++
+	shared.n++
+}
+
+func sideEffects(tags []tag) {
+	a := tags[0]
+	setShared(&a)
+
+	b := tags[0]
+	b.counted() // want "what b.counted writes to it is lost"
+}
+
 type iface interface{ setValue(string) }
 
 func calls(tags []tag, outers []outer) {
 	a := tags[0]
-	a.setValue("a") // want "so what a.setValue changes is lost"
+	a.setValue("a") // want "so what a.setValue writes to it is lost"
 
 	b := tags[0]
-	b.reset() // want "what b.reset changes is lost"
+	b.reset() // want "what b.reset writes to it is lost"
 
 	c := tags[0]
-	setBoth(&c) // want "what setBoth changes is lost"
+	setBoth(&c) // want "what setBoth writes to it is lost"
 
 	d := tags[0]
-	d.inc() // want "what d.inc changes is lost"
+	d.inc() // want "what d.inc writes to it is lost"
 
 	e := outers[0]
-	e.setValue("e") // want "what e.setValue changes is lost"
+	e.setValue("e") // want "what e.setValue writes to it is lost"
 
 	f := outers[0]
-	f.in.setValue("f") // want "what f.in.setValue changes is lost"
+	f.in.setValue("f") // want "what f.in.setValue writes to it is lost"
 
 	g := tags[0]
-	set((&g)) // want "what set changes is lost"
+	set((&g)) // want "what set writes to it is lost"
 
 	h := tags[0]
 	h.n = 1
-	h.setValue("h") // want "what h.setValue changes is lost"
+	h.setValue("h") // want "what h.setValue writes to it is lost"
 
 	i := tags[0]
 	i.setValue("i")
@@ -360,7 +380,7 @@ func returned(all []cfg) (cfg, error) {
 
 func argument(all []cfg) {
 	c := all[0]
-	c.set(c.n) // want "what c.set changes is lost"
+	c.set(c.n) // want "what c.set writes to it is lost"
 }
 
 func beside(all []cfg) int {

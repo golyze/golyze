@@ -295,6 +295,10 @@ climb:
 			if p.Op != token.AND {
 				break climb
 			}
+			// The address of the pointer lets a call point it elsewhere.
+			if pointer && atRoot {
+				return use{kind: useEscape}
+			}
 			arg := at.Parent()
 			for {
 				if _, ok := arg.Parent().Node().(*ast.ParenExpr); !ok {
@@ -643,7 +647,7 @@ func (l *lostWrites) lost(v *types.Var, e event) {
 	pos, end := e.expr.Pos(), e.expr.End()
 	change := "the change to " + what + " is lost"
 	if e.call != nil {
-		change, pos, end = "what "+what+" changes is lost", e.call.Pos(), e.call.End()
+		change, pos, end = "what "+what+" writes to it is lost", e.call.Pos(), e.call.End()
 	}
 	l.pass.Report(analysis.Diagnostic{Pos: pos, End: end,
 		Message: v.Name() + " is a copy that nothing reads after this, so " + change})
