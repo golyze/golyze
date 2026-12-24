@@ -84,7 +84,14 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 		if slices.ContainsFunc(tools, func(t linter) bool { return t.name == "golangci-lint" }) {
 			defer w.dropGocaches(r) // export data for big repos runs to gigabytes
 		}
-		if err := m.warmBuildCache(); err != nil {
+		// ci-cold empties the Go build cache before every run, so it would
+		// never read the export data, which takes longer than its samples.
+		if slices.ContainsFunc(o.scenarios, func(sc string) bool { return sc != scenarioCICold }) {
+			err = m.warmBuildCache()
+		} else {
+			err = m.primeTools()
+		}
+		if err != nil {
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
 		for _, sc := range o.scenarios {
@@ -121,7 +128,7 @@ type repoMeasurer struct {
 }
 
 // warmBuildCache fills the shared Go build cache with the export data the
-// repo needs and runs every tool once, which also warms the OS page cache.
+// repo needs and primes the tools, which also warms the OS page cache.
 // The OS page cache is not dropped between samples (that needs root on
 // macOS), so every scenario here reads source files from memory.
 func (m repoMeasurer) warmBuildCache() error {
@@ -134,6 +141,12 @@ func (m repoMeasurer) warmBuildCache() error {
 	if err := mustRun(m.w.repo(m.r), env, args...); err != nil {
 		return err
 	}
+	return m.primeTools()
+}
+
+// primeTools runs every tool once, because the first run of a binary is slower
+// than those after it and reads the sources from the disk.
+func (m repoMeasurer) primeTools() error {
 	for _, t := range m.tools {
 		cache := m.w.toolcache(t.name, m.r) + "-prime"
 		if err := removeAll(cache); err != nil {

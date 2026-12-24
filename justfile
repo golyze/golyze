@@ -35,21 +35,24 @@ yaml-extension:
 
 # CI runs these three in jobs of their own. One `go test ./...` would run
 # internal/cli in one process, which can pass go test's limit of 10 minutes.
-test *args: (test-others args) (test-copied args) (test-cli args)
+test *args: (test-others args) (test-engine args) (test-cli args)
 
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    packages=$(go list ./... | grep -v -e '/internal/cli$' -e '/internal/third_party/')
+    packages=$(go list ./... | grep -v -e '/internal/cli$' -e '/internal/engine$' -e '/internal/third_party/')
     go test {{ args }} $packages
     cd hint && go test {{ args }} ./...
 
-test-copied *args:
-    go test {{ args }} ./internal/third_party/...
+# The copied code leaves cores idle, which the longest of the other packages
+# uses.
+test-engine *args:
+    go test {{ args }} ./internal/engine ./internal/third_party/...
 
 # internal/cli takes as long as all other packages together. Its tests change
 # the working directory and the environment, which rules out t.Parallel, so
-# they are spread over processes instead.
+# they are spread over processes instead. SHARD=1/3 runs the first third of
+# them, for a job of CI.
 test-cli *args:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -58,7 +61,8 @@ test-cli *args:
         exec go test {{ args }} ./internal/cli
     fi
     list=$(go test -list . ./internal/cli)
-    names=$(grep -E '^(Test|Example|Fuzz)' <<< "$list")
+    shard=${SHARD:-1/1}
+    names=$(grep -E '^(Test|Example|Fuzz)' <<< "$list" | awk -v i="${shard%/*}" -v n="${shard#*/}" 'NR % n == i % n')
     pids=()
     for i in 0 1 2 3; do
         run=$(awk -v i="$i" 'NR % 4 == i' <<< "$names" | paste -sd '|' -)

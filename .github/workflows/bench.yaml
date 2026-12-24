@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
-      repos: ${{ steps.plan.outputs.repos }}
+      parts: ${{ steps.plan.outputs.parts }}
       head: ${{ steps.plan.outputs.head }}
       base: ${{ steps.plan.outputs.base }}
       same: ${{ steps.build.outputs.same }}
@@ -79,6 +79,10 @@ jobs:
           HEAD_INPUT: ${{ inputs.head }}
           BASE_INPUT: ${{ inputs.base }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,ci-cold' }}
+          # The repositories that take longest get one job per line of
+          # scenarios. A row still has all its samples from one runner.
+          SPLIT: '["text", "lazygit", "protobuf-go"]'
         run: |
           head=${HEAD_INPUT:-$GITHUB_SHA}
           case "$EVENT" in
@@ -93,8 +97,15 @@ jobs:
             | [.repos[] | select(.groups | index($g)) | .name | select(($o | length) == 0 or (. as $n | $o | index($n)))]
           ' bench/corpus.json)
           if [ "$repos" = "[]" ]; then echo "no repository in group $GROUP matches '$REPOS'" >&2; exit 1; fi
+          parts=$(jq -cn --argjson repos "$repos" --argjson split "$SPLIT" --arg scenarios "$SCENARIOS" '
+            ($scenarios | split(",")) as $all
+            | [$repos[] as $repo
+              | (if $split | index($repo) then [$all - ["ci-cold"], $all - ($all - ["ci-cold"])] else [$all] end)
+              | to_entries[] | select(.value | length > 0)
+              | {repo: $repo, part: "\($repo)-\(.key)", scenarios: (.value | join(","))}]
+          ')
           {
-            echo "repos=$repos"
+            echo "parts=$parts"
             echo "head=$(git rev-parse "$head")"
             echo "base=$(git rev-parse "$base")"
           } >> "$GITHUB_OUTPUT"
@@ -144,19 +155,20 @@ jobs:
           if-no-files-found: error
 
   measure:
+    name: measure (${{ matrix.repo }}, ${{ matrix.scenarios }})
     needs: plan
     if: needs.plan.outputs.same != 'true'
     strategy:
       fail-fast: false
       matrix:
-        repo: ${{ fromJSON(needs.plan.outputs.repos) }}
+        include: ${{ fromJSON(needs.plan.outputs.parts) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
       REPO: ${{ matrix.repo }}
       HEAD_REV: ${{ needs.plan.outputs.head }}
       BASE_REV: ${{ needs.plan.outputs.base }}
-      SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,ci-cold' }}
+      SCENARIOS: ${{ matrix.scenarios }}
       SAMPLES: ${{ inputs.samples || 10 }}
       GOLYZE_BENCH_HEAD_DELAY: ${{ inputs.head_delay }}
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
@@ -233,7 +245,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: bench-${{ matrix.repo }}
+          name: bench-${{ matrix.part }}
           path: ${{ env.RUN_DIR }}
           if-no-files-found: warn
 
@@ -289,7 +301,7 @@ jobs:
             echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`. Each repository ran on its own runner:"
             echo
             find "$RUNNER_TEMP/runs" -name meta.json -not -path '*/again/*' | while read -r m; do
-              echo "- $(head -1 "$(dirname "$m")/samples.jsonl" | jq -r .repo): $(jq -r .host.cpu "$m")"
+              echo "- $(head -1 "$(dirname "$m")/samples.jsonl" | jq -r .repo) ($(jq -r '.scenarios | join(", ")' "$m")): $(jq -r .host.cpu "$m")"
             done
           } >> "$GITHUB_STEP_SUMMARY"
           echo "ALL=$all" >> "$GITHUB_ENV"

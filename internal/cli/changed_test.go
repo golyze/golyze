@@ -29,7 +29,11 @@ func TestMain(m *testing.M) {
 	if os.Getenv("TEST_AS_GOLYZE") != "" {
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if builtGolyze.bin != "" {
+		_ = os.RemoveAll(filepath.Dir(builtGolyze.bin))
+	}
+	os.Exit(code)
 }
 
 const oldViolation = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\")\n}\n\nfunc Load() {}\n"
