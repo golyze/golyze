@@ -218,7 +218,7 @@ func ownIssue(rule string, level config.Level, pos token.Position, text string) 
 // hid a finding all the same, which a //line directive put into another file.
 func (s *suppressions) uses(decls *declFinder) []ruleUse {
 	u := s.unit
-	skipped := untyped(u)
+	skipped := u.Untyped()
 	broken := map[string]bool{}
 	for _, err := range u.ParseErrors {
 		broken[errPos(err).Filename] = true // its tree lacks code, and so declarations

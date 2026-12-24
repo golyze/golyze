@@ -66,10 +66,11 @@ type pkgState struct {
 	refs    []byte // the entry's Refs, updated when they validated it
 	bundled bool   // a standard library package decided from the bundle
 	// broken: computed, and failed to parse or check, or imports such a
-	// package. typeErrors: computed, with type errors.
+	// package. typeErrors: computed, with type errors or missing types.
 	broken, typeErrors bool
-	// untyped: it did not parse or type-check, or imports a package whose
-	// failure skips analyzers, so findings can be missing.
+	// untyped: it did not parse or type-check, uses types that do not
+	// exist, or imports a package whose failure skips analyzers, so
+	// findings can be missing.
 	untyped      bool
 	errors       []TypeError // of a package with an edited file
 	types        *types.Package

@@ -332,6 +332,27 @@ func wantSinceHead(t *testing.T, code int, want string, args ...string) {
 	}
 }
 
+// A package that the change left without a type, by an error in another
+// package, must not look clean.
+func TestRunChangedMissingType(t *testing.T) {
+	changedRepo(t)
+	const use = "func F() { _ = b.New()"
+	put(t, map[string]string{
+		"b/b.go":     "package b\n\ntype X struct{ Y int }\n\ntype T struct{ F X }\n\nfunc New() T { return T{} }\n",
+		"use/u.go":   "package use\n\nimport \"example.com/m/b\"\n\n" + use + ".F.Y }\n",
+		"other/o.go": "package other\n\nimport \"example.com/m/b\"\n\n" + use + " }\n",
+	})
+	commitAll(t)
+	put(t, map[string]string{"b/b.go": "package b\n\ntype T struct{ F X }\n\nfunc New() T { return T{} }\n"})
+	const user = "use/u.go:5 golyze/typecheck\n"
+	for range 2 { // the second time from the cache
+		wantSinceHead(t, 1, "b/b.go:3 golyze/typecheck\n"+user+"2 new since HEAD (1 existing not shown)\n")
+		wantSinceHead(t, 1, user+"1 new since HEAD (0 existing not shown)\n", "./use")
+		wantSinceHead(t, 1, user+"1 new since HEAD (0 existing not shown)\n", "use/u.go")
+		wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n", "./other")
+	}
+}
+
 // A syntax error's message holds the path, as the user spells it.
 func TestRunChangedThroughASymbolicLink(t *testing.T) {
 	changedRepo(t)

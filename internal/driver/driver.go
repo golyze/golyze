@@ -550,8 +550,8 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			u := n.unit
 			for _, dep := range n.imports() {
-				if dn := nodes[dep]; dn != nil && (dn.unit.Types == nil || len(dn.unit.ParseErrors) > 0 || dn.unit.DepErrors) {
-					u.DepErrors = true
+				if dn := nodes[dep]; dn != nil {
+					u.Import(dn.unit)
 				}
 			}
 			if n.export != nil {
@@ -715,7 +715,6 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 	if n.factless || n.skipped || u.Mode == check.ModeDecl && n.bodyOnly[a] {
 		return nil, nil
 	}
-	hasErrors := u.Types == nil || len(u.ParseErrors) > 0 || len(u.TypeErrors) > 0 || u.DepErrors
 	// The analyzer itself for a copy of a rerun: its Run may be another one
 	// than when the copy was made, and its facts are kept under it.
 	self, rerun := a, 0
@@ -723,7 +722,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		self, rerun = rc.orig, rc.rerun
 	}
 	n.mu.Lock()
-	skip := (hasErrors && !a.RunDespiteErrors) || slices.ContainsFunc(a.Requires, func(r *analysis.Analyzer) bool { return n.failed[n.requirement(a, r)] })
+	skip := (u.Untyped() && !a.RunDespiteErrors) || slices.ContainsFunc(a.Requires, func(r *analysis.Analyzer) bool { return n.failed[n.requirement(a, r)] })
 	if skip {
 		n.failed[a] = true
 	}

@@ -119,7 +119,7 @@ func Scan(o load.Options) ([]string, error) {
 	for p := range s.scanned {
 		u := units[p]
 		switch {
-		case u == nil || u.Types == nil || u.DepErrors:
+		case u == nil || u.Types == nil || u.DepErrors || len(u.MissingTypes) > 0:
 			return nil, fmt.Errorf("package %s does not type-check", p.PkgPath)
 		case len(u.ParseErrors) > 0:
 			return nil, u.ParseErrors[0]
