@@ -13,6 +13,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/uncached"
 )
 
 // The test binary stands in for golyze when a comparison starts it.
@@ -29,7 +30,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("TEST_AS_GOLYZE") != "" {
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	os.Exit(uncached.Run(m))
 }
 
 const oldViolation = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\")\n}\n\nfunc Load() {}\n"

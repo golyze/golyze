@@ -46,7 +46,16 @@
           ]);
           # A GOROOT from outside (mise sets one) would make this Go use
           # another release's standard library.
-          shellHook = "unset GOROOT";
+          # `nix develop` makes a new temporary directory for every start and
+          # never removes it, which left hundreds of them behind.
+          shellHook = ''
+            unset GOROOT
+            if [ -n "$NIX_BUILD_TOP" ] && rmdir "$NIX_BUILD_TOP" 2>/dev/null; then
+              export TMPDIR="''${NIX_BUILD_TOP%/*}"
+              export TMP="$TMPDIR" TEMP="$TMPDIR" TEMPDIR="$TMPDIR"
+              unset NIX_BUILD_TOP
+            fi
+          '';
         };
       });
 }
