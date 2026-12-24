@@ -49,7 +49,17 @@ An agent runs a linter far more often than a person does, and acts on everything
 
 ## Installation
 
-There is no release yet. Until the first one, build golyze from source with Go 1.27 or later:
+The `0.0.x` releases try out the release process, and `0.1.0` will be the first for general use. They run on macOS and Linux, on arm64 and amd64, and need the `go` command:
+
+| With | Run |
+|---|---|
+| [Homebrew](https://brew.sh) | `brew install golyze/tap/golyze` |
+| [mise](https://mise.jdx.dev) | `mise use github:golyze/golyze` |
+| [Nix](https://nixos.org) | `nix profile add github:golyze/golyze/nix` |
+
+By default, mise waits a day before it offers a new release. In a flake, use `github:golyze/golyze/nix` as the input and its `packages.<system>.default`.
+
+[Go rules](docs/custom-rules.md) do not work in the releases yet. For them, build golyze from source with Go 1.27 or later:
 
 ```sh
 git clone https://github.com/golyze/golyze && cd golyze
@@ -189,7 +199,7 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options, tests
 
 | Step | Status |
 |---|---|
-| First release | Planned |
+| `0.1.0`, the first release for general use | Planned |
 | Analyzers enabled in `go.vet` files | Later |
 | [Shared configurations](https://github.com/golyze/golyze/issues/84) | Later |
 

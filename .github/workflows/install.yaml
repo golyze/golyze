@@ -1,0 +1,179 @@
+name: Install
+
+# Installs the latest release with mise and Nix on every platform, and then
+# commits its flake to the branch `nix`. Does nothing when that branch is at the
+# latest release. mise reads the releases, so nothing is written for it.
+on:
+  # publish.yaml starts this.
+  workflow_dispatch:
+  # Tries again when an update failed, for example without a macOS runner. It
+  # checks out main, never the code of a pull request.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # Tests a change of what is below, and commits nothing.
+  pull_request:
+    paths:
+      - .github/workflows/install.yaml
+      - release/check-install.sh
+      - release/nix.sh
+      - release/nix/**
+
+permissions: {}
+
+# A pull request from a fork's main branch gets here too. It has a group of its
+# own, so that it cannot take the place of a waiting update.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.event.workflow_run.event || 'push' }}
+
+jobs:
+  flake:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      attestations: read
+      contents: read
+    outputs:
+      tag: ${{ steps.compare.outputs.tag }}
+      base: ${{ steps.compare.outputs.base }}
+      behind: ${{ steps.compare.outputs.behind }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - id: compare
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          # Empty until the first update creates the branch.
+          base=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/nix" --jq '.[] | select(.ref == "refs/heads/nix").object.sha')
+          current=
+          if [ -n "$base" ]; then
+            current=v$(gh api "repos/$GITHUB_REPOSITORY/contents/release.json?ref=$base" -H "Accept: application/vnd.github.raw" | jq -r .version)
+          fi
+          echo "latest release: $tag, flake: ${current:-none}"
+          { echo "tag=$tag"; echo "base=$base"; } >> "$GITHUB_OUTPUT"
+          if [ "$current" != "$tag" ] || [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo behind=true >> "$GITHUB_OUTPUT"; fi
+      - if: steps.compare.outputs.behind
+        run: release/nix.sh "$TAG" flake
+        env:
+          TAG: ${{ steps.compare.outputs.tag }}
+      - id: upload
+        if: steps.compare.outputs.behind
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: flake
+          path: flake
+          if-no-files-found: error
+
+  mise:
+    needs: flake
+    if: needs.flake.outputs.behind
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.flake.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: jdx/mise-action@v5.6.2
+        with:
+          install: false
+          cache: false
+      # mise hides a release from `latest` for its first day.
+      - run: |
+          mkdir "$RUNNER_TEMP/project"
+          cd "$RUNNER_TEMP/project"
+          mise use github:golyze/golyze
+          mise exec -- "$GITHUB_WORKSPACE/release/check-install.sh" "$TAG"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MISE_MINIMUM_RELEASE_AGE: 0s
+
+  nix:
+    needs: flake
+    if: needs.flake.outputs.behind
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          # The last Nix with an installer for Intel Macs.
+          - os: macos-15-intel
+            nix: https://releases.nixos.org/nix/nix-2.35.6/install
+            sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.flake.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: cachix/install-nix-action@v32.1.1
+        with:
+          install_url: ${{ matrix.nix }}
+          install_sha256: ${{ matrix.sha256 }}
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.flake.outputs.artifact }}
+          path: ${{ runner.temp }}/flake
+      - run: |
+          flake="path:$RUNNER_TEMP/flake"
+          nix flake check --no-update-lock-file "$flake"
+          nix build --no-link --rebuild "$flake"
+          nix profile add "$flake"
+          PATH="$HOME/.nix-profile/bin:$PATH" release/check-install.sh "$TAG"
+
+  # Apart from the jobs that run golyze, so that none of them can write.
+  commit:
+    needs: [flake, nix]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: true
+      # By ID, because a job that ran golyze could have replaced the artifact of
+      # that name.
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.flake.outputs.artifact }}
+          path: ${{ runner.temp }}/flake
+      # The branch shares no history with main. The push fails if the branch has
+      # moved since the comparison, so a re-run cannot bring back an old version.
+      - env:
+          BASE: ${{ needs.flake.outputs.base }}
+          TAG: ${{ needs.flake.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$BASE" ]; then git fetch --depth 1 origin "$BASE"; fi
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index"
+          git --work-tree="$RUNNER_TEMP/flake" add --all --force .
+          commit=$(git commit-tree "$(git write-tree)" ${BASE:+-p "$BASE"} -m "golyze ${TAG#v}")
+          git push origin --force-with-lease="refs/heads/nix:$BASE" "$commit:refs/heads/nix"
