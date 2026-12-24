@@ -111,6 +111,7 @@ func Run(o Options) (*Result, error) {
 	}
 	defer ed.close()
 	lookup := ed.lookup(o.lookup())
+	linters.Place = lookup.Place
 	var store *cache.Store
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {

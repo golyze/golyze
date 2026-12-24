@@ -372,8 +372,13 @@ func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[strin
 	}
 	out := maps.Clone(opts)
 	for k, v := range opts {
+		o, _ := chk.Option(k)
+		if o.Resolve != nil {
+			out[k] = o.Resolve(v, dir)
+			continue
+		}
 		s, ok := v.(string)
-		if o, known := chk.Option(k); !ok || !known || !o.Path {
+		if !ok || !o.Path {
 			continue
 		}
 		parts := strings.Split(s, ",")

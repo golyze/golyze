@@ -2,8 +2,10 @@ package linters
 
 import (
 	"fmt"
+	"go/ast"
+	"go/token"
 	"maps"
-	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -39,7 +41,17 @@ var depguardAnalyzer = &analysis.Analyzer{
 		if err != nil {
 			return nil, err
 		}
-		return a.Run(pass)
+		// depguard matches the name that a position gives.
+		for _, f := range pass.Files {
+			name := Place(pass.Fset.PositionFor(f.Pos(), true).Filename)
+			view := *pass
+			view.Files, view.Fset = []*ast.File{f}, token.NewFileSet()
+			view.Fset.AddFile(name, int(f.FileStart), int(f.FileEnd-f.FileStart))
+			if _, err := a.Run(&view); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
 	},
 }
 
@@ -50,13 +62,15 @@ func depguardLinter() *Linter {
 		Doc: "Report imports that are not in a list of acceptable packages.",
 	}}
 	l.Declare = sameOptions(l, func() []Option {
-		return []Option{parsedOption("rules", MapType, map[string]any{}, &depguardSettings, func(v any) (depguard.LinterSettings, error) {
+		o := parsedOption("rules", MapType, map[string]any{}, &depguardSettings, func(v any) (depguard.LinterSettings, error) {
 			rules, err := mapOpt(v)
 			if err != nil {
 				return nil, err
 			}
 			return depguardRules(rules)
-		})}
+		})
+		o.Resolve = depguardResolve
+		return []Option{o}
 	})
 	l.Apply = func() error {
 		depguardCompiled = depguardCompile()
@@ -65,11 +79,85 @@ func depguardLinter() *Linter {
 	return l
 }
 
+// depguardResolve makes the file globs of the rules absolute, as depguard
+// matches them with absolute names. What is not of the expected shape stays for
+// depguardRules to reject.
+func depguardResolve(v any, dir string) any {
+	rules, err := mapOpt(v)
+	if err != nil {
+		return v
+	}
+	out := maps.Clone(rules)
+	for name, rule := range rules {
+		fields, err := mapOpt(rule)
+		if err != nil {
+			continue
+		}
+		var files []string
+		if fields["files"] == nil || setOptions(name, map[string]any{"files": fields["files"]}, map[string]any{"files": &files}) != nil {
+			continue
+		}
+		globs := make([]any, len(files))
+		for i, f := range files {
+			globs[i] = depguardGlob(f, dir)
+		}
+		fields = maps.Clone(fields)
+		fields["files"] = globs
+		out[name] = fields
+	}
+	return out
+}
+
+func depguardGlob(glob, dir string) string {
+	glob, not := strings.CutPrefix(glob, "!")
+	quote := func(dir string) string { return globMeta.Replace(filepath.ToSlash(dir)) }
+	base := quote(dir)
+	glob = strings.NewReplacer("${base-path}", base, "${config-path}", base).Replace(glob)
+	if glob != "" && !matchesAbsolute(glob) {
+		glob = strings.TrimPrefix(glob, "./")
+		for strings.HasPrefix(glob, "../") {
+			glob, dir = glob[len("../"):], filepath.Dir(dir)
+		}
+		glob = strings.TrimSuffix(quote(dir), "/") + "/" + glob
+	}
+	if not {
+		return "!" + glob
+	}
+	return glob
+}
+
+// matchesAbsolute reports whether a glob can match an absolute name as it is.
+// Those that start with $ are depguard's own, $all and $test.
+func matchesAbsolute(glob string) bool {
+	if !strings.HasPrefix(glob, "{") {
+		return strings.HasPrefix(glob, "**") || strings.HasPrefix(glob, "$") || filepath.IsAbs(glob)
+	}
+	depth, start := 0, 1
+	for i, c := range glob {
+		switch c {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+		if depth == 0 || depth == 1 && c == ',' {
+			if !matchesAbsolute(glob[start:i]) {
+				return false
+			}
+			start = i + 1
+		}
+		if depth == 0 {
+			break
+		}
+	}
+	return true
+}
+
+var globMeta = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`, "{", `\{`, "}", `\}`)
+
 // depguardRules maps golangci-lint's `rules` setting, a map from rule name
 // to list-mode, files, allow and a deny list of pkg and desc entries.
 func depguardRules(rules map[string]any) (depguard.LinterSettings, error) {
-	cwd, _ := os.Getwd()
-	placeholders := strings.NewReplacer("${base-path}", cwd, "${config-path}", cwd)
 	settings := depguard.LinterSettings{}
 	for name, v := range rules {
 		fields, err := mapOpt(v)
@@ -89,9 +177,7 @@ func depguardRules(rules map[string]any) (depguard.LinterSettings, error) {
 		if _, set := fields["deny"]; set && !ok {
 			return nil, fmt.Errorf("rule %q: deny: want a list", name)
 		}
-		for _, f := range files {
-			list.Files = append(list.Files, placeholders.Replace(f))
-		}
+		list.Files = append(list.Files, files...)
 		for _, d := range deny {
 			entry, err := mapOpt(d)
 			if err != nil {

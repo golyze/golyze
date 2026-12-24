@@ -39,6 +39,8 @@ type Option struct {
 	// resolved against the directory of the golyze.yaml that sets them,
 	// before Configure sees them.
 	Path bool
+	// Resolve does the same for a value that holds paths in another form.
+	Resolve func(v any, dir string) any
 	// Uniform: the option must have the same value in every file, because
 	// the facts that other packages read depend on it, or because nobody can
 	// tell what the analyzer keeps of it.

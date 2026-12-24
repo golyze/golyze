@@ -3,7 +3,6 @@ package linters
 import (
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -37,7 +36,7 @@ var gomodguardAnalyzer = &analysis.Analyzer{
 			return nil, nil
 		}
 		load, _ := gomodguardProcessors.LoadOrStore(goMod, sync.OnceValue(func() *gomodguard.Processor {
-			data, err := os.ReadFile(goMod)
+			data, err := readGoModFile(goMod)
 			if err != nil {
 				return nil
 			}

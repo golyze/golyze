@@ -18,6 +18,10 @@ var goheaderConf goheader.Configuration
 // is empty for the working directory.
 var OptionsDir string
 
+// Place returns where a linted file is, for a run on copies of files, as the
+// configuration sees it. engine.Run sets it.
+var Place = func(name string) string { return name }
+
 // Without a template there is nothing to compare against, and
 // golangci-lint reports nothing.
 var goheaderAnalyzer = &analysis.Analyzer{
