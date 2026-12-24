@@ -485,17 +485,17 @@ func format(comment string, counts Counts) []byte {
 	return b.Bytes()
 }
 
-// newPath is that of a new approval file. Its name is random, so that two branches
+// newPath is that of a new file under sub. Its name is random, so that two branches
 // that each add one never conflict. No check sees the names on other branches: of
 // 10,000 names with 48 bits, two are the same with a probability of 1 in 5 million.
-func newPath(root string) string {
+func newPath(root, sub string) string {
 	id := make([]byte, 6)
 	_, _ = rand.Read(id) // never fails
-	return approvalPath(root, id)
+	return namedPath(root, sub, id)
 }
 
-func approvalPath(root string, id []byte) string {
-	return filepath.Join(root, dirName, approvalsDir, hex.EncodeToString(id)+extension)
+func namedPath(root, sub string, id []byte) string {
+	return filepath.Join(root, dirName, sub, hex.EncodeToString(id)+extension)
 }
 
 // create writes a new approval file.
@@ -515,11 +515,23 @@ func create(root string, data []byte) (_ string, err error) {
 	if err := renamedAway(root, doc); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Join(root, dirName, approvalsDir), 0o755); err != nil {
+	return createIn(root, approvalsDir, data)
+}
+
+// createIn writes a new file under a directory of the .golyze of root.
+func createIn(root, sub string, data []byte) (string, error) {
+	if err := InPlace(root); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(root, dirName, sub)
+	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+		return "", linkError(dir)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	for {
-		path := newPath(root)
+		path := newPath(root, sub)
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if errors.Is(err, fs.ErrExist) {
 			continue

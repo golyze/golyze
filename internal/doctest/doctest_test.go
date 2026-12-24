@@ -130,7 +130,20 @@ func checkYAML(t *testing.T, e example) error {
 	if strings.HasPrefix(e.text, "# .golyze/approvals/") || slices.ContainsFunc([]string{"violations", "suppressions", "summaries", "config"}, func(section string) bool { return keys[section] != nil }) {
 		return checkBaseline(t, e)
 	}
+	if _, ok := keys["useful"]; ok {
+		return checkJudgment(t, e)
+	}
 	return checkConfig(t, e)
+}
+
+// checkJudgment checks that golyze reads the file of a judgment.
+func checkJudgment(t *testing.T, e example) error {
+	path := filepath.Join(t.TempDir(), "judgment.yaml")
+	if err := os.WriteFile(path, []byte(e.text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := baseline.ReadJudgment(path)
+	return err
 }
 
 // golyzeCommand is a call of golyze in a workflow, with up to two words after it.

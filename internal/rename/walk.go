@@ -18,6 +18,8 @@ type Tree struct {
 	Other []string
 	// Records are the directories with a baseline.
 	Records []string
+	// Judgments are the files that `golyze feedback` wrote.
+	Judgments []string
 }
 
 const maxOther = 1 << 20
@@ -59,6 +61,13 @@ func Within(top, path string) bool {
 	return true
 }
 
+// judgment reports whether a file is one of .golyze/feedback, which is no
+// configuration.
+func judgment(path string) bool {
+	dir := filepath.Dir(path)
+	return filepath.Base(dir) == "feedback" && filepath.Base(filepath.Dir(dir)) == ".golyze" && filepath.Ext(path) == ".yaml"
+}
+
 // Walk lists the files below top, also those that a build leaves out. It passes over
 // other repositories, and what is copied from elsewhere.
 func Walk(top string) (*Tree, error) {
@@ -96,6 +105,8 @@ func Walk(top string) (*Tree, error) {
 				out.Links = append(out.Links, path)
 			}
 		case !d.Type().IsRegular():
+		case judgment(path):
+			out.Judgments = append(out.Judgments, path)
 		case isGo:
 			out.Go = append(out.Go, path)
 		default:

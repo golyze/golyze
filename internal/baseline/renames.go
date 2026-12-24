@@ -724,9 +724,9 @@ func (r *Record) ApproveRenames(rs Renames, rules map[string]string) (path strin
 	}
 	// Two branches that each take off what counts twice add the same file.
 	sum := sha256.Sum256(data)
-	path = approvalPath(r.root, sum[:6])
+	path = namedPath(r.root, approvalsDir, sum[:6])
 	if _, err := os.Lstat(path); err == nil {
-		path = newPath(r.root)
+		path = newPath(r.root, approvalsDir)
 	}
 	return path, data, nil
 }

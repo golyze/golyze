@@ -334,6 +334,8 @@ golyze: fail: 1 error in 12 packages
    golyze.yaml  @your-org/lint-owners
    ```
 
+   The judgments of [`golyze feedback`](cli.md#golyze-feedback) need no review: a line `**/.golyze/feedback/` with no owner, after these, leaves them out.
+
 3. **Tell agents** to ask before they run `golyze approve`. The finding says so too.
 
 Without a `golyze.yaml` the three rules do not run, so you can try golyze first.

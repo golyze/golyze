@@ -15,6 +15,8 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule try <rule.yaml> <file.go>` | Print where a pattern rule matches in one file, and the fixed code |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
+| [`golyze rule sample <rule>`](#golyze-rule-sample) | Print the findings of a rule to read, to judge whether it is right |
+| [`golyze feedback <rule> <file>:<line>`](#golyze-feedback) | Record whether a finding was useful |
 | `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
 | `golyze baseline record [paths]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
@@ -142,6 +144,7 @@ It gives a [rule of your own](custom-rules.md) another ID and changes nothing el
 - **The rule:** the file of a pattern rule gets the new name. For a Go rule, change the `Name` of the analyzer first. golyze then builds the rules to read their names, and does the rest.
 - **Configurations:** the `golyze.yaml` next to the rule and every file in the repository that extends it, whatever its name, `overrides` included. Comments and formatting stay.
 - **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
+- **Judgments:** those that [`golyze feedback`](#golyze-feedback) recorded go on counting under the new ID.
 - **Baselines:** each one that covers a configuration with the rule gets an approval file, to commit with the rest. The numbers stay, and [`golyze baseline compact`](#golyze-baseline-compact) folds the file in. Other changes to the rule or its level still need [an approval](configuration.md#changes-to-your-own-rules).
 
 Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `golyze.yaml` with another such rule applies to. What the baseline has for the other files counts for that other rule, so `golyze run --config FILE` reports it again.
@@ -164,6 +167,76 @@ Give the old ID to another rule only in a later change: within one, `golyze run 
 The command reads the configurations as they are. Undo a temporary change of one first: when it does not have the rule at the rename, `golyze run` reports what its baseline has once the rule is back.
 
 A `golyze.yaml` that is added after the rename, or on another branch, can have something in the baseline under the old ID, also for packages that were there before. golyze then exits with code 2 until the file with `renames` tells whether that was for the renamed rule or for another one. The message has both lines to choose from. An agent has to ask the user which one it is.
+
+## `golyze rule sample`
+
+How often a rule finds something does not tell whether it is right. Someone has to read findings, and this picks which.
+
+```console
+$ golyze rule sample local/verify-registry
+api/queries_pr_test.go:544:4: local/verify-registry: The registry of HTTP stubs is never verified.
+    reg := &httpmock.Registry{}
+    if tt.httpStubs != nil {
+        tt.httpStubs(reg)
+internal/skills/discovery/discovery_test.go:642:4: local/verify-registry: The registry of HTTP stubs is never verified. [judged: not useful]
+    reg := &httpmock.Registry{}
+    defer reg.Verify(t)
+    reg.Register(
+30 of 390 findings, 1 judged
+next: for each finding, run
+      golyze feedback local/verify-registry <file>:<line> --useful
+      golyze feedback local/verify-registry <file>:<line> --not-useful --reason "..."
+```
+
+- **It takes findings from the code as it is**, in the whole module, at any level, `shadow` included, and also those that the [baseline](configuration.md#old-violations) allows. A finding under a suppression comment, in a file of `ignores` or in generated code is not one. A rule reports one finding for each line here.
+- **It picks 30.** When all 30 are right, the share of wrong ones is below 10% with 95% confidence. A rule with fewer findings lists all.
+- **The choice depends only on the code of each finding**: its line, the declaration that the line is in, and which one it is of several with the same line there. Running it again gives the same findings, also after lines moved or another file changed.
+- **A finding with a judgment that still [counts](#golyze-feedback) is marked.**
+- It takes `--config FILE` as `golyze run` does, and runs [Go rules](custom-rules.md#analyzers) as `golyze run` does. It exits with code 2 when the rule is off for every file, or about golyze's comments or configuration.
+
+## `golyze feedback`
+
+```console
+$ golyze feedback local/verify-registry internal/skills/discovery/discovery_test.go:642 --not-useful --reason "the next line defers reg.Verify"
+wrote .golyze/feedback/4be1c7a09d25.yaml
+```
+
+The file says what was judged:
+
+```yaml
+# A judgment of a finding, as `golyze feedback` records it.
+rule: local/verify-registry
+detects: 9f2c41d8a0b3c5e7
+options: {}
+useful: false
+sampled: true
+entry: internal/skills/discovery:TestDiscoverSkills:local/verify-registry
+at: internal/skills/discovery/discovery_test.go:642
+code: reg := &httpmock.Registry{}
+reason: the next line defers reg.Verify
+```
+
+`code` is the line of the finding, by which golyze finds it again. Read the file before you commit it when the line can hold a secret, as for a rule about hardcoded credentials. When several findings in one declaration have the same line, `nth` and `of` say which it is. Once one of them is added or removed, a judgment marks only the finding at its line number, if there is one.
+
+| Flag | Meaning |
+|---|---|
+| `--useful` | The finding is worth fixing |
+| `--not-useful` | It is not. Needs `--reason` |
+| `--reason TEXT` | Why |
+| `--config FILE` | Use this configuration for every file, as `golyze run` does |
+
+- **A person or an agent** can run it, also for a finding that [`golyze rule sample`](#golyze-rule-sample) did not pick: `sampled` tells the two apart.
+- **It needs no approval**, since it changes neither the result of a run nor what the baseline allows. Nothing is sent anywhere.
+- **Each judgment is a new file** with a random name, so two pull requests never conflict.
+- **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the pattern or the source of its Go rules changes (not its `message`, `hint` or `examples`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps judgments.
+- A place without a finding of the rule exits with code 2 and writes nothing.
+
+To request a [code owner's review](configuration.md#approving-new-suppressions) for `.golyze/` without one for each judgment, follow its line in `CODEOWNERS` with one that names no owner:
+
+```text
+.golyze/               @your-org/lint-owners
+**/.golyze/feedback/
+```
 
 ## `golyze run`
 

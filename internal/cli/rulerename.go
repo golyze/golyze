@@ -164,6 +164,9 @@ func (r *renamer) plan(cfgPath string) error {
 	if err := r.editComments(); err != nil {
 		return err
 	}
+	if err := r.editJudgments(); err != nil {
+		return err
+	}
 	return r.editRecords()
 }
 
@@ -493,6 +496,68 @@ func (r *renamer) editComments() error {
 		delete(r.edits, link)
 		if _, ok := r.edits[r.at(link)]; !ok {
 			return fmt.Errorf("%s has %s and is a symbolic link, which golyze does not write through", r.rel(link), r.old)
+		}
+	}
+	return nil
+}
+
+// editJudgments gives the judgments of the rule its new ID: what it detects is the
+// same, so they go on counting. The Go rules beside it share one hash, which the
+// rename changes with the source, so those of the others get the new one too.
+func (r *renamer) editJudgments() error {
+	var before, after string
+	if load.IsModuleRoot(r.home) {
+		if r.goRule {
+			before = r.goRulesBefore()
+		} else {
+			before = detects.ReadGoModule(r.home).Hash
+		}
+		after = detects.ReadGoModuleAs(r.home, func(path string, data []byte) []byte {
+			if f, ok := r.edits[real(path)]; ok {
+				return f.After
+			}
+			return data
+		}).Hash
+	}
+	for _, path := range r.tree.Judgments {
+		j, err := baseline.ReadJudgment(path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", r.rel(path), err)
+		}
+		entry, err := baseline.ParseEntry(j.Entry)
+		if err != nil {
+			return err
+		}
+		module := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+		// Another module can have the same source, and so the same hash.
+		whose, _, err := r.ownerIn(filepath.Join(module, filepath.FromSlash(entry.Dir)), r.old)
+		if err != nil {
+			return err
+		}
+		if whose != ours {
+			continue
+		}
+		changed := false
+		if before != after && j.Detects == before {
+			j.Detects, changed = after, true
+		}
+		if j.Rule == r.old {
+			entry.Rule, j.Rule = r.new, r.new
+			j.Entry, changed, r.named = entry.String(), true, true
+		}
+		if !changed {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		text, err := j.Format()
+		if err != nil {
+			return fmt.Errorf("%s: %w", r.rel(path), err)
+		}
+		if err := r.edit(path, data, text); err != nil {
+			return err
 		}
 	}
 	return nil
