@@ -1,6 +1,5 @@
 name: Feature request
 description: A new rule, linter, option or command, or a change of how golyze behaves
-type: Feature
 body:
   - type: markdown
     attributes:
