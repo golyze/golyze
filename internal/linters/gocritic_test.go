@@ -1,11 +1,16 @@
 package linters
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"slices"
 	"strings"
 	"testing"
 
 	gocriticlinter "github.com/go-critic/go-critic/linter"
+	"golang.org/x/tools/go/analysis"
 )
 
 func TestGocriticEmbeddedTable(t *testing.T) {
@@ -77,5 +82,80 @@ func TestTrimGoVersion(t *testing.T) {
 		if got := trimGoVersion(in); got != want {
 			t.Errorf("trimGoVersion(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestGocriticEvalOrderFuncField(t *testing.T) {
+	const decls = `package p
+
+type s struct{ f func(...*s) int }
+
+func (s) value() int    { return 0 }
+func (*s) pointer() int { return 0 }
+
+type named func() int
+
+type n struct{ f named }
+
+type e struct{ s }
+
+type g[T any] struct{ f func() T }
+
+type i interface{ m() int }
+
+`
+	for _, tc := range []struct {
+		name, src string
+		want      int
+	}{
+		{"field", "func _(x s) (s, int) { return x, x.f() }", 0},
+		{"field of a pointer", "func _(x *s) (*s, int) { return x, x.f() }", 0},
+		{"field given the address", "func _(x s) (s, int) { return x, x.f(&x) }", 1},
+		{"promoted field", "func _(x e) (e, int) { return x, x.f() }", 0},
+		{"field of a generic type", "func _(x g[int]) (g[int], int) { return x, x.f() }", 0},
+		{"field of a type parameter", "func _[T any](x g[T]) (g[T], T) { return x, x.f() }", 0},
+		{"field of a named type", "func _(x n) (n, int) { return x, x.f() }", 0},
+		{"pointer method", "func _(x s) (s, int) { return x, x.pointer() }", 1},
+		{"value method", "func _(x s) (s, int) { return x, x.value() }", 0},
+		{"interface method", "func _(x i) (i, int) { return x, x.m() }", 0},
+		{
+			"method after a field",
+			"func _(x s) (s, int) { return x, x.f() }\nfunc _(x s) (s, int) { return x, x.pointer() }",
+			1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, "p.go", decls+tc.src, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := &types.Info{
+				Types:      map[ast.Expr]types.TypeAndValue{},
+				Defs:       map[*ast.Ident]types.Object{},
+				Uses:       map[*ast.Ident]types.Object{},
+				Selections: map[*ast.SelectorExpr]*types.Selection{},
+			}
+			pkg, err := new(types.Config).Check("p", fset, []*ast.File{f}, info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			uses := len(info.Uses)
+			got := 0
+			pass := &analysis.Pass{
+				Fset: fset, Files: []*ast.File{f}, Pkg: pkg, TypesInfo: info,
+				Report: func(analysis.Diagnostic) { got++ },
+			}
+			if _, err := gocriticAnalyzer("evalOrder", "").Run(pass); err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("%d findings, want %d", got, tc.want)
+			}
+			// Other analyzers read the same information.
+			if len(info.Uses) != uses {
+				t.Errorf("%d uses left of %d", len(info.Uses), uses)
+			}
+		})
 	}
 }
