@@ -59,7 +59,7 @@ func examplesEnv() cache.Key {
 	if build.Default.CgoEnabled {
 		cgo = 1
 	}
-	return cache.NewHasher("examples").String(binaryID()).
+	return cache.NewHasher("examples").String(BinaryID()).
 		String(goroot).Bytes(version).String(build.Default.GOOS).String(build.Default.GOARCH).Int(cgo).
 		// GOEXPERIMENT adds packages to the standard library.
 		String(strings.Join(build.Default.ToolTags, ",")).Sum()
