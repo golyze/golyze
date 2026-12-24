@@ -159,7 +159,7 @@ To see what applies to one file, and the file and line that set each value, run 
 - **`ignores`** drops the issues in the files its globs match. They are still type-checked. One finding is an exception, see below.
 - **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob that starts with `!` takes files out again.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
-- **One finding can still be in a generated or ignored file:** that golyze [did not analyze the package](cli.md#targets), because it uses a type that does not exist. It is there only when no other file of the package has such a use, and never when `ignores` matches every file of the package.
+- **One finding can still be in a generated or ignored file:** that golyze [did not analyze the package](cli.md#targets), because it uses a type that does not exist or because cgo failed. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.
 
 ### Options per file

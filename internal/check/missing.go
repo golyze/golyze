@@ -3,21 +3,26 @@ package check
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"maps"
+	"path/filepath"
 	"slices"
 )
 
 // missingTypes returns the first use of a type that does not exist in each
-// file of u, which was checked without an error. go/types reports such a type
-// only in the package that names it. In a package that uses what was declared
-// with it, go/types records an invalid type, or leaves identifiers that depend
-// on it out of types.Info.
+// file of u. go/types reports such a type only in the package that names it. In
+// a package that uses what was declared with it, go/types records an invalid
+// type, or leaves identifiers that depend on it out of types.Info. When cgo
+// failed on a package that u imports, a constant without a value counts too: its
+// value comes from C. In a u with errors of its own, which can be why a type is
+// invalid, only uses of what needs such a package count.
 func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 	type use struct {
 		types.Error
 		named  bool // it says which package to fix
+		cgo    bool // the message says that cgo failed on a package
 		offset int
 	}
 	uses := map[string]use{}
@@ -30,9 +35,15 @@ func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 		p := fset.PositionFor(pos, false)
 		it := use{Error: types.Error{Fset: fset, Pos: pos}, offset: p.Offset}
 		it.Msg = "this package was not analyzed, because it uses a type that does not exist; fix the type errors of the packages it imports"
-		if obj != nil && obj.Pkg() != nil && obj.Pkg() != u.Types {
+		if obj != nil && (obj.Pkg() == nil || obj.Pkg() == u.Types) {
+			obj = nil
+		}
+		if obj != nil {
 			it.named = true
 			it.Msg = fmt.Sprintf("this package was not analyzed, because %s needs a type that does not exist; fix the type errors of %s, or of what it imports", obj.Name(), obj.Pkg().Path())
+		}
+		if msg := cgoReason(u, obj); msg != "" {
+			it.Msg, it.cgo = msg, true
 		}
 		first, ok := uses[p.Filename]
 		if !ok || it.named && !first.named || it.named == first.named && it.offset < first.offset {
@@ -50,7 +61,8 @@ func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 		for id, obj := range objs {
 			switch obj.(type) {
 			case *types.Var, *types.Const, *types.TypeName, *types.Func:
-				if invalid(obj.Type(), visited{}) {
+				c, _ := obj.(*types.Const)
+				if invalid(obj.Type(), visited{}) || u.DepCgoErrors && c != nil && c.Val().Kind() == constant.Unknown {
 					found(id.Pos(), obj)
 				}
 			}
@@ -74,6 +86,10 @@ func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 						found(e.Pos(), st.Field(i))
 					}
 				}
+			case *ast.CallExpr:
+				if obj := unsized(u.Info, n); u.DepCgoErrors && obj != nil {
+					found(n.Pos(), obj)
+				}
 			case *ast.Ident:
 				_, def := u.Info.Defs[n]
 				_, use := u.Info.Uses[n]
@@ -87,7 +103,61 @@ func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 	}
 	var out []types.Error
 	for _, name := range slices.Sorted(maps.Keys(uses)) {
-		out = append(out, uses[name].Error)
+		if use := uses[name]; use.cgo && use.named || len(u.TypeErrors) == 0 {
+			out = append(out, use.Error)
+			u.LostToCgo = u.LostToCgo || use.cgo
+		}
+	}
+	return out
+}
+
+// cgoReason says why u was not analyzed when it needs a package on which cgo
+// failed: the one of obj, which u uses, or one that this imports. Without an
+// obj from another package, any that u imports counts.
+func cgoReason(u *Unit, obj types.Object) string {
+	from, what := u.Pkg, "it"
+	if obj != nil {
+		from, what = u.Pkg.Dependency(obj.Pkg().Path()), obj.Name()
+	}
+	if !u.DepCgoErrors || from == nil {
+		return ""
+	}
+	failed := from.CgoFailure()
+	if failed == nil {
+		return ""
+	}
+	return fmt.Sprintf("this package was not analyzed, because %s needs %s, on which cgo failed: %v", what, failed.PkgPath, failed.CgoErrors[0])
+}
+
+// cgoErrors returns why cgo failed on u, whose files are parsed as written.
+// What names no place in one of them is at the first import of "C".
+func cgoErrors(fset *token.FileSet, u *Unit) []types.Error {
+	files := map[string]*token.File{}
+	fallback := token.NoPos
+	for _, f := range u.Files {
+		tf := fset.File(f.Package)
+		files[filepath.Base(tf.Name())] = tf
+		for _, spec := range f.Imports {
+			if spec.Path.Value == `"C"` && !fallback.IsValid() {
+				fallback = spec.Pos()
+			}
+		}
+	}
+	var out []types.Error
+	for _, e := range u.Pkg.CgoErrors {
+		pos, msg := fallback, "cgo: "+e.Msg
+		if tf := files[e.File]; tf != nil && e.Line >= 1 && e.Line <= tf.LineCount() {
+			// The column can be past the end of the line: cgo gives the
+			// compiler other text than the file has.
+			end := tf.Pos(tf.Size())
+			if e.Line < tf.LineCount() {
+				end = tf.LineStart(e.Line+1) - 1
+			}
+			pos = min(tf.LineStart(e.Line)+token.Pos(max(e.Column-1, 0)), end)
+		} else {
+			msg = "cgo: " + e.Error()
+		}
+		out = append(out, types.Error{Fset: fset, Pos: pos, Msg: msg})
 	}
 	return out
 }
@@ -102,6 +172,64 @@ func structOf(t types.Type) *types.Struct {
 	}
 	st, _ := t.Underlying().(*types.Struct)
 	return st
+}
+
+// unsized returns the type that gives a call of a function of unsafe, such as
+// Sizeof, a wrong value, because it has a field of a type that does not exist.
+func unsized(info *types.Info, call *ast.CallExpr) types.Object {
+	fun, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || len(call.Args) != 1 {
+		return nil
+	}
+	b, ok := info.Uses[fun.Sel].(*types.Builtin)
+	if !ok {
+		return nil
+	}
+	arg := ast.Unparen(call.Args[0])
+	switch b.Name() {
+	case "Sizeof", "Alignof":
+	case "Offsetof":
+		if field, ok := arg.(*ast.SelectorExpr); ok {
+			arg = field.X
+		}
+	default:
+		return nil
+	}
+	t := info.TypeOf(arg)
+	if t == nil {
+		return nil
+	}
+	if p, ok := t.Underlying().(*types.Pointer); ok && b.Name() == "Offsetof" {
+		t = p.Elem()
+	}
+	return holdsMissing(t, nil, visited{})
+}
+
+// holdsMissing returns the innermost named type, or else in, whose memory holds
+// a value of a type that does not exist.
+func holdsMissing(t types.Type, in types.Object, seen visited) types.Object {
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		if seen[n] { // code with errors can have a struct that holds itself
+			return nil
+		}
+		seen[n] = true
+		in = n.Obj()
+	}
+	switch t := t.Underlying().(type) {
+	case *types.Basic:
+		if t.Kind() == types.Invalid {
+			return in
+		}
+	case *types.Array:
+		return holdsMissing(t.Elem(), in, seen)
+	case *types.Struct:
+		for f := range t.Fields() {
+			if obj := holdsMissing(f.Type(), in, seen); obj != nil {
+				return obj
+			}
+		}
+	}
+	return nil
 }
 
 // visited holds what a call of invalid looked at and can meet again: type

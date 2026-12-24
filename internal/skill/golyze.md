@@ -27,6 +27,7 @@ It shows only what was added since the remote's default branch, also in files yo
 Each finding is a line `file:line:column: rule: message`, some with a `hint:` or `next:` that says what to do. If yours look different, add `--format agent`.
 
 - Fix `golyze/syntax` and `golyze/typecheck` first. Other rules skip code that does not compile.
+- A `golyze/typecheck` about cgo can be about this machine: a C header or a C compiler that is not installed. Do not change the code for that: tell the user what to install.
 - Only 20 are listed. `--max-diagnostics 0` lists all.
 - `golyze explain <rule>` says what a rule checks, its options and its level.
 - `golyze run --new --fix` applies the safe fixes. `--fix-suggestions` applies more, which can change what the code does: read the diff.

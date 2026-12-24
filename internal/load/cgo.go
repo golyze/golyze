@@ -41,6 +41,10 @@ type cgoInfo struct {
 // Go side, though it still runs the C compiler over the headers (4 seconds
 // for go-gl's OpenGL bindings). Whichever wins is stored, so the next run
 // does neither.
+//
+// A package for which the C compiler or the cgo tool fails keeps its files and
+// gets CgoErrors. A flag that the go command refuses and a pkg-config that fails
+// are the error that compileCgo returns, for all packages.
 func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) error {
 	defer spec.stop()
 	var pkgs []*Package
@@ -60,13 +64,14 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	done := map[string][]string{}
+	problems := map[string]string{}
+	var missing []*cgoJob
+	var unsure []*Package
 	jobs, err := cgoJobs(ctx, g, o, root, pkgs)
 	if err != nil {
 		return err
 	}
-	done := map[string][]string{}
-	var missing []*cgoJob
-	var unsure []*Package
 	for _, j := range jobs {
 		switch {
 		case j.unsure:
@@ -78,25 +83,65 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		}
 	}
 	if len(unsure) > 0 {
-		files, err := listUnsure(ctx, o, unsure)
+		l, err := listCompiled(ctx, o, pkgPaths(unsure), false, func() {})
+		if err == nil {
+			err = l.rejection(unsure)
+		}
 		if err != nil {
 			return err
 		}
-		maps.Copy(done, files)
+		maps.Copy(done, l.files)
+		maps.Copy(problems, l.problems)
 	}
-	if len(missing) == 0 {
-		apply(g, done)
-		return nil
+	if len(missing) > 0 {
+		c, err := raceCgo(ctx, g, o, root, missing, spec)
+		if err != nil {
+			return err
+		}
+		maps.Copy(done, c.files)
+		maps.Copy(problems, c.problems)
 	}
-	type result struct {
-		files map[string][]string // by package path: the Go files to check
-		err   error
-		list  bool
+	apply(g, done)
+	for _, p := range g.Packages {
+		if p.Cgo && !p.Standard && !p.Compiled {
+			p.CgoErrors = cgoErrors(p, o.Dir, problems[p.PkgPath])
+		}
 	}
-	results := make(chan result, 2)
-	// The cgo tool reads the files on disk; the go command takes an overlay.
-	overlaid := slices.ContainsFunc(missing, func(j *cgoJob) bool {
-		return slices.ContainsFunc(j.p.cgo.files, func(f string) bool { return o.Overlay[f] != nil })
+	return nil
+}
+
+// compiled is what cgo made of some packages, by package path: the Go files
+// to check, or what it says is wrong. A package can have both, when only the
+// C code that the Go files do not need is at fault.
+type compiled struct {
+	files    map[string][]string
+	problems map[string]string
+	// rejected is what the go command says when it ran neither the cgo tool nor
+	// the C compiler: it refuses a flag, or pkg-config fails.
+	rejected map[string]string
+}
+
+func newCompiled() *compiled {
+	return &compiled{files: map[string][]string{}, problems: map[string]string{}, rejected: map[string]string{}}
+}
+
+// rejection returns the error for those of the packages that are rejected.
+func (c *compiled) rejection(pkgs []*Package) error {
+	var errs []error
+	for _, p := range pkgs {
+		if text := c.rejected[p.PkgPath]; text != "" {
+			errs = append(errs, fmt.Errorf("cgo %s: %s", p.PkgPath, text))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// raceCgo produces the files of the jobs with the cgo tool and with the go
+// command (see compileCgo).
+func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJob, spec *speculation) (*compiled, error) {
+	// The C compiler reads headers on disk; the go command takes an overlay.
+	overlaid := slices.ContainsFunc(jobs, func(j *cgoJob) bool {
+		return slices.ContainsFunc(j.p.OtherFiles, func(f string) bool { return o.Overlay[f] != nil })
 	})
 	// The cgo tool's C compilers slowed go list down threefold on fyne
 	// when go list only had to read the build cache, so the tool runs one
@@ -107,46 +152,93 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	// whose output is thrown away (go-sqlite3's dev-cold, +15% CPU once the
 	// listing before it got faster); it starts once that listing builds.
 	reach := spec.reach(g)
-	wait := spec != nil && !slices.ContainsFunc(missing, func(j *cgoJob) bool { return !reach[j.p] })
+	wait := spec != nil && !slices.ContainsFunc(jobs, func(j *cgoJob) bool { return !reach[j.p] })
+	type result struct {
+		*compiled
+		err error
+	}
+	tool, list := make(chan result, 1), make(chan result, 1)
+	toolCtx, stopTool := context.WithCancel(ctx)
+	defer stopTool()
 	go func() {
 		if overlaid {
-			results <- result{err: errors.New("cgo: the tool takes no overlay")}
+			tool <- result{newCompiled(), errors.New("cgo: the C compiler takes no overlay")}
 			return
 		}
 		if wait {
 			select {
 			case <-spec.building:
 			case <-spec.done:
-			case <-ctx.Done():
+			case <-toolCtx.Done():
 			}
 		}
-		f, err := cgoTool(ctx, g, o, root, missing, lim)
-		results <- result{f, err, false}
+		c, err := cgoTool(toolCtx, g, o, root, jobs, lim)
+		tool <- result{c, err}
 	}()
+	listCtx, stopList := context.WithCancel(ctx)
+	defer stopList()
 	go func() {
-		var ps []*Package
-		for _, j := range missing {
-			ps = append(ps, j.p)
-		}
-		f, err := listMissing(ctx, o, g, ps, spec, func() { lim.set(len(missing)) })
-		results <- result{f, err, true}
+		c, err := listMissing(listCtx, o, g, packagesOf(jobs), spec, func() { lim.set(len(jobs)) })
+		list <- result{c, err}
 	}()
-	var errs []error
-	for range 2 {
-		r := <-results
-		if r.err != nil {
-			errs = append(errs, r.err)
-			continue
+
+	var byTool, byList result
+	select {
+	case byList = <-list:
+		if byList.err == nil && len(without(jobs, byList.files)) == 0 {
+			return &compiled{files: store(root, jobs, byList.files)}, nil
 		}
-		cancel()
-		if r.list {
-			r.files = store(root, missing, r.files)
+		byTool = <-tool
+	case byTool = <-tool:
+		switch left := without(jobs, byTool.files); {
+		case len(left) == 0:
+			return byTool.compiled, nil
+		case len(left) < len(jobs):
+			// The listing also compiles the C code of the packages that the
+			// tool is done with, which takes minutes for some.
+			stopList()
+			<-list
+			byList.compiled, byList.err = listCompiled(ctx, o, pkgPaths(packagesOf(left)), false, func() {})
+		default:
+			byList = <-list
 		}
-		maps.Copy(done, r.files)
-		apply(g, done)
-		return nil
 	}
-	return errors.Join(errs...)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// The go command decides what is wrong, since golyze's own way to run the
+	// tool can be the reason that it fails. The files do not depend on who
+	// finished first: the go command also fails for C code that does not
+	// compile or link, where the tool succeeds.
+	left := without(jobs, byTool.files)
+	if byList.err != nil && (byTool.err != nil || len(without(left, byTool.problems)) > 0) {
+		return nil, errors.Join(byTool.err, byList.err)
+	}
+	out := newCompiled()
+	out.add(byTool.compiled)
+	if byList.err == nil {
+		maps.Copy(out.problems, byList.problems)
+		maps.Copy(out.files, store(root, left, byList.files))
+		// The tool does not get the flags for the linker, and its reason to fail
+		// is the one that matters to the Go files.
+		if err := byList.rejection(packagesOf(without(without(left, out.files), out.problems))); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// without returns the jobs of the packages that m has nothing for.
+func without[T any](jobs []*cgoJob, m map[string]T) []*cgoJob {
+	return slices.DeleteFunc(slices.Clone(jobs), func(j *cgoJob) bool { _, ok := m[j.p.PkgPath]; return ok })
+}
+
+func packagesOf(jobs []*cgoJob) []*Package {
+	out := make([]*Package, len(jobs))
+	for i, j := range jobs {
+		out[i] = j.p
+	}
+	return out
 }
 
 // isCgoImport tells _cgo_import.go, which has no generated-code header and
@@ -228,7 +320,7 @@ func addCgoImports(g *Graph, p *Package) {
 // listMissing lists the compiled files of the packages: those the
 // speculation covers from its listing, the others, and any it did not
 // produce, from a listing of their own.
-func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec *speculation, building func()) (map[string][]string, error) {
+func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec *speculation, building func()) (*compiled, error) {
 	var covered, rest []*Package
 	reach := spec.reach(g)
 	for _, p := range pkgs {
@@ -238,13 +330,13 @@ func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec
 			rest = append(rest, p)
 		}
 	}
-	var restFiles map[string][]string
+	var others *compiled
 	var restErr error
 	var wg sync.WaitGroup
 	if len(rest) > 0 {
-		wg.Go(func() { restFiles, _, restErr = listCompiled(ctx, o, pkgPaths(rest), false, building) })
+		wg.Go(func() { others, restErr = listCompiled(ctx, o, pkgPaths(rest), false, building) })
 	}
-	out := map[string][]string{}
+	out := newCompiled()
 	var err error
 	if len(covered) > 0 {
 		go func() {
@@ -260,15 +352,16 @@ func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec
 			var again []*Package
 			for _, p := range covered {
 				if f, ok := spec.files[p.PkgPath]; ok && spec.err == nil {
-					out[p.PkgPath] = f
+					out.files[p.PkgPath] = f
 				} else {
 					again = append(again, p)
 				}
 			}
 			if len(again) > 0 {
-				var f map[string][]string
-				f, _, err = listCompiled(ctx, o, pkgPaths(again), false, building)
-				maps.Copy(out, f)
+				var c *compiled
+				if c, err = listCompiled(ctx, o, pkgPaths(again), false, building); err == nil {
+					out.add(c)
+				}
 			}
 		case <-ctx.Done():
 			err = ctx.Err()
@@ -278,24 +371,16 @@ func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec
 	if err := errors.Join(err, restErr); err != nil {
 		return nil, err
 	}
-	maps.Copy(out, restFiles)
+	if others != nil {
+		out.add(others)
+	}
 	return out, nil
 }
 
-// listUnsure lists the compiled files of packages whose flags the go command
-// may refuse, and returns its error for those that it does.
-func listUnsure(ctx context.Context, o Options, pkgs []*Package) (map[string][]string, error) {
-	files, problems, err := listCompiled(ctx, o, pkgPaths(pkgs), false, func() {})
-	if err != nil {
-		return nil, err
-	}
-	var errs []error
-	for _, p := range pkgs {
-		if problem := problems[p.PkgPath]; problem != "" {
-			errs = append(errs, fmt.Errorf("cgo %s: %s", p.PkgPath, problem))
-		}
-	}
-	return files, errors.Join(errs...)
+func (c *compiled) add(more *compiled) {
+	maps.Copy(c.files, more.files)
+	maps.Copy(c.problems, more.problems)
+	maps.Copy(c.rejected, more.rejected)
 }
 
 func pkgPaths(pkgs []*Package) []string {
@@ -308,11 +393,11 @@ func pkgPaths(pkgs []*Package) []string {
 
 // listCompiled asks go list for the compiled files, and returns the files
 // that come from cgo (go list lists the plain Go files first), and the errors
-// of packages that have one, both by package path.
-func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, building func()) (files map[string][]string, problems map[string]string, err error) {
+// of packages that have one.
+func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, building func()) (*compiled, error) {
 	// -x prints each command go list runs: none when the build cache
 	// holds every package's cgo output.
-	args := []string{"list", "-e", "-x", "-compiled", "-json=ImportPath,Dir,GoFiles,CompiledGoFiles,Error"}
+	args := []string{"list", "-e", "-x", "-compiled", "-json=ImportPath,Dir,GoFiles,CompiledGoFiles,Error,DepsErrors"}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
 	}
@@ -322,12 +407,12 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 	if len(o.Overlay) > 0 {
 		dir, err := os.MkdirTemp("", "golyze-overlay-")
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		file, err := writeOverlay(dir, o.Overlay)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		args = append(args, "-overlay", file)
 	}
@@ -341,9 +426,9 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 	stderr := &commandLog{onCommand: building}
 	cmd.Stdout, cmd.Stderr = &stdout, stderr
 	if err := cmd.Run(); err != nil {
-		return nil, nil, fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.messages.String()))
+		return nil, fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.messages.String()))
 	}
-	files, problems = map[string][]string{}, map[string]string{}
+	out := newCompiled()
 	dec := json.NewDecoder(&stdout)
 	for {
 		var l struct {
@@ -352,14 +437,25 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 			GoFiles         []string
 			CompiledGoFiles []string
 			Error           *struct{ Err string }
+			DepsErrors      []struct{ Err string }
 		}
 		if err := dec.Decode(&l); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return nil, nil, fmt.Errorf("go list -compiled output: %w", err)
+			return nil, fmt.Errorf("go list -compiled output: %w", err)
 		}
-		if l.Error != nil {
-			problems[l.ImportPath] = l.Error.Err
+		switch {
+		case l.Error != nil && fromCgo(l.Error.Err):
+			out.problems[l.ImportPath] = l.Error.Err
+		case l.Error != nil:
+			out.rejected[l.ImportPath] = l.Error.Err
+		}
+		// Without a C compiler, only runtime/cgo has an error of its own. Those
+		// of other packages do not say what is wrong with this one.
+		for _, e := range l.DepsErrors {
+			if l.Error == nil && strings.HasPrefix(e.Err, "# runtime/cgo\n") {
+				out.problems[l.ImportPath] = e.Err
+			}
 		}
 		if len(l.CompiledGoFiles) <= len(l.GoFiles) {
 			continue
@@ -368,10 +464,10 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 			if !filepath.IsAbs(f) {
 				f = filepath.Join(l.Dir, f)
 			}
-			files[l.ImportPath] = append(files[l.ImportPath], f)
+			out.files[l.ImportPath] = append(out.files[l.ImportPath], f)
 		}
 	}
-	return files, problems, nil
+	return out, nil
 }
 
 // writeOverlay writes files, by the path they stand in for, to dir, and
@@ -467,14 +563,15 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 }
 
 // cgoTool runs the cgo tool on each package as the go command does, in the
-// package directory with the same flags.
-func cgoTool(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJob, lim *limiter) (map[string][]string, error) {
+// package directory with the same flags. The error is one that is not about a
+// package.
+func cgoTool(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJob, lim *limiter) (*compiled, error) {
+	out := newCompiled()
 	tooldir := g.GoEnv["GOTOOLDIR"]
 	if tooldir == "" {
-		return nil, errors.New("cgo: GOTOOLDIR unknown")
+		return out, errors.New("cgo: GOTOOLDIR unknown")
 	}
 	var mu sync.Mutex
-	out := map[string][]string{}
 	var errs []error
 	var wg sync.WaitGroup
 	for _, j := range jobs {
@@ -485,22 +582,22 @@ func cgoTool(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 				mu.Unlock()
 				return
 			}
-			err := runCgo(ctx, g, o, tooldir, root, j)
+			problem, err := runCgo(ctx, g, o, tooldir, root, j)
 			lim.release()
 			mu.Lock()
 			defer mu.Unlock()
-			if err != nil {
+			switch {
+			case err != nil:
 				errs = append(errs, fmt.Errorf("cgo %s: %w", j.p.PkgPath, err))
-				return
+			case problem != "":
+				out.problems[j.p.PkgPath] = problem
+			default:
+				out.files[j.p.PkgPath] = j.files
 			}
-			out[j.p.PkgPath] = j.files
 		})
 	}
 	wg.Wait()
-	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
-	}
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
 // probeDecl declares the variable cgo's not-type probe names. cgo writes
@@ -511,22 +608,28 @@ func cgoTool(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 // with an incomplete type, the product is still an error, found at once.
 const probeDecl = "extern struct golyze_cgo_probe __cgo_undefined__2;\n"
 
-func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *cgoJob) error {
+// runCgo runs the cgo tool on one package and keeps its output. problem is
+// what the tool says when it fails.
+func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *cgoJob) (problem string, err error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	tmp, err := cache.MkdirTemp(root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	args := slices.Clone(j.args)
 	args[1], args[6] = tmp+string(filepath.Separator), tmp+string(filepath.Separator)
 	probe := filepath.Join(tmp, "golyze-probe.h")
 	if err := os.WriteFile(probe, []byte(probeDecl), 0o644); err != nil {
-		return err
+		return "", err
 	}
 	args = slices.Insert(args, 7, "-include", probe)
+	overlaid := filepath.Join(tmp, "overlay")
+	if args, err = overlayCgo(args, o.Overlay, j, overlaid); err != nil {
+		return "", err
+	}
 	cmd := exec.CommandContext(ctx, filepath.Join(tooldir, "cgo"), args...)
 	cmd.Dir = j.p.Dir
 	cmd.Env = append(slices.Clone(envOrCurrent(o.Env)), "CC="+g.GoEnv["CC"], "TERM=dumb")
@@ -536,18 +639,45 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr.String()))
+		var exit *exec.ExitError
+		if text := strings.TrimSpace(stderr.String()); errors.As(err, &exit) && ctx.Err() == nil && text != "" {
+			return text, nil
+		}
+		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
+	_ = os.RemoveAll(overlaid)
 	if err := os.WriteFile(filepath.Join(tmp, "done"), nil, 0o644); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.Rename(tmp, j.dir); err != nil {
 		// Another run finished the same package first.
 		if _, serr := os.Stat(filepath.Join(j.dir, "done")); serr != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return "", nil
+}
+
+// overlayCgo makes the tool read the files of the overlay from copies in dir, and
+// name the files that they stand in for, as the go command does.
+func overlayCgo(args []string, overlay map[string][]byte, j *cgoJob, dir string) ([]string, error) {
+	var trim []string
+	files := args[len(args)-len(j.p.cgo.files):]
+	for i, f := range j.p.cgo.files {
+		src, ok := overlay[f]
+		if !ok {
+			continue
+		}
+		files[i] = filepath.Join(dir, filepath.Base(f))
+		if err := errors.Join(os.MkdirAll(dir, 0o755), os.WriteFile(files[i], src, 0o644)); err != nil {
+			return nil, err
+		}
+		trim = append(trim, files[i]+"=>"+f)
+	}
+	if len(trim) > 0 {
+		args = slices.Insert(args, slices.Index(args, "--"), "-trimpath", strings.Join(trim, ";"))
+	}
+	return args, nil
 }
 
 func envOrCurrent(env []string) []string {

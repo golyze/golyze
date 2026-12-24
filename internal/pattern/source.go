@@ -205,7 +205,7 @@ func (l *fileLoad) check(add []string) error {
 // importing them, going by what the type check found undefined.
 func (t *Tester) missingImports(u *check.Unit, f *ast.File) []string {
 	undefined := map[token.Pos]bool{}
-	for _, e := range u.TypeErrors {
+	for _, e := range slices.Concat(u.TypeErrors, u.Omitted) {
 		if strings.HasPrefix(e.Msg, "undefined: ") {
 			undefined[e.Pos] = true
 		}

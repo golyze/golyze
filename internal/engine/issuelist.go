@@ -21,7 +21,7 @@ func issueNumbers(is *report.Issue) [8]*int {
 }
 
 // GobEncode writes the length of all texts, the texts, and then each issue: the
-// place and length of its texts, its numbers, and a last one for ExternalTest.
+// place and length of its texts, its numbers, and a last one for its flags.
 func (l issueList) GobEncode() ([]byte, error) {
 	var texts []byte
 	var issues []byte
@@ -39,7 +39,7 @@ func (l issueList) GobEncode() ([]byte, error) {
 		for _, n := range issueNumbers(&l[i]) {
 			issues = binary.AppendVarint(issues, int64(*n))
 		}
-		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest))
+		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1)
 	}
 	out := binary.AppendVarint(nil, int64(len(l)))
 	out = binary.AppendVarint(out, int64(len(texts)))
@@ -82,7 +82,8 @@ func (l *issueList) GobDecode(data []byte) error {
 		for _, n := range issueNumbers(&out[i]) {
 			*n = next()
 		}
-		out[i].Place.ExternalTest = next() != 0
+		flags := next()
+		out[i].Place.ExternalTest, out[i].CgoFailed = flags&1 != 0, flags&2 != 0
 	}
 	if broken {
 		return errIssueList

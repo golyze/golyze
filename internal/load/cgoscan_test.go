@@ -105,10 +105,11 @@ func TestListMissing(t *testing.T) {
 		}
 		pkgs = append(pkgs, p)
 	}
-	want, _, err := listCompiled(context.Background(), o, pkgPaths(pkgs), false, func() {})
+	listed, err := listCompiled(context.Background(), o, pkgPaths(pkgs), false, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := listed.files
 	for _, p := range pkgs {
 		if len(want[p.PkgPath]) < 2 {
 			t.Fatalf("%s: go list -compiled gave %q, want cgo's files", p.PkgPath, want[p.PkgPath])
@@ -144,12 +145,12 @@ func TestListMissing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(got) != len(pkgs) {
-				t.Errorf("listed %d packages, want %d: %q", len(got), len(pkgs), got)
+			if len(got.files) != len(pkgs) {
+				t.Errorf("listed %d packages, want %d: %q", len(got.files), len(pkgs), got.files)
 			}
 			for _, p := range pkgs {
-				if !slices.Equal(got[p.PkgPath], want[p.PkgPath]) {
-					t.Errorf("%s: got %q, want %q", p.PkgPath, got[p.PkgPath], want[p.PkgPath])
+				if !slices.Equal(got.files[p.PkgPath], want[p.PkgPath]) {
+					t.Errorf("%s: got %q, want %q", p.PkgPath, got.files[p.PkgPath], want[p.PkgPath])
 				}
 			}
 		})
