@@ -22,11 +22,12 @@ lint: yaml-extension
     cd hint && go vet ./... && ../dist/golyze run ./...
     ! git grep -n -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)'
 
-# Third-party code keeps the names its upstream uses.
+# Third-party code keeps the names its upstream uses, and GitHub ignores the
+# settings of the issue chooser in a config.yaml.
 yaml-extension:
     #!/usr/bin/env bash
     set -euo pipefail
-    files=$(git ls-files --cached --others --exclude-standard -- '*.yml' ':!internal/third_party')
+    files=$(git ls-files --cached --others --exclude-standard -- '*.yml' ':!internal/third_party' ':!.github/ISSUE_TEMPLATE/config.yml')
     if [ -n "$files" ]; then
         printf 'rename these files to .yaml:\n%s\n' "$files" >&2
         exit 1

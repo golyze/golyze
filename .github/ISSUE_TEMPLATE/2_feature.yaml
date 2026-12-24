@@ -1,0 +1,20 @@
+name: Feature request
+description: A new rule, linter, option or command, or a change of how golyze behaves
+type: Feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look at the [roadmap](https://github.com/golyze/golyze#roadmap) and [search the open and closed issues](https://github.com/golyze/golyze/issues?q=is%3Aissue) first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do, and what golyze does today. For a rule, show real code that it should report, and say what goes wrong when nobody notices.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Behavior
+      description: What golyze should do instead. For a rule, also show similar code that it should not report, and name a linter that has the rule already, if there is one.

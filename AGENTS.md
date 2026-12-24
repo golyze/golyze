@@ -35,7 +35,7 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 
 ## File names
 
-- YAML files use the `.yaml` extension, and `just lint` fails on `.yml`. Third-party code in `internal/third_party` keeps its names, and text about a user's golangci-lint configuration still says `.golangci.yml`.
+- YAML files use the `.yaml` extension, and `just lint` fails on `.yml`. Third-party code in `internal/third_party` keeps its names, `.github/ISSUE_TEMPLATE/config.yml` has the only name that GitHub reads, and text about a user's golangci-lint configuration still says `.golangci.yml`.
 
 ## GitHub Actions
 
@@ -44,6 +44,7 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 ## Issues
 
 - Every issue has a type: `Bug` (golyze behaves differently from what it documents, or crashes, hangs or uses resources without limit), `Feature` (a user would see new or better behavior) or `Task` (users do not see the result). Set it with `gh issue create --type`.
+- The forms in `.github/ISSUE_TEMPLATE` are for people who report from outside. In this repository, write a bug with the headings of the bug form, and a feature or task with `Behavior`, `Done when` and `Out of scope`.
 - An issue that has to wait for another one says so with `--blocked-by <number>`, not only in the text.
 - Labels are for exceptions, and most issues have none. Read their descriptions with `gh label list` and add one only when its description is met. They are declared in golyze/infra, and a label created on GitHub is deleted.
 - An issue can be started when no open issue blocks it and it does not carry `needs-decision`: `gh issue list --search "-is:blocked -label:needs-decision"`.

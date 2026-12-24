@@ -4,6 +4,13 @@ Bug reports and issues are welcome, and so are reports of a difference from gola
 
 The design still changes often. Before a large pull request, open an issue so that we can agree on the direction first. Small fixes can go straight to a pull request.
 
+## Use of AI
+
+You may use AI for issues and pull requests, and you do not have to say so. You are responsible for what you send:
+
+- Before you report a problem or change what golyze does, run golyze, yourself or through your agent. The steps and the output in the text come from that run.
+- If you found a problem only by reading the code, and it has not happened in practice, say so. It gets a low priority, and we may close it without a change.
+
 ## Set up
 
 [Go](https://go.dev/doc/install) 1.27 or later and a C compiler are enough to change Go code. `go.mod` names the Go release that CI uses, and an older `go` command downloads it by itself:

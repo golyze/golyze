@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/golyze/golyze/security/advisories/new
+    about: Please report security problems in private, not in an issue.
+  - name: Documentation
+    url: https://github.com/golyze/golyze/blob/main/docs/README.md
+    about: How to configure golyze, write rules and migrate from golangci-lint.

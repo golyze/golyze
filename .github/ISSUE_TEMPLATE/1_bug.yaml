@@ -1,0 +1,43 @@
+name: Bug
+description: A wrong or missing finding, a difference from golangci-lint, a crash, an error, or a problem with a command
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please [search the open and closed issues](https://github.com/golyze/golyze/issues?q=is%3Aissue) first. Report a vulnerability [in private](https://github.com/golyze/golyze/security/advisories/new) instead.
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduce
+      description: |
+        The smallest code that shows it, with `go.mod` and `golyze.yaml`, and the commands in the order you ran them, with the directory you ran them in. A public repository and a commit are fine too. If you found it in real code, say where.
+      placeholder: |
+        go.mod, golyze.yaml and the Go files, each in a code block
+
+        1. In the root of the module: golyze run ./...
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: |
+        What golyze printed, copied as text, and the exit code. For a panic, include the first 30 lines. If `golyze run --no-cache` gives another result, add it.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: |
+        What should happen instead, and why. For a finding, name the rule, such as `errcheck/unchecked-error`, and say what golangci-lint reports if you know.
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Version
+      description: The output of `golyze version && go version`. If an earlier version worked, name it too.
+    validations:
+      required: true
