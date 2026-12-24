@@ -4,23 +4,33 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
-// golangciMigrations translate a linter's golangci-lint settings into golyze
-// checks and options, for linters whose settings select checks or are not
-// golyze option names. A linter can also set Linter.Migrate itself.
+// golangciMigrations translate a linter's golangci-lint settings into the checks
+// they turn on, for linters whose settings select checks. A migration takes the
+// settings that it converts out of s; FromGolangci gives the others to the checks
+// that have an option of the name. A linter can also set Linter.Migrate itself.
 var golangciMigrations = map[string]func(l *Linter, s map[string]any) (map[string]map[string]any, error){
 	"modernize":   migrateModernize,
 	"testifylint": migrateTestifylint,
 	"mnd":         migrateMnd,
-	"errorlint":   migrateErrorlint,
+	"errorlint":   switches(sameNames("errorf", "asserts", "comparison")),
 	"thelper":     migrateThelper,
 	"spancheck":   migrateSpancheck,
-	"loggercheck": migrateLoggercheck,
+	"loggercheck": switches(sameNames(loggercheckLibs...)),
 	"decorder":    migrateDecorder,
 	"gosec":       migrateGosec,
 	"gocritic":    migrateGocritic,
 	"revive":      migrateRevive,
+	"godoclint":   migrateGodoclint,
+	"iface":       migrateIface,
+	"exhaustive":  migrateExhaustive,
+	"goconst":     migrateGoconst,
+
+	"embeddedstructfieldcheck": switches(sameNames("forbid-mutex", "empty-line")),
+	"funcorder":                switches(sameNames("constructor", "struct-method", "function")),
+	"unqueryvet":               switches(map[string]string{"check-n1": "n1-queries", "check-sql-injection": "sql-injection", "check-tx-leaks": "tx-leaks"}),
 }
 
 // selection is golangci-lint's usual enable-all/disable-all/enable/disable
@@ -68,18 +78,80 @@ func take[T any](s map[string]any, key string, dec func(any) (T, error), dst *T)
 	return nil
 }
 
-// rest gives the remaining settings to every selected check.
-func rest(out map[string]map[string]any, s map[string]any, only ...string) {
-	for name, o := range out {
-		if len(only) > 0 && !slices.Contains(only, name) {
-			continue
+// UnknownSetting is a setting that no check has.
+type UnknownSetting struct {
+	Key string
+	// Fails: golangci-lint stops with an error at it. It ignores the others.
+	Fails bool
+}
+
+// fails marks a setting left in s as one that golangci-lint stops at.
+type fails struct{}
+
+// FromGolangci returns the checks golangci-lint's settings for the linter
+// enable, each with its options, and the settings that no check has.
+func (l *Linter) FromGolangci(settings map[string]any) (checks map[string]map[string]any, unknown []UnknownSetting, err error) {
+	if l.Migrate != nil {
+		checks, err = l.Migrate(settings)
+		return checks, nil, err
+	}
+	migrate := golangciMigrations[l.Name]
+	if migrate == nil {
+		migrate = switches(nil)
+	}
+	s := maps.Clone(settings)
+	if checks, err = migrate(l, s); err != nil {
+		return nil, nil, err
+	}
+	for _, key := range slices.Sorted(maps.Keys(s)) {
+		known := false
+		for _, c := range l.Checks {
+			if _, ok := c.Option(key); !ok {
+				continue
+			}
+			known = true
+			if o, on := checks[c.Name]; on {
+				o[key] = s[key]
+			}
 		}
-		maps.Copy(o, s)
+		if !known {
+			unknown = append(unknown, UnknownSetting{Key: key, Fails: s[key] == fails{}})
+		}
+	}
+	return checks, unknown, nil
+}
+
+// switches migrates settings that each turn a check on or off, by the name of the
+// setting. A check whose setting is absent keeps its default.
+func switches(checks map[string]string) func(*Linter, map[string]any) (map[string]map[string]any, error) {
+	return func(l *Linter, s map[string]any) (map[string]map[string]any, error) {
+		var sel selection
+		for _, key := range slices.Sorted(maps.Keys(checks)) {
+			name := checks[key]
+			on := findCheck(l, name).Default
+			if err := take(s, key, boolOpt, &on); err != nil {
+				return nil, fmt.Errorf("%s: %w", l.Name, err)
+			}
+			if on {
+				sel.enable = append(sel.enable, name)
+			} else {
+				sel.disable = append(sel.disable, name)
+			}
+		}
+		return sel.pick(l), nil
 	}
 }
 
+// sameNames is for the settings of switches that are named like their checks.
+func sameNames(checks ...string) map[string]string {
+	out := map[string]string{}
+	for _, name := range checks {
+		out[name] = name
+	}
+	return out
+}
+
 func migrateModernize(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
 	var sel selection
 	if err := take(s, "disable", stringList, &sel.disable); err != nil {
 		return nil, err
@@ -91,7 +163,6 @@ func migrateModernize(l *Linter, s map[string]any) (map[string]map[string]any, e
 }
 
 func migrateTestifylint(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
 	var sel selection
 	for _, err := range []error{
 		take(s, "enable-all", boolOpt, &sel.all),
@@ -115,12 +186,12 @@ func migrateTestifylint(l *Linter, s map[string]any) (map[string]map[string]any,
 		if o, ok := out[name]; ok {
 			maps.Copy(o, opts)
 		}
+		delete(s, name)
 	}
 	return out, nil
 }
 
 func migrateMnd(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
 	var checks []string
 	if err := take(s, "checks", stringList, &checks); err != nil {
 		return nil, fmt.Errorf("mnd: %w", err)
@@ -129,47 +200,15 @@ func migrateMnd(l *Linter, s map[string]any) (map[string]map[string]any, error) 
 	if checks != nil {
 		sel = selection{none: true, enable: checks}
 	}
-	out := sel.pick(l)
-	rest(out, s)
-	return out, nil
-}
-
-func migrateErrorlint(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
-	on := map[string]bool{"errorf": true, "asserts": true, "comparison": true}
-	for name := range on {
-		var b = true
-		if err := take(s, name, boolOpt, &b); err != nil {
-			return nil, fmt.Errorf("errorlint: %w", err)
-		}
-		on[name] = b
-	}
-	out := map[string]map[string]any{}
-	for name, b := range on {
-		if b {
-			out[name] = map[string]any{}
-		}
-	}
-	if v, ok := s["errorf-multi"]; ok {
-		delete(s, "errorf-multi")
-		if o, ok := out["errorf"]; ok {
-			o["errorf-multi"] = v
-		}
-	}
-	rest(out, s, "asserts", "comparison")
-	return out, nil
+	return sel.pick(l), nil
 }
 
 func migrateThelper(l *Linter, s map[string]any) (map[string]map[string]any, error) {
 	out := selection{}.pick(l)
 	for key, prefix := range map[string]string{"test": "t", "fuzz": "f", "benchmark": "b", "tb": "tb"} {
-		v, ok := s[key]
-		if !ok {
-			continue
-		}
-		m, err := mapOpt(v)
-		if err != nil {
-			return nil, fmt.Errorf("thelper: %s: %w", key, err)
+		var m map[string]any
+		if err := take(s, key, mapOpt, &m); err != nil {
+			return nil, fmt.Errorf("thelper: %w", err)
 		}
 		for what, b := range m {
 			on, err := boolOpt(b)
@@ -185,7 +224,6 @@ func migrateThelper(l *Linter, s map[string]any) (map[string]map[string]any, err
 }
 
 func migrateSpancheck(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
 	var checks []string
 	if err := take(s, "checks", stringList, &checks); err != nil {
 		return nil, fmt.Errorf("spancheck: %w", err)
@@ -194,42 +232,10 @@ func migrateSpancheck(l *Linter, s map[string]any) (map[string]map[string]any, e
 	if checks != nil {
 		sel = selection{none: true, enable: append(checks, "unassigned-span")}
 	}
-	out := sel.pick(l)
-	if v, ok := s["ignore-check-signatures"]; ok {
-		delete(s, "ignore-check-signatures")
-		for _, name := range []string{"set-status", "record-error"} {
-			if o, ok := out[name]; ok {
-				o["ignore-check-signatures"] = v
-			}
-		}
-	}
-	rest(out, s)
-	return out, nil
-}
-
-func migrateLoggercheck(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
-	var sel selection
-	for _, lib := range loggercheckLibs {
-		on := true
-		if err := take(s, lib, boolOpt, &on); err != nil {
-			return nil, fmt.Errorf("loggercheck: %w", err)
-		}
-		if !on {
-			sel.disable = append(sel.disable, lib)
-		}
-	}
-	out := sel.pick(l)
-	if v, ok := s["rules"]; ok {
-		delete(s, "rules")
-		out["custom-rules"]["rules"] = v
-	}
-	rest(out, s)
-	return out, nil
+	return sel.pick(l), nil
 }
 
 func migrateDecorder(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
 	var sel selection
 	for key, check := range map[string]string{
 		"disable-dec-num-check":         "dec-num",
@@ -244,22 +250,10 @@ func migrateDecorder(l *Linter, s map[string]any) (map[string]map[string]any, er
 			sel.enable = append(sel.enable, check)
 		}
 	}
-	out := sel.pick(l)
-	for k, v := range s {
-		for name, o := range out {
-			switch {
-			case k == "dec-order" && name == "dec-order",
-				k == "ignore-underscore-vars" && name != "init-func-first",
-				name == "dec-num" && k != "dec-order":
-				o[k] = v
-			}
-		}
-	}
-	return out, nil
+	return sel.pick(l), nil
 }
 
 func migrateGosec(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
 	var sel selection
 	if err := take(s, "includes", stringList, &sel.enable); err != nil {
 		return nil, fmt.Errorf("gosec: %w", err)
@@ -269,7 +263,140 @@ func migrateGosec(l *Linter, s map[string]any) (map[string]map[string]any, error
 	}
 	// golangci-lint runs only the included rules when includes is set.
 	sel.none = len(sel.enable) > 0
+	return sel.pick(l), nil
+}
+
+// migrateExhaustive takes the deprecated names that golangci-lint still reads.
+func migrateExhaustive(l *Linter, s map[string]any) (map[string]map[string]any, error) {
+	var checks []string
+	var perMap, perSwitch bool
+	for _, err := range []error{
+		take(s, "explicit-exhaustive-map", boolOpt, &perMap),
+		take(s, "explicit-exhaustive-switch", boolOpt, &perSwitch),
+		addToList(s, "ignore-enum-members", "ignore-constants"),
+		addToList(s, "ignore-enum-types", "ignore-types"),
+		take(s, "check", stringList, &checks),
+	} {
+		if err != nil {
+			return nil, fmt.Errorf("exhaustive: %w", err)
+		}
+	}
+	if perMap || perSwitch {
+		s["explicit-exhaustive"] = true
+	}
+	if len(checks) > 0 {
+		checks = slices.Clone(checks)
+		for i, c := range checks {
+			if c == "map" {
+				checks[i] = "mapliteral"
+			}
+		}
+		s["check"] = checks
+	}
+	return selection{}.pick(l), nil
+}
+
+// migrateGoconst takes the deprecated name that golangci-lint still reads.
+func migrateGoconst(l *Linter, s map[string]any) (map[string]map[string]any, error) {
+	if err := addToList(s, "ignore-strings", "ignore-string-values"); err != nil {
+		return nil, fmt.Errorf("goconst: %w", err)
+	}
+	return selection{}.pick(l), nil
+}
+
+// addToList moves the text of the setting from to the end of the list to.
+func addToList(s map[string]any, from, to string) error {
+	var text string
+	if err := take(s, from, stringOpt, &text); err != nil || text == "" {
+		return err
+	}
+	var list []string
+	if err := take(s, to, stringList, &list); err != nil {
+		return err
+	}
+	s[to] = slices.Concat(list, []string{text})
+	return nil
+}
+
+func migrateGodoclint(l *Linter, s map[string]any) (map[string]map[string]any, error) {
+	set := "basic"
+	var sel selection
+	var options map[string]any
+	for _, err := range []error{
+		take(s, "default", stringOpt, &set),
+		take(s, "enable", stringList, &sel.enable),
+		take(s, "disable", stringList, &sel.disable),
+		take(s, "options", mapOpt, &options),
+	} {
+		if err != nil {
+			return nil, fmt.Errorf("godoclint: %w", err)
+		}
+	}
+	switch set {
+	case "basic":
+	case "all":
+		sel.all = true
+	case "none":
+		sel.none = true
+	default:
+		return nil, fmt.Errorf("godoclint: default: %q is not a set of rules", set)
+	}
+	for _, name := range slices.Concat(sel.enable, sel.disable) {
+		if findCheck(l, name) == nil {
+			return nil, fmt.Errorf("godoclint: unknown rule %q", name)
+		}
+	}
 	out := sel.pick(l)
-	rest(out, s)
-	return out, nil
+	return out, optionsByCheck(l, s, "options", options, out)
+}
+
+func migrateIface(l *Linter, s map[string]any) (map[string]map[string]any, error) {
+	var sel selection
+	var options map[string]any
+	for _, err := range []error{
+		take(s, "enable", stringList, &sel.enable),
+		take(s, "settings", mapOpt, &options),
+	} {
+		if err != nil {
+			return nil, fmt.Errorf("iface: %w", err)
+		}
+	}
+	sel.none = len(sel.enable) > 0
+	for _, name := range sel.enable {
+		if findCheck(l, name) == nil {
+			s["enable: "+name] = true // golangci-lint skips it
+		}
+	}
+	out := sel.pick(l)
+	err := optionsByCheck(l, s, "settings", options, out)
+	for key := range s {
+		if strings.HasPrefix(key, "settings.") {
+			s[key] = fails{}
+		}
+	}
+	return out, err
+}
+
+// optionsByCheck gives the checks in out their options from the setting key, which
+// has them by check, and puts what no check has back into s.
+func optionsByCheck(l *Linter, s map[string]any, key string, options map[string]any, out map[string]map[string]any) error {
+	for name, v := range options {
+		c := findCheck(l, name)
+		if c == nil {
+			s[key+"."+name] = v
+			continue
+		}
+		opts, err := mapOpt(v)
+		if err != nil {
+			return fmt.Errorf("%s: %s: %s: %w", l.Name, key, name, err)
+		}
+		for k, v := range opts {
+			if _, ok := c.Option(k); !ok {
+				s[key+"."+name+"."+k] = v
+			} else if o, on := out[name]; on {
+				o[k] = v
+			}
+		}
+	}
+	return nil
 }

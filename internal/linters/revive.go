@@ -484,7 +484,6 @@ func (l *reviveLocator) locate(fp lint.FailurePosition) (pos, end token.Pos) {
 // golangci-lint, any setting at all makes the configured rules the only
 // ones that run, besides the defaults or all rules when asked for.
 func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, error) {
-	s = maps.Clone(s)
 	var all, defaults bool
 	var confidence float64
 	var severity string

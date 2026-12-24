@@ -567,6 +567,7 @@ option importas/import-alias alias
 option importas/import-alias no-extra-aliases
 option importas/import-alias no-unaliased
 option inamedparam/unnamed-interface-param skip-single-param
+option ineffassign/ineffectual-assignment check-escaping-errors
 option interfacebloat/bloated-interface max
 option iotamixing/iota-mixing report-individual
 option ireturn/returns-interface allow

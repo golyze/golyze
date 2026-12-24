@@ -102,8 +102,8 @@ type Linter struct {
 	// depend on the options of another.
 	Independent bool
 	// Migrate turns golangci-lint's settings for the linter into the
-	// checks they enable, each with its options. Nil means the default
-	// checks, each given every setting.
+	// checks they enable, each with its options. Nil means golangciMigrations,
+	// or without an entry there the default checks.
 	Migrate func(settings map[string]any) (map[string]map[string]any, error)
 	// Reporter marks linters that golangci-lint runs through an issues
 	// reporter; their issues come first in its output, which decides which
@@ -369,26 +369,4 @@ func (c *Check) TextPrefix() string {
 		return ""
 	}
 	return c.Analyzer.Name + ": "
-}
-
-// FromGolangci returns the checks golangci-lint's settings for the linter
-// enable, each with its options.
-func (l *Linter) FromGolangci(settings map[string]any) (map[string]map[string]any, error) {
-	if l.Migrate != nil {
-		return l.Migrate(settings)
-	}
-	if m := golangciMigrations[l.Name]; m != nil {
-		return m(l, settings)
-	}
-	out := map[string]map[string]any{}
-	for _, c := range l.Checks {
-		if !c.Default {
-			continue
-		}
-		out[c.Name] = map[string]any{}
-		if len(settings) > 0 {
-			out[c.Name] = settings
-		}
-	}
-	return out, nil
 }
