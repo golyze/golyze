@@ -11,15 +11,18 @@ format-check:
     test -z "$(gofmt -l cmd bench hint internal golyzemain release)" || (gofmt -l cmd bench hint internal golyzemain release && exit 1)
 
 # golyze is built rather than run with `go run`, which turns every exit code
-# into 1. A merge resolved in an editor can leave diff3's base marker behind, which
-# neither the Go tools nor Markdown complain about. `=======` is left out
-# because Markdown uses it for headings.
+# into 1.
 # hint is a Go module of its own, which `./...` leaves out.
-lint: yaml-extension
+lint: yaml-extension conflict-markers
     go vet ./...
     go build -o dist/golyze ./cmd/golyze
     dist/golyze run ./...
     cd hint && go vet ./... && ../dist/golyze run ./...
+
+# A merge resolved in an editor can leave diff3's base marker behind, which
+# neither the Go tools nor Markdown complain about. `=======` is left out
+# because Markdown uses it for headings.
+conflict-markers:
     ! git grep -n -E '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)( |$)'
 
 # Third-party code keeps the names its upstream uses, and GitHub ignores the
@@ -44,6 +47,11 @@ test-others *args:
     packages=$(go list ./... | grep -v -e '/internal/cli$' -e '/internal/engine$' -e '/internal/third_party/')
     go test {{ args }} $packages
     cd hint && go test {{ args }} ./...
+
+# The tests that read README.md and docs. CI runs only these on a pull request
+# that changes nothing else, so a test that reads them belongs here.
+test-docs *args:
+    go test {{ args }} ./internal/doctest
 
 # The copied code leaves cores idle, which the longest of the other packages
 # uses.
