@@ -16,6 +16,33 @@
 # others stay as a history.
 
 modules:
+  github.com/mgechev/revive:
+    v1.18.0:
+      revive/add-constant: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/cognitive-complexity: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/cyclomatic: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/deep-exit: "Also reports calls through an import of os, log, flag or syscall under another name; intended upstream."
+      revive/defer: "Also reports os.Exit, syscall.Exit and log.Fatal after a defer statement, which keep the deferred calls from running; intended upstream."
+      revive/epoch-naming: "Knows the types of packages from other modules, and so also reports variables whose value needs them; intended upstream."
+      revive/exported: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/function-length: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/identical-ifelseif-branches: "Also looks at function literals outside of functions, such as in the declaration of a variable; intended upstream."
+      revive/if-return: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/inefficient-map-lookup: "Also reports loops over maps of a named type and over maps whose type comes from another module; intended upstream."
+      revive/line-length-limit: "Also looks at files that have the header of generated code only after the package clause, and no longer stops at a line of more than 64 KB; intended upstream."
+      revive/max-control-nesting: "Counts range loops, which it did not count as nesting before. A place that exceeds the limit through one is reported at the statement that exceeds it first, and no longer at those inside; intended upstream."
+      revive/package-comments: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/package-directory-mismatch: "Ignores only directories with exactly the names of ignore-directories, by default testdata, and no longer those whose path contains one, such as mytestdata; intended upstream."
+      revive/redundant-build-tag: "Also reports a constraint that the name of the file implies, wholly or in part, such as //go:build linux in a_linux.go. Of a file with both forms it reports // +build, where it reported a //go:build line that the Go version made redundant; intended upstream."
+      revive/time-equal: "Knows the types of packages from other modules, and so also reports comparisons of times that need them; intended upstream."
+      revive/unchecked-type-assertion: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/unconditional-recursion: "No longer takes a call of a parameter or variable that has the name of the function for a call of the function; intended upstream."
+      revive/unexported-return: "Knows the types of packages from other modules, and so also reports types that need them, such as plugin.key[lib.T]; intended upstream."
+      revive/unhandled-error: "Knows the types of packages from other modules, and so also reports calls that need them. Also reports functions that return a type which implements error. No longer looks into the arguments of a call that it reports, such as a function literal; intended upstream."
+      revive/unnecessary-format: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/use-fmt-print: "No longer reports print and println when the name is declared in the file, such as a parameter called print; intended upstream."
+      revive/use-slices-sort: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/var-declaration: "Knows the types of packages from other modules, and so also reports variables declared with one of them; intended upstream."
   github.com/securego/gosec/v2:
     v2.31.0:
       gosec/G101: "Also looks at credentials in struct fields and map keys, and knows more kinds of tokens and private keys (OpenSSH, PKCS#8); intended upstream."

@@ -954,6 +954,10 @@ option revive/redundant-test-main-exit arguments
 option revive/redundant-test-main-exit confidence
 option revive/redundant-test-main-exit exclude
 option revive/redundant-test-main-exit severity
+option revive/redundant-var-decl arguments
+option revive/redundant-var-decl confidence
+option revive/redundant-var-decl exclude
+option revive/redundant-var-decl severity
 option revive/specify-disable-reason severity
 option revive/specify-disable-rule severity
 option revive/string-format arguments
@@ -988,6 +992,10 @@ option revive/unchecked-type-assertion arguments
 option revive/unchecked-type-assertion confidence
 option revive/unchecked-type-assertion exclude
 option revive/unchecked-type-assertion severity
+option revive/unclosed-http-body arguments
+option revive/unclosed-http-body confidence
+option revive/unclosed-http-body exclude
+option revive/unclosed-http-body severity
 option revive/unconditional-recursion arguments
 option revive/unconditional-recursion confidence
 option revive/unconditional-recursion exclude
@@ -1044,6 +1052,10 @@ option revive/use-fmt-print arguments
 option revive/use-fmt-print confidence
 option revive/use-fmt-print exclude
 option revive/use-fmt-print severity
+option revive/use-new arguments
+option revive/use-new confidence
+option revive/use-new exclude
+option revive/use-new severity
 option revive/use-slices-concat arguments
 option revive/use-slices-concat confidence
 option revive/use-slices-concat exclude
@@ -1638,6 +1650,7 @@ rule revive/redefines-builtin-id
 rule revive/redundant-build-tag
 rule revive/redundant-import-alias
 rule revive/redundant-test-main-exit
+rule revive/redundant-var-decl
 rule revive/specify-disable-reason
 rule revive/specify-disable-rule
 rule revive/string-format
@@ -1648,6 +1661,7 @@ rule revive/time-date
 rule revive/time-equal
 rule revive/time-naming
 rule revive/unchecked-type-assertion
+rule revive/unclosed-http-body
 rule revive/unconditional-recursion
 rule revive/unexported-naming
 rule revive/unexported-return
@@ -1662,6 +1676,7 @@ rule revive/unused-receiver
 rule revive/use-any
 rule revive/use-errors-new
 rule revive/use-fmt-print
+rule revive/use-new
 rule revive/use-slices-concat
 rule revive/use-slices-sort
 rule revive/use-waitgroup-go

@@ -2,16 +2,13 @@ package linters
 
 import (
 	"fmt"
-	"go/build"
 	"go/token"
 	"go/types"
 	"maps"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
+	"strconv"
 	"sync"
 
 	hcversion "github.com/hashicorp/go-version"
@@ -22,53 +19,31 @@ import (
 	"github.com/golyze/golyze/internal/together"
 )
 
-func init() {
-	register(reviveLinter())
-	lint.NewImporter = func() types.Importer { return reviveImporter{} }
+func init() { register(reviveLinter()) }
+
+// reviveImporter answers revive's type check of a package with the packages
+// that golyze type-checked it with. Revive itself would have go list compile
+// them.
+type reviveImporter map[string]*types.Package
+
+func newReviveImporter(pass *analysis.Pass) reviveImporter {
+	imports := reviveImporter{"unsafe": types.Unsafe}
+	for _, f := range pass.Files {
+		for _, spec := range f.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if name := pass.TypesInfo.PkgNameOf(spec); err == nil && name != nil {
+				imports[path] = name.Imported()
+			}
+		}
+	}
+	return imports
 }
 
-// reviveStd holds the standard library packages golyze type-checked, by
-// path, for revive's own type check of a package.
-var reviveStd sync.Map
-
-// reviveImporter answers revive's type check as importer.Default does,
-// which finds only the standard library: it returns golyze's packages for
-// those and fails for the rest, so the rules see the same partial types,
-// without importer.Default's `go list -export` per import and package.
-type reviveImporter struct{}
-
-func (reviveImporter) Import(path string) (*types.Package, error) {
-	if path == "unsafe" {
-		return types.Unsafe, nil
-	}
-	if p, ok := reviveStd.Load(path); ok {
-		return p.(*types.Package), nil
+func (r reviveImporter) Import(path string) (*types.Package, error) {
+	if p := r[path]; p != nil {
+		return p, nil
 	}
 	return nil, fmt.Errorf("can't find import: %q", path)
-}
-
-var reviveGOROOT = sync.OnceValue(func() string {
-	out, err := exec.Command("go", "env", "GOROOT").Output() //golyze:ignore local/linter-input -- the Go release is in the key of every entry
-	if err != nil {
-		return build.Default.GOROOT
-	}
-	return strings.TrimSpace(string(out))
-})
-
-var reviveIsStd sync.Map // path -> bool
-
-func reviveStandard(path string) bool {
-	if v, ok := reviveIsStd.Load(path); ok {
-		return v.(bool)
-	}
-	first, _, _ := strings.Cut(path, "/")
-	std := !strings.Contains(first, ".")
-	if std {
-		fi, err := os.Stat(filepath.Join(reviveGOROOT(), "src", filepath.FromSlash(path))) //golyze:ignore local/linter-input -- the standard library changes only with the Go release
-		std = err == nil && fi.IsDir()
-	}
-	reviveIsStd.Store(path, std)
-	return std
 }
 
 // Revive's directive checks have no rule behind them: the linter reports
@@ -279,6 +254,7 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 		Directives: lint.DirectivesConfig{},
 
 		DisregardComments: !honorsComments,
+		Importer:          newReviveImporter(pass),
 	}
 	var ruleNames []string
 	excluding := map[string]lint.RuleConfig{}
@@ -318,14 +294,9 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 		}
 	}
 	for i, r := range rules {
-		rules[i] = &reviveInOrder{Rule: r, files: files, config: excluding[r.Name()]}
+		rules[i] = &reviveInOrder{Rule: r, files: files, config: excluding[r.Name()], failures: map[*lint.Package]map[string][]lint.Failure{}}
 	}
 
-	for _, imp := range pass.Pkg.Imports() {
-		if reviveStandard(imp.Path()) {
-			reviveStd.Store(imp.Path(), imp)
-		}
-	}
 	read := pass.ReadFile
 	linter := lint.New(read, 0)
 	ch, err := linter.Lint([][]string{files}, rules, *conf)
@@ -387,17 +358,21 @@ const revivePackageNaming = "package-naming"
 // report in a file depends on the files before it.
 type reviveInOrder struct {
 	lint.Rule
-	files    []string
-	config   lint.RuleConfig
-	once     sync.Once
-	failures map[string][]lint.Failure
+	files  []string
+	config lint.RuleConfig
+	mu     sync.Mutex
+	// A //line directive can name a file of another package, such as the
+	// external test, which makes two packages of the files.
+	failures map[*lint.Package]map[string][]lint.Failure
 }
 
 func (r *reviveInOrder) Apply(file *lint.File, arguments lint.Arguments) []lint.Failure {
-	r.once.Do(func() {
-		r.failures = r.applyAll(file.Pkg, arguments)
-	})
-	return r.failures[file.Name]
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.failures[file.Pkg]; !ok {
+		r.failures[file.Pkg] = r.applyAll(file.Pkg, arguments)
+	}
+	return r.failures[file.Pkg][file.Name]
 }
 
 func (r *reviveInOrder) applyAll(pkg *lint.Package, arguments lint.Arguments) map[string][]lint.Failure {
@@ -425,8 +400,8 @@ func (r *reviveInOrder) applyAll(pkg *lint.Package, arguments lint.Arguments) ma
 		out[name] = r.Rule.Apply(f, arguments)
 		if !typed && pkg.TypesInfo() != nil {
 			// The rule had the package type-checked. Some rules skip the file
-			// when that fails, as it does for every package that imports more
-			// than the standard library, but not the files after it.
+			// when that fails, as it does for a package that needs cgo or its
+			// generated files, which revive leaves out, but not the files after it.
 			out[name] = r.Rule.Apply(f, arguments)
 		}
 	}
