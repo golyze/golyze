@@ -72,12 +72,18 @@ func onDisk(pass *analysis.Pass) *analysis.Pass {
 			copied[tf] = renamed(tf)
 		}
 	}
-	if len(copied) == 0 {
+	return withFiles(pass, copied)
+}
+
+// withFiles is the pass with other files in place of some of its own, at the
+// same positions.
+func withFiles(pass *analysis.Pass, replaced map[*token.File]*token.File) *analysis.Pass {
+	if len(replaced) == 0 {
 		return pass
 	}
 	var files []*token.File
 	pass.Fset.Iterate(func(f *token.File) bool {
-		if c := copied[f]; c != nil {
+		if c := replaced[f]; c != nil {
 			f = c
 		}
 		files = append(files, f)

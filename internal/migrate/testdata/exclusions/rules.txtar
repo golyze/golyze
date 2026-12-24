@@ -106,6 +106,7 @@ overrides:
       gosec/G406: off
       gosec/G407: off
       gosec/G408: off
+      gosec/G409: off
       gosec/G501: off
       gosec/G502: off
       gosec/G503: off

@@ -2,6 +2,7 @@ package linters
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"io"
 	"log"
@@ -59,12 +60,18 @@ var gosecRun = &analysis.Analyzer{
 			defs[id] = def
 		}
 		a.LoadAnalyzers(defs, suppressedAnalyzers)
-		pkg := &packages.Package{Fset: pass.Fset, Syntax: pass.Files, Types: pass.Pkg, TypesInfo: pass.TypesInfo}
+		pkg := &packages.Package{Fset: withoutLineDirectives(pass).Fset, Syntax: pass.Files, Types: pass.Pkg, TypesInfo: pass.TypesInfo}
 		a.CheckRules(pkg)
 		a.CheckAnalyzers(pkg)
 		found, _, _ := a.Report()
 		res := gosecResult{}
 		for _, i := range found {
+			// gosec's rules on syntax skip the output of cgo, which has no name
+			// in .go outside golyze. The files are not kept from CheckRules,
+			// because it also reads #nosec for the analyzers.
+			if _, onSyntax := builders[i.RuleID]; onSyntax && strings.HasSuffix(i.File, ".cgo1.go") {
+				continue
+			}
 			res[i.RuleID] = append(res[i.RuleID], i)
 		}
 		return res, nil
@@ -129,10 +136,7 @@ func gosecCheckAnalyzer(id, doc string) *analysis.Analyzer {
 					continue
 				}
 				pos := lineColumn(pass, i.File, line, col)
-				// gosec names the file it parsed, not the file a //line
-				// directive maps it to, so the issue of a cgo-processed file
-				// lands in a generated file that golangci-lint drops.
-				if pos == token.NoPos || pass.Fset.PositionFor(pos, true).Filename != i.File {
+				if pos == token.NoPos {
 					continue
 				}
 				pass.Report(analysis.Diagnostic{
@@ -190,6 +194,35 @@ func gosecConfig(v any) (gosec.Config, error) {
 		}
 	}
 	return conf, nil
+}
+
+// withoutLineDirectives is the pass with positions that do not follow //line
+// directives. gosec gives an issue only by file, line and column, which do not
+// lead back to a position in the output of cgo, and looks for #nosec under the
+// name of the file it parsed. The engine follows the directives.
+func withoutLineDirectives(pass *analysis.Pass) *analysis.Pass {
+	plain := map[*token.File]*token.File{}
+	for _, f := range pass.Files {
+		if !hasLineDirective(f) {
+			continue
+		}
+		tf := pass.Fset.File(f.FileStart)
+		c := token.NewFileSet().AddFile(tf.Name(), tf.Base(), tf.Size())
+		c.SetLines(tf.Lines())
+		plain[tf] = c
+	}
+	return withFiles(pass, plain)
+}
+
+func hasLineDirective(f *ast.File) bool {
+	for _, g := range f.Comments {
+		for _, c := range g.List {
+			if strings.HasPrefix(c.Text, "//line ") || strings.HasPrefix(c.Text, "/*line ") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // lineColumn turns a file name, line and byte column into a position of

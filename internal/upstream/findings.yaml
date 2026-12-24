@@ -16,6 +16,26 @@
 # others stay as a history.
 
 modules:
+  github.com/securego/gosec/v2:
+    v2.31.0:
+      gosec/G101: "Also looks at credentials in struct fields and map keys, and knows more kinds of tokens and private keys (OpenSSH, PKCS#8); intended upstream."
+      gosec/G102: "Also reports net.ListenPacket, net.ListenConfig and every spelling of the unspecified address, such as [::]:0; intended upstream."
+      gosec/G104: "Functions whose errors need no check, such as Read of crypto/rand, are recognized when the import has another name; intended upstream."
+      gosec/G108: "Also reports a regular import of net/http/pprof, which registers the handlers as a blank one does; intended upstream."
+      gosec/G110: "Also reports io.ReadAll of a decompressing reader, and readers declared with var; intended upstream."
+      gosec/G115: "No longer reports counts of math/bits and conversions of the same width for encoding/binary. Reports differences of unsigned integers, which can wrap around, and conversions in files that import C, which gosec places in the source now; intended upstream."
+      gosec/G118: "No longer reports context.Background after waiting for ctx.Done(), as in a graceful shutdown; intended upstream."
+      gosec/G201: "Also reports fmt.Sprintf directly in the arguments of a query, in any statement, and formats made of constants; intended upstream."
+      gosec/G202: "Also reports queries in any statement, such as db.QueryRow(...).Scan(...); intended upstream."
+      gosec/G301: "Also reports modes held in a local variable and the methods of os.Root; intended upstream."
+      gosec/G302: "Also reports (*os.File).Chmod, the methods of os.Root, and modes held in a local variable; intended upstream."
+      gosec/G303: "Also follows paths through local variables, path.Join, filepath.Clean and fmt.Sprintf, and reports os.OpenFile that creates the file; intended upstream."
+      gosec/G306: "Also reports modes held in a local variable and the methods of os.Root; intended upstream."
+      gosec/G402: "Also reports CurvePreferences without a post-quantum key exchange, cipher suites held in variables or appended, and configurations whose type is left out in a literal. A configuration still has one finding, so an earlier problem in it can take the place of another; intended upstream."
+      gosec/G403: "Also reports a key size held in a local variable; intended upstream."
+      gosec/G407: "No longer reports the nil nonce of a cipher from cipher.NewGCMWithRandomNonce, which makes its own; intended upstream."
+      gosec/G705: "No longer reports text that a helper function has escaped; intended upstream."
+      gosec/G710: "No longer reports a redirect to a URL that starts with a fixed local path, such as /ui/; intended upstream."
   golang.org/x/mod:
     v0.44.0:
       dupl/duplicate-code: "The message names the other file by its path from the root of its module, no longer from the directory golyze runs in, so that a cached run from another directory reports the right path. The adapter of golyze changed, not x/mod, which is listed only because the package that the adapter now finds the root with imports it."

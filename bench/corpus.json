@@ -814,7 +814,7 @@
       ],
       "reason": "Has its own golangci-lint config (undefined).",
       "without": {
-        "gosec": "gosec v2.30.0 does not end within 7 minutes. v2.31.0 takes seconds, so remove this with the update."
+        "gosec": "gosec v2.30.0 does not end within 7 minutes. v2.31.0 takes seconds, so remove this once the nightly comparison no longer starts from a commit with v2.30.0."
       }
     },
     {
