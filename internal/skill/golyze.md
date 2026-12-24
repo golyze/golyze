@@ -19,7 +19,7 @@ It shows only what was added since the remote's default branch, also in files yo
 |---|---|
 | 0 | Nothing at the level `error`. Findings at `warn` can still be listed: fix them too |
 | 1 | Findings to fix, or code that does not compile |
-| 2 | Wrong command or configuration. stderr says what. When it names `golyze migrate`, golyze was upgraded: run that, commit what it changes, and tell the user which rules were removed |
+| 2 | Wrong command or configuration. stderr says what. When it names `golyze migrate`, golyze was upgraded: run that. What it rewrites belongs with your change. Tell the user what it rewrote and which rules were removed |
 | 3 | golyze could not analyze the code. This is not a pass: tell the user |
 
 ## Findings
