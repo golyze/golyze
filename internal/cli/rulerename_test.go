@@ -156,9 +156,9 @@ func firstLines(t *testing.T, args ...string) string {
 // renamed, also no new suppression.
 func nothingNew(t *testing.T, args ...string) {
 	t.Helper()
-	code, stdout, stderr := run(append([]string{"run", "--changed=HEAD"}, args...)...)
+	code, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
 	if code != 0 || !strings.Contains(stdout, "0 new since HEAD") || strings.Contains(stdout, "new suppression") || strings.Contains(stdout, "no-exit") {
-		t.Errorf("--changed: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		t.Errorf("--new: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
 
@@ -281,7 +281,7 @@ func TestRenameWithConfig(t *testing.T) {
 	nothingNew(t, "--config", with)
 }
 
-// Whatever golyze run --changed reports of a change, it reports with a rename too.
+// Whatever golyze run --new reports of a change, it reports with a rename too.
 func TestChangedWithARename(t *testing.T) {
 	const on = guarded + "rules:\n  local/no-exit: error\n"
 	fixed := strings.NewReplacer("func A() { os.Exit(1) }", "func A() {}", "\t//golyze:ignore local/no-exit B is the end\n\tos.Exit(1)\n", "").Replace(exits)
@@ -306,12 +306,12 @@ func TestChangedWithARename(t *testing.T) {
 			put(t, tc.before)
 			commitAll(t)
 			put(t, tc.after)
-			want := firstLines(t, "run", "--changed=HEAD")
+			want := firstLines(t, "run", "--new=HEAD")
 			if tc.want != "" && !strings.Contains(want, tc.want) {
 				t.Fatalf("without a rename: %s", want)
 			}
 			renames(t)
-			if got := firstLines(t, "run", "--changed=HEAD"); got != strings.ReplaceAll(want, "no-exit", "no-quit") {
+			if got := firstLines(t, "run", "--new=HEAD"); got != strings.ReplaceAll(want, "no-exit", "no-quit") {
 				t.Errorf("with a rename:\n%swithout\n%s", got, want)
 			}
 		})
@@ -453,8 +453,8 @@ func TestRenameBesideAnotherRule(t *testing.T) {
 		renames(t)
 		// The comments in sub are for its own rule.
 		put(t, map[string]string{"sub/a.go": sub + "\nvar X = 1\n"})
-		if _, stdout, _ := run("run", "--changed=HEAD"); strings.Contains(stdout, "new suppression: sub") {
-			t.Errorf("golyze run --changed: %s", stdout)
+		if _, stdout, _ := run("run", "--new=HEAD"); strings.Contains(stdout, "new suppression: sub") {
+			t.Errorf("golyze run --new: %s", stdout)
 		}
 		commitAll(t)
 		git(t, "merge", "-q", "-m", "both", "theirs")
@@ -554,11 +554,11 @@ func TestChangedAfterAnEarlierRename(t *testing.T) {
 	put(t, map[string]string{ruleFile: noExit, "golyze.yaml": ownRule + "  local/no-quit: error\n", "b.go": later})
 	commitAll(t)
 	put(t, map[string]string{"b.go": later + "\nvar X = 1\n"})
-	if _, stdout, _ := run("run", "--changed=HEAD"); strings.Contains(stdout, "new suppression") {
+	if _, stdout, _ := run("run", "--new=HEAD"); strings.Contains(stdout, "new suppression") {
 		t.Errorf("an old comment: %s", stdout)
 	}
 	put(t, map[string]string{"b.go": strings.Replace(later, "local/no-exit,", "", 1)})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); !strings.Contains(got, "b.go:6 local/no-exit") {
+	if got := onlyFindings(t, "run", "--new=HEAD"); !strings.Contains(got, "b.go:6 local/no-exit") {
 		t.Errorf("without the comment: %s", got)
 	}
 }
@@ -605,8 +605,8 @@ func TestRenameIsNoWayAroundTheGuards(t *testing.T) {
 				if got := onlyFindings(t, "run"); got != tc.want {
 					t.Errorf("golyze run, compacted %t:\n%swant\n%s", compacted, got, tc.want)
 				}
-				if got := onlyFindings(t, "run", "--changed=HEAD"); got != tc.want {
-					t.Errorf("golyze run --changed, compacted %t:\n%swant\n%s", compacted, got, tc.want)
+				if got := onlyFindings(t, "run", "--new=HEAD"); got != tc.want {
+					t.Errorf("golyze run --new, compacted %t:\n%swant\n%s", compacted, got, tc.want)
 				}
 			}
 		})
@@ -748,7 +748,7 @@ func unclearFor(t *testing.T, file, to string) {
 	t.Helper()
 	key := `"` + file + `:local/no-exit": `
 	in := ""
-	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}, {"baseline", "compact"}, {"baseline", "record", "--rules", "golyze/new-suppression"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}, {"baseline", "compact"}, {"baseline", "record", "--rules", "golyze/new-suppression"}} {
 		code, stdout, stderr := run(args...)
 		if code != 2 || stdout != "" || !strings.Contains(stderr, "ask the user, and under `renames` in ") || !strings.Contains(stderr, "add "+key+`"local/no-quit" if it is for the renamed one, or `+key+`"local/no-exit" if it is for one that `+file+` had itself`) {
 			t.Fatalf("golyze %q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
@@ -853,7 +853,7 @@ func TestRenameBesideANewConfiguration(t *testing.T) {
 				for range 2 {
 					wantFindings(t, "merged", 0, want, tc.args...)
 					for _, ref := range []string{"HEAD", "theirs", "main"} {
-						args := append([]string{"run", "--changed=" + ref}, tc.args...)
+						args := append([]string{"run", "--new=" + ref}, tc.args...)
 						if code, stdout, stderr := run(args...); code != 0 || strings.Contains(stdout, "new suppression") && ref != "main" {
 							t.Errorf("golyze %q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 						}
@@ -892,9 +892,9 @@ func TestRenameBesideARuleThatIsGone(t *testing.T) {
 					unclear(t, "")
 					return
 				}
-				for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}} {
+				for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
 					got := onlyFindings(t, args...)
-					// The line of the violation is as it was, so it is not new for --changed.
+					// The line of the violation is as it was, so it is not new for --new.
 					here := len(args) > 1 || strings.Contains(got, "third/a.go:5 local/no-quit")
 					if !strings.Contains(got, "third/golyze.yaml:1 golyze/weakened-config") || config == extendsRoot && (!here || !strings.Contains(got, "third/a.go:8 golyze/new-suppression")) {
 						t.Errorf("golyze %q:\n%s", args, got)
@@ -1014,7 +1014,7 @@ func TestRenameBesideAConfigurationElsewhere(t *testing.T) {
 }
 
 // A configuration that is deleted after the rename gives its room to no other rule,
-// and nothing that --changed takes for approved.
+// and nothing that --new takes for approved.
 func TestDeleteAConfigurationAfterARename(t *testing.T) {
 	in := func(name string) string { return strings.Replace(exits, "package m", "package "+name, 1) }
 	repository(t, map[string]string{
@@ -1029,7 +1029,7 @@ func TestDeleteAConfigurationAfterARename(t *testing.T) {
 	commitAll(t)
 	removed(t, "mid/third/golyze.yaml")
 	put(t, map[string]string{"mid/third/a.go": in("third")})
-	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}, {"baseline", "compact"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}, {"baseline", "compact"}} {
 		code, stdout, stderr := run(args...)
 		if code != 2 || stdout != "" || !strings.Contains(stderr, "mid/third/golyze.yaml is gone, and ") || !strings.Contains(stderr, "but in mid/golyze.yaml, which applies in mid/third now, it is local/no-exit") {
 			t.Errorf("golyze %q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
@@ -1110,7 +1110,7 @@ func TestChangedWithTwoRenames(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	t.Chdir("..")
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD (3 existing not shown)") {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD (3 existing not shown)") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
@@ -1122,7 +1122,7 @@ func TestChangedFromBeforeTheKey(t *testing.T) {
 		map[string]string{"sub/golyze.yaml": ownRule, "sub/" + ruleFile: noExit, "sub/a.go": strings.Replace(exits, "package m", "package sub", 1)}, false)
 	unclearFor(t, "sub/golyze.yaml", "local/no-exit")
 	for _, step := range []string{"with the key", "compacted"} {
-		if code, stdout, stderr := run("run", "--changed=HEAD~1"); code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD~1 (2 existing not shown)") {
+		if code, stdout, stderr := run("run", "--new=HEAD~1"); code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD~1 (2 existing not shown)") {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", step, code, stdout, stderr)
 		}
 		if code, stdout, stderr := run("baseline", "compact"); code != 0 {
@@ -1142,7 +1142,7 @@ func TestChangedInTheRoomFromBeforeTheKey(t *testing.T) {
 	wantFindings(t, "with the key", 0, "0 findings (1 in the baseline not shown)\n")
 	put(t, map[string]string{"third/a.go": strings.Replace(third, "\tos.Exit(1)\n", "\tos.Exit(1)\n\tos.Exit(2) //golyze:ignore local/no-quit another\n", 1)})
 	for _, step := range []string{"with the key", "compacted"} {
-		if got := onlyFindings(t, "run", "--changed=HEAD~1"); !strings.Contains(got, "third/a.go:5 local/no-quit") || !strings.Contains(got, "golyze/new-suppression") {
+		if got := onlyFindings(t, "run", "--new=HEAD~1"); !strings.Contains(got, "third/a.go:5 local/no-quit") || !strings.Contains(got, "golyze/new-suppression") {
 			t.Errorf("%s:\n%s", step, got)
 		}
 		if code, stdout, stderr := run("baseline", "compact"); code != 0 {
@@ -1271,8 +1271,8 @@ func TestRenameWithoutABaseline(t *testing.T) {
 			nothingNew(t)
 			// A comment that is gone counts for what it hid.
 			put(t, map[string]string{"a.go": strings.Replace(read(t, "a.go"), " //golyze:ignore errcheck/unchecked-error,local/no-quit both", "", 1)})
-			if got := onlyFindings(t, "run", "--changed=HEAD"); name != "nothing to find" && got != "a.go:13 local/no-quit\n" {
-				t.Errorf("golyze run --changed without a comment:\n%s", got)
+			if got := onlyFindings(t, "run", "--new=HEAD"); name != "nothing to find" && got != "a.go:13 local/no-quit\n" {
+				t.Errorf("golyze run --new without a comment:\n%s", got)
 			}
 		})
 	}
@@ -1286,7 +1286,7 @@ func TestRenameOnlyTheCase(t *testing.T) {
 	}
 	nothingNew(t)
 	commitAll(t)
-	if code, stdout, stderr := run("run", "--changed=HEAD~1"); code != 0 || strings.Contains(stdout, "new suppression") {
+	if code, stdout, stderr := run("run", "--new=HEAD~1"); code != 0 || strings.Contains(stdout, "new suppression") {
 		t.Errorf("committed: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
@@ -1340,21 +1340,21 @@ func TestRenameGoRule(t *testing.T) {
 	}
 	noMore(t)
 	golyze(0, "0 findings (1 in the baseline not shown)", "run")
-	if out := golyze(0, "0 new since HEAD", "run", "--changed=HEAD"); strings.Contains(out, "new suppression") {
-		t.Errorf("--changed: %s", out)
+	if out := golyze(0, "0 new since HEAD", "run", "--new=HEAD"); strings.Contains(out, "new suppression") {
+		t.Errorf("--new: %s", out)
 	}
 	golyze(0, "folded in 2 approval files", "baseline", "compact")
 	golyze(0, "0 findings (1 in the baseline not shown)", "run")
-	if out := golyze(0, "0 new since HEAD", "run", "--changed=HEAD"); strings.Contains(out, "new suppression") {
-		t.Errorf("--changed, compacted: %s", out)
+	if out := golyze(0, "0 new since HEAD", "run", "--new=HEAD"); strings.Contains(out, "new suppression") {
+		t.Errorf("--new, compacted: %s", out)
 	}
 	// Git tells of two in one change too.
 	alone := outsideGit(t)
 	put(t, map[string]string{"golyze.yaml": alone["golyze.yaml"] + "  local/lax: error\n", ".golyze/rules/lax.go": strings.Replace(alone[".golyze/rules/lax.go"], `Name: "lax"`, `Name: "loose"`, 1)})
 	golyze(0, "renamed local/lax to local/loose", "rule", "rename", "local/lax", "local/loose")
 	golyze(0, "folded in", "baseline", "compact")
-	if out := golyze(0, "0 new since HEAD (1 existing not shown)", "run", "--changed=HEAD"); strings.Contains(out, "new suppression") {
-		t.Errorf("--changed, two renamed: %s", out)
+	if out := golyze(0, "0 new since HEAD (1 existing not shown)", "run", "--new=HEAD"); strings.Contains(out, "new suppression") {
+		t.Errorf("--new, two renamed: %s", out)
 	}
 	put(t, alone)
 	commitAll(t)

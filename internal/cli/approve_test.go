@@ -376,7 +376,7 @@ func TestRunChangedReportsNewSuppressions(t *testing.T) {
 	put(t, map[string]string{"lib/lib.go": withComment})
 	since := func(what string, code int, contains string, want ...string) {
 		t.Helper()
-		got, stdout, stderr := run("run", "--changed=HEAD")
+		got, stdout, stderr := run("run", "--new=HEAD")
 		n := strings.Count(stdout, "(golyze/new-suppression)\n")
 		if got != code || !strings.Contains(stdout, contains) || len(want) != n {
 			t.Errorf("%s: exit %d, want %d and %q\n%s%s", what, got, code, contains, stdout, stderr)
@@ -451,7 +451,7 @@ func TestNewSuppressionInTheFileOfAnotherBuild(t *testing.T) {
 	for _, flags := range []string{"", "-tags=x"} {
 		t.Setenv("GOFLAGS", flags)
 		wantFindings(t, "one more with GOFLAGS="+flags, 1, old+both)
-		if code, stdout, stderr := run("run", "--changed=HEAD"); code != 1 || strings.Count(stdout, "(golyze/new-suppression)\n") != 1 || !strings.Contains(stdout, "open/b.go:8:") {
+		if code, stdout, stderr := run("run", "--new=HEAD"); code != 1 || strings.Count(stdout, "(golyze/new-suppression)\n") != 1 || !strings.Contains(stdout, "open/b.go:8:") {
 			t.Errorf("GOFLAGS=%s: exit %d, stdout %q, stderr %q", flags, code, stdout, stderr)
 		}
 	}
@@ -499,12 +499,12 @@ func TestRunChangedWithTheFilesOfOtherBuilds(t *testing.T) {
 	put(t, map[string]string{"golyze.yaml": approvals, "open/a.go": in("!x", "A"), "open/b.go": in("x", "B")})
 	commitAll(t)
 	put(t, map[string]string{"open/a.go": in("!x", "B")})
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || !strings.Contains(stdout, "0 new since HEAD") {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || !strings.Contains(stdout, "0 new since HEAD") {
 		t.Errorf("renamed: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	more := strings.Replace(in("x", "B"), "\n}", "\n\terrors.New(\"b\")"+ignored+"\n}", 1)
 	put(t, map[string]string{"open/b.go": more})
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 1 || strings.Count(stdout, "(golyze/new-suppression)\n") != 1 || !strings.Contains(stdout, "open/b.go:9:") {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 1 || strings.Count(stdout, "(golyze/new-suppression)\n") != 1 || !strings.Contains(stdout, "open/b.go:9:") {
 		t.Errorf("one more: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	whole := func(constraint string) string {
@@ -513,7 +513,7 @@ func TestRunChangedWithTheFilesOfOtherBuilds(t *testing.T) {
 	put(t, map[string]string{"open/w.go": whole("x")})
 	commitAll(t)
 	put(t, map[string]string{"open/w.go": whole("!x")})
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || !strings.Contains(stdout, "0 new since HEAD") {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || !strings.Contains(stdout, "0 new since HEAD") {
 		t.Errorf("into the build: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if err := os.Remove("open/w.go"); err != nil {

@@ -90,7 +90,7 @@ func below(dir, path string) bool {
 }
 
 // goModNow returns the go.mod that the files in dir have now, the nearest one.
-// --changed judges the code before the change by it, as by the current
+// --new judges the code before the change by it, as by the current
 // configuration: otherwise a change that makes a premise hold, or that puts a
 // package in another module, would add every old finding. It records where it
 // looked, so that a go.mod added there is seen.

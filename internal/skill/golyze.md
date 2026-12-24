@@ -10,10 +10,10 @@ This is about the code you change. To write a rule for the repository, run `goly
 After you edit Go code, run this in its module, fix what it reports, and repeat until no finding is left:
 
 ```sh
-golyze run --changed
+golyze run --new
 ```
 
-It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --changed=HEAD` needs no remote, but misses what you already committed. Add packages or files to see less, as in `golyze run --changed ./internal/db`, but finish with a run of the whole module.
+It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --new=HEAD` needs no remote, but misses what you already committed. Add packages or files to see less, as in `golyze run --new ./internal/db`, but finish with a run of the whole module.
 
 | Exit code | Meaning |
 |---|---|
@@ -29,7 +29,7 @@ Each finding is a line `file:line:column: rule: message`, some with a `hint:` or
 - Fix `golyze/syntax` and `golyze/typecheck` first. Other rules skip code that does not compile.
 - Only 20 are listed. `--max-diagnostics 0` lists all.
 - `golyze explain <rule>` says what a rule checks, its options and its level.
-- `golyze run --changed --fix` applies the safe fixes. `--fix-suggestions` applies more, which can change what the code does: read the diff.
+- `golyze run --new --fix` applies the safe fixes. `--fix-suggestions` applies more, which can change what the code does: read the diff.
 
 These lines are no findings:
 

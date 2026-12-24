@@ -385,9 +385,9 @@ reason: "too many findings in generated clients"
 - **What was approved** is that level. Lowering the rule further needs another approval, and so does the same rule in other files.
 - **Overrides and `ignores`** are compared by their globs as written, not by the files that they match now. Writing a glob in another way can therefore be reported although nothing changes.
 - **Turning off `golyze/weakened-config`** is reported as well, until that is approved: the rule keeps the level that the summary has for it.
-- **Removing `.golyze/`** gives `golyze/missing-baseline`, and `golyze baseline compact` does not write a new summary. When the same change turns the three rules off, `golyze run` has nothing left to compare with. `golyze run --changed` still reports it, since the state before had the record, and a code owner should review both files, as [above](#set-it-up).
+- **Removing `.golyze/`** gives `golyze/missing-baseline`, and `golyze baseline compact` does not write a new summary. When the same change turns the three rules off, `golyze run` has nothing left to compare with. `golyze run --new` still reports it, since the state before had the record, and a code owner should review both files, as [above](#set-it-up).
 - **A record covers every directory at and below the one with its `.golyze/`**, whatever `go.mod` or `golyze.yaml` files lie below, until a module further down has a record of its own. A module without one gets `golyze/missing-baseline`, at least at the level that the rule has in the record, also when its own `golyze.yaml` lowers it or there is none. So does a module that took over a directory with the record of another.
-- **`golyze run` lints and reports one module.** In the module above, it does not report a new `go.mod` that takes files out of it, so run golyze in each module. `golyze run --changed` reports that `go.mod` in the module above as well.
+- **`golyze run` lints and reports one module.** In the module above, it does not report a new `go.mod` that takes files out of it, so run golyze in each module. `golyze run --new` reports that `go.mod` in the module above as well.
 - **With `--config FILE`**, golyze compares that file and `go.mod`, and no other configuration. Record it too: `golyze baseline record --rules golyze/weakened-config --config FILE`.
 - **Not compared:** options, fixes and build tags. A rule that the installed golyze no longer has is not reported either.
 - **One run** compares the `golyze.yaml` files that apply to the files it lints. One that is gone is reported by every run in the module.
@@ -456,7 +456,7 @@ os.Remove(tmp) //golyze:ignore errcheck/unchecked-error,gosec/G104 best-effort c
 - **A comment that stays** has no effect in golyze. Where it hid a finding, a `//golyze:ignore` is added for it. Remove the old ones once you know that nothing needs them, and set `golyze/foreign-suppression` to `error`.
 - **Files that stay as they are:** generated files, files under `ignores`, files with a [`golyze.yaml` of their own](#several-configurations) in a directory below, symbolic links, files of packages that do not compile or that import one, and files that are not part of the build on your machine. The report names the build.
 
-golyze lints again with the new comments before it writes them, and lists what differs. It changes your Go files in place and names each one, so look at them with `git diff`. Commit your own edits first to keep the two apart. Until that change is merged, `golyze run --changed` lists the rewritten comments as [new suppressions](cli.md#only-what-a-change-added).
+golyze lints again with the new comments before it writes them, and lists what differs. It changes your Go files in place and names each one, so look at them with `git diff`. Commit your own edits first to keep the two apart. Until that change is merged, `golyze run --new` lists the rewritten comments as [new suppressions](cli.md#only-what-a-change-added).
 
 ### The report
 
@@ -481,7 +481,7 @@ Read what it prints:
 
 ## Old violations
 
-- **While you work:** [`golyze run --changed`](cli.md#only-what-a-change-added) reports only what a change added, and needs no file in the repository.
+- **While you work:** [`golyze run --new`](cli.md#only-what-a-change-added) reports only what a change added, and needs no file in the repository.
 - **For the whole module:** a baseline is a committed record of the violations that exist. [`golyze run`](cli.md#with-a-baseline) then fails only on what exceeds it.
 
 ```console
@@ -503,7 +503,7 @@ violations:
 - **The files are at the root of the module**, also when a directory below has a `golyze.yaml` of its own. Of a workspace, each module has its own.
 - **Pull requests do not conflict**, since each recording is a new file with a random name. All files add up.
 - **`[test]`** marks the external test package (`foo_test`), and `init@a.go` an `init` function in `a.go`.
-- **A fix** needs no change to the files. Until the next [compaction](#keep-the-baseline-small), it leaves room for another violation of the same rule in the same declaration. `golyze run --changed` reports that one all the same.
+- **A fix** needs no change to the files. Until the next [compaction](#keep-the-baseline-small), it leaves room for another violation of the same rule in the same declaration. `golyze run --new` reports that one all the same.
 - **When you turn on a rule**, record what it finds with [`golyze baseline record --rules <ID>`](cli.md#golyze-baseline-record).
 
 ### Keep the baseline small

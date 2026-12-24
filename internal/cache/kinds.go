@@ -36,7 +36,7 @@ type DirKind struct {
 var (
 	Cgo     = DirKind{"cgo", 32}     // the output of cgo for a package
 	Worker  = DirKind{"worker", 32}  // a golyze with Go rules
-	Changed = DirKind{"changed", 16} // a copy of a repository, for --changed
+	Changed = DirKind{"changed", 16} // a copy of a repository, for --new
 )
 
 var dirKinds = []DirKind{Cgo, Worker, Changed}

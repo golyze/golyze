@@ -129,13 +129,23 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 		}
 		flags = append(flags, a)
 		name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
-		if f := fs.Lookup(name); f != nil && !isBool(f) && i+1 < len(args) {
+		f := fs.Lookup(name)
+		if f == nil || i+1 == len(args) {
+			continue
+		}
+		if !isBool(f) {
 			i++
 			flags = append(flags, args[i])
+		} else if v, ok := f.Value.(optionalValue); ok && !strings.HasPrefix(args[i+1], "-") {
+			v.followedBy(args[i+1])
 		}
 	}
 	return rest, fs.Parse(flags)
 }
+
+// optionalValue is a flag that takes a value only after "=", and learns the
+// argument after it, which may have been meant as the value.
+type optionalValue interface{ followedBy(arg string) }
 
 // isBool reports whether f takes no value from the next argument, as the flag
 // package decides it.

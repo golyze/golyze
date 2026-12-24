@@ -14,14 +14,14 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	const kept = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult\n}\n\nfunc Load() {}\n"
 	put(t, map[string]string{"lib/lib.go": kept})
 	git(t, "commit", "-q", "-a", "-m", "old suppression")
-	wantChanged(t, 0, "0 new since HEAD (0 existing not shown)\n", "--changed=HEAD")
+	wantChanged(t, 0, "0 new since HEAD (0 existing not shown)\n", "--new=HEAD")
 
 	// A comment that moved with its code, also to another file, is not new.
 	put(t, map[string]string{
 		"lib/lib.go":   "package lib\n\nfunc Load() {}\n",
 		"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult\n}\n",
 	})
-	wantChanged(t, 0, "0 new since HEAD (0 existing not shown)\n", "--changed=HEAD")
+	wantChanged(t, 0, "0 new since HEAD (0 existing not shown)\n", "--new=HEAD")
 	const summary = "0 new since origin/main (0 existing not shown)\n"
 	git(t, "reset", "-q", "origin/main")
 	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\")\n}\n"})
@@ -30,7 +30,7 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	// A comment that hides its finding leaves none to show. The one of another
 	// tool is a finding instead.
 	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult\n\t//golyze:ignore govet/unusedresult it is fine\n\terrors.New(\"b\")\n\terrors.New(\"c\") // #nosec G104\n\t//golyze:ignore\n}\n"})
-	code, stdout, stderr := run("run", "--changed")
+	code, stdout, stderr := run("run", "--new")
 	for _, want := range []string{
 		"new suppression: lib/moved.go:6: //golyze:ignore govet/unusedresult\n",
 		"new suppression: lib/moved.go:7: //golyze:ignore govet/unusedresult it is fine\n",
@@ -163,7 +163,7 @@ func TestRunChangedComparesTheRestOfAPackage(t *testing.T) {
 		"app/u.go":   "package app\n\n" + moving,
 		"app/new.go": "package app\n\nimport \"errors\"\n\nfunc New() {\n\terrors.New(\"d\")\n}\n",
 	})
-	code, stdout, stderr := run("run", "--changed=HEAD")
+	code, stdout, stderr := run("run", "--new=HEAD")
 	// A package that only received a file is not named as one that failed.
 	if strings.Contains(stdout, "not compared: app") || !strings.Contains(stdout, "not compared: typed (") || strings.Contains(stdout, "app/u.go") {
 		t.Errorf("stdout %q", stdout)
@@ -270,15 +270,15 @@ func TestRunChangedDoesNotCompareWhatDidNotTypeCheck(t *testing.T) {
 		return "not compared: " + name + " (does not type-check at HEAD)\n"
 	}
 	want := "app/new.go:6 govet/unusedresult\n" + line("broken") + line("typed") + line("user") + "1 new since HEAD (1 existing not shown)\n"
-	wantChanged(t, 1, want, "--changed=HEAD")
-	wantChanged(t, 1, want, "--changed=HEAD") // from the cache
-	wantChanged(t, 0, line("typed")+"0 new since HEAD (0 existing not shown)\n", "--changed=HEAD", "./typed")
+	wantChanged(t, 1, want, "--new=HEAD")
+	wantChanged(t, 1, want, "--new=HEAD") // from the cache
+	wantChanged(t, 0, line("typed")+"0 new since HEAD (0 existing not shown)\n", "--new=HEAD", "./typed")
 
 	// A package that moved is named where it is now.
 	if err := os.Rename("typed", "renamed"); err != nil {
 		t.Fatal(err)
 	}
-	wantChanged(t, 0, line("renamed")+"0 new since HEAD (0 existing not shown)\n", "--changed=HEAD", "./renamed")
+	wantChanged(t, 0, line("renamed")+"0 new since HEAD (0 existing not shown)\n", "--new=HEAD", "./renamed")
 }
 
 func TestRunChangedJSON(t *testing.T) {
@@ -291,7 +291,7 @@ func TestRunChangedJSON(t *testing.T) {
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "bad")
 	put(t, map[string]string{"lib/lib_plan9.go": "package lib\n\nvar Y int\n"})
-	code, stdout, stderr := run("run", "--changed", "--format", "json")
+	code, stdout, stderr := run("run", "--new", "--format", "json")
 	var got struct {
 		Issues []struct{ Rule string }
 		report.Changes
@@ -312,6 +312,6 @@ func TestRunChangedJSON(t *testing.T) {
 		t.Errorf("not compared: %s", stdout)
 	}
 	if _, stdout, _ := run("run", "--format", "json"); strings.Contains(stdout, "Reference") {
-		t.Errorf("without --changed: %s", stdout)
+		t.Errorf("without --new: %s", stdout)
 	}
 }

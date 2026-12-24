@@ -32,19 +32,47 @@ import (
 	"github.com/golyze/golyze/internal/report"
 )
 
-// changedFlag is --changed or --changed=REV.
-type changedFlag struct {
+// newFlag is --new or --new=REV.
+type newFlag struct {
 	set bool
 	rev string
 	// empty: a value was given, and it has nothing in it, as when a script
 	// passes a variable that is not set.
 	empty bool
+	// next is the argument after a bare --new, a target that may have been
+	// meant as the revision.
+	next string
 }
 
-func (f *changedFlag) String() string   { return f.rev }
-func (f *changedFlag) IsBoolFlag() bool { return true }
+func (f *newFlag) followedBy(arg string) { f.next = arg }
 
-func (f *changedFlag) Set(s string) error {
+// checkNext rejects a target after --new that names a revision, which would
+// otherwise be linted, or fail as a package that does not exist.
+func (f *newFlag) checkNext(dir string) error {
+	if f.next == "" {
+		return nil
+	}
+	repo, err := changed.Open(dir)
+	// Without a repository, the run itself says why it cannot compare.
+	if err != nil || !repo.IsRevision(f.next) {
+		return nil
+	}
+	path := f.next
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	word := printable(f.next)
+	if _, err := os.Stat(path); err != nil {
+		return &changed.ReferenceError{Msg: fmt.Sprintf("%s is a revision, not a target: write --new=%s to compare with it", word, word)}
+	}
+	// No revision starts with "./".
+	return &changed.ReferenceError{Msg: fmt.Sprintf("%s is both a revision and a path: write --new=%s to compare with the revision, or ./%s to lint the path", word, word, word)}
+}
+
+func (f *newFlag) String() string   { return f.rev }
+func (f *newFlag) IsBoolFlag() bool { return true }
+
+func (f *newFlag) Set(s string) error {
 	// The flag package passes "true" for a flag without a value.
 	f.set, f.rev, f.empty = true, s, s == ""
 	if s == "true" {
@@ -143,9 +171,9 @@ func (c *comparison) changes() *report.Changes {
 // runChanged lints the working tree and the state before the change, both
 // whole and with the current configuration, and compares them. The targets
 // only choose what is reported, so that code moved into them is known.
-func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
+func runChanged(o engine.Options, since newFlag) (*comparison, error) {
 	if since.empty {
-		return nil, &changed.ReferenceError{Msg: "--changed= needs a revision after the ="}
+		return nil, &changed.ReferenceError{Msg: "--new= needs a revision after the ="}
 	}
 	dir, err := filepath.EvalSymlinks(o.Dir)
 	if err != nil {
@@ -621,7 +649,7 @@ func moduleOf(repo *changed.Repo, dir string) (string, error) {
 		if load.IsModuleRoot(dir) {
 			mod := filepath.Join(dir, "go.mod")
 			if _, ok := repo.Rel(mod); !ok {
-				return "", &changed.ReferenceError{Msg: fmt.Sprintf("--changed cannot compare a module whose go.mod is outside the git repository (%s)", mod)}
+				return "", &changed.ReferenceError{Msg: fmt.Sprintf("--new cannot compare a module whose go.mod is outside the git repository (%s)", mod)}
 			}
 			return dir, nil
 		}

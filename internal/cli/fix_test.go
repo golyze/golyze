@@ -98,7 +98,7 @@ func TestRunFixDiffLeavesOut(t *testing.T) {
 	}
 }
 
-// With --changed, only what the change added is fixed, and what the run says
+// With --new, only what the change added is fixed, and what the run says
 // beside the findings does not end up in the diff.
 func TestRunFixDiffChanged(t *testing.T) {
 	changedRepo(t)
@@ -109,7 +109,7 @@ func TestRunFixDiffChanged(t *testing.T) {
 	put(t, map[string]string{"lib/lib.go": old + "\nfunc New(x interface{}) {}\n"})
 	const want = "--- a/lib/lib.go\n+++ b/lib/lib.go\n@@ -4,4 +4,4 @@\n \n func Old(x interface{}) {}\n \n-func New(x interface{}) {}\n+func New(x any) {}\n"
 	for _, format := range []string{"text", "json"} {
-		code, stdout, stderr := run("run", "--changed=HEAD", "--fix", "--diff", "--format", format)
+		code, stdout, stderr := run("run", "--new=HEAD", "--fix", "--diff", "--format", format)
 		if code != 1 || stdout != want || stderr != "1 new since HEAD (1 existing not shown)\n" {
 			t.Errorf("%s: exit %d\n%swant\n%sstderr: %s", format, code, stdout, want, stderr)
 		}

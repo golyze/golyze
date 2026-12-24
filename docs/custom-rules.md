@@ -142,7 +142,7 @@ When a rule has not returned from a package after 10 seconds, `golyze run` says 
 golyze: local/clock has been running on example.com/shop/token for 10s
 ```
 
-`golyze run --changed` also runs the rules on the code before the change. A rule that is slow only there is named with the revision, as in `golyze: at origin/main: local/clock has been running …`.
+`golyze run --new` also runs the rules on the code before the change. A rule that is slow only there is named with the revision, as in `golyze: at origin/main: local/clock has been running …`.
 
 A rule that looks beyond the package it checks, for example by reading a file or listing what an import declares, makes golyze check more packages again after an edit. `golyze run -v` names the line that causes it.
 

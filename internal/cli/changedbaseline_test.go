@@ -41,7 +41,7 @@ func TestRunChangedLeavesOutWhatTheChangeRecords(t *testing.T) {
 	const left = "0 new since HEAD (1 existing and 1 newly in the baseline not shown)\n"
 	wantSinceHead(t, 0, left)
 	wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n", "./app")
-	if code, stdout, stderr := run("run", "--changed=HEAD", "--format", "json"); code != 0 || !strings.Contains(stdout, `"InBaseline":1,`) {
+	if code, stdout, stderr := run("run", "--new=HEAD", "--format", "json"); code != 0 || !strings.Contains(stdout, `"InBaseline":1,`) {
 		t.Errorf("json: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	compacted(t, "folded in 2 approval files; the baseline has 2 findings, 0 fewer than before\n")
@@ -53,7 +53,7 @@ func TestRunChangedLeavesOutWhatTheChangeRecords(t *testing.T) {
 	wantSinceHead(t, 0, "0 new since HEAD (3 existing not shown)\n")
 
 	put(t, map[string]string{".golyze/approvals/2.yaml": "violations: 3\n"})
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "2.yaml: ") {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "2.yaml: ") {
 		t.Errorf("unreadable: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }

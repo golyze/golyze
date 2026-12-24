@@ -38,7 +38,7 @@ func TestRunNotNeeded(t *testing.T) {
 	}
 }
 
-// --changed judges both sides by the go.mod of now.
+// --new judges both sides by the go.mod of now.
 func TestRunChangedNotNeeded(t *testing.T) {
 	gomod := func(version string) string { return "module example.com/m\n\ngo " + version + "\n" }
 	module(t, map[string]string{
@@ -55,7 +55,7 @@ func TestRunChangedNotNeeded(t *testing.T) {
 	check := func(version, existing string, notNeeded bool) {
 		t.Helper()
 		put(t, map[string]string{"go.mod": gomod(version)})
-		code, stdout, stderr := run("run", "--changed=HEAD", "--format", "text", "a.go", "b.go")
+		code, stdout, stderr := run("run", "--new=HEAD", "--format", "text", "a.go", "b.go")
 		want := "0 new since HEAD (" + existing + " existing not shown)\n"
 		if code != 0 || stdout != want || strings.HasPrefix(stderr, "local/r is no longer needed") != notNeeded {
 			t.Errorf("go %s: exit %d, %s%s", version, code, stdout, stderr)
@@ -89,7 +89,7 @@ func TestRunChangedNotNeededInANewModule(t *testing.T) {
 		"sub/go.mod": "module example.com/m/sub\n\ngo 1.21\n",
 		"go.work":    "go 1.24\n\nuse (\n\t.\n\t./sub\n)\n",
 	})
-	code, stdout, stderr := run("run", "--changed=HEAD", "--format", "text", "./sub/...")
+	code, stdout, stderr := run("run", "--new=HEAD", "--format", "text", "./sub/...")
 	if code != 0 || stdout != "0 new since HEAD (1 existing not shown)\n" {
 		t.Errorf("exit %d, %s%s", code, stdout, stderr)
 	}

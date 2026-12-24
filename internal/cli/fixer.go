@@ -32,7 +32,7 @@ type fixer struct {
 	suggestions bool
 	// lint is a run on the files with other text for some.
 	lint func(edited map[string][]byte) (*passResult, error)
-	// added leaves out, with --changed, the findings that were there before.
+	// added leaves out, with --new, the findings that were there before.
 	added func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error)
 	// baseline: the baseline hides findings. hidden are those, on the files as
 	// they are, once a later pass has found something to fix.

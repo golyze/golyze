@@ -299,7 +299,7 @@ var wait = sync.OnceFunc(func() {
 }
 
 // Whatever a run has started or is going to read stays, however old it is when
-// others remove what they can: each golyze with Go rules, and for --changed the
+// others remove what they can: each golyze with Go rules, and for --new the
 // copy of the repository.
 func TestRemovalDuringRuns(t *testing.T) {
 	const on = "rules:\n  local/call: error\n"
@@ -380,7 +380,7 @@ func TestRemovalDuringRuns(t *testing.T) {
 		}
 	}
 	want("two rule modules", 2, "a/a.go:3:12: in a (local/call)\na/new.go:3:12: in a (local/call)\nmain.go:3:15: at the root (local/call)\nnew.go:3:12: at the root (local/call)\n")
-	want("--changed", 4, "a/new.go:3:12: in a (local/call)\nnew.go:3:12: at the root (local/call)\n2 new since HEAD (2 existing not shown)\n", "--changed=HEAD")
+	want("--new", 4, "a/new.go:3:12: in a (local/call)\nnew.go:3:12: at the root (local/call)\n2 new since HEAD (2 existing not shown)\n", "--new=HEAD")
 	caches := 0
 	if err := filepath.WalkDir(".", func(_ string, d fs.DirEntry, err error) error {
 		if err == nil && d.Name() == "worker" {

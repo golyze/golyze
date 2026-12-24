@@ -42,8 +42,9 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
 	noCache := fs.Bool("no-cache", false, "neither read nor write results in the cache")
 	denyWarnings := fs.Bool("deny-warnings", false, "exit with 1 for findings at warn too")
-	var since changedFlag
-	fs.Var(&since, "changed", "report only what was added since the merge base with the default branch, or since --changed=`REV`")
+	var since newFlag
+	// A name in backquotes would be shown as a value after a space.
+	fs.Var(&since, "new", "report only what was added since the merge base with the default branch, or since REV with --new=REV")
 	var fixes fixFlags
 	fixes.declare(fs)
 	return func(inv invocation) int {
@@ -72,6 +73,10 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		if err != nil {
 			printError(stderr, err)
 			return 3
+		}
+		if err := since.checkNext(dir); err != nil {
+			printError(stderr, err)
+			return 2
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {

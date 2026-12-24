@@ -38,8 +38,8 @@ func TestRunTiming(t *testing.T) {
 		{"first with a cache", []string{"--timing"}, []string{"times for 2 of 2 packages\n"}, nil},
 		{"no change", []string{"--timing"}, []string{"no times: ", "--no-cache"}, []string{"times for"}},
 		{"after an edit", []string{"--timing"}, []string{"times for 1 of 2 packages; ", "--no-cache"}, nil},
-		{"nothing added", []string{"--timing", "--changed=HEAD"}, []string{"no times: "}, nil},
-		{"changed, no cache", []string{"--timing", "--no-cache", "--changed=HEAD"}, []string{"times for 2 of 2 packages\n"}, nil},
+		{"nothing added", []string{"--timing", "--new=HEAD"}, []string{"no times: "}, nil},
+		{"changed, no cache", []string{"--timing", "--no-cache", "--new=HEAD"}, []string{"times for 2 of 2 packages\n"}, nil},
 	} {
 		code, out := 1, want
 		switch c.name {

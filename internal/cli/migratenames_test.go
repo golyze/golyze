@@ -183,8 +183,8 @@ func TestMigrateIsNoWayAroundTheGuards(t *testing.T) {
 				if got := onlyFindings(t, "run"); got != tc.want {
 					t.Errorf("golyze run, compacted %t:\n%swant\n%s", compacted, got, tc.want)
 				}
-				if got := onlyFindings(t, "run", "--changed=HEAD"); got != tc.want {
-					t.Errorf("golyze run --changed, compacted %t:\n%swant\n%s", compacted, got, tc.want)
+				if got := onlyFindings(t, "run", "--new=HEAD"); got != tc.want {
+					t.Errorf("golyze run --new, compacted %t:\n%swant\n%s", compacted, got, tc.want)
 				}
 			}
 			for name, text := range outsideGit(t) {
@@ -202,7 +202,7 @@ func TestWeakerInsteadOfMigrate(t *testing.T) {
 	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 	older(t)
 	put(t, map[string]string{"golyze.yaml": strings.Replace(printfOn, "error", "off", 1)})
-	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
 		if got := onlyFindings(t, args...); got != "golyze.yaml:4 golyze/weakened-config\n" {
 			t.Errorf("%v: %s", args, got)
 		}
@@ -212,7 +212,7 @@ func TestWeakerInsteadOfMigrate(t *testing.T) {
 	migrates(t)
 	commitAll(t)
 	put(t, map[string]string{"golyze.yaml": strings.Replace(printfOn, "error", "off", 1)})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "golyze.yaml:4 golyze/weakened-config\n" {
+	if got := onlyFindings(t, "run", "--new=HEAD"); got != "golyze.yaml:4 golyze/weakened-config\n" {
 		t.Errorf("the next change: %s", got)
 	}
 }
@@ -233,7 +233,7 @@ func TestMigrateABaselineWithBothIDs(t *testing.T) {
 		t.Errorf("golyze run: %s", got)
 	}
 	put(t, map[string]string{"a.go": strings.Replace(two, "}\n", "\tfmt.Printf(\"%d\\n\", \"c\")\n}\n", 1)})
-	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
 		if got := onlyFindings(t, args...); !strings.Contains(got, "govet/printf") {
 			t.Errorf("%v: a third violation is allowed: %s", args, got)
 		}
@@ -252,8 +252,8 @@ func TestHandmadeRenamesOfABaselineWithBothIDs(t *testing.T) {
 		"a.go":                     strings.Replace(two, "}\n", "\tfmt.Printf(\"%d\\n\", \"c\")\n}\n", 1),
 		".golyze/approvals/x.yaml": "renames: {vet/printf: govet/printf}\n",
 	})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); !strings.Contains(got, "a.go:8 govet/printf") {
-		t.Errorf("golyze run --changed: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); !strings.Contains(got, "a.go:8 govet/printf") {
+		t.Errorf("golyze run --new: %s", got)
 	}
 	// The two numbers of A are moved to its new name and to another function.
 	removed(t, ".golyze/approvals/x.yaml")
@@ -264,8 +264,8 @@ func TestHandmadeRenamesOfABaselineWithBothIDs(t *testing.T) {
 		}
 	}
 	migrates(t)
-	if got := onlyFindings(t, "run", "--changed=HEAD"); strings.Count(got, "govet/printf") < 2 {
-		t.Errorf("golyze run --changed after the moves: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); strings.Count(got, "govet/printf") < 2 {
+		t.Errorf("golyze run --new after the moves: %s", got)
 	}
 }
 
@@ -297,7 +297,7 @@ func TestMigrateARemovedRule(t *testing.T) {
 	if out := migrates(t); strings.Contains(out, "FILE") || strings.Count(out, "nolintlint/directive was removed") != 3 {
 		t.Errorf("golyze migrate: %s", out)
 	}
-	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
 		if got := onlyFindings(t, args...); got != "" {
 			t.Errorf("%v: %s", args, got)
 		}
@@ -360,7 +360,7 @@ func TestMigrateSeveralModules(t *testing.T) {
 	settled(t)
 	for _, dir := range []string{".", ".."} {
 		t.Chdir(dir)
-		for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}} {
+		for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
 			if got := onlyFindings(t, args...); got != "" {
 				t.Errorf("in %s, %v: %s", dir, args, got)
 			}
@@ -393,7 +393,7 @@ func TestMigrateBesideAGoRule(t *testing.T) {
 	golyze(2, "run golyze migrate", "run")
 	golyze(0, "the baseline accepts the Go rules with their new comments", "migrate")
 	golyze(0, "0 findings", "run")
-	golyze(0, "0 new since HEAD", "run", "--changed=HEAD")
+	golyze(0, "0 new since HEAD", "run", "--new=HEAD")
 	golyze(0, nothingOld, "migrate")
 
 	// Not when something else changed in them.
@@ -497,11 +497,11 @@ func TestChangedWithMigrate(t *testing.T) {
 	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": printfOn, "a.go": strings.Replace(printfs, "govet/printf both", "govet/printf,nolintlint/directive both", 1)})
 	older(t)
 	migrates(t)
-	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "" {
-		t.Errorf("golyze run --changed: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); got != "" {
+		t.Errorf("golyze run --new: %s", got)
 	}
-	if _, stdout, _ := run("run", "--changed=HEAD"); strings.Contains(stdout, "new suppression") {
-		t.Errorf("golyze run --changed: %s", stdout)
+	if _, stdout, _ := run("run", "--new=HEAD"); strings.Contains(stdout, "new suppression") {
+		t.Errorf("golyze run --new: %s", stdout)
 	}
 }
 
@@ -513,8 +513,8 @@ func TestChangedBesideAMigratedComment(t *testing.T) {
 	older(t)
 	migrates(t)
 	put(t, map[string]string{"a.go": strings.Replace(removes, "println()", "os.Remove(\"a\")", 1)})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "a.go:6 errcheck/unchecked-error\n" {
-		t.Errorf("golyze run --changed: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); got != "a.go:6 errcheck/unchecked-error\n" {
+		t.Errorf("golyze run --new: %s", got)
 	}
 }
 
@@ -530,12 +530,12 @@ func TestChangedWithUnapproved(t *testing.T) {
 	if got := onlyFindings(t, "run"); got != "golyze.yaml:7 golyze/weakened-config\nsub/golyze.yaml:1 golyze/weakened-config\n" {
 		t.Errorf("golyze run: %s", got)
 	}
-	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "" {
-		t.Errorf("golyze run --changed: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); got != "" {
+		t.Errorf("golyze run --new: %s", got)
 	}
 	put(t, map[string]string{"a.go": strings.Replace(printfs, "\"b\")\n", "\"b\")\n\tfmt.Printf(\"%d\\n\", \"b\") //golyze:ignore govet/printf more\n", 1)})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "a.go:10 golyze/new-suppression\n" {
-		t.Errorf("golyze run --changed with another comment: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); got != "a.go:10 golyze/new-suppression\n" {
+		t.Errorf("golyze run --new with another comment: %s", got)
 	}
 }
 
@@ -546,7 +546,7 @@ func TestChangedWithCommentsRenamedByHand(t *testing.T) {
 	record(t, 0, "recorded 1 finding and 3 suppressions and 1 configuration in FILE\n", "--rules", recordGuard+",govet/printf")
 	older(t)
 	put(t, map[string]string{"golyze.yaml": printfOn, "a.go": printfs})
-	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
 		if got := onlyFindings(t, args...); !strings.Contains(got, "a.go:8 golyze/new-suppression\n") {
 			t.Errorf("%v: %s", args, got)
 		}
@@ -571,7 +571,7 @@ func TestChangedSuppressionsOfABaselineWithBothIDs(t *testing.T) {
 		} else {
 			migrates(t)
 		}
-		if got := onlyFindings(t, "run", "--changed=HEAD"); byHand != strings.Contains(got, "golyze/new-suppression") {
+		if got := onlyFindings(t, "run", "--new=HEAD"); byHand != strings.Contains(got, "golyze/new-suppression") {
 			t.Errorf("by hand %t: %s", byHand, got)
 		}
 	}
@@ -588,8 +588,8 @@ func TestChangedWithMigrateAndCompact(t *testing.T) {
 	older(t)
 	put(t, map[string]string{"golyze.yaml": printfOn, "e.go": elsewhere,
 		".golyze/baseline/snapshot.yaml": "violations:\n  \".:E:govet/printf\": 1\n"})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "e.go:5 govet/printf\n" {
-		t.Errorf("golyze run --changed: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); got != "e.go:5 govet/printf\n" {
+		t.Errorf("golyze run --new: %s", got)
 	}
 }
 
@@ -632,8 +632,8 @@ func TestChangedOfABaselineWithBothIDs(t *testing.T) {
 			record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 			commitAll(t)
 			put(t, tt.change)
-			if got := onlyFindings(t, "run", "--changed=HEAD"); got != tt.want {
-				t.Errorf("golyze run --changed: %s", got)
+			if got := onlyFindings(t, "run", "--new=HEAD"); got != tt.want {
+				t.Errorf("golyze run --new: %s", got)
 			}
 		})
 	}
@@ -652,16 +652,16 @@ func TestChangedSuppressionsUnderTheOldID(t *testing.T) {
 	put(t, map[string]string{"a.go": one})
 	commitAll(t)
 	put(t, map[string]string{"b.go": "package m\n\nfunc B() {}\n"})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "" {
-		t.Errorf("golyze run --changed: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); got != "" {
+		t.Errorf("golyze run --new: %s", got)
 	}
 	put(t, map[string]string{"a.go": strings.Replace(one, "}\n", line("b")+"}\n", 1)})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); !strings.Contains(got, "golyze/new-suppression") {
-		t.Errorf("golyze run --changed with a second comment: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); !strings.Contains(got, "golyze/new-suppression") {
+		t.Errorf("golyze run --new with a second comment: %s", got)
 	}
 	put(t, map[string]string{"a.go": one})
 	migrates(t)
-	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
 		if got := onlyFindings(t, args...); got != "" {
 			t.Errorf("%v after golyze migrate: %s", args, got)
 		}
@@ -680,7 +680,7 @@ func TestChangedSuppressionsBesideANumberBelowZero(t *testing.T) {
 	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 	commitAll(t)
 	put(t, map[string]string{"a.go": strings.Replace(one, "}\n", line("b")+"}\n", 1)})
-	if got := onlyFindings(t, "run", "--changed=HEAD"); !strings.Contains(got, "golyze/new-suppression") {
-		t.Errorf("golyze run --changed: %s", got)
+	if got := onlyFindings(t, "run", "--new=HEAD"); !strings.Contains(got, "golyze/new-suppression") {
+		t.Errorf("golyze run --new: %s", got)
 	}
 }
