@@ -80,7 +80,6 @@
     {
       "matchManagers": ["gomod"],
       "matchPackageNames": [
-        "dev.gaijin.team/go/exhaustruct/v5",
         "github.com/ccojocar/zxcvbn-go",
         "github.com/mgechev/revive",
         "honnef.co/go/tools",

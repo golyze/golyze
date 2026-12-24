@@ -1192,10 +1192,10 @@ func (h *honoring) matters(p *load.Package, root bool) bool {
 	switch {
 	case p.Standard:
 		return false
-	case !root && !h.enabled["contextcheck"]:
+	case !root && !h.enabled["contextcheck"] && !h.enabled["exhaustruct_v5"]:
 		return false // no other linter puts what its comments say into facts
-	case h.enabled["exhaustruct_v5"]:
-		return true // it reads the comments of other packages
+	case root && h.enabled["exhaustruct_v5"]:
+		return true // the comments of other packages decide its findings
 	case h.enabled["gosec"] && (h.optionsVary || !slices.Equal(linters.GosecTags(), []string{suppress.GosecTag})):
 		return true // any text can be its comment
 	}

@@ -44,7 +44,11 @@ type Foreign struct {
 	marks []span
 }
 
-type span struct{ from, to int }
+// span is a part of a comment to overwrite, with x unless with says otherwise.
+type span struct {
+	from, to int
+	with     byte
+}
 
 type foreignForm struct {
 	reader string
@@ -245,7 +249,7 @@ func blank(text string, marks []span) string {
 	b := []byte(text)
 	for _, m := range marks {
 		for i := m.from; i < m.to; i++ {
-			b[i] = 'x'
+			b[i] = cmp.Or(m.with, 'x')
 		}
 	}
 	return string(b)
@@ -266,7 +270,7 @@ func each(read func(text string) (Foreign, bool)) func(*ast.CommentGroup, []stri
 }
 
 // tool marks the name of the tool after the first two bytes of a comment.
-func tool(name string) []span { return []span{{2, 2 + len(name)}} }
+func tool(name string) []span { return []span{{from: 2, to: 2 + len(name)}} }
 
 func exactly(text string) func(string) (Foreign, bool) {
 	name, _, _ := strings.Cut(text[2:], ":")
@@ -335,7 +339,7 @@ func readContextcheck(text string) (Foreign, bool) {
 		return Foreign{}, false
 	}
 	_, reason, _ := strings.Cut(text[2:], "//")
-	return Foreign{Reason: strings.TrimSpace(reason), marks: []span{{at[2], at[3]}}}, true
+	return Foreign{Reason: strings.TrimSpace(reason), marks: []span{{from: at[2], to: at[3]}}}, true
 }
 
 func readExhaustive(text string) (Foreign, bool) {
@@ -364,7 +368,20 @@ func readExhaustructV5(text string) (Foreign, bool) {
 		list, reason = list[:i], strings.TrimSpace(list[i:])
 	}
 	names := strings.Split(list, ",")
-	return Foreign{Reason: reason, Others: except(names, "ignore")}, ok && slices.Contains(names, "ignore")
+	f := Foreign{Reason: reason, Others: except(names, "ignore"), marks: tool("exhaustruct")}
+	if len(f.Others) > 0 {
+		// The others keep their effect. Only commas can take the place of the
+		// name: exhaustruct reports a name it does not know.
+		f.marks = nil
+		at := len("//exhaustruct:")
+		for _, name := range names {
+			if name == "ignore" {
+				f.marks = append(f.marks, span{from: at, to: at + len(name), with: ','})
+			}
+			at += len(name) + 1
+		}
+	}
+	return f, ok && slices.Contains(names, "ignore")
 }
 
 var ginkgolinterKinds = []string{
@@ -382,7 +399,7 @@ func readGinkgolinter(text string) (Foreign, bool) {
 		s = strings.TrimSpace(strings.TrimSuffix(s, "*/"))
 		if kind, ok := strings.CutPrefix(s, prefix); ok && slices.Contains(ginkgolinterKinds, kind) {
 			i := at + strings.Index(line, prefix)
-			f.marks = append(f.marks, span{i, i + len(prefix) - 1})
+			f.marks = append(f.marks, span{from: i, to: i + len(prefix) - 1})
 			f.form = cmp.Or(f.form, "//"+prefix+kind)
 		}
 		at += len(line) + 1
@@ -408,7 +425,7 @@ func readGodoclint(text string) (Foreign, bool) {
 				break
 			}
 			at += i + len("//")
-			f.marks = append(f.marks, span{at, at + len("godoclint")})
+			f.marks = append(f.marks, span{from: at, to: at + len("godoclint")})
 		}
 		if m[2] < 0 {
 			all = true
@@ -500,7 +517,7 @@ func readMakezero(g *ast.CommentGroup, _ []string) []Foreign {
 		}
 		_, reason, _ := strings.Cut(text, "nozero")
 		at := strings.Index(c.Text, "nozero")
-		return []Foreign{{Comment: c, Reason: strings.TrimSpace(strings.TrimLeft(reason, " :/-")), marks: []span{{at, at + len("nozero")}}}}
+		return []Foreign{{Comment: c, Reason: strings.TrimSpace(strings.TrimLeft(reason, " :/-")), marks: []span{{from: at, to: at + len("nozero")}}}}
 	}
 	return nil
 }
@@ -512,7 +529,7 @@ func readNilerr(text string) (Foreign, bool) {
 		return Foreign{}, false
 	}
 	at := strings.Index(text, "lint")
-	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " ")), Others: except(strings.Split(fields[1], ","), "nilerr"), marks: []span{{at, at + len("lint")}}}, true
+	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " ")), Others: except(strings.Split(fields[1], ","), "nilerr"), marks: []span{{from: at, to: at + len("lint")}}}, true
 }
 
 var reviveRe = regexp.MustCompile(`^//[\s]*(revive:(enable|disable)(?:-(?:line|next-line))?)(?::([^\s]+))?[\s]*(?: (.+))?$`)

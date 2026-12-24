@@ -38,6 +38,7 @@ var depTiers = map[string]depTier{
 	"github.com/nishanths/exhaustive/passes/enumerated.isEnumeratedFact":    depDecl,
 	"github.com/nishanths/exhaustive/internal/passes/finder.isTypeDecl":     depDecl,
 	"github.com/alecthomas/go-check-sumtype.sumTypeFact":                    depDecl,
+	"dev.gaijin.team/go/exhaustruct/v5/internal/directive.Fact":             depDecl,
 	"golang.org/x/tools/go/analysis/passes/inline.goFixInlineFuncFact":      depDecl,
 	"golang.org/x/tools/go/analysis/passes/modernize.newLike":               depDecl,
 	"github.com/kkHAIKE/contextcheck.ctxFact":                               depBodies,
@@ -94,6 +95,8 @@ var depMarkers = map[string]string{
 	"fact_deprecated": "Deprecated:",
 	"inline":          "//go:fix inline",
 	"newexpr":         "return &",
+
+	"exhaustructdirectives": "exhaustruct:",
 }
 
 // factless reports whether no source file holds any of the plan's markers.

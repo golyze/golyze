@@ -32,21 +32,6 @@
 # daily check of the copies").
 
 copies:
-  exhaustruct:
-    module: dev.gaijin.team/go/exhaustruct/v5
-    version: v5.2.0
-    files:
-      analyzer/analyzer.go:
-        change: Hands Config.ReadFile and Config.DisregardIgnore on.
-      analyzer/config.go:
-        change: Adds Config.ReadFile and Config.DisregardIgnore.
-      internal/astutil/file-parser.go:
-        change: Reads files with Config.ReadFile.
-      internal/directive/scanner.go:
-        change: Leaves out //exhaustruct:ignore for Config.DisregardIgnore.
-    own:
-      GOLYZE.md: About the copy.
-
   gocritic:
     module: github.com/go-critic/go-critic
     version: v0.15.0
