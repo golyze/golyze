@@ -80,9 +80,20 @@ jobs:
           BASE_INPUT: ${{ inputs.base }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,ci-cold' }}
-          # The repositories that take longest get one job per line of
-          # scenarios. A row still has all its samples from one runner.
-          SPLIT: '["text", "lazygit", "protobuf-go"]'
+          # The jobs that measure speed-short: short measurements share one, and
+          # a long repository has ci-cold in another. A row has all its samples
+          # from one runner. A repository that is not here gets its own job.
+          JOBS: |
+            [
+              {"repos": ["text"], "not": ["ci-cold"]},
+              {"repos": ["lazygit"], "not": ["ci-cold"]},
+              {"repos": ["protobuf-go"], "not": ["ci-cold"]},
+              {"repos": ["go-sqlite3"], "not": ["ci-cold"]},
+              {"repos": ["text", "go-sqlite3"], "only": ["ci-cold"]},
+              {"repos": ["lazygit", "protobuf-go"], "only": ["ci-cold"]},
+              {"repos": ["lo", "sys"]},
+              {"repos": ["cobra", "zap", "wireguard-go"]}
+            ]
         run: |
           head=${HEAD_INPUT:-$GITHUB_SHA}
           case "$EVENT" in
@@ -97,12 +108,17 @@ jobs:
             | [.repos[] | select(.groups | index($g)) | .name | select(($o | length) == 0 or (. as $n | $o | index($n)))]
           ' bench/corpus.json)
           if [ "$repos" = "[]" ]; then echo "no repository in group $GROUP matches '$REPOS'" >&2; exit 1; fi
-          parts=$(jq -cn --argjson repos "$repos" --argjson split "$SPLIT" --arg scenarios "$SCENARIOS" '
+          parts=$(jq -cn --argjson repos "$repos" --argjson jobs "$JOBS" --arg scenarios "$SCENARIOS" '
             ($scenarios | split(",")) as $all
-            | [$repos[] as $repo
-              | (if $split | index($repo) then [$all - ["ci-cold"], $all - ($all - ["ci-cold"])] else [$all] end)
-              | to_entries[] | select(.value | length > 0)
-              | {repo: $repo, part: "\($repo)-\(.key)", scenarios: (.value | join(","))}]
+            | ([$jobs[] | .repos[]] | unique) as $placed
+            | [($jobs + [$repos[] | select(IN($placed[]) | not) | {repos: [.]}])[]
+              | {repos: [.repos[] | select(IN($repos[]))],
+                 scenarios: (if .only then $all - ($all - .only) else $all - (.not // []) end)}
+              | select((.repos | length > 0) and (.scenarios | length > 0))]
+            | ([.[] | .repos[] as $r | .scenarios[] as $s | "\($r) \($s)"] | sort) as $got
+            | if $got != ([$repos[] as $r | $all[] as $s | "\($r) \($s)"] | sort)
+              then error("JOBS does not measure every scenario of every repository once: \($got)") else . end
+            | map(. + {part: ((.repos + .scenarios) | join("-")), scenarios: (.scenarios | join(","))})
           ')
           {
             echo "parts=$parts"
@@ -155,7 +171,7 @@ jobs:
           if-no-files-found: error
 
   measure:
-    name: measure (${{ matrix.repo }}, ${{ matrix.scenarios }})
+    name: measure (${{ join(matrix.repos, ', ') }}, ${{ matrix.scenarios }})
     needs: plan
     if: needs.plan.outputs.same != 'true'
     strategy:
@@ -165,7 +181,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      REPO: ${{ matrix.repo }}
+      REPOS: ${{ join(matrix.repos, ',') }}
       HEAD_REV: ${{ needs.plan.outputs.head }}
       BASE_REV: ${{ needs.plan.outputs.base }}
       SCENARIOS: ${{ matrix.scenarios }}
@@ -182,7 +198,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - uses: $/.github/actions/cgo-headers
-        if: matrix.repo == 'fyne' || matrix.repo == 'ebiten'
+        if: contains(matrix.repos, 'fyne') || contains(matrix.repos, 'ebiten')
       - name: Describe the runner
         run: |
           {
@@ -199,33 +215,24 @@ jobs:
           path: ${{ runner.temp }}/bin
       # An artifact does not keep the executable bit.
       - run: chmod +x "$RUNNER_TEMP"/bin/*
-      # Only clones and downloaded modules are cached: every scenario
-      # starts from the Go build cache and tool cache it defines.
-      - id: cache
-        uses: actions/cache/restore@v6.1.0
+      # A job has at most three repositories, and a loop cannot use an action.
+      - uses: $/.github/actions/bench-corpus
         with:
-          path: |
-            .bench/gomodcache
-            .bench/repos/${{ matrix.repo }}
-          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
-      - name: Fetch the corpus
-        run: |
-          "$RUNNER_TEMP/bin/bench" fetch -repo "$REPO"
-      # Pull requests only read the cache, so a pull request from a fork
-      # cannot plant modules that later runs on main would measure.
-      - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+          repo: ${{ matrix.repos[0] }}
+      - uses: $/.github/actions/bench-corpus
+        if: matrix.repos[1]
         with:
-          path: |
-            .bench/gomodcache
-            .bench/repos/${{ matrix.repo }}
-          key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
+          repo: ${{ matrix.repos[1] }}
+      - uses: $/.github/actions/bench-corpus
+        if: matrix.repos[2]
+        with:
+          repo: ${{ matrix.repos[2] }}
       # -complete fails this job when a sample failed, so that re-running the
       # failed jobs measures the repository again.
       - name: Measure
         run: |
           set -o pipefail
-          "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPO" -tools golyze,golyze-base \
+          "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPOS" -tools golyze,golyze-base \
             -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
       # Most failures were noise that a second run did not show. Noise does not
@@ -239,7 +246,7 @@ jobs:
           slower=$("$RUNNER_TEMP/bin/bench" slower -run "$RUN_DIR")
           echo "slower: ${slower:-none}"
           if [ -n "$slower" ]; then
-            "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPO" -tools golyze,golyze-base \
+            "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPOS" -tools golyze,golyze-base \
               -scenario "$slower" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR/again"
           fi
       - uses: actions/upload-artifact@v7.0.2
@@ -301,7 +308,7 @@ jobs:
             echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`. Each repository ran on its own runner:"
             echo
             find "$RUNNER_TEMP/runs" -name meta.json -not -path '*/again/*' | while read -r m; do
-              echo "- $(head -1 "$(dirname "$m")/samples.jsonl" | jq -r .repo) ($(jq -r '.scenarios | join(", ")' "$m")): $(jq -r .host.cpu "$m")"
+              echo "- $(jq -r .repo "$(dirname "$m")/samples.jsonl" | uniq | paste -sd, -) ($(jq -r '.scenarios | join(", ")' "$m")): $(jq -r .host.cpu "$m")"
             done
           } >> "$GITHUB_STEP_SUMMARY"
           echo "ALL=$all" >> "$GITHUB_ENV"
