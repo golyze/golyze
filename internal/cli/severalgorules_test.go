@@ -59,9 +59,6 @@ func rulesIn(t *testing.T, dir, source string) map[string]string {
 
 func TestGoRulesOfSeveralConfigurations(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "at the root"))
-	for _, k := range []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"} {
-		t.Setenv(k, "")
-	}
 	top, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +85,7 @@ func TestGoRulesOfSeveralConfigurations(t *testing.T) {
 		cmd := exec.CommandContext(ctx, bin, append([]string{"run"}, args...)...)
 		cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = filepath.Join(top, dir), &stdout, &stderr, time.Second
 		_ = cmd.Run()
-		return cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()
+		return cmd.ProcessState.ExitCode(), summarized(stdout.String()), stderr.String()
 	}
 	want := func(what, dir string, code int, want string, args ...string) string {
 		t.Helper()
@@ -401,8 +398,9 @@ func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		cmd := exec.Command(bin, "run", "--new=HEAD", "--format", "text")
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
-		out, _ := cmd.Output()
-		if cmd.ProcessState.ExitCode() != code || string(out) != want {
+		raw, _ := cmd.Output()
+		out := summarized(string(raw))
+		if cmd.ProcessState.ExitCode() != code || out != want {
 			t.Errorf("%s: exit %d, want %d\n%swant\n%s%s", what, cmd.ProcessState.ExitCode(), code, out, want, &stderr)
 		}
 	}

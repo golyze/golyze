@@ -70,7 +70,8 @@ rules:
 
 ```console
 $ golyze run
-token/token.go:13:9: local/clock: use Clock instead of time.Now
+token/token.go:13:9: error: use Clock instead of time.Now (local/clock)
+golyze: fail: 1 error in 4 packages
 ```
 
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer.
@@ -94,7 +95,8 @@ pass.Report(hint.Attach(analysis.Diagnostic{
 ```
 
 ```text
-token/token.go:13:9: local/clock: do not call time.Now (hint: use clock.Now so tests can control time)
+token/token.go:13:9: error: do not call time.Now (local/clock)
+	hint: use clock.Now so tests can control time
 ```
 
 The package is optional, and depends only on `golang.org/x/tools/go/analysis`. The analyzer still works in other drivers, which report the same message. They see the hint as a suggested fix without edits, and most do not print it.

@@ -347,11 +347,12 @@ func TestChangedGoRules(t *testing.T) {
 	golyze := func(want int, text string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command(bin, args...)
-		out, err := cmd.CombinedOutput()
-		if code := cmd.ProcessState.ExitCode(); code != want || !strings.Contains(string(out), text) {
+		raw, err := cmd.CombinedOutput()
+		out := summarized(string(raw))
+		if code := cmd.ProcessState.ExitCode(); code != want || !strings.Contains(out, text) {
 			t.Fatalf("golyze %q: exit %d, want %d with %q, %v:\n%s", args, code, want, text, err, out)
 		}
-		return string(out)
+		return out
 	}
 	put(t, map[string]string{
 		"golyze.yaml":                 "rules:\n  local/call: error\n  local/quiet: shadow\n  golyze/weakened-config: error\n",
@@ -364,15 +365,15 @@ func TestChangedGoRules(t *testing.T) {
 	golyze(0, "", "run")
 	put(t, map[string]string{".golyze/rules/rules.go": strings.Replace(source, `"println"`, `"nothing"`, 1)})
 	for range 2 {
-		golyze(1, ".golyze/rules/go.mod:1:1: golyze/weakened-config: the source of the Go rules here changed, which is not approved", "run", "--format", "agent")
+		golyze(1, ".golyze/rules/go.mod:1:1: the source of the Go rules here changed, which is not approved (golyze/weakened-config)", "run")
 	}
 	golyze(0, "kept what the summary has for local/*.go", "baseline", "compact")
-	golyze(1, "golyze approve 'local/*.go' --reason '...'", "run", "--format", "agent")
+	golyze(1, "golyze approve 'local/*.go' --reason '...'", "run")
 	golyze(0, "approved local/*.go in", "approve", "local/*.go", "--reason", "x")
 	golyze(0, "", "run")
 	// A file that this build leaves out counts, and a cached answer knows of it.
 	put(t, map[string]string{".golyze/rules/other.go": "//go:build never\n\npackage rules\n"})
-	golyze(1, "the source of the Go rules here changed", "run", "--format", "agent")
+	golyze(1, "the source of the Go rules here changed", "run")
 }
 
 // Writing a rule asks for no approval.

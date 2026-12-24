@@ -1,0 +1,42 @@
+package cli
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var (
+	findingLevel = regexp.MustCompile(`(?m)^(\S.*?:\d+:\d+: )(?:error|warning): `)
+	outcomeLine  = regexp.MustCompile(`(?m)^golyze: (?:pass|fail|error): (.*)\n`)
+	jsonOutcome  = regexp.MustCompile(`,"Outcome":\{.*\}\}\n$`)
+	countedWhat  = regexp.MustCompile(`(\d+) (?:errors?|warnings?)\b`)
+)
+
+// summarized is the output of a run without what TestOutcome and
+// TestOneLinePerIssue check: the level of each finding, and the outcome apart
+// from the findings that it says are not listed. Of those it keeps the number
+// of listed findings with them, as in "1 finding (2 in the baseline not shown)".
+func summarized(stdout string) string {
+	if strings.HasPrefix(stdout, "{") {
+		return jsonOutcome.ReplaceAllString(stdout, "}\n")
+	}
+	stdout = findingLevel.ReplaceAllString(stdout, "$1")
+	return outcomeLine.ReplaceAllStringFunc(stdout, func(line string) string {
+		clauses := strings.Split(outcomeLine.FindStringSubmatch(line)[1], "; ")
+		n := 0
+		for _, m := range countedWhat.FindAllStringSubmatch(clauses[0], -1) {
+			i, _ := strconv.Atoi(m[1])
+			n += i
+		}
+		for _, c := range clauses[1:] {
+			switch {
+			case strings.HasPrefix(c, "new since "):
+				return strconv.Itoa(n) + " " + c + "\n"
+			case strings.HasSuffix(c, " in the baseline not shown"):
+				return count(n, "finding") + " (" + c + ")\n"
+			}
+		}
+		return ""
+	})
+}

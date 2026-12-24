@@ -50,7 +50,7 @@ func golyze(t *testing.T, dir string, args ...string) string {
 	if code := cmd.ProcessState.ExitCode(); code != 1 || stderr.Len() > 0 {
 		t.Errorf("golyze %s: %v:\n%s%s", strings.Join(args, " "), err, out, stderr.String())
 	}
-	return string(out)
+	return summarized(string(out))
 }
 
 // ageCache makes every entry one that was last used so long ago.
@@ -372,7 +372,7 @@ func TestRemovalDuringRuns(t *testing.T) {
 				}
 			}
 		}
-		if code := cmd.ProcessState.ExitCode(); code != 1 || stdout.String() != want {
+		if code := cmd.ProcessState.ExitCode(); code != 1 || summarized(stdout.String()) != want {
 			t.Errorf("%s: exit %d\n%swant\n%s%s", what, code, &stdout, want, &stderr)
 		}
 		if seen != golyzes || copies != max(0, golyzes-2) {

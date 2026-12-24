@@ -124,8 +124,7 @@ func main() { singlechecker.Main(rules.Clock) }
 		return out.String(), errs.String()
 	}
 	formats := []struct{ name, want string }{
-		{"text", "token/token.go:5:31: do not call time.Now (local/clock)\n\thint: use clock.Now so tests can control time\n"},
-		{"agent", "token/token.go:5:31: local/clock: do not call time.Now (hint: use clock.Now so tests can control time)\n"},
+		{"text", "token/token.go:5:31: error: do not call time.Now (local/clock)\n\thint: use clock.Now so tests can control time\n"},
 		{"json", `"Text":"do not call time.Now","Hint":"use clock.Now so tests can control time"`},
 	}
 	for _, state := range []string{"empty", "filled"} {

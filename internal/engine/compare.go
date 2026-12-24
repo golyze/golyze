@@ -40,6 +40,9 @@ func ResolveTargets(o Options) (*Targets, error) {
 // are no arguments, or only files that are never linted.
 func (t *Targets) Patterns() []string { return t.t.patterns }
 
+// Unlinted says why each named file is not linted, when no package is.
+func (t *Targets) Unlinted() []report.Unlinted { return t.t.nothing() }
+
 // Joining returns the targets as they would be if these directories had no go.mod.
 func (t *Targets) Joining(dirs []string) *Targets {
 	out := *t
@@ -123,6 +126,28 @@ func moduleDir(dir string, joined ...string) string {
 		}
 		dir = parent
 	}
+}
+
+// OtherModules are the modules that the targets reach into and are not in
+// mains, which are linted.
+func (t *Targets) OtherModules(mains []string) []string {
+	return t.t.otherModules(t.o.Dir, t.o.Patterns, mains)
+}
+
+// Checks reports whether a run of the targets alone would check a package in
+// dir, where excluded are the files that the build leaves out: a named file
+// that is one of them has nothing checked.
+func (t *Targets) Checks(dir string, excluded []string) (bool, error) {
+	ok, err := t.CoversPackage(dir)
+	if !ok || err != nil || !t.t.narrowed || t.dirs[t.realDir(dir)] {
+		return ok, err
+	}
+	return slices.ContainsFunc(t.t.files, func(f namedFile) bool {
+		return t.realDir(f.dir) == t.realDir(dir) && !slices.ContainsFunc(excluded, func(name string) bool {
+			info, err := os.Stat(name)
+			return err == nil && os.SameFile(info, f.info)
+		})
+	}), nil
 }
 
 // KeepFixes drops the fixes that change a file the targets do not cover.

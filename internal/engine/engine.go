@@ -103,6 +103,15 @@ type Result struct {
 	InBaseline int
 	// Moves are the entries of the baseline that the ones above it may have been.
 	Moves []baseline.Move
+	// Checked is the number of package directories that the run lints, and
+	// Unlinted says why each named file is not linted when that is none.
+	Checked  int
+	Unlinted []report.Unlinted
+	// OtherModules are the directories of the modules that the patterns reach
+	// into and no run lints.
+	OtherModules []string
+	// Excluded are the files that the build leaves out, of a comparison.
+	Excluded []string
 	// Errors are failures that stop analysis of some package: type errors
 	// in linted code are reported as issues instead.
 	Errors []error

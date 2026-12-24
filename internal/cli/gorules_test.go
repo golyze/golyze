@@ -193,7 +193,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	if out, err := exec.Command(bin, "baseline", "record").CombinedOutput(); err != nil || !strings.HasPrefix(string(out), "recorded 1 finding in ") {
 		t.Errorf("baseline record: %v:\n%s", err, out)
 	}
-	if out, err := exec.Command(bin, "run", "--format", "text").CombinedOutput(); err != nil || string(out) != "0 findings (1 in the baseline not shown)\n" {
+	if out, err := exec.Command(bin, "run", "--format", "text").CombinedOutput(); err != nil || string(out) != "golyze: pass: 0 findings in 1 package; 1 in the baseline not shown\n" {
 		t.Errorf("run with a baseline: %v:\n%s", err, out)
 	}
 }

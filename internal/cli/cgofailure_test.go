@@ -45,7 +45,7 @@ func cgoRunner(t *testing.T) func(t *testing.T, files cachetest.Files, env ...st
 		return func(args ...string) []string {
 			env := append([]string{keptEnv + "=2", "CGO_ENABLED=1"}, env...)
 			lines, _ := cachetest.Command{Exe: exe, Dir: dir, Env: env, Args: args, Limit: time.Minute}.Run(cache)
-			return lines
+			return strings.Split(strings.TrimSuffix(summarized(strings.Join(lines, "\n")+"\n"), "\n"), "\n")
 		}
 	}
 }
@@ -289,7 +289,7 @@ func TestRunNewReportsCgoFailureInAnUnchangedTree(t *testing.T) {
 		"p/p.go":     "package p\n\n// #include <nosuch.h>\nimport \"C\"\n",
 		"other/o.go": "package other\n",
 	})
-	for _, format := range []string{"text", "agent", "json"} {
+	for _, format := range []string{"text", "json"} {
 		for target, fails := range map[string]bool{"./...": true, "./other": false} {
 			code, stdout, stderr := run("run", "--new=HEAD", "--format", format, target)
 			if reported := strings.Contains(stdout, "nosuch.h"); reported != fails || (code == 1) != fails {

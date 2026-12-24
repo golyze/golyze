@@ -12,7 +12,7 @@ description: Move a Go repository from golangci-lint to golyze. Use when asked t
 Run this in the Go module, or in each one if the repository has several:
 
 ```sh
-golyze migrate golangci-lint --dry-run --max-diagnostics 0
+golyze migrate golangci-lint --dry-run
 ```
 
 - **One run sees one build.** When CI lints on another OS than yours, set it for every golyze and golangci-lint command here, as in `GOOS=linux golyze migrate golangci-lint --dry-run`. Otherwise CI fails afterwards on files that you never saw.

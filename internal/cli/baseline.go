@@ -316,11 +316,3 @@ func knownRule(cfgs []*config.Config, id string, res *engine.Result, stderr io.W
 	}
 	return cmp.Or(failed, unknown)
 }
-
-// writeInBaseline writes the last line of the text formats when findings are
-// hidden.
-func writeInBaseline(w io.Writer, shown, hidden int) {
-	if hidden > 0 {
-		fmt.Fprintf(w, "%s (%d in the baseline not shown)\n", count(shown, "finding"), hidden)
-	}
-}

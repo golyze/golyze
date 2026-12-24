@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -42,8 +43,10 @@ type targets struct {
 	whole []string
 	// files are the named Go files to report on.
 	files []namedFile
-	// skipped are the directories of the named files that are never linted.
-	skipped []string
+	// skipped are the directories of the named files that are never linted,
+	// and unlinted says why each of them is not.
+	skipped  []string
+	unlinted []report.Unlinted
 	// narrowed is set when a file was named, even one that is skipped.
 	narrowed bool
 
@@ -80,6 +83,12 @@ func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, erro
 			return nil, err
 		} else if reason != "" {
 			t.skipped = append(t.skipped, filepath.Dir(file))
+			// The reason stands behind the file's name.
+			why, ok := strings.CutPrefix(reason, "it ")
+			if !ok {
+				why = "is left out: " + reason
+			}
+			t.unlinted = append(t.unlinted, report.Unlinted{Filename: file, Reason: why})
 			continue
 		}
 		d := filepath.Dir(file)
@@ -189,9 +198,40 @@ func absolute(dir, name string) string {
 	return filepath.Join(dir, name)
 }
 
+// otherModules is OtherModules of the patterns as paths, for the modules that
+// are linted.
+func (t *targets) otherModules(dir string, args, mains []string) []string {
+	// OtherModules takes no patterns for "./...", not for named files alone.
+	if len(args) > 0 && len(t.whole) == 0 {
+		return nil
+	}
+	return OtherModules(dir, t.whole, mains)
+}
+
 // none reports that only skipped files were named. Loading no pattern would
 // lint ./... instead.
 func (t *targets) none() bool { return t.narrowed && len(t.patterns) == 0 }
+
+// nothing says why each named file is not linted, for a run that lints no
+// package: what is not skipped, the build leaves out.
+func (t *targets) nothing() []report.Unlinted {
+	out := slices.Clone(t.unlinted)
+	for _, f := range t.files {
+		out = append(out, report.Unlinted{Filename: f.path, Reason: "is excluded by its build constraints"})
+	}
+	return out
+}
+
+// checked counts the directories of the packages that a run lints.
+func checked(roots []*load.Package) int {
+	dirs := map[string]bool{}
+	for _, p := range roots {
+		if !p.IsTestMain() {
+			dirs[cmp.Or(p.Dir, p.ID)] = true
+		}
+	}
+	return len(dirs)
+}
 
 // skipReason says why a run does not lint a file that was named, or "".
 func skipReason(dir string, l *config.Lookup, file string) (string, error) {

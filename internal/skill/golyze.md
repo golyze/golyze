@@ -23,11 +23,12 @@ It shows only what was added since the remote's default branch, also in files yo
 
 ## Findings
 
-Each finding is a line `file:line:column: rule: message`, some with a `hint:` or `next:` that says what to do. If yours look different, add `--format agent`.
+Each finding is a line `file:line:column: level: message (rule)`, some with a `hint:` or `next:` line below that says what to do.
+
+The last line is the outcome, such as `golyze: fail: 2 errors, 1 warning in 3 packages`. When it is missing, the output was cut: run golyze again on fewer packages. It also names what was not linted, such as `not linted: 1 other module (sub)`: run golyze in that module too when you changed it.
 
 - Fix `golyze/syntax` and `golyze/typecheck` first. Other rules skip code that does not compile.
 - A `golyze/typecheck` about cgo can be about this machine: a C header or a C compiler that is not installed. Do not change the code for that: tell the user what to install.
-- Only 20 are listed. `--max-diagnostics 0` lists all.
 - `golyze explain <rule>` says what a rule checks, its options and its level.
 - `golyze run --new --fix` applies the safe fixes. `--fix-suggestions` applies more, which can change what the code does: read the diff.
 

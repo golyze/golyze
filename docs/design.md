@@ -235,7 +235,7 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 - Make "why this is wrong" and "what to use instead" (`hint`) required fields of a rule. Output not only the forbidden form but also the helper to use instead and the premise to respect.
 - Give each fix a safety level (the same distinction as rustc's `MachineApplicable` / `MaybeIncorrect` / `HasPlaceholders`), and let agents apply only the safe fixes automatically.
 - Also report what was fixed automatically. If the agent cannot see a violation that an autofix removed, problems arise when it writes an import and its use in separate edits: the lint between the two edits can remove the import.
-- When golyze detects that an agent called it, print only the failures, briefly (the same as Vitest's reporter for agents). Say at the end how many there are, and offer flags that narrow the run. Make detailed explanations available later through `golyze explain <rule>`.
+- Print only the failures, briefly, to agents and people alike. Say at the end how many there are. Make detailed explanations available later through `golyze explain <rule>`.
 - Report syntax errors and type errors first, and state explicitly when analysis was skipped.
 - Show the agent only the violations its change added.
   - Existing violations stay in the baseline and out of the agent's view.
@@ -996,7 +996,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 - golyze keeps one diagnostic per line. Those of its own rules about suppressions are left out of the limit: all of them are shown, next to the one about the code. So are those at `shadow`: they take no line from another diagnostic, and `json` has all of them. Among the others the highest level wins, so that a rule at `warning` cannot hide an `error`. At the same level the order of the linters decides, as in golangci-lint.
   - Of the diagnostics of one rule, the leftmost one stays, and at one column the first by its text. golangci-lint keeps the one that the linter reported first. Several linters range over a map, so that one differs between runs.
   - Sorting the reports in each such linter was rejected: the next linter that does the same would bring the problem back.
-- Adding a rule at `shadow` changes neither the exit code nor the `text` and `agent` output ([#160](https://github.com/golyze/golyze/issues/160)). Its suppressions are therefore not judged as unused, and the message of `golyze/foreign-suppression` does not name it.
+- Adding a rule at `shadow` changes neither the exit code nor the `text` output ([#160](https://github.com/golyze/golyze/issues/160)). Its suppressions are therefore not judged as unused, and the message of `golyze/foreign-suppression` does not name it.
 - Like other diagnostics, these are not reported in generated files and files under `ignores`. In a package with syntax errors they wait until those are fixed, since the scopes depend on the syntax tree. Only `golyze/new-suppression`, which needs no scopes, goes on in the files without one.
 - A rule renamed by a golyze upgrade makes the comments that name it errors. `golyze migrate` rewrites the comments along with `golyze.yaml`.
 - Suppressions have no expiry date.
@@ -1216,7 +1216,7 @@ violations:
 - Diagnostics name the next command with its arguments quoted. Method names contain parentheses, which the shell would otherwise parse.
 
   ```text
-  internal/db/client.go:42:18: this suppression is not approved (golyze/new-suppression)
+  internal/db/client.go:42:18: error: this suppression is not approved (golyze/new-suppression)
     next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
           golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
   ```
@@ -1320,11 +1320,12 @@ golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as 
   - golangci-lint, staticcheck, and `go vet` load a lone file as a package of its own, so symbols from the package's other files are reported as undefined (golangci-lint issue #1574). An agent passes exactly that: the edited file.
   - ESLint with typescript-eslint and `oxlint --type-aware` behave the same way: given one file, they resolve types across the project and report diagnostics for that file only (checked locally).
   - Problems that an edit causes elsewhere, such as a broken caller in another package, are not shown. `golyze run --new` reports them.
-- A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules`, or not a Go file is not linted, and the exit code is 0, so a hook can pass every edited file. When nothing is left to lint, the last line of the run says why ([#316](https://github.com/golyze/golyze/issues/316)). A path that does not exist, or that has no packages, is a usage error, and the message says what to type instead where golyze can tell. It proposes only what names a package.
+- A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules`, or not a Go file is not linted, and the exit code is 0, so a hook can pass every edited file. When nothing is left to lint, the last line of the run says why ([#316](https://github.com/golyze/golyze/issues/316)): `golyze: pass: nothing to lint: README.md is not a Go file`. A path that does not exist, or that has no packages, is a usage error, and the message says what to type instead where golyze can tell. It proposes only what names a package.
   - Rejected: exit code 2 when nothing is left. With an edit hook that ran golyze on a `README.md`, an agent reported an error of the hook after a correct edit in 3 of 3 runs, and in none of 3 with exit code 0.
   - A named file that go cannot load from the current module, such as one of a nested module, is a usage error.
   - Type and syntax errors elsewhere in a named file's package are reported too. The package's analyzers are skipped, so hiding them would make the file look clean.
 - A module below the current one is not linted. The last line of the run names it, and the exit code does not change ([#316](https://github.com/golyze/golyze/issues/316)).
+  - Named are the modules in directories that a `...` target would cover without their `go.mod`: none in `testdata`, `vendor`, a directory that starts with `.` or `_`, or one that an `ignore` directive leaves out. A file or a single package as the target names none. Of more than three, the line has the number and the first three.
   - Agents were asked whether a repository passes lint whose only finding was in such a module, 8 times each. Without the line, all of them said yes. With it, all named the module that was not linted, and half linted it too.
   - Rejected: exit code 2. All agents noticed that as well, but a run at the root could then never pass. Of 135 repositories, 67 have more than one `go.mod` outside `testdata`.
 - `golyze run --rules <ID>` ([#378](https://github.com/golyze/golyze/issues/378)) reports and fixes only what the named rules find, so one rule can be fixed at a time. With `--fix`, it narrows the fixes too. The last line names the rules, so that such a run is not taken for one of all rules. The flag has the name and the form of the one of `golyze baseline record`. Until then, this takes a configuration of its own for `--config`.
@@ -1359,18 +1360,23 @@ golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as 
   - A package outside the run is not checked: for a named file, that would mean loading every importer in an editing hook.
 - Files are replaced by renaming a new one over them, below the module's directory opened as a root, so a run that is stopped leaves no half-written file and no symbolic link leads out of the module. golyze first checks that all files can be written and are unchanged.
 - A run without the flags counts the findings with safe fixes. The count is stored with the result, so a run without a change does not read the fixes.
-- `--diff` prints the changes instead of writing them. It combines with either. Stdout holds only the diff, for `git apply -p1`, so the lines that `--new` adds go to stderr. The exit code is that of a run without the flags.
+- `--diff` prints the changes instead of writing them. It combines with either. Stdout holds the diff and then the outcome, which `git apply` and `patch` accept, also from a pipe, so the other lines that `--new` adds go to stderr. The exit code is that of a run without the flags. Until [#316](https://github.com/golyze/golyze/issues/316), stdout held only the diff, and a run that had nothing to change but did not pass printed nothing.
 - Applied fixes are reported one per line, separately from the remaining diagnostics. Otherwise an agent that writes an import and its use in separate edits does not see that the lint between the two edits removed the import.
 - The exit code reflects the remaining diagnostics: 0 when everything was fixed, as in Ruff.
 - Fixes with placeholders (rustc's `HasPlaceholders`) are never applied. They are shown as hints.
 
 #### Output
 
-- `--format text|agent|json`. An explicit `--format` always wins.
-- When golyze detects an agent, the default format is `agent`. Detection reads the same environment variables as Oxlint (`CLAUDECODE`, `AI_AGENT`, `CODEX_SANDBOX`, and others; Oxlint mirrors the `std-env` package, which Vitest uses for the same purpose).
+- `--format text|json`. There is one text form, for people and agents alike, and golyze does not detect agents ([#316](https://github.com/golyze/golyze/issues/316)).
+  - `--format agent` was the default when golyze found an agent's environment variables. The same finding then had another word order and another limit than for the person next to the agent, and tests found no reliable difference for agents between the forms.
 - golyze does not switch formats in CI. Oxlint switches to GitHub annotations under `GITHUB_ACTIONS`, but the same command should print the same output locally and in CI. For annotations on a pull request, a workflow can register a problem matcher, which reads the `text` format.
-- `agent` prints one line per diagnostic, with the location, rule ID, message, and `hint`. Messages can quote code of several lines, so line breaks become spaces and other control characters are escaped, also in `text`. Only `json` has the text as the rule gave it. Applied fixes get their own lines. There are no source excerpts, and no summary except with `--new` or when the [baseline](#baseline) hides findings: `0 findings (2949 in the baseline not shown)`.
-- No format has a cap by default, and the last line has the total ([#308](https://github.com/golyze/golyze/issues/308)). `--max-diagnostics N` sets one. The `agent` format had a cap of 20.
+- `text` prints each diagnostic as a line with the location, level, message and rule ID, and the `hint` on the lines below. The level is there for a reader and a problem matcher to tell an error from a warning. Messages can quote code of several lines, so line breaks become spaces and other control characters are escaped. Only `json` has the text as the rule gave it. Applied fixes get their own lines. There are no source excerpts.
+- The last line of `golyze run` is its outcome, such as `golyze: fail: 48 errors, 31 warnings in 3 packages` ([#316](https://github.com/golyze/golyze/issues/316)). `json` has it in `Outcome`, with the same numbers.
+  - A clean run and a run of warnings gave no sign that golyze finished, and a run that failed on a finding without a fix printed nothing under `--diff`. Output without the line was cut or lost.
+  - `pass`, `fail` and `error` stand for the exit codes 0, 1 and 2. A run that stops early still ends with the line. A usage error of the flags themselves is no run and has none.
+  - It counts the linted package directories, and the findings at `error` and `warning`, also those that a limit left out. What the run did not list or lint follows, such as what `--new` or the [baseline](#baseline) hides.
+  - `json` has the facts as fields and not the line as a string, like the rest of the report.
+- No format has a cap by default ([#308](https://github.com/golyze/golyze/issues/308)). `--max-diagnostics N` sets one for both formats, and the last line then has the total and how many are not shown. The `agent` format had a cap of 20.
   - Of 24 linters, type checkers and compilers run on 200 violations, 20 print all of them. golangci-lint prints at most 3 with the same text and 50 per linter, and its total leaves out the rest without saying so. Biome prints 20 and says how many it left out. `go build` and clang-tidy stop early only at compile errors.
   - Agents that fixed 65 to 103 findings in three repositories fixed all of them with no cap, with 20 and with 50, 6 runs each. With a cap, each run turned it off to see the rest.
   - Asked for the total of 376 and of 1,349 findings, agents gave the right one in 6 of 6 runs, both without a cap and with 50. Without one they ran golyze 4 to 8 times instead of 2 or 3, because Claude Code cuts the output of a failed command to about 10,000 characters, and in a long one the last line is lost.
@@ -1398,7 +1404,7 @@ golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as 
   - Added `//golyze:ignore` and `//golyze:ignore-file` comments are listed. One of another tool hides nothing, so an added one is a finding of `golyze/foreign-suppression` instead. Its message follows the findings under the comment, so it is matched by the comment, as the listed ones are: much as findings, so that a comment that moved with its code is not new. One on a line of its own has to stand above the same line. Listing one does not fail the run, which would also block justified ones and need a way to approve them. They fail the run only where `golyze/new-suppression` is on and they are not approved.
   - Each added or edited Go file that the build leaves out is named. `go list` says which of the files in the changed directories those are, so a directory with no other file is covered.
   - A package that did not type-check before the change is named, and none of its findings are reported: golyze runs no analyzer on such a package, so fixing it would make every old finding look new. A package that imports one that did not parse, or uses what another one declares with a type that does not exist, is treated the same way. Findings that the change added to the files of such a package are missed, except those of `golyze/foreign-suppression`, which needs no types: they are compared unless the package itself did not parse. This also happens when ignored files of the current tree, such as generated code, do not fit the old code. A failure of cgo in the current tree is the exception: it is reported as new whatever the old code did. A header that the machine lacks is missing for both, so the run would pass there forever without checking the package.
-  - The last line counts the existing findings that are not shown, also in the `agent` format.
+  - The last line counts the existing findings that are not shown.
   - The `json` format carries the same: the added findings in `Issues`, and the reference, the number of existing findings, the added suppressions, the files and the packages beside them.
   - Findings at `shadow` alone are no reason to lint the code before the change, except for `json`, which lists the added ones. When that code cannot be linted, `json` leaves them out and names their directories in `NotCompared`, and the exit code stays 0. Failing would let a rule on trial break a run.
 - There is no line-level filtering like golangci-lint's `--new-from-rev` family.
@@ -1419,7 +1425,7 @@ golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as 
 
 - `golyze skill list` and `golyze skill get <name>` print usage instructions in the Agent Skills format. The text is embedded in the binary, so it always matches the installed version.
   - Each skill is one file in `internal/skill`. A test runs every command that a skill names, so a renamed command or flag fails it. What a finding or `golyze explain` already says is left out, since each sentence costs tokens in every session that loads the skill.
-  - The skill `golyze` covers running golyze, the fix levels, reading `agent` output, `golyze explain`, writing suppressions, and asking the user before running `golyze approve` or `golyze baseline record` and before changing a rule at `warning` or `error`.
+  - The skill `golyze` covers running golyze, the fix levels, reading its output, `golyze explain`, writing suppressions, and asking the user before running `golyze approve` or `golyze baseline record` and before changing a rule at `warning` or `error`.
   - The skill `golyze-rule` covers writing rules. The agent proposes candidates and waits, because the user decides which rules the repository has. An agreed rule goes in at `shadow`, and the agent asks again before it raises the level, records findings, or removes the convention from the document.
   - The skill `golyze-migrate` covers moving from golangci-lint. The agent compares both linters before migrating, since golangci-lint does not know the rewritten comments, and asks once about everything that will change.
   - `golyze init` installs only the stub for `golyze`, and that skill names the other two. Both are for rare tasks, and a stub for each would cost its description in every session.

@@ -178,8 +178,8 @@ golyze run --fix --diff       # only show what they would change
 
 | Flag | Meaning |
 |---|---|
-| `--format text\|agent\|json` | Output format |
-| `--max-diagnostics N` | Cap for the `agent` format. The default is 20, and `0` removes the cap |
+| `--format text\|json` | [Output format](#output-formats). The default is `text` |
+| `--max-diagnostics N` | List only this many findings. The default is 0, which lists all |
 | `--config FILE` | Use this configuration for every file instead of the `golyze.yaml` [nearest to each](configuration.md#several-configurations) |
 | `--no-cache` | Neither read nor write results in the [cache](#cache) |
 | `-j N` | Parallelism. The default is the number of CPUs |
@@ -210,16 +210,30 @@ When the C compiler or cgo fails on a package, for example because a C header is
 
 An error in a `.c` file, a library that is missing, a `pkg-config --libs` that fails and a refused flag for the linker or the C++ compiler are not reported, because the Go code can be checked without them. It cannot when only the go command may run cgo on the package, which is the case with `CGO_CFLAGS_DISALLOW` or `CGO_CPPFLAGS_DISALLOW`, and with a flag that `CGO_CFLAGS_ALLOW` or `CGO_CPPFLAGS_ALLOW` permits. The go command also builds the C code, so such an error is then one of the package, and a refused flag or a failure of pkg-config ends the run.
 
-A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The message says what to type instead where golyze can tell.
+A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file is not linted, and the run exits 0, so a hook can pass every file it edited. When nothing is left to lint, the [last line](#output-formats) says why:
 
-### With a baseline
+```console
+$ golyze run README.md
+golyze: pass: nothing to lint: README.md is not a Go file
+```
 
-When the module has a [baseline](configuration.md#old-violations), the issues it holds are not shown and do not change the exit code. The `text` and `agent` formats then end with a line that says how many there are:
+A module below the current one is not linted either. After a target with `...`, such as the default `./...`, the last line names the modules that the target would cover without their `go.mod`, and the exit code does not change:
 
 ```console
 $ golyze run
-api/client.go:31:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
-1 finding (2949 in the baseline not shown)
+golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
+```
+
+It names none in `testdata`, `vendor`, a directory that starts with `.` or `_`, or one that an `ignore` directive leaves out. Of more than three, it has the number and the first three. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The message says what to type instead where golyze can tell.
+
+### With a baseline
+
+When the module has a [baseline](configuration.md#old-violations), the issues it holds are not shown and do not change the exit code. The last line then says how many there are:
+
+```console
+$ golyze run
+api/client.go:31:11: error: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
 ```
 
 - **Above the recorded number**, golyze shows all issues of that rule in that declaration, since it cannot tell which one is new.
@@ -240,21 +254,21 @@ A rule whose [premise](custom-rules.md#premises) does not hold in a module repor
 
 ```console
 $ golyze run --new
-internal/ghrepo/list.go:18:15: errcheck/unchecked-error: Error return value of `f.Close` is not checked
-cmd/list.go:42:9: errcheck/unchecked-error: Error return value of `ghrepo.Load` is not checked
+internal/ghrepo/list.go:18:15: error: Error return value of `f.Close` is not checked (errcheck/unchecked-error)
+cmd/list.go:42:9: error: Error return value of `ghrepo.Load` is not checked (errcheck/unchecked-error)
 new suppression: internal/api/client.go:77: //golyze:ignore errcheck/unchecked-error
 not checked: internal/db/db_integration_test.go (excluded by its build constraints)
 not compared: pkg/a (does not type-check at origin/main)
-2 new since origin/main (1925 existing not shown)
+golyze: fail: 2 errors in 31 packages; new since origin/main (1925 existing not shown)
 ```
 
 golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --new internal/...`, only narrow what is reported.
 
 - **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same file, and one that moved with its code to another file. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported. An old `//nolint` is not new either when other issues are under it now.
 - **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
-- **Baseline:** an issue that the change added is left out when the same change also records it, with `golyze baseline record`. The last line then counts it: `0 new since origin/main (1925 existing and 1 newly in the baseline not shown)`. Room that the baseline had before does not count, such as after a fix on the default branch, and neither does what `golyze baseline move` carries over. A change that also compacts can have its recorded issues reported, since the numbers it lowers are taken off. `golyze baseline record` records nothing in such room, so fix the issue or [suppress](configuration.md#suppressions) it. When the change added more of an entry than it records, all of them are reported. Room does count when the change renames a rule and compacts, and also edits the rule, or for a Go rule anything in its module, or gives its old ID to another one, since golyze then cannot tell that it is the same rule.
+- **Baseline:** an issue that the change added is left out when the same change also records it, with `golyze baseline record`. The last line then counts it: `golyze: pass: 0 findings in 31 packages; new since origin/main (1925 existing and 1 newly in the baseline not shown)`. Room that the baseline had before does not count, such as after a fix on the default branch, and neither does what `golyze baseline move` carries over. A change that also compacts can have its recorded issues reported, since the numbers it lowers are taken off. `golyze baseline record` records nothing in such room, so fix the issue or [suppress](configuration.md#suppressions) it. When the change added more of an entry than it records, all of them are reported. Room does count when the change renames a rule and compacts, and also edits the rule, or for a Go rule anything in its module, or gives its old ID to another one, since golyze then cannot tell that it is the same rule.
 - **When [cgo fails](#targets)** on a package in the current code, that counts as new, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing.
-- **The last line** is printed in the `text` and `agent` formats, also when nothing is new.
+- **The [last line](#output-formats)** says what the run compared with, also when nothing is new.
 - **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 2 even if the targets leave that package out.
 - **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--new=REV`.
 - **Submodules** are not compared: both sides use the files that are checked out.
@@ -265,7 +279,7 @@ Before the last line, golyze says what the issues alone do not show. None of the
 
   ```text
   nothing to compare: no file differs from origin/main; --new=REV compares with an earlier commit
-  0 new since origin/main (2 existing not shown)
+  golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
   ```
 
 - **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. The line fails nothing. Where [`golyze/new-suppression`](configuration.md#approving-new-suppressions) is on, a comment that is not approved is also an issue, and that one fails the run. One that nobody had approved before the change is an old issue, also after a rename. [`golyze/weakened-config`](configuration.md#approving-weaker-configuration) and `golyze/missing-baseline` are new issues when the `golyze.yaml` and `.golyze/` from before the change did not give them.
@@ -281,8 +295,9 @@ Many rules offer a fix with a finding. `golyze run --fix` applies the safe ones,
 ```console
 $ golyze run --fix
 a.go:5:12: fixed: use log.Print (local/oldlog)
-b.go:9:2: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+b.go:9:2: error: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
 2 more findings can be fixed with --fix-suggestions
+golyze: fail: 1 error in 2 packages
 ```
 
 `golyze run --fix-suggestions` also applies the ones that may change what the code does, so look at the result. With `--diff`, either flag prints the changes and writes no file:
@@ -299,6 +314,7 @@ $ golyze run --fix --diff
 +func Encode(v any) ([]byte, error) {
  	return json.Marshal(v)
  }
+golyze: pass: 0 findings in 1 package
 ```
 
 A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, or in the file of a pattern rule, and `golyze.yaml` can change it.
@@ -314,13 +330,13 @@ A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configu
 - **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 2.
 - **Exit codes** are those of `golyze run` for the findings that are left: 0 when everything was fixed.
 
-What was fixed comes before the findings, one line each. The position is the one that the finding had when it was fixed, so earlier fixes in the file can have moved it. The `agent` format caps these lines apart from the findings, and the `json` format lists them in `Fixed`, in the form of `Issues`.
+What was fixed comes before the findings, one line each. The position is the one that the finding had when it was fixed, so earlier fixes in the file can have moved it. `--max-diagnostics` limits these lines apart from the findings, and the `json` format lists them in `Fixed`, in the form of `Issues`.
 
-In the `text` format, a line after the findings counts those that `--fix` can fix; with `--fix`, those that `--fix-suggestions` can. It is left out with `--new`.
+In the `text` format, a line before the last one counts those that `--fix` can fix; with `--fix`, those that `--fix-suggestions` can. It is left out with `--new`.
 
 With `--diff`:
 
-- **Output:** the diff is alone on stdout, whatever `--format` says, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in, and gives the files that `--fix` writes. The files have to be below that directory; golyze says so on stderr when one is not. What `--new` and a baseline add to the findings goes to stderr.
+- **Output:** stdout has the diff and then the [last line](#output-formats), in the `text` form whatever `--format` says. `git apply` accepts the line, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in, and gives the files that `--fix` writes. The files have to be below that directory; golyze says so on stderr when one is not. The other lines of `--new` go to stderr, and `--max-diagnostics` does not shorten the diff.
 - **Exit codes** are those of `golyze run` without the flags, since nothing is fixed.
 
 ### What each rule costs
@@ -362,9 +378,10 @@ Where [`golyze/new-suppression`](configuration.md#approving-new-suppressions) is
 
 ```console
 $ golyze run
-internal/db/client.go:42:18: this suppression is not approved (golyze/new-suppression)
+internal/db/client.go:42:18: error: this suppression is not approved (golyze/new-suppression)
 	next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
 	      golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
+golyze: fail: 1 error in 12 packages
 $ golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
 approved internal/db:(*Client).Close:errcheck/unchecked-error in .golyze/approvals/93733556431d.yaml
 ```
@@ -405,7 +422,7 @@ It exits with 2 and writes nothing when the entry has nothing without an approva
 $ golyze baseline record
 recorded 2949 findings in .golyze/approvals/7f3a9c2e51d0.yaml
 $ golyze run
-0 findings (2949 in the baseline not shown)
+golyze: pass: 0 findings in 12 packages; 2949 in the baseline not shown
 ```
 
 It lints like `golyze run` and records the issues at the `error` and `warning` levels that the [baseline](configuration.md#old-violations) does not hold yet, in one new file for each module. Commit that file. The number can be higher than that of `golyze run`, which shows one issue per line.
@@ -430,9 +447,9 @@ When you rename a function with recorded issues, or move it to another package, 
 
 ```console
 $ golyze run
-internal/db/client.go:42:12: Error return value of `c.conn.Close` is not checked (errcheck/unchecked-error)
+internal/db/client.go:42:12: error: Error return value of `c.conn.Close` is not checked (errcheck/unchecked-error)
 (*Client).Close is gone from internal/db. If it is (*Client).Shutdown now, run: golyze baseline move 'internal/db:(*Client).Close:errcheck/unchecked-error' 'internal/db:(*Client).Shutdown:errcheck/unchecked-error'
-1 finding (2948 in the baseline not shown)
+golyze: fail: 1 error in 12 packages; 2948 in the baseline not shown
 $ golyze baseline move 'internal/db:(*Client).Close:errcheck/unchecked-error' 'internal/db:(*Client).Shutdown:errcheck/unchecked-error'
 moved 1 finding to internal/db:(*Client).Shutdown:errcheck/unchecked-error in .golyze/approvals/c04be1977a3d.yaml
 ```
@@ -538,7 +555,7 @@ Both convert `.golangci.yml`, lint the module, and check that the converted conf
 | `--dry-run` | Write nothing, and list the findings that migrating would record. Works when `golyze.yaml` exists |
 | `--config FILE` | Read this file instead of `.golangci.yml` or `.golangci.yaml` |
 | `--output FILE`, `-o FILE` | Write to this file instead of `golyze.yaml`. When `golyze run` does not read the file as the `golyze.yaml` of the current directory, golyze [writes nothing else](#writing-to-another-file). `-` is stdout |
-| `--max-diagnostics N` | Cap for the findings listed for a coding agent. The default is 20, and `0` removes the cap |
+| `--max-diagnostics N` | List only this many of the other findings. The default is 0, which lists all |
 
 ```console
 $ golyze migrate golangci-lint --dry-run
@@ -551,7 +568,7 @@ Exclusions that need a decision, since golyze still reports findings they match:
     golyze cannot exclude by source text; the rules stay on
 
 Other findings:
-m.go:8:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+m.go:8:11: error: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
 
 Would rewrite 1 of 1 suppression comment to golyze's, in 1 file.
 Checked on darwin/arm64 with no build tags: module example.com/m. On another OS or with other build tags, golyze can report other findings. Comments in files that this build leaves out stay as they are.
@@ -592,19 +609,50 @@ Both commands work in any directory and without network access. An unknown name 
 
 ## Output formats
 
-- **`agent`**: one line per issue with the location, the rule, the message and a hint when the rule has one. After 20 issues, one line says how many are left. This is the default when golyze detects a coding agent, from `CLAUDECODE`, `AI_AGENT`, `CODEX_SANDBOX`, `CURSOR_AGENT` or `GEMINI_CLI` in the environment.
+`golyze run` prints the same for people and coding agents. `--format` takes:
+
+- **`text`** (the default): a line for each issue, with the location, the level, the message and the rule, and the hint below it when the rule has one. The outcome is the last line.
 
   ```text
-  token/token.go:13:9: local/no-time-now: Do not call time.Now. (hint: Use clock.Now so tests can control time.)
+  token/token.go:13:9: error: Do not call time.Now. (local/no-time-now)
+  	hint: Use clock.Now so tests can control time.
+  golyze: fail: 1 error in 4 packages
   ```
 
-- **`text`**: the default everywhere else, with the hint on a line of its own.
+  For golyze's rules about its comments and configuration, the line below is `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
+  A message of several lines is on one line, and each line of a hint is indented. Control characters are written as in Go, such as `\x1b`.
+- **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them, and the outcome in `Outcome`.
 
-  For golyze's rules about its comments and configuration, both formats have `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
-  A message or hint of several lines is on one line in `agent`, and so is a message in `text`. Control characters are written as in Go, such as `\x1b`.
-- **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them.
+Issues and the outcome go to stdout, and errors to stderr.
 
-An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
+### The outcome
+
+The last line of `golyze run` says how it ended. When it is missing, the output was cut or lost.
+
+```text
+golyze: fail: 48 errors, 31 warnings in 3 packages
+golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
+golyze: pass: nothing to lint: README.md is not a Go file
+golyze: error: the run did not finish
+```
+
+- **`pass`, `fail` and `error`** stand for the [exit codes](#exit-codes) 0, 1 and 2.
+- **The counts** are of the issues at `error` and `warning` and of the linted package directories.
+- **What follows** says what is not listed or linted: `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the [other modules](#targets), and `not all code could be analyzed` when golyze lints only a part.
+
+A wrong flag, such as one that golyze does not have, prints the usage and no outcome.
+
+`Outcome` in the JSON report has the same:
+
+| Field | Meaning |
+|---|---|
+| `Result` | `pass`, `fail` or `error` |
+| `Errors`, `Warnings` | The number of issues at each level, also those that are not listed |
+| `Packages` | The number of linted package directories |
+| `NotShown` | The issues that `--max-diagnostics` left out |
+| `OtherModules` | The directories of the modules that are not linted |
+| `NothingToLint` | `Filename` and `Reason` of each named file, when no package is linted |
+| `Incomplete` | `true` when not all that was asked for was done, so issues can be missing |
 
 ## Exit codes
 

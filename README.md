@@ -45,7 +45,7 @@ What differs is how it runs. golangci-lint compiles every dependency to learn it
 
 ### Coding agents
 
-An agent runs a linter far more often than a person does, and acts on everything it prints. So golyze answers in a fraction of a second, keeps each issue to one line and, with `--new`, leaves out the violations that were there before. It detects that an agent is calling and switches to this output by itself.
+An agent runs a linter far more often than a person does, and acts on everything it prints. So golyze answers in a fraction of a second, keeps each issue short and, with `--new`, leaves out the violations that were there before. It prints the same for an agent and a person, and its last line says how the run ended, so output that was cut shows.
 
 ## Installation
 
@@ -89,13 +89,14 @@ golyze run --new          # only what your change added
 golyze run --fix          # apply safe fixes; add --diff to only see them
 ```
 
-It prints one line per issue, and a hint when the rule has one:
+It prints a line per issue, a hint when the rule has one, and last how the run ended:
 
 ```console
 $ golyze run
-token/token.go:11:9: Do not call time.Now. (local/no-time-now)
+token/token.go:11:9: error: Do not call time.Now. (local/no-time-now)
 	hint: Use clock.Now so tests can control time.
-token/token.go:16:14: printf: fmt.Printf format %d has arg id of wrong type string (govet/printf)
+token/token.go:16:14: error: printf: fmt.Printf format %d has arg id of wrong type string (govet/printf)
+golyze: fail: 2 errors in 1 package
 ```
 
 If the module has old violations, record them once and commit the file. From then on, `golyze run` fails only on what exceeds this [baseline](docs/configuration.md#old-violations):

@@ -82,6 +82,10 @@ type manifest struct {
 	RecordDirs  []dirStamp
 	// Suppressions are those of the Result.
 	Suppressions []Suppression
+	// Checked is that of the Result.
+	Checked      int
+	OtherModules []string
+	Excluded     []string
 	// Golyzes are the others that linted a part.
 	Golyzes []golyzeWith
 	// CgoFailed: cgo failed on a package of the run. It can work for the next
@@ -142,7 +146,7 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	if t.none() {
-		return &Result{}, nil
+		return &Result{Unlinted: t.nothing(), OtherModules: t.otherModules(o.Dir, o.Patterns, nil)}, nil
 	}
 	runKey := runKey(o, t)
 	var prev *manifest
@@ -156,14 +160,17 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, OtherModules: prev.OtherModules, golyzes: prev.Golyzes}
+			if res.Checked == 0 {
+				res.Unlinted = t.nothing()
+			}
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
 			res.Tags = prev.Tags
 			if o.Compare {
 				res.Untyped, res.Configs, res.Suppressions = prev.Untyped, prev.Configs, prev.Suppressions
-				res.Packages = prev.Packages
+				res.Packages, res.Excluded = prev.Packages, prev.Excluded
 				for _, st := range prev.Files {
 					res.Files = append(res.Files, st.Path)
 				}
@@ -265,6 +272,17 @@ func Run(o Options) (*Result, error) {
 	}
 	if err := t.narrow(lopts, g); err != nil {
 		return nil, err
+	}
+	// Before other golyzes take their part of the roots.
+	linted := checked(g.Roots)
+	// The walk goes beside the checks, not after them. A comparison runs on
+	// wider patterns than the run was given. A run without a change takes the
+	// answer of the run before, which stamped every directory that this reads.
+	var otherModules chan []string
+	if !o.Part && !o.Compare {
+		otherModules = make(chan []string, 1)
+		mains := slices.Sorted(maps.Keys(rootModuleDirs(g.Roots)))
+		go func() { otherModules <- t.otherModules(o.Dir, o.Patterns, mains) }()
 	}
 	placed, err := ed.place(g)
 	if err != nil {
@@ -887,11 +905,23 @@ func Run(o Options) (*Result, error) {
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	res.Tags = lopts.Tags
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
+	res.Checked = linted
+	if otherModules != nil {
+		res.OtherModules = <-otherModules
+	}
+	if linted == 0 {
+		res.Unlinted = t.nothing()
+	}
 	if o.Compare {
 		sources, others := dependedOn(inputs(), full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressed
 		res.Packages = modulePackages(g)
+		for _, p := range g.Packages {
+			if p.Target {
+				res.Excluded = append(res.Excluded, p.Ignored...)
+			}
+		}
 		res.Files = ed.originals(res.Files)
 	} else {
 		res.Issues = proc.Finish(all)
@@ -903,7 +933,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1400,6 +1430,18 @@ func mainModules(g *load.Graph) []string {
 func mainModuleDirs(g *load.Graph) map[string]bool {
 	dirs := map[string]bool{}
 	for _, p := range g.Packages {
+		if p.Module != nil && p.Module.Main && p.Module.Dir != "" {
+			dirs[p.Module.Dir] = true
+		}
+	}
+	return dirs
+}
+
+// rootModuleDirs are the main modules of the packages that a run lints. An
+// import alone does not get a module of the workspace linted.
+func rootModuleDirs(roots []*load.Package) map[string]bool {
+	dirs := map[string]bool{}
+	for _, p := range roots {
 		if p.Module != nil && p.Module.Main && p.Module.Dir != "" {
 			dirs[p.Module.Dir] = true
 		}
