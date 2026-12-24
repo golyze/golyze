@@ -13,6 +13,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/uncached"
 )
 
 // The test binary stands in for golyze when a comparison starts it.
@@ -29,7 +30,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("TEST_AS_GOLYZE") != "" {
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	code := m.Run()
+	code := uncached.Run(m)
 	if builtGolyze.bin != "" {
 		_ = os.RemoveAll(filepath.Dir(builtGolyze.bin))
 	}
@@ -355,6 +356,34 @@ func TestRunChangedMissingType(t *testing.T) {
 		wantSinceHead(t, 1, user+"1 new since HEAD (0 existing not shown)\n", "use/u.go")
 		wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n", "./other")
 	}
+}
+
+// Once the type is back, neither the state before the change nor the one
+// after it may still lack it. That b has a test makes use import a b that is
+// not linted.
+func TestRunChangedMissingTypeBack(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.X }\n\nfunc New() T { return T{} }\n",
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestNew(t *testing.T) { t.Log(New()) }\n",
+		"use/u.go":    "package use\n\nimport \"example.com/m/b\"\n\nfunc F() { _ = b.New().F.Y }\n",
+	})
+	commitAll(t)
+	const missing = "b/b.go:3 golyze/typecheck\nuse/u.go:5 golyze/typecheck\n"
+	const none = "0 new since HEAD (0 existing not shown)\n"
+	run("run", "./b", "./use")
+	a := map[string]string{"a/a.go": "package a\n\ntype X struct{ Y int }\n"}
+	put(t, a)
+	wantSinceHead(t, 0, none, "./b", "./use")
+	commitAll(t)
+	put(t, map[string]string{"use/more.go": "package use\n"})
+	wantSinceHead(t, 0, none, "./b", "./use")
+	if err := os.Remove("a/a.go"); err != nil {
+		t.Fatal(err)
+	}
+	wantSinceHead(t, 1, missing+"2 new since HEAD (0 existing not shown)\n", "./b", "./use")
+	put(t, a)
+	wantSinceHead(t, 0, none, "./b", "./use")
 }
 
 // A syntax error's message holds the path, as the user spells it.

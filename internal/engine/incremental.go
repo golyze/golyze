@@ -467,8 +467,23 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 
 // sourceHash identifies a package's own inputs. goMod adds the contents of
 // its module's go.mod, for checks that may read the file.
+//
+// The names of the packages it imports are among them. The driver finds by
+// name which imports the source refers to (keptImports), and the entry lists
+// no others as dependencies: one that lost its name with its last file, or got
+// another one, would not be compared once it has the name again.
 func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key, bool) {
 	h := cache.NewHasher("src").String(p.ID)
+	if !p.Standard {
+		h.Int(int64(len(p.SrcImports)))
+		for _, path := range p.SrcImports {
+			name := ""
+			if d := g.ByID[p.ImportMap[path]]; d != nil {
+				name = d.Name
+			}
+			h.String(path).String(name)
+		}
+	}
 	lists := [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed}
 	switch {
 	case p.Standard:

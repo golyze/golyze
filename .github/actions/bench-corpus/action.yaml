@@ -23,7 +23,7 @@ runs:
         "$RUNNER_TEMP/bin/bench" fetch -repo "$REPO"
         # Go makes modules read-only, and the cache of the next repository of
         # the job can hold the same ones.
-        chmod -R u+w .bench/gomodcache
+        if [ -d .bench/gomodcache ]; then chmod -R u+w .bench/gomodcache; fi
     # Pull requests only read the cache, so a pull request from a fork
     # cannot plant modules that later runs on main would measure.
     - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'

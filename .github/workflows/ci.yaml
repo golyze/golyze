@@ -43,9 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: cli, shard: 1/3 }
-          - { part: cli, shard: 2/3 }
-          - { part: cli, shard: 3/3 }
+          - { part: cli, shard: 1/4 }
+          - { part: cli, shard: 2/4 }
+          - { part: cli, shard: 3/4 }
+          - { part: cli, shard: 4/4 }
           - { part: engine }
           - { part: others }
     runs-on: ubuntu-24.04

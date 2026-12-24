@@ -52,7 +52,7 @@ test-engine *args:
 # internal/cli takes as long as all other packages together. Its tests change
 # the working directory and the environment, which rules out t.Parallel except
 # below a test that does neither, so they are spread over processes instead.
-# SHARD=1/3 runs the first third of them, for a job of CI.
+# SHARD=1/4 runs a quarter of them, for a job of CI.
 test-cli *args:
     #!/usr/bin/env bash
     set -euo pipefail
