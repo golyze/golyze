@@ -31,6 +31,9 @@ func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []stri
 		if err != nil {
 			return nil, false
 		}
+		if modeOf(fi, 0o755) != d.Mode {
+			return nil, false
+		}
 		if fi.ModTime().UnixNano() == d.MTime {
 			continue
 		}
@@ -56,10 +59,10 @@ func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []stri
 			}
 			return nil, false
 		}
-		if st.Size == -1 {
+		if st.Size == -1 || modeOf(fi, 0o644) != st.Mode {
 			return nil, false
 		}
-		same := fi.Size() == st.Size && fi.ModTime().UnixNano() == st.MTime
+		same := st.holds(fi)
 		if same && st.MTime >= m.Written-mtimeSlack {
 			b, err := os.ReadFile(st.Path)
 			same = err == nil && contentHash(b) == st.Hash

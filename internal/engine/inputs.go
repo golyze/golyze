@@ -180,7 +180,7 @@ func (w *dirStamper) stamp(dir string) []fs.DirEntry {
 	}
 	if !w.seen[dir] {
 		w.seen[dir] = true
-		w.stamps = append(w.stamps, dirStamp{dir, fi.ModTime().UnixNano()})
+		w.stamps = append(w.stamps, newDirStamp(dir, fi))
 		w.names = append(w.names, nameStamp{dir, dirNamesKey(entries)})
 	}
 	return entries

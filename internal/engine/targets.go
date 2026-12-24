@@ -182,8 +182,7 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 				continue
 			}
 			// go adds such a package also for a wildcard that matched
-			// others, when a directory below it could not be read or
-			// named.
+			// others, when it could not read or name a directory.
 			if severalPackages(pat) {
 				o.Patterns = []string{pat}
 				dirs, err := load.Dirs(o)
@@ -191,6 +190,12 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 					return err
 				}
 				if len(dirs) > 0 {
+					// go names directories after walking all of them, and
+					// reports an error of the walk first. That one ends the
+					// walk, so the listing lacks what comes after.
+					if msg := strings.Join(p.Errors, "; "); !strings.HasPrefix(msg, "pattern "+p.ID+": directory ") {
+						return errors.New("go list: " + msg)
+					}
 					continue
 				}
 			}
@@ -208,9 +213,41 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 		}
 	}
 	if len(msgs) == 0 {
-		return nil
+		return unreadTarget(g)
 	}
 	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
+}
+
+// unreadTarget returns go's error for a target whose files cannot be read, which has
+// none or not all of them, so that its findings would be missing.
+func unreadTarget(g *load.Graph) error {
+	for _, p := range g.Packages {
+		if p.Target && p.Dir != "" && len(p.Errors) > 0 && !canRead(p.Dir) {
+			return fmt.Errorf("go list: %s", strings.Join(p.Errors, "; "))
+		}
+	}
+	return nil
+}
+
+// canRead reports whether the directory and the Go files in it that go reads
+// can be opened.
+func canRead(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			return false
+		}
+		_ = f.Close()
+	}
+	return true
 }
 
 // severalPackages reports whether pattern is a wildcard or one of go's

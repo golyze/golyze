@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/gob"
 	"go/types"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -213,6 +214,17 @@ type fileStamp struct {
 	Size  int64
 	MTime int64
 	Hash  cache.Key
+	// Mode is what modeOf makes of the file's permissions.
+	Mode uint32
+}
+
+func newFileStamp(path string, fi fs.FileInfo) fileStamp {
+	return fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano(), Mode: modeOf(fi, 0o644)}
+}
+
+// holds reports whether fi is as the stamp has it, the content aside.
+func (st fileStamp) holds(fi fs.FileInfo) bool {
+	return fi.Size() == st.Size && fi.ModTime().UnixNano() == st.MTime && modeOf(fi, 0o644) == st.Mode
 }
 
 // files hashes file contents, reusing the previous run's hash for a file
@@ -281,7 +293,7 @@ func (f *files) hash(path string) (cache.Key, bool) {
 			}
 			read = nil
 		}
-		st := fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano()}
+		st := newFileStamp(path, fi)
 		if hadPrev && prev.Size == st.Size && prev.MTime == st.MTime && st.MTime < f.written-mtimeSlack {
 			st.Hash, e.text = prev.Hash, f.prevHeaders[path]
 		} else {

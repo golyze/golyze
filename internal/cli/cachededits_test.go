@@ -210,6 +210,98 @@ func TestCachedEdits(t *testing.T) {
 	}
 }
 
+// TestCachedPermissions is TestCachedEdits for what may be read, which changes
+// no modification time. A run that cannot read a part of the module fails, as
+// go list does, and names it.
+func TestCachedPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("permissions do not keep this user from reading")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := cachetest.Module()
+	const added = "package added\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"
+	// Sorted before most packages of the module, which go list then leaves out.
+	dir := cachetest.Files{"m/aaa/added.go": added}
+	for _, tc := range []struct {
+		name  string
+		files cachetest.Files
+		args  string // default: ./...
+		path  string // loses its permissions
+		mode  os.FileMode
+		// read: go does not read path, so the run does not fail.
+		read bool
+	}{
+		{name: "directory", files: dir, path: "m/aaa"},
+		{name: "directory without search permission", files: dir, path: "m/aaa", mode: 0o444},
+		{name: "directory without read permission", files: dir, path: "m/aaa", mode: 0o111},
+		{name: "directory without Go files", files: cachetest.Files{"m/aaa/data.txt": ""}, path: "m/aaa"},
+		{name: "directory with a module pattern", files: dir, args: "example.com/m/...", path: "m/aaa"},
+		{name: "directory without search permission with a module pattern", files: dir, args: "example.com/m/...", path: "m/aaa", mode: 0o444},
+		{name: "directory in testdata that the pattern starts in", files: cachetest.Files{"m/testdata/s/a/a.go": added, "m/testdata/s/b/b.go": added}, args: "./testdata/s/...", path: "m/testdata/s/b"},
+		{name: "one file of a package", files: cachetest.Files{"m/aaa/a.go": "package added\n", "m/aaa/added.go": added}, path: "m/aaa/added.go"},
+		{name: "directory with _", files: cachetest.Files{"m/_aaa/added.go": added}, path: "m/_aaa", read: true},
+		{name: "directory with .", files: cachetest.Files{"m/.aaa/added.go": added}, path: "m/.aaa", read: true},
+		{name: "testdata", files: cachetest.Files{"m/testdata/aaa/added.go": added}, path: "m/testdata", read: true},
+		{name: "directory in a nested module", files: cachetest.Files{"m/aaa/go.mod": "module example.com/aaa\n\ngo 1.27\n", "m/aaa/b/added.go": added}, path: "m/aaa/b", read: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, cache := t.TempDir(), t.TempDir()
+			for _, files := range []cachetest.Files{module, tc.files, {"m/golyze.yaml": cachetest.Config("errcheck/unchecked-error: error")}} {
+				if err := files.Write(root); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(root, filepath.FromSlash(tc.path))
+			fi, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			chmod := func(mode os.FileMode) {
+				t.Helper()
+				if err := os.Chmod(path, mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() { _ = os.Chmod(path, fi.Mode()) })
+			args := strings.Fields(cmp.Or(tc.args, "./..."))
+			run := cachetest.Command{Exe: exe, Dir: filepath.Join(root, cachetest.Main), Env: []string{keptEnv + "=2"}, Args: args, Limit: time.Minute}.Run
+			check := func(step string) []string {
+				t.Helper()
+				runs := cachetest.Compare(cache, t.TempDir(), run)
+				if diff := runs.Diff(); !runs.Ended() || diff != "" {
+					t.Errorf("%s: the cache changes what golyze reports\n%s", step, diff)
+				}
+				return runs.Fresh
+			}
+			unreadable := func(step string) {
+				t.Helper()
+				got := check(step)
+				all := strings.Join(got, "\n")
+				failed := strings.Contains(all, "permission denied") && strings.Contains(all, filepath.Base(path)) && !slices.Contains(got, "exit code 1")
+				if failed == tc.read {
+					t.Errorf("%s: the run failing for the permissions is %v, want %v:\n%s", step, failed, !tc.read, all)
+				}
+			}
+			// The first run on the cache is one that cannot read, then one that can.
+			chmod(tc.mode)
+			unreadable("on an empty cache")
+			chmod(fi.Mode())
+			base := check("after the permissions came back")
+			if !slices.Contains(base, "exit code 1") {
+				t.Errorf("the readable module reports nothing:\n%s", strings.Join(base, "\n"))
+			}
+			chmod(tc.mode)
+			unreadable("after a run that read everything")
+			chmod(fi.Mode())
+			check("after the permissions came back again")
+		})
+	}
+}
+
 // TestCachedEnvironment is TestCachedEdits for the variables that decide what a
 // run finds, and for the go.mod that one of them names.
 func TestCachedEnvironment(t *testing.T) {

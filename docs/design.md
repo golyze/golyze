@@ -412,6 +412,8 @@ Beside the listed files and the environment, these decide which packages and fil
 - **The directories where an import would be in another module that can change,** when no module has it or a module with a longer path does.
 - **Go files that a pattern matches in a directory without a listed package.** A build constraint leaves each of them out, and an edit of one can bring the package back.
 
+A stamp also holds the permissions of its file or directory, which change no modification time but decide whether go can read it. A run that cannot list or read what go would fails, as `go list` without `-e` does: with `-e`, a `./...` pattern stops at the first directory that it cannot read and lists only what came before it.
+
 #### What is removed
 
 What users see is in [docs/cli.md](cli.md#cache). The rules are those of the Go build cache, which also removes after five days what nothing has used ([#82](https://github.com/golyze/golyze/issues/82)).

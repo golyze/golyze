@@ -110,7 +110,7 @@ func (r *linterReads) stamp(m *manifest, dirs stampedDirs) {
 		}
 		stamped[dir] = true
 		if fi, err := os.Stat(dir); err == nil {
-			m.RecordDirs = append(m.RecordDirs, dirStamp{dir, fi.ModTime().UnixNano()})
+			m.RecordDirs = append(m.RecordDirs, newDirStamp(dir, fi))
 		}
 	}
 	// A link is followed by hand: its directory does not show that a file
