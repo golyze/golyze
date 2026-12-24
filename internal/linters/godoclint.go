@@ -37,7 +37,7 @@ func godoclintLinter() *Linter {
 			NoUnusedLinkIncludeTests:         &t,
 		}
 	}
-	inspectorConfig := glconfig.NewOnceConfigBuilder(glconfig.NewConfigBuilder(baseDir).WithBaseDirPlainConfig(&glconfig.PlainConfig{Options: newOptions()}))
+	inspectorConfig := newGodoclintConfigs(baseDir, &glconfig.PlainConfig{Options: newOptions()})
 	inspector := glinspect.NewInspector(inspectorConfig, noExit)
 	inspector.GetAnalyzer().Run = godoclintInspect(inspector.GetAnalyzer().Run)
 	registry := glcheck.NewPopulatedRegistry()
@@ -71,7 +71,7 @@ func godoclintLinter() *Linter {
 			o.RequireDocIgnoreUnexported = &ignoreUnexported
 			o.StartWithNameIncludeUnexported = &includeUnexported
 			pc := &glconfig.PlainConfig{Default: new(string(model.DefaultSetNone)), Enable: []string{string(r.rule)}, Options: o}
-			cb := glconfig.NewOnceConfigBuilder(glconfig.NewConfigBuilder(baseDir).WithBaseDirPlainConfig(pc))
+			cb := newGodoclintConfigs(baseDir, pc)
 			return glanalysis.NewAnalyzer(baseDir, cb, registry, inspector, noExit).GetAnalyzer(), nil
 		})
 		delegates = append(delegates, d)
