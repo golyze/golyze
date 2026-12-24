@@ -489,20 +489,20 @@ func (r *renamer) editComments() error {
 }
 
 // ownerOfMention tells whose a rule is that a record names, and which configuration
-// says so. It is nobody's when that configuration is gone.
+// says so, "" when there is none. It is nobody's when that configuration is gone.
 func (r *renamer) ownerOfMention(dir string, record *baseline.Record, m baseline.Mention, id string) (owner, string, error) {
 	name := func(path string) string {
-		if rel, err := filepath.Rel(dir, path); err == nil && path != "" {
+		if rel, err := filepath.Rel(dir, path); err == nil && config.Exists(path) {
 			return filepath.ToSlash(rel)
 		}
-		return config.FileName
+		return ""
 	}
 	switch {
 	case m.Dir != "":
 		whose, path, err := r.ownerIn(filepath.Join(dir, filepath.FromSlash(m.Dir)), id)
 		file := name(path)
 		// The configuration had a rule of its own that is gone.
-		if whose == ours && !slices.ContainsFunc(r.seeing, func(c *config.Config) bool { return c.Path == path }) && slices.Contains(record.Mentions(id), baseline.Mention{File: file}) {
+		if whose == ours && file != "" && !slices.ContainsFunc(r.seeing, func(c *config.Config) bool { return c.Path == path }) && slices.Contains(record.Mentions(id), baseline.Mention{File: file}) {
 			whose = nobodys
 		}
 		return whose, file, err
@@ -518,15 +518,15 @@ func (r *renamer) ownerOfMention(dir string, record *baseline.Record, m baseline
 		whose, err := r.ownerOf(c, id)
 		return whose, m.File, err
 	}
-	rules := filepath.Join(dir, ".golyze", "rules")
+	rules, file := filepath.Join(dir, ".golyze", "rules"), name(filepath.Join(dir, config.FileName))
 	if sameFile(rules, r.home) {
-		return ours, config.FileName, nil
+		return ours, file, nil
 	}
 	has, err := r.defines(rules, id)
 	if has {
-		return theirs, config.FileName, err
+		return theirs, file, err
 	}
-	return nobodys, config.FileName, err
+	return nobodys, file, err
 }
 
 func (r *renamer) editRecords() error {
@@ -593,11 +593,18 @@ func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Rena
 		}
 	}
 	scoped, mine, other := baseline.Renames{}, false, false
+	// A key for a golyze.yaml that is not there would stand for one that comes later.
+	bare := false
 	add := func(file string, whose owner) {
+		to := r.old
 		if whose == ours {
-			mine, scoped[baseline.ScopedID(file, r.old)] = true, r.new
+			mine, to = true, r.new
+			bare = bare || file == ""
 		} else {
-			other, scoped[baseline.ScopedID(file, r.old)] = true, r.old
+			other = true
+		}
+		if file != "" {
+			scoped[baseline.ScopedID(file, r.old)] = to
 		}
 	}
 	// Another branch can record something for a configuration that has nothing yet.
@@ -639,6 +646,8 @@ func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Rena
 			}
 		} else if m != (baseline.Mention{}) || whose != nobodys {
 			add(file, whose)
+		} else if key := baseline.ScopedID(file, r.old); file != "" && scoped[key] == "" {
+			scoped[key] = r.old
 		}
 	}
 	if !mine {
@@ -646,7 +655,7 @@ func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Rena
 	}
 	// For the files that none of these configurations applies to: those of one that is
 	// gone, or that are linted with --config.
-	if !other || r.everywhere {
+	if !other || r.everywhere || bare {
 		scoped[r.old] = r.new
 	}
 	if !other {

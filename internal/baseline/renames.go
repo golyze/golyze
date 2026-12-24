@@ -1,6 +1,7 @@
 package baseline
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -68,6 +69,13 @@ func (r *Record) holders(id string) []string {
 			files[file] = true
 		}
 	}
+	for key := range r.rules {
+		if k, ok := ParseRuleKey(key); !ok || localRule+k.Name != id {
+			continue
+		} else if file := cmp.Or(k.File, config.FileName); k.File != "" || config.Exists(r.path(file)) {
+			files[file] = true
+		}
+	}
 	return slices.Sorted(maps.Keys(files))
 }
 
@@ -84,14 +92,26 @@ func (rs Renames) moved() map[string]string {
 
 func (r *Record) path(file string) string { return filepath.Join(r.root, filepath.FromSlash(file)) }
 
-// configOf returns the golyze.yaml of a package directory, or "".
+// configOf returns the golyze.yaml of a package directory, or "" when there is none
+// in the repository. Like that of a run it can be above the module, where above
+// looks only as far as a key does.
 func (r *Record) configOf(dir string) string {
-	for _, file := range r.renames.above(dir) {
-		if config.Exists(r.path(file)) {
-			return file
+	root, err := filepath.Abs(r.root)
+	if err != nil {
+		return ""
+	}
+	for at := filepath.Join(root, filepath.FromSlash(dir)); ; at = filepath.Dir(at) {
+		if path := filepath.Join(at, config.FileName); config.Exists(path) {
+			file, err := filepath.Rel(root, path)
+			if err != nil {
+				return ""
+			}
+			return filepath.ToSlash(file)
+		}
+		if config.Exists(filepath.Join(at, ".git")) || filepath.Dir(at) == at {
+			return ""
 		}
 	}
-	return ""
 }
 
 // ScopedID is the key of the rule that a configuration, by its path from the
