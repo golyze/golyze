@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -136,5 +138,89 @@ func TestMigrateDryRunToAnotherFile(t *testing.T) {
 	}
 	if !maps.Equal(tree(t), want) {
 		t.Error("files changed")
+	}
+}
+
+// ".." after a symbolic link is the parent of where the link leads.
+func TestMigrateDoesNotReadThePathAsText(t *testing.T) {
+	for _, root := range []bool{true, false} {
+		t.Run(fmt.Sprintf("root golyze.yaml %t", root), func(t *testing.T) {
+			migratedModule(t)
+			if !root {
+				if err := os.Remove("golyze.yaml"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink("internal/db", "l"); err != nil {
+				t.Skip(err)
+			}
+			code, _, stderr := run("migrate", "golangci-lint", "--output", "l/../golyze.yaml")
+			if code != 0 || strings.Contains(stderr, "Recorded ") || !strings.Contains(stderr, "internal/golyze.yaml is not the golyze.yaml here") {
+				t.Errorf("exit %d, stderr:\n%s", code, stderr)
+			}
+			if code, stdout, stderr := run("run"); code != 1 {
+				t.Errorf("golyze run: exit %d, stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+var nextStep = regexp.MustCompile(`(?:move (\S+) away and )?run golyze (migrate golangci-lint)(?: --config '([^']*)')?(?: here| in (\S+))?, without --output`)
+
+// The step that migrating to another file prints has to work as it says.
+func TestMigrateNextStep(t *testing.T) {
+	for _, out := range []string{"new.yaml", "net/golyze.yaml", "config/golyze.yaml", "l/golyze.yaml"} {
+		t.Run(out, func(t *testing.T) {
+			migratedModule(t)
+			// A directory without Go files, and one behind a symbolic link.
+			if err := os.Mkdir("config", 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("internal/db", "l"); err != nil {
+				t.Skip(err)
+			}
+			code, _, stderr := run("migrate", "golangci-lint", "--config", ".golangci.yml", "--output", out)
+			step := nextStep.FindStringSubmatch(stderr)
+			if code != 0 || step == nil {
+				t.Fatalf("exit %d, stderr:\n%s", code, stderr)
+			}
+			if step[1] != "" {
+				if err := os.Rename(step[1], step[1]+".away"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := strings.Fields(step[2])
+			if step[3] != "" {
+				args = append(args, "--config", step[3])
+			}
+			root, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if step[4] != "" {
+				t.Chdir(step[4])
+			}
+			if code, _, stderr := run(args...); code != 0 || !strings.Contains(stderr, "Recorded ") {
+				t.Errorf("%q: exit %d, stderr:\n%s", step[0], code, stderr)
+			}
+			t.Chdir(root)
+			if code, stdout, stderr := run("run"); code != 0 {
+				t.Errorf("golyze run: exit %d, stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+// Golyze.yaml is the golyze.yaml where the file system ignores case.
+func TestMigrateToAnotherCase(t *testing.T) {
+	migratedModule(t)
+	if err := os.Remove("golyze.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := run("migrate", "golangci-lint", "--output", "Golyze.yaml")
+	_, err := os.Stat("golyze.yaml")
+	read := err == nil
+	if code != 0 || strings.Contains(stderr, "Recorded ") != read {
+		t.Errorf("the file system ignores case: %t; exit %d, stderr:\n%s", read, code, stderr)
 	}
 }

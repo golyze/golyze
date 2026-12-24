@@ -1078,7 +1078,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
 - Go files are rewritten in place, since git can restore them. All are written next to the originals first and then renamed, and an error puts back those that were replaced, so it leaves every file as it was. An interrupt during the writing does not stop it. The command names each file it changed. A file that changed during the run, up to its own rename, is an error. `.golangci.yml` stays untouched.
 - Comments are rewritten, and the findings recorded, only when `golyze run` reads the written file as the `golyze.yaml` of the current directory. With `--output` naming any other file, `migrate` writes that file alone, and `-` prints the configuration. The number of diagnostics in the report then has those that the comments hid.
   - Rejected: migrating the comments and the baseline for every name ([#310](https://github.com/golyze/golyze/issues/310)). The record was made with a configuration that `golyze run` did not read, and it hid findings of the current `golyze.yaml`.
-  - A `golyze.yaml` in a directory below counts as another file. `golyze run` reads it for the packages there only, and the conversion lints every package with it. Running the command in that directory migrates them.
+  - A `golyze.yaml` in a directory below counts as another file. `golyze run` reads it for the packages there only, and the conversion lints every package with it.
 
 ### Baseline
 

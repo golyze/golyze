@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/golyze/golyze/internal/cache"
@@ -53,15 +54,23 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		}
 		stdout := *out == "-"
 		// What golyze run does not read must not change what it reports.
-		records := !stdout && readByRun(dir, *out)
-		res, err := convert(dir, *in, *out, !records)
+		path, records := *out, false
+		if !stdout {
+			path, records = outputFile(dir, *out)
+		}
+		converted := path
+		if records {
+			// The file system can take another spelling for golyze.yaml.
+			converted = filepath.Join(filepath.Dir(path), config.FileName)
+		}
+		res, err := convert(dir, *in, converted, !records)
 		if err != nil {
 			printError(inv.stderr, err)
 			return 2
 		}
 		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun, records: records}
 		if !records && !stdout {
-			r.unread = *out
+			r.unread = r.rel(path)
 		}
 		if res.Lint != nil {
 			if r.covered, err = coveredModules(res.Lint.ModuleDirs); err != nil {
@@ -101,7 +110,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		if stdout {
 			_, err = inv.stdout.Write(res.YAML)
 		} else {
-			written, err = writeMigration(*out, res)
+			written, err = writeMigration(path, res)
 		}
 		if err != nil {
 			printError(inv.stderr, err)
@@ -158,29 +167,59 @@ func writeMigration(out string, res *migrate.Checked) ([]string, error) {
 	return append([]string{out}, files...), err
 }
 
-// readByRun reports whether golyze run takes out, once written, for the
-// golyze.yaml of the files in dir: it is in dir, or above with none between.
-// One below dir is read for some packages only, so it does not count.
-func readByRun(dir, out string) bool {
-	if filepath.Base(out) != config.FileName {
-		return false
+// outputFile is where --output puts the file, and whether golyze run takes it
+// for the golyze.yaml of the files in dir: it is in dir, or above with none
+// between. One below dir is read for some packages only, so it does not count.
+// The file system decides: filepath.Dir would fold `link/..` as text.
+func outputFile(dir, out string) (path string, read bool) {
+	parent, name := filepath.Split(out)
+	if !filepath.IsAbs(parent) {
+		parent = dir + string(filepath.Separator) + parent
 	}
-	// The directories are compared as files, since out can spell one
-	// through a symbolic link.
-	target, err := os.Stat(filepath.Dir(out))
+	parent, err := filepath.EvalSymlinks(parent)
 	if err != nil {
-		return false
+		return out, false // writing it fails
 	}
-	for {
-		if info, err := os.Stat(dir); err == nil && os.SameFile(info, target) {
-			return true
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir || config.Exists(filepath.Join(dir, config.FileName)) {
-			return false
-		}
-		dir = parent
+	target, err := os.Stat(parent)
+	if err != nil {
+		return out, false
 	}
+	shadowed := false
+	for at := dir; ; at = filepath.Dir(at) {
+		if info, err := os.Stat(at); err == nil && os.SameFile(info, target) {
+			// Spelled as dir is, which the paths of the packages follow.
+			isConfig := name == config.FileName || strings.EqualFold(name, config.FileName) && foldsCase(at)
+			return filepath.Join(at, name), isConfig && !shadowed
+		}
+		shadowed = shadowed || config.Exists(filepath.Join(at, config.FileName))
+		if filepath.Dir(at) == at {
+			return filepath.Join(parent, name), false
+		}
+	}
+}
+
+// foldsCase reports whether the file system takes names in dir that differ in
+// case for one. It asks about a name that is there, so that a dry run writes
+// nothing, and about one further up when dir has none with a letter.
+func foldsCase(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		other := strings.ToUpper(e.Name())
+		if other == e.Name() {
+			other = strings.ToLower(e.Name())
+		}
+		if other == e.Name() {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		same, err := os.Lstat(filepath.Join(dir, other))
+		return err == nil && os.SameFile(info, same)
+	}
+	parent := filepath.Dir(dir)
+	return parent != dir && foldsCase(parent)
 }
 
 func convert(dir, in, out string, keep bool) (*migrate.Checked, error) {

@@ -228,35 +228,19 @@ func (r migrationReport) writeUnread(w io.Writer, dir, in string) {
 		fmt.Fprintf(w, " golyze run --config %s shows what golyze finds with it.", baseline.ShellQuote(r.unread))
 	}
 	fmt.Fprintln(w)
-	command, where, occupied := "golyze migrate golangci-lint", "", config.FileName
-	if below, err := filepath.Rel(dir, filepath.Dir(absolute(dir, r.unread))); err == nil && filepath.Base(r.unread) == config.FileName && below != "." && filepath.IsLocal(below) {
-		// It is the golyze.yaml of that directory, which has to run the
-		// migration, with the same golangci-lint configuration.
-		if in == "" {
-			in, _ = migrate.Find(".")
-		}
-		if rel, err := filepath.Rel(filepath.Join(dir, below), absolute(dir, in)); err == nil {
-			in = rel
-		}
-		fmt.Fprintf(w, "golyze run reads it for the packages in %s and below.\n", below)
-		where, occupied = " in "+below, r.unread
+	// The step would fail where this run could not lint.
+	if r.LintErr != nil || len(r.Lint.Errors) > 0 {
+		return
 	}
+	command := "golyze migrate golangci-lint"
 	if in != "" {
 		command += " --config " + baseline.ShellQuote(in)
 	}
 	first := ""
-	if config.Exists(absolute(dir, occupied)) {
-		first = "move " + occupied + " away and "
+	if config.Exists(filepath.Join(dir, config.FileName)) {
+		first = "move golyze.yaml away and "
 	}
-	fmt.Fprintf(w, "To migrate the comments and record the findings, %srun %s%s, without --output.\n", first, command, where)
-}
-
-// absolute is path as seen from dir.
-func absolute(dir, path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(dir, path)
+	fmt.Fprintf(w, "To migrate the comments and record the findings, %srun %s here, without --output.\n", first, command)
 }
 
 // commentCount says how many comments were rewritten.
