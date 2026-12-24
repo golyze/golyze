@@ -102,7 +102,7 @@ Add one line to `AGENTS.md` or `CLAUDE.md`:
 Before you finish, run `golyze run --changed` and fix what it reports. `golyze skill get golyze` says how.
 ```
 
-With `--changed`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it approves a suppression or weakens a rule.
+With `--changed`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it approves a suppression or weakens a rule. Two more skills have it [move the repository from golangci-lint](docs/configuration.md#moving-from-golangci-lint) and [turn conventions into rules](docs/custom-rules.md).
 
 ## Rules
 

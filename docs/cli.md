@@ -466,13 +466,19 @@ Exit code 2 means that the configuration cannot be converted, that the file to w
 
 ```console
 $ golyze skill list
+golyze-migrate	Move a Go repository from golangci-lint to golyze. Use when asked to migrate from golangci-lint, to replace it, or to compare the two.
+golyze-rule	Turn a convention of the repository into a golyze rule. Use when asked to write or improve a lint rule, or to find what a linter could check in AGENTS.md or CLAUDE.md.
 golyze	Lint Go code with golyze and fix what it reports. Use after editing Go files, and before adding a suppression comment or changing golyze.yaml.
 $ golyze skill get golyze
 ```
 
 A skill tells a coding agent how to work with golyze. It is part of the binary, so it describes the version that is installed. `golyze skill get` prints it as Markdown in the [Agent Skills](https://agentskills.io) format.
 
-The skill `golyze` covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it approves a suppression, records a baseline or weakens a rule.
+- **`golyze`** covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it approves a suppression, records a baseline or weakens a rule.
+- **`golyze-rule`** covers [rules of your own](custom-rules.md). The agent looks for conventions in `AGENTS.md` and `CLAUDE.md` that a linter can check, and proposes them. The rules you agree to it writes, tests and adds at `shadow`, and it asks you before one goes to `warn` or `error`.
+- **`golyze-migrate`** covers [moving from golangci-lint](configuration.md#moving-from-golangci-lint). The agent tries the conversion, compares both linters, and tells you what is not converted before it changes anything. It asks whether you want approvals for new suppressions, and then replaces golangci-lint in CI, hooks and the instructions for agents.
+
+The skill that `golyze init` installs is `golyze`, whose text names the other two. To start with one of them, tell the agent to run `golyze skill get golyze-rule` and to follow it.
 
 Both commands work in any directory and without network access. An unknown name exits with code 2 and lists the skills.
 

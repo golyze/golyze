@@ -253,7 +253,7 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 - Provide commands that run the AST dump, trying a rule on a code snippet, and fixing the rule as one loop (`golyze rule`).
 - Start a new rule in shadow mode (record only) or as a warning, measure its precision (see [Measuring a rule](#measuring-a-rule)), and then make it an error. A team can require a reason for suppressions.
 - A rule changes freely while it is `shadow`. Changing what a `warn` or `error` rule detects needs approval.
-- Through a skill for writing rules ([#106](https://github.com/golyze/golyze/issues/106)), propose rule candidates from the conventions written in AGENTS.md, and conversely propose removing from the document the conventions that were moved into rules. In the research done, no tool that actually ships this was found.
+- Through a skill for writing rules (`golyze skill get golyze-rule`; see [Instructions for agents](#instructions-for-agents)), propose rule candidates from the conventions written in AGENTS.md, and conversely propose removing from the document the conventions that were moved into rules. In the research done, no tool that actually ships this was found.
 - Do not turn every fixed bug into a rule by default.
   - Agents write such rules cheaply, but rules written from a single bug rarely caught anything later.
   - Offer this for bug classes that recur, such as a timer allocated on every iteration of a loop.
@@ -957,7 +957,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   - `golyze init` records only where no record says anything about the module yet, and only in the module: with one in its `.golyze/`, one of a directory above it in the repository, one below it in a directory of the packages of the module or on the way to one, one above the repository with a configuration, or where it would have to record rules that are not the module's own or that have a record beside them already, it writes the other files and records nothing, since accepting what `golyze run` reports there is the user's decision.
 - `golyze/new-suppression`, `golyze/weakened-config`, and `golyze/missing-baseline` are `error` in `golyze:recommended`, so a repository is protected without having to find these rules first.
   - Removing `.golyze/` and turning the rules off in one change leaves `golyze run` nothing to compare with. `--changed` reports it, and so does the diff: CODEOWNERS on both covers that.
-  - `golyze migrate golangci-lint` turns them off in the `golyze.yaml` it writes, and says how to turn them on: by setting them to `error`, since that file extends no preset. Moving over should not change how a team works with suppressions. The skill for migrating ([#106](https://github.com/golyze/golyze/issues/106)) has the agent ask the user whether to turn them on.
+  - `golyze migrate golangci-lint` turns them off in the `golyze.yaml` it writes, and says how to turn them on: by setting them to `error`, since that file extends no preset. Moving over should not change how a team works with suppressions. The skill `golyze-migrate` has the agent ask the user whether to turn them on.
   - They do not run without a `golyze.yaml`, so golyze can be tried without a record.
   - A `golyze.yaml` written by hand gives one `golyze/missing-baseline` finding on the first run, which names the command that writes the record.
 - The rules about suppressions (`golyze/suppression-reason`, `golyze/unused-suppression`, and the three above) cannot be suppressed inline. Turning one off in the configuration is itself a weakening change.
@@ -1289,12 +1289,15 @@ golyze version                   print the version (also --version)
 - `golyze skill list` and `golyze skill get <name>` print usage instructions in the Agent Skills format. The text is embedded in the binary, so it always matches the installed version.
   - Each skill is one file in `internal/skill`. A test runs every command that a skill names, so a renamed command or flag fails it. What a finding or `golyze explain` already says is left out, since each sentence costs tokens in every session that loads the skill.
   - The skill `golyze` covers running golyze, the fix levels, reading `agent` output, `golyze explain`, writing suppressions, and asking the user before running `golyze approve` or `golyze baseline record` and before changing a rule at `warn` or `error`.
-  - Skills for writing rules and for migrating from golangci-lint come next ([#106](https://github.com/golyze/golyze/issues/106)).
+  - The skill `golyze-rule` covers writing rules. The agent proposes candidates and waits, because the user decides which rules the repository has. An agreed rule goes in at `shadow`, and the agent asks again before it raises the level, records findings, or removes the convention from the document.
+  - The skill `golyze-migrate` covers moving from golangci-lint. The agent compares both linters before migrating, since golangci-lint does not know the rewritten comments, and asks once about everything that will change.
+  - `golyze init` installs only the stub for `golyze`, and that skill names the other two. Both are for rare tasks, and a stub for each would cost its description in every session.
 - `golyze init` writes a stub `SKILL.md` to `.claude/skills/golyze/` (Claude Code) and `.agents/skills/golyze/` (Codex, Cursor, Gemini CLI, and others). It also adds one line to AGENTS.md for agents without skill support.
   - The stub does not change between releases. It tells the agent to run `golyze skill get`. agent-browser uses the same pattern to avoid version drift.
   - Playwright and Prisma copy full skills into the repository and warn when the copies go stale.
   - The skill files and `AGENTS.md` are at the root of the Git working tree, where agents start. `golyze init` writes nothing through a symbolic link: `AGENTS.md` is often one to `CLAUDE.md`, and a skill directory can lead out of the repository.
   - `golyze init` refuses a module with a golangci-lint configuration, which `golyze migrate golangci-lint` converts. Writing `golyze:recommended` there would drop what the team chose.
+  - `golyze migrate golangci-lint` writes no instructions for agents. The skill `golyze-migrate` has the agent write the ones of `golyze init`, in place of what `AGENTS.md` says about golangci-lint, and a test compares the two texts. Rejected: writing them in `migrate`, which would leave the old instruction to run golangci-lint beside the new one.
 - There is no MCP server.
   - Every agent that edits Go code has a shell, and can be told to run golyze there. In 500 Go repositories, 144 mention linting in their instructions for agents, and one lints from an agent hook.
   - A skill costs only its name and description until it is used. An MCP server's tool schemas are paid for in every turn.

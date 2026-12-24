@@ -7,6 +7,8 @@ Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs sta
 | [Analyzers](#analyzers) | Anything: types, control flow, several files, published analyzers | Yes, done by golyze and cached |
 | [Pattern rules](#pattern-rules) | Banning a call or a simple shape of code | No |
 
+A coding agent can find conventions in `AGENTS.md` that a rule could check, and write the rules you agree to: tell it to run [`golyze skill get golyze-rule`](cli.md#golyze-skill) and to follow it.
+
 ## Analyzers
 
 An analyzer for golyze is a plain [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer. It needs no golyze package, so the same code also works in other drivers, such as `go vet -vettool` and a golangci-lint plugin.

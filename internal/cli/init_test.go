@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,6 +105,27 @@ func TestInitSkillStub(t *testing.T) {
 		return
 	}
 	t.Error("there is no skill golyze")
+}
+
+// golyze init writes nothing in a repository that migrated, so the skill for
+// that has the agent write the same.
+func TestMigrateSkillHasWhatInitWrites(t *testing.T) {
+	skills, err := skill.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(skills, func(s skill.Skill) bool { return s.Name == "golyze-migrate" })
+	if i < 0 {
+		t.Fatal("there is no skill golyze-migrate")
+	}
+	// golyze init in another module of the repository accepts only the same
+	// bytes.
+	want := append([]string{"\n```md\n" + initAgentsLine + "\n```\n", "\n```md\n" + string(initSkill) + "```\n"}, initSkillFiles...)
+	for _, text := range want {
+		if !strings.Contains(skills[i].Text, text) {
+			t.Errorf("golyze-migrate.md does not have %q", text)
+		}
+	}
 }
 
 // golyze run passes right after golyze init, whatever the code already has, and

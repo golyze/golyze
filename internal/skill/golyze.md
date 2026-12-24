@@ -5,6 +5,8 @@ description: Lint Go code with golyze and fix what it reports. Use after editing
 
 # golyze
 
+This is about the code you change. To write a rule for the repository, run `golyze skill get golyze-rule`. To move from golangci-lint, run `golyze skill get golyze-migrate`.
+
 After you edit Go code, run this in its module, fix what it reports, and repeat until no finding is left:
 
 ```sh
