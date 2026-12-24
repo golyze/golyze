@@ -245,7 +245,7 @@ linters:
     golangci-lint:
       files: [pkg/golinters/goheader/goheader.go]
   golyze:
-    own: The rules about golyze's own suppression comments.
+    own: "golyze's own rules: about its comments and configuration, and about mistakes that no linter reports."
   gomoddirectives:
     modules: [github.com/ldez/gomoddirectives]
     golangci-lint:

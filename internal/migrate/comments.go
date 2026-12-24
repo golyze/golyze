@@ -888,7 +888,7 @@ func (c *foreignComment) onlyNolintlint() bool {
 
 // suppressible: code that does not compile has no rule that a comment can name.
 func suppressible(is report.Issue) bool {
-	return is.Linter != "typecheck" && is.Linter != report.OwnLinter
+	return is.Linter != "typecheck" && !report.AboutGolyze(is.Linter, is.Rule)
 }
 
 // place puts a comment for a finding at its line: at the end, or where that is

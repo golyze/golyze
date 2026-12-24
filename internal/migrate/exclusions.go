@@ -229,7 +229,7 @@ func (e *exclusions) addRule(r ExclusionRule) error {
 	}
 	of := func(c *linters.Check) bool {
 		// Its settings became golyze's rules about comments.
-		nolintlint := c.Linter.Name == report.OwnLinter && slices.Contains(names, nolintLinter)
+		nolintlint := report.AboutGolyze(c.Linter.Name, c.ID()) && slices.Contains(names, nolintLinter)
 		return len(names) == 0 || slices.Contains(names, c.Linter.Name) || nolintlint
 	}
 	named, values, rest, partly := of, map[string]selection{}, false, map[string]bool{}

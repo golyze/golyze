@@ -1362,6 +1362,7 @@ rule golyze/foreign-suppression
 rule golyze/invalid-suppression
 rule golyze/missing-baseline
 rule golyze/new-suppression
+rule golyze/nil-wrap
 rule golyze/suppression-reason
 rule golyze/unused-suppression
 rule golyze/weakened-config

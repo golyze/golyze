@@ -443,6 +443,12 @@ Every linter runs as its original implementation today. Native ports are chosen 
 - 16 linters (contextcheck, depguard, dupl, errcheck, gocognit, goconst, gocritic, gocyclo, gomoddirectives, gomodguard, gosec, importas, promlinter, revive, unconvert, unused) depend on golangci-lint's own mechanisms (`WithContextSetter` / `WithIssuesReporter`). golyze has a layer of its own that plays the same role (`internal/linters`).
 - Check that behavior matches by running golyze and golangci-lint on the same repository, removing the output thinning (`max-issues-per-linter: 0`, `max-same-issues: 0`), and comparing the diagnostics.
 
+#### golyze's own rules about code
+
+golyze also has rules that no linter has, under `golyze/`. They are off by default, also in `golyze:recommended`. Their issues are treated like those of any linter: comments suppress them, and golyze keeps one issue per line, unlike for golyze's rules about its comments and configuration.
+
+- `golyze/nil-wrap` ([#192](https://github.com/golyze/golyze/issues/192)) reports wrapping an error that is nil on every path to the call. It follows the statement lists of a function instead of its SSA form: in the prototype, a version on SSA had 18 findings where this one had 16, and cost about 13% more CPU time on caddy. It gives up where the statements do not show the value: an error that a closure assigns or whose address is taken, in a closure any error declared outside it, and functions with `goto`. A wrapper with a second `error` parameter, such as `Wrap(err, replacement)` of `github.com/juju/errors`, can return an error for nil, so it is not reported.
+
 #### Measurement of the Go worker path (2026-12-19)
 
 This was measured before golyze ran the linters in its own process, for a design in which a Rust core hands packages to a separate Go worker. That design was dropped when Go was chosen for the core (2026-12-22). The constraints at the end apply only to it.
