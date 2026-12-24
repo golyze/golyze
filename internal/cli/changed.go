@@ -423,11 +423,19 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	places.OldIDs = renamed.byConfig
-	before, tree, err := lintBefore(then, places, repo, c.reference, changed.Run{Dir: dir, Typed: o.Dir, Files: now.Files, Workspace: module == "" || len(wholeModules) > 1, Diff: findDiff}, moved, warn.before)
+	run := changed.Run{Dir: dir, Typed: o.Dir, Files: now.Files, Workspace: module == "" || len(wholeModules) > 1, Diff: findDiff}
+	lint := func(without []string) (*findings, *changed.Tree, error) {
+		run.Without = without
+		return lintBefore(then, places, repo, c.reference, run, moved, warn.before)
+	}
+	before, tree, err := lint(nil)
+	if err == nil {
+		defer tree.Close()
+		before, err = withoutBreaking(before, tree, lint)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot lint the code at %s: %w", c.reference.Name, err)
 	}
-	defer tree.Close()
 	c.before = before.Errors
 	before.Issues = slices.DeleteFunc(before.Issues, func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) })
 	before.Suppressions = slices.DeleteFunc(before.Suppressions, func(s engine.Suppression) bool { return tree.TypesOnly(s.Pos.Filename) })

@@ -207,3 +207,123 @@ func TestRunChangedCopiesNoIgnoredFileInPlaceOfATrackedOne(t *testing.T) {
 	})
 	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
 }
+
+// An ignored file that is copied only for the old code to type-check can break
+// it instead. The package is then taken without what was copied into it.
+func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
+	const removes = "\nimport \"os\"\n\nfunc M() {\n\tos.Remove(\"moved\")\n}\n"
+	const suppressed = "\nimport \"os\"\n\nfunc M() {\n\tos.Remove(\"moved\") //golyze:ignore errcheck/unchecked-error // x\n}\n"
+	const nested = "module example.com/app\n\ngo 1.25\n"
+	const libMod = "module example.com/lib\n\ngo 1.25\n"
+	const junk = "package app\n\nfunc J() { missing() }\n"
+	const broken = "package lib\n\nfunc {\n"
+	const compared = "0 new since HEAD (2 existing not shown)\n"
+	for _, tc := range []struct {
+		name          string
+		before, after map[string]string
+		remove        string
+		moved         string
+		cache         string
+	}{
+		{
+			name:  "by a leftover",
+			after: map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk},
+		},
+		{
+			name:   "by a file that was split into ignored ones",
+			before: map[string]string{"app/gen.go": "package app\n\nfunc generated() {}\n"},
+			remove: "app/gen.go",
+			after: map[string]string{
+				"app/go.mod":   nested,
+				"app/x.gen.go": "package app\n\nfunc generated() {}\n\nfunc helper() {}\n",
+				"app/y.gen.go": "package app\n\nfunc other() { helper() }\n",
+			},
+		},
+		{
+			name: "while another package needs its ignored file",
+			before: map[string]string{
+				"app/gen.go":   "package app\n\nfunc generated() {}\n",
+				"gen/g.go":     "package gen\n\nfunc G() { made() }\n",
+				"gen/h.gen.go": "package gen\n\nfunc made() {}\n",
+			},
+			after: map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk, "gen/go.mod": "module example.com/gen\n\ngo 1.25\n"},
+		},
+		{
+			name: "where it imports a package that needs its ignored file",
+			before: map[string]string{
+				"app/gen.go":   "package app\n\nimport \"example.com/m/gen\"\n\nfunc generated() { gen.G() }\n",
+				"gen/g.go":     "package gen\n\nfunc G() { made() }\n",
+				"gen/h.gen.go": "package gen\n\nfunc made() {}\n",
+			},
+			after: map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk, "gen/go.mod": "module example.com/gen\n\ngo 1.25\n"},
+		},
+		{
+			name: "in a module that it imported",
+			before: map[string]string{
+				"go.mod":     "module example.com/m\n\ngo 1.25\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ./lib\n",
+				"go.sum":     "",
+				"lib/go.mod": libMod, "lib/l.go": "package lib\n\nfunc L() {}\n",
+				"app/gen.go": "package app\n\nimport \"example.com/lib\"\n\nfunc generated() { lib.L() }\n",
+			},
+			after: map[string]string{"app/gen.go": "package app\n\nfunc generated() {}\n", "lib/junk.gen.go": broken},
+		},
+		{
+			// JSON escapes some of these. The finding in a line that changed
+			// is old only if it is known to be in the same file.
+			name:   "with a cache whose path has unusual characters",
+			cache:  `R&D <é> "q"`,
+			before: map[string]string{"use/u.go": "package use\n\nimport \"os\"\n\nfunc U() { os.Remove(\"x\") }\n"},
+			after:  map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk, "use/u.go": "package use\n\nimport \"os\"\n\nfunc U() { os.Remove(\"x2\") }\n"},
+		},
+		{
+			name:  "with a suppression that moved",
+			moved: suppressed,
+			after: map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changedRepo(t)
+			if tc.cache != "" {
+				t.Setenv("GOLYZE_CACHE", filepath.Join(t.TempDir(), tc.cache))
+			}
+			if err := os.Remove("app/x.gen.go"); err != nil {
+				t.Fatal(err)
+			}
+			code := removes
+			if tc.moved != "" {
+				code = tc.moved
+			}
+			gen := "package app\n\nfunc generated() {}\n"
+			put(t, map[string]string{
+				".gitignore":  "*.gen.go\n",
+				"golyze.yaml": dropsErrors + "  golyze/new-suppression: error\n",
+				"app/app.go":  "package app\n" + code + "\nfunc Run() { generated() }\n",
+				"app/gen.go":  gen,
+			})
+			put(t, tc.before)
+			commitAll(t)
+			if tc.remove != "" {
+				if err := os.Remove(tc.remove); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put(t, tc.after)
+			put(t, map[string]string{
+				"app/app.go":     "package app\n\nfunc Run() { generated() }\n",
+				"other/moved.go": "package other\n" + code,
+			})
+			// lib/lib.go is in the module or not, and a suppression that is not
+			// approved is a finding.
+			want := compared
+			if tc.moved == "" && tc.before["lib/go.mod"] != "" {
+				want = "0 new since HEAD (1 existing not shown)\n"
+			}
+			if tc.cache != "" {
+				want = "0 new since HEAD (3 existing not shown)\n"
+			}
+			for range 2 { // the second time with what is cached
+				wantSinceHead(t, 0, want)
+			}
+		})
+	}
+}
