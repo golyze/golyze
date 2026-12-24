@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,15 +12,28 @@ import (
 	"github.com/golyze/golyze/internal/upstream/findings"
 )
 
+// script makes a program at name that runs body with sh. The file that runs is
+// not one the test writes: Linux refuses to run a file that is open for writing,
+// and a process that a parallel case starts holds the descriptor of the write
+// until it execs (golang/go#22315).
+func script(t *testing.T, name, body string) {
+	t.Helper()
+	run, err := filepath.Abs(filepath.Join("testdata", "script"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.WriteFile(name+"-body", []byte(body), 0o644), os.Symlink(run, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLintBoth(t *testing.T) {
 	// Stands for a build of internal/upstream/compare. It logs the rules it is
 	// asked for.
 	build := func(t *testing.T, does string) string {
 		t.Helper()
 		name := filepath.Join(t.TempDir(), "compare")
-		if err := os.WriteFile(name, []byte("#!/bin/sh\necho \"$3\" >>calls\n"+does+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		script(t, name, "echo \"$3\" >>calls\n"+does+"\n")
 		return name
 	}
 	finds := func(rules ...string) string {

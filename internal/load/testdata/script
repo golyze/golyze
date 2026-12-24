@@ -1,0 +1,4 @@
+#!/bin/sh
+# A symbolic link to this file runs the file beside the link named after it
+# with "-body", with the same arguments.
+. "$0-body"
