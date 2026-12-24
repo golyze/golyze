@@ -1478,7 +1478,7 @@ Numbers from the repositories that a prototype was tuned on said little about ne
 - **Work-in-progress code:** When handling a package with a type error, either continue while tolerating errors, as SonarQube does, or skip that package.
 - **Configuration:** See [Configuration](#configuration) for what is decided. Still open:
   - Whether presets and shared configurations may set `builds`.
-  - Detecting option changes that loosen a rule. Whether a change loosens depends on the rule (raising `max` from 15 to 30 loosens `gocyclo/complexity`).
+  - Detecting option changes that loosen a rule. Whether a change loosens depends on the rule (raising `min-complexity` from 15 to 30 loosens `gocyclo/high-complexity`).
   - The final file name.
 - **Suppressions:** See [Suppressions](#suppressions) for what is decided. Still open:
   - How suppressed diagnostics appear in JSON output.

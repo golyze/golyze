@@ -75,6 +75,8 @@ go test ./internal/doctest -run TestThirdPartyLicenses -update
 
 A test loads the YAML examples and the complete Go files in the README, `docs` and `internal/skill`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 
+Other tests compare what is written by hand with the code: the commands, flags and defaults in `docs/cli.md`, and every rule that a page names. A command that does not work yet has `(planned)` in its row.
+
 ## The cache
 
 With the cache of earlier runs, golyze has to report the same as with an empty cache. `TestCachedEdits` in `internal/cli` makes a table of edits to a small module, and compares the two after each edit and again after taking it back. When a cached run was wrong, add its edit to the table. A case that needs a rule written in Go belongs in a test of its own, in `internal/worker` or `internal/cli`, because golyze builds a binary for it.
