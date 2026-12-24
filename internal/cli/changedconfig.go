@@ -14,6 +14,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -147,7 +148,7 @@ func (b *changedBaseline) unreadRecords(o engine.Options, targets *engine.Target
 	slices.Sort(names)
 	var out []report.Issue
 	for _, dir := range b.modulesOf(repo, slices.Compact(names), func(name, dir string) bool {
-		return hasDir(dir) && !isModule(dir) && repo.Has(ref, name)
+		return hasDir(dir) && !load.IsModuleRoot(dir) && repo.Has(ref, name)
 	}) {
 		module := b.lintedAbove(dir)
 		if module == "" || nestedIn(module, dir) {
@@ -186,7 +187,7 @@ func (b *changedBaseline) unreadRecords(o engine.Options, targets *engine.Target
 
 // addedModules returns the directories that the change gave a go.mod.
 func (b *changedBaseline) addedModules(repo *changed.Repo, ref changed.Reference, diff *changed.Diff) []string {
-	return b.modulesOf(repo, diff.Changed(), func(name, dir string) bool { return isModule(dir) && !repo.Has(ref, name) })
+	return b.modulesOf(repo, diff.Changed(), func(name, dir string) bool { return load.IsModuleRoot(dir) && !repo.Has(ref, name) })
 }
 
 // modulesOf returns the directories of the go.mod files among names that want
@@ -223,11 +224,6 @@ func (b *changedBaseline) spelled(repo *changed.Repo, dir string) string {
 		}
 	}
 	return at
-}
-
-func isModule(dir string) bool {
-	info, err := os.Stat(filepath.Join(dir, "go.mod"))
-	return err == nil && !info.IsDir()
 }
 
 func isBelow(dir, name string) bool {
@@ -335,7 +331,7 @@ func hasDir(name string) bool {
 // that is none of except.
 func nestedIn(module, dir string, except ...string) bool {
 	for ; len(dir) > len(module) && isBelow(module, dir); dir = filepath.Dir(dir) {
-		if isModule(dir) && !slices.Contains(except, dir) {
+		if load.IsModuleRoot(dir) && !slices.Contains(except, dir) {
 			return true
 		}
 	}
@@ -423,7 +419,7 @@ type olderModule struct {
 // are none when something cannot be read, or the module is new, so that what
 // there is now counts as new.
 func (m *olderModule) findings(paths, around []string) []engine.ConfigFinding {
-	if !isModule(m.dir) {
+	if !load.IsModuleRoot(m.dir) {
 		return nil
 	}
 	record, err := baseline.Load(m.dir)

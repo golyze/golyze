@@ -44,7 +44,7 @@ func TestCompactGoMod(t *testing.T) {
 			files := map[string]string{"config/summary.yaml": strict}
 			maps.Copy(files, tc.files)
 			root := tree(t, files)
-			c, err := load(t, root).Compact(Counts{}, func(Entry, bool) bool { return false }, Configs{Read: readsOnly(now, tc.ignores...), Known: every}, noRules)
+			c, err := loadRecord(t, root).Compact(Counts{}, func(Entry, bool) bool { return false }, Configs{Read: readsOnly(now, tc.ignores...), Known: every}, noRules)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,7 +77,7 @@ func TestLookAround(t *testing.T) {
 	}
 	around := func() []string {
 		t.Helper()
-		r := load(t, filepath.Join(top, "a/b/c"))
+		r := loadRecord(t, filepath.Join(top, "a/b/c"))
 		if err := r.LookAround(nil); err != nil {
 			t.Fatal(err)
 		}

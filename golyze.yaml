@@ -67,15 +67,21 @@ rules:
 
   # In .golyze/rules. Each stands for a mistake made here more than once.
   local/adjusted-position: error
+  local/module-root: error
   local/raw-error: error
 
 overrides:
+  # The other packages read what a run depends on, and record it.
+  - files: ["internal/linters/**"]
+    rules:
+      local/linter-input: error
   # A helper that every test calls with the same argument is fine, and tests
   # have no //line directives but those they are about.
   - files: ["**/*_test.go"]
     rules:
       unparam/unused-param: off
       local/adjusted-position: off
+      local/linter-input: off
   # Neither prints for golyze: bench is run by hand on repositories that
   # corpus.json pins, and release by CI, with the standard library only.
   - files: ["bench/**", "release/**"]

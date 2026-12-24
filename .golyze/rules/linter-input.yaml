@@ -1,0 +1,34 @@
+message: The cache does not see what a linter reads by itself, so a change to it leaves an old result.
+hint: Take it from the pass, or resolve it from the golyze.yaml that sets it with Option.Resolve. moduleRoot, goModOf and readGoModFile are safe.
+pattern: $f($*_)
+where:
+  f:
+    object:
+      in:
+        - github.com/ldez/grignotin/gomod.GetModuleInfo
+        - os.Environ
+        - os.Getenv
+        - os.Getwd
+        - os.LookupEnv
+        - os.Lstat
+        - os.Open
+        - os.OpenFile
+        - os.ReadDir
+        - os.ReadFile
+        - os.Stat
+        - os/exec.Command
+        - os/exec.CommandContext
+        - path/filepath.Abs
+        - path/filepath.EvalSymlinks
+        - path/filepath.Glob
+        - path/filepath.Walk
+        - path/filepath.WalkDir
+examples:
+  invalid:
+    - 'func f(p string) { _, _ = os.ReadFile(p) }'
+    - 'func f() { _, _ = os.Getwd() }'
+    - 'func f(p string) { _, _ = filepath.EvalSymlinks(p) }'
+    - 'func f() { _ = exec.Command("go", "env") }'
+  valid:
+    - 'func f(dir, p string) string { return filepath.Join(dir, p) }'
+    - 'func f(p string) error { return os.Remove(p) }'

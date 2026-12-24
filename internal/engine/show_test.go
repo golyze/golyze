@@ -141,6 +141,9 @@ func TestShowFromSubdirectory(t *testing.T) {
 		"golyze.yaml": "ignores: [gen/**]\n",
 		"gen/g.go":    "package gen\n",
 		"tools/t.go":  "package tools\n",
+
+		"testdata/go.mod/x.go": "package x\n",
+		"testdata/t.go":        "package testdata\n",
 	})
 	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 	if err != nil {
@@ -169,6 +172,13 @@ func TestShowFromSubdirectory(t *testing.T) {
 	}
 	if !strings.Contains(shown.Note, "go.mod") {
 		t.Errorf("note: %q", shown.Note)
+	}
+	// A directory named go.mod makes no module of testdata.
+	if shown, err = Show(dir, cfg, filepath.Join(dir, "testdata", "t.go")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(shown.Note, "testdata/") {
+		t.Errorf("note beside a directory named go.mod: %q", shown.Note)
 	}
 }
 

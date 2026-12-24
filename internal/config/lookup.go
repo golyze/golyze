@@ -17,6 +17,8 @@ type Lookup struct {
 	every *Config
 	*loader
 	exists func(path string) bool
+	// unsaved says that a configuration is not what its file holds.
+	unsaved bool
 	// place is nil when the files are where the configurations are for.
 	place    Place
 	placeKey string
@@ -63,11 +65,25 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 		if p == "" {
 			return Default("", presets)
 		}
-		return load(p, from, nil)
+		c, err := load(p, from, nil)
+		// The cache of a package tells configurations apart by the content of
+		// their files, also of one that they extend.
+		if err == nil && slices.Contains(c.Files, path) {
+			c.Unsaved = map[string][]byte{path: data}
+		}
+		return c, err
 	})
 	onDisk := l.exists
 	l.exists = func(p string) bool { return p == path || onDisk(p) }
+	l.unsaved = true
 	return l
+}
+
+// Unsaved reports whether a configuration is not what its file holds, so that
+// nothing may take a result of this lookup for one of the files, or the
+// reverse.
+func (l *Lookup) Unsaved() bool {
+	return l.unsaved || l.every != nil && l.every.Unsaved != nil
 }
 
 // NearestIn is Nearest for a copy of files, of which at tells where to read one.
@@ -118,6 +134,15 @@ func (l *Lookup) placed(dir string, goMod bool) string {
 		return dir
 	}
 	return l.place(dir, goMod)
+}
+
+// Place is Current of the configurations that the lookup finds.
+func (l *Lookup) Place(file string) string {
+	if l.every != nil {
+		return l.every.placed(file)
+	}
+	dir, name := filepath.Split(file)
+	return filepath.Join(l.placed(filepath.Clean(dir), name == "go.mod"), name)
 }
 
 // Current returns where file is now, when the files that the configuration

@@ -263,7 +263,7 @@ func approve(above map[string]baseline.Counts, configs map[string]acceptedConfig
 // writeUnrecordable prints what keeps the baseline from being complete, and
 // returns the exit code for it.
 func (u unrecorded) writeUnrecordable(stderr io.Writer, rel func(string) string) int {
-	broken := slices.DeleteFunc(u.Issues, func(is report.Issue) bool { return is.Linter != "typecheck" })
+	broken := slices.DeleteFunc(slices.Clone(u.Issues), func(is report.Issue) bool { return is.Linter != "typecheck" })
 	if len(broken) > 0 {
 		fmt.Fprintln(stderr, "golyze: errors in the code are not recorded, and hide other findings of their packages:")
 		report.WriteText(stderr, broken, rel)

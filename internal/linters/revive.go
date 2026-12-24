@@ -48,7 +48,7 @@ func (reviveImporter) Import(path string) (*types.Package, error) {
 }
 
 var reviveGOROOT = sync.OnceValue(func() string {
-	out, err := exec.Command("go", "env", "GOROOT").Output()
+	out, err := exec.Command("go", "env", "GOROOT").Output() //golyze:ignore local/linter-input -- the Go release is in the key of every entry
 	if err != nil {
 		return build.Default.GOROOT
 	}
@@ -64,7 +64,7 @@ func reviveStandard(path string) bool {
 	first, _, _ := strings.Cut(path, "/")
 	std := !strings.Contains(first, ".")
 	if std {
-		fi, err := os.Stat(filepath.Join(reviveGOROOT(), "src", filepath.FromSlash(path)))
+		fi, err := os.Stat(filepath.Join(reviveGOROOT(), "src", filepath.FromSlash(path))) //golyze:ignore local/linter-input -- the standard library changes only with the Go release
 		std = err == nil && fi.IsDir()
 	}
 	reviveIsStd.Store(path, std)

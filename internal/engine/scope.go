@@ -230,9 +230,9 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 func (s *scope) configKey(c *config.Config) cache.Key {
 	h := cache.NewHasher("config").String(c.Path)
 	for _, f := range configFiles(c) {
-		b, _ := os.ReadFile(f)
-		if f == c.Path && c.Unsaved != nil {
-			b = c.Unsaved
+		b, ok := c.Unsaved[f]
+		if !ok {
+			b, _ = os.ReadFile(f)
 		}
 		h.String(f).Bytes(b)
 	}

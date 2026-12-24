@@ -41,6 +41,7 @@ const anyArgs = int(^uint(0) >> 1)
 // commands lists every command, in the order the usage message names them.
 var commands = []command{
 	runCommand,
+	initCommand,
 	rulesCommand,
 	explainCommand,
 	configShowCommand,

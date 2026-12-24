@@ -111,6 +111,7 @@ func Run(o Options) (*Result, error) {
 	}
 	defer ed.close()
 	lookup := ed.lookup(o.lookup())
+	linters.Place = lookup.Place
 	var store *cache.Store
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {
@@ -129,8 +130,7 @@ func Run(o Options) (*Result, error) {
 	var prev *manifest
 	// The manifest names the configuration by its file, which does not hold an
 	// unsaved one: a later run with the file would return this run's issues.
-	every := lookup.Every()
-	manifests := store != nil && !o.Fresh && (every == nil || every.Unsaved == nil) && len(o.Overlay) == 0
+	manifests := store != nil && !o.Fresh && !lookup.Unsaved() && len(o.Overlay) == 0
 	others := newParts(o)
 	defer others.stop()
 	if manifests {

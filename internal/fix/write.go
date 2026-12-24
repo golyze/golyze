@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 // Write writes the text after the fixes to the files. It first makes sure that
@@ -70,8 +72,8 @@ func (r *replacement) discard() {
 }
 
 func prepare(f File, roots map[string]*os.Root) (_ *replacement, err error) {
-	module, ok := moduleDir(f.Name)
-	if !ok {
+	module := load.ModuleRoot(filepath.Dir(f.Name))
+	if module == "" {
 		return nil, fmt.Errorf("%s is in no module", f.Name)
 	}
 	rel, err := filepath.Rel(module, f.Name)
@@ -124,16 +126,4 @@ func prepare(f File, roots map[string]*os.Root) (_ *replacement, err error) {
 	r.temp = name
 	_, err = temp.Write(f.After)
 	return r, errors.Join(err, temp.Chmod(fi.Mode().Perm()), temp.Close())
-}
-
-// moduleDir returns the directory of the module that a file is in.
-func moduleDir(file string) (string, bool) {
-	for dir := filepath.Dir(file); ; dir = filepath.Dir(dir) {
-		if fi, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && !fi.IsDir() {
-			return dir, true
-		}
-		if filepath.Dir(dir) == dir {
-			return "", false
-		}
-	}
 }

@@ -308,7 +308,7 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 				return filepath.SkipDir
 			}
 			if p != start {
-				if fi, err := os.Stat(filepath.Join(p, "go.mod")); err == nil && !fi.IsDir() {
+				if IsModuleRoot(p) {
 					return filepath.SkipDir
 				}
 				// A wildcard never matches a vendor element.

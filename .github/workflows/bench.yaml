@@ -65,6 +65,7 @@ jobs:
       repos: ${{ steps.plan.outputs.repos }}
       head: ${{ steps.plan.outputs.head }}
       base: ${{ steps.plan.outputs.base }}
+      same: ${{ steps.build.outputs.same }}
     steps:
       - uses: actions/checkout@v6.0.2
         with:
@@ -102,22 +103,40 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Build golyze at the head and at the base, and the tools
+      # A golyze that is the same file cannot be slower, so a pull request that
+      # leaves it alone skips the measurement. One that changes how it is
+      # measured does not, or nothing would run the change before the merge.
+      - name: Build golyze at the head and at the base
+        id: build
         env:
+          EVENT: ${{ github.event_name }}
           HEAD_REV: ${{ steps.plan.outputs.head }}
           BASE_REV: ${{ steps.plan.outputs.base }}
         run: |
-          mkdir "$RUNNER_TEMP/bin"
+          bin="$RUNNER_TEMP/bin" src="$RUNNER_TEMP/src"
+          mkdir "$bin"
+          git worktree add --detach "$src" "$HEAD_REV"
+          # A binary holds the directory it was built in and, by default, its
+          # commit, so either would make every two builds differ.
           build() {
-            git worktree add --detach "$RUNNER_TEMP/src-$1" "$2"
-            (cd "$RUNNER_TEMP/src-$1" && go build -o "$RUNNER_TEMP/bin/golyze-$1" ./cmd/golyze)
+            git -C "$src" checkout --quiet --detach "$2"
+            (cd "$src" && go build -buildvcs=false -o "$bin/golyze-$1" ./cmd/golyze)
           }
           build head "$HEAD_REV"
           build base "$BASE_REV"
+          if [ "$EVENT" = pull_request ] && cmp "$bin/golyze-head" "$bin/golyze-base" &&
+            git diff --quiet "$BASE_REV" "$HEAD_REV" -- .github/workflows/bench.yaml bench ':!bench/*.md'; then
+            echo "same=true" >> "$GITHUB_OUTPUT"
+            echo "golyze is the same file at the head \`$HEAD_REV\` and at the base \`$BASE_REV\`, so nothing was measured." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Build the tools
+        if: steps.build.outputs.same != 'true'
+        run: |
           go build -o "$RUNNER_TEMP/bin/bench" ./bench
           GOBIN="$RUNNER_TEMP/bin" go install "$BENCHSTAT"
       # The name stays outside bench-*, which compare downloads as samples.
       - uses: actions/upload-artifact@v7.0.2
+        if: steps.build.outputs.same != 'true'
         with:
           name: binaries
           path: ${{ runner.temp }}/bin
@@ -126,6 +145,7 @@ jobs:
 
   measure:
     needs: plan
+    if: needs.plan.outputs.same != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -228,8 +248,9 @@ jobs:
   compare:
     needs: [plan, measure]
     # Merging needs this job, and GitHub counts a skipped job as passed, so it
-    # runs and fails when plan failed.
-    if: always()
+    # is skipped only when plan found nothing to measure, and fails when plan
+    # failed.
+    if: always() && !(needs.plan.result == 'success' && needs.plan.outputs.same == 'true')
     runs-on: ubuntu-24.04
     permissions:
       contents: read

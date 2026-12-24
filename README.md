@@ -58,6 +58,12 @@ go install ./cmd/golyze
 
 ## Getting started
 
+In a Go module without golangci-lint, [`golyze init`](docs/cli.md#golyze-init) writes `golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there, so that only new ones are reported:
+
+```sh
+golyze init
+```
+
 Coming from golangci-lint, see first what golyze reports with your configuration. `--dry-run` writes nothing. Without it, golyze writes `golyze.yaml`, turns `//nolint` comments into `//golyze:ignore` comments that name the exact rules, records the findings that remain in a [baseline](docs/configuration.md#old-violations), and leaves `.golangci.yml` as it is. Both list what could not be converted, such as some exclusions by message text, whose findings come back:
 
 ```sh
@@ -184,7 +190,6 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options, tests
 | Step | Status |
 |---|---|
 | First release | Planned |
-| [`golyze init`](https://github.com/golyze/golyze/issues/92) | Planned |
 | Analyzers enabled in `go.vet` files | Later |
 | [Shared configurations](https://github.com/golyze/golyze/issues/84) | Later |
 

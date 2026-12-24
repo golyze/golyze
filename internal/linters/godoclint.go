@@ -19,7 +19,7 @@ func init() { register(godoclintLinter()) }
 // configuration. Each check here is an analyzer of its own that enables a
 // single rule, and all of them share one inspector.
 func godoclintLinter() *Linter {
-	baseDir, _ := os.Getwd()
+	baseDir, _ := os.Getwd() //golyze:ignore local/linter-input -- where godoclint looks for a .godoclint.yaml, of which the cache sees no change yet
 	noExit := func(int, error) {}
 	// The include-tests options below are what golangci-lint passes: tests
 	// are filtered by its own exclusions, not by godoclint.

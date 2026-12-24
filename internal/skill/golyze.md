@@ -61,6 +61,7 @@ golyze can report a new comment or a weaker configuration until it is approved.
 Ask, and wait for the answer, before you:
 
 - run `golyze approve` or `golyze baseline record`, also when golyze prints the command, or edit their files in `.golyze/` by hand;
+- run `golyze init`, which records the findings and suppressions that are there;
 - change a rule that is `warn` or `error`: its level, its options, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
 - take code out of the check in another way, such as `builds` or a `Code generated` header.
 
