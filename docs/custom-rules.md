@@ -260,6 +260,33 @@ examples:
 
 An option's type is `string`, `int`, `bool` or `[]string`.
 
+#### Names
+
+`object` takes names with the import path of their package, not its name: `path/filepath.Glob`, and `filepath.Glob` matches nothing.
+
+- A function, type, variable, constant or field is `path.Name`, as in `time.Now` or `net/http.Timeout`.
+- A method is `(path.Type).Method`, without `*`, with the type that declares it. `t.Errorf` on a `*testing.T` is `(testing.common).Errorf`, and a method of `os.PathError`, an alias, is one of `(io/fs.PathError)`.
+- A predeclared name has no package: `len`, and `Error` for the method of `error`.
+
+[`golyze rule ast`](cli.md#golyze-rule-ast) prints the name of anything in your code.
+
+A wrong name makes a rule find nothing, so golyze checks the names. `golyze run` stops, with exit code 2, only on a likely mistyping of a name of the standard library, such as `os.ReadFil`, and `golyze rule test` says more:
+
+| Name | `golyze run` | `golyze rule test` |
+|---|---|---|
+| `os.ReadFil`: the case of letters, two letters swapped, or a small letter left out or doubled | fails | fails |
+| `os.Foobar`: another name that the package does not have | goes on | fails |
+| `filepath.Glob` for `path/filepath.Glob` | goes on | fails, and only notes it when a `go.mod` of the repository names a module that starts with `filepath` |
+| A method, a field, a package that is not in the build, anything in doubt | goes on | at most a note |
+
+```text
+.golyze/rules/r.yaml:5: local/r: object "filepath.Glob" matches nothing: there is no package filepath; did you mean path/filepath.Glob?
+```
+
+`golyze run` decides by the rule file, `golyze.yaml` and the golyze version alone, so that a rule that is right for you does not stop the run of a colleague with another Go or another directory. It therefore says nothing of `filepath.Glob`, which can be a package of yours: run `golyze rule test` after writing a rule. `golyze rule test` fails on a name only when it can tell: it takes a name that the installed Go declares anywhere, a field or a name of another platform too, and only notes one in a package that it cannot read in full, as of a Go newer than golyze's.
+
+Both check the names that a rule file has, the defaults of its options included, and those that `golyze.yaml` gives an option. `golyze rule test` with rule files as arguments does not read `golyze.yaml`, and `golyze run` checks only enabled rules. `type`, `implements` and `assignable-to` are not checked.
+
 ### Fix what a rule reports
 
 A rule that knows what to write instead can carry a `fix`, the code that replaces the match:

@@ -280,6 +280,10 @@ func Run(o Options) (*Result, error) {
 		logf("%d configurations apply", n)
 	}
 	if !o.ExamplesHold && !o.Part {
+		// Before the examples, which fail because of a wrong name.
+		if err := full.checkNames(); err != nil {
+			return nil, &ConfigError{err}
+		}
 		if n, err := full.checkExamples(store); err != nil {
 			return nil, &ConfigError{err}
 		} else if n > 0 {

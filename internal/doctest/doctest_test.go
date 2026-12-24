@@ -185,6 +185,12 @@ func checkRule(t *testing.T, e example) error {
 	if err != nil {
 		return err
 	}
+	names := pattern.NewObjects(func() map[string]bool { return nil }, func(string) bool { return false })
+	for _, n := range r.Names() {
+		if v := names.Check(n.Name); v != (pattern.Verdict{}) {
+			return fmt.Errorf("line %d: %s%s", n.Line, v.Wrong, v.Doubt)
+		}
+	}
 	if len(r.Invalid)+len(r.Valid) == 0 {
 		return nil // golyze run accepts a rule without examples
 	}
