@@ -260,16 +260,23 @@ func (rs Renames) above(dir string) []string {
 	return files
 }
 
-// beside returns the ID that a rule in the directory of the record has now: the
-// configurations there all see it.
+// beside returns the ID that a rule in the directory of the record has now, which a
+// configuration there says. The key without one can be for a rule of another place.
 func (rs Renames) beside(id string) string {
-	var files []string
+	files := []string{config.FileName}
 	for _, key := range slices.Sorted(maps.Keys(rs)) {
 		if file, _ := scope(key); file != "" && !strings.Contains(file, "/") {
 			files = append(files, file)
 		}
 	}
-	return follow(id, func(id string) (string, bool) { return rs.first(files, id) })
+	return follow(id, func(id string) (string, bool) {
+		for _, file := range files {
+			if to, ok := rs[ScopedID(file, id)]; ok {
+				return to, true
+			}
+		}
+		return "", false
+	})
 }
 
 // entry returns an entry of a configuration, such as golyze.yaml:l/c in **, with
@@ -337,6 +344,20 @@ func (r *Record) RenamesIn(want func(path string) bool) (Renames, error) {
 	return out, nil
 }
 
+// idOf returns the ID that the rule of an entry has now. A nearer configuration that
+// is gone can have a key too, which must not overrule what a person said about the
+// one that applies. With different answers the ID stays, and golyze run reports it.
+func (r *Record) idOf(rs Renames, e Entry) string {
+	to := rs.For(e.Dir, e.Rule)
+	if to == e.Rule {
+		return to
+	}
+	if file := r.configOf(e.Dir); file != "" && rs.For(path.Dir(file), e.Rule) != to {
+		return e.Rule
+	}
+	return to
+}
+
 // Rename reads the record with the new IDs.
 func (r *Record) Rename(rs Renames) {
 	if len(rs) == 0 {
@@ -346,7 +367,7 @@ func (r *Record) Rename(rs Renames) {
 		was := maps.Clone(s.of)
 		clear(s.of)
 		for e, n := range was {
-			e.Rule = rs.For(e.Dir, e.Rule)
+			e.Rule = r.idOf(rs, e)
 			s.of[e] += n
 		}
 	}
@@ -357,7 +378,7 @@ func (r *Record) Rename(rs Renames) {
 	}
 	reasons := map[Entry][]string{}
 	for e, all := range r.reasons {
-		e.Rule = rs.For(e.Dir, e.Rule)
+		e.Rule = r.idOf(rs, e)
 		reasons[e] = append(reasons[e], all...)
 	}
 	r.reasons = reasons
@@ -388,7 +409,7 @@ func renamedAway(root string, doc document) error {
 			return err
 		}
 		for _, e := range slices.SortedFunc(maps.Keys(entries), compare) {
-			add(e.Rule, r.renames.For(e.Dir, e.Rule))
+			add(e.Rule, r.idOf(r.renames, e))
 		}
 	}
 	for _, file := range slices.Sorted(maps.Keys(doc.Summaries)) {
