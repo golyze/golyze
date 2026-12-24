@@ -1331,6 +1331,28 @@ These were considered and left out on 2026-12-22 and 23. Each has a condition fo
 | Fewer cases where golyze asks `go list` instead of its own lister | The results are right, only slower. A go line below 1.17 occurs in 2 of 655 repositories | such a repository reports the time as a problem |
 | An own IR layer for staticcheck's checks | It could save up to 24% of a cold run, but is large and may change findings. The targets are met without it | the cold targets are no longer met |
 
+### Linters requested from golangci-lint
+
+On 2026-12-23 and 24, 20 linters that people had requested from golangci-lint were examined, most of them with a prototype. Nine of the requests became eight proposals for rules that are off by default ([#192](https://github.com/golyze/golyze/issues/192) to [#199](https://github.com/golyze/golyze/issues/199)). These eleven were left out. A rule had to report real bugs in at least two repositories, be wrong in less than 10% of its findings, add at most 5% of CPU time to a cold run, and not repeat an existing rule.
+
+The counts of wrong findings come from reading the code, not from running it. Those marked with * are from repositories that the prototype was not tuned on.
+
+| Request | What it would report | Why it was left out | Look again when |
+|---|---|---|---|
+| [Ended context in a cleanup](https://github.com/golangci/golangci-lint/discussions/5558) | A cleanup that gets a context that has already ended, and does nothing | 22 of 30 findings wrong*. Often the callee does not use the context, or skipping the work is intended | a narrower form is right on new code |
+| [errgroupctx](https://github.com/golangci/golangci-lint/discussions/6522) | A goroutine of an errgroup that waits for the parent context, so that `Wait` hangs | No finding in 86 repositories*, and it needs facts of dependencies | two repositories fix such a bug |
+| [errgroupcheck](https://github.com/golangci/golangci-lint/pull/4891) | An errgroup without `Wait`, or a return before it | 12 of 24 findings wrong*. The goroutines often end soon and nothing depends on them | the harmless cases can be told apart |
+| [Typed nil](https://github.com/golangci/golangci-lint/discussions/4754) | A nil pointer returned as an interface that is then not nil | 37 of 42 findings wrong*. The callers rule the nil out in ways the code of the function does not show. Speed is not the obstacle: with only the facts of its own package, it adds 2 to 6% | the conditions of the callers can be followed |
+| [paircheck](https://github.com/golangci/golangci-lint/discussions/6934) | A path that does not release what a configured call acquired | 6 of 30 findings wrong* outside tests. The two that matter are transactions that `unqueryvet/tx-leaks` already reports | it is wrong in less than 10% of findings on new code |
+| [goconcurrencylint](https://github.com/golangci/golangci-lint/pull/6496) | Wrong use of `WaitGroup` and mutexes | 26 of 30 findings about mutexes wrong, and no misuse of a `WaitGroup` in about 60 review comments | two repositories fix such a bug |
+| [checklocks](https://github.com/golangci/golangci-lint/issues/2479) | A value that a mutex guards, used without the lock | 20 of 30 findings wrong*. Whether another goroutine can use the value at that time is not visible to the rule | several repositories annotate which mutex guards a value |
+| [badtime](https://github.com/golangci/golangci-lint/issues/795) | `time.Time` compared with `==`, or used as a map key | One bug in one repository. The 50 comparisons that were read had none | a second repository has such a bug |
+| [xmlencoderclose](https://github.com/golangci/golangci-lint/pull/3895) | An `xml.Encoder` that is not closed, so that the end of the output is missing | No bug found in code, reviews or commits | two repositories have such a bug |
+| [lintservemux](https://github.com/golangci/golangci-lint/issues/3480) | A server on `http.DefaultServeMux`, which also serves what other packages registered there | `gosec/G108` and a pattern rule cover it. The rest occurs in one repository | a second repository has a handler that a dependency registered |
+| [Unchecked map reads](https://github.com/golangci/golangci-lint/discussions/4752) | A pointer read from a map without `ok`, and used | 40,817 findings. A narrower form had no bug in the 50 that were read | a second repository uses the value where `ok` is false |
+
+Numbers from the repositories that a prototype was tuned on said little about new code. The prototype for ended contexts reported 1 of its 22 known wrong findings after it was corrected, and was then wrong in 22 of 30 on other repositories.
+
 ## Open questions and risks
 
 - **staticcheck's IR:** The 55 default checks on it, with its builder, remain 15% of dev-cold CPU time and 9% of wall time in the prototype. What is left is the IR of the package's own function bodies, which every one of those checks reads, and the nilness and purity facts. Going further means either a maintained fork of staticcheck's IR package (18,500 lines), which the measurements put at a few percent at most, or an own IR or dataflow layer under all 55 checks, which rewrites staticcheck's analyses and leaves upstream's test data and the corpus as the only check that the output stays the same (see [the performance log](performance-log.md#the-checks-on-the-ir)).
