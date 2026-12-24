@@ -109,6 +109,10 @@ func (s *suppressions) parse(name string) *suppressedFile {
 func (s *suppressions) check(comments []*suppress.Comment) []*comment {
 	out := make([]*comment, 0, len(comments))
 	for _, c := range comments {
+		left := slices.DeleteFunc(slices.Clone(c.Rules), func(r suppress.Rule) bool { now, old := s.config.OldIDs[r.ID]; return old && now == "" })
+		if len(left) > 0 { // or it stays the mistake that it is
+			c.Rules = left
+		}
 		for i, r := range c.Rules {
 			if now := s.config.OldIDs[r.ID]; now != "" {
 				r.ID, c.Rules[i].ID = now, now

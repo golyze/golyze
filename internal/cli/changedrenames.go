@@ -9,6 +9,7 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/rename"
 )
 
@@ -112,12 +113,15 @@ func (r *renamedRules) idsFor(module, path string) (map[string]string, error) {
 	return r.byConfig[key], nil
 }
 
-// text returns a file, by its name at the reference, with the new IDs.
+// text returns a file, by its name at the reference, with the new IDs. It notes the
+// names of built-in rules that golyze does not have any more in byConfig, which stays
+// without them for every other change: the results of the packages are cached by it.
 func (r *renamedRules) text(repo *changed.Repo, diff *changed.Diff) func(name string, data []byte) []byte {
 	known := map[string]map[string]string{}
 	return func(name string, data []byte) []byte {
 		dir := filepath.Dir(filepath.Join(repo.Root, filepath.FromSlash(diff.Now(name))))
 		path := r.options.Configs.Path(dir)
+		data = r.upgraded(path, data)
 		if path == "" {
 			return data
 		}
@@ -138,4 +142,17 @@ func (r *renamedRules) text(repo *changed.Repo, diff *changed.Diff) func(name st
 		}
 		return rename.Comments(data, ids)
 	}
+}
+
+func (r *renamedRules) upgraded(path string, data []byte) []byte {
+	key := config.RealPath(path)
+	for _, n := range rename.InComments(data) {
+		if f, ok := linters.Gone(n.ID); ok {
+			if r.byConfig[key] == nil {
+				r.byConfig[key] = map[string]string{}
+			}
+			r.byConfig[key][n.ID] = f.Now
+		}
+	}
+	return rename.UpgradeLines(data, linters.Gone)
 }

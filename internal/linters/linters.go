@@ -12,6 +12,8 @@ import (
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/golyze/golyze/internal/gone"
 )
 
 // Check is one rule.
@@ -285,15 +287,24 @@ func Aliases() map[string]string {
 	return out
 }
 
-// removedRules says what replaces a rule that golyze had once, by its ID.
-var removedRules = map[string]string{
-	"nolintlint/directive": "golyze does not honor //nolint; for its own comments, use " + UnusedSuppression + " and " + SuppressionReason,
+// Gone tells what became of a rule that golyze had once.
+func Gone(id string) (gone.Fate, bool) {
+	f, ok := gone.Rule(id)
+	if !ok || f.Now == "" {
+		return f, ok
+	}
+	ln, cn, _ := strings.Cut(f.Now, "/")
+	if l := Get(ln); l == nil || findCheck(l, cn) == nil {
+		return gone.Fate{}, false
+	}
+	return f, true
 }
 
-// Lookup finds a check by rule ID, the first of several.
+// Lookup finds a check by rule ID, the first of several. Its error has a gone.Fate
+// for one that golyze had once.
 func Lookup(id string) (*Check, error) {
-	if instead, ok := removedRules[id]; ok {
-		return nil, fmt.Errorf("unknown rule %q: %s", id, instead)
+	if f, ok := Gone(id); ok {
+		return nil, fmt.Errorf("unknown rule %q: %w", id, f)
 	}
 	ln, cn, ok := strings.Cut(id, "/")
 	if !ok {

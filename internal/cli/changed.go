@@ -295,7 +295,8 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.changedFiles(repo, renamed.text(repo, diff), dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {
+	text := renamed.text(repo, diff)
+	if err := c.changedFiles(repo, text, dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {
 		return nil, err
 	}
 	for i, f := range c.notChecked {
@@ -354,7 +355,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		issues = slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] })
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
 	}
-	added, existing, gone := changed.Match(diff, tree, now.Issues, before.Issues)
+	added, existing, gone := changed.Match(diff, tree, now.Issues, before.Issues, text)
 	unread := map[string]bool{}
 	for _, m := range tree.Now(diff, unparsed(before.Untyped, added, toReport)) {
 		unread[m.File] = true
@@ -428,7 +429,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return c, nil
 	}
 	isAdded := c.isAdded(repo)
-	news, olds, err := divideSuppressions(unapproved, suppressionsBefore{before, tree, was, renamed, isAdded, func(s engine.Suppression) bool {
+	news, olds, err := divideSuppressions(unapproved, suppressionsBefore{before, tree, was, renamed, records.records, isAdded, func(s engine.Suppression) bool {
 		name, ok := repo.Rel(s.Pos.Filename)
 		return ok && unread[name]
 	}})

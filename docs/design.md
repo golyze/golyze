@@ -783,9 +783,21 @@ builds:
 
 - A `local/` rule runs only when `golyze.yaml` lists it. The configuration then lists every active rule with its level, and lowering a rule's level always shows up as a configuration change.
 - Unknown rule IDs, unknown keys, and wrong option types are configuration errors. golyze suggests the nearest valid ID and exits with a code distinct from the one for diagnostics. Otherwise, a typo such as `govet/prinft: error` would leave the rule off while the configuration looks stricter.
-- An unknown rule ID is an error at every level: `govet/prinft: off` would otherwise leave the rule on. The same goes for a linter's older names (`vet`, `gosimple`), which only `golyze migrate golangci-lint` reads, in `//nolint` comments and golangci-lint's configuration.
+- An unknown rule ID is an error at every level: `govet/prinft: off` would otherwise leave the rule on. The same goes for a linter's older names (`vet`, `gosimple`), which only `golyze migrate golangci-lint` reads, in `//nolint` comments and golangci-lint's configuration. golyze had them as IDs before v0.0.1, so `golyze migrate` rewrites them.
 - One exception: the names of Go rules are known only by building them, and golyze does not build them only for this check. When a Go rule module is visible and no Go rule is enabled, an unknown `local/` ID at `off` passes.
-- Rules renamed or removed by a golyze upgrade are errors as well. `golyze migrate` rewrites them in `golyze.yaml` and in suppression comments ([#98](https://github.com/golyze/golyze/issues/98)).
+- Rules, options and presets that a golyze upgrade renamed or removed are errors as well. `golyze migrate` rewrites them in every configuration, suppression comment and baseline of the git repository ([#98](https://github.com/golyze/golyze/issues/98)).
+  - The table in `internal/gone` says what every old name became. The errors of `golyze run` and `golyze migrate` read it, and an entry is never taken out. `internal/linters/testdata/names.txt` lists every linter, rule and option that a golyze has had, and a test fails when one disappears without an entry in the table.
+  - An approval file with `renames` tells each baseline that has an old ID. `migrate` writes it without asking, since the table decides which rule it is, and not the author of the change. A baseline therefore reads no other rename of a built-in rule: an approval file that says `errcheck/unchecked-error: govet/printf` is an error. Rejected: reading the old IDs of a baseline as the new ones without a file. An older golyze, on another machine or in CI, would then not know what the entries are for.
+  - The violations and suppressions of a baseline count for the new ID only with that file, so what is missing shows up in `golyze run`. Its configurations are compared with the new ID also without it. Otherwise `vet/printf: error` could become `govet/printf: off` by hand, and `golyze/weakened-config` would say nothing, since it passes over rules that golyze does not have.
+  - **The new name is there already:** a configuration keeps its value, and `migrate` says so when the two differ. In a baseline, the higher level stays, so a lower one in the configuration is reported. An entry that has a number under both IDs keeps the higher one: the file with `renames` takes off what would count twice. That happens when someone changed the names by hand and recorded again, and the sum would allow as many violations again.
+  - **Two rules that become one** each have an entry in the table, and are read like the case above. **One rule that becomes two** is entered as removed, with both to use instead, as `nolintlint/directive` is: `renames` has one new ID for an old one, and `migrate` turns nothing on.
+  - **A removed rule** needs no approval file. The guard rules pass over it, and the next compaction drops what the baseline has for it.
+  - `migrate` does not compact. A compaction rewrites the record from what the code has, which belongs in a change of its own, and it can only tell what is left for the new ID after the renames.
+  - When a branch that recorded under the old ID is merged after a compaction folded the renames in, `golyze run` reports those violations, and running `golyze migrate` again helps. Its numbers come on top of those of the snapshots, as those of any approval file do. [`golyze rule rename`](#where-rules-live) cannot do that, since nothing tells what the ID stood for.
+  - A compaction before `golyze migrate` keeps what was approved under the old IDs, since a run finds nothing of them.
+  - `golyze run --changed` reads the comments, the configurations and the record from before the change with the new names, so a change that only migrates adds nothing. Without an old name in the comments of a changed file, the state before the change keeps its cached results.
+  - Limits of entries under both IDs. What counts twice is taken off when `migrate` runs, and the baseline allows both numbers until the next compaction when one branch migrates and another changes the names by hand and records again, or when someone writes the file with `renames` by hand. `golyze run --changed` still reports what such a file makes room for. Two branches that both take it off write the same file, which counts once, unless their baselines differ or a compaction comes between their merges: `golyze run` then reports violations that were recorded. A change that both migrates and records more of the same rule can be reported by `--changed`.
+  - Limits: it needs a git repository, since a shared configuration can be above the module. It does not see IDs outside of configurations, Go comments and baselines, such as those after `--rules` in a script. A comment in YAML that is behind a removed entry goes with it. When a rule gets an old ID back, a baseline with the rename has to be compacted first. Where `migrate` takes out a whole comment, `--changed` can show the finding on that line in place of a new one of the same rule in the file. A configuration for `--config` that extends a file outside the repository or below `vendor` gets no error about that file.
 
 #### Tooling
 
@@ -1114,7 +1126,7 @@ violations:
   - `summaries` has whole configurations, by the path of the `golyze.yaml` from the module root. `golyze baseline compact` writes them into `config/summary.yaml`, and `golyze baseline record` and the approval of a new `golyze.yaml` into an approval file. When there are several of one file, each rule has to be as strict as in one of them. `presets` in a summary lists, by preset, the rules that the configuration has only from one (see [Upgrades and rule changes](#upgrades-and-rule-changes)).
   - `config` and `rules` give what was accepted: a level, `ignored` for a glob of `ignores`, or `removed` for a `golyze.yaml` that is gone, and the hash of what a rule detects (`detects` in a [judgment](#measuring-a-rule)). That is the first 16 hex digits of the SHA-256 of the parts that count under [Changing a rule](#changing-a-rule). With 8, a rule that has a wanted hash is found within minutes. Each approval stands by itself, so two that accept different values for one key do not depend on an order.
   - `at` and `reason` are for the reviewer. Judgments use the same names, next to `entry`, `code` and `useful`.
-- **Names of approval files** are 12 random hex digits. golyze never overwrites a file, but it cannot see the names on other branches. Of 10,000 files, two have the same name with a probability of 1 in 5 million, and git then reports a conflict.
+- **Names of approval files** are 12 random hex digits. A file with `renames` is named by its content instead, so that two branches with the same one add one file. golyze never overwrites a file, but it cannot see the names on other branches. Of 10,000 files, two have the same name with a probability of 1 in 5 million, and git then reports a conflict.
 
 #### Commands
 
@@ -1125,6 +1137,7 @@ violations:
 | `golyze baseline record [--rules <ids> \| <paths>]` | a person | one approval file with the violations above the allowance. With `--rules golyze/new-suppression` or `--rules golyze/weakened-config`, the existing suppressions, or the first configuration summary and what the rules detect | grows to the actual counts |
 | `golyze baseline move '<old entry>' '<new entry>'` | anyone | one approval file that moves allowance from a declaration that no longer exists | total unchanged |
 | `golyze rule rename <old> <new>` | anyone | one approval file with the new ID for each baseline that has the rule, besides the configurations, comments and rule file | total unchanged |
+| `golyze migrate` | anyone | one approval file with the new IDs for each baseline that has a built-in rule under an old one, besides the configurations and comments | total unchanged |
 | `golyze baseline compact` | a scheduled job, or a person in a repository without one | snapshots and summaries, but never the first summary; deletes the approval files it folds in | never grows |
 
 - A single violation cannot be approved. A violation above the allowance is fixed, or suppressed inline and the suppression approved, so every approval points at a line of source with a reason.
@@ -1222,7 +1235,7 @@ golyze explain <rule>            a rule's description, hint, examples, level
 golyze rules                     list the rules
 golyze config show <file>        the configuration in effect for a file
 golyze config schema             print the JSON Schema for golyze.yaml
-golyze migrate                   rewrite golyze.yaml for the installed golyze
+golyze migrate                   rewrite names that the installed golyze renamed or removed
 golyze migrate golangci-lint     create golyze.yaml from .golangci.yml; --dry-run only reports
 golyze init                      write golyze.yaml, the skill stub, an AGENTS.md line, and the baseline
 golyze approve '<entry>'         approve one suppression or one configuration weakening

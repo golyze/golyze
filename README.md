@@ -39,7 +39,7 @@ The Go team is also working on [`go.vet` files](https://github.com/golang/go/iss
 
 ### golangci-lint
 
-golangci-lint brought Go's linters together, and golyze builds on that work. It runs the same linters, and it is meant to replace golangci-lint in your setup: `golyze migrate` carries over the configuration and rewrites `//nolint` comments, which golyze itself does not honor.
+golangci-lint brought Go's linters together, and golyze builds on that work. It runs the same linters, and it is meant to replace golangci-lint in your setup: `golyze migrate golangci-lint` carries over the configuration and rewrites `//nolint` comments, which golyze itself does not honor.
 
 What differs is how it runs. golangci-lint compiles every dependency to learn its types. golyze type-checks from source in one process, and after an edit it checks again only what the edit can affect. Linting lazygit in CI with empty caches takes 1.1 seconds instead of 36.8.
 

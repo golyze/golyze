@@ -33,7 +33,9 @@ There is one exception. golyze learns the names of [Go rules](custom-rules.md#an
 
 A rule ID has the form `linter/check`: `govet/printf`, `staticcheck/SA4006`. [Rules](rules.md) has all of them, and `golyze rules` lists those of the version you have installed. Rules under `local/` are [your own](custom-rules.md).
 
-A linter's older golangci-lint names, `vet`, `vetshadow`, `gosimple` and `stylecheck`, are unknown in rule IDs and presets. They work only in what `golyze migrate golangci-lint` reads, `.golangci.yml` and `//nolint` comments, for which it writes `govet/...` and `staticcheck/...` for them.
+An upgrade of golyze can rename or remove a rule, an option or a preset. `golyze run` exits with code 2 then, and [`golyze migrate`](cli.md#golyze-migrate) updates your `golyze.yaml` files, suppression comments and baseline.
+
+A linter's older golangci-lint names, `vet`, `vetshadow`, `gosimple` and `stylecheck`, are unknown in rule IDs and presets, and `golyze migrate` rewrites them too, to `govet/...` and `staticcheck/...`. `golyze migrate golangci-lint` reads them in `.golangci.yml` and `//nolint` comments.
 
 The value is a level, or a level with options, [`fix`](#fixes) and [`premise`](#premises):
 

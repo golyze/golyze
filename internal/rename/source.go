@@ -1,12 +1,13 @@
 package rename
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/scanner"
 	"go/token"
+	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/golyze/golyze/internal/suppress"
 )
@@ -18,13 +19,19 @@ type Named struct {
 	at   int // in a comment, from the start of the file
 }
 
-// InComments lists the rules that the comments of a Go file name. It reads tokens,
-// so a file that does not parse has them too.
-func InComments(src []byte) []Named {
-	if !strings.Contains(string(src), "golyze:ignore") {
+// comment is a //golyze:ignore comment and its text.
+type comment struct {
+	*suppress.Comment
+	text string
+}
+
+// commentsIn lists the //golyze:ignore comments of a Go file. It reads tokens, so a
+// file that does not parse has them too.
+func commentsIn(src []byte) []comment {
+	if !bytes.Contains(src, []byte("golyze:ignore")) {
 		return nil
 	}
-	var out []Named
+	var out []comment
 	fset := token.NewFileSet()
 	file := fset.AddFile("", -1, len(src))
 	var s scanner.Scanner
@@ -37,14 +44,23 @@ func InComments(src []byte) []Named {
 		if tok != token.COMMENT {
 			continue
 		}
-		start := fset.PositionFor(pos, false)
-		for _, r := range suppress.RulesIn(text) {
-			at := start.Offset + r.Pos.Offset
-			if strings.HasPrefix(string(src[at:]), r.ID) {
-				out = append(out, Named{r.ID, start.Line, at})
-			}
+		c := suppress.Read(fset.PositionFor(pos, false), text)
+		// The scanner leaves some carriage returns out of the text.
+		if c != nil && !slices.ContainsFunc(c.Rules, func(r suppress.Rule) bool { return !bytes.HasPrefix(src[r.Pos.Offset:], []byte(r.ID)) }) {
+			out = append(out, comment{c, text})
 		}
 	}
+}
+
+// InComments lists the rules that the comments of a Go file name.
+func InComments(src []byte) []Named {
+	var out []Named
+	for _, c := range commentsIn(src) {
+		for _, r := range c.Rules {
+			out = append(out, Named{r.ID, c.Pos.Line, r.Pos.Offset})
+		}
+	}
+	return out
 }
 
 // Comments renames the rules that the comments of a Go file name.

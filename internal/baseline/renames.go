@@ -2,9 +2,11 @@ package baseline
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/gone"
 )
 
 // Renames has the new ID of each rule that was renamed, by the old one. A record
@@ -178,9 +181,139 @@ func readRenames(doc Renames) error {
 		// anything a repository calls so.
 		if to := doc[key]; !isRuleID(to) || to == id && !scoped || isLocal(to) != isLocal(id) {
 			return fmt.Errorf("%q cannot be renamed to %q", key, to)
+		} else if !isLocal(id) && (scoped || !gone.Became(id, to)) {
+			// What the baseline allows for one rule would be allowed for another.
+			return fmt.Errorf("%q cannot be renamed to %q: golyze has no such change of its own rules, which this version knows of", key, to)
 		}
 	}
 	return nil
+}
+
+// Gone returns the new ID of each built-in rule that the record has under an old
+// one, and "" for a rule that was removed.
+func (r *Record) Gone() map[string]string { return r.gone }
+
+// findGone looks for them. The configurations are read with the new IDs without an
+// approval file: golyze/weakened-config passes over a rule that golyze does not have,
+// and somebody could turn off the renamed one before `golyze migrate` ran.
+func (r *Record) findGone() {
+	r.gone = map[string]string{}
+	add := func(id string) {
+		if f, ok := gone.Rule(id); ok {
+			r.gone[id] = f.Now
+		}
+	}
+	// A record can have tens of thousands of entries, of few rules.
+	rules := map[string]bool{}
+	for _, s := range r.sections() {
+		for e := range s.of {
+			rules[e.Rule] = true
+		}
+	}
+	for id := range rules {
+		add(id)
+	}
+	for _, all := range r.summaries {
+		for _, s := range all {
+			for id := range rulesOf(s) {
+				add(id)
+			}
+		}
+	}
+	for entry := range r.accepted {
+		_, key, _ := strings.Cut(entry, ":")
+		id, _, _ := strings.Cut(key, " ")
+		add(id)
+	}
+	r.renameConfigurations(r.upgrades())
+}
+
+// upgrades returns the renames that `golyze migrate` would write.
+func (r *Record) upgrades() Renames {
+	out := Renames{}
+	for id, now := range r.gone {
+		if now != "" {
+			out[id] = now
+		}
+	}
+	return out
+}
+
+// Upgrade reads the numbers from before a change with the new IDs too. What counts
+// twice is taken off as far as the record after the change does that. Otherwise a file
+// with renames alone, written by hand, would be room that the change allows.
+func (r *Record) Upgrade(after *Record) {
+	rs := r.upgrades()
+	twice := r.twice(rs)
+	r.Rename(rs)
+	for i, s := range twice.sections() {
+		of := r.sections()[i].of
+		for e, n := range s.of {
+			var now int
+			if after != nil {
+				now = after.sections()[i].of[e]
+			}
+			of[e] = max(of[e]+n, min(of[e], now))
+		}
+	}
+}
+
+// twice returns what the renames would count two times, below zero: the numbers of
+// entries that the record has under the new ID as well. Each is for the same code, so
+// that together they would allow as much again.
+func (r *Record) twice(rs Renames) Counts {
+	out := Counts{map[Entry]int{}, map[Entry]int{}}
+	for i, s := range r.sections() {
+		old := map[Entry][]Entry{}
+		for was, n := range s.of {
+			if e := was; n > 0 {
+				if e.Rule = rs.For(was.Dir, was.Rule); e != was {
+					old[e] = append(old[e], was)
+				}
+			}
+		}
+		var folded map[Entry]int
+		for e, all := range old {
+			n := max(s.of[e], 0)
+			if n == 0 && len(all) == 1 {
+				continue
+			}
+			if folded == nil {
+				folded = r.folded(i)
+			}
+			// When a compaction folded the rename in, an approval of another branch that
+			// still has the old ID comes on top of the snapshots.
+			if !slices.ContainsFunc(all, func(was Entry) bool { return folded[was] > 0 }) {
+				n = max(n-folded[e], 0)
+			}
+			sum, most := n, n
+			for _, was := range all {
+				sum += s.of[was]
+				most = max(most, s.of[was])
+			}
+			if sum > most {
+				out.sections()[i].of[e] = most - sum
+			}
+		}
+	}
+	return out
+}
+
+// folded returns a section of the snapshots, without the approval files.
+func (r *Record) folded(section int) map[Entry]int {
+	out := map[Entry]int{}
+	for _, f := range r.Files[:r.snapshots] {
+		doc, err := parse(f.Data)
+		if err != nil {
+			continue // Load has read it
+		}
+		entries, _ := readEntries([]map[string]int{doc.Violations, doc.Suppressions}[section])
+		for e, n := range entries {
+			e.Rule = r.renames.For(e.Dir, e.Rule)
+			out[e] += n
+		}
+	}
+	return out
 }
 
 // add takes the renames of another file. The files have no order, so two that
@@ -406,19 +539,26 @@ func (r *Record) Rename(rs Renames) {
 			s.of[e] += n
 		}
 	}
-	for file, all := range r.summaries {
-		for i, s := range all {
-			all[i] = s.Renamed(func(id string) string { return rs.In(file, id) })
-		}
-	}
 	reasons := map[Entry][]string{}
 	for e, all := range r.reasons {
 		e.Rule = rs.For(e.Dir, e.Rule)
 		reasons[e] = append(reasons[e], all...)
 	}
 	r.reasons = reasons
-	r.accepted = renamedKeys(r.accepted, rs.entry)
+	r.renameConfigurations(rs)
 	r.rules = renamedKeys(r.rules, rs.part)
+}
+
+func (r *Record) renameConfigurations(rs Renames) {
+	if len(rs) == 0 {
+		return
+	}
+	for file, all := range r.summaries {
+		for i, s := range all {
+			all[i] = s.Renamed(func(id string) string { return rs.In(file, id) })
+		}
+	}
+	r.accepted = renamedKeys(r.accepted, rs.entry)
 }
 
 func renamedKeys(of map[string][]string, to func(key string) string) map[string][]string {
@@ -538,6 +678,9 @@ func (r *Record) ApproveRenames(rs Renames, rules map[string]string) (path strin
 			data = fmt.Appendf(data, "  %s: %s\n", strconv.Quote(key), strconv.Quote(rs[key]))
 		}
 	}
+	if twice := r.twice(rs); !twice.empty() {
+		data = append(data, format("The baseline has these under both IDs. Without it, each would count twice.", twice)...)
+	}
 	if len(rules) > 0 {
 		data = append(data, "# The Go rules here with the new name. Without it, they are what the baseline accepted.\n"+writeRules(each(rules))...)
 	}
@@ -547,7 +690,13 @@ func (r *Record) ApproveRenames(rs Renames, rules map[string]string) (path strin
 	if _, err := parse(data); err != nil {
 		return "", nil, err
 	}
-	return newPath(r.root), data, nil
+	// Two branches that each take off what counts twice add the same file.
+	sum := sha256.Sum256(data)
+	path = approvalPath(r.root, sum[:6])
+	if _, err := os.Lstat(path); err == nil {
+		path = newPath(r.root)
+	}
+	return path, data, nil
 }
 
 // OfPart returns the part of a rule that a configuration turns on with the new ID.
