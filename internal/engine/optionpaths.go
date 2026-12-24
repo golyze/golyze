@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,9 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
-	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/rename"
 )
 
 // resolvePaths returns the options with the check's path options resolved
@@ -42,7 +40,7 @@ func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[strin
 			case filepath.IsAbs(p):
 				paths[i] = filepath.Clean(p)
 			default:
-				paths[i] = filepath.Join(realDir(dir), p)
+				paths[i] = filepath.Join(config.RealDir(dir), p)
 			}
 		}
 		out[k] = strings.Join(paths, ",")
@@ -64,7 +62,7 @@ func checkPaths(chk *linters.Check, opts map[string]any, dir string) error {
 			if p == "" {
 				continue
 			}
-			top := repositoryOf(dir)
+			top := config.Repository(dir)
 			ok := ofRepository(top, p)
 			if ok && o.Globs {
 				found, _ := filepath.Glob(p) // the linter tells of a bad pattern
@@ -76,24 +74,6 @@ func checkPaths(chk *linters.Check, opts map[string]any, dir string) error {
 		}
 	}
 	return nil
-}
-
-// realDir returns a directory without links, whose own parents ".." means.
-func realDir(dir string) string {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		return real
-	}
-	return dir
-}
-
-// repositoryOf returns the git repository that a directory is in. Without one
-// it is the module, and without that the directory.
-func repositoryOf(dir string) string {
-	dir = realDir(dir)
-	if top, err := rename.Top(dir); err == nil {
-		return top
-	}
-	return cmp.Or(load.ModuleRoot(dir), dir)
 }
 
 // ofRepository reports whether a file, or what a link there leads to, is in

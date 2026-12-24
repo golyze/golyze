@@ -87,6 +87,8 @@ type manifest struct {
 	// CgoFailed: cgo failed on a package of the run. It can work for the next
 	// one without a change of what the manifest lists, so that run lints again.
 	CgoFailed bool
+	// Views are those of the scope.
+	Views []config.View
 }
 
 type dirStamp struct {
@@ -1287,7 +1289,8 @@ func readManifest(store *cache.Store, k cache.Key) *manifest {
 // unchanged reports whether every file and directory the run depended on
 // is as it was, as far as the manifest can tell.
 func (m *manifest) unchanged() bool {
-	return !m.CgoFailed && m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs)
+	return !m.CgoFailed && m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs) &&
+		!slices.ContainsFunc(m.Views, func(v config.View) bool { return !v.Holds() })
 }
 
 func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
@@ -1380,6 +1383,7 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 	m.headers = ft.headers()
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
 	m.dirNames = dirs.names
+	m.Views = s.views()
 }
 
 // mainModules lists the paths of the main modules, sorted.

@@ -226,6 +226,9 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 			module = p.Module.Dir
 		}
 		h := cache.NewHasher("root").Key(facts).Key(configs[s.files[p]]).String(s.lookup.PlaceKey(p.Dir, module))
+		for _, v := range s.files[p].Views(p.Dir, module) {
+			h.String("view").String(v.Dir).String(v.Files).String(v.Rel)
+		}
 		for _, id := range s.retiredIDs(p) {
 			h.String("retired").String(id)
 		}
@@ -288,6 +291,32 @@ func (s *scope) paths() []string {
 	for _, c := range s.configs {
 		if c.Path != "" {
 			out = append(out, c.Path)
+		}
+	}
+	return out
+}
+
+// views lists how the globs see the files of the run, where links decide it. One
+// for each module is enough: a link below its directory has its own name.
+func (s *scope) views() []config.View {
+	type way struct{ dir, module string }
+	seen := map[way]bool{}
+	var out []config.View
+	add := func(c *config.Config, dir, module string) {
+		module = filepath.Dir(c.Current(filepath.Join(module, "go.mod")))
+		for _, v := range c.Views(dir, "") {
+			if w := (way{v.Dir, module}); !seen[w] {
+				seen[w] = true
+				out = append(out, v.To(module))
+			}
+		}
+	}
+	for p, c := range s.files {
+		if goMod := s.goMods[p]; goMod != nil {
+			add(c, p.Dir, p.Module.Dir)
+			add(goMod, p.Module.Dir, p.Module.Dir)
+		} else {
+			add(c, p.Dir, p.Dir)
 		}
 	}
 	return out

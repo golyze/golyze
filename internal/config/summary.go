@@ -114,10 +114,11 @@ func (s Summary) Renamed(to func(id string) string) Summary {
 	return s
 }
 
-func (c *Config) from(dir string) string {
-	if dir == "" || dir == c.Dir {
+func (c *Config) from(globs *globDir) string {
+	if globs == nil || globs.path == c.Dir {
 		return ""
 	}
+	dir := globs.path
 	base, err := filepath.Abs(c.Dir)
 	if err != nil {
 		return filepath.ToSlash(dir)
