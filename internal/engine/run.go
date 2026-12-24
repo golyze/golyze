@@ -1054,11 +1054,21 @@ func untyped(u *check.Unit) bool {
 	return u.Types == nil || u.DepErrors || len(u.ParseErrors)+len(u.TypeErrors) > 0
 }
 
-// binaryID identifies the running golyze build, since rules change with it.
-func binaryID() string {
+// BinaryID identifies the running golyze build, since rules change with it.
+func BinaryID() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
+	}
+	return binaryIDOf(exe)
+}
+
+// binaryIDOf resolves links because an upgrade with Nix changes nothing else:
+// every file in its store has the same modification time, and two builds can
+// have the same size. macOS reports the link as the path of the executable.
+func binaryIDOf(exe string) string {
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
 	}
 	fi, err := os.Stat(exe)
 	if err != nil {
@@ -1081,7 +1091,7 @@ func relevantEnv() []string {
 }
 
 func runKey(o Options, t *targets) cache.Key {
-	h := cache.NewHasher("run").String(binaryID())
+	h := cache.NewHasher("run").String(BinaryID())
 	dir, _ := filepath.Abs(o.Dir)
 	h.String(dir).Int(int64(len(o.Patterns)))
 	for _, p := range o.Patterns {

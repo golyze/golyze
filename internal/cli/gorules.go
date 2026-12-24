@@ -82,16 +82,13 @@ func findGolyze(dirs []string) (string, error) {
 	if o.CacheDir == "" {
 		o.CacheDir = filepath.Join(os.TempDir(), "golyze")
 	}
-	exe, _ := os.Executable()
 	if engine.IsWorker {
+		exe, _ := os.Executable()
 		// As the golyze that built this one does it, for the same binaries.
 		info := worker.InfoOf(exe)
 		o.SourceDir, o.BuildID = info.SourceDir, info.BuildID
 	} else {
-		o.SourceDir, o.BuildID = engine.SourceDir(), exe
-		if fi, err := os.Stat(exe); err == nil {
-			o.BuildID = fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
-		}
+		o.SourceDir, o.BuildID = engine.SourceDir(), engine.BinaryID()
 	}
 	return worker.Hold(o)
 }
