@@ -3,6 +3,7 @@
 package check
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/golyze/golyze/internal/load"
@@ -46,9 +48,19 @@ type Unit struct {
 	// DepTypeErrors is set when an imported package, also an indirect one,
 	// has type errors.
 	DepTypeErrors bool
+	// Omitted are errors of go/types that are not in TypeErrors, because cgo
+	// failed on the package or on one that it needs, and they can be false.
+	Omitted []types.Error
+	// LostToCgo is set when cgo failed on the package, or on one that it needs,
+	// and TypeErrors or MissingTypes say so.
+	LostToCgo bool
+	// DepCgoErrors is set when cgo failed on an imported package, also an
+	// indirect one.
+	DepCgoErrors bool
 	// MissingTypes are uses of types that do not exist, the first in each
 	// file, when the check reported no error because imported packages
-	// declare them. Parts of the source have no type then.
+	// declare them, or none that can be trusted because cgo failed on one of
+	// those. Parts of the source have no type then.
 	MissingTypes []types.Error
 	// Refers lists the package-level objects of other packages that the
 	// checked source names, and DotImports the paths the files import
@@ -66,6 +78,9 @@ func (u *Unit) Import(dep *Unit) {
 	}
 	if len(dep.TypeErrors) > 0 || dep.DepTypeErrors {
 		u.DepTypeErrors = true
+	}
+	if len(dep.Pkg.CgoErrors) > 0 || dep.DepCgoErrors {
+		u.DepCgoErrors = true
 	}
 }
 
@@ -214,9 +229,11 @@ func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
 func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	p := u.Pkg
 	conf := types.Config{
-		GoVersion:        p.GoVersion(),
-		Sizes:            o.Sizes,
-		FakeImportC:      !p.Compiled,
+		GoVersion: p.GoVersion(),
+		Sizes:     o.Sizes,
+		// A package that does not use cgo and imports "C" is one whose tests
+		// do, which go does not build.
+		FakeImportC:      p.Standard || p.Cgo && !p.Compiled,
 		IgnoreFuncBodies: u.Mode != ModeFull,
 		Error: func(err error) {
 			if te, ok := err.(types.Error); ok {
@@ -226,6 +243,9 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		Importer: importerFunc(func(path string) (*types.Package, error) {
 			if path == "unsafe" {
 				return types.Unsafe, nil
+			}
+			if path == "C" {
+				return nil, errors.New("go does not support cgo in tests")
 			}
 			id, ok := p.ImportMap[path]
 			if !ok {
@@ -257,8 +277,27 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	}
 	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, info)
 	u.Types = pkg
-	if u.DepTypeErrors && !u.DepErrors && len(u.ParseErrors)+len(u.TypeErrors) == 0 && info != nil {
-		u.MissingTypes = missingTypes(o.Fset, u)
+	if len(p.CgoErrors) > 0 {
+		// Those of go/types are left out, except about imports. A constant from
+		// C has no value here, so valid code has errors, such as duplicate keys
+		// of a map.
+		all := u.TypeErrors
+		u.TypeErrors = nil
+		for _, e := range all {
+			if strings.HasPrefix(e.Msg, "could not import ") {
+				u.TypeErrors = append(u.TypeErrors, e)
+			} else {
+				u.Omitted = append(u.Omitted, e)
+			}
+		}
+		if len(u.ParseErrors) == 0 {
+			u.TypeErrors = append(u.TypeErrors, cgoErrors(o.Fset, u)...)
+			u.LostToCgo = true
+		}
+	} else if !u.DepErrors && len(u.ParseErrors) == 0 && info != nil && (u.DepCgoErrors || u.DepTypeErrors && len(u.TypeErrors) == 0) {
+		if u.MissingTypes = missingTypes(o.Fset, u); len(u.MissingTypes) > 0 {
+			u.Omitted, u.TypeErrors = u.TypeErrors, nil
+		}
 	}
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
 		u.Refers, u.DotImports = referred(pkg, info, u.Files)

@@ -49,6 +49,9 @@ type Package struct {
 	Target     bool // matched by the patterns, not only a dependency
 	Cgo        bool // has files that import "C"
 	Compiled   bool // GoFiles are cgo's output
+	// CgoErrors say why GoFiles are not cgo's output for a package outside the
+	// standard library that uses cgo. They are known once WaitCgo returns.
+	CgoErrors []CgoError
 
 	// ImportMap maps an import path as written in source to the ID of the
 	// package it resolves to.
@@ -100,13 +103,17 @@ type Graph struct {
 	listed []*listed
 	cgo    chan struct{} // closed when the cgo packages have their files
 	cgoErr error
+	// lacksCgo holds the packages with CgoErrors and all that import one of
+	// them, directly or not.
+	lacksCgo map[*Package]bool
 	// stopCgo gives up on the files.
 	stopCgo context.CancelFunc
 }
 
 // WaitCgo waits until the packages that use cgo have the files cgo
-// generates, which with Options.AsyncCgo may come after Load returns, and
-// returns the error that left them without.
+// generates, which with Options.AsyncCgo may come after Load returns. A
+// package without them has CgoErrors; the error is one that no package is to
+// blame for.
 func (g *Graph) WaitCgo() error {
 	if g.cgo == nil {
 		return nil
@@ -115,16 +122,22 @@ func (g *Graph) WaitCgo() error {
 	return g.cgoErr
 }
 
-// CgoFailed reports whether WaitCgo is known to return an error, without
-// waiting. A package that uses cgo, or imports one that does, is checked after
-// that is known.
+// CgoFailed reports whether any package is known to have no files of cgo's,
+// without waiting. A package that uses cgo, or imports one that does, is
+// checked after that is known.
 func (g *Graph) CgoFailed() bool {
 	select {
-	case <-g.cgo: // nil, and never ready, when Load waited
-		return g.cgoErr != nil
+	case <-g.cgo:
+		return g.cgoErr != nil || len(g.lacksCgo) > 0
 	default:
 		return false
 	}
+}
+
+// LacksCgo reports whether p, or a package that it imports, directly or not,
+// is known to have no files of cgo's, as CgoFailed does.
+func (g *Graph) LacksCgo(p *Package) bool {
+	return g.CgoFailed() && (g.cgoErr != nil || g.lacksCgo[p])
 }
 
 // StopCgo ends what still produces the files WaitCgo waits for, with the
@@ -139,8 +152,24 @@ func (g *Graph) StopCgo() {
 // startCgo produces the cgo packages' files, before returning or, with
 // AsyncCgo, in the background.
 func (g *Graph) startCgo(o Options, spec *speculation) error {
+	g.cgo = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	g.stopCgo = cancel
+	compile := func() {
+		defer close(g.cgo)
+		if g.cgoErr = compileCgo(ctx, g, o, spec); g.cgoErr != nil {
+			return
+		}
+		g.lacksCgo = map[*Package]bool{}
+		for _, p := range g.Packages { // in dependency order
+			if len(p.CgoErrors) > 0 || slices.ContainsFunc(p.Imports, func(d *Package) bool { return g.lacksCgo[d] }) {
+				g.lacksCgo[p] = true
+			}
+		}
+	}
 	if !o.AsyncCgo {
-		return compileCgo(context.Background(), g, o, spec)
+		compile()
+		return g.cgoErr
 	}
 	// The imports change the graph's order, which the caller reads at
 	// once; only the file lists wait.
@@ -149,13 +178,7 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 			addCgoImports(g, p)
 		}
 	}
-	g.cgo = make(chan struct{})
-	ctx, cancel := context.WithCancel(context.Background())
-	g.stopCgo = cancel
-	go func() {
-		g.cgoErr = compileCgo(ctx, g, o, spec)
-		close(g.cgo)
-	}()
+	go compile()
 	return nil
 }
 

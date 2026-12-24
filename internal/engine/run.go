@@ -84,6 +84,9 @@ type manifest struct {
 	Suppressions []Suppression
 	// Golyzes are the others that linted a part.
 	Golyzes []golyzeWith
+	// CgoFailed: cgo failed on a package of the run. It can work for the next
+	// one without a change of what the manifest lists, so that run lints again.
+	CgoFailed bool
 }
 
 type dirStamp struct {
@@ -627,7 +630,13 @@ func Run(o Options) (*Result, error) {
 			}
 			st.issues = proc.Filter(issues)
 			// Past the filters, so that no package is skipped without a word.
-			if is := configs.skippedIssue(f.Unit, fset, proc); is != nil {
+			// They also drop what cgo says about a generated or ignored file.
+			hidden := len(p.CgoErrors) > 0 && !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule })
+			reasons := f.Unit.MissingTypes
+			if hidden {
+				reasons = f.Unit.TypeErrors
+			}
+			if is := configs.skippedIssue(f.Unit, reasons, fset, proc); is != nil {
 				is.Place = decls.at(is.Written())
 				st.issues = append(st.issues, *is)
 			}
@@ -643,9 +652,9 @@ func Run(o Options) (*Result, error) {
 			if store == nil || placed[p] || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
-			// Checked without cgo's files. The run fails, and one that found
-			// the entry would not.
-			if g.CgoFailed() {
+			// What cgo needs can appear where no key looks, such as a header
+			// that a system package installs.
+			if g.LacksCgo(p) {
 				return
 			}
 			if roots[p] {
@@ -750,9 +759,10 @@ func Run(o Options) (*Result, error) {
 	if o.Compare || o.Part {
 		untyped = ed.originals(untypedFiles(g, state))
 	}
-	lacks := lacking(state, "")
+	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
 	if o.Part {
 		res.Part = partOf(ed, g.Roots, state, lacks, untyped, res)
+		res.Part.CgoFailed = cgoFailed
 		if o.Fresh {
 			res.Part.Seen = newSeen(configs, lintedFiles(configs, g, state, ft), g, state)
 		}
@@ -774,6 +784,7 @@ func Run(o Options) (*Result, error) {
 			res.Times.others = found.times
 		}
 		res.addPackages(found.listed, found.typeErrors)
+		cgoFailed = cgoFailed || found.cgoFailed
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
@@ -855,7 +866,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -929,19 +940,19 @@ func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 	return slices.Compact(files)
 }
 
-// skippedIssue says that u was not analyzed because of missing types, at the
-// first of their uses that is outside the files golyze reports nothing in, or
-// else at the first of all. It returns nil for a package that has only ignored
-// files.
-func (s *scope) skippedIssue(u *check.Unit, fset *token.FileSet, proc *report.Processor) *report.Issue {
+// skippedIssue says that u was not analyzed because of the reasons, such as
+// uses of missing types, at the first that is outside the files golyze reports
+// nothing in, or else at the first of all. It returns nil without a reason, and
+// for a package that has only ignored files.
+func (s *scope) skippedIssue(u *check.Unit, reasons []types.Error, fset *token.FileSet, proc *report.Processor) *report.Issue {
 	c := s.files[u.Pkg]
-	if len(u.MissingTypes) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
+	if len(reasons) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
 		return nil
 	}
 	unadjust := unadjuster(u, fset)
 	var uses []report.Issue
-	for _, m := range u.MissingTypes {
-		uses = append(uses, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: m.Msg, Pos: diagPosition(fset, m.Pos, false, unadjust)})
+	for _, m := range reasons {
+		uses = append(uses, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: m.Msg, Pos: diagPosition(fset, m.Pos, false, unadjust), CgoFailed: u.LostToCgo})
 	}
 	report.Sort(uses)
 	i := slices.IndexFunc(uses, func(is report.Issue) bool {
@@ -963,7 +974,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e), Order: [2]int{errorRank, i}})
 	}
 	for i, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true)), Order: [2]int{errorRank, i}})
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true)), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
 	}
 	for _, d := range diags {
 		chk := linters.ForAnalyzer(d.Analyzer)
@@ -1240,9 +1251,9 @@ func readManifest(store *cache.Store, k cache.Key) *manifest {
 }
 
 // unchanged reports whether every file and directory the run depended on
-// is as it was.
+// is as it was, as far as the manifest can tell.
 func (m *manifest) unchanged() bool {
-	return m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs)
+	return !m.CgoFailed && m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs)
 }
 
 func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {

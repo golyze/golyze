@@ -247,6 +247,30 @@ main.go:5:2: at the root (local/call)
 	put(t, map[string]string{"go.mod": string(mod)})
 	put(t, files)
 
+	// The run on the root waits for no cgo when another golyze lints the
+	// package, and must not take its result for one that holds.
+	if cc, err := exec.LookPath("cc"); err == nil {
+		late := filepath.Join(t.TempDir(), "cc")
+		t.Setenv("CC", late)
+		t.Setenv("CGO_ENABLED", "1")
+		put(t, map[string]string{"a/cgo.go": "package a\n\nimport \"C\"\n"})
+		failed := fmt.Sprintf("a/cgo.go:3:8: cgo: C compiler %q not found: ", late)
+		others := "\n" + strings.TrimPrefix(all, "a/a.go:4:2: in a (local/call)\n")
+		for range 2 {
+			code, stdout, stderr := golyze(".")
+			if code != 1 || !strings.HasPrefix(stdout, failed) || !strings.HasSuffix(stdout, others) {
+				t.Errorf("without a C compiler: exit %d\n%s%s", code, stdout, stderr)
+			}
+		}
+		if err := os.Symlink(cc, late); err != nil {
+			t.Fatal(err)
+		}
+		want("with a C compiler", ".", 1, all)
+		if err := os.Remove("a/cgo.go"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	put(t, map[string]string{"a/.golyze/rules/rules.go": strings.Replace(callRule("print", "in a"), "\tfor _, f", "\tpanic(\"lost\")\n\tfor _, f", 1)})
 	if code, _, stderr := golyze("."); code != 3 || !strings.Contains(stderr, "lost") {
 		t.Errorf("a rule that fails: exit %d\n%s", code, stderr)

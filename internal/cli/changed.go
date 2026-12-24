@@ -84,8 +84,7 @@ func (f *newFlag) Set(s string) error {
 // comparison is the result of a run that reports only what a change added.
 type comparison struct {
 	reference changed.Reference
-	// unchanged means that there was nothing to compare: no file differs from
-	// the reference.
+	// unchanged means that no file differs from the reference.
 	unchanged bool
 	// added and existing divide the findings on the working tree.
 	added, existing []report.Issue
@@ -123,9 +122,10 @@ func (c *comparison) notComparedReason() string {
 }
 
 // writeUnchanged says that the run could not have found anything new, as after
-// a push to the default branch, whose merge base is the commit itself.
+// a push to the default branch, whose merge base is the commit itself. A failure
+// of cgo is new also then.
 func (c *comparison) writeUnchanged(w io.Writer) {
-	if c.unchanged {
+	if c.unchanged && len(c.added) == 0 {
 		fmt.Fprintf(w, "nothing to compare: no file differs from %s; --new=REV compares with an earlier commit\n", c.reference.Name)
 	}
 }
@@ -460,12 +460,18 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		name, ok := repo.Rel(is.Pos.Filename)
 		return ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
 	})
+	// These are often about the machine, so the reference has them too. The
+	// packages would stay unchecked in every run without a word.
+	unanalyzed := slices.DeleteFunc(slices.Clone(now.Issues), func(is report.Issue) bool { return !is.CgoFailed })
+	added = slices.DeleteFunc(added, func(is report.Issue) bool { return is.CgoFailed })
+	existing = slices.DeleteFunc(existing, func(is report.Issue) bool { return is.CgoFailed })
 	was := moduleBefore(repo, c.reference, findDiff)
 	added, allowed, err := records.divide(added, gone, before, tree, was, renamed)
 	if err != nil {
 		return nil, err
 	}
 	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
+	added = append(added, unanalyzed...)
 	c.added, c.existing = append(c.added, shown(added)...), shown(existing)
 	weaker, weakBefore, err := records.divideConfigs(o, weakened, repo, tree, was, renamed)
 	if err != nil {
@@ -486,7 +492,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	c.stillAdded = func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error) {
 		var out []report.Issue
 		for _, is := range changed.Unknown(edits, now, known) {
-			if name, ok := repo.Rel(is.Pos.Filename); ok && untyped[name] {
+			if name, ok := repo.Rel(is.Pos.Filename); ok && untyped[name] && !is.CgoFailed {
 				continue
 			}
 			ok, err := targets.Covers(is)

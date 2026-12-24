@@ -36,6 +36,7 @@ type Part struct {
 	Rules           []string // the names of its Go rules
 	Counts          []int    // how many of them each module has
 	Seen            *seen    // with Options.Fresh
+	CgoFailed       bool     // see manifest.CgoFailed
 	// Times is what Result.Times says of it, which its golyze sets.
 	Times *TimeTable
 	// Listed and TypeErrors are those of a Result.
@@ -226,7 +227,9 @@ type collected struct {
 	errors   []error
 	untyped  []string
 	seen     []*seen // with Options.Fresh
-	times    []*TimeTable
+	// cgoFailed: for one of them, see manifest.CgoFailed.
+	cgoFailed bool
+	times     []*TimeTable
 
 	listed     []Package
 	typeErrors []TypeError
@@ -265,6 +268,7 @@ func collect(others []*part, add func(*load.Package, partPackage)) (*collected, 
 		for _, e := range p.found.Errors {
 			all.errors = append(all.errors, errors.New(e))
 		}
+		all.cgoFailed = all.cgoFailed || p.found.CgoFailed
 		all.untyped = append(all.untyped, p.found.Untyped...)
 		if p.found.Seen != nil {
 			all.seen = append(all.seen, p.found.Seen)
