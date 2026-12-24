@@ -1,15 +1,11 @@
 package engine
 
 import (
-	"errors"
-	gobuild "go/build"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/load"
 )
@@ -27,53 +23,98 @@ func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason stri
 	if strings.Contains(reason, " is not in std") || strings.HasPrefix(reason, "no required module provides package ") {
 		reason = ""
 	}
-	start := absolute(o.Dir, startOf(pattern))
-	var hints []string
+	before, _, _ := strings.Cut(pattern, "...")
+	asWritten := absolute(o.Dir, before)
+	if !strings.HasSuffix(before, "/") && severalPackages(pattern) {
+		asWritten = filepath.Dir(asWritten)
+	}
+	hint := ""
 	switch {
-	case isDirPattern(pattern) && !isDir(start), reason == "" && mayBePath(pattern) && !isPath(o.Dir, pattern):
-		reason = "there is no such path"
+	case slices.Contains(packageSets, pattern) || strings.HasPrefix(pattern, "..."):
+	case !isDir(asWritten) || !isDirPattern(pattern) && importable(pattern) == nil:
+		if reason == "" || isDirPattern(pattern) {
+			reason = "there is no such path"
+			hint = "a target is a file, a directory, or a directory with /... for all below it"
+		}
 		if use := fromModuleRoot(o, word); use != "" {
-			hints = append(hints, "the root of the module has it: use "+use)
-		} else {
-			hints = append(hints, "a target is a file, a directory, or a directory with /... for all below it")
+			hint = "the root of the module has it: use " + use
 		}
 	case !isDirPattern(pattern):
-	case !inMainModule(o, g, start):
-		if m := load.ModuleRoot(start); m != "" && m != load.ModuleRoot(o.Dir) {
-			hint := "it is in another module"
-			there := o
-			if there.Dir = m; matches(there, "./...") {
-				hint += ": run golyze in " + relative(o.Dir, m)
-			}
-			hints = append(hints, hint)
+		// go does not say so of a wildcard.
+		if reason == "" {
+			reason = importable(pattern).Error()
 		}
-	case !severalPackages(pattern) && slices.Contains(t.whole, pattern):
-		if below := strings.TrimSuffix(word, "/") + "/..."; matches(o, packagePattern(o.Dir, below)) {
-			hints = append(hints, "for the directories below it, use "+below)
-		}
-	}
-	if uses := hidden(o, g, word); isDirPattern(pattern) && len(uses) > 0 {
-		hints = append(hints, "the directory hides what "+word+" means to the go command: for that, use "+strings.Join(uses, " "))
+	default:
+		hint = t.instead(o, g, pattern, word)
 	}
 	msg := word + " matches no packages"
 	if reason != "" {
 		msg += ": " + reason
 	}
-	if len(hints) > 0 {
-		msg += " (" + strings.Join(hints, "; ") + ")"
+	if hint != "" {
+		msg += " (" + hint + ")"
 	}
 	return msg
 }
 
-// mayBePath reports whether a target that names nothing can have been meant as
-// a path: not one of go's words, nor a wildcard over all import paths.
-func mayBePath(pattern string) bool {
-	return !slices.Contains(packageSets, pattern) && !strings.HasPrefix(pattern, "...")
+// instead proposes what to type for a directory that exists.
+func (t *targets) instead(o load.Options, g *load.Graph, pattern, word string) string {
+	modules := load.ReadModuleInputs(o, g.GoEnv).Modules
+	root := load.ModuleRoot(absolute(o.Dir, startOf(pattern)))
+	if root != "" && root != load.ModuleRoot(o.Dir) && !slices.ContainsFunc(modules, func(m load.LocalModule) bool { return m.Main && sameDir(m.Dir, root) }) {
+		there := o
+		there.Dir, there.Patterns = root, []string{"./..."}
+		if len(load.Listed(there)) > 0 {
+			return "it is in another module: run golyze in " + relative(o.Dir, root)
+		}
+		return "it is in another module"
+	}
+	below := ""
+	if !severalPackages(pattern) && slices.Contains(t.whole, pattern) {
+		below = strings.TrimSuffix(pattern, "/") + "/..."
+	}
+	hidden := importPathDirs(o.Dir, modules, word)
+	o.Patterns = slices.DeleteFunc(append(slices.Clone(hidden), below), func(p string) bool { return p == "" })
+	if len(o.Patterns) == 0 {
+		return ""
+	}
+	// One listing for all proposals.
+	names := &Targets{o: Options{Dir: o.Dir}, t: t, real: map[string]string{}}
+	dirs := load.Listed(o)
+	matchesNone := func(p string) bool {
+		return p == "" || !slices.ContainsFunc(dirs, func(d string) bool { return names.matches(p, names.realDir(d)) })
+	}
+	var hints []string
+	if !matchesNone(below) {
+		hints = append(hints, "for the directories below it, use "+strings.TrimSuffix(word, "/")+"/...")
+	}
+	if hidden = slices.DeleteFunc(hidden, matchesNone); len(hidden) > 0 {
+		hints = append(hints, "the directory hides what "+word+" means to the go command: for that, use "+strings.Join(hidden, " "))
+	}
+	return strings.Join(hints, "; ")
 }
 
-func matches(o load.Options, pattern string) bool {
-	o.Patterns = []string{pattern}
-	return len(load.Listed(o)) > 0
+// importPathDirs returns the patterns of directories for what go takes a word
+// for in the main modules.
+func importPathDirs(dir string, modules []load.LocalModule, word string) []string {
+	word = path.Clean(filepath.ToSlash(word))
+	before, tail, wild := strings.Cut(word, "...")
+	if isDirPattern(word) {
+		return nil
+	}
+	var out []string
+	for _, m := range modules {
+		if !m.Main {
+			continue
+		}
+		at := dirPattern(dir, m.Dir)
+		if rest, ok := strings.CutPrefix(word, m.Path); ok && (rest == "" || rest[0] == '/') {
+			out = append(out, at+rest)
+		} else if word == "work" || wild && tail == "" && strings.HasPrefix(m.Path, before) {
+			out = append(out, at+"/...")
+		}
+	}
+	return out
 }
 
 // fromModuleRoot returns the path from o.Dir to what word names in the root of
@@ -89,104 +130,18 @@ func fromModuleRoot(o load.Options, word string) string {
 		return ""
 	}
 	use := path.Join(filepath.ToSlash(up), word)
-	pattern := use
+	o.Patterns = []string{use}
 	if info, err := os.Stat(absolute(o.Dir, use)); err == nil && !info.IsDir() {
 		if !strings.HasSuffix(use, ".go") {
 			return ""
 		}
-		pattern = path.Dir(use)
+		o.Patterns = []string{path.Dir(use)}
 	}
-	if !matches(o, pattern) {
+	if len(load.Listed(o)) == 0 {
 		return ""
 	}
 	return use
 }
 
-// hidden returns the paths for a word that go would take for packages of the
-// main modules, had it not the name of a directory, or none.
-func hidden(o load.Options, g *load.Graph, word string) []string {
-	word = path.Clean(filepath.ToSlash(word))
-	prefix, wild := strings.CutSuffix(word, "/...")
-	if isDirPattern(word) || strings.Contains(prefix, "...") || slices.Contains(packageSets, word) && word != "work" {
-		return nil
-	}
-	in := listingInputs{ModuleInputs: load.ReadModuleInputs(o, g.GoEnv)}
-	var uses []string
-	for _, s := range in.startsOf(word) {
-		pattern := dirPattern(o.Dir, s.dir)
-		if wild || word == "work" {
-			pattern += "/..."
-		}
-		if use := strings.TrimPrefix(pattern, "./"); matches(o, pattern) && !slices.Contains(uses, use) {
-			// Without "./", "..." would be a pattern of import paths.
-			if use == "..." {
-				use = pattern
-			}
-			uses = append(uses, use)
-		}
-	}
-	return uses
-}
-
 // relative is dirPattern for a text.
 func relative(dir, to string) string { return strings.TrimPrefix(dirPattern(dir, to), "./") }
-
-func inMainModule(o load.Options, g *load.Graph, dir string) bool {
-	root := load.ModuleRoot(dir)
-	return slices.ContainsFunc(load.ReadModuleInputs(o, g.GoEnv).Modules, func(m load.LocalModule) bool {
-		return m.Main && sameDir(m.Dir, root)
-	})
-}
-
-// unnameable returns go's error for a pattern whose packages it leaves out
-// because their directories cannot be in an import path, such as one with a
-// space, or "". go lists them under the import path, not under the pattern.
-func (t *targets) unnameable(o load.Options, g *load.Graph, pattern string) (string, error) {
-	var reason string
-	id, _, wild := strings.Cut(pattern, "...")
-	if isDirPattern(pattern) {
-		from := absolute(o.Dir, id)
-		root := load.ModuleRoot(from)
-		data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-		rel, relErr := filepath.Rel(root, from)
-		if root == "" || err != nil || relErr != nil {
-			return "", nil
-		}
-		id = path.Join(modfile.ModulePath(data), filepath.ToSlash(rel))
-	}
-	for _, p := range g.Packages {
-		if p.Target && p.Dir == "" && len(p.Errors) > 0 && (p.ID == id || wild && strings.HasPrefix(p.ID, id)) {
-			reason = strings.Join(p.Errors, "; ")
-			break
-		}
-	}
-	switch {
-	case reason == "":
-	case wild:
-		o.Patterns = []string{pattern}
-		if dirs, err := load.Dirs(o); err != nil || len(dirs) > 0 {
-			return "", err
-		}
-	case t.leftOut(o, pattern):
-		return "", nil
-	}
-	return reason, nil
-}
-
-// leftOut reports whether the build leaves out all files that a pattern of one
-// directory stands for, which go does not say of one that it cannot name.
-func (t *targets) leftOut(o load.Options, pattern string) bool {
-	ctxt, ok := load.BuildContext(o)
-	if !ok {
-		return false
-	}
-	if !slices.Contains(t.whole, pattern) {
-		return !slices.ContainsFunc(t.files, func(f namedFile) bool {
-			in, err := ctxt.MatchFile(f.dir, filepath.Base(f.path))
-			return dirPattern(o.Dir, f.dir) == pattern && (in || err != nil)
-		})
-	}
-	p, err := ctxt.ImportDir(absolute(o.Dir, pattern), 0)
-	var none *gobuild.NoGoError
-	return errors.As(err, &none) && len(p.IgnoredGoFiles) > 0
-}

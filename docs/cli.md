@@ -199,7 +199,7 @@ A target is a path, with or without `./`. Several can be given together:
 |---|---|
 | `internal/db/a.go` | That file |
 | `internal/db` | The package in that directory |
-| `internal/...` | The packages in that directory and below it. As for the go command, `...` stands for any text, so `a/.../b` works too |
+| `internal/...` | The packages in that directory and below it. As for the go command, `...` stands for any text, so `a/.../b` and `exam...` work too |
 | `example.com/m/internal/db` | An import path of the module, which works only where no such path exists |
 
 A path wins over a package of the same name: with a directory `net`, `golyze run net/...` lints that directory and not the packages of the standard library, and in the module `app` with a directory `app`, `app/...` is the directory. When that directory has no packages, the error says which path to use for the import path. A target that starts with `...` names no directory, so it is matched against import paths, as the go command does.
@@ -210,7 +210,7 @@ When the C compiler or cgo fails on a package, for example because a C header is
 
 An error in a `.c` file, a library that is missing, a `pkg-config --libs` that fails and a refused flag for the linker or the C++ compiler are not reported, because the Go code can be checked without them. It cannot when only the go command may run cgo on the package, which is the case with `CGO_CFLAGS_DISALLOW` or `CGO_CPPFLAGS_DISALLOW`, and with a flag that `CGO_CFLAGS_ALLOW` or `CGO_CPPFLAGS_ALLOW` permits. The go command also builds the C code, so such an error is then one of the package, and a refused flag or a failure of pkg-config ends the run.
 
-A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The go command also loads no package whose directory cannot be in an import path, such as one with a space in its name. The message says what to type instead where golyze can tell.
+A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file prints nothing and exits 0, so a hook can pass every file it edited. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The message says what to type instead where golyze can tell.
 
 ### With a baseline
 

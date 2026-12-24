@@ -10,8 +10,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/module"
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
@@ -97,28 +100,70 @@ func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, erro
 // file. A target is a path, with or without "./", and an import path only when
 // there is no such path. go takes a word without "./" for an import path
 // always, so that internal/... would be the packages of the standard library.
-// One that starts with "..." names no directory, and go looks for it everywhere.
 func packagePattern(dir, arg string) string {
 	arg = filepath.ToSlash(arg)
-	if isDirPattern(arg) || strings.HasPrefix(arg, "...") || !isPath(dir, arg) {
+	if isDirPattern(arg) || importable(arg) != nil || !isPath(dir, arg) {
 		return arg
 	}
 	return "./" + arg
 }
 
-// isPath reports whether there is a directory that a target without "./" can
-// mean. For a wildcard, that is one to look in: a directory called internal for
-// internal/..., and one whose name starts with int for int....
-func isPath(dir, arg string) bool {
-	before, _, wild := strings.Cut(arg, "...")
+// importable returns why a word cannot be a part of an import path, or nil. With
+// "./" in front, go would list such a package without its files, and golyze would
+// find nothing in it.
+func importable(word string) error {
+	err := module.CheckImportPath(path.Clean(strings.ReplaceAll(word, "...", "x")))
+	if invalid, ok := errors.AsType[*module.InvalidPathError](err); ok {
+		return fmt.Errorf("malformed import path %q: %w", word, invalid.Err)
+	}
+	return err
+}
+
+// isPath reports whether a directory matches a word without "./". One that
+// starts with "..." names none, and go looks for it in all import paths.
+func isPath(dir, word string) bool {
+	before, after, wild := strings.Cut(word, "...")
 	parent, prefix := path.Split(before)
-	if !wild || prefix == "" {
-		return isDir(absolute(dir, before))
+	switch {
+	case !wild:
+		return isDir(absolute(dir, word))
+	case before == "":
+		return false
+	case prefix == "":
+		return isDir(absolute(dir, parent))
 	}
 	entries, err := os.ReadDir(absolute(dir, parent))
-	return errors.Is(err, fs.ErrPermission) || slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-		return strings.HasPrefix(e.Name(), prefix) && isDir(absolute(dir, parent+e.Name()))
+	if errors.Is(err, fs.ErrPermission) {
+		return true
+	}
+	// Such as exam.../lib, where any directory examples is not enough.
+	matches := patternRegexp("./" + word)
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+		name := parent + e.Name()
+		if !strings.HasPrefix(e.Name(), prefix) || importable(name) != nil || !isDir(absolute(dir, name)) {
+			return false
+		}
+		return after == "" || after == "/..." || matchesBelow(absolute(dir, name), "./"+name, matches)
 	})
+}
+
+// matchesBelow reports whether the name of at, or of a directory below it that go
+// looks at, matches.
+func matchesBelow(at, name string, matches *regexp.Regexp) bool {
+	found := false
+	_ = filepath.WalkDir(at, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil || !d.IsDir():
+			return nil
+		case p != at && (load.SkippedDir(d.Name()) || load.IsModuleRoot(p)):
+			return filepath.SkipDir
+		case matches.MatchString(name + filepath.ToSlash(p[len(at):])):
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // isDir takes a path that may not be read for a directory: go then says so.
@@ -226,8 +271,7 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 			continue
 		}
 		for _, pat := range patterns {
-			// go takes a backslash for a slash on every system.
-			if path.Clean(p.ID) != path.Clean(strings.ReplaceAll(pat, "\\", "/")) {
+			if path.Clean(p.ID) != path.Clean(pat) {
 				continue
 			}
 			// go adds such a package also for a wildcard that matched
@@ -249,19 +293,6 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 				}
 			}
 			msgs = append(msgs, t.noPackages(o, g, pat, strings.Join(p.Errors, "; ")))
-			unmatched = append(unmatched, pat)
-		}
-	}
-	for _, pat := range patterns {
-		if slices.Contains(unmatched, pat) {
-			continue
-		}
-		reason, err := t.unnameable(o, g, pat)
-		if err != nil {
-			return err
-		}
-		if reason != "" {
-			msgs = append(msgs, t.noPackages(o, g, pat, reason))
 			unmatched = append(unmatched, pat)
 		}
 	}
