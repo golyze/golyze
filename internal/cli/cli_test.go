@@ -180,14 +180,14 @@ func TestMigrateWithoutConfiguration(t *testing.T) {
 func TestMigrateLeavesAnExistingFile(t *testing.T) {
 	module(t, map[string]string{".golangci.yml": "version: \"2\"\n", "golyze.yaml": "# mine\n", "go.mod": goMod, "m.go": "package m\n"})
 	code, stdout, stderr := run("migrate", "golangci-lint")
-	if code != 2 || stdout != "" || !strings.Contains(stderr, "golyze.yaml already exists") || !strings.Contains(stderr, "-o") {
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "golyze.yaml already exists") || !strings.Contains(stderr, "--output") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if b, err := os.ReadFile("golyze.yaml"); err != nil || string(b) != "# mine\n" {
 		t.Errorf("golyze.yaml: %q, %v", b, err)
 	}
-	if code, _, stderr := run("migrate", "golangci-lint", "-o", "other.yaml"); code != 0 {
-		t.Errorf("with -o: exit %d, stderr %q", code, stderr)
+	if code, _, stderr := run("migrate", "golangci-lint", "--output", "other.yaml"); code != 0 {
+		t.Errorf("with --output: exit %d, stderr %q", code, stderr)
 	}
 }
 
@@ -400,7 +400,7 @@ func TestMigrateComments(t *testing.T) {
 		}
 	}
 	code, stdout, stderr := run("migrate", "golangci-lint", "-o", "-")
-	if code != 0 || !strings.Contains(stdout, "\nrules:\n") || !strings.Contains(stderr, "-o - changes no Go file") || strings.Contains(stderr, "Other findings") || strings.Contains(stderr, "ecords the") || strings.Contains(stderr, "Recorded") {
+	if code != 0 || !strings.Contains(stdout, "\nrules:\n") || !strings.Contains(stderr, "--output - changes no Go file") || strings.Contains(stderr, "Other findings") || strings.Contains(stderr, "ecords the") || strings.Contains(stderr, "Recorded") {
 		t.Errorf("-o -: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if after := tree(t); !maps.Equal(before, after) {
