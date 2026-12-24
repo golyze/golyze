@@ -84,7 +84,14 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 		if slices.ContainsFunc(tools, func(t linter) bool { return t.name == "golangci-lint" }) {
 			defer w.dropGocaches(r) // export data for big repos runs to gigabytes
 		}
-		if err := m.warmBuildCache(); err != nil {
+		// ci-cold empties the Go build cache before every run, so it would
+		// never read the export data, which takes longer than its samples.
+		if slices.ContainsFunc(o.scenarios, func(sc string) bool { return sc != scenarioCICold }) {
+			err = m.warmBuildCache()
+		} else {
+			err = m.primeTools()
+		}
+		if err != nil {
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
 		for _, sc := range o.scenarios {
@@ -121,19 +128,43 @@ type repoMeasurer struct {
 }
 
 // warmBuildCache fills the shared Go build cache with the export data the
-// repo needs and runs every tool once, which also warms the OS page cache.
+// repo needs and primes the tools, which also warms the OS page cache.
 // The OS page cache is not dropped between samples (that needs root on
 // macOS), so every scenario here reads source files from memory.
 func (m repoMeasurer) warmBuildCache() error {
-	// -export even when golangci-lint, the only tool that reads export
-	// data, is not measured: it also caches the cgo step, which golyze reads
-	// back through go list -compiled, and without it a golyze-only run starts
-	// from a colder cache than the run that measured the other tools.
-	args := append([]string{"go", "list", "-e", "-deps", "-test", "-export", "-f", "{{.ImportPath}}"}, m.r.patterns(m.w.repo(m.r))...)
-	env := m.c.env(m.w, m.r, map[string]string{"GOPROXY": "off"})
-	if err := mustRun(m.w.repo(m.r), env, args...); err != nil {
+	needed, err := m.needsExportData()
+	if err != nil {
 		return err
 	}
+	if needed {
+		args := append([]string{"go", "list", "-e", "-deps", "-test", "-export", "-f", "{{.ImportPath}}"}, m.r.patterns(m.w.repo(m.r))...)
+		env := m.c.env(m.w, m.r, map[string]string{"GOPROXY": "off"})
+		if err := mustRun(m.w.repo(m.r), env, args...); err != nil {
+			return err
+		}
+	}
+	return m.primeTools()
+}
+
+// needsExportData reports whether the runs read what go list -export caches.
+// golyze reads no export data, but -export also caches the cgo step, which it
+// reads back through go list -compiled: without it go-sqlite3 takes 2.5 times
+// as long in dev-cold. Without cgo, the export data takes 10 to 45 seconds and
+// changes nothing.
+func (m repoMeasurer) needsExportData() (bool, error) {
+	if slices.ContainsFunc(m.tools, func(t linter) bool { return t.name != "golyze" && t.name != "golyze-base" }) {
+		return true, nil
+	}
+	pkgs, err := goList(m.c, m.w, m.r)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(pkgs, func(p listedPackage) bool { return !p.Standard && len(p.CgoFiles) > 0 }), nil
+}
+
+// primeTools runs every tool once, because the first run of a binary is slower
+// than those after it and reads the sources from the disk.
+func (m repoMeasurer) primeTools() error {
 	for _, t := range m.tools {
 		cache := m.w.toolcache(t.name, m.r) + "-prime"
 		if err := removeAll(cache); err != nil {

@@ -94,11 +94,12 @@ const againDir = "again"
 // that a real slowdown near that threshold is not lost to noise twice.
 const againPct = 1.5
 
-// slowerScenarios lists the scenarios that have a slower row of gatingUnit.
-func slowerScenarios(changes []Change) (out []string) {
+// slowerScenarios lists the scenarios in which repo has a slower row of
+// gatingUnit.
+func slowerScenarios(changes []Change, repo string) (out []string) {
 	for _, sc := range allScenarios {
 		for _, c := range changes {
-			if c.slower() && strings.HasPrefix(c.Name, camel(sc)+"/") {
+			if c.slower() && strings.HasPrefix(c.Name, camel(sc)+"/repo="+repo+"/") {
 				out = append(out, sc)
 				break
 			}

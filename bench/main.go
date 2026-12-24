@@ -35,7 +35,7 @@ commands:
   profile   profile golyze on dev-cold with phase timings, what each rule costs, a CPU profile and a trace
   ratios    print golyze's time over guff's and golangci-lint's in a run that measured all three
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
-  slower    read benchstat.csv in a run and print the scenarios that got slower in wall time, comma-separated
+  slower    read benchstat.csv in a run and print the scenarios in which -repo got slower in wall time, comma-separated
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   replay    replay recent single-file commits of each repository as edits, timing golyze's cached run and checking it against a fresh one
   rules     time golyze with 100 pattern rules, one shape of rule at a time, against a run without rules
@@ -411,7 +411,10 @@ func run(args []string) error {
 			return err
 		}
 		if cmd == "slower" {
-			fmt.Println(strings.Join(slowerScenarios(changes), ","))
+			if *names == "" || strings.Contains(*names, ",") {
+				return fmt.Errorf("slower needs one repository in -repo")
+			}
+			fmt.Println(strings.Join(slowerScenarios(changes, *names), ","))
 			return nil
 		}
 		if err := addAgain(*runDir, changes); err != nil {

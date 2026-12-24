@@ -3,12 +3,14 @@ package cli
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -27,14 +29,34 @@ func goRuleModule(t *testing.T, rules string) string {
 		t.Fatal(err)
 	}
 	files := goRuleFiles(t, rules)
-	bin := filepath.Join(t.TempDir(), "golyze")
+	builtGolyze.Do(func() { builtGolyze.bin, builtGolyze.err = buildGolyze(src) })
+	if builtGolyze.err != nil {
+		t.Fatal(builtGolyze.err)
+	}
+	module(t, files)
+	return builtGolyze.bin
+}
+
+// builtGolyze is the golyze that the tests of this process share. TestMain
+// removes it.
+var builtGolyze struct {
+	sync.Once
+	bin string
+	err error
+}
+
+func buildGolyze(src string) (string, error) {
+	dir, err := os.MkdirTemp("", "golyze-test-")
+	if err != nil {
+		return "", err
+	}
+	bin := filepath.Join(dir, "golyze")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/golyze")
 	build.Dir = src
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v:\n%s", err, out)
+		return bin, fmt.Errorf("%w:\n%s", err, out)
 	}
-	module(t, files)
-	return bin
+	return bin, nil
 }
 
 // goRuleFiles is a module with the Go rule local/r.

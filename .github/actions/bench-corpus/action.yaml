@@ -1,0 +1,35 @@
+name: bench corpus
+description: Fetch one repository of the benchmark corpus into .bench, from the cache when it is there. The binary bench has to be in RUNNER_TEMP/bin.
+inputs:
+  repo:
+    description: The name of the repository in bench/corpus.json.
+    required: true
+runs:
+  using: composite
+  steps:
+    # Only clones and downloaded modules are cached: every scenario
+    # starts from the Go build cache and tool cache it defines.
+    - id: cache
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: |
+          .bench/gomodcache
+          .bench/repos/${{ inputs.repo }}
+        key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ inputs.repo }}
+    - shell: bash
+      env:
+        REPO: ${{ inputs.repo }}
+      run: |
+        "$RUNNER_TEMP/bin/bench" fetch -repo "$REPO"
+        # Go makes modules read-only, and the cache of the next repository of
+        # the job can hold the same ones.
+        if [ -d .bench/gomodcache ]; then chmod -R u+w .bench/gomodcache; fi
+    # Pull requests only read the cache, so a pull request from a fork
+    # cannot plant modules that later runs on main would measure.
+    - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: |
+          .bench/gomodcache
+          .bench/repos/${{ inputs.repo }}
+        key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ inputs.repo }}

@@ -38,10 +38,17 @@ jobs:
       - run: just lint
 
   test:
+    name: test (${{ matrix.part }}${{ matrix.shard && format(' {0}', matrix.shard) }})
     strategy:
       fail-fast: false
       matrix:
-        part: [cli, copied, others]
+        include:
+          - { part: cli, shard: 1/4 }
+          - { part: cli, shard: 2/4 }
+          - { part: cli, shard: 3/4 }
+          - { part: cli, shard: 4/4 }
+          - { part: engine }
+          - { part: others }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -52,14 +59,21 @@ jobs:
         with:
           cache: "true"
       # Some tests build golyze from its source, which go does not track as
-      # their input, so a result from the restored cache could be stale.
-      - run: just "test-$PART" -count=1
+      # their input, so a result from the restored cache could be stale. The
+      # job lint vets the tests too, with more analyzers.
+      - run: just "test-$PART" -count=1 -vet=off
         env:
           PART: ${{ matrix.part }}
+          SHARD: ${{ matrix.shard }}
 
   # The other jobs build for Linux on amd64 only. A tag cannot be taken back,
   # so a platform that does not build has to fail before it.
   build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [darwin, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -67,7 +81,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - run: release/build.sh
+      - run: release/build.sh "$OS/amd64" "$OS/arm64"
+        env:
+          OS: ${{ matrix.os }}
 
   lint-actions:
     runs-on: ubuntu-24.04
