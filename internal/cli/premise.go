@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -23,6 +24,14 @@ func writeNotNeeded(w io.Writer, notNeeded []report.NotNeeded, rel func(string) 
 			fmt.Fprintf(w, "%s is not needed in this module: %s (set in %s)\n", printable(n.Rule), why, strings.Join(at, " and "))
 		}
 	}
+}
+
+// premiseText is the premise of a rule and, when it does not hold, why.
+func premiseText(p engine.Premised) string {
+	if p.Unmet == nil {
+		return printable(p.Premise)
+	}
+	return fmt.Sprintf("%s  (does not hold: go.mod %s)", printable(p.Premise), found(p.Unmet.Found, p.Unmet.Module))
 }
 
 // found says what go.mod has in place of the premise.

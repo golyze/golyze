@@ -16,23 +16,48 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/report"
 )
 
 // premiseOf returns the premise of a rule under a configuration, or nil. An
 // override does not change it, so only the entry under `rules` has one.
-func (f *fileOptions) premiseOf(c *config.Config, chk *linters.Check) *premise.Premise {
+// written is the file of a pattern rule, nil for another rule.
+func premiseOf(c *config.Config, chk *linters.Check, written *pattern.Rule) *premise.Premise {
 	if chk.Linter.Name != "local" {
 		return nil
 	}
 	if p := c.Rules[chk.ID()].Premise; p != nil {
 		return p
 	}
-	if r := f.local.patterns[chk]; r != nil {
-		return r.Premise
+	if written != nil {
+		return written.Premise
 	}
 	return nil
+}
+
+// Premised is the premise of a rule as it is shown to a user.
+type Premised struct {
+	// Premise is what the rule depends on, or "". Unmet is what the go.mod of
+	// the module has instead, when it does not hold.
+	Premise string
+	Unmet   *premise.Failure
+}
+
+// premisedIn judges a premise by the module that dir is in. Outside a module,
+// or with a go.mod that cannot be read, nothing is unmet.
+func premisedIn(pr *premise.Premise, dir string) Premised {
+	if pr == nil {
+		return Premised{}
+	}
+	out := Premised{Premise: pr.String()}
+	if mod := moduleDir(dir); mod != "" {
+		if f := moduleFile(mod); f != nil {
+			out.Unmet = pr.Check(f)
+		}
+	}
+	return out
 }
 
 // checkPremise rejects a premise that golyze.yaml cannot give a rule.
@@ -119,7 +144,7 @@ type conditional struct {
 func (s *scope) conditionals(c *config.Config) []conditional {
 	var out []conditional
 	for _, chk := range s.enabled[c] {
-		if pr := s.premiseOf(c, chk); pr != nil {
+		if pr := premiseOf(c, chk, s.local.patterns[chk]); pr != nil {
 			out = append(out, conditional{chk.ID(), chk, pr})
 		}
 	}

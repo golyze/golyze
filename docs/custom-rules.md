@@ -345,7 +345,7 @@ The line names every entry to remove: the one under `rules` and the overrides th
 local/pooled is not needed in this module: it applies to golang.org/x/sync >=v0.5.0 <v1.0.0, and api/go.mod does not require it (set in golyze.yaml:3)
 ```
 
-The line does not change the exit code. The `json` format has the same in `NotNeeded`, and [`golyze config show`](cli.md#golyze-config-show) prints the premise of each rule.
+The line does not change the exit code. The `json` format has the same in `NotNeeded`, and [`golyze config show`](cli.md#golyze-config-show) and [`golyze explain`](cli.md#golyze-explain) print the premise of a rule.
 
 A premise is for the repository's own rules. It is an error on a built-in rule, under `overrides`, which do not change it, and in `golyze.yaml` for a pattern rule that declares one itself. Like [options](configuration.md#order), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it.
 

@@ -304,7 +304,7 @@ func knownRule(cfgs []*config.Config, id string, res *engine.Result, stderr io.W
 	}
 	var unknown, failed error
 	for _, cfg := range cfgs {
-		_, err := engine.Explain(cfg, id)
+		_, err := engine.Explain(".", cfg, id)
 		if err == nil {
 			return nil
 		}

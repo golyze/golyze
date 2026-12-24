@@ -228,6 +228,14 @@ Defined in: .golyze/rules
 	if out, err := exec.Command(bin, "explain", "local/r").CombinedOutput(); err != nil || string(out) != want {
 		t.Errorf("%v:\n%s", err, out)
 	}
+	// Only golyze.yaml gives a Go rule a premise.
+	if err := os.WriteFile("golyze.yaml", []byte("rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	premise := "Level here: error (golyze.yaml:2)\nPremise: go <1.22  (does not hold: go.mod has 1.27)\n"
+	if out, err := exec.Command(bin, "explain", "local/r").CombinedOutput(); err != nil || !strings.Contains(string(out), premise) {
+		t.Errorf("%v:\n%s", err, out)
+	}
 	out, err := exec.Command(bin, "explain", "local/q").CombinedOutput()
 	if err == nil || !strings.Contains(string(out), `unknown rule "local/q" (did you mean local/r?)`) {
 		t.Errorf("%v:\n%s", err, out)

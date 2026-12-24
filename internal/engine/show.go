@@ -12,7 +12,6 @@ import (
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pattern"
-	"github.com/golyze/golyze/internal/premise"
 )
 
 // Place is where a value of the configuration is written.
@@ -34,10 +33,8 @@ type ShownRule struct {
 	Options []ShownOption
 	// Fix is what the entry says about the fixes of the rule, or "".
 	Fix string
-	// Premise is what the rule depends on, or "". Unmet is what the go.mod of
-	// the file's module has instead, when it does not hold.
-	Premise string
-	Unmet   *premise.Failure
+	// Premised is judged by the module of the file.
+	Premised
 	// DefinedIn is the file of a pattern rule or the directory of the Go
 	// rule module; empty for a built-in rule.
 	DefinedIn string
@@ -106,14 +103,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 			}
 		}
 		if chk != nil {
-			if pr := options.premiseOf(c, chk); pr != nil {
-				s.Premise = pr.String()
-				if mod := moduleDir(filepath.Dir(file)); mod != "" {
-					if f := moduleFile(mod); f != nil {
-						s.Unmet = pr.Check(f)
-					}
-				}
-			}
+			s.Premised = premisedIn(premiseOf(c, chk, options.local.patterns[chk]), filepath.Dir(file))
 		}
 		out.Rules = append(out.Rules, s)
 	}

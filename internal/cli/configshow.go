@@ -117,11 +117,7 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 			fmt.Fprintf(w, "    fix: %s\n", r.Fix)
 		}
 		if r.Premise != "" {
-			fmt.Fprintf(w, "    premise: %s", printable(r.Premise))
-			if r.Unmet != nil {
-				fmt.Fprintf(w, "  (does not hold: go.mod %s)", found(r.Unmet.Found, r.Unmet.Module))
-			}
-			fmt.Fprintln(w)
+			fmt.Fprintf(w, "    premise: %s\n", premiseText(r.Premised))
 		}
 		if r.DefinedIn != "" {
 			fmt.Fprintf(w, "    defined in %s\n", rel(r.DefinedIn))
