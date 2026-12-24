@@ -91,13 +91,18 @@ type Run struct {
 	Workspace bool
 	// Diff returns the difference between the reference and the working tree.
 	Diff func() (*Diff, error)
+	// Without are directories, as Suspects returns them, that get no file
+	// that is there only to type-check. Such a tree is kept beside the other
+	// one, so that a run finds both as the run before left them, and what was
+	// linted in them is still cached.
+	Without []string
 }
 
 // Before makes the files as they were at ref. The tree is kept in the cache
 // and brought up to date by the next call, which waits until this one is
 // closed; without a cache it is removed on Close.
 func (r *Repo) Before(ref Reference, run Run) (*Tree, error) {
-	t, home, err := r.openTree(run.CacheDir)
+	t, home, err := r.openTree(run.CacheDir, len(run.Without) > 0)
 	if err != nil {
 		return nil, err
 	}
@@ -257,9 +262,13 @@ func (t *Tree) hasDir(dir string) bool {
 // openTree returns the tree of the repository, locked, and the directory
 // that holds what belongs to it. The directory is the user's alone, because
 // the repository can be.
-func (r *Repo) openTree(cacheDir string) (*Tree, string, error) {
+func (r *Repo) openTree(cacheDir string, without bool) (*Tree, string, error) {
 	if cacheDir != "" {
-		home := filepath.Join(cache.Changed.In(cacheDir), cache.NewHasher("changed").String(r.Root).Sum().String()[:16])
+		key := cache.NewHasher("changed").String(r.Root)
+		if without {
+			key = key.String("without")
+		}
+		home := filepath.Join(cache.Changed.In(cacheDir), key.Sum().String()[:16])
 		if err := cache.MakeDir(home); err == nil {
 			// The cache can be in the repository, where git would offer the
 			// copies as the new names of files.
@@ -345,7 +354,11 @@ func (t *Tree) update(ref Reference, home string, run Run, files []string) error
 	}
 	t.typesOnly = map[string]bool{}
 	for name, extra := range want {
-		if !read[extra.From] {
+		switch {
+		case read[extra.From]:
+		case slices.Contains(run.Without, path.Dir(name)):
+			delete(want, name)
+		default:
 			t.typesOnly[name] = true
 		}
 	}
