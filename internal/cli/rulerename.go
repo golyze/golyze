@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -518,16 +519,8 @@ func (r *renamer) ownerOfMention(dir string, record *baseline.Record, m baseline
 		whose, err := r.ownerOf(c, id)
 		return whose, m.File, err
 	}
-	rules, file := filepath.Join(dir, ".golyze", "rules"), name(filepath.Join(dir, config.FileName))
+	rules, file := filepath.Join(dir, ".golyze", "rules"), r.beside(dir)
 	if sameFile(rules, r.home) {
-		// The one beside the rule can have any name, and need not name the rule.
-		for _, c := range r.seeing {
-			for _, path := range c.Files {
-				if file == "" && sameFile(filepath.Dir(path), dir) {
-					file = name(filepath.Join(dir, filepath.Base(path)))
-				}
-			}
-		}
 		return ours, file, nil
 	}
 	has, err := r.defines(rules, id)
@@ -535,6 +528,22 @@ func (r *renamer) ownerOfMention(dir string, record *baseline.Record, m baseline
 		return theirs, file, err
 	}
 	return nobodys, file, err
+}
+
+// beside returns the name of the configuration in a directory, for the rules there,
+// or "". It can have any name when others extend it, and need not name a rule.
+func (r *renamer) beside(dir string) string {
+	if config.Exists(filepath.Join(dir, config.FileName)) {
+		return config.FileName
+	}
+	for _, c := range slices.Concat(r.seeing, r.others) {
+		for _, path := range c.Files {
+			if sameFile(filepath.Dir(path), dir) {
+				return filepath.Base(path)
+			}
+		}
+	}
+	return ""
 }
 
 func (r *renamer) editRecords() error {
@@ -617,6 +626,9 @@ func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Rena
 	}
 	// Another branch can record something for a configuration that has nothing yet.
 	if !record.Empty() {
+		if sameFile(filepath.Join(dir, ".golyze", "rules"), r.home) {
+			add(r.beside(dir), ours)
+		}
 		for _, c := range slices.Concat(r.seeing, r.others) {
 			if !r.covers(dir, filepath.Dir(c.Path)) && r.lookup.Path(dir) != c.Path {
 				continue
@@ -632,6 +644,7 @@ func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Rena
 			}
 		}
 	}
+	var gone []string
 	for _, m := range record.Mentions(r.old) {
 		whose, file, err := r.ownerOfMention(dir, record, m, r.old)
 		if err != nil {
@@ -641,17 +654,9 @@ func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Rena
 			r.named = true
 		}
 		// What a rule left that is gone stays its own: another rule there can have
-		// the new ID. The hash of one is no configuration's, and where the
-		// configuration is gone too, the files have the next one above.
-		if path := filepath.Join(dir, filepath.FromSlash(m.File)); m.Dir == "" && m.File != "" && !config.Exists(path) {
-			above, _, err := r.ownerIn(filepath.Dir(path), r.old)
-			if err != nil {
-				return nil, err
-			}
-			scoped[baseline.ScopedID(file, r.old)] = r.old
-			if above == ours {
-				scoped[baseline.ScopedID(file, r.old)] = r.new
-			}
+		// the new ID. The hash of one is no configuration's.
+		if m.File != "" && !config.Exists(filepath.Join(dir, filepath.FromSlash(m.File))) {
+			gone = append(gone, m.File)
 		} else if m != (baseline.Mention{}) || whose != nobodys {
 			add(file, whose)
 		} else if key := baseline.ScopedID(file, r.old); file != "" && scoped[key] == "" {
@@ -665,6 +670,11 @@ func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Rena
 	// gone, or that are linted with --config.
 	if !other || r.everywhere || bare {
 		scoped[r.old] = r.new
+	}
+	// The files of a configuration that is gone have the next one above.
+	above := maps.Clone(scoped)
+	for _, file := range gone {
+		scoped[baseline.ScopedID(file, r.old)] = above.For(path.Dir(file), r.old)
 	}
 	if !other {
 		maps.DeleteFunc(scoped, func(key, _ string) bool {

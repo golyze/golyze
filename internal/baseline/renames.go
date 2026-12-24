@@ -52,21 +52,26 @@ func (r *Record) unclear(paths []string, contents []content) error {
 // for a directory where the next one above, which applies now, says something else.
 func (r *Record) overruled(id string, paths []string, contents []content) error {
 	for _, e := range entriesOf(r.Counts) {
-		to := r.renames.For(e.Dir, id)
-		if e.Rule != id || to == id {
+		if e.Rule != id {
 			continue
 		}
 		applies := r.configOf(e.Dir)
-		if applies == "" || r.renames.For(path.Dir(applies), id) == to {
+		if applies == "" {
 			continue
 		}
-		for i, c := range contents {
-			// An earlier rename can have led to the ID that the key has.
-			for _, key := range slices.Sorted(maps.Keys(c.renames)) {
-				if gone, _ := scope(key); slices.Contains(r.renames.above(e.Dir), gone) && !config.Exists(r.path(gone)) {
-					return fmt.Errorf("%s is gone, and its key %s under `renames` in %s says something else than that of %s, which applies in %s now: put the file back and run golyze baseline compact before you delete it, or ask the user which rule the baseline of %s is for, and correct the key", r.path(gone), strconv.Quote(key), paths[i], applies, e.Dir, e.Dir)
-				}
+		near, above := r.renames.above(e.Dir), r.renames.above(path.Dir(applies))
+		for now := id; ; {
+			key := r.renames.keyOf(near, now)
+			to := cmp.Or(r.renames[key], now)
+			if to == now {
+				break // golyze run reports what stays under an old ID
 			}
+			if says := cmp.Or(r.renames[r.renames.keyOf(above, now)], now); says != to {
+				gone, _ := scope(key)
+				in := slices.IndexFunc(contents, func(c content) bool { return c.renames[key] != "" })
+				return fmt.Errorf("%s is gone, and %s under `renames` in %s says that its %s is %s now, but in %s, which applies in %s now, it is %s: put the file back and run golyze baseline compact before you delete it, or ask the user which rule the baseline of %s is for, and correct the key", r.path(gone), strconv.Quote(key), paths[in], now, to, applies, e.Dir, says, e.Dir)
+			}
+			now = to
 		}
 	}
 	return nil
@@ -225,13 +230,18 @@ func follow(id string, next func(id string) (string, bool)) string {
 // first returns what the first of these configurations that has a key for an ID
 // renames it to, or else what every one does.
 func (rs Renames) first(files []string, id string) (string, bool) {
+	to, ok := rs[rs.keyOf(files, id)]
+	return to, ok
+}
+
+// keyOf returns the key that first takes, or the ID alone.
+func (rs Renames) keyOf(files []string, id string) string {
 	for _, file := range files {
-		if to, ok := rs[ScopedID(file, id)]; ok {
-			return to, true
+		if key := ScopedID(file, id); rs[key] != "" {
+			return key
 		}
 	}
-	to, ok := rs[id]
-	return to, ok
+	return id
 }
 
 // In returns the ID that a rule of a configuration has now.

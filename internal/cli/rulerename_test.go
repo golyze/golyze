@@ -1031,7 +1031,7 @@ func TestDeleteAConfigurationAfterARename(t *testing.T) {
 	put(t, map[string]string{"mid/third/a.go": in("third")})
 	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}, {"baseline", "compact"}} {
 		code, stdout, stderr := run(args...)
-		if code != 2 || stdout != "" || !strings.Contains(stderr, "mid/third/golyze.yaml is gone, and its key ") || !strings.Contains(stderr, "than that of mid/golyze.yaml, which applies in mid/third now") {
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "mid/third/golyze.yaml is gone, and ") || !strings.Contains(stderr, "but in mid/golyze.yaml, which applies in mid/third now, it is local/no-exit") {
 			t.Errorf("golyze %q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}
@@ -1070,6 +1070,73 @@ func TestRenameBesideAConfigurationThatLostTheRule(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The place of the rule can have a baseline without the hash of the rule, which
+// another branch then records.
+func TestRenameBesideARuleWithoutAHash(t *testing.T) {
+	const other = "extends: [golyze:recommended, ../lint/base.yaml]\nrules:\n  golyze/weakened-config: error\n  local/other: error\n"
+	mergeRename(t, "golyze/weakened-config,local/other", map[string]string{
+		"lint/base.yaml": "rules:\n  errcheck/unchecked-error: error\n", "lint/" + ruleFile: noExit, "lint/.golyze/rules/other.yaml": "message: no pid\nhint: drop it\npattern: os.Getpid()\n",
+		"go.mod": goMod, "golyze.yaml": "extends: [./lint/base.yaml]\n", "a.go": "package m\n", "app/golyze.yaml": other, "app/a.go": "package app\n\nimport \"os\"\n\nfunc A() int { return os.Getpid() }\n",
+	}, map[string]string{"app/golyze.yaml": other + "  local/no-exit: error\n"}, false)
+	put(t, map[string]string{"app/golyze.yaml": other + "  local/no-quit: error\n"})
+	wantFindings(t, "merged", 0, "0 findings (1 in the baseline not shown)\n")
+	put(t, map[string]string{"lint/" + newRuleFile: weakerExit})
+	if got := onlyFindings(t, "run"); !strings.Contains(got, "lint/"+newRuleFile+":1 golyze/weakened-config") {
+		t.Errorf("a weaker rule:\n%s", got)
+	}
+}
+
+// The other rule with the ID can be beside a configuration of any name too.
+func TestRenameBesideAnotherSharedRule(t *testing.T) {
+	const shares = "extends: [golyze:recommended, ../base.yaml]\nrules:\n  local/no-exit: error\n"
+	repository(t, map[string]string{
+		"base.yaml": "rules:\n  errcheck/unchecked-error: error\n", ruleFile: noExit, "go.mod": goMod, "a.go": "package m\n", "app/golyze.yaml": shares, "app/a.go": "package app\n",
+		"sub/golyze.yaml": ownRule, "sub/" + ruleFile: noExit, "sub/a.go": "package sub\n",
+		"x/go.mod": "module example.com/x\n\ngo 1.24\n", "x/golyze.yaml": shares, "x/a.go": "package x\n",
+	})
+	for _, dir := range []string{"x", ".."} {
+		t.Chdir(dir)
+		if code, stdout, stderr := run("baseline", "record", "--rules", recordGuard); code != 0 {
+			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	}
+	commitAll(t)
+	t.Chdir("sub")
+	renames(t)
+	t.Chdir("../x")
+	if code, stdout, stderr := run("baseline", "compact"); code != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// The files of a configuration that is gone have the next one above, also when that
+// one lost the rule and another configuration still has it.
+func TestRenameBesideConfigurationsThatAreGone(t *testing.T) {
+	repository(t, map[string]string{
+		"go.mod": goMod, "lint/golyze.yaml": ownRule, "lint/" + ruleFile: noExit, "lint/a.go": "package lint\n",
+		"ci/ci.yaml": "extends: [../lint/golyze.yaml]\n", "golyze.yaml": "extends: [./lint/golyze.yaml]\n", "a.go": "package m\n",
+		"sub/golyze.yaml": extendsRoot, "sub/a.go": "package sub\n\nimport \"os\"\n\nfunc A() { os.Exit(1) }\n",
+	})
+	if code, stdout, stderr := run("baseline", "record", "--rules", recordGuard+",local/no-exit"); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	put(t, map[string]string{"golyze.yaml": guarded})
+	removed(t, "sub/golyze.yaml")
+	commitAll(t)
+	want := onlyFindings(t, "run")
+	t.Chdir("lint")
+	renames(t)
+	t.Chdir("..")
+	for _, step := range []string{"renamed", "compacted"} {
+		if got := onlyFindings(t, "run"); got != strings.ReplaceAll(want, "no-exit", "no-quit") {
+			t.Errorf("%s:\n%swant\n%s", step, got, want)
+		}
+		if code, stdout, stderr := run("baseline", "compact"); code == 2 {
+			t.Errorf("%s: stdout %q, stderr %q", step, stdout, stderr)
+		}
 	}
 }
 

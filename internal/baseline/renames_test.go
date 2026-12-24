@@ -73,13 +73,13 @@ func TestRenamesOfAConfigurationThatIsGone(t *testing.T) {
 	} {
 		root := tree(t, map[string]string{
 			"baseline/mid/third/snapshot.yaml": "violations: {\"mid/third:A:local/a\": 1}\n",
-			"approvals/1.yaml":                 "renames: {\"mid/third/golyze.yaml:local/a\": " + tc.gone + ", \"mid/golyze.yaml:local/a\": " + tc.mid + ", local/a: local/b}\n",
+			"approvals/1.yaml":                 "renames: {\"mid/third/golyze.yaml:local/0\": local/1, \"mid/third/golyze.yaml:local/a\": " + tc.gone + ", \"mid/golyze.yaml:local/a\": " + tc.mid + ", local/a: local/b}\n",
 		})
 		if err := errors.Join(os.Mkdir(filepath.Join(root, "mid"), 0o755), os.WriteFile(filepath.Join(root, "mid", "golyze.yaml"), nil, 0o644)); err != nil {
 			t.Fatal(err)
 		}
 		if tc.want == "" {
-			if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "golyze.yaml is gone, and its key \"mid/third/golyze.yaml:local/a\" under `renames` in ") {
+			if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "golyze.yaml is gone, and \"mid/third/golyze.yaml:local/a\" under `renames` in ") {
 				t.Errorf("%v: error %v", tc, err)
 			}
 			continue
