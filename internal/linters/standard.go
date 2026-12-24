@@ -51,6 +51,7 @@ import (
 	"golang.org/x/tools/go/analysis/passes/sigchanyzer"
 	"golang.org/x/tools/go/analysis/passes/slog"
 	"golang.org/x/tools/go/analysis/passes/sortslice"
+	"golang.org/x/tools/go/analysis/passes/sqlrowserr"
 	"golang.org/x/tools/go/analysis/passes/stdmethods"
 	"golang.org/x/tools/go/analysis/passes/stringintconv"
 	"golang.org/x/tools/go/analysis/passes/structtag"
@@ -126,7 +127,7 @@ func govetLinter() *Linter {
 		httpmux.Analyzer, httpresponse.Analyzer, ifaceassert.Analyzer, inline.Analyzer,
 		loopclosure.Analyzer, lostcancel.Analyzer, nilfunc.Analyzer, nilness.Analyzer, printf.Analyzer,
 		reflectvaluecompare.Analyzer, shadow.Analyzer, shift.Analyzer, sigchanyzer.Analyzer, slog.Analyzer,
-		sortslice.Analyzer, stdmethods.Analyzer, stdversion.Analyzer, stringintconv.Analyzer,
+		sortslice.Analyzer, sqlrowserr.Analyzer, stdmethods.Analyzer, stdversion.Analyzer, stringintconv.Analyzer,
 		structtag.Analyzer, testinggoroutine.Analyzer, tests.Analyzer, timeformat.Analyzer,
 		unmarshal.Analyzer, unreachable.Analyzer, unsafeptr.Analyzer, unusedresult.Analyzer,
 		unusedwrite.Analyzer, waitgroup.Analyzer,
@@ -135,7 +136,7 @@ func govetLinter() *Linter {
 		atomicalign.Analyzer: true, deepequalerrors.Analyzer: true, fieldalignment.Analyzer: true,
 		findcall.Analyzer: true, httpmux.Analyzer: true, nilness.Analyzer: true,
 		reflectvaluecompare.Analyzer: true, shadow.Analyzer: true, sortslice.Analyzer: true,
-		unusedwrite.Analyzer: true,
+		sqlrowserr.Analyzer: true, unusedwrite.Analyzer: true,
 	}
 	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Recommended: true, Independent: true}
 	for _, a := range all {
@@ -146,7 +147,8 @@ func govetLinter() *Linter {
 		all, _ := settings["enable-all"].(bool)
 		none, _ := settings["disable-all"].(bool)
 		for _, c := range l.Checks {
-			on[c.Name] = all || (!none && c.Default)
+			// golangci-lint does not have sqlrowserr, so its enable-all is without.
+			on[c.Name] = all && c.Name != sqlrowserr.Analyzer.Name || (!none && c.Default)
 		}
 		for key, val := range map[string]bool{"enable": true, "disable": false} {
 			names, err := stringList(orEmpty(settings[key]))
