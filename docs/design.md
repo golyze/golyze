@@ -893,6 +893,13 @@ The command checks the conversion by linting: once without any exclusion, and on
 
 `golyze run` does not read `.golangci.yml`. Only `golyze migrate golangci-lint` does.
 
+godoclint has a configuration file of its own, `.godoclint.yaml` or `.godoc-lint.yaml`, which golangci-lint reads. golyze is to stop reading it ([#345](https://github.com/golyze/golyze/issues/345)), so that `golyze.yaml` alone decides which rules run.
+
+- The file replaces the rules that `golyze.yaml` chose, and `golyze/weakened-config` does not see it. With only `default: none` in it, all findings of godoclint were gone, and the exit code was 0. With other rules in it, their findings carried the name of the rule that `golyze.yaml` turned on.
+- `golyze run` does not mention the file. `golyze migrate golangci-lint` names it under "Not carried over", since rules that only this file turns on are not checked until they are in `golyze.yaml`.
+- Rejected: reading it and closing these gaps. The file can be in every directory under six names, and `golyze/weakened-config` would have to record them all. GitHub code search found it in 10 public repositories besides godoclint's own.
+- Rejected: converting it in the migration, for the same small number of users.
+
 golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching. Some rules have an option that lists the code to leave out instead, by symbol, function, variable or conversion.
 
 The migration turns a `text` into such an option when the expression, tried on the messages the rule can give, selects them by those names. It reports where the two differ: an expression that is open at the end of a name matches longer names too, and the entry for a deprecated package also covers the deprecated symbols in it. An expression that gives only part of a name, such as `SA1019: .*NewClient`, becomes the matching names among the findings in the code. One that selects by the reason in the message is not converted.
