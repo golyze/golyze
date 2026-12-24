@@ -20,7 +20,9 @@ import (
 // for the roots, so that their parse tasks find them done. go list stays
 // the source of truth: a file parsed here is used only by a ModeFull unit
 // that go list gives it to, and by one unit only, since a unit below
-// ModeFull removes function bodies from its syntax.
+// ModeFull removes function bodies from its syntax. The unit has to be a
+// root: with another one that holds the same files, which of the two gets
+// a file would differ between runs.
 type Preparse struct {
 	fset    *token.FileSet
 	ctxt    *gobuild.Context

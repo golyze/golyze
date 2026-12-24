@@ -167,6 +167,9 @@ func parseUnit(o Options, u *Unit) {
 	u.ParseErrors = append(u.ParseErrors, errs...)
 }
 
+// parseFiles parses the named files of a package. Linters compare positions
+// in one file with those in another, so the positions always ascend in the
+// order of names.
 func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
 	mode := parser.SkipObjectResolution
 	if m != ModeAPI {
@@ -176,33 +179,34 @@ func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
 	}
 	files := make([]*ast.File, 0, len(names))
 	var errs []error
-	for _, name := range names {
-		if m == ModeFull && o.Preparse != nil {
-			if f, err, ok := o.Preparse.take(name); ok {
-				if err != nil {
-					errs = append(errs, err)
-				}
-				if f != nil {
-					files = append(files, f)
-				}
-				continue
-			}
-		}
-		src, err := o.ReadFile(name)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if m != ModeFull {
-			src = blankBodies(src)
-		}
-		f, err := parser.ParseFile(o.Fset, name, src, mode)
+	var last token.Pos
+	add := func(f *ast.File, err error) {
 		if err != nil {
 			errs = append(errs, err)
 		}
 		if f != nil {
 			files = append(files, f)
+			last = f.FileStart
 		}
+	}
+	for _, name := range names {
+		if m == ModeFull && o.Preparse != nil {
+			// A file parsed before the previous one of the unit was, as
+			// when another unit took that one, would be out of order.
+			if f, err, ok := o.Preparse.take(name); ok && f != nil && f.FileStart > last {
+				add(f, err)
+				continue
+			}
+		}
+		src, err := o.ReadFile(name)
+		if err != nil {
+			add(nil, err)
+			continue
+		}
+		if m != ModeFull {
+			src = blankBodies(src)
+		}
+		add(parser.ParseFile(o.Fset, name, src, mode))
 	}
 	return files, errs
 }

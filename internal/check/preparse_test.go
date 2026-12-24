@@ -87,3 +87,66 @@ func TestPreparse(t *testing.T) {
 		}
 	})
 }
+
+// Linters compare positions in different files of a package, so the order
+// must not depend on what was preparsed, nor on who took it.
+func TestPositionOrder(t *testing.T) {
+	dir, temp := t.TempDir(), t.TempDir()
+	write := func(dir, name string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("package p\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// A file that a fix changed is read from a temporary directory.
+	fixed := write(temp, "b.go")
+	a, c, d, test := write(dir, "a.go"), write(dir, "c.go"), write(dir, "d.go"), write(dir, "a_test.go")
+	names := []string{a, fixed, c, d, test}
+	ctxt := gobuild.Default
+	walk := func(fn func(string, []fs.DirEntry)) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Error(err)
+		}
+		fn(dir, entries)
+	}
+	for _, tt := range []struct {
+		name  string
+		taken []string // by another unit
+		none  bool     // nothing is preparsed, as after an edit
+	}{
+		{name: "nothing preparsed", none: true},
+		{name: "all preparsed"},
+		{name: "the first file taken", taken: []string{a}},
+		{name: "a file in the middle taken", taken: []string{c}},
+		{name: "all but the tests taken", taken: []string{a, c, d}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := Options{Fset: token.NewFileSet(), ReadFile: os.ReadFile}
+			if !tt.none {
+				o.Preparse = StartPreparse(o.Fset, &ctxt, 2, walk)
+				o.Preparse.workers.Wait()
+			}
+			for _, name := range tt.taken {
+				if _, _, ok := o.Preparse.take(name); !ok {
+					t.Fatalf("%s was not preparsed", name)
+				}
+			}
+			files, errs := parseFiles(o, ModeFull, names)
+			if len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			var last token.Pos
+			for i, f := range files {
+				if got := o.Fset.File(f.FileStart).Name(); got != names[i] {
+					t.Errorf("file %d is %s, want %s", i, got, names[i])
+				}
+				if f.FileStart <= last {
+					t.Errorf("%s has a position before the file ahead of it", names[i])
+				}
+				last = f.FileStart
+			}
+		})
+	}
+}

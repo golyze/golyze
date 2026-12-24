@@ -517,6 +517,12 @@ func Run(g *load.Graph, o Options) *Result {
 				// with import "C" faked; the caller reports the error.
 				_ = g.WaitCgo()
 			}
+			copts := copts
+			if !n.root {
+				// A package whose test variant is a root has the same files,
+				// and the two would race for them.
+				copts.Preparse = nil
+			}
 			popts := copts
 			if n.unit.Mode == check.ModeDecl && deps.markers != nil {
 				srcs, read := readSources(p.GoFiles, g.Sources.ReadFile)
