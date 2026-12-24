@@ -137,9 +137,8 @@ type file struct {
 type Override struct {
 	Files []Glob
 	Rules map[string]Rule
-	// dir is the directory of the file it is written in, which its globs are
-	// relative to.
-	dir string
+	// dir is the directory of the file it is written in, or nil for a preset.
+	dir *globDir
 	// preset: it is the limit of Rule.NotInTests, and in no file.
 	preset bool
 }
@@ -155,7 +154,7 @@ type Config struct {
 	// presets are those extended, directly or by a file of extends, in order.
 	presets []preset
 	// ignoresDir is Override.dir of Ignores.
-	ignoresDir string
+	ignoresDir *globDir
 	// OldIDs is set by Lookup.WithOldIDs. A rule that was removed has "".
 	OldIDs map[string]string
 	// place is that of the Lookup the configuration is from.
@@ -245,6 +244,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		return nil, fmt.Errorf("%s: %v", path, err)
 	}
 	dir := filepath.Dir(path)
+	globsIn := newGlobDir(dir)
 	c := &Config{Path: path, Dir: dir, Rules: map[string]Rule{}, Files: []string{path}}
 	for _, e := range f.Extends {
 		var base *Config
@@ -312,13 +312,13 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		if err != nil {
 			return nil, err
 		}
-		c.Overrides = append(c.Overrides, Override{Files: globs, Rules: rules, dir: dir})
+		c.Overrides = append(c.Overrides, Override{Files: globs, Rules: rules, dir: globsIn})
 	}
 	if f.Ignores != nil {
 		if c.Ignores, err = compileGlobs(f.Ignores, path, lines.ignores); err != nil {
 			return nil, fmt.Errorf("%s: ignores: %v", path, err)
 		}
-		c.ignoresDir = dir
+		c.ignoresDir = globsIn
 	}
 	if len(f.Builds) > 1 {
 		return nil, fmt.Errorf("%s: builds: the prototype supports one build", path)
@@ -385,7 +385,7 @@ func (c *Config) RuleFor(id, file string) (Rule, *Override) {
 	at := seenFrom{file: c.placed(file)}
 	for i := range c.Overrides {
 		o := &c.Overrides[i]
-		if r, ok := o.Rules[id]; ok && MatchAny(o.Files, at.dir(o.dir)) {
+		if r, ok := o.Rules[id]; ok && matchAny(o.Files, at.dir(o.dir)) {
 			rule, by = r, o
 		}
 	}
@@ -396,23 +396,16 @@ func (c *Config) RuleFor(id, file string) (Rule, *Override) {
 // again, mostly the same one: the overrides of one configuration are written
 // in few files.
 type seenFrom struct {
-	file, from, rel string
+	file string
+	from *globDir
+	rel  relPaths
 }
 
-func (s *seenFrom) dir(dir string) string {
-	if s.rel == "" || s.from != dir {
-		s.from, s.rel = dir, relTo(dir, s.file)
+func (s *seenFrom) dir(dir *globDir) relPaths {
+	if s.rel.spelled == "" || s.from != dir {
+		s.from, s.rel = dir, dir.rel(s.file)
 	}
 	return s.rel
-}
-
-func relTo(dir, file string) string {
-	if dir != "" {
-		if r, err := filepath.Rel(dir, file); err == nil {
-			file = r
-		}
-	}
-	return filepath.ToSlash(file)
 }
 
 // Matching lists, by index in Overrides, the overrides that apply to a file.
@@ -420,7 +413,7 @@ func (c *Config) Matching(file string) []int {
 	var out []int
 	at := seenFrom{file: c.placed(file)}
 	for i, o := range c.Overrides {
-		if MatchAny(o.Files, at.dir(o.dir)) {
+		if matchAny(o.Files, at.dir(o.dir)) {
 			out = append(out, i)
 		}
 	}
@@ -457,10 +450,10 @@ func (c *Config) IgnoredBy(file string) (Glob, bool) {
 	if !c.Ignored(file) {
 		return Glob{}, false
 	}
-	rel := relTo(c.ignoresDir, c.placed(file))
+	rel := c.ignoresDir.rel(c.placed(file))
 	var by Glob
 	for _, g := range c.Ignores {
-		if !g.Negate && g.re.MatchString(rel) {
+		if !g.Negate && rel.match(g) {
 			by = g
 		}
 	}
@@ -469,7 +462,7 @@ func (c *Config) IgnoredBy(file string) (Glob, bool) {
 
 // Ignored reports whether diagnostics in file are dropped.
 func (c *Config) Ignored(file string) bool {
-	return len(c.Ignores) > 0 && MatchAny(c.Ignores, relTo(c.ignoresDir, c.placed(file)))
+	return len(c.Ignores) > 0 && matchAny(c.Ignores, c.ignoresDir.rel(c.placed(file)))
 }
 
 // TestFiles is the glob that, in `ignores`, also keeps test files from being
@@ -592,9 +585,13 @@ func globRegexp(p string) (*regexp.Regexp, error) {
 // configuration's directory; a later negated match removes an earlier
 // positive one.
 func MatchAny(globs []Glob, rel string) bool {
+	return matchAny(globs, relPaths{spelled: rel})
+}
+
+func matchAny(globs []Glob, file relPaths) bool {
 	matched := false
 	for _, g := range globs {
-		if g.re.MatchString(rel) {
+		if file.match(g) {
 			matched = !g.Negate
 		}
 	}
@@ -620,6 +617,6 @@ func (c *Config) limitToCode() error {
 	if err != nil {
 		return err
 	}
-	c.Overrides = append([]Override{{Files: globs, Rules: off, dir: c.Dir, preset: true}}, c.Overrides...)
+	c.Overrides = append([]Override{{Files: globs, Rules: off, preset: true}}, c.Overrides...)
 	return nil
 }

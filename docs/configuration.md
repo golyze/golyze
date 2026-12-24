@@ -157,7 +157,7 @@ To see what applies to one file, and the file and line that set each value, run 
 
 - **`overrides`** changes the level and the options of rules in the files its globs match. See [Options per file](#options-per-file).
 - **`ignores`** drops the issues in the files its globs match. They are still type-checked. One finding is an exception, see below.
-- **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob that starts with `!` takes files out again.
+- **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob for files below that directory matches them also when `--config` and the working directory reach the repository through different symbolic links. A glob that starts with `!` takes files out again.
 - **Options that name files**, `template-path` of `goheader/header-mismatch` and `rules` of `gocritic/ruleguard`, are relative to the directory of the `golyze.yaml` that sets them, wherever golyze starts. The files have to be in the same git repository, or without one in the same module, and not in `.git`. A symbolic link to a file elsewhere does not count.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
 - **One finding can still be in a generated or ignored file:** that golyze [did not analyze the package](cli.md#targets), because it uses a type that does not exist or because cgo failed. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.

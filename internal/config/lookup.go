@@ -195,7 +195,14 @@ func (c *Config) placed(file string) string {
 		return file
 	}
 	dir, name := filepath.Split(file)
-	return filepath.Join(c.place(filepath.Clean(dir), name == "go.mod"), name)
+	return filepath.Join(c.placedDir(filepath.Clean(dir), name == "go.mod"), name)
+}
+
+func (c *Config) placedDir(dir string, goMod bool) string {
+	if c.place == nil {
+		return dir
+	}
+	return c.place(dir, goMod)
 }
 
 func newLookup(load func(string) (*Config, error)) *Lookup {
