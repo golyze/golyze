@@ -50,8 +50,8 @@ func useIdentRules(t *testing.T) {
 
 const (
 	identRules = "rules:\n  local/bad: error\n  local/worse: error\n  local/intest: error\n"
-	unusedOn   = "  golyze/unused-suppression: warn\n"
-	reasonOn   = "  golyze/suppression-reason: warn\n"
+	unusedOn   = "  golyze/unused-suppression: warning\n"
+	reasonOn   = "  golyze/suppression-reason: warning\n"
 	void       = "; this comment suppresses nothing"
 	invalid    = "golyze/invalid-suppression "
 )
@@ -279,16 +279,16 @@ func TestSuppressionOfLocalRules(t *testing.T) {
 func TestSuppressionRulesInConfig(t *testing.T) {
 	const always = "golyze/invalid-suppression cannot be set: it is always an error"
 	for yaml, want := range map[string]string{
-		"rules:\n  golyze/invalid-suppression: off\n":                                           always,
-		"rules:\n  golyze/invalid-suppression: error\n":                                         always,
-		"overrides:\n  - files: [\"**\"]\n    rules:\n      golyze/invalid-suppression: warn\n": always,
-		"extends: [\"golyze:golyze/all\"]\n":                                                    "",
-		"rules:\n  golyze/unused-suppression: { level: warn, options: { x: 1 } }\n":             `golyze/unused-suppression: unknown option "x" (the rule has no options)`,
-		"rules:\n  golyze/suppression-reason: { level: warn, options: { pattern: \"(\" } }\n":   "golyze/suppression-reason: option \"pattern\": error parsing regexp: missing closing ): `(`",
-		"rules:\n  golyze/suppression-reason: { level: warn, options: { pattern: x } }\n":       "",
-		"rules:\n  golyze/foreign-suppression: { level: warn, options: { allow: [nosec] } }\n":  "",
-		"rules:\n  golyze/foreign-suppression: { level: warn, options: { allow: [gosek] } }\n":  `golyze/foreign-suppression: option "allow": unknown comment "gosek" (have exhaustive, exhaustruct, ginkgo-linter, gocognit, gocyclo, godoclint, gosec, iface, lint, nolint, nosec, nozero, revive)`,
-		"rules:\n  nolintlint/directive: error\n":                                               `unknown rule "nolintlint/directive": it was removed; use golyze/unused-suppression and golyze/suppression-reason for the comments of golyze; run golyze migrate, which updates golyze.yaml and the comments`,
+		"rules:\n  golyze/invalid-suppression: off\n":                                              always,
+		"rules:\n  golyze/invalid-suppression: error\n":                                            always,
+		"overrides:\n  - files: [\"**\"]\n    rules:\n      golyze/invalid-suppression: warning\n": always,
+		"extends: [\"golyze:golyze/all\"]\n":                                                       "",
+		"rules:\n  golyze/unused-suppression: { level: warning, options: { x: 1 } }\n":             `golyze/unused-suppression: unknown option "x" (the rule has no options)`,
+		"rules:\n  golyze/suppression-reason: { level: warning, options: { pattern: \"(\" } }\n":   "golyze/suppression-reason: option \"pattern\": error parsing regexp: missing closing ): `(`",
+		"rules:\n  golyze/suppression-reason: { level: warning, options: { pattern: x } }\n":       "",
+		"rules:\n  golyze/foreign-suppression: { level: warning, options: { allow: [nosec] } }\n":  "",
+		"rules:\n  golyze/foreign-suppression: { level: warning, options: { allow: [gosek] } }\n":  `golyze/foreign-suppression: option "allow": unknown comment "gosek" (have exhaustive, exhaustruct, ginkgo-linter, gocognit, gocyclo, godoclint, gosec, iface, lint, nolint, nosec, nozero, revive)`,
+		"rules:\n  nolintlint/directive: error\n":                                                  `unknown rule "nolintlint/directive": it was removed; use golyze/unused-suppression and golyze/suppression-reason for the comments of golyze; run golyze migrate, which updates golyze.yaml and the comments`,
 	} {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"golyze.yaml": yaml})

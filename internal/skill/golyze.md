@@ -17,7 +17,7 @@ It shows only what was added since the remote's default branch, also in files yo
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Nothing at the level `error`. Findings at `warn` can still be listed: fix them too |
+| 0 | Nothing at the level `error`. Findings at `warning` can still be listed: fix them too |
 | 1 | Findings to fix, or code that does not compile |
 | 2 | Wrong command or configuration. stderr says what. When it names `golyze migrate`, golyze was upgraded: run that. What it rewrites belongs with your change. Tell the user what it rewrote and which rules were removed |
 | 3 | golyze could not analyze the code. This is not a pass: tell the user |
@@ -64,7 +64,7 @@ Ask, and wait for the answer, before you:
 
 - run `golyze approve` or `golyze baseline record`, also when golyze prints the command, or edit their files in `.golyze/` by hand;
 - run `golyze init`, which records the findings and suppressions that are there;
-- change a rule that is `warn` or `error`: its level, its options, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
+- change a rule that is `warning` or `error`: its level, its options, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
 - take code out of the check in another way, such as `builds` or a `Code generated` header.
 
 Never turn off a rule whose name starts with `golyze/` to get past a finding. Only the user can choose that. If you cannot ask, leave the finding and report it.

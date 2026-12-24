@@ -314,7 +314,7 @@ func (b *changedBaseline) lost(o engine.Options, added, existing []moduleFinding
 }
 
 func levelOf(name string) config.Level {
-	for _, l := range []config.Level{config.Shadow, config.Warn, config.Error} {
+	for _, l := range []config.Level{config.Shadow, config.Warning, config.Error} {
 		if l.String() == name {
 			return l
 		}

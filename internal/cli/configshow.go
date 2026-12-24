@@ -104,7 +104,7 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 		if place == "" {
 			place = "always on"
 		}
-		fmt.Fprintf(w, "%-*s  %-6s  %s\n", width, printable(r.ID), r.Level, place)
+		fmt.Fprintf(w, "%-*s  %-7s  %s\n", width, printable(r.ID), r.Level, place)
 		for _, o := range r.Options {
 			fmt.Fprintf(w, "    %s: %s", printable(o.Name), formatValue(o.Value))
 			// The option can come from another entry than the level.

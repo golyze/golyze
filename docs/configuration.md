@@ -9,8 +9,8 @@ extends:
   - golyze:recommended
 
 rules:
-  staticcheck/ST1003: warn
-  gocyclo/high-complexity: { level: warn, options: { min-complexity: 15 } }
+  staticcheck/ST1003: warning
+  gocyclo/high-complexity: { level: warning, options: { min-complexity: 15 } }
   local/clock: error
 
 overrides:
@@ -42,7 +42,7 @@ The value is a level, or a level with options, [`fix`](#fixes) and [`premise`](#
 | Level | Effect |
 |---|---|
 | `error` | Reported, and the run fails |
-| `warn` | Reported |
+| `warning` | Reported |
 | `shadow` | Recorded in the `json` output only, to try a rule out |
 | `off` | Does not run |
 
@@ -176,7 +176,7 @@ overrides:
 
 An issue follows the options for the file it is in. A rule that compares files, such as `goconst` or `dupl`, still looks at the whole package.
 
-An override replaces the whole value, but for a [`premise`](#premises). With `gocyclo/high-complexity: warn` above, files under `cmd` would get the default limit, not 15.
+An override replaces the whole value, but for a [`premise`](#premises). With `gocyclo/high-complexity: warning` above, files under `cmd` would get the default limit, not 15.
 
 A few options must be the same in every file where the rule is on, or golyze exits with code 2 and names the rule and the option:
 
@@ -259,11 +259,11 @@ A mistake in a comment, such as an unknown rule ID, a space after `//`, or no co
 | Rule | Reports |
 |---|---|
 | `golyze/suppression-reason` | A comment without a reason, or with one that does not match the regular expression in the option `pattern` |
-| `golyze/unused-suppression` | A rule ID that suppressed nothing while its rule is at `warn` or `error`, unless the package or one that it depends on does not type-check. A comment can still be needed under other build tags |
+| `golyze/unused-suppression` | A rule ID that suppressed nothing while its rule is at `warning` or `error`, unless the package or one that it depends on does not type-check. A comment can still be needed under other build tags |
 
 ```yaml
 rules:
-  golyze/unused-suppression: warn
+  golyze/unused-suppression: warning
   golyze/suppression-reason: { level: error, options: { pattern: "#\\d+" } }
 ```
 
@@ -435,7 +435,7 @@ This reads `.golangci.yml` or `.golangci.yaml` (version 2), which stays as it is
 - **Presets of the linters:** where it makes the file shorter, golyze writes `golyze:<linter>` or `golyze:<linter>/all` under `extends`, and turns off the rules in it that golangci-lint did not run. The file then follows the [changes of the presets](#presets).
 - **Names from your code:** a `text` such as `SA1019: .*NewClient` or `.*Close` gives only part of a name. The option then lists the matching symbols and functions that your code uses now, and for errcheck also those of the standard library.
 - **`nolintlint`:** it becomes `golyze/unused-suppression`, and `golyze/suppression-reason` when it has `require-explanation`.
-- **Added:** [`golyze/foreign-suppression`](#comments-of-other-tools), so that nobody adds another `//nolint`. It is an `error` when no comment of another tool is left in the files that this `golyze.yaml` is for, also in those of other builds and other modules, and a `warn` otherwise.
+- **Added:** [`golyze/foreign-suppression`](#comments-of-other-tools), so that nobody adds another `//nolint`. It is an `error` when no comment of another tool is left in the files that this `golyze.yaml` is for, also in those of other builds and other modules, and a `warning` otherwise.
 - **Off:** the rules that ask for an approval of [new suppressions](#approving-new-suppressions) and [weaker configuration](#approving-weaker-configuration), so that moving over does not change how your team works. To turn them on, set `golyze/missing-baseline`, `golyze/new-suppression` and `golyze/weakened-config` to `error` in the new file, and run `golyze baseline record --rules golyze/new-suppression,golyze/weakened-config`.
 - **Not converted:** exclusions by `source`, and by any other `text`. The rule stays on, so expect findings that golangci-lint hid.
 - **Out of scope:** formatters.

@@ -197,8 +197,8 @@ func TestConfigShow(t *testing.T) {
 	module(t, map[string]string{
 		"go.mod":          "module example.com/m\n\ngo 1.25\n",
 		"a.go":            "package m\n",
-		"other.yaml":      "rules:\n  govet/printf: warn\n",
-		"wrong.yaml":      "rules:\n  govet/prinft: warn\n",
+		"other.yaml":      "rules:\n  govet/printf: warning\n",
+		"wrong.yaml":      "rules:\n  govet/prinft: warning\n",
 		"testdata/x/f.go": "package x\n",
 	})
 	for _, tc := range []struct {
@@ -207,7 +207,7 @@ func TestConfigShow(t *testing.T) {
 		want []string
 	}{
 		{"a.go", 0, []string{"configuration: golyze:recommended without the rules that need a baseline (there is no golyze.yaml)", "golyze:recommended\n"}},
-		{"--config other.yaml a.go", 0, []string{"configuration: other.yaml", "govet/printf                warn    other.yaml:2"}},
+		{"--config other.yaml a.go", 0, []string{"configuration: other.yaml", "govet/printf                warning  other.yaml:2"}},
 		{"testdata/x/f.go", 0, []string{"note: it is under testdata/"}},
 		{"--config wrong.yaml a.go", 2, []string{"did you mean govet/printf?"}},
 		{"nothing.go", 2, []string{"nothing.go: no such file"}},
@@ -524,7 +524,7 @@ func TestRunDenyWarnings(t *testing.T) {
 		level      string
 		code, deny int
 	}{
-		{level: "warn", code: 0, deny: 1},
+		{level: "warning", code: 0, deny: 1},
 		{level: "shadow", code: 0, deny: 0},
 	} {
 		module(t, map[string]string{
@@ -540,7 +540,7 @@ func TestRunDenyWarnings(t *testing.T) {
 				t.Errorf("%s %s: exit %d and %d with --deny-warnings, want %d and %d; stderr %q %q", tc.level, format, code, deny, tc.code, tc.deny, stderr, deniedErr)
 			}
 			// Only the json format shows shadow findings.
-			shown := tc.level == "warn" || format == "json"
+			shown := tc.level == "warning" || format == "json"
 			if denied != stdout || strings.Contains(stdout, "errcheck/unchecked-error") != shown {
 				t.Errorf("%s %s: stdout %q, with --deny-warnings %q", tc.level, format, stdout, denied)
 			}
@@ -548,16 +548,16 @@ func TestRunDenyWarnings(t *testing.T) {
 	}
 }
 
-// Trying a rule at shadow changes only the json output, and one at warn takes
+// Trying a rule at shadow changes only the json output, and one at warning takes
 // no line from an error.
 func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
-	const on = "rules:\n  gosec/G304: error\n  golyze/foreign-suppression: warn\n  golyze/unused-suppression: error\n"
+	const on = "rules:\n  gosec/G304: error\n  golyze/foreign-suppression: warning\n  golyze/unused-suppression: error\n"
 	module(t, map[string]string{
 		"go.mod": goMod,
 		"a.go":   "package m\n\nimport \"os\"\n\nfunc F(p string) { os.Open(p) }\n\nfunc G(p string) {\n\tos.Remove(p) //nolint:errcheck\n\tprintln() //golyze:ignore errcheck/unchecked-error\n}\n",
 	})
 	alone := map[string]string{}
-	for _, level := range []string{"off", "shadow", "warn"} {
+	for _, level := range []string{"off", "shadow", "warning"} {
 		put(t, map[string]string{"golyze.yaml": on + "  errcheck/unchecked-error: " + level + "\n"})
 		for _, format := range []string{"text", "agent"} {
 			code, stdout, stderr := run("run", "--format", format)

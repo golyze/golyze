@@ -100,7 +100,7 @@ func (rr *RuleReader) goRules(dir string) string {
 }
 
 // partsOf lists what the rules of the repository detect that a configuration has
-// at warn or error, for some files at least. from is the directory that relative
+// at warning or error, for some files at least. from is the directory that relative
 // paths in it start at. Each Go rule repeats the part that they all share.
 func (rr *RuleReader) partsOf(from string, c *config.Config) []baseline.RulePart {
 	abs := func(path string) string {
@@ -143,13 +143,13 @@ func (rr *RuleReader) partsOf(from string, c *config.Config) []baseline.RulePart
 	return out
 }
 
-// requiredRules lists the repository's own rules that a configuration has at warn
+// requiredRules lists the repository's own rules that a configuration has at warning
 // or error somewhere.
 func requiredRules(c *config.Config) []string {
 	var out []string
 	add := func(rules map[string]config.Rule) {
 		for id, r := range rules {
-			if r.Level >= config.Warn && strings.HasPrefix(id, "local/") {
+			if r.Level >= config.Warning && strings.HasPrefix(id, "local/") {
 				out = append(out, id)
 			}
 		}
@@ -208,7 +208,7 @@ func (rr *RuleReader) Nearest(dir, key string) (in, hash string, err error) {
 }
 
 // changedRules reports the parts of the rules that a configuration, named file in
-// the record, has at warn or error and that nobody approved.
+// the record, has at warning or error and that nobody approved.
 func (rr *RuleReader) changedRules(o Options, records *baseline.Records, record *baseline.Record, file string, c *config.Config, level config.Level) ([]ConfigFinding, error) {
 	var out []ConfigFinding
 	judged, err := records.Judge(record, file, rr.partsOf(o.Dir, c))
@@ -253,7 +253,7 @@ func (rr *RuleReader) approvePartHint(o Options, p baseline.RulePart) string {
 }
 
 // RulesToRecord returns what the rules of the repository detect, of those that the
-// configurations of a module have at warn or error, that no record accepts.
+// configurations of a module have at warning or error, that no record accepts.
 func (r *Result) RulesToRecord(o Options, module string, record *baseline.Record) ([]baseline.RulePart, error) {
 	paths, ok := r.ModuleConfigs[module]
 	if !ok {
@@ -292,7 +292,7 @@ func (rr *RuleReader) unrecorded(o Options, records *baseline.Records, record *b
 }
 
 // NewRules returns the parts of the rules that a new configuration of a module,
-// named file in the record, has at warn or error and that need no approval. One
+// named file in the record, has at warning or error and that need no approval. One
 // that golyze reports for a configuration of the record does.
 func (rr *RuleReader) NewRules(o Options, module string, record *baseline.Record, file string, c *config.Config) ([]baseline.RulePart, error) {
 	records := baseline.RecordsWith(record)

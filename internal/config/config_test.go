@@ -28,7 +28,7 @@ func write(t *testing.T, dir, name, body string) string {
 
 func TestLoadComposition(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "base.yaml", "extends: [golyze:recommended]\nrules:\n  a/y: warn\nignores: [\"gen/**\"]\n")
+	write(t, dir, "base.yaml", "extends: [golyze:recommended]\nrules:\n  a/y: warning\nignores: [\"gen/**\"]\n")
 	p := write(t, dir, "sub/golyze.yaml", `extends: [../base.yaml]
 rules:
   a/x: off
@@ -44,8 +44,8 @@ overrides:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Rules["a/y"].Level; got != Warn {
-		t.Errorf("a/y = %v, want warn from the extended file", got)
+	if got := c.Rules["a/y"].Level; got != Warning {
+		t.Errorf("a/y = %v, want warning from the extended file", got)
 	}
 	if got := c.Rules["a/z"].Options["max"]; got != 3 {
 		t.Errorf("a/z options = %v", got)
@@ -158,10 +158,10 @@ func TestLines(t *testing.T) {
 	p := write(t, t.TempDir(), "golyze.yaml", `rules:
   a/x: &e error
   a/y:
-    level: warn
+    level: warning
     options: {max: 3}
   a/z: *e
-  <<: {a/merged: warn}
+  <<: {a/merged: warning}
 overrides:
   - files: ["a.go"]
     rules: {a/x: off}
@@ -214,5 +214,12 @@ ignores:
 	}
 	if g, ok := cfg.IgnoredBy(filepath.Join(cfg.Dir, "gen", "a.go")); !ok || g.Line != 10 {
 		t.Errorf("ignores: %+v", g)
+	}
+}
+
+func TestUnknownLevelWarn(t *testing.T) {
+	_, err := Load(write(t, t.TempDir(), "golyze.yaml", "rules: {a/x: warn}\n"), nil)
+	if err == nil || !strings.HasSuffix(err.Error(), `unknown level "warn" (did you mean warning?)`) {
+		t.Errorf("warn: %v", err)
 	}
 }

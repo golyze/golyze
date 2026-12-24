@@ -100,11 +100,11 @@ func TestRuleNotInTests(t *testing.T) {
 	}
 	write(t, dir, "base.yaml", "extends: [golyze:a]\n")
 	for data, inTests := range map[string]Level{
-		"extends: [golyze:a]":                          Off,
-		"extends: [./base.yaml]":                       Off,
-		"extends: [golyze:a]\nrules: {x/one: warn}":    Warn,
-		"extends: [./base.yaml]\nrules: {x/one: warn}": Warn,
-		"extends: [golyze:a]\noverrides: [{files: [a/*_test.go], rules: {x/one: warn}}]": Warn,
+		"extends: [golyze:a]":                             Off,
+		"extends: [./base.yaml]":                          Off,
+		"extends: [golyze:a]\nrules: {x/one: warning}":    Warning,
+		"extends: [./base.yaml]\nrules: {x/one: warning}": Warning,
+		"extends: [golyze:a]\noverrides: [{files: [a/*_test.go], rules: {x/one: warning}}]": Warning,
 	} {
 		c, err := Parse(filepath.Join(dir, "golyze.yaml"), []byte(data), presets)
 		if err != nil {
@@ -130,7 +130,7 @@ func TestWeakerAfterAPresetWasRenamed(t *testing.T) {
 	}
 	was := Summary{
 		// golyze.yaml gave vet/assign its level, and the preset the one of govet/assign.
-		Rules:     map[string]Level{"vet/printf": Error, "vet/shadow": Error, "vet/copylocks": Error, "vet/assign": Error, "govet/assign": Warn, "vet/slog": Error, "govet/slog": Error},
+		Rules:     map[string]Level{"vet/printf": Error, "vet/shadow": Error, "vet/copylocks": Error, "vet/assign": Error, "govet/assign": Warning, "vet/slog": Error, "govet/slog": Error},
 		Presets:   map[string][]string{"golyze:vet": {"vet/printf", "vet/shadow", "govet/assign", "vet/slog", "govet/slog"}},
 		Overrides: []SummaryOverride{{Files: []string{testFiles}, Rules: map[string]Level{"govet/assign": Off, "vet/printf": Off}, Preset: true}},
 	}

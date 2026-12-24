@@ -136,7 +136,7 @@ extends:
   - golyze:recommended          # rules that are rarely wrong, and no //nolint
 
 rules:
-  gocyclo/high-complexity: { level: warn, options: { min-complexity: 15 } }
+  gocyclo/high-complexity: { level: warning, options: { min-complexity: 15 } }
   local/ctxfirst: error         # a rule of your own
 
 overrides:
@@ -175,7 +175,7 @@ Then turn them on in `golyze.yaml`:
 ```yaml
 rules:
   local/ctxfirst: error
-  local/nilaway: warn
+  local/nilaway: warning
 ```
 
 - **Nothing to rewrite.** An analyzer needs no golyze code in it, so it also works in other `go/analysis` drivers, and you test it with `analysistest`.

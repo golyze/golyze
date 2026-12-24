@@ -92,7 +92,7 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 			return fail(3, err)
 		}
 		if len(files) == 0 {
-			what := []string{"no finding at the error or warn level"}
+			what := []string{"no finding at the error or warning level"}
 			if slices.Contains(only, linters.NewSuppression) {
 				what = append(what, "no suppression")
 			}

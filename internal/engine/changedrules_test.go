@@ -122,7 +122,7 @@ func TestGuessedGoRules(t *testing.T) {
 }
 
 func TestDistinctIssues(t *testing.T) {
-	a := report.Issue{Rule: "golyze/weakened-config", Text: "x", Hint: "approve in a", Level: "warn"}
+	a := report.Issue{Rule: "golyze/weakened-config", Text: "x", Hint: "approve in a", Level: "warning"}
 	b, worse := a, a
 	b.Hint, worse.Level = "approve in b", "error"
 	if got := DistinctIssues([]report.Issue{a, b, worse}); !slices.EqualFunc(got, []report.Issue{worse, b}, func(x, y report.Issue) bool { return x.Hint == y.Hint && x.Level == y.Level }) {

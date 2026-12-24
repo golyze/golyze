@@ -41,7 +41,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 	traceFile := fs.String("trace", "", "write an execution trace to this file")
 	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
 	noCache := fs.Bool("no-cache", false, "neither read nor write results in the cache")
-	denyWarnings := fs.Bool("deny-warnings", false, "exit with 1 for findings at warn too")
+	denyWarnings := fs.Bool("deny-warnings", false, "exit with 1 for findings at warning too")
 	var since newFlag
 	// A name in backquotes would be shown as a value after a space.
 	fs.Var(&since, "new", "report only what was added since the merge base with the default branch, or since REV with --new=REV")
@@ -207,7 +207,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			if is.Level == "shadow" && f != "json" {
 				continue
 			}
-			if is.Level == "error" || *denyWarnings && is.Level == "warn" {
+			if is.Level == "error" || *denyWarnings && is.Level == "warning" {
 				failed = true
 			}
 			shown = append(shown, is)

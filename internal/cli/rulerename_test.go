@@ -90,10 +90,10 @@ func noMore(t *testing.T, except ...string) {
 func TestRenamePatternRule(t *testing.T) {
 	repository(t, map[string]string{
 		"go.mod": goMod, ruleFile: noExit, "a.go": exits, "left_out.go": leftOut,
-		"golyze.yaml": "# The rules.\nextends:   [golyze:recommended]\n\nrules:\n  # os.Exit skips what is deferred.\n  'local/no-exit':   error   # for good\n  errcheck/unchecked-error: error\n  golyze/foreign-suppression: off\noverrides:\n- files: [\"sub/**\"]\n  rules: {local/no-exit: warn, errcheck/unchecked-error: off}\n\n- files: [local/no-exit/*]\n  rules:\n    \"local/no-exit\": {level: shadow}\nignores: [\"local/no-exit/**\"]\n",
+		"golyze.yaml": "# The rules.\nextends:   [golyze:recommended]\n\nrules:\n  # os.Exit skips what is deferred.\n  'local/no-exit':   error   # for good\n  errcheck/unchecked-error: error\n  golyze/foreign-suppression: off\noverrides:\n- files: [\"sub/**\"]\n  rules: {local/no-exit: warning, errcheck/unchecked-error: off}\n\n- files: [local/no-exit/*]\n  rules:\n    \"local/no-exit\": {level: shadow}\nignores: [\"local/no-exit/**\"]\n",
 		"sub/a.go":    "package sub\n\nimport \"os\"\n\n//nolint:local/no-exit // of another tool\nfunc A() { os.Exit(1) }\n\n/* local/no-exit */\nconst S = `\n//golyze:ignore local/no-exit in a string\n`\n",
-		"ci/ci.yaml":  "extends: [../golyze.yaml]\nrules:\n  local/no-exit: warn\n",
-		"ci/nightly":  "extends: [../golyze.yaml]\nrules:\n  local/no-exit: warn\n",
+		"ci/ci.yaml":  "extends: [../golyze.yaml]\nrules:\n  local/no-exit: warning\n",
+		"ci/nightly":  "extends: [../golyze.yaml]\nrules:\n  local/no-exit: warning\n",
 		"NOTES":       "extends to local/no-exit: {\n",
 		"broken.go":   "//go:build never\n\npackage m\n\nfunc {\n\t//golyze:ignore local/no-exit,\terrcheck/unchecked-error x\n",
 	})
@@ -322,7 +322,7 @@ func TestChangedWithARename(t *testing.T) {
 // with the ID.
 func TestRenameSharedRule(t *testing.T) {
 	for name, shared := range map[string]string{
-		"names the rule":    "rules:\n  local/no-exit: warn # shared\n",
+		"names the rule":    "rules:\n  local/no-exit: warning # shared\n",
 		"names another one": "rules:\n  errcheck/unchecked-error: error\n",
 	} {
 		t.Run(name, func(t *testing.T) { renameShared(t, shared) })

@@ -5,7 +5,7 @@ description: Turn a convention of the repository into a golyze rule. Use when as
 
 # Write a golyze rule
 
-The user decides which rules the repository has. Propose a rule, wait for the answer, and write only what they agreed to. When they asked for one exact rule, that is the answer: start at step 2. A rule that is already at `warn` or `error` is different: show the user what you would change in it, and ask, before you edit it.
+The user decides which rules the repository has. Propose a rule, wait for the answer, and write only what they agreed to. When they asked for one exact rule, that is the answer: start at step 2. A rule that is already at `warning` or `error` is different: show the user what you would change in it, and ask, before you edit it.
 
 Without a `golyze.yaml`, golyze is not set up here. Ask the user about that first: `golyze init` does it, or `golyze skill get golyze-migrate` where golangci-lint is configured.
 
@@ -48,7 +48,7 @@ golyze rule try .golyze/rules/no-time-now.yaml internal/db/db.go
 - Under `invalid`, put each form that the rule has to find. Under `valid`, put what to write instead, and the most similar code that is fine.
 - When a pattern does not match, `golyze rule ast internal/db/db.go:6` shows how golyze sees that line, with the names for `object`.
 
-**In Go**, these commands do not apply. `.golyze/rules/` is a Go module of its own, with a package that lists `go/analysis` analyzers in `var Analyzers = []*analysis.Analyzer{...}`. The ID of a rule is `local/` and the analyzer's `Name`. Test it with `analysistest`. If the module already has rules at `warn` or `error`, a change to it needs an approval, so ask first.
+**In Go**, these commands do not apply. `.golyze/rules/` is a Go module of its own, with a package that lists `go/analysis` analyzers in `var Analyzers = []*analysis.Analyzer{...}`. The ID of a rule is `local/` and the analyzer's `Name`. Test it with `analysistest`. If the module already has rules at `warning` or `error`, a change to it needs an approval, so ask first.
 
 ## 4. Try it at shadow
 
@@ -65,14 +65,14 @@ overrides:
 
 `golyze run` checks the rule but does not list what it finds. `golyze run --format json` does, with `"Level":"shadow"`. Read these findings in the code, about 30 if there are many, and judge whether each is worth fixing. If not, narrow the rule or add an override. At `shadow`, a change to the rule file needs no approval. If `golyze run` reports an override as not approved, ask the user.
 
-At `shadow`, the rule hides no other finding, and all of its findings are in the `json` output. From `warn` on, golyze keeps one finding for each line, one of the highest level there, so `golyze run` can list fewer of yours.
+At `shadow`, the rule hides no other finding, and all of its findings are in the `json` output. From `warning` on, golyze keeps one finding for each line, one of the highest level there, so `golyze run` can list fewer of yours.
 
 ## 5. Report and ask
 
 Leave the rule at `shadow`. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
 
-- **The level.** Propose `error` or `warn` only when most findings are worth fixing. Otherwise propose to narrow or drop the rule.
+- **The level.** Propose `error` or `warning` only when most findings are worth fixing. Otherwise propose to narrow or drop the rule.
 - **The findings that exist.** Either you fix them, or, after the level is raised, the user has them recorded with `golyze baseline record --rules local/no-time-now`.
-- **The text in `AGENTS.md`.** Once the rule is at `warn` or `error`, its message says the same at the right moment, so propose to remove the convention there.
+- **The text in `AGENTS.md`.** Once the rule is at `warning` or `error`, its message says the same at the right moment, so propose to remove the convention there.
 
-Do each only after the user agreed to it. From `warn` on, a change to what the rule finds, to its level or to its files needs their approval, as `golyze skill get golyze` says.
+Do each only after the user agreed to it. From `warning` on, a change to what the rule finds, to its level or to its files needs their approval, as `golyze skill get golyze` says.

@@ -38,12 +38,13 @@ func TestConfigurationsThatCannotBeRead(t *testing.T) {
 		"summaries:\n  golyze.yaml:\n    rules:\n      errcheck: error\n":                    "no rule ID",
 		"summaries:\n  golyze.yaml:\n    rules:\n      l/c: errors\n":                        "errors",
 		"summaries:\n  golyze.yaml:\n    rule: {}\n":                                         "rule",
-		"config:\n  \"golyze.yaml:l/c\": error\n":                                            "want off, shadow, warn",
-		"config:\n  \"golyze.yaml:l/c\": 1\n":                                                "want off, shadow, warn",
+		"config:\n  \"golyze.yaml:l/c\": error\n":                                            "want off, shadow, warning",
+		"config:\n  \"golyze.yaml:l/c\": 1\n":                                                "want off, shadow, warning",
+		"config:\n  \"golyze.yaml:l/c\": warn\n":                                             "did you mean warning?",
 		"config:\n  \"golyze.yaml:ignores a\": off\n":                                        "want ignored",
 		"config:\n  golyze.yaml: off\n":                                                      "want removed",
 		"config:\n  \".:A:l/c\": off\n":                                                      "no entry of a configuration",
-		"config:\n  \"golyze.yaml:l/c\": off\n  \"golyze.yaml:l/c\": warn\n":                 "already",
+		"config:\n  \"golyze.yaml:l/c\": off\n  \"golyze.yaml:l/c\": warning\n":              "already",
 		"summaries:\n  golyze.yaml: {}\nsummaries:\n  golyze.yaml:\n    ignores: [\"**\"]\n": "already",
 	} {
 		root := tree(t, map[string]string{"approvals/1.yaml": text})
@@ -102,13 +103,13 @@ func TestCompactConfigurations(t *testing.T) {
 		{"an approval of no summary", map[string]string{"approvals/1.yaml": "config:\n  \"golyze.yaml:l/a\": off\n"}, configured(map[string]config.Level{"l/b": config.Error}), "", nil},
 		{"the first", map[string]string{"approvals/1.yaml": strict}, configured(map[string]config.Level{"l/a": config.Error, "l/b": config.Error}), strict, nil},
 		{
-			"stricter", map[string]string{"config/summary.yaml": strict}, configured(map[string]config.Level{"l/a": config.Error, "l/b": config.Error, "l/c": config.Warn}),
-			strict + "      l/c: warn\n", nil,
+			"stricter", map[string]string{"config/summary.yaml": strict}, configured(map[string]config.Level{"l/a": config.Error, "l/b": config.Error, "l/c": config.Warning}),
+			strict + "      l/c: warning\n", nil,
 		},
 		{"weaker", map[string]string{"config/summary.yaml": strict}, configured(map[string]config.Level{"l/a": config.Error}), strict, []string{"golyze.yaml:l/b"}},
 		{
-			"weaker and approved", map[string]string{"config/summary.yaml": strict, "approvals/1.yaml": "config:\n  \"golyze.yaml:l/b\": warn\n"}, configured(map[string]config.Level{"l/a": config.Error, "l/b": config.Warn}),
-			strings.Replace(strict, "l/b: error", "l/b: warn", 1), nil,
+			"weaker and approved", map[string]string{"config/summary.yaml": strict, "approvals/1.yaml": "config:\n  \"golyze.yaml:l/b\": warning\n"}, configured(map[string]config.Level{"l/a": config.Error, "l/b": config.Warning}),
+			strings.Replace(strict, "l/b: error", "l/b: warning", 1), nil,
 		},
 		{
 			"approved, but strict again", map[string]string{"config/summary.yaml": strict, "approvals/1.yaml": "config:\n  \"golyze.yaml:l/b\": off\n"}, configured(map[string]config.Level{"l/a": config.Error, "l/b": config.Error}),
@@ -116,8 +117,8 @@ func TestCompactConfigurations(t *testing.T) {
 		},
 		{"gone", map[string]string{"config/summary.yaml": strict}, nil, strict, []string{"golyze.yaml"}},
 		{
-			"gone with an approval of a level", map[string]string{"config/summary.yaml": strict, "approvals/1.yaml": "config:\n  \"golyze.yaml:l/b\": warn\n"}, nil,
-			"config:\n  \"golyze.yaml:l/b\": \"warn\"\n" + strict, []string{"golyze.yaml"},
+			"gone with an approval of a level", map[string]string{"config/summary.yaml": strict, "approvals/1.yaml": "config:\n  \"golyze.yaml:l/b\": warning\n"}, nil,
+			"config:\n  \"golyze.yaml:l/b\": \"warning\"\n" + strict, []string{"golyze.yaml"},
 		},
 		{"gone and approved", map[string]string{"config/summary.yaml": strict, "approvals/1.yaml": "config:\n  golyze.yaml: removed\n"}, nil, "", nil},
 	} {

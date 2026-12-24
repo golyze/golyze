@@ -44,8 +44,8 @@ func TestUpgradeConfig(t *testing.T) {
 	withTable(t)
 	for name, tc := range map[string]struct{ in, want, changes string }{
 		"rules and overrides": {
-			"# top\nrules:\n  vet/printf: error # why\n\n  'nolintlint/directive': off\n  \"vet/shadow\":   { level: warn }\noverrides:\n  - files: [\"a\"]\n    rules:\n      nolintlint/directive:\n        level: error\n        # one\n        options:\n          allow-unused: true\n\n      # next\n      vetshadow/shadow: off\n",
-			"# top\nrules:\n  govet/printf: error # why\n\n  \"govet/shadow\":   { level: warn }\noverrides:\n  - files: [\"a\"]\n    rules:\n\n      # next\n      govet/shadow: off\n",
+			"# top\nrules:\n  vet/printf: error # why\n\n  'nolintlint/directive': off\n  \"vet/shadow\":   { level: warning }\noverrides:\n  - files: [\"a\"]\n    rules:\n      nolintlint/directive:\n        level: error\n        # one\n        options:\n          allow-unused: true\n\n      # next\n      vetshadow/shadow: off\n",
+			"# top\nrules:\n  govet/printf: error # why\n\n  \"govet/shadow\":   { level: warning }\noverrides:\n  - files: [\"a\"]\n    rules:\n\n      # next\n      govet/shadow: off\n",
 			"3 vet/printf govet/printf, 5 nolintlint/directive, 6 vet/shadow govet/shadow, 10 nolintlint/directive, 17 vetshadow/shadow govet/shadow",
 		},
 		"presets": {
@@ -77,12 +77,12 @@ func TestUpgradeConfig(t *testing.T) {
 		},
 		"the only one in braces": {"rules: { nolintlint/directive: off }\n", "rules: {  }\n", "1 nolintlint/directive"},
 		"the new ID is there": {
-			"rules:\n  vet/printf: error\n  govet/printf: error\n  govet/shadow: off\n  vet/shadow:\n    level: warn\n    options: {strict: true}\n  vet/nilness: {level: warn}\n  govet/nilness: warn\n",
-			"rules:\n  govet/printf: error\n  govet/shadow: off\n  govet/nilness: warn\n",
+			"rules:\n  vet/printf: error\n  govet/printf: error\n  govet/shadow: off\n  vet/shadow:\n    level: warning\n    options: {strict: true}\n  vet/nilness: {level: warning}\n  govet/nilness: warning\n",
+			"rules:\n  govet/printf: error\n  govet/shadow: off\n  govet/nilness: warning\n",
 			"2 vet/printf govet/printf*, 5 vet/shadow govet/shadow!, 8 vet/nilness govet/nilness*",
 		},
 		"two that become one": {
-			"rules:\n  errcheck/first: warn\n  errcheck/second: error\n", "rules:\n  errcheck/unchecked-error: warn\n", "2 errcheck/first errcheck/unchecked-error, 3 errcheck/second errcheck/unchecked-error!",
+			"rules:\n  errcheck/first: warning\n  errcheck/second: error\n", "rules:\n  errcheck/unchecked-error: warning\n", "2 errcheck/first errcheck/unchecked-error, 3 errcheck/second errcheck/unchecked-error!",
 		},
 		"options": {
 			"rules:\n  errcheck/first:\n    level: error\n    options:\n      exclude: [a]\n      blank: true\noverrides:\n  - files: [b]\n    rules: {errcheck/unchecked-error: {level: error, options: {blank: true, exclude: [c], exclude-functions: [d]}}}\n",

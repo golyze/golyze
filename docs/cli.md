@@ -169,7 +169,7 @@ golyze run --fix --diff       # only show what they would change
 | `-j N` | Parallelism. The default is the number of CPUs |
 | `-v` | Print the time of each phase to stderr |
 | `--timing` | Print [what each rule costs](#what-each-rule-costs) to stderr. With `-v`, every rule |
-| `--deny-warnings` | Exit with 1 for an issue at the `warn` level too. See [Exit codes](#exit-codes) |
+| `--deny-warnings` | Exit with 1 for an issue at the `warning` level too. See [Exit codes](#exit-codes) |
 | `--new[=REV]` | Report only what was added since the merge base with the default branch, or since `REV` |
 | `--fix` | Apply the safe [fixes](#fixes), and report what is left |
 | `--fix-suggestions` | The same for the safe fixes and the suggestions |
@@ -225,7 +225,7 @@ golyze lints the whole module before and after the change, so it also reports an
 - **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
 - **Baseline:** an issue that the change added is left out when the same change also records it, with `golyze baseline record`. The last line then counts it: `0 new since origin/main (1925 existing and 1 newly in the baseline not shown)`. Room that the baseline had before does not count, such as after a fix on the default branch, and neither does what `golyze baseline move` carries over. A change that also compacts can have its recorded issues reported, since the numbers it lowers are taken off. `golyze baseline record` records nothing in such room, so fix the issue or [suppress](configuration.md#suppressions) it. When the change added more of an entry than it records, all of them are reported. Room does count when the change renames a rule and compacts, and also edits the rule, or for a Go rule anything in its module, or gives its old ID to another one, since golyze then cannot tell that it is the same rule.
 - **The last line** is printed in the `text` and `agent` formats, also when nothing is new.
-- **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warn` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 3 even if the targets leave that package out.
+- **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 3 even if the targets leave that package out.
 - **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--new=REV`.
 - **Submodules** are not compared: both sides use the files that are checked out.
 
@@ -273,7 +273,7 @@ $ golyze run --fix --diff
 
 A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, or in the file of a pattern rule, and `golyze.yaml` can change it.
 
-- **Which findings:** those at `warn` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline) or, with `--new`, those that existed before. A fix that also edits such a file, a file of another package or, when the targets are files, one that they do not name, is left out. So is one for a file of another module, vendored ones included, for a file that is a symbolic link or that one in another package leads to, and for a module that `go.work` names by a symbolic link.
+- **Which findings:** those at `warning` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline) or, with `--new`, those that existed before. A fix that also edits such a file, a file of another package or, when the targets are files, one that they do not name, is left out. So is one for a file of another module, vendored ones included, for a file that is a symbolic link or that one in another package leads to, and for a module that `go.work` names by a symbolic link.
 - **Renamed declarations:** the baseline counts by declaration. When a fix renames one, the findings that the baseline had for it are not fixed in that run, but are reported from then on, and the next `--fix` fixes them. golyze prints the `golyze baseline move` commands that keep them in the baseline.
 - **Suppressions:** a fix never makes a `//golyze:ignore` cover other code. An import that it adds gets a declaration of its own where the comment would cover it. A fix that cannot keep to this, such as one that removes the code below a comment and leaves the comment, is left out. So is one that rewrites code under a comment and removes code elsewhere in the file, which it could move under the comment. The findings stay reported, and golyze does not count such a fix as one that `--fix` can apply.
 - **Hints** are no fixes, and golyze never applies them.
@@ -378,7 +378,7 @@ $ golyze run
 0 findings (2949 in the baseline not shown)
 ```
 
-It lints like `golyze run` and records the issues at the `error` and `warn` levels that the [baseline](configuration.md#old-violations) does not hold yet, in one new file for each module. Commit that file. The number can be higher than that of `golyze run`, which shows one issue per line.
+It lints like `golyze run` and records the issues at the `error` and `warning` levels that the [baseline](configuration.md#old-violations) does not hold yet, in one new file for each module. Commit that file. The number can be higher than that of `golyze run`, which shows one issue per line.
 
 | Flag | Meaning |
 |---|---|
@@ -388,7 +388,7 @@ It lints like `golyze run` and records the issues at the `error` and `warn` leve
 With packages or files, only their issues are recorded.
 
 - **Run it yourself**, for issues that come without new code: when you adopt golyze or a rule, or after an upgrade that finds more. Do not put it into a hook or an agent's instructions, since it records what an agent just added as well.
-- **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on, and the `golyze.yaml` files that apply to the packages only with `--rules golyze/weakened-config`, whatever its level, with the `ignore` directives of `go.mod` and what the [rules of the repository](configuration.md#changes-to-your-own-rules) detect that these files have at `warn` or `error`. Without `--rules`, golyze says how many suppressions without an approval it left out. Use both once, for the [first record](configuration.md#set-it-up).
+- **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on, and the `golyze.yaml` files that apply to the packages only with `--rules golyze/weakened-config`, whatever its level, with the `ignore` directives of `go.mod` and what the [rules of the repository](configuration.md#changes-to-your-own-rules) detect that these files have at `warning` or `error`. Without `--rules`, golyze says how many suppressions without an approval it left out. Use both once, for the [first record](configuration.md#set-it-up).
 - **Syntax and type errors** are not recorded. golyze prints them, records the rest and exits with 1. Fix them and record again, because they hide other issues of their packages.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. Each run adds a file with what is still missing.
 
@@ -443,13 +443,13 @@ It lints the whole module that the current directory is in, lowers each number t
 $ golyze config show internal/db/client_test.go
 configuration: golyze.yaml
 
-errcheck/unchecked-error    off     golyze.yaml:9 (overrides: **/*_test.go)
-gocyclo/high-complexity     error   lint/base.yaml:2 (extends)
+errcheck/unchecked-error    off      golyze.yaml:9 (overrides: **/*_test.go)
+gocyclo/high-complexity     error    lint/base.yaml:2 (extends)
     min-complexity: 15
-golyze/invalid-suppression  error   always on
-local/no-time-now           warn    golyze.yaml:5
+golyze/invalid-suppression  error    always on
+local/no-time-now           warning  golyze.yaml:5
     defined in .golyze/rules/no-time-now.yaml
-staticcheck/SA5007          error   golyze:recommended
+staticcheck/SA5007          error    golyze:recommended
 ```
 
 It prints the rules in effect for one Go file, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, `fix` where the rule's entry sets it, and the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
@@ -547,7 +547,7 @@ $ golyze skill get golyze
 A skill tells a coding agent how to work with golyze. It is part of the binary, so it describes the version that is installed. `golyze skill get` prints it as Markdown in the [Agent Skills](https://agentskills.io) format.
 
 - **`golyze`** covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it approves a suppression, records a baseline or weakens a rule.
-- **`golyze-rule`** covers [rules of your own](custom-rules.md). The agent looks for conventions in `AGENTS.md` and `CLAUDE.md` that a linter can check, and proposes them. The rules you agree to it writes, tests and adds at `shadow`, and it asks you before one goes to `warn` or `error`.
+- **`golyze-rule`** covers [rules of your own](custom-rules.md). The agent looks for conventions in `AGENTS.md` and `CLAUDE.md` that a linter can check, and proposes them. The rules you agree to it writes, tests and adds at `shadow`, and it asks you before one goes to `warning` or `error`.
 - **`golyze-migrate`** covers [moving from golangci-lint](configuration.md#moving-from-golangci-lint). The agent tries the conversion, compares both linters, and tells you what is not converted before it changes anything. It asks whether you want approvals for new suppressions, and then replaces golangci-lint in CI, hooks and the instructions for agents.
 
 The skill that `golyze init` installs is `golyze`, whose text names the other two. To start with one of them, tell the agent to run `golyze skill get golyze-rule` and to follow it.
@@ -578,7 +578,7 @@ An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 | 2 | Wrong usage or configuration: an unknown flag, rule ID or option, a target that matches nothing, or a pattern rule whose [example](custom-rules.md#pattern-rules) does not hold |
 | 3 | golyze could not analyze the code, such as with a directory or Go file that go has no permission to read, which the message names, also a file that `ignores` names |
 
-With `golyze run --deny-warnings`, an issue at the `warn` level also exits with 1, so CI can fail on warnings without a second configuration. The output is the same, and `warn` issues keep their level. Issues at the `shadow` level still do not count, and the other exit codes stay the same.
+With `golyze run --deny-warnings`, an issue at the `warning` level also exits with 1, so CI can fail on warnings without a second configuration. The output is the same, and `warning` issues keep their level. Issues at the `shadow` level still do not count, and the other exit codes stay the same.
 
 ## Cache
 

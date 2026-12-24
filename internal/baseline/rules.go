@@ -18,7 +18,7 @@ import (
 
 // RulePart is a part of what a repository's own rule detects: the file of a
 // pattern rule, the module that Go rules are in, or a premise that a
-// configuration file gives a rule. While the rule is at warn or error, the
+// configuration file gives a rule. While the rule is at warning or error, the
 // record beside the part has to accept it. One that no record has is new, and
 // passes, unless the record of the configuration already has the rule at one of
 // these levels.
@@ -139,11 +139,11 @@ func writeRules(rules map[string]hashes) string {
 // AcceptsRule reports whether the record accepts a hash for a part.
 func (r *Record) AcceptsRule(key, hash string) bool { return slices.Contains(r.rules[key], hash) }
 
-// requires reports whether the record has a rule of a configuration at warn or
+// requires reports whether the record has a rule of a configuration at warning or
 // error, for some files at least.
 func (r *Record) requires(file, rule string) bool {
-	return r.LevelOf(file, rule) >= config.Warn || slices.ContainsFunc(r.summaries[file], func(s config.Summary) bool {
-		return slices.ContainsFunc(s.Overrides, func(o config.SummaryOverride) bool { return o.Rules[rule] >= config.Warn })
+	return r.LevelOf(file, rule) >= config.Warning || slices.ContainsFunc(r.summaries[file], func(s config.Summary) bool {
+		return slices.ContainsFunc(s.Overrides, func(o config.SummaryOverride) bool { return o.Rules[rule] >= config.Warning })
 	})
 }
 
@@ -205,7 +205,7 @@ type Judged struct {
 }
 
 // Judge tells what the records say of the parts of the rules that a configuration
-// has at warn or error. of is the record of the configuration, which goes by file
+// has at warning or error. of is the record of the configuration, which goes by file
 // there. A guess that no record has is left out when one has another guess for the
 // same rule.
 func (rs *Records) Judge(of *Record, file string, parts []RulePart) ([]Judged, error) {
@@ -252,7 +252,7 @@ func ApproveRules(root string, rules map[string]string, at, reason string) (stri
 
 // Rules tells a compaction about the rules of the repository.
 type Rules struct {
-	// Parts lists those of the rules that a configuration has at warn or error.
+	// Parts lists those of the rules that a configuration has at warning or error.
 	Parts func(c *config.Config) []RulePart
 	// Now returns the hash of a part as it is, and "" when it is gone.
 	Now func(dir, key string) (string, error)

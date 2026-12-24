@@ -24,7 +24,7 @@ func TestRuleIDs(t *testing.T) {
 		"alias off":              {yaml: "rules:\n  vet/printf: off\n", want: `unknown rule "vet/printf": it is govet/printf now; run golyze migrate, which updates golyze.yaml and the comments`},
 		"alias error":            {yaml: "rules:\n  vet/printf: error\n", want: `unknown rule "vet/printf": it is govet/printf now; run golyze migrate, which updates golyze.yaml and the comments`},
 		"alias far from name":    {yaml: "rules:\n  stylecheck/ST1003: off\n", want: `unknown rule "stylecheck/ST1003": it is staticcheck/ST1003 now; run golyze migrate, which updates golyze.yaml and the comments`},
-		"alias and typo":         {yaml: "rules:\n  vetshadow/shadw: warn\n", want: `unknown linter "vetshadow" in rule ID "vetshadow/shadw" (did you mean govet/shadow?)`},
+		"alias and typo":         {yaml: "rules:\n  vetshadow/shadw: warning\n", want: `unknown linter "vetshadow" in rule ID "vetshadow/shadw" (did you mean govet/shadow?)`},
 		"alias preset":           {yaml: "extends: [golyze:gosimple]\n", want: `unknown preset "golyze:gosimple": it is golyze:staticcheck now; run golyze migrate, which updates golyze.yaml and the comments`},
 		"alias preset all":       {yaml: "extends: [golyze:vet/all]\n", want: `unknown preset "golyze:vet/all": it is golyze:govet/all now; run golyze migrate, which updates golyze.yaml and the comments`},
 		"existing off":           {yaml: "rules:\n  govet/printf: off\n"},

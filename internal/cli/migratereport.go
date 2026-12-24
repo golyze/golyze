@@ -199,7 +199,7 @@ func (r migrationReport) leftComments(w io.Writer) {
 		return
 	}
 	pos := r.pos(c.First)
-	fmt.Fprintf(w, "The Go files keep %s of other tools, the first at %s:%d. golyze does not honor them, so golyze/foreign-suppression is only at warn; set it to error once they are gone.\n",
+	fmt.Fprintf(w, "The Go files keep %s of other tools, the first at %s:%d. golyze does not honor them, so golyze/foreign-suppression is only at warning; set it to error once they are gone.\n",
 		count(c.Count, "suppression comment"), r.rel(pos.Filename), pos.Line)
 }
 

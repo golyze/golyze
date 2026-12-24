@@ -15,7 +15,7 @@ func anyDiff(file string) string {
 }
 
 func TestRunFixDiff(t *testing.T) {
-	const rules = "rules:\n  modernize/any: warn\n  perfsprint/faster-alternative: error\n"
+	const rules = "rules:\n  modernize/any: warning\n  perfsprint/faster-alternative: error\n"
 	const sprint = "package m\n\nimport \"fmt\"\n\nfunc G(s string) string { return fmt.Sprintf(\"%s\", s) }\n"
 	module(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": rules,
@@ -158,7 +158,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		}
 	}
 	out, err := exec.Command(bin, "config", "show", "main.go").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "local/r                     error   golyze.yaml:2\n    fix: safe\n    defined in ") {
+	if err != nil || !strings.Contains(string(out), "local/r                     error    golyze.yaml:2\n    fix: safe\n    defined in ") {
 		t.Errorf("config show: %v\n%s", err, out)
 	}
 }

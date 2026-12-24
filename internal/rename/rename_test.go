@@ -14,8 +14,8 @@ func TestConfig(t *testing.T) {
 		{"nothing", "", ""},
 		{"only a comment", "# local/old: error\n", ""},
 		{
-			"every way to write a key", "# local/old\nrules:\n\n  local/old:   error   # local/old\n  \"vet/printf\" : {level: warn, options: {x: local/old}}\noverrides:\n- files: [local/old]\n  rules: {'local/old': off}\n-   files: [\"*\"]\n    rules:\n        ? local/old\n        : off\nignores:\n- local/old\n",
-			"# local/old\nrules:\n\n  local/new:   error   # local/old\n  \"govet/printf\" : {level: warn, options: {x: local/old}}\noverrides:\n- files: [local/old]\n  rules: {'local/new': off}\n-   files: [\"*\"]\n    rules:\n        ? local/new\n        : off\nignores:\n- local/old\n",
+			"every way to write a key", "# local/old\nrules:\n\n  local/old:   error   # local/old\n  \"vet/printf\" : {level: warning, options: {x: local/old}}\noverrides:\n- files: [local/old]\n  rules: {'local/old': off}\n-   files: [\"*\"]\n    rules:\n        ? local/old\n        : off\nignores:\n- local/old\n",
+			"# local/old\nrules:\n\n  local/new:   error   # local/old\n  \"govet/printf\" : {level: warning, options: {x: local/old}}\noverrides:\n- files: [local/old]\n  rules: {'local/new': off}\n-   files: [\"*\"]\n    rules:\n        ? local/new\n        : off\nignores:\n- local/old\n",
 		},
 		{"characters of several bytes", "rules: {errcheck/é: {level: off, options: {a: 日本語 😀}}, local/old: error}\n", "rules: {errcheck/é: {level: off, options: {a: 日本語 😀}}, local/new: error}\n"},
 		{"other line ends", "rules:\r\n  a/b: off\r\n  local/old: error\r\n", "rules:\r\n  a/b: off\r\n  local/new: error\r\n"},

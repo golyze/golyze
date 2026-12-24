@@ -123,7 +123,7 @@ func TestPremiseAcrossConfigurations(t *testing.T) {
 		".golyze/rules/r.yaml": noRemove + belowGo122,
 	})
 	n.wantNotNeeded("extended by a nested file", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 false")
-	n.put(map[string]string{"a/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/r: warn\n"})
+	n.put(map[string]string{"a/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/r: warning\n"})
 	n.wantNotNeeded("set by two files", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:3,golyze.yaml:2 true")
 }
 
@@ -140,7 +140,7 @@ func TestPremiseIsNotRemovable(t *testing.T) {
 	n.put(map[string]string{"tools/go.mod": "module example.com/tools\n\ngo 1.24\n"})
 	n.wantNotNeeded("no module keeps it", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 true")
 
-	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: warn\n", ".golyze/rules/r.yaml": noRemove})
+	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: warning\n", ".golyze/rules/r.yaml": noRemove})
 	n.wantNotNeeded("an override turns it on too", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2,golyze.yaml:6 true")
 
 	n.put(map[string]string{"lint/base.yaml": removeConfig, "golyze.yaml": "extends: [./lint/base.yaml]\nrules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
