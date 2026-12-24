@@ -36,7 +36,7 @@ func ruleTest(inv invocation) int {
 			printError(stderr, err)
 			return 2
 		}
-		if rs, err = pattern.Load(cfg.RuleDirs); err != nil {
+		if rs, err = pattern.Load(visibleRuleDirs(cfg, dir)); err != nil {
 			printError(stderr, err)
 			return 2
 		}
@@ -56,7 +56,7 @@ func ruleTest(inv invocation) int {
 			failed++
 			continue
 		}
-		fmt.Fprintf(stdout, "ok   local/%s (%d invalid, %d valid)\n", r.Name, len(r.Invalid), len(r.Valid))
+		fmt.Fprintf(stdout, "ok   local/%s (%d invalid, %d valid)\n", printable(r.Name), len(r.Invalid), len(r.Valid))
 	}
 	if failed > 0 {
 		return 1

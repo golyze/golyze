@@ -128,12 +128,7 @@ func Load(dirs []string) ([]*Rule, error) {
 	var out []*Rule
 	seen := map[string]string{}
 	for _, dir := range dirs {
-		names, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
-		if err != nil {
-			return nil, err
-		}
-		sort.Strings(names)
-		for _, name := range names {
+		for _, name := range ruleFiles(dir) {
 			r, err := LoadFile(name)
 			if err != nil {
 				return nil, err
@@ -152,10 +147,23 @@ func Load(dirs []string) ([]*Rule, error) {
 func Files(dirs []string) []string {
 	var out []string
 	for _, dir := range dirs {
-		names, _ := filepath.Glob(filepath.Join(dir, "*.yaml"))
-		out = append(out, names...)
+		out = append(out, ruleFiles(dir)...)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// ruleFiles lists the rule files in dir, sorted by name, and none when dir
+// cannot be read. Not with filepath.Glob, which reads a [ in the path of dir as
+// a pattern and then finds nothing.
+func ruleFiles(dir string) []string {
+	entries, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".yaml") {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
 	return out
 }
 
