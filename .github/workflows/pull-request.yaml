@@ -11,13 +11,46 @@ permissions: {}
 # No `concurrency` here: a superseded run would hold back the next one until
 # its last jobs got a runner. The called workflows cancel their own jobs.
 jobs:
+  # A pull request that changes only documentation runs the checks that read it
+  # and leaves the runners to the others.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs-only: ${{ steps.files.outputs.docs-only }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Only files that no build contains and only internal/doctest reads.
+          # The Markdown in internal is compiled into golyze, and a Go or YAML
+          # file in docs would be part of the module or of what `just lint` reads.
+          DOCS: ^([^/]+|docs/.+|bench/README)\.md$|^docs/.+\.(svg|png)$
+        run: |
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq '.files')
+          jq -r '.[].filename' <<< "$files"
+          # GitHub lists at most 300 files, so a longer list may miss one. A
+          # renamed file counts under its old name too.
+          docs_only=$(jq '(length > 0 and length < 300) and
+            all(.[] | .filename, (.previous_filename // empty); test(env.DOCS))' <<< "$files")
+          echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
   ci:
+    needs: changes
     uses: $/.github/workflows/ci.yaml
+    with:
+      docs-only: ${{ needs.changes.outputs.docs-only == 'true' }}
     permissions:
       actions: read # the job scheduled-checks
       contents: read
 
   bench:
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     uses: $/.github/workflows/bench.yaml
     permissions:
       contents: read
@@ -32,7 +65,7 @@ jobs:
   # waiting have taken half of the runners. So what runs on every pull request
   # belongs in `needs`; the steps wait for the rest, which few start.
   gate:
-    needs: [ci, bench, lockfile]
+    needs: [changes, ci, bench, lockfile]
     # GitHub counts a skipped required check as passed.
     if: always()
     # The name is the check a ruleset requires.
@@ -58,7 +91,11 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e 'all(.result == "success")' <<< "$NEEDS" > /dev/null
+          # Only bench may be skipped, and only for documentation. A failure of
+          # the job changes skips jobs too.
+          jq -e '(.changes.outputs["docs-only"] == "true") as $docs_only
+            | to_entries
+            | all(.value.result == "success" or ($docs_only and .key == "bench" and .value.result == "skipped"))' <<< "$NEEDS" > /dev/null
       # The action sees a job only once it exists. A workflow creates a job
       # that needs another after that one ends, and a poll between the two
       # would find every check passed.

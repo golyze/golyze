@@ -3,6 +3,13 @@ name: CI
 on:
   # pull-request.yaml runs this on pull requests.
   workflow_call:
+    inputs:
+      docs-only:
+        description: Run only the checks that read the documentation.
+        type: boolean
+        default: false
+  # Always runs everything: a release is tagged on a commit that passed this,
+  # and the run of the commit before it may have been cancelled.
   push:
     branches: [main]
 
@@ -15,7 +22,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The part of lint and test that a change of the documentation can fail.
+  docs:
+    if: inputs.docs-only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          cache: "true"
+      - run: just conflict-markers
+      - run: just test-docs -count=1 -vet=off
+
   format:
+    if: ${{ !inputs.docs-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -26,6 +49,7 @@ jobs:
       - run: just format-check
 
   lint:
+    if: ${{ !inputs.docs-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -38,6 +62,7 @@ jobs:
       - run: just lint
 
   test:
+    if: ${{ !inputs.docs-only }}
     name: test (${{ matrix.part }}${{ matrix.shard && format(' {0}', matrix.shard) }})
     strategy:
       fail-fast: false
@@ -69,6 +94,7 @@ jobs:
   # The other jobs build for Linux on amd64 only. A tag cannot be taken back,
   # so a platform that does not build has to fail before it.
   build:
+    if: ${{ !inputs.docs-only }}
     name: build (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -86,6 +112,7 @@ jobs:
           OS: ${{ matrix.os }}
 
   lint-actions:
+    if: ${{ !inputs.docs-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
