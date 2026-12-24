@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/lsp"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -60,7 +61,7 @@ func (p passFiles) remove() {
 
 // tempPrefix starts the name of the directory for the files of the passes.
 // `./...` skips a name with a dot, should the directory be in the module.
-const tempPrefix = ".golyze-fix-"
+const tempPrefix = lsp.TempPrefix
 
 // passResult is what golyze internal-pass prints. While it runs it also
 // prints values that hold only a Warning.
@@ -85,7 +86,7 @@ func (r *passResult) issues() []report.Issue {
 func (r *passResult) warning() string { return r.Warning }
 
 // readInput reads what another golyze sends this process. When that one no
-// longer waits, it calls gone and exits.
+// longer waits, it calls gone and ends the process.
 func readInput(from *os.File, input any, gone func()) error {
 	if err := json.NewDecoder(from).Decode(input); err != nil {
 		return err
@@ -93,7 +94,7 @@ func readInput(from *os.File, input any, gone func()) error {
 	go func() {
 		_, _ = io.Copy(io.Discard, from)
 		gone()
-		os.Exit(2)
+		endSelf()
 	}()
 	return nil
 }

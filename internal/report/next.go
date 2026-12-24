@@ -20,6 +20,16 @@ func (is Issue) hintLines() string {
 	return "\t" + label + strings.Join(escape.Lines(is.Hint), "\n\t      ") + "\n"
 }
 
+// Message is the text of an issue and its hint, as the text format has them, for
+// an editor that shows the place, the level and the rule itself.
+func (is Issue) Message() string {
+	_, _, text := is.parts(func(p string) string { return p })
+	if is.Hint != "" {
+		text += "\n" + strings.ReplaceAll(strings.TrimSpace(is.hintLines()), "\n\t", "\n")
+	}
+	return text
+}
+
 // parts are what the text format puts on the line of an issue. A message can
 // quote code of several lines.
 func (is Issue) parts(rel func(string) string) (at, rule, text string) {

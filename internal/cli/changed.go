@@ -1083,6 +1083,8 @@ var findingsCommand = command{
 		inFD := fs.Int("in", 0, "file descriptor to read where files are from, and whose end ends this process")
 		outFD := fs.Int("out", 1, "file descriptor to write the findings to")
 		return func(inv invocation) int {
+			stopped := stopSignal()
+			go func() { <-stopped; endSelf() }()
 			in, results := pipes(*inFD, *outFD)
 			others := &golyzes{}
 			if *tree != "" {
@@ -1102,7 +1104,7 @@ var findingsCommand = command{
 				// Whoever waits for the findings is gone.
 				_, _ = io.Copy(io.Discard, in)
 				input.remove()
-				os.Exit(2)
+				endSelf()
 			}()
 			out := json.NewEncoder(results)
 			if *names {

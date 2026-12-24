@@ -245,7 +245,7 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 
 - Ship usage instructions for agents inside the binary as skills (`golyze skill get`; see [Instructions for agents](#instructions-for-agents)).
 - Set up `golyze.yaml`, the skill stub, and the AGENTS.md addition with one command (`golyze init`).
-- An agent is told to run `golyze run --new`. golyze has no hook command and no daemon (see [Not planned for now](#not-planned-for-now)).
+- An agent is told to run `golyze run --new`. golyze has no hook command, and no process that stays between runs (see [Not planned for now](#not-planned-for-now)). Only an editor starts one, the [language server](#editors).
 
 #### Let the agent also do the work of adding rules
 
@@ -689,8 +689,11 @@ Sample and judgments are built; the rest is not. The numbers come from [Rules at
 #### Running repository code
 
 - With Go rules, `golyze run`, `golyze baseline record` and `compact`, `golyze migrate golangci-lint` when it records what remains, `golyze rule sample`, `golyze feedback`, and `golyze config show` build and run code from the repository, without asking, and so does `golyze explain` of a Go rule or of the linter `local`, also when no Go rule is on. So does `golyze rule new`, to refuse the name of a Go rule, which only a golyze built with the rules can list. `golyze rule rename` does so when a directory of rules that it looks at has Go rules, to learn their names. `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample` and `golyze feedback` also do so for a `local/` ID that is neither a pattern rule nor a Go rule enabled for the linted files, with the Go rules that the configurations of the run and that of the start directory see. The documentation says so. Pattern rules run no code. `golyze rule test` type-checks from source what an example imports, so an example that imports a package with cgo runs the C compiler with the flags its files ask for. When the go command may refuse one of them, the example fails instead, also with `CGO_CFLAGS_ALLOW` set. `golyze rule try` and `golyze rule ast` load the package of the file they are given as `golyze run` does, so for a package that uses cgo they run the C compiler as well, with the flags that the go command allows.
-- The paths that start golyze automatically already ask for consent. Claude Code asks the user to trust a folder before running the hooks it defines, and editors gate extensions behind workspace trust (vscode-go does not run in untrusted workspaces). Developers also run `go test` and `make` in the repositories they lint.
-- A trust step in golyze, like `direnv allow`, would add a step for every developer and CI job, and an agent can run that step itself.
+- Who starts `golyze run` chose to run it in this repository, as they run `go test` and `make` there. Claude Code asks the user to trust a folder before running the hooks it defines.
+- A trust step for `golyze run`, like `direnv allow`, would add a step for every developer and CI job, and an agent can run that step itself.
+- `golyze lsp` asks for trust, because an editor starts it without anyone choosing to. VS Code has workspace trust, but Neovim starts a language server as soon as a file of its language is opened, and reading someone else's code must not run it. The client names the trusted directories in `initializationOptions`, which come from the user's own settings. golyze keeps no list, so a repository or an agent in it cannot add to one through golyze.
+  - A directory is compared after its symbolic links are followed, so that a link inside a trusted one trusts nothing elsewhere. This is decided anew for each check, which then runs in the directory that the links lead to: by way of a link from an untrusted repository, it would read the `golyze.yaml` and Go rules of that one. Unsaved text below a linked directory is left out, since the go command would otherwise list the package there. What applies to a trusted module from above it, such as a `golyze.yaml` with Go rules, runs too, as it does for `golyze run`.
+  - Elsewhere the server only looks for `go.mod` and `golyze.yaml`, to tell the user about the setting. It starts no process, not even the go command, which can download a toolchain that `go.mod` names.
 - The Go team chose differently for `go.vet` files (golang/go#82464, see [go.vet files](#govet-files)): workspace analyzers run only under `go test`, and `go vet` and gopls would need explicit consent.
 
 ### Configuration
@@ -1448,6 +1451,18 @@ golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as 
   - A skill costs only its name and description until it is used. An MCP server's tool schemas are paid for in every turn.
   - Playwright recommends its CLI with skills over its MCP server for coding agents for this reason, and GitHub's gh-aw moved from Playwright's MCP server to the CLI.
 
+#### Editors
+
+`golyze lsp` is a language server that shows the findings of `golyze run` ([#298](https://github.com/golyze/golyze/issues/298)). An adapter that runs `golyze run` for an editor reads only the disk: after a rename by gopls, with one of 7 changed files in cobra saved, it reported 52 type errors that the editor's text does not have. Its columns are bytes, and editors count in UTF-16.
+
+- **A process per check.** The server (`internal/lsp`) follows the documents and starts a golyze for each check. Linters and Go rules keep state for the whole process, and a rule can hang or crash it. The server holds only the unsaved text and what it has shown, and leaves Go's garbage collector as it is: the [settings for short runs](#memory) let a prototype grow to 2.4GB. Nothing else stays in memory between checks, which take what did not change from the cache.
+- **The whole module, for each open and save.** An edit can change findings in other packages. A new check ends the one that runs, with every process that it started, and one that was ended shows nothing. For that a check leads a process group, and has its temporary files in one directory, also those of the go command and the C compiler. It ends itself in the same way when the server is gone.
+- **Unsaved text** is given to the check as that of [a pass of `--fix`](#fixes) is, with the files that are in no package left out. The check that two `golyze.yaml` files do not ask for different builds still reads build constraints from the disk, so it follows an unsaved edit of one at the save.
+- **What is not shown.** Type and syntax errors, which gopls shows too, so the editor instead says how many packages were not analyzed. Findings that gopls repeats, such as `govet/printf`, are shown: a language server does not see what another one shows.
+- **A module without a `golyze.yaml`** is not checked, unlike by `golyze run`, which uses the defaults there. Opening someone else's code should not show findings that nobody asked for.
+- **Findings are sent again** when the text changed, also when they did not. Editors move underlines along with an edit, and Neovim drops them with `:edit`.
+- **A finding has a start and no end.** The server underlines the name or number at the start, or one character, since editors show an empty range each in another way.
+
 #### Other behavior
 
 - `golyze migrate golangci-lint` leaves `.golangci.yml` untouched and writes a new `golyze.yaml`. golangci-lint's `migrate` keeps the original as a `.bck` file and overwrites it.
@@ -1473,7 +1488,7 @@ These were considered and left out on 2026-12-22 and 23. Each has a condition fo
 
 | Left out | Why | Look again when |
 |---|---|---|
-| A daemon that keeps type information in memory | A run without changes takes 0.02 seconds, and the targets are met without it | the time targets become hard to keep |
+| A daemon that keeps type information in memory | A run without changes takes 0.02 seconds, and the targets are met without it. The [language server](#editors) starts a process per check | the time targets become hard to keep |
 | `golyze hook`, for agent hooks | One of 500 Go repositories lints from an agent hook. Whoever wants one can register `golyze run --new` | agents that run golyze when told to turn out not to do it |
 | `github` output | A problem matcher turns the `text` format into annotations. It shows `warning` findings as errors | someone needs the difference |
 | `sarif` output | No one has asked for it | someone does |

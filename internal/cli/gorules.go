@@ -115,6 +115,9 @@ type golyzes struct {
 	args   []string
 	places *changed.Places
 	lock   []*os.File
+	// group is set for a run that must leave none of the processes that it
+	// started.
+	group *golyzeGroup
 }
 
 func (g *golyzes) Find(dirs []string) (string, error) { return findGolyze(dirs) }
@@ -132,10 +135,19 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	if o.Fresh {
 		args = append(args, "-fresh")
 	}
+	if g.group != nil {
+		var done func()
+		ctx, done = g.group.enter(ctx)
+		defer done()
+	}
 	cmd := exec.CommandContext(ctx, bin, slices.Concat(args, g.args, []string{"--"}, o.Patterns)...)
 	// The patterns are relative to it, and the default ./... is what is below it.
 	cmd.Dir = o.Dir
 	cmd.ExtraFiles = g.lock
+	if g.group != nil {
+		ownGroup(cmd)
+		defer endGroup(cmd)
+	}
 	input := findingsInput{passFiles: passFiles{Edited: o.Edited, Temp: o.TempDir}, LeaveOutUnbuilt: o.LeaveOutUnbuilt, Listed: o.Listed}
 	if g.places != nil {
 		input.Places = *g.places

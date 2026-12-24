@@ -16,6 +16,8 @@ type command struct {
 	usage string
 	// hidden leaves the command out of the usage message.
 	hidden bool
+	// server: the command runs until its client ends it.
+	server bool
 	// minArgs and maxArgs bound the arguments that are not flags.
 	minArgs, maxArgs int
 	// setup declares the command's flags on fs and returns what runs once
@@ -61,9 +63,11 @@ var commands = []command{
 	feedbackCommand,
 	skillListCommand,
 	skillGetCommand,
+	lspCommand,
 	versionCommand,
 	findingsCommand,
 	passCommand,
+	lspCheckCommand,
 	fixedCommand,
 	stdFactsCommand,
 	typeDiffCommand,
@@ -85,13 +89,28 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	if args[0] == "--version" {
 		args = append([]string{"version"}, args[1:]...)
 	}
-	for _, c := range commands {
-		words := strings.Fields(c.name)
-		if len(args) >= len(words) && slices.Equal(args[:len(words)], words) {
-			return c.execute(args[len(words):], stdout, stderr)
-		}
+	if c, rest := find(args); c != nil {
+		return c.execute(rest, stdout, stderr)
 	}
 	return unknown(args, stderr)
+}
+
+// find returns the command that args name, and what follows its name.
+func find(args []string) (*command, []string) {
+	for i, c := range commands {
+		words := strings.Fields(c.name)
+		if len(args) >= len(words) && slices.Equal(args[:len(words)], words) {
+			return &commands[i], args[len(words):]
+		}
+	}
+	return nil, nil
+}
+
+// IsServer reports whether args start a process that stays, for which the
+// settings of a short run do not fit.
+func IsServer(args []string) bool {
+	c, _ := find(args)
+	return c != nil && c.server
 }
 
 func (c command) execute(args []string, stdout, stderr io.Writer) int {

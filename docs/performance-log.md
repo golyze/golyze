@@ -600,6 +600,29 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-24: golyze lsp shows findings about as fast as golyze run
+
+`golyze lsp` starts a golyze for each check ([design.md](design.md#editors)). The
+time from the save to the last findings, next to `golyze run ./...` on a copy of
+the repository with the same edit. 20 saves of each kind that take turns, with
+the rules of golangci-lint's five default linters and `golyze:recommended`, on a
+Linux VM with 4 cores and other work running (load 5 to 8), so the times are
+higher than those under [Goals](#goals):
+
+| Save | lazygit, `golyze lsp` p50 / p95 | `golyze run` p50 / p95 | prometheus, `golyze lsp` p50 / p95 | `golyze run` p50 / p95 |
+|---|---|---|---|---|
+| the same text | 161ms / 191ms | 148ms / 174ms | 202ms / 307ms | 165ms / 299ms |
+| a comment added at the end | 309ms / 444ms | 303ms / 597ms | 406ms / 791ms | 400ms / 733ms |
+| an exported function added | 459ms / 651ms | 447ms / 576ms | 409ms / 505ms | 386ms / 448ms |
+
+- The first check, with an empty cache, took 2.3s on lazygit (`golyze run`: 2.2s)
+  and 7.0s on prometheus (7.2s), in the median of 5 that take turns.
+- The server itself held at most 69MB in 100 edits of five files in tailscale,
+  which has 6,119 findings with these rules. It keeps Go's garbage collection
+  settings, unlike a run.
+- After the edits, the editor had the findings of `golyze run --no-cache` in all
+  three.
+
 ### 2026-12-25: a rule that needs exact facts no longer changes other rules
 
 A correction. With contextcheck or a Go rule with facts, every analyzer with

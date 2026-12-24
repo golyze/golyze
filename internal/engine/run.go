@@ -1227,6 +1227,9 @@ func relevantEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
+		if name == "GOTMPDIR" {
+			continue // golyze lsp has another one for each check
+		}
 		if name == "PATH" || strings.HasPrefix(name, "GO") || strings.HasPrefix(name, "CGO_") || slices.Contains(load.GoEnvNames, name) {
 			out = append(out, kv)
 		}
