@@ -111,7 +111,7 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 	fx.lint = func(edited map[string][]byte) (*passResult, error) {
 		return lintPass(passRequest{
 			passFiles: passFiles{Edited: edited, Temp: temp}, Patterns: o.Patterns, Config: f.config, CacheDir: o.CacheDir, Procs: o.Procs, Verbose: o.Log != nil,
-			Compare: o.Compare, Baseline: o.Baseline,
+			Compare: o.Compare, Baseline: o.Baseline, Rules: o.Rules,
 		}, stderr, f.warn)
 	}
 	if err := fx.run(issues); err != nil {

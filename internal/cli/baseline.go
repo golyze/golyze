@@ -30,15 +30,7 @@ var baselineRecordCommand = command{
 func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
 	var only []string
-	fs.Func("rules", "record only these `rules`, separated by commas", func(s string) error {
-		for id := range strings.SplitSeq(s, ",") {
-			if id = strings.TrimSpace(id); !strings.Contains(id, "/") {
-				return fmt.Errorf("%q is no rule ID", id)
-			}
-			only = append(only, id)
-		}
-		return nil
-	})
+	rulesFlag(fs, &only, "record only these `rules`, separated by commas")
 	return func(inv invocation) int {
 		stdout, stderr := inv.stdout, inv.stderr
 		fail := func(err error) int {
@@ -105,6 +97,19 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 		}
 		return found.writeUnrecordable(stderr, relativeTo(dir))
 	}
+}
+
+// rulesFlag declares --rules, which adds the rule IDs of its value to rules.
+func rulesFlag(fs *flag.FlagSet, rules *[]string, usage string) {
+	fs.Func("rules", usage, func(s string) error {
+		for id := range strings.SplitSeq(s, ",") {
+			if id = strings.TrimSpace(id); !strings.Contains(id, "/") {
+				return fmt.Errorf("%q is no rule ID", id)
+			}
+			*rules = append(*rules, id)
+		}
+		return nil
+	})
 }
 
 // unrecorded is a run whose findings can go into the baseline.

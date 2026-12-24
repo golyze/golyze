@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/escape"
@@ -18,6 +19,11 @@ const (
 // the JSON report.
 type Outcome struct {
 	Result string
+	// Rules are the only rules whose findings the run has, or nil for all.
+	Rules []string `json:",omitempty"`
+	// Shadow are those of Rules at shadow, whose findings only the JSON report
+	// lists.
+	Shadow []string `json:",omitempty"`
 	// Errors and Warnings count the findings, those that NotShown counts too.
 	Errors, Warnings int
 	// Packages is the number of linted package directories.
@@ -71,6 +77,16 @@ func (o Outcome) Line(extra Extra, rel func(string) string) string {
 		what = strings.Join(counts, ", ") + " in " + plural(o.Packages, "package")
 	}
 	clauses := []string{"golyze: " + o.Result + ": " + what}
+	if len(o.Rules) > 0 {
+		var rules []string
+		for _, id := range o.Rules {
+			if slices.Contains(o.Shadow, id) {
+				id += " (at shadow)"
+			}
+			rules = append(rules, escape.Line(id))
+		}
+		clauses = append(clauses, "only "+strings.Join(rules, ", "))
+	}
 	if o.Incomplete {
 		clauses = append(clauses, "not all code could be analyzed")
 	}

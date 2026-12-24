@@ -30,6 +30,7 @@ The last line is the outcome, such as `golyze: fail: 2 errors, 1 warning in 3 pa
 - Fix `golyze/syntax` and `golyze/typecheck` first. Other rules skip code that does not compile.
 - A `golyze/typecheck` about cgo can be about this machine: a C header or a C compiler that is not installed. Do not change the code for that: tell the user what to install.
 - `golyze explain <rule>` says what a rule checks, its options and its level.
+- `golyze run --new --rules <rule>` shows and fixes only one rule, or several separated by commas, to work on one at a time. The last line says `only <rule>`: finish with a run of all rules.
 - `golyze run --new --fix` applies the safe fixes. `--fix-suggestions` applies more, which can change what the code does: read the diff.
 
 These lines are no findings:

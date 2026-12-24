@@ -4,16 +4,21 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
 	"runtime/trace"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -45,6 +50,8 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 	fs.Var(&since, "new", "report only what was added since the merge base with the default branch, or since REV with --new=REV")
 	var fixes fixFlags
 	fixes.declare(fs)
+	var only []string
+	rulesFlag(fs, &only, "report and fix only what these `rules` find, separated by commas")
 	return func(inv invocation) (code int) {
 		start := time.Now()
 		stdout, stderr := inv.stdout, inv.stderr
@@ -89,6 +96,9 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			printError(stderr, err)
 			return 2
 		}
+		// In the order of the outcome, each once.
+		slices.Sort(only)
+		only = slices.Compact(only)
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "run", inv.line, stderr); failed {
 			return code
 		}
@@ -148,7 +158,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			// the directory it works in, as in a test or a CI job.
 			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only}
 		if fixes.on() {
 			o.Warn = &onceWriter{w: stderr, seen: map[string]bool{}}
 		}
@@ -160,7 +170,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		var cmp *comparison
 		if since.set {
 			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
-				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unlinted: cmp.unlinted}
+				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unlinted: cmp.unlinted, RuleLevels: cmp.ruleLevels, Configs: cmp.configs, ModuleConfigs: cmp.moduleConfigs, Packages: cmp.modulePackages}
 			}
 		} else {
 			o.Baseline = true
@@ -171,6 +181,19 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			return 2
 		}
 		times, analyzed = res.Times, true
+		if err := addModuleLevels(lookup, only, res); err != nil {
+			printError(stderr, err)
+			return 2
+		}
+		if wrong := checkRules(lookup, dir, only, res, stderr); len(wrong) > 0 {
+			for _, err := range wrong {
+				printError(stderr, err)
+			}
+			return 2
+		}
+		if only != nil {
+			res.NotNeeded = slices.DeleteFunc(slices.Clone(res.NotNeeded), func(n report.NotNeeded) bool { return !slices.Contains(only, n.Rule) })
+		}
 		var files []fix.File
 		if fixes.on() && after == nil {
 			f := &fixing{flags: fixes, config: *cfgPath, options: o, hidden: res.InBaseline > 0, start: start, warn: warn}
@@ -196,7 +219,12 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		rel := relativeTo(dir)
 		isJSON := *format == "json" && !fixes.diff
-		out := report.Outcome{Result: report.Pass, Packages: res.Checked, Incomplete: len(res.Errors) > 0}
+		out := report.Outcome{Result: report.Pass, Packages: res.Checked, Incomplete: len(res.Errors) > 0, Rules: only}
+		for _, id := range only {
+			if level, linted := res.RuleLevels[id]; linted && level == config.Shadow {
+				out.Shadow = append(out.Shadow, id)
+			}
+		}
 		var shown []report.Issue
 		for _, is := range res.Issues {
 			switch is.Level {
@@ -281,6 +309,84 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		return code
 	}
+}
+
+// addModuleLevels raises res.RuleLevels of the rules of --rules whose level is
+// not that of a file: those about a module's configuration and record have the
+// highest one of its configurations and of the record, and any rule has that of
+// its findings.
+func addModuleLevels(lookup *config.Lookup, rules []string, res *engine.Result) error {
+	levels := maps.Clone(res.RuleLevels)
+	for _, id := range rules {
+		level, linted := levels[id]
+		if !linted {
+			continue
+		}
+		if id == linters.WeakenedConfig || id == linters.MissingBaseline {
+			for module, paths := range res.ModuleConfigs {
+				record, err := baseline.Load(module)
+				if err == nil {
+					// The records above and below the module, which cover it too.
+					err = record.LookAround(res.Packages[module])
+				}
+				if err != nil {
+					return err
+				}
+				if id == linters.WeakenedConfig {
+					level = max(level, record.HighestLevelOf(id))
+				} else {
+					around, _ := record.LevelAround(id)
+					level = max(level, around)
+				}
+				for _, path := range paths {
+					c, err := lookup.File(path)
+					if err != nil {
+						return err
+					}
+					level = max(level, c.Rules[id].Level)
+				}
+			}
+		}
+		for _, is := range res.Issues {
+			if is.Rule != id {
+				continue
+			}
+			for l := config.Shadow; l <= config.Error; l++ {
+				if is.Level == l.String() {
+					level = max(level, l)
+				}
+			}
+		}
+		levels[id] = level
+	}
+	res.RuleLevels = levels
+	return nil
+}
+
+// checkRules returns why each rule of --rules that cannot report anything
+// cannot: the flag turns no rule on. When no file is linted, only an ID that no
+// configuration can mean is a mistake.
+func checkRules(lookup *config.Lookup, dir string, rules []string, res *engine.Result, stderr io.Writer) []error {
+	var out []error
+	var cfgs []*config.Config
+	for _, id := range rules {
+		level, linted := res.RuleLevels[id]
+		if level > config.Off || !linted && strings.HasPrefix(id, "local/") {
+			continue
+		}
+		if cfgs == nil {
+			// As for golyze run, the engine reports one that cannot be read.
+			start, _ := lookup.In(dir)
+			cfgs = configsOf(lookup, start, res)
+		}
+		switch err := knownRule(cfgs, id, res, stderr); {
+		case err != nil:
+			out = append(out, fmt.Errorf("--rules: %w", err))
+		case linted:
+			out = append(out, fmt.Errorf("--rules: %s is off for every linted file, and --rules turns no rule on", id))
+		}
+	}
+	return out
 }
 
 // writeFailed ends the output of a run that stopped before its result.

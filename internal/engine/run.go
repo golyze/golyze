@@ -93,6 +93,8 @@ type manifest struct {
 	CgoFailed bool
 	// Views are those of the scope.
 	Views []config.View
+	// RuleLevels is that of the result.
+	RuleLevels map[string]config.Level
 }
 
 type dirStamp struct {
@@ -168,6 +170,9 @@ func Run(o Options) (*Result, error) {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
 			res.Tags = prev.Tags
+			if o.Rules != nil {
+				res.RuleLevels, res.Configs = prev.RuleLevels, prev.Configs
+			}
 			if o.Compare {
 				res.Untyped, res.Configs, res.Suppressions = prev.Untyped, prev.Configs, prev.Suppressions
 				res.Packages, res.Excluded = prev.Packages, prev.Excluded
@@ -886,9 +891,17 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	unapproved, above := records.unapproved(o, suppressed, counted, missing)
-	all, hidden, moves := records.hide(all, whole, above)
+	// A comparison matches all findings, and narrows them itself.
+	var only []string
+	if !o.Compare {
+		only = o.Rules
+	}
+	if only != nil && !slices.Contains(only, linters.NewSuppression) {
+		above = nil // nor where their entries may have been before
+	}
+	all, hidden, moves := records.hide(report.OnlyRules(all, only), whole, above)
 	// Nothing hides these, neither a comment, nor `ignores`, nor the record.
-	all = slices.Concat(all, unapproved, weakened)
+	all = report.OnlyRules(slices.Concat(all, unapproved, weakened), only)
 	res.InBaseline, res.Moves = len(report.Distinct(hidden)), moves
 	if o.Listed {
 		res.Hidden = hidden
@@ -906,6 +919,12 @@ func Run(o Options) (*Result, error) {
 	res.Tags = lopts.Tags
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	res.Checked = linted
+	if o.Rules != nil && !o.Part {
+		if res.RuleLevels, err = ruleLevels(o, t, full, everyRoot, lopts.Tags); err != nil {
+			return nil, err
+		}
+		res.Configs = full.paths()
+	}
 	if otherModules != nil {
 		res.OtherModules = <-otherModules
 	}
@@ -933,7 +952,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1234,6 +1253,22 @@ func runKey(o Options, t *targets) cache.Key {
 	}
 	h.Int(boolInt(o.HonorForeign)).Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Part))
 	h.String(o.lookup().Key())
+	h.Int(int64(len(o.Rules)))
+	for _, id := range o.Rules {
+		h.String(id)
+	}
+	if o.Rules != nil && o.Within != nil {
+		// The arguments as given: a file that is never linted narrows the
+		// report to nothing, and leaves no pattern or file behind.
+		h.Int(int64(len(o.Within.o.Patterns)))
+		for _, p := range o.Within.o.Patterns {
+			h.String(p)
+		}
+		h.Int(int64(len(o.Within.t.files)))
+		for _, f := range o.Within.t.files {
+			h.String(f.path)
+		}
+	}
 	for _, kv := range relevantEnv() {
 		h.String(kv)
 	}

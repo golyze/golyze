@@ -213,6 +213,18 @@ func wins(a, b Issue) bool {
 		cmp.Compare(a.Text, b.Text), cmp.Compare(a.Hint, b.Hint)) < 0
 }
 
+// OnlyRules returns the issues of the named rules, or all of them when none is
+// named. Syntax and type errors stay, since no rule can run on such a package.
+// Those to hide must go before Finish, or they hide others on their lines.
+func OnlyRules(issues []Issue, rules []string) []Issue {
+	if rules == nil {
+		return issues
+	}
+	return slices.DeleteFunc(slices.Clone(issues), func(is Issue) bool {
+		return is.Linter != "typecheck" && !slices.Contains(rules, is.Rule)
+	})
+}
+
 // Distinct sorts issues and drops repeated ones, which the variants of a
 // package report about the files they share.
 func Distinct(issues []Issue) []Issue {

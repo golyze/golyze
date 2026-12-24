@@ -118,8 +118,14 @@ type comparison struct {
 	otherModules []string
 	// options are those of the run on the working tree, and stillAdded picks
 	// from its findings after edits those that the change added.
-	options    engine.Options
-	stillAdded func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error)
+	options engine.Options
+	// ruleLevels is that of the run on the working tree.
+	ruleLevels map[string]config.Level
+	configs    []string
+	// moduleConfigs and modulePackages are those of the modules that the
+	// targets cover.
+	moduleConfigs, modulePackages map[string][]string
+	stillAdded                    func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error)
 }
 
 const excludedReason = "excluded by its build constraints"
@@ -211,6 +217,12 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	warn := &warnings{w: o.Warn, reference: c.reference.Name, seen: map[string]bool{}}
 	o.Warn = warn
+	// Also on the returns that find nothing to compare.
+	defer func() {
+		if compared != nil {
+			compared.added, compared.existing = report.OnlyRules(compared.added, o.Rules), report.OnlyRules(compared.existing, o.Rules)
+		}
+	}()
 	module, err := moduleOf(repo, dir)
 	if err != nil {
 		return nil, err
@@ -250,6 +262,9 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		}
 	}
 	whole, wholeModules := slices.Clone(o.Patterns), modules
+	if o.Rules != nil {
+		o.Within = targets
+	}
 	now, err := engine.Run(o)
 	for module == "" || len(modules) > 1 {
 		// A module of the workspace can have no packages for this build.
@@ -272,6 +287,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	c.errors, c.times, targets.Tags, c.options = now.Errors, now.Times, now.Tags, o
+	c.ruleLevels, c.configs = now.RuleLevels, now.Configs
 	c.unlinted = targets.Unlinted()
 	for module, dirs := range now.Packages {
 		seen := map[string]bool{}
@@ -290,6 +306,10 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		}
 	}
 	c.otherModules = targets.OtherModules(c.moduleDirs)
+	c.moduleConfigs, c.modulePackages = map[string][]string{}, map[string][]string{}
+	for _, m := range c.moduleDirs {
+		c.moduleConfigs[m], c.modulePackages[m] = now.ModuleConfigs[m], now.Packages[m]
+	}
 	for _, n := range now.NotNeeded {
 		ok, err := targets.CoversModule(n.GoMod)
 		if err != nil {
@@ -304,7 +324,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	covered := map[report.Issue]bool{}
-	for _, is := range now.Issues {
+	for _, is := range report.OnlyRules(now.Issues, o.Rules) {
 		ok, err := targets.Covers(is)
 		if err != nil {
 			return nil, err
@@ -324,6 +344,9 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	coversSuppressions := func(s *suppressedNow) (bool, error) { return s.covered(targets.Covers) }
 	unapproved, toReport := records.unapproved(), false
+	if o.Rules != nil && !slices.Contains(o.Rules, linters.NewSuppression) {
+		unapproved = nil
+	}
 	for _, s := range unapproved {
 		ok, err := coversSuppressions(s)
 		if err != nil {
@@ -419,6 +442,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		}()
 	}
 	then, moved := o, move{}
+	then.Rules, then.Within = nil, nil // only the levels of the working tree count
 	then.Patterns = whole
 	for i, m := range wholeModules {
 		mv, err := findMove(repo, c.reference, findDiff, m)
@@ -521,7 +545,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	known := slices.DeleteFunc(slices.Clone(now.Issues), func(is report.Issue) bool { return offered[is] })
 	c.stillAdded = func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error) {
 		var out []report.Issue
-		for _, is := range changed.Unknown(edits, now, known) {
+		for _, is := range report.OnlyRules(changed.Unknown(edits, now, known), o.Rules) {
 			if name, ok := repo.Rel(is.Pos.Filename); ok && untyped[name] && !is.CgoFailed {
 				continue
 			}
