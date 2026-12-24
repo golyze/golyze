@@ -60,7 +60,7 @@ test-cli *args:
     if [[ " {{ args }}" =~ \ --?run[=\ ] ]]; then
         exec go test {{ args }} ./internal/cli
     fi
-    list=$(go test -list . ./internal/cli)
+    list=$(go test {{ args }} -list . ./internal/cli)
     shard=${SHARD:-1/1}
     names=$(grep -E '^(Test|Example|Fuzz)' <<< "$list" | awk -v i="${shard%/*}" -v n="${shard#*/}" 'NR % n == i % n')
     pids=()
