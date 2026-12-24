@@ -117,7 +117,9 @@ jobs:
       # A golyze that is the same file cannot be slower, so a pull request that
       # leaves it alone skips the measurement. One that changes how it is
       # measured does not, or nothing would run the change before the merge.
-      - name: Build golyze at the head and at the base
+      # The tools build at the same time, because linking golyze keeps one core
+      # busy and every measurement waits for this job.
+      - name: Build golyze at the head and at the base, and the tools
         id: build
         env:
           EVENT: ${{ github.event_name }}
@@ -126,6 +128,8 @@ jobs:
         run: |
           bin="$RUNNER_TEMP/bin" src="$RUNNER_TEMP/src"
           mkdir "$bin"
+          (go build -o "$bin/bench" ./bench && GOBIN="$bin" go install "$BENCHSTAT") &
+          tools=$!
           git worktree add --detach "$src" "$HEAD_REV"
           # A binary holds the directory it was built in and, by default, its
           # commit, so either would make every two builds differ.
@@ -135,16 +139,12 @@ jobs:
           }
           build head "$HEAD_REV"
           build base "$BASE_REV"
+          wait "$tools"
           if [ "$EVENT" = pull_request ] && cmp "$bin/golyze-head" "$bin/golyze-base" &&
             git diff --quiet "$BASE_REV" "$HEAD_REV" -- .github/workflows/bench.yaml bench ':!bench/*.md'; then
             echo "same=true" >> "$GITHUB_OUTPUT"
             echo "golyze is the same file at the head \`$HEAD_REV\` and at the base \`$BASE_REV\`, so nothing was measured." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Build the tools
-        if: steps.build.outputs.same != 'true'
-        run: |
-          go build -o "$RUNNER_TEMP/bin/bench" ./bench
-          GOBIN="$RUNNER_TEMP/bin" go install "$BENCHSTAT"
       # The name stays outside bench-*, which compare downloads as samples.
       - uses: actions/upload-artifact@v7.0.2
         if: steps.build.outputs.same != 'true'
