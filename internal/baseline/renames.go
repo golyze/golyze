@@ -244,8 +244,13 @@ func (r *Record) Upgrades() Renames {
 // twice is taken off when the record after the change does that, for the rule as a
 // whole. Otherwise a file with renames alone, written by hand, would be room that the
 // change allows, and so would `golyze baseline move` of one of the two numbers.
+// A number below zero under an old ID stays out: with it, less would seem to have been
+// approved, and a comment that the change adds could pass for one from before.
 func (r *Record) Upgrade(after *Record) {
 	rs := r.Upgrades()
+	for _, s := range r.sections() {
+		maps.DeleteFunc(s.of, func(e Entry, n int) bool { return n < 0 && rs.For(e.Dir, e.Rule) != e.Rule })
+	}
 	twice := r.twice(rs)
 	r.Rename(rs)
 	for i, s := range twice.sections() {

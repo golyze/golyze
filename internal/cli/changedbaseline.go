@@ -59,20 +59,29 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 		if err != nil {
 			continue // what the change allows cannot be told
 		}
-		// Not Upgrade: any room beyond the sum of both IDs is from the change.
+		// Both sides with the sum of what the two IDs have, whether or not the change
+		// migrates: read in two ways, they differ in what the change did not touch.
 		old.Rename(old.Upgrades())
 		old.Rename(renamed.byModule[module])
+		now := record
+		if rs := record.Upgrades(); len(rs) > 0 {
+			if now, err = baseline.Load(module); err != nil {
+				return nil, nil, &engine.ConfigError{Err: err}
+			}
+			now.Rename(rs)
+		}
 		allows[module] = map[baseline.Entry]bool{}
 		hidden := map[string]int{}
 		for e, n := range addedTo[module] {
 			existing := max(was[dir][e], all[module][e]-n)
-			if n <= record.Allowed(e)-max(old.Allowed(e), existing) {
+			// The run itself takes nothing under an old ID for the new one.
+			if n <= min(now.Allowed(e)-max(old.Allowed(e), existing), record.Allowed(e)-existing) {
 				allows[module][e] = true
 				hidden[e.Rule] += n
 			}
 		}
 		// What was moved here can have been room.
-		grown := record.Grown(old, goneFrom[dir])
+		grown := now.Grown(old, goneFrom[dir])
 		maps.DeleteFunc(allows[module], func(e baseline.Entry, _ bool) bool { return hidden[e.Rule] > grown[e.Rule] })
 	}
 	for _, is := range added {

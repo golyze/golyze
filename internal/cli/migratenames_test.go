@@ -592,3 +592,57 @@ func TestChangedWithMigrateAndCompact(t *testing.T) {
 		t.Errorf("golyze run --changed: %s", got)
 	}
 }
+
+// Somebody changed the names by hand and recorded again, and nobody runs golyze
+// migrate, since nothing asks for it.
+func TestChangedOfABaselineWithBothIDs(t *testing.T) {
+	call := func(what string) string { return "\tfmt.Printf(\"%d\\n\", \"" + what + "\")\n" }
+	const head = "package m\n\nimport \"fmt\"\n\n"
+	a := func(calls string) string { return head + "func A() {\n" + calls + "}\n" }
+	b := head + "func B() {\n" + call("b") + "}\n"
+	both := a(call("a") + call("b"))
+	for _, tt := range []struct {
+		name, snapshot, before string
+		change                 map[string]string
+		want                   string
+	}{
+		{name: "approved in another function", snapshot: "  \".:A:govet/printf\": 2\n  \".:A:vet/printf\": 2\n", before: both,
+			change: map[string]string{"b.go": b, ".golyze/approvals/x.yaml": "violations: {\".:B:govet/printf\": 1}\n"}},
+		{name: "approved in the same function", snapshot: "  \".:A:govet/printf\": 2\n  \".:A:vet/printf\": 2\n", before: both,
+			change: map[string]string{"a.go": a(call("a") + call("b") + call("c")), ".golyze/approvals/x.yaml": "violations: {\".:A:govet/printf\": 1}\n"}},
+		{name: "approved under the old ID", snapshot: "  \".:A:govet/printf\": 2\n  \".:A:vet/printf\": 2\n", before: both,
+			change: map[string]string{"b.go": b, ".golyze/approvals/x.yaml": "violations: {\".:B:vet/printf\": 1}\n"}, want: "b.go:6 govet/printf\n"},
+		{name: "room beside a number below zero", snapshot: "  \".:A:govet/printf\": 1\n  \".:A:vet/printf\": -1\n", before: a(""),
+			change: map[string]string{"a.go": a(call("a"))}, want: "a.go:6 govet/printf\n"},
+		{name: "room moved beside a number below zero", snapshot: "  \".:A:govet/printf\": 1\n  \".:Z:vet/printf\": -1\n", before: a(""),
+			change: map[string]string{"b.go": b, ".golyze/approvals/x.yaml": "violations: {\".:A:govet/printf\": -1, \".:B:govet/printf\": 1}\n"}, want: "b.go:6 govet/printf\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": printfOn, "a.go": strings.Replace(tt.before, "import \"fmt\"\n\nfunc A() {\n}", "func A() {\n}", 1),
+				".golyze/approvals/0.yaml": "violations:\n" + tt.snapshot})
+			record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+			commitAll(t)
+			put(t, tt.change)
+			if got := onlyFindings(t, "run", "--changed=HEAD"); got != tt.want {
+				t.Errorf("golyze run --changed: %s", got)
+			}
+		})
+	}
+}
+
+// A number below zero under the old ID does not make comments that were approved
+// look like some that nobody had approved.
+func TestChangedSuppressionsBesideANumberBelowZero(t *testing.T) {
+	line := func(what string) string {
+		return "\tfmt.Printf(\"%d\\n\", \"" + what + "\") //golyze:ignore govet/printf " + what + "\n"
+	}
+	one := "package m\n\nimport \"fmt\"\n\nfunc A() {\n" + line("a") + "}\n"
+	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": printfOn, "a.go": one,
+		".golyze/approvals/0.yaml": "suppressions:\n  \".:A:govet/printf\": 1\n  \".:A:vet/printf\": -1\n"})
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	commitAll(t)
+	put(t, map[string]string{"a.go": strings.Replace(one, "}\n", line("b")+"}\n", 1)})
+	if got := onlyFindings(t, "run", "--changed=HEAD"); !strings.Contains(got, "golyze/new-suppression") {
+		t.Errorf("golyze run --changed: %s", got)
+	}
+}

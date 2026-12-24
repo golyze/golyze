@@ -726,7 +726,7 @@ builds:
 
 #### What golyze:recommended holds
 
-`golyze:recommended` is for a repository without a linter configuration. A rule is in it for what it reports, whether or not golangci-lint runs it by default. Moving from golangci-lint does not depend on it: `golyze migrate` writes the [presets of the linters](#migration-from-golangciyml).
+`golyze:recommended` is for a repository without a linter configuration. A rule is in it for what it reports, whether or not golangci-lint runs it by default. Moving from golangci-lint does not depend on it: `golyze migrate golangci-lint` writes the [presets of the linters](#migration-from-golangciyml).
 
 - A rule is in when all of this holds:
   - It is about correctness, or about an idiom that the Go project describes: in Effective Go, the Go wiki or the documentation of the standard library, or through `gofmt -s`, `go fix`, or an analyzer that gopls has on by default.
@@ -797,10 +797,10 @@ builds:
   - A compaction before `golyze migrate` keeps what was approved under the old IDs, since a run finds nothing of them.
   - `golyze run --changed` reads the comments, the configurations and the record from before the change with the new names, so a change that only migrates adds nothing. Without an old name in the comments of a changed file, the state before the change keeps its cached results.
   - Limits when a baseline has an entry under both IDs, which takes someone who changed the names by hand and recorded again, or a merge:
-    - `migrate` takes off what counts twice when it runs. The baseline allows both numbers when one branch migrates and another changes the names by hand and records again, or when someone writes the file with `renames` by hand, until a compaction that sees the code. `golyze run --changed` still reports the violations that the change adds in that room, but not the suppressions.
+    - `migrate` takes off what counts twice when it runs. The baseline allows both numbers when one branch migrates and another changes the names by hand and records again, when `golyze baseline move` moved the two numbers to different functions, or when someone writes the file with `renames` by hand, until a compaction that sees the code. `golyze run --changed` still reports the violations that the change adds in that room, but not the suppressions.
     - golyze cannot tell an approval for the same code from one for more. It keeps the higher number, so `golyze run` can report something that was approved, and never hides more. This happens after a compaction folded the renames in, when two branches approved something in the same function, one under each ID, or when another compaction comes before the next `migrate`.
     - Two branches that both take off the double write the same file, which counts once, unless their baselines differ or a compaction comes between their merges. It is then taken off twice. `golyze run` reports what was recorded, and `golyze baseline compact` exits with 2 where a number is below zero, until one of the files is corrected.
-    - `--changed` can report what a change records for a rule that it also migrates.
+    - `--changed` can report what a change records for a rule that it also migrates, and suppressions that nobody had approved beside one that it records.
   - Other limits: it needs a git repository, since a shared configuration can be above the module. It does not see IDs outside of configurations, Go comments and baselines, such as those after `--rules` in a script. A comment in YAML that is behind a removed entry goes with it. When a rule gets an old ID back, a baseline with the rename has to be compacted first. Where `migrate` takes out a whole comment, `--changed` can show the finding on that line in place of a new one of the same rule in the file. A configuration for `--config` that extends a file outside the repository or below `vendor` gets no error about that file.
 
 #### Tooling
