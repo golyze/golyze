@@ -126,6 +126,16 @@ type comparison struct {
 	// targets cover.
 	moduleConfigs, modulePackages map[string][]string
 	stillAdded                    func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error)
+	// now is the run on the working tree, and whole says whether it linted all of
+	// a module. compared is false when nothing that the targets and rules cover
+	// needed the state before, and everyAdded then lacks what the change added.
+	// had says whether an entry of a module had findings before the change.
+	now        *engine.Result
+	compared   bool
+	had        func(module string, e baseline.Entry) (bool, error)
+	everyAdded []report.Issue
+	repo       *changed.Repo
+	whole      func(module string) bool
 }
 
 const excludedReason = "excluded by its build constraints"
@@ -288,6 +298,17 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	c.errors, c.times, targets.Tags, c.options = now.Errors, now.Times, now.Tags, o
 	c.ruleLevels, c.configs = now.RuleLevels, now.Configs
+	c.now, c.repo = now, repo
+	linted := modules
+	c.whole = func(module string) bool {
+		m := real(module)
+		if slices.Contains(linted, m) {
+			return true
+		}
+		// Without a module of its own, dir has those below it.
+		rel, err := filepath.Rel(dir, m)
+		return slices.Contains(linted, "") && err == nil && filepath.IsLocal(rel)
+	}
 	c.unlinted = targets.Unlinted()
 	for module, dirs := range now.Packages {
 		seen := map[string]bool{}
@@ -488,6 +509,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
 	}
 	added, existing, gone := changed.Match(diff, tree, now.Issues, before.Issues, text)
+	c.compared, c.everyAdded = true, slices.Clone(added)
 	unread := map[string]bool{}
 	for _, m := range tree.Now(diff, unparsed(before.Untyped, added, toReport)) {
 		unread[m.File] = true
@@ -520,6 +542,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	added = slices.DeleteFunc(added, func(is report.Issue) bool { return is.CgoFailed })
 	existing = slices.DeleteFunc(existing, func(is report.Issue) bool { return is.CgoFailed })
 	was := moduleBefore(repo, c.reference, findDiff)
+	old := sync.OnceValue((&engine.Result{Issues: before.Issues, ModuleDirs: before.ModuleDirs}).Entries)
+	c.had = func(module string, e baseline.Entry) (bool, error) {
+		from, err := was(module)
+		return old()[tree.Path(from)][e] > 0, err
+	}
 	added, allowed, err := records.divide(added, gone, before, tree, was, renamed)
 	if err != nil {
 		return nil, err

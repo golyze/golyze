@@ -650,7 +650,7 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
 
 #### Measuring a rule
 
-Sample and judgments are built; the rest is not. The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-over-past-commits-2026-12-23).
+The sample, the judgments and the log of runs are built; the rest is not. The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-over-past-commits-2026-12-23).
 
 - **How often a rule fires does not decide on it.** Two rules gained 55 and 53 findings in the same commits, of which 42 and 0 were wrong. Someone has to read findings.
 - **Sample ([#161](https://github.com/golyze/golyze/issues/161)):** `golyze rule sample <rule>` picks 30 findings to read, from the code that exists.
@@ -670,6 +670,11 @@ Sample and judgments are built; the rest is not. The numbers come from [Rules at
   - Merged commits do not show this: of 1,467 findings added, 1,434 were still there at the end.
   - The totals stay on the machine, shared by all checkouts of a module, in a state directory of their own. They are not kept in the cache, which can be deleted at any time. Nothing is sent anywhere.
   - Rejected: no such log. golyze could then not say how often findings are fixed. It has no numbers across a team.
+  - Only a run that looked for a finding can say that it is gone. `--rules` and targets do not matter, since `--new` lints the whole module and narrows the result. Another configuration file or build, a rule that failed, or a package that does not type-check does, and the finding stays open.
+  - The same holds on another branch until a run finds it there. Rejected: to go on when the checked-out commit has the tip of the finding's branch. Changes without a commit can be in a stash, and the finding would count as removed and, once they are back, as new again.
+  - A finding is known by its declaration and by hashes of its line and five on each side, which are matched with the lines of the declaration now. That tells a line that was removed from one that changed, and the line from others with the same text. Rejected: the source itself, since a rule about secrets would copy them out of the repository, and longer hashes than 16 bits, since they would confirm any guess at a weak one. 16 bits leave many candidates of a long list and few of a short one.
+  - A finding on the line that took the place of its own is the same one, and so is one on the same line of another declaration after a rename: a new one, or an old one whose declaration has a new name too and at least half of the lines around it the same. When only one of the two holds, golyze cannot tell a rename from a removal, and leaves the finding open.
+  - An upgrade of golyze is no `rule-changed`, as it ends no judgment: golyze does not know whether a built-in rule detects something else.
 - **What counts as fixed:** the finding is gone while its rule runs unchanged at the same level, the package type-checks, the declaration still exists, the line changed, and no suppression covers it. Findings that were removed or suppressed, or whose rule changed, are counted apart.
   - This overcounts: of 98 such changes in merged commits, 60 did what the rule asks.
   - It also misses fixes on another line, such as a `defer reg.Verify(t)` added below the line of the finding. A finding that is gone while its line is unchanged is counted apart as well, since a change to other code can end it too.
