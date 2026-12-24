@@ -97,12 +97,20 @@ func TestRuleTryFlagAfterFiles(t *testing.T) {
 	}
 }
 
+func TestIsServer(t *testing.T) {
+	for args, want := range map[string]bool{"lsp": true, "run": false, "internal-lsp-check": false, "": false, "nosuch": false} {
+		if got := IsServer(strings.Fields(args)); got != want {
+			t.Errorf("IsServer(%q) = %v", args, got)
+		}
+	}
+}
+
 func TestCommandNames(t *testing.T) {
 	for _, tc := range []struct {
 		line string
 		want string
 	}{
-		{"", "usage: golyze <command>\n\ncommands: run, init, explain, config, rule, approve, baseline, migrate, feedback, skill, version\n"},
+		{"", "usage: golyze <command>\n\ncommands: run, init, explain, config, rule, approve, baseline, migrate, feedback, skill, lsp, version\n"},
 		{"rule", "usage: golyze rule list | golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go> | golyze rule ast <file.go>[:line] | golyze rule new <name> | golyze rule rename <old> <new> [--config FILE] | golyze rule sample <rule> [--config FILE]\n"},
 		{"rules", "golyze: there is no \"rules\" command; use `golyze rule list` to list the rules\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},

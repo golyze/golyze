@@ -24,7 +24,9 @@ import (
 // Without them, a configuration that enables Go rules makes Main replace the
 // process with the golyze that has them; Main then does not return.
 func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer) int {
-	tuneGC()
+	if !cli.IsServer(args) {
+		tuneGC()
+	}
 	worker.KeepHeld()
 	engine.GoRules = goRules
 	return cli.Main(args, stdout, stderr)

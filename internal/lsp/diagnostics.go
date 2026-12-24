@@ -1,0 +1,131 @@
+package lsp
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"os"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/golyze/golyze/internal/config"
+)
+
+// document is a Go file that is open in the editor.
+type document struct {
+	uri     string
+	version *int
+	text    []byte // never changed in place
+}
+
+// shown is what the editor has of a file: findings, and the text that they are
+// placed in.
+type shown struct {
+	text        [sha256.Size]byte
+	diagnostics []diagnostic
+	version     *int
+}
+
+// place turns findings into diagnostics by file, with an entry for each open
+// document too. A position counts in the units of the encoding, for which a
+// file that is not open is read.
+func place(findings []Finding, docs map[string]document, encoding string) map[string]shown {
+	byFile := map[string][]Finding{}
+	for path := range docs {
+		byFile[path] = nil
+	}
+	for _, f := range findings {
+		byFile[f.File] = append(byFile[f.File], f)
+	}
+	out := make(map[string]shown, len(byFile))
+	for path, findings := range byFile {
+		doc, open := docs[path]
+		text := doc.text
+		if !open {
+			// Without its text, the start of the line is still right.
+			text, _ = os.ReadFile(path)
+		}
+		sh := shown{text: sha256.Sum256(text), version: doc.version, diagnostics: make([]diagnostic, 0, len(findings))}
+		lines := splitLines(text, findings)
+		for _, f := range findings {
+			sh.diagnostics = append(sh.diagnostics, diagnosticOf(f, lines[f.Line], encoding))
+		}
+		out[path] = sh
+	}
+	return out
+}
+
+func diagnosticOf(f Finding, line []byte, encoding string) diagnostic {
+	severity := severityWarning
+	if f.Level == config.Error.String() {
+		severity = severityError
+	}
+	start := min(max(f.Column-1, 0), len(line))
+	at := max(f.Line-1, 0)
+	return diagnostic{
+		Range: textRange{
+			Start: position{at, units(line[:start], encoding)},
+			End:   position{at, units(line[:wordEnd(line, start)], encoding)},
+		},
+		Severity: severity, Code: f.Rule, Source: "golyze", Message: f.Message,
+	}
+}
+
+// splitLines returns the lines, by number, that the findings are on.
+func splitLines(text []byte, findings []Finding) map[int][]byte {
+	wanted := map[int][]byte{}
+	last := 0
+	for _, f := range findings {
+		wanted[f.Line] = nil
+		last = max(last, f.Line)
+	}
+	for n := 1; n <= last; n++ {
+		line, rest, _ := bytes.Cut(text, []byte("\n"))
+		if _, ok := wanted[n]; ok {
+			wanted[n] = bytes.TrimSuffix(line, []byte("\r"))
+		}
+		text = rest
+	}
+	return wanted
+}
+
+// wordEnd returns the end of the name or number at start, or of the one
+// character there. A finding has no end, and editors show an empty range each
+// in another way.
+func wordEnd(line []byte, start int) int {
+	end := start
+	for end < len(line) {
+		r, size := utf8.DecodeRune(line[end:])
+		if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			if end == start {
+				end += size
+			}
+			break
+		}
+		end += size
+	}
+	return end
+}
+
+// units counts the characters of a text as the encoding does.
+func units(text []byte, encoding string) int {
+	if encoding == utf8Encoding {
+		return len(text)
+	}
+	n := 0
+	for len(text) > 0 {
+		r, size := utf8.DecodeRune(text)
+		n++
+		if r > 0xFFFF {
+			n++ // a surrogate pair
+		}
+		text = text[size:]
+	}
+	return n
+}
+
+// onDisk reports whether a file holds this text. Editors leave out the byte
+// order mark.
+func onDisk(path string, text []byte) bool {
+	b, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(bytes.TrimPrefix(b, []byte("\ufeff")), bytes.TrimPrefix(text, []byte("\ufeff")))
+}

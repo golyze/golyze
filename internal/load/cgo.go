@@ -511,11 +511,10 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
-	killGroup(cmd)
 	var stdout bytes.Buffer
 	stderr := &commandLog{onCommand: building}
 	cmd.Stdout, cmd.Stderr = &stdout, stderr
-	if err := cmd.Run(); err != nil {
+	if err := runGroup(cmd); err != nil {
 		return nil, fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.messages.String()))
 	}
 	out := newCompiled()
@@ -725,10 +724,9 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	cmd.Env = append(slices.Clone(envOrCurrent(o.Env)), "CC="+g.GoEnv["CC"], "TERM=dumb")
 	// The cgo tool runs the C compiler; cancelling only the tool leaves
 	// the compilers running through the rest of the run.
-	killGroup(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := runGroup(cmd); err != nil {
 		var exit *exec.ExitError
 		if text := strings.TrimSpace(stderr.String()); errors.As(err, &exit) && ctx.Err() == nil && text != "" {
 			return text, nil

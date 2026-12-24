@@ -28,6 +28,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze config schema` | Print a JSON Schema of `golyze.yaml` for editors |
 | [`golyze init`](#golyze-init) | Set golyze up in a module: `golyze.yaml`, the instructions for agents, and the record of what is there |
+| [`golyze lsp`](#golyze-lsp) | Show the findings in an editor, as a language server on stdin and stdout |
 | `golyze skill list` | List the [instructions for agents](#golyze-skill) |
 | `golyze skill get <name>` | Print instructions for agents that match the installed version |
 
@@ -686,6 +687,31 @@ Exit code 2 means that the configuration cannot be converted, that the file to w
 The comments and the baseline change what `golyze run` reports, so golyze migrates them only when `golyze run` reads the written file as the `golyze.yaml` of the current directory: the file is named `golyze.yaml` and is in that directory, or above it with no other `golyze.yaml` in between. The file system decides which directory and which name a path means, so a path through a symbolic link counts, and so does `Golyze.yaml` where case is ignored.
 
 With any other file, such as `--output new.yaml`, the `golyze.yaml` of a directory below or one that `golyze run` does not read here, golyze writes only that file. It changes no Go file and records nothing, as with `--output -`, so the findings that `//nolint` comments hid are reported, also with `--dry-run`. `golyze run --config new.yaml` shows what golyze finds with the file. To migrate the comments and the baseline, run the command without `--output`, after moving away a `golyze.yaml` that is in the way: the one of the current directory, and the written file when it is the `golyze.yaml` of a directory below, which would otherwise apply there and keep its comments.
+
+## `golyze lsp`
+
+```sh
+golyze lsp
+```
+
+A language server for editors, on stdin and stdout. It shows the findings of `golyze run` next to a language server for Go, such as gopls, with unsaved files as they are in the editor.
+
+**Trust.** golyze checks a module only when it lies in a directory that the editor's settings for the server name in `initializationOptions`:
+
+```json
+{ "trusted": ["/home/me/src/my-project"] }
+```
+
+The paths are absolute, and a symbolic link counts as the directory that it leads to. Checking a module can run code: the [Go rules](custom-rules.md#analyzers) of the repository, also those of a `golyze.yaml` above the trusted directory, and the C compiler for packages that use cgo. So name the repositories that you trust, and not the directory that you clone everything into. In a module that is not trusted, golyze starts no process, and says once how to trust it when a `golyze.yaml` applies.
+
+**When it checks.** When a file is opened or saved, and when a `.go` file, `go.mod`, `go.work`, `golyze.yaml` or a file below `.golyze` changes on disk, if the editor reports that. It checks the whole module that the file is in, as `golyze run` does in the root of the module, and not the other modules of a workspace. A new check ends the one that runs. A module where no Go file has a `golyze.yaml` in its directory or above is not checked.
+
+**What it shows.** `error` findings as errors and `warning` findings as warnings, with the hint below the message. It leaves out:
+
+- findings that a comment or the [baseline](configuration.md#old-violations) hides, and those at `shadow`;
+- `golyze/typecheck` and `golyze/syntax`, which the language server for Go shows. As in `golyze run`, a package that does not compile has no other findings, nor have those that import it. The editor says how many packages that are.
+
+**When something is wrong.** If golyze cannot check a module, for example because of a mistake in `golyze.yaml`, the findings stay as they were and the editor shows the reason once. It also shows which rule failed in which package. The log of the language server has the details, and every check with its time.
 
 ## `golyze skill`
 
