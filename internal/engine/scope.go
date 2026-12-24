@@ -50,6 +50,8 @@ type scope struct {
 	// retired are the rules that a root reports nothing of, as their premise
 	// does not hold in its module.
 	retired map[*load.Package]map[*linters.Check]bool
+	// tested has, for each root that is an external test, the root it tests.
+	tested map[*load.Package]*load.Package
 	// premiseFiles are the go.mod files that premises were read from or looked
 	// for in. Those of the run on the code before a change, and of nested
 	// modules, are no files of its packages.
@@ -72,7 +74,7 @@ type aside struct {
 
 // newScope finds the configurations of the roots.
 func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, error) {
-	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}}
+	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}, tested: testedRoots(roots)}
 	var failed []string
 	errs := map[string]error{}
 	in := func(path string) *config.Config {
@@ -130,6 +132,20 @@ func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, 
 		return GoRuleModules
 	}, func(c *config.Config) use { return uses[c] })
 	return s, err
+}
+
+func testedRoots(roots []*load.Package) map[*load.Package]*load.Package {
+	byPath := map[string]*load.Package{}
+	for _, p := range roots {
+		byPath[p.PkgPath] = p
+	}
+	tested := map[*load.Package]*load.Package{}
+	for _, p := range roots {
+		if beside := byPath[p.ForTest]; beside != nil && p.PkgPath == p.ForTest+"_test" {
+			tested[p] = beside
+		}
+	}
+	return tested
 }
 
 // of returns the configuration for what p reports in a file. A file that is
