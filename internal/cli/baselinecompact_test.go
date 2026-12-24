@@ -225,13 +225,16 @@ func TestBaselineCompactWithASkippedPackage(t *testing.T) {
 	compacted(t, "folded in 1 approval file; the baseline has 0 findings, 1 fewer than before\n")
 }
 
-// Whether a suppression is unused shows only while its rule is on.
+// Whether a suppression is unused shows only while its rule is at warn or error.
 func TestBaselineCompactOfAnUnusedSuppression(t *testing.T) {
 	const on = "rules:\n  golyze/unused-suppression: warn\n  govet/unusedresult: "
 	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": on + "error\n", "a.go": "package m\n\nfunc F() int {\n\treturn 1 //golyze:ignore govet/unusedresult // x\n}\n"})
 	record(t, 0, "recorded 1 finding in FILE\n")
-	put(t, map[string]string{"golyze.yaml": on + "off\n"})
+	put(t, map[string]string{"golyze.yaml": on + "shadow\n"})
+	wantRun(t, "at shadow", 0, "")
 	compacted(t, "folded in 1 approval file; the baseline has 1 finding, 0 fewer than before\nkept 1 finding"+unseen)
+	put(t, map[string]string{"golyze.yaml": on + "off\n"})
+	compacted(t, "nothing to compact: the baseline has 1 finding\nkept 1 finding"+unseen)
 	put(t, map[string]string{"golyze.yaml": on + "error\n"})
 	wantRun(t, "on again", 0, "0 findings (1 in the baseline not shown)\n")
 	put(t, map[string]string{"a.go": "package m\n\nfunc F() int { return 1 }\n"})

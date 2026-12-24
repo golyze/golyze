@@ -46,6 +46,8 @@ The value is a level, or a level with options, [`fix`](#fixes) and [`premise`](#
 | `shadow` | Recorded in the `json` output only, to try a rule out |
 | `off` | Does not run |
 
+golyze reports one issue per line, of the highest level there. Issues at `shadow` are not part of this: they hide no other issue, and `json` has all of them.
+
 Options have the names of golangci-lint's settings. Four rules have one more, which lists code to leave out:
 
 | Rule | Option | Entries | Example |
@@ -257,7 +259,7 @@ A mistake in a comment, such as an unknown rule ID, a space after `//`, or no co
 | Rule | Reports |
 |---|---|
 | `golyze/suppression-reason` | A comment without a reason, or with one that does not match the regular expression in the option `pattern` |
-| `golyze/unused-suppression` | A rule ID that suppressed nothing, unless the package or one that it depends on does not type-check. A comment can still be needed under other build tags |
+| `golyze/unused-suppression` | A rule ID that suppressed nothing while its rule is at `warn` or `error`, unless the package or one that it depends on does not type-check. A comment can still be needed under other build tags |
 
 ```yaml
 rules:

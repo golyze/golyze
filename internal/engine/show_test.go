@@ -76,6 +76,7 @@ ignores: [gen/**]
 			"ineffassign/ineffectual-assignment": "golyze.yaml:7",
 			"local/now":                          "golyze.yaml:6",
 			"staticcheck/SA1000":                 "golyze:recommended",
+			"staticcheck/SA5009":                 "golyze:recommended",
 		},
 		"a_test.go": {
 			"errcheck/unchecked-error":           "golyze.yaml:11 **/*_test.go",
@@ -84,6 +85,7 @@ ignores: [gen/**]
 			"ineffassign/ineffectual-assignment": "golyze.yaml:12 **/*_test.go",
 			"local/now":                          "golyze.yaml:13 **/*_test.go",
 			"staticcheck/SA1000":                 "golyze:recommended **/*_test.go",
+			"staticcheck/SA5009":                 "golyze:recommended",
 		},
 	}
 	res, err := Run(Options{Dir: dir, Config: cfg})

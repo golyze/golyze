@@ -153,7 +153,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		var res *engine.Result
 		var cmp *comparison
 		if since.set {
-			if cmp, err = runChanged(o, since); err == nil {
+			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
 				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded}
 			}
 		} else {

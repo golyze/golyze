@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -61,5 +62,28 @@ func h() {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v", got, want)
 		}
+	}
+}
+
+func TestFinishByLevel(t *testing.T) {
+	at := func(rule, level string, line, order int) Issue {
+		return Issue{Rule: rule, Linter: "l", Level: level, Pos: token.Position{Filename: "a.go", Line: line, Column: 1}, Order: [3]int{order}}
+	}
+	variant := func(is Issue) Issue {
+		is.Order[1]++
+		return is
+	}
+	in := []Issue{
+		at("warn-first", "warn", 1, 0), at("error-last", "error", 1, 1),
+		at("shadow-first", "shadow", 2, 0), at("warn", "warn", 2, 1), at("shadow-last", "shadow", 2, 2), variant(at("shadow-last", "shadow", 2, 2)),
+		at("second", "error", 3, 1), at("first", "error", 3, 0),
+		at("only-shadow", "shadow", 4, 0),
+	}
+	var got []string
+	for _, is := range (&Processor{UniqByLine: true}).Finish(in) {
+		got = append(got, is.Rule)
+	}
+	if want := []string{"error-last", "shadow-first", "shadow-last", "warn", "first", "only-shadow"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

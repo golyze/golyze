@@ -65,7 +65,7 @@ overrides:
 
 `golyze run` checks the rule but does not list what it finds. `golyze run --format json` does, with `"Level":"shadow"`. Read these findings in the code, about 30 if there are many, and judge whether each is worth fixing. If not, narrow the rule or add an override. At `shadow`, a change to the rule file needs no approval. If `golyze run` reports an override as not approved, ask the user.
 
-golyze keeps one finding for each line, so another rule can hide one of yours here. Yours can also hide an `error`: when `golyze run` lists less than before you added the rule, tell the user.
+At `shadow`, the rule hides no other finding, and all of its findings are in the `json` output. From `warn` on, golyze keeps one finding for each line, one of the highest level there, so `golyze run` can list fewer of yours.
 
 ## 5. Report and ask
 

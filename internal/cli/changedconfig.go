@@ -492,7 +492,7 @@ func issuesOf(modules []moduleFindings) []report.Issue {
 func withoutRecord(added []moduleFindings, module, level string) bool {
 	return slices.ContainsFunc(added, func(m moduleFindings) bool {
 		return m.module == module && slices.ContainsFunc(m.found, func(f engine.ConfigFinding) bool {
-			return f.Unrecorded && engine.AtLeast(f.Level, level)
+			return f.Unrecorded && config.AtLeast(f.Level, level)
 		})
 	})
 }

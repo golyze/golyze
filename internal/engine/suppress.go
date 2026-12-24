@@ -236,7 +236,7 @@ func (s *suppressions) uses(decls *declFinder) []ruleUse {
 			}
 			for i, r := range c.Rules {
 				chk, _ := s.find(s.config, r.ID)
-				unused := judged && !c.used[i] && s.config.LevelFor(r.ID, name) != config.Off && !s.retired[u.Pkg][chk]
+				unused := judged && !c.used[i] && s.config.LevelFor(r.ID, name) > config.Shadow && !s.retired[u.Pkg][chk]
 				if listed || c.used[i] {
 					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, File: c.WholeFile, Reason: c.Reason}
 					use.Place = decls.at(r.Pos)

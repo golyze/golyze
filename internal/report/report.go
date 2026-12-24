@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/suppress"
 )
 
@@ -81,7 +82,9 @@ type Processor struct {
 	// Nolint honors golangci-lint's //nolint comments, for a comparison with
 	// golangci-lint.
 	Nolint bool
-	// UniqByLine keeps one issue per line, as golangci-lint does by default.
+	// UniqByLine keeps one issue per line, as golangci-lint does by default:
+	// one with the highest level there. It leaves alone the issues at shadow and
+	// those of OwnLinter.
 	UniqByLine bool
 	// Files gives already-parsed files by name, to avoid parsing again.
 	Files map[string]*ast.File
@@ -153,14 +156,12 @@ func (p *Processor) ignored(is Issue) bool {
 // sorts. Issues to hide must be gone before, or they hide others on their
 // lines.
 func (p *Processor) Finish(issues []Issue) []Issue {
-	var own, out []Issue
-	seen := map[Issue]bool{}
+	var unlimited, out []Issue
 	for _, is := range issues {
-		if is.Linter != OwnLinter {
+		if is.Linter == OwnLinter || is.Level == config.Shadow.String() {
+			unlimited = append(unlimited, is)
+		} else {
 			out = append(out, is)
-		} else if !seen[is] { // variants of a package share files
-			seen[is] = true
-			own = append(own, is)
 		}
 	}
 	if p.UniqByLine {
@@ -171,7 +172,7 @@ func (p *Processor) Finish(issues []Issue) []Issue {
 		best := map[fl]int{}
 		for i, is := range out {
 			k := fl{is.Pos.Filename, is.Pos.Line}
-			if j, ok := best[k]; !ok || less(is.Order, out[j].Order) {
+			if j, ok := best[k]; !ok || wins(is, out[j]) {
 				best[k] = i
 			}
 		}
@@ -183,9 +184,17 @@ func (p *Processor) Finish(issues []Issue) []Issue {
 		}
 		out = uniq
 	}
-	out = append(out, own...)
+	out = append(out, Distinct(unlimited)...)
 	Sort(out)
 	return out
+}
+
+// wins reports whether a is kept, and not b, when they share a line.
+func wins(a, b Issue) bool {
+	if a.Level != b.Level {
+		return config.AtLeast(a.Level, b.Level)
+	}
+	return less(a.Order, b.Order)
 }
 
 // Distinct sorts issues and drops repeated ones, which the variants of a
