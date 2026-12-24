@@ -1,6 +1,7 @@
 package load
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -108,6 +109,21 @@ func TestCgoFlagsMatchGo(t *testing.T) {
 	subset("cgoFlagsRefused", upstream["invalidCompilerFlags"], cgoFlagsRefused)
 }
 
+// script makes a program at name that runs body with sh. The file that runs is
+// not one the test writes: Linux refuses to run a file that is open for writing,
+// and a process that a parallel case starts holds the descriptor of the write
+// until it execs (golang/go#22315).
+func script(t *testing.T, name, body string) {
+	t.Helper()
+	run, err := filepath.Abs(filepath.Join("testdata", "script"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.WriteFile(name+"-body", []byte(body), 0o644), os.Symlink(run, name)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestCgoFlagsReachCompiler checks with a compiler that records its arguments
 // that it never gets a flag the go command refuses, that the error is the go
 // command's, and that the user's settings for flags hold.
@@ -149,15 +165,8 @@ func TestCgoFlagsReachCompiler(t *testing.T) {
 				"go.mod": "module example.com/m\n\ngo 1.21\n",
 				"a/a.go": "package a\n\n// #cgo " + tc.line + "\n// #define VAL 7\nimport \"C\"\n\nconst V = C.VAL\n",
 			})
-			writeFiles(t, bin, map[string]string{
-				"cc":         "#!/bin/sh\necho \"$@\" >>'" + log + "'\nexec '" + cc + "' \"$@\"\n",
-				"pkg-config": "#!/bin/sh\necho " + flag + "\n",
-			})
-			for _, name := range []string{"cc", "pkg-config"} {
-				if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
+			script(t, filepath.Join(bin, "cc"), "echo \"$@\" >>'"+log+"'\nexec '"+cc+"' \"$@\"\n")
+			script(t, filepath.Join(bin, "pkg-config"), "echo "+flag+"\n")
 			env := map[string]string{
 				"CGO_ENABLED": "1", "GOCACHE": t.TempDir(),
 				"CC": filepath.Join(bin, "cc"), "PKG_CONFIG": filepath.Join(bin, "pkg-config"),
