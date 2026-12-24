@@ -307,7 +307,7 @@ jobs:
           {
             echo "## golyze against golyze-base"
             echo
-            echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`. Each repository ran on its own runner:"
+            echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`. Each line ran on its own runner:"
             echo
             find "$RUNNER_TEMP/runs" -name meta.json -not -path '*/again/*' | while read -r m; do
               echo "- $(jq -r .repo "$(dirname "$m")/samples.jsonl" | uniq | paste -sd, -) ($(jq -r '.scenarios | join(", ")' "$m")): $(jq -r .host.cpu "$m")"

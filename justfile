@@ -33,8 +33,9 @@ yaml-extension:
         exit 1
     fi
 
-# CI runs these three in jobs of their own. One `go test ./...` would run
-# internal/cli in one process, which can pass go test's limit of 10 minutes.
+# CI runs these three in jobs of their own, test-cli in several. One
+# `go test ./...` would run internal/cli in one process, which can pass go
+# test's limit of 10 minutes.
 test *args: (test-others args) (test-engine args) (test-cli args)
 
 test-others *args:
