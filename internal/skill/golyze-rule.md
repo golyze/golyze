@@ -13,7 +13,7 @@ Without a `golyze.yaml`, golyze is not set up here. Ask the user about that firs
 
 Read `AGENTS.md` and `CLAUDE.md`, and sort every convention in them:
 
-- **A built-in rule checks it.** Search the list that `golyze rules` prints for words of the convention, and see with `golyze explain <rule>` whether the rule is on here. If it is off, propose to turn it on.
+- **A built-in rule checks it.** Search the list that `golyze rule list` prints for words of the convention, and see with `golyze explain <rule>` whether the rule is on here. If it is off, propose to turn it on.
 - **The code alone shows a violation**, without judgment: a candidate for a rule. So is a banned function or type, although `forbidigo` can ban it too: all bans of `forbidigo` share one ID and one level.
 - **Anything else**, such as good names or how to commit, stays in the document.
 

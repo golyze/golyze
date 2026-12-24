@@ -31,7 +31,7 @@ There is one exception. golyze learns the names of [Go rules](custom-rules.md#an
 
 ## Rules
 
-A rule ID has the form `linter/check`: `govet/printf`, `staticcheck/SA4006`. [Rules](rules.md) has all of them, and `golyze rules` lists those of the version you have installed. Rules under `local/` are [your own](custom-rules.md).
+A rule ID has the form `linter/check`: `govet/printf`, `staticcheck/SA4006`. [Rules](rules.md) has all of them, and `golyze rule list` lists those of the version you have installed. Rules under `local/` are [your own](custom-rules.md).
 
 An upgrade of golyze can rename or remove a rule, an option or a preset. `golyze run` exits with code 2 then, and [`golyze migrate`](cli.md#golyze-migrate) updates your `golyze.yaml` files, suppression comments and baseline.
 

@@ -124,7 +124,7 @@ With `--new`, the agent sees only the issues it added, not the ones that were th
 - **A single rule:** give it a level under `rules`.
 
 ```sh
-golyze rules                        # the rules of the version you have installed
+golyze rule list                    # the rules of the version you have installed
 golyze explain staticcheck/SA4006   # what a rule checks, its options and its level
 ```
 

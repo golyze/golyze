@@ -7,13 +7,13 @@ import (
 	"github.com/golyze/golyze/internal/linters"
 )
 
-var rulesCommand = command{
-	name:  "rules",
-	usage: "golyze rules",
-	setup: func(*flag.FlagSet) runFunc { return rules },
+var ruleListCommand = command{
+	name:  "rule list",
+	usage: "golyze rule list",
+	setup: func(*flag.FlagSet) runFunc { return ruleList },
 }
 
-func rules(inv invocation) int {
+func ruleList(inv invocation) int {
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {
 			fmt.Fprintf(inv.stdout, "%s%s\t%s\n", c.ID(), recommendedMark(c.Recommended()), c.Doc)
