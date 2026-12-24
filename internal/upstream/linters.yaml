@@ -40,7 +40,7 @@
 #                    file pkg/golinters/revive/revive.go:
 golangci-lint:
   module: github.com/golangci/golangci-lint/v2
-  version: v2.16.1-0.20261215225338-a6dc024d78db
+  version: v2.16.1-0.20261222221013-a37ed4eea9f3
   files:
     pkg/config/base_rule.go: Names the conditions of exclusion rules, which `golyze migrate` converts.
     pkg/config/config.go: Finds the Go version that turns copyloopvar and intrange off.

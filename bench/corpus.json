@@ -6,7 +6,7 @@
   "tools": {
     "golangci-lint": {
       "source": "https://github.com/golangci/golangci-lint",
-      "rev": "a6dc024d78db02da42e6ded2fe2ec910e88322c4"
+      "rev": "a37ed4eea9f3a48224fb452d3b0342769e785945"
     },
     "guff": {
       "source": "https://github.com/dakimura/guff",
