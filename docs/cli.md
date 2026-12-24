@@ -556,7 +556,7 @@ Both commands work in any directory and without network access. An unknown name 
 
 - **`text`**: the default everywhere else, with the hint on a line of its own.
 
-  For golyze's own rules, both formats have `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
+  For golyze's rules about its comments and configuration, both formats have `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
 - **`json`**: every issue, including those of rules at the `shadow` level.
 
 An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
