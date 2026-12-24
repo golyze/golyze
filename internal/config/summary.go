@@ -20,6 +20,9 @@ type Summary struct {
 	Ignores   []string          `yaml:"ignores,omitempty"`
 	// IgnoresIn is SummaryOverride.In of Ignores.
 	IgnoresIn string `yaml:"ignores-in,omitempty"`
+	// Presets has, by preset, the rules whose level is the one of the preset. It
+	// tells a rule that an upgrade took out of a preset from one turned off.
+	Presets map[string][]string `yaml:"presets,omitempty"`
 }
 
 // SummaryOverride is an entry of `overrides`.
@@ -42,7 +45,7 @@ func (l *Level) UnmarshalYAML(n *yaml.Node) (err error) {
 
 // Summary returns what the baseline records of the configuration.
 func (c *Config) Summary() Summary {
-	out := Summary{Rules: map[string]Level{}}
+	out := Summary{Rules: map[string]Level{}, Presets: c.recordedPresets()}
 	for id, r := range c.Rules {
 		if r.Level != Off {
 			out.Rules[id] = r.Level
@@ -298,6 +301,7 @@ func meet(a, b condition, later ...[]leveled) bool {
 // weakenings. A rule that known is false for is left out.
 func (c *Config) Weaker(was []Summary, accepted func(key string) (Level, bool), known func(id string) bool) []Weakening {
 	now := c.Summary()
+	was = c.upgradedAll(was)
 	var out []Weakening
 	for _, id := range recorded(was) {
 		if id != ignoresKey && !known(id) {
@@ -367,8 +371,9 @@ func (c *Config) Tightened(was []Summary, accepted func(key string) (Level, bool
 		kept[w.of()] = true
 	}
 	out := c.Summary().only(func(id string) bool { return !kept[id] })
-	old := Loosest(was).only(func(id string) bool { return kept[id] })
+	old := Loosest(c.upgradedAll(was)).only(func(id string) bool { return kept[id] })
 	maps.Copy(out.Rules, old.Rules)
+	out.addPresets(old.Presets)
 	out.Overrides = append(out.Overrides, old.Overrides...)
 	if kept[ignoresKey] {
 		out.Ignores, out.IgnoresIn = old.Ignores, old.IgnoresIn
@@ -389,6 +394,7 @@ func Loosest(all []Summary) Summary {
 			return !slices.ContainsFunc(all, func(o Summary) bool { return len(weaker(id, o.levels(id), s.levels(id), none)) > 0 })
 		}))].only(func(other string) bool { return other == id })
 		maps.Copy(out.Rules, from.Rules)
+		out.addPresets(from.Presets)
 		out.Overrides = append(out.Overrides, from.Overrides...)
 		if id == ignoresKey {
 			out.Ignores, out.IgnoresIn = from.Ignores, from.IgnoresIn
@@ -415,6 +421,11 @@ func (s Summary) only(want func(id string) bool) Summary {
 		}
 		if len(in.Rules) > 0 {
 			out.Overrides = append(out.Overrides, in)
+		}
+	}
+	for name, ids := range s.Presets {
+		if ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !want(id) }); len(ids) > 0 {
+			out.addPresets(map[string][]string{name: ids})
 		}
 	}
 	if want(ignoresKey) {

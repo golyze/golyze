@@ -138,6 +138,8 @@ type Config struct {
 	Overrides []Override
 	Ignores   []Glob
 	Tags      []string
+	// presets are those extended, directly or by a file of extends, in order.
+	presets []preset
 	// ignoresDir is Override.dir of Ignores.
 	ignoresDir string
 	// OldIDs is set by Lookup.WithOldIDs.
@@ -233,7 +235,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			if err != nil {
 				return nil, fmt.Errorf("%s: extends: %v", path, err)
 			}
-			base = &Config{Rules: rules}
+			base = &Config{Rules: rules, presets: []preset{{e, rules}}}
 		case strings.HasPrefix(e, "./") || strings.HasPrefix(e, "../") || filepath.IsAbs(e):
 			p := e
 			if !filepath.IsAbs(p) {
@@ -253,6 +255,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			}
 			c.Rules[id] = r
 		}
+		c.presets = append(c.presets, base.presets...)
 		c.Overrides = append(c.Overrides, base.Overrides...)
 		if base.Ignores != nil {
 			c.Ignores, c.ignoresDir = base.Ignores, base.ignoresDir

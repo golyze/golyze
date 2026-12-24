@@ -1092,7 +1092,7 @@ violations:
     - Until the compaction the old ID stands for the new one, so golyze refuses to record anything new for it, also from another module that shares the rules. One ID with two new names, or a rename and its reverse, is an error (exit code 2).
     - Rejected: numbers that go from one ID to the other, as `golyze baseline move` writes them. They miss what another branch records, and a second summary beside the first would accept any level of the new ID.
   - `suppressions` counts like `violations`, and a snapshot holds both. `golyze approve` writes one with `at` and `reason`. It was the first section added, so a golyze from before it exits with 2 on a baseline that has one.
-  - `summaries` has whole configurations, by the path of the `golyze.yaml` from the module root. `golyze baseline compact` writes them into `config/summary.yaml`, and `golyze baseline record` and the approval of a new `golyze.yaml` into an approval file. When there are several of one file, each rule has to be as strict as in one of them.
+  - `summaries` has whole configurations, by the path of the `golyze.yaml` from the module root. `golyze baseline compact` writes them into `config/summary.yaml`, and `golyze baseline record` and the approval of a new `golyze.yaml` into an approval file. When there are several of one file, each rule has to be as strict as in one of them. `presets` in a summary lists, by preset, the rules that the configuration has only from one (see [Upgrades and rule changes](#upgrades-and-rule-changes)).
   - `config` and `rules` give what was accepted: a level, `ignored` for a glob of `ignores`, or `removed` for a `golyze.yaml` that is gone, and the hash of what a rule detects (`detects` in a [judgment](#measuring-a-rule)). That is the first 16 hex digits of the SHA-256 of the parts that count under [Changing a rule](#changing-a-rule). With 8, a rule that has a wanted hash is found within minutes. Each approval stands by itself, so two that accept different values for one key do not depend on an order.
   - `at` and `reason` are for the reviewer. Judgments use the same names, next to `entry`, `code` and `useful`.
 - **Names of approval files** are 12 random hex digits. golyze never overwrites a file, but it cannot see the names on other branches. Of 10,000 files, two have the same name with a probability of 1 in 5 million, and git then reports a conflict.
@@ -1154,7 +1154,11 @@ violations:
 
 - The pull request that upgrades golyze, or that raises a rule, records the violations it adds with `golyze baseline record --rules <ids>`. The reviewer sees one approval file.
 - In a merge queue, a pull request ahead of it that adds a violation of the new rule makes it fail, and it is retried. Only the upgrade waits; unrelated pull requests are not blocked.
-- Versioned presets, or adding new rules as `shadow` first, would make this rarer (see [Open questions and risks](#open-questions-and-risks)).
+- A preset, those of the linters included, changes only in a release that raises the minor version (from 0.1.0 on), and the release notes list the rules that came and went. The violations of a new rule go into the baseline with one command, and `--changed` reports none of them.
+  - Versioned presets (`golyze:recommended@1`) were rejected: golyze would keep every old list, and many repositories would stay on one. So was adding a rule as `shadow` first, since somebody has to decide for each rule when it becomes an `error`, and tell users again.
+- A rule that an upgrade takes out of a preset is no weakened configuration: nobody edited `golyze.yaml`, and the upgrade is reviewed on its own. Before `golyze/weakened-config` compares, the rules that the summary has only from presets get the level that those give them now.
+  - This is only for a rule of which the configuration still extends every preset that had it. A rule turned off in the file, a preset taken out of `extends`, and a removed entry of the file's own are reported as before, also in the change that upgrades golyze.
+  - A summary from before golyze recorded `presets` reports such a rule once more.
 
 #### Why this layout
 
@@ -1391,7 +1395,6 @@ Numbers from the repositories that a prototype was tuned on said little about ne
 - **Declaration positions and the cache:** Settled in the prototype: the public API hash leaves out positions, and an entry whose issues point outside its own package is not written (see [What the prototype does](#what-the-prototype-does)). Facts that hold positions of another package would still go stale; none of the analyzers measured so far keeps one.
 - **Work-in-progress code:** When handling a package with a type error, either continue while tolerating errors, as SonarQube does, or skip that package.
 - **Configuration:** See [Configuration](#configuration) for what is decided. Still open:
-  - Preset contents grow when golyze is upgraded, which can fail CI right after an upgrade. Candidates: versioned presets (`golyze:recommended@1`), or adding new rules to presets as `shadow` first.
   - Whether presets and shared configurations may set `builds`.
   - Detecting option changes that loosen a rule. Whether a change loosens depends on the rule (raising `max` from 15 to 30 loosens `gocyclo/complexity`).
   - The final file name.

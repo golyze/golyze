@@ -261,6 +261,8 @@ A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or bre
 | `0.0.x` | Trying out the release process | Always the next patch version |
 | `0.x`, from `0.1.0` | General use | Minor for `feat` and breaking changes, otherwise patch |
 
+A pull request that adds a rule to a preset or takes one out is a `feat`, or a breaking change, since [presets change only with the minor version](docs/design.md#upgrades-and-rule-changes).
+
 To choose the version yourself, as for `0.1.0`, change `VERSION` in a pull request of your own.
 
 To correct a bad release, release a fix, or a revert of the change when the cause is not clear yet. Only for a version that does harm, such as one that misses violations or breaks code with a fix, also add a [`retract`](https://go.dev/ref/mod#go-mod-file-retract) line to `go.mod`.
