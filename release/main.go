@@ -33,6 +33,7 @@ const (
 var shipped = []string{
 	"cmd", "golyzemain", "internal", "go.mod", "go.sum",
 	":(exclude)*_test.go", ":(exclude,glob)**/testdata/**",
+	":(exclude)internal/scheduled", ":(exclude)internal/schematest", ":(exclude)internal/upstream",
 }
 
 func main() {
