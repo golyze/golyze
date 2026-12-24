@@ -1,7 +1,7 @@
 package main
 
 import (
-	"runtime"
+	"slices"
 	"testing"
 
 	"golang.org/x/tools/go/analysis"
@@ -11,13 +11,10 @@ import (
 	"github.com/golyze/golyze/internal/stdfacts"
 )
 
-// TestStdFactsCoverCorpusGo checks the embedded bundle serves the Go release
-// the corpus pins: without it every measured run computes the standard
-// library's facts and cold runs slow down by a second or more.
+// TestStdFactsCoverCorpusGo checks that the embedded bundles serve every
+// analyzer, and the Go release the corpus pins: a run without one computes the
+// standard library's facts, which can more than double the time of a cold run.
 func TestStdFactsCoverCorpusGo(t *testing.T) {
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		t.Skip("bundles exist for darwin/arm64 only")
-	}
 	c, err := loadCorpus("corpus.json")
 	if err != nil {
 		t.Fatal(err)
@@ -30,17 +27,26 @@ func TestStdFactsCoverCorpusGo(t *testing.T) {
 	}
 	driver.RegisterFacts(all)
 	facts := driver.FactAnalyzers(all)
-	for _, cgo := range []string{"0", "1"} {
-		key := "go" + c.Go + "-darwin-arm64-cgo" + cgo
+	// All of them on every platform: CI runs the tests on Linux only.
+	keys := stdfacts.Keys()
+	for _, target := range []string{"darwin-arm64", "linux-amd64"} {
+		for _, cgo := range []string{"0", "1"} {
+			if key := "go" + c.Go + "-" + target + "-cgo" + cgo; !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+	}
+	const update = "run the workflow stdfacts.yaml on your branch and commit the files of its artifacts"
+	for _, key := range keys {
 		b, err := stdfacts.Load(key, facts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if b == nil {
-			t.Errorf("no current standard library bundle %s (have %v): run `just stdfacts`", key, stdfacts.Keys())
+			t.Errorf("the standard library bundle %s is missing, or lacks an analyzer or its options: %s", key, update)
 		}
 		if ty, err := stdfacts.LoadTypes(key); err != nil || ty == nil {
-			t.Errorf("no standard library types %s (%v): run `just stdfacts`", key, err)
+			t.Errorf("no standard library types %s (%v): %s", key, err, update)
 		}
 	}
 }
