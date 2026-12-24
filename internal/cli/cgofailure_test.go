@@ -202,6 +202,53 @@ func TestRunNewReportsCgoFailure(t *testing.T) {
 	}
 }
 
+// The cgo tool takes GOMAXPROCS files of a package at once and ends at the first
+// that fails. Every run has to name the first in the order of their names.
+func TestCgoFailureNamesTheSameFileInEveryRun(t *testing.T) {
+	module := cgoRunner(t)
+	files := cachetest.Files{
+		"go.mod":           goMod,
+		"module/z.go":      "package module\n\nimport \"example.com/none/x\"\n\nvar _ = x.X\n",
+		"user/u.go":        "package user\n\nimport \"example.com/m/header\"\n\nvar X = header.Tb{}.X\n",
+		"header/x_test.go": "package header\n\nimport \"testing\"\n\nfunc TestT(t *testing.T) { t.Log(Ta{}) }\n",
+	}
+	for _, f := range []string{"a", "b", "c", "d"} {
+		file := func(pkg, preamble, code string) {
+			files[pkg+"/"+f+".go"] = "package " + pkg + "\n\n" + preamble + "\nimport \"C\"\n\n" + code + "\n"
+		}
+		file("header", "// #include <nosuch.h>", "type T"+f+" struct{ X C.int }")
+		// The go command alone says why this fails, and only the cgo tool why
+		// the next does: the go command stops at the import.
+		file("allowed", "// #cgo CFLAGS: "+harmlessFlag+"\n// #include <nosuch.h>", "")
+		file("module", "// #include <nosuch.h>", "")
+		file("names", "// int f(void);", "func F"+f+"() { C.no"+f+"() }")
+	}
+	files["errors/a.go"] = "package errors\n\n// int f(void);\nimport \"C\"\n\nfunc F() { C.noa() }\n"
+	files["errors/b.go"] = "package errors\n\n// #include <nosuch.h>\nimport \"C\"\n"
+	files["errors/c.go"] = "package errors\n\n// int f(void) { return 1 +; }\nimport \"C\"\n"
+	want := [][2]string{
+		{"allowed/a.go:4:", "nosuch.h"},
+		{"errors/a.go:6:", "C.noa "},
+		{"header/a.go:3:", "nosuch.h"},
+		{"module/a.go:3:", "nosuch.h"},
+		{"module/z.go:3:8:", "could not import example.com/none/x"},
+		{"names/a.go:6:", "C.noa "},
+		{"user/u.go:5:", "X needs example.com/m/header, on which cgo failed: a.go:3:"},
+		{"exit code 1", ""},
+	}
+	for _, procs := range []string{"1", "2", "4", ""} {
+		t.Run("GOMAXPROCS="+procs, func(t *testing.T) {
+			t.Parallel()
+			golyze := module(t, files, "GOMAXPROCS="+procs, "CGO_CFLAGS_ALLOW="+harmlessFlag)
+			for i := range 10 {
+				if lines := golyze("./..."); !hasLines(lines, want) {
+					t.Fatalf("run %d: want %q, got\n%s", i, want, strings.Join(lines, "\n"))
+				}
+			}
+		})
+	}
+}
+
 // These say what a rule sees, which cgo is only a part of. They fall back to the
 // file alone when its package does not load, and then know no types of it.
 func TestRuleCommandsWithCgoFailure(t *testing.T) {

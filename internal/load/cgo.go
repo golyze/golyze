@@ -85,6 +85,9 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	if len(unsure) > 0 {
 		l, err := listCompiled(ctx, o, pkgPaths(unsure), false, func() {})
 		if err == nil {
+			err = l.relist(ctx, o, unsure)
+		}
+		if err == nil {
 			err = l.rejection(unsure)
 		}
 		if err != nil {
@@ -136,6 +139,34 @@ func (c *compiled) rejection(pkgs []*Package) error {
 	return errors.Join(errs...)
 }
 
+// inOrder returns the options for a run in which the cgo tool takes the files of a
+// package one by one. Without, it takes GOMAXPROCS of them at once and ends at
+// the first that fails, so which one it names is up to chance. One by one takes
+// longer, so only packages that failed get such a run, for the reason.
+func inOrder(o Options) Options {
+	o.Env = append(slices.Clone(envOrCurrent(o.Env)), "GOMAXPROCS=1")
+	return o
+}
+
+// severalFiles reports whether the order of its files matters for p.
+func severalFiles(p *Package) bool { return len(p.cgo.files) > 1 }
+
+// relist asks the go command again for the problems of the packages that depend
+// on the order of files.
+func (c *compiled) relist(ctx context.Context, o Options, pkgs []*Package) error {
+	again := slices.DeleteFunc(slices.Clone(pkgs), func(p *Package) bool {
+		return !severalFiles(p) || len(c.files[p.PkgPath]) > 0 || c.problems[p.PkgPath] == ""
+	})
+	if len(again) == 0 {
+		return nil
+	}
+	l, err := listCompiled(ctx, inOrder(o), pkgPaths(again), false, func() {})
+	if err == nil {
+		c.add(l)
+	}
+	return err
+}
+
 // raceCgo produces the files of the jobs with the cgo tool and with the go
 // command (see compileCgo).
 func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJob, spec *speculation) (*compiled, error) {
@@ -183,6 +214,7 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	}()
 
 	var byTool, byList result
+	ordered := false // the reasons in byList do not depend on chance
 	select {
 	case byList = <-list:
 		if byList.err == nil && len(without(jobs, byList.files)) == 0 {
@@ -193,12 +225,14 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 		switch left := without(jobs, byTool.files); {
 		case len(left) == 0:
 			return byTool.compiled, nil
-		case len(left) < len(jobs):
+		case len(left) < len(jobs) || byTool.err == nil && slices.ContainsFunc(packagesOf(left), severalFiles):
 			// The listing also compiles the C code of the packages that the
-			// tool is done with, which takes minutes for some.
+			// tool is done with, which takes minutes for some, and its reasons
+			// depend on the order of files.
 			stopList()
 			<-list
-			byList.compiled, byList.err = listCompiled(ctx, o, pkgPaths(packagesOf(left)), false, func() {})
+			byList.compiled, byList.err = listCompiled(ctx, inOrder(o), pkgPaths(packagesOf(left)), false, func() {})
+			ordered = true
 		default:
 			byList = <-list
 		}
@@ -211,6 +245,9 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	// finished first: the go command also fails for C code that does not
 	// compile or link, where the tool succeeds.
 	left := without(jobs, byTool.files)
+	if byList.err == nil && !ordered {
+		byList.err = byList.relist(ctx, o, packagesOf(left))
+	}
 	if byList.err != nil && (byTool.err != nil || len(without(left, byTool.problems)) > 0) {
 		return nil, errors.Join(byTool.err, byList.err)
 	}
@@ -224,6 +261,17 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 		if err := byList.rejection(packagesOf(without(without(left, out.files), out.problems))); err != nil {
 			return nil, err
 		}
+	}
+	// Those that only the tool gave a reason for.
+	again := slices.DeleteFunc(without(left, out.files), func(j *cgoJob) bool {
+		return !severalFiles(j.p) || byTool.problems[j.p.PkgPath] == "" || byList.err == nil && byList.problems[j.p.PkgPath] != ""
+	})
+	if len(again) > 0 {
+		c, err := cgoTool(ctx, g, inOrder(o), root, again, newLimiter(len(again)))
+		if err != nil {
+			return nil, err
+		}
+		out.add(c)
 	}
 	return out, nil
 }
