@@ -13,6 +13,8 @@ The core is written in Go (see "Alternatives considered" in the design doc for w
 - `bench`: the benchmark corpus and the harness that measures golyze, golangci-lint, and guff on it (see [bench/README.md](bench/README.md)).
 - `release`: the command and the build script that the release workflows run (see "Releases" in [CONTRIBUTING.md](CONTRIBUTING.md)). It uses the standard library only.
 
+To see what each package of `internal` holds, run `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/... | grep -v third_party`. golyze does not link `internal/upstream` and `internal/scheduled`, which serve the checks of upstream projects, nor the test packages `internal/doctest`, `internal/renovatetest` and `internal/schematest`.
+
 ## Canonical workflow
 
 Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too, with the Go release that the `toolchain` line in `go.mod` names instead of the dev shell.
