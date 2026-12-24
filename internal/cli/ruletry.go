@@ -47,7 +47,12 @@ func ruleTry(inv invocation) int {
 	if pkg != nil {
 		found = pkg.Report(r, opts)
 	} else if found, err = t.Run(r, string(src), opts); err != nil {
-		return fail(fmt.Errorf("%s:%w", args[1], err))
+		// A syntax error starts with its line and column.
+		sep := ": "
+		if msg := err.Error(); msg != "" && msg[0] >= '0' && msg[0] <= '9' {
+			sep = ":"
+		}
+		return fail(fmt.Errorf("%s%s%w", args[1], sep, err))
 	}
 	// The path as golyze run shows it.
 	path := args[1]

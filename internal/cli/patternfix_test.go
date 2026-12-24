@@ -221,6 +221,7 @@ func TestRuleTryExitCodes(t *testing.T) {
 		"part.go":   "// A part of a file.\nfunc f() {\n\tos.Exit(1)\n}\n",
 		"broken.go": "func f( {}\n",
 		"i.yaml":    "message: No.\nhint: h\npattern: import \"os\"\n",
+		"p.yaml":    "message: No.\nhint: h\npattern: p\n",
 	})
 	for _, tc := range []struct {
 		args           string
@@ -233,6 +234,7 @@ func TestRuleTryExitCodes(t *testing.T) {
 		{"r.yaml part.go", 0, "part.go:3:2: No.\n", ""},
 		// golyze imports os for part.go, which is no match in it.
 		{"i.yaml part.go", 0, "local/i matches nothing in part.go\n", ""},
+		{"p.yaml part.go", 0, "local/p matches nothing in part.go\n", ""},
 		{"i.yaml net/n.go", 0, "net/n.go:3:1: No.\n", ""},
 		{"none.yaml net/n.go", 2, "", "none.yaml"},
 		{"r.yaml none.go", 2, "", "none.go"},
