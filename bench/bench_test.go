@@ -179,8 +179,11 @@ func TestJudgeAgain(t *testing.T) {
 			{Unit: "cpu-sec/op", Name: "Warm/repo=lo/procs=0", DeltaPct: 6, P: "p=0.019 n=10"},
 		}
 	}
-	if got := slowerScenarios(rows()); !reflect.DeepEqual(got, []string{"edit-append"}) {
+	if got := slowerScenarios(rows(), "lo"); !reflect.DeepEqual(got, []string{"edit-append"}) {
 		t.Fatalf("scenarios to measure again = %v", got)
+	}
+	if got := slowerScenarios(rows(), "sys"); got != nil {
+		t.Fatalf("scenarios to measure again for a repository that is not slower = %v", got)
 	}
 	for _, tc := range []struct {
 		name     string

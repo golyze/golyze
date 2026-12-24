@@ -243,12 +243,14 @@ jobs:
           "$RUNNER_TEMP/bin/bench" benchfmt -run "$RUN_DIR"
           "$RUNNER_TEMP/bin/benchstat" -format csv \
             "golyze-base=$RUN_DIR/golyze-base.bench.txt" "golyze=$RUN_DIR/golyze.bench.txt" > "$RUN_DIR/benchstat.csv"
-          slower=$("$RUNNER_TEMP/bin/bench" slower -run "$RUN_DIR")
-          echo "slower: ${slower:-none}"
-          if [ -n "$slower" ]; then
-            "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPOS" -tools golyze,golyze-base \
-              -scenario "$slower" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR/again"
-          fi
+          for repo in ${REPOS//,/ }; do
+            slower=$("$RUNNER_TEMP/bin/bench" slower -run "$RUN_DIR" -repo "$repo")
+            echo "slower on $repo: ${slower:-none}"
+            if [ -n "$slower" ]; then
+              "$RUNNER_TEMP/bin/bench" measure -complete -repo "$repo" -tools golyze,golyze-base \
+                -scenario "$slower" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR/again"
+            fi
+          done
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
