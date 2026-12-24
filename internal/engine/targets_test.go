@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -68,15 +69,16 @@ func TestTargets(t *testing.T) {
 		{args: "two/b.go", want: []string{"two/b.go:1 golyze/typecheck"}},
 		{args: "other/o.go ./sub/...", want: []string{"other/o.go:3 local/bad", "sub/deep/d.go:3 local/bad", "sub/s.go:3 local/bad"}},
 		{args: "sub/s.go ./sub", want: []string{"sub/s.go:3 local/bad"}},
-		{args: "nosuch.go", usage: "nosuch.go: no such file or package"},
+		{args: "nosuch.go", usage: "nosuch.go matches no packages: there is no such path"},
 		{args: "./nosuch", usage: "./nosuch matches no packages"},
 		{args: "./nosuch/...", usage: "./nosuch/... matches no packages"},
 		{args: "./empty", usage: "./empty matches no packages"},
 		{args: "./empty/...", usage: "./empty/... matches no packages"},
 		{args: "./sub ./empty/...", usage: "./empty/... matches no packages"},
 		{args: "a.go ./nosuch/...", usage: "./nosuch/... matches no packages"},
-		{args: "sub", usage: "use ./sub"},
-		{args: "nested/n.go", usage: "does not contain package"},
+		{args: "sub", want: []string{"sub/s.go:3 local/bad"}},
+		{args: "sub/ a.go", want: []string{"a.go:3 local/bad", "sub/s.go:3 local/bad"}},
+		{args: "nested/n.go", usage: "run golyze in nested"},
 	} {
 		for _, lister := range []string{"", "go"} {
 			t.Run(tc.args+" "+lister, func(t *testing.T) {
@@ -186,5 +188,152 @@ func TestFileTargetSiblingEdit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A target is a path, with or without "./", also when go has a package or a set
+// of packages of that name.
+func TestTargetsArePaths(t *testing.T) {
+	useIdentRules(t)
+	t.Setenv("GOWORK", "")
+	root := t.TempDir()
+	src := func(name string) string { return "package " + name + "\n\nvar bad int\n" }
+	writeTree(t, root, map[string]string{
+		"golyze.yaml":               "ignores: [ign/**]\n" + identRules,
+		"m/go.mod":                  "module example.com/m\n\ngo 1.25\n",
+		"m/m.go":                    src("m"),
+		"m/internal/db/d.go":        src("db"),
+		"m/net/n.go":                src("net"),
+		"m/net/sub/s.go":            src("sub"),
+		"m/cmd/app/a.go":            src("main"),
+		"m/std/s.go":                src("std"),
+		"m/all/a.go":                src("all"),
+		"m/github.com/x/y/y.go":     src("y"),
+		"m/example.com/m/p/p.go":    src("p"),
+		"m/p/p.go":                  src("p"),
+		"m/only/o.go":               src("only"),
+		"m/a/c/b/b.go":              src("b"),
+		"m/dir.go/d.go":             src("dir"),
+		"m/ign/i.go":                "package ign\n",
+		"m/testdata/t/t.go":         src("t"),
+		"m/_x/x.go":                 src("x"),
+		"m/.hid/h.go":               src("hid"),
+		"m/empty/README":            "",
+		"m/nested/go.mod":           "module example.com/nested\n\ngo 1.25\n",
+		"m/nested/internal/db/d.go": src("db"),
+		"work/go.work":              "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n",
+		"work/a/go.mod":             "module example.com/a\n\ngo 1.25\n",
+		"work/a/net/n.go":           src("net"),
+		"work/b/go.mod":             "module example.com/b\n\ngo 1.25\n",
+		"work/b/internal/db/d.go":   src("db"),
+		"named/go.mod":              "module app\n\ngo 1.25\n",
+		"named/app/a.go":            src("app"),
+		"named/other/o.go":          src("other"),
+	})
+	if err := os.Symlink(filepath.Join("internal", "db"), filepath.Join(root, "m", "link")); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(filepath.Join(root, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs := filepath.Join(root, "m", "internal") // which can hold a space
+	for _, tc := range []struct {
+		dir, arg string
+		want     string // the files with a finding, from dir
+		usage    string // the whole error
+	}{
+		{arg: "internal/...", want: "internal/db/d.go"},
+		{arg: "internal/db", want: "internal/db/d.go"},
+		{arg: "internal/db/", want: "internal/db/d.go"},
+		{arg: "internal/db/d.go", want: "internal/db/d.go"},
+		{arg: filepath.FromSlash("internal/db"), want: "internal/db/d.go"},
+		{arg: filepath.FromSlash("internal/..."), want: "internal/db/d.go"},
+		{arg: abs + "/...", want: "internal/db/d.go"},
+		{arg: filepath.Join(abs, "db"), want: "internal/db/d.go"},
+		{arg: "net/...", want: "net/n.go net/sub/s.go"},
+		{arg: "net", want: "net/n.go"},
+		{arg: "cmd/...", want: "cmd/app/a.go"},
+		{arg: "std", want: "std/s.go"},
+		{arg: "all", want: "all/a.go"},
+		{arg: "github.com/x/y", want: "github.com/x/y/y.go"},
+		{arg: "github.com/...", want: "github.com/x/y/y.go"},
+		{arg: "dir.go", want: "dir.go/d.go"},
+		{arg: "link", want: "link/d.go"},
+		{arg: "int...", want: "internal/db/d.go"},
+		{arg: ".../db", want: "internal/db/d.go"},
+		{arg: "a/.../b", want: "a/c/b/b.go"},
+		{arg: ".", want: "m.go"},
+		{arg: "ign"},
+		{arg: "testdata/t", want: "testdata/t/t.go"},
+		{arg: "_x", want: "_x/x.go"},
+		{arg: ".hid", want: ".hid/h.go"},
+
+		// An import path, where no such path exists.
+		{arg: "example.com/m/internal/db", want: "internal/db/d.go"},
+		{arg: "example.com/m/net/...", want: "net/n.go net/sub/s.go"},
+		{arg: "example.com/m/only", want: "only/o.go"},
+		{arg: "example.com/m/p", want: "example.com/m/p/p.go"},
+		{dir: "named", arg: "app/...", want: "app/a.go"},
+		{dir: "named", arg: "app/other", want: "other/o.go"},
+
+		{dir: "m/net", arg: "sub", want: "sub/s.go"},
+		{dir: "m/net", arg: "../internal/...", want: "../internal/db/d.go"},
+		{dir: "m/net", arg: "example.com/m/internal/...", want: "../internal/db/d.go"},
+		{dir: "m/net", arg: "internal/db", usage: "internal/db matches no packages: there is no such path (the root of the module has it: use ../internal/db)"},
+		{dir: "m/nested", arg: "internal/...", want: "internal/db/d.go"},
+		{dir: "work", arg: "a/net", want: "a/net/n.go"},
+		{dir: "work", arg: "b/internal/...", want: "b/internal/db/d.go"},
+		{dir: "work/a", arg: "net", want: "net/n.go"},
+		{dir: "work/a", arg: "example.com/b/internal/db", want: "../b/internal/db/d.go"},
+
+		{arg: "", usage: "an argument is empty (for the current directory, use .)"},
+		{arg: "internal/dbb", usage: "internal/dbb matches no packages: there is no such path (a target is a file, a directory such as internal/api, or internal/... for all below it)"},
+		{arg: "./nosuch/...", usage: "./nosuch/... matches no packages: there is no such path (a target is a file, a directory such as internal/api, or internal/... for all below it)"},
+		{arg: "github.com/x/z", usage: "github.com/x/z matches no packages: there is no such path (a target is a file, a directory such as internal/api, or internal/... for all below it)"},
+		{arg: "empty", usage: "empty matches no packages: no Go files in " + filepath.Join(root, "m", "empty")},
+		{arg: "empty/...", usage: "empty/... matches no packages"},
+		{arg: "cmd", usage: "cmd matches no packages: no Go files in " + filepath.Join(root, "m", "cmd") + " (for the directories below it, use cmd/...)"},
+		{arg: "nested/internal/db", usage: "nested/internal/db matches no packages: main module (example.com/m) does not contain package example.com/m/nested/internal/db (it is in another module: run golyze in nested)"},
+	} {
+		t.Run(tc.dir+" "+tc.arg, func(t *testing.T) {
+			dir := filepath.Join(root, filepath.FromSlash(cmp.Or(tc.dir, "m")))
+			res, err := Run(Options{Dir: dir, Patterns: []string{tc.arg}, Config: cfg})
+			if tc.usage != "" {
+				var ue *UsageError
+				if !errors.As(err, &ue) || err.Error() != tc.usage {
+					t.Errorf("error\n%v\nwant the usage error\n%s", err, tc.usage)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, is := range res.Issues {
+				rel, err := filepath.Rel(dir, is.Pos.Filename)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, filepath.ToSlash(rel))
+			}
+			slices.Sort(got)
+			if g := strings.Join(got, " "); g != tc.want {
+				t.Errorf("findings in %q, want %q", g, tc.want)
+			}
+		})
+	}
+}
+
+// The configuration that a run starts from is that of the target.
+func TestFirstDirIsAPath(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"internal/db/d.go": "package db\n"})
+	for arg, want := range map[string]string{
+		"internal/...": "internal", "internal/db": "internal/db", "internal/db/d.go": "internal/db", "./internal/...": "internal", "net/...": ".", "...": ".",
+	} {
+		if got := FirstDir(dir, []string{arg}); got != filepath.Join(dir, filepath.FromSlash(want)) {
+			t.Errorf("%s: %s, want %s", arg, got, want)
+		}
 	}
 }

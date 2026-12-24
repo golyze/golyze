@@ -34,6 +34,8 @@ type targets struct {
 	// patterns is what is loaded: the package patterns and the directories
 	// of the named files.
 	patterns []string
+	// words has the argument that each of patterns stands for, as it was written.
+	words map[string]string
 	// whole holds the package patterns, whose findings are all reported.
 	whole []string
 	// files are the named Go files to report on.
@@ -54,19 +56,21 @@ type namedFile struct {
 }
 
 // resolveTargets splits the arguments of a run into package patterns and
-// files. An argument that is no file is left to go, which knows what it
-// matches.
+// files.
 func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, error) {
-	t := &targets{partial: map[*load.Package]bool{}, named: map[string]bool{}}
+	t := &targets{words: map[string]string{}, partial: map[*load.Package]bool{}, named: map[string]bool{}}
 	var dirs []string
 	for _, arg := range args {
-		file := arg
-		if !filepath.IsAbs(file) {
-			file = filepath.Join(dir, file)
+		// Joined with dir, it would be the current directory.
+		if arg == "" {
+			return nil, &UsageError{Err: errors.New("an argument is empty (for the current directory, use .)")}
 		}
+		file := absolute(dir, arg)
 		info, err := os.Stat(file)
 		if err != nil || info.IsDir() {
-			t.whole = append(t.whole, arg)
+			p := packagePattern(dir, arg)
+			t.whole = append(t.whole, p)
+			t.words[p] = arg
 			continue
 		}
 		t.narrowed = true
@@ -80,14 +84,53 @@ func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, erro
 		t.files = append(t.files, namedFile{arg: arg, path: file, dir: d, info: info})
 		if p := dirPattern(dir, d); !slices.Contains(dirs, p) {
 			dirs = append(dirs, p)
+			if t.words[p] == "" {
+				t.words[p] = arg
+			}
 		}
-	}
-	if !t.narrowed {
-		t.patterns = args
-		return t, nil
 	}
 	t.patterns = append(slices.Clone(t.whole), dirs...)
 	return t, nil
+}
+
+// packagePattern returns the pattern that go takes for a target that is no
+// file. A target is a path, with or without "./", and an import path only when
+// there is no such path. go takes a word without "./" for an import path
+// always, so that internal/... would be the packages of the standard library.
+func packagePattern(dir, arg string) string {
+	arg = filepath.ToSlash(arg)
+	if isDirPattern(arg) || !isPath(dir, arg) {
+		return arg
+	}
+	return "./" + arg
+}
+
+// isPath reports whether there is a directory that a target without "./" can
+// mean. For a wildcard, that is one to look in: a directory called internal for
+// internal/..., and one whose name starts with int for int....
+func isPath(dir, arg string) bool {
+	before, _, wild := strings.Cut(arg, "...")
+	parent, prefix := path.Split(before)
+	if !wild || prefix == "" {
+		return isDir(absolute(dir, before))
+	}
+	entries, err := os.ReadDir(absolute(dir, parent))
+	return errors.Is(err, fs.ErrPermission) || slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+		return strings.HasPrefix(e.Name(), prefix) && isDir(absolute(dir, parent+e.Name()))
+	})
+}
+
+// isDir takes a path that may not be read for a directory: go then says so.
+func isDir(name string) bool {
+	info, err := os.Stat(name)
+	return err == nil && info.IsDir() || errors.Is(err, fs.ErrPermission)
+}
+
+func absolute(dir, name string) string {
+	if filepath.IsAbs(name) {
+		return name
+	}
+	return filepath.Join(dir, name)
 }
 
 // none reports that only skipped files were named. Loading no pattern would
@@ -161,14 +204,13 @@ func outside(rel string) bool {
 
 // unmatched returns a usage error when a pattern matched no package.
 func (t *targets) unmatched(o load.Options, g *load.Graph) error {
-	dir := o.Dir
 	patterns := t.patterns
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
 	var msgs, unmatched []string
 	for _, p := range g.Unmatched {
-		msgs = append(msgs, p+" matches no packages")
+		msgs = append(msgs, t.noPackages(o, g, p, ""))
 		unmatched = append(unmatched, p)
 	}
 	// go lists a target it cannot find as a package with an error and no
@@ -199,16 +241,7 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 					continue
 				}
 			}
-			msg := fmt.Sprintf("%s matches no packages: %s", pat, strings.Join(p.Errors, "; "))
-			if fi, err := os.Stat(filepath.Join(dir, pat)); err == nil && fi.IsDir() && !strings.HasPrefix(pat, ".") {
-				msg += fmt.Sprintf(" (for the directory, use ./%s)", path.Clean(pat))
-			}
-			// go takes a missing file for an import path and suggests
-			// "go get".
-			if _, err := os.Stat(filepath.Join(dir, pat)); strings.HasSuffix(pat, ".go") && errors.Is(err, fs.ErrNotExist) {
-				msg = pat + ": no such file or package"
-			}
-			msgs = append(msgs, msg)
+			msgs = append(msgs, t.noPackages(o, g, pat, strings.Join(p.Errors, "; ")))
 			unmatched = append(unmatched, pat)
 		}
 	}
@@ -216,6 +249,87 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 		return unreadTarget(g, o.Tags)
 	}
 	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
+}
+
+// noPackages says that a pattern matched no package, why, and what to type
+// instead. reason is go's error, or "".
+func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason string) string {
+	word := pattern
+	if w := t.words[pattern]; w != "" {
+		word = w
+	}
+	// go takes a word that is no path for an import path, and says where in the
+	// standard library it is not, or to get a module of that name.
+	if strings.Contains(reason, " is not in std") || strings.HasPrefix(reason, "no required module provides package ") {
+		reason = ""
+	}
+	start, hint := absolute(o.Dir, startOf(pattern)), ""
+	switch {
+	case isDirPattern(pattern) && !isDir(start), reason == "" && !isPath(o.Dir, pattern) && !slices.Contains(packageSets, pattern):
+		reason, hint = "there is no such path", inModuleRoot(o.Dir, word)
+	case !isDirPattern(pattern):
+	case !inMainModule(o, g, start):
+		if m := load.ModuleRoot(start); m != "" && m != load.ModuleRoot(o.Dir) {
+			hint = "it is in another module: run golyze in " + relative(o.Dir, m)
+		}
+	case !severalPackages(pattern) && hasGoFiles(start):
+		hint = "for the directories below it, use " + strings.TrimSuffix(word, "/") + "/..."
+	}
+	msg := word + " matches no packages"
+	if reason != "" {
+		msg += ": " + reason
+	}
+	if hint != "" {
+		msg += " (" + hint + ")"
+	}
+	return msg
+}
+
+// inModuleRoot is the hint for a path that does not exist in dir: the one that
+// the root of the module has, or the forms that a target can have.
+func inModuleRoot(dir, word string) string {
+	word = filepath.ToSlash(word)
+	before, _, _ := strings.Cut(word, "...")
+	if root := load.ModuleRoot(dir); root != "" && root != dir && before != "" && !filepath.IsAbs(word) && !outside(path.Clean(before)) {
+		// Up from dir and down again, since word can hold a wildcard.
+		if up, err := filepath.Rel(dir, root); err == nil && exists(filepath.Join(root, before)) {
+			return "the root of the module has it: use " + path.Join(filepath.ToSlash(up), word)
+		}
+	}
+	return "a target is a file, a directory such as internal/api, or internal/... for all below it"
+}
+
+func exists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
+}
+
+// relative is dirPattern for a text.
+func relative(dir, to string) string { return strings.TrimPrefix(dirPattern(dir, to), "./") }
+
+func inMainModule(o load.Options, g *load.Graph, dir string) bool {
+	root := load.ModuleRoot(dir)
+	return slices.ContainsFunc(load.ReadModuleInputs(o, g.GoEnv).Modules, func(m load.LocalModule) bool {
+		return m.Main && sameDir(m.Dir, root)
+	})
+}
+
+// hasGoFiles reports whether dir/... can match a package.
+func hasGoFiles(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil // go reports it when it is asked for the directory
+		case d.IsDir() && p != dir && (load.SkippedDir(d.Name()) || load.IsModuleRoot(p)):
+			return filepath.SkipDir
+		case !d.IsDir() && strings.HasSuffix(p, ".go"):
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // unreadTarget returns go's error for a target that may not be read, which has
@@ -229,10 +343,12 @@ func unreadTarget(g *load.Graph, tags []string) error {
 	return nil
 }
 
-// severalPackages reports whether pattern is a wildcard or one of go's
-// names for a set of packages.
+// packageSets are go's names for sets of packages.
+var packageSets = []string{"all", "std", "cmd", "work", "tool"}
+
+// severalPackages reports whether pattern is a wildcard or one of packageSets.
 func severalPackages(pattern string) bool {
-	return strings.Contains(pattern, "...") || slices.Contains([]string{"all", "std", "cmd", "work", "tool"}, pattern)
+	return strings.Contains(pattern, "...") || slices.Contains(packageSets, pattern)
 }
 
 // narrow drops the packages that hold neither a named file nor a package a
