@@ -90,6 +90,14 @@ type Options struct {
 	// Listed asks for Result.Listed and Result.TypeErrors, which a run
 	// that finds no change does not know, so it never stops there.
 	Listed bool
+	// Rules leaves out the findings of every other rule, before one per line is
+	// kept, and asks for Result.RuleLevels and Result.Configs. All rules still
+	// run, so that a comment of another one is not taken for unused. With
+	// Compare, the findings are all there, for the comparison.
+	Rules []string
+	// Within narrows the files of Result.RuleLevels, for a run whose patterns
+	// are wider than what it reports.
+	Within *Targets
 }
 
 // Result of one run.
@@ -98,6 +106,9 @@ type Result struct {
 	// changed since the last run.
 	Times  *Times
 	Issues []report.Issue
+	// RuleLevels has the highest level of each of Options.Rules in the files
+	// that are reported on.
+	RuleLevels map[string]config.Level
 	// InBaseline is the number of findings that Options.Baseline left out,
 	// counted before one per line is kept.
 	InBaseline int

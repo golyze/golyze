@@ -28,6 +28,7 @@ type passRequest struct {
 	Verbose  bool
 	Compare  bool
 	Baseline bool
+	Rules    []string
 }
 
 // passFiles are the files with fixes, and a directory for what a pass writes.
@@ -171,7 +172,7 @@ func pass(req passRequest, stderr, warn io.Writer) (*passResult, error) {
 	}
 	o := engine.Options{
 		Dir: dir, Patterns: req.Patterns, Config: lookup.Every(), Configs: lookup, Procs: req.Procs, CacheDir: req.CacheDir, Warn: warn,
-		Compare: req.Compare, Baseline: req.Baseline, ExamplesHold: true, Fixes: true, Listed: true, Edited: req.Edited, TempDir: req.Temp,
+		Compare: req.Compare, Baseline: req.Baseline, Rules: req.Rules, ExamplesHold: true, Fixes: true, Listed: true, Edited: req.Edited, TempDir: req.Temp,
 		HonorForeign: honorForeign, Golyzes: &golyzes{stderr: stderr},
 	}
 	if req.Verbose {

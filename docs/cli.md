@@ -187,6 +187,7 @@ golyze run --fix --diff       # only show what they would change
 | `--timing` | Print [what each rule costs](#what-each-rule-costs) to stderr. With `-v`, every rule |
 | `--deny-warnings` | Exit with 1 for an issue at the `warning` level too. See [Exit codes](#exit-codes) |
 | `--new[=REV]` | Report only what was added since the merge base with the default branch, or since `REV` |
+| `--rules ID,...` | Report and fix only [what these rules find](#only-some-rules) |
 | `--fix` | Apply the safe [fixes](#fixes), and report what is left |
 | `--fix-suggestions` | The same for the safe fixes and the suggestions |
 | `--diff` | With one of these two flags, print what the fixes change as a unified diff instead of the findings, and write no file |
@@ -247,6 +248,23 @@ golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
 ### Rules that are not needed
 
 A rule whose [premise](custom-rules.md#premises) does not hold in a module reports nothing there, and `golyze run` says so on stderr, also with `--new` and `--fix --diff`. The exit code does not change. The `json` format lists the same in `NotNeeded`, which is left out when there is none; `Removable` tells whether the line proposes removing the rule. `--new` judges the premise for the code before the change by the current `go.mod` too, as it judges it by the current configuration, so a change that makes a premise hold, such as a new requirement, adds no findings of unchanged code.
+
+### Only some rules
+
+`--rules` takes rule IDs, separated by commas, to look at and fix one rule at a time:
+
+```console
+$ golyze run --rules modernize/any
+p.go:4:8: error: any: interface{} can be replaced by any (modernize/any)
+golyze: fail: 1 error in 1 package; only modernize/any
+$ golyze run --rules modernize/any --fix-suggestions
+```
+
+- Only issues of these rules are listed, fixed and counted for the exit code. Their levels, options, `overrides`, suppressions and [baseline](#with-a-baseline) stay those of `golyze.yaml`. It works together with [`--new`](#only-what-a-change-added).
+- The other rules are left out before golyze keeps one issue per line, so an issue that another rule hides in a full run is listed and fixed. They still run, so that their comments are not reported as unused.
+- It turns no rule on. An unknown ID, or a rule that is off for every linted file, is an error with exit code 2. When nothing is left to lint, only an unknown ID that does not start with `local/` is one. To tell whether a `local/` ID is a Go rule that is off, golyze builds and runs the repository's [Go rules](custom-rules.md#analyzers).
+- A rule at `shadow` is no error. Its issues are only in the `json` format, and the last line says `(at shadow)`.
+- Syntax and type errors are still reported, since the rules cannot run on such a package.
 
 ### Only what a change added
 
@@ -633,12 +651,13 @@ The last line of `golyze run` says how it ended. When it is missing, the output 
 golyze: fail: 48 errors, 31 warnings in 3 packages
 golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
 golyze: pass: nothing to lint: README.md is not a Go file
+golyze: fail: 1 error in 1 package; only modernize/any
 golyze: error: the run did not finish
 ```
 
 - **`pass`, `fail` and `error`** stand for the [exit codes](#exit-codes) 0, 1 and 2.
 - **The counts** are of the issues at `error` and `warning` and of the linted package directories.
-- **What follows** says what is not listed or linted: `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the [other modules](#targets), and `not all code could be analyzed` when golyze lints only a part.
+- **What follows** says what is not listed or linted: `only ...` for the rules of [`--rules`](#only-some-rules), `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the [other modules](#targets), and `not all code could be analyzed` when golyze lints only a part.
 
 A wrong flag, such as one that golyze does not have, prints the usage and no outcome.
 
@@ -647,6 +666,8 @@ A wrong flag, such as one that golyze does not have, prints the usage and no out
 | Field | Meaning |
 |---|---|
 | `Result` | `pass`, `fail` or `error` |
+| `Rules` | The rules of [`--rules`](#only-some-rules) |
+| `Shadow` | Those of `Rules` at the `shadow` level |
 | `Errors`, `Warnings` | The number of issues at each level, also those that are not listed |
 | `Packages` | The number of linted package directories |
 | `NotShown` | The issues that `--max-diagnostics` left out |
