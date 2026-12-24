@@ -2,7 +2,10 @@ package changed
 
 import (
 	"cmp"
+	"go/ast"
 	"go/build"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"maps"
 	"os"
@@ -86,7 +89,7 @@ func (t *Tree) unread(ref Reference, run Run, read []string) ([]string, error) {
 				continue
 			}
 			pkg := t.packageOfGit(was, left[was])
-			files = append(files, t.repo.compiled(dir, len(pkg.CgoFiles) > 0)...)
+			files = append(files, t.besideGit(was, left[was], t.repo.compiled(dir, len(pkg.CgoFiles) > 0))...)
 			for _, pattern := range slices.Concat(pkg.EmbedPatterns, pkg.TestEmbedPatterns, pkg.XTestEmbedPatterns) {
 				files = append(files, t.repo.embedded(dir, pattern, run.CacheDir)...)
 			}
@@ -112,6 +115,89 @@ func (t *Tree) packageOfGit(dir string, names []string) *build.Package {
 	// With an error it still has what it read.
 	p, _ := ctx.ImportDir(filepath.Join(t.Path(t.repo.Root), dir), 0)
 	return p
+}
+
+// besideGit leaves out the Go files that declare what a file that git has for
+// the package declares, as one does that took the place of that file: with
+// both, the old code would not type-check.
+func (t *Tree) besideGit(dir string, tracked, candidates []string) []string {
+	ctx := build.Default
+	for _, f := range t.flags {
+		if name, value := goFlag(f); name == "tags" {
+			ctx.BuildTags = strings.Split(value, ",")
+		}
+	}
+	// Files for other systems can declare the same, and only one is compiled.
+	declared := func(file string) []string {
+		if ok, err := ctx.MatchFile(filepath.Split(file)); err != nil || !ok {
+			return nil
+		}
+		return declarations(file)
+	}
+	had := map[string]bool{}
+	for _, name := range tracked {
+		for _, d := range declared(filepath.Join(t.Path(t.repo.Root), dir, name)) {
+			had[d] = true
+		}
+	}
+	return slices.DeleteFunc(candidates, func(file string) bool {
+		return path.Ext(file) == ".go" && slices.ContainsFunc(declared(file), func(d string) bool { return had[d] })
+	})
+}
+
+// declarations returns the names that a Go file declares at the top, of which
+// a package can have only one each. Those of an external test package are
+// marked, since they are apart from the others.
+func declarations(file string) []string {
+	// With an error it still has what it read.
+	f, _ := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+	if f == nil || f.Name == nil {
+		return nil
+	}
+	var out []string
+	add := func(name string) {
+		if name == "_" || name == "init" {
+			return
+		}
+		if strings.HasSuffix(f.Name.Name, "_test") {
+			name = "_test " + name
+		}
+		out = append(out, name)
+	}
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil || len(d.Recv.List) == 0 {
+				add(d.Name.Name)
+				continue
+			}
+			recv := d.Recv.List[0].Type
+			if star, ok := recv.(*ast.StarExpr); ok {
+				recv = star.X
+			}
+			switch generic := recv.(type) {
+			case *ast.IndexExpr:
+				recv = generic.X
+			case *ast.IndexListExpr:
+				recv = generic.X
+			}
+			if id, ok := recv.(*ast.Ident); ok {
+				add(id.Name + "." + d.Name.Name)
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					add(spec.Name.Name)
+				case *ast.ValueSpec:
+					for _, n := range spec.Names {
+						add(n.Name)
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 // plain reports whether a name leads to a directory or regular file of the

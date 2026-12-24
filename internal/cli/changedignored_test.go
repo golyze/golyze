@@ -180,3 +180,30 @@ func TestRunChangedCopiesNoMoreThanGoReads(t *testing.T) {
 		t.Errorf("app of the copy has %v, want %v", copied, want)
 	}
 }
+
+// An ignored file can take the place of one that git had, as after generated
+// code is no longer committed. Beside it, the old code would declare
+// everything twice.
+func TestRunChangedCopiesNoIgnoredFileInPlaceOfATrackedOne(t *testing.T) {
+	const generated = "package app\n\nfunc generated() {}\n"
+	const moved = "\nimport \"os\"\n\nfunc M() {\n\tos.Remove(\"moved\")\n}\n"
+	changedRepo(t)
+	if err := os.Remove("app/x.gen.go"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{
+		"golyze.yaml": dropsErrors,
+		"app/app.go":  "package app\n" + moved + "\nfunc Run() { generated() }\n",
+		"app/gen.go":  generated,
+	})
+	commitAll(t)
+	if err := os.Rename("app/gen.go", "app/x.gen.go"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{
+		"app/go.mod":     "module example.com/app\n\ngo 1.25\n",
+		"app/app.go":     "package app\n\nfunc Run() { generated() }\n",
+		"other/moved.go": "package other\n" + moved,
+	})
+	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+}
