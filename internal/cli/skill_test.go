@@ -51,6 +51,8 @@ var filled = map[string][]string{
 	"golyze rule new <name>":          {"rule", "new", "no-sleep"},
 	"golyze rule rename <old> <new>":  {"rule", "rename", "local/no-time-now", "local/use-clock"},
 	"golyze run --new --rules <rule>": {"run", "--new", "--rules", "local/no-time-now"},
+	`golyze feedback local/no-time-now internal/db/db.go:42 --useful`:                                            {"feedback", "local/no-time-now", "clock.go:5", "--useful"},
+	`golyze feedback local/no-time-now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"`: {"feedback", "local/no-time-now", "clock.go:5", "--not-useful", "--reason", "r"},
 }
 
 var (
@@ -146,6 +148,7 @@ func skillModule(t *testing.T) {
 		"golyze.yaml":                    "extends: [golyze:recommended]\nrules:\n  local/no-time-now: shadow\n",
 		".golyze/rules/no-time-now.yaml": "message: no time.Now\nhint: inject a clock\npattern: time.Now()\nexamples:\n  invalid: [\"func f() { time.Now() }\"]\n  valid: [\"func f() {}\"]\n",
 		"x_windows.go":                   "package m\n",
+		"clock.go":                       "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",
 		"m.go":                           "package m\n",
 		"internal/db/db.go":              "package db\n\nimport \"os\"\n\nfunc Close() {\n\tos.Remove(\"x\") //golyze:ignore errcheck/unchecked-error r\n}\n",
 		".golyze/approvals/one.yaml":     "violations:\n  \"internal/db:Old:errcheck/unchecked-error\": 1\n",

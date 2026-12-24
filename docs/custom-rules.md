@@ -151,7 +151,7 @@ A rule that looks beyond the package it checks, for example by reading a file or
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` when it records what remains, if a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so do `golyze run --rules` and `golyze baseline record --rules` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. Pattern rules run no code.
+> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` when it records what remains, if a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so do `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample` and `golyze feedback` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. `golyze rule sample` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. Pattern rules run no code.
 
 ## Pattern rules
 
@@ -378,9 +378,28 @@ The line does not change the exit code. The `json` format has the same in `NotNe
 
 A premise is for the repository's own rules. It is an error on a built-in rule, under `overrides`, which do not change it, and in `golyze.yaml` for a pattern rule that declares one itself. Like [options](configuration.md#order), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it.
 
+## Judging what a rule finds
+
+A rule that fires often is not thereby right. Before you raise one from `shadow`, read some of what it finds and record what you read:
+
+```sh
+golyze rule sample local/no-time-now
+golyze feedback local/no-time-now internal/db/db.go:42 --useful
+golyze feedback local/no-time-now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"
+```
+
+[`golyze rule sample`](cli.md#golyze-rule-sample) picks 30 findings from the existing code, the same ones each time, and [`golyze feedback`](cli.md#golyze-feedback) writes each judgment to a file of its own under `.golyze/feedback/`, to commit. The reasons of the wrong ones say how to narrow the rule. A change to what the rule detects ends the judgments from before it.
+
+Judgments need no approval. A team that lists `.golyze/` in `CODEOWNERS` can leave them out, with a line that names no owner after it:
+
+```text
+.golyze/               @your-org/lint-owners
+**/.golyze/feedback/
+```
+
 ## Renaming a rule
 
-The ID of a rule is in its file or its analyzer, in `golyze.yaml`, in suppression comments and in the baseline. [`golyze rule rename`](cli.md#golyze-rule-rename) changes all of them:
+The ID of a rule is in its file or its analyzer, in `golyze.yaml`, in suppression comments, in the baseline and in the [judgments](#judging-what-a-rule-finds). [`golyze rule rename`](cli.md#golyze-rule-rename) changes all of them:
 
 ```sh
 golyze rule rename local/no-time-now local/use-clock

@@ -127,6 +127,11 @@ func entryOf(is report.Issue, modules map[string]bool) (string, baseline.Entry, 
 	if is.Linter == "typecheck" || is.Level != "error" && is.Level != "warning" {
 		return "", baseline.Entry{}, false
 	}
+	return entryIn(is, modules)
+}
+
+// entryIn is entryOf for a finding at any level.
+func entryIn(is report.Issue, modules map[string]bool) (string, baseline.Entry, bool) {
 	dir := is.Place.Dir
 	module := dir
 	for !modules[module] {

@@ -650,15 +650,18 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
 
 #### Measuring a rule
 
-None of this is built yet. The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-over-past-commits-2026-12-23).
+Sample and judgments are built; the rest is not. The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-over-past-commits-2026-12-23).
 
 - **How often a rule fires does not decide on it.** Two rules gained 55 and 53 findings in the same commits, of which 42 and 0 were wrong. Someone has to read findings.
 - **Sample ([#161](https://github.com/golyze/golyze/issues/161)):** `golyze rule sample <rule>` picks 30 findings to read, from the code that exists.
   - With 30 findings and none wrong, the share of wrong ones is below 10% with 95% confidence.
+  - It takes what `golyze run` would report in the module at any level, `shadow` and what the baseline allows included, one finding for each line of a rule. Suppressed findings are left out.
+  - The choice goes by a hash of each finding's declaration, its line and its position among equal lines there. Rejected: a hash of the line alone, which picks equal lines all or none, so that 30 findings can be one line repeated. Rejected: the rule's ID in the hash, since a rename would then change the choice.
   - Waiting for new findings takes too long: 9 of 64 pairs of a rule and a repository gained 30 over the measured commits, while 30 had that many from the start.
 - **The bar of 10%** can be met, but by few rules as first written: 3 of 26 had no wrong finding among those read, and only one of them had 30 to read. Reading the wrong findings shows how to narrow a rule. One from a fixed bug went from 17 right of 34 to 17 of 17.
 - **Judgments ([#161](https://github.com/golyze/golyze/issues/161)):** `golyze feedback <rule> <file>:<line> --useful`, or `--not-useful --reason "..."`, records what a person or an agent found.
   - Each is a new file under `.golyze/feedback/`, with the layout and naming of the [approval files](#what-is-committed) and the same record of what the rule detects as in [Changing a rule](#changing-a-rule). Pull requests therefore do not conflict.
+  - For a built-in rule it has the golyze version instead of what the rule detects, and an upgrade ends no judgment. `golyze rule rename` gives the judgments of a rule its new ID.
   - It also has the rule's options. A judgment stops counting when a repository's rule or the options change, or when the rule is turned off for its file. Otherwise the judgments from before a rule was narrowed would still speak against it.
   - A judgment changes neither the result of a run nor the allowance, so it needs no approval. A team can leave the directory out of its CODEOWNERS entry.
   - Rejected: keeping judgments on the machine. One checkout says little, and nobody else would see them.
@@ -685,7 +688,7 @@ None of this is built yet. The numbers come from [Rules at `shadow` over past co
 
 #### Running repository code
 
-- With Go rules, `golyze run`, `golyze baseline record` and `compact`, `golyze migrate golangci-lint` when it records what remains, and `golyze config show` build and run code from the repository, without asking, and so does `golyze explain` of a Go rule or of the linter `local`, also when no Go rule is on. So does `golyze rule new`, to refuse the name of a Go rule, which only a golyze built with the rules can list. `golyze rule rename` does so when a directory of rules that it looks at has Go rules, to learn their names. `golyze run --rules` and `golyze baseline record --rules` also do so for a `local/` ID that is neither a pattern rule nor a Go rule enabled for the linted files, with the Go rules that the configurations of the run and that of the start directory see. The documentation says so. Pattern rules run no code. `golyze rule test` type-checks from source what an example imports, so an example that imports a package with cgo runs the C compiler with the flags its files ask for. When the go command may refuse one of them, the example fails instead, also with `CGO_CFLAGS_ALLOW` set. `golyze rule try` and `golyze rule ast` load the package of the file they are given as `golyze run` does, so for a package that uses cgo they run the C compiler as well, with the flags that the go command allows.
+- With Go rules, `golyze run`, `golyze baseline record` and `compact`, `golyze migrate golangci-lint` when it records what remains, `golyze rule sample`, `golyze feedback`, and `golyze config show` build and run code from the repository, without asking, and so does `golyze explain` of a Go rule or of the linter `local`, also when no Go rule is on. So does `golyze rule new`, to refuse the name of a Go rule, which only a golyze built with the rules can list. `golyze rule rename` does so when a directory of rules that it looks at has Go rules, to learn their names. `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample` and `golyze feedback` also do so for a `local/` ID that is neither a pattern rule nor a Go rule enabled for the linted files, with the Go rules that the configurations of the run and that of the start directory see. The documentation says so. Pattern rules run no code. `golyze rule test` type-checks from source what an example imports, so an example that imports a package with cgo runs the C compiler with the flags its files ask for. When the go command may refuse one of them, the example fails instead, also with `CGO_CFLAGS_ALLOW` set. `golyze rule try` and `golyze rule ast` load the package of the file they are given as `golyze run` does, so for a package that uses cgo they run the C compiler as well, with the flags that the go command allows.
 - The paths that start golyze automatically already ask for consent. Claude Code asks the user to trust a folder before running the hooks it defines, and editors gate extensions behind workspace trust (vscode-go does not run in untrusted workspaces). Developers also run `go test` and `make` in the repositories they lint.
 - A trust step in golyze, like `direnv allow`, would add a step for every developer and CI job, and an agent can run that step itself.
 - The Go team chose differently for `go.vet` files (golang/go#82464, see [go.vet files](#govet-files)): workspace analyzers run only under `go test`, and `go vet` and gopls would need explicit consent.
@@ -1292,7 +1295,7 @@ Each removes a manual step at the cost of more machinery. The layout above leave
 
 ### Command line
 
-golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as a replacement for golangci-lint, so its commands map onto golangci-lint v2's: `run`, `config`, and `migrate`; `rule list` for `linters`; and `fmt` if formatters are added. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks). [Command line](cli.md) lists the commands. Those for [measuring a rule](#measuring-a-rule) do not exist yet.
+golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as a replacement for golangci-lint, so its commands map onto golangci-lint v2's: `run`, `config`, and `migrate`; `rule list` for `linters`; and `fmt` if formatters are added. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks). [Command line](cli.md) lists the commands. Of those for [measuring a rule](#measuring-a-rule), `golyze rule sample` and `golyze feedback` exist.
 
 #### Command names
 

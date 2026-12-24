@@ -63,7 +63,14 @@ overrides:
       local/no-time-now: off
 ```
 
-`golyze run` checks the rule but does not list what it finds. `golyze run --format json` does, with `"Level":"shadow"`. Read these findings in the code, about 30 if there are many, and judge whether each is worth fixing. If not, narrow the rule or add an override. At `shadow`, a change to the rule file needs no approval. If `golyze run` reports an override as not approved, ask the user.
+`golyze run` checks the rule but does not list what it finds. `golyze rule sample local/no-time-now` does, for the findings to read: 30 of them, or all when there are fewer. Read each in the code, judge whether it is worth fixing, and record that, with the line that the sample prints:
+
+```sh
+golyze feedback local/no-time-now internal/db/db.go:42 --useful
+golyze feedback local/no-time-now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"
+```
+
+Judge every one that the sample lists and has not marked, since a choice of which to record would skew the share. The files in `.golyze/feedback/` need no approval: commit them with the rule. When findings are not worth fixing, narrow the rule or add an override, and judge the sample again, since a changed rule ends the judgments from before. At `shadow`, a change to the rule file needs no approval. If `golyze run` reports an override as not approved, ask the user.
 
 At `shadow`, the rule hides no other finding, and all of its findings are in the `json` output. From `warning` on, golyze keeps one finding for each line, one of the highest level there, so `golyze run` can list fewer of yours.
 

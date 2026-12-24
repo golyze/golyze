@@ -1,0 +1,386 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
+)
+
+var ruleSampleCommand = command{
+	name:    "rule sample",
+	usage:   "golyze rule sample <rule> [--config FILE]",
+	minArgs: 1,
+	maxArgs: 1,
+	setup:   setupRuleSample,
+}
+
+var feedbackCommand = command{
+	name:    "feedback",
+	usage:   "golyze feedback <rule> <file>:<line> --useful | --not-useful --reason \"...\" [--config FILE]",
+	minArgs: 2,
+	maxArgs: 2,
+	setup:   setupFeedback,
+}
+
+// judging has what the findings of one rule in one module are judged with.
+type judging struct {
+	dir, root, rule string
+	lookup          *config.Lookup
+	rules           *engine.RuleReader
+	findings        []engine.Finding
+	files           map[string][]string
+}
+
+// judge lints the module in root for a rule. done is true with the exit code when
+// there is nothing more to do, after a failure or as another golyze.
+func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging, code int, done bool) {
+	stderr := inv.stderr
+	fail := func(err error) (*judging, int, bool) {
+		printError(stderr, err)
+		return nil, 2, true
+	}
+	if linter, _, ok := strings.Cut(rule, "/"); !ok {
+		return fail(fmt.Errorf("%q is no rule ID", rule))
+	} else if report.AboutGolyze(linter, rule) {
+		return fail(fmt.Errorf("%s is about golyze's comments or configuration, and is not judged", rule))
+	}
+	lookup, err := configs(cfgPath)
+	if err != nil {
+		return fail(err)
+	}
+	if code, failed := lintWithGoRules(lookup, root, command, inv.line, stderr); failed {
+		return nil, code, true
+	}
+	// Compare keeps every finding, also those at shadow, those that the baseline
+	// allows and those that share a line with another rule's.
+	o := engine.Options{Dir: root, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Golyzes: &golyzes{stderr: stderr}, Rules: []string{rule}}
+	res, err := engine.Run(o)
+	if err != nil {
+		return fail(err)
+	}
+	if len(res.Errors) > 0 {
+		for _, e := range res.Errors {
+			printError(stderr, e)
+		}
+		return nil, 2, true
+	}
+	if level, linted := res.RuleLevels[rule]; level == config.Off {
+		// As for golyze run, the engine reports one that cannot be read.
+		start, _ := lookup.In(root)
+		if err := knownRule(configsOf(lookup, start, res), rule, res, stderr); err != nil {
+			return fail(err)
+		}
+		if linted {
+			return fail(fmt.Errorf("%s is off for every file, and golyze finds nothing for a rule that is off", rule))
+		}
+	}
+	if len(res.Untyped) > 0 {
+		fmt.Fprintln(stderr, "golyze: findings can be missing, since some packages do not compile; golyze run says why")
+	}
+	j = &judging{dir: dir, root: root, rule: rule, lookup: lookup, rules: res.RuleReader(), files: map[string][]string{}}
+	if j.findings, err = res.Findings(root, rule, j.lines); err != nil {
+		return fail(err)
+	}
+	return j, 0, false
+}
+
+// lines returns the lines of a file.
+func (j *judging) lines(file string) ([]string, error) {
+	if out, ok := j.files[file]; ok {
+		return out, nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	out := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	j.files[file] = out
+	return out, nil
+}
+
+// state is what the rule is for the file of a finding.
+func (j *judging) state(f engine.Finding) (engine.RuleState, error) {
+	// As the engine does: the configuration is that of the file as written, and the
+	// level in it that of the file that the position names, which a //line
+	// directive can change.
+	c, err := j.lookup.In(filepath.Dir(f.Issue.Written().Filename))
+	if err != nil {
+		return engine.RuleState{}, err
+	}
+	return j.rules.StateOf(j.root, c, j.rule, f.Issue.Pos.Filename), nil
+}
+
+// judged returns, for each finding, the judgments of it that still count.
+func (j *judging) judged() ([][]baseline.Judgment, error) {
+	all, err := baseline.Judgments(j.root)
+	if err != nil {
+		return nil, err
+	}
+	all = slices.DeleteFunc(all, func(g baseline.Judgment) bool { return !g.About(j.rule) })
+	out := engine.JudgmentsOf(j.findings, all)
+	for i, f := range j.findings {
+		if len(out[i]) == 0 {
+			continue
+		}
+		state, err := j.state(f)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = slices.DeleteFunc(out[i], func(g baseline.Judgment) bool { return !state.Counts(g) })
+	}
+	return out, nil
+}
+
+// setupRuleSample is `golyze rule sample`: it prints the findings of a rule that
+// are to be read, to judge the rule by them.
+func setupRuleSample(fs *flag.FlagSet) runFunc {
+	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
+	return func(inv invocation) int {
+		fail := func(err error) int {
+			printError(inv.stderr, err)
+			return 2
+		}
+		dir, err := os.Getwd()
+		if err != nil {
+			return fail(err)
+		}
+		root, err := moduleRootOf(dir)
+		if err != nil {
+			return fail(err)
+		}
+		j, code, done := judge(inv, "rule sample", *cfgPath, dir, root, inv.args[0])
+		if done {
+			return code
+		}
+		judged, err := j.judged()
+		if err != nil {
+			return fail(err)
+		}
+		if err := j.writeSample(inv.stdout, judged); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
+}
+
+// plainRuleID is an ID that a shell takes as it is.
+var plainRuleID = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+
+// moduleRootOf returns the directory of the module that dir is in.
+func moduleRootOf(dir string) (string, error) {
+	if root := load.ModuleRoot(dir); root != "" {
+		return root, nil
+	}
+	return "", fmt.Errorf("there is no go.mod in %s or above it", escape.Text(dir))
+}
+
+// shown is how many lines of code a finding of a sample has, from its own on.
+const shown = 3
+
+func (j *judging) writeSample(w io.Writer, judged [][]baseline.Judgment) error {
+	rel := relativeTo(j.dir)
+	sampled, read := 0, 0
+	for i, f := range j.findings {
+		if !f.Sampled {
+			continue
+		}
+		sampled++
+		mark := ""
+		if len(judged[i]) > 0 {
+			read++
+			mark = " [judged: " + verdicts(judged[i]) + "]"
+		}
+		is := f.Issue
+		fmt.Fprintf(w, "%s:%d:%d: %s: %s%s\n", escape.Text(rel(is.Pos.Filename)), is.Pos.Line, is.Pos.Column, escape.Text(is.Rule), escape.Line(is.Text), mark)
+		written := is.Written()
+		src, err := j.lines(written.Filename)
+		if err != nil {
+			return err
+		}
+		if written.Line < 1 || written.Line > len(src) {
+			continue
+		}
+		code := src[written.Line-1:]
+		code = code[:min(len(code), shown)]
+		for len(code) > 1 && strings.TrimSpace(code[len(code)-1]) == "" {
+			code = code[:len(code)-1]
+		}
+		indent := commonIndent(code)
+		for _, line := range code {
+			line = strings.ReplaceAll(strings.TrimPrefix(line, indent), "\t", "    ")
+			fmt.Fprintln(w, strings.TrimRight("    "+escape.Text(line), " "))
+		}
+	}
+	fmt.Fprintf(w, "%d of %s, %d judged\n", sampled, count(len(j.findings), "finding"), read)
+	if read < sampled {
+		id := j.rule
+		if !plainRuleID.MatchString(id) {
+			id = baseline.ShellQuote(id)
+		}
+		feedback := "      golyze feedback " + id + " <file>:<line>"
+		fmt.Fprintf(w, "next: for each finding, run\n%s --useful\n%s --not-useful --reason \"...\"\n", feedback, feedback)
+	}
+	return nil
+}
+
+// commonIndent is the space that all lines with more than space start with.
+func commonIndent(lines []string) string {
+	var out string
+	first := true
+	for _, line := range lines {
+		text := strings.TrimLeft(line, " \t")
+		if text == "" {
+			continue
+		}
+		indent := line[:len(line)-len(text)]
+		if first {
+			out, first = indent, false
+		}
+		for !strings.HasPrefix(indent, out) {
+			out = out[:len(out)-1]
+		}
+	}
+	return out
+}
+
+func verdicts(judgments []baseline.Judgment) string {
+	var out []string
+	for _, useful := range []bool{true, false} {
+		if slices.ContainsFunc(judgments, func(j baseline.Judgment) bool { return j.Useful == useful }) {
+			out = append(out, map[bool]string{true: "useful", false: "not useful"}[useful])
+		}
+	}
+	return strings.Join(out, " and ")
+}
+
+// setupFeedback is `golyze feedback`: it records, in a new file, whether a finding
+// was useful.
+func setupFeedback(fs *flag.FlagSet) runFunc {
+	useful := fs.Bool("useful", false, "the finding is worth fixing")
+	notUseful := fs.Bool("not-useful", false, "the finding is not worth fixing")
+	reason := fs.String("reason", "", "why, which --not-useful needs")
+	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
+	return func(inv invocation) int {
+		fail := func(err error) int {
+			printError(inv.stderr, err)
+			return 2
+		}
+		if *useful == *notUseful {
+			return fail(errors.New("say with --useful or --not-useful what the finding is"))
+		}
+		if *notUseful && strings.TrimSpace(*reason) == "" {
+			return fail(errors.New("say with --reason why the finding is not useful"))
+		}
+		dir, err := os.Getwd()
+		if err != nil {
+			return fail(err)
+		}
+		file, line, err := placeArg(inv.args[1])
+		if err != nil {
+			return fail(err)
+		}
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(dir, file)
+		}
+		root, err := moduleRootOf(filepath.Dir(file))
+		if err != nil {
+			return fail(err)
+		}
+		j, code, done := judge(inv, "feedback", *cfgPath, dir, root, inv.args[0])
+		if done {
+			return code
+		}
+		at := slices.IndexFunc(j.findings, func(f engine.Finding) bool {
+			// The names alone, for a //line directive that names no file.
+			return f.Issue.Pos.Line == line && (realPlace(f.Issue.Pos.Filename) == realPlace(file) || sameFile(f.Issue.Pos.Filename, file))
+		})
+		if at < 0 {
+			return fail(fmt.Errorf("there is no finding of %s at %s:%d", j.rule, escape.Text(relativeTo(dir)(file)), line))
+		}
+		f := j.findings[at]
+		state, err := j.state(f)
+		if err != nil {
+			return fail(err)
+		}
+		name, err := fromRoot(root, f.Issue.Pos.Filename)
+		if err != nil {
+			return fail(err)
+		}
+		g := baseline.Judgment{
+			Rule: j.rule, Detects: state.Detects, Options: state.Options,
+			Useful: *useful, Sampled: f.Sampled,
+			Entry: f.Entry.String(), At: name + ":" + strconv.Itoa(line), Code: f.Code, Nth: f.Nth, Of: f.Of, Reason: strings.TrimSpace(*reason),
+		}
+		if state.Detects == "" {
+			if strings.HasPrefix(j.rule, "local/") {
+				return fail(fmt.Errorf("golyze does not know what %s detects, so the judgment would never count", j.rule))
+			}
+			g.Golyze = version()
+		}
+		path, err := baseline.AddJudgment(root, g)
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(inv.stdout, "wrote %s\n", escape.Text(relativeTo(dir)(path)))
+		return 0
+	}
+}
+
+// fromRoot is the path of a file of the module from its root, with slashes,
+// however the two spell the directory.
+func fromRoot(root, file string) (string, error) {
+	rel, err := filepath.Rel(real(root), realPlace(file))
+	return filepath.ToSlash(rel), err
+}
+
+// realPlace resolves the links of the directories of a file, which may not be
+// there, as one that a //line directive names. The name itself stays.
+func realPlace(file string) string {
+	return filepath.Join(realDir(filepath.Dir(file)), filepath.Base(file))
+}
+
+// realDir is real for the part of a directory that exists.
+func realDir(dir string) string {
+	if _, err := os.Stat(dir); err == nil || filepath.Dir(dir) == dir {
+		return real(dir)
+	}
+	return filepath.Join(realDir(filepath.Dir(dir)), filepath.Base(dir))
+}
+
+// placeArg reads <file>:<line>, which a column can follow, as the findings have it.
+func placeArg(arg string) (file string, line int, err error) {
+	parts := strings.Split(arg, ":")
+	n := len(parts)
+	number := func(s string) (int, bool) {
+		v, err := strconv.Atoi(s)
+		return v, err == nil && v > 0
+	}
+	if n >= 3 {
+		if _, ok := number(parts[n-1]); ok {
+			if line, ok := number(parts[n-2]); ok {
+				return strings.Join(parts[:n-2], ":"), line, nil
+			}
+		}
+	}
+	if n >= 2 {
+		if line, ok := number(parts[n-1]); ok {
+			return strings.Join(parts[:n-1], ":"), line, nil
+		}
+	}
+	return "", 0, fmt.Errorf("%q is no place (want <file>:<line>)", arg)
+}
