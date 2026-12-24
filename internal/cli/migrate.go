@@ -21,18 +21,21 @@ import (
 
 var migrateCommand = command{
 	name:  "migrate golangci-lint",
-	usage: "golyze migrate golangci-lint [--dry-run] [-config .golangci.yml] [-o golyze.yaml]",
+	usage: "golyze migrate golangci-lint [--dry-run] [--config .golangci.yml] [--output golyze.yaml]",
 	setup: setupMigrate,
 }
 
-// setupMigrate is `golyze migrate golangci-lint`: it writes golyze.yaml
-// (stdout with -o -), rewrites the suppression comments of golangci-lint and
-// its linters, prints what it did not convert as it was, and records the
-// findings that remain in the baseline. With --dry-run it writes nothing, and
-// exits as `golyze run` would without that baseline.
+// setupMigrate is `golyze migrate golangci-lint`: it writes golyze.yaml,
+// rewrites the suppression comments of golangci-lint and its linters, prints
+// what it did not convert as it was, and records the findings that remain in
+// the baseline. A file that golyze run does not read is all it writes, and
+// --output - prints it. With --dry-run it writes nothing, and exits as
+// `golyze run` would without that baseline.
 func setupMigrate(fs *flag.FlagSet) runFunc {
 	in := fs.String("config", "", "golangci-lint configuration to read; the default is .golangci.yml or .golangci.yaml")
-	out := fs.String("o", "golyze.yaml", "file to write, which must not exist; - for stdout")
+	out := new(string)
+	fs.StringVar(out, "output", config.FileName, "file to write, which must not exist; - for stdout. Unless golyze run reads it as the golyze.yaml here, nothing else is written")
+	fs.StringVar(out, "o", config.FileName, "short for --output")
 	dryRun := fs.Bool("dry-run", false, "write nothing, and report what golyze finds with the converted configuration")
 	maxDiag := fs.Int("max-diagnostics", 20, "cap for the findings listed when a coding agent runs golyze (0: no cap)")
 	return func(inv invocation) int {
@@ -48,12 +51,18 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 				return 2
 			}
 		}
-		res, err := convert(dir, *in, *out)
+		stdout := *out == "-"
+		// What golyze run does not read must not change what it reports.
+		records := !stdout && readByRun(dir, *out)
+		res, err := convert(dir, *in, *out, !records)
 		if err != nil {
 			printError(inv.stderr, err)
 			return 2
 		}
-		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun, records: *out != "-"}
+		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun, records: records}
+		if !records && !stdout {
+			r.unread = *out
+		}
 		if res.Lint != nil {
 			if r.covered, err = coveredModules(res.Lint.ModuleDirs); err != nil {
 				fmt.Fprintf(inv.stderr, "golyze: %s; nothing was written\n", printableLines(err.Error(), "  "))
@@ -61,7 +70,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 			}
 		}
 		listOther := func(w io.Writer) func() {
-			if !*dryRun && !r.records {
+			if !*dryRun && stdout {
 				return nil // golyze run will list them
 			}
 			return func() {
@@ -78,6 +87,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		}
 		if *dryRun {
 			r.write(inv.stdout, listOther(inv.stdout))
+			r.writeUnread(inv.stdout, dir, *in)
 			fmt.Fprintln(inv.stdout, "Nothing was written.")
 			return r.exitCode(inv.stderr)
 		}
@@ -88,7 +98,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 				return 2
 			}
 		}
-		if *out == "-" {
+		if stdout {
 			_, err = inv.stdout.Write(res.YAML)
 		} else {
 			written, err = writeMigration(*out, res)
@@ -104,13 +114,14 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		for _, path := range written {
 			fmt.Fprintf(inv.stderr, "Wrote %s.\n", r.rel(path))
 		}
+		r.writeUnread(inv.stderr, dir, *in)
 		// The findings are no failure of the conversion; code that could not be
 		// linted leaves it unconfirmed.
 		if r.exitCode(inv.stderr) > 1 {
 			return 3
 		}
 		if r.records {
-			if err := recordMigrated(dir, *out, inv.stderr); err != nil {
+			if err := recordMigrated(dir, inv.stderr); err != nil {
 				printError(inv.stderr, err)
 				return 3
 			}
@@ -147,7 +158,32 @@ func writeMigration(out string, res *migrate.Checked) ([]string, error) {
 	return append([]string{out}, files...), err
 }
 
-func convert(dir, in, out string) (*migrate.Checked, error) {
+// readByRun reports whether golyze run takes out, once written, for the
+// golyze.yaml of the files in dir: it is in dir, or above with none between.
+// One below dir is read for some packages only, so it does not count.
+func readByRun(dir, out string) bool {
+	if filepath.Base(out) != config.FileName {
+		return false
+	}
+	// The directories are compared as files, since out can spell one
+	// through a symbolic link.
+	target, err := os.Stat(filepath.Dir(out))
+	if err != nil {
+		return false
+	}
+	for {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, target) {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir || config.Exists(filepath.Join(dir, config.FileName)) {
+			return false
+		}
+		dir = parent
+	}
+}
+
+func convert(dir, in, out string, keep bool) (*migrate.Checked, error) {
 	if in == "" {
 		var err error
 		if in, err = migrate.Find("."); err != nil {
@@ -158,9 +194,8 @@ func convert(dir, in, out string) (*migrate.Checked, error) {
 	if err != nil {
 		return nil, err
 	}
-	keep := out == "-"
-	if keep {
-		out = "golyze.yaml"
+	if out == "-" {
+		out = config.FileName
 	}
 	if out, err = filepath.Abs(out); err != nil {
 		return nil, err
@@ -183,7 +218,7 @@ func convert(dir, in, out string) (*migrate.Checked, error) {
 }
 
 func existsError(path string) error {
-	return fmt.Errorf("%s already exists and was left as it is; write to another file with -o, or write nothing with --dry-run", path)
+	return fmt.Errorf("%s already exists and was left as it is; write to another file with --output, or write nothing with --dry-run", path)
 }
 
 // create writes a file that must not exist.

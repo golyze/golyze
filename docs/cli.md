@@ -512,7 +512,7 @@ Both convert `.golangci.yml`, lint the module, and check that the converted conf
 |---|---|
 | `--dry-run` | Write nothing, and list the findings that migrating would record. Works when `golyze.yaml` exists |
 | `--config FILE` | Read this file instead of `.golangci.yml` or `.golangci.yaml` |
-| `-o FILE` | Write to this file instead of `golyze.yaml`. `-` is stdout, and changes no Go file and records nothing, so findings that `//nolint` comments hid are reported |
+| `--output FILE`, `-o FILE` | Write to this file instead of `golyze.yaml`. When `golyze run` does not read the file as the `golyze.yaml` of the current directory, golyze [writes nothing else](#writing-to-another-file). `-` is stdout |
 | `--max-diagnostics N` | Cap for the findings listed for a coding agent. The default is 20, and `0` removes the cap |
 
 ```console
@@ -535,9 +535,15 @@ Migrating records the findings in a baseline, so that golyze run reports only wh
 Nothing was written.
 ```
 
-With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating, without the baseline. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same, except that `golyze/foreign-suppression` has the level and `allow` of its own there. Without `--dry-run`, the report goes to stderr, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found. Errors in the code are not recorded, so `golyze run` still reports those. With `-o other.yaml`, the record is for `golyze run --config other.yaml`.
+With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating, without the baseline. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same, except that `golyze/foreign-suppression` has the level and `allow` of its own there. Without `--dry-run`, the report goes to stderr, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found. Errors in the code are not recorded, so `golyze run` still reports those.
 
 Exit code 2 means that the configuration cannot be converted, that the file to write exists, that there is a baseline that cannot be read, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. Exit code 3 means that the code could not be linted. `golyze.yaml` is written then too, but nothing confirms that it matches the exclusions, comments that golyze could not check stay as they are, and the findings are not recorded.
+
+### Writing to another file
+
+The comments and the baseline change what `golyze run` reports, so golyze migrates them only when `golyze run` reads the written file as the `golyze.yaml` of the current directory: the file is named `golyze.yaml` and is in that directory, or above it with no other `golyze.yaml` in between. A symbolic link to that directory counts as the directory.
+
+With any other file, such as `--output new.yaml`, the `golyze.yaml` of a directory below or one outside of the repository, golyze writes only that file. It changes no Go file and records nothing, as with `--output -`, so the findings that `//nolint` comments hid are reported, also with `--dry-run`. `golyze run --config new.yaml` shows what golyze finds with the file. To migrate the comments and the baseline, run the command without `--output`, after moving a `golyze.yaml` that is in the way.
 
 ## `golyze skill`
 

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/migrate"
@@ -23,6 +25,9 @@ type migrationReport struct {
 	dryRun bool
 	// records: migrating puts the findings into the baseline.
 	records bool
+	// unread is the file to write when golyze run does not read it as the
+	// golyze.yaml here, so that migrating writes nothing else.
+	unread string
 	// covered are the modules that need a record all the same, see
 	// coveredModules.
 	covered map[string]string
@@ -110,6 +115,10 @@ func (r migrationReport) write(w io.Writer, listOther func()) {
 		s.write(w)
 	}
 	defer func() {
+		// The command to turn them on would record for golyze.yaml.
+		if r.unread != "" {
+			return
+		}
 		fmt.Fprintf(w, "%s, %s and %s are off. They report new suppressions and weaker configuration until a person approves them. To turn them on, set the three to error in the new file, and run %s\n",
 			linters.MissingBaseline, linters.NewSuppression, linters.WeakenedConfig, migrate.GuardCommand)
 		for _, module := range slices.Sorted(maps.Keys(r.covered)) {
@@ -203,11 +212,62 @@ func (r migrationReport) leftComments(w io.Writer) {
 		count(c.Count, "suppression comment"), r.rel(pos.Filename), pos.Line)
 }
 
+// writeUnread says, for a file that golyze run does not read as the
+// golyze.yaml here, what was left alone and how to migrate the rest. in is
+// --config as it was given.
+func (r migrationReport) writeUnread(w io.Writer, dir, in string) {
+	if r.unread == "" {
+		return
+	}
+	verb := "was"
+	if r.dryRun {
+		verb = "would be"
+	}
+	fmt.Fprintf(w, "%s is not the golyze.yaml here, so no Go file %s changed and no finding %[2]s recorded.", r.unread, verb)
+	if !r.dryRun {
+		fmt.Fprintf(w, " golyze run --config %s shows what golyze finds with it.", baseline.ShellQuote(r.unread))
+	}
+	fmt.Fprintln(w)
+	command, where, occupied := "golyze migrate golangci-lint", "", config.FileName
+	if below, err := filepath.Rel(dir, filepath.Dir(absolute(dir, r.unread))); err == nil && filepath.Base(r.unread) == config.FileName && below != "." && filepath.IsLocal(below) {
+		// It is the golyze.yaml of that directory, which has to run the
+		// migration, with the same golangci-lint configuration.
+		if in == "" {
+			in, _ = migrate.Find(".")
+		}
+		if rel, err := filepath.Rel(filepath.Join(dir, below), absolute(dir, in)); err == nil {
+			in = rel
+		}
+		fmt.Fprintf(w, "golyze run reads it for the packages in %s and below.\n", below)
+		where, occupied = " in "+below, r.unread
+	}
+	if in != "" {
+		command += " --config " + baseline.ShellQuote(in)
+	}
+	first := ""
+	if config.Exists(absolute(dir, occupied)) {
+		first = "move " + occupied + " away and "
+	}
+	fmt.Fprintf(w, "To migrate the comments and record the findings, %srun %s%s, without --output.\n", first, command, where)
+}
+
+// absolute is path as seen from dir.
+func absolute(dir, path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(dir, path)
+}
+
 // commentCount says how many comments were rewritten.
 func (r migrationReport) commentCount() string {
 	c := r.Comments
 	if c == nil {
-		return "The suppression comments of other tools stay as they are, because -o - changes no Go file."
+		why := "--output - changes no Go file"
+		if r.unread != "" {
+			why = r.unread + " is not the golyze.yaml here"
+		}
+		return "The suppression comments of other tools stay as they are, because " + why + "."
 	}
 	verb := "Rewrote"
 	if r.dryRun {
