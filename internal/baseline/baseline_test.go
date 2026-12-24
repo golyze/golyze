@@ -185,7 +185,7 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 	if _, err := Load(tree(t, map[string]string{"approvals/1.yaml": many, "approvals/2.yaml": many})); err == nil || !strings.Contains(err.Error(), "the number 1200000 for \"a:F:l/c\"") {
 		t.Errorf("too many in two files: %v", err)
 	}
-	r := load(t, tree(t, map[string]string{"approvals/1.yaml": many + "  \"a:G:l/c\": 600000\n"}))
+	r := loadRecord(t, tree(t, map[string]string{"approvals/1.yaml": many + "  \"a:G:l/c\": 600000\n"}))
 	if _, _, err := r.Move(entryOf(t, "a:F:l/c"), entryOf(t, "a:G:l/c")); err == nil || !strings.Contains(err.Error(), "would have the number 1200000") {
 		t.Errorf("too many by a move: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 		{most, 1, "would have the number 1000001, "}, {-most, most + 1, "would have the number 1000001 in the new file"},
 	} {
 		e := entryOf(t, "a:F:l/c")
-		r := load(t, tree(t, map[string]string{"approvals/1.yaml": fmt.Sprintf("violations:\n  \"a:F:l/c\": %d\n", tc.allowed)}))
+		r := loadRecord(t, tree(t, map[string]string{"approvals/1.yaml": fmt.Sprintf("violations:\n  \"a:F:l/c\": %d\n", tc.allowed)}))
 		if err := r.Fits(Counts{Violations: map[Entry]int{e: tc.more}}); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%d more than %d: %v, want %q", tc.more, tc.allowed, err, tc.want)
 		}
@@ -222,11 +222,11 @@ func TestErrorsEscapeThePath(t *testing.T) {
 	}
 	all := func(Entry, bool) bool { return false }
 	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": -5\n  \"a:G:l/c\": 1\n")
-	_, err := load(t, root).Compact(Counts{Violations: map[Entry]int{entryOf(t, "a:G:l/c"): 1}}, all, Configs{}, noRules)
+	_, err := loadRecord(t, root).Compact(Counts{Violations: map[Entry]int{entryOf(t, "a:G:l/c"): 1}}, all, Configs{}, noRules)
 	check("below zero", err)
 
 	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\n")
-	c, err := load(t, root).Compact(Counts{}, all, Configs{}, noRules)
+	c, err := loadRecord(t, root).Compact(Counts{}, all, Configs{}, noRules)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -60,7 +60,7 @@ func TestConfigurationsThatCannotBeRead(t *testing.T) {
 		}
 	}
 	// Only the approvals and the summary are the record.
-	r := load(t, tree(t, map[string]string{"config/other.yaml": "summaries:\n  golyze.yaml: {}\n", "feedback/1.yaml": "summaries:\n  golyze.yaml: {}\n"}))
+	r := loadRecord(t, tree(t, map[string]string{"config/other.yaml": "summaries:\n  golyze.yaml: {}\n", "feedback/1.yaml": "summaries:\n  golyze.yaml: {}\n"}))
 	if !r.Empty() || len(r.Summarized()) != 0 {
 		t.Errorf("the record has %v", r.Summarized())
 	}
@@ -123,7 +123,7 @@ func TestCompactConfigurations(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tree(t, tc.files)
-			c, err := load(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every}, noRules)
+			c, err := loadRecord(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every}, noRules)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +142,7 @@ func TestCompactConfigurations(t *testing.T) {
 				}
 			}
 			once := committed(t, root)
-			again, err := load(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every}, noRules)
+			again, err := loadRecord(t, root).Compact(Counts{}, none, Configs{Read: readsOnly(tc.now), Known: every}, noRules)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -160,7 +160,7 @@ func TestApproveConfig(t *testing.T) {
 	root := tree(t, map[string]string{"config/summary.yaml": strict})
 	weak := configured(map[string]config.Level{"l/a": config.Error})
 	changes := func(file string, now *config.Config) []ConfigChange {
-		return load(t, root).ConfigChanges(file, now, every)
+		return loadRecord(t, root).ConfigChanges(file, now, every)
 	}
 	for _, tc := range []struct {
 		file string
@@ -177,7 +177,7 @@ func TestApproveConfig(t *testing.T) {
 			t.Errorf("%s: approved, but left %q", tc.file, entriesOfChanges(left))
 		}
 	}
-	if got := load(t, root).LevelOf("golyze.yaml", "l/b"); got != config.Off {
+	if got := loadRecord(t, root).LevelOf("golyze.yaml", "l/b"); got != config.Off {
 		t.Errorf("l/b is at %s in the record", got)
 	}
 }
@@ -190,10 +190,10 @@ func TestMoveKeepsConfigurations(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "b", "b.go"), []byte("package b\n\nfunc F() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := load(t, root).Move(entryOf(t, "a:F:l/c"), entryOf(t, "b:F:l/c")); err != nil {
+	if _, _, err := loadRecord(t, root).Move(entryOf(t, "a:F:l/c"), entryOf(t, "b:F:l/c")); err != nil {
 		t.Fatal(err)
 	}
-	if r := load(t, root); committed(t, root)["config/summary.yaml"] != strict || !slices.Equal(r.Summarized(), []string{"golyze.yaml"}) {
+	if r := loadRecord(t, root); committed(t, root)["config/summary.yaml"] != strict || !slices.Equal(r.Summarized(), []string{"golyze.yaml"}) {
 		t.Errorf("the record has %q", r.Summarized())
 	}
 }

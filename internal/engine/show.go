@@ -212,11 +212,9 @@ func notLinted(dir string, c *config.Config, file string) (string, error) {
 // the directory such a pattern starts in.
 func skippedDir(dir, file string) string {
 	const lints = "a run lints it when it names the file or its package"
-	root := filepath.Dir(file)
-	for ; root != filepath.Dir(root); root = filepath.Dir(root) {
-		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
-			break
-		}
+	root := load.ModuleRoot(filepath.Dir(file))
+	if root == "" {
+		return ""
 	}
 	var below []string
 	for d := filepath.Dir(file); d != root && !sameDir(d, dir); d = filepath.Dir(d) {

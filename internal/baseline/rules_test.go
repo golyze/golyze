@@ -71,7 +71,7 @@ func TestJudge(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tree(t, tc.files)
-			r := load(t, root)
+			r := loadRecord(t, root)
 			got, err := RecordsWith(r).Judge(r, "golyze.yaml", []RulePart{{Dir: root, Key: "local/r", Hash: hashA, Rule: "local/r"}})
 			if err != nil || len(got) != 1 || got[0].Verdict != tc.want {
 				t.Errorf("%v, %v, want %v", got, err, tc.want)
@@ -120,7 +120,7 @@ func TestCompactRules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tree(t, tc.files)
-			c, err := load(t, root).Compact(Counts{}, func(Entry, bool) bool { return false }, Configs{Read: readsOnly(now), Known: every}, Rules{
+			c, err := loadRecord(t, root).Compact(Counts{}, func(Entry, bool) bool { return false }, Configs{Read: readsOnly(now), Known: every}, Rules{
 				Parts: func(*config.Config) []RulePart {
 					return []RulePart{{Dir: root, Key: "local/r", Hash: tc.hash, Rule: "local/r"}}
 				},
