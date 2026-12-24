@@ -91,6 +91,25 @@ func TestForeignKeepsOthers(t *testing.T) {
 	}
 }
 
+// TestForeignMistakes: a mistake in a directive that is not honored is reported
+// all the same, and the directive still hides nothing.
+func TestForeignMistakes(t *testing.T) {
+	for _, tc := range []struct{ comment, mistake string }{
+		{"//exhaustruct:ignore, optional", "directive after a space is not read"},
+		{"//exhaustruct:ignore,ignore", "duplicate directives"},
+		{"//exhaustruct:ignore,ignore,optional", "duplicate directives"},
+		{"//exhaustruct:ignore,bogus", "unknown directive"},
+	} {
+		got := lintExhaustruct(t, map[string]string{
+			"a.go": "package m\n\ntype T struct{ A int }\n\nvar x = T{\n} " + tc.comment + "\n",
+		}, nil)
+		// Optional says nothing about a literal.
+		if len(got) != 2 || !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, tc.mistake) }) || !slices.Contains(got, "m.T is missing field A") {
+			t.Errorf("%s: got %q, want %q and the missing field", tc.comment, got, tc.mistake)
+		}
+	}
+}
+
 // TestOverlayDirective: exhaustruct_v5 reads the directives of an imported
 // package from the contents that its files have in the run.
 func TestOverlayDirective(t *testing.T) {
