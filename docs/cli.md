@@ -608,6 +608,6 @@ A run without changes only uses the result of the last run. After five days of s
 
 Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.
 
-`--new` keeps a copy of the repository there, in `changed`, for each working tree it has run in. The copy has the files as they were before the change, and the ignored files that the build reads, such as generated code. Files that a git filter such as git-crypt decrypts are decrypted in the copy too. Leave `changed` out of a cache that others can read.
+`--new` keeps a copy of the repository there, in `changed`, for each working tree it has run in. The copy has the files as they were before the change, and the ignored files that the build reads or read before the change, such as generated code. Files that a git filter such as git-crypt decrypts are decrypted in the copy too. Leave `changed` out of a cache that others can read.
 
 See [Command line in the design doc](design.md#command-line) for the reasoning behind the names and flags.

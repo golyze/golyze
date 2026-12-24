@@ -46,6 +46,8 @@ type Tree struct {
 	lock  *os.File // nil for a temporary tree
 	flags []string // those in GOFLAGS
 	close func()
+	// typesOnly are the names in Extra of which TypesOnly is true.
+	typesOnly map[string]bool
 }
 
 // treeState says what a tree in the cache holds.
@@ -55,6 +57,14 @@ type treeState struct {
 	Commit string
 	// Extra are the files copied from the working tree, by their name here.
 	Extra map[string]extraFile
+}
+
+// TypesOnly reports whether a file of the tree is there only for the code at
+// the reference to type-check: the run on the working tree did not read it, so
+// what it has can stand for nothing that run found.
+func (t *Tree) TypesOnly(file string) bool {
+	name, ok := t.name(file)
+	return ok && t.typesOnly[name]
 }
 
 type extraFile struct {
@@ -79,7 +89,7 @@ type Run struct {
 	// Workspace: it lints several modules, so that nothing can be compared
 	// without a workspace. A new workspace file then serves the old code too.
 	Workspace bool
-	// Diff is called when a module is not where it was at the reference.
+	// Diff returns the difference between the reference and the working tree.
 	Diff func() (*Diff, error)
 }
 
@@ -319,9 +329,25 @@ func (t *Tree) update(ref Reference, home string, run Run, files []string) error
 			return err
 		}
 	}
-	want, err := t.extras(in, ref, run, files)
+	unread, err := t.unread(ref, run, files)
 	if err != nil {
 		return err
+	}
+	want, err := t.extras(in, ref, run, append(files, unread...))
+	if err != nil {
+		return err
+	}
+	read := map[string]bool{}
+	for _, f := range files {
+		if name, ok := t.repo.Rel(f); ok {
+			read[name] = true
+		}
+	}
+	t.typesOnly = map[string]bool{}
+	for name, extra := range want {
+		if !read[extra.From] {
+			t.typesOnly[name] = true
+		}
 	}
 	if maps.Equal(want, t.state.Extra) {
 		return nil
