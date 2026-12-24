@@ -13,8 +13,8 @@ import (
 const harmlessFlag = "-fno-ident"
 
 // recordCompiler makes a script the C compiler, and returns a function that
-// tells whether harmlessFlag was among the arguments of any call.
-func recordCompiler(t *testing.T) func() bool {
+// tells whether flag was among the arguments of any call.
+func recordCompiler(t *testing.T, flag string) func() bool {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the compiler is a shell script")
@@ -39,7 +39,7 @@ func recordCompiler(t *testing.T) func() bool {
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		return strings.Contains(string(b), harmlessFlag)
+		return strings.Contains(string(b), flag)
 	}
 }
 
@@ -50,7 +50,7 @@ func cgoFile(pkg, flag string) string {
 // A run that fails for a flag must not leave results behind that a second run
 // with the same cache would show without the error.
 func TestRunRefusesCgoFlagEachTime(t *testing.T) {
-	reached := recordCompiler(t)
+	reached := recordCompiler(t, harmlessFlag)
 	module(t, map[string]string{
 		"go.mod":      goMod,
 		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n",
@@ -81,28 +81,38 @@ func TestRunRefusesCgoFlagEachTime(t *testing.T) {
 func TestRuleTestRefusesCgoFlag(t *testing.T) {
 	const rule = "message: Do not call V.\nhint: Call W.\npattern: a.V()\nexamples:\n  valid:\n    - var _ = a.W()\n  invalid:\n    - |\n      package p\n\n      import \"example.com/m/%\"\n\n      var _ = a.V()\n"
 	for _, tc := range []struct {
-		name, imported, flag string
-		fails                bool
+		name, imported, flag, disallow string
+		fails                          bool
 	}{
-		{"allowed flag", "a", "-DX=1", false},
-		{"refused flag", "a", harmlessFlag, true},
-		{"refused flag in a dependency", "b", harmlessFlag, true},
+		{"allowed flag", "a", "-DX=1", "", false},
+		{"refused flag", "a", harmlessFlag, "", true},
+		{"refused flag in a dependency", "b", harmlessFlag, "", true},
+		{"flag that the user refuses", "a", "-DX=1", "-DX=1", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reached := recordCompiler(t)
+			reached := recordCompiler(t, tc.flag)
+			t.Setenv("CGO_CFLAGS_DISALLOW", tc.disallow)
 			module(t, map[string]string{
 				"go.mod":               goMod,
 				"golyze.yaml":          "rules: {}\n",
 				"a/a.go":               cgoFile("a", tc.flag),
 				"b/b.go":               "package a\n\nimport \"example.com/m/a\"\n\nfunc V() int { return a.V() }\n",
+				"c/c.go":               "package c\n\nimport \"example.com/m/" + tc.imported + "\"\n\nvar _ = a.V()\n",
 				".golyze/rules/x.yaml": strings.Replace(rule, "%", tc.imported, 1),
 			})
 			code, stdout, stderr := run("rule", "test")
 			if refused := strings.Contains(stdout, "cgo example.com/m/a: a #cgo line has a flag that the go command may refuse"); refused != tc.fails || (code == 0) == tc.fails {
 				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 			}
-			if reached() {
-				t.Error("the flag reached the compiler")
+			// The other commands that load what a file imports. They check it
+			// alone when its package does not load.
+			for _, args := range [][]string{{"rule", "ast", "c/c.go"}, {"rule", "try", ".golyze/rules/x.yaml", "c/c.go"}} {
+				if code, stdout, stderr := run(args...); (code == 2) != tc.fails {
+					t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+				}
+			}
+			if reached() != !tc.fails {
+				t.Errorf("the flag reached the compiler: %v", reached())
 			}
 		})
 	}
