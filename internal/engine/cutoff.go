@@ -110,7 +110,7 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 		return
 	}
 	st.checked = true
-	st.typeErrors = len(u.TypeErrors) > 0
+	st.typeErrors = len(u.TypeErrors)+len(u.MissingTypes) > 0
 	st.api, st.foreignTypes = apiHash(u.Types, c.objects, c.wide)
 	for _, tn := range st.foreignTypes {
 		c.objects.prepare(tn)

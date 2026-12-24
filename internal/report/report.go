@@ -120,7 +120,7 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		if is.Pos.Filename == "" || !strings.HasSuffix(is.Pos.Filename, ".go") && filepath.Base(is.Pos.Filename) != "go.mod" {
 			continue
 		}
-		if p.Generated != GeneratedOff && p.isGenerated(is.Pos.Filename) {
+		if p.Generated != GeneratedOff && p.IsGenerated(is.Pos.Filename) {
 			continue
 		}
 		// Not short-circuited: a comment counts as used also when one of the
@@ -255,7 +255,8 @@ func (p *Processor) file(name string) (*ast.File, *token.FileSet) {
 	return f, fset
 }
 
-func (p *Processor) isGenerated(name string) bool {
+// IsGenerated reports whether the file is generated code. Filter comes first.
+func (p *Processor) IsGenerated(name string) bool {
 	if g, ok := p.generated[name]; ok {
 		return g
 	}

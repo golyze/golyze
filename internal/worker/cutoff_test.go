@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // TestCutoffsWithGoRules edits a dependency's API and go.mod under a rule
@@ -85,20 +87,20 @@ func TestCutoffsWithGoRules(t *testing.T) {
 			if held := InfoOf(bin).Held; len(held) > 0 != tc.held {
 				t.Errorf("reasons %q, want some: %v", held, tc.held)
 			}
-			run := func(args ...string) (issues, log string) {
+			run := func(cacheDir string) (issues []string, log string) {
 				t.Helper()
-				cmd := exec.Command(bin, append([]string{"run", "-format", "text"}, args...)...)
+				cmd := exec.Command(bin, "run", "-format", "text", "-v")
 				cmd.Dir = mod
-				cmd.Env = append(cmd.Environ(), "GOLYZE_CACHE="+cache)
+				cmd.Env = append(cmd.Environ(), "GOLYZE_CACHE="+cacheDir)
 				var out, errs strings.Builder
 				cmd.Stdout, cmd.Stderr = &out, &errs
 				_ = cmd.Run() // exits with 1 when it reports issues
 				if cmd.ProcessState.ExitCode() > 1 {
 					t.Fatalf("exit code %d\n%s", cmd.ProcessState.ExitCode(), errs.String())
 				}
-				return out.String(), errs.String()
+				return strings.Split(out.String(), "\n"), errs.String()
 			}
-			run()
+			run(cache)
 			for i, edit := range []struct{ what, path, content string }{
 				{"API", d, "package d\n\nimport \"example.com/m/e\"\n\nfunc New(on bool) int { return e.V }\n\nfunc Added() {}\n"},
 				{"go.mod", filepath.Join(mod, "go.mod"), goMod + "\n// edited\n"},
@@ -107,10 +109,7 @@ func TestCutoffsWithGoRules(t *testing.T) {
 				{"parameter name", d, "package d\n\nimport \"example.com/m/e\"\n\nfunc New(enabled bool) int { return e.V }\n\nfunc added() {}\n"},
 			} {
 				write(edit.path, edit.content)
-				got, log := run("-v")
-				if want, _ := run("-no-cache"); got != want {
-					t.Errorf("after the %s edit:\n%s\nwithout the cache:\n%s", edit.what, got, want)
-				}
+				_, log := cachetest.Check(t, edit.what, cache, run)
 				n := 0
 				for _, m := range computed.FindAllStringSubmatch(log, -1) {
 					k, _ := strconv.Atoi(m[1])

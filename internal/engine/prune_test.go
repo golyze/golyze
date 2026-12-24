@@ -8,12 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 )
 
 // TestPrunedDependencies checks that a package that dependencies import
 // only for their function bodies is skipped, on the first run and on a run
-// after a root's edit, that the issues stay those of a run without a cache,
+// after a root's edit, that the issues stay those of a run on an empty cache,
 // and that a dependency's edit that starts to refer to it in a declaration
 // brings it back.
 func TestPrunedDependencies(t *testing.T) {
@@ -40,7 +41,7 @@ func Old() sig.T { body.Do(); return 0 }
 	dir := filepath.Join(root, "m")
 	cacheDir := t.TempDir()
 	wave := regexp.MustCompile(`computed (\d+) packages \(\d+ linted, (\d+) skipped\)`)
-	run := func(cacheDir string) (issues []string, computed, skipped int, log string) {
+	run := func(cacheDir string) (issues []string, log string) {
 		t.Helper()
 		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 		if err != nil {
@@ -55,25 +56,22 @@ func Old() sig.T { body.Do(); return 0 }
 			issues = append(issues, fmt.Sprintf("%s %s %s", is.Pos, is.Rule, is.Text))
 		}
 		slices.Sort(issues)
-		for _, m := range wave.FindAllStringSubmatch(buf.String(), -1) {
+		return issues, buf.String()
+	}
+	check := func(name string, wantSkipped int, wantComputed int) {
+		t.Helper()
+		want, log := cachetest.Check(t, name, cacheDir, run)
+		if len(want) == 0 {
+			t.Fatalf("%s: no issues to compare", name)
+		}
+		computed, skipped := 0, 0
+		for _, m := range wave.FindAllStringSubmatch(log, -1) {
 			var c, s int
 			if _, err := fmt.Sscan(m[1]+" "+m[2], &c, &s); err != nil {
 				t.Fatal(err)
 			}
 			computed += c
 			skipped += s
-		}
-		return issues, computed, skipped, buf.String()
-	}
-	check := func(name string, wantSkipped int, wantComputed int) {
-		t.Helper()
-		got, computed, skipped, log := run(cacheDir)
-		want, _, _, _ := run("")
-		if len(want) == 0 {
-			t.Fatalf("%s: no issues to compare", name)
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: issues %q, want %q\n%s", name, got, want, log)
 		}
 		if skipped != wantSkipped || wantComputed >= 0 && computed != wantComputed {
 			t.Errorf("%s: computed %d and skipped %d packages, want %d and %d\n%s", name, computed, skipped, wantComputed, wantSkipped, log)

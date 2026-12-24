@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project
 
-golyze is a fast Go linter built for AI coding agents. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior, and update it when a decision changes the design.
+golyze is a fast Go linter built for AI coding agents. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior or proposing to add, drop, postpone or redesign something, and quote what it already decided in the proposal. Update it when a decision changes the design.
 
 The core is written in Go (see "Alternatives considered" in the design doc for why not Rust). The repository holds:
 
@@ -13,7 +13,7 @@ The core is written in Go (see "Alternatives considered" in the design doc for w
 - `bench`: the benchmark corpus and the harness that measures golyze, golangci-lint, and guff on it (see [bench/README.md](bench/README.md)).
 - `release`: the command and the build script that the release workflows run (see "Releases" in [CONTRIBUTING.md](CONTRIBUTING.md)). It uses the standard library only.
 
-To see what each package of `internal` holds, run `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/... | grep -v third_party`. golyze does not link `internal/upstream` and `internal/scheduled`, which serve the checks of upstream projects, nor the test packages `internal/doctest`, `internal/renovatetest` and `internal/schematest`.
+To see what each package of `internal` holds, run `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/... | grep -v third_party`. golyze does not link `internal/upstream` and `internal/scheduled`, which serve the checks of upstream projects, nor the test packages `internal/cachetest`, `internal/doctest`, `internal/renovatetest` and `internal/schematest`.
 
 ## Canonical workflow
 

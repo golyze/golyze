@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/printf"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
@@ -127,13 +128,12 @@ func TestGoRuleFactsMatchUncached(t *testing.T) {
 				want string
 			}{{a0, b0, tc.want[0]}, {a0, b1, tc.want[0]}, {a1, b1, tc.want[1]}} {
 				writeTree(t, dir, map[string]string{"a/a.go": step.a, "b/b.go": step.b})
-				got, _ := factFindings(t, dir, cacheDir)
-				want, _ := factFindings(t, dir, "")
-				if got != want {
-					t.Errorf("step %d: with the cache:\n%s\nwithout:\n%s", i, got, want)
-				}
-				if !strings.Contains(want, "b.go: "+step.want) {
-					t.Errorf("step %d: got\n%s\nwant b.go: %s", i, want, step.want)
+				want, _ := cachetest.Check(t, fmt.Sprintf("step %d", i), cacheDir, func(cacheDir string) ([]string, string) {
+					found, _ := factFindings(t, dir, cacheDir)
+					return strings.Split(found, "\n"), ""
+				})
+				if !slices.ContainsFunc(want, func(s string) bool { return strings.HasPrefix(s, "b.go: "+step.want) }) {
+					t.Errorf("step %d: got %q, want b.go: %s", i, want, step.want)
 				}
 			}
 		})

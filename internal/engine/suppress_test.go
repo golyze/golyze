@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/analysis"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 )
 
@@ -229,11 +231,10 @@ func TestSuppressionEdits(t *testing.T) {
 	})
 	for _, comment := range []string{"", "//golyze:ignore local/bad\n", "//golyze:ignore local/bad,local/intest\n", "//golyze:ignore local/bed\n", "//golyze:ignore local/intest\n", ""} {
 		writeTree(t, dir, map[string]string{"a.go": "package m\n\nvar A int\n\n" + comment + "var bad1 int\n\nvar intest1 int\n"})
-		got, _ := lintTree(t, dir, cacheDir)
+		fresh, _ := cachetest.Check(t, strconv.Quote(comment), cacheDir, func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) })
 		again, log := lintTree(t, dir, cacheDir)
-		want, _ := lintTree(t, dir, "")
-		if !slices.Equal(got, want) || !slices.Equal(again, want) {
-			t.Errorf("%q: through the cache\n%s\nthen\n%s\nwithout\n%s", comment, strings.Join(got, "\n"), strings.Join(again, "\n"), strings.Join(want, "\n"))
+		if diff := (cachetest.Runs{Cached: again, Fresh: fresh}).Diff(); diff != "" {
+			t.Errorf("%q: the second run differs\n%s", comment, diff)
 		}
 		if !strings.Contains(log, "no change since the last run") {
 			t.Errorf("%q: the second run was not one without changes:\n%s", comment, log)

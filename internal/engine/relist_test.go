@@ -12,13 +12,14 @@ import (
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 )
 
 // TestListingReuse checks that a content-only edit reuses the previous go
 // list output, that edits which change the listing do not, and that both
-// give the issues of a run without a cache.
+// give the issues of a run on an empty cache.
 func TestListingReuse(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -85,13 +86,9 @@ func TestListingReuse(t *testing.T) {
 		} else {
 			writeTree(t, dir, tc.files)
 		}
-		got, log := run(cache)
+		_, log := cachetest.Check(t, tc.name, cache, run)
 		if reused := strings.Contains(log, "reused the package listing"); reused != tc.reuse {
 			t.Errorf("%s: reused = %v, want %v\n%s", tc.name, reused, tc.reuse, log)
-		}
-		want, _ := run("")
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: issues %q, want %q", tc.name, got, want)
 		}
 	}
 }
@@ -215,7 +212,7 @@ func TestSourceHash(t *testing.T) {
 
 // TestEditInvalidates checks that edits like the bench's edit-append and
 // edit-shift, and one that keeps the file's size, give the issues of a run
-// without a cache.
+// on an empty cache.
 func TestEditInvalidates(t *testing.T) {
 	dir := t.TempDir()
 	src := "package a\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n}\n\nfunc G() {\n\tos.Chdir(\"y\")\n}\n"
@@ -255,11 +252,7 @@ func TestEditInvalidates(t *testing.T) {
 		{"back to the original", src},
 	} {
 		writeTree(t, dir, map[string]string{"a/a.go": tc.src})
-		got, log := run(cacheDir)
-		want, _ := run("")
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: issues %q, want %q\n%s", tc.name, got, want, log)
-		}
+		_, log := cachetest.Check(t, tc.name, cacheDir, run)
 		if strings.Contains(log, "no change since the last run") {
 			t.Errorf("%s: served the previous run's result", tc.name)
 		}
@@ -267,7 +260,7 @@ func TestEditInvalidates(t *testing.T) {
 }
 
 // TestGoModEdit edits go.mod and checks that a run through the cache gives
-// the issues of a run without one, and that an edit nothing depends on
+// the issues of a run on an empty one, and that an edit nothing depends on
 // keeps every package's result unless an enabled check may read the file.
 func TestGoModEdit(t *testing.T) {
 	const (
@@ -317,11 +310,7 @@ func TestGoModEdit(t *testing.T) {
 			}
 			before, _ := run(cacheDir)
 			writeTree(t, dir, map[string]string{"go.mod": tc.goMod})
-			got, log := run(cacheDir)
-			want, _ := run("")
-			if !slices.Equal(got, want) {
-				t.Errorf("issues %q, want %q\n%s", got, want, log)
-			}
+			want, log := cachetest.Check(t, "edited", cacheDir, run)
 			if changed := !slices.Equal(before, want); changed != tc.changes {
 				t.Errorf("the edit changed the issues: %v, want %v (%q, then %q)", changed, tc.changes, before, want)
 			}
