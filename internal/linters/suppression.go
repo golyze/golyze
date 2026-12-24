@@ -130,9 +130,10 @@ module needs a record of its own, whatever its golyze.yaml says.
 golyze baseline compact never writes the first record. No comment suppresses this
 rule. Without a golyze.yaml it runs only where a record covers the module.`
 
-// suppressionLinter declares the rules about suppression comments and those that
-// compare with the baseline. The engine reports them, since it alone knows what a
-// comment suppressed, so their analyzers do nothing.
+// suppressionLinter declares golyze's own rules: those about suppression
+// comments, those that compare with the baseline, and those about code. The
+// engine reports the first two, since it alone knows what a comment suppressed,
+// so their analyzers do nothing.
 func suppressionLinter() *Linter {
 	check := func(name, doc string) *Check {
 		a := &analysis.Analyzer{Name: name, Doc: doc, Run: func(*analysis.Pass) (any, error) { return nil, nil }}
@@ -149,7 +150,9 @@ func suppressionLinter() *Linter {
 		c.Default, c.NeedsRecord = true, true
 		checks = append(checks, c)
 	}
-	l := &Linter{Name: "golyze", Checks: checks}
+	l := &Linter{Name: "golyze", Checks: append(checks, nilWrapCheck())}
+	// The rule ID names the check, so no message repeats its analyzer's name.
+	l.Message = func(_ *Check, msg string) string { return msg }
 	// Declared to be checked; the engine takes them from ReasonPattern and
 	// AllowedForeign, because they differ between files and these analyzers do
 	// not use them.

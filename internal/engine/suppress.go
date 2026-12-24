@@ -121,7 +121,7 @@ func (s *suppressions) check(comments []*suppress.Comment) []*comment {
 			chk, err := s.find(s.config, r.ID)
 			switch {
 			case r.ID == linters.ForeignSuppression:
-			case r.ID == syntaxRule || r.ID == typecheckRule || chk != nil && chk.Linter.Name == report.OwnLinter:
+			case r.ID == syntaxRule || r.ID == typecheckRule || chk != nil && report.AboutGolyze(chk.Linter.Name, chk.ID()):
 				c.Problems = append(c.Problems, r.ID+" cannot be suppressed")
 			case err != nil:
 				c.Problems = append(c.Problems, err.Error())

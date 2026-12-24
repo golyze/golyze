@@ -214,7 +214,7 @@ func (c *checker) found(is report.Issue) found {
 	case is.Rule == linters.UnusedSuppression || is.Rule == linters.SuppressionReason:
 		finding.Linter = nolintLinter
 		f.by = c.by(finding)
-	case is.Linter == "typecheck" || is.Linter == report.OwnLinter:
+	case is.Linter == "typecheck" || report.AboutGolyze(is.Linter, is.Rule):
 		// Only a path hides code that does not compile and what is wrong with
 		// golyze's own comments.
 		f.by = slices.DeleteFunc(c.by(finding), func(i int) bool { return i >= c.paths })

@@ -319,3 +319,34 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		}
 	}
 }
+
+// golyze/nil-wrap looks at code, so unlike golyze's rules about itself a comment
+// suppresses it and it takes its turn in the one issue per line.
+func TestNilWrapLikeAnyRule(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.24\n",
+		"golyze.yaml": "rules:\n  golyze/nil-wrap: error\n  govet/printf: error\n",
+		"a.go": `package m
+
+import (
+	"errors"
+	"fmt"
+)
+
+func a() (error, error) {
+	var err error
+	//golyze:ignore golyze/nil-wrap tried
+	first := fmt.Errorf("%w", err)
+	second := fmt.Errorf("%d: %w", "x", err)
+	third := fmt.Errorf("%w", err)
+	return first, errors.Join(second, third)
+}
+`,
+	})
+	got, _ := lintTree(t, dir, "")
+	// Line 12 has a finding of both rules and line 13 one of nil-wrap.
+	if len(got) != 2 || !strings.HasPrefix(got[0], "a.go:12:") || !strings.HasPrefix(got[1], "a.go:13:") || !strings.Contains(got[1], " golyze/nil-wrap ") {
+		t.Errorf("got %q, want one issue at line 12, and golyze/nil-wrap at line 13", got)
+	}
+}

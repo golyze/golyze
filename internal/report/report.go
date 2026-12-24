@@ -65,9 +65,18 @@ func (is Issue) Written() token.Position {
 	return is.Pos
 }
 
-// OwnLinter is the linter of the rules about suppression comments. All of their
-// issues are shown, however many share a line.
+// OwnLinter is the linter of golyze's own rules.
 const OwnLinter = "golyze"
+
+// codeRules are those of them that look at code. Comments and ignores hide
+// their issues like those of any linter.
+var codeRules = map[string]bool{"golyze/nil-wrap": true}
+
+// AboutGolyze reports whether a rule is about golyze's comments or
+// configuration. All issues of such rules are shown, however many share a line.
+func AboutGolyze(linter, rule string) bool { return linter == OwnLinter && !codeRules[rule] }
+
+func (is Issue) aboutGolyze() bool { return AboutGolyze(is.Linter, is.Rule) }
 
 // Generated says which files count as generated.
 type Generated int
@@ -88,7 +97,7 @@ type Processor struct {
 	Nolint bool
 	// UniqByLine keeps one issue per line, as golangci-lint does by default:
 	// one with the highest level there. It leaves alone the issues at shadow and
-	// those of OwnLinter.
+	// those about golyze (see AboutGolyze).
 	UniqByLine bool
 	// Files gives already-parsed files by name, to avoid parsing again.
 	Files map[string]*ast.File
@@ -153,7 +162,7 @@ func (p *Processor) keep(is Issue) Issue {
 }
 
 func (p *Processor) ignored(is Issue) bool {
-	return p.Ignore != nil && is.Linter != OwnLinter && p.Ignore(is)
+	return p.Ignore != nil && !is.aboutGolyze() && p.Ignore(is)
 }
 
 // Finish keeps one issue per line when UniqByLine, across all packages, and
@@ -162,7 +171,7 @@ func (p *Processor) ignored(is Issue) bool {
 func (p *Processor) Finish(issues []Issue) []Issue {
 	var unlimited, out []Issue
 	for _, is := range issues {
-		if is.Linter == OwnLinter || is.Level == config.Shadow.String() {
+		if is.aboutGolyze() || is.Level == config.Shadow.String() {
 			unlimited = append(unlimited, is)
 		} else {
 			out = append(out, is)
@@ -281,7 +290,7 @@ type nolintRange struct {
 }
 
 func (p *Processor) suppressed(is Issue) bool {
-	if is.Linter == OwnLinter {
+	if is.aboutGolyze() {
 		return false
 	}
 	rs, ok := p.ranges[is.Pos.Filename]
@@ -318,7 +327,7 @@ type NolintScope struct {
 
 // Covers reports whether the comment hides an issue in this range.
 func (s NolintScope) Covers(is Issue) bool {
-	return s.From <= is.Pos.Line && is.Pos.Line <= s.To && is.Linter != OwnLinter && nolintNames(s.linters, is.Linter)
+	return s.From <= is.Pos.Line && is.Pos.Line <= s.To && !is.aboutGolyze() && nolintNames(s.linters, is.Linter)
 }
 
 // NolintScopes lists what the //nolint comments of a file parsed with its

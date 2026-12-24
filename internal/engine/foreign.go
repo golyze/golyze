@@ -134,7 +134,7 @@ func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []re
 	}
 	for _, is := range found {
 		at := is.Written().Filename
-		if _, ok := inFile[at]; ok && is.Linter != "typecheck" && is.Linter != report.OwnLinter && is.Level != config.Shadow.String() {
+		if _, ok := inFile[at]; ok && is.Linter != "typecheck" && !report.AboutGolyze(is.Linter, is.Rule) && is.Level != config.Shadow.String() {
 			inFile[at] = append(inFile[at], is)
 		}
 	}
