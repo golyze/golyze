@@ -101,14 +101,11 @@ type stampedDirs struct {
 // stampDirs records the rule directories and those that go reads to list the
 // packages, whose modification times change when files are added or removed.
 func (in *listingInputs) stampDirs(configs []*config.Config) stampedDirs {
-	w := &dirStamper{stampedDirs: stampedDirs{seen: map[string]bool{}}, in: in, roots: mainModuleDirs(in.g), listed: map[string]bool{}}
+	w := &dirStamper{stampedDirs: stampedDirs{seen: map[string]bool{}}, in: in, roots: mainModuleDirs(in.g), listed: map[string]bool{}, walked: map[string]bool{}}
 	// Rule directories start with a dot, so the walks below skip them.
 	for _, c := range configs {
 		for _, dir := range c.RuleDirs {
-			if fi, err := os.Stat(dir); err == nil && !w.seen[dir] {
-				w.seen[dir] = true
-				w.stamps = append(w.stamps, dirStamp{dir, fi.ModTime().UnixNano()})
-			}
+			w.stamp(dir)
 		}
 	}
 	modcache := in.g.GoEnv["GOMODCACHE"]
@@ -166,8 +163,12 @@ type dirStamper struct {
 	// roots are the directories of the main modules, and where patterns start.
 	roots  map[string]bool
 	listed map[string]bool // directories of packages that can change
+	// walked are the directories whose subdirectories are stamped, too. One
+	// that is only in seen still has to be walked when a pattern reaches it.
+	walked map[string]bool
 }
 
+// stamp records dir, unless it is recorded, and returns what it holds.
 func (w *dirStamper) stamp(dir string) []fs.DirEntry {
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -177,18 +178,21 @@ func (w *dirStamper) stamp(dir string) []fs.DirEntry {
 	if err != nil {
 		return nil
 	}
-	w.seen[dir] = true
-	w.stamps = append(w.stamps, dirStamp{dir, fi.ModTime().UnixNano()})
-	w.names = append(w.names, nameStamp{dir, dirNamesKey(entries)})
+	if !w.seen[dir] {
+		w.seen[dir] = true
+		w.stamps = append(w.stamps, dirStamp{dir, fi.ModTime().UnixNano()})
+		w.names = append(w.names, nameStamp{dir, dirNamesKey(entries)})
+	}
 	return entries
 }
 
 // walk stamps dir and the directories below it, also those of nested modules
 // and vendor. matches is false for these, which no pattern matches.
 func (w *dirStamper) walk(dir string, matches bool) {
-	if w.seen[dir] {
+	if w.walked[dir] {
 		return
 	}
+	w.walked[dir] = true
 	var goFiles []string
 	entries := w.stamp(dir)
 	if w.roots[dir] {

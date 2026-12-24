@@ -101,3 +101,20 @@ func TestReadModuleInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitGoFlags(t *testing.T) {
+	for _, tc := range []struct {
+		flags string
+		want  []string
+	}{
+		{"", nil},
+		{" -mod=mod\t-modfile=a.mod ", []string{"-mod=mod", "-modfile=a.mod"}},
+		{"'-modfile=/a b/o.mod' -trimpath", []string{"-modfile=/a b/o.mod", "-trimpath"}},
+		{"\"-modfile=/it's/o.mod\"-trimpath", []string{"-modfile=/it's/o.mod", "-trimpath"}},
+		{"-modfile='a b'", []string{"-modfile='a", "b'"}},
+	} {
+		if got := splitGoFlags(tc.flags); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: %q, want %q", tc.flags, got, tc.want)
+		}
+	}
+}

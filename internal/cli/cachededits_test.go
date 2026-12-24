@@ -55,12 +55,23 @@ func TestCachedEdits(t *testing.T) {
 		"m/a/uses.go": "package a\n\nimport \"example.com/v\"\n\nfunc Uses() { v.F() }\n",
 	})
 
+	const added = "package added\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"
+	never := func(name string) cachetest.Files { return cachetest.Files{name: "//go:build never\n\n" + added} }
+	// go walks no module in testdata, unless a pattern starts there.
+	inside := replaced("m/go.mod", "../lib", "./testdata/lib")
+	inside["m/testdata/lib/go.mod"], inside["m/testdata/lib/lib.go"] = module["lib/go.mod"], module["lib/lib.go"]
+	inside["m/testdata/lib/b/"] = ""
+	insideTagged := maps.Clone(inside)
+	maps.Copy(insideTagged, never("m/testdata/lib/tag/tag.go"))
+	ruleModule := cachetest.Files{"m/.golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.27\n", "m/.golyze/rules/r.go": "package rules\n", "m/.golyze/rules/added/": ""}
+
 	for _, tc := range []struct {
 		name  string
 		rules []string
 		// files are there from the start, beside those of the module.
 		files cachetest.Files
 		args  string // default: ./...
+		dir   string // of the run, default: cachetest.Main
 		// earlier is made and taken back before edit.
 		earlier, edit cachetest.Edit
 		// same: the edit is one that changes nothing for a fresh run.
@@ -77,6 +88,11 @@ func TestCachedEdits(t *testing.T) {
 		{name: "file added to a package in testdata that is imported", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/t/added.go": cachetest.Closer("t")}}},
 		{name: "file added to a package in a directory with _ that is imported", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"m/_x/added.go": cachetest.Closer("x")}}},
 		{name: "package added in testdata", rules: []string{unchecked}, args: "./testdata/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/added/added.go": "package added\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"}}},
+		{name: "package added in testdata beside the only one", rules: []string{unchecked}, files: cachetest.Files{"m/testdata/s/a/a.go": added, "m/testdata/s/b/": ""}, args: "./testdata/s/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/s/b/b.go": added}}},
+		{name: "only file back in a package in testdata", rules: []string{unchecked}, files: never("m/testdata/tag/tag.go"), args: "./testdata/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/tag/tag.go": added}}},
+		{name: "package added in a module that is replaced by one in testdata", rules: []string{unchecked}, files: inside, args: "example.com/lib/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/lib/b/b.go": added}}},
+		{name: "only file back in a module that is replaced by one in testdata", rules: []string{unchecked}, files: insideTagged, args: "example.com/lib/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/lib/tag/tag.go": added}}},
+		{name: "package added in the module of the rules", rules: []string{unchecked}, files: ruleModule, dir: "m/.golyze/rules", edit: cachetest.Edit{Write: cachetest.Files{"m/.golyze/rules/added/added.go": added}}},
 		{name: "file added to a replaced module", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"lib/added.go": cachetest.Closer("lib")}}},
 		{name: "only file of a replaced module deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"lib/lib.go"}}},
 		{name: "only file of an imported package in a directory with _ deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"m/_x/x.go"}}},
@@ -141,7 +157,7 @@ func TestCachedEdits(t *testing.T) {
 				if len(args) == 0 {
 					args = []string{"./..."}
 				}
-				run := cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cachetest.Main), Env: []string{keptEnv + "=2"}, Args: args, Limit: time.Minute}.Run
+				run := cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cmp.Or(tc.dir, cachetest.Main)), Env: []string{keptEnv + "=2"}, Args: args, Limit: time.Minute}.Run
 				// The first run is one on an empty cache, for the files as they
 				// are again after each undo.
 				base, _ := run(cache)
@@ -227,6 +243,9 @@ func TestCachedEnvironment(t *testing.T) {
 		{name: "file that -modfile names", files: cachetest.Files{"other.mod": module["m/go.mod"]},
 			edit:   cachetest.Edit{Write: cachetest.Files{"other.mod": strings.Replace(module["m/go.mod"], "../lib", "../lib2", 1)}},
 			before: "GOFLAGS=-modfile=DIR/other.mod"},
+		{name: "file that a quoted -modfile names", files: cachetest.Files{"other.mod": module["m/go.mod"]},
+			edit:   cachetest.Edit{Write: cachetest.Files{"other.mod": strings.Replace(module["m/go.mod"], "../lib", "../lib2", 1)}},
+			before: "GOFLAGS='-modfile=DIR/other.mod'"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

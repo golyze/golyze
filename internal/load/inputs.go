@@ -48,7 +48,7 @@ func ReadModuleInputs(o Options, env map[string]string) ModuleInputs {
 		in.above("go.work", gowork)
 	}
 	alternative := ""
-	for f := range strings.FieldsSeq(env["GOFLAGS"]) {
+	for _, f := range splitGoFlags(env["GOFLAGS"]) {
 		name, value, _ := strings.Cut(f, "=")
 		if strings.TrimLeft(name, "-") == "modfile" && value != "" {
 			if alternative = value; !filepath.IsAbs(value) {
@@ -84,6 +84,30 @@ func ReadModuleInputs(o Options, env map[string]string) ModuleInputs {
 		in.main(filepath.Clean(dir), "", replaced)
 	}
 	return in
+}
+
+// splitGoFlags splits GOFLAGS as the go command does: a flag that contains
+// spaces is in quotes as a whole, and nothing escapes a quote in it.
+func splitGoFlags(s string) []string {
+	const space = " \t\n\r"
+	var out []string
+	for {
+		if s = strings.TrimLeft(s, space); s == "" {
+			return out
+		}
+		var flag string
+		if quote := s[:1]; quote == "'" || quote == "\"" {
+			var closed bool
+			if flag, s, closed = strings.Cut(s[1:], quote); !closed {
+				return out // go refuses it
+			}
+		} else if end := strings.IndexAny(s, space); end >= 0 {
+			flag, s = s[:end], s[end:]
+		} else {
+			flag, s = s, ""
+		}
+		out = append(out, flag)
+	}
 }
 
 // above notes the directories from Dir upwards that go looks for a file in
