@@ -138,11 +138,9 @@ func TestInit(t *testing.T) {
 	}
 }
 
-// The runs before golyze init, with no golyze.yaml, are not those of the one it
-// writes.
-func TestInitAfterRuns(t *testing.T) {
-	initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
-	// The cache tells runs apart by the directory, which golyze init resolves.
+// The cache tells runs apart by the directory, which golyze init resolves.
+func chdirResolved(t *testing.T) {
+	t.Helper()
 	wd, err := os.Getwd()
 	if err == nil {
 		wd, err = filepath.EvalSymlinks(wd)
@@ -151,6 +149,13 @@ func TestInitAfterRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(wd)
+}
+
+// The runs before golyze init, with no golyze.yaml, are not those of the one it
+// writes.
+func TestInitAfterRuns(t *testing.T) {
+	initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
+	chdirResolved(t)
 	record(t, 0, next)
 	wantInit(t, 0, "Recorded 1 configuration")
 	wantRun(t, "after init", 0, "")
@@ -457,5 +462,33 @@ func TestInitRecordAboveEnds(t *testing.T) {
 	root := filepath.VolumeName(dir) + string(filepath.Separator)
 	if kept, err := keptRecord(dir, root, nil, relativeTo(dir)); kept != "" || err != nil {
 		t.Errorf("keptRecord: %q, %v", kept, err)
+	}
+}
+
+// A golyze.yaml that was empty when golyze run cached its results is not the one
+// that golyze init writes, also for one that extends it.
+func TestInitAfterRunsWithAnEmptyConfiguration(t *testing.T) {
+	code := "package p\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\")\n}\n"
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+	}{
+		{"its own files", map[string]string{"a.go": code}},
+		{"files of one that extends it", map[string]string{"sub/golyze.yaml": "extends: [../golyze.yaml]\n", "sub/a.go": code}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.files["go.mod"], c.files["golyze.yaml"] = goMod, ""
+			// It turns the rules with facts on both times. The facts are keyed by
+			// those, so that only a configuration tells the runs of a package apart.
+			c.files["other/golyze.yaml"], c.files["other/o.go"] = "extends: [golyze:recommended]\n", "package other\n"
+			initRepo(t, c.files)
+			chdirResolved(t)
+			run("run")
+			if err := os.Remove("golyze.yaml"); err != nil {
+				t.Fatal(err)
+			}
+			wantInit(t, 0, "Recorded 1 finding")
+			wantRun(t, "after init", 0, "0 findings (1 in the baseline not shown)\n")
+		})
 	}
 }

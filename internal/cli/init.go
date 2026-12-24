@@ -155,7 +155,8 @@ func keptRecord(module, repo string, dirs []string, rel func(string) string) (st
 		return fmt.Sprintf("the record of %s covers this module", rel(filepath.Join(record.Around[0].Dir(), ".golyze"))), nil
 	}
 	// LookAround passes over a record without the summary of a configuration,
-	// such as the violations that golyze migrate golangci-lint records.
+	// such as the violations that golyze migrate golangci-lint records, and
+	// stops below the file system's root.
 	var others []string
 	within := func(dir, root string) bool {
 		at, err := filepath.Rel(root, dir)
@@ -175,7 +176,7 @@ func keptRecord(module, repo string, dirs []string, rel func(string) string) (st
 		if err != nil {
 			return "", err
 		}
-		if len(other.Violations)+len(other.Suppressions) > 0 {
+		if !other.Empty() {
 			return "there is a record in " + rel(filepath.Join(dir, ".golyze")), nil
 		}
 	}

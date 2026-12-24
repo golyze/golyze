@@ -66,9 +66,10 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 			return Default("", presets)
 		}
 		c, err := load(p, from, nil)
-		// The cache of a package tells configurations apart by their content.
-		if err == nil && p == path {
-			c.Unsaved = data
+		// The cache of a package tells configurations apart by the content of
+		// their files, also of one that they extend.
+		if err == nil && slices.Contains(c.Files, path) {
+			c.Unsaved = map[string][]byte{path: data}
 		}
 		return c, err
 	})
