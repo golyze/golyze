@@ -63,7 +63,7 @@ var registered sync.Map
 // RegisterFacts registers the fact types of analyzers and what they
 // require, for facts bundles written by a run of other analyzers.
 func RegisterFacts(analyzers []*analysis.Analyzer) {
-	registerFacts(factAnalyzers(closure(analyzers)))
+	registerFacts(FactAnalyzers(analyzers))
 }
 
 // registerFacts registers the fact types of analyzers with gob, as
@@ -223,7 +223,7 @@ func (n *node) share(a *analysis.Analyzer) {
 	e.data, e.content = data, content
 }
 
-// encodeFacts serializes the facts a package's analyzers exported, and
+// encodeFacts serializes the facts the analyzers of n.run exported, and
 // digests them, leaving out those that failed to encode (exports.err). The
 // result is one gob stream for the analyzers golyze knows and one for each
 // other analyzer. gob writes maps in random order and numbers types in the
@@ -234,7 +234,11 @@ func encodeFacts(n *node) ([]byte, [32]byte, error) {
 	var data, content []byte
 	var enc objectpath.Encoder
 	others := make([]*analysis.Analyzer, 0, len(n.facts))
-	for a, e := range n.facts {
+	for _, a := range n.run {
+		e := n.facts[a]
+		if e == nil {
+			continue
+		}
 		if KnownFacts(a) {
 			facts, _ := e.own.list(a, &enc)
 			known = append(known, facts...)
@@ -269,39 +273,62 @@ type factOwner struct {
 	fact     reflect.Type
 }
 
-// decodeFacts fills a package's facts from encodeFacts output, for the
-// analyzers in owners.
-func decodeFacts(n *node, data []byte, owners map[factOwner]*analysis.Analyzer) error {
-	for r := bytes.NewReader(data); r.Len() > 0; {
-		// A decoder reads no further than its stream, as r is a ByteReader.
-		in, err := decodeList(r)
-		if err != nil {
-			return fmt.Errorf("decoding facts of %s: %w", n.unit.Pkg.ID, err)
-		}
-		for _, gf := range in {
-			t := reflect.TypeOf(gf.Fact)
-			e := n.facts[owners[factOwner{gf.Analyzer, t}]]
-			if e == nil {
-				continue
-			}
-			if gf.Object == "" {
-				e.own.pkg[t] = gf.Fact
-				continue
-			}
-			obj, err := objectpath.Object(n.unit.Types, gf.Object)
-			if err != nil && n.fromExport {
-				// Export data holds only what importers can reach, so a fact
-				// about anything else has no reader.
-				continue
-			}
+// decodeFacts fills the facts of the analyzers in owners that do not run on n
+// from encodeFacts output: what golyze ships, and what Options.Facts gave.
+func (n *node) decodeFacts(owners map[factOwner]*analysis.Analyzer) error {
+	decode := func(data []byte, shipped bool) error {
+		for r := bytes.NewReader(data); r.Len() > 0; {
+			// A decoder reads no further than its stream, as r is a ByteReader.
+			in, err := decodeList(r)
 			if err != nil {
-				// The bundle came from different sources than were checked:
-				// refuse it rather than run with partial facts.
-				return fmt.Errorf("facts of %s: %s: %w", n.unit.Pkg.ID, gf.Object, err)
+				return fmt.Errorf("decoding facts of %s: %w", n.unit.Pkg.ID, err)
 			}
-			e.own.obj[objKey{obj, t}] = gf.Fact
+			for _, gf := range in {
+				names := []string{gf.Analyzer}
+				if shipped {
+					// Every analyzer ran on the whole standard library, where an
+					// original and its copy therefore find the same.
+					names = append(names, gf.Analyzer+exactSuffix)
+				}
+				for _, name := range names {
+					if err := n.setFact(owners[factOwner{name, reflect.TypeOf(gf.Fact)}], gf); err != nil {
+						return err
+					}
+				}
+			}
 		}
+		return nil
 	}
+	shipped, given := n.shipped, n.given
+	n.shipped, n.given = nil, nil
+	if err := decode(shipped, true); err != nil {
+		return err
+	}
+	return decode(given, false)
+}
+
+// setFact gives a, unless it runs on n itself, a decoded fact about n.
+func (n *node) setFact(a *analysis.Analyzer, gf gobFact) error {
+	e, t := n.facts[a], reflect.TypeOf(gf.Fact)
+	if e == nil || slices.Contains(n.run, a) {
+		return nil
+	}
+	if gf.Object == "" {
+		e.own.pkg[t] = gf.Fact
+		return nil
+	}
+	obj, err := objectpath.Object(n.unit.Types, gf.Object)
+	if err != nil && n.fromExport {
+		// Export data holds only what importers can reach, so a fact about
+		// anything else has no reader.
+		return nil
+	}
+	if err != nil {
+		// The bundle came from different sources than were checked: refuse it
+		// rather than run with partial facts.
+		return fmt.Errorf("facts of %s: %s: %w", n.unit.Pkg.ID, gf.Object, err)
+	}
+	e.own.obj[objKey{obj, t}] = gf.Fact
 	return nil
 }
 

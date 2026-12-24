@@ -361,7 +361,6 @@ func Run(o Options) (*Result, error) {
 	}()
 
 	factAnalyzers := driver.FactAnalyzers(analyzers)
-	needFacts := len(factAnalyzers) > 0
 	var stdTypes *stdfacts.Types
 	if os.Getenv("GOLYZE_STDFACTS") != "off" {
 		key := stdfacts.Key(g.Toolchain, g.GoEnv, lopts.Tags)
@@ -375,9 +374,17 @@ func Run(o Options) (*Result, error) {
 	}
 	var bundle *stdfacts.Bundle
 	// The bundle has no facts of a repository's Go rule, whose name can be
-	// that of an analyzer it has.
-	unknown := slices.ContainsFunc(factAnalyzers, func(a *analysis.Analyzer) bool { return !driver.KnownFacts(a) })
-	if needFacts && !unknown && os.Getenv("GOLYZE_STDFACTS") != "off" {
+	// that of an analyzer it has. They are computed next to those it has.
+	var known []*analysis.Analyzer
+	unknown := false
+	for _, a := range factAnalyzers {
+		if !driver.KnownFacts(a) {
+			unknown = true
+		} else if len(a.FactTypes) > 0 {
+			known = append(known, a)
+		}
+	}
+	if len(known) > 0 && os.Getenv("GOLYZE_STDFACTS") != "off" {
 		// The bundle holds the facts of every analyzer golyze has, so gob
 		// must know all their types, not only those of this run.
 		var every []*analysis.Analyzer
@@ -388,10 +395,17 @@ func Run(o Options) (*Result, error) {
 		}
 		driver.RegisterFacts(every)
 		key := stdfacts.Key(g.Toolchain, g.GoEnv, lopts.Tags)
-		if bundle, err = stdfacts.Load(key, factAnalyzers); err != nil {
+		if bundle, err = stdfacts.Load(key, driver.FactAnalyzers(known)); err != nil {
 			return nil, err
 		}
 		logf("standard library facts %q: %v", key, bundle != nil)
+	}
+	shippedFacts := func(p *load.Package) ([]byte, bool) {
+		if bundle == nil || !p.Standard || p.ForTest != "" {
+			return nil, false
+		}
+		facts, ok := bundle.Packages[p.PkgPath]
+		return facts, ok
 	}
 
 	// Decide which packages need computing. A package is computed when it
@@ -421,16 +435,14 @@ func Run(o Options) (*Result, error) {
 	for _, p := range order {
 		st := &pkgState{}
 		state[p] = st
-		if p.Standard && bundle != nil {
-			if facts, ok := bundle.Packages[p.PkgPath]; ok && p.ForTest == "" {
-				// The bundle is fixed per toolchain, so its key stands for
-				// both the API and the facts.
-				st.decided, st.bundled = true, true
-				st.facts = facts
-				st.api = cache.NewHasher("stdapi").String(bundle.Key).String(p.ID).Sum()
-				st.digest = st.api
-				continue
-			}
+		_, shipped := shippedFacts(p)
+		if shipped && !unknown {
+			// The bundle is fixed per toolchain, so its key stands for
+			// both the API and the facts.
+			st.decided, st.bundled = true, true
+			st.api = cache.NewHasher("stdapi").String(bundle.Key).String(p.ID).Sum()
+			st.digest = st.api
+			continue
 		}
 		cfgKey := factsKey
 		if roots[p] {
@@ -450,7 +462,8 @@ func Run(o Options) (*Result, error) {
 				cfgKey = reads.key(p, cfgKey)
 			}
 			src, ok := sourceHash(p, g, ft, goModInKey)
-			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Sum()
+			// The entry of a package with shipped facts holds only the others.
+			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Int(boolInt(shipped)).Sum()
 			var e *pkgEntry
 			if ok {
 				e = readEntry(store, k)
@@ -720,6 +733,7 @@ func Run(o Options) (*Result, error) {
 				}
 				return stdTypes.Package(p.PkgPath)
 			},
+			StdFacts: shippedFacts,
 			Facts: func(p *load.Package) ([]byte, bool) {
 				if st := state[p]; st != nil && st.decided && !st.skipped {
 					return st.facts, true

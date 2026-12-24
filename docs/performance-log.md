@@ -468,7 +468,7 @@ Maximum RSS on lazygit's dev-cold grows from 1.55GB to 2.85GB at 200 rules;
 | go.mod edit with any Go rule | 0.14s to 1.1s, 0.42s to 4.8s | `IgnoresGoMod` is unset, so go.mod's bytes are in every key |
 | Adding or editing a rule | 1.5s, 2.3s, 6.0s | A new binary, whose identity is in every key, so the built-in checks run again too. On macOS the build takes 0.5 to 1.1s and the first start of the new binary another 0.33s |
 | CI with an empty Go build cache | 0.3s to 37s (zap), 0.9s to 29s (lazygit), 7.5s to 53s (tailscale) at 10 rules | The binary links every built-in linter, so all of them are compiled |
-| One rule with facts | dev-cold 1.13s to 2.61s and 1.5GB to 3.1GB (lazygit); 28s on tailscale, on a runner where 100 rules without facts take 9.7s | The standard library's facts are dropped when one analyzer is unknown, and every dependency is checked with its function bodies. The memory limit is not the main cause: 8GiB gave 9.9s against 11.1s (macOS) |
+| One rule with facts | dev-cold 1.13s to 2.61s and 1.5GB to 3.1GB (lazygit); 28s on tailscale, on a runner where 100 rules without facts take 9.7s | The standard library's facts are dropped when one analyzer is unknown, and every dependency is checked with its function bodies. The memory limit is not the main cause: 8GiB gave 9.9s against 11.1s (macOS). Since then only the rule and what it takes run on dependencies |
 | Many pattern rules | dev-cold 0.65s, 1.0s, 4.9s and 8.9s at 1, 10, 100 and 200 rules on lazygit; the same conventions as Go rules take 1.7s at 200 | Each rule matches every call, and each attempt allocates a map. Fixed since |
 | A rule that never returns | The run hangs and names nothing. kuma's `apilinter` recurses forever on lazygit | No limit and no progress output. Since then the run names the rule and the package after 10s; there is still no limit |
 | A rule with unsynchronized package state | The whole process dies, built-in results included. gVisor's `checklinkname` did | Packages are analyzed in parallel. The stack trace names the rule |
@@ -538,7 +538,7 @@ API edit on tailscale went from 2.10s to 0.14 to 0.17s, and a rule edit from
 | 5 | Cache results per rule, by the hash of the rule's packages | rule edits | one rule alone: 0.27s of analysis on lazygit (macOS) | lazygit 2.48s to 1.24s | Medium: the key must hold options, levels, shared packages and dependencies | nothing | Medium |
 | 6 | Keep the standard library's built-in facts when a rule has its own, and run only that rule on dependency bodies | rules with facts | not known | none | Medium | nothing | Medium |
 
-Candidates 1 and 2 are adopted (see the [improvement
+Candidates 1, 2 and 6 are adopted (see the [improvement
 log](#improvement-log)). Candidate 1 came first: it has the largest effect on what happens most, Go
 edits, and changes neither the process layout nor what authors write.
 
@@ -599,6 +599,43 @@ raise that to 0.3 to 1.6% per scenario.
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-25: a rule that needs exact facts no longer changes other rules
+
+A correction. With contextcheck or a Go rule with facts, every analyzer with
+facts ran on every dependency in full, so `govet/printf`, `govet/nilness`,
+`govet/lostcancel`, SA4017, SA4023 and SA5012 gave other findings than without
+that rule. Now only the analyzers that need every body run there, on copies of
+what they require ([design.md](design.md#facts-and-dependency-packages)), and
+the standard library's shipped facts stay in use next to a Go rule.
+
+Median of 5 runs that take turns, `golyze:recommended` alone and with one more
+rule, on macOS with `GOMAXPROCS=4` and other work running (load 15 to 25).
+The Go rule has a fact type and does nothing. Before is main at 0a21aa8:
+
+| Cold run | CPU, before | after | Wall, before | after | Peak memory, before | after |
+|---|---|---|---|---|---|---|
+| zap | 0.38s | 0.36s | 0.18s | 0.17s | 229MB | 230MB |
+| zap, contextcheck | 0.48s | 0.44s | 0.20s | 0.19s | 402MB | 358MB |
+| zap, Go rule | 1.82s | 1.18s | 0.67s | 0.59s | 1641MB | 862MB |
+| lazygit | 1.77s | 1.78s | 0.56s | 0.57s | 1300MB | 1302MB |
+| lazygit, contextcheck | 3.43s | 3.02s | 1.07s | 1.01s | 2904MB | 2506MB |
+| lazygit, Go rule | 4.41s | 2.92s | 1.38s | 0.89s | 2999MB | 2355MB |
+| caddy | 1.88s | 1.92s | 0.59s | 0.62s | 1280MB | 1279MB |
+| caddy, contextcheck | 8.25s | 6.00s | 3.91s | 1.72s | 3074MB | 3133MB |
+| caddy, Go rule | 7.63s | 4.81s | 2.13s | 1.54s | 3054MB | 3045MB |
+| prometheus | 6.10s | 6.20s | 1.92s | 1.73s | 3046MB | 3059MB |
+| prometheus, contextcheck | 62.35s | 33.73s | 19.00s | 11.79s | 3893MB | 3961MB |
+| prometheus, Go rule | 39.52s | 17.99s | 15.10s | 7.02s | 3700MB | 3260MB |
+
+- After an edit of one file, the CPU time is within 0.1s of main's in all
+  twelve cases.
+- With every built-in rule, the findings are the same as main's on zap, cobra,
+  river, lazygit, caddy, quic-go, traefik and prometheus, with and without
+  contextcheck. None of them has code that the wrong facts reached; the test
+  `TestFindingsWithoutOtherRules` does.
+- Two Go rules with a fact on every function, one of them on go/ssa, read the
+  same facts on zap and lazygit as with the driver of golang.org/x/tools.
 
 ### 2026-12-24: pattern rules can carry a fix
 
