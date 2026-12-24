@@ -1383,6 +1383,7 @@ rule golyze/missing-baseline
 rule golyze/new-pointer-comparison
 rule golyze/new-suppression
 rule golyze/nil-wrap
+rule golyze/scanner-err-in-loop
 rule golyze/suppression-reason
 rule golyze/unused-suppression
 rule golyze/weakened-config

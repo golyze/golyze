@@ -290,6 +290,7 @@ Linters with several rules: [clickhouselint](#clickhouselint), [decorder](#decor
 | `golyze/lost-write` | Report a change to a copy of a struct that nothing reads. |  |  |  |
 | `golyze/late-header` | Report a response header that is changed after it was sent. |  |  |  |
 | `golyze/new-pointer-comparison` | Report comparing with the address of a new value. |  |  |  |
+| `golyze/scanner-err-in-loop` | Report Scanner.Err checked only inside the Scan loop. |  |  |  |
 
 ## gosec
 

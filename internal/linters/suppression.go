@@ -150,7 +150,7 @@ func suppressionLinter() *Linter {
 		c.Default, c.NeedsRecord = true, true
 		checks = append(checks, c)
 	}
-	l := &Linter{Name: "golyze", Checks: append(checks, nilWrapCheck(), lostWriteCheck(), lateHeaderCheck(), newPointerComparisonCheck())}
+	l := &Linter{Name: "golyze", Checks: append(checks, nilWrapCheck(), lostWriteCheck(), lateHeaderCheck(), newPointerComparisonCheck(), scannerErrInLoopCheck())}
 	// The rule ID names the check, so no message repeats its analyzer's name.
 	l.Message = func(_ *Check, msg string) string { return msg }
 	// Declared to be checked; the engine takes them from ReasonPattern and
