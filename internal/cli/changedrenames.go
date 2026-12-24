@@ -157,9 +157,8 @@ func (r *renamedRules) upgraded(path string, data []byte) []byte {
 	return rename.UpgradeLines(data, linters.Gone)
 }
 
-// inComments reports whether a comment had an ID before the change that golyze does not
-// have any more, in one of the files that text read: those that the change touched, and
-// those whose lines were compared.
+// inComments reports whether an ID is in byConfig: a comment had it before the change, in
+// a file that text has read so far, or the change itself renames it.
 func (r *renamedRules) inComments(id string) bool {
 	for _, ids := range r.byConfig {
 		if _, ok := ids[id]; ok {
