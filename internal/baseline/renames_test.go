@@ -209,7 +209,7 @@ func TestRenamesOfBuiltInRules(t *testing.T) {
 	if again, _, err := loadRecord(t, root).ApproveRenames(Renames{"errcheck/first": "errcheck/now", "errcheck/second": "errcheck/now"}, nil); err != nil || again != path {
 		t.Errorf("the same renames get the files %s and %s, %v", path, again, err)
 	}
-	r.Upgrade(nil)
+	r.Upgrade(nil, nil)
 	check("upgraded", r)
 	files["approvals/"+filepath.Base(path)] = string(data)
 	r = loadRecord(t, tree(t, files))
@@ -278,7 +278,7 @@ func TestUpgradeAfterACompaction(t *testing.T) {
 		files := map[string]string{"baseline/snapshot.yaml": "violations:\n  \".:A:govet/printf\": 1\n"}
 		maps.Copy(files, tc.approvals)
 		r := loadRecord(t, tree(t, files))
-		r.Upgrade(nil)
+		r.Upgrade(nil, nil)
 		if got := r.Violations[entryOf(t, ".:A:govet/printf")]; got != tc.want {
 			t.Errorf("%v: %d, want %d", tc.approvals, got, tc.want)
 		}

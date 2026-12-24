@@ -616,6 +616,15 @@ func TestChangedOfABaselineWithBothIDs(t *testing.T) {
 			change: map[string]string{"a.go": a(call("a"))}, want: "a.go:6 govet/printf\n"},
 		{name: "room moved beside a number below zero", snapshot: "  \".:A:govet/printf\": 1\n  \".:Z:vet/printf\": -1\n", before: a(""),
 			change: map[string]string{"b.go": b, ".golyze/approvals/x.yaml": "violations: {\".:A:govet/printf\": -1, \".:B:govet/printf\": 1}\n"}, want: "b.go:6 govet/printf\n"},
+		{name: "a number below zero that the change removes", snapshot: "  \".:A:govet/printf\": 1\n  \".:A:vet/printf\": -1\n", before: a(""),
+			change: map[string]string{"a.go": a(call("a")), ".golyze/approvals/0.yaml": "violations: {\".:A:govet/printf\": 1}\n"}, want: "a.go:6 govet/printf\n"},
+		{name: "room beside an approval under the old ID", snapshot: "  \".:A:govet/printf\": 1\n", before: a(""),
+			change: map[string]string{"a.go": a(call("a")), ".golyze/approvals/x.yaml": "violations: {\".:A:vet/printf\": 1}\n"}, want: "a.go:6 govet/printf\n"},
+		{name: "two for an approval under both IDs", snapshot: "  \".:A:govet/printf\": 1\n", before: a(""),
+			change: map[string]string{"a.go": a(call("a") + call("b")), ".golyze/approvals/x.yaml": "violations: {\".:A:govet/printf\": 1, \".:A:vet/printf\": 1}\n"},
+			want:   "a.go:6 govet/printf\na.go:7 govet/printf\n"},
+		{name: "room moved beside an approval under the old ID", snapshot: "  \".:A:govet/printf\": 1\n", before: a(""),
+			change: map[string]string{"b.go": b, ".golyze/approvals/x.yaml": "violations: {\".:A:govet/printf\": -1, \".:B:govet/printf\": 1, \".:Z:vet/printf\": 1}\n"}, want: "b.go:6 govet/printf\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": printfOn, "a.go": strings.Replace(tt.before, "import \"fmt\"\n\nfunc A() {\n}", "func A() {\n}", 1),
@@ -627,6 +636,35 @@ func TestChangedOfABaselineWithBothIDs(t *testing.T) {
 				t.Errorf("golyze run --changed: %s", got)
 			}
 		})
+	}
+}
+
+// The names in the comments were changed by hand, and the baseline still has the old
+// ID. golyze run reports them, but a change that leaves both alone added nothing.
+func TestChangedSuppressionsUnderTheOldID(t *testing.T) {
+	line := func(what string) string {
+		return "\tfmt.Printf(\"%d\\n\", \"" + what + "\") //golyze:ignore govet/printf " + what + "\n"
+	}
+	one := "package m\n\nimport \"fmt\"\n\nfunc A() {\n" + line("a") + "}\n"
+	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": printfOn, "a.go": "package m\n",
+		".golyze/approvals/0.yaml": "suppressions:\n  \".:A:vet/printf\": 1\n"})
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	put(t, map[string]string{"a.go": one})
+	commitAll(t)
+	put(t, map[string]string{"b.go": "package m\n\nfunc B() {}\n"})
+	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "" {
+		t.Errorf("golyze run --changed: %s", got)
+	}
+	put(t, map[string]string{"a.go": strings.Replace(one, "}\n", line("b")+"}\n", 1)})
+	if got := onlyFindings(t, "run", "--changed=HEAD"); !strings.Contains(got, "golyze/new-suppression") {
+		t.Errorf("golyze run --changed with a second comment: %s", got)
+	}
+	put(t, map[string]string{"a.go": one})
+	migrates(t)
+	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}} {
+		if got := onlyFindings(t, args...); got != "" {
+			t.Errorf("%v after golyze migrate: %s", args, got)
+		}
 	}
 }
 

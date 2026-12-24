@@ -112,7 +112,7 @@ func divideSuppressions(above []*suppressedNow, before suppressionsBefore) (news
 		if err != nil {
 			continue // as if all had been approved
 		}
-		record.Upgrade(before.records[s.module])
+		record.Upgrade(before.records[s.module], before.renamed.inComments)
 		record.Rename(before.renamed.byModule[s.module])
 		for e, n := range counted[dir] {
 			if left := n - record.Suppressions[e]; left > 0 {

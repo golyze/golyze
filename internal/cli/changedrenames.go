@@ -156,3 +156,14 @@ func (r *renamedRules) upgraded(path string, data []byte) []byte {
 	}
 	return rename.UpgradeLines(data, linters.Gone)
 }
+
+// inComments reports whether a comment of a changed file had an ID before the change
+// that golyze does not have any more.
+func (r *renamedRules) inComments(id string) bool {
+	for _, ids := range r.byConfig {
+		if _, ok := ids[id]; ok {
+			return true
+		}
+	}
+	return false
+}

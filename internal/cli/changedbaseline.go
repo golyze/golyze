@@ -59,30 +59,41 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 		if err != nil {
 			continue // what the change allows cannot be told
 		}
-		// Both sides with the sum of what the two IDs have, whether or not the change
-		// migrates: read in two ways, they differ in what the change did not touch.
-		old.Rename(old.Upgrades())
+		upgrades := old.Upgrades()
 		old.Rename(renamed.byModule[module])
-		now := record
-		if rs := record.Upgrades(); len(rs) > 0 {
-			if now, err = baseline.Load(module); err != nil {
-				return nil, nil, &engine.ConfigError{Err: err}
+		allowedBy := func(now, old *baseline.Record) map[baseline.Entry]bool {
+			out, hidden := map[baseline.Entry]bool{}, map[string]int{}
+			for e, n := range addedTo[module] {
+				existing := max(was[dir][e], all[module][e]-n)
+				if n <= now.Allowed(e)-max(old.Allowed(e), existing) {
+					out[e] = true
+					hidden[e.Rule] += n
+				}
 			}
-			now.Rename(rs)
+			// What was moved here can have been room.
+			grown := now.Grown(old, goneFrom[dir])
+			maps.DeleteFunc(out, func(e baseline.Entry, _ bool) bool { return hidden[e.Rule] > grown[e.Rule] })
+			return out
 		}
-		allows[module] = map[baseline.Entry]bool{}
-		hidden := map[string]int{}
-		for e, n := range addedTo[module] {
-			existing := max(was[dir][e], all[module][e]-n)
-			// The run itself takes nothing under an old ID for the new one.
-			if n <= min(now.Allowed(e)-max(old.Allowed(e), existing), record.Allowed(e)-existing) {
-				allows[module][e] = true
-				hidden[e.Rule] += n
-			}
+		allows[module] = allowedBy(record, old)
+		if len(upgrades)+len(record.Upgrades()) == 0 {
+			continue
 		}
-		// What was moved here can have been room.
-		grown := now.Grown(old, goneFrom[dir])
-		maps.DeleteFunc(allows[module], func(e baseline.Entry, _ bool) bool { return hidden[e.Rule] > grown[e.Rule] })
+		// As written, what golyze migrate moves to a new ID looks like room that the change
+		// allows. With the new IDs on both sides alone, an approval under an old ID would
+		// pay for room that the new one had before.
+		now, err := baseline.Load(module)
+		if err != nil {
+			return nil, nil, &engine.ConfigError{Err: err}
+		}
+		if old, err = baseline.Load(dir); err != nil {
+			return nil, nil, &engine.ConfigError{Err: err}
+		}
+		now.Rename(now.Upgrades())
+		old.Rename(upgrades)
+		old.Rename(renamed.byModule[module])
+		upgraded := allowedBy(now, old)
+		maps.DeleteFunc(allows[module], func(e baseline.Entry, _ bool) bool { return !upgraded[e] })
 	}
 	for _, is := range added {
 		if module, e, ok := b.now.EntryOf(is); ok && allows[module][e] {
