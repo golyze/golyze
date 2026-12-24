@@ -2,6 +2,7 @@ package linters
 
 import (
 	"fmt"
+	"go/ast"
 	"go/types"
 	"maps"
 	"regexp"
@@ -200,7 +201,11 @@ func gocriticAnalyzer(name, doc string) *analysis.Analyzer {
 			if err != nil {
 				return nil, err
 			}
-			ctx.SetPackageInfo(pass.TypesInfo, pass.Pkg)
+			typesInfo := pass.TypesInfo
+			if name == "evalOrder" {
+				typesInfo = withoutFuncFields(typesInfo)
+			}
+			ctx.SetPackageInfo(typesInfo, pass.Pkg)
 			for _, f := range pass.Files {
 				if name == "importShadow" {
 					ctx.SetFileInfo(f.Name.Name, f)
@@ -212,6 +217,30 @@ func gocriticAnalyzer(name, doc string) *analysis.Analyzer {
 			return nil, nil
 		},
 	}
+}
+
+// withoutFuncFields returns the information without the uses of struct fields
+// that are functions. evalOrder takes a selector with a signature for a method,
+// and panics on one without a receiver. Recovering instead would lose the other
+// findings, so it gets no type for these fields, which are no methods.
+func withoutFuncFields(info *types.Info) *types.Info {
+	var fields []*ast.Ident
+	for id, obj := range info.Uses {
+		if v, ok := obj.(*types.Var); ok && v.IsField() {
+			if _, ok := v.Type().(*types.Signature); ok {
+				fields = append(fields, id)
+			}
+		}
+	}
+	if len(fields) == 0 {
+		return info
+	}
+	out := *info
+	out.Uses = maps.Clone(info.Uses) // other analyzers read the original
+	for _, id := range fields {
+		delete(out.Uses, id)
+	}
+	return &out
 }
 
 func gocriticTags(name string) []string {

@@ -550,10 +550,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
-      "without": {
-        "gocritic": "evalOrder of go-critic v0.15.0 panics."
-      }
+      "reason": "Has its own golangci-lint config (undefined)."
     },
     {
       "name": "lipgloss",
