@@ -236,6 +236,9 @@ func (s *scope) configKey(c *config.Config) cache.Key {
 		}
 		h.String(f).Bytes(b)
 	}
+	for _, id := range slices.Sorted(maps.Keys(c.OldIDs)) {
+		h.String(id).String(c.OldIDs[id])
+	}
 	// They decide whether a local rule ID in a comment is a mistake.
 	h.Int(boolInt(s.unbuilt[c]))
 	for _, name := range slices.Sorted(maps.Keys(s.local.byConfig[c])) {

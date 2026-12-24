@@ -46,10 +46,10 @@ const snapshotComment = "The %s that the baseline allows. Only `golyze baseline 
 // reports a conflict for each approval that a branch adds to the old one.
 const readmeName = "README.md"
 
-const readme = `Each file here allows more violations or suppressions than the baseline had before, a weaker configuration, or a
-change to what a rule of this repository detects.
-` + "`golyze approve`" + `, ` + "`golyze baseline record`" + ` and ` + "`golyze baseline move`" + ` add them, and ` + "`golyze baseline compact`" + ` folds
-them into ` + "`.golyze/baseline`" + ` and ` + "`.golyze/config`" + `.
+const readme = `Each file here allows more violations or suppressions than the baseline had before, a weaker configuration, a change
+to what a rule of this repository detects, or a new ID for a rule.
+` + "`golyze approve`" + `, ` + "`golyze baseline record`" + `, ` + "`golyze baseline move`" + ` and ` + "`golyze rule rename`" + ` add them, and
+` + "`golyze baseline compact`" + ` folds them into ` + "`.golyze/baseline`" + ` and ` + "`.golyze/config`" + `.
 
 Keep this file: without it, git can report conflicts when a pull request that adds a file here is merged after a
 compaction.

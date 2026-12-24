@@ -287,7 +287,15 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return m, below && slices.Contains(wholeModules, "") && (!ok || inWorkspace(m))
 	}
 	spell := spelling(o.Dir, dir)
-	if err := c.changedFiles(repo, dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {
+	diff, err := findDiff()
+	if err != nil {
+		return nil, err
+	}
+	renamed, err := records.renamedSince(o, repo, c.reference, diff)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.changedFiles(repo, renamed.text(repo, diff), dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {
 		return nil, err
 	}
 	for i, f := range c.notChecked {
@@ -295,10 +303,6 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	}
 	for i, s := range c.suppressions {
 		c.suppressions[i].File = spell(s.File)
-	}
-	diff, err := findDiff()
-	if err != nil {
-		return nil, err
 	}
 	if c.added, err = records.newModules(o, targets, repo, c.reference, diff); err != nil {
 		return nil, err
@@ -339,6 +343,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 	if err != nil {
 		return nil, err
 	}
+	places.OldIDs = renamed.byConfig
 	before, tree, err := lintBefore(then, places, repo, c.reference, changed.Run{Dir: dir, Typed: o.Dir, Files: now.Files, Workspace: module == "" || len(wholeModules) > 1, Diff: findDiff}, moved, warn.before)
 	if err != nil {
 		return nil, fmt.Errorf("cannot lint the code at %s: %w", c.reference.Name, err)
@@ -377,13 +382,13 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
 	})
 	was := moduleBefore(repo, c.reference, findDiff)
-	added, allowed, err := records.divide(added, gone, before, tree, was)
+	added, allowed, err := records.divide(added, gone, before, tree, was, renamed)
 	if err != nil {
 		return nil, err
 	}
 	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
 	c.added, c.existing = append(c.added, shown(added)...), shown(existing)
-	weaker, weakBefore, err := records.divideConfigs(o, weakened, repo, tree, was)
+	weaker, weakBefore, err := records.divideConfigs(o, weakened, repo, tree, was, renamed)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +428,7 @@ func runChanged(o engine.Options, since changedFlag) (*comparison, error) {
 		return c, nil
 	}
 	isAdded := c.isAdded(repo)
-	news, olds, err := divideSuppressions(unapproved, suppressionsBefore{before, tree, was, isAdded, func(s engine.Suppression) bool {
+	news, olds, err := divideSuppressions(unapproved, suppressionsBefore{before, tree, was, renamed, isAdded, func(s engine.Suppression) bool {
 		name, ok := repo.Rel(s.Pos.Filename)
 		return ok && unread[name]
 	}})
@@ -466,7 +471,7 @@ func unparsed(files []string, found []report.Issue, always bool) []string {
 
 // changedFiles finds, among the changed Go files that a run checks, those
 // that the build leaves out and the suppression comments added to any.
-func (c *comparison) changedFiles(repo *changed.Repo, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
+func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
 	diff, err := findDiff()
 	if err != nil {
 		return err
@@ -528,7 +533,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, dir string, tags []string,
 		}
 	}
 	slices.Sort(c.notChecked)
-	c.suppressions, err = repo.NewSuppressions(c.reference, diff, all, files)
+	c.suppressions, err = repo.NewSuppressions(c.reference, diff, all, files, renamed)
 	return err
 }
 
@@ -1044,6 +1049,6 @@ func findingsOf(o engine.Options, cfgPath, tree string, places *changed.Places) 
 	if tree == "" {
 		return engine.Run(o)
 	}
-	o.Configs = o.Configs.For(placedIn(tree, linters.OptionsDir, places), string(key))
+	o.Configs = o.Configs.For(placedIn(tree, linters.OptionsDir, places), string(key)).WithOldIDs(places.OldIDs)
 	return engine.Run(o)
 }

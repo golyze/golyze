@@ -14,6 +14,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file, and the fixed code |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
+| `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
 | `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
@@ -106,6 +107,41 @@ In another module of the repository, `golyze init` writes a `golyze.yaml` and th
 - **With a golangci-lint configuration** in the module or above it in the repository, it writes nothing: use [`golyze migrate golangci-lint`](#golyze-migrate-golangci-lint), which converts it.
 
 Exit code 2 means that it is not in a Go module, that a file is in the way or cannot be written, or that golyze cannot read the configuration or the record. Exit code 3 means that the code does not compile or could not be analyzed. Nothing is written in either case.
+
+## `golyze rule rename`
+
+```console
+$ golyze rule rename local/no-time-now local/use-clock
+renamed local/no-time-now to local/use-clock in 4 files
+.golyze/rules/no-time-now.yaml -> .golyze/rules/use-clock.yaml
+.golyze/approvals/2b8e04d6c1f3.yaml
+golyze.yaml
+internal/api/handler.go
+```
+
+It gives a [rule of your own](custom-rules.md) another ID and changes nothing else, so `golyze run` finds the same as before:
+
+- **The rule:** the file of a pattern rule gets the new name. For a Go rule, change the `Name` of the analyzer first. golyze then builds the rules to read their names, and does the rest.
+- **Configurations:** the `golyze.yaml` next to the rule and every file in the repository that extends it, whatever its name, `overrides` included. Comments and formatting stay.
+- **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
+- **Baselines:** each one that covers a configuration with the rule gets an approval file, to commit with the rest. The numbers stay, and [`golyze baseline compact`](#golyze-baseline-compact) folds the file in. Other changes to the rule or its level still need [an approval](configuration.md#changes-to-your-own-rules).
+
+Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `golyze.yaml` with another such rule applies to.
+
+It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when:
+
+- one of the IDs does not start with `local/`: built-in rules cannot be renamed;
+- a pattern rule has no file for the old ID, or the Go rules have no analyzer with the new `Name`, or still one with the old;
+- the baseline has the Go rules and more than the text after `Name` changed in them, so that the analyzer could be another rule, or nothing names the old ID of a Go rule;
+- the new ID is taken, by a rule, a configuration, a comment or a baseline of the repository, also of a rule that is gone. That an analyzer had the new `Name` before, golyze only knows from a baseline that has the rules;
+- a baseline of the repository has Go rules that changed since without an approval, or that are gone, since the new ID could be taken there;
+- one of the IDs is the old name of a rule renamed before: run `golyze baseline compact` first;
+- a configuration cannot be read, or names the rule in a way that golyze cannot edit, such as a YAML alias;
+- the directory is in no git repository.
+
+When a file cannot be written or changed in between, it exits with code 3 and puts back what it wrote.
+
+A `golyze.yaml` that is added after the rename, or on another branch, can have something in the baseline under the old ID. golyze then exits with code 2 until the file with `renames` tells whether that was for the renamed rule or for another one. The message has both lines to choose from.
 
 ## `golyze run`
 

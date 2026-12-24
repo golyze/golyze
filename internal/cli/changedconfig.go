@@ -383,13 +383,16 @@ func (b *changedBaseline) moduleOf(file string) string {
 
 // divideConfigs tells which findings about configurations the change made: those
 // that the configurations and the record from before it do not give.
-func (b *changedBaseline) divideConfigs(o engine.Options, now []moduleFindings, repo *changed.Repo, tree *changed.Tree, moduleBefore func(string) (string, error)) (added, existing []moduleFindings, err error) {
+func (b *changedBaseline) divideConfigs(o engine.Options, now []moduleFindings, repo *changed.Repo, tree *changed.Tree, moduleBefore func(string) (string, error), renamed *renamedRules) (added, existing []moduleFindings, err error) {
 	for _, m := range now {
 		from, err := moduleBefore(m.module)
 		if err != nil {
 			return nil, nil, err
 		}
 		before := (&olderModule{o, repo, tree, b.now.RuleReader(), m.module, tree.Path(from)}).findings(b.now.ModuleConfigs[m.module], m.around)
+		for i := range before {
+			before[i] = before[i].Renamed(renamed.byModule[m.module])
+		}
 		news, olds := moduleFindings{module: m.module}, moduleFindings{module: m.module}
 		for _, f := range m.found {
 			if slices.ContainsFunc(before, f.Same) {

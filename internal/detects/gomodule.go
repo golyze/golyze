@@ -43,6 +43,7 @@ type source struct{ path, dir, name string }
 
 type reading struct {
 	GoModule
+	text    func(path string, data []byte) []byte
 	sources []source
 	seen    map[string]bool
 	// imported are the sources, by name, with a package that another one imports.
@@ -61,7 +62,12 @@ type reading struct {
 // anybody. A replace directive does, but for the version that it puts in place. Of
 // the go line, only what it says about loops counts, for the same reason.
 func ReadGoModule(dir string) GoModule {
-	r := &reading{seen: map[string]bool{}, imported: map[string]bool{}, parts: map[string]string{}}
+	return ReadGoModuleAs(dir, func(_ string, data []byte) []byte { return data })
+}
+
+// ReadGoModuleAs is ReadGoModule as if each file had what text returns for it.
+func ReadGoModuleAs(dir string, text func(path string, data []byte) []byte) GoModule {
+	r := &reading{text: text, seen: map[string]bool{}, imported: map[string]bool{}, parts: map[string]string{}}
 	// WalkDir does not go into a symbolic link.
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = real
@@ -102,7 +108,7 @@ func Read(name string) File {
 func (r *reading) read(name string) string {
 	f := Read(name)
 	r.Files = append(r.Files, f)
-	return string(f.Data)
+	return string(r.text(name, f.Data))
 }
 
 // goMod finds the sources in the go.mod of the rules.

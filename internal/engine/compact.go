@@ -204,7 +204,7 @@ func (r *Result) Compact(o Options, dir string, record *baseline.Record) (*basel
 func configReader(o Options, dir string) func(name string) (*config.Config, error) {
 	every, nearest := o.lookup().Every(), config.Nearest(Presets)
 	return func(name string) (*config.Config, error) {
-		if every != nil && configName(o, dir, every.Path) == name {
+		if every != nil && ConfigName(o, dir, every.Path) == name {
 			return every, nil
 		}
 		if name == baseline.GoMod {

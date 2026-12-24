@@ -49,6 +49,19 @@ func (f ConfigFinding) Same(other ConfigFinding) bool {
 	return f.Around == other.Around && (other.Unrecorded || !f.Unrecorded)
 }
 
+// Renamed returns the finding with the IDs that rules have now.
+func (f ConfigFinding) Renamed(rs baseline.Renames) ConfigFinding {
+	if f.Change != nil {
+		change := rs.Of(*f.Change)
+		f.Change = &change
+	}
+	if f.Part != nil {
+		part := rs.OfPart(f.File, *f.Part)
+		f.Part = &part
+	}
+	return f
+}
+
 // Config returns the name that the record has for the configuration that the
 // finding is about, and "" when it is about none that is there.
 func (f ConfigFinding) Config() string {
@@ -94,9 +107,9 @@ func knownRule(id string) bool {
 	return err == nil
 }
 
-// configName is the name that the baseline of a module has for a configuration
+// ConfigName is the name that the baseline of a module has for a configuration
 // file: its path from the module's directory, with slashes.
-func configName(o Options, module, path string) string {
+func ConfigName(o Options, module, path string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(o.Dir, path)
 	}
@@ -148,7 +161,7 @@ func ConfigChanges(o Options, module string, paths []string, record *baseline.Re
 		if err != nil {
 			return nil, nil, &ConfigError{err}
 		}
-		name := configName(o, module, path)
+		name := ConfigName(o, module, path)
 		used[name] = c
 		out = append(out, record.ConfigChanges(name, c, knownRule)...)
 	}

@@ -72,3 +72,5 @@ Never turn off a rule whose name starts with `golyze/` to get past a finding. On
 An approval is a new file in `.golyze/`, to commit with the change. golyze does not check who approved: what counts is that a person reads the file in the diff, so tell the user about it.
 
 If the repository has `.golyze/` and you renamed a function, also run `golyze run`. It can print a `golyze baseline move` command, which keeps old findings recorded and needs no approval.
+
+When the user wants another name for a rule of `.golyze/rules`, run `golyze rule rename <old> <new>` with both IDs, such as `local/no-time-now`, instead of editing the files. For a rule in Go, change only the `Name` of its analyzer first.

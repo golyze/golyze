@@ -352,6 +352,7 @@ func (r *Record) foldRules(c *Compaction, rules map[string]hashes) error {
 	}
 	var had []byte
 	folded := c.Folded
+	onlyRules := r.empty() && len(r.summaries)+len(r.accepted) == 0
 	for _, f := range r.Files {
 		if f.Path == r.summaryPath() {
 			had = f.Data
@@ -361,7 +362,17 @@ func (r *Record) foldRules(c *Compaction, rules map[string]hashes) error {
 		if err != nil {
 			return err
 		}
-		if len(approval.Rules) > 0 && len(approval.Violations)+len(approval.Suppressions)+len(approval.Summaries)+len(approval.Config) == 0 {
+		// What stays, a snapshot for one, can have an old ID, so renames stay with it.
+		if len(approval.Renames) > 0 && !onlyRules {
+			// The hash of a new rule with an old ID would count for the renamed one.
+			for _, key := range slices.Sorted(maps.Keys(rules)) {
+				if to := r.renames.part(key); to != key {
+					return printable(pending(r.root, key, to))
+				}
+			}
+			continue
+		}
+		if len(approval.Rules)+len(approval.Renames) > 0 && len(approval.Violations)+len(approval.Suppressions)+len(approval.Summaries)+len(approval.Config) == 0 {
 			c.changes = append(c.changes, change{path: f.Path, old: f.Data})
 			c.Folded++
 		}
@@ -409,3 +420,6 @@ func (r *Record) differs(c *Compaction, now document) (bool, error) {
 	after, err := formatSummary(now)
 	return !bytes.Equal(before, after), err
 }
+
+// HasRule reports whether the record accepts anything for a part.
+func (r *Record) HasRule(key string) bool { return len(r.rules[key]) > 0 }

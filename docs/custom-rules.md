@@ -149,7 +149,7 @@ A rule that looks beyond the package it checks, for example by reading a file or
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` without `--dry-run`, when a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so does `golyze baseline record --rules` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. Pattern rules run no code.
+> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` without `--dry-run`, when a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so does `golyze baseline record --rules` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. Pattern rules run no code.
 
 ## Pattern rules
 
@@ -348,6 +348,16 @@ local/pooled is not needed in this module: it applies to golang.org/x/sync >=v0.
 The line does not change the exit code. The `json` format has the same in `NotNeeded`, and [`golyze config show`](cli.md#golyze-config-show) prints the premise of each rule.
 
 A premise is for the repository's own rules. It is an error on a built-in rule, under `overrides`, which do not change it, and in `golyze.yaml` for a pattern rule that declares one itself. Like [options](configuration.md#order), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it.
+
+## Renaming a rule
+
+The ID of a rule is in its file or its analyzer, in `golyze.yaml`, in suppression comments and in the baseline. [`golyze rule rename`](cli.md#golyze-rule-rename) changes all of them:
+
+```sh
+golyze rule rename local/no-time-now local/use-clock
+```
+
+For an analyzer, change its `Name` first, and nothing else in the same step: when the baseline has the Go rules, the command refuses with another change in them, which needs [an approval](configuration.md#changes-to-your-own-rules) first. Write the name after `Name:` as a string, not as a constant, so that golyze can compare the rules with what was approved.
 
 ## Sharing rules in a monorepo
 

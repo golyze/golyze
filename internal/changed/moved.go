@@ -181,7 +181,11 @@ func (m *moves) module(dir string) string {
 // Places says where directories of the state at a reference are now, by absolute
 // names without symbolic links: those whose package moved, and those whose
 // go.mod did, which a package can leave behind.
-type Places struct{ Packages, Modules map[string]string }
+type Places struct {
+	Packages, Modules map[string]string
+	// OldIDs are those of config.Lookup.WithOldIDs.
+	OldIDs map[string]map[string]string
+}
 
 // PlacesNow returns the directories that the change moved. d is the difference
 // between ref and the working tree.

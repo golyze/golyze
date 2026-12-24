@@ -129,6 +129,40 @@ func (l *Lookup) For(place Place, key string) *Lookup {
 	return placed
 }
 
+// WithOldIDs returns the lookup for files from before rules got the IDs that the
+// configurations have. ids has the ID that a rule has now, by a configuration file
+// and the ID that the comments of its files have.
+func (l *Lookup) WithOldIDs(ids map[string]map[string]string) *Lookup {
+	if len(ids) == 0 {
+		return l
+	}
+	put := func(c *Config) *Config {
+		old := *c
+		old.OldIDs = ids[RealPath(c.Path)]
+		return &old
+	}
+	if l.every != nil {
+		return &Lookup{every: put(l.every), place: l.place, placeKey: l.placeKey}
+	}
+	out := newLookup(func(path string) (*Config, error) {
+		c, err := l.load(path)
+		if err != nil {
+			return nil, err
+		}
+		return put(c), nil
+	})
+	out.exists, out.place, out.placeKey = l.exists, l.place, l.placeKey
+	return out
+}
+
+// RealPath returns the path of a file without symbolic links in its directory.
+func RealPath(path string) string {
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(dir, filepath.Base(path))
+	}
+	return path
+}
+
 func (l *Lookup) placed(dir string, goMod bool) string {
 	if l.place == nil {
 		return dir

@@ -75,6 +75,15 @@ func Parse(fset *token.FileSet, f *ast.File) []*Comment {
 	return out
 }
 
+// RulesIn returns the rules that the text of a comment names. The offsets of their
+// positions are from its start.
+func RulesIn(text string) []Rule {
+	if c := parse(token.NewFileSet(), &ast.Comment{Text: text}); c != nil {
+		return c.Rules
+	}
+	return nil
+}
+
 // parse reads the text of a comment, and returns nil for one that is not
 // golyze's.
 func parse(fset *token.FileSet, c *ast.Comment) *Comment {
