@@ -1,5 +1,6 @@
 name: Bug
 description: A wrong or missing finding, a difference from golangci-lint, a crash, an error, or a problem with a command
+type: Bug
 body:
   - type: markdown
     attributes:
