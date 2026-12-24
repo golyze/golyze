@@ -9,7 +9,7 @@ require (
 	4d63.com/gochecknoglobals v0.2.2
 	codeberg.org/polyfloyd/go-errorlint v1.9.1
 	dev.gaijin.team/go/exhaustruct/v4 v4.0.0
-	dev.gaijin.team/go/exhaustruct/v5 v5.2.0
+	dev.gaijin.team/go/exhaustruct/v5 v5.3.0
 	github.com/4meepo/tagalign v1.4.4
 	github.com/Abirdcfly/dupword v0.1.8
 	github.com/AdminBenni/iota-mixing v1.0.0
@@ -130,7 +130,7 @@ require (
 
 require (
 	codeberg.org/chavacava/garif v0.2.1 // indirect
-	dev.gaijin.team/go/golib v0.8.1 // indirect
+	dev.gaijin.team/go/golib v0.9.0 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/alfatraining/structtag v1.0.0 // indirect
@@ -169,8 +169,6 @@ require (
 	golang.org/x/tools/go/expect v0.1.1-deprecated // indirect
 	golang.org/x/tools/go/packages/packagestest v0.1.1-deprecated // indirect
 )
-
-replace dev.gaijin.team/go/exhaustruct/v5 => ./internal/third_party/exhaustruct
 
 replace github.com/ccojocar/zxcvbn-go => ./internal/third_party/zxcvbn-go
 

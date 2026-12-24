@@ -62,6 +62,9 @@ modules:
       - reason: A stub for `go vet`, which passes it to every tool.
         items: [flag unsafeptr]
 
+  # The rule exhaustructdirectives that the test finds in the module is no rule of
+  # golyze: it reports nothing. It reads the directives for missing-struct-fields,
+  # which runs it and reports the mistakes in them.
   dev.gaijin.team/go/exhaustruct/v5:
     offered-as:
       flag allow-empty-rx: allow-empty-patterns

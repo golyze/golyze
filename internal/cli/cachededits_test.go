@@ -125,7 +125,7 @@ func TestCachedEdits(t *testing.T) {
 		{name: "indirect import deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"m/a/a.go"}}},
 		// Without that call, a stale c would show only after the next edit.
 		{name: "indirect import deleted, restored and broken", rules: []string{"local/impl: error"}, files: replaced("m/c/c.go", "func G() { b.New().F.Old() }\n", ""), earlier: cachetest.Edit{Remove: []string{"m/a/a.go"}}, edit: cachetest.Edit{Write: appended("m/a/a.go", "func Broken(")}},
-		{name: "field of an import made optional", rules: []string{"exhaustruct_v5/missing-struct-fields: error"}, edit: cachetest.Edit{Write: replaced("m/a/a.go", "S string", "S string //exhaustruct:optional")}, stale: "#150"},
+		{name: "field of an import made optional", rules: []string{"exhaustruct_v5/missing-struct-fields: error"}, edit: cachetest.Edit{Write: replaced("m/a/a.go", "S string", "S string //exhaustruct:optional")}},
 
 		// What only one rule reads.
 		{name: "pattern rule edited", rules: []string{"local/impl: error"}, edit: cachetest.Edit{Write: replaced("m/.golyze/rules/impl.yaml", "is an I", "is one")}},

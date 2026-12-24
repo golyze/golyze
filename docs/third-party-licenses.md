@@ -173,7 +173,6 @@ The README.md or GOLYZE.md of each copy names its origin and what golyze changed
 
 | Copy | License |
 |---|---|
-| [internal/third_party/exhaustruct](../internal/third_party/exhaustruct) | MIT |
 | [internal/third_party/gocritic](../internal/third_party/gocritic) | MIT |
 | [internal/third_party/gosec](../internal/third_party/gosec) | Apache-2.0 |
 | [internal/third_party/honnef](../internal/third_party/honnef) | BSD-3-Clause, MIT |
@@ -332,7 +331,6 @@ SOFTWARE.
 
 - dev.gaijin.team/go/exhaustruct/v4: LICENSE
 - dev.gaijin.team/go/exhaustruct/v5: LICENSE
-- internal/third_party/exhaustruct: LICENSE
 
 ```text
 MIT License

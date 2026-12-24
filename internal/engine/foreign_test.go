@@ -78,6 +78,83 @@ func TestForeignBesideAnother(t *testing.T) {
 	}
 }
 
+// TestForeignKeepsOthers: a comment that is not honored for its ignore still
+// makes optional what it says is, in a package that another one imports.
+func TestForeignKeepsOthers(t *testing.T) {
+	want := []string{"dep.T is missing field B"}
+	got := lintExhaustruct(t, map[string]string{
+		"dep/dep.go": "package dep\n\n//exhaustruct:ignore,optional\ntype T struct {\n\tA int\n\tB int //exhaustruct:enforce\n}\n",
+		"a.go":       "package m\n\nimport \"example.com/m/dep\"\n\nvar x = dep.T{}\n",
+	}, nil)
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestOverlayDirective: exhaustruct_v5 reads the directives of an imported
+// package from the contents that its files have in the run.
+func TestOverlayDirective(t *testing.T) {
+	const plain = "package dep\n\ntype T struct {\n\tA int\n\tB int\n}\n"
+	files := map[string]string{
+		"dep/dep.go": plain,
+		"a.go":       "package m\n\nimport \"example.com/m/dep\"\n\nvar x = dep.T{A: 1}\n",
+	}
+	overlay := map[string]string{"dep/dep.go": strings.Replace(plain, "B int", "B int //exhaustruct:optional", 1)}
+	if got := lintExhaustruct(t, files, overlay); len(got) != 0 {
+		t.Errorf("with the overlay: got %q, want none", got)
+	}
+}
+
+// lintExhaustruct returns what exhaustruct_v5 reports in a module with the
+// overlay, after a run on the disk and before another, which must report the
+// same and something, all with one cache. Without an overlay it runs once.
+func lintExhaustruct(t *testing.T, files, overlay map[string]string) []string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  exhaustruct_v5/missing-struct-fields: error\n",
+	}
+	maps.Copy(tree, files)
+	writeTree(t, dir, tree)
+	cacheDir := t.TempDir()
+	run := func(overlay map[string]string) []string {
+		t.Helper()
+		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replaced := map[string][]byte{}
+		for name, content := range overlay {
+			replaced[filepath.Join(dir, name)] = []byte(content)
+		}
+		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Overlay: replaced})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Errors) > 0 {
+			t.Fatal(res.Errors)
+		}
+		var out []string
+		for _, is := range res.Issues {
+			out = append(out, is.Text)
+		}
+		return out
+	}
+	disk := run(nil)
+	if overlay == nil {
+		return disk
+	}
+	with := run(overlay)
+	if after := run(nil); len(disk) == 0 || !slices.Equal(disk, after) {
+		t.Errorf("on disk: %q before the overlay, %q after it", disk, after)
+	}
+	return with
+}
+
 // TestForeign lints testdata/foreign with and without honoring the comments,
 // with one cache for all runs.
 func TestForeign(t *testing.T) {

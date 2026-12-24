@@ -63,6 +63,7 @@ func TestOptionDeclarations(t *testing.T) {
 func TestOptionsAndFacts(t *testing.T) {
 	want := map[string][]string{
 		"exhaustive/non-exhaustive":             {"disregard-constants-bitwise", "only-iota-constants", "package-scope-only"},
+		"exhaustruct_v5/missing-struct-fields":  nil, // the directives as written, whatever the options
 		"gochecksumtype/non-exhaustive-sumtype": nil, // the definitions, whatever the options
 		"govet/findcall":                        nil, // nothing reads them
 		"govet/inline":                          nil, // what can be inlined, not how

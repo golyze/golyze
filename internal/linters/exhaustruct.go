@@ -1,6 +1,8 @@
 package linters
 
 import (
+	"slices"
+
 	exhaustruct4 "dev.gaijin.team/go/exhaustruct/v4/analyzer"
 	exhaustruct5 "dev.gaijin.team/go/exhaustruct/v5/analyzer"
 	"golang.org/x/tools/go/analysis"
@@ -38,10 +40,12 @@ func exhaustructLinter() *Linter {
 func exhaustructV5Linter() *Linter {
 	var cfg exhaustruct5.Config
 	d := newDelegate("exhaustruct_v5", nil, func() (*analysis.Analyzer, error) {
-		cfg.DisregardIgnore = !honorsComments
-		cfg.ReadFile = readOverlaid
 		return exhaustruct5.NewAnalyzerWithConfig(cfg)
 	})
+	// The analyzer of the directives is the only one that reads them. It is in an
+	// internal package, and every build of the analyzer requires the same one.
+	reads := slices.IndexFunc(d.Requires, func(a *analysis.Analyzer) bool { return a.Name == "exhaustructdirectives" })
+	readsComments("exhaustruct_v5", d.Requires[reads])
 	l := &Linter{Name: "exhaustruct_v5"}
 	l.Checks = []*Check{{Name: "missing-struct-fields", Analyzer: d.Analyzer, Default: true, Doc: "Report struct literals that leave fields uninitialized."}}
 	l.Declare = sameOptions(l, func() []Option {

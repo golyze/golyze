@@ -46,8 +46,6 @@ func Overlay(files map[string][]byte) (done func(), err error) {
 		copies[name], originals[c] = c, name
 	}
 	set := func(files map[string][]byte, copies, originals map[string]string) {
-		// It remembers the files it read.
-		registry["exhaustruct_v5"][0].configured = true
 		overlay.files, overlay.copies, overlay.originals = files, copies, originals
 	}
 	set(files, copies, originals)
@@ -57,13 +55,6 @@ func Overlay(files map[string][]byte) (done func(), err error) {
 		set(nil, nil, nil)
 		_ = os.RemoveAll(dir)
 	}, nil
-}
-
-func readOverlaid(name string) ([]byte, error) {
-	if b, ok := overlay.files[name]; ok {
-		return b, nil
-	}
-	return os.ReadFile(name) //golyze:ignore local/linter-input -- exhaustruct also reads the files of dependencies, whose comments the cache does not see yet
 }
 
 // onDisk is the pass for an analyzer that reads the files again from the disk.
