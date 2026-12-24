@@ -237,7 +237,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%s: %v", path, err)
+		return nil, explain(path, data, err)
 	}
 	lines, err := readLines(data)
 	if err != nil {

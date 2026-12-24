@@ -1,0 +1,139 @@
+package config
+
+import (
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+var goType = regexp.MustCompile(`struct \{|map\[|\[\]|interface \{|\bconfig\.|\bint64\b|\bfloat64\b|into (string|int|bool)\b`)
+
+// keys lists the keys of golyze.yaml that a t holds, as paths in which "*" is
+// a name that the file chooses or an item of a list.
+func keys(t reflect.Type, path string) []string {
+	var out []string
+	switch t.Kind() {
+	case reflect.Struct:
+		for f := range t.Fields() {
+			p := strings.TrimPrefix(path+"."+f.Tag.Get("yaml"), ".")
+			out = append(out, p)
+			if f.Type != reflect.TypeFor[yaml.Node]() {
+				out = append(out, keys(f.Type, p)...)
+			}
+		}
+	case reflect.Map, reflect.Slice:
+		if t.Elem().Kind() == reflect.Struct {
+			out = append(out, keys(t.Elem(), path+".*")...)
+		}
+	}
+	return out
+}
+
+func TestMistakes(t *testing.T) {
+	const top = "extends, rules, overrides, ignores or builds"
+	// By the key that has the mistake, "" being the file. want follows the
+	// name of the file.
+	cases := map[string][]struct{ yaml, want string }{
+		"": {
+			{"a", ":1: want a mapping"},
+			{"linters:\n  enable: [a]", `:1: unknown key "linters" (want ` + top + ")"},
+			{"? [a]\n: b", ":1: want a string as the key"},
+			{"extends: [&k ignores]\n*k : [a]\nignores: [b]", `:3: key "ignores" is written twice`},
+			{"~: a\nignores: b", ":2: ignores: want a list of strings"},
+		},
+		"extends": {
+			{"extends: golyze:recommended", ":1: extends: want a list of strings"},
+			{"extends: [{a: b}]", ":1: extends: want a string"},
+		},
+		"rules": {
+			{"rules: [a]", ":1: rules: want a mapping"},
+			{"rules:\n  ? [a]\n  : error", ":2: rules: want a string as the key"},
+			{"rules:\n  a/x: [error]", ":2: rules: a/x: want a level or a mapping"},
+			{"rules:\n  a/x:\n    level: error\n    line-length: 1", `:4: rules: a/x: unknown key "line-length" (want level, options, fix or premise)`},
+		},
+		"rules.*.level": {
+			{"rules:\n  a/x:\n    level: error\n    level: off", `:4: rules: a/x: key "level" is written twice`},
+			{"rules:\n  a/x:\n    level: [error]", ":3: rules: a/x: level: want a string"}},
+		"rules.*.options": {
+			{"rules:\n  a/x:\n    level: error\n    options:\n      max: 1\n      max: 2", `:6: rules: a/x: options: key "max" is written twice`},
+			{"rules:\n  a/x:\n    options: {o: {~: {? [a] : b}}}", ":3: rules: a/x: options: o: want a string as the key"},
+			{"rules:\n  a/x:\n    level: error\n    options: 5", ":4: rules: a/x: options: want a mapping"},
+			{"rules:\n  a/x:\n    options:\n      ? {a: b}\n      : c", ":4: rules: a/x: options: want a string as the key"},
+			{"rules:\n  a/x:\n    options:\n      o: [{? [a] : b}]", ":4: rules: a/x: options: o: want a string as the key"},
+		},
+		// These two are read after decoding.
+		"rules.*.fix":     {{"rules:\n  a/x: {level: error, fix: [a]}", `: rules: a/x: unknown fix "" (want safe or suggestion)`}},
+		"rules.*.premise": {{"rules:\n  a/x: {level: error, premise: [a]}", ":2: rules: a/x: premise: want a mapping"}},
+		"overrides": {
+			{"overrides: {a: b}", ":1: overrides: want a list of mappings"},
+			{"overrides: [a]", ":1: overrides[0]: want a mapping"},
+			{"overrides:\n  - {files: [a]}\n  - paths: [a]", `:3: overrides[1]: unknown key "paths" (want files or rules)`},
+		},
+		"overrides.*.files":           {{"overrides:\n  - files: a", ":2: overrides[0]: files: want a list of strings"}},
+		"overrides.*.rules":           {{"overrides:\n  - rules: a", ":2: overrides[0]: rules: want a mapping"}},
+		"overrides.*.rules.*.level":   {{"overrides:\n  - rules:\n      a/x: {level: {}}", ":3: overrides[0]: rules: a/x: level: want a string"}},
+		"overrides.*.rules.*.options": {{"overrides:\n  - rules:\n      a/x: {options: a}", ":3: overrides[0]: rules: a/x: options: want a mapping"}},
+		"overrides.*.rules.*.fix":     {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, fix: a}", `: rules: a/x: unknown fix "a" (want safe or suggestion)`}},
+		"overrides.*.rules.*.premise": {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, premise: a}", ":4: rules: a/x: premise: want a mapping"}},
+		"ignores":                     {{"ignores: a", ":1: ignores: want a list of strings"}},
+		"builds": {
+			{"builds: [a]", ":1: builds: want a mapping"},
+			{"builds:\n  linux: a", ":2: builds: linux: want a mapping"},
+			{"rules:\n  a/x: error\nbuilds:\n  linux: {os: linux}", `:4: builds: linux: unknown key "os" (want tags)`},
+			{"x: &a {os: linux}\nbuilds:\n  linux:\n    <<: *a", `:1: unknown key "x" (want ` + top + ")"},
+			{"builds:\n  linux:\n    <<: {os: linux}", `:3: builds: linux: unknown key "os" (want tags)`},
+		},
+		"builds.*.tags": {
+			{"builds:\n  linux: {tags: a}", ":2: builds: linux: tags: want a list of strings"},
+			{"builds:\n  linux:\n    tags:\n      - {a: b}", ":4: builds: linux: tags: want a string"},
+		},
+	}
+	all := keys(reflect.TypeFor[file](), "")
+	for _, k := range all {
+		if cases[k] == nil {
+			t.Errorf("no case for the key %s", k)
+		}
+	}
+	for k, list := range cases {
+		if k != "" && !slices.Contains(all, k) {
+			t.Errorf("%s is not a key", k)
+		}
+		for _, c := range list {
+			dir := t.TempDir()
+			path := write(t, dir, "golyze.yaml", c.yaml+"\n")
+			_, err := Load(path, presets)
+			if err == nil {
+				t.Errorf("%q: no error", c.yaml)
+				continue
+			}
+			if got, want := err.Error(), path+c.want; got != want {
+				t.Errorf("%q:\n got %s\nwant %s", c.yaml, got, want)
+			}
+			if m := goType.FindString(strings.TrimPrefix(err.Error(), path)); m != "" {
+				t.Errorf("%q: Go type %q in %v", c.yaml, m, err)
+			}
+		}
+	}
+}
+
+// An alias that contains itself has to end the search for the mistake, and so
+// do aliases of aliases.
+func TestMistakesWithAliases(t *testing.T) {
+	bomb := "a: &a [x, x, x, x, x, x, x, x, x]\n"
+	for c := 'b'; c <= 'j'; c++ {
+		p := "*" + string(c-1)
+		bomb += string(c) + ": &" + string(c) + " [" + strings.Repeat(p+", ", 8) + p + "]\n"
+	}
+	for _, body := range []string{
+		"rules:\n  a/x:\n    options: &o {self: *o}\n",
+		bomb,
+	} {
+		if _, err := Load(write(t, t.TempDir(), "golyze.yaml", body), presets); err == nil {
+			t.Errorf("%q: no error", body)
+		}
+	}
+}
