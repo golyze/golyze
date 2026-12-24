@@ -587,7 +587,7 @@ func Run(o Options) (*Result, error) {
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
 			cut.finish(p, f.Unit)
-			st.untyped = untyped(f.Unit)
+			st.untyped = f.Unit.Untyped()
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if placed[p] {
 				st.errors = ed.typeErrors(fset, f.Unit.TypeErrors)
@@ -611,6 +611,11 @@ func Run(o Options) (*Result, error) {
 				st.suppressions.elsewhere = true
 			}
 			st.issues = proc.Filter(issues)
+			// Past the filters, so that no package is skipped without a word.
+			if is := configs.skippedIssue(f.Unit, fset, proc); is != nil {
+				is.Place = decls.at(is.Written())
+				st.issues = append(st.issues, *is)
+			}
 			st.foreign = st.suppressions.reportedForeign(decls)
 			st.uses = st.suppressions.uses(decls)
 		}
@@ -881,7 +886,8 @@ func Run(o Options) (*Result, error) {
 	return res, nil
 }
 
-// untypedFiles lists the files that only roots that did not type-check hold:
+// untypedFiles lists the files that only roots with missing types hold (see
+// pkgState.untyped):
 // a package and its test variants share files.
 func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 	typed := map[string]bool{}
@@ -904,6 +910,27 @@ func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 	}
 	slices.Sort(files)
 	return slices.Compact(files)
+}
+
+// skippedIssue says that u was not analyzed because of missing types, at the
+// first of their uses that is outside the files golyze reports nothing in, or
+// else at the first of all. It returns nil for a package that has only ignored
+// files.
+func (s *scope) skippedIssue(u *check.Unit, fset *token.FileSet, proc *report.Processor) *report.Issue {
+	c := s.files[u.Pkg]
+	if len(u.MissingTypes) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
+		return nil
+	}
+	unadjust := unadjuster(u, fset)
+	var uses []report.Issue
+	for _, m := range u.MissingTypes {
+		uses = append(uses, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: m.Msg, Pos: diagPosition(fset, m.Pos, false, unadjust)})
+	}
+	report.Sort(uses)
+	i := slices.IndexFunc(uses, func(is report.Issue) bool {
+		return !c.Ignored(is.Pos.Filename) && !proc.IsGenerated(is.Pos.Filename)
+	})
+	return &uses[max(i, 0)]
 }
 
 // unitIssues turns one linted package's errors and diagnostics into issues
@@ -1052,11 +1079,6 @@ func lintedFiles(configs *scope, g *load.Graph, state map[*load.Package]*pkgStat
 		}
 	}
 	return slices.SortedFunc(maps.Values(list), func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-}
-
-// untyped says whether the driver skips analyzers on a package.
-func untyped(u *check.Unit) bool {
-	return u.Types == nil || u.DepErrors || len(u.ParseErrors)+len(u.TypeErrors) > 0
 }
 
 // BinaryID identifies the running golyze build, since rules change with it.

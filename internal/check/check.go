@@ -43,12 +43,36 @@ type Unit struct {
 	TypeErrors  []types.Error
 	// DepErrors is set when an imported package failed to parse or check.
 	DepErrors bool
+	// DepTypeErrors is set when an imported package, also an indirect one,
+	// has type errors.
+	DepTypeErrors bool
+	// MissingTypes are uses of types that do not exist, the first in each
+	// file, when the check reported no error because imported packages
+	// declare them. Parts of the source have no type then.
+	MissingTypes []types.Error
 	// Refers lists the package-level objects of other packages that the
 	// checked source names, and DotImports the paths the files import
 	// with a dot, recorded in every mode: an importer's cache entry holds
 	// while these keep their meaning.
 	Refers     []types.Object
 	DotImports []string
+}
+
+// Import records on u the errors of dep, a package it imports. It comes
+// before the type check of u.
+func (u *Unit) Import(dep *Unit) {
+	if dep.Types == nil || len(dep.ParseErrors) > 0 || dep.DepErrors {
+		u.DepErrors = true
+	}
+	if len(dep.TypeErrors) > 0 || dep.DepTypeErrors {
+		u.DepTypeErrors = true
+	}
+}
+
+// Untyped reports whether type information of the unit is missing or may be.
+// Analyzers without RunDespiteErrors do not expect that.
+func (u *Unit) Untyped() bool {
+	return u.Types == nil || u.DepErrors || len(u.ParseErrors)+len(u.TypeErrors)+len(u.MissingTypes) > 0
 }
 
 // Options control one check.
@@ -103,9 +127,7 @@ func Check(g *load.Graph, o Options) map[*load.Package]*Unit {
 					continue
 				}
 				<-ds.done
-				if ds.unit.Types == nil || len(ds.unit.ParseErrors) > 0 || ds.unit.DepErrors {
-					u.DepErrors = true
-				}
+				u.Import(ds.unit)
 			}
 			sem <- struct{}{}
 			typecheck(o, u, func(id string) *types.Package {
@@ -231,6 +253,9 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	}
 	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, info)
 	u.Types = pkg
+	if u.DepTypeErrors && !u.DepErrors && len(u.ParseErrors)+len(u.TypeErrors) == 0 && info != nil {
+		u.MissingTypes = missingTypes(o.Fset, u)
+	}
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
 		u.Refers, u.DotImports = referred(pkg, info, u.Files)
 	}
