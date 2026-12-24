@@ -459,6 +459,9 @@ func blankLabels(all []cfg) {
 	var c cfg
 _:
 	c = all[0]
+	if len(all) > 1 {
+		println("x")
+	}
 	c.n = 42
 _:
 	println(c.n)

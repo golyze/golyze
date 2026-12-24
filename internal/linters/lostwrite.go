@@ -29,7 +29,8 @@ the package that only writes through the pointer it gets.
 
 It does not report a variable that a closure, defer or go statement uses, nor
 one whose address is taken otherwise, nor a named result, nor a variable that
-only ever holds a composite literal or a zero value.`
+only ever holds a composite literal or a zero value. It skips a function with a
+label named _.`
 
 func lostWriteCheck() *Check {
 	a := &analysis.Analyzer{Name: "lostwrite", Doc: lostWriteDoc, Requires: []*analysis.Analyzer{inspect.Analyzer}, Run: runLostWrite}
