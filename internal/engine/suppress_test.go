@@ -329,19 +329,24 @@ func TestNilWrapLikeAnyRule(t *testing.T) {
 		"golyze.yaml": "rules:\n  golyze/nil-wrap: error\n  govet/printf: error\n",
 		"a.go": `package m
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 func a() (error, error) {
 	var err error
 	//golyze:ignore golyze/nil-wrap tried
 	first := fmt.Errorf("%w", err)
 	second := fmt.Errorf("%d: %w", "x", err)
-	return first, second
+	third := fmt.Errorf("%w", err)
+	return first, errors.Join(second, third)
 }
 `,
 	})
 	got, _ := lintTree(t, dir, "")
-	if len(got) != 1 || !strings.Contains(got[0], "a.go:9:") {
-		t.Errorf("got %q, want one issue, at line 9", got)
+	// Line 12 has a finding of both rules and line 13 one of nil-wrap.
+	if len(got) != 2 || !strings.HasPrefix(got[0], "a.go:12:") || !strings.HasPrefix(got[1], "a.go:13:") || !strings.Contains(got[1], " golyze/nil-wrap ") {
+		t.Errorf("got %q, want one issue at line 12, and golyze/nil-wrap at line 13", got)
 	}
 }
