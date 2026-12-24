@@ -79,7 +79,7 @@ type Run struct {
 	// Workspace: it lints several modules, so that nothing can be compared
 	// without a workspace. A new workspace file then serves the old code too.
 	Workspace bool
-	// Diff is called when a module is not where it was at the reference.
+	// Diff returns the difference between the reference and the working tree.
 	Diff func() (*Diff, error)
 }
 
@@ -319,7 +319,11 @@ func (t *Tree) update(ref Reference, home string, run Run, files []string) error
 			return err
 		}
 	}
-	want, err := t.extras(in, ref, run, files)
+	unread, err := t.unread(ref, run, files)
+	if err != nil {
+		return err
+	}
+	want, err := t.extras(in, ref, run, append(files, unread...))
 	if err != nil {
 		return err
 	}

@@ -397,7 +397,7 @@ func TestTreeIsLockedUntilClose(t *testing.T) {
 	first := r.before(cacheDir)
 	second := make(chan *Tree)
 	go func() {
-		tree, err := r.Before(r.ref, Run{Dir: r.Root, CacheDir: cacheDir})
+		tree, err := r.Before(r.ref, Run{Dir: r.Root, CacheDir: cacheDir, Diff: func() (*Diff, error) { return r.Diff(r.ref) }})
 		if err != nil {
 			t.Error(err)
 		}
@@ -559,7 +559,7 @@ func TestTreeStaysLockedForItsCommands(t *testing.T) {
 	_ = first.lock.Close() // as when the process is killed
 	second := make(chan *Tree)
 	go func() {
-		tree, err := r.Before(r.ref, Run{Dir: r.Root, CacheDir: cacheDir})
+		tree, err := r.Before(r.ref, Run{Dir: r.Root, CacheDir: cacheDir, Diff: func() (*Diff, error) { return r.Diff(r.ref) }})
 		if err != nil {
 			t.Error(err)
 		}
@@ -593,7 +593,7 @@ func TestCloseFreesTheTree(t *testing.T) {
 	first.Close()
 	second := make(chan *Tree, 1)
 	go func() {
-		tree, err := r.Before(r.ref, Run{Dir: r.Root, CacheDir: cacheDir})
+		tree, err := r.Before(r.ref, Run{Dir: r.Root, CacheDir: cacheDir, Diff: func() (*Diff, error) { return r.Diff(r.ref) }})
 		if err != nil {
 			t.Error(err)
 			return
@@ -639,7 +639,7 @@ func TestTreePattern(t *testing.T) {
 		{"b/new", "../c", "./c"},
 	} {
 		dir := filepath.Join(r.Root, tc.dir)
-		tree, err := r.Before(r.ref, Run{Dir: dir})
+		tree, err := r.Before(r.ref, Run{Dir: dir, Diff: func() (*Diff, error) { return r.Diff(r.ref) }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -746,7 +746,7 @@ func TestDirectorySpelledInAnotherCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := repo.Before(ref, Run{Dir: other, CacheDir: t.TempDir()})
+	tree, err := repo.Before(ref, Run{Dir: other, CacheDir: t.TempDir(), Diff: func() (*Diff, error) { return repo.Diff(ref) }})
 	if err != nil {
 		t.Fatal(err)
 	}
