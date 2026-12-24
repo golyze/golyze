@@ -10,8 +10,13 @@ on:
   # publish.yaml starts this. A workflow_run on Publish would never come: GitHub
   # sends none for a run that GITHUB_TOKEN started.
   workflow_dispatch:
-  # Tries again when an update failed, for example without a macOS runner.
-  # Nothing here runs code of the repository.
+    inputs:
+      attempt:
+        description: Set by a run that starts the next attempt after a failure
+        type: number
+        default: 1
+  # Tries again after the attempts of a release have failed. Nothing here runs
+  # code of the repository.
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI]
     types: [completed]
@@ -81,16 +86,24 @@ jobs:
     needs: start
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions: {}
+    permissions:
+      actions: write
     steps:
+      # The usual failure is a macOS runner that GitHub does not provide within
+      # 15 minutes. A new job often gets one at once.
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ needs.start.outputs.run }}
+          ATTEMPT: ${{ inputs.attempt || 1 }}
         run: |
           echo "https://github.com/$TAP/actions/runs/$RUN"
           until [ "$(gh api "repos/$TAP/actions/runs/$RUN" --jq .status)" = completed ]; do sleep 15; done
           conclusion=$(gh api "repos/$TAP/actions/runs/$RUN" --jq .conclusion)
-          if [ "$conclusion" != success ]; then
-            echo "::error::the update of $TAP ended as $conclusion; the next push to main tries again"
-            exit 1
+          if [ "$conclusion" = success ]; then exit 0; fi
+          if [ "$ATTEMPT" -lt 4 ]; then
+            echo "::warning::attempt $ATTEMPT to update $TAP ended as $conclusion; starting the next one"
+            gh workflow run homebrew.yaml --repo "$GITHUB_REPOSITORY" --ref main -f attempt="$((ATTEMPT + 1))"
+            exit 0
           fi
+          echo "::error::attempt $ATTEMPT to update $TAP ended as $conclusion; the next push to main tries again"
+          exit 1
