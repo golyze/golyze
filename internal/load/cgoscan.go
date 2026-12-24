@@ -108,7 +108,7 @@ func startSpeculation(o Options, root string, dirs []string) *speculation {
 		// With -deps it also lists the cgo packages of other modules that
 		// these import, such as fyne's go-gl bindings; without, they waited
 		// for a listing of their own after the first.
-		s.files, s.err = listCompiled(ctx, o, patterns, true, building)
+		s.files, _, s.err = listCompiled(ctx, o, patterns, true, building)
 	}()
 	return s
 }
