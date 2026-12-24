@@ -83,8 +83,8 @@ func leave(stderr *os.File) {
 	}{
 		{"", "--no-cache", found, 1, ""},
 		{"init", "--no-cache", found, 1, ""},
-		{"init and exit", "--no-cache", "", 3, "exit status 7"},
-		{"init and exit well", "--no-cache", "", 3, "ended without a result"},
+		{"init and exit", "--no-cache", "", 2, "exit status 7"},
+		{"init and exit well", "--no-cache", "", 2, "ended without a result"},
 		{"run", "--no-cache", found, 1, ""},
 		{"run", "--no-cache --new=HEAD", nothingSinceHead + none, 0, ""},
 		{"init", "--new=HEAD", nothingSinceHead + none, 0, ""},

@@ -21,31 +21,31 @@ var baselineMoveCommand = command{
 // allows for a declaration that is gone to the one it has become.
 func setupBaselineMove(*flag.FlagSet) runFunc {
 	return func(inv invocation) int {
-		fail := func(code int, err error) int {
+		fail := func(err error) int {
 			printError(inv.stderr, err)
-			return code
+			return 2
 		}
 		dir, err := os.Getwd()
 		if err != nil {
-			return fail(3, err)
+			return fail(err)
 		}
 		module, err := baseline.ModuleRoot(dir)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		var entries [2]baseline.Entry
 		for i, arg := range inv.args {
 			if entries[i], err = baseline.ParseEntry(arg); err != nil {
-				return fail(2, err)
+				return fail(err)
 			}
 		}
 		record, err := baseline.Load(module)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		path, n, err := record.Move(entries[0], entries[1])
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		fmt.Fprintf(inv.stdout, "moved %s to %s in %s\n", countOf(n), entries[1], relativeTo(dir)(path))
 		return 0

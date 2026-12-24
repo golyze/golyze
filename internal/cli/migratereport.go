@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"go/token"
 	"io"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
-	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/migrate"
 	"github.com/golyze/golyze/internal/report"
@@ -309,22 +307,19 @@ func count(n int, what string) string {
 }
 
 // exitCode is what `golyze run` exits with under the converted configuration,
-// or 3 for any code it could not lint.
+// or 2 for any code it could not lint.
 // It prints what kept the code from being linted.
 func (r migrationReport) exitCode(stderr io.Writer) int {
 	if r.LintErr != nil {
 		printError(stderr, r.LintErr)
-		if _, ok := errors.AsType[*engine.ConfigError](r.LintErr); ok {
-			return 2
-		}
-		return 3
+		return 2
 	}
 	for _, err := range r.Lint.Errors {
 		printError(stderr, err)
 	}
 	switch {
 	case len(r.Lint.Errors) > 0:
-		return 3
+		return 2
 	case slices.ContainsFunc(r.Lint.Issues, func(is report.Issue) bool { return is.Level == "error" }):
 		return 1
 	}

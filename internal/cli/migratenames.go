@@ -30,9 +30,9 @@ var migrateNamesCommand = command{
 // name that this golyze does not have any more.
 func setupMigrateNames(*flag.FlagSet) runFunc {
 	return func(inv invocation) int {
-		fail := func(code int, err error) int {
+		fail := func(err error) int {
 			printError(inv.stderr, err)
-			return code
+			return 2
 		}
 		if len(inv.args) > 0 {
 			fmt.Fprintf(inv.stderr, "golyze: unknown migrate command %q\n", inv.args[0])
@@ -40,21 +40,21 @@ func setupMigrateNames(*flag.FlagSet) runFunc {
 		}
 		dir, err := os.Getwd()
 		if err != nil {
-			return fail(3, err)
+			return fail(err)
 		}
 		m, err := newNamesMigration(dir)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		if err := m.plan(); err != nil {
-			return fail(2, fmt.Errorf("%w; nothing was written", err))
+			return fail(fmt.Errorf("%w; nothing was written", err))
 		}
 		if len(m.edits) == 0 {
 			fmt.Fprintln(inv.stdout, "Nothing here has a name that golyze changed or removed.")
 			return 0
 		}
 		if _, err := writeEdits(m.top, m.edits, nil); err != nil {
-			return fail(3, fmt.Errorf("nothing was migrated: %w", err))
+			return fail(fmt.Errorf("nothing was migrated: %w", err))
 		}
 		for _, line := range m.report {
 			fmt.Fprintln(inv.stdout, line)

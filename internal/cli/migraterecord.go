@@ -68,7 +68,9 @@ func recordMigrated(dir string, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	if found.writeUnrecordable(stderr, relativeTo(dir)) == 3 {
+	// Errors in the code are not recorded, and are no failure of this.
+	found.writeUnrecordable(stderr, relativeTo(dir))
+	if len(found.Errors) > 0 {
 		return errors.New("golyze could not analyze all of the code")
 	}
 	return nil

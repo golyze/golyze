@@ -172,7 +172,7 @@ func TestRuleNewTwice(t *testing.T) {
 func TestRuleNewOverAFile(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, ".golyze/rules": ""})
 	code, _, stderr := run("rule", "new", "x")
-	if code != 3 || !strings.Contains(stderr, "cannot write") {
+	if code != 2 || !strings.Contains(stderr, "cannot write") {
 		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
 }

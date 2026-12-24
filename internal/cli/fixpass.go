@@ -92,7 +92,7 @@ func readInput(from *os.File, input any, gone func()) error {
 	go func() {
 		_, _ = io.Copy(io.Discard, from)
 		gone()
-		os.Exit(3)
+		os.Exit(2)
 	}()
 	return nil
 }
@@ -133,7 +133,7 @@ var passCommand = command{
 			}
 			if err != nil {
 				printError(inv.stderr, err)
-				return 3
+				return 2
 			}
 			out := json.NewEncoder(results)
 			res, err := pass(req, inv.stderr, &passWarnings{out: out})
@@ -142,7 +142,7 @@ var passCommand = command{
 			}
 			if err := out.Encode(res); err != nil {
 				printError(inv.stderr, err)
-				return 3
+				return 2
 			}
 			return 0
 		}

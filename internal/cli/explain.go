@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -30,31 +29,27 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 		dir, err := os.Getwd()
 		if err != nil {
 			printError(stderr, err)
-			return 3
+			return 2
 		}
 		// Errors quote names from the repository.
-		fail := func(code int, err error) int {
+		fail := func(err error) int {
 			printError(stderr, err)
-			return code
+			return 2
 		}
 		cfg, err := loadConfig(*cfgPath, dir)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		dirs, err := engine.ExplainGoRuleDirs(cfg, inv.args[0])
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		if len(dirs) > 0 && !engine.IsWorker {
 			return execWithGoRules(dirs, "explain", inv.line, stderr)
 		}
 		x, err := engine.Explain(dir, cfg, inv.args[0])
-		var ce *engine.ConfigError
-		switch {
-		case errors.As(err, &ce):
-			return fail(2, err)
-		case err != nil:
-			return fail(3, err)
+		if err != nil {
+			return fail(err)
 		}
 		printExplanation(stdout, x, func(p string) string {
 			if r, err := filepath.Rel(dir, p); err == nil {

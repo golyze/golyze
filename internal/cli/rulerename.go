@@ -39,24 +39,24 @@ var ruleRenameCommand = command{
 func setupRuleRename(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "find the rule with this configuration")
 	return func(inv invocation) int {
-		fail := func(code int, err error) int {
+		fail := func(err error) int {
 			printError(inv.stderr, err)
-			return code
+			return 2
 		}
 		dir, err := os.Getwd()
 		if err != nil {
-			return fail(3, err)
+			return fail(err)
 		}
 		r, err := newRenamer(inv.args[0], inv.args[1], dir, inv.stderr)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		if err := r.plan(*cfgPath); err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		files, err := writeEdits(r.top, r.edits, r.moves)
 		if err != nil {
-			return fail(3, fmt.Errorf("no rule was renamed: %w", err))
+			return fail(fmt.Errorf("no rule was renamed: %w", err))
 		}
 		fmt.Fprintf(inv.stdout, "renamed %s to %s in %s\n", r.old, r.new, count(len(files)+len(r.moves), "file"))
 		for _, m := range r.moves {

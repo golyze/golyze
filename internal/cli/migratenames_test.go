@@ -456,7 +456,7 @@ func TestMigrateRefuses(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod("sub", 0o755) })
-		if code, stdout, stderr := run("migrate"); code != 3 || stdout != "" || !strings.Contains(stderr, "nothing was migrated") || read(t, "a.go") != comment {
+		if code, stdout, stderr := run("migrate"); code != 2 || stdout != "" || !strings.Contains(stderr, "nothing was migrated") || read(t, "a.go") != comment {
 			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
 	})

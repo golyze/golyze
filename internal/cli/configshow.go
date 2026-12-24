@@ -33,7 +33,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 		dir, err := os.Getwd()
 		if err != nil {
 			printError(stderr, err)
-			return 3
+			return 2
 		}
 		file := inv.args[0]
 		if !filepath.IsAbs(file) {
@@ -60,14 +60,9 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 			return code
 		}
 		shown, err := engine.Show(dir, cfg, file)
-		var ce *engine.ConfigError
-		switch {
-		case errors.As(err, &ce):
+		if err != nil {
 			printError(stderr, err)
 			return 2
-		case err != nil:
-			printError(stderr, err)
-			return 3
 		}
 		printShown(stdout, shown, cfg.Path, func(p string) string {
 			if r, err := filepath.Rel(dir, p); err == nil {

@@ -43,7 +43,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		dir, err := os.Getwd()
 		if err != nil {
 			printError(inv.stderr, err)
-			return 3
+			return 2
 		}
 		if *out != "-" && !*dryRun {
 			// create checks again; this is before the work.
@@ -128,13 +128,13 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		r.writeUnread(inv.stderr, dir, *in)
 		// The findings are no failure of the conversion; code that could not be
 		// linted leaves it unconfirmed.
-		if r.exitCode(inv.stderr) > 1 {
-			return 3
+		if r.exitCode(inv.stderr) == 2 {
+			return 2
 		}
 		if r.records {
 			if err := recordMigrated(dir, inv.stderr); err != nil {
 				printError(inv.stderr, err)
-				return 3
+				return 2
 			}
 		}
 		return 0

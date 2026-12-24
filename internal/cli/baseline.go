@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -42,17 +41,17 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 	})
 	return func(inv invocation) int {
 		stdout, stderr := inv.stdout, inv.stderr
-		fail := func(code int, err error) int {
+		fail := func(err error) int {
 			printError(stderr, err)
-			return code
+			return 2
 		}
 		dir, err := os.Getwd()
 		if err != nil {
-			return fail(3, err)
+			return fail(err)
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		// As for golyze run, the engine reports one that cannot be read.
 		cfg, _ := lookup.In(dir)
@@ -62,26 +61,26 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr}
 		found, err := findUnrecorded(o, stderr)
 		if err != nil {
-			return fail(exitCodeOf(err), err)
+			return fail(err)
 		}
 		for _, id := range only {
 			err := knownRule(configsOf(lookup, cfg, found.Result), id, found.Result, stderr)
 			if err != nil {
-				return fail(exitCodeOf(err), err)
+				return fail(err)
 			}
 		}
 		above, err := found.above(recordOnly(only))
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		var weaker map[string]acceptedConfigs
 		var changed map[string]acceptedRules
 		if slices.Contains(only, linters.WeakenedConfig) {
 			if weaker, err = found.configsToRecord(o); err != nil {
-				return fail(2, err)
+				return fail(err)
 			}
 			if changed, err = found.rulesToRecord(o); err != nil {
-				return fail(2, err)
+				return fail(err)
 			}
 		}
 		files, err := approve(above, weaker, changed)
@@ -89,7 +88,7 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 			fmt.Fprintf(stdout, "recorded %s in %s\n", f, relativeTo(dir)(f.path))
 		}
 		if err != nil {
-			return fail(3, err)
+			return fail(err)
 		}
 		if len(files) == 0 {
 			what := []string{"no finding at the error or warning level"}
@@ -102,20 +101,10 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 			fmt.Fprintf(stdout, "nothing to record: %s is outside the baseline\n", strings.Join(what, " and "))
 		}
 		if err := found.writeLeftOut(stdout, only); err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		return found.writeUnrecordable(stderr, relativeTo(dir))
 	}
-}
-
-// exitCodeOf is the exit code for an error of engine.Run.
-func exitCodeOf(err error) int {
-	var ce *engine.ConfigError
-	var ue *engine.UsageError
-	if errors.As(err, &ce) || errors.As(err, &ue) {
-		return 2
-	}
-	return 3
 }
 
 // unrecorded is a run whose findings can go into the baseline.
@@ -273,7 +262,7 @@ func (u unrecorded) writeUnrecordable(stderr io.Writer, rel func(string) string)
 	}
 	switch {
 	case len(u.Errors) > 0:
-		return 3
+		return 2
 	case len(broken) > 0:
 		return 1
 	}

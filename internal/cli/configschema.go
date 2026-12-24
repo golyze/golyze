@@ -36,7 +36,7 @@ func configSchema(inv invocation) int {
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(config.Schema(presets, rules)); err != nil {
 		printError(inv.stderr, err)
-		return 3
+		return 2
 	}
 	return 0
 }

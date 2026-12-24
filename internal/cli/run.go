@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
-	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/report"
@@ -55,7 +53,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			done, err := after()
 			if err != nil {
 				printError(stderr, err)
-				return 3
+				return 2
 			}
 			fixed = &done.Fixed
 			// The run before this one wrote its own.
@@ -72,7 +70,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		dir, err := os.Getwd()
 		if err != nil {
 			printError(stderr, err)
-			return 3
+			return 2
 		}
 		if err := since.checkNext(dir); err != nil {
 			printError(stderr, err)
@@ -160,16 +158,9 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			o.Baseline = true
 			res, err = engine.Run(o)
 		}
-		var ce *engine.ConfigError
-		var ue *engine.UsageError
-		var re *changed.ReferenceError
-		switch {
-		case errors.As(err, &ce), errors.As(err, &ue), errors.As(err, &re):
+		if err != nil {
 			printError(stderr, err)
 			return 2
-		case err != nil:
-			printError(stderr, err)
-			return 3
 		}
 		times, analyzed = res.Times, true
 		var files []fix.File
@@ -178,13 +169,13 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			var found []report.Issue
 			if files, found, err = f.apply(res.Issues, cmp, stderr); err != nil {
 				printError(stderr, err)
-				return 3
+				return 2
 			}
 			if !fixes.diff && len(files) > 0 {
 				code, err := reportFixed(inv, found)
 				if err != nil {
 					printError(stderr, fmt.Errorf("%d files were fixed, but the findings that are left are not known: %w", len(files), err))
-					return 3
+					return 2
 				}
 				return code
 			}
@@ -217,7 +208,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		case fixes.diff:
 			if err := writeDiff(stdout, stderr, files, dir); err != nil {
 				printError(stderr, err)
-				return 3
+				return 2
 			}
 			summary = stderr
 		case f == "json":
@@ -227,7 +218,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			}
 			if err := report.WriteJSON(stdout, shown, report.Extra{Fixed: fixed, InBaseline: res.InBaseline, Changes: changes, NotNeeded: res.NotNeeded}); err != nil {
 				printError(stderr, err)
-				return 3
+				return 2
 			}
 		case f == "agent":
 			if fixed != nil {
@@ -265,7 +256,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		writeNotNeeded(stderr, res.NotNeeded, rel)
 		if len(res.Errors) > 0 {
-			return 3
+			return 2
 		}
 		if failed {
 			return 1

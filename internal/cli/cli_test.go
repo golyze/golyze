@@ -492,7 +492,7 @@ func TestMigrateDryRunExitCodes(t *testing.T) {
 			".golangci.yml": "version: \"2\"\nlinters: { default: none, enable: [errcheck], exclusions: { rules: [{ source: mustNot, linters: [errcheck] }] } }\n"}},
 		"does not compile":       {1, "", map[string]string{"go.mod": goMod, "m.go": "package m\n\nvar x int = \"\"\n", ".golangci.yml": config}},
 		"not a v2 configuration": {2, "version", map[string]string{"go.mod": goMod, "m.go": "package m\n", ".golangci.yml": "linters: {}\n"}},
-		"no module":              {3, "main module", map[string]string{"m.go": "package m\n", ".golangci.yml": config}},
+		"no module":              {2, "main module", map[string]string{"m.go": "package m\n", ".golangci.yml": config}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			module(t, tc.files)
@@ -511,7 +511,7 @@ func TestMigrateDryRunExitCodes(t *testing.T) {
 func TestMigrateCodeItCannotLint(t *testing.T) {
 	module(t, map[string]string{".golangci.yml": "version: \"2\"\n"})
 	code, _, stderr := run("migrate", "golangci-lint")
-	if code != 3 || !strings.Contains(stderr, "could not lint the code") || !strings.Contains(stderr, "Wrote golyze.yaml.") {
+	if code != 2 || !strings.Contains(stderr, "could not lint the code") || !strings.Contains(stderr, "Wrote golyze.yaml.") {
 		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
 	if _, err := os.Stat("golyze.yaml"); err != nil {
@@ -573,5 +573,25 @@ func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
 	_, stdout, _ := run("run", "--format", "json")
 	if strings.Count(stdout, `"shadow"`) != 2 || strings.Count(stdout, `"gosec/G304"`) != 1 {
 		t.Errorf("json: %s", stdout)
+	}
+}
+
+// What go cannot load ends the run with the code of wrong usage, and the
+// message says why.
+func TestRunCannotLoad(t *testing.T) {
+	for name, tc := range map[string]struct {
+		target, stderr string
+		files          map[string]string
+	}{
+		"no go.mod":                    {"./x", "go.mod file not found", map[string]string{"x/x.go": "package x\n"}},
+		"a go.mod that does not parse": {"./...", "errors parsing go.mod", map[string]string{"go.mod": "modul m\n", "m.go": "package m\n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			module(t, tc.files)
+			code, stdout, stderr := run("run", tc.target)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.stderr) {
+				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			}
+		})
 	}
 }
