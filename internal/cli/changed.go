@@ -1056,9 +1056,10 @@ func (f *findings) warning() string { return f.Warning }
 // findingsInput is what golyze internal-findings reads.
 type findingsInput struct {
 	Places changed.Places // for a run in the copy of a repository
-	// The run is a part of a pass of --fix.
+	// The run is a part of one with edited files, as a pass of --fix is.
 	passFiles
-	Listed bool
+	LeaveOutUnbuilt bool
+	Listed          bool
 }
 
 // findingsCommand lints for another golyze: in the copy of a repository for
@@ -1111,7 +1112,7 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Listed: input.Listed, Edited: input.Edited, TempDir: input.Temp}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, TempDir: input.Temp}
 			if !*part {
 				others.places = &input.Places
 				o.Golyzes = others

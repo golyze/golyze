@@ -124,16 +124,17 @@ func Run(o Options) (*Result, error) {
 		}
 	}
 	linters.HonorComments(o.HonorForeign)
-	done, err := linters.Overlay(o.Overlay)
-	if err != nil {
-		return nil, err
-	}
-	defer done()
 	ed, err := newEdited(o.TempDir, o.Edited)
 	if err != nil {
 		return nil, err
 	}
 	defer ed.close()
+	o.read = ed.reader(o.Overlay)
+	done, err := linters.Overlay(o.Overlay, ed.cgo(o.Edited))
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	lookup := ed.lookup(o.lookup())
 	linters.Place = lookup.Place
 	var store *cache.Store
@@ -148,7 +149,11 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	if t.none() {
-		return &Result{Unlinted: t.nothing(), OtherModules: t.otherModules(o.Dir, o.Patterns, nil)}, nil
+		res := &Result{Unlinted: t.nothing(), OtherModules: t.otherModules(o.Dir, o.Patterns, nil)}
+		if o.LeaveOutUnbuilt {
+			res.LeftOut = slices.Sorted(maps.Keys(ed.files))
+		}
+		return res, nil
 	}
 	runKey := runKey(o, t)
 	var prev *manifest
@@ -192,7 +197,7 @@ func Run(o Options) (*Result, error) {
 		// After a run of the same configuration, the cgo cache most likely
 		// holds the files already (an edit of go-sqlite3's plain Go files
 		// paid 6% wall time and 50% CPU time for the early listing).
-		lopts.EarlyCgo = prev == nil && len(o.Overlay) == 0
+		lopts.EarlyCgo = prev == nil && len(o.Overlay) == 0 && ed.none() // it lists the files on disk
 	}
 	var prevHeaders map[string]listingText
 	lostHeaders := false // removed from the cache since that run
@@ -289,7 +294,7 @@ func Run(o Options) (*Result, error) {
 		mains := slices.Sorted(maps.Keys(rootModuleDirs(g.Roots)))
 		go func() { otherModules <- t.otherModules(o.Dir, o.Patterns, mains) }()
 	}
-	placed, err := ed.place(g)
+	placed, leftOutEdits, err := ed.place(g, o.LeaveOutUnbuilt)
 	if err != nil {
 		return nil, err
 	}
@@ -382,8 +387,8 @@ func Run(o Options) (*Result, error) {
 			ft.hashAll(dirs.leftOut)
 			dirStamps <- dirs
 		}
-		if !ed.none() {
-			leftOut <- nil // the run on the files as they are has checked it
+		if !ed.none() && !o.LeaveOutUnbuilt {
+			leftOut <- nil // --fix: the run on the files as they are has checked it
 			return
 		}
 		leftOut <- full.checkLeftOut(lopts, dirs.configs, manifests)
@@ -510,7 +515,7 @@ func Run(o Options) (*Result, error) {
 	skipUnreferenced(g, order, state)
 
 	sizes := types.SizesFor("gc", goarchOf(g))
-	res := &Result{NotNeeded: notNeeded}
+	res := &Result{NotNeeded: notNeeded, LeftOut: leftOutEdits}
 	var timer *driver.Timer
 	if o.Timing {
 		res.Times = &Times{timed: map[string]bool{}, all: map[string]bool{}}
@@ -528,7 +533,7 @@ func Run(o Options) (*Result, error) {
 	// longer than the same writes a few at a time (APFS serializes changes
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
-	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: o.HonorForeign, UniqByLine: true, Fset: fset, ReadFile: readOverlaid(o.Overlay), Aliases: linters.Aliases()}
+	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: o.HonorForeign, UniqByLine: true, Fset: fset, ReadFile: o.read, Aliases: linters.Aliases()}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
@@ -745,7 +750,7 @@ func Run(o Options) (*Result, error) {
 			})
 		}
 		dr := driver.Run(g, driver.Options{
-			Fset: fset, Preparse: pre, ReadFile: readOverlaid(o.Overlay), Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timer: timer, Labels: o.Labels,
+			Fset: fset, Preparse: pre, ReadFile: o.read, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timer: timer, Labels: o.Labels,
 			Slow: slowWarning(o.Warn), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
@@ -859,17 +864,13 @@ func Run(o Options) (*Result, error) {
 		aboutForeign := func(u ruleUse) bool { return u.Rule == linters.ForeignSuppression }
 		uses, wholeUses = slices.DeleteFunc(uses, aboutForeign), slices.DeleteFunc(wholeUses, aboutForeign)
 	}
-	read := ed.read
-	if ed.none() {
-		read = readOverlaid(o.Overlay)
-	}
 	// After an error some analyzers may not have run.
 	if len(res.Errors) == 0 && !o.Part {
-		all = append(all, unusedSuppressions(lookup, uses, read)...)
+		all = append(all, unusedSuppressions(lookup, uses, o.read)...)
 		whole = append(whole, unusedSuppressions(lookup, wholeUses, nil)...)
 	}
 	keepWritable(files, all)
-	keepCovering(read, commentedFiles(wholeUses, whole), all)
+	keepCovering(o.read, commentedFiles(wholeUses, whole), all)
 	res.All = all
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
@@ -1314,9 +1315,8 @@ func (h *honoring) matters(p *load.Package, root bool) bool {
 	case h.enabled["gosec"] && (h.optionsVary || !slices.Equal(linters.GosecTags(), []string{suppress.GosecTag})):
 		return true // any text can be its comment
 	}
-	read := readOverlaid(h.o.Overlay)
 	return slices.ContainsFunc(p.Sources, func(name string) bool {
-		src, err := read(name)
+		src, err := h.o.read(name)
 		return err != nil || suppress.MayHoldForeign(src)
 	})
 }

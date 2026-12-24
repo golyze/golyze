@@ -10,29 +10,33 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-// overlay holds the contents that files have in this run instead of those on
-// disk.
+// overlay holds the files that have other contents in this run than on disk.
 var overlay struct {
-	files map[string][]byte
 	// copies are the paths of files with these contents, and originals the
 	// other way around.
 	copies, originals map[string]string
 }
 
 // Overlay sets the contents that files have in the next runs instead of those
-// on disk, until done. Like HonorComments, it must come before Configure
-// and must not be called during a run.
-func Overlay(files map[string][]byte) (done func(), err error) {
+// on disk, until done: files gives them, and written the files that hold them
+// already. Like HonorComments, it must come before Configure and must not be
+// called during a run.
+func Overlay(files map[string][]byte, written map[string]string) (done func(), err error) {
 	mu.Lock()
 	defer mu.Unlock()
-	if len(files) == 0 {
+	if len(files) == 0 && len(written) == 0 {
 		return func() {}, nil
 	}
-	dir, err := os.MkdirTemp("", "golyze-overlay-")
-	if err != nil {
-		return nil, err
+	dir := ""
+	if len(files) > 0 {
+		if dir, err = os.MkdirTemp("", "golyze-overlay-"); err != nil {
+			return nil, err
+		}
 	}
 	copies, originals := map[string]string{}, map[string]string{}
+	for name, c := range written {
+		copies[name], originals[c] = c, name
+	}
 	for name, src := range files {
 		// Some checks look at the name of a file.
 		c := filepath.Join(dir, strconv.Itoa(len(copies)), filepath.Base(name))
@@ -45,14 +49,14 @@ func Overlay(files map[string][]byte) (done func(), err error) {
 		}
 		copies[name], originals[c] = c, name
 	}
-	set := func(files map[string][]byte, copies, originals map[string]string) {
-		overlay.files, overlay.copies, overlay.originals = files, copies, originals
+	set := func(copies, originals map[string]string) {
+		overlay.copies, overlay.originals = copies, originals
 	}
-	set(files, copies, originals)
+	set(copies, originals)
 	return func() {
 		mu.Lock()
 		defer mu.Unlock()
-		set(nil, nil, nil)
+		set(nil, nil)
 		_ = os.RemoveAll(dir)
 	}, nil
 }
@@ -61,7 +65,7 @@ func Overlay(files map[string][]byte) (done func(), err error) {
 // Where an overlay replaces some, the positions stay the same, but name the
 // copies.
 func onDisk(pass *analysis.Pass) *analysis.Pass {
-	if len(overlay.files) == 0 {
+	if len(overlay.copies) == 0 {
 		return pass
 	}
 	copied := map[*token.File]*token.File{}

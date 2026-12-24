@@ -268,7 +268,8 @@ type Options struct {
 	// disk. They must import what the files on disk do, which are listed.
 	Overlay map[string][]byte
 	// Edited maps Go files to the files whose text the listing takes for
-	// theirs. The names in the graph stay the original ones.
+	// theirs. A file need not be on disk. The names in the graph stay the
+	// original ones.
 	Edited map[string]string
 	// TempDir is where Load puts what it writes for Edited, or empty for the
 	// system's directory.
@@ -412,6 +413,14 @@ func Dirs(o Options) ([]string, error) {
 	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", "{{.Dir}}"}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
+	}
+	if len(o.Edited) > 0 {
+		overlay, err := listEdited(o.TempDir, o.Edited)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.Remove(overlay) }()
+		args = append(args, "-overlay="+overlay)
 	}
 	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
 	cmd.Dir = o.Dir

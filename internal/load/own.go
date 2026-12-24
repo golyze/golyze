@@ -10,6 +10,7 @@ import (
 	"go/version"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,6 +70,8 @@ type ownLister struct {
 	found map[foundKey]found
 	src   *Sources
 	cwd   string // the go command's working directory, see goCwd
+	// added are the Options.Edited files that are not on disk, by directory.
+	added map[string][]fs.FileInfo
 }
 
 // An import path resolves the same way from every importer but std,
@@ -172,7 +175,67 @@ func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownList
 	if l.cwd, err = goCwd(o); err != nil {
 		return nil, decline("working directory: %v", err)
 	}
+	if l.added, err = addedFiles(o.Edited); err != nil {
+		return nil, err
+	}
 	return l, nil
+}
+
+// addedFiles returns the edited files that are not on disk, by directory. It
+// declines the first Go file of a directory: the walk of a pattern and the
+// search for an import look for a package on disk.
+func addedFiles(edited map[string]string) (map[string][]fs.FileInfo, error) {
+	added := map[string][]fs.FileInfo{}
+	for _, name := range slices.Sorted(maps.Keys(edited)) {
+		if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		dir := filepath.Dir(name)
+		if !isGoDir(dir) {
+			return nil, decline("%s is the first Go file of its directory", name)
+		}
+		added[dir] = append(added[dir], entryInfo{newFile(filepath.Base(name))})
+	}
+	return added, nil
+}
+
+// newFile is the directory entry of a file that is not on disk.
+type newFile string
+
+func (f newFile) Name() string               { return string(f) }
+func (newFile) IsDir() bool                  { return false }
+func (newFile) Type() fs.FileMode            { return 0 }
+func (f newFile) Info() (fs.FileInfo, error) { return entryInfo{f}, nil }
+
+// withAdded is read, or the directory itself when it is nil, with the files
+// added. The tests of a package that no pattern matches are left out.
+func withAdded(read func(string) ([]fs.FileInfo, error), added []fs.FileInfo, tests bool) func(string) ([]fs.FileInfo, error) {
+	if read == nil {
+		read = func(dir string) ([]fs.FileInfo, error) {
+			es, err := os.ReadDir(dir)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]fs.FileInfo, len(es))
+			for i, e := range es {
+				out[i] = entryInfo{e}
+			}
+			return out, nil
+		}
+	}
+	return func(dir string) ([]fs.FileInfo, error) {
+		out, err := read(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range added {
+			if tests || !strings.HasSuffix(f.Name(), "_test.go") {
+				out = append(out, f)
+			}
+		}
+		slices.SortFunc(out, func(a, b fs.FileInfo) int { return strings.Compare(a.Name(), b.Name()) })
+		return out, nil
+	}
 }
 
 func sameMinor(a, b string) bool {
@@ -471,7 +534,7 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 			}
 			var info fs.FileInfo
 			if mutable {
-				fi, err := os.Stat(name)
+				fi, err := os.Stat(cmp.Or(l.o.Edited[name], name))
 				if err != nil {
 					return nil, err
 				}
@@ -484,6 +547,9 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 			l.src.put(name, b, info)
 			return io.NopCloser(bytes.NewReader(b)), nil
 		}
+	}
+	if added := l.added[dir]; len(added) > 0 {
+		ctxt.ReadDir = withAdded(ctxt.ReadDir, added, matched)
 	}
 	importDir := ctxt.ImportDir
 	if std && !matched {
@@ -680,6 +746,14 @@ func (l *ownLister) resolveImports(p *ownPkg) error {
 			return err
 		}
 		p.deps = append(p.deps, q)
+	}
+	// The patterns are resolved against the disk, which lacks the added files.
+	if len(bp.EmbedPatterns)+len(bp.TestEmbedPatterns)+len(bp.XTestEmbedPatterns) > 0 {
+		for dir := range l.added {
+			if within(dir, p.dir) {
+				return decline("%s: embeds beside a file that is not on disk", p.path)
+			}
+		}
 	}
 	if p.embed, err = ResolveEmbed(p.dir, bp.EmbedPatterns); err != nil {
 		return decline("%s: %v", p.path, err)

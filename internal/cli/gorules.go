@@ -136,7 +136,7 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	// The patterns are relative to it, and the default ./... is what is below it.
 	cmd.Dir = o.Dir
 	cmd.ExtraFiles = g.lock
-	input := findingsInput{passFiles: passFiles{Edited: o.Edited, Temp: o.TempDir}, Listed: o.Listed}
+	input := findingsInput{passFiles: passFiles{Edited: o.Edited, Temp: o.TempDir}, LeaveOutUnbuilt: o.LeaveOutUnbuilt, Listed: o.Listed}
 	if g.places != nil {
 		input.Places = *g.places
 	}
