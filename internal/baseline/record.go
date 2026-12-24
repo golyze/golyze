@@ -74,8 +74,6 @@ type Record struct {
 	Around []*Record
 
 	root string
-	// before is for LoadBefore.
-	before bool
 	// snapshots is how many of Files `golyze baseline compact` writes, before
 	// the approval files.
 	snapshots int
@@ -102,21 +100,17 @@ type Dir struct {
 
 // Load reads the baseline of the module in root. A module without one has an
 // empty record.
-func Load(root string) (*Record, error) { return loadAs(&Record{root: root}) }
+func Load(root string) (*Record, error) { return loadWith(root, (*Record).unclear) }
 
-// LoadBefore reads the baseline of the state before a change. What a rename left
-// unclear there keeps the old ID, since only the change can add the key for it.
-func LoadBefore(root string) (*Record, error) { return loadAs(&Record{root: root, before: true}) }
-
-// load reads another record of the same state.
-func (r *Record) load(root string) (*Record, error) {
-	return loadAs(&Record{root: root, before: r.before})
+// LoadLevels reads what Load does, but also a record that a rename left unclear, for
+// the levels of the built-in rules in it. That the change made it clear since does not
+// tell which rule had the rest at the time.
+func LoadLevels(root string) (*Record, error) {
+	return loadWith(root, func(*Record, []string, []content) error { return nil })
 }
 
-func loadAs(r *Record) (*Record, error) {
-	root := r.root
-	r.Counts, r.configurations = Counts{map[Entry]int{}, map[Entry]int{}}, newConfigurations()
-	r.reasons, r.renames = map[Entry][]string{}, Renames{}
+func loadWith(root string, unclear func(r *Record, paths []string, contents []content) error) (*Record, error) {
+	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, configurations: newConfigurations(), reasons: map[Entry][]string{}, renames: Renames{}}
 	snapshots, approvals := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir)
 	var files []string
 	if err := r.list(snapshots, true, func(name string) bool { return name == snapshotName }, &files); err != nil {
@@ -179,9 +173,7 @@ func loadAs(r *Record) (*Record, error) {
 	if err := errors.Join(errs...); err != nil {
 		return r, err // the renames may lead nowhere
 	}
-	if r.before {
-		r.keepUnclear()
-	} else if err := r.unclear(files, contents); err != nil {
+	if err := unclear(r, files, contents); err != nil {
 		return r, printable(err)
 	}
 	r.Rename(r.renames)

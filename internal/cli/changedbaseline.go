@@ -55,7 +55,7 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 			return nil, nil, err
 		}
 		dir := tree.Path(from)
-		old, err := baseline.LoadBefore(dir)
+		old, err := baseline.Load(dir)
 		if err != nil {
 			continue // what the change allows cannot be told
 		}

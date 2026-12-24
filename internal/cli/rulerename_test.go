@@ -1115,8 +1115,8 @@ func TestChangedWithTwoRenames(t *testing.T) {
 	}
 }
 
-// The state before the change that adds the key has none, which only the change can
-// settle.
+// The state before the change that adds the key has none. That is no error, and what
+// it had leaves no room for something new.
 func TestChangedFromBeforeTheKey(t *testing.T) {
 	mergeRename(t, recordGuard+",local/no-exit", map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": exits},
 		map[string]string{"sub/golyze.yaml": ownRule, "sub/" + ruleFile: noExit, "sub/a.go": strings.Replace(exits, "package m", "package sub", 1)}, false)
@@ -1124,6 +1124,26 @@ func TestChangedFromBeforeTheKey(t *testing.T) {
 	for _, step := range []string{"with the key", "compacted"} {
 		if code, stdout, stderr := run("run", "--changed=HEAD~1"); code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD~1 (2 existing not shown)") {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", step, code, stdout, stderr)
+		}
+		if code, stdout, stderr := run("baseline", "compact"); code != 0 {
+			t.Fatalf("%s: exit %d, stdout %q, stderr %q", step, code, stdout, stderr)
+		}
+	}
+}
+
+func TestChangedInTheRoomFromBeforeTheKey(t *testing.T) {
+	third := strings.Replace(exits, "package m", "package third", 1)
+	mergeRename(t, recordGuard+",local/no-exit", map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": exits},
+		map[string]string{"third/golyze.yaml": extendsRoot, "third/a.go": third}, false)
+	third = strings.ReplaceAll(third, "no-exit", "no-quit")
+	put(t, map[string]string{"third/a.go": strings.Replace(third, "func A() { os.Exit(1) }", "func A() {}", 1)})
+	commitAll(t)
+	unclear(t, "local/no-quit")
+	wantFindings(t, "with the key", 0, "0 findings (1 in the baseline not shown)\n")
+	put(t, map[string]string{"third/a.go": strings.Replace(third, "\tos.Exit(1)\n", "\tos.Exit(1)\n\tos.Exit(2) //golyze:ignore local/no-quit another\n", 1)})
+	for _, step := range []string{"with the key", "compacted"} {
+		if got := onlyFindings(t, "run", "--changed=HEAD~1"); !strings.Contains(got, "third/a.go:5 local/no-quit") || !strings.Contains(got, "golyze/new-suppression") {
+			t.Errorf("%s:\n%s", step, got)
 		}
 		if code, stdout, stderr := run("baseline", "compact"); code != 0 {
 			t.Fatalf("%s: exit %d, stdout %q, stderr %q", step, code, stdout, stderr)
@@ -1328,6 +1348,15 @@ func TestRenameGoRule(t *testing.T) {
 	if out := golyze(0, "0 new since HEAD", "run", "--changed=HEAD"); strings.Contains(out, "new suppression") {
 		t.Errorf("--changed, compacted: %s", out)
 	}
+	// Git tells of two in one change too.
+	alone := outsideGit(t)
+	put(t, map[string]string{"golyze.yaml": alone["golyze.yaml"] + "  local/lax: error\n", ".golyze/rules/lax.go": strings.Replace(alone[".golyze/rules/lax.go"], `Name: "lax"`, `Name: "loose"`, 1)})
+	golyze(0, "renamed local/lax to local/loose", "rule", "rename", "local/lax", "local/loose")
+	golyze(0, "folded in", "baseline", "compact")
+	if out := golyze(0, "0 new since HEAD (1 existing not shown)", "run", "--changed=HEAD"); strings.Contains(out, "new suppression") {
+		t.Errorf("--changed, two renamed: %s", out)
+	}
+	put(t, alone)
 	commitAll(t)
 
 	// More than the name.

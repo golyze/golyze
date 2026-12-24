@@ -1,7 +1,7 @@
 package rename
 
 import (
-	"slices"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -61,6 +61,26 @@ func TestComments(t *testing.T) {
 	}
 }
 
+func TestAnalyzersAs(t *testing.T) {
+	const file = "package rules\n\nimport a \"golang.org/x/tools/go/analysis\"\n\nvar all = []*a.Analyzer{{Name: \"x\"}, {Name: \"y\"}, {Name: \"x\", Doc: \"d\"}}\n"
+	for _, tc := range []struct{ from, to, want string }{
+		{"\"x\"", "\"z\"", "map[x:z y:y]"},
+		{"\"y\"", "`z`", "map[x:x y:z]"},
+		{"{Name: \"x\"}", "{Name: \"z\"}", ""}, // the other x stays
+		{"{Name: \"y\"}, ", "", ""},
+	} {
+		now := []byte(strings.ReplaceAll(file, tc.from, tc.to))
+		text, names, ok := AnalyzersAs(now, []byte(file))
+		if ok != (tc.want != "") || ok && (string(text) != string(now) || fmt.Sprint(names) != tc.want) {
+			t.Errorf("%s to %s: %v, %v\n%s", tc.from, tc.to, ok, names, text)
+		}
+	}
+	swapped := []byte(strings.NewReplacer("\"x\"", "\"y\"", "\"y\"", "\"x\"").Replace(file))
+	if text, names, ok := AnalyzersAs(swapped, []byte(file)); !ok || string(text) != string(swapped) || fmt.Sprint(names) != "map[x:y y:x]" {
+		t.Errorf("swapped: %v, %v\n%s", ok, names, text)
+	}
+}
+
 func TestAnalyzer(t *testing.T) {
 	const text = `package rules
 
@@ -85,8 +105,5 @@ var (
 	want := strings.NewReplacer(`"old", Name: "old"`, `"old", Name: "new"`, "`old`", "`new`", `{"old": {Name: "old"}}`, `{"old": {Name: "new"}}`).Replace(text)
 	if got := string(Analyzer([]byte(text), "old", "new")); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
-	}
-	if got := AnalyzerNames([]byte(text)); !slices.Equal(got, []string{"old", "two"}) {
-		t.Errorf("names %q", got)
 	}
 }

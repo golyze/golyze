@@ -106,8 +106,8 @@ func TestUnclearRenames(t *testing.T) {
 		if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "add \"sub/golyze.yaml:local/a\": \"local/b\" if") {
 			t.Errorf("%s: error %v", text, err)
 		}
-		if r, err := LoadBefore(root); err != nil || len(r.Mentions("local/a")) != 1 || len(r.Mentions("local/b")) != 0 {
-			t.Errorf("%s: before the change, error %v", text, err)
+		if _, err := LoadLevels(root); err != nil {
+			t.Errorf("%s: for the levels, error %v", text, err)
 		}
 	}
 }

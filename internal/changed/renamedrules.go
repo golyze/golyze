@@ -2,6 +2,7 @@ package changed
 
 import (
 	"bytes"
+	"cmp"
 	"maps"
 	"os"
 	"path"
@@ -110,8 +111,8 @@ func rulesOf(name string) string {
 	return path.Join(strings.TrimPrefix(dir, "/"), rulesDir)
 }
 
-// renamedAnalyzers finds the modules of Go rules in which the change gave one
-// analyzer another Name, and did nothing else but the same in comments.
+// renamedAnalyzers finds the modules of Go rules in which the change gave
+// analyzers another Name, and did nothing else but the same in comments.
 func (r *Repo) renamedAnalyzers(ref Reference, d *Diff) ([]RenamedRule, error) {
 	edited := map[string][]string{} // the files, by the directory of the rules
 	other := map[string]bool{}      // the directories with more than edited files
@@ -146,20 +147,39 @@ func (r *Repo) renamedAnalyzers(ref Reference, d *Diff) ([]RenamedRule, error) {
 	}
 	var out []RenamedRule
 	for _, dir := range slices.Sorted(maps.Keys(edited)) {
-		var before, after []string
-		for _, name := range edited[dir] {
-			before, after = append(before, rename.AnalyzerNames(was[name])...), append(after, rename.AnalyzerNames(now[name])...)
-		}
-		gone := slices.DeleteFunc(slices.Clone(before), func(n string) bool { return slices.Contains(after, n) })
-		added := slices.DeleteFunc(slices.Clone(after), func(n string) bool { return slices.Contains(before, n) })
-		if other[dir] || len(gone) != 1 || len(added) != 1 {
+		if other[dir] {
 			continue
 		}
-		ids := rename.IDs{"local/" + gone[0]: "local/" + added[0]}
-		if !slices.ContainsFunc(edited[dir], func(name string) bool {
-			return !bytes.Equal(rename.Comments(rename.Analyzer(was[name], gone[0], added[0]), ids), rename.Comments(now[name], ids))
+		names, taken, same := map[string]string{}, map[string]string{}, true
+		for _, name := range edited[dir] {
+			text, in, ok := rename.AnalyzersAs(now[name], was[name])
+			was[name], same = text, same && ok
+			for old, to := range in {
+				same = same && cmp.Or(names[old], to) == to && cmp.Or(taken[to], old) == old
+				names[old], taken[to] = to, old
+			}
+		}
+		// A comment that still has an old ID is as good as one with the new one, but
+		// for an ID that another analyzer has now.
+		ids, left := rename.IDs{}, rename.IDs{}
+		for old, to := range names {
+			if old == to {
+				continue
+			}
+			ids["local/"+old] = "local/" + to
+			if taken[old] == "" {
+				left["local/"+old] = "local/" + to
+			}
+		}
+		if !same || slices.ContainsFunc(edited[dir], func(name string) bool {
+			return !bytes.Equal(rename.Comments(was[name], ids), rename.Comments(now[name], left))
 		}) {
-			out = append(out, RenamedRule{r.path(dir), gone[0], added[0]})
+			continue
+		}
+		for _, old := range slices.Sorted(maps.Keys(names)) {
+			if to := names[old]; to != old {
+				out = append(out, RenamedRule{r.path(dir), old, to})
+			}
 		}
 	}
 	return out, nil
