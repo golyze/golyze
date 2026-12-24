@@ -202,7 +202,7 @@ func (t *Targets) LooksInto(module, dir string) bool {
 // a pattern such as ./... starts.
 func leftOutByGo(rel string) bool {
 	return slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(d string) bool {
-		return d == "testdata" || d == "vendor" || strings.HasPrefix(d, "_") || strings.HasPrefix(d, ".") && d != "."
+		return d != "." && load.SkippedDir(d)
 	})
 }
 

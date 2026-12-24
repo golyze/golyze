@@ -289,11 +289,9 @@ func walkPatterns(root string, patterns []string, fn func(dir string, entries []
 		if nested || !recursive {
 			return
 		}
-		// The go command's rules for "./...": no vendor, testdata, hidden or
-		// underscored directories, and no nested modules.
 		for _, e := range entries {
 			name := e.Name()
-			if !e.IsDir() || name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			if !e.IsDir() || SkippedDir(name) {
 				continue
 			}
 			wg.Go(func() { visit(filepath.Join(dir, name), true, false) })

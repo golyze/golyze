@@ -484,10 +484,17 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 	return false, problem, nil
 }
 
+// GoEnvNames are the settings of the go command that golyze depends on.
+var GoEnvNames = []string{
+	"GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOMODCACHE", "GOENV", "CC", "CGO_CFLAGS", "CGO_CPPFLAGS",
+	"CGO_CFLAGS_ALLOW", "CGO_CFLAGS_DISALLOW", "CGO_CPPFLAGS_ALLOW", "CGO_CPPFLAGS_DISALLOW", "GOTOOLDIR", "PKG_CONFIG",
+	"GOROOT", "GOVERSION", "GOMOD", "GOWORK", "GO111MODULE", "GOFIPS140",
+}
+
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) (map[string]string, time.Duration) {
-	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOMODCACHE", "GOENV", "CC", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CFLAGS_ALLOW", "CGO_CFLAGS_DISALLOW", "CGO_CPPFLAGS_ALLOW", "CGO_CPPFLAGS_DISALLOW", "GOTOOLDIR", "PKG_CONFIG", "GOROOT", "GOVERSION", "GOMOD", "GOWORK", "GO111MODULE", "GOFIPS140")
+	cmd := exec.Command("go", append([]string{"env", "-json"}, GoEnvNames...)...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	out, err := cmd.Output()

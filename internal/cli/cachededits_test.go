@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"cmp"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +39,31 @@ func TestCachedEdits(t *testing.T) {
 		return cachetest.Files{name: module[name] + "\n" + text + "\n"}
 	}
 	const workspace = "go 1.27\n\nuse ./m\n\nreplace example.com/lib => ./lib2\n"
+	// Two modules can have the package example.com/lib/v.
+	otherModule := replaced("m/go.mod", "replace", "require example.com/lib/v v0.0.0\n\nreplace example.com/lib/v => ../v\n\nreplace")
+	otherModule["v/go.mod"], otherModule["v/v.go"] = "module example.com/lib/v\n\ngo 1.27\n", "package v\n"
+	otherModule["m/a/uses.go"] = "package a\n\nimport _ \"example.com/lib/v\"\n"
+	// In a workspace, a module decides versions also when nothing imports it.
+	selected := replaced("m/go.mod", "replace", "require (\n\texample.com/tool v1.0.0\n\texample.com/v v1.0.0\n)\n\nreplace")
+	maps.Copy(selected, cachetest.Files{
+		"go.work":     "go 1.27\n\nuse ./m\n\nreplace example.com/tool => ./tool\n\nreplace example.com/v v1.0.0 => ./v1\n\nreplace example.com/v v1.5.0 => ./v5\n",
+		"tool/go.mod": "module example.com/tool\n\ngo 1.27\n",
+		"v1/go.mod":   "module example.com/v\n\ngo 1.27\n",
+		"v1/v.go":     "package v\n\nfunc F() {}\n",
+		"v5/go.mod":   "module example.com/v\n\ngo 1.27\n",
+		"v5/v.go":     "package v\n\nfunc F() error { return nil }\n",
+		"m/a/uses.go": "package a\n\nimport \"example.com/v\"\n\nfunc Uses() { v.F() }\n",
+	})
+
+	const added = "package added\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"
+	never := func(name string) cachetest.Files { return cachetest.Files{name: "//go:build never\n\n" + added} }
+	// go walks no module in testdata, unless a pattern starts there.
+	inside := replaced("m/go.mod", "../lib", "./testdata/lib")
+	inside["m/testdata/lib/go.mod"], inside["m/testdata/lib/lib.go"] = module["lib/go.mod"], module["lib/lib.go"]
+	inside["m/testdata/lib/b/"] = ""
+	insideTagged := maps.Clone(inside)
+	maps.Copy(insideTagged, never("m/testdata/lib/tag/tag.go"))
+	ruleModule := cachetest.Files{"m/.golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.27\n", "m/.golyze/rules/r.go": "package rules\n", "m/.golyze/rules/added/": ""}
 
 	for _, tc := range []struct {
 		name  string
@@ -42,6 +71,7 @@ func TestCachedEdits(t *testing.T) {
 		// files are there from the start, beside those of the module.
 		files cachetest.Files
 		args  string // default: ./...
+		dir   string // of the run, default: cachetest.Main
 		// earlier is made and taken back before edit.
 		earlier, edit cachetest.Edit
 		// same: the edit is one that changes nothing for a fresh run.
@@ -57,15 +87,27 @@ func TestCachedEdits(t *testing.T) {
 		{name: "package added", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"m/added/added.go": "package added\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"}}},
 		{name: "file added to a package in testdata that is imported", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/t/added.go": cachetest.Closer("t")}}},
 		{name: "file added to a package in a directory with _ that is imported", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"m/_x/added.go": cachetest.Closer("x")}}},
-		{name: "package added in testdata", rules: []string{unchecked}, args: "./testdata/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/added/added.go": "package added\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"}}, stale: "#128"},
-		{name: "file added to a replaced module", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"lib/added.go": cachetest.Closer("lib")}}, stale: "#149"},
-		{name: "only file of a replaced module deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"lib/lib.go"}}, staleUndone: "#149"},
-		{name: "only file of an imported package in a directory with _ deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"m/_x/x.go"}}, staleUndone: "#149"},
+		{name: "package added in testdata", rules: []string{unchecked}, args: "./testdata/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/added/added.go": "package added\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"}}},
+		{name: "package added in testdata beside the only one", rules: []string{unchecked}, files: cachetest.Files{"m/testdata/s/a/a.go": added, "m/testdata/s/b/": ""}, args: "./testdata/s/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/s/b/b.go": added}}},
+		{name: "only file back in a package in testdata", rules: []string{unchecked}, files: never("m/testdata/tag/tag.go"), args: "./testdata/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/tag/tag.go": added}}},
+		{name: "package added in a module that is replaced by one in testdata", rules: []string{unchecked}, files: inside, args: "example.com/lib/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/lib/b/b.go": added}}},
+		{name: "only file back in a module that is replaced by one in testdata", rules: []string{unchecked}, files: insideTagged, args: "example.com/lib/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/lib/tag/tag.go": added}}},
+		{name: "package added in the module of the rules", rules: []string{unchecked}, files: ruleModule, dir: "m/.golyze/rules", edit: cachetest.Edit{Write: cachetest.Files{"m/.golyze/rules/added/added.go": added}}},
+		{name: "file added to a replaced module", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"lib/added.go": cachetest.Closer("lib")}}},
+		{name: "only file of a replaced module deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"lib/lib.go"}}},
+		{name: "only file of an imported package in a directory with _ deleted", rules: []string{unchecked}, edit: cachetest.Edit{Remove: []string{"m/_x/x.go"}}},
 		{name: "replacement changed", rules: []string{unchecked}, edit: cachetest.Edit{Write: replaced("m/go.mod", "../lib", "../lib2")}},
-		{name: "go.work created in a parent directory", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"go.work": workspace}}, stale: "#149"},
-		{name: "go.work edited in a parent directory", rules: []string{unchecked}, files: cachetest.Files{"go.work": workspace}, edit: cachetest.Edit{Write: cachetest.Files{"go.work": strings.Replace(workspace, "./lib2", "./lib", 1)}}, stale: "#149"},
-		{name: "go.work deleted in a parent directory", rules: []string{unchecked}, files: cachetest.Files{"go.work": workspace}, edit: cachetest.Edit{Remove: []string{"go.work"}}, stale: "#149"},
-		{name: "only file of a package left out of the build", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"m/remove/r.go": "//go:build never\n\n" + module["m/remove/r.go"]}}, staleUndone: "#261"},
+		{name: "go.work created in a parent directory", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"go.work": workspace}}},
+		{name: "go.work edited in a parent directory", rules: []string{unchecked}, files: cachetest.Files{"go.work": workspace}, edit: cachetest.Edit{Write: cachetest.Files{"go.work": strings.Replace(workspace, "./lib2", "./lib", 1)}}},
+		{name: "go.work deleted in a parent directory", rules: []string{unchecked}, files: cachetest.Files{"go.work": workspace}, edit: cachetest.Edit{Remove: []string{"go.work"}}},
+		{name: "only file of a package left out of the build", rules: []string{unchecked}, edit: cachetest.Edit{Write: cachetest.Files{"m/remove/r.go": "//go:build never\n\n" + module["m/remove/r.go"]}}},
+		{name: "package added that an import of a replaced module misses", rules: []string{unchecked}, files: cachetest.Files{"m/a/uses.go": "package a\n\nimport \"example.com/lib/x/y\"\n\nfunc Uses() { y.F() }\n"}, edit: cachetest.Edit{Write: cachetest.Files{"lib/x/y/y.go": "package y\n\nfunc F() error { return nil }\n"}}},
+		{name: "package added at an import path of another module", rules: []string{unchecked}, files: otherModule, edit: cachetest.Edit{Write: cachetest.Files{"lib/v/v.go": "package v\n"}}},
+		{name: "go.mod added above an imported package", rules: []string{unchecked}, files: cachetest.Files{"m/a/uses.go": "package a\n\nimport _ \"example.com/lib/x/y\"\n", "lib/x/y/y.go": "package y\n"}, edit: cachetest.Edit{Write: cachetest.Files{"lib/x/go.mod": "module example.com/x\n\ngo 1.27\n"}}},
+		{name: "go.mod edited of a replaced module without a package in the run", rules: []string{unchecked}, files: selected, edit: cachetest.Edit{Write: cachetest.Files{"tool/go.mod": selected["tool/go.mod"] + "\nrequire example.com/v v1.5.0\n"}}},
+		{name: "go.mod broken of a workspace module without a package in the run", rules: []string{unchecked}, files: cachetest.Files{"go.work": workspace + "\nuse ./lib3\n", "lib3/go.mod": "module example.com/lib3\n\ngo 1.27\n"}, edit: cachetest.Edit{Write: cachetest.Files{"lib3/go.mod": "nonsense\n"}}},
+		{name: "vendor directory added to a workspace", rules: []string{unchecked}, files: cachetest.Files{"go.work": workspace}, edit: cachetest.Edit{Write: cachetest.Files{"vendor/modules.txt": "## workspace\n"}}},
+		{name: "only file back in a package named by its import path", rules: []string{unchecked}, files: cachetest.Files{"m/remove/r.go": "//go:build never\n\n" + module["m/remove/r.go"]}, args: "example.com/m/...", edit: cachetest.Edit{Write: cachetest.Files{"m/remove/r.go": module["m/remove/r.go"]}}},
 		{name: "embedded file edited", rules: []string{unchecked}, edit: cachetest.Edit{Write: appended("m/embed/data.txt", "more")}, same: true},
 		// golyze skips app.ts, but without it the arguments are wrong.
 		{name: "skipped argument deleted", rules: []string{unchecked}, files: cachetest.Files{"m/_web/app.ts": ""}, args: "remove/r.go ./_web/app.ts", edit: cachetest.Edit{Remove: []string{"m/_web/app.ts"}}},
@@ -115,7 +157,7 @@ func TestCachedEdits(t *testing.T) {
 				if len(args) == 0 {
 					args = []string{"./..."}
 				}
-				run := cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cachetest.Main), Env: []string{keptEnv + "=2"}, Args: args, Limit: time.Minute}.Run
+				run := cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cmp.Or(tc.dir, cachetest.Main)), Env: []string{keptEnv + "=2"}, Args: args, Limit: time.Minute}.Run
 				// The first run is one on an empty cache, for the files as they
 				// are again after each undo.
 				base, _ := run(cache)
@@ -163,5 +205,81 @@ func TestCachedEdits(t *testing.T) {
 				check("after undoing the edit", tc.staleUndone, cachetest.Runs{Cached: back, Fresh: base})
 			})
 		}
+	}
+}
+
+// TestCachedEnvironment is TestCachedEdits for the variables that decide what a
+// run finds, and for the go.mod that one of them names.
+func TestCachedEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the compiler and pkg-config are shell scripts")
+	}
+	out, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := strings.TrimSpace(string(out))
+	if _, err := exec.LookPath(strings.Fields(cc)[0]); err != nil {
+		t.Skip("no C compiler")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// T is a number unless the compiler is told that it is a pointer.
+	cgo := func(directive string) cachetest.Files {
+		return cachetest.Files{"m/cgo/c.go": "package cgo\n\n// " + directive + "\n// #ifdef POINTER\n// typedef int *T;\n// #else\n// typedef int T;\n// #endif\nimport \"C\"\n\nvar V C.T = 1\n"}
+	}
+	module := cachetest.Module()
+	for _, tc := range []struct {
+		name   string
+		files  cachetest.Files
+		edit   cachetest.Edit
+		before string // DIR is the directory of the files
+		after  string // default: before
+	}{
+		{name: "CC", files: cgo("// See below."), before: "CC=" + cc, after: "CC=DIR/cc"},
+		{name: "PKG_CONFIG", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG=DIR/no-flags", after: "PKG_CONFIG=DIR/pointer"},
+		{name: "file that -modfile names", files: cachetest.Files{"other.mod": module["m/go.mod"]},
+			edit:   cachetest.Edit{Write: cachetest.Files{"other.mod": strings.Replace(module["m/go.mod"], "../lib", "../lib2", 1)}},
+			before: "GOFLAGS=-modfile=DIR/other.mod"},
+		{name: "file that a quoted -modfile names", files: cachetest.Files{"other.mod": module["m/go.mod"]},
+			edit:   cachetest.Edit{Write: cachetest.Files{"other.mod": strings.Replace(module["m/go.mod"], "../lib", "../lib2", 1)}},
+			before: "GOFLAGS='-modfile=DIR/other.mod'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cache := t.TempDir(), t.TempDir()
+			for _, files := range []cachetest.Files{module, tc.files, {
+				"m/golyze.yaml": cachetest.Config("errcheck/unchecked-error: error"),
+				"cc":            "#!/bin/sh\nexec " + cc + " -DPOINTER \"$@\"\n",
+				"no-flags":      "#!/bin/sh\n",
+				"pointer":       "#!/bin/sh\ncase $1 in --cflags) echo -DPOINTER ;; esac\n",
+			}} {
+				if err := files.Write(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, name := range []string{"cc", "no-flags", "pointer"} {
+				if err := os.Chmod(filepath.Join(dir, name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			with := func(env string) cachetest.Runner {
+				env = strings.ReplaceAll(env, "DIR", dir)
+				return cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cachetest.Main), Env: []string{keptEnv + "=2", "CGO_ENABLED=1", env}, Args: []string{"./..."}, Limit: time.Minute}.Run
+			}
+			base, _ := with(tc.before)(cache)
+			if _, err := tc.edit.Apply(dir); err != nil {
+				t.Fatal(err)
+			}
+			runs := cachetest.Compare(cache, t.TempDir(), with(cmp.Or(tc.after, tc.before)))
+			if diff := runs.Diff(); diff != "" {
+				t.Errorf("the cache changes what golyze reports\n%s", diff)
+			}
+			if slices.Equal(runs.Fresh, base) {
+				t.Errorf("the change leaves what golyze reports as it was:\n%s", strings.Join(base, "\n"))
+			}
+		})
 	}
 }
