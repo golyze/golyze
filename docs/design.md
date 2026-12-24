@@ -364,9 +364,8 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - The key of an analysis result includes the above, plus the hash of the facts of direct dependencies and the hash of the rule contents (the pattern string or the Go source).
 - A no-change rerun returns the previous result without even calling `go list`, after checking that the following inputs are unchanged from the previous run.
   - The modification time and size of every source file in the previous `go list` result (including local `replace` targets, `go.work` `use` targets, and `vendor/`). To avoid missing an edit within the same timestamp tick, also compare the content hash of recently modified files.
-  - The file list of the target directories (file additions and deletions).
-  - `go.mod`, `go.sum`, `go.work`, and `vendor/modules.txt`.
-  - Environment variables (`GOFLAGS`, `GOOS`, `GOARCH`, `CGO_ENABLED`, `GOEXPERIMENT`, and others), the `go env -w` settings file (`GOENV`), the GOROOT path, and the Go toolchain version.
+  - The other inputs of the package listing (see [Inputs of the listing](#inputs-of-the-listing)).
+  - Environment variables (`GOFLAGS`, `GOOS`, `GOARCH`, `CGO_ENABLED`, `GOEXPERIMENT`, `CC`, `PKG_CONFIG`, and others), the `go env -w` settings file (`GOENV`), the GOROOT path, and the Go toolchain version.
   - golyze's configuration and rule files.
 
 #### What the prototype does
@@ -399,6 +398,17 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - So do the standard library's types, as export data (`go/gcexportdata`, about 1.8MB per build, each package compressed alone): a run of a known build reads the packages it needs instead of parsing and checking them, which took 40 to 110ms of every cold run's critical path. Export data holds only what importers can reach, so facts about other objects in the bundle are skipped.
 - A cached run is wrong whenever it differs from a run on an empty cache, so tests compare the two. `TestCachedEdits` in `internal/cli` makes a fixed table of edits, and the command in `internal/cachetest/generate` looks for cases that are missing there (see [CONTRIBUTING.md](../CONTRIBUTING.md#the-cache)). An edit after which the two are known to differ has the number of its issue in the table, until the fix removes it.
 - Measured results are in [docs/performance-log.md](performance-log.md).
+
+#### Inputs of the listing
+
+Beside the listed files and the environment, these decide which packages and files a run covers. One type collects them (`listingInputs` in `internal/engine`), and every check of whether a listing still holds compares what it recorded. An input that a check would list by itself is one that the others miss.
+
+- **The files that decide the modules:** the `go.work` in use, the `go.mod`, `go.sum` and `vendor/modules.txt` of the main modules, the `go.mod` of each module that `replace` takes from a directory, and the file that `-modfile` names. A module without a package in the run counts too, because its requirements can raise the version of another module.
+- **Where go looked before that:** each directory from the current one upwards that has no `go.work`, or no `go.mod`, up to the one in use.
+- **The directories of the main modules, and those where a pattern starts,** such as `./testdata/...`.
+- **The directories of all other packages that can change,** with those above them in their module: an import reaches packages in `testdata`, in a directory with `_`, and in a replaced module. golyze does not walk a whole replaced module, since each directory costs a run without changes one more look at the disk.
+- **The directories where an import would be in another module that can change,** when no module has it or a module with a longer path does.
+- **Go files that a pattern matches in a directory without a listed package.** A build constraint leaves each of them out, and an edit of one can bring the package back.
 
 #### What is removed
 

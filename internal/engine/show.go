@@ -221,7 +221,7 @@ func skippedDir(dir, file string) string {
 		below = append(below, filepath.Base(d))
 	}
 	for _, name := range slices.Backward(below) {
-		if name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		if load.SkippedDir(name) {
 			return fmt.Sprintf("it is under %s/, which patterns such as ./... skip; %s", name, lints)
 		}
 	}
