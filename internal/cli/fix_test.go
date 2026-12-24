@@ -31,7 +31,7 @@ func TestRunFixDiff(t *testing.T) {
 		{"--fix --diff", 1, anyDiff("a.go")},
 		{"--fix --diff --no-cache", 1, anyDiff("a.go")},
 		{"--fix --diff --format json", 1, anyDiff("a.go")},
-		{"--fix --diff --format agent --max-diagnostics 1", 1, anyDiff("a.go")},
+		{"--fix --diff --format text --max-diagnostics 1", 1, anyDiff("a.go")},
 		{"--fix-suggestions --diff", 1, anyDiff("a.go") + suggestion},
 		{"--fix --fix-suggestions --diff", 1, anyDiff("a.go") + suggestion},
 		{"--fix --diff a.go", 0, anyDiff("a.go")},
@@ -110,7 +110,7 @@ func TestRunFixDiffChanged(t *testing.T) {
 	const want = "--- a/lib/lib.go\n+++ b/lib/lib.go\n@@ -4,4 +4,4 @@\n \n func Old(x interface{}) {}\n \n-func New(x interface{}) {}\n+func New(x any) {}\n"
 	for _, format := range []string{"text", "json"} {
 		code, stdout, stderr := run("run", "--new=HEAD", "--fix", "--diff", "--format", format)
-		if code != 1 || stdout != want || stderr != "1 new since HEAD (1 existing not shown)\n" {
+		if code != 1 || stdout != want+"1 new since HEAD (1 existing not shown)\n" || stderr != "" {
 			t.Errorf("%s: exit %d\n%swant\n%sstderr: %s", format, code, stdout, want, stderr)
 		}
 	}

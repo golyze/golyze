@@ -58,11 +58,6 @@ func TestRunFix(t *testing.T) {
 			"a.go:3:10: fixed: " + anyText + " (modernize/any)\nb/b.go:5:34: " + sprintfText + " (perfsprint/faster-alternative)\n1 more finding can be fixed with --fix-suggestions\n",
 			"b/b.go:5:34: " + sprintfText + " (perfsprint/faster-alternative)\n1 more finding can be fixed with --fix-suggestions\n",
 		},
-		{
-			"agent", " --format agent",
-			"a.go:3:10: fixed: modernize/any: " + anyText + "\nb/b.go:5:34: perfsprint/faster-alternative: " + sprintfText + "\n",
-			"b/b.go:5:34: perfsprint/faster-alternative: " + sprintfText + "\n",
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			textModule(t, map[string]string{
@@ -140,9 +135,6 @@ func TestRunCountsFixes(t *testing.T) {
 	const want = "a.go:3:10: " + anyText + " (modernize/any)\nb.go:3:10: " + anyText + " (modernize/any)\nb/b.go:5:34: " + sprintfText + " (perfsprint/faster-alternative)\n"
 	for range 2 {
 		wantFixRun(t, "", 1, want+"2 findings can be fixed with --fix\n", "")
-	}
-	if _, stdout, _ := run("run", "--format", "agent"); strings.Contains(stdout, "--fix") {
-		t.Errorf("agent: %s", stdout)
 	}
 	wantFixRun(t, "--no-cache a.go", 0, "a.go:3:10: "+anyText+" (modernize/any)\n1 finding can be fixed with --fix\n", "")
 	wantFixRun(t, "./b", 1, "b/b.go:5:34: "+sprintfText+" (perfsprint/faster-alternative)\n", "")
@@ -401,7 +393,7 @@ var Analyzers = []*analysis.Analyzer{
 	put(t, files)
 	for _, args := range [][]string{{"a.go"}, {"a.go"}, {"--new=HEAD", "a.go"}} {
 		out, _ := exec.Command(bin, append([]string{"run", "--fix"}, args...)...).CombinedOutput()
-		if !strings.HasPrefix(string(out), "a.go:3:9: use New (local/api)\n") || strings.Contains(string(out), "fix") {
+		if !strings.HasPrefix(summarized(string(out)), "a.go:3:9: use New (local/api)\n") || strings.Contains(string(out), "fix") {
 			t.Errorf("%q:\n%s", args, out)
 		}
 		wantFiles(t, files)
@@ -425,7 +417,7 @@ func TestRunFixKeepsSuppressions(t *testing.T) {
 	for _, want := range []string{"a.go:5:10: fixed: " + anyText + " (modernize/any)\na.go:5:42: fixed: modernize/minmax suppresses nothing here; remove it (golyze/unused-suppression)\n", ""} {
 		cmd := exec.Command(os.Args[0], "run", "--fix")
 		cmd.Env = append(os.Environ(), "TEST_AS_GOLYZE=1")
-		if out, err := cmd.CombinedOutput(); err != nil || string(out) != want {
+		if out, err := cmd.CombinedOutput(); err != nil || summarized(string(out)) != want {
 			t.Errorf("%v\n%swant\n%s", err, out, want)
 		}
 		wantFiles(t, map[string]string{"a.go": strings.Replace(strings.Replace(src, "interface{}", "any", 1), " //golyze:ignore modernize/minmax", "", 1)})
@@ -734,7 +726,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 	golyze := func(args ...string) (int, string) {
 		cmd := exec.Command(bin, append([]string{"run"}, args...)...)
 		out, _ := cmd.CombinedOutput()
-		return cmd.ProcessState.ExitCode(), string(out)
+		return cmd.ProcessState.ExitCode(), summarized(string(out))
 	}
 	const src = "package main\n\nimport \"log\"\n\nfunc main() { log.Println(\"x\") }\n"
 	put(t, map[string]string{"main.go": src})
@@ -860,7 +852,7 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		put(t, map[string]string{"lib/lib.go": lib, "b/a.go": tc.use, "b/b.go": twice})
 		cmd := exec.Command(bin, "run", "--fix")
 		out, _ := cmd.CombinedOutput()
-		if code := cmd.ProcessState.ExitCode(); code != tc.code || string(out) != tc.out {
+		if code := cmd.ProcessState.ExitCode(); code != tc.code || summarized(string(out)) != tc.out {
 			t.Errorf("%s: exit %d, want %d\n%swant\n%s", tc.name, code, tc.code, out, tc.out)
 		}
 		wantFiles(t, tc.want)
@@ -953,9 +945,9 @@ func TestRunFixRenamesInABaseline(t *testing.T) {
 		if ee := (*exec.ExitError)(nil); err != nil && !errors.As(err, &ee) {
 			t.Fatal(err)
 		} else if ee != nil {
-			return ee.ExitCode(), string(out)
+			return ee.ExitCode(), summarized(string(out))
 		}
-		return 0, string(out)
+		return 0, summarized(string(out))
 	}
 	const old = "package main\n\nimport \"log\"\n\nfunc Old() { log.Println(\"x\") }\n\nfunc wrap(f func()) func() { return f }\n"
 	put(t, map[string]string{"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n", "main.go": old + "\nfunc main() {}\n"})

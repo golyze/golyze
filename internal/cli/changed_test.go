@@ -52,9 +52,6 @@ func changedRepo(t *testing.T) {
 	cacheDir := t.TempDir()
 	t.Setenv("GOLYZE_CACHE", cacheDir)
 	t.Cleanup(func() { checkRemoval(t, cacheDir) })
-	for _, k := range agentVariables {
-		t.Setenv(k, "")
-	}
 	dir := t.TempDir()
 	t.Chdir(dir)
 	git(t, "init", "-q", "-b", "main", "origin")
@@ -228,7 +225,7 @@ func TestRunChangedWithOnlyShadowFindings(t *testing.T) {
 			git(t, "commit", "-q", "-a", "-m", "broken")
 			put(t, map[string]string{"go.mod": goMod, "lib/lib.go": removes})
 			for _, rules := range []string{"  errcheck/unchecked-error: shadow\n", "  golyze/weakened-config: shadow\n  golyze/missing-baseline: shadow\n"} {
-				for _, format := range []string{"text", "agent"} {
+				for _, format := range []string{"text"} {
 					put(t, map[string]string{"golyze.yaml": "rules:\n  gosec/G304: error\n"})
 					code, stdout, stderr := run("run", "--new=HEAD", "--format", format)
 					put(t, map[string]string{"golyze.yaml": "rules:\n  gosec/G304: error\n" + rules})
@@ -272,7 +269,7 @@ func TestRunChangedWithASuppressionAtShadowFirst(t *testing.T) {
 			git(t, "add", "-A")
 			git(t, "commit", "-q", "-m", "F")
 			put(t, map[string]string{"a.go": tc.a + removes, "b.go": tc.b + removes})
-			for _, format := range []string{"text", "agent", "json"} {
+			for _, format := range []string{"text", "json"} {
 				code, stdout, stderr := run("run", "--new=HEAD", "--format", format)
 				if code != 1 || !strings.Contains(stdout, "golyze/new-suppression") {
 					t.Errorf("%s: exit %d, stdout %q, stderr %q", format, code, stdout, stderr)

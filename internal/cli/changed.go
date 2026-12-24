@@ -109,6 +109,13 @@ type comparison struct {
 	moves []baseline.Move
 	// times is that of the run on the working tree.
 	times *engine.Times
+	// packages is the number of linted package directories that the targets
+	// cover, and unlinted and moduleDirs are what the outcome names.
+	packages   int
+	unlinted   []report.Unlinted
+	moduleDirs []string
+	// otherModules is that of the targets.
+	otherModules []string
 	// options are those of the run on the working tree, and stillAdded picks
 	// from its findings after edits those that the change added.
 	options    engine.Options
@@ -130,8 +137,8 @@ func (c *comparison) writeUnchanged(w io.Writer) {
 	}
 }
 
-// writeText writes what follows the added findings in the text formats. The
-// count of findings is the last line.
+// writeText writes what follows the added findings in the text format, before
+// the outcome.
 func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	name := func(path string) string { return printable(rel(path)) }
 	for _, s := range c.suppressions {
@@ -144,11 +151,6 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
 	}
 	c.writeUnchanged(w)
-	recorded := ""
-	if c.inBaseline > 0 {
-		recorded = fmt.Sprintf(" and %d newly in the baseline", c.inBaseline)
-	}
-	fmt.Fprintf(w, "%d new since %s (%d existing%s not shown)\n", counted(c.added), c.reference.Name, counted(c.existing), recorded)
 }
 
 // counted is the number of findings that are not only recorded.
@@ -270,6 +272,24 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	c.errors, c.times, targets.Tags, c.options = now.Errors, now.Times, now.Tags, o
+	c.unlinted = targets.Unlinted()
+	for module, dirs := range now.Packages {
+		seen := map[string]bool{}
+		for _, d := range dirs {
+			ok, err := targets.Checks(d, now.Excluded)
+			if err != nil {
+				return nil, err
+			}
+			if ok && !seen[d] {
+				seen[d] = true
+				c.packages++
+			}
+		}
+		if len(seen) > 0 {
+			c.moduleDirs = append(c.moduleDirs, module)
+		}
+	}
+	c.otherModules = targets.OtherModules(c.moduleDirs)
 	for _, n := range now.NotNeeded {
 		ok, err := targets.CoversModule(n.GoMod)
 		if err != nil {

@@ -446,6 +446,8 @@ type Extra struct {
 	Changes *Changes
 	// NotNeeded are the rules whose premise does not hold, left out when none.
 	NotNeeded []NotNeeded
+	// Outcome is how the run ended.
+	Outcome Outcome
 }
 
 // WriteJSON writes issues in the shape of golangci-lint's JSON report, so
@@ -475,7 +477,8 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 		InBaseline int      `json:",omitempty"`
 		*Changes
 		NotNeeded []NotNeeded `json:",omitempty"`
-	}{Issues: list(issues), InBaseline: extra.InBaseline, Changes: extra.Changes, NotNeeded: extra.NotNeeded}
+		Outcome   Outcome
+	}{Issues: list(issues), InBaseline: extra.InBaseline, Changes: extra.Changes, NotNeeded: extra.NotNeeded, Outcome: extra.Outcome}
 	if extra.Fixed != nil {
 		l := list(*extra.Fixed)
 		out.Fixed = &l
@@ -483,30 +486,13 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 	return json.NewEncoder(w).Encode(out)
 }
 
-// WriteText writes one line per issue.
+// WriteText writes one line per issue, with its hint on lines of their own.
 func WriteText(w io.Writer, issues []Issue, rel func(string) string) {
 	for _, is := range issues {
 		at, rule, text := is.parts(rel)
-		fmt.Fprintf(w, "%s: %s (%s)\n", at, text, rule)
+		fmt.Fprintf(w, "%s: %s: %s (%s)\n", at, is.Level, text, rule)
 		if is.Hint != "" {
 			fmt.Fprint(w, is.hintLines())
 		}
-	}
-}
-
-// WriteAgent writes the compact format for coding agents: one line per
-// issue, capped, with the hint inline.
-func WriteAgent(w io.Writer, issues []Issue, rel func(string) string, limit int) {
-	for i, is := range issues {
-		if limit > 0 && i == limit {
-			fmt.Fprintf(w, "... %d more; narrow the run to fewer files or packages, or pass --max-diagnostics 0\n", len(issues)-limit)
-			return
-		}
-		at, rule, text := is.parts(rel)
-		line := at + ": " + rule + ": " + text
-		if is.Hint != "" {
-			line += is.inlineHint()
-		}
-		fmt.Fprintln(w, line)
 	}
 }

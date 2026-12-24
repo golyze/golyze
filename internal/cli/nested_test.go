@@ -95,7 +95,7 @@ func golyzeProcess(args ...string) (string, error) {
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), "TEST_AS_GOLYZE=1")
 	out, err := cmd.CombinedOutput()
-	return string(out), err
+	return summarized(string(out)), err
 }
 
 // go.mod has the configuration of its own directory, and is reported once,

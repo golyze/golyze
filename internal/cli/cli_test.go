@@ -49,7 +49,7 @@ func TestParse(t *testing.T) {
 func run(args ...string) (code int, stdout, stderr string) {
 	var out, errs bytes.Buffer
 	code = Main(args, &out, &errs)
-	return code, out.String(), errs.String()
+	return code, summarized(out.String()), summarized(errs.String())
 }
 
 func TestUnknownFlagAfterAnArgument(t *testing.T) {
@@ -133,9 +133,6 @@ func module(t *testing.T, files map[string]string) {
 	cacheDir := t.TempDir()
 	t.Setenv("GOLYZE_CACHE", cacheDir)
 	t.Cleanup(func() { checkRemoval(t, cacheDir) })
-	for _, v := range agentVariables {
-		t.Setenv(v, "")
-	}
 	for name, src := range files {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			t.Fatal(err)
@@ -532,7 +529,7 @@ func TestRunDenyWarnings(t *testing.T) {
 			"golyze.yaml": "rules:\n  errcheck/unchecked-error: " + tc.level + "\n",
 			"n.go":        "package m\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n}\n",
 		})
-		for _, format := range []string{"text", "agent", "json"} {
+		for _, format := range []string{"text", "json"} {
 			args := []string{"run", "--format", format, "--no-cache"}
 			code, stdout, stderr := run(args...)
 			deny, denied, deniedErr := run(append(args, "--deny-warnings")...)
@@ -559,7 +556,7 @@ func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
 	alone := map[string]string{}
 	for _, level := range []string{"off", "shadow", "warning"} {
 		put(t, map[string]string{"golyze.yaml": on + "  errcheck/unchecked-error: " + level + "\n"})
-		for _, format := range []string{"text", "agent"} {
+		for _, format := range []string{"text"} {
 			code, stdout, stderr := run("run", "--format", format)
 			if level == "off" {
 				alone[format] = stdout

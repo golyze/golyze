@@ -33,8 +33,8 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 	timing := fs.Bool("timing", false, "print what each rule costs to stderr; with -v, every rule")
 	procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
 	cfgPath := fs.String("config", "", "use this configuration for every file")
-	format := fs.String("format", "", "output format: text, agent, json")
-	maxDiag := fs.Int("max-diagnostics", 20, "cap for the agent format (0: no cap)")
+	format := fs.String("format", "text", "output format: text, json")
+	maxDiag := fs.Int("max-diagnostics", 0, "list only this many findings (0: all)")
 	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile to this file")
 	traceFile := fs.String("trace", "", "write an execution trace to this file")
 	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
@@ -45,9 +45,17 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 	fs.Var(&since, "new", "report only what was added since the merge base with the default branch, or since REV with --new=REV")
 	var fixes fixFlags
 	fixes.declare(fs)
-	return func(inv invocation) int {
+	return func(inv invocation) (code int) {
 		start := time.Now()
 		stdout, stderr := inv.stdout, inv.stderr
+		// Deferred first, so that the outcome comes after all that the other
+		// deferred calls write.
+		last := func() { writeFailed(stdout, *format == "json" && !fixes.diff) }
+		defer func() {
+			if last != nil {
+				last()
+			}
+		}()
 		var fixed *[]report.Issue
 		if after != nil {
 			done, err := after()
@@ -59,7 +67,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			// The run before this one wrote its own.
 			*timing, *cpuProfile, *memProfile, *traceFile = false, "", "", ""
 		}
-		if !slices.Contains([]string{"", "text", "agent", "json"}, *format) {
+		if !slices.Contains([]string{"text", "json"}, *format) {
 			fmt.Fprintf(stderr, "golyze: unknown format %q\n", *format)
 			return 2
 		}
@@ -152,7 +160,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		var cmp *comparison
 		if since.set {
 			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
-				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded}
+				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unlinted: cmp.unlinted}
 			}
 		} else {
 			o.Baseline = true
@@ -177,6 +185,8 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 					printError(stderr, fmt.Errorf("%d files were fixed, but the findings that are left are not known: %w", len(files), err))
 					return 2
 				}
+				// It has ended with its own outcome.
+				last = nil
 				return code
 			}
 			fixed = &found
@@ -185,84 +195,103 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			printError(stderr, e)
 		}
 		rel := relativeTo(dir)
-		f := *format
-		if f == "" {
-			f = "text"
-			if agentDetected() {
-				f = "agent"
-			}
-		}
+		isJSON := *format == "json" && !fixes.diff
+		out := report.Outcome{Result: report.Pass, Packages: res.Checked, Incomplete: len(res.Errors) > 0}
 		var shown []report.Issue
-		failed := false
 		for _, is := range res.Issues {
-			if is.Level == "shadow" && f != "json" {
-				continue
-			}
-			if is.Level == "error" || *denyWarnings && is.Level == "warning" {
-				failed = true
+			switch is.Level {
+			case "shadow":
+				if !isJSON {
+					continue
+				}
+			case "error":
+				out.Errors++
+			default:
+				out.Warnings++
 			}
 			shown = append(shown, is)
 		}
-		summary := stdout
+		code = 0
+		switch {
+		case out.Incomplete:
+			code, out.Result = 2, report.Error
+		case out.Errors > 0 || *denyWarnings && out.Warnings > 0:
+			code, out.Result = 1, report.Fail
+		}
+		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded}
+		if cmp != nil {
+			extra.Changes = cmp.changes()
+			res.OtherModules = cmp.otherModules
+		}
+		out.OtherModules = res.OtherModules
+		if out.Packages == 0 {
+			out.NothingToLint = res.Unlinted
+		}
+		if !fixes.diff {
+			shown, out.NotShown = report.Limit(shown, *maxDiag)
+			// The json format lists all that was fixed.
+			extra.Fixed = fixed
+		}
 		switch {
 		case fixes.diff:
 			if err := writeDiff(stdout, stderr, files, dir); err != nil {
 				printError(stderr, err)
 				return 2
 			}
-			summary = stderr
-		case f == "json":
-			var changes *report.Changes
-			if cmp != nil {
-				changes = cmp.changes()
-			}
-			if err := report.WriteJSON(stdout, shown, report.Extra{Fixed: fixed, InBaseline: res.InBaseline, Changes: changes, NotNeeded: res.NotNeeded}); err != nil {
-				printError(stderr, err)
-				return 2
-			}
-		case f == "agent":
+		case isJSON:
+		default:
 			if fixed != nil {
-				report.WriteFixedAgent(stdout, *fixed, rel, *maxDiag)
-			}
-			report.WriteAgent(stdout, shown, rel, *maxDiag)
-		case f == "text":
-			if fixed != nil {
-				report.WriteFixedText(stdout, *fixed, rel)
+				report.WriteFixedText(stdout, *fixed, rel, *maxDiag)
 			}
 			report.WriteText(stdout, shown, rel)
-			if cmp == nil {
-				fmt.Fprint(stdout, fixes.more(res.Issues, res.Safe))
-			}
 		}
 		if cmp != nil {
 			for _, e := range cmp.before {
 				fmt.Fprintf(stderr, "golyze: at %s: %s\n", cmp.reference.Name, printableLines(e, "  "))
 			}
-			if fixes.diff || f != "json" {
-				writeMoves(summary, cmp.moves, dir)
-				cmp.writeText(summary, rel)
-			} else {
-				writeMoves(stderr, cmp.moves, dir)
-				cmp.writeUnchanged(stderr)
-			}
 		}
-		if cmp == nil {
-			if fixes.diff || f != "json" {
-				writeMoves(summary, res.Moves, dir)
-				writeInBaseline(summary, counted(shown), res.InBaseline)
+		// What follows the findings in the text format does not break a diff
+		// or a JSON report.
+		notes := stdout
+		if fixes.diff || isJSON {
+			notes = stderr
+		}
+		if cmp != nil {
+			writeMoves(notes, cmp.moves, dir)
+			if isJSON {
+				cmp.writeUnchanged(stderr)
 			} else {
-				writeMoves(stderr, res.Moves, dir)
+				cmp.writeText(notes, rel)
 			}
+		} else {
+			writeMoves(notes, res.Moves, dir)
 		}
 		writeNotNeeded(stderr, res.NotNeeded, rel)
-		if len(res.Errors) > 0 {
-			return 2
+		if cmp == nil && !isJSON && !fixes.diff {
+			fmt.Fprint(stdout, fixes.more(res.Issues, res.Safe))
 		}
-		if failed {
-			return 1
+		extra.Outcome = out
+		last = func() {
+			if !isJSON {
+				fmt.Fprintln(stdout, out.Line(extra, rel))
+			} else if err := report.WriteJSON(stdout, shown, extra); err != nil {
+				printError(stderr, err)
+				code = 2
+			}
 		}
-		return 0
+		return code
 	}
+}
+
+// writeFailed ends the output of a run that stopped before its result.
+func writeFailed(w io.Writer, asJSON bool) {
+	out := report.Outcome{Result: report.Error, Incomplete: true}
+	if !asJSON {
+		fmt.Fprintln(w, out.Line(report.Extra{}, nil))
+		return
+	}
+	// The write can be what failed, and the exit code tells it either way.
+	_ = report.WriteJSON(w, nil, report.Extra{Outcome: out})
 }
 
 // trimBudget is how long a run that took so long may go on to remove old cache
@@ -283,16 +312,4 @@ func relativeTo(dir string) func(string) string {
 		}
 		return p
 	}
-}
-
-// agentVariables are the variables coding agents set, as Oxlint reads them.
-var agentVariables = []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"}
-
-func agentDetected() bool {
-	for _, k := range agentVariables {
-		if os.Getenv(k) != "" {
-			return true
-		}
-	}
-	return false
 }

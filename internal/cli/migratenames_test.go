@@ -376,8 +376,9 @@ func TestMigrateBesideAGoRule(t *testing.T) {
 	golyze := func(want int, text string, args ...string) {
 		t.Helper()
 		cmd := exec.Command(bin, args...)
-		out, err := cmd.CombinedOutput()
-		if code := cmd.ProcessState.ExitCode(); code != want || !strings.Contains(string(out), text) {
+		raw, err := cmd.CombinedOutput()
+		out := summarized(string(raw))
+		if code := cmd.ProcessState.ExitCode(); code != want || !strings.Contains(out, text) {
 			t.Fatalf("golyze %q: exit %d, want %d with %q, %v:\n%s", args, code, want, text, err, out)
 		}
 	}

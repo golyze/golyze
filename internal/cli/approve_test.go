@@ -92,10 +92,6 @@ func TestApprove(t *testing.T) {
 	if want := at + ":18: " + text + " (golyze/new-suppression)\n\tnext: " + next + "\n\t      " + command + "\n"; code != 1 || stdout != want {
 		t.Errorf("text: exit %d, stdout\n%swant\n%sstderr %q", code, stdout, want, stderr)
 	}
-	code, stdout, stderr = run("run", "--format", "agent")
-	if want := at + ":18: golyze/new-suppression: " + text + "; next: " + next + " " + command + "\n"; code != 1 || stdout != want {
-		t.Errorf("agent: exit %d, stdout\n%swant\n%sstderr %q", code, stdout, want, stderr)
-	}
 	_, stdout, _ = run("run", "--format", "json")
 	var out struct {
 		Issues []struct{ Rule, Level, Hint string }

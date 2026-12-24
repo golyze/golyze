@@ -38,7 +38,7 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 	fs.StringVar(out, "output", config.FileName, "file to write, which must not exist; - for stdout. Unless golyze run reads it as the golyze.yaml here, nothing else is written")
 	fs.StringVar(out, "o", config.FileName, "short for --output")
 	dryRun := fs.Bool("dry-run", false, "write nothing, and report what golyze finds with the converted configuration")
-	maxDiag := fs.Int("max-diagnostics", 20, "cap for the findings listed when a coding agent runs golyze (0: no cap)")
+	maxDiag := fs.Int("max-diagnostics", 0, "list only this many of the other findings (0: all)")
 	return func(inv invocation) int {
 		dir, err := os.Getwd()
 		if err != nil {
@@ -89,10 +89,10 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 				for i := range other {
 					other[i].Pos = r.pos(other[i].Pos)
 				}
-				if agentDetected() {
-					report.WriteAgent(w, other, r.rel, *maxDiag)
-				} else {
-					report.WriteText(w, other, r.rel)
+				shown, left := report.Limit(other, *maxDiag)
+				report.WriteText(w, shown, r.rel)
+				if left > 0 {
+					fmt.Fprintf(w, "... %d more\n", left)
 				}
 			}
 		}

@@ -20,15 +20,7 @@ func (is Issue) hintLines() string {
 	return "\t" + label + strings.Join(escape.Lines(is.Hint), "\n\t      ") + "\n"
 }
 
-// inlineHint is the hint of an issue on its line.
-func (is Issue) inlineHint() string {
-	if is.aboutGolyze() {
-		return "; next: " + escape.Line(is.Hint)
-	}
-	return " (hint: " + escape.Line(is.Hint) + ")"
-}
-
-// parts are what the text formats put on the line of an issue. A message can
+// parts are what the text format puts on the line of an issue. A message can
 // quote code of several lines.
 func (is Issue) parts(rel func(string) string) (at, rule, text string) {
 	at = fmt.Sprintf("%s:%d:%d", escape.Text(rel(is.Pos.Filename)), is.Pos.Line, is.Pos.Column)

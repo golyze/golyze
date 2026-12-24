@@ -274,8 +274,9 @@ Only `//golyze:ignore` and `//golyze:ignore-file` suppress findings. golyze does
 
 ```console
 $ golyze run
-a.go:7:11: errcheck/unchecked-error: Error return value of `os.Remove` is not checked
-a.go:7:17: golyze/foreign-suppression: golyze does not honor //nolint; write //golyze:ignore errcheck/unchecked-error
+a.go:7:11: error: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+a.go:7:17: error: golyze does not honor //nolint; write //golyze:ignore errcheck/unchecked-error (golyze/foreign-suppression)
+golyze: fail: 2 errors in 1 package
 ```
 
 - **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. When there are none, the message has `<rule> <reason>` instead. `//golyze:ignore` does not cover the body of a function, so give each finding there that is to stay suppressed its own comment. Then remove the old one, unless a build with other tags needs it. The message also asks for a `<reason>` where `golyze/suppression-reason` is on.
@@ -297,9 +298,10 @@ An agent that gets stuck on a finding can add a comment and pass. With `golyze/n
 
 ```console
 $ golyze run
-internal/db/client.go:42:18: this suppression is not approved (golyze/new-suppression)
+internal/db/client.go:42:18: error: this suppression is not approved (golyze/new-suppression)
 	next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
 	      golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
+golyze: fail: 1 error in 12 packages
 ```
 
 [`golyze approve`](cli.md#golyze-approve) adds one file to the [baseline](#old-violations) of the module, with the place and the reason for the reviewer:
@@ -318,9 +320,10 @@ The first run with a new `golyze.yaml` that extends `golyze:recommended` has one
 
 ```console
 $ golyze run
-golyze.yaml:1:1: no record to compare suppressions and the configuration with (golyze/missing-baseline)
+golyze.yaml:1:1: error: no record to compare suppressions and the configuration with (golyze/missing-baseline)
 	next: ask the user whether to set the three rules to off in golyze.yaml, or to record what is there with:
 	      golyze baseline record --rules golyze/new-suppression,golyze/weakened-config
+golyze: fail: 1 error in 12 packages
 ```
 
 1. **Record what is there** with that command: the comments, and the [configuration](#approving-weaker-configuration). Commit `.golyze/`. If you do not want these checks, set `golyze/missing-baseline`, `golyze/new-suppression` and `golyze/weakened-config` to `off` instead.
@@ -359,9 +362,10 @@ Turning the rule off would be as easy as a comment. `golyze/weakened-config`, al
 
 ```console
 $ golyze run
-golyze.yaml:5:1: errcheck/unchecked-error went from error to off, which is not approved (golyze/weakened-config)
+golyze.yaml:5:1: error: errcheck/unchecked-error went from error to off, which is not approved (golyze/weakened-config)
 	next: undo the change, and fix the code instead; if it has to stay, ask the user, and after they agree run:
 	      golyze approve 'golyze.yaml:errcheck/unchecked-error' --reason '...'
+golyze: fail: 1 error in 12 packages
 ```
 
 | Change | What to approve |
@@ -401,9 +405,10 @@ An exclusion added to the file of a [rule of your own](custom-rules.md) also mak
 
 ```console
 $ golyze run
-.golyze/rules/no-time-now.yaml:1:1: what local/no-time-now detects changed, which is not approved (golyze/weakened-config)
+.golyze/rules/no-time-now.yaml:1:1: error: what local/no-time-now detects changed, which is not approved (golyze/weakened-config)
 	next: undo the change, and fix the code instead; if it has to stay, ask the user, and after they agree run:
 	      golyze approve 'local/no-time-now' --reason '...'
+golyze: fail: 1 error in 12 packages
 ```
 
 | Change | What to approve |

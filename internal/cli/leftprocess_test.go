@@ -132,7 +132,7 @@ func leave(stderr *os.File) {
 			if ctx.Err() != nil {
 				t.Error("golyze waited for the process")
 			}
-			out, log := read(stdout), read(stderr)
+			out, log := summarized(read(stdout)), read(stderr)
 			if code := cmd.ProcessState.ExitCode(); code != tc.code || out != tc.stdout || !strings.Contains(log, tc.stderr) {
 				t.Errorf("exit %d, want %d\n%swant\n%sstderr, want %q in it:\n%s", code, tc.code, out, tc.stdout, tc.stderr, log)
 			}

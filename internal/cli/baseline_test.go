@@ -12,9 +12,6 @@ import (
 // textFormat makes the text format the default, as outside a coding agent.
 func textFormat(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"} {
-		t.Setenv(k, "")
-	}
 }
 
 // wantRun compares what golyze run prints, with findings shortened to
@@ -120,9 +117,9 @@ func TestBaselineFormats(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "a.go": removeA})
 	record(t, 0, "recorded 2 findings in FILE\n")
 	put(t, map[string]string{"b.go": "package m\n\nimport \"errors\"\n\nfunc B() {\n\terrors.New(\"c\")\n\terrors.New(\"d\")\n}\n"})
-	_, stdout, _ := run("run", "--format", "agent", "--max-diagnostics", "1")
-	if want := "b.go:6:2: govet/unusedresult: unusedresult: result of errors.New call not used\n... 1 more; narrow the run to fewer files or packages, or pass --max-diagnostics 0\n2 findings (2 in the baseline not shown)\n"; stdout != want {
-		t.Errorf("agent:\n%swant\n%s", stdout, want)
+	_, stdout, _ := run("run", "--max-diagnostics", "1")
+	if want := "b.go:6:2: unusedresult: result of errors.New call not used (govet/unusedresult)\n2 findings (2 in the baseline not shown)\n"; stdout != want {
+		t.Errorf("capped:\n%swant\n%s", stdout, want)
 	}
 	hidden := func(args ...string) any {
 		_, stdout, stderr := run(append([]string{"run", "--format", "json"}, args...)...)
@@ -338,7 +335,7 @@ func TestRunFixDiffWithABaseline(t *testing.T) {
 	for _, format := range []string{"text", "json"} {
 		for range 2 {
 			code, stdout, stderr := run("run", "--fix", "--diff", "--format", format)
-			if code != 1 || stdout != want || stderr != "1 finding (1 in the baseline not shown)\n" {
+			if code != 1 || stdout != want+"1 finding (1 in the baseline not shown)\n" || stderr != "" {
 				t.Errorf("%s: exit %d\n%swant\n%sstderr: %s", format, code, stdout, want, stderr)
 			}
 		}
