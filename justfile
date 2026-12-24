@@ -48,8 +48,8 @@ test-copied *args:
     go test {{ args }} ./internal/third_party/...
 
 # internal/cli takes as long as all other packages together. Its tests change
-# the working directory and the environment, which rules out t.Parallel, so
-# they are spread over processes instead.
+# the working directory and the environment, which rules out t.Parallel except
+# below a test that does neither, so they are spread over processes instead.
 test-cli *args:
     #!/usr/bin/env bash
     set -euo pipefail

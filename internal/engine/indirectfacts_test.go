@@ -6,13 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 )
 
 // TestIndirectFactsMatchUncached changes the facts of a package the callers
 // do not import, and nothing else an importer can see: they reach its type
 // through another package's API. The run through the cache must report as
-// one without, and leave alone the importers that do not reach the type.
+// one on an empty cache, and leave alone the importers that do not reach the
+// type.
 func TestIndirectFactsMatchUncached(t *testing.T) {
 	const (
 		plain      = "package e\n\ntype X struct{}\n\nfunc (X) Old() {}\n\ntype K int\n\nconst (\n\tA K = iota\n\tB\n)\n"
@@ -30,7 +32,7 @@ func TestIndirectFactsMatchUncached(t *testing.T) {
 		"field/p.go":     "package field\n\nimport \"example.com/m/d\"\n\nfunc F(w d.W) { w.T.F.Old() }\n",
 		"unrelated/p.go": "package unrelated\n\nimport \"example.com/m/d\"\n\nfunc F(o d.Other) { o.M() }\n",
 	}
-	run := func(t *testing.T, dir, cacheDir string) (string, string) {
+	run := func(t *testing.T, dir, cacheDir string) ([]string, string) {
 		t.Helper()
 		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 		if err != nil {
@@ -46,12 +48,12 @@ func TestIndirectFactsMatchUncached(t *testing.T) {
 			lines = append(lines, filepath.Base(filepath.Dir(is.Pos.Filename))+": "+is.Text)
 		}
 		slices.Sort(lines)
-		return strings.Join(lines, "\n"), log.String()
+		return lines, log.String()
 	}
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, base)
-	if got, _ := run(t, dir, cacheDir); got != "" {
-		t.Fatalf("issues before the edit:\n%s", got)
+	if got, _ := run(t, dir, cacheDir); len(got) > 0 {
+		t.Fatalf("issues before the edit: %q", got)
 	}
 	for _, step := range []struct {
 		name, src string
@@ -61,16 +63,12 @@ func TestIndirectFactsMatchUncached(t *testing.T) {
 		computed int
 	}{{"deprecated", deprecated, 3, 6}, {"undone", plain, 0, 5}, {"deprecated again", deprecated, 3, 5}} {
 		writeTree(t, dir, map[string]string{"e/e.go": step.src})
-		got, log := run(t, dir, cacheDir)
-		want, _ := run(t, dir, "")
-		if got != want {
-			t.Errorf("%s: with the cache:\n%s\nwithout:\n%s", step.name, got, want)
-		}
+		want, log := cachetest.Check(t, step.name, cacheDir, func(cacheDir string) ([]string, string) { return run(t, dir, cacheDir) })
 		if n := computed(log); n != step.computed {
 			t.Errorf("%s: computed %d packages, want %d\n%s", step.name, n, step.computed, log)
 		}
-		if n := strings.Count(want, "deprecated"); n != step.issues {
-			t.Errorf("%s: %d issues without the cache, want %d:\n%s", step.name, n, step.issues, want)
+		if n := strings.Count(strings.Join(want, "\n"), "deprecated"); n != step.issues {
+			t.Errorf("%s: %d issues on an empty cache, want %d: %q", step.name, n, step.issues, want)
 		}
 	}
 }

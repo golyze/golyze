@@ -3,17 +3,17 @@ package engine
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // TestLostEntries takes each kind of entry from the cache, as cache.Trim does
 // with those that runs without changes do not read, and checks that runs after
-// an edit give the issues of a run without a cache.
+// an edit give the issues of a run with an empty one.
 func TestLostEntries(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	embeds := "package e\n\nimport _ \"embed\"\n\n//go:embed d.txt\nvar D string\n"
@@ -68,11 +68,7 @@ func TestLostEntries(t *testing.T) {
 				{"embed line dropped", "e/e.go", strings.Replace(embeds, "//go:embed d.txt\n", "", 1), true},
 			} {
 				writeTree(t, dir, map[string]string{edit.file: edit.src})
-				got, log := lintTree(t, dir, cacheDir)
-				want, _ := lintTree(t, dir, "")
-				if !slices.Equal(got, want) {
-					t.Errorf("%s:\n%s\nwant\n%s\n%s", edit.name, strings.Join(got, "\n"), strings.Join(want, "\n"), log)
-				}
+				_, log := cachetest.Check(t, edit.name, cacheDir, func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) })
 				if edit.lists && strings.Contains(log, "reused the package listing") {
 					t.Errorf("%s: the package listing is out of date\n%s", edit.name, log)
 				}
