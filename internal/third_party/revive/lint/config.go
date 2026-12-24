@@ -1,6 +1,8 @@
 package lint
 
 import (
+	"go/types"
+
 	goversion "github.com/hashicorp/go-version"
 )
 
@@ -72,4 +74,7 @@ type Config struct {
 	// DisregardComments reports what //revive:disable comments hide (added by
 	// golyze, see GOLYZE.md).
 	DisregardComments bool `toml:"-"`
+	// Importer returns the packages that the linted ones import, in place of
+	// their export data (added by golyze, see GOLYZE.md).
+	Importer types.Importer `toml:"-"`
 }

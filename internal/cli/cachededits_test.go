@@ -132,6 +132,7 @@ func TestCachedEdits(t *testing.T) {
 
 		// What only one rule reads.
 		{name: "pattern rule edited", rules: []string{"local/impl: error"}, edit: cachetest.Edit{Write: replaced("m/.golyze/rules/impl.yaml", "is an I", "is one")}},
+		{name: "error returned by a method of an import, for revive's own type check", rules: []string{"revive/unhandled-error: error"}, edit: cachetest.Edit{Write: cachetest.Files{"lib/added.go": cachetest.Closer("lib")}}},
 		{name: ".git created in a package", rules: []string{"revive/package-directory-mismatch: error"}, edit: cachetest.Edit{Write: cachetest.Files{"m/dir/.git/": ""}}},
 		{name: "directory go.mod created in a package", rules: []string{"revive/package-directory-mismatch: error"}, edit: cachetest.Edit{Write: cachetest.Files{"m/dir/go.mod/": ""}}},
 		{name: "external test edited beside a package with a bad name", rules: []string{"revive/package-naming: error"}, files: cachetest.Files{"m/bad_name/b.go": "package bad_name\n", "m/bad_name/x_test.go": badNameTest}, edit: cachetest.Edit{Write: cachetest.Files{"m/bad_name/x_test.go": badNameTest + "\nvar _ = 1\n"}}, same: true},

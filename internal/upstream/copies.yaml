@@ -105,14 +105,14 @@ copies:
 
   revive:
     module: github.com/mgechev/revive
-    version: v1.17.1
+    version: v1.18.0
     files:
       lint/config.go:
-        change: Adds Config.DisregardComments.
+        change: Adds Config.DisregardComments and Config.Importer.
       lint/file.go:
         change: Reports what //revive:disable comments hide for Config.DisregardComments.
       lint/package.go:
-        change: Adds NewImporter, which makes the importer of TypeCheck.
+        change: Takes the packages for TypeCheck from Config.Importer when it is set.
     own:
       GOLYZE.md: About the copy.
     outside:

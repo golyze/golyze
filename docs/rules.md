@@ -528,7 +528,7 @@ Linters with several rules: [clickhouselint](#clickhouselint), [decorder](#decor
 | [`revive/if-return`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#if-return) | Redundant if when returning an error. |  |  |  |
 | [`revive/import-alias-naming`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#import-alias-naming) | Conventions around the naming of import aliases. |  |  |  |
 | [`revive/import-shadowing`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#import-shadowing) | Spots identifiers that shadow an import. |  |  |  |
-| [`revive/imports-blocklist`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#imports-blocklist) | Disallows importing the specified packages. |  |  |  |
+| [`revive/imports-blocklist`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#imports-blocklist) | Disallows importing the specified packages (optionally path-scoped). |  |  |  |
 | [`revive/increment-decrement`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#increment-decrement) | Use `i++` and `i--` instead of `i += 1` and `i -= 1`. |  | ✓ |  |
 | [`revive/indent-error-flow`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#indent-error-flow) | Prevents redundant else statements. |  | ✓ |  |
 | [`revive/inefficient-map-lookup`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#inefficient-map-lookup) | Spots iterative searches for a key in a map. |  |  |  |
@@ -549,9 +549,10 @@ Linters with several rules: [clickhouselint](#clickhouselint), [decorder](#decor
 | [`revive/range-val-in-closure`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#range-val-in-closure) | Warns if range value is used in a closure dispatched as goroutine. |  |  |  |
 | [`revive/receiver-naming`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#receiver-naming) | Conventions around the naming of receivers. |  | ✓ |  |
 | [`revive/redefines-builtin-id`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#redefines-builtin-id) | Warns on redefinitions of builtin identifiers. |  | ✓ |  |
-| [`revive/redundant-build-tag`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#redundant-build-tag) | Warns about redundant `// +build` comment lines. |  |  |  |
+| [`revive/redundant-build-tag`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#redundant-build-tag) | Warns about build tags that are redundant: a `// +build` line, a `go1.X` constraint already guaranteed by go.mod, or a constraint implied by the file name. |  |  |  |
 | [`revive/redundant-import-alias`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#redundant-import-alias) | Warns on import aliases matching the imported package name. |  |  |  |
 | [`revive/redundant-test-main-exit`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#redundant-test-main-exit) | Suggests removing `Exit` call in `TestMain` function for test files. |  |  |  |
+| [`revive/redundant-var-decl`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#redundant-var-decl) | Warns on `var` declarations made redundant by a later `:=` that redeclares the variable. |  |  |  |
 | `revive/specify-disable-reason` | Reports `//revive:disable` comments that give no reason. |  |  |  |
 | `revive/specify-disable-rule` | Reports `//revive:disable` comments that name no rule. |  |  |  |
 | [`revive/string-format`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#string-format) | Warns on specific string literals that fail one or more user-configured regular expressions. |  |  |  |
@@ -562,6 +563,7 @@ Linters with several rules: [clickhouselint](#clickhouselint), [decorder](#decor
 | [`revive/time-equal`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#time-equal) | Suggests to use `time.Time.Equal` instead of `==` and `!=` for equality check time. |  |  |  |
 | [`revive/time-naming`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#time-naming) | Conventions around the naming of time variables. |  | ✓ |  |
 | [`revive/unchecked-type-assertion`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#unchecked-type-assertion) | Disallows type assertions without checking the result. |  |  |  |
+| [`revive/unclosed-http-body`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#unclosed-http-body) | Warns on HTTP responses whose body is never closed. |  |  |  |
 | [`revive/unconditional-recursion`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#unconditional-recursion) | Warns on function calls that will lead to (direct) infinite recursion. |  |  |  |
 | [`revive/unexported-naming`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#unexported-naming) | Warns on wrongly named un-exported symbols. |  |  |  |
 | [`revive/unexported-return`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#unexported-return) | Warns when a public return is from unexported type. |  | ✓ |  |
@@ -576,6 +578,7 @@ Linters with several rules: [clickhouselint](#clickhouselint), [decorder](#decor
 | [`revive/use-any`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#use-any) | Proposes to replace `interface{}` with its alias `any`. |  |  |  |
 | [`revive/use-errors-new`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#use-errors-new) | Spots calls to `fmt.Errorf` that can be replaced by `errors.New`. |  |  |  |
 | [`revive/use-fmt-print`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#use-fmt-print) | Proposes to replace calls to built-in `print` and `println` with their equivalents from `fmt`. |  |  |  |
+| [`revive/use-new`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#use-new) | Proposes to replace a variable declared just to take its address with a call to `new`. |  |  |  |
 | [`revive/use-slices-concat`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#use-slices-concat) | Proposes to replace appends to an empty slice with a call to `slices.Concat`. |  |  |  |
 | [`revive/use-slices-sort`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#use-slices-sort) | Proposes to replace calls to `sort.Ints`, `sort.Strings` and the like with their equivalents from `slices` package. |  |  |  |
 | [`revive/use-waitgroup-go`](https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#use-waitgroup-go) | Proposes to replace `wg.Add ... go {... wg.Done ...}` idiom with `wg.Go`. |  |  |  |
