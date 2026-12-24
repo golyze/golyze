@@ -28,21 +28,21 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 	reason := fs.String("reason", "", "why the finding or the change stays, for whoever reviews the approval")
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
 	return func(inv invocation) int {
-		fail := func(code int, err error) int {
+		fail := func(err error) int {
 			printError(inv.stderr, err)
-			return code
+			return 2
 		}
 		if strings.TrimSpace(*reason) == "" {
-			return fail(2, fmt.Errorf("say with --reason why it should stay"))
+			return fail(fmt.Errorf("say with --reason why it should stay"))
 		}
 		dir, err := os.Getwd()
 		if err != nil {
-			return fail(3, err)
+			return fail(err)
 		}
 		if key := inv.args[0]; isRuleKey(key) {
 			path, err := approveRule(dir, key, *reason)
 			if err != nil {
-				return fail(2, err)
+				return fail(err)
 			}
 			fmt.Fprintf(inv.stdout, "approved %s in %s\n", key, relativeTo(dir)(path))
 			return 0
@@ -50,15 +50,15 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 		if name := inv.args[0]; isConfigEntry(name, *cfgPath) {
 			module, err := baseline.ModuleRoot(dir)
 			if err != nil {
-				return fail(2, err)
+				return fail(err)
 			}
 			lookup, err := configs(*cfgPath)
 			if err != nil {
-				return fail(2, err)
+				return fail(err)
 			}
 			paths, err := approveConfig(engine.Options{Dir: dir, Config: lookup.Every(), Configs: lookup}, module, name, *reason)
 			if err != nil {
-				return fail(2, err)
+				return fail(err)
 			}
 			fmt.Fprintf(inv.stdout, "approved %s in %s\n", name, relativeTo(dir)(paths[0]))
 			for _, path := range paths[1:] {
@@ -68,15 +68,15 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 		}
 		entry, err := baseline.ParseEntry(inv.args[0])
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		module, err := baseline.ModuleRoot(dir)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		pkg := filepath.Join(module, filepath.FromSlash(entry.Dir))
 		if code, failed := lintWithGoRules(lookup, pkg, "approve", inv.line, inv.stderr); failed {
@@ -86,11 +86,11 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 		// as that of a CI job, can have it on.
 		found, err := findUnrecorded(engine.Options{Dir: dir, Patterns: []string{strings.TrimSuffix(below(dir, pkg), "/...")}, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr}, inv.stderr)
 		if err != nil {
-			return fail(exitCodeOf(err), err)
+			return fail(err)
 		}
 		record, err := baseline.Load(module)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		var places, meant []string // meant are those whose comment has the reason
 		for _, s := range found.Suppressions {
@@ -101,7 +101,7 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 			}
 			name, err := filepath.Rel(at, s.Pos.Filename)
 			if err != nil {
-				return fail(3, err)
+				return fail(err)
 			}
 			place := fmt.Sprintf("%s:%d", filepath.ToSlash(name), s.Pos.Line)
 			places = append(places, place)
@@ -122,11 +122,11 @@ func setupApprove(fs *flag.FlagSet) runFunc {
 			err = record.Fits(baseline.Counts{Suppressions: map[baseline.Entry]int{entry: 1}})
 		}
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		path, err := baseline.ApproveSuppression(module, entry, placeOfNext(slices.Compact(places), slices.Compact(meant), slices.Contains(record.ApprovedFor(entry), *reason), record.Suppressions[entry] == 0), *reason)
 		if err != nil {
-			return fail(3, err)
+			return fail(err)
 		}
 		fmt.Fprintf(inv.stdout, "approved %s in %s\n", entry, relativeTo(dir)(path))
 		if unapproved > 1 {

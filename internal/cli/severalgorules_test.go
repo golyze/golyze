@@ -272,7 +272,7 @@ main.go:5:2: at the root (local/call)
 	}
 
 	put(t, map[string]string{"a/.golyze/rules/rules.go": strings.Replace(callRule("print", "in a"), "\tfor _, f", "\tpanic(\"lost\")\n\tfor _, f", 1)})
-	if code, _, stderr := golyze("."); code != 3 || !strings.Contains(stderr, "lost") {
+	if code, _, stderr := golyze("."); code != 2 || !strings.Contains(stderr, "lost") {
 		t.Errorf("a rule that fails: exit %d\n%s", code, stderr)
 	}
 }
@@ -368,7 +368,7 @@ func TestRecordLooksUpGoRulesThatAreOff(t *testing.T) {
 		{"local/typo . ./off", 2, `unknown rule "local/typo"`}, // without changes
 		{"local/quiet ./broken ./off", 0, "nothing to record"},
 		{"local/typo ./broken ./off", 2, "undefined: nosuch"},
-		{"local/typo ./exits", 3, "exit status 7"},
+		{"local/typo ./exits", 2, "exit status 7"},
 	} {
 		record := exec.Command(bin, append([]string{"baseline", "record", "--rules"}, strings.Fields(tc.args)...)...)
 		record.Env = append(record.Environ(), "RAN="+ran)

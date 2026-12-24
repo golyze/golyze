@@ -263,7 +263,7 @@ func TestMigrateToAnotherFileWithoutLinting(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, stderr := run("migrate", "golangci-lint", "--output", "new.yaml")
-	if code != 3 || !strings.Contains(stderr, "no finding was recorded") || strings.Contains(stderr, "golyze run --config") || strings.Contains(stderr, "To migrate") {
+	if code != 2 || !strings.Contains(stderr, "no finding was recorded") || strings.Contains(stderr, "golyze run --config") || strings.Contains(stderr, "To migrate") {
 		t.Errorf("exit %d, stderr:\n%s", code, stderr)
 	}
 }

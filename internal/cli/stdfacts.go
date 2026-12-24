@@ -26,37 +26,37 @@ func genStdFacts(inv invocation) int {
 	b, err := engine.StdFacts(".")
 	if err != nil {
 		printError(stderr, err)
-		return 3
+		return 2
 	}
 	path := filepath.Join(args[0], b.Key+".gob.gz")
 	f, err := os.Create(path)
 	if err != nil {
 		printError(stderr, err)
-		return 3
+		return 2
 	}
 	if err := stdfacts.Write(f, b); err != nil {
 		_ = f.Close()
 		printError(stderr, err)
-		return 3
+		return 2
 	}
 	if err := f.Close(); err != nil {
 		printError(stderr, err)
-		return 3
+		return 2
 	}
 	tpath := filepath.Join(args[0], b.Key+".types.gob")
 	tf, err := os.Create(tpath)
 	if err != nil {
 		printError(stderr, err)
-		return 3
+		return 2
 	}
 	if err := stdfacts.WriteTypes(tf, b.Key, b.Types); err != nil {
 		_ = tf.Close()
 		printError(stderr, err)
-		return 3
+		return 2
 	}
 	if err := tf.Close(); err != nil {
 		printError(stderr, err)
-		return 3
+		return 2
 	}
 	fmt.Fprintf(stderr, "golyze: wrote %s and %s (%d packages)\n", path, tpath, len(b.Packages))
 	return 0

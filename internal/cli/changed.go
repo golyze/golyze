@@ -1041,20 +1041,20 @@ var findingsCommand = command{
 			}
 			if err != nil {
 				printError(inv.stderr, err)
-				return 3
+				return 2
 			}
 			go func() {
 				// Whoever waits for the findings is gone.
 				_, _ = io.Copy(io.Discard, in)
 				input.remove()
-				os.Exit(3)
+				os.Exit(2)
 			}()
 			linters.OptionsDir = *optionsDir
 			out := json.NewEncoder(results)
 			if *names {
 				if err := out.Encode(findings{Part: &engine.Part{Rules: engine.GoRuleNames()}}); err != nil {
 					printError(inv.stderr, err)
-					return 3
+					return 2
 				}
 				return 0
 			}
@@ -1071,7 +1071,7 @@ var findingsCommand = command{
 				var err error
 				if stop, err = startCPUProfile(""); err != nil {
 					printError(inv.stderr, err)
-					return 3
+					return 2
 				}
 			}
 			var found findings
@@ -1095,7 +1095,7 @@ var findingsCommand = command{
 			}
 			if err := out.Encode(found); err != nil {
 				printError(inv.stderr, err)
-				return 3
+				return 2
 			}
 			return 0
 		}

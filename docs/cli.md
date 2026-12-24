@@ -108,7 +108,7 @@ In another module of the repository, `golyze init` writes a `golyze.yaml` and th
 - **It writes nothing through a symbolic link.** When `AGENTS.md` or a skill's directory is one, it leaves it and says what to add. A skill directory that links to the other one needs nothing.
 - **With a golangci-lint configuration** in the module or above it in the repository, it writes nothing: use [`golyze migrate golangci-lint`](#golyze-migrate-golangci-lint), which converts it.
 
-Exit code 2 means that it is not in a Go module, that a file is in the way or cannot be written, or that golyze cannot read the configuration or the record. Exit code 3 means that the code does not compile or could not be analyzed. Nothing is written in either case.
+Exit code 2 means that it is not in a Go module, that a file is in the way or cannot be written, that golyze cannot read the configuration or the record, or that the code does not compile or could not be analyzed. Nothing is written then.
 
 ## `golyze rule rename`
 
@@ -141,7 +141,7 @@ It writes all files or none, and nothing outside the repository or through a sym
 - a configuration cannot be read, or names the rule in a way that golyze cannot edit, such as a YAML alias;
 - the directory is in no git repository.
 
-When a file cannot be written or changed in between, it exits with code 3 and puts back what it wrote.
+When a file cannot be written or changed in between, it exits with code 2 and puts back what it wrote.
 
 Give the old ID to another rule only in a later change: within one, `golyze run --new` takes the one rule for the other.
 
@@ -181,7 +181,7 @@ golyze run --fix --diff       # only show what they would change
 
 For a file, golyze loads the file's whole package and reports the issues of that file only, so names declared in its other files resolve. What the file breaks elsewhere, such as a caller in another package, is not reported. When the package does not type-check, golyze reports those errors even where they are in another of its files, since they keep the named file from being checked. A package can also use what another one declares with a type that does not exist, and have no error of its own. golyze does not analyze it either, and reports that at the first such use, with the package to fix. A use in a generated file or a file in `ignores` is taken only when the package has no other, so that the package is not left out silently. Nothing is reported when `ignores` matches all of its files.
 
-When the C compiler or cgo fails on a package, for example because a C header is not installed, golyze reports what it says as a `golyze/typecheck` issue. It does not analyze that package, nor one that uses its C types or constants, and lints the others. Every run tries again, so nothing is left in the cache once the header is there. When `pkg-config --cflags` fails, or the go command refuses a flag that a `#cgo` line or pkg-config gives to the C compiler, golyze lints nothing and exits with 3.
+When the C compiler or cgo fails on a package, for example because a C header is not installed, golyze reports what it says as a `golyze/typecheck` issue. It does not analyze that package, nor one that uses its C types or constants, and lints the others. Every run tries again, so nothing is left in the cache once the header is there. When `pkg-config --cflags` fails, or the go command refuses a flag that a `#cgo` line or pkg-config gives to the C compiler, golyze lints nothing and exits with 2.
 
 An error in a `.c` file, a library that is missing, a `pkg-config --libs` that fails and a refused flag for the linker or the C++ compiler are not reported, because the Go code can be checked without them. It cannot when only the go command may run cgo on the package, which is the case with `CGO_CFLAGS_DISALLOW` or `CGO_CPPFLAGS_DISALLOW`, and with a flag that `CGO_CFLAGS_ALLOW` or `CGO_CPPFLAGS_ALLOW` permits. The go command also builds the C code, so such an error is then one of the package, and a refused flag or a failure of pkg-config ends the run.
 
@@ -230,7 +230,7 @@ golyze lints the whole module before and after the change, so it also reports an
 - **Baseline:** an issue that the change added is left out when the same change also records it, with `golyze baseline record`. The last line then counts it: `0 new since origin/main (1925 existing and 1 newly in the baseline not shown)`. Room that the baseline had before does not count, such as after a fix on the default branch, and neither does what `golyze baseline move` carries over. A change that also compacts can have its recorded issues reported, since the numbers it lowers are taken off. `golyze baseline record` records nothing in such room, so fix the issue or [suppress](configuration.md#suppressions) it. When the change added more of an entry than it records, all of them are reported. Room does count when the change renames a rule and compacts, and also edits the rule, or for a Go rule anything in its module, or gives its old ID to another one, since golyze then cannot tell that it is the same rule.
 - **When [cgo fails](#targets)** on a package in the current code, that counts as new, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing.
 - **The last line** is printed in the `text` and `agent` formats, also when nothing is new.
-- **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 3 even if the targets leave that package out.
+- **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 2 even if the targets leave that package out.
 - **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--new=REV`.
 - **Submodules** are not compared: both sides use the files that are checked out.
 
@@ -286,7 +286,7 @@ A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configu
 - **Imports:** golyze removes an import that the fixes left unused, and adds one of the standard library that they need.
 - **The code still compiles:** when fixes break a package that type-checked before, or a package of the run that imports it, golyze drops the fixes of the rule at fault there and applies those of the others. A line on stderr names the rule and the package, and the findings are reported as usual. Packages that the run leaves out, because the targets do not name them or the build tags exclude them, are not checked.
 - **Formatting:** a file that `gofmt` accepts stays so, unless `gofmt` would sort another import under a `//golyze:ignore`. Other files are not reformatted.
-- **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 3.
+- **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 2.
 - **Exit codes** are those of `golyze run` for the findings that are left: 0 when everything was fixed.
 
 What was fixed comes before the findings, one line each. The position is the one that the finding had when it was fixed, so earlier fixes in the file can have moved it. The `agent` format caps these lines apart from the findings, and the `json` format lists them in `Fixed`, in the form of `Issues`.
@@ -397,7 +397,7 @@ With packages or files, only their issues are recorded.
 - **Syntax and type errors** are not recorded. golyze prints them, records the rest and exits with 1. Fix them and record again, because they hide other issues of their packages.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. Each run adds a file with what is still missing.
 
-It exits with 0 also when there is nothing to record, with 2 for wrong usage or configuration, and with 3 when golyze could not analyze some code.
+It exits with 0 also when there is nothing to record, and with 2 for wrong usage or configuration or when golyze could not analyze some code.
 
 ## `golyze baseline move`
 
@@ -440,7 +440,7 @@ It lints the whole module that the current directory is in, lowers each number t
 - **After two branches that each moved the same entry**, golyze stops when folding in both would raise the total, and names the entry.
 - **Running it again** changes nothing.
 
-`--config FILE` uses this configuration for every file, as `golyze run` does. Nothing is written when golyze exits with 2, for wrong usage, configuration or a baseline that it cannot read or fold in, or with 3, when it could not analyze some code or the baseline changed in the meantime.
+`--config FILE` uses this configuration for every file, as `golyze run` does. Nothing is written when golyze exits with 2: for wrong usage or configuration, a baseline that it cannot read or fold in, code that it could not analyze, or a baseline that changed in the meantime.
 
 ## `golyze config show`
 
@@ -463,7 +463,7 @@ A place is the line of the rule's entry, or the name of the preset. Rules that a
 
 For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
 
-It exits 0, 2 for a file that does not exist or a mistake in the configuration, or 3 when go cannot list the package. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
+It exits 0, or 2 for a file that does not exist, a mistake in the configuration, or a package that go cannot list. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
 
 ## `golyze config schema`
 
@@ -497,7 +497,7 @@ It changes the whole git repository, wherever you run it:
 
 A second run changes nothing. When another branch adds an old name later, run it again after the merge. An ID that golyze never had, such as a typo, stays, and `golyze run` suggests the right one.
 
-It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when a file with an old name is outside the repository or below `vendor` or `node_modules`, when golyze cannot edit it, as with a YAML alias, when a baseline cannot be read, or when the directory is in no git repository. When a file cannot be written, it exits with code 3 and puts back what it wrote.
+It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when a file with an old name is outside the repository or below `vendor` or `node_modules`, when golyze cannot edit it, as with a YAML alias, when a baseline cannot be read, or when the directory is in no git repository. When a file cannot be written, it exits with code 2 and puts back what it wrote.
 
 ## `golyze migrate golangci-lint`
 
@@ -537,7 +537,7 @@ Nothing was written.
 
 With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating, without the baseline. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same, except that `golyze/foreign-suppression` has the level and `allow` of its own there. Without `--dry-run`, the report goes to stderr, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found. Errors in the code are not recorded, so `golyze run` still reports those.
 
-Exit code 2 means that the configuration cannot be converted, that the file to write exists, that there is a baseline that cannot be read, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. Exit code 3 means that the code could not be linted. `golyze.yaml` is written then too, but nothing confirms that it matches the exclusions, comments that golyze could not check stay as they are, and the findings are not recorded.
+Exit code 2 means that the configuration cannot be converted, that the file to write exists, that there is a baseline that cannot be read, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. It is also 2 when the code could not be linted. `golyze.yaml` is written in that case, but nothing confirms that it matches the exclusions, comments that golyze could not check stay as they are, and the findings are not recorded.
 
 ### Writing to another file
 
@@ -582,12 +582,15 @@ An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 
 ## Exit codes
 
+All commands use the same codes. For `golyze run`:
+
 | Code | Meaning |
 |---|---|
-| 0 | No issue at the `error` level, apart from those in the [baseline](configuration.md#old-violations) |
-| 1 | At least one issue at the `error` level, or code that does not parse or type-check |
-| 2 | Wrong usage or configuration: an unknown flag, rule ID or option, a target that matches nothing, or a pattern rule whose [example](custom-rules.md#pattern-rules) does not hold |
-| 3 | golyze could not analyze the code, such as with a directory or Go file that go has no permission to read, which the message names, also a file that `ignores` names |
+| 0 | Done: no issue at the `error` level, apart from those in the [baseline](configuration.md#old-violations) |
+| 1 | A fault in what was checked: at least one issue at the `error` level, or code that does not parse or type-check |
+| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a pattern rule whose [example](custom-rules.md#pattern-rules) does not hold, or code that could not be analyzed, such as with a directory or Go file that go has no permission to read, also a file that `ignores` names |
+
+A run that could analyze only part of the code exits with 2 even when it lists issues.
 
 With `golyze run --deny-warnings`, an issue at the `warning` level also exits with 1, so CI can fail on warnings without a second configuration. The output is the same, and `warning` issues keep their level. Issues at the `shadow` level still do not count, and the other exit codes stay the same.
 

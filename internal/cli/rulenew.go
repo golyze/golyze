@@ -32,20 +32,20 @@ var newRuleName = regexp.MustCompile(`^[a-z0-9-]+$`)
 // golyze.yaml stays as it is.
 func ruleNew(inv invocation) int {
 	name := inv.args[0]
-	fail := func(code int, err error) int {
+	fail := func(err error) int {
 		printError(inv.stderr, err)
-		return code
+		return 2
 	}
 	if !newRuleName.MatchString(name) {
-		return fail(2, fmt.Errorf("%q cannot name a rule: use lower-case letters, digits and -", name))
+		return fail(fmt.Errorf("%q cannot name a rule: use lower-case letters, digits and -", name))
 	}
 	dir, err := os.Getwd()
 	if err != nil {
-		return fail(3, err)
+		return fail(err)
 	}
 	cfg, err := loadConfig("", dir)
 	if err != nil {
-		return fail(2, err)
+		return fail(err)
 	}
 	home := dir
 	if cfg.Path != "" {
@@ -54,16 +54,12 @@ func ruleNew(inv invocation) int {
 	path := filepath.Join(config.RuleDir(filepath.Join(home, config.FileName)), name+".yaml")
 	rel := relativeTo(dir)
 	if err := nameTaken(name, path, visibleRuleDirs(cfg, dir), rel, inv.stderr); err != nil {
-		code := 2
-		if _, ok := errors.AsType[*goRulesError](err); ok {
-			code = exitCodeOf(errors.Unwrap(err))
-		}
-		return fail(code, err)
+		return fail(err)
 	}
 	if err := writeNewRule(home, path); errors.Is(err, errRuleExists) {
-		return fail(2, fmt.Errorf("%s already exists", rel(path)))
+		return fail(fmt.Errorf("%s already exists", rel(path)))
 	} else if err != nil {
-		return fail(3, fmt.Errorf("cannot write %s: %w", rel(path), err))
+		return fail(fmt.Errorf("cannot write %s: %w", rel(path), err))
 	}
 	fmt.Fprintf(inv.stdout, "wrote %s\n%s", printable(rel(path)), nextForNewRule("local/"+name, home, cfg, rel))
 	return 0
@@ -82,18 +78,6 @@ func visibleRuleDirs(cfg *config.Config, dir string) []string {
 // errRuleExists tells a rule file that is there from a file that stands where
 // one of its directories goes, which the system reports the same way.
 var errRuleExists = errors.New("the rule file exists")
-
-// goRulesError is that the names of the Go rules could not be listed.
-type goRulesError struct {
-	name string
-	err  error
-}
-
-func (e *goRulesError) Error() string {
-	return fmt.Sprintf("cannot tell whether a Go rule is named %s: %v", e.name, e.err)
-}
-
-func (e *goRulesError) Unwrap() error { return e.err }
 
 // nameTaken returns an error when a rule in dirs has the name. It builds and
 // runs the Go rules there, which only the golyze built with them can name.
@@ -118,7 +102,7 @@ func nameTaken(name, path string, dirs []string, rel func(string) string, stderr
 	}
 	names, err := goRuleNames(mods, stderr)
 	if err != nil {
-		return &goRulesError{name, err}
+		return fmt.Errorf("cannot tell whether a Go rule is named %s: %w", name, err)
 	}
 	if slices.Contains(names, name) {
 		return fmt.Errorf("local/%s is already a Go rule", name)

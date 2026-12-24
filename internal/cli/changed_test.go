@@ -410,7 +410,7 @@ func TestRunChangedErrors(t *testing.T) {
 	git(t, "commit", "-q", "-a", "-m", "broken")
 	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n"})
 	code, stdout, stderr := run("run", "--new=HEAD")
-	if code != 3 || stdout != "" || !strings.Contains(stderr, "cannot lint the code at HEAD") {
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "cannot lint the code at HEAD") {
 		t.Errorf("a reference that go cannot load: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }

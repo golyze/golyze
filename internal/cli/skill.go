@@ -26,7 +26,7 @@ func skillList(inv invocation) int {
 	skills, err := skill.All()
 	if err != nil {
 		printError(inv.stderr, err)
-		return 3
+		return 2
 	}
 	for _, s := range skills {
 		fmt.Fprintf(inv.stdout, "%s\t%s\n", s.Name, s.Description)
@@ -38,7 +38,7 @@ func skillGet(inv invocation) int {
 	skills, err := skill.All()
 	if err != nil {
 		printError(inv.stderr, err)
-		return 3
+		return 2
 	}
 	var names []string
 	for _, s := range skills {

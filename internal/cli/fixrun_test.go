@@ -620,7 +620,7 @@ func TestRunFixReadOnlyFile(t *testing.T) {
 	if err := os.Chmod("b/b.go", 0o444); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr := run("run", "--fix"); code != 3 || stdout != "" || !strings.HasPrefix(stderr, "golyze: no file was changed: ") {
+	if code, stdout, stderr := run("run", "--fix"); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "golyze: no file was changed: ") {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	wantFiles(t, map[string]string{"a.go": anyParam, "b/b.go": anyParam})

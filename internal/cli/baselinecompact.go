@@ -26,21 +26,21 @@ var baselineCompactCommand = command{
 func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
 	return func(inv invocation) int {
-		fail := func(code int, err error) int {
+		fail := func(err error) int {
 			printError(inv.stderr, err)
-			return code
+			return 2
 		}
 		dir, err := os.Getwd()
 		if err != nil {
-			return fail(3, err)
+			return fail(err)
 		}
 		module, err := baseline.ModuleRoot(dir)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		if code, failed := lintWithGoRules(lookup, module, "baseline compact", inv.line, inv.stderr); failed {
 			return code
@@ -49,7 +49,7 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 		// code in the meantime is not folded in.
 		record, err := baseline.Load(module)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		if len(record.Files) == 0 {
 			fmt.Fprintln(inv.stdout, "nothing to compact: there is no baseline")
@@ -59,23 +59,23 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 		o := engine.Options{Dir: dir, Patterns: []string{below(dir, module)}, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Fresh: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		res, err := engine.Run(o)
 		if err != nil {
-			return fail(exitCodeOf(err), err)
+			return fail(err)
 		}
 		if len(res.Errors) > 0 {
 			for _, e := range res.Errors {
 				printError(inv.stderr, e)
 			}
 			fmt.Fprintln(inv.stderr, "golyze: the baseline is as it was, because findings can be missing")
-			return 3
+			return 2
 		}
 		// go can spell the directory without its symbolic links.
 		i := slices.IndexFunc(res.ModuleDirs, func(d string) bool { return sameFile(d, module) })
 		if i < 0 {
-			return fail(3, fmt.Errorf("go did not list the module in %s", module))
+			return fail(fmt.Errorf("go did not list the module in %s", module))
 		}
 		c, err := res.Compact(o, res.ModuleDirs[i], record)
 		if err != nil {
-			return fail(2, err)
+			return fail(err)
 		}
 		if c.Changes() {
 			// An interrupt would leave half of it.
@@ -83,7 +83,7 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 			signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 			defer signal.Stop(interrupts)
 			if err := c.Write(); err != nil {
-				return fail(3, err)
+				return fail(err)
 			}
 			fmt.Fprintf(inv.stdout, "folded in %s; the baseline has %s, %d fewer than before", count(c.Folded, "approval file"), count(c.After.Violations, "finding"), c.Before.Violations-c.After.Violations)
 			if c.Before.Suppressions > 0 {

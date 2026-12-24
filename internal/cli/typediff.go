@@ -28,12 +28,12 @@ func typeDiff(inv invocation) int {
 	res, err := typediff.Run(typediff.Options{Dir: dir, Patterns: args})
 	if err != nil {
 		printError(stderr, err)
-		return 3
+		return 2
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(res); err != nil {
-		return 3
+		return 2
 	}
 	if len(res.TypeErrors)+len(res.APIDiffs) > 0 {
 		return 1

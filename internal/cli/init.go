@@ -45,32 +45,32 @@ const initAgentsLine = "- After changing Go code, lint it with golyze and fix wh
 // symbolic link, and either writes all of it or nothing.
 func runInit(inv invocation) int {
 	stdout, stderr := inv.stdout, inv.stderr
-	fail := func(code int, err error) int {
+	fail := func(err error) int {
 		printError(stderr, err)
-		return code
+		return 2
 	}
 	dir, err := os.Getwd()
 	if err != nil {
-		return fail(3, err)
+		return fail(err)
 	}
 	// The repository's root is found by walking up, which a link would mislead.
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return fail(3, err)
+		return fail(err)
 	}
 	module, err := baseline.ModuleRoot(real)
 	if err != nil {
-		return fail(2, fmt.Errorf("there is no go.mod in %s or above it: run golyze init in a Go module", dir))
+		return fail(fmt.Errorf("there is no go.mod in %s or above it: run golyze init in a Go module", dir))
 	}
 	repo := repositoryRoot(module)
 	rel := relativeTo(real)
 	plan, err := planInit(real, module, repo, rel)
 	if err != nil {
-		return fail(2, fmt.Errorf("%w; nothing was written", err))
+		return fail(fmt.Errorf("%w; nothing was written", err))
 	}
 	kept, err := keptRecord(module, repo, nil, rel)
 	if err != nil {
-		return fail(2, fmt.Errorf("%w; nothing was written", err))
+		return fail(fmt.Errorf("%w; nothing was written", err))
 	}
 
 	var record initRecord
@@ -87,24 +87,24 @@ func runInit(inv invocation) int {
 		case errors.As(err, &none) && none.Error() == "./... matches no packages":
 			found = unrecorded{&engine.Result{ModuleDirs: []string{module}, ModuleConfigs: map[string][]string{module: {filepath.Join(module, config.FileName)}}}}
 		case err != nil:
-			return fail(exitCodeOf(err), fmt.Errorf("%w\nnothing was written", err))
+			return fail(fmt.Errorf("%w\nnothing was written", err))
 		}
 		if found.writeUnrecordable(stderr, rel) != 0 {
-			return fail(3, errors.New("golyze could not check all of the code, so nothing was written; fix the errors and run golyze init again"))
+			return fail(errors.New("golyze could not check all of the code, so nothing was written; fix the errors and run golyze init again"))
 		}
 		if kept, err = keptRecord(module, repo, found.Packages[module], rel); err != nil {
-			return fail(2, fmt.Errorf("%w; nothing was written", err))
+			return fail(fmt.Errorf("%w; nothing was written", err))
 		}
 		if kept == "" {
 			if record, kept, err = toRecord(found, o, module, rel); err != nil {
-				return fail(2, fmt.Errorf("%w; nothing was written", err))
+				return fail(fmt.Errorf("%w; nothing was written", err))
 			}
 		}
 	}
 
 	recorded, err := plan.write(record)
 	if err != nil {
-		return fail(2, err)
+		return fail(err)
 	}
 	for _, f := range plan.files {
 		fmt.Fprintf(stdout, "Wrote %s.\n", rel(f.path))

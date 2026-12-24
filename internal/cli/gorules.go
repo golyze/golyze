@@ -72,7 +72,7 @@ func become(bin, command string, args []string, stderr io.Writer) int {
 	// returns would outlive golyze.
 	err := worker.Exec(bin, append(strings.Fields(command), args...))
 	printError(stderr, err)
-	return 3
+	return 2
 }
 
 // findGolyze returns the golyze with the Go rules in dirs, and builds it when

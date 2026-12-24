@@ -166,8 +166,8 @@ func TestRunFailsForCgoFlags(t *testing.T) {
 			}, tc.env)
 			for range 2 {
 				got := strings.Join(golyze("./..."), "\n")
-				if !strings.Contains(got, "golyze: cgo example.com/m/p: "+tc.want) || !strings.Contains(got, "exit code 3") || strings.Contains(got, "other/o.go") {
-					t.Errorf("want %q and exit code 3 only, got\n%s", tc.want, got)
+				if !strings.Contains(got, "golyze: cgo example.com/m/p: "+tc.want) || !strings.Contains(got, "exit code 2") || strings.Contains(got, "other/o.go") {
+					t.Errorf("want %q and exit code 2 only, got\n%s", tc.want, got)
 				}
 			}
 		})

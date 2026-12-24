@@ -167,8 +167,8 @@ func ownDiffAt(c *Corpus, w Workdir, r Repo, own string, golyze linter, oracle f
 			args:   []string{golyze.bin, "migrate", "golangci-lint", "-config", config, "-o", "-"},
 			stdout: &converted, stderr: &report, timeout: 30 * time.Minute,
 		}
-		// 3: it wrote the file, but could not lint every package.
-		if u, err := convert.run(); err != nil || u.Exit != 0 && u.Exit != 3 {
+		// 2 with a file: it wrote it, but could not lint every package.
+		if u, err := convert.run(); err != nil || u.Exit != 0 && (u.Exit != 2 || converted.Len() == 0) {
 			return nil, nil, fmt.Errorf("golyze migrate: exit %d: %v: %s", u.Exit, err, report.Bytes())
 		}
 		if err := os.WriteFile(to, converted.Bytes(), 0o644); err != nil {
