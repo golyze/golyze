@@ -17,3 +17,5 @@ func Rewrite(yaml []byte, enabled map[string]bool, lint func(Lint) (*engine.Resu
 	comments, _, err := c.rewriteComments(&Result{YAML: yaml, enabled: enabled}, r, lint)
 	return comments, err
 }
+
+var UsePresets = usePresets

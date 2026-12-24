@@ -36,6 +36,8 @@ linters:
 package m
 -- golyze.yaml --
 # Converted from .golangci.yml by `golyze migrate golangci-lint`.
+extends:
+  - golyze:govet
 overrides:
   - files:
       - '**'
@@ -55,42 +57,6 @@ rules:
   golyze/missing-baseline: "off"
   golyze/new-suppression: "off"
   golyze/weakened-config: "off"
-  govet/appends: error
-  govet/asmdecl: error
-  govet/assign: error
-  govet/atomic: error
-  govet/bools: error
-  govet/buildtag: error
-  govet/cgocall: error
-  govet/composites: error
-  govet/copylocks: error
-  govet/defers: error
-  govet/directive: error
-  govet/errorsas: error
-  govet/framepointer: error
-  govet/hostport: error
-  govet/httpresponse: error
-  govet/ifaceassert: error
-  govet/inline: error
-  govet/loopclosure: error
-  govet/lostcancel: error
-  govet/nilfunc: error
-  govet/printf: error
-  govet/shift: error
-  govet/sigchanyzer: error
-  govet/slog: error
-  govet/stdmethods: error
-  govet/stdversion: error
-  govet/stringintconv: error
-  govet/structtag: error
-  govet/testinggoroutine: error
-  govet/tests: error
-  govet/timeformat: error
-  govet/unmarshal: error
-  govet/unreachable: error
-  govet/unsafeptr: error
-  govet/unusedresult: error
-  govet/waitgroup: error
   revive/exported: off
   revive/package-comments: error
   revive/var-naming: off
