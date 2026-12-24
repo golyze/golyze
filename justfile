@@ -32,11 +32,10 @@ yaml-extension:
         exit 1
     fi
 
-test *args:
-    go test {{ args }} ./...
-    cd hint && go test {{ args }} ./...
+# CI runs these three in jobs of their own. One `go test ./...` would run
+# internal/cli in one process, which can pass go test's limit of 10 minutes.
+test *args: (test-others args) (test-copied args) (test-cli args)
 
-# The three parts CI runs in jobs of their own, which together are `test`.
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -53,6 +52,10 @@ test-copied *args:
 test-cli *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    # The -run that picks the tests of a process would replace this one.
+    if [[ " {{ args }}" =~ \ --?run[=\ ] ]]; then
+        exec go test {{ args }} ./internal/cli
+    fi
     list=$(go test -list . ./internal/cli)
     names=$(grep -E '^(Test|Example|Fuzz)' <<< "$list")
     pids=()

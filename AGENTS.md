@@ -20,7 +20,7 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 - `nix develop --command just check`: format check, lint, test, and workflow lint. Run this before declaring work complete.
 - `nix develop --command just format`: `gofmt`.
 - `nix develop --command just lint`: `go vet`, and golyze built from the source, with [golyze.yaml](golyze.yaml) and the rules of this repository in `.golyze/rules`.
-- `nix develop --command just test`: `go test`.
+- `nix develop --command just test`: `go test`, in the three parts that CI runs.
 
 ## Documentation
 
