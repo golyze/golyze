@@ -11,18 +11,33 @@ on:
       - .github/workflows/linter-updates.yaml
   workflow_dispatch:
     inputs:
+      # The head is the commit the workflow runs on: `gh workflow run --ref`.
       base:
-        description: Base commit.
+        description: Base commit, from the history of the branch the workflow runs on.
         type: string
         required: true
-      head:
-        description: Head commit; empty means the commit the workflow runs on.
-        type: string
-        default: ""
       group:
         description: Corpus group to lint.
         type: string
         default: updates
+  workflow_call:
+    inputs:
+      base:
+        description: Base commit, from the history of the head; empty means its first parent.
+        type: string
+        required: true
+      group:
+        description: Corpus group to lint.
+        type: string
+        required: true
+      timeout:
+        description: Limit for one run of golyze on a repository.
+        type: string
+        required: true
+      artifacts_only:
+        description: Leave the judgement to the caller, which reads the artifacts plan and findings-*.
+        type: boolean
+        default: false
 
 # The jobs build and run upstream code, so none of them may get more.
 permissions:
@@ -43,21 +58,32 @@ jobs:
     steps:
       - uses: actions/checkout@v6.0.2
         with:
-          ref: ${{ inputs.head || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       # A pull request runs on its merge commit, whose first parent is the base
       # branch as it was merged. The event's base can be older.
+      #
+      # The jobs run both commits, and a run on main can write the caches that
+      # other workflows restore. So there is no input for the head, and the base
+      # has to be in its history: a run on main takes only commits of main.
       - name: Check out the base
         env:
           BASE: ${{ inputs.base || 'HEAD^1' }}
-        run: git worktree add --detach .base "$BASE"
+        run: |
+          base=$(git rev-parse --verify --end-of-options "$BASE^{commit}")
+          if ! git merge-base --is-ancestor "$base" HEAD; then
+            echo "::error::The base $base is not in the history of $GITHUB_REF_NAME."
+            exit 1
+          fi
+          git worktree add --detach .base "$base"
       # The key of the cache that CI saves on main has the hash of go.mod, which
       # the pull request changes.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          # A commit that is not on main can have written that cache, and the nightly
+          # report rests on what is built here.
+          cache: ${{ !inputs.artifacts_only }}
           cache-dependency-path: .base/go.mod
       - id: plan
         name: Find the linters that changed
@@ -68,23 +94,37 @@ jobs:
           go build -o bin/compare-head ./internal/upstream/compare
           bin/compare-head plan -base .base -out plan
           jq '{changes, linters}' plan/plan.json
+          git -C .base rev-parse HEAD > plan/base
+          echo '[]' > plan/shards.json
           linters=$(jq -r '.linters | join(",")' plan/plan.json)
           if [ -z "$linters" ]; then
             echo "No module or copy that a linter is built from changed." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # The first shard, without a name, lints the upstream test code. The rules
-          # of a few linters take seconds for each repository, those of all linters
-          # up to a minute.
-          shards=$(jq -c --arg g "$GROUP" --slurpfile plan plan/plan.json '
-            [.repos[] | select(.groups | index($g)) | .name] as $repos
+          # The first shard, without a repository, lints the upstream test code. The
+          # rules of a few linters take seconds for each repository, those of all
+          # linters up to a minute and a half, so a pull request divides the linters
+          # between two jobs then. A large group has no one who waits for it. More
+          # than 12 other jobs would keep most of the runners from other workflows.
+          jq -c --arg g "$GROUP" --slurpfile plan plan/plan.json '
+            $plan[0].linters as $linters
+            | [.repos[] | select(.groups | index($g)) | .name] as $repos
             | (if ($repos | length) == 0 then error("no repository in the group \($g)") else . end)
-            | (if ($plan[0].linters | length) > 10 then ($repos | length) else 3 end) as $n
-            | [""] + [range($n) as $i | [range($i; $repos | length; $n) as $j | $repos[$j]] | select(length > 0) | join(",")]
-          ' bench/corpus.json)
+            | (if ($repos | length) > 30 then [12, 1] elif ($linters | length) > 10 then [6, 2] else [3, 1] end) as [$shards, $parts]
+            | [{name: "upstream test code", repos: "", linters: ($linters | join(","))}] + [
+                range($shards) as $i
+                | ([range($i; $repos | length; $shards) as $j | $repos[$j]] | select(length > 0) | join(",")) as $names
+                | range($parts) as $p
+                | {
+                    name: (if $parts > 1 then "\($names), part \($p + 1)" else $names end),
+                    repos: $names,
+                    linters: ([range($p; $linters | length; $parts) as $j | $linters[$j]] | join(","))
+                  }
+              ]
+          ' bench/corpus.json > plan/shards.json
           {
             echo "linters=$linters"
-            echo "shards=$shards"
+            echo "shards=$(cat plan/shards.json)"
           } >> "$GITHUB_OUTPUT"
       - name: Build the other programs
         if: steps.plan.outputs.linters != ''
@@ -92,7 +132,7 @@ jobs:
           (cd .base && go build -o ../bin/compare-base ./internal/upstream/compare)
           go build -o bin/bench ./bench
       - uses: actions/upload-artifact@v7.0.2
-        if: steps.plan.outputs.linters != ''
+        if: steps.plan.outputs.linters != '' || inputs.artifacts_only
         with:
           name: plan
           path: |
@@ -107,20 +147,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repos: ${{ fromJSON(needs.plan.outputs.shards) }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    name: findings (${{ matrix.shard.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # A pull request takes minutes, the diag group with all linters 45 of them. One
+    # repository after another may reach the limit too.
+    timeout-minutes: 240
     env:
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
     steps:
       - uses: actions/checkout@v6.0.2
         with:
-          ref: ${{ inputs.head || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: false
+      - uses: $/.github/actions/cgo-headers
+        if: contains(matrix.shard.repos, 'fyne') || contains(matrix.shard.repos, 'ebiten')
       - uses: actions/download-artifact@v8.0.2
         with:
           name: plan
@@ -128,12 +172,15 @@ jobs:
       - run: chmod +x bin/*
       - name: Lint with golyze from both commits
         env:
-          LINTERS: ${{ needs.plan.outputs.linters }}
-          REPOS: ${{ matrix.repos }}
+          LINTERS: ${{ matrix.shard.linters }}
+          REPOS: ${{ matrix.shard.repos }}
+          TIMEOUT: ${{ inputs.timeout || '3m' }}
         run: |
           if [ -n "$REPOS" ]; then code=(-repo "$REPOS"); else code=(-no-repos -plan plan); fi
-          bin/bench findings "${code[@]}" -linters "$LINTERS" -base bin/compare-base -head bin/compare-head -run results
+          bin/bench findings "${code[@]}" -linters "$LINTERS" -base bin/compare-base -head bin/compare-head -timeout "$TIMEOUT" -run results
+      # Also when a repository could not be fetched, which its result says.
       - uses: actions/upload-artifact@v7.0.2
+        if: always()
         with:
           name: findings-${{ strategy.job-index }}
           path: results
@@ -143,7 +190,7 @@ jobs:
     needs: [plan, findings]
     # GitHub counts a skipped job as passed, so it runs and fails when plan
     # failed.
-    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.linters != '')
+    if: always() && !inputs.artifacts_only && (needs.plan.result != 'success' || needs.plan.outputs.linters != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -159,7 +206,6 @@ jobs:
         with:
           pattern: findings-*
           path: results
-          merge-multiple: true
       - name: Compare
         run: |
           chmod +x bin/compare-head

@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -76,8 +77,8 @@ func (r *Report) wanted(findings string, failures []string) []Issue {
 		out = append(out, Issue{Key: i.Key, Title: i.Title, Body: body})
 	}
 	if len(failures) > 0 {
-		body := fmt.Sprintf("The scheduled check of %s could not look at these, so a change there goes unnoticed. The others were checked.\n\n%s\n\nThe check tries again on its next run. If the error stays, look at it: the project may have moved.",
-			r.Subject, strings.Join(failures, "\n"))
+		body := fmt.Sprintf("The scheduled check of %s could not look at these, so a change there goes unnoticed. The others were checked.\n\n%s\n\nThe check tries again on its next run. If the error stays, %s",
+			r.Subject, strings.Join(failures, "\n"), cmp.Or(r.Advice, "look at it: the project may have moved."))
 		out = append(out, Issue{Key: unchecked, Title: fmt.Sprintf("Some %s could not be checked", r.Subject), Body: body})
 	}
 	for i := range out {

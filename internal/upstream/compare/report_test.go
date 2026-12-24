@@ -45,7 +45,7 @@ func TestReport(t *testing.T) {
 			name: "new finding",
 			in:   findings.Input{Base: twice(one), Head: twice(one, two)},
 			open: []string{"does not explain why the findings of these rules changed: up/naming"},
-			text: []string{"`` repo x.go:2 ``: `` bad name ``", "  example.com/up:\n    v1.1.0:\n      up/naming: \"\"\n"},
+			text: []string{"`repo x.go:2`: `bad name`", "  example.com/up:\n    v1.1.0:\n      up/naming: \"\"\n"},
 		},
 		{
 			name: "explained",
@@ -57,7 +57,7 @@ func TestReport(t *testing.T) {
 			name: "another message",
 			in:   findings.Input{Base: twice(one), Head: twice(at("up/naming", 1, "worse name"))},
 			open: []string{"up/naming"},
-			text: []string{"| up/naming | 1 | 1 | 0 | 0 | 1 |", "before: `` bad name ``\n  - after: `` worse name ``"},
+			text: []string{"| up/naming | 1 | 1 | 0 | 0 | 1 |", "before: `bad name`\n  - after: `worse name`"},
 		},
 		{
 			name: "a rule went silent, with a record",
@@ -77,7 +77,7 @@ func TestReport(t *testing.T) {
 		{
 			name: "one side failed",
 			in:   findings.Input{Base: twice(one), Head: []findings.Run{{Error: "exit 1: panic\nmore"}, {Error: "exit 1: panic"}}},
-			open: []string{"repo could not be linted with golyze from the head commit: exit 1: panic"},
+			open: []string{"repo could not be linted with golyze from the head commit: `exit 1: panic`"},
 		},
 		{
 			name: "an option without a decision, and a record for another version",

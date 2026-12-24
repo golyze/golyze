@@ -29,9 +29,10 @@ type Output struct {
 
 // Run is one run of a build on an input. Without an Output, Error says why.
 type Run struct {
-	Seconds float64 `json:"seconds"`
-	Output  *Output `json:"output,omitempty"`
-	Error   string  `json:"error,omitempty"`
+	Seconds  float64 `json:"seconds"`
+	MemoryMB int64   `json:"memoryMB"`
+	Output   *Output `json:"output,omitempty"`
+	Error    string  `json:"error,omitempty"`
 }
 
 // Input is a repository or a directory of upstream test code, with the runs of
@@ -40,6 +41,37 @@ type Input struct {
 	Name string `json:"name"`
 	Base []Run  `json:"base"`
 	Head []Run  `json:"head"`
+	// Repeats are more runs, with only the rules that differ. A difference that
+	// is missing in one of them came and went by chance.
+	Repeats []Repeat `json:"repeats,omitempty"`
+	// Without are the linters that neither build ran here, each with the reason.
+	Without []string `json:"without,omitempty"`
+}
+
+// Repeat are runs of the two builds with the same rules.
+type Repeat struct {
+	Base []Run `json:"base"`
+	Head []Run `json:"head"`
+}
+
+// Unlinted returns the Input of code that neither build got to lint.
+func Unlinted(name, why string) Input {
+	runs := []Run{{Error: why}}
+	return Input{Name: name, Base: runs, Head: runs}
+}
+
+// Failed reports whether a run of a build failed.
+func (in Input) Failed() bool {
+	for _, r := range in.rounds() {
+		if slices.ContainsFunc(slices.Concat(r.Base, r.Head), func(r Run) bool { return r.Output == nil }) {
+			return true
+		}
+	}
+	return false
+}
+
+func (in Input) rounds() []Repeat {
+	return append([]Repeat{{in.Base, in.Head}}, in.Repeats...)
 }
 
 // Located is a finding with the input it is in.
@@ -93,6 +125,8 @@ type Comparison struct {
 	Removed []string `json:"removed,omitempty"`
 	// Untyped counts the files of Output.Untyped by input.
 	Untyped map[string]int `json:"untyped,omitempty"`
+	// Without is Input.Without by input.
+	Without map[string][]string `json:"without,omitempty"`
 }
 
 // Changed returns the rules whose findings in the input differ between the
@@ -107,18 +141,20 @@ func (in Input) Changed() []string {
 
 // Compare compares the builds.
 func Compare(inputs []Input) Comparison {
-	c := Comparison{Seen: map[string]int{}, Untyped: map[string]int{}}
+	c := Comparison{Seen: map[string]int{}, Untyped: map[string]int{}, Without: map[string][]string{}}
 	base, head := map[string]bool{}, map[string]bool{}
 	for _, in := range inputs {
+		// Without the rules of a build that failed, they would look removed.
+		if len(in.failures()) > 0 {
+			continue
+		}
 		for _, side := range []struct {
 			runs  []Run
 			rules map[string]bool
 		}{{in.Base, base}, {in.Head, head}} {
 			for _, r := range side.runs {
-				if r.Output != nil {
-					for _, name := range r.Output.Rules {
-						side.rules[name] = true
-					}
+				for _, name := range r.Output.Rules {
+					side.rules[name] = true
 				}
 			}
 		}
@@ -127,19 +163,25 @@ func Compare(inputs []Input) Comparison {
 	// comparison of the options shows.
 	both := func(rule string) bool { return base[rule] && head[rule] }
 	for name := range base {
-		if !head[name] && len(head) > 0 {
+		if !head[name] {
 			c.Removed = append(c.Removed, name)
 		}
 	}
 	for name := range head {
-		if !base[name] && len(base) > 0 {
+		if !base[name] {
 			c.Added = append(c.Added, name)
 		}
 	}
 
 	rules := map[string]*Rule{}
 	for _, in := range inputs {
-		c.Inputs = append(c.Inputs, in.Name)
+		// Two jobs can lint one repository, each with a part of the linters.
+		if !slices.Contains(c.Inputs, in.Name) {
+			c.Inputs = append(c.Inputs, in.Name)
+		}
+		if len(in.Without) > 0 {
+			c.Without[in.Name] = append(c.Without[in.Name], in.Without...)
+		}
 		if failures := in.failures(); len(failures) > 0 {
 			c.Failures = append(c.Failures, failures...)
 			continue
@@ -170,18 +212,20 @@ func Compare(inputs []Input) Comparison {
 
 func (in Input) failures() []Failure {
 	var out []Failure
-	for _, side := range []struct {
-		name string
-		runs []Run
-	}{{"base", in.Base}, {"head", in.Head}} {
-		// One run alone cannot tell what differs from run to run.
-		if len(side.runs) < 2 {
-			out = append(out, Failure{in.Name, side.name, "was not linted twice"})
-			continue
-		}
-		for _, r := range side.runs {
-			if r.Output == nil {
-				out = append(out, Failure{in.Name, side.name, cmp.Or(r.Error, "no output")})
+	for _, build := range []string{"base", "head"} {
+		for _, round := range in.rounds() {
+			runs := round.Base
+			if build == "head" {
+				runs = round.Head
+			}
+			// One run alone cannot tell what differs from run to run. After a failure
+			// there is no second one.
+			if len(runs) < 2 && !in.Failed() {
+				out = append(out, Failure{in.Name, build, "was not linted twice"})
+				break
+			}
+			if i := slices.IndexFunc(runs, func(r Run) bool { return r.Output == nil }); i >= 0 {
+				out = append(out, Failure{in.Name, build, cmp.Or(runs[i].Error, "no output")})
 				break // the runs of one build usually fail alike
 			}
 		}
@@ -189,10 +233,49 @@ func (in Input) failures() []Failure {
 	return out
 }
 
-func (c *Comparison) add(rules map[string]*Rule, in Input, both func(rule string) bool) {
-	base, unstable := stable(in.Base)
-	head, more := stable(in.Head)
+// place is where a rule reports, without the text. The text can depend on the
+// other rules that run, which a Repeat leaves out.
+type place struct {
+	rule, file string
+	line       int
+}
+
+func (f Finding) place() place { return place{f.Rule, f.File, f.Line} }
+
+// shifts returns the places where the builds differ, with the sign of how many
+// findings fewer the head build has.
+func (r Repeat) shifts() (at map[place]int, base, head map[Finding]int, unstable map[Finding]bool) {
+	base, unstable = stable(r.Base)
+	head, more := stable(r.Head)
 	maps.Copy(unstable, more)
+	at, fewer := map[place]int{}, map[place]int{}
+	for _, side := range []struct {
+		from, other map[Finding]int
+		sign        int
+	}{{base, head, 1}, {head, base, -1}} {
+		for f, n := range side.from {
+			if !unstable[f] && n != side.other[f] {
+				fewer[f.place()] += side.sign * n
+				at[f.place()] = cmp.Compare(fewer[f.place()], 0)
+			}
+		}
+	}
+	return at, base, head, unstable
+}
+
+func (c *Comparison) add(rules map[string]*Rule, in Input, both func(rule string) bool) {
+	first, base, head, unstable := in.rounds()[0].shifts()
+	for _, r := range in.Repeats {
+		again, _, _, _ := r.shifts()
+		for _, from := range []map[Finding]int{base, head} {
+			for f := range from {
+				p := f.place()
+				if sign, ok := again[p]; base[f] != head[f] && (!ok || sign != first[p]) {
+					unstable[f] = true
+				}
+			}
+		}
+	}
 	rule := func(name string) *Rule {
 		if rules[name] == nil {
 			rules[name] = &Rule{Name: name}
@@ -206,10 +289,6 @@ func (c *Comparison) add(rules map[string]*Rule, in Input, both func(rule string
 	}
 	sortLocated(c.Unstable)
 
-	type place struct {
-		rule, file string
-		line       int
-	}
 	lost, added := map[place][]Finding{}, map[place][]Finding{}
 	differences := func(from, other map[Finding]int, count func(*Rule) *int, to map[place][]Finding) {
 		for f, n := range from {
@@ -218,8 +297,7 @@ func (c *Comparison) add(rules map[string]*Rule, in Input, both func(rule string
 			}
 			*count(rule(f.Rule)) += n
 			for range n - other[f] {
-				p := place{f.Rule, f.File, f.Line}
-				to[p] = append(to[p], f)
+				to[f.place()] = append(to[f.place()], f)
 			}
 		}
 	}
@@ -251,34 +329,25 @@ func (c *Comparison) add(rules map[string]*Rule, in Input, both func(rule string
 	}
 }
 
-// stable counts the findings that all runs of their rule report equally often,
-// and returns the others.
+// stable counts the findings that all runs report equally often, and returns the
+// others.
 func stable(runs []Run) (counts map[Finding]int, unstable map[Finding]bool) {
 	counts, unstable = map[Finding]int{}, map[Finding]bool{}
-	seen := map[string]bool{} // rules
-	for _, r := range runs {
+	for i, r := range runs {
 		now := map[Finding]int{}
 		for _, f := range r.Output.Findings {
 			now[f]++
 		}
-		ran := map[string]bool{}
-		for _, name := range r.Output.Rules {
-			ran[name] = true
-		}
-		for f, n := range now {
-			if seen[f.Rule] && counts[f] != n {
-				unstable[f] = true
-			}
-		}
-		for f, n := range counts {
-			if ran[f.Rule] && now[f] != n {
-				unstable[f] = true
+		for _, fs := range []map[Finding]int{now, counts} {
+			for f := range fs {
+				if i > 0 && counts[f] != now[f] {
+					unstable[f] = true
+				}
 			}
 		}
 		for f, n := range now {
 			counts[f] = max(counts[f], n)
 		}
-		maps.Copy(seen, ran)
 	}
 	return counts, unstable
 }

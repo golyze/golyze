@@ -5,10 +5,12 @@
 //	compare plan -base <checkout> -out <dir>
 //	compare lint -rules <names> [packages]
 //	compare report -plan <dir> -results <dir> [-json <file>]
+//	compare nightly -plan <dir> -results <dir> -repos <names> -base <commit> -out <dir>
 //
-// plan and report run in a checkout of the head commit. lint, which `go run
-// ./bench findings` calls, runs in the module to lint, once with the program
-// built from each commit.
+// plan runs in a checkout of the head commit. lint, which `go run ./bench
+// findings` calls, runs in the module to lint, once with the program built from
+// each commit. report judges the comparison for a pull request, and nightly
+// writes it for a scheduled check of main.
 package main
 
 import (
@@ -31,7 +33,7 @@ func main() {
 
 func run(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("name a command: plan, lint or report")
+		return errors.New("name a command: plan, lint, report or nightly")
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	switch args[0] {
@@ -56,6 +58,18 @@ func run(args []string, stdout io.Writer) error {
 			return err
 		}
 		return report(*plan, *results, *jsonFile, stdout)
+	case "nightly":
+		var o nightlyOpts
+		fs.StringVar(&o.plan, "plan", "", "what plan wrote")
+		fs.StringVar(&o.results, "results", "", "what bench findings wrote")
+		fs.StringVar(&o.base, "base", "", "the base commit")
+		fs.StringVar(&o.out, "out", "", "directory for report.json, result.json and settled")
+		repos := fs.String("repos", "", "comma-separated repositories that should have results")
+		if err := parse(fs, args[1:], &o.plan, &o.results, &o.base, &o.out); err != nil {
+			return err
+		}
+		o.repos = strings.FieldsFunc(*repos, func(r rune) bool { return r == ',' })
+		return nightly(o, stdout)
 	}
 	return fmt.Errorf("unknown command %q", args[0])
 }

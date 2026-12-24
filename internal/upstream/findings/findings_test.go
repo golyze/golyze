@@ -27,6 +27,7 @@ func TestCompare(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		base, head []Run
+		repeats    []Repeat
 		want       Comparison
 	}{
 		{
@@ -67,13 +68,40 @@ func TestCompare(t *testing.T) {
 			},
 		},
 		{
-			name: "more runs of the linters that differ",
-			base: slices.Concat(twice(run(one, three)), twice(only(rules[:2], one))),
-			head: slices.Concat(twice(run(one, two, three)), []Run{only(rules[:2], one, two), only(rules[:2], one)}),
+			name: "a repeat differs within a build",
+			base: twice(run(one, three)), head: twice(run(one, two, three)),
+			repeats: []Repeat{{Base: twice(only(rules[:2], one)), Head: []Run{only(rules[:2], one, two), only(rules[:2], one)}}},
 			want: Comparison{
 				Unstable: []Located{{"in", two}},
 				Seen:     map[string]int{"a/one": 1, "b/three": 1}, Unseen: []string{"a/two"},
 			},
+		},
+		{
+			name: "the other build finds it in the second repeat",
+			base: twice(run(one)), head: twice(run(one, two)),
+			repeats: []Repeat{
+				{Base: twice(only(rules[1:2])), Head: twice(only(rules[1:2], two))},
+				{Base: twice(only(rules[1:2], two)), Head: twice(only(rules[1:2]))},
+			},
+			want: Comparison{
+				Unstable: []Located{{"in", two}},
+				Seen:     map[string]int{"a/one": 1}, Unseen: []string{"a/two", "b/three"},
+			},
+		},
+		{
+			name: "the text depends on the rules that run",
+			base: twice(run(one, two)), head: twice(run(one)),
+			repeats: []Repeat{{Base: twice(only(rules[1:2], at("a/two", 2, "alone"))), Head: twice(only(rules[1:2]))}},
+			want: Comparison{
+				Changed: []Rule{{Name: "a/two", Base: 1, Lost: []Located{{"in", two}}}},
+				Seen:    map[string]int{"a/one": 1, "a/two": 1}, Unseen: []string{"b/three"},
+			},
+		},
+		{
+			name: "a repeat failed",
+			base: twice(run(one)), head: twice(run(two)),
+			repeats: []Repeat{{Base: []Run{run(one)}, Head: []Run{{Error: "killed"}}}},
+			want:    Comparison{Failures: []Failure{{"in", "head", "killed"}}},
 		},
 		{
 			name: "rules of one build",
@@ -83,7 +111,7 @@ func TestCompare(t *testing.T) {
 		{
 			name: "one run failed",
 			base: twice(run(one)), head: []Run{run(one), {Error: "exit 2: panic"}},
-			want: Comparison{Failures: []Failure{{"in", "head", "exit 2: panic"}}, Unseen: rules},
+			want: Comparison{Failures: []Failure{{"in", "head", "exit 2: panic"}}},
 		},
 		{
 			name: "both builds failed",
@@ -98,7 +126,7 @@ func TestCompare(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.want.Inputs = []string{"in"}
-			if got := Compare([]Input{{Name: "in", Base: tt.base, Head: tt.head}}); text(t, got) != text(t, tt.want) {
+			if got := Compare([]Input{{Name: "in", Base: tt.base, Head: tt.head, Repeats: tt.repeats}}); text(t, got) != text(t, tt.want) {
 				t.Errorf("got\n%s\nwant\n%s", text(t, got), text(t, tt.want))
 			}
 		})
@@ -140,5 +168,19 @@ func TestChanged(t *testing.T) {
 	in := Input{Base: twice(run()), Head: twice(run(at("a/one", 1, ""), at("a/two", 1, ""), at("b/three", 1, "")))}
 	if got, want := in.Changed(), []string{"a/one", "a/two", "b/three"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestCompareParts(t *testing.T) {
+	part := func(rule string) Run { return Run{Output: &Output{Rules: []string{rule}}} }
+	c := Compare([]Input{
+		{Name: "in", Base: twice(part("a/one")), Head: []Run{{Error: "exit 2: panic"}}, Without: []string{"x: hangs"}},
+		{Name: "in", Base: twice(part("b/two")), Head: twice(part("b/two")), Without: []string{"y: panics"}},
+	})
+	if len(c.Removed) > 0 {
+		t.Errorf("the rules %v look removed, but a build failed", c.Removed)
+	}
+	if want := []string{"x: hangs", "y: panics"}; !slices.Equal(c.Without["in"], want) || len(c.Inputs) != 1 {
+		t.Errorf("without %v in %v, want %v", c.Without["in"], c.Inputs, want)
 	}
 }
