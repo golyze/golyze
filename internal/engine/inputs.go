@@ -19,7 +19,8 @@ import (
 // an input that is added here reaches all of them.
 type listingInputs struct {
 	load.ModuleInputs
-	g *load.Graph
+	g    *load.Graph
+	tags []string
 	// starts is where the patterns match directories. A path that a pattern
 	// does not match can be in it, but not the other way around.
 	starts []patternStart
@@ -31,7 +32,7 @@ type patternStart struct {
 }
 
 func newListingInputs(g *load.Graph, o load.Options) *listingInputs {
-	in := &listingInputs{ModuleInputs: load.ReadModuleInputs(o, g.GoEnv), g: g}
+	in := &listingInputs{ModuleInputs: load.ReadModuleInputs(o, g.GoEnv), g: g, tags: o.Tags}
 	patterns := o.Patterns
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
@@ -174,14 +175,15 @@ func (w *dirStamper) stamp(dir string) []fs.DirEntry {
 	if err != nil {
 		return nil
 	}
+	// One that cannot be read is stamped too: its permissions coming back
+	// change what go lists.
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
 	if !w.seen[dir] {
 		w.seen[dir] = true
 		w.stamps = append(w.stamps, newDirStamp(dir, fi))
-		w.names = append(w.names, nameStamp{dir, dirNamesKey(entries)})
+		if err == nil {
+			w.names = append(w.names, nameStamp{dir, dirNamesKey(entries)})
+		}
 	}
 	return entries
 }

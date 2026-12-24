@@ -223,6 +223,9 @@ func TestCachedPermissions(t *testing.T) {
 	}
 	module := cachetest.Module()
 	const added = "package added\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"
+	// c imports b, which the runs of one package depend on.
+	user := cachetest.Files{"m/c/user.go": "package c\n\nimport \"os\"\n\nfunc R() { os.Remove(\"x\") }\n"}
+	replaced := cachetest.Files{"lib/sub/s.go": "package sub\n", "m/c/user.go": "package c\n\nimport (\n\t\"os\"\n\n\t_ \"example.com/lib/sub\"\n)\n\nfunc R() { os.Remove(\"x\") }\n"}
 	// Sorted before most packages of the module, which go list then leaves out.
 	dir := cachetest.Files{"m/aaa/added.go": added}
 	for _, tc := range []struct {
@@ -233,6 +236,9 @@ func TestCachedPermissions(t *testing.T) {
 		mode  os.FileMode
 		// read: go does not read path, so the run does not fail.
 		read bool
+		// dependency: path is in a package that the run only imports, so
+		// it reports the import.
+		dependency bool
 	}{
 		{name: "directory", files: dir, path: "m/aaa"},
 		{name: "directory without search permission", files: dir, path: "m/aaa", mode: 0o444},
@@ -246,6 +252,10 @@ func TestCachedPermissions(t *testing.T) {
 		{name: "directory with .", files: cachetest.Files{"m/.aaa/added.go": added}, path: "m/.aaa", read: true},
 		{name: "testdata", files: cachetest.Files{"m/testdata/aaa/added.go": added}, path: "m/testdata", read: true},
 		{name: "directory in a nested module", files: cachetest.Files{"m/aaa/go.mod": "module example.com/aaa\n\ngo 1.27\n", "m/aaa/b/added.go": added}, path: "m/aaa/b", read: true},
+		{name: "directory of a dependency", files: user, args: "./c", path: "m/b", dependency: true},
+		{name: "file of a dependency", files: user, args: "./c", path: "m/b/b.go", dependency: true},
+		{name: "directory of a dependency in a replaced module", files: replaced, path: "lib/sub", dependency: true},
+		{name: "file of a dependency in a replaced module", files: replaced, path: "lib/sub/s.go", dependency: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -281,6 +291,12 @@ func TestCachedPermissions(t *testing.T) {
 				t.Helper()
 				got := check(step)
 				all := strings.Join(got, "\n")
+				if tc.dependency {
+					if !strings.Contains(all, "could not import") {
+						t.Errorf("%s: the import is not reported:\n%s", step, all)
+					}
+					return
+				}
 				failed := strings.Contains(all, "permission denied") && strings.Contains(all, filepath.Base(path)) && !slices.Contains(got, "exit code 1")
 				if failed == tc.read {
 					t.Errorf("%s: the run failing for the permissions is %v, want %v:\n%s", step, failed, !tc.read, all)

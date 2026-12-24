@@ -213,41 +213,20 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 		}
 	}
 	if len(msgs) == 0 {
-		return unreadTarget(g)
+		return unreadTarget(g, o.Tags)
 	}
 	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
 }
 
-// unreadTarget returns go's error for a target whose files cannot be read, which has
-// none or not all of them, so that its findings would be missing.
-func unreadTarget(g *load.Graph) error {
+// unreadTarget returns go's error for a target that may not be read, which has
+// none or not all of its files, so that its findings would be missing.
+func unreadTarget(g *load.Graph, tags []string) error {
 	for _, p := range g.Packages {
-		if p.Target && p.Dir != "" && len(p.Errors) > 0 && !canRead(p.Dir) {
+		if p.Target && p.Dir != "" && len(p.Errors) > 0 && len(load.Unreadable(g, tags, p.Dir)) > 0 {
 			return fmt.Errorf("go list: %s", strings.Join(p.Errors, "; "))
 		}
 	}
 	return nil
-}
-
-// canRead reports whether the directory and the Go files in it that go reads
-// can be opened.
-func canRead(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
-			continue
-		}
-		f, err := os.Open(filepath.Join(dir, name))
-		if err != nil {
-			return false
-		}
-		_ = f.Close()
-	}
-	return true
 }
 
 // severalPackages reports whether pattern is a wildcard or one of go's

@@ -1296,6 +1296,11 @@ func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
 		if immutable(p, modcache) {
 			continue
 		}
+		// go lists none or part of the files of a package that it cannot read.
+		// Recorded as missing, what it may not open is looked at again.
+		if p.Dir != "" && len(p.Errors) > 0 {
+			others = append(others, load.Unreadable(g, in.tags, p.Dir)...)
+		}
 		for _, l := range [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed} {
 			sources = append(sources, l...)
 		}
