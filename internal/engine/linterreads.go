@@ -113,19 +113,37 @@ func (r *linterReads) stamp(m *manifest, dirs stampedDirs) {
 			m.RecordDirs = append(m.RecordDirs, dirStamp{dir, fi.ModTime().UnixNano()})
 		}
 	}
+	// A link is followed by hand: its directory does not show that a file
+	// appears where it leads.
+	missing := func(path string) {
+		for range 40 { // it can lead to itself
+			to, err := os.Readlink(path)
+			if err != nil {
+				break
+			}
+			parent(path)
+			if !filepath.IsAbs(to) {
+				to = filepath.Join(filepath.Dir(path), to)
+			}
+			path = to
+		}
+		fi, err := os.Stat(path)
+		switch {
+		case err == nil && fi.IsDir():
+			parent(path)
+		case errors.Is(err, fs.ErrNotExist) && dirs.shows(path):
+		default: // for one that cannot be read, the stamp never holds
+			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+		}
+	}
 	for read, f := range r.files {
 		switch {
 		case read.Presence:
 			parent(read.Path)
 		case f.ok:
 			m.RecordFiles = append(m.RecordFiles, f.st)
-		case dirs.shows(read.Path):
 		default:
-			if _, err := os.Lstat(read.Path); errors.Is(err, fs.ErrNotExist) {
-				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: read.Path, Size: -1})
-			} else {
-				parent(read.Path)
-			}
+			missing(read.Path)
 		}
 	}
 }
