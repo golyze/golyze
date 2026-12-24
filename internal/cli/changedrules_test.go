@@ -400,10 +400,10 @@ func TestRuleTryAndTestAskForNoApproval(t *testing.T) {
 
 func TestMoveKeepsRules(t *testing.T) {
 	textFormat(t)
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": "package m\n\nimport \"os\"\n\nfunc A() { os.Remove(\"a\") }\n"})
-	record(t, 0, "recorded 1 finding and 1 configuration and 1 rule in FILE\n", "--rules", recordGuard+",errcheck/unchecked-error")
-	put(t, map[string]string{"a.go": "package m\n\nimport \"os\"\n\nfunc B() { os.Remove(\"a\") }\n"})
-	if code, stdout, stderr := run("baseline", "move", ".:A:errcheck/unchecked-error", ".:B:errcheck/unchecked-error"); code != 0 {
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": "package m\n\nimport \"errors\"\n\nfunc A() { errors.New(\"a\") }\n"})
+	record(t, 0, "recorded 1 finding and 1 configuration and 1 rule in FILE\n", "--rules", recordGuard+",govet/unusedresult")
+	put(t, map[string]string{"a.go": "package m\n\nimport \"errors\"\n\nfunc B() { errors.New(\"a\") }\n"})
+	if code, stdout, stderr := run("baseline", "move", ".:A:govet/unusedresult", ".:B:govet/unusedresult"); code != 0 {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	wantFindings(t, "moved", 0, "0 findings (1 in the baseline not shown)\n")

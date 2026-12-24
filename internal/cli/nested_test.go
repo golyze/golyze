@@ -11,12 +11,12 @@ import (
 func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 	module(t, map[string]string{
 		"go.mod":                       "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":                  "rules:\n  errcheck/unchecked-error: error\n",
+		"golyze.yaml":                  "rules:\n  govet/unusedresult: error\n",
 		"n.go":                         "package m" + badF,
-		"services/billing/golyze.yaml": "rules:\n  errcheck/unchecked-error: off\n",
+		"services/billing/golyze.yaml": "rules:\n  govet/unusedresult: off\n",
 		"services/billing/main.go":     "package billing" + badF,
 	})
-	const inBilling = "services/billing/main.go:5 errcheck/unchecked-error\n"
+	const inBilling = "services/billing/main.go:5 govet/unusedresult\n"
 	want := func(code int, want string, args ...string) {
 		t.Helper()
 		got, stdout, stderr := run(append([]string{"run", "--format", "text"}, args...)...)
@@ -24,13 +24,13 @@ func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 			t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
 		}
 	}
-	want(1, "n.go:5 errcheck/unchecked-error\n", "./...")
-	want(1, "n.go:5 errcheck/unchecked-error\n"+inBilling, "--config", "golyze.yaml", "./...")
+	want(1, "n.go:5 govet/unusedresult\n", "./...")
+	want(1, "n.go:5 govet/unusedresult\n"+inBilling, "--config", "golyze.yaml", "./...")
 	if code, stdout, stderr := run("config", "show", "services/billing/main.go"); code != 0 || !strings.HasPrefix(stdout, "configuration: services/billing/golyze.yaml\n") {
 		t.Errorf("config show: exit %d, %s%s", code, stdout, stderr)
 	}
 	t.Chdir("services/billing")
-	want(1, "../../n.go:5 errcheck/unchecked-error\n", "../../...")
+	want(1, "../../n.go:5 govet/unusedresult\n", "../../...")
 	want(0, "")
 	put(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/uncheckd: off\n"})
 	t.Chdir("../..")
@@ -47,7 +47,7 @@ func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 // that a rule turned on, or a nested file added, makes nothing old new.
 func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 	changedRepo(t)
-	const off, on = "rules:\n  errcheck/unchecked-error: off\n", "rules:\n  errcheck/unchecked-error: error\n"
+	const off, on = "rules:\n  govet/unusedresult: off\n", "rules:\n  govet/unusedresult: error\n"
 	put(t, map[string]string{"golyze.yaml": off, "a/a.go": "package a" + badF, "b/b.go": "package b" + badF, "b/golyze.yaml": off})
 	commitAll(t)
 	none := func(what string, existing string) {
@@ -58,8 +58,8 @@ func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 	none("off everywhere", "0")
 	put(t, map[string]string{"a/golyze.yaml": on, "b/golyze.yaml": on})
 	none("one added and one edited", "2")
-	put(t, map[string]string{"a/new.go": "package a\n\nimport \"os\"\n\nfunc G() { os.Remove(\"y\") }\n"})
-	wantSinceHead(t, 1, "a/new.go:5 errcheck/unchecked-error\n1 new since HEAD (2 existing not shown)\n")
+	put(t, map[string]string{"a/new.go": "package a\n\nimport \"errors\"\n\nfunc G() { errors.New(\"y\") }\n"})
+	wantSinceHead(t, 1, "a/new.go:5 govet/unusedresult\n1 new since HEAD (2 existing not shown)\n")
 	if err := os.Remove("a/new.go"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,11 +82,11 @@ func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 // the run then starts above it.
 func TestRunChangedStartsInANewDirectory(t *testing.T) {
 	changedRepo(t)
-	put(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/unchecked-error: off\n"})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/unusedresult: off\n"})
 	commitAll(t)
-	put(t, map[string]string{"new/n.go": "package new" + badF, "new/golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n"})
+	put(t, map[string]string{"new/n.go": "package new" + badF, "new/golyze.yaml": "rules:\n  govet/unusedresult: error\n"})
 	t.Chdir("new")
-	wantSinceHead(t, 1, "n.go:5 errcheck/unchecked-error\n1 new since HEAD (0 existing not shown)\n")
+	wantSinceHead(t, 1, "n.go:5 govet/unusedresult\n1 new since HEAD (0 existing not shown)\n")
 }
 
 // golyzeProcess runs golyze in a process of its own: the check of go.mod asks
@@ -128,8 +128,8 @@ func TestGoModHasItsOwnConfiguration(t *testing.T) {
 // A package that moved is linted, as it was, with what applies to it now: the
 // golyze.yaml nearest to its new place, and the globs that name that place.
 func TestRunChangedFollowsAMovedPackage(t *testing.T) {
-	const off, on = "rules:\n  errcheck/unchecked-error: off\n", "rules:\n  errcheck/unchecked-error: error\n"
-	const onInX = off + "overrides:\n  - files: [\"x/**\"]\n    rules: { errcheck/unchecked-error: error }\n"
+	const off, on = "rules:\n  govet/unusedresult: off\n", "rules:\n  govet/unusedresult: error\n"
+	const onInX = off + "overrides:\n  - files: [\"x/**\"]\n    rules: { govet/unusedresult: error }\n"
 	const directives = "rules:\n  gomoddirectives/go-mod-directive: error\n"
 	const replaced = "module example.com/m\n\ngo 1.27\n\nreplace example.com/x => ./x\n"
 	for _, tc := range []struct {
@@ -225,7 +225,7 @@ func TestRunChangedWithAMistakeThatAppliesOnlyBefore(t *testing.T) {
 // a run on the state before, with the cache of another one, must notice.
 func TestRunChangedFindsAPackageThatFollowsItsDirectory(t *testing.T) {
 	changedRepo(t)
-	const off, on = "rules:\n  errcheck/unchecked-error: off\n", "rules:\n  errcheck/unchecked-error: error\n"
+	const off, on = "rules:\n  govet/unusedresult: off\n", "rules:\n  govet/unusedresult: error\n"
 	put(t, map[string]string{"golyze.yaml": off, "in/a/a.go": "package a" + badF, "in/util/u.go": "package util" + badF})
 	commitAll(t)
 	if err := os.Mkdir("new", 0o755); err != nil {

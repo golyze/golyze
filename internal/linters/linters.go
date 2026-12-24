@@ -57,9 +57,6 @@ type Check struct {
 // ID is the rule ID.
 func (c *Check) ID() string { return c.Linter.Name + "/" + c.Name }
 
-// Recommended reports whether the check is in `golyze:recommended`.
-func (c *Check) Recommended() bool { return c.Linter.Recommended && c.Default && !c.AlwaysOn }
-
 // Linter groups checks under one name, the name golangci-lint uses.
 type Linter struct {
 	Name    string
@@ -90,9 +87,6 @@ type Linter struct {
 	// checks they enable, each with its options. Nil means the default
 	// checks, each given every setting.
 	Migrate func(settings map[string]any) (map[string]map[string]any, error)
-	// Recommended marks the linters in `golyze:recommended`: golangci-lint's
-	// default linters, and golyze's own rules.
-	Recommended bool
 	// Reporter marks linters that golangci-lint runs through an issues
 	// reporter; their issues come first in its output, which decides which
 	// issue survives when it keeps one per line.

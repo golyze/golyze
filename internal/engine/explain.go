@@ -42,7 +42,9 @@ type Explanation struct {
 	// Recommended is the level in golyze:recommended, which holds no rule of
 	// the repository.
 	Recommended *config.Level
-	Level       config.Level
+	// NotInTests: golyze:recommended leaves the rule out of test files.
+	NotInTests bool
+	Level      config.Level
 	// Place is where the configuration sets Level; empty when nothing does.
 	Place Place
 	// Overrides lists the entries of overrides that set the rule, when one of
@@ -130,7 +132,7 @@ func Explain(c *config.Config, name string) (*Explanation, error) {
 		}
 		if !chk.AlwaysOn {
 			level := presets[name].Level
-			out.Recommended = &level
+			out.Recommended, out.NotInTests = &level, presets[name].NotInTests
 		}
 	}
 	if chk.AlwaysOn {

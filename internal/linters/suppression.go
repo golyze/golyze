@@ -149,7 +149,7 @@ func suppressionLinter() *Linter {
 		c.Default, c.NeedsRecord = true, true
 		checks = append(checks, c)
 	}
-	l := &Linter{Name: "golyze", Recommended: true, Checks: checks}
+	l := &Linter{Name: "golyze", Checks: checks}
 	// Declared to be checked; the engine takes them from ReasonPattern and
 	// AllowedForeign, because they differ between files and these analyzers do
 	// not use them.

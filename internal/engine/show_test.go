@@ -18,10 +18,12 @@ func TestShow(t *testing.T) {
 	const body = `import (
 	"fmt"
 	"os"
+	"regexp"
 	"time"
 )
 
 func %s(n int) {
+	regexp.MustCompile("(")
 	os.Remove("x")
 	v := 1
 	v = 2
@@ -39,6 +41,7 @@ func %s(n int) {
   - golyze:recommended
   - ./lint/base.yaml
 rules:
+  errcheck/unchecked-error: error
   local/now: warn
   ineffassign/ineffectual-assignment: off
 overrides:
@@ -67,18 +70,20 @@ ignores: [gen/**]
 	}
 	places := map[string]map[string]string{
 		"a.go": {
-			"errcheck/unchecked-error":           "golyze:recommended",
+			"errcheck/unchecked-error":           "golyze.yaml:5",
 			"gocyclo/high-complexity":            "lint/base.yaml:2 extended",
 			"govet/printf":                       "lint/base.yaml:5 extended",
-			"ineffassign/ineffectual-assignment": "golyze.yaml:6",
-			"local/now":                          "golyze.yaml:5",
+			"ineffassign/ineffectual-assignment": "golyze.yaml:7",
+			"local/now":                          "golyze.yaml:6",
+			"staticcheck/SA1000":                 "golyze:recommended",
 		},
 		"a_test.go": {
-			"errcheck/unchecked-error":           "golyze.yaml:10 **/*_test.go",
-			"gocyclo/high-complexity":            "golyze.yaml:13 **/*_test.go",
+			"errcheck/unchecked-error":           "golyze.yaml:11 **/*_test.go",
+			"gocyclo/high-complexity":            "golyze.yaml:14 **/*_test.go",
 			"govet/printf":                       "lint/base.yaml:5 extended",
-			"ineffassign/ineffectual-assignment": "golyze.yaml:11 **/*_test.go",
-			"local/now":                          "golyze.yaml:12 **/*_test.go",
+			"ineffassign/ineffectual-assignment": "golyze.yaml:12 **/*_test.go",
+			"local/now":                          "golyze.yaml:13 **/*_test.go",
+			"staticcheck/SA1000":                 "golyze:recommended **/*_test.go",
 		},
 	}
 	res, err := Run(Options{Dir: dir, Config: cfg})
@@ -128,7 +133,7 @@ ignores: [gen/**]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `ignores "gen/**" (golyze.yaml:14)`; shown.NotLinted != want || len(shown.Rules) > 0 {
+	if want := `ignores "gen/**" (golyze.yaml:15)`; shown.NotLinted != want || len(shown.Rules) > 0 {
 		t.Errorf("ignored file: %q with %d rules, want %q", shown.NotLinted, len(shown.Rules), want)
 	}
 }

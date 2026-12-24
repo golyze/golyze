@@ -2,7 +2,7 @@
 
 [`golyze init`](cli.md#golyze-init) writes a first `golyze.yaml`, with the [record](#approving-new-suppressions) of what the code already has.
 
-Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets `golyze:recommended`, except for the rules that need [a record](#approving-new-suppressions): golangci-lint's default linters (errcheck, govet, ineffassign, staticcheck and unused) and [`golyze/foreign-suppression`](#comments-of-other-tools).
+Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets `golyze:recommended`, except for the rules that need [a record](#approving-new-suppressions). [Presets](#presets) says what is in it.
 
 ```yaml
 extends:
@@ -16,7 +16,7 @@ rules:
 overrides:
   - files: ["**/*_test.go"]
     rules:
-      errcheck/unchecked-error: off
+      gocyclo/high-complexity: off
 
 ignores:
   - "internal/gen/**"
@@ -110,11 +110,22 @@ golyze reads the `require` line of the module's `go.mod`. A `replace` to another
 
 | Preset | Rules |
 |---|---|
-| `golyze:recommended` | golangci-lint's default linters, [`golyze/foreign-suppression`](#comments-of-other-tools), and the rules that ask for an approval of [new suppressions](#approving-new-suppressions) and [weaker configuration](#approving-weaker-configuration) |
+| `golyze:recommended` | Rules that are rarely wrong in any Go repository, [`golyze/foreign-suppression`](#comments-of-other-tools), and the rules that ask for an approval of [new suppressions](#approving-new-suppressions) and [weaker configuration](#approving-weaker-configuration) |
 | `golyze:<linter>` | The checks that a linter enables by default |
 | `golyze:<linter>/all` | Every check of a linter |
 
-Every rule in a preset is an `error`.
+Every rule in a preset is an `error`. What a preset holds changes only in releases that raise the minor version.
+
+`golyze:recommended` has rules about mistakes, and about idioms that the Go project itself describes. Of the findings of each, fewer than 10% were wrong or not worth a change in public repositories. [Rules](rules.md) marks them. Some linters that golangci-lint runs by default are not in it, since most of what they report is no mistake. Add the ones you want:
+
+```yaml
+extends:
+  - golyze:recommended
+  - golyze:errcheck
+  - golyze:unused
+```
+
+A few of its rules, marked "not in tests", are off in `**/*_test.go`. An entry for the rule under `rules` turns it on there too.
 
 ## Order
 

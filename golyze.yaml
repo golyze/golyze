@@ -1,7 +1,11 @@
 # golyze lints its own code; `just lint` and CI run it.
 extends:
   - golyze:recommended
+  - golyze:errcheck
+  - golyze:govet
+  - golyze:ineffassign
   - golyze:staticcheck/all
+  - golyze:unused
   - golyze:asasalint
   - golyze:bidichk
   - golyze:durationcheck

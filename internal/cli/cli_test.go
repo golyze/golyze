@@ -65,10 +65,10 @@ func TestUnknownFlagAfterAnArgument(t *testing.T) {
 func TestRunFlagAfterTarget(t *testing.T) {
 	module(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.25\n",
-		"n.go":   "package m\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n}\n",
+		"n.go":   "package m\n\nimport \"errors\"\n\nfunc F() {\n\terrors.New(\"x\")\n}\n",
 	})
 	code, stdout, stderr := run("run", "n.go", "--format", "json", "--no-cache")
-	if code != 1 || !strings.HasPrefix(stdout, "{") || !strings.Contains(stdout, "errcheck/unchecked-error") {
+	if code != 1 || !strings.HasPrefix(stdout, "{") || !strings.Contains(stdout, "govet/unusedresult") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }

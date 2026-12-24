@@ -158,7 +158,11 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 
 	var level strings.Builder
 	if x.Recommended != nil {
-		fmt.Fprintf(&level, "In golyze:recommended: %s\n", x.Recommended)
+		except := ""
+		if x.NotInTests {
+			except = ", but not in test files"
+		}
+		fmt.Fprintf(&level, "In golyze:recommended: %s%s\n", x.Recommended, except)
 	}
 	fmt.Fprintf(&level, "Level here: %s", x.Level)
 	switch place := formatPlace(x.Place, rel); {

@@ -363,7 +363,7 @@ func TestForeignSuppressionsOnOneLine(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules: { gosec/G304: error, gosec/G104: error }\n",
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules: { gosec/G304: error, gosec/G104: error, errcheck/unchecked-error: error }\n",
 		"a.go":        "package m\n\nimport \"os\"\n\n// F is exported.\nfunc F(p string) {\n\tos.Open(p) /* #nosec G304 */ //nolint:errcheck\n}\n",
 	})
 	got, _ := lintTree(t, dir, "")

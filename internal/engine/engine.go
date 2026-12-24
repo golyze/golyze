@@ -228,7 +228,7 @@ func Presets(name string) (map[string]config.Rule, error) {
 		for _, l := range linters.All() {
 			for _, c := range l.Checks {
 				if c.Recommended() {
-					out[c.ID()] = config.Rule{Level: config.Error, Source: name}
+					out[c.ID()] = config.Rule{Level: config.Error, Source: name, NotInTests: !c.RecommendedInTests()}
 				}
 			}
 		}

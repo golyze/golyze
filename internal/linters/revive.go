@@ -105,7 +105,7 @@ func reviveLinter() *Linter {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
 
-	l := &Linter{Name: "revive", Recommended: false, Reporter: true, Independent: true}
+	l := &Linter{Name: "revive", Reporter: true, Independent: true}
 	for _, e := range entries {
 		reviveOpts[e.name] = &reviveSettings{confidence: reviveConfig.DefaultConfidence}
 		l.Checks = append(l.Checks, &Check{

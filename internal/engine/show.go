@@ -84,9 +84,9 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	here, set := placeIn(c, file), map[*linters.Linter]checkOptions{}
 	for _, id := range c.IDs() {
 		r, override := c.RuleFor(id, file)
-		// A preset turns nothing off, so an off rule without a file is one
-		// that no entry applies to here.
-		if r.Level == config.Off && (r.Source == "" || strings.HasPrefix(r.Source, "golyze:")) {
+		// Without an override, a rule that is off and has no file is one that no
+		// entry applies to here.
+		if r.Level == config.Off && override == nil && (r.Source == "" || strings.HasPrefix(r.Source, "golyze:")) {
 			continue
 		}
 		chk, err := options.find(c, id)

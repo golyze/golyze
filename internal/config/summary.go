@@ -32,6 +32,8 @@ type SummaryOverride struct {
 	In    string           `yaml:"in,omitempty"`
 	Files []string         `yaml:"files"`
 	Rules map[string]Level `yaml:"rules"`
+	// Preset: presets leave the rules out of these files, no entry of a file does.
+	Preset bool `yaml:"preset,omitempty"`
 }
 
 // MarshalYAML writes the name of the level.
@@ -52,7 +54,7 @@ func (c *Config) Summary() Summary {
 		}
 	}
 	for _, o := range c.Overrides {
-		in := SummaryOverride{In: c.from(o.dir), Files: patterns(o.Files), Rules: map[string]Level{}}
+		in := SummaryOverride{In: c.from(o.dir), Files: patterns(o.Files), Rules: map[string]Level{}, Preset: o.preset}
 		for id, r := range o.Rules {
 			in.Rules[id] = r.Level
 		}
@@ -413,7 +415,7 @@ func (s Summary) only(want func(id string) bool) Summary {
 		}
 	}
 	for _, o := range s.Overrides {
-		in := SummaryOverride{In: o.In, Files: o.Files, Rules: map[string]Level{}}
+		in := SummaryOverride{In: o.In, Files: o.Files, Rules: map[string]Level{}, Preset: o.Preset}
 		for id, level := range o.Rules {
 			if want(id) {
 				in.Rules[id] = level

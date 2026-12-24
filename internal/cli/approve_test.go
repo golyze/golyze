@@ -10,11 +10,11 @@ import (
 )
 
 const (
-	approvals = "rules:\n  errcheck/unchecked-error: error\n  golyze/new-suppression: error\n"
-	ignored   = " //golyze:ignore errcheck/unchecked-error best effort"
+	approvals = "rules:\n  govet/unusedresult: error\n  golyze/new-suppression: error\n"
+	ignored   = " //golyze:ignore govet/unusedresult best effort"
 	// suppressedA has one suppression, at a.go:6.
-	suppressedA = "package m\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\")" + ignored + "\n}\n"
-	entryA      = ".:A:errcheck/unchecked-error"
+	suppressedA = "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")" + ignored + "\n}\n"
+	entryA      = ".:A:govet/unusedresult"
 )
 
 // approveCommands returns the commands that golyze run prints for the
@@ -82,9 +82,9 @@ func findingLines(stdout string) string {
 
 func TestApprove(t *testing.T) {
 	textFormat(t)
-	const src = "package db\n\nimport \"os\"\n\ntype Client struct{}\n\nfunc (c *Client) Close() {\n\t//golyze:ignore errcheck/unchecked-error it's `best` effort, $HOME\n\tos.Remove(\"a\")\n}\n"
+	const src = "package db\n\nimport \"errors\"\n\ntype Client struct{}\n\nfunc (c *Client) Close() {\n\t//golyze:ignore govet/unusedresult it's `best` effort, $HOME\n\terrors.New(\"a\")\n}\n"
 	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": approvals, "internal/db/client.go": src})
-	const at, entry = "internal/db/client.go:8", "internal/db:(*Client).Close:errcheck/unchecked-error"
+	const at, entry = "internal/db/client.go:8", "internal/db:(*Client).Close:govet/unusedresult"
 	const command = "golyze approve '" + entry + "' --reason 'it'\\''s `best` effort, $HOME'"
 	const next = "fix the code; if it cannot be fixed, ask the user, and after they agree run:"
 	const text = "this suppression is not approved"
@@ -110,7 +110,7 @@ func TestApprove(t *testing.T) {
 	if !slices.Equal(inDir, []string{command}) {
 		t.Errorf("in internal: %q, want %q", inDir, command)
 	}
-	notApproved(t, "matches no packages", "db:(*Client).Close:errcheck/unchecked-error", "--reason", "x")
+	notApproved(t, "matches no packages", "db:(*Client).Close:govet/unusedresult", "--reason", "x")
 	t.Chdir("..")
 	if code, stdout, stderr = paste(t, command); code != 0 || !strings.HasPrefix(stdout, "approved "+entry+" in .golyze/approvals/") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -134,11 +134,11 @@ func TestApproveRefuses(t *testing.T) {
 	notApproved(t, "is no entry", "A", "--reason", "x")
 	notApproved(t, "usage: golyze approve", "--reason", "x")
 	// A violation is not a suppression.
-	notApproved(t, "there is no suppression of errcheck/unchecked-error in A", entryA, "--reason", "x")
+	notApproved(t, "there is no suppression of govet/unusedresult in A", entryA, "--reason", "x")
 	notApproved(t, "there is no suppression", ".:A:golyze/new-suppression", "--reason", "x")
-	notApproved(t, "syntax error", "bad:F:errcheck/unchecked-error", "--reason", "x")
-	notApproved(t, "", "../other:F:errcheck/unchecked-error", "--reason", "x")
-	notApproved(t, "", "nosuch:F:errcheck/unchecked-error", "--reason", "x")
+	notApproved(t, "syntax error", "bad:F:govet/unusedresult", "--reason", "x")
+	notApproved(t, "", "../other:F:govet/unusedresult", "--reason", "x")
+	notApproved(t, "", "nosuch:F:govet/unusedresult", "--reason", "x")
 	if err := os.RemoveAll("bad"); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestApproveRefuses(t *testing.T) {
 
 func TestNewSuppressionCounts(t *testing.T) {
 	textFormat(t)
-	two := strings.Replace(suppressedA, "\n}", "\n\tos.Remove(\"b\")"+ignored+"\n}", 1)
+	two := strings.Replace(suppressedA, "\n}", "\n\terrors.New(\"b\")"+ignored+"\n}", 1)
 	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": approvals, "a.go": two})
 	if commands := approveCommands(t); len(commands) != 2 || commands[0] != commands[1] {
 		t.Errorf("commands %q", commands)
@@ -162,7 +162,7 @@ func TestNewSuppressionCounts(t *testing.T) {
 	if !strings.Contains(string(data), "at: \"a.go:6\"\n") {
 		t.Errorf("first approval:\n%s", data)
 	}
-	if code, stdout, _ := run("run"); code != 1 || strings.Count(stdout, ": 1 of the 2 suppressions of errcheck/unchecked-error in A is not approved (golyze/new-suppression)\n") != 2 {
+	if code, stdout, _ := run("run"); code != 1 || strings.Count(stdout, ": 1 of the 2 suppressions of govet/unusedresult in A is not approved (golyze/new-suppression)\n") != 2 {
 		t.Errorf("one approved: exit %d, stdout %q", code, stdout)
 	}
 	if text := approved(t, entryA, "--reason", "best effort"); !strings.Contains(text, "at: \"one of a.go:6, a.go:7\"\n") {
@@ -172,14 +172,14 @@ func TestNewSuppressionCounts(t *testing.T) {
 	if code, _, stderr := run("baseline", "compact"); code != 0 {
 		t.Error(stderr)
 	}
-	three := strings.Replace(two, "\n}", "\n\tos.Remove(\"c\")"+ignored+"\n}", 1)
+	three := strings.Replace(two, "\n}", "\n\terrors.New(\"c\")"+ignored+"\n}", 1)
 	put(t, map[string]string{"a.go": three})
 	if text := approved(t, entryA, "--reason", "third"); !strings.Contains(text, "at: \"one of a.go:6, a.go:7, a.go:8\"\n") {
 		t.Errorf("approval after compact:\n%s", text)
 	}
 
 	// Two rules in a comment are two suppressions, and so is a repeated one.
-	put(t, map[string]string{"a.go": two + "\nfunc B() {\n\tos.Remove(\"b\") //golyze:ignore errcheck/unchecked-error,gosec/G104 x\n}\n"})
+	put(t, map[string]string{"a.go": two + "\nfunc B() {\n\terrors.New(\"b\") //golyze:ignore govet/unusedresult,gosec/G104 x\n}\n"})
 	wantFindings(t, "two rules", 1, "a.go:11 golyze/new-suppression\na.go:11 golyze/new-suppression\n")
 }
 
@@ -188,7 +188,7 @@ func TestNewSuppressionCounts(t *testing.T) {
 func TestApprovalsOfTwoBranches(t *testing.T) {
 	textFormat(t)
 	ownGit(t)
-	lines := []string{"package m\n\nimport \"os\"\n\nfunc A() {", "\tos.Remove(\"a\")", "\t_ = 1\n\t_ = 2\n\t_ = 3\n\t_ = 4", "\tos.Remove(\"b\")", "}\n"}
+	lines := []string{"package m\n\nimport \"errors\"\n\nfunc A() {", "\terrors.New(\"a\")", "\t_ = 1\n\t_ = 2\n\t_ = 3\n\t_ = 4", "\terrors.New(\"b\")", "}\n"}
 	with := func(first, second string) string {
 		l := slices.Clone(lines)
 		l[1] += first
@@ -217,8 +217,8 @@ func TestApprovalsOfTwoBranches(t *testing.T) {
 
 func TestBaselineRecordsSuppressions(t *testing.T) {
 	textFormat(t)
-	const whole = "//golyze:ignore-file errcheck/unchecked-error x\npackage m\n\nimport \"os\"\n\nfunc W() {\n\tos.Remove(\"w\")\n}\n"
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": approvals, "a.go": suppressedA + "\nfunc B() {\n\tos.Remove(\"b\")\n}\n", "w.go": whole})
+	const whole = "//golyze:ignore-file govet/unusedresult x\npackage m\n\nimport \"errors\"\n\nfunc W() {\n\terrors.New(\"w\")\n}\n"
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": approvals, "a.go": suppressedA + "\nfunc B() {\n\terrors.New(\"b\")\n}\n", "w.go": whole})
 	const leftOut = "left out 2 suppressions without an approval (golyze/new-suppression)\n"
 	record(t, 0, "recorded 1 finding in FILE\n"+leftOut)
 	record(t, 0, next+leftOut)
@@ -228,7 +228,7 @@ func TestBaselineRecordsSuppressions(t *testing.T) {
 	wantFindings(t, "recorded", 0, "0 findings (1 in the baseline not shown)\n")
 
 	// One more in the same declaration, and in the same file.
-	put(t, map[string]string{"a.go": suppressedA + "\nfunc B() {\n\tos.Remove(\"b\")" + ignored + "\n}\n"})
+	put(t, map[string]string{"a.go": suppressedA + "\nfunc B() {\n\terrors.New(\"b\")" + ignored + "\n}\n"})
 	wantFindings(t, "one more", 1, "a.go:10 golyze/new-suppression\n")
 	put(t, map[string]string{"golyze.yaml": "rules:\n  golyze/new-suppression: off\n"})
 	record(t, 0, "nothing to record: no finding at the error or warn level and no suppression is outside the baseline\nleft out 3 suppressions where golyze/new-suppression is off\n", "--rules", "golyze/new-suppression")
@@ -238,21 +238,21 @@ func TestBaselineRecordsSuppressions(t *testing.T) {
 
 func TestNewSuppressionForAFile(t *testing.T) {
 	textFormat(t)
-	const body = "package m\n\nimport \"os\"\n\nfunc W() {\n\tos.Remove(\"w\")\n}\n"
-	const comment = "//golyze:ignore-file errcheck/unchecked-error x\n"
+	const body = "package m\n\nimport \"errors\"\n\nfunc W() {\n\terrors.New(\"w\")\n}\n"
+	const comment = "//golyze:ignore-file govet/unusedresult x\n"
 	// The comment for the import is not one for the file, though both are outside
 	// every declaration.
-	onImport := strings.Replace(body, "import \"os\"", "import \"os\" //golyze:ignore errcheck/unchecked-error x", 1)
+	onImport := strings.Replace(body, "import \"errors\"", "import \"errors\" //golyze:ignore govet/unusedresult x", 1)
 	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": approvals, "w.go": onImport})
-	approved(t, ".:@w.go:errcheck/unchecked-error", "--reason", "x")
-	wantFindings(t, "on the import", 1, "w.go:6 errcheck/unchecked-error\n")
+	approved(t, ".:@w.go:govet/unusedresult", "--reason", "x")
+	wantFindings(t, "on the import", 1, "w.go:6 govet/unusedresult\n")
 	put(t, map[string]string{"w.go": comment + body})
 	wantFindings(t, "for the file", 1, "w.go:1 golyze/new-suppression\n")
-	const entry = ".:package@w.go:errcheck/unchecked-error"
+	const entry = ".:package@w.go:govet/unusedresult"
 	if got, want := approveCommands(t), "golyze approve '"+entry+"' --reason 'x'"; !slices.Equal(got, []string{want}) {
 		t.Errorf("commands %q, want %q", got, want)
 	}
-	if code, stdout, stderr := run("baseline", "move", ".:@w.go:errcheck/unchecked-error", entry); code != 2 || stdout != "" {
+	if code, stdout, stderr := run("baseline", "move", ".:@w.go:govet/unusedresult", entry); code != 2 || stdout != "" {
 		t.Errorf("move: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	approved(t, entry, "--reason", "x")
@@ -300,7 +300,7 @@ func TestMoveSuppressions(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": approvals, "a.go": suppressedA})
 	approved(t, entryA, "--reason", "x")
 	put(t, map[string]string{"a.go": strings.Replace(suppressedA, "A()", "Renamed()", 1)})
-	const now = ".:Renamed:errcheck/unchecked-error"
+	const now = ".:Renamed:govet/unusedresult"
 	const command = "golyze baseline move '" + entryA + "' '" + now + "'"
 	wantFindings(t, "renamed", 1, "a.go:6 golyze/new-suppression\nA is gone from .. If it is Renamed now, run: "+command+"\n")
 	code, stdout, stderr := paste(t, command)
@@ -315,7 +315,7 @@ func TestNewSuppressionCannotBeHidden(t *testing.T) {
 	textFormat(t)
 	// Each has one suppression on line 6 without an approval.
 	for name, files := range map[string]map[string]string{
-		"a comment":            {"a.go": strings.Replace(suppressedA, "errcheck/unchecked-error", "errcheck/unchecked-error,golyze/new-suppression", 1)},
+		"a comment":            {"a.go": strings.Replace(suppressedA, "govet/unusedresult", "govet/unusedresult,golyze/new-suppression", 1)},
 		"a comment for a file": {"a.go": "//golyze:ignore-file golyze/new-suppression x\n" + strings.Replace(suppressedA, "\n\n", "\n", 1)},
 		"feedback":             {"a.go": suppressedA, ".golyze/feedback/1.yaml": "suppressions:\n  \"" + entryA + "\": 1\n"},
 		"a violation":          {"a.go": suppressedA, ".golyze/approvals/1.yaml": "violations:\n  \"" + entryA + "\": 9\n  \".:A:golyze/new-suppression\": 9\n"},
@@ -336,8 +336,8 @@ func TestNewSuppressionBesideAnotherFinding(t *testing.T) {
 	textFormat(t)
 	for _, level := range []string{"warn", "shadow"} {
 		module(t, map[string]string{
-			"go.mod": goMod, "a.go": strings.Replace(suppressedA, "errcheck/unchecked-error", "gosec/G104", 1),
-			"golyze.yaml": "rules:\n  errcheck/unchecked-error: " + level + "\n  golyze/new-suppression: error\n",
+			"go.mod": goMod, "a.go": strings.Replace(suppressedA, "govet/unusedresult", "gosec/G104", 1),
+			"golyze.yaml": "rules:\n  govet/unusedresult: " + level + "\n  golyze/new-suppression: error\n",
 		})
 		code, stdout, stderr := run("run")
 		if code != 1 || !strings.Contains(stdout, "(golyze/new-suppression)\n") {
@@ -358,7 +358,7 @@ func TestNewSuppressionInNestedConfigurations(t *testing.T) {
 	// It can be approved where the rule is off, for a configuration that has it on.
 	put(t, map[string]string{"ci.yaml": approvals})
 	commands := approveCommands(t, "--config", "ci.yaml")
-	if want := "golyze approve 'on:A:errcheck/unchecked-error' --config 'ci.yaml' --reason 'best effort'"; !slices.Equal(commands, []string{want}) {
+	if want := "golyze approve 'on:A:govet/unusedresult' --config 'ci.yaml' --reason 'best effort'"; !slices.Equal(commands, []string{want}) {
 		t.Fatalf("commands %q, want %q", commands, want)
 	}
 	if code, stdout, stderr := paste(t, commands[0]); code != 0 {
@@ -392,7 +392,7 @@ func TestRunChangedReportsNewSuppressions(t *testing.T) {
 	put(t, map[string]string{"golyze.yaml": "rules:\n  golyze/new-suppression: off\n"})
 	since("off", 0, listed)
 	put(t, map[string]string{"golyze.yaml": approvals})
-	const entry = "lib:Old:errcheck/unchecked-error"
+	const entry = "lib:Old:govet/unusedresult"
 	approved(t, entry, "--reason", "x")
 	since("approved", 0, listed)
 	git(t, "rm", "-q", "-r", "--cached", "--ignore-unmatch", ".golyze")
@@ -419,14 +419,14 @@ func TestRunChangedReportsNewSuppressions(t *testing.T) {
 	since("moved down", 0, "0 new")
 	put(t, map[string]string{"lib/lib.go": strings.Replace(withComment, "Old()", "Renamed()", 1)})
 	since("renamed", 0, "0 new")
-	more := strings.Replace(withComment, ignored+"\n", ignored+"\n\tos.Remove(\"b\")"+ignored+"\n", 1)
+	more := strings.Replace(withComment, ignored+"\n", ignored+"\n\terrors.New(\"b\")"+ignored+"\n", 1)
 	put(t, map[string]string{"lib/lib.go": more})
 	since("one more", 1, "new suppression: lib/lib.go:7", "lib/lib.go:7")
 
 	// An approval that the change adds is for what it adds, not for the old one.
 	approved(t, entry, "--reason", "x")
 	since("one approved", 0, "0 new")
-	put(t, map[string]string{"lib/lib.go": strings.Replace(more, "func Load() {}", "func Load() {\n\tos.Remove(\"c\")"+ignored+"\n}", 1)})
+	put(t, map[string]string{"lib/lib.go": strings.Replace(more, "func Load() {}", "func Load() {\n\terrors.New(\"c\")"+ignored+"\n}", 1)})
 	since("another function", 1, "lib/lib.go:11", "lib/lib.go:11")
 }
 
@@ -440,10 +440,10 @@ func TestNewSuppressionInTheFileOfAnotherBuild(t *testing.T) {
 	}
 	plain := func(src string) string { return strings.Replace(src, ignored, "", 1) }
 	put(t, map[string]string{"golyze.yaml": approvals, "open/a.go": in("!x"), "open/b.go": plain(in("x"))})
-	const entry = "open:A:errcheck/unchecked-error"
+	const entry = "open:A:govet/unusedresult"
 	approved(t, entry, "--reason", "best effort")
 	commitAll(t)
-	const old = "lib/lib.go:6 errcheck/unchecked-error\n"
+	const old = "lib/lib.go:6 govet/unusedresult\n"
 	wantFindings(t, "one approved", 1, old)
 
 	put(t, map[string]string{"open/b.go": in("x")})
@@ -466,9 +466,9 @@ func TestNewSuppressionInTheFileOfAnotherBuild(t *testing.T) {
 
 func TestApprovalNamesTheCommentWithItsReason(t *testing.T) {
 	textFormat(t)
-	const line = "\tos.Remove(\"a\") //golyze:ignore errcheck/unchecked-error "
+	const line = "\terrors.New(\"a\") //golyze:ignore govet/unusedresult "
 	src := func(lines ...string) string {
-		return "package m\n\nimport \"os\"\n\nfunc A() {\n" + strings.Join(lines, "\n") + "\n}\n"
+		return "package m\n\nimport \"errors\"\n\nfunc A() {\n" + strings.Join(lines, "\n") + "\n}\n"
 	}
 	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": approvals, "a.go": src(line+"one", line+"two")})
 	want := func(reason, at string) {
@@ -483,7 +483,7 @@ func TestApprovalNamesTheCommentWithItsReason(t *testing.T) {
 	put(t, map[string]string{"a.go": src(line+"zero", line+"one", line+"two")})
 	want("zero", "a.go:6")
 	put(t, map[string]string{"b.go": strings.Replace(src(line+"one", line+"two"), "A()", "B()", 1)})
-	if text := approved(t, ".:B:errcheck/unchecked-error", "--reason", "neither"); !strings.Contains(text, "at: \"one of b.go:6, b.go:7\"\n") {
+	if text := approved(t, ".:B:govet/unusedresult", "--reason", "neither"); !strings.Contains(text, "at: \"one of b.go:6, b.go:7\"\n") {
 		t.Errorf("approval:\n%s", text)
 	}
 }
@@ -502,13 +502,13 @@ func TestRunChangedWithTheFilesOfOtherBuilds(t *testing.T) {
 	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || !strings.Contains(stdout, "0 new since HEAD") {
 		t.Errorf("renamed: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	more := strings.Replace(in("x", "B"), "\n}", "\n\tos.Remove(\"b\")"+ignored+"\n}", 1)
+	more := strings.Replace(in("x", "B"), "\n}", "\n\terrors.New(\"b\")"+ignored+"\n}", 1)
 	put(t, map[string]string{"open/b.go": more})
 	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 1 || strings.Count(stdout, "(golyze/new-suppression)\n") != 1 || !strings.Contains(stdout, "open/b.go:9:") {
 		t.Errorf("one more: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	whole := func(constraint string) string {
-		return "//golyze:ignore-file errcheck/unchecked-error r\n\n" + strings.Replace(in(constraint, "W"), ignored, "", 1)
+		return "//golyze:ignore-file govet/unusedresult r\n\n" + strings.Replace(in(constraint, "W"), ignored, "", 1)
 	}
 	put(t, map[string]string{"open/w.go": whole("x")})
 	commitAll(t)
@@ -520,7 +520,7 @@ func TestRunChangedWithTheFilesOfOtherBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A comment with a mistake suppresses nothing, and counts in no build.
-	put(t, map[string]string{"open/a.go": in("!x", "A"), "open/b.go": strings.Replace(in("x", "A"), "unchecked-error best", "unchecked-error,errcheck/nosuch best", 1)})
-	approved(t, "open:A:errcheck/unchecked-error", "--reason", "x")
+	put(t, map[string]string{"open/a.go": in("!x", "A"), "open/b.go": strings.Replace(in("x", "A"), "unusedresult best", "unusedresult,govet/nosuch best", 1)})
+	approved(t, "open:A:govet/unusedresult", "--reason", "x")
 	wantFindings(t, "a mistake in another build", 0, "", "./open")
 }

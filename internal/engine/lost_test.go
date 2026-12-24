@@ -19,7 +19,7 @@ func TestLostEntries(t *testing.T) {
 	embeds := "package e\n\nimport _ \"embed\"\n\n//go:embed d.txt\nvar D string\n"
 	files := map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [golyze:recommended]\n",
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  errcheck/unchecked-error: error\n",
 		"a/a.go":      "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n",
 		"b/b.go":      "//go:build !never\n\npackage b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
 		"c/c.go":      "package c\n\n// enum { A = 1, B = 2 };\nimport \"C\"\n\nvar M = map[int]string{C.A: \"a\", C.B: \"b\"}\n",

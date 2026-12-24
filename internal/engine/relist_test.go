@@ -221,7 +221,7 @@ func TestEditInvalidates(t *testing.T) {
 	src := "package a\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n}\n\nfunc G() {\n\tos.Chdir(\"y\")\n}\n"
 	writeTree(t, dir, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":  "extends: [golyze:recommended]\n",
+		"golyze.yaml":  "extends: [golyze:recommended]\nrules:\n  errcheck/unchecked-error: error\n",
 		"a/a.go":       src,
 		"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n",
 		"a/b_plan9.go": "package a\n",
@@ -276,7 +276,7 @@ func TestGoModEdit(t *testing.T) {
 	)
 	files := map[string]string{
 		"go.mod":      head + v1,
-		"golyze.yaml": "extends: [golyze:recommended]\n",
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  errcheck/unchecked-error: error\n",
 		"d1/go.mod":   "module example.com/d\n\ngo 1.27\n",
 		"d1/d.go":     "package d\n\nfunc F() {}\n",
 		"d2/go.mod":   "module example.com/d\n\ngo 1.27\n",
@@ -289,7 +289,7 @@ func TestGoModEdit(t *testing.T) {
 		changes, keeps      bool
 	}{
 		{name: "comment", goMod: head + v1 + "// edited\n", keeps: true},
-		{name: "comment, with a check that reads go.mod", config: "rules:\n  gomoddirectives/go-mod-directive: error\n", goMod: head + v1 + "// edited\n"},
+		{name: "comment, with a check that reads go.mod", config: "  gomoddirectives/go-mod-directive: error\n", goMod: head + v1 + "// edited\n"},
 		{name: "go line", goMod: strings.Replace(head, "go 1.27", "go 1.21", 1) + v1, changes: true},
 		{name: "dependency", goMod: head + "replace example.com/d => ./d2\n", changes: true},
 	} {

@@ -3,6 +3,7 @@ package config
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -13,16 +14,17 @@ import (
 func TestWeakerAfterAnUpgrade(t *testing.T) {
 	type held map[string][]string
 	presets := func(h held) Presets {
-		return func(name string) (map[string]Rule, error) {
+		return func(preset string) (map[string]Rule, error) {
 			out := map[string]Rule{}
-			for _, id := range h[name] {
-				out[id] = Rule{Level: Error, Source: name}
+			for _, id := range h[preset] {
+				name, notInTests := strings.CutSuffix(id, " not in tests")
+				out[name] = Rule{Level: Error, Source: preset, NotInTests: notInTests}
 			}
 			return out, nil
 		}
 	}
-	before := held{"golyze:a": {"x/one", "x/two"}, "golyze:b": {"x/one"}}
-	after := held{"golyze:a": {"x/two"}}
+	before := held{"golyze:a": {"x/one", "x/two"}, "golyze:b": {"x/one"}, "golyze:c": {"x/two"}, "golyze:d": {"x/two not in tests"}}
+	after := held{"golyze:a": {"x/two"}, "golyze:c": {"x/two not in tests"}, "golyze:d": {"x/two"}}
 	const own = "extends: [golyze:a]\nrules:\n  x/one: error\n"
 	for _, tc := range []struct {
 		name, was, now string
@@ -38,6 +40,12 @@ func TestWeakerAfterAnUpgrade(t *testing.T) {
 		{"one of two presets removed", "extends: [golyze:a, golyze:b]", "extends: [golyze:a]", true, []string{"x/one"}},
 		{"own entry of the rule stays", own, own, true, nil},
 		{"own entry of the rule removed", own, "extends: [golyze:a]", true, []string{"x/one"}},
+		{"upgrade that leaves a rule out of tests", "extends: [golyze:c]", "extends: [golyze:c]", true, nil},
+		{"upgrade that adds a rule in tests", "extends: [golyze:d]", "extends: [golyze:d]", true, nil},
+		{"preset that has the rule in tests removed", "extends: [golyze:c]", "extends: [golyze:d]", false, []string{"x/two in **/*_test.go"}},
+		{"preset that has it only outside tests removed", "extends: [golyze:d]", "rules: {}", true, []string{"x/two"}},
+		{"own entry in tests too removed", "extends: [golyze:d]\nrules: {x/two: error}", "extends: [golyze:d]", false, []string{"x/two in **/*_test.go"}},
+		{"own entry instead of the preset's", "extends: [golyze:c]", "extends: [golyze:d]\nrules: {x/two: error}", false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "golyze.yaml")
@@ -79,5 +87,32 @@ func TestWeakerAfterAnUpgrade(t *testing.T) {
 				t.Errorf("weaker than the compacted record: %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// An entry of the file for a rule replaces the limit that a preset has for it.
+func TestRuleNotInTests(t *testing.T) {
+	dir := t.TempDir()
+	presets := func(name string) (map[string]Rule, error) {
+		return map[string]Rule{"x/one": {Level: Error, Source: name, NotInTests: true}}, nil
+	}
+	write(t, dir, "base.yaml", "extends: [golyze:a]\n")
+	for data, inTests := range map[string]Level{
+		"extends: [golyze:a]":                          Off,
+		"extends: [./base.yaml]":                       Off,
+		"extends: [golyze:a]\nrules: {x/one: warn}":    Warn,
+		"extends: [./base.yaml]\nrules: {x/one: warn}": Warn,
+		"extends: [golyze:a]\noverrides: [{files: [a/*_test.go], rules: {x/one: warn}}]": Warn,
+	} {
+		c, err := Parse(filepath.Join(dir, "golyze.yaml"), []byte(data), presets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, _ := c.RuleFor("x/one", filepath.Join(dir, "a", "a_test.go")); r.Level != inTests {
+			t.Errorf("%s: %s in tests, want %s", data, r.Level, inTests)
+		}
+		if r, _ := c.RuleFor("x/one", filepath.Join(dir, "a", "a.go")); r.Level == Off {
+			t.Errorf("%s: off outside tests", data)
+		}
 	}
 }

@@ -371,7 +371,7 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 #### What the prototype does
 
 - One entry per package, found by the package's own inputs: source hash, configuration (including rule files), golyze build, Go environment and build tags. An entry records, for each dependency, the public API hash and facts digest it was computed with, and is used only while they still hold. Packages are decided in dependency order, and the misses are computed in as few driver runs as early cutoff allows.
-- The source hash of a package that can change holds its module's path, version and go line. It holds the contents of go.mod only while an enabled check may read the file (`Check.IgnoresGoMod` is unset, the default for a new check and for a Go rule whose source does not pass the scan under [Go rules](#go-rules)). The five default linters and pattern rules do not read it, so with only those enabled an edit of go.mod computes only the packages whose dependencies or go line it changed.
+- The source hash of a package that can change holds its module's path, version and go line. It holds the contents of go.mod only while an enabled check may read the file (`Check.IgnoresGoMod` is unset, the default for a new check and for a Go rule whose source does not pass the scan under [Go rules](#go-rules)). The rules of `golyze:recommended`, golangci-lint's five default linters and pattern rules do not read it, so with only those enabled an edit of go.mod computes only the packages whose dependencies or go line it changed.
 - The public API hash covers the package scope without positions: names, types, parameter names, constant values, methods and type-parameter constraints. It leaves out unexported functions, variables and constants, which importers cannot name (cgo names its helpers after a hash of the files, so a comment in a cgo file changed the hash otherwise). Unexported types stay in, since exported API can expose them.
 - Positions are therefore not in the hash, and inserting a line keeps importers cached. The guard: an entry is not written when one of its issues points into a file outside the package, so a cached issue never carries a stale position from another package.
 - The API hash is deep: it also covers each type of another non-standard package that the package's API names, transitively. Shallow names alone missed a field renamed in `e.X` for an importer that writes `d.New().F.Y`, where `d.T` has a field of type `e.X`. The standard library enters by name, since it changes only with the toolchain.
@@ -715,12 +715,28 @@ builds:
 
   | Preset | Contents |
   |---|---|
-  | `golyze:recommended` | golangci-lint's default linters, and golyze's own rules about [the comments of other tools](#comments-of-other-tools) and [new suppressions and weakened configuration](#new-suppressions-and-weakened-configuration) |
+  | `golyze:recommended` | the rules that hold in almost every Go repository (see [What golyze:recommended holds](#what-golyzerecommended-holds)), and golyze's own rules about [the comments of other tools](#comments-of-other-tools) and [new suppressions and weakened configuration](#new-suppressions-and-weakened-configuration) |
   | `golyze:<linter>` | the checks the linter enables by default |
   | `golyze:<linter>/all` | all checks of the linter |
 
   Every rule in a preset is `error`. In golangci-lint, any issue fails the run, and `severity` only changes how output is labeled.
+- A preset can leave a rule out of test files. The limit belongs to the entry that the preset has for the rule, so an entry in the file itself replaces it. If the preset had an entry in `overrides`, that would win over `rules`, and `staticcheck/SA4010: error` would have no effect in tests.
 - No categories and no wildcards. In Oxlint, the per-rule settings of a shared configuration win over the consumer's categories, so a consumer's `pedantic: off` does not turn off a shared configuration's pedantic rule. A rule filed under an unexpected category can also stay disabled without anyone noticing (React Hooks' `rules-of-hooks` sits in `pedantic`).
+
+#### What golyze:recommended holds
+
+`golyze:recommended` is for a repository without a linter configuration. A rule is in it for what it reports, whether or not golangci-lint runs it by default. Moving from golangci-lint does not depend on it: `golyze migrate` writes the rules that the old configuration had.
+
+- A rule is in when all of this holds:
+  - It is about correctness, or about an idiom that the Go project describes: in Effective Go, the Go wiki or the documentation of the standard library, or through `gofmt -s`, `go fix`, or an analyzer that gopls has on by default.
+  - Fewer than 10% of its findings are wrong: untrue, or true and not worth a change. A rule with fewer than 5 findings in the sample is in when `go vet` or gopls has it on by default.
+  - For an idiom, more than half of the repositories already follow it. One that does not has at most 10 findings in the median, unless the rule has a safe fix.
+  - The message alone says what to change.
+  - It costs little next to the rest. Two rules of `revive` are left out for this: they alone would load what all of its rules share, a second of CPU time on x/tools.
+- A rule that passes only outside test files is limited to those.
+- Measured on 141 public repositories and checked on 87 others (2026-12-24), with two judges for each finding. The preset had golangci-lint's default linters before: 82% of their findings were wrong, mostly those of `errcheck`, and the median repository had 68. Of the findings of the rules chosen here, 5% are wrong, and the median repository has 5.
+- `errcheck`, `unused` and `staticcheck/SA1019` are therefore left out. A team adds each with a line.
+- Rules that find real bugs and miss the 10%, such as `ineffassign`, `govet/copylocks` and `staticcheck/SA4006`, are for a later `golyze:strict`. It would hold all of `golyze:recommended`, and rules whose findings need a closer look before a change. It is no place for all that was left out: `errcheck`, with 93% of its findings wrong, does not belong there. It needs a criterion and a measurement of its own.
 
 #### Lookup
 
@@ -785,7 +801,7 @@ builds:
 
 | `.golangci.yml` | golyze |
 |---|---|
-| `linters.default: standard` | `extends: [golyze:recommended]` |
+| `linters.default: standard` | the default rules of errcheck, govet, ineffassign, staticcheck and unused |
 | `linters.enable: [staticcheck]` | `extends: [golyze:staticcheck]` |
 | `staticcheck.checks: ["all", "-ST1000"]` | `extends: [golyze:staticcheck/all]` and `staticcheck/ST1000: off` |
 | `govet.enable-all: true` | `extends: [golyze:govet/all]` |
