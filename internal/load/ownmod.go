@@ -521,7 +521,7 @@ func (ms *moduleSet) locate(imp string) (string, *Module, error) {
 // nestedModule reports whether a go.mod lies between dir and root.
 func nestedModule(dir, root string) bool {
 	for d := dir; d != root && len(d) > len(root); d = filepath.Dir(d) {
-		if fi, err := os.Stat(filepath.Join(d, "go.mod")); err == nil && !fi.IsDir() {
+		if IsModuleRoot(d) {
 			return true
 		}
 	}

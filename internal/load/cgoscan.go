@@ -281,7 +281,7 @@ func walkPatterns(root string, patterns []string, fn func(dir string, entries []
 	visit = func(dir string, recursive, top bool) {
 		sem <- struct{}{}
 		entries, err := os.ReadDir(dir)
-		nested := !top && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == "go.mod" })
+		nested := !top && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == "go.mod" && !e.IsDir() })
 		if err == nil && !nested {
 			fn(dir, entries)
 		}

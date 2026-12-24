@@ -67,6 +67,7 @@ rules:
 
   # In .golyze/rules. Each stands for a mistake made here more than once.
   local/adjusted-position: error
+  local/module-root: error
   local/raw-error: error
 
 overrides:

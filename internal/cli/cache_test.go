@@ -394,3 +394,21 @@ func TestRemovalDuringRuns(t *testing.T) {
 		t.Errorf("%d directories with binaries, want one", caches)
 	}
 }
+
+// A process looks up the modules of its working directory once, so each run is
+// one of its own.
+func TestGoModDirectivesBesideADirectoryNamedGoMod(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":            "module example.com/m\n\ngo 1.25\n\nreplace example.com/d => ./d\n",
+		"golyze.yaml":       "rules:\n  gomoddirectives/go-mod-directive: error\n",
+		"p/p.go":            "package p\n",
+		"p/go.mod/dummy.go": "package dummy\n",
+	})
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := golyze(t, dir, "run", "./p"); !strings.Contains(out, "go.mod:5:1: ") {
+		t.Errorf("printed %q", out)
+	}
+}

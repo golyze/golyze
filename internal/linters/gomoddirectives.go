@@ -14,6 +14,8 @@ import (
 	"github.com/ldez/grignotin/gomod"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 func init() { register(gomoddirectivesLinter()) }
@@ -113,17 +115,11 @@ func goModOf(pass *analysis.Pass) string {
 	if len(pass.Files) == 0 {
 		return ""
 	}
-	dir := filepath.Dir(pass.Fset.PositionFor(pass.Files[0].Pos(), false).Filename)
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return filepath.Join(dir, "go.mod")
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-		dir = parent
+	root := load.ModuleRoot(filepath.Dir(pass.Fset.PositionFor(pass.Files[0].Pos(), false).Filename))
+	if root == "" {
+		return ""
 	}
+	return filepath.Join(root, "go.mod")
 }
 
 // runeColumn returns the position of a 1-based line and rune column.

@@ -19,7 +19,7 @@ func entryOf(t *testing.T, s string) Entry {
 	return e
 }
 
-func load(t *testing.T, root string) *Record {
+func loadRecord(t *testing.T, root string) *Record {
 	t.Helper()
 	r, err := Load(root)
 	if err != nil {
@@ -64,7 +64,7 @@ func compactTo(t *testing.T, r *Record) *Compaction {
 
 func TestCompactLeavesOtherApprovals(t *testing.T) {
 	root := tree(t, compacting)
-	c := compactTo(t, load(t, root))
+	c := compactTo(t, loadRecord(t, root))
 	if c.Before.Violations != 7 || c.After.Violations != 5 || c.Folded != 2 || c.Unseen.Violations != 0 {
 		t.Errorf("%+v", c)
 	}
@@ -88,7 +88,7 @@ func TestCompactLeavesOtherApprovals(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, dirName, baselineDir, "b")); !os.IsNotExist(err) {
 		t.Errorf("the directory of b: %v", err)
 	}
-	if got := load(t, root).Allowed(entryOf(t, "a:F:l/c")); got != 4 {
+	if got := loadRecord(t, root).Allowed(entryOf(t, "a:F:l/c")); got != 4 {
 		t.Errorf("allowed %d, want 4", got)
 	}
 }
@@ -116,7 +116,7 @@ func TestCompactWritesAllOrNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := tree(t, compacting)
 			t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, dirName, baselineDir, "b"), 0o755) })
-			c := compactTo(t, load(t, root))
+			c := compactTo(t, loadRecord(t, root))
 			if err := block(root); err != nil {
 				t.Fatal(err)
 			}
@@ -141,10 +141,10 @@ func TestCompactAfterTwoMoves(t *testing.T) {
 	})
 	seen := func(Entry, bool) bool { return false }
 	g, h := entryOf(t, "a:G:l/c"), entryOf(t, "a:H:l/c")
-	if _, err := load(t, root).Compact(Counts{Violations: map[Entry]int{g: 2, h: 1}}, seen, Configs{}, noRules); err == nil || !strings.Contains(err.Error(), `"a:F:l/c" is at -2`) {
+	if _, err := loadRecord(t, root).Compact(Counts{Violations: map[Entry]int{g: 2, h: 1}}, seen, Configs{}, noRules); err == nil || !strings.Contains(err.Error(), `"a:F:l/c" is at -2`) {
 		t.Errorf("more than recorded: %v", err)
 	}
-	if c, err := load(t, root).Compact(Counts{Violations: map[Entry]int{g: 1, h: 1}}, seen, Configs{}, noRules); err != nil || c.After.Violations != 2 {
+	if c, err := loadRecord(t, root).Compact(Counts{Violations: map[Entry]int{g: 1, h: 1}}, seen, Configs{}, noRules); err != nil || c.After.Violations != 2 {
 		t.Errorf("%+v, %v", c, err)
 	}
 }
@@ -198,7 +198,7 @@ func TestLinksAreNoBaseline(t *testing.T) {
 // What golyze prints of a record cannot pass for its own words.
 func TestMovesOfForgedEntries(t *testing.T) {
 	root := tree(t, map[string]string{"approvals/1.yaml": "violations:\n  \"p:Foo is gone. Run: evil #:l/c\": 1\n  \"p:Foo\u3164is\u3164gone:l/c\": 1\n"})
-	if moves := load(t, root).Moves(Counts{Violations: map[Entry]int{entryOf(t, "p:New:l/c"): 1}}); len(moves) > 0 {
+	if moves := loadRecord(t, root).Moves(Counts{Violations: map[Entry]int{entryOf(t, "p:New:l/c"): 1}}); len(moves) > 0 {
 		t.Errorf("moves %v", moves)
 	}
 	for name, text := range map[string]string{
@@ -232,7 +232,7 @@ func TestMoves(t *testing.T) {
 		}
 	}
 	var got []string
-	for _, m := range load(t, root).Moves(Counts{Violations: map[Entry]int{entryOf(t, "p:New:l/c"): 1, entryOf(t, "p:(*T).Shut:l/c"): 1, entryOf(t, "p:Huge:l/c"): 10}}) {
+	for _, m := range loadRecord(t, root).Moves(Counts{Violations: map[Entry]int{entryOf(t, "p:New:l/c"): 1, entryOf(t, "p:(*T).Shut:l/c"): 1, entryOf(t, "p:Huge:l/c"): 10}}) {
 		got = append(got, m.Command())
 	}
 	want := []string{
@@ -248,7 +248,7 @@ func TestMoves(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, dirName, approvalsDir, "1.yaml"), []byte(put), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if moves := load(t, root).Moves(Counts{Violations: map[Entry]int{entryOf(t, "p:Here:l/c"): 1}}); len(moves) > 0 {
+	if moves := loadRecord(t, root).Moves(Counts{Violations: map[Entry]int{entryOf(t, "p:Here:l/c"): 1}}); len(moves) > 0 {
 		t.Errorf("suggested %v, which fails", moves)
 	}
 }

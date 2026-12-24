@@ -114,7 +114,7 @@ func (t *Targets) realDir(dir string) string {
 // is none of joined.
 func moduleDir(dir string, joined ...string) string {
 	for {
-		if info, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && !info.IsDir() && !slices.Contains(joined, dir) {
+		if load.IsModuleRoot(dir) && !slices.Contains(joined, dir) {
 			return dir
 		}
 		parent := filepath.Dir(dir)

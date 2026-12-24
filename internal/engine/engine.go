@@ -466,7 +466,7 @@ func goRuleDirs(c *config.Config) []string {
 func goModules(dirs []string) []string {
 	var mods []string
 	for _, d := range dirs {
-		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
+		if load.IsModuleRoot(d) {
 			mods = append(mods, d)
 		}
 	}

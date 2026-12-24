@@ -160,7 +160,7 @@ func (r *reading) walk(in source) {
 			if strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_") || base == "testdata" || base == "vendor" {
 				return fs.SkipDir
 			}
-			if _, err := os.Stat(filepath.Join(name, "go.mod")); err == nil {
+			if load.IsModuleRoot(name) {
 				return fs.SkipDir
 			}
 		}
@@ -196,7 +196,7 @@ func (r *reading) pkg(in source, dir string) {
 	// With a go.mod on the way to it, go takes the package from another module.
 	for d := dir; d != in.dir && len(d) > len(in.dir); d = filepath.Dir(d) {
 		r.lookIn(d)
-		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
+		if load.IsModuleRoot(d) {
 			r.parts[r.nameOf(in, d, "go.mod")] = "another module"
 		}
 	}
