@@ -84,6 +84,9 @@ func (f *newFlag) Set(s string) error {
 // comparison is the result of a run that reports only what a change added.
 type comparison struct {
 	reference changed.Reference
+	// unchanged means that there was nothing to compare: no file differs from
+	// the reference.
+	unchanged bool
 	// added and existing divide the findings on the working tree.
 	added, existing []report.Issue
 	errors          []error
@@ -119,6 +122,14 @@ func (c *comparison) notComparedReason() string {
 	return "does not type-check at " + c.reference.Name
 }
 
+// writeUnchanged says that the run could not have found anything new, as after
+// a push to the default branch, whose merge base is the commit itself.
+func (c *comparison) writeUnchanged(w io.Writer) {
+	if c.unchanged {
+		fmt.Fprintf(w, "nothing to compare: no file differs from %s; --new=REV compares with an earlier commit\n", c.reference.Name)
+	}
+}
+
 // writeText writes what follows the added findings in the text formats. The
 // count of findings is the last line.
 func (c *comparison) writeText(w io.Writer, rel func(string) string) {
@@ -132,6 +143,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, d := range c.notCompared {
 		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
 	}
+	c.writeUnchanged(w)
 	recorded := ""
 	if c.inBaseline > 0 {
 		recorded = fmt.Sprintf(" and %d newly in the baseline", c.inBaseline)
@@ -344,6 +356,8 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
+	// The diff has only the Go files, and most changes are to one.
+	c.unchanged = diff.Empty() && repo.Unchanged(c.reference)
 	renamed, err := records.renamedSince(o, repo, c.reference, diff)
 	if err != nil {
 		return nil, err

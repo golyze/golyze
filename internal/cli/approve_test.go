@@ -72,7 +72,7 @@ func wantFindings(t *testing.T, what string, code int, want string, args ...stri
 // findingLines returns the lines of an output but those of the hints.
 func findingLines(stdout string) string {
 	var out strings.Builder
-	for line := range strings.Lines(message.ReplaceAllString(stdout, "$1 $2")) {
+	for line := range strings.Lines(message.ReplaceAllString(withoutNote(stdout), "$1 $2")) {
 		if !strings.HasPrefix(line, "\t") {
 			out.WriteString(line)
 		}

@@ -252,6 +252,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				cmp.writeText(summary, rel)
 			} else {
 				writeMoves(stderr, cmp.moves, dir)
+				cmp.writeUnchanged(stderr)
 			}
 		}
 		if cmp == nil {

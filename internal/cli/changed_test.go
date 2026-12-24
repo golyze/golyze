@@ -108,13 +108,20 @@ func put(t *testing.T, files map[string]string) {
 // message matches what follows the position and precedes the rule.
 var message = regexp.MustCompile(`(?m)(:\d+):\d+: .* \(([a-z/-]+)\)$`)
 
+// nothingNote is the line about a tree with no file that differs.
+// TestRunNewSaysThereIsNothingToCompare says when it is there, and the other
+// tests leave it out of what they compare.
+var nothingNote = regexp.MustCompile(`(?m)^nothing to compare: .*\n`)
+
+func withoutNote(stdout string) string { return nothingNote.ReplaceAllString(stdout, "") }
+
 // wantChanged runs golyze run --new and compares its output, with
 // findings shortened to file:line rule.
 func wantChanged(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
 	args = append([]string{"run", "--new"}, args...)
 	got, stdout, stderr := run(args...)
-	if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
+	if out := message.ReplaceAllString(withoutNote(stdout), "$1 $2"); got != code || out != want {
 		t.Errorf("golyze %s: exit %d, want %d\n%swant\n%sstderr: %s", strings.Join(args, " "), got, code, out, want, stderr)
 	}
 }
@@ -130,7 +137,7 @@ func TestRunChanged(t *testing.T) {
 	wantChanged(t, 1, one, "--no-cache")
 	git(t, "commit", "-q", "-a", "-m", "new")
 	wantChanged(t, 1, one)
-	if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || withoutNote(stdout) != "0 new since HEAD (2 existing not shown)\n" {
 		t.Errorf("--new=HEAD: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	code, stdout, _ := run("run", "--new", "--format", "json")
@@ -306,7 +313,7 @@ func TestRunChangedNamesASlowRuleOnce(t *testing.T) {
 	want := func(want string) {
 		t.Helper()
 		code, stdout, stderr := run("run", "--new=HEAD", "--no-cache")
-		if code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" || stderr != want {
+		if code != 0 || withoutNote(stdout) != "0 new since HEAD (2 existing not shown)\n" || stderr != want {
 			t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
 		}
 	}
@@ -426,7 +433,7 @@ func TestRunChangedWithModulesOutsideTheRepository(t *testing.T) {
 	git(t, "commit", "-q", "-m", "ext")
 	check := func(what string) {
 		t.Helper()
-		if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" {
+		if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || withoutNote(stdout) != "0 new since HEAD (2 existing not shown)\n" {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", what, code, stdout, stderr)
 		}
 	}
@@ -456,7 +463,7 @@ func commitAll(t *testing.T) {
 func wantSinceHead(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
 	got, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
-	if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
+	if out := message.ReplaceAllString(withoutNote(stdout), "$1 $2"); got != code || out != want {
 		t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
 	}
 }
@@ -1066,4 +1073,64 @@ func TestRunChangedNamesAnotherModuleAfterAMove(t *testing.T) {
 	t.Setenv("GOWORK", filepath.Join(top, "go.work"))
 	wantSinceHead(t, 0, one, "./b/...")
 	wantSinceHead(t, 0, two)
+}
+
+// nothingSinceHead is what a run says when no file differs from HEAD.
+const nothingSinceHead = "nothing to compare: no file differs from HEAD; --new=REV compares with an earlier commit\n"
+
+// After a push to the default branch, the merge base is the commit itself, and
+// a run that passes there must not look like a check.
+func TestRunNewSaysThereIsNothingToCompare(t *testing.T) {
+	textFormat(t)
+	changedRepo(t)
+	said := func(what string, want bool) {
+		t.Helper()
+		_, stdout, stderr := run("run", "--new=HEAD")
+		if got := strings.Contains(stdout, nothingSinceHead); got != want {
+			t.Errorf("%s: said %v, want %v\n%sstderr: %s", what, got, want, stdout, stderr)
+		}
+	}
+	// The ignored file that the repository has is no difference.
+	said("a clean tree", true)
+	// Only the time of a file is new.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes("lib/lib.go", later, later); err != nil {
+		t.Fatal(err)
+	}
+	said("a touched file", true)
+	// stdout is one document there.
+	code, stdout, stderr := run("run", "--new=HEAD", "--format", "json")
+	if code != 0 || strings.Contains(stdout, "nothing to compare") || stderr != nothingSinceHead {
+		t.Errorf("json: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	put(t, map[string]string{"notes.txt": "x\n"})
+	said("a new file that is no Go file", false)
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "notes")
+	said("committed", true)
+	put(t, map[string]string{"notes.txt": "y\n"})
+	said("an edited file that is no Go file", false)
+	git(t, "checkout", "-q", "notes.txt")
+	put(t, map[string]string{"lib/lib.go": oldViolation + "\nfunc More() {}\n"})
+	said("an edited Go file", false)
+	git(t, "checkout", "-q", "lib/lib.go")
+	removed(t, "notes.txt")
+	said("a removed file", false)
+
+	// A link is compared as a link, also one to a directory.
+	git(t, "checkout", "-q", "notes.txt")
+	linkTo := func(target string) {
+		t.Helper()
+		if err := os.Symlink(target, "there"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkTo("lib/lib.go")
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "link")
+	said("a committed link", true)
+	removed(t, "there")
+	linkTo("app")
+	said("a retargeted link", false)
+	git(t, "checkout", "-q", "there")
 }
