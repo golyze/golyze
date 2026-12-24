@@ -68,6 +68,7 @@ func TestAnalyzersAs(t *testing.T) {
 		{"\"y\"", "`z`", "map[x:x y:z]"},
 		{"{Name: \"x\"}", "{Name: \"z\"}", ""}, // the other x stays
 		{"{Name: \"y\"}, ", "", ""},
+		{"\"y\"", "\"\"", ""},
 	} {
 		now := []byte(strings.ReplaceAll(file, tc.from, tc.to))
 		text, names, ok := AnalyzersAs(now, []byte(file))

@@ -21,9 +21,10 @@ func TestRenamedAnalyzers(t *testing.T) {
 		{"two", []string{`Name: "x"`, `Name: "z"`, `Name: "a"`, `Name: "c"`}, "a:c x:z"},
 		{"the old ID of another one", []string{`Name: "x"`, `Name: "y"`, `Name: "y"`, `Name: "z"`, "local/x", "local/y"}, "x:y y:z"},
 		{"a comment that another one has now", []string{`Name: "y"`, `Name: "x"`, `Name: "x"`, `Name: "z"`}, ""},
-		{"a swap beside another one", []string{`Name: "x"`, `Name: "y"`, `Name: "y"`, `Name: "x"`, `Name: "a"`, `Name: "c"`, "local/x", "local/y"}, "a:c"},
+		{"a swap beside another one", []string{`Name: "x"`, `Name: "y"`, `Name: "y"`, `Name: "x"`, `Name: "a"`, `Name: "c"`, "local/x", "local/y"}, "a:c x:y y:x"},
 		{"more than the name", []string{`Name: "x"`, `Name: "z"`, `Doc: "y"`, `Doc: "d"`}, ""},
 		{"none", []string{"once", "twice"}, ""},
+		{"an empty name", []string{`Name: "x"`, `Name: ""`}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRepo(t, map[string]string{file: code})

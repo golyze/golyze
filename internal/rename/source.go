@@ -141,7 +141,7 @@ func analyzerNames(src []byte) []edit {
 
 // AnalyzersAs gives the analyzers in a Go file the names that they have in now, by
 // their order, and returns the names by the old ones. It is false when now has more
-// or less of them, or when one name would become two.
+// or less of them, when one name would become two, or when one is empty.
 func AnalyzersAs(now, src []byte) ([]byte, map[string]string, bool) {
 	was, is := analyzerNames(src), analyzerNames(now)
 	if len(was) != len(is) {
@@ -150,7 +150,7 @@ func AnalyzersAs(now, src []byte) ([]byte, map[string]string, bool) {
 	names := map[string]string{}
 	var edits []edit
 	for i, n := range was {
-		if to, ok := names[n.new]; ok && to != is[i].new {
+		if to, ok := names[n.new]; n.new == "" || is[i].new == "" || ok && to != is[i].new {
 			return nil, nil, false
 		}
 		names[n.new] = is[i].new
