@@ -112,6 +112,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          # The last Nix with an installer for Intel Macs.
+          - os: macos-15-intel
+            nix: https://releases.nixos.org/nix/nix-2.35.6/install
+            sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -127,6 +132,9 @@ jobs:
           go-version-file: go.mod
           cache: false
       - uses: cachix/install-nix-action@v32.1.1
+        with:
+          install_url: ${{ matrix.nix }}
+          install_sha256: ${{ matrix.sha256 }}
       - uses: actions/download-artifact@v8.0.2
         with:
           artifact-ids: ${{ needs.flake.outputs.artifact }}
