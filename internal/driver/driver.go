@@ -42,8 +42,6 @@ import (
 type Diagnostic struct {
 	Pkg      *load.Package
 	Analyzer *analysis.Analyzer
-	// Seq is the report order within the analyzer's pass.
-	Seq int
 	// Rerun is 0 for the first run of the analyzer on the package, and i+1
 	// for Options.Reruns[i].
 	Rerun int
@@ -742,7 +740,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 	if !skip {
 		report := func(d analysis.Diagnostic) {
 			if n.root && enabled[a] {
-				diags = append(diags, Diagnostic{Pkg: u.Pkg, Analyzer: self, Seq: len(diags), Rerun: rerun, Diagnostic: d})
+				diags = append(diags, Diagnostic{Pkg: u.Pkg, Analyzer: self, Rerun: rerun, Diagnostic: d})
 			}
 		}
 		pass := newPass(o, n, self, byTypes, resultOf, report)

@@ -950,17 +950,20 @@ func (s *scope) skippedIssue(u *check.Unit, fset *token.FileSet, proc *report.Pr
 	return &uses[max(i, 0)]
 }
 
+// errorRank puts syntax and type errors before the findings of every linter.
+const errorRank = -1
+
 // unitIssues turns one linted package's errors and diagnostics into issues
 // at their configured levels, with the findings about its suppression
 // comments.
 func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns) []report.Issue {
 	issues := sup.findings()
 	unadjust := unadjuster(u, fset)
-	for _, e := range u.ParseErrors {
-		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e)})
+	for i, e := range u.ParseErrors {
+		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e), Order: [2]int{errorRank, i}})
 	}
-	for _, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true))})
+	for i, e := range u.TypeErrors {
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true)), Order: [2]int{errorRank, i}})
 	}
 	for _, d := range diags {
 		chk := linters.ForAnalyzer(d.Analyzer)
@@ -980,8 +983,8 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		if lvl == config.Off {
 			continue
 		}
-		order := [3]int{chk.Rank(), d.Seq, 0}
-		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, Source: sup.source(d.Pos), Order: order}
+		rank := chk.Rank()
+		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, Source: sup.source(d.Pos), Order: [2]int{rank}}
 		if about, ok := strings.CutPrefix(d.Category, linters.AboutPrefix); ok {
 			is.About = about
 		}
@@ -995,7 +998,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 				rpos, source = pos, is.Source
 			}
 			issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
-				Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Source: source, Order: [3]int{order[0], order[1], i + 1}})
+				Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Source: source, Order: [2]int{rank, i + 1}})
 		}
 	}
 	kept := issues[:0]
