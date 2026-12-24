@@ -1,7 +1,11 @@
 package cli
 
 import (
+	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -25,14 +29,23 @@ func TestRunChangedCopiesTheIgnoredFilesOfWhatLeftTheBuild(t *testing.T) {
 			want:  compared,
 		},
 		{
-			name: "with a generated package and embedded files below it",
+			name: "with embedded files below it",
 			before: map[string]string{
-				"app/app.go":         "package app\n\nimport (\n\t\"embed\"\n\n\t\"example.com/m/app/sub\"\n)\n\n//go:embed static\nvar Static embed.FS\n\nfunc Run() { sub.S() }\n",
-				"app/sub/s.gen.go":   "package sub\n\nfunc S() {}\n",
+				"app/e.go":           "package app\n\nimport \"embed\"\n\n//go:embed static\nvar Static embed.FS\n",
 				"app/static/a/v.dat": "v",
 			},
 			after: map[string]string{"app/go.mod": nested},
 			want:  compared,
+		},
+		{
+			// Nothing of git says that there is a package.
+			name: "with a package that git ignores below it",
+			before: map[string]string{
+				"app/app.go":       "package app\n\nimport \"example.com/m/app/sub\"\n\nfunc Run() { sub.S() }\n",
+				"app/sub/s.gen.go": "package sub\n\nfunc S() {}\n",
+			},
+			after: map[string]string{"app/go.mod": nested},
+			want:  lost,
 		},
 		{
 			name: "a module that is imported no more",
@@ -83,5 +96,87 @@ func TestRunChangedCopiesTheIgnoredFilesOfWhatLeftTheBuild(t *testing.T) {
 				wantSinceHead(t, 0, tc.want)
 			}
 		})
+	}
+}
+
+// The files that only the old code needs can hide no finding that the change
+// added: not one that they have themselves, and none of a module that git
+// ignores.
+func TestRunChangedKeepsFindingsBesideIgnoredFiles(t *testing.T) {
+	const call = "\n\nimport \"os\"\n\nfunc F() { os.Remove(\"new\") }\n"
+	for _, tc := range []struct {
+		name          string
+		before, after map[string]string
+	}{
+		{
+			name:   "a module that git ignores",
+			before: map[string]string{"magefile.go": "//go:build mage\n\npackage main\n"},
+			after:  map[string]string{"scratch/go.mod": "module scratch\n\ngo 1.25\n", "scratch/s.go": "package s" + call},
+		},
+		{
+			name:   "a module that git ignores where the package was",
+			before: map[string]string{"old/old.go": "package old\n", "old/s.gen.go": "package old" + call},
+			after:  map[string]string{"old/go.mod": "module example.com/old\n\ngo 1.25\n", ".git/info/exclude": "go.mod\n"},
+		},
+		{
+			name:   "an ignored file of a package that got a go.mod",
+			before: map[string]string{"old/old.go": "package old\n", "old/s.gen.go": "package old" + call},
+			after:  map[string]string{"old/go.mod": "module example.com/old\n\ngo 1.25\n"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changedRepo(t)
+			put(t, map[string]string{".gitignore": "*.gen.go\nscratch/\n", "golyze.yaml": dropsErrors})
+			put(t, tc.before)
+			commitAll(t)
+			put(t, tc.after)
+			put(t, map[string]string{"new/new.go": "package new" + call})
+			wantSinceHead(t, 1, "new/new.go:5 errcheck/unchecked-error\n1 new since HEAD (1 existing not shown)\n")
+		})
+	}
+}
+
+// The copy gets what go would read for the old code, and no more: no secret
+// that a go:embed pattern leaves out, and nothing through a link.
+func TestRunChangedCopiesNoMoreThanGoReads(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside")
+	put(t, map[string]string{outside: "secret", filepath.Join(filepath.Dir(outside), "d", "f.dat"): "secret"})
+	changedRepo(t)
+	put(t, map[string]string{
+		".gitignore":  "*.gen.go\n*.dat\n*.c\n.env\n_*\n",
+		"golyze.yaml": dropsErrors,
+		"app/e.go":    "package app\n\nimport \"embed\"\n\n//go:embed static\nvar Static embed.FS\n",
+	})
+	commitAll(t)
+	put(t, map[string]string{
+		"app/go.mod":          "module example.com/app\n\ngo 1.25\n",
+		"app/static/v.dat":    "embedded",
+		"app/static/.env":     "secret",
+		"app/static/_v.dat":   "secret",
+		"app/static/m/go.mod": "module m\n",
+		"app/static/m/v.dat":  "secret",
+		"app/x.c":             "secret",
+		"app/sub/y.gen.go":    "// secret\npackage sub\n",
+		"app/_z.gen.go":       "// secret\npackage app\n",
+	})
+	for link, to := range map[string]string{"app/static/l.dat": outside, "app/static/d": filepath.Join(filepath.Dir(outside), "d"), "app/l.gen.go": outside} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Skip(err)
+		}
+	}
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+	var copied []string
+	err := filepath.WalkDir(os.Getenv("GOLYZE_CACHE"), func(file string, e fs.DirEntry, err error) error {
+		_, name, inCopy := strings.Cut(filepath.ToSlash(file), "/work/app/")
+		if err == nil && inCopy && !e.IsDir() {
+			copied = append(copied, name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"app.go", "e.go", "static/v.dat", "x.gen.go"}; !slices.Equal(copied, want) {
+		t.Errorf("app of the copy has %v, want %v", copied, want)
 	}
 }

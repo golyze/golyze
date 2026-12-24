@@ -3,6 +3,7 @@ package changed
 import (
 	"cmp"
 	"go/build"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -13,16 +14,17 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-// buildExts are those of the files that the go command compiles.
-var buildExts = []string{
-	".go", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m", ".s", ".S", ".sx",
-	".f", ".F", ".for", ".f90", ".swig", ".swigcxx", ".syso",
-}
+// cgoExts are those of the files that only a package with cgo compiles.
+var cgoExts = []string{".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m"}
 
-// unread returns files that git ignores and the code at ref can need although
-// the run on the working tree, which depended on read, did not: those in and
-// below a directory of a used module that had Go files and of which it loaded
-// none, as after the package there got a go.mod of its own.
+// unread returns files of the working tree that the code at ref can need
+// although the run on the working tree, which depended on read, did not, as
+// after a package got a go.mod of its own. They are those next to the files of
+// a package that git has at ref and of which that run loaded none, and what
+// the package embeds. The caller takes those of them that git ignores.
+//
+// It looks no further, because a file too many can hide a finding, or be a
+// secret, while one too few only leaves a package uncompared.
 func (t *Tree) unread(ref Reference, run Run, read []string) ([]string, error) {
 	loaded := map[string]bool{}
 	for _, f := range read {
@@ -36,14 +38,13 @@ func (t *Tree) unread(ref Reference, run Run, read []string) ([]string, error) {
 	}
 	names := strings.Split(string(out), "\x00")
 	used := t.used(run, names, loaded)
-	var left []string
+	// The files that git has of each package to look at, by its directory.
+	left := map[string][]string{}
 	for _, name := range names {
 		if dir := path.Dir(name); path.Ext(name) == ".go" && !loaded[dir] && !inVendor(name) && used(dir) {
-			left = append(left, dir)
+			left[dir] = append(left[dir], path.Base(name))
 		}
 	}
-	slices.Sort(left)
-	left = slices.Compact(left)
 	if len(left) == 0 {
 		return nil, nil
 	}
@@ -55,59 +56,139 @@ func (t *Tree) unread(ref Reference, run Run, read []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Where to look, with the directories of the reference: where a package
-	// was, and where it is when it moved.
-	at := map[string][]string{}
-	for _, dir := range left {
-		for _, now := range []string{dir, moves.to[dir]} {
-			if now != "" {
-				at[now] = append(at[now], dir)
+	var files, goMods []string
+	// The directories to look in, by the go.mod files that they are below.
+	below := map[string][]string{}
+	for _, was := range slices.Sorted(maps.Keys(left)) {
+		for _, dir := range []string{was, moves.to[was]} {
+			if dir == "" || !t.repo.plain(dir, true) {
+				continue
+			}
+			below[dir] = nil
+			for up := dir; up != "."; up = path.Dir(up) {
+				if mod := path.Join(up, "go.mod"); isFile(filepath.Join(t.repo.Root, mod)) {
+					below[dir] = append(below[dir], mod)
+					goMods = append(goMods, mod)
+				}
 			}
 		}
 	}
-	var ignored []string
-	for chunk := range slices.Chunk(slices.Sorted(maps.Keys(at)), 500) {
-		out, err := t.repo.git(call{}, append([]string{"--literal-pathspecs", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"}, chunk...)...)
-		if err != nil {
-			return nil, err
-		}
-		ignored = append(ignored, strings.Split(string(out), "\x00")...)
+	// A module that git ignores is not the repository's.
+	slices.Sort(goMods)
+	private, err := t.repo.ignored(slices.Compact(goMods))
+	if err != nil {
+		return nil, err
 	}
-	cacheDir, cacheInRepo := t.repo.Rel(run.CacheDir)
-	embeds := t.embedPatterns(at)
-	var files []string
-	for _, name := range ignored {
-		// A cache in the repository holds copies of it.
-		if name == "" || inVendor(name) || run.CacheDir != "" && cacheInRepo && strings.HasPrefix(name, cacheDir+"/") {
-			continue
-		}
-		if slices.Contains(buildExts, path.Ext(name)) && !inHidden(name) || embedded(embeds, name) {
-			files = append(files, filepath.Join(t.repo.Root, filepath.FromSlash(name)))
+	for _, was := range slices.Sorted(maps.Keys(left)) {
+		for _, dir := range []string{was, moves.to[was]} {
+			mods, ok := below[dir]
+			if !ok || slices.ContainsFunc(mods, func(mod string) bool { return slices.Contains(private, mod) }) {
+				continue
+			}
+			pkg := t.packageOfGit(was, left[was])
+			files = append(files, t.repo.compiled(dir, len(pkg.CgoFiles) > 0)...)
+			for _, pattern := range slices.Concat(pkg.EmbedPatterns, pkg.TestEmbedPatterns, pkg.XTestEmbedPatterns) {
+				files = append(files, t.repo.embedded(dir, pattern, run.CacheDir)...)
+			}
 		}
 	}
 	return files, nil
 }
 
-// embedPatterns returns a function that returns the patterns of go:embed for a
-// directory, from the packages that the tree has for it. It reads them when
-// asked, because most directories have no ignored file that could match.
-func (t *Tree) embedPatterns(at map[string][]string) func(string) []string {
-	read := map[string][]string{}
-	return func(dir string) []string {
-		if patterns, ok := read[dir]; ok {
-			return patterns
+// packageOfGit reads the package of a directory of the tree from the files
+// that git has there: the tree can have copies of an earlier run beside them.
+func (t *Tree) packageOfGit(dir string, names []string) *build.Package {
+	ctx := build.Default
+	ctx.UseAllFiles, ctx.CgoEnabled = true, true
+	ctx.ReadDir = func(in string) ([]fs.FileInfo, error) {
+		var out []fs.FileInfo
+		for _, name := range names {
+			if fi, err := os.Lstat(filepath.Join(in, name)); err == nil {
+				out = append(out, fi)
+			}
 		}
-		var patterns []string
-		for _, was := range at[dir] {
-			ctx := build.Default
-			ctx.UseAllFiles = true
-			// With an error it still has what it read.
-			p, _ := ctx.ImportDir(filepath.Join(t.Path(t.repo.Root), was), 0)
-			patterns = slices.Concat(patterns, p.EmbedPatterns, p.TestEmbedPatterns, p.XTestEmbedPatterns)
-		}
-		read[dir] = patterns
-		return patterns
+		return out, nil
 	}
+	// With an error it still has what it read.
+	p, _ := ctx.ImportDir(filepath.Join(t.Path(t.repo.Root), dir), 0)
+	return p
+}
+
+// plain reports whether a name leads to a directory or regular file of the
+// working tree without a symbolic link, which can lead out of the repository.
+func (r *Repo) plain(name string, dir bool) bool {
+	for p, last := name, true; p != "."; p, last = path.Dir(p), false {
+		fi, err := os.Lstat(filepath.Join(r.Root, p))
+		if err != nil || last && !dir && !fi.Mode().IsRegular() || (!last || dir) && !fi.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// compiled returns the files in a directory that go compiles.
+func (r *Repo) compiled(dir string, cgo bool) []string {
+	entries, _ := os.ReadDir(filepath.Join(r.Root, dir))
+	var out []string
+	for _, e := range entries {
+		ext := path.Ext(e.Name())
+		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") && !strings.HasPrefix(e.Name(), "_") &&
+			(ext == ".go" || ext == ".s" || ext == ".syso" || cgo && slices.Contains(cgoExts, ext)) {
+			out = append(out, filepath.Join(r.Root, dir, e.Name()))
+		}
+	}
+	return out
+}
+
+// embedded returns the files that a go:embed pattern of the package in dir
+// takes, as the go command does, but none through a symbolic link.
+func (r *Repo) embedded(dir, pattern, cacheDir string) []string {
+	pattern, all := strings.CutPrefix(pattern, "all:")
+	in := filepath.Join(r.Root, dir)
+	// Glob would take a * of the directory's own name for a wildcard.
+	matches, err := fs.Glob(os.DirFS(in), pattern)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, match := range matches {
+		name := path.Join(dir, match)
+		fi, err := os.Lstat(filepath.Join(r.Root, name))
+		if err != nil || !r.plain(name, fi.IsDir()) || inModuleBelow(r.Root, dir, name, fi.IsDir()) {
+			continue
+		}
+		top := filepath.Join(r.Root, name)
+		_ = filepath.WalkDir(top, func(file string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			hidden := strings.HasPrefix(e.Name(), ".") || strings.HasPrefix(e.Name(), "_")
+			switch {
+			case file != top && hidden && !all, e.IsDir() && file != top && isFile(filepath.Join(file, "go.mod")), e.IsDir() && file == cacheDir:
+				if e.IsDir() {
+					return filepath.SkipDir
+				}
+			case e.Type().IsRegular():
+				out = append(out, file)
+			}
+			return nil
+		})
+	}
+	return out
+}
+
+// inModuleBelow reports whether a name is in a module of its own below the
+// package's directory, whose files the package cannot embed.
+func inModuleBelow(root, pkg, name string, dir bool) bool {
+	if !dir {
+		name = path.Dir(name)
+	}
+	for ; name != pkg && name != "."; name = path.Dir(name) {
+		if isFile(filepath.Join(root, name, "go.mod")) {
+			return true
+		}
+	}
+	return false
 }
 
 // used returns a function that reports whether a directory of the reference was
@@ -183,31 +264,3 @@ func (t *Tree) used(run Run, names []string, loaded map[string]bool) func(string
 }
 
 func inVendor(name string) bool { return slices.Contains(strings.Split(path.Dir(name), "/"), "vendor") }
-
-// inHidden reports whether a file is in a directory whose name starts with a
-// dot, which go takes no package from.
-func inHidden(name string) bool {
-	return slices.ContainsFunc(strings.Split(path.Dir(name), "/"), func(e string) bool { return len(e) > 1 && e[0] == '.' })
-}
-
-// embedded reports whether a pattern of a directory above a file names it or
-// a directory that it is in.
-func embedded(patterns func(string) []string, name string) bool {
-	for dir := path.Dir(name); ; dir = path.Dir(dir) {
-		for _, pattern := range patterns(dir) {
-			pattern = strings.TrimPrefix(pattern, "all:")
-			for p := name; p != dir && p != "."; p = path.Dir(p) {
-				rel := p
-				if dir != "." {
-					rel = strings.TrimPrefix(p, dir+"/")
-				}
-				if ok, _ := path.Match(pattern, rel); ok {
-					return true
-				}
-			}
-		}
-		if dir == "." {
-			return false
-		}
-	}
-}

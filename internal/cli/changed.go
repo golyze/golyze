@@ -429,6 +429,8 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	defer tree.Close()
 	c.before = before.Errors
+	before.Issues = slices.DeleteFunc(before.Issues, func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) })
+	before.Suppressions = slices.DeleteFunc(before.Suppressions, func(s engine.Suppression) bool { return tree.TypesOnly(s.Pos.Filename) })
 	shown := func(issues []report.Issue) []report.Issue {
 		issues = slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] })
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
