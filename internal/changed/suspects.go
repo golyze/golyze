@@ -87,8 +87,11 @@ func (t *Tree) Suspects(untyped []string) ([]string, error) {
 	return slices.Sorted(maps.Keys(seen)), nil
 }
 
-// FromOther returns text with the paths of another tree, such as the JSON of
-// what was found in it, turned into those of t.
-func (t *Tree) FromOther(from *Tree, text string) string {
-	return strings.ReplaceAll(text, from.root+string(filepath.Separator), t.root+string(filepath.Separator))
+// FromOther returns where t has what a path of another tree names, and any
+// other string as it is.
+func (t *Tree) FromOther(from *Tree, name string) string {
+	if rest, ok := strings.CutPrefix(name, from.root+string(filepath.Separator)); ok {
+		return t.root + string(filepath.Separator) + rest
+	}
+	return name
 }

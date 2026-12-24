@@ -1,8 +1,8 @@
 package cli
 
 import (
-	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/golyze/golyze/internal/changed"
@@ -27,15 +27,10 @@ func withoutBreaking(before *findings, tree *changed.Tree, lint func(without []s
 	}
 	defer other.Close()
 	// The same files are elsewhere in the other tree, and all that was found
-	// there goes by their names.
-	data, err := json.Marshal(found)
-	if err != nil {
-		return nil, err
-	}
-	var after findings
-	if err := json.Unmarshal([]byte(tree.FromOther(other, string(data))), &after); err != nil {
-		return nil, err
-	}
+	// there goes by their names. What a message says of them is already as
+	// the working tree has it.
+	eachString(reflect.ValueOf(found), func(s string) string { return tree.FromOther(other, s) })
+	after := *found
 	broken, wasBroken := dirsOf(after.Untyped), dirsOf(before.Untyped)
 	if !slices.ContainsFunc(after.Untyped, func(f string) bool { return !wasBroken[filepath.Dir(f)] }) {
 		return &after, nil
@@ -55,6 +50,37 @@ func withoutBreaking(before *findings, tree *changed.Tree, lint func(without []s
 	merged.Untyped = slices.DeleteFunc(slices.Clone(before.Untyped), notInBroken)
 	merged.Errors = before.Errors
 	return &merged, nil
+}
+
+// eachString replaces every string that v holds with what f returns for it, so
+// that no field with a path can be forgotten. Rewriting the JSON of v instead
+// would miss the paths that JSON escapes.
+func eachString(v reflect.Value, f func(string) string) {
+	switch v.Kind() {
+	case reflect.String:
+		if v.CanSet() {
+			v.SetString(f(v.String()))
+		}
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			eachString(v.Elem(), f)
+		}
+	case reflect.Struct:
+		for _, field := range v.Fields() {
+			eachString(field, f)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			eachString(v.Index(i), f)
+		}
+	case reflect.Map:
+		for _, k := range v.MapKeys() {
+			value := reflect.New(v.Type().Elem()).Elem()
+			value.Set(v.MapIndex(k))
+			eachString(value, f)
+			v.SetMapIndex(k, value)
+		}
+	}
 }
 
 func dirsOf(files []string) map[string]bool {

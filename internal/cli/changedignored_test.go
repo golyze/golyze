@@ -223,6 +223,7 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 		before, after map[string]string
 		remove        string
 		moved         string
+		cache         string
 	}{
 		{
 			name:  "by a leftover",
@@ -267,6 +268,14 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 			after: map[string]string{"app/gen.go": "package app\n\nfunc generated() {}\n", "lib/junk.gen.go": broken},
 		},
 		{
+			// JSON escapes some of these. The finding in a line that changed
+			// is old only if it is known to be in the same file.
+			name:   "with a cache whose path has unusual characters",
+			cache:  `R&D <é> "q"`,
+			before: map[string]string{"use/u.go": "package use\n\nimport \"os\"\n\nfunc U() { os.Remove(\"x\") }\n"},
+			after:  map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk, "use/u.go": "package use\n\nimport \"os\"\n\nfunc U() { os.Remove(\"x2\") }\n"},
+		},
+		{
 			name:  "with a suppression that moved",
 			moved: suppressed,
 			after: map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk},
@@ -274,6 +283,9 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changedRepo(t)
+			if tc.cache != "" {
+				t.Setenv("GOLYZE_CACHE", filepath.Join(t.TempDir(), tc.cache))
+			}
 			if err := os.Remove("app/x.gen.go"); err != nil {
 				t.Fatal(err)
 			}
@@ -305,6 +317,9 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 			want := compared
 			if tc.moved == "" && tc.before["lib/go.mod"] != "" {
 				want = "0 new since HEAD (1 existing not shown)\n"
+			}
+			if tc.cache != "" {
+				want = "0 new since HEAD (3 existing not shown)\n"
 			}
 			for range 2 { // the second time with what is cached
 				wantSinceHead(t, 0, want)
