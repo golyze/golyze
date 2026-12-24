@@ -316,6 +316,8 @@ It falls back to `go list` for everything else, and the run logs the reason: go 
 
 The files the lister reads whole (the Go files of non-standard packages) go to the parser and the hasher instead of being read again. For a file that can change (outside the module cache), the stat is taken before the read, so a hash never pairs new contents with an old stamp. Each file's bytes are released on their first read.
 
+A process reads each package of the standard library once per build context, however often it lists packages. This keeps the tests fast, which run golyze many times in a process. Packages of modules are read again for every listing, since they can change between two runs.
+
 `bench listdiff` compares the two listings field by field per repository and configuration, and `internal/load/testdata/listown` holds fixtures ported from cmd/go's script tests. Both must stay identical; a difference is a bug in the lister, or a case to add to the fallback.
 
 - `-test` generates test variants (such as `p [q.test]`), so identify packages by the `go list` ID, not by import path.
