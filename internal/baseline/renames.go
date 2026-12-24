@@ -246,8 +246,8 @@ func (r *Record) Upgrades() Renames {
 // change allows, and so would `golyze baseline move` of one of the two numbers.
 //
 // What the change leaves under an old ID stays out, since a run does not count it for
-// the new one either, unless inComments tells that a file of the change had the ID in a
-// comment: then it is the change that took the approval from the comment. A number below
+// the new one either, unless inComments tells that a comment had the ID before the
+// change: then the change can have taken the approval from the comment. A number below
 // zero there stays out too: with it, less would seem to have been approved, and a
 // comment that the change adds could pass for one from before.
 func (r *Record) Upgrade(after *Record, inComments func(id string) bool) {
