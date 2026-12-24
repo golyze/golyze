@@ -74,22 +74,41 @@ var godoclintNames = []string{
 	".godoclint.yaml", ".godoclint.yml", ".godoclint.json",
 }
 
-// godoclintFile returns the configuration file that upstream uses for the
-// packages in dir, or "" without one.
-func godoclintFile(baseDir, dir string) string {
+// godoclintPlaces lists the paths where upstream looks for the configuration
+// of the packages in dir. It uses the first file among them.
+func godoclintPlaces(baseDir, dir string) []string {
 	if !util.IsPathUnderBaseDir(baseDir, dir) {
 		dir = baseDir
 	}
+	var out []string
 	for {
 		for _, name := range godoclintNames {
-			file := filepath.Join(dir, name)
-			if fi, err := os.Stat(file); err == nil && !fi.IsDir() { //golyze:ignore local/linter-input -- the file that upstream reads, of which the cache sees no change yet
-				return file
-			}
+			out = append(out, filepath.Join(dir, name))
 		}
 		if rel, err := filepath.Rel(baseDir, dir); err != nil || rel == "." {
-			return ""
+			return out
 		}
 		dir = filepath.Dir(dir)
+	}
+}
+
+// godoclintFile returns the configuration file of the packages in dir, or ""
+// without one.
+func godoclintFile(baseDir, dir string) string {
+	for _, file := range godoclintPlaces(baseDir, dir) {
+		if fi, err := os.Stat(file); err == nil && !fi.IsDir() { //golyze:ignore local/linter-input -- godoclintReads tells the cache
+			return file
+		}
+	}
+	return ""
+}
+
+func godoclintReads(baseDir string) func(string, map[string]any) []Read {
+	return func(dir string, _ map[string]any) []Read {
+		var out []Read
+		for _, path := range godoclintPlaces(baseDir, dir) {
+			out = append(out, Read{Path: path})
+		}
+		return out
 	}
 }

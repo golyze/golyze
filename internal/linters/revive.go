@@ -115,6 +115,9 @@ func reviveLinter() *Linter {
 			Doc:      reviveDocs[e.name],
 		})
 	}
+	findCheck(l, "package-directory-mismatch").Reads = func(dir string, _ map[string]any) []Read {
+		return []Read{{filepath.Join(dir, ".git"), true}, {filepath.Join(dir, "go.mod"), true}}
+	}
 	l.Declare = func() map[string][]Option {
 		out := map[string][]Option{}
 		for name, s := range reviveOpts {

@@ -289,6 +289,10 @@ func Run(o Options) (*Result, error) {
 	ft.overlay = o.Overlay
 	ft.prevHeaders = prevHeaders
 	ft.sources = g.Sources
+	var reads *linterReads
+	if !o.Part {
+		reads = newLinterReads(full)
+	}
 	inputs := sync.OnceValue(func() *listingInputs { return newListingInputs(g, lopts) })
 	if manifests && !o.Part && len(full.elsewhere) > 0 {
 		// Before another golyze reads them: stamped at the end, a file edited
@@ -296,12 +300,18 @@ func Run(o Options) (*Result, error) {
 		sources, rest := dependedOn(inputs(), full)
 		ft.hashAll(sources)
 		ft.hashAll(rest)
+		for _, p := range g.Roots {
+			reads.key(p, cache.Key{})
+		}
 	}
 	everyRoot := g.Roots
 	// From here on, g.Roots are the packages that this golyze lints.
 	configs, elsewhere, err := others.divide(full, g)
 	if err != nil {
 		return nil, err
+	}
+	if o.Part {
+		reads = newLinterReads(configs) // full can lack the options of a part
 	}
 	if len(elsewhere) > 0 {
 		logf("%d other golyzes lint the packages that need their Go rules; %d packages are left", len(elsewhere), len(g.Roots))
@@ -419,6 +429,9 @@ func Run(o Options) (*Result, error) {
 			defer func() { <-sem }()
 			if honor != nil && !honor.matters(p, roots[p]) {
 				cfgKey = plainKey
+			}
+			if roots[p] {
+				cfgKey = reads.key(p, cfgKey)
 			}
 			src, ok := sourceHash(p, g, ft, goModInKey)
 			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Sum()
@@ -846,7 +859,9 @@ func Run(o Options) (*Result, error) {
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
-		m.record(inputs(), ft, full, <-dirStamps)
+		dirs := <-dirStamps
+		m.record(inputs(), ft, full, dirs)
+		reads.stamp(m, dirs)
 		records.stamp(m)
 		rules.stamp(m)
 		m.Listing = listing

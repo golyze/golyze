@@ -32,9 +32,9 @@ var goheaderAnalyzer = &analysis.Analyzer{
 		if conf.TemplatePath == "" && conf.Template == "" {
 			return nil, nil
 		}
-		if p := conf.TemplatePath; p != "" && !filepath.IsAbs(p) {
+		if p := conf.TemplatePath; p != "" {
 			at := *conf
-			at.TemplatePath = filepath.Join(OptionsDir, p)
+			at.TemplatePath = inOptionsDir(p)
 			conf = &at
 		}
 		template, err := conf.GetTemplate()
@@ -77,7 +77,7 @@ var goheaderAnalyzer = &analysis.Analyzer{
 
 func goheaderLinter() *Linter {
 	l := &Linter{Name: "goheader"}
-	l.Checks = []*Check{{Name: "header-mismatch", Analyzer: goheaderAnalyzer, Default: true, Doc: "Report files whose header does not match the configured template."}}
+	l.Checks = []*Check{{Name: "header-mismatch", Analyzer: goheaderAnalyzer, Default: true, Doc: "Report files whose header does not match the configured template.", Reads: goheaderReads}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{
 			option("template", &goheaderConf.Template),
@@ -86,6 +86,21 @@ func goheaderLinter() *Linter {
 		}
 	})
 	return l
+}
+
+func inOptionsDir(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(OptionsDir, path)
+}
+
+func goheaderReads(_ string, options map[string]any) []Read {
+	path, _ := options["template-path"].(string)
+	if path == "" {
+		return nil
+	}
+	return []Read{{Path: inOptionsDir(path)}}
 }
 
 // goheaderValues reads the `values` option: maps of named values, by kind.
