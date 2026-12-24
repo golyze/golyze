@@ -59,7 +59,8 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 		if err != nil {
 			continue // what the change allows cannot be told
 		}
-		old.Upgrade(record)
+		// Not Upgrade: any room beyond the sum of both IDs is from the change.
+		old.Rename(old.Upgrades())
 		old.Rename(renamed.byModule[module])
 		allows[module] = map[baseline.Entry]bool{}
 		hidden := map[string]int{}

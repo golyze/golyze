@@ -255,6 +255,18 @@ func TestHandmadeRenamesOfABaselineWithBothIDs(t *testing.T) {
 	if got := onlyFindings(t, "run", "--changed=HEAD"); !strings.Contains(got, "a.go:8 govet/printf") {
 		t.Errorf("golyze run --changed: %s", got)
 	}
+	// The two numbers of A are moved to its new name and to another function.
+	removed(t, ".golyze/approvals/x.yaml")
+	put(t, map[string]string{"a.go": strings.Replace(two, "func A()", "func C()", 1) + strings.Replace(two[strings.Index(two, "func A()"):], "func A()", "\nfunc D()", 1)})
+	for from, to := range map[string]string{".:A:govet/printf": ".:C:govet/printf", ".:A:vet/printf": ".:D:vet/printf"} {
+		if code, stdout, stderr := run("baseline", "move", from, to); code != 0 {
+			t.Fatalf("move %s: exit %d, stdout %q, stderr %q", from, code, stdout, stderr)
+		}
+	}
+	migrates(t)
+	if got := onlyFindings(t, "run", "--changed=HEAD"); strings.Count(got, "govet/printf") < 2 {
+		t.Errorf("golyze run --changed after the moves: %s", got)
+	}
 }
 
 // A scheduled compaction can run before golyze migrate, in a repository of which
@@ -512,10 +524,10 @@ func TestChangedWithUnapproved(t *testing.T) {
 	const off = "  govet/copylocks: off\n"
 	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": conf, "a.go": printfs})
 	record(t, 0, "recorded 1 finding and 3 suppressions and 1 configuration in FILE\n", "--rules", recordGuard+",govet/printf")
-	put(t, map[string]string{"golyze.yaml": conf + off})
+	put(t, map[string]string{"golyze.yaml": conf + off, "sub/golyze.yaml": "rules: {staticcheck/SA4006: error}\n", "sub/a.go": "package sub\n"})
 	older(t)
 	migrates(t)
-	if got := onlyFindings(t, "run"); got != "golyze.yaml:7 golyze/weakened-config\n" {
+	if got := onlyFindings(t, "run"); got != "golyze.yaml:7 golyze/weakened-config\nsub/golyze.yaml:1 golyze/weakened-config\n" {
 		t.Errorf("golyze run: %s", got)
 	}
 	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "" {
@@ -562,5 +574,21 @@ func TestChangedSuppressionsOfABaselineWithBothIDs(t *testing.T) {
 		if got := onlyFindings(t, "run", "--changed=HEAD"); byHand != strings.Contains(got, "golyze/new-suppression") {
 			t.Errorf("by hand %t: %s", byHand, got)
 		}
+	}
+}
+
+// A change that also compacts has no file with the renames left. Room that nothing
+// used before is not for what the change adds, as with the new ID from the start.
+func TestChangedWithMigrateAndCompact(t *testing.T) {
+	const nothing = "package m\n\nfunc A() {}\n"
+	const elsewhere = "package m\n\nimport \"fmt\"\n\nfunc E() { fmt.Printf(\"%d\\n\", 1.5) }\n"
+	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": printfOn, "a.go": nothing,
+		".golyze/baseline/snapshot.yaml": "violations:\n  \".:A:govet/printf\": 1\n"})
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	older(t)
+	put(t, map[string]string{"golyze.yaml": printfOn, "e.go": elsewhere,
+		".golyze/baseline/snapshot.yaml": "violations:\n  \".:E:govet/printf\": 1\n"})
+	if got := onlyFindings(t, "run", "--changed=HEAD"); got != "e.go:5 govet/printf\n" {
+		t.Errorf("golyze run --changed: %s", got)
 	}
 }

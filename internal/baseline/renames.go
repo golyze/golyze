@@ -225,11 +225,12 @@ func (r *Record) findGone() {
 		id, _, _ := strings.Cut(key, " ")
 		add(id)
 	}
-	r.renameConfigurations(r.upgrades())
+	r.renameConfigurations(r.Upgrades())
 }
 
-// upgrades returns the renames that `golyze migrate` would write.
-func (r *Record) upgrades() Renames {
+// Upgrades returns the renames that `golyze migrate` would write. Read with them alone,
+// an entry that the record has under both IDs counts twice.
+func (r *Record) Upgrades() Renames {
 	out := Renames{}
 	for id, now := range r.gone {
 		if now != "" {
@@ -240,20 +241,33 @@ func (r *Record) upgrades() Renames {
 }
 
 // Upgrade reads the numbers from before a change with the new IDs too. What counts
-// twice is taken off as far as the record after the change does that. Otherwise a file
-// with renames alone, written by hand, would be room that the change allows.
+// twice is taken off when the record after the change does that, for the rule as a
+// whole. Otherwise a file with renames alone, written by hand, would be room that the
+// change allows, and so would `golyze baseline move` of one of the two numbers.
 func (r *Record) Upgrade(after *Record) {
-	rs := r.upgrades()
+	rs := r.Upgrades()
 	twice := r.twice(rs)
 	r.Rename(rs)
 	for i, s := range twice.sections() {
-		of := r.sections()[i].of
+		if len(s.of) == 0 {
+			continue
+		}
+		var now map[Entry]int
+		if after != nil {
+			now = after.sections()[i].of
+		}
+		// By rule, what the record after the change allows beyond that before it.
+		of, more := r.sections()[i].of, map[string]int{}
+		for e, n := range now {
+			more[e.Rule] += n
+		}
+		for e, n := range of {
+			more[e.Rule] -= n + s.of[e]
+		}
 		for e, n := range s.of {
-			var now int
-			if after != nil {
-				now = after.sections()[i].of[e]
+			if more[e.Rule] <= 0 {
+				of[e] = max(of[e]+n, min(of[e], now[e]))
 			}
-			of[e] = max(of[e]+n, min(of[e], now))
 		}
 	}
 }
