@@ -51,6 +51,7 @@ linter goheader
 linter golyze
 linter gomoddirectives
 linter gomodguard
+linter gomodguard_v2
 linter goprintffuncname
 linter gosec
 linter gosimple
@@ -282,6 +283,9 @@ option gomoddirectives/go-mod-directive toolchain-forbidden
 option gomoddirectives/go-mod-directive toolchain-pattern
 option gomodguard/blocked-import allowed
 option gomodguard/blocked-import blocked
+option gomodguard_v2/blocked-import allowed
+option gomodguard_v2/blocked-import blocked
+option gomodguard_v2/blocked-import local-replace-directives
 option gosec/G101 concurrency
 option gosec/G101 confidence
 option gosec/G101 config
@@ -1390,6 +1394,7 @@ rule golyze/unused-suppression
 rule golyze/weakened-config
 rule gomoddirectives/go-mod-directive
 rule gomodguard/blocked-import
+rule gomodguard_v2/blocked-import
 rule goprintffuncname/printf-func-name
 rule gosec/G101
 rule gosec/G102

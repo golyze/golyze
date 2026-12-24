@@ -583,6 +583,19 @@ modules:
       - reason: golyze.yaml turns rules off by file, test files included.
         items: [flag n, flag no-test]
 
+  github.com/ryancurrah/gomodguard/v2:
+    offered-as:
+      option AllowedModule.MatchType: allowed
+      option AllowedModule.Matcher: allowed
+      option AllowedModule.Module: allowed
+      option AllowedModule.Version: allowed
+      option BlockedModule.MatchType: blocked
+      option BlockedModule.Matcher: blocked
+      option BlockedModule.Module: blocked
+      option BlockedModule.Reason: blocked
+      option BlockedModule.Recommendations: blocked
+      option BlockedModule.Version: blocked
+
   github.com/ryanrolds/sqlclosecheck:
     unreviewed:
       - flag mode

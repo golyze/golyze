@@ -53,17 +53,7 @@ var gomodguardAnalyzer = &analysis.Analyzer{
 			return nil, nil
 		}
 		pass = onDisk(pass)
-		var names []string
-		for _, f := range pass.Files {
-			pos := pass.Fset.PositionFor(f.Pos(), true)
-			if filepath.Ext(pos.Filename) != ".go" {
-				pos = pass.Fset.PositionFor(f.Pos(), false)
-			}
-			if filepath.Ext(pos.Filename) == ".go" {
-				names = append(names, pos.Filename)
-			}
-		}
-		for _, i := range processor.ProcessFiles(names) {
+		for _, i := range processor.ProcessFiles(gomodguardFiles(pass)) {
 			if i.Position.Filename == "" {
 				continue
 			}
@@ -73,11 +63,27 @@ var gomodguardAnalyzer = &analysis.Analyzer{
 	},
 }
 
+// gomodguardFiles names the Go files of the package for a gomodguard processor,
+// which reads them itself.
+func gomodguardFiles(pass *analysis.Pass) []string {
+	var names []string
+	for _, f := range pass.Files {
+		pos := pass.Fset.PositionFor(f.Pos(), true)
+		if filepath.Ext(pos.Filename) != ".go" {
+			pos = pass.Fset.PositionFor(f.Pos(), false)
+		}
+		if filepath.Ext(pos.Filename) == ".go" {
+			names = append(names, pos.Filename)
+		}
+	}
+	return names
+}
+
 func gomodguardLinter() *Linter {
 	l := &Linter{Name: "gomodguard", Reporter: true}
 	l.Checks = []*Check{{
 		Name: "blocked-import", Analyzer: gomodguardAnalyzer, Default: true,
-		Doc: "Deprecated upstream in favor of gomodguard_v2, which golyze does not have. Report imports of modules that are blocked or not allowed.",
+		Doc: "Deprecated upstream in favor of gomodguard_v2/blocked-import. Report imports of modules that are blocked or not allowed.",
 	}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{

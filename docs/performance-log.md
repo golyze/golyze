@@ -9,7 +9,7 @@ measured on the corpus in [bench](../bench/README.md). Machine: Apple M-series
 
 All four parts of the prototype work: the package graph from `go list`
 with parallel type checking and an analysis driver; every golangci-lint
-linter except the formatters, in-process, with golangci-lint's processors;
+linter except the formatters and gomodguard_v2 (added later), in-process, with golangci-lint's processors;
 local pattern rules and Go rules; and the per-package cache with early
 cutoff and facts. The differential tests, the type-check differential and
 the Goals measurements below are the judgment results. Three of the fifteen
@@ -2372,9 +2372,9 @@ source tree to import, rebuilds itself.
 
 ## Linters
 
-golyze carries every linter golangci-lint has at the pinned revision except
-its formatters (gci, gofmt, gofumpt, goimports, golines, swaggo): 114
-linters with 688 checks, 494 of them on by default. Each runs in-process
+The prototype carried every linter golangci-lint had at the pinned revision
+except its formatters (gci, gofmt, gofumpt, goimports, golines, swaggo) and
+gomodguard_v2 (added later): 114 linters with 688 checks, 494 of them on by default. Each runs in-process
 as the upstream analyzer, at the module version golangci-lint pins, behind
 a golyze wrapper that maps golangci-lint's settings to rule options. The 17
 linters that depend on golangci-lint's own mechanisms (contextcheck,

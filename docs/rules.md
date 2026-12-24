@@ -53,7 +53,8 @@ Linters with several rules: [clickhouselint](#clickhouselint), [decorder](#decor
 | `godox/todo-comment` | Report TODO, BUG and FIXME style keywords in comments. |  | ✓ |  |
 | `goheader/header-mismatch` | Report files whose header does not match the configured template. |  | ✓ |  |
 | `gomoddirectives/go-mod-directive` | Report replace, retract, exclude and other go.mod directives that are not allowed. |  | ✓ |  |
-| `gomodguard/blocked-import` | Deprecated upstream in favor of gomodguard\_v2, which golyze does not have. Report imports of modules that are blocked or not allowed. |  | ✓ |  |
+| `gomodguard/blocked-import` | Deprecated upstream in favor of gomodguard\_v2/blocked-import. Report imports of modules that are blocked or not allowed. |  | ✓ |  |
+| `gomodguard_v2/blocked-import` | Report imports of modules that are blocked or not allowed. |  | ✓ |  |
 | `goprintffuncname/printf-func-name` | Checks that printf-like functions are named with `f` at the end. |  | ✓ |  |
 | `gosmopolitan/non-cosmopolitan` | Report i18n-unfriendly code: watched scripts in string literals and time.Local. |  | ✓ |  |
 | `grouper/declaration-grouping` | Report const, import, type and var declarations that are not grouped as configured. |  | ✓ |  |
