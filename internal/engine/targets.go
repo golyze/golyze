@@ -97,9 +97,10 @@ func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, erro
 // file. A target is a path, with or without "./", and an import path only when
 // there is no such path. go takes a word without "./" for an import path
 // always, so that internal/... would be the packages of the standard library.
+// One that starts with "..." names no directory, and go looks for it everywhere.
 func packagePattern(dir, arg string) string {
 	arg = filepath.ToSlash(arg)
-	if isDirPattern(arg) || !isPath(dir, arg) {
+	if isDirPattern(arg) || strings.HasPrefix(arg, "...") || !isPath(dir, arg) {
 		return arg
 	}
 	return "./" + arg
@@ -124,6 +125,11 @@ func isPath(dir, arg string) bool {
 func isDir(name string) bool {
 	info, err := os.Stat(name)
 	return err == nil && info.IsDir() || errors.Is(err, fs.ErrPermission)
+}
+
+func exists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
 }
 
 func absolute(dir, name string) string {
@@ -220,7 +226,8 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 			continue
 		}
 		for _, pat := range patterns {
-			if path.Clean(p.ID) != path.Clean(pat) {
+			// go takes a backslash for a slash on every system.
+			if path.Clean(p.ID) != path.Clean(strings.ReplaceAll(pat, "\\", "/")) {
 				continue
 			}
 			// go adds such a package also for a wildcard that matched
@@ -245,91 +252,23 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 			unmatched = append(unmatched, pat)
 		}
 	}
+	for _, pat := range patterns {
+		if slices.Contains(unmatched, pat) {
+			continue
+		}
+		reason, err := t.unnameable(o, g, pat)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			msgs = append(msgs, t.noPackages(o, g, pat, reason))
+			unmatched = append(unmatched, pat)
+		}
+	}
 	if len(msgs) == 0 {
 		return unreadTarget(g, o.Tags)
 	}
 	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
-}
-
-// noPackages says that a pattern matched no package, why, and what to type
-// instead. reason is go's error, or "".
-func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason string) string {
-	word := pattern
-	if w := t.words[pattern]; w != "" {
-		word = w
-	}
-	// go takes a word that is no path for an import path, and says where in the
-	// standard library it is not, or to get a module of that name.
-	if strings.Contains(reason, " is not in std") || strings.HasPrefix(reason, "no required module provides package ") {
-		reason = ""
-	}
-	start, hint := absolute(o.Dir, startOf(pattern)), ""
-	switch {
-	case isDirPattern(pattern) && !isDir(start), reason == "" && !isPath(o.Dir, pattern) && !slices.Contains(packageSets, pattern):
-		reason, hint = "there is no such path", inModuleRoot(o.Dir, word)
-	case !isDirPattern(pattern):
-	case !inMainModule(o, g, start):
-		if m := load.ModuleRoot(start); m != "" && m != load.ModuleRoot(o.Dir) {
-			hint = "it is in another module: run golyze in " + relative(o.Dir, m)
-		}
-	case !severalPackages(pattern) && hasGoFiles(start):
-		hint = "for the directories below it, use " + strings.TrimSuffix(word, "/") + "/..."
-	}
-	msg := word + " matches no packages"
-	if reason != "" {
-		msg += ": " + reason
-	}
-	if hint != "" {
-		msg += " (" + hint + ")"
-	}
-	return msg
-}
-
-// inModuleRoot is the hint for a path that does not exist in dir: the one that
-// the root of the module has, or the forms that a target can have.
-func inModuleRoot(dir, word string) string {
-	word = filepath.ToSlash(word)
-	before, _, _ := strings.Cut(word, "...")
-	if root := load.ModuleRoot(dir); root != "" && root != dir && before != "" && !filepath.IsAbs(word) && !outside(path.Clean(before)) {
-		// Up from dir and down again, since word can hold a wildcard.
-		if up, err := filepath.Rel(dir, root); err == nil && exists(filepath.Join(root, before)) {
-			return "the root of the module has it: use " + path.Join(filepath.ToSlash(up), word)
-		}
-	}
-	return "a target is a file, a directory such as internal/api, or internal/... for all below it"
-}
-
-func exists(name string) bool {
-	_, err := os.Stat(name)
-	return err == nil
-}
-
-// relative is dirPattern for a text.
-func relative(dir, to string) string { return strings.TrimPrefix(dirPattern(dir, to), "./") }
-
-func inMainModule(o load.Options, g *load.Graph, dir string) bool {
-	root := load.ModuleRoot(dir)
-	return slices.ContainsFunc(load.ReadModuleInputs(o, g.GoEnv).Modules, func(m load.LocalModule) bool {
-		return m.Main && sameDir(m.Dir, root)
-	})
-}
-
-// hasGoFiles reports whether dir/... can match a package.
-func hasGoFiles(dir string) bool {
-	found := false
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return nil // go reports it when it is asked for the directory
-		case d.IsDir() && p != dir && (load.SkippedDir(d.Name()) || load.IsModuleRoot(p)):
-			return filepath.SkipDir
-		case !d.IsDir() && strings.HasSuffix(p, ".go"):
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found
 }
 
 // unreadTarget returns go's error for a target that may not be read, which has

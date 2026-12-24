@@ -288,9 +288,9 @@ func TestTargetsArePaths(t *testing.T) {
 		{dir: "work/a", arg: "example.com/b/internal/db", want: "../b/internal/db/d.go"},
 
 		{arg: "", usage: "an argument is empty (for the current directory, use .)"},
-		{arg: "internal/dbb", usage: "internal/dbb matches no packages: there is no such path (a target is a file, a directory such as internal/api, or internal/... for all below it)"},
-		{arg: "./nosuch/...", usage: "./nosuch/... matches no packages: there is no such path (a target is a file, a directory such as internal/api, or internal/... for all below it)"},
-		{arg: "github.com/x/z", usage: "github.com/x/z matches no packages: there is no such path (a target is a file, a directory such as internal/api, or internal/... for all below it)"},
+		{arg: "internal/dbb", usage: "internal/dbb matches no packages: there is no such path (a target is a file, a directory, or a directory with /... for all below it)"},
+		{arg: "./nosuch/...", usage: "./nosuch/... matches no packages: there is no such path (a target is a file, a directory, or a directory with /... for all below it)"},
+		{arg: "github.com/x/z", usage: "github.com/x/z matches no packages: there is no such path (a target is a file, a directory, or a directory with /... for all below it)"},
 		{arg: "empty", usage: "empty matches no packages: no Go files in " + filepath.Join(root, "m", "empty")},
 		{arg: "empty/...", usage: "empty/... matches no packages"},
 		{arg: "cmd", usage: "cmd matches no packages: no Go files in " + filepath.Join(root, "m", "cmd") + " (for the directories below it, use cmd/...)"},
@@ -335,5 +335,145 @@ func TestFirstDirIsAPath(t *testing.T) {
 		if got := FirstDir(dir, []string{arg}); got != filepath.Join(dir, filepath.FromSlash(want)) {
 			t.Errorf("%s: %s, want %s", arg, got, want)
 		}
+	}
+}
+
+// targetsTree has directories that hide import paths, that go cannot name, and
+// that hold nothing to lint.
+func targetsTree(t *testing.T) (root string, lint func(dir string, args ...string) (string, error)) {
+	t.Helper()
+	useIdentRules(t)
+	t.Setenv("GOWORK", "")
+	root = t.TempDir()
+	const src = "package p\n\nvar bad int\n"
+	writeTree(t, root, map[string]string{
+		"golyze.yaml":          identRules,
+		"m/go.mod":             "module example.com/m\n\ngo 1.25\n",
+		"m/m.go":               src,
+		"m/lib/l.go":           src,
+		"m/k/lib/l.go":         src,
+		"m/s/s.go":             src,
+		"m/s/in/i.go":          src,
+		"m/example.com/README": "",
+		"m/sp ace/a.go":        src,
+		"m/g[1]/a.go":          src,
+		"m/ü/a.go":             src,
+		"m/ex cl/a.go":         "//go:build never\n\n" + src,
+		"m/a@v1/sub/a.go":      src,
+		"m/p/w/w.go":           "//go:build never\n\n" + src,
+		"m/p/u/_a.go":          src,
+		"m/below/one/o.go":     src,
+		"m/nogo/go.mod":        "module example.com/nogo\n\ngo 1.25\n",
+		"m/nested/go.mod":      "module example.com/nested\n\ngo 1.25\n",
+		"m/nested/n.go":        src,
+		"app/go.mod":           "module app\n\ngo 1.25\n",
+		"app/m.go":             src,
+		"app/app/README":       "",
+		"work/go.work":         "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n",
+		"work/a/go.mod":        "module example.com/a\n\ngo 1.25\n",
+		"work/a/a.go":          src,
+		"work/b/go.mod":        "module example.com/b\n\ngo 1.25\n",
+		"work/b/b.go":          src,
+		"work/work/README":     "",
+	})
+	cfg, err := config.Load(filepath.Join(root, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, func(dir string, args ...string) (string, error) {
+		dir = filepath.Join(root, filepath.FromSlash(dir))
+		res, err := Run(Options{Dir: dir, Patterns: args, Config: cfg})
+		if err != nil {
+			return "", err
+		}
+		var files []string
+		for _, is := range res.Issues {
+			rel, err := filepath.Rel(dir, is.Pos.Filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, filepath.ToSlash(rel))
+		}
+		slices.Sort(files)
+		return strings.Join(files, " "), nil
+	}
+}
+
+// A word that starts with "..." names no directory: it is matched against import
+// paths, so that .../lib has the one in the root of the module too.
+func TestTargetStartingWithDots(t *testing.T) {
+	_, lint := targetsTree(t)
+	for arg, want := range map[string]string{".../lib": "k/lib/l.go lib/l.go", ".../s/...": "s/in/i.go s/s.go"} {
+		if got, err := lint("m", arg); got != want || err != nil {
+			t.Errorf("%s: findings in %q, %v, want %q", arg, got, err, want)
+		}
+	}
+	if _, err := lint("m", ".../nosuch"); err == nil || err.Error() != ".../nosuch matches no packages" {
+		t.Errorf("error %v", err)
+	}
+}
+
+// go lists a package whose directory cannot be in an import path without its
+// files, which must not look like one without findings.
+func TestTargetGoCannotName(t *testing.T) {
+	_, lint := targetsTree(t)
+	for name, char := range map[string]string{"sp ace": "' '", "g[1]": "'['", "ü": "'ü'"} {
+		for _, form := range []string{"%s", "./%s", "%s/...", "./%s/...", "%s/a.go"} {
+			arg := fmt.Sprintf(form, name)
+			want := fmt.Sprintf("%s matches no packages: malformed import path %q: invalid char %s", arg, "example.com/m/"+name, char)
+			var ue *UsageError
+			if _, err := lint("m", arg); !errors.As(err, &ue) || err.Error() != want {
+				t.Errorf("%s: error\n%v\nwant the usage error\n%s", arg, err, want)
+			}
+			if _, err := lint("m", "lib", arg); !errors.As(err, &ue) {
+				t.Errorf("lib %s: error %v, want a usage error", arg, err)
+			}
+		}
+	}
+	// The build leaves out all there is.
+	for _, arg := range []string{"ex cl", "./ex cl", "ex cl/a.go", "p/w"} {
+		if got, err := lint("m", arg); got != "" || err != nil {
+			t.Errorf("%s: findings in %q, %v", arg, got, err)
+		}
+	}
+}
+
+// What an error says to use must work, and where nothing does, it says nothing.
+func TestTargetErrorsProposeWhatWorks(t *testing.T) {
+	root, lint := targetsTree(t)
+	none := func(dir string) string { return ": no Go files in " + filepath.Join(root, filepath.FromSlash(dir)) }
+	for _, tc := range []struct {
+		dir, arg string
+		want     string // follows "matches no packages"
+		use      []string
+	}{
+		{dir: "m", arg: "below", want: none("m/below") + " (for the directories below it, use below/...)", use: []string{"below/..."}},
+		{dir: "m", arg: "p", want: none("m/p")},
+		{dir: "m", arg: "p/u", want: none("m/p/u")},
+		{dir: "m", arg: "p/..."},
+		{dir: "m", arg: "a@v1", want: none("m/a@v1")},
+		{dir: "m", arg: "nested", want: ": main module (example.com/m) does not contain package example.com/m/nested (it is in another module: run golyze in nested)"},
+		{dir: "m", arg: "nogo", want: none("m/nogo") + " (it is in another module)"},
+		{dir: "m/lib", arg: "s/...", want: ": there is no such path (the root of the module has it: use ../s/...)", use: []string{"../s/..."}},
+		{dir: "m/lib", arg: "s/s.go", want: ": there is no such path (the root of the module has it: use ../s/s.go)", use: []string{"../s/s.go"}},
+		{dir: "m/lib", arg: "p", want: ": there is no such path (a target is a file, a directory, or a directory with /... for all below it)"},
+
+		// The directory hides the import path.
+		{dir: "app", arg: "app", want: none("app/app") + " (the directory hides what app means to the go command: for that, use .)", use: []string{"."}},
+		{dir: "app", arg: "app/...", want: " (the directory hides what app/... means to the go command: for that, use ./...)", use: []string{"./..."}},
+		{dir: "m", arg: "example.com/...", want: " (the directory hides what example.com/... means to the go command: for that, use ./...)", use: []string{"./..."}},
+		{dir: "work", arg: "work", want: none("work/work") + " (the directory hides what work means to the go command: for that, use a/... b/...)", use: []string{"a/...", "b/..."}},
+	} {
+		t.Run(tc.dir+" "+tc.arg, func(t *testing.T) {
+			var ue *UsageError
+			if _, err := lint(tc.dir, tc.arg); !errors.As(err, &ue) || err.Error() != tc.arg+" matches no packages"+tc.want {
+				t.Errorf("error\n%v\nwant the usage error\n%s matches no packages%s", err, tc.arg, tc.want)
+			}
+			if len(tc.use) > 0 {
+				if got, err := lint(tc.dir, tc.use...); got == "" || err != nil {
+					t.Errorf("%q: findings in %q, %v", tc.use, got, err)
+				}
+			}
+		})
 	}
 }
