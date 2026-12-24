@@ -725,7 +725,7 @@ builds:
 
 #### What golyze:recommended holds
 
-`golyze:recommended` is for a repository without a linter configuration. A rule is in it for what it reports, whether or not golangci-lint runs it by default. Moving from golangci-lint does not depend on it: `golyze migrate` writes the rules that the old configuration had.
+`golyze:recommended` is for a repository without a linter configuration. A rule is in it for what it reports, whether or not golangci-lint runs it by default. Moving from golangci-lint does not depend on it: `golyze migrate` writes the [presets of the linters](#migration-from-golangciyml).
 
 - A rule is in when all of this holds:
   - It is about correctness, or about an idiom that the Go project describes: in Effective Go, the Go wiki or the documentation of the standard library, or through `gofmt -s`, `go fix`, or an analyzer that gopls has on by default.
@@ -801,7 +801,7 @@ builds:
 
 | `.golangci.yml` | golyze |
 |---|---|
-| `linters.default: standard` | the default rules of errcheck, govet, ineffassign, staticcheck and unused |
+| `linters.default: standard` | `extends: [golyze:govet, golyze:staticcheck]`, and a line under `rules` for each of errcheck, ineffassign and unused, which have one rule |
 | `linters.enable: [staticcheck]` | `extends: [golyze:staticcheck]` |
 | `staticcheck.checks: ["all", "-ST1000"]` | `extends: [golyze:staticcheck/all]` and `staticcheck/ST1000: off` |
 | `govet.enable-all: true` | `extends: [golyze:govet/all]` |
@@ -823,6 +823,8 @@ builds:
 | `issues.new-from-rev` and related settings | `--changed` |
 | `//nolint`, `//lint:ignore`, and `#nosec` comments | `//golyze:ignore` comments (see [Migrating suppression comments](#migrating-suppression-comments)) |
 | other `run`, `output`, and `issues` settings | reported as CLI flags to use instead |
+
+The converted file extends the presets of linters where that makes it shorter, and turns off the rules in them that golangci-lint did not run. For its defaults, that gives a file of 16 lines instead of 203. A preset of its own for these defaults was rejected: it would save four more lines, and add a second preset beside `golyze:recommended` to choose from.
 
 golangci-lint selects paths with regular expressions, and `golyze.yaml` with globs. The conversion compares the two on the Go files of the repository, and reports an expression that no glob matches the same files as; it writes no approximation. A glob can select less than the expression only among paths that no file has yet: `pkg/client` becomes `**/pkg/client/**`, which leaves out a later `mypkg/clients`. An expression that matches no file here is converted literally and reported as not confirmed.
 
@@ -981,7 +983,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   - `golyze init` records only where no record says anything about the module yet, and only in the module: with one in its `.golyze/`, one of a directory above it in the repository, one below it in a directory of the packages of the module or on the way to one, one above the repository with a configuration, or where it would have to record rules that are not the module's own or that have a record beside them already, it writes the other files and records nothing, since accepting what `golyze run` reports there is the user's decision.
 - `golyze/new-suppression`, `golyze/weakened-config`, and `golyze/missing-baseline` are `error` in `golyze:recommended`, so a repository is protected without having to find these rules first.
   - Removing `.golyze/` and turning the rules off in one change leaves `golyze run` nothing to compare with. `--changed` reports it, and so does the diff: CODEOWNERS on both covers that.
-  - `golyze migrate golangci-lint` turns them off in the `golyze.yaml` it writes, and says how to turn them on: by setting them to `error`, since that file extends no preset. Moving over should not change how a team works with suppressions. The skill `golyze-migrate` has the agent ask the user whether to turn them on.
+  - `golyze migrate golangci-lint` turns them off in the `golyze.yaml` it writes, and says how to turn them on: by setting them to `error`, since the presets of the linters do not have them. Moving over should not change how a team works with suppressions. The skill `golyze-migrate` has the agent ask the user whether to turn them on.
   - They do not run without a `golyze.yaml`, so golyze can be tried without a record.
   - A `golyze.yaml` written by hand gives one `golyze/missing-baseline` finding on the first run, which names the command that writes the record.
 - The rules about suppressions (`golyze/suppression-reason`, `golyze/unused-suppression`, and the three above) cannot be suppressed inline. Turning one off in the configuration is itself a weakening change.

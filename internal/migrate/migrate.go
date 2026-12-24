@@ -346,6 +346,10 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 	for _, id := range guards {
 		rules[id] = "off"
 	}
+	extends, rest := usePresets(rules)
+	if out["rules"] = rest; len(extends) > 0 {
+		out["extends"] = extends
+	}
 	slices.SortStableFunc(res.Notes, func(a, b Note) int { return strings.Compare(a.Text, b.Text) })
 	var doc yaml.Node
 	if err := doc.Encode(out); err != nil {
@@ -371,7 +375,7 @@ var guards = []string{linters.MissingBaseline, linters.NewSuppression, linters.W
 const GuardCommand = "golyze baseline record --rules " + linters.NewSuppression + "," + linters.WeakenedConfig
 
 // explainGuards says at the first of the guards what they are for. Without their
-// lines they would stay off, since the file extends no preset.
+// lines they would stay off too, since no preset of a linter has them.
 func explainGuards(doc *yaml.Node, renamed bool) {
 	command := GuardCommand
 	if renamed {

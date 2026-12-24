@@ -27,6 +27,9 @@ linters:
 package m
 -- golyze.yaml --
 # Converted from .golangci.yml by `golyze migrate golangci-lint`.
+extends:
+  - golyze:govet
+  - golyze:staticcheck/all
 rules:
   errcheck/unchecked-error:
     level: error
@@ -135,42 +138,8 @@ rules:
         G301: "0750"
         G302: "0640"
         G307: "0600"
-  govet/appends: error
-  govet/asmdecl: error
-  govet/assign: error
-  govet/atomic: error
-  govet/bools: error
-  govet/buildtag: error
-  govet/cgocall: error
-  govet/composites: error
-  govet/copylocks: error
-  govet/defers: error
-  govet/directive: error
-  govet/errorsas: error
-  govet/framepointer: error
-  govet/hostport: error
-  govet/httpresponse: error
-  govet/ifaceassert: error
-  govet/inline: error
-  govet/loopclosure: error
-  govet/lostcancel: error
-  govet/nilfunc: error
-  govet/printf: error
-  govet/shift: error
-  govet/sigchanyzer: error
-  govet/slog: error
   govet/stdmethods: off
-  govet/stdversion: error
-  govet/stringintconv: error
-  govet/structtag: error
-  govet/testinggoroutine: error
-  govet/tests: error
-  govet/timeformat: error
-  govet/unmarshal: error
-  govet/unreachable: error
   govet/unsafeptr: off
-  govet/unusedresult: error
-  govet/waitgroup: error
   revive/exported:
     level: error
     options:
@@ -182,166 +151,11 @@ rules:
         - disableChecksOnTypes
         - disableChecksOnVariables
   revive/package-comments: off
-  staticcheck/QF1001: error
-  staticcheck/QF1002: error
-  staticcheck/QF1003: error
-  staticcheck/QF1004: error
-  staticcheck/QF1005: error
-  staticcheck/QF1006: error
-  staticcheck/QF1007: error
-  staticcheck/QF1008: error
-  staticcheck/QF1009: error
-  staticcheck/QF1010: error
-  staticcheck/QF1011: error
-  staticcheck/QF1012: error
-  staticcheck/S1000: error
-  staticcheck/S1001: error
-  staticcheck/S1002: error
-  staticcheck/S1003: error
-  staticcheck/S1004: error
-  staticcheck/S1005: error
-  staticcheck/S1006: error
-  staticcheck/S1007: error
-  staticcheck/S1008: error
-  staticcheck/S1009: error
-  staticcheck/S1010: error
-  staticcheck/S1011: error
-  staticcheck/S1012: error
-  staticcheck/S1016: error
-  staticcheck/S1017: error
-  staticcheck/S1018: error
-  staticcheck/S1019: error
-  staticcheck/S1020: error
-  staticcheck/S1021: error
-  staticcheck/S1023: error
-  staticcheck/S1024: error
-  staticcheck/S1025: error
-  staticcheck/S1028: error
-  staticcheck/S1029: error
-  staticcheck/S1030: error
-  staticcheck/S1031: error
-  staticcheck/S1032: error
-  staticcheck/S1033: error
-  staticcheck/S1034: error
-  staticcheck/S1035: error
-  staticcheck/S1036: error
-  staticcheck/S1037: error
-  staticcheck/S1038: error
-  staticcheck/S1039: error
-  staticcheck/S1040: error
-  staticcheck/SA1000: error
-  staticcheck/SA1001: error
-  staticcheck/SA1002: error
-  staticcheck/SA1003: error
-  staticcheck/SA1004: error
-  staticcheck/SA1005: error
-  staticcheck/SA1006: error
-  staticcheck/SA1007: error
-  staticcheck/SA1008: error
-  staticcheck/SA1010: error
-  staticcheck/SA1011: error
-  staticcheck/SA1012: error
-  staticcheck/SA1013: error
-  staticcheck/SA1014: error
-  staticcheck/SA1015: error
-  staticcheck/SA1016: error
-  staticcheck/SA1017: error
-  staticcheck/SA1018: error
-  staticcheck/SA1019: error
-  staticcheck/SA1020: error
-  staticcheck/SA1021: error
-  staticcheck/SA1023: error
-  staticcheck/SA1024: error
-  staticcheck/SA1025: error
-  staticcheck/SA1026: error
-  staticcheck/SA1027: error
-  staticcheck/SA1028: error
-  staticcheck/SA1029: error
-  staticcheck/SA1030: error
-  staticcheck/SA1031: error
-  staticcheck/SA1032: error
-  staticcheck/SA2000: error
-  staticcheck/SA2001: error
-  staticcheck/SA2002: error
-  staticcheck/SA2003: error
-  staticcheck/SA3000: error
-  staticcheck/SA3001: error
-  staticcheck/SA4000: error
-  staticcheck/SA4001: error
-  staticcheck/SA4003: error
-  staticcheck/SA4004: error
-  staticcheck/SA4005: error
-  staticcheck/SA4006: error
-  staticcheck/SA4008: error
-  staticcheck/SA4009: error
-  staticcheck/SA4010: error
   staticcheck/SA4011: off
-  staticcheck/SA4012: error
-  staticcheck/SA4013: error
-  staticcheck/SA4014: error
-  staticcheck/SA4015: error
-  staticcheck/SA4016: error
-  staticcheck/SA4017: error
-  staticcheck/SA4018: error
-  staticcheck/SA4019: error
-  staticcheck/SA4020: error
-  staticcheck/SA4021: error
-  staticcheck/SA4022: error
-  staticcheck/SA4023: error
-  staticcheck/SA4024: error
-  staticcheck/SA4025: error
-  staticcheck/SA4026: error
-  staticcheck/SA4027: error
-  staticcheck/SA4028: error
-  staticcheck/SA4029: error
-  staticcheck/SA4030: error
-  staticcheck/SA4031: error
-  staticcheck/SA4032: error
-  staticcheck/SA5000: error
-  staticcheck/SA5001: error
-  staticcheck/SA5002: error
-  staticcheck/SA5003: error
-  staticcheck/SA5004: error
-  staticcheck/SA5005: error
-  staticcheck/SA5007: error
-  staticcheck/SA5008: error
-  staticcheck/SA5009: error
-  staticcheck/SA5010: error
-  staticcheck/SA5012: error
-  staticcheck/SA6000: error
-  staticcheck/SA6001: error
-  staticcheck/SA6002: error
-  staticcheck/SA6003: error
-  staticcheck/SA6005: error
-  staticcheck/SA6006: error
-  staticcheck/SA9001: error
-  staticcheck/SA9002: error
-  staticcheck/SA9003: error
-  staticcheck/SA9004: error
-  staticcheck/SA9005: error
-  staticcheck/SA9006: error
-  staticcheck/SA9007: error
-  staticcheck/SA9008: error
-  staticcheck/SA9009: error
-  staticcheck/SA9010: error
   staticcheck/ST1000: off
-  staticcheck/ST1001: error
-  staticcheck/ST1003: error
-  staticcheck/ST1005: error
-  staticcheck/ST1006: error
-  staticcheck/ST1008: error
-  staticcheck/ST1011: error
-  staticcheck/ST1012: error
-  staticcheck/ST1013: error
-  staticcheck/ST1015: error
-  staticcheck/ST1016: error
-  staticcheck/ST1017: error
-  staticcheck/ST1018: error
-  staticcheck/ST1019: error
   staticcheck/ST1020: off
   staticcheck/ST1021: off
   staticcheck/ST1022: off
-  staticcheck/ST1023: error
 -- messages --
 please check: linters.exclusions.presets: comments: revive/exported no longer checks comments, which also hides several exported names in one declaration
 please check: linters.exclusions.presets: comments: revive/package-comments is off, which also hides a package comment detached from its package clause
