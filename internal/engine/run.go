@@ -623,6 +623,11 @@ func Run(o Options) (*Result, error) {
 			if store == nil || placed[p] || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
+			// Checked without cgo's files. The run fails, and one that found
+			// the entry would not.
+			if g.CgoFailed() {
+				return
+			}
 			if roots[p] {
 				if sup.elsewhere {
 					return

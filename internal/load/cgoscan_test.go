@@ -105,7 +105,7 @@ func TestListMissing(t *testing.T) {
 		}
 		pkgs = append(pkgs, p)
 	}
-	want, err := listCompiled(context.Background(), o, pkgPaths(pkgs), false, func() {})
+	want, _, err := listCompiled(context.Background(), o, pkgPaths(pkgs), false, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}

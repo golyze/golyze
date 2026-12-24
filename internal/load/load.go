@@ -115,6 +115,18 @@ func (g *Graph) WaitCgo() error {
 	return g.cgoErr
 }
 
+// CgoFailed reports whether WaitCgo is known to return an error, without
+// waiting. A package that uses cgo, or imports one that does, is checked after
+// that is known.
+func (g *Graph) CgoFailed() bool {
+	select {
+	case <-g.cgo: // nil, and never ready, when Load waited
+		return g.cgoErr != nil
+	default:
+		return false
+	}
+}
+
 // StopCgo ends what still produces the files WaitCgo waits for, with the
 // processes it started. A run that computes no package has not waited.
 func (g *Graph) StopCgo() {
@@ -475,7 +487,7 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) (map[string]string, time.Duration) {
-	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOMODCACHE", "GOENV", "CC", "CGO_CFLAGS", "CGO_CPPFLAGS", "GOTOOLDIR", "PKG_CONFIG", "GOROOT", "GOVERSION", "GOMOD", "GOWORK", "GO111MODULE", "GOFIPS140")
+	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOMODCACHE", "GOENV", "CC", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CFLAGS_ALLOW", "CGO_CFLAGS_DISALLOW", "CGO_CPPFLAGS_ALLOW", "CGO_CPPFLAGS_DISALLOW", "GOTOOLDIR", "PKG_CONFIG", "GOROOT", "GOVERSION", "GOMOD", "GOWORK", "GO111MODULE", "GOFIPS140")
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	out, err := cmd.Output()

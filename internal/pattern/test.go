@@ -25,6 +25,8 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 // Tester applies rules to source text, such as their examples. It keeps the
@@ -39,6 +41,11 @@ type Tester struct {
 	// failed is why a standard library package could not be loaded, since
 	// runStd was called last.
 	failed error
+	// refused is why a package outside the standard library was not loaded,
+	// when its cgo flags are the reason, since run was called last.
+	refused error
+	// built holds what go/build read, by import path and importing directory.
+	built map[[2]string]*build.Package
 }
 
 // NewTester returns a Tester that has loaded nothing.
@@ -46,12 +53,16 @@ func NewTester() *Tester {
 	GOROOT()
 	alignCgo()
 	fset := token.NewFileSet()
-	return &Tester{fset: fset, importer: importer.ForCompiler(fset, "source", nil)}
+	return &Tester{fset: fset, importer: importer.ForCompiler(fset, "source", nil), built: map[[2]string]*build.Package{}}
 }
 
 // Import loads a package for t.
 func (t *Tester) Import(p string) (*types.Package, error) {
 	if !isStd(p) {
+		if err := t.checkCgo(p); err != nil {
+			t.refused = err
+			return nil, err
+		}
 		return t.importer.Import(p)
 	}
 	// From GOROOT and without a GOPATH: go/build takes a vendor directory above
@@ -67,6 +78,45 @@ func (t *Tester) Import(p string) (*types.Package, error) {
 		t.failed = err
 	}
 	return pkg, err
+}
+
+// checkCgo checks the cgo flags of a package and of everything it imports
+// outside the standard library, as the importer would find them.
+func (t *Tester) checkCgo(p string) error {
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	var visit func(p, dir string) error
+	visit = func(p, dir string) error {
+		if p == "C" || p == "unsafe" {
+			return nil
+		}
+		key := [2]string{p, dir}
+		bp, ok := t.built[key]
+		if !ok {
+			// The importer meets the same error, before it runs cgo.
+			if bp, err = build.Default.Import(p, dir, 0); err != nil {
+				bp = nil
+			}
+			t.built[key] = bp
+		}
+		if bp == nil || bp.Goroot || seen[bp.Dir] {
+			return nil
+		}
+		seen[bp.Dir] = true
+		if err := load.CheckCgo(bp); err != nil {
+			return err
+		}
+		for _, imp := range bp.Imports {
+			if err := visit(imp, bp.Dir); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return visit(p, dir)
 }
 
 // GOROOT returns the directory of the standard library that examples are
@@ -130,7 +180,11 @@ func (t *Tester) run(r *Rule, src string, opts map[string]any) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
+	t.refused = nil
 	pkg, info, _ := t.typeCheck(f)
+	if t.refused != nil {
+		return result{}, t.refused
+	}
 	return result{src, t.report(r, f, pkg, info, opts, readText(src))}, nil
 }
 
@@ -373,7 +427,7 @@ func stdPackages() map[string][]string {
 }
 
 // isStd reports whether p is a package of the standard library. Loading any
-// other one can run cgo with the flags its files ask for, so a path that
+// other one can run cgo and the C compiler, so a path that
 // leaves GOROOT, such as fmt/../.., is not one. An empty GOROOT has none:
 // the path would be a directory of the current one.
 func isStd(p string) bool {

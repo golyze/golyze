@@ -66,12 +66,23 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	}
 	done := map[string][]string{}
 	var missing []*cgoJob
+	var unsure []*Package
 	for _, j := range jobs {
-		if cache.UseDir(j.dir, "done") {
+		switch {
+		case j.unsure:
+			unsure = append(unsure, j.p)
+		case cache.UseDir(j.dir, "done"):
 			done[j.p.PkgPath] = j.files
-		} else {
+		default:
 			missing = append(missing, j)
 		}
+	}
+	if len(unsure) > 0 {
+		files, err := listUnsure(ctx, o, unsure)
+		if err != nil {
+			return err
+		}
+		maps.Copy(done, files)
 	}
 	if len(missing) == 0 {
 		apply(g, done)
@@ -231,7 +242,7 @@ func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec
 	var restErr error
 	var wg sync.WaitGroup
 	if len(rest) > 0 {
-		wg.Go(func() { restFiles, restErr = listCompiled(ctx, o, pkgPaths(rest), false, building) })
+		wg.Go(func() { restFiles, _, restErr = listCompiled(ctx, o, pkgPaths(rest), false, building) })
 	}
 	out := map[string][]string{}
 	var err error
@@ -256,7 +267,7 @@ func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec
 			}
 			if len(again) > 0 {
 				var f map[string][]string
-				f, err = listCompiled(ctx, o, pkgPaths(again), false, building)
+				f, _, err = listCompiled(ctx, o, pkgPaths(again), false, building)
 				maps.Copy(out, f)
 			}
 		case <-ctx.Done():
@@ -271,6 +282,22 @@ func listMissing(ctx context.Context, o Options, g *Graph, pkgs []*Package, spec
 	return out, nil
 }
 
+// listUnsure lists the compiled files of packages whose flags the go command
+// may refuse, and returns its error for those that it does.
+func listUnsure(ctx context.Context, o Options, pkgs []*Package) (map[string][]string, error) {
+	files, problems, err := listCompiled(ctx, o, pkgPaths(pkgs), false, func() {})
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, p := range pkgs {
+		if problem := problems[p.PkgPath]; problem != "" {
+			errs = append(errs, fmt.Errorf("cgo %s: %s", p.PkgPath, problem))
+		}
+	}
+	return files, errors.Join(errs...)
+}
+
 func pkgPaths(pkgs []*Package) []string {
 	out := make([]string, len(pkgs))
 	for i, p := range pkgs {
@@ -280,11 +307,12 @@ func pkgPaths(pkgs []*Package) []string {
 }
 
 // listCompiled asks go list for the compiled files, and returns the files
-// that come from cgo (go list lists the plain Go files first).
-func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, building func()) (map[string][]string, error) {
+// that come from cgo (go list lists the plain Go files first), and the errors
+// of packages that have one, both by package path.
+func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, building func()) (files map[string][]string, problems map[string]string, err error) {
 	// -x prints each command go list runs: none when the build cache
 	// holds every package's cgo output.
-	args := []string{"list", "-e", "-x", "-compiled", "-json=ImportPath,Dir,GoFiles,CompiledGoFiles"}
+	args := []string{"list", "-e", "-x", "-compiled", "-json=ImportPath,Dir,GoFiles,CompiledGoFiles,Error"}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
 	}
@@ -294,12 +322,12 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 	if len(o.Overlay) > 0 {
 		dir, err := os.MkdirTemp("", "golyze-overlay-")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		file, err := writeOverlay(dir, o.Overlay)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		args = append(args, "-overlay", file)
 	}
@@ -313,9 +341,9 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 	stderr := &commandLog{onCommand: building}
 	cmd.Stdout, cmd.Stderr = &stdout, stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.messages.String()))
+		return nil, nil, fmt.Errorf("go list -compiled: %v: %s", err, strings.TrimSpace(stderr.messages.String()))
 	}
-	out := map[string][]string{}
+	files, problems = map[string][]string{}, map[string]string{}
 	dec := json.NewDecoder(&stdout)
 	for {
 		var l struct {
@@ -323,25 +351,27 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 			Dir             string
 			GoFiles         []string
 			CompiledGoFiles []string
+			Error           *struct{ Err string }
 		}
 		if err := dec.Decode(&l); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return nil, fmt.Errorf("go list -compiled output: %w", err)
+			return nil, nil, fmt.Errorf("go list -compiled output: %w", err)
+		}
+		if l.Error != nil {
+			problems[l.ImportPath] = l.Error.Err
 		}
 		if len(l.CompiledGoFiles) <= len(l.GoFiles) {
 			continue
 		}
-		var files []string
 		for _, f := range l.CompiledGoFiles[len(l.GoFiles):] {
 			if !filepath.IsAbs(f) {
 				f = filepath.Join(l.Dir, f)
 			}
-			files = append(files, f)
+			files[l.ImportPath] = append(files[l.ImportPath], f)
 		}
-		out[l.ImportPath] = files
 	}
-	return out, nil
+	return files, problems, nil
 }
 
 // writeOverlay writes files, by the path they stand in for, to dir, and
@@ -365,6 +395,10 @@ type cgoJob struct {
 	dir   string   // cache directory, by the hash of the inputs
 	files []string // _cgo_gotypes.go and the .cgo1.go files, in go list order
 	args  []string // cgo tool arguments; the output directory goes in args[1] and args[6]
+	// unsure is set, and only p with it, when the go command may refuse the
+	// package's flags. The cgo tool passes any flag on to the C compiler, so
+	// it must not run on the package.
+	unsure bool
 }
 
 func cgoJobs(ctx context.Context, g *Graph, o Options, root string, pkgs []*Package) ([]*cgoJob, error) {
@@ -383,6 +417,10 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 	flags = append(flags, strings.Fields(g.GoEnv["CGO_CFLAGS"])...)
 	flags = append(flags, p.cgo.cppflags...)
 	flags = append(flags, p.cgo.cflags...)
+	if g.GoEnv["CGO_CPPFLAGS_DISALLOW"] != "" || g.GoEnv["CGO_CFLAGS_DISALLOW"] != "" ||
+		!allowsCgoFlags(p.cgo.cppflags) || !allowsCgoFlags(p.cgo.cflags) || !allowsPkgConfig(p.cgo.pkgConfig) {
+		return &cgoJob{p: p, unsure: true}, nil
+	}
 	if len(p.cgo.pkgConfig) > 0 {
 		pc := g.GoEnv["PKG_CONFIG"]
 		if pc == "" {
@@ -395,7 +433,11 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 		if err != nil {
 			return nil, fmt.Errorf("cgo %s: pkg-config: %w", p.PkgPath, err)
 		}
-		flags = append(flags, strings.Fields(string(b))...)
+		more, ok := pkgConfigFlags(string(b))
+		if !ok {
+			return &cgoJob{p: p, unsure: true}, nil
+		}
+		flags = append(flags, more...)
 	}
 	// The key covers what the generated Go files depend on: the cgo files,
 	// the package's C headers and sources, the flags and the compiler.
