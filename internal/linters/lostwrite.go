@@ -168,6 +168,9 @@ func runLostWrite(pass *analysis.Pass) (any, error) {
 		owned[c.owner] = append(owned[c.owner], v)
 	}
 	for _, owner := range owners {
+		if hasBlankLabel(body(owner)) {
+			continue
+		}
 		uses := map[*ast.Ident]*types.Var{}
 		for _, v := range owned[owner] {
 			for id := range vars[v].uses {
@@ -187,6 +190,19 @@ func runLostWrite(pass *analysis.Pass) (any, error) {
 		}
 	}
 	return nil, nil
+}
+
+// hasBlankLabel reports whether a label is "_". The graph takes all of them in
+// a function for one place.
+func hasBlankLabel(root ast.Node) bool {
+	found := false
+	ast.Inspect(root, func(n ast.Node) bool {
+		if l, ok := n.(*ast.LabeledStmt); ok && l.Label.Name == "_" {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // declaring returns the innermost function around at that declares v.

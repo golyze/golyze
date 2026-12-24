@@ -455,6 +455,15 @@ func overwrittenEach(all []cfg) {
 	}
 }
 
+func blankLabels(all []cfg) {
+	var c cfg
+_:
+	c = all[0]
+	c.n = 42
+_:
+	println(c.n)
+}
+
 func looped(all []cfg) {
 	c := all[0]
 	for range 3 {
