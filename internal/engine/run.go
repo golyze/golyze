@@ -463,6 +463,9 @@ func Run(o Options) (*Result, error) {
 	}
 	var all []report.Issue
 	var writes sync.WaitGroup
+	// Deferred, because a run that fails must not write to the cache after it
+	// returned either.
+	defer writes.Wait()
 	// A thousand writes at once into the cache's few directories took
 	// longer than the same writes a few at a time (APFS serializes changes
 	// to a directory).
@@ -899,7 +902,6 @@ func Run(o Options) (*Result, error) {
 			}
 		})
 	}
-	writes.Wait()
 	return res, nil
 }
 

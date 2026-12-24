@@ -482,7 +482,11 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 			return io.NopCloser(bytes.NewReader(b)), nil
 		}
 	}
-	bp, err := ctxt.ImportDir(dir, 0)
+	importDir := ctxt.ImportDir
+	if std && !matched {
+		importDir = stdDirs.reader(ctxt)
+	}
+	bp, err := importDir(dir, 0)
 	if err != nil {
 		var noGo *gobuild.NoGoError
 		if errors.As(err, &noGo) && matched {
@@ -519,6 +523,39 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 	l.folds[low] = ip
 	l.pkgs[ip] = p
 	return p, nil
+}
+
+// stdDirs holds the packages of the standard library that this process has
+// read. The tests run golyze hundreds of times in a process, each time with an
+// empty cache, and spent most of their time opening these files again.
+var stdDirs sharedDirs
+
+// sharedDirs reads each directory once per build context.
+type sharedDirs struct{ m sync.Map }
+
+type sharedDir struct {
+	dir, goroot, goos, goarch, tags string
+	cgo                             bool
+}
+
+// reader returns ctxt.ImportDir, with the results shared. The contexts passed
+// to it may differ in the fields of sharedDir only.
+func (s *sharedDirs) reader(ctxt gobuild.Context) func(string, gobuild.ImportMode) (*gobuild.Package, error) {
+	tags := fmt.Sprintf("%q", [][]string{ctxt.BuildTags, ctxt.ToolTags, ctxt.ReleaseTags})
+	return func(dir string, mode gobuild.ImportMode) (*gobuild.Package, error) {
+		key := sharedDir{dir: dir, goroot: ctxt.GOROOT, goos: ctxt.GOOS, goarch: ctxt.GOARCH, tags: tags, cgo: ctxt.CgoEnabled}
+		read, _ := s.m.LoadOrStore(key, sync.OnceValues(func() (*gobuild.Package, error) {
+			return ctxt.ImportDir(dir, mode)
+		}))
+		bp, err := read.(func() (*gobuild.Package, error))()
+		if err != nil {
+			s.m.Delete(key)
+			return nil, err
+		}
+		// A copy, because load clears fields.
+		own := *bp
+		return &own, nil
+	}
 }
 
 // checkFiles declines the file names go rejects.
