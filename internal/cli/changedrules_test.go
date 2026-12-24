@@ -390,7 +390,7 @@ func TestRuleTryAndTestAskForNoApproval(t *testing.T) {
 		stdout string
 	}{
 		{[]string{"rule", "test"}, 0, "ok   local/no-exit (1 invalid, 1 valid)\n"},
-		{[]string{"rule", "try", ruleFile, "a.go"}, 1, "no exit\n"},
+		{[]string{"rule", "try", ruleFile, "a.go"}, 0, "a.go:5:12: no exit\n"},
 	} {
 		if code, stdout, stderr := run(tc.args...); code != tc.code || stdout != tc.stdout || stderr != "" {
 			t.Errorf("golyze %q: exit %d, stdout %q, stderr %q, want %d and %q", tc.args, code, stdout, stderr, tc.code, tc.stdout)

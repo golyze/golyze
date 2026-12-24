@@ -107,7 +107,9 @@ func TestRuleTestRefusesCgoFlag(t *testing.T) {
 			// The other commands that load what a file imports. They check it
 			// alone when its package does not load.
 			for _, args := range [][]string{{"rule", "ast", "c/c.go"}, {"rule", "try", ".golyze/rules/x.yaml", "c/c.go"}} {
-				if code, stdout, stderr := run(args...); (code == 2) != tc.fails {
+				code, stdout, stderr := run(args...)
+				// The path does not run into a message without a position.
+				if (code == 2) != tc.fails || (args[1] == "try" && strings.Contains(stderr, "c.go:cgo")) {
 					t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 				}
 			}

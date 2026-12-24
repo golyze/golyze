@@ -273,7 +273,7 @@ func TestRuleCommandsWithCgoFailure(t *testing.T) {
 				t.Errorf("rule ast %s: want %q, got exit %d, stdout\n%sstderr %q", arg, want, code, stdout, stderr)
 			}
 		}
-		if code, stdout, stderr := run("rule", "try", ".golyze/rules/x.yaml", tc.file); code != 1 || stderr != "" {
+		if code, stdout, stderr := run("rule", "try", ".golyze/rules/x.yaml", tc.file); code != 0 || !strings.HasPrefix(stdout, tc.file+":") || stderr != "" {
 			t.Errorf("rule try on %s: want a match, got exit %d, stdout %q, stderr %q", tc.file, code, stdout, stderr)
 		}
 	}

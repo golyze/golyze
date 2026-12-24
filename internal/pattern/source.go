@@ -47,7 +47,17 @@ func (s *Source) Report(r *Rule, opts map[string]any) []Finding {
 		}
 		return s.text, nil
 	}
-	return shown(result{string(s.text), s.t.report(r, s.file, s.pkg, s.info, opts, read)})
+	found := s.t.report(r, s.file, s.pkg, s.info, opts, read)
+	for i := range found {
+		found[i].Pos = s.position(found[i].pos)
+	}
+	// An import or a package clause that golyze added is nowhere in the
+	// author's file. The clause of a snippet stands on a line above it.
+	found = slices.DeleteFunc(found, func(f Finding) bool {
+		added := s.added > 0 && f.pos >= s.file.Decls[0].Pos() && f.pos < s.file.Decls[s.added-1].End()
+		return added || f.Pos.Line < 1
+	})
+	return shown(result{string(s.text), found})
 }
 
 // Package checks the file name together with its package, as golyze run
@@ -92,7 +102,9 @@ func (t *Tester) Package(name string, tags []string, cgoDir string) (*Source, er
 			return nil, err
 		}
 	}
-	compiled := l.unit.Pkg.Compiled
+	// Positions follow line directives only in cgo's output, which points
+	// back at its source with them: a file that go reads is the author's own.
+	compiled := l.unit.Pkg.Compiled && !slices.Contains(l.unit.Pkg.Sources, t.fset.PositionFor(l.file.Package, false).Filename)
 	specs := quoted(add)
 	src := &Source{t: t, file: l.file, pkg: l.unit.Types, info: l.unit.Info, added: len(specs), position: t.written(l.file, specs, compiled)}
 	// The file that cgo makes of one has another name.

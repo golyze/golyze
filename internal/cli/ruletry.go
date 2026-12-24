@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/golyze/golyze/internal/pattern"
 )
@@ -46,11 +47,27 @@ func ruleTry(inv invocation) int {
 	if pkg != nil {
 		found = pkg.Report(r, opts)
 	} else if found, err = t.Run(r, string(src), opts); err != nil {
-		return fail(err)
+		// A syntax error starts with its line and column.
+		sep := ": "
+		if msg := err.Error(); msg != "" && msg[0] >= '0' && msg[0] <= '9' {
+			sep = ":"
+		}
+		return fail(fmt.Errorf("%s%s%w", args[1], sep, err))
+	}
+	// The path as golyze run shows it.
+	path := args[1]
+	if dir, err := os.Getwd(); err == nil {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = relativeTo(dir)(abs)
+		}
+	}
+	path = printable(path)
+	if len(found) == 0 {
+		fmt.Fprintf(stdout, "local/%s matches nothing in %s\n", printable(r.Name), path)
 	}
 	for _, f := range found {
 		// Indented more than the lines below, which it could pass for.
-		fmt.Fprintln(stdout, printableLines(f.Message, "    "))
+		fmt.Fprintf(stdout, "%s:%d:%d: %s\n", path, f.Pos.Line, f.Pos.Column, printableLines(f.Message, "    "))
 		if f.Fixed != "" {
 			fmt.Fprintf(stdout, "  fixed to:\n    %s\n", printableLines(f.Fixed, "    "))
 		}
@@ -58,8 +75,6 @@ func ruleTry(inv invocation) int {
 			fmt.Fprintf(stdout, "  no fix here: %s\n", printableLines(f.NoFix.Error(), "    "))
 		}
 	}
-	if len(found) > 0 {
-		return 1
-	}
+	// A match is what the author of a rule looks for, not a fault.
 	return 0
 }

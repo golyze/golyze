@@ -163,14 +163,15 @@ type result struct {
 	findings []Finding
 }
 
-// Run applies the rule to one Go source file. Code that does not type-check
-// fully still runs: conditions on the parts without types do not hold.
+// Run applies the rule to one Go source file, checked alone as Snippet does.
+// Code that does not type-check fully still runs: conditions on the parts
+// without types do not hold.
 func (t *Tester) Run(r *Rule, src string, opts map[string]any) ([]Finding, error) {
-	res, err := t.run(r, src, opts)
+	s, err := t.Snippet(src)
 	if err != nil {
 		return nil, err
 	}
-	return shown(res), nil
+	return s.Report(r, opts), nil
 }
 
 func (t *Tester) run(r *Rule, src string, opts map[string]any) (result, error) {
@@ -269,7 +270,7 @@ func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.In
 		ResultOf:  map[*analysis.Analyzer]any{inspect.Analyzer: ins, indexAnalyzer: newCallIndex(ins)},
 		ReadFile:  read,
 		Report: func(d analysis.Diagnostic) {
-			out = append(out, Finding{Message: d.Message, NoFix: noFix, edits: editsOf(t.fset, d)})
+			out = append(out, Finding{Message: d.Message, pos: d.Pos, NoFix: noFix, edits: editsOf(t.fset, d)})
 			noFix = nil
 		},
 	}

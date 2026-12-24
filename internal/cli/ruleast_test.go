@@ -69,7 +69,11 @@ examples:
 	want := []string{"banned os.Exit", "banned Own", "banned c.Do", "banned Pair[int, string]"}
 
 	_, stdout, stderr = run("rule", "try", ".golyze/rules/banned.yaml", "a.go")
-	if got := strings.Split(strings.TrimSpace(stdout), "\n"); strings.Join(got, "|") != strings.Join(want, "|") || stderr != "" {
+	got := strings.Split(strings.TrimSpace(stdout), "\n")
+	for i, l := range got {
+		_, got[i], _ = strings.Cut(l, ": ")
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") || stderr != "" {
 		t.Errorf("rule try: %q, stderr %q", got, stderr)
 	}
 	_, stdout, stderr = run("run", "--no-cache", "--format", "text")
