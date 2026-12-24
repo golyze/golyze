@@ -364,16 +364,17 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - The key of an analysis result includes the above, plus the hash of the facts of direct dependencies and the hash of the rule contents (the pattern string or the Go source).
 - A no-change rerun returns the previous result without even calling `go list`, after checking that the following inputs are unchanged from the previous run.
   - The modification time and size of every source file in the previous `go list` result (including local `replace` targets, `go.work` `use` targets, and `vendor/`). To avoid missing an edit within the same timestamp tick, also compare the content hash of recently modified files.
-  - The file list of the target directories (file additions and deletions).
-  - `go.mod`, `go.sum`, `go.work`, and `vendor/modules.txt`.
-  - Environment variables (`GOFLAGS`, `GOOS`, `GOARCH`, `CGO_ENABLED`, `GOEXPERIMENT`, and others), the `go env -w` settings file (`GOENV`), the GOROOT path, and the Go toolchain version.
+  - The other inputs of the package listing (see [Inputs of the listing](#inputs-of-the-listing)).
+  - Environment variables (`GOFLAGS`, `GOOS`, `GOARCH`, `CGO_ENABLED`, `GOEXPERIMENT`, `CC`, `PKG_CONFIG`, and others), the `go env -w` settings file (`GOENV`), the GOROOT path, and the Go toolchain version.
   - golyze's configuration and rule files.
+  - The files that a linter reads by itself.
 
 #### What the prototype does
 
 - One entry per package, found by the package's own inputs: source hash, configuration (including rule files), golyze build, Go environment and build tags. An entry records, for each dependency, the public API hash and facts digest it was computed with, and is used only while they still hold. Packages are decided in dependency order, and the misses are computed in as few driver runs as early cutoff allows.
 - The source hash of a package outside the standard library holds the names of the packages it imports. A dependency is checked against, and its entry lists, only the imports that its declarations refer to, found by those names. A package without files has no name, so without the names in the hash, the entry written after a file was deleted listed no such import and stayed in use when the file was back.
 - The source hash of a package that can change holds its module's path, version and go line. It holds the contents of go.mod only while an enabled check may read the file (`Check.IgnoresGoMod` is unset, the default for a new check and for a Go rule whose source does not pass the scan under [Go rules](#go-rules)). The rules of `golyze:recommended`, golangci-lint's five default linters and pattern rules do not read it, so with only those enabled an edit of go.mod computes only the packages whose dependencies or go line it changed.
+- Some linters read files that are neither Go code nor golyze's configuration: `goheader` its `template-path`, `godoclint` a `.godoclint.yaml`, and `revive/package-directory-mismatch` looks for a `.git` in the directory of a package. `Check.Reads` lists the paths, from the package's directory and the options, also those that hold nothing yet. The entry of a package holds only while they are the same, and so does the result that a no-change rerun returns. The listing of packages stays valid when one changes. A file that a linter reads and does not list there gives old results; `local/linter-input` reports a direct read in `internal/linters`, but does not see one inside a linter's own module. The files of `gocritic/ruleguard` are not listed yet.
 - The public API hash covers the package scope without positions: names, types, parameter names, constant values, methods and type-parameter constraints. It leaves out unexported functions, variables and constants, which importers cannot name (cgo names its helpers after a hash of the files, so a comment in a cgo file changed the hash otherwise). Unexported types stay in, since exported API can expose them.
 - Positions are therefore not in the hash, and inserting a line keeps importers cached. The guard: an entry is not written when one of its issues points into a file outside the package, so a cached issue never carries a stale position from another package.
 - The API hash is deep: it also covers each type of another non-standard package that the package's API names, transitively. Shallow names alone missed a field renamed in `e.X` for an importer that writes `d.New().F.Y`, where `d.T` has a field of type `e.X`. The standard library enters by name, since it changes only with the toolchain.
@@ -399,6 +400,17 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - So do the standard library's types, as export data (`go/gcexportdata`, about 1.8MB per build, each package compressed alone): a run of a known build reads the packages it needs instead of parsing and checking them, which took 40 to 110ms of every cold run's critical path. Export data holds only what importers can reach, so facts about other objects in the bundle are skipped.
 - A cached run is wrong whenever it differs from a run on an empty cache, so tests compare the two. `TestCachedEdits` in `internal/cli` makes a fixed table of edits, and the command in `internal/cachetest/generate` looks for cases that are missing there (see [CONTRIBUTING.md](../CONTRIBUTING.md#the-cache)). An edit after which the two are known to differ has the number of its issue in the table, until the fix removes it.
 - Measured results are in [docs/performance-log.md](performance-log.md).
+
+#### Inputs of the listing
+
+Beside the listed files and the environment, these decide which packages and files a run covers. One type collects them (`listingInputs` in `internal/engine`), and every check of whether a listing still holds compares what it recorded. An input that a check would list by itself is one that the others miss.
+
+- **The files that decide the modules:** the `go.work` in use, the `go.mod`, `go.sum` and `vendor/modules.txt` of the main modules, the `go.mod` of each module that `replace` takes from a directory, and the file that `-modfile` names. A module without a package in the run counts too, because its requirements can raise the version of another module.
+- **Where go looked before that:** each directory from the current one upwards that has no `go.work`, or no `go.mod`, up to the one in use.
+- **The directories of the main modules, and those where a pattern starts,** such as `./testdata/...`.
+- **The directories of all other packages that can change,** with those above them in their module: an import reaches packages in `testdata`, in a directory with `_`, and in a replaced module. golyze does not walk a whole replaced module, since each directory costs a run without changes one more look at the disk.
+- **The directories where an import would be in another module that can change,** when no module has it or a module with a longer path does.
+- **Go files that a pattern matches in a directory without a listed package.** A build constraint leaves each of them out, and an edit of one can bring the package back.
 
 #### What is removed
 

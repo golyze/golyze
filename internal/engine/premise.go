@@ -270,7 +270,7 @@ func (s *scope) modulesUnder(root string) map[string]*modfile.File {
 			return nil
 		}
 		if name := d.Name(); d.IsDir() {
-			if path != real && (name == "testdata" || name == "vendor" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			if path != real && load.SkippedDir(name) {
 				return filepath.SkipDir
 			}
 		} else if name == "go.mod" {

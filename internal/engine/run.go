@@ -289,18 +289,29 @@ func Run(o Options) (*Result, error) {
 	ft.overlay = o.Overlay
 	ft.prevHeaders = prevHeaders
 	ft.sources = g.Sources
+	var reads *linterReads
+	if !o.Part {
+		reads = newLinterReads(full)
+	}
+	inputs := sync.OnceValue(func() *listingInputs { return newListingInputs(g, lopts) })
 	if manifests && !o.Part && len(full.elsewhere) > 0 {
 		// Before another golyze reads them: stamped at the end, a file edited
 		// during the run would go with the findings of its text before.
-		sources, rest := dependedOn(g, full)
+		sources, rest := dependedOn(inputs(), full)
 		ft.hashAll(sources)
 		ft.hashAll(rest)
+		for _, p := range g.Roots {
+			reads.key(p, cache.Key{})
+		}
 	}
 	everyRoot := g.Roots
 	// From here on, g.Roots are the packages that this golyze lints.
 	configs, elsewhere, err := others.divide(full, g)
 	if err != nil {
 		return nil, err
+	}
+	if o.Part {
+		reads = newLinterReads(configs) // full can lack the options of a part
 	}
 	if len(elsewhere) > 0 {
 		logf("%d other golyzes lint the packages that need their Go rules; %d packages are left", len(elsewhere), len(g.Roots))
@@ -322,7 +333,8 @@ func Run(o Options) (*Result, error) {
 	go func() {
 		var dirs stampedDirs
 		if manifests {
-			dirs = stampDirs(g, full.configs)
+			dirs = inputs().stampDirs(full.configs)
+			ft.hashAll(dirs.leftOut)
 			dirStamps <- dirs
 		}
 		if !ed.none() {
@@ -417,6 +429,9 @@ func Run(o Options) (*Result, error) {
 			defer func() { <-sem }()
 			if honor != nil && !honor.matters(p, roots[p]) {
 				cfgKey = plainKey
+			}
+			if roots[p] {
+				cfgKey = reads.key(p, cfgKey)
 			}
 			src, ok := sourceHash(p, g, ft, goModInKey)
 			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Sum()
@@ -825,7 +840,7 @@ func Run(o Options) (*Result, error) {
 	res.Tags = lopts.Tags
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	if o.Compare {
-		sources, others := dependedOn(g, full)
+		sources, others := dependedOn(inputs(), full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressed
 		res.Packages = modulePackages(g)
@@ -844,7 +859,9 @@ func Run(o Options) (*Result, error) {
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
-		m.record(g, ft, full, <-dirStamps)
+		dirs := <-dirStamps
+		m.record(inputs(), ft, full, dirs)
+		reads.stamp(m, dirs)
 		records.stamp(m)
 		rules.stamp(m)
 		m.Listing = listing
@@ -1109,7 +1126,8 @@ func binaryIDOf(exe string) string {
 func relevantEnv() []string {
 	var out []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "GO") || strings.HasPrefix(kv, "CGO_") || strings.HasPrefix(kv, "PATH=") {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "PATH" || strings.HasPrefix(name, "GO") || strings.HasPrefix(name, "CGO_") || slices.Contains(load.GoEnvNames, name) {
 			out = append(out, kv)
 		}
 	}
@@ -1255,9 +1273,9 @@ func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
 // dependedOn lists the files a run depends on: the sources of packages
 // outside the module cache and the standard library, and the module and
 // workspace files and configuration, of which some may not exist.
-func dependedOn(g *load.Graph, s *scope) (sources, others []string) {
+func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
+	g := in.g
 	modcache := g.GoEnv["GOMODCACHE"]
-	replaced := map[string]bool{}
 	for _, p := range g.Packages {
 		if immutable(p, modcache) {
 			continue
@@ -1265,56 +1283,49 @@ func dependedOn(g *load.Graph, s *scope) (sources, others []string) {
 		for _, l := range [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed} {
 			sources = append(sources, l...)
 		}
-		if m := p.Module; m != nil && !m.Main && m.Dir != "" {
-			replaced[m.Dir] = true
-		}
 	}
 	for _, c := range s.configs {
 		others = append(others, configFiles(c)...)
 	}
-	others = slices.Concat(others, s.comparedFiles, s.aside.configs, s.aside.files, s.premiseFiles)
+	others = slices.Concat(others, in.Files, s.comparedFiles, s.aside.configs, s.aside.files, s.premiseFiles)
 	slices.Sort(others)
 	others = slices.Compact(others)
-	for dir := range replaced {
-		others = append(others, filepath.Join(dir, "go.mod"))
-	}
 	if env := g.GoEnv["GOENV"]; env != "" && env != "off" {
 		others = append(others, env)
-	}
-	for dir := range mainModuleDirs(g) {
-		for _, name := range []string{"go.mod", "go.sum", "go.work", "go.work.sum", filepath.Join("vendor", "modules.txt")} {
-			others = append(others, filepath.Join(dir, name))
-		}
 	}
 	return sources, others
 }
 
 // record fills the manifest with what the run depended on and the
 // directories stampDirs found.
-func (m *manifest) record(g *load.Graph, ft *files, s *scope, dirs stampedDirs) {
-	sources, others := dependedOn(g, s)
+func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDirs) {
+	sources, others := dependedOn(in, s)
 	for _, name := range sources {
 		ft.hash(name)
 	}
-	for _, name := range others {
+	absent := map[string]bool{}
+	for _, name := range slices.Concat(others, dirs.leftOut) {
 		if _, ok := ft.hash(name); !ok {
-			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
+			absent[name] = true
 		}
 	}
-	stamped := map[string]bool{}
-	for _, d := range dirs.stamps {
-		stamped[d.Path] = true
+	for _, name := range slices.Concat(in.Absent, dirs.absent, s.absent()) {
+		absent[name] = true
 	}
-	for _, name := range s.absent() {
-		// Its directory's stamp shows a file that appears.
-		if !stamped[filepath.Dir(name)] {
+	m.Dirs = dirs.stamps
+	for name := range absent {
+		fi, err := os.Lstat(name)
+		switch {
+		case err != nil && dirs.shows(name):
+		case err == nil && fi.IsDir(): // go takes no directory for a go.mod or go.work
+			m.Dirs = append(m.Dirs, dirStamp{name, fi.ModTime().UnixNano()})
+		default:
 			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
 		}
 	}
 	m.Files = append(m.Files, ft.stamps()...)
 	m.headers = ft.headers()
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
-	m.Dirs = dirs.stamps
 	m.dirNames = dirs.names
 }
 
@@ -1337,82 +1348,6 @@ func mainModuleDirs(g *load.Graph) map[string]bool {
 		}
 	}
 	return dirs
-}
-
-// stampedDirs is what stampDirs found: each directory's modification time,
-// the names in the module's directories, and the golyze.yaml files there.
-type stampedDirs struct {
-	stamps  []dirStamp
-	names   []nameStamp
-	configs []string
-}
-
-// stampDirs records the rule directories and every directory of the main
-// modules, whose modification times change when files are added or
-// removed.
-func stampDirs(g *load.Graph, configs []*config.Config) stampedDirs {
-	var out stampedDirs
-	// Rule directories start with a dot, so the walk below skips them.
-	var ruleDirs []string
-	for _, c := range configs {
-		for _, dir := range c.RuleDirs {
-			if slices.Contains(ruleDirs, dir) {
-				continue
-			}
-			ruleDirs = append(ruleDirs, dir)
-			if fi, err := os.Stat(dir); err == nil {
-				out.stamps = append(out.stamps, dirStamp{dir, fi.ModTime().UnixNano()})
-			}
-		}
-	}
-	var walk func(path string, top bool)
-	walk = func(path string, top bool) {
-		fi, err := os.Lstat(path)
-		if err != nil || !fi.IsDir() && !top {
-			return
-		}
-		entries, err := os.ReadDir(path)
-		if err != nil {
-			return
-		}
-		out.stamps = append(out.stamps, dirStamp{path, fi.ModTime().UnixNano()})
-		out.names = append(out.names, nameStamp{path, dirNamesKey(entries)})
-		for _, e := range entries {
-			name := e.Name()
-			if name == config.FileName {
-				out.configs = append(out.configs, filepath.Join(path, name))
-			}
-			if e.IsDir() && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && name != "testdata" {
-				walk(filepath.Join(path, name), false)
-			}
-		}
-	}
-	for dir := range mainModuleDirs(g) {
-		walk(dir, true)
-	}
-	// A package under testdata or a "_" directory is not walked, and a file
-	// added to it changes what its importers or a named file of it refer to.
-	walked := make(map[string]bool, len(out.stamps))
-	for _, d := range out.stamps {
-		walked[d.Path] = true
-	}
-	for _, p := range g.Packages {
-		if p.Module == nil || !p.Module.Main || walked[p.Dir] {
-			continue
-		}
-		walked[p.Dir] = true
-		fi, err := os.Stat(p.Dir)
-		if err != nil {
-			continue
-		}
-		entries, err := os.ReadDir(p.Dir)
-		if err != nil {
-			continue
-		}
-		out.stamps = append(out.stamps, dirStamp{p.Dir, fi.ModTime().UnixNano()})
-		out.names = append(out.names, nameStamp{p.Dir, dirNamesKey(entries)})
-	}
-	return out
 }
 
 func boolInt(b bool) int64 {

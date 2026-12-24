@@ -1,0 +1,120 @@
+package load
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestReadModuleInputs(t *testing.T) {
+	root := t.TempDir()
+	at := func(names ...string) []string {
+		var out []string
+		for _, name := range names {
+			out = append(out, filepath.Join(root, filepath.FromSlash(name)))
+		}
+		return out
+	}
+	for name, content := range map[string]string{
+		"w/m/go.mod":     "module example.com/m\n\ngo 1.27\n\nreplace (\n\texample.com/a => ../a\n\texample.com/a v1.0.0 => ../a\n\texample.com/b => example.com/c v1.0.0\n)\n",
+		"w/m/other.mod":  "module example.com/m\n\ngo 1.27\n\nreplace example.com/other => ./other\n",
+		"w/m/sub/sub.go": "package sub\n",
+		"w/n/go.mod":     "module example.com/n\n\ngo 1.27\n",
+		"w/go.work":      "go 1.27\n\nuse (\n\t./m\n\t./n\n)\n\nreplace example.com/d => ../d\n",
+	} {
+		path := at(name)[0]
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mod := func(path, dir string, main bool) LocalModule { return LocalModule{path, at(dir)[0], main} }
+	for _, tc := range []struct {
+		name         string
+		dir          string
+		environ, env map[string]string
+		modules      []LocalModule
+		files        []string
+		absent       []string // of those below root
+	}{
+		{
+			name: "one module, from a directory in it", dir: "w/m/sub",
+			env:     map[string]string{"GOMOD": "w/m/go.mod"},
+			modules: []LocalModule{mod("example.com/m", "w/m", true), mod("example.com/a", "w/a", false)},
+			files:   at("w/m/go.mod", "w/m/go.sum", "w/m/vendor/modules.txt", "w/a/go.mod"),
+			absent:  at("w/m/sub/go.mod", "w/m/sub/go.work", "w/m/go.work", "w/go.work", "go.work", "w/m/vendor"),
+		},
+		{
+			name: "workspace", dir: "w/m",
+			env:     map[string]string{"GOMOD": "w/m/go.mod", "GOWORK": "w/go.work"},
+			modules: []LocalModule{mod("example.com/d", "d", false), mod("example.com/m", "w/m", true), mod("example.com/a", "w/a", false), mod("example.com/n", "w/n", true)},
+			files: at("w/go.work", "w/go.work.sum", "w/vendor/modules.txt", "d/go.mod", "w/m/go.mod", "w/m/go.sum", "w/m/vendor/modules.txt",
+				"w/a/go.mod", "w/n/go.mod", "w/n/go.sum", "w/n/vendor/modules.txt"),
+			absent: at("w/m/go.work", "w/vendor", "w/m/vendor", "w/n/vendor"),
+		},
+		{
+			name: "GOWORK=off and -modfile", dir: "w/m",
+			environ: map[string]string{"GOWORK": "off"},
+			env:     map[string]string{"GOMOD": "w/m/go.mod", "GOWORK": "off", "GOFLAGS": "-mod=mod -modfile=other.mod"},
+			modules: []LocalModule{mod("example.com/m", "w/m", true), mod("example.com/other", "w/m/other", false)},
+			files:   at("w/m/go.mod", "w/m/go.sum", "w/m/vendor/modules.txt", "w/m/other.mod", "w/m/other.sum", "w/m/other/go.mod"),
+			absent:  at("w/m/vendor"),
+		},
+		{
+			name: "no module", dir: "w",
+			environ: map[string]string{"GOWORK": "off"},
+			env:     map[string]string{"GOMOD": os.DevNull, "GOWORK": "off"},
+			absent:  at("w/go.mod", "go.mod"),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GOWORK", tc.environ["GOWORK"])
+			env := map[string]string{}
+			for k, v := range tc.env {
+				if (k == "GOMOD" || k == "GOWORK") && v != "off" && v != os.DevNull {
+					v = at(v)[0]
+				}
+				env[k] = v
+			}
+			in := ReadModuleInputs(Options{Dir: at(tc.dir)[0]}, env)
+			if !slices.Equal(in.Modules, tc.modules) {
+				t.Errorf("modules:\n%v, want\n%v", in.Modules, tc.modules)
+			}
+			if !slices.Equal(in.Files, tc.files) {
+				t.Errorf("files:\n%q, want\n%q", in.Files, tc.files)
+			}
+			// Those above root depend on where the test runs.
+			var absent []string
+			for _, path := range in.Absent {
+				if within(path, root) {
+					absent = append(absent, path)
+				}
+			}
+			slices.Sort(absent)
+			slices.Sort(tc.absent)
+			if !slices.Equal(absent, tc.absent) {
+				t.Errorf("absent:\n%q, want\n%q", absent, tc.absent)
+			}
+		})
+	}
+}
+
+func TestSplitGoFlags(t *testing.T) {
+	for _, tc := range []struct {
+		flags string
+		want  []string
+	}{
+		{"", nil},
+		{" -mod=mod\t-modfile=a.mod ", []string{"-mod=mod", "-modfile=a.mod"}},
+		{"'-modfile=/a b/o.mod' -trimpath", []string{"-modfile=/a b/o.mod", "-trimpath"}},
+		{"\"-modfile=/it's/o.mod\"-trimpath", []string{"-modfile=/it's/o.mod", "-trimpath"}},
+		{"-modfile='a b'", []string{"-modfile='a", "b'"}},
+	} {
+		if got := splitGoFlags(tc.flags); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: %q, want %q", tc.flags, got, tc.want)
+		}
+	}
+}

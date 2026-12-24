@@ -40,6 +40,11 @@ type Check struct {
 	// path, version and go line stay the same. Unset is the safe default:
 	// a check that reads the file itself would report from the old one.
 	IgnoresGoMod bool
+	// Reads lists the files that the analyzer reads by itself for the package
+	// in dir, with options as Configure takes them. A change to one of them
+	// computes the package again. Nil, it reads none but those of the pass
+	// and go.mod.
+	Reads func(dir string, options map[string]any) []Read
 	// GoMod: the check reports in the go.mod of a package's module, so the
 	// configuration of that file decides whether it runs, too.
 	GoMod bool
@@ -58,6 +63,13 @@ type Check struct {
 
 // ID is the rule ID.
 func (c *Check) ID() string { return c.Linter.Name + "/" + c.Name }
+
+// Read is a file that a check reads by itself. It need not exist.
+type Read struct {
+	Path string // a relative one is in the working directory
+	// Presence: only whether something is at Path counts.
+	Presence bool
+}
 
 // Linter groups checks under one name, the name golangci-lint uses.
 type Linter struct {

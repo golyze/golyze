@@ -19,7 +19,7 @@ func init() { register(godoclintLinter()) }
 // configuration. Each check here is an analyzer of its own that enables a
 // single rule, and all of them share one inspector.
 func godoclintLinter() *Linter {
-	baseDir, _ := os.Getwd() //golyze:ignore local/linter-input -- where godoclint looks for a .godoclint.yaml, of which the cache sees no change yet
+	baseDir, _ := os.Getwd() //golyze:ignore local/linter-input -- godoclintReads tells the cache
 	noExit := func(int, error) {}
 	// The include-tests options below are what golangci-lint passes: tests
 	// are filtered by its own exclusions, not by godoclint.
@@ -37,7 +37,7 @@ func godoclintLinter() *Linter {
 			NoUnusedLinkIncludeTests:         &t,
 		}
 	}
-	inspectorConfig := glconfig.NewOnceConfigBuilder(glconfig.NewConfigBuilder(baseDir).WithBaseDirPlainConfig(&glconfig.PlainConfig{Options: newOptions()}))
+	inspectorConfig := newGodoclintConfigs(baseDir, &glconfig.PlainConfig{Options: newOptions()})
 	inspector := glinspect.NewInspector(inspectorConfig, noExit)
 	inspector.GetAnalyzer().Run = godoclintInspect(inspector.GetAnalyzer().Run)
 	registry := glcheck.NewPopulatedRegistry()
@@ -71,11 +71,11 @@ func godoclintLinter() *Linter {
 			o.RequireDocIgnoreUnexported = &ignoreUnexported
 			o.StartWithNameIncludeUnexported = &includeUnexported
 			pc := &glconfig.PlainConfig{Default: new(string(model.DefaultSetNone)), Enable: []string{string(r.rule)}, Options: o}
-			cb := glconfig.NewOnceConfigBuilder(glconfig.NewConfigBuilder(baseDir).WithBaseDirPlainConfig(pc))
+			cb := newGodoclintConfigs(baseDir, pc)
 			return glanalysis.NewAnalyzer(baseDir, cb, registry, inspector, noExit).GetAnalyzer(), nil
 		})
 		delegates = append(delegates, d)
-		l.Checks = append(l.Checks, &Check{Name: string(r.rule), Analyzer: d.Analyzer, Default: r.def, Doc: r.doc})
+		l.Checks = append(l.Checks, &Check{Name: string(r.rule), Analyzer: d.Analyzer, Default: r.def, Doc: r.doc, Reads: godoclintReads(baseDir)})
 	}
 	l.Declare = func() map[string][]Option {
 		return map[string][]Option{

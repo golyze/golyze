@@ -298,26 +298,8 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 			if !d.IsDir() {
 				return nil
 			}
-			if p != start {
-				name := d.Name()
-				if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" {
-					return filepath.SkipDir
-				}
-			}
-			if ignored(root, p) {
+			if ignored(root, p) || p != start && (SkippedDir(d.Name()) || IsModuleRoot(p)) {
 				return filepath.SkipDir
-			}
-			if p != start {
-				if IsModuleRoot(p) {
-					return filepath.SkipDir
-				}
-				// A wildcard never matches a vendor element.
-				if d.Name() == "vendor" {
-					return nil
-				}
-				if r, _ := filepath.Rel(start, p); slices.Contains(strings.Split(filepath.ToSlash(r), "/"), "vendor") {
-					return nil
-				}
 			}
 			add(p)
 			return nil
