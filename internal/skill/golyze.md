@@ -13,7 +13,7 @@ After you edit Go code, run this in its module, fix what it reports, and repeat 
 golyze run --new
 ```
 
-It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --new=HEAD` needs no remote, but misses what you already committed. Add packages or files to see less, as in `golyze run --new ./internal/db`, but finish with a run of the whole module.
+It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --new=HEAD` needs no remote, but misses what you already committed. `nothing to compare:` means that no file differs from the revision, as on the default branch after a push, so the run checked nothing new: compare with an earlier commit instead. Add packages or files to see less, as in `golyze run --new ./internal/db`, but finish with a run of the whole module.
 
 | Exit code | Meaning |
 |---|---|

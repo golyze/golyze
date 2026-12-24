@@ -86,8 +86,8 @@ func leave(stderr *os.File) {
 		{"init and exit", "--no-cache", "", 3, "exit status 7"},
 		{"init and exit well", "--no-cache", "", 3, "ended without a result"},
 		{"run", "--no-cache", found, 1, ""},
-		{"run", "--no-cache --new=HEAD", none, 0, ""},
-		{"init", "--new=HEAD", none, 0, ""},
+		{"run", "--no-cache --new=HEAD", nothingSinceHead + none, 0, ""},
+		{"init", "--new=HEAD", nothingSinceHead + none, 0, ""},
 		// It needs the copy of the repository that the last one had. The
 		// process that one left still runs.
 		{"init", "--new=HEAD~", strings.Replace(none, "HEAD", "HEAD~", 1), 0, ""},

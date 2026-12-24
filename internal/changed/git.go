@@ -93,6 +93,8 @@ type call struct {
 	env   []string
 	stdin io.Reader
 	files []*os.File // more that it inherits
+	// config are -c options, which go before the command.
+	config []string
 }
 
 // git runs a git command in the working tree. The settings keep it from
@@ -101,7 +103,7 @@ type call struct {
 // a git directory, whose settings can name commands, and from writing next to
 // the repository's index.
 func (r *Repo) git(c call, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "hook.post-index-change.enabled=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "safe.bareRepository=explicit", "-c", "diff.renameLimit=1000"}, args...)...)
+	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "hook.post-index-change.enabled=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "safe.bareRepository=explicit", "-c", "diff.renameLimit=1000"}, slices.Concat(c.config, args)...)...)
 	cmd.Dir = r.Root
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
 		"GIT_LITERAL_PATHSPECS=0", "GIT_GLOB_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0")
@@ -230,18 +232,11 @@ func (r *Repo) Diff(ref Reference) (*Diff, error) {
 	if err != nil {
 		return nil, err
 	}
-	// git diff writes the index when only the times of a file changed, and
-	// GIT_OPTIONAL_LOCKS does not stop it.
-	dir, err := os.MkdirTemp("", "golyze-index-")
+	c, remove, err := r.ownIndex()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	index := filepath.Join(dir, "index")
-	if err := r.copyIndex(index); err != nil {
-		return nil, err
-	}
-	c := call{env: []string{"GIT_INDEX_FILE=" + index}}
+	defer remove()
 	if len(untracked) > 0 {
 		// git diff sees a new file, and what was renamed to it, only when the
 		// index names it.
@@ -260,6 +255,53 @@ func (r *Repo) Diff(ref Reference) (*Diff, error) {
 		return nil, err
 	}
 	return parseDiff(out)
+}
+
+// Unchanged reports whether no file that git tracks or would add differs from
+// ref. It is false when git cannot tell. Submodules are left out, as the
+// comparison leaves them.
+func (r *Repo) Unchanged(ref Reference) bool {
+	untracked, err := r.git(call{}, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil || len(untracked) > 0 {
+		return false
+	}
+	c, remove, err := r.ownIndex()
+	if err != nil {
+		return false
+	}
+	defer remove()
+	// This reads files that are no Go files, whose clean filters can write to
+	// the repository, as that of Git LFS does, or fail.
+	filters := r.ask("config", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
+	for key := range strings.SplitSeq(filters, "\n") {
+		if key == "" {
+			continue
+		}
+		value := ""
+		if strings.HasSuffix(key, ".required") {
+			value = "false"
+		}
+		c.config = append(c.config, "-c", key+"="+value)
+	}
+	out, err := r.git(c, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=all", ref.Commit, "--")
+	return err == nil && len(out) == 0
+}
+
+// ownIndex makes a call use a copy of the index: git diff writes the index
+// when only the times of a file changed, and GIT_OPTIONAL_LOCKS does not stop
+// it.
+func (r *Repo) ownIndex() (call, func(), error) {
+	dir, err := os.MkdirTemp("", "golyze-index-")
+	if err != nil {
+		return call{}, nil, err
+	}
+	remove := func() { _ = os.RemoveAll(dir) }
+	index := filepath.Join(dir, "index")
+	if err := r.copyIndex(index); err != nil {
+		remove()
+		return call{}, nil, err
+	}
+	return call{env: []string{"GIT_INDEX_FILE=" + index}}, remove, nil
 }
 
 func (r *Repo) copyIndex(to string) error {

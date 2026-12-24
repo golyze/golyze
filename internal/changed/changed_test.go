@@ -3,6 +3,7 @@ package changed
 import (
 	"errors"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1104,5 +1105,29 @@ func TestContents(t *testing.T) {
 		if string(got[i]) != files[name] {
 			t.Errorf("%q: %q", name, got[i])
 		}
+	}
+}
+
+// The clean filter of a file that is no Go file, such as that of Git LFS, can
+// write to the repository, so Unchanged does not start it.
+func TestUnchangedStartsNoCleanFilter(t *testing.T) {
+	r := newRepo(t, map[string]string{".gitattributes": "*.txt filter=broken\n", "notes.txt": "x\n"})
+	ran := filepath.Join(t.TempDir(), "ran")
+	for key, value := range map[string]string{"clean": "touch '" + ran + "'; false", "smudge": "cat", "required": "true"} {
+		r.run("config", "filter.broken."+key, value)
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(r.Root, "notes.txt"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Unchanged(r.ref) {
+		t.Error("a touched file differs")
+	}
+	r.write(map[string]string{"notes.txt": "y\n"})
+	if r.Unchanged(r.ref) {
+		t.Error("an edited file does not differ")
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the clean filter ran (%v)", err)
 	}
 }
