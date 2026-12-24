@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -112,19 +113,23 @@ func wrapping(info *types.Info, call *ast.CallExpr) (wrapped, bool) {
 }
 
 // errorfOperand returns the only error argument of a fmt.Errorf whose format
-// has one %w, or nil.
+// has one %w that takes it, or nil.
 func errorfOperand(info *types.Info, call *ast.CallExpr) ast.Expr {
 	if len(call.Args) < 2 {
 		return nil
 	}
 	format := info.Types[call.Args[0]].Value
-	if format == nil || format.Kind() != constant.String || wrapVerbs(constant.StringVal(format)) != 1 {
+	if format == nil || format.Kind() != constant.String {
+		return nil
+	}
+	wrapped := wrapOperands(constant.StringVal(format))
+	if len(wrapped) != 1 {
 		return nil
 	}
 	var out ast.Expr
-	for _, a := range call.Args[1:] {
+	for i, a := range call.Args[1:] {
 		if t := info.TypeOf(a); t != nil && types.Implements(t, errorInterface) {
-			if out != nil {
+			if out != nil || i != wrapped[0] {
 				return nil
 			}
 			out = a
@@ -133,21 +138,40 @@ func errorfOperand(info *types.Info, call *ast.CallExpr) ast.Expr {
 	return out
 }
 
-// wrapVerbs counts the %w of a format.
-func wrapVerbs(format string) int {
-	n := 0
+// wrapOperands returns, for each %w of a format, which argument after the
+// format it takes. A * of a width or precision takes one too, and [n] jumps.
+func wrapOperands(format string) []int {
+	var out []int
+	arg := 0
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
 			continue
 		}
-		// Skip flags, width, precision and argument index.
-		for i++; i < len(format) && strings.IndexByte("+-# 0123456789.*[]", format[i]) >= 0; i++ {
-		}
-		if i < len(format) && format[i] == 'w' {
-			n++
+		for i++; i < len(format); i++ {
+			switch c := format[i]; {
+			case strings.IndexByte("+-# .0123456789", c) >= 0:
+				continue
+			case c == '*':
+				arg++
+				continue
+			case c == '[':
+				number, _, ok := strings.Cut(format[i+1:], "]")
+				n, err := strconv.Atoi(number)
+				if !ok || err != nil {
+					return nil
+				}
+				arg, i = n-1, i+len(number)+1
+				continue
+			case c == 'w':
+				out = append(out, arg)
+				arg++
+			case c != '%':
+				arg++
+			}
+			break
 		}
 	}
-	return n
+	return out
 }
 
 // wrapperOperand returns the argument for the only parameter of type error of a
@@ -173,7 +197,12 @@ func wrapperOperand(sig *types.Signature, call *ast.CallExpr) ast.Expr {
 	return out
 }
 
+// isErrorInterface leaves out type parameters: a type argument can be a struct,
+// whose zero value is no nil error.
 func isErrorInterface(t types.Type) bool {
+	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return false
+	}
 	return t != nil && types.IsInterface(t) && types.Implements(t, errorInterface)
 }
 

@@ -74,6 +74,12 @@ func wrappers() error {
 	_ = errors.WithStack(err)
 	_ = errors.WrapOther(err, io.EOF)
 	_ = errors.Wrap(nil, "x")
+	var other any = 1
+	_ = fmt.Errorf("%v: %w", err, other)
+	_ = fmt.Errorf("%*d %w", 3, 4, err)      // want "the text of this error"
+	_ = fmt.Errorf("%-*.*f: %w", 1, 2, 3.0, err) // want "the text of this error"
+	_ = fmt.Errorf("%[2]v %[1]w", err, other)    // want "the text of this error"
+	_ = fmt.Errorf("%[2]w %[1]v", err, other)
 	_ = fmt.Errorf("x: %w", nil)
 	_ = fmt.Errorf("x: %v", err)
 	_ = fmt.Errorf("%w: %w", err, io.EOF)
@@ -295,6 +301,15 @@ func closures() {
 	}
 	c = do()
 	f()
+}
+
+// A type parameter can be a struct, whose zero value is no nil error.
+func generic[T error]() (named T) {
+	var zero T
+	_ = errors.Wrap(zero, "x")
+	_ = errors.Wrap(named, "x")
+	_ = fmt.Errorf("%w", zero)
+	return named
 }
 
 // What a closure reads from around it can change while it runs.
