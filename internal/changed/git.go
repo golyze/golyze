@@ -49,12 +49,12 @@ func refErrorf(format string, args ...any) error {
 // Open finds the repository dir is in.
 func Open(dir string) (*Repo, error) {
 	if _, err := exec.LookPath("git"); err != nil {
-		return nil, refErrorf("--changed needs git: %v", err)
+		return nil, refErrorf("--new needs git: %v", err)
 	}
 	r := &Repo{Root: dir}
 	out, err := r.git(call{}, "rev-parse", "--show-toplevel", "--absolute-git-dir")
 	if err != nil {
-		return nil, refErrorf("--changed compares with a git revision, and git finds no working tree here: %v", err)
+		return nil, refErrorf("--new compares with a git revision, and git finds no working tree here: %v", err)
 	}
 	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	if len(lines) != 2 {
@@ -139,6 +139,9 @@ func (r *Repo) commit(rev string) string {
 	return c
 }
 
+// IsRevision reports whether rev names a commit.
+func (r *Repo) IsRevision(rev string) bool { return r.commit(rev) != "" }
+
 // Reference returns the commit rev names, or without rev the merge base with
 // the remote's default branch.
 func (r *Repo) Reference(rev string) (Reference, error) {
@@ -146,7 +149,7 @@ func (r *Repo) Reference(rev string) (Reference, error) {
 	if rev != "" {
 		c := r.commit(rev)
 		if c == "" {
-			return Reference{}, refErrorf("--changed=%s: unknown revision; if it exists elsewhere, %s", rev, fetch)
+			return Reference{}, refErrorf("--new=%s: unknown revision; if it exists elsewhere, %s", rev, fetch)
 		}
 		return Reference{Commit: c, Name: rev}, nil
 	}
@@ -156,11 +159,11 @@ func (r *Repo) Reference(rev string) (Reference, error) {
 	}
 	name := r.defaultBranch(remote)
 	if name == "" {
-		return Reference{}, refErrorf("--changed cannot find the default branch of the remote %q in this clone: %s, or pass --changed=REV", remote, fetch)
+		return Reference{}, refErrorf("--new cannot find the default branch of the remote %q in this clone: %s, or pass --new=REV", remote, fetch)
 	}
 	base := r.ask("merge-base", "HEAD", "refs/remotes/"+name)
 	if base == "" {
-		return Reference{}, refErrorf("--changed finds no merge base of HEAD and %s in this clone: %s, or pass --changed=REV", name, fetch)
+		return Reference{}, refErrorf("--new finds no merge base of HEAD and %s in this clone: %s, or pass --new=REV", name, fetch)
 	}
 	return Reference{Commit: base, Name: name}, nil
 }
@@ -175,12 +178,12 @@ func (r *Repo) remote() (string, error) {
 	case len(remotes) == 1:
 		return remotes[0], nil
 	case len(remotes) == 0:
-		return "", refErrorf("--changed compares with the merge base with the remote's default branch, and this repository has no remote: pass --changed=REV")
+		return "", refErrorf("--new compares with the merge base with the remote's default branch, and this repository has no remote: pass --new=REV")
 	}
 	if name := r.ask("config", "branch."+r.ask("symbolic-ref", "--quiet", "--short", "HEAD")+".remote"); slices.Contains(remotes, name) {
 		return name, nil
 	}
-	return "", refErrorf("--changed cannot tell which of the remotes %s to compare with: pass --changed=REV", strings.Join(remotes, ", "))
+	return "", refErrorf("--new cannot tell which of the remotes %s to compare with: pass --new=REV", strings.Join(remotes, ", "))
 }
 
 // defaultBranch returns the remote's default branch, such as origin/main. A

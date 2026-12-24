@@ -45,7 +45,7 @@ What differs is how it runs. golangci-lint compiles every dependency to learn it
 
 ### Coding agents
 
-An agent runs a linter far more often than a person does, and acts on everything it prints. So golyze answers in a fraction of a second, keeps each issue to one line and, with `--changed`, leaves out the violations that were there before. It detects that an agent is calling and switches to this output by itself.
+An agent runs a linter far more often than a person does, and acts on everything it prints. So golyze answers in a fraction of a second, keeps each issue to one line and, with `--new`, leaves out the violations that were there before. It detects that an agent is calling and switches to this output by itself.
 
 ## Installation
 
@@ -85,7 +85,7 @@ Then lint your module:
 
 ```sh
 golyze run                # everything
-golyze run --changed      # only what your change added
+golyze run --new          # only what your change added
 golyze run --fix          # apply safe fixes; add --diff to only see them
 ```
 
@@ -109,10 +109,10 @@ golyze baseline record
 Add one line to `AGENTS.md` or `CLAUDE.md`:
 
 ```md
-Before you finish, run `golyze run --changed` and fix what it reports. `golyze skill get golyze` says how.
+Before you finish, run `golyze run --new` and fix what it reports. `golyze skill get golyze` says how.
 ```
 
-With `--changed`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it approves a suppression or weakens a rule. Two more skills have it [move the repository from golangci-lint](docs/configuration.md#moving-from-golangci-lint) and [turn conventions into rules](docs/custom-rules.md).
+With `--new`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it approves a suppression or weakens a rule. Two more skills have it [move the repository from golangci-lint](docs/configuration.md#moving-from-golangci-lint) and [turn conventions into rules](docs/custom-rules.md).
 
 ## Rules
 

@@ -177,7 +177,7 @@ func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 			}
 			// The second run has the cache of the first.
 			for range 2 {
-				out, err := golyzeProcess(append([]string{"run", "--changed=HEAD"}, tc.args...)...)
+				out, err := golyzeProcess(append([]string{"run", "--new=HEAD"}, tc.args...)...)
 				if want := "0 new since HEAD (" + tc.existing + " existing not shown)\n"; err != nil || out != want {
 					t.Errorf("%v\n%swant\n%s", err, out, want)
 				}
@@ -202,7 +202,7 @@ func TestRunChangedFollowsGoModAlone(t *testing.T) {
 		}
 	}
 	t.Chdir("backend")
-	if out, err := golyzeProcess("run", "--changed=HEAD"); err != nil || out != "0 new since HEAD (1 existing not shown)\n" {
+	if out, err := golyzeProcess("run", "--new=HEAD"); err != nil || out != "0 new since HEAD (1 existing not shown)\n" {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
@@ -216,7 +216,7 @@ func TestRunChangedWithAMistakeThatAppliesOnlyBefore(t *testing.T) {
 	if err := os.Remove("gone/g.go"); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "gone/golyze.yaml:2: unknown rule") {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "gone/golyze.yaml:2: unknown rule") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }

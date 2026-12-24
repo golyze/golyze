@@ -231,6 +231,6 @@ func TestPatternRuleFixChanged(t *testing.T) {
 	})
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": old + "\nfunc New() { log.Println(\"new\") }\n"})
-	wantFixRun(t, "--fix --changed=HEAD", 0, "lib/lib.go:9:14: fixed: Do not call log.Println. (local/r)\n0 new since HEAD (1 existing not shown)\n", "")
+	wantFixRun(t, "--fix --new=HEAD", 0, "lib/lib.go:9:14: fixed: Do not call log.Println. (local/r)\n0 new since HEAD (1 existing not shown)\n", "")
 	wantFiles(t, map[string]string{"lib/lib.go": old + "\nfunc New() { log.Print(\"new\") }\n"})
 }

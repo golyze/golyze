@@ -499,7 +499,7 @@ func TestRunChangedReportsWeakenedConfig(t *testing.T) {
 	// It was missing before the change, and what the change adds is still reported.
 	wantGuardsSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
 	put(t, map[string]string{"app/s.go": strings.Replace(suppressedA, "package m", "package app", 1)})
-	if code, stdout, _ := run("run", "--changed=HEAD"); code != 1 || !strings.Contains(stdout, "(golyze/new-suppression)") {
+	if code, stdout, _ := run("run", "--new=HEAD"); code != 1 || !strings.Contains(stdout, "(golyze/new-suppression)") {
 		t.Errorf("an added suppression in a module without a record: exit %d, %s", code, stdout)
 	}
 	removed(t, "app/s.go")
@@ -596,7 +596,7 @@ func TestRunChangedWithAConfigurationElsewhere(t *testing.T) {
 // wantGuardsSinceHead is wantSinceHead without the lines of the hints.
 func wantGuardsSinceHead(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
-	got, stdout, stderr := run(append([]string{"run", "--changed=HEAD"}, args...)...)
+	got, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
 	if out := findingLines(stdout); got != code || out != want {
 		t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
 	}

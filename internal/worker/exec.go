@@ -23,7 +23,7 @@ var held = struct {
 
 // Hold is Build, and keeps the binary in the cache for as long as this process
 // runs. macOS kills a process whose file goes while it starts, and golyze starts
-// its own binary again, for --changed, and reads its Info.
+// its own binary again, for --new, and reads its Info.
 func Hold(o Options) (string, error) {
 	for range 5 {
 		bin, err := Build(o)

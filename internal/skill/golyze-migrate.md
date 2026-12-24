@@ -73,8 +73,8 @@ Without a clear yes, leave them off, and say so in your report.
 
 ## 4. Replace golangci-lint
 
-- **CI:** install golyze and run `golyze run`, or `golyze run --changed` where only new findings counted, which needs the whole history (`fetch-depth: 0`).
-- **Hooks, Makefile and scripts:** `golyze run --changed` in a hook, `golyze run` elsewhere.
+- **CI:** install golyze and run `golyze run`, or `golyze run --new` where only new findings counted, which needs the whole history (`fetch-depth: 0`).
+- **Hooks, Makefile and scripts:** `golyze run --new` in a hook, `golyze run` elsewhere.
 - **Editors:** golyze has no editor integration. Remove the settings that start golangci-lint.
 - **Formatters** that golangci-lint ran: call them directly.
 - **The configuration of golangci-lint:** remove it last, when nothing runs golangci-lint any more.

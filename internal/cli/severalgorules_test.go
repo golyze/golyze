@@ -374,7 +374,7 @@ func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	commit()
 	want := func(what string, code int, want string) {
 		t.Helper()
-		cmd := exec.Command(bin, "run", "--changed=HEAD", "--format", "text")
+		cmd := exec.Command(bin, "run", "--new=HEAD", "--format", "text")
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		out, _ := cmd.Output()

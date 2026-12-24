@@ -399,7 +399,7 @@ var Analyzers = []*analysis.Analyzer{
 		"main.go": "package main\n\nconst (\n\tZero = iota\n\tOld\n)\n\nfunc main() { _ = x }\n",
 	}
 	put(t, files)
-	for _, args := range [][]string{{"a.go"}, {"a.go"}, {"--changed=HEAD", "a.go"}} {
+	for _, args := range [][]string{{"a.go"}, {"a.go"}, {"--new=HEAD", "a.go"}} {
 		out, _ := exec.Command(bin, append([]string{"run", "--fix"}, args...)...).CombinedOutput()
 		if !strings.HasPrefix(string(out), "a.go:3:9: use New (local/api)\n") || strings.Contains(string(out), "fix") {
 			t.Errorf("%q:\n%s", args, out)
@@ -626,7 +626,7 @@ func TestRunFixReadOnlyFile(t *testing.T) {
 	wantFiles(t, map[string]string{"a.go": anyParam, "b/b.go": anyParam})
 }
 
-// With --changed, only what the change added is fixed, also in the passes
+// With --new, only what the change added is fixed, also in the passes
 // after the first, where the findings that were there have moved.
 func TestRunFixChanged(t *testing.T) {
 	changedRepo(t)
@@ -635,7 +635,7 @@ func TestRunFixChanged(t *testing.T) {
 	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n  nlreturn/missing-newline: error\n", "lib/lib.go": old})
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": old + "\n" + fmt.Sprintf(loop, "New") + "\nfunc NewAny(x interface{}) {}\n"})
-	code, stdout, stderr := run("run", "--changed=HEAD", "--fix")
+	code, stdout, stderr := run("run", "--new=HEAD", "--fix")
 	if code != 0 || strings.Count(stdout, ": fixed: ") != 2 || !strings.HasSuffix(stdout, "\n0 new since HEAD (3 existing not shown)\n") || stderr != "" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
@@ -655,7 +655,7 @@ func TestRunFixChangedWithABaseline(t *testing.T) {
 	const loop = "\nfunc New(xs []string) bool {\n\tfor _, x := range xs {\n\t\tif x == \"a\" {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
 	put(t, map[string]string{"lib/lib.go": "package lib\n\nfunc Load() {}\n" + loop + recorded + "\nfunc NewAny(x interface{}) {}\n"})
 	for _, fixed := range []int{2, 0} {
-		code, stdout, stderr := run("run", "--changed=HEAD", "--fix")
+		code, stdout, stderr := run("run", "--new=HEAD", "--fix")
 		if code != 0 || strings.Count(stdout, ": fixed: ") != fixed || !strings.HasSuffix(stdout, "0 new since HEAD (0 existing and 1 newly in the baseline not shown)\n") || stderr != "" {
 			t.Errorf("exit %d, want %d fixed\n%s%s", code, fixed, stdout, stderr)
 		}
@@ -1043,7 +1043,7 @@ func TestRunFixLeavesTheGuardRules(t *testing.T) {
 		t.Fatal(record, err)
 	}
 	const weaker, before = strict + "  errcheck/unchecked-error: off\n", "package m\n\nfunc F(x interface{}) {}\n\nfunc G(x interface{}) {} //golyze:ignore modernize/any why\n"
-	for _, args := range [][]string{{"--fix"}, {"--fix", "--changed=HEAD"}, {"--fix", "--diff"}} {
+	for _, args := range [][]string{{"--fix"}, {"--fix", "--new=HEAD"}, {"--fix", "--diff"}} {
 		put(t, map[string]string{"golyze.yaml": weaker, "a.go": before})
 		code, stdout, stderr := run(append([]string{"run"}, args...)...)
 		if code != 1 {

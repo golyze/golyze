@@ -35,7 +35,7 @@ func TestRecordCoversWhatIsBelow(t *testing.T) {
 		name string
 		move func(t *testing.T)
 		// want has the findings of golyze run by the directory it runs in, and
-		// changed those of golyze run --changed at the top.
+		// changed those of golyze run --new at the top.
 		want    map[string]string
 		changed string
 	}{
@@ -198,9 +198,9 @@ func TestRecordCoversWhatIsBelow(t *testing.T) {
 					return
 				}
 				// Without arguments, no finding is left out for its files.
-				code, stdout, stderr := run("run", "--changed=HEAD", "./...")
+				code, stdout, stderr := run("run", "--new=HEAD", "./...")
 				if out, _, _ := strings.Cut(findingLines(stdout), "1 new since"); code != 1 || !strings.HasPrefix(out, tc.changed) {
-					t.Errorf("%s, --changed: exit %d\n%swant\n%sstderr: %s", what, code, out, tc.changed, stderr)
+					t.Errorf("%s, --new: exit %d\n%swant\n%sstderr: %s", what, code, out, tc.changed, stderr)
 				}
 			}
 			runAll("a warm cache", true)
@@ -224,10 +224,10 @@ func TestRunChangedReportsARemovedRecord(t *testing.T) {
 	const lost = "golyze.yaml:1 golyze/missing-baseline\n1 new since HEAD (0 existing not shown)\n"
 	removed(t, ".golyze")
 	put(t, map[string]string{"golyze.yaml": offAll})
-	wantFindings(t, "without --changed", 0, "")
+	wantFindings(t, "without --new", 0, "")
 	wantGuardsSinceHead(t, 1, lost)
 	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  golyze/missing-baseline: shadow\n"})
-	if _, stdout, _ := run("run", "--changed=HEAD"); !strings.Contains(stdout, "the change removed the record in .golyze") {
+	if _, stdout, _ := run("run", "--new=HEAD"); !strings.Contains(stdout, "the change removed the record in .golyze") {
 		t.Errorf("a lower level: %s", stdout)
 	}
 	git(t, "checkout", "-q", ".")
@@ -254,7 +254,7 @@ func TestRunChangedReportsARemovedRecord(t *testing.T) {
 	removed(t, ".golyze/approvals")
 	commitAll(t)
 	removed(t, "nested/go.mod", "nested/golyze.yaml", "nested/.golyze")
-	wantFindings(t, "joined, without --changed", 0, "")
+	wantFindings(t, "joined, without --new", 0, "")
 	wantGuardsSinceHead(t, 1, lost)
 }
 
@@ -307,7 +307,7 @@ func TestRunChangedReportsModules(t *testing.T) {
 	wantGuardsSinceHead(t, 1, one("lib/in/go.mod"))
 	wantGuardsSinceHead(t, 1, one("lib/in/go.mod"), "./...")
 	put(t, map[string]string{"lib/a.go": "package lib\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"a\")" + ignored + "\n}\n"})
-	if _, stdout, _ := run("run", "--changed=HEAD"); !strings.Contains(stdout, "new suppression: lib/a.go:6") {
+	if _, stdout, _ := run("run", "--new=HEAD"); !strings.Contains(stdout, "new suppression: lib/a.go:6") {
 		t.Errorf("a comment beside the directory: %s", stdout)
 	}
 	removed(t, "lib/in", "lib/go.mod")
@@ -334,7 +334,7 @@ func TestRunChangedReportsModules(t *testing.T) {
 		removed(t, dir+"/go.mod")
 		put(t, map[string]string{dir + "/golyze.yaml": offAll})
 		wantGuardsSinceHead(t, 1, one("golyze.yaml"), "./...")
-		if _, stdout, _ := run("run", "--changed=HEAD"); !strings.Contains(stdout, dir+"/.golyze has a record that nothing reads") {
+		if _, stdout, _ := run("run", "--new=HEAD"); !strings.Contains(stdout, dir+"/.golyze has a record that nothing reads") {
 			t.Errorf("a record that is left in %s: %s", dir, stdout)
 		}
 		git(t, "checkout", "-q", ".")

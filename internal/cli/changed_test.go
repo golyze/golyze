@@ -108,11 +108,11 @@ func put(t *testing.T, files map[string]string) {
 // message matches what follows the position and precedes the rule.
 var message = regexp.MustCompile(`(?m)(:\d+):\d+: .* \(([a-z/-]+)\)$`)
 
-// wantChanged runs golyze run --changed and compares its output, with
+// wantChanged runs golyze run --new and compares its output, with
 // findings shortened to file:line rule.
 func wantChanged(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
-	args = append([]string{"run", "--changed"}, args...)
+	args = append([]string{"run", "--new"}, args...)
 	got, stdout, stderr := run(args...)
 	if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
 		t.Errorf("golyze %s: exit %d, want %d\n%swant\n%sstderr: %s", strings.Join(args, " "), got, code, out, want, stderr)
@@ -130,15 +130,45 @@ func TestRunChanged(t *testing.T) {
 	wantChanged(t, 1, one, "--no-cache")
 	git(t, "commit", "-q", "-a", "-m", "new")
 	wantChanged(t, 1, one)
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" {
-		t.Errorf("--changed=HEAD: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" {
+		t.Errorf("--new=HEAD: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	code, stdout, _ := run("run", "--changed", "--format", "json")
+	code, stdout, _ := run("run", "--new", "--format", "json")
 	if code != 1 || strings.Count(stdout, "FromLinter") != 1 || strings.Contains(stdout, "new since") {
 		t.Errorf("json: exit %d, %s", code, stdout)
 	}
 	put(t, map[string]string{"lib/lib.go": strings.Replace(added, "errors.New(\"b\")", "_ = errors.New(\"b\")", 1)})
 	wantChanged(t, 0, "0 new since origin/main (1 existing not shown)\n")
+}
+
+func TestRunNewRejectsARevisionAfterIt(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{"release/r.go": "package release\n"})
+	commitAll(t)
+	git(t, "branch", "release")
+	const only = "golyze: HEAD is a revision, not a target: write --new=HEAD to compare with it\n"
+	const both = "golyze: release is both a revision and a path: write --new=release to compare with the revision, or ./release to lint the path\n"
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--new", "HEAD"}, only},
+		{[]string{"-new", "HEAD", "./lib"}, only},
+		{[]string{"--fix", "--new", "HEAD"}, only},
+		{[]string{"--new", "release"}, both},
+	} {
+		if code, stdout, stderr := run(append([]string{"run"}, tc.args...)...); code != 2 || stdout != "" || stderr != tc.want {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q, want %q", tc.args, code, stdout, stderr, tc.want)
+		}
+	}
+	const nothing = "0 new since origin/main (0 existing not shown)\n"
+	for _, args := range [][]string{{"./release"}, {"--", "release/r.go"}} {
+		wantChanged(t, 0, nothing, args...)
+	}
+	// Only the word directly after the flag can have been meant as its value.
+	if code, _, stderr := run("run", "--new=HEAD", "./release"); code != 0 {
+		t.Errorf("--new=HEAD ./release: exit %d, %s", code, stderr)
+	}
 }
 
 func TestRunChangedDeniesOnlyAddedWarnings(t *testing.T) {
@@ -181,7 +211,7 @@ func TestRunChangedNamesASlowRuleOnce(t *testing.T) {
 	const slow = "local/slow has been running on example.com/m/lib for 200ms\n"
 	want := func(want string) {
 		t.Helper()
-		code, stdout, stderr := run("run", "--changed=HEAD", "--no-cache")
+		code, stdout, stderr := run("run", "--new=HEAD", "--no-cache")
 		if code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" || stderr != want {
 			t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
 		}
@@ -235,7 +265,7 @@ func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
 		"app/new.go":  "package app\n\nvar New = 1\n",
 	})
 	wantConfigured := "lib/new.go:3 gochecknoglobals/global-variable\n1 new since HEAD (2 existing not shown)\n"
-	code, stdout, stderr := run("run", "--changed=HEAD")
+	code, stdout, stderr := run("run", "--new=HEAD")
 	if out := message.ReplaceAllString(stdout, "$1 $2"); code != 1 || out != wantConfigured {
 		t.Errorf("exit %d\n%swant\n%sstderr: %s", code, out, wantConfigured, stderr)
 	}
@@ -266,9 +296,9 @@ func TestRunChangedInNewPackagesAndModules(t *testing.T) {
 func TestRunChangedErrors(t *testing.T) {
 	changedRepo(t)
 	for _, tc := range []struct{ arg, want string }{
-		{"--changed=nosuch", "unknown revision"},
-		{"--changed=", "needs a revision"},
-		{"--changed ./nosuch", "matches no packages"},
+		{"--new=nosuch", "unknown revision"},
+		{"--new=", "needs a revision"},
+		{"--new ./nosuch", "matches no packages"},
 	} {
 		code, stdout, stderr := run(append([]string{"run"}, strings.Fields(tc.arg)...)...)
 		if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
@@ -278,7 +308,7 @@ func TestRunChangedErrors(t *testing.T) {
 	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n\nnonsense\n"})
 	git(t, "commit", "-q", "-a", "-m", "broken")
 	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n"})
-	code, stdout, stderr := run("run", "--changed=HEAD")
+	code, stdout, stderr := run("run", "--new=HEAD")
 	if code != 3 || stdout != "" || !strings.Contains(stderr, "cannot lint the code at HEAD") {
 		t.Errorf("a reference that go cannot load: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -302,7 +332,7 @@ func TestRunChangedWithModulesOutsideTheRepository(t *testing.T) {
 	git(t, "commit", "-q", "-m", "ext")
 	check := func(what string) {
 		t.Helper()
-		if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" {
+		if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || stdout != "0 new since HEAD (2 existing not shown)\n" {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", what, code, stdout, stderr)
 		}
 	}
@@ -331,7 +361,7 @@ func commitAll(t *testing.T) {
 
 func wantSinceHead(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
-	got, stdout, stderr := run(append([]string{"run", "--changed=HEAD"}, args...)...)
+	got, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
 	if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
 		t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
 	}
@@ -573,7 +603,7 @@ func TestRunChangedOutsideTheRepositoryOfTheModule(t *testing.T) {
 	if err := os.Remove("go.mod"); err != nil {
 		t.Fatal(err)
 	}
-	code, stdout, stderr := run("run", "--changed")
+	code, stdout, stderr := run("run", "--new")
 	if code != 2 || stdout != "" || !strings.Contains(stderr, "outside the git repository") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -658,7 +688,7 @@ func TestRunChangedDuringAMove(t *testing.T) {
 		}
 		put(t, map[string]string{"svc/" + name: string(b)})
 	}
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 1 {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 1 {
 		t.Errorf("a copied package: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if err := os.RemoveAll("app"); err != nil {
@@ -715,7 +745,7 @@ func TestRunChangedAboveTheModulesOfAWorkspace(t *testing.T) {
 	git(t, "mv", "b", "c")
 	put(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t./a\n\t./c\n)\n"})
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./c/...")
-	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 2 || stdout != "" {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 2 || stdout != "" {
 		t.Errorf("as without the flag, there must be a target: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	put(t, map[string]string{"new/go.mod": "module example.com/new\n\ngo 1.25\n", "new/n.go": "package new" + badF, "only.work": "go 1.25\n\nuse ./new\n", ".gitignore": "*.work\n"})
@@ -786,7 +816,7 @@ func TestRunChangedRenamesAPackageInPlace(t *testing.T) {
 	// that the next one trusts.
 	for i, name := range []string{"app/x.gen.go", "app/app.go", "app/bad.go"} {
 		if i == 1 {
-			run("run", "--changed=HEAD")
+			run("run", "--new=HEAD")
 		}
 		b, err := os.ReadFile(name)
 		if err != nil {
