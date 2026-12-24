@@ -177,7 +177,8 @@ func (r *Repo) renamedAnalyzers(ref Reference, d *Diff) ([]RenamedRule, error) {
 			continue
 		}
 		for _, old := range slices.Sorted(maps.Keys(names)) {
-			if to := names[old]; to != old {
+			// Two that swapped their IDs would lead back to each other, which has no order.
+			if to := names[old]; to != old && taken[old] == "" {
 				out = append(out, RenamedRule{r.path(dir), old, to})
 			}
 		}
