@@ -14,7 +14,7 @@ func gone(dir, old, now string) string {
 }
 
 func moveCommand(dir, old, now string) string {
-	return "golyze baseline move '" + dir + ":" + old + ":errcheck/unchecked-error' '" + dir + ":" + now + ":errcheck/unchecked-error'"
+	return "golyze baseline move '" + dir + ":" + old + ":govet/unusedresult' '" + dir + ":" + now + ":govet/unusedresult'"
 }
 
 // paste runs a command that golyze printed in a shell.
@@ -30,12 +30,12 @@ func paste(t *testing.T, command string) (code int, stdout, stderr string) {
 
 func TestBaselineMoveOfARenamedMethod(t *testing.T) {
 	textFormat(t)
-	const src = "package db\n\nimport \"os\"\n\ntype Client struct{}\n\nfunc (c *Client) Close() {\n\tos.Remove(\"a\")\n\tos.Remove(\"b\")\n}\n\nfunc Open() {\n\tos.Remove(\"c\")\n}\n"
+	const src = "package db\n\nimport \"errors\"\n\ntype Client struct{}\n\nfunc (c *Client) Close() {\n\terrors.New(\"a\")\n\terrors.New(\"b\")\n}\n\nfunc Open() {\n\terrors.New(\"c\")\n}\n"
 	module(t, map[string]string{"go.mod": goMod, "db/a.go": src})
 	record(t, 0, "recorded 3 findings in FILE\n")
 	put(t, map[string]string{"db/a.go": strings.NewReplacer(") Close()", ") Shutdown()", "Open()", "Dial()").Replace(src)})
 	hints := gone("db", "(*Client).Close", "(*Client).Shutdown") + gone("db", "Open", "Dial")
-	wantRun(t, "renamed", 1, "db/a.go:8 errcheck/unchecked-error\ndb/a.go:9 errcheck/unchecked-error\ndb/a.go:13 errcheck/unchecked-error\n"+hints)
+	wantRun(t, "renamed", 1, "db/a.go:8 govet/unusedresult\ndb/a.go:9 govet/unusedresult\ndb/a.go:13 govet/unusedresult\n"+hints)
 	// Standard output is for the findings alone.
 	for _, args := range [][]string{{"--format", "json"}, {"--fix", "--diff"}} {
 		if _, stdout, stderr := run(append([]string{"run"}, args...)...); strings.Contains(stdout, "is gone") || !strings.Contains(stderr, hints) {
@@ -45,20 +45,20 @@ func TestBaselineMoveOfARenamedMethod(t *testing.T) {
 	for _, old := range []string{"(*Client).Close", "Open"} {
 		now := map[string]string{"(*Client).Close": "(*Client).Shutdown", "Open": "Dial"}[old]
 		code, stdout, stderr := paste(t, moveCommand("db", old, now))
-		if code != 0 || !strings.Contains(stdout, " to db:"+now+":errcheck/unchecked-error in .golyze/approvals/") {
+		if code != 0 || !strings.Contains(stdout, " to db:"+now+":govet/unusedresult in .golyze/approvals/") {
 			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
 	}
 	wantRun(t, "moved", 0, "0 findings (3 in the baseline not shown)\n")
-	put(t, map[string]string{"db/a.go": strings.NewReplacer(") Close()", ") Shutdown()", "Open() {", "Dial() {\n\tos.Remove(\"d\")").Replace(src)})
-	wantRun(t, "one more", 1, "db/a.go:13 errcheck/unchecked-error\ndb/a.go:14 errcheck/unchecked-error\n2 findings (2 in the baseline not shown)\n")
+	put(t, map[string]string{"db/a.go": strings.NewReplacer(") Close()", ") Shutdown()", "Open() {", "Dial() {\n\terrors.New(\"d\")").Replace(src)})
+	wantRun(t, "one more", 1, "db/a.go:13 govet/unusedresult\ndb/a.go:14 govet/unusedresult\n2 findings (2 in the baseline not shown)\n")
 }
 
 func TestBaselineMoveToAnotherPackage(t *testing.T) {
 	textFormat(t)
 	module(t, map[string]string{"go.mod": goMod, "a/a.go": strings.Replace(removeAB, "package m", "package a", 1), "b/b.go": "package b\n"})
 	record(t, 0, "recorded 3 findings in FILE\n")
-	const a, b = "a:A:errcheck/unchecked-error", "b:A:errcheck/unchecked-error"
+	const a, b = "a:A:govet/unusedresult", "b:A:govet/unusedresult"
 	refused := func(want string, args ...string) {
 		t.Helper()
 		before := tree(t)
@@ -69,10 +69,10 @@ func TestBaselineMoveToAnotherPackage(t *testing.T) {
 	}
 	refused("A is still in a", a, b)
 	refused("different rules", a, "b:A:gosec/G104")
-	refused("has nothing for", "a:C:errcheck/unchecked-error", b)
+	refused("has nothing for", "a:C:govet/unusedresult", b)
 	refused("is no entry", "A", b)
 	refused("usage: golyze baseline move", a)
-	put(t, map[string]string{"a/a.go": "package a\n\nimport \"os\"\n\nfunc B() {\n\tos.Remove(\"c\")\n}\n"})
+	put(t, map[string]string{"a/a.go": "package a\n\nimport \"errors\"\n\nfunc B() {\n\terrors.New(\"c\")\n}\n"})
 	refused("there is no A in b", a, b)
 	put(t, map[string]string{"b/b.go": strings.Replace(removeA, "package m", "package b", 1)})
 	// A build that has the old declaration can have its violations too.
@@ -86,7 +86,7 @@ func TestBaselineMoveToAnotherPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{"a/a_plan9.go": "package a\n"})
-	wantRun(t, "moved code", 1, "b/b.go:6 errcheck/unchecked-error\nb/b.go:7 errcheck/unchecked-error\n2 findings (1 in the baseline not shown)\n")
+	wantRun(t, "moved code", 1, "b/b.go:6 govet/unusedresult\nb/b.go:7 govet/unusedresult\n2 findings (1 in the baseline not shown)\n")
 	t.Chdir("b") // entries are from the module's root all the same
 	if code, stdout, stderr := run("baseline", "move", a, b); code != 0 || !strings.HasPrefix(stdout, "moved 2 findings to "+b+" in ../.golyze/approvals/") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)

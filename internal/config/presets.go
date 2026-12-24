@@ -37,25 +37,45 @@ func (c *Config) recordedPresets() map[string][]string {
 // comparison shows only what was changed in the configuration itself. A rule of
 // a preset that the configuration no longer extends stays as it was.
 func (c *Config) upgraded(was Summary) Summary {
-	now, extended := map[string]Level{}, map[string]bool{}
+	now, extended := map[string]Rule{}, map[string]bool{}
 	for _, p := range c.presets {
 		extended[p.name] = true
-		for id, r := range p.rules {
-			now[id] = r.Level
-		}
+		maps.Copy(now, p.rules)
 	}
-	rules := maps.Clone(was.Rules)
+	from := map[string]bool{}
 	for _, ids := range was.Presets {
 		for _, id := range ids {
-			if slices.ContainsFunc(presetsOf(was, id), func(name string) bool { return !extended[name] }) {
-				continue
-			}
-			if delete(rules, id); now[id] != Off {
-				rules[id] = now[id]
+			from[id] = !slices.ContainsFunc(presetsOf(was, id), func(name string) bool { return !extended[name] })
+		}
+	}
+	rules, limited := maps.Clone(was.Rules), map[string]Level{}
+	var overrides []SummaryOverride
+	for _, o := range was.Overrides {
+		if !o.Preset {
+			overrides = append(overrides, o)
+			continue
+		}
+		for id, level := range o.Rules {
+			if !from[id] {
+				limited[id] = level
 			}
 		}
 	}
-	was.Rules = rules
+	for id, all := range from {
+		if !all {
+			continue
+		}
+		if delete(rules, id); now[id].Level != Off {
+			rules[id] = now[id].Level
+		}
+		if now[id].NotInTests {
+			limited[id] = Off
+		}
+	}
+	if len(limited) > 0 {
+		overrides = slices.Insert(overrides, 0, SummaryOverride{Files: []string{testFiles}, Rules: limited, Preset: true})
+	}
+	was.Rules, was.Overrides = rules, overrides
 	return was
 }
 

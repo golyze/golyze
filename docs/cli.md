@@ -40,7 +40,7 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 - the description, and the URL of the rule's documentation;
 - for a rule of the repository, what to do instead, and for a pattern rule its pattern, fix, conditions and examples;
 - the options with their types and defaults;
-- the level in `golyze:recommended`, and the level in the current directory with the line that sets it, and the `overrides` that change it, or whether `--fix` applies the fix of a pattern rule, for some files;
+- the level in `golyze:recommended` and whether that leaves the rule out of test files, and the level in the current directory with the line that sets it, and the `overrides` that change it, or whether `--fix` applies the fix of a pattern rule, for some files;
 - for a rule of the repository, where it is defined.
 
 `local`, or a `local/` name that no pattern rule defines, builds the Go rule modules and runs them first, also when no Go rule is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
@@ -440,12 +440,12 @@ gocyclo/high-complexity     error   lint/base.yaml:2 (extends)
 golyze/invalid-suppression  error   always on
 local/no-time-now           warn    golyze.yaml:5
     defined in .golyze/rules/no-time-now.yaml
-staticcheck/SA4006          error   golyze:recommended
+staticcheck/SA5007          error   golyze:recommended
 ```
 
 It prints the rules in effect for one Go file, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, `fix` where the rule's entry sets it, and the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
 
-A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off.
+A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off, or `golyze:recommended` leaves them out of test files.
 
 For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
 

@@ -11,7 +11,7 @@ func init() { register(modernizeLinter()) }
 func modernizeLinter() *Linter {
 	l := &Linter{Name: "modernize"}
 	for _, a := range modernize.Suite {
-		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: true})
+		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: true, IgnoresGoMod: true})
 	}
 	return l
 }

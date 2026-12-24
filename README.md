@@ -95,7 +95,7 @@ It prints one line per issue, and a hint when the rule has one:
 $ golyze run
 token/token.go:11:9: Do not call time.Now. (local/no-time-now)
 	hint: Use clock.Now so tests can control time.
-token/token.go:16:11: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+token/token.go:16:14: printf: fmt.Printf format %d has arg id of wrong type string (govet/printf)
 ```
 
 If the module has old violations, record them once and commit the file. From then on, `golyze run` fails only on what exceeds this [baseline](docs/configuration.md#old-violations):
@@ -118,7 +118,7 @@ With `--changed`, the agent sees only the issues it added, not the ones that wer
 
 **[All rules](docs/rules.md)** are on one page, with what each reports. To see which of the linters you use now are missing, run `golyze migrate golangci-lint --dry-run`, which names them.
 
-- **On without a configuration:** golangci-lint's default linters (errcheck, govet, ineffassign, staticcheck and unused), and a rule against `//nolint` and the other comments that golyze does not honor.
+- **On without a configuration:** about 150 rules that are rarely wrong in any Go repository, on mistakes and on Go's own idioms, mostly from staticcheck, govet and modernize, and a rule against `//nolint` and the other comments that golyze does not honor. [Presets](docs/configuration.md#presets) says how they are chosen. errcheck and unused are not among them.
 - **A whole linter:** add its preset, such as `golyze:gosec`, to `extends` in `golyze.yaml`.
 - **A single rule:** give it a level under `rules`.
 
@@ -133,7 +133,7 @@ golyze reads `golyze.yaml`. Every rule has an ID of the form `linter/check`.
 
 ```yaml
 extends:
-  - golyze:recommended          # golangci-lint's default linters, and no //nolint
+  - golyze:recommended          # rules that are rarely wrong, and no //nolint
 
 rules:
   gocyclo/high-complexity: { level: warn, options: { min-complexity: 15 } }
@@ -142,7 +142,7 @@ rules:
 overrides:
   - files: ["**/*_test.go"]
     rules:
-      errcheck/unchecked-error: off
+      gocyclo/high-complexity: off
 
 ignores:
   - "internal/gen/**"

@@ -117,11 +117,14 @@ func TestExplainBuiltIn(t *testing.T) {
 		".golyze/rules/broken.yaml": "nonsense: true\n",
 	})
 	for name, want := range map[string][]string{
-		"errcheck/unchecked-error": {"Options:\n", "  exclude-functions ([]string, default [])\n", "In golyze:recommended: error\nLevel here: error (golyze:recommended)\n"},
+		"errcheck/unchecked-error": {"Options:\n", "  exclude-functions ([]string, default [])\n", "In golyze:recommended: off\nLevel here: off\n"},
 		"staticcheck/SA4006":       {"URL: https://staticcheck.dev/docs/checks/#SA4006\n"},
 		"govet/printf":             {"\nThe check applies to calls of the formatting functions", "Level here: warn (golyze.yaml:3)\n"},
 		"golyze/typecheck":         {"Level here: error (always on; golyze.yaml cannot set it)\n"},
-		"errcheck":                 {"errcheck/unchecked-error (recommended)\t"},
+		"staticcheck/SA1000":       {"In golyze:recommended: error, but not in test files\nLevel here: error (golyze:recommended)\n  off in **/*_test.go (golyze:recommended)\n"},
+		"errcheck":                 {"errcheck/unchecked-error\t"},
+		"govet":                    {"govet/unusedresult (recommended)\t", "govet/copylocks\t"},
+		"govet/unusedresult":       {"In golyze:recommended: error\nLevel here: error (golyze:recommended)\n"},
 		"gosec":                    {"gosec/G115\t"},
 		"staticcheck/S1003":        {"staticcheck/S1003: Replace call to strings.Index with strings.Contains\n\nBefore:"},
 		"gocritic/captLocal":       {"gocritic/captLocal: Detects capitalized names for local variables\n\nBefore:\n\n    "},

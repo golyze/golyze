@@ -56,7 +56,7 @@ var depguardAnalyzer = &analysis.Analyzer{
 }
 
 func depguardLinter() *Linter {
-	l := &Linter{Name: "depguard", Recommended: false}
+	l := &Linter{Name: "depguard"}
 	l.Checks = []*Check{{
 		Name: "import-not-allowed", Analyzer: depguardAnalyzer, Default: true,
 		Doc: "Report imports that are not in a list of acceptable packages.",

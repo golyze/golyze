@@ -50,6 +50,9 @@ func parseLevel(s string) (Level, error) {
 type Rule struct {
 	Level   Level
 	Options map[string]any
+	// NotInTests: the preset leaves the rule out of test files. Another entry for
+	// the rule replaces all of this one, and with it the limit.
+	NotInTests bool
 	// Fix says whether the fixes of the rule are safe: FixSafe, FixSuggestion,
 	// or "" for the default of the rule.
 	Fix string
@@ -128,6 +131,8 @@ type Override struct {
 	// dir is the directory of the file it is written in, which its globs are
 	// relative to.
 	dir string
+	// preset: it is the limit of Rule.NotInTests, and in no file.
+	preset bool
 }
 
 // Config is a resolved configuration.
@@ -189,7 +194,7 @@ func Parse(path string, data []byte, presets Presets) (*Config, error) {
 		return nil, err
 	}
 	c.Unsaved = map[string][]byte{abs: data}
-	return c, nil
+	return c, c.limitToCode()
 }
 
 // Default is the configuration used when no file exists.
@@ -198,7 +203,8 @@ func Default(dir string, presets Presets) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Config{Dir: dir, Rules: rules}, nil
+	c := &Config{Dir: dir, Rules: rules}
+	return c, c.limitToCode()
 }
 
 func load(path string, from source, stack []string) (*Config, error) {
@@ -210,7 +216,11 @@ func load(path string, from source, stack []string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parse(path, data, from, stack)
+	c, err := parse(path, data, from, stack)
+	if err != nil || len(stack) > 1 {
+		return c, err
+	}
+	return c, c.limitToCode()
 }
 
 // parse reads the content of the file at path, the last of stack.
@@ -580,4 +590,27 @@ func MatchAny(globs []Glob, rel string) bool {
 		}
 	}
 	return matched
+}
+
+// testFiles is the glob of the files that Rule.NotInTests is about.
+const testFiles = "**/*_test.go"
+
+// limitToCode applies Rule.NotInTests, as an override before all others. It is
+// for a configuration with everything it extends, whose entries can lift the limit.
+func (c *Config) limitToCode() error {
+	off := map[string]Rule{}
+	for id, r := range c.Rules {
+		if r.NotInTests {
+			off[id] = Rule{Level: Off, Source: r.Source}
+		}
+	}
+	if len(off) == 0 {
+		return nil
+	}
+	globs, err := CompileGlobs([]string{testFiles})
+	if err != nil {
+		return err
+	}
+	c.Overrides = append([]Override{{Files: globs, Rules: off, dir: c.Dir, preset: true}}, c.Overrides...)
+	return nil
 }

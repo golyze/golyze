@@ -138,7 +138,7 @@ func govetLinter() *Linter {
 		reflectvaluecompare.Analyzer: true, shadow.Analyzer: true, sortslice.Analyzer: true,
 		sqlrowserr.Analyzer: true, unusedwrite.Analyzer: true,
 	}
-	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Recommended: true, Independent: true}
+	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Independent: true}
 	for _, a := range all {
 		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a], Local: !notLocal[a.Name], IgnoresGoMod: true})
 	}
@@ -216,7 +216,7 @@ func staticcheckLinter() *Linter {
 	scconfig.Analyzer.Run = func(*analysis.Pass) (any, error) { return &staticcheckConfig, nil }
 	// golangci-lint's default check list for staticcheck.
 	off := map[string]bool{"ST1000": true, "ST1003": true, "ST1016": true, "ST1020": true, "ST1021": true, "ST1022": true}
-	l := &Linter{Name: "staticcheck", Aliases: []string{"gosimple", "stylecheck"}, Recommended: true, Independent: true}
+	l := &Linter{Name: "staticcheck", Aliases: []string{"gosimple", "stylecheck"}, Independent: true}
 	for _, set := range [][]*lint.Analyzer{staticcheck.Analyzers, stylecheck.Analyzers, simple.Analyzers, quickfix.Analyzers} {
 		for _, a := range set {
 			// Doc is left to registration, which takes the first line of the
@@ -302,7 +302,7 @@ func errcheckLinter() *Linter {
 		}
 		return nil, nil
 	}
-	l := &Linter{Name: "errcheck", Recommended: true, Reporter: true}
+	l := &Linter{Name: "errcheck", Reporter: true}
 	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked.", Local: true, IgnoresGoMod: true}}
 	l.Message = func(_ *Check, msg string) string { return msg }
 	l.Declare = sameOptions(l, func() []Option {
@@ -319,7 +319,7 @@ func errcheckLinter() *Linter {
 }
 
 func ineffassignLinter() *Linter {
-	l := &Linter{Name: "ineffassign", Recommended: true}
+	l := &Linter{Name: "ineffassign"}
 	l.Checks = []*Check{{Name: "ineffectual-assignment", Analyzer: ineffassign.Analyzer, Default: true, Local: true, IgnoresGoMod: true}}
 	return l
 }
@@ -354,7 +354,7 @@ var unusedAnalyzer = &analysis.Analyzer{
 }
 
 func unusedLinter() *Linter {
-	l := &Linter{Name: "unused", Recommended: true, Reporter: true, PhysicalPos: true}
+	l := &Linter{Name: "unused", Reporter: true, PhysicalPos: true}
 	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, Default: true, IgnoresGoMod: true}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{

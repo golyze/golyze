@@ -131,7 +131,7 @@ func TestMigrateSkillHasWhatInitWrites(t *testing.T) {
 // golyze run passes right after golyze init, whatever the code already has, and
 // still reports what is added.
 func TestInit(t *testing.T) {
-	old := "package m\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\")\n\tos.Remove(\"b\") //golyze:ignore errcheck/unchecked-error old\n\tos.Remove(\"c\") //nolint:errcheck\n}\n"
+	old := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n\terrors.New(\"b\") //golyze:ignore govet/unusedresult old\n\terrors.New(\"c\") //nolint:govet\n}\n"
 	initRepo(t, map[string]string{
 		"go.mod": goMod,
 		"a.go":   old,
@@ -150,11 +150,11 @@ func TestInit(t *testing.T) {
 
 	wantRefused(t, 2, "golyze.yaml already exists", "nothing was written")
 
-	put(t, map[string]string{"a.go": old + "\nfunc B() {\n\tos.Remove(\"d\") //golyze:ignore errcheck/unchecked-error new\n}\n"})
+	put(t, map[string]string{"a.go": old + "\nfunc B() {\n\terrors.New(\"d\") //golyze:ignore govet/unusedresult new\n}\n"})
 	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "golyze/new-suppression") {
 		t.Errorf("a new suppression: exit %d, %s", code, stdout)
 	}
-	put(t, map[string]string{"a.go": old, "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  errcheck/unchecked-error: off\n"})
+	put(t, map[string]string{"a.go": old, "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/unusedresult: off\n"})
 	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "golyze/weakened-config") {
 		t.Errorf("a weaker configuration: exit %d, %s", code, stdout)
 	}
@@ -184,7 +184,7 @@ func TestInitAfterRuns(t *testing.T) {
 }
 
 func TestInitInASecondModule(t *testing.T) {
-	code := "package p\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\")\n}\n"
+	code := "package p\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
 	initRepo(t, map[string]string{
 		"one/go.mod": goMod, "one/a.go": code,
 		"two/go.mod": goMod, "two/a.go": code,
@@ -204,7 +204,7 @@ func TestInitInASecondModule(t *testing.T) {
 
 // Below a record, or beside one, golyze init accepts nothing.
 func TestInitRecordsNothingBesideARecord(t *testing.T) {
-	code := "package m\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\")\n}\n"
+	code := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
 	t.Run("a module below", func(t *testing.T) {
 		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
 		wantInit(t, 0, "Recorded 1 configuration")
@@ -214,7 +214,7 @@ func TestInitRecordsNothingBesideARecord(t *testing.T) {
 		if _, err := os.Lstat(".golyze"); err == nil {
 			t.Error("golyze init recorded below a record")
 		}
-		if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "golyze/missing-baseline") || !strings.Contains(stdout, "errcheck/unchecked-error") {
+		if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "golyze/missing-baseline") || !strings.Contains(stdout, "govet/unusedresult") {
 			t.Errorf("golyze run: exit %d, %s", code, stdout)
 		}
 	})
@@ -227,12 +227,12 @@ func TestInitRecordsNothingBesideARecord(t *testing.T) {
 		}
 		put(t, map[string]string{"a.go": code})
 		wantInit(t, 0, "Recorded nothing, because there is a record in .golyze already")
-		if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "golyze/weakened-config") || !strings.Contains(stdout, "errcheck/unchecked-error") {
+		if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "golyze/weakened-config") || !strings.Contains(stdout, "govet/unusedresult") {
 			t.Errorf("golyze run: exit %d, %s", code, stdout)
 		}
 	})
 	t.Run("violations recorded above", func(t *testing.T) {
-		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", ".golyze/approvals/a.yaml": "violations:\n  \".:A:errcheck/unchecked-error\": 1\n", "sub/go.mod": goMod, "sub/a.go": code})
+		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", ".golyze/approvals/a.yaml": "violations:\n  \".:A:govet/unusedresult\": 1\n", "sub/go.mod": goMod, "sub/a.go": code})
 		t.Chdir("sub")
 		wantInit(t, 0, "Recorded nothing, because there is a record in ../.golyze")
 	})
@@ -496,7 +496,7 @@ func TestInitRecordAboveEnds(t *testing.T) {
 // A golyze.yaml that was empty when golyze run cached its results is not the one
 // that golyze init writes, also for one that extends it.
 func TestInitAfterRunsWithAnEmptyConfiguration(t *testing.T) {
-	code := "package p\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\")\n}\n"
+	code := "package p\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
 	for _, c := range []struct {
 		name  string
 		files map[string]string

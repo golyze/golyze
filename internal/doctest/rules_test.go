@@ -84,7 +84,11 @@ func ruleRow(c *linters.Check) string {
 		}
 		return ""
 	}
-	return fmt.Sprintf("| %s | %s | %s | %s | %s |\n", id, cell(c.Doc), mark(c.Recommended()), mark(c.Default && !c.AlwaysOn), mark(c.Fixable))
+	recommended := mark(c.Recommended())
+	if c.Recommended() && !c.RecommendedInTests() {
+		recommended += " not in tests"
+	}
+	return fmt.Sprintf("| %s | %s | %s | %s | %s |\n", id, cell(c.Doc), recommended, mark(c.Default && !c.AlwaysOn), mark(c.Fixable))
 }
 
 // cell escapes a description, which is plain text apart from its code spans,
