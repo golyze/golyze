@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -274,7 +275,7 @@ func TestRelease(t *testing.T) {
 func TestFilesThatReachNoUser(t *testing.T) {
 	r := newRepo(t)
 	r.commitTo("feat(bench): one", "bench/a.go")
-	r.commitTo("fix: two", "internal/a_test.go", "internal/testdata/b.go", "testdata/c.go", "docs/d.md", "hint/e.go")
+	r.commitTo("fix: two", "internal/a_test.go", "internal/testdata/b.go", "internal/upstream/b.go", "testdata/c.go", "docs/d.md", "hint/e.go")
 	r.commitTo("feat!: three", "release/main.go")
 	r.want("", "")
 	r.commitTo("refactor: four", "internal/a.go")
@@ -463,5 +464,35 @@ func TestHostileMessages(t *testing.T) {
 	}
 	if _, err := os.Stat("pwned"); err == nil {
 		t.Error("a commit message ran as a command")
+	}
+}
+
+// A package that golyze does not link would call for a release that brings
+// users nothing, and one that is excluded by mistake would never be released.
+func TestShippedPackages(t *testing.T) {
+	list := func(args ...string) []string {
+		cmd := exec.Command("go", append([]string{"list"}, args...)...)
+		cmd.Dir = ".."
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Fields(string(out))
+	}
+	linked := list("-deps", "./cmd/golyze")
+	excluded := func(rel string) bool {
+		return slices.ContainsFunc(shipped, func(spec string) bool {
+			dir, ok := strings.CutPrefix(spec, ":(exclude)internal/")
+			return ok && strings.HasPrefix(rel+"/", "internal/"+dir+"/")
+		})
+	}
+	for _, dir := range list("-f", "{{if .GoFiles}}{{.ImportPath}}{{end}}", "./cmd/...", "./golyzemain/...", "./internal/...") {
+		rel := strings.TrimPrefix(dir, "github.com/golyze/golyze/")
+		switch links := slices.Contains(linked, dir); {
+		case !links && !excluded(rel):
+			t.Errorf("golyze does not link %s: exclude it from shipped in release/main.go", rel)
+		case links && excluded(rel):
+			t.Errorf("golyze links %s: do not exclude it from shipped in release/main.go", rel)
+		}
 	}
 }
