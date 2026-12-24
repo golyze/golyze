@@ -516,7 +516,7 @@ func Run(o Options) (*Result, error) {
 			case ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p)):
 				st.decided = true
 				st.api, st.digest, st.facts = st.entry.API, st.entry.FactsDigest, st.entry.Facts
-				st.issues, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
+				st.issues, st.named, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Named, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
 				if st.rewrite && store != nil {
 					e := *st.entry
 					e.Deps = depRefs(p, state)
@@ -638,7 +638,8 @@ func Run(o Options) (*Result, error) {
 			}
 			decls := newDeclFinder(f.Unit, fset)
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
-			issues := configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again)
+			var issues []report.Issue
+			issues, st.named = nameFindings(configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again), p, proc.IsGenerated)
 			// A //nolint in the file that a //line directive names is not in what
 			// honoring.matters looks at.
 			if o.HonorForeign && slices.ContainsFunc(issues, func(is report.Issue) bool { return !slices.Contains(p.Sources, is.Pos.Filename) }) {
@@ -689,7 +690,7 @@ func Run(o Options) (*Result, error) {
 			if slices.ContainsFunc(p.Sources, func(name string) bool { return o.Overlay[name] != nil }) {
 				return
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Untyped: st.untyped}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Named: st.named, Uses: st.uses, Foreign: st.foreign, Untyped: st.untyped}
 			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
@@ -777,7 +778,7 @@ func Run(o Options) (*Result, error) {
 	}
 	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
 	if o.Part {
-		res.Part = partOf(ed, g.Roots, state, lacks, untyped, res)
+		res.Part = partOf(ed, configs, g.Roots, state, lacks, untyped, res)
 		res.Part.CgoFailed = cgoFailed
 		if o.Fresh {
 			res.Part.Seen = newSeen(configs, lintedFiles(configs, g, state, ft), g, state)
@@ -785,7 +786,7 @@ func Run(o Options) (*Result, error) {
 	} else {
 		for _, p := range order {
 			if roots[p] {
-				add(p, ed.report(state[p].found(p, lacks)))
+				add(p, ed.report(foundIn(p, state, configs.tested[p], lacks)))
 			}
 		}
 	}
