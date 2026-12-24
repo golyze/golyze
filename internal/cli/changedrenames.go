@@ -78,7 +78,8 @@ func (r *renamedRules) seenBy(all baseline.Renames, module, path string) (baseli
 		}
 		if slices.Contains(c.IDs(), old) {
 			out[key] = old
-		} else if slices.ContainsFunc(c.RuleDirs, func(dir string) bool { return sameFile(dir, rule.Dir) }) && all.In(name, old) == old {
+		} else if slices.ContainsFunc(c.RuleDirs, func(dir string) bool { return sameFile(dir, rule.Dir) }) {
+			// The key without a configuration can be from the rename of another rule.
 			out[key] = "local/" + rule.New
 		}
 	}

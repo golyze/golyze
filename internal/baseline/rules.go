@@ -149,18 +149,15 @@ func (r *Record) requires(file, rule string) bool {
 
 // Records are those of several directories, each read once.
 type Records struct {
-	by map[string]*Record
+	with *Record
+	by   map[string]*Record
 	// Read are those that In read.
 	Read []*Record
 }
 
-// RecordsWith has these already.
-func RecordsWith(have ...*Record) *Records {
-	rs := &Records{by: map[string]*Record{}}
-	for _, r := range have {
-		rs.by[realDir(r.root)] = r
-	}
-	return rs
+// RecordsWith has this one already, and reads others of the same state.
+func RecordsWith(r *Record) *Records {
+	return &Records{with: r, by: map[string]*Record{realDir(r.root): r}}
 }
 
 // realDir makes one name of the several that links give a directory. Two records
@@ -176,7 +173,7 @@ func realDir(dir string) string {
 func (rs *Records) In(dir string) (*Record, error) {
 	name := realDir(dir)
 	if rs.by[name] == nil {
-		r, err := Load(dir)
+		r, err := rs.with.load(dir)
 		if err != nil {
 			return nil, err
 		}

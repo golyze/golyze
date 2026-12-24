@@ -74,6 +74,8 @@ type Record struct {
 	Around []*Record
 
 	root string
+	// before is for LoadBefore.
+	before bool
 	// snapshots is how many of Files `golyze baseline compact` writes, before
 	// the approval files.
 	snapshots int
@@ -100,8 +102,21 @@ type Dir struct {
 
 // Load reads the baseline of the module in root. A module without one has an
 // empty record.
-func Load(root string) (*Record, error) {
-	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, configurations: newConfigurations(), reasons: map[Entry][]string{}, renames: Renames{}}
+func Load(root string) (*Record, error) { return loadAs(&Record{root: root}) }
+
+// LoadBefore reads the baseline of the state before a change. What a rename left
+// unclear there keeps the old ID, since only the change can add the key for it.
+func LoadBefore(root string) (*Record, error) { return loadAs(&Record{root: root, before: true}) }
+
+// load reads another record of the same state.
+func (r *Record) load(root string) (*Record, error) {
+	return loadAs(&Record{root: root, before: r.before})
+}
+
+func loadAs(r *Record) (*Record, error) {
+	root := r.root
+	r.Counts, r.configurations = Counts{map[Entry]int{}, map[Entry]int{}}, newConfigurations()
+	r.reasons, r.renames = map[Entry][]string{}, Renames{}
 	snapshots, approvals := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir)
 	var files []string
 	if err := r.list(snapshots, true, func(name string) bool { return name == snapshotName }, &files); err != nil {
@@ -164,7 +179,9 @@ func Load(root string) (*Record, error) {
 	if err := errors.Join(errs...); err != nil {
 		return r, err // the renames may lead nowhere
 	}
-	if err := r.unclear(files, contents); err != nil {
+	if r.before {
+		r.keepUnclear()
+	} else if err := r.unclear(files, contents); err != nil {
 		return r, printable(err)
 	}
 	r.Rename(r.renames)

@@ -126,7 +126,7 @@ It gives a [rule of your own](custom-rules.md) another ID and changes nothing el
 - **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
 - **Baselines:** each one that covers a configuration with the rule gets an approval file, to commit with the rest. The numbers stay, and [`golyze baseline compact`](#golyze-baseline-compact) folds the file in. Other changes to the rule or its level still need [an approval](configuration.md#changes-to-your-own-rules).
 
-Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `golyze.yaml` with another such rule applies to.
+Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `golyze.yaml` with another such rule applies to. What the baseline has for the other files counts for that other rule, so `golyze run --config FILE` reports it again.
 
 It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when:
 
@@ -140,6 +140,8 @@ It writes all files or none, and nothing outside the repository or through a sym
 - the directory is in no git repository.
 
 When a file cannot be written or changed in between, it exits with code 3 and puts back what it wrote.
+
+The command reads the configurations as they are. Undo a temporary change of one first: when it does not have the rule at the rename, `golyze run` reports what its baseline has once the rule is back.
 
 A `golyze.yaml` that is added after the rename, or on another branch, can have something in the baseline under the old ID, also for packages that were there before. golyze then exits with code 2 until the file with `renames` tells whether that was for the renamed rule or for another one. The message has both lines to choose from. An agent has to ask the user which one it is.
 

@@ -106,7 +106,7 @@ func divideSuppressions(above []*suppressedNow, before suppressionsBefore) (news
 			return nil, nil, err
 		}
 		dir := before.tree.Path(from)
-		record, err := baseline.Load(dir)
+		record, err := baseline.LoadBefore(dir)
 		if err != nil {
 			continue // as if all had been approved
 		}

@@ -272,7 +272,7 @@ func (b *changedBaseline) lost(o engine.Options, added, existing []moduleFinding
 				}
 			}
 		}
-		nearest, err := baseline.Nearest(tree.Path(from), tree.Path(repo.Root))
+		nearest, err := baseline.NearestBefore(tree.Path(from), tree.Path(repo.Root))
 		if err != nil {
 			return nil, &engine.ConfigError{Err: err}
 		}
@@ -283,7 +283,7 @@ func (b *changedBaseline) lost(o engine.Options, added, existing []moduleFinding
 				if now := filepath.Join(module, rel); !hasDir(now) || nestedIn(module, now) {
 					continue // removed, or no concern of this module
 				}
-				if was, err = baseline.Load(tree.Path(dir)); err != nil {
+				if was, err = baseline.LoadBefore(tree.Path(dir)); err != nil {
 					return nil, &engine.ConfigError{Err: err}
 				}
 			}
@@ -425,7 +425,7 @@ func (m *olderModule) findings(paths, around []string) []engine.ConfigFinding {
 	if !load.IsModuleRoot(m.dir) {
 		return nil
 	}
-	record, err := baseline.Load(m.dir)
+	record, err := baseline.LoadBefore(m.dir)
 	if err != nil {
 		return nil
 	}

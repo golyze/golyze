@@ -90,6 +90,28 @@ func TestRenamesOfAConfigurationThatIsGone(t *testing.T) {
 	}
 }
 
+// Each trace that a configuration has of the old ID asks for its key.
+func TestUnclearRenames(t *testing.T) {
+	for _, text := range []string{
+		"summaries: {sub/golyze.yaml: {rules: {local/a: error}}}\n",
+		"config: {\"sub/golyze.yaml:local/a\": warn}\n",
+		"config: {\"sub/golyze.yaml:local/a in x\": warn}\n",
+		"violations: {\"sub/deep:A:local/a\": 1}\n",
+		"suppressions: {\"sub:A:local/a\": 1}\n",
+	} {
+		root := tree(t, map[string]string{"approvals/1.yaml": text, "approvals/2.yaml": "renames: {\"golyze.yaml:local/a\": local/b, local/a: local/b}\n"})
+		if err := errors.Join(os.Mkdir(filepath.Join(root, "sub"), 0o755), os.WriteFile(filepath.Join(root, "sub", "golyze.yaml"), nil, 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "add \"sub/golyze.yaml:local/a\": \"local/b\" if") {
+			t.Errorf("%s: error %v", text, err)
+		}
+		if r, err := LoadBefore(root); err != nil || len(r.Mentions("local/a")) != 1 || len(r.Mentions("local/b")) != 0 {
+			t.Errorf("%s: before the change, error %v", text, err)
+		}
+	}
+}
+
 // Only a configuration beside a rule says what its hash is for, golyze.yaml first.
 func TestRenamesOfARule(t *testing.T) {
 	for _, tc := range []struct {

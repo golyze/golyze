@@ -71,7 +71,7 @@ func (r *Record) around(root, from string) (bool, error) {
 		r.Absent = append(r.Absent, in)
 		return false, nil
 	}
-	a, err := Load(from)
+	a, err := r.load(from)
 	if err != nil {
 		return false, err
 	}
@@ -123,11 +123,11 @@ func (r *Record) LevelAround(rule string) (level config.Level, dir string) {
 	return level, dir
 }
 
-// Nearest returns the first record with the summary of a configuration in a
-// directory or above it, up to top, or nil.
-func Nearest(dir, top string) (*Record, error) {
+// NearestBefore returns the first record with the summary of a configuration in a
+// directory or above it, up to top, or nil, as LoadBefore reads it.
+func NearestBefore(dir, top string) (*Record, error) {
 	for below(top, dir) {
-		r, err := Load(dir)
+		r, err := LoadBefore(dir)
 		if err != nil || len(r.summaries) > 0 {
 			return r, err
 		}

@@ -1089,6 +1089,48 @@ func TestRenameBesideARuleWithoutAHash(t *testing.T) {
 	}
 }
 
+// In one change, one of two rules with the ID is renamed and compacted, then the other.
+func TestChangedWithTwoRenames(t *testing.T) {
+	const printing = "message: no printing\nhint: use the logger\npattern: println($x)\n"
+	repository(t, map[string]string{
+		"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": exits,
+		"sub/golyze.yaml": ownRule, "sub/" + ruleFile: printing, "sub/a.go": "package sub\n\nfunc A() { println(1) }\n",
+	})
+	if code, stdout, stderr := run("baseline", "record", "--rules", recordGuard+",local/no-exit"); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	put(t, map[string]string{"b.go": "package m\n\nimport \"os\"\n\nfunc E() {\n\tos.Exit(1) //golyze:ignore local/no-exit not approved\n}\n"})
+	commitAll(t)
+	renames(t)
+	if code, stdout, stderr := run("baseline", "compact"); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	t.Chdir("sub")
+	if code, stdout, stderr := run("rule", "rename", "local/no-exit", "local/no-print"); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	t.Chdir("..")
+	if code, stdout, stderr := run("run", "--changed=HEAD"); code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD (3 existing not shown)") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// The state before the change that adds the key has none, which only the change can
+// settle.
+func TestChangedFromBeforeTheKey(t *testing.T) {
+	mergeRename(t, recordGuard+",local/no-exit", map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": exits},
+		map[string]string{"sub/golyze.yaml": ownRule, "sub/" + ruleFile: noExit, "sub/a.go": strings.Replace(exits, "package m", "package sub", 1)}, false)
+	unclearFor(t, "sub/golyze.yaml", "local/no-exit")
+	for _, step := range []string{"with the key", "compacted"} {
+		if code, stdout, stderr := run("run", "--changed=HEAD~1"); code != 0 || !strings.HasPrefix(stdout, "0 new since HEAD~1 (2 existing not shown)") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", step, code, stdout, stderr)
+		}
+		if code, stdout, stderr := run("baseline", "compact"); code != 0 {
+			t.Fatalf("%s: exit %d, stdout %q, stderr %q", step, code, stdout, stderr)
+		}
+	}
+}
+
 // The other rule with the ID can be beside a configuration of any name too.
 func TestRenameBesideAnotherSharedRule(t *testing.T) {
 	const shares = "extends: [golyze:recommended, ../base.yaml]\nrules:\n  local/no-exit: error\n"

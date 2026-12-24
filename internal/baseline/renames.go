@@ -48,6 +48,21 @@ func (r *Record) unclear(paths []string, contents []content) error {
 	return nil
 }
 
+// keepUnclear gives each configuration that unclear would ask for the key that keeps
+// the ID.
+func (r *Record) keepUnclear() {
+	for _, id := range slices.Sorted(maps.Keys(r.renames.moved())) {
+		if !isLocal(id) {
+			continue
+		}
+		for _, file := range r.holders(id) {
+			if key := ScopedID(file, id); r.renames[key] == "" {
+				r.renames[key] = id
+			}
+		}
+	}
+}
+
 // overruled returns an error when a configuration that is gone still renames an ID
 // for a directory where the next one above, which applies now, says something else.
 func (r *Record) overruled(id string, paths []string, contents []content) error {
