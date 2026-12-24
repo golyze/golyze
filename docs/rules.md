@@ -287,6 +287,7 @@ Linters with several rules: [clickhouselint](#clickhouselint), [decorder](#decor
 | `golyze/weakened-config` | Report a weaker golyze.yaml or a changed rule of the repository without approval. | ✓ | ✓ |  |
 | `golyze/missing-baseline` | Report a module that has no approved configuration in its baseline. | ✓ | ✓ |  |
 | `golyze/nil-wrap` | Report wrapping an error that is known to be nil. |  |  |  |
+| `golyze/lost-write` | Report a change to a copy of a struct that nothing reads. |  |  |  |
 
 ## gosec
 
