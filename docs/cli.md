@@ -141,7 +141,7 @@ It writes all files or none, and nothing outside the repository or through a sym
 
 When a file cannot be written or changed in between, it exits with code 3 and puts back what it wrote.
 
-A `golyze.yaml` that is added after the rename, or on another branch, can have something in the baseline under the old ID. golyze then exits with code 2 until the file with `renames` tells whether that was for the renamed rule or for another one. The message has both lines to choose from.
+A `golyze.yaml` that is added after the rename, or on another branch, can have something in the baseline under the old ID, also for packages that were there before. golyze then exits with code 2 until the file with `renames` tells whether that was for the renamed rule or for another one. The message has both lines to choose from. An agent has to ask the user which one it is.
 
 ## `golyze run`
 

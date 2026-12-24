@@ -637,7 +637,7 @@ func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Rena
 			if above == ours {
 				scoped[baseline.ScopedID(file, r.old)] = r.new
 			}
-		} else if whose != nobodys || m.Dir != "" {
+		} else if m != (baseline.Mention{}) || whose != nobodys {
 			add(file, whose)
 		}
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -732,7 +733,7 @@ func unclear(t *testing.T, to string) {
 	in := ""
 	for _, args := range [][]string{{"run"}, {"run", "--changed=HEAD"}, {"baseline", "compact"}, {"baseline", "record", "--rules", "local/no-quit"}} {
 		code, stdout, stderr := run(args...)
-		if code != 2 || stdout != "" || !strings.Contains(stderr, "add "+key+`"local/no-quit" if it is for the renamed one, or `+key+`"local/no-exit" if it is for one that third/golyze.yaml had itself`) {
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "ask the user, and under `renames` in ") || !strings.Contains(stderr, "add "+key+`"local/no-quit" if it is for the renamed one, or `+key+`"local/no-exit" if it is for one that third/golyze.yaml had itself`) {
 			t.Fatalf("golyze %q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 		_, rest, _ := strings.Cut(stderr, "under `renames` in ")
@@ -821,7 +822,7 @@ func TestRenameBesideANewConfiguration(t *testing.T) {
 		{"a rule of its own", all, base(ownRule), own("third", ownRule), "local/no-exit", nil},
 		{"a rule of its own with only violations", "local/no-exit", base(alone), own("third", alone), "local/no-exit", nil},
 		{"the same rule", all, base(ownRule), third(extendsRoot), "local/no-quit", nil},
-		{"the same rule with only violations", "local/no-exit", base(alone), third(extendsRoot), "", nil},
+		{"the same rule with only violations", "local/no-exit", base(alone), third(extendsRoot), "local/no-quit", nil},
 		{"the same rule beside another", all, withSub, third(extendsRoot), "local/no-quit", nil},
 		{"the other rule", all, withSub, third("extends: [../sub/golyze.yaml]\n"), "local/no-exit", nil},
 		{"none but --config", all, withConfig, map[string]string{"b.go": exit("m")}, "", []string{"--config", "lint/golyze.yaml"}},
@@ -836,7 +837,7 @@ func TestRenameBesideANewConfiguration(t *testing.T) {
 					wantFindings(t, "merged", 0, want, tc.args...)
 					for _, ref := range []string{"HEAD", "theirs", "main"} {
 						args := append([]string{"run", "--changed=" + ref}, tc.args...)
-						if code, stdout, stderr := run(args...); code != 0 || strings.Contains(stdout, "new suppression") && ref != "main" && !reversed {
+						if code, stdout, stderr := run(args...); code != 0 || strings.Contains(stdout, "new suppression") && ref != "main" {
 							t.Errorf("golyze %q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 						}
 					}
@@ -887,6 +888,72 @@ func TestRenameBesideARuleThatIsGone(t *testing.T) {
 	}
 }
 
+// A configuration that only got stricter has no summary with the rule.
+func TestRenameBesideARuleWithoutASummary(t *testing.T) {
+	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": exits})
+	record(t, 0, "recorded 1 finding and 3 suppressions and 1 configuration and 1 rule in FILE\n", "--rules", recordGuard+",local/no-exit")
+	commitAll(t)
+	git(t, "switch", "-q", "-c", "theirs")
+	third := strings.Replace(exits, "package m", "package third", 1)
+	put(t, map[string]string{"third/golyze.yaml": guarded, "third/a.go": "package third\n"})
+	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+	put(t, map[string]string{"third/golyze.yaml": ownRule, "third/" + ruleFile: noExit, "third/a.go": third})
+	if code, stdout, stderr := run("baseline", "record", "--rules", "golyze/new-suppression,local/no-exit"); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	commitAll(t)
+	git(t, "switch", "-q", "-c", "ours", "main")
+	renames(t)
+	commitAll(t)
+	git(t, "merge", "-q", "-m", "both", "theirs")
+	unclear(t, "")
+	removed(t, "third/"+ruleFile)
+	put(t, map[string]string{
+		"third/golyze.yaml": strings.Replace(ownRule, "no-exit", "no-quit", 1), "third/" + newRuleFile: noExit,
+		"third/a.go": strings.ReplaceAll(third, "no-exit", "no-quit"),
+	})
+	unclear(t, "local/no-exit")
+	if got := onlyFindings(t, "run"); !strings.Contains(got, "third/a.go:5 local/no-quit") || !strings.Contains(got, "third/a.go:8 golyze/new-suppression") {
+		t.Errorf("another rule with the new ID:\n%s", got)
+	}
+}
+
+// After the rename, a configuration that no longer has the rule is as clear as before.
+func TestRenameBesideAConfigurationThatLostTheRule(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sub  map[string]string
+		args []string
+	}{
+		"extended":      {map[string]string{"sub/golyze.yaml": extendsRoot}, nil},
+		"its own":       {map[string]string{"sub/golyze.yaml": ownRule, "sub/" + ruleFile: noExit}, nil},
+		"with --config": {map[string]string{"sub/golyze.yaml": extendsRoot, "sub/b.go": "package sub\n\nimport \"os\"\n\nfunc B() { os.Exit(1) }\n"}, []string{"--config", "golyze.yaml"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": exits, "sub/a.go": "package sub\n"}
+			maps.Copy(files, tc.sub)
+			repository(t, files)
+			for _, args := range [][]string{{"--rules", recordGuard}, {"--rules", "local/no-exit"}} {
+				if code, stdout, stderr := run(append(append([]string{"baseline", "record"}, args...), tc.args...)...); code != 0 {
+					t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+				}
+			}
+			put(t, map[string]string{"sub/golyze.yaml": "rules: {}\n"})
+			_ = os.RemoveAll("sub/.golyze/rules")
+			commitAll(t)
+			want := onlyFindings(t, append([]string{"run"}, tc.args...)...)
+			renames(t, tc.args...)
+			for _, step := range []string{"renamed", "compacted"} {
+				if got := onlyFindings(t, append([]string{"run"}, tc.args...)...); got != strings.ReplaceAll(want, "no-exit", "no-quit") {
+					t.Errorf("%s:\n%swant\n%s", step, got, want)
+				}
+				if code, stdout, stderr := run(append([]string{"baseline", "compact"}, tc.args...)...); code == 2 {
+					t.Errorf("%s: stdout %q, stderr %q", step, stdout, stderr)
+				}
+			}
+		})
+	}
+}
+
 // The renamed rule stands for the old ID also in a configuration that comes later.
 func TestRecordAfterARename(t *testing.T) {
 	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": exits, "third/a.go": "package third\n\nimport \"os\"\n\nfunc A() { os.Exit(1) }\n"})
@@ -895,12 +962,12 @@ func TestRecordAfterARename(t *testing.T) {
 	put(t, map[string]string{"third/b.go": "package third\n\nimport \"os\"\n\nfunc B() { os.Exit(1) }\n"})
 	record(t, 0, "recorded 1 finding in FILE\n", "--rules", "local/no-quit")
 	put(t, map[string]string{"third/golyze.yaml": extendsRoot})
+	unclear(t, "local/no-quit")
 	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 	wantFindings(t, "the same rule", 0, "0 findings (3 in the baseline not shown)\n")
 
-	// A rule of its own has to wait for the compaction.
+	// Nothing of that is for a rule of its own.
 	put(t, map[string]string{"third/golyze.yaml": extendsRoot + "rules:\n  local/no-exit: error\n", "third/" + ruleFile: noExit})
-	unclear(t, "local/no-quit")
 	if got := onlyFindings(t, "run"); !strings.Contains(got, "third/a.go:5 local/no-exit") || strings.Contains(got, "third/a.go:5 local/no-quit") {
 		t.Errorf("a rule of its own:\n%s", got)
 	}
@@ -919,13 +986,18 @@ func TestRenameWithAnotherCase(t *testing.T) {
 		t.Skip("the file system does not ignore case")
 	}
 	put(t, map[string]string{"lint/b.go": strings.Replace(exits, "package m", "package lint", 1)})
-	if err := os.Symlink("Lint/b.go", "z.go"); err != nil {
+	if err := errors.Join(os.Mkdir("link", 0o755), os.Symlink("../Lint/b.go", "link/z.go")); err != nil {
 		t.Fatal(err)
 	}
 	commitAll(t)
-	want := firstLines(t, "run")
+	want := onlyFindings(t, "run")
+	for _, at := range []string{"a.go:5", "lint/b.go:5"} {
+		if !strings.Contains(want, at+" local/no-exit") {
+			t.Fatalf("before the rename:\n%s", want)
+		}
+	}
 	renames(t)
-	if got := firstLines(t, "run"); got != strings.ReplaceAll(want, "no-exit", "no-quit") {
+	if got := onlyFindings(t, "run"); got != strings.ReplaceAll(want, "no-exit", "no-quit") {
 		t.Errorf("renamed:\n%swant\n%s", got, want)
 	}
 }

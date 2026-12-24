@@ -27,43 +27,48 @@ type Renames map[string]string
 // now, a later change of it could turn into room for another rule. So a key in the
 // record has to tell.
 func (r *Record) unclear(paths []string, contents []content) error {
-	for _, id := range slices.Sorted(maps.Keys(r.renames.moved())) {
+	moved := r.renames.moved()
+	for _, id := range slices.Sorted(maps.Keys(moved)) {
 		if !isLocal(id) {
 			continue // a built-in rule is the same one everywhere
 		}
-		files := map[string]bool{}
-		for file, all := range r.summaries {
-			files[file] = files[file] || slices.ContainsFunc(all, func(s config.Summary) bool { _, ok := rulesOf(s)[id]; return ok })
-		}
-		for entry := range r.accepted {
-			file, key, _ := strings.Cut(entry, ":")
-			rule, _, _ := strings.Cut(key, " ")
-			files[file] = files[file] || rule == id
-		}
-		for _, e := range entriesOf(r.Counts) {
-			if e.Rule != id {
+		for _, file := range r.holders(id) {
+			if _, ok := r.renames[ScopedID(file, id)]; ok {
 				continue
 			}
-			// A rename leaves the old ID in no configuration that has the rule.
-			if file := r.configOf(e.Dir); file != "" && !files[file] {
-				files[file] = names(r.path(file), id)
-			}
-		}
-		for _, file := range slices.Sorted(maps.Keys(files)) {
-			if _, ok := r.renames[ScopedID(file, id)]; ok || !files[file] {
-				continue
-			}
-			to, in := r.renames.moved()[id], ""
-			for i, c := range contents {
-				if in == "" && c.renames.moved()[id] != "" {
-					in = paths[i]
-				}
-			}
+			in := slices.IndexFunc(contents, func(c content) bool { return c.renames.moved()[id] != "" })
 			key := strconv.Quote(ScopedID(file, id))
-			return fmt.Errorf("%s was renamed to %s without %s, which has something in the baseline under the old ID, and golyze cannot tell which rule that is for: under `renames` in %s, add %s: %q if it is for the renamed one, or %s: %q if it is for one that %s had itself", id, to, r.path(file), in, key, to, key, id, file)
+			return fmt.Errorf("%s was renamed to %s without %s, which has something in the baseline under the old ID, and golyze cannot tell which rule that is for: ask the user, and under `renames` in %s, add %s: %q if it is for the renamed one, or %s: %q if it is for one that %s had itself", id, moved[id], r.path(file), paths[in], key, moved[id], key, id, file)
 		}
 	}
 	return nil
+}
+
+// holders returns, sorted, the golyze.yaml files that the record has something for
+// under an ID. Those of entries count whatever they name: one that no longer names
+// the ID can have had the rule.
+func (r *Record) holders(id string) []string {
+	files := map[string]bool{}
+	for file, all := range r.summaries {
+		if slices.ContainsFunc(all, func(s config.Summary) bool { _, ok := rulesOf(s)[id]; return ok }) {
+			files[file] = true
+		}
+	}
+	for entry := range r.accepted {
+		file, key, _ := strings.Cut(entry, ":")
+		if rule, _, _ := strings.Cut(key, " "); rule == id {
+			files[file] = true
+		}
+	}
+	for _, e := range entriesOf(r.Counts) {
+		if e.Rule != id {
+			continue
+		}
+		if file := r.configOf(e.Dir); file != "" {
+			files[file] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(files))
 }
 
 // moved returns the new ID of each rule that has another one now, by the old one.
@@ -87,13 +92,6 @@ func (r *Record) configOf(dir string) string {
 		}
 	}
 	return ""
-}
-
-// names reports whether a configuration file, or one that it extends, names a rule.
-// One that golyze cannot read, which a run reports, does not.
-func names(path, id string) bool {
-	c, err := config.Load(path, func(string) (map[string]config.Rule, error) { return nil, nil })
-	return err == nil && slices.Contains(c.IDs(), id)
 }
 
 // ScopedID is the key of the rule that a configuration, by its path from the
