@@ -4,6 +4,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -28,8 +29,11 @@ type Issue struct {
 	Text   string
 	Hint   string
 	Pos    token.Position
-	// Order decides which issue survives when only one per line is kept.
-	Order [3]int
+	// Order is the rank of the check, and what comes first within one
+	// diagnostic or list of errors. It decides which issue survives when only
+	// one per line is kept, before the column and the text do. The order in which
+	// a linter reports is no part of it, since some range over a map.
+	Order [2]int
 	// Source is where the finding stands in its file as written, when a //line
 	// directive puts Pos on another line. Filter clears it otherwise, to keep
 	// it out of the cache.
@@ -194,7 +198,8 @@ func wins(a, b Issue) bool {
 	if a.Level != b.Level {
 		return config.AtLeast(a.Level, b.Level)
 	}
-	return less(a.Order, b.Order)
+	return cmp.Or(slices.Compare(a.Order[:], b.Order[:]), cmp.Compare(a.Pos.Column, b.Pos.Column),
+		cmp.Compare(a.Text, b.Text), cmp.Compare(a.Hint, b.Hint)) < 0
 }
 
 // Distinct sorts issues and drops repeated ones, which the variants of a
@@ -204,8 +209,8 @@ func Distinct(issues []Issue) []Issue {
 	out := make([]Issue, 0, len(issues))
 	for _, is := range issues {
 		k := is
-		// The order counts the diagnostics of one variant.
-		k.Order, k.Pos.Offset, k.fix = [3]int{}, 0, nil
+		// A variant can have other errors before the same one.
+		k.Order, k.Pos.Offset, k.fix = [2]int{}, 0, nil
 		if !seen[k] {
 			seen[k] = true
 			out = append(out, is)
@@ -213,15 +218,6 @@ func Distinct(issues []Issue) []Issue {
 	}
 	Sort(out)
 	return out
-}
-
-func less(a, b [3]int) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] < b[i]
-		}
-	}
-	return false
 }
 
 // Sort orders issues by position, then rule and text.

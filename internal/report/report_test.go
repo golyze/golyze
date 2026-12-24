@@ -32,7 +32,7 @@ func h() {
 		t.Fatal(err)
 	}
 	at := func(f string, line int, linter string, order int) Issue {
-		return Issue{Linter: linter, Rule: linter + "/x", Pos: token.Position{Filename: f, Line: line, Column: 1}, Order: [3]int{order}}
+		return Issue{Linter: linter, Rule: linter + "/x", Pos: token.Position{Filename: f, Line: line, Column: 1}, Order: [2]int{order}}
 	}
 	in := []Issue{
 		at(file, 5, "errcheck", 0),     // inside f: covered by the //nolint above func
@@ -67,7 +67,7 @@ func h() {
 
 func TestFinishByLevel(t *testing.T) {
 	at := func(rule, level string, line, order int) Issue {
-		return Issue{Rule: rule, Linter: "l", Level: level, Pos: token.Position{Filename: "a.go", Line: line, Column: 1}, Order: [3]int{order}}
+		return Issue{Rule: rule, Linter: "l", Level: level, Pos: token.Position{Filename: "a.go", Line: line, Column: 1}, Order: [2]int{order}}
 	}
 	variant := func(is Issue) Issue {
 		is.Order[1]++
@@ -85,5 +85,31 @@ func TestFinishByLevel(t *testing.T) {
 	}
 	if want := []string{"error-last", "shadow-first", "shadow-last", "warn", "first", "only-shadow"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The order of the issues depends on goroutines and on linters that range over
+// a map.
+func TestFinishInAnyOrder(t *testing.T) {
+	at := func(col int, text string, order ...int) Issue {
+		is := Issue{Rule: "l/r", Linter: "l", Level: "error", Text: text, Pos: token.Position{Filename: "a.go", Line: 1, Column: col}}
+		copy(is.Order[:], order)
+		return is
+	}
+	for _, tc := range []struct {
+		name string
+		in   []Issue // the first is to be kept
+	}{
+		{"the linter before the column", []Issue{at(9, "a", 1), at(1, "a", 2), at(2, "a", 3)}},
+		{"a diagnostic before what is related to it", []Issue{at(9, "a", 1), at(1, "a", 1, 1), at(1, "a", 1, 2)}},
+		{"the first column", []Issue{at(1, "c", 1), at(2, "a", 1), at(3, "b", 1)}},
+		{"the text at one column", []Issue{at(1, "a", 1), at(1, "b", 1), at(1, "c", 1)}},
+	} {
+		for _, p := range [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+			got := (&Processor{UniqByLine: true}).Finish([]Issue{tc.in[p[0]], tc.in[p[1]], tc.in[p[2]]})
+			if len(got) != 1 || got[0] != tc.in[0] {
+				t.Errorf("%s, order %v: got %+v, want %+v", tc.name, p, got, tc.in[0])
+			}
+		}
 	}
 }

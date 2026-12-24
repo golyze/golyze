@@ -1,8 +1,6 @@
 package linters
 
 import (
-	"cmp"
-	"slices"
 	"strings"
 
 	wslv4 "github.com/bombsimon/wsl/v4"
@@ -31,7 +29,6 @@ func wslV4Linter() *Linter {
 	}
 	a := wslv4.NewAnalyzer(conf)
 	skipCgoFiles(a)
-	inOrder(a)
 	l := &Linter{Name: "wsl"}
 	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Deprecated, use wsl_v5. Add or remove empty lines."}}
 	l.Declare = sameOptions(l, func() []Option {
@@ -88,23 +85,6 @@ func wslV5Linter() *Linter {
 		return err
 	}
 	return l
-}
-
-// inOrder makes the analyzer report by position. wsl keeps its findings in a
-// map, and its order decides which one of a line is shown and fixed.
-func inOrder(a *analysis.Analyzer) {
-	run := a.Run
-	a.Run = func(pass *analysis.Pass) (any, error) {
-		var found []analysis.Diagnostic
-		p := *pass
-		p.Report = func(d analysis.Diagnostic) { found = append(found, d) }
-		out, err := run(&p)
-		slices.SortStableFunc(found, func(a, b analysis.Diagnostic) int { return cmp.Compare(a.Pos, b.Pos) })
-		for _, d := range found {
-			pass.Report(d)
-		}
-		return out, err
-	}
 }
 
 // skipCgoFiles makes the analyzer ignore the files cgo generated. Run with
