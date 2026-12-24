@@ -18,7 +18,7 @@ golyze migrate golangci-lint --dry-run --max-diagnostics 0
 - **One run sees one build.** When CI lints on another OS than yours, set it for every golyze and golangci-lint command here, as in `GOOS=linux golyze migrate golangci-lint --dry-run`. Otherwise CI fails afterwards on files that you never saw.
 - **Exit code 1** means that findings remain, which is fine unless the report has `Not confirmed here` or errors in the code. Those, and exit codes 2 and 3, have to be solved before you migrate. If that changes a file, ask the user first.
 - **The configuration is above the module:** name it, as in `golyze migrate golangci-lint --dry-run --config ../.golangci.yaml`.
-- **`golyze.yaml` is there already:** migrating would refuse. Ask the user what should become of that file. `--output` with another file name writes only the configuration: it rewrites no comment and records no finding.
+- **`golyze.yaml` is there already:** migrating would refuse. Ask the user what should become of that file. `golyze migrate golangci-lint --output new.yaml` writes only the configuration: it rewrites no comment and records no finding.
 
 Then run `golangci-lint run --fix=false --max-issues-per-linter=0 --max-same-issues=0` and compare. This works only now, since golangci-lint does not know the rewritten comments. Compare by file and line, because both list one finding for each line, and not always the same one:
 
