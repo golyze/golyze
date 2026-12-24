@@ -366,6 +366,7 @@ reason: "too many findings in generated clients"
 ```
 
 - **The levels in effect are compared**, whatever set them. Replacing a preset by one with the same rules reports nothing, and removing one from `extends` reports the rules that it turned on.
+- **An upgrade of golyze** that takes a rule out of a preset reports nothing, as long as `extends` still has the preset. A baseline that an older golyze wrote does not say which rules came from a preset, so there the rule is reported once.
 - **A stricter configuration** needs no approval. The next [compaction](#keep-the-baseline-small) records it, and from then on going back needs one.
 - **What was approved** is that level. Lowering the rule further needs another approval, and so does the same rule in other files.
 - **Overrides and `ignores`** are compared by their globs as written, not by the files that they match now. Writing a glob in another way can therefore be reported although nothing changes.

@@ -155,6 +155,51 @@ func keptFor(t *testing.T, entries []string) string {
 	return out.String()
 }
 
+// TestWeakenedConfigAfterAnUpgrade has a record of an older golyze, whose preset
+// had a rule more: only what golyze.yaml itself no longer has is weaker.
+func TestWeakenedConfigAfterAnUpgrade(t *testing.T) {
+	textFormat(t)
+	const (
+		gone    = "gosec/G104"
+		finding = "golyze.yaml:1 golyze/weakened-config\n"
+	)
+	for _, tc := range []struct {
+		name, now string
+		presets   bool // whether the record says what came from a preset
+		code      int
+		want      string
+	}{
+		{"preset changed", guarded, true, 0, ""},
+		{"record without presets", guarded, false, 1, finding},
+		{"preset removed too", "extends: [\"golyze:errcheck\", \"golyze:staticcheck\", \"golyze:golyze\", \"golyze:govet\", \"golyze:unused\", \"golyze:ineffassign\"]\n", true, 1, finding},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			module(t, map[string]string{"go.mod": goMod, "golyze.yaml": guarded, "a.go": cleanA})
+			record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
+			paths, err := filepath.Glob(".golyze/approvals/*.yaml")
+			if err != nil || len(paths) != 1 {
+				t.Fatal(paths, err)
+			}
+			data, err := os.ReadFile(paths[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(data)
+			for _, add := range [][2]string{{"    rules:\n", "      " + gone + ": error\n"}, {"      golyze:recommended:\n", "        - " + gone + "\n"}} {
+				if strings.Count(text, add[0]) != 1 {
+					t.Fatalf("no single %q in\n%s", add[0], text)
+				}
+				text = strings.Replace(text, add[0], add[0]+add[1], 1)
+			}
+			if !tc.presets {
+				text, _, _ = strings.Cut(text, "    presets:\n")
+			}
+			put(t, map[string]string{paths[0]: text, "golyze.yaml": tc.now})
+			wantFindings(t, tc.name, tc.code, tc.want)
+		})
+	}
+}
+
 func TestWeakenedConfigCannotBeHidden(t *testing.T) {
 	textFormat(t)
 	const weaker = guarded + "rules:\n  errcheck/unchecked-error: off\n"
