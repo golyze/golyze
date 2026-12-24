@@ -64,7 +64,8 @@ func ParseMoved(s string) (Entry, error) {
 	switch dir, decl, found := strings.Cut(s, ":"); {
 	case !found:
 		return Entry{}, fmt.Errorf("%q is no entry (want <package directory>:<declaration>[:<rule>])", s)
-	case !strings.Contains(decl, ":"):
+	// A file name can have a colon, as in init@a:b.go. A rule ID has a slash.
+	case !strings.Contains(decl, ":") || strings.HasSuffix(decl, ".go") && !strings.Contains(decl[strings.LastIndex(decl, ":"):], "/"):
 		return parseDecl(s, dir, decl)
 	}
 	return ParseEntry(s)

@@ -244,3 +244,16 @@ func TestErrorsEscapeThePath(t *testing.T) {
 	_, err = Load(root)
 	check("too many", err)
 }
+
+func TestParseMoved(t *testing.T) {
+	for _, s := range []string{"p:F", "p [test]:(*T).M", "p:init@a:b.go", "p:init@a:b.go:govet/printf", "p:F:l/c"} {
+		if e, err := ParseMoved(s); err != nil || e.String() != s {
+			t.Errorf("%q: %q, %v", s, e, err)
+		}
+	}
+	for _, s := range []string{"F", "p:", ":F", "p:F:errcheck", "p:F\x1b", "../p:F"} {
+		if e, err := ParseMoved(s); err == nil {
+			t.Errorf("%q: read as %q", s, e)
+		}
+	}
+}
