@@ -266,7 +266,11 @@ func (t *Tester) Snippet(src string) (*Source, error) {
 		}
 		return nil, err
 	}
+	t.refused = nil
 	pkg, info, _ := t.typeCheck(f)
+	if t.refused != nil {
+		return nil, t.refused
+	}
 	written := t.written(f, specs, false)
 	return &Source{t: t, file: f, pkg: pkg, info: info, added: len(specs), text: []byte(src), canFix: true, position: func(pos token.Pos) token.Position {
 		p := written(pos)

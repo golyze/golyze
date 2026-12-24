@@ -433,8 +433,8 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 		if err != nil {
 			return nil, fmt.Errorf("cgo %s: pkg-config: %w", p.PkgPath, err)
 		}
-		more := strings.Fields(string(b))
-		if !allowsCgoFlags(more) {
+		more, ok := pkgConfigFlags(string(b))
+		if !ok {
 			return &cgoJob{p: p, unsure: true}, nil
 		}
 		flags = append(flags, more...)
