@@ -38,7 +38,7 @@ func TestRulesPage(t *testing.T) {
 
 const rulesIntro = `# Rules
 
-These are the %d rules built into golyze on ` + "`main`" + `. For the version you have installed, ` + "`golyze rules`" + ` lists the rules, and [` + "`golyze explain <rule>`" + `](cli.md#golyze-explain) prints the options of one and its level.
+These are the rules built into golyze on ` + "`main`" + `. For the version you have installed, ` + "`golyze rules`" + ` lists the rules, and [` + "`golyze explain <rule>`" + `](cli.md#golyze-explain) prints the options of one and its level.
 
 - **` + "`recommended`" + `:** the rule is in ` + "`golyze:recommended`" + `. Without a ` + "`golyze.yaml`" + `, the same rules apply, except those that need [a record](configuration.md#approving-new-suppressions).
 - **` + "`golyze:<linter>`" + `:** the rule is in the preset of its linter, such as ` + "`golyze:gosec`" + `. ` + "`golyze:<linter>/all`" + ` has every rule of the linter. See [Presets](configuration.md#presets).
@@ -47,19 +47,19 @@ These are the %d rules built into golyze on ` + "`main`" + `. For the version yo
 `
 
 // rulesPage is the text of docs/rules.md. Most linters have a single rule, so
-// those share a table.
+// those share a table. It says nowhere how many rules there are: two branches
+// that each add one would write the same number, and git would merge them into
+// a page that is wrong.
 func rulesPage(all []*linters.Linter) string {
 	const head = "| Rule | What it reports | `recommended` | `golyze:<linter>` | Fix |\n|---|---|:-:|:-:|:-:|\n"
 	var single, several strings.Builder
 	var index []string
-	total := 0
 	for _, l := range all {
-		total += len(l.Checks)
 		if len(l.Checks) == 1 {
 			single.WriteString(ruleRow(l.Checks[0]))
 			continue
 		}
-		index = append(index, fmt.Sprintf("[%s](#%s) (%d)", l.Name, l.Name, len(l.Checks)))
+		index = append(index, fmt.Sprintf("[%s](#%s)", l.Name, l.Name))
 		fmt.Fprintf(&several, "\n## %s\n\n%s", l.Name, head)
 		for _, c := range l.Checks {
 			several.WriteString(ruleRow(c))
@@ -67,7 +67,7 @@ func rulesPage(all []*linters.Linter) string {
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "<!-- Generated, do not edit: %s -->\n\n", updateRules)
-	fmt.Fprintf(&out, rulesIntro, total)
+	out.WriteString(rulesIntro)
 	fmt.Fprintf(&out, "Linters with several rules: %s. The others are under [Linters with one rule](#linters-with-one-rule).\n", strings.Join(index, ", "))
 	out.WriteString("\n## Linters with one rule\n\n" + head + single.String() + several.String())
 	return out.String()

@@ -115,6 +115,7 @@ func reviveLinter() *Linter {
 			Doc:      reviveDocs[e.name],
 		})
 	}
+	findCheck(l, revivePackageNaming).NamesPackage = true
 	findCheck(l, "package-directory-mismatch").Reads = func(dir string, _ map[string]any) []Read {
 		return []Read{{filepath.Join(dir, ".git"), true}, {filepath.Join(dir, "go.mod"), true}}
 	}
@@ -280,6 +281,7 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 		DisregardComments: !honorsComments,
 	}
 	var ruleNames []string
+	excluding := map[string]lint.RuleConfig{}
 	for _, n := range names {
 		s := reviveOpts[n]
 		if slices.Contains(reviveDirectives, n) {
@@ -290,7 +292,10 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 		if err := rc.Initialize(); err != nil {
 			return fmt.Errorf("revive/%s: %w", n, err)
 		}
-		conf.Rules[n] = rc
+		// reviveInOrder leaves the files out. If revive did, it would go ahead
+		// to the next rule with them, while this one is at the others.
+		excluding[n] = rc
+		conf.Rules[n] = lint.RuleConfig{Arguments: rc.Arguments, Severity: rc.Severity}
 		ruleNames = append(ruleNames, n)
 	}
 	if v := passGoVersion(pass); v != "" {
@@ -305,16 +310,20 @@ func (r *reviveRunner) run(pass *analysis.Pass, names []string) error {
 	if err != nil {
 		return err
 	}
+	var files []string
+	for _, f := range pass.Files {
+		// A //line directive can give several files one name.
+		if p, ok := goFilePosition(pass, f.Pos()); ok && !slices.Contains(files, p.Filename) {
+			files = append(files, p.Filename)
+		}
+	}
+	for i, r := range rules {
+		rules[i] = &reviveInOrder{Rule: r, files: files, config: excluding[r.Name()]}
+	}
 
 	for _, imp := range pass.Pkg.Imports() {
 		if reviveStandard(imp.Path()) {
 			reviveStd.Store(imp.Path(), imp)
-		}
-	}
-	var files []string
-	for _, f := range pass.Files {
-		if p, ok := goFilePosition(pass, f.Pos()); ok {
-			files = append(files, p.Filename)
 		}
 	}
 	read := pass.ReadFile
@@ -366,6 +375,62 @@ func reviveRules(conf *lint.Config, names []string) ([]lint.Rule, error) {
 		out = append(out, rules...)
 	}
 	return out, nil
+}
+
+// revivePackageNaming is the rule that reports once for each directory. It
+// remembers the directories in the rule value, until Configure is called.
+const revivePackageNaming = "package-naming"
+
+// reviveInOrder applies a rule to the files of one package in the order go
+// list gives, when revive asks for the first of them. Revive goes through
+// the files concurrently and in the order of a map, and what some rules
+// report in a file depends on the files before it.
+type reviveInOrder struct {
+	lint.Rule
+	files    []string
+	config   lint.RuleConfig
+	once     sync.Once
+	failures map[string][]lint.Failure
+}
+
+func (r *reviveInOrder) Apply(file *lint.File, arguments lint.Arguments) []lint.Failure {
+	r.once.Do(func() {
+		r.failures = r.applyAll(file.Pkg, arguments)
+	})
+	return r.failures[file.Name]
+}
+
+func (r *reviveInOrder) applyAll(pkg *lint.Package, arguments lint.Arguments) map[string][]lint.Failure {
+	var named lint.ConfigurableRule
+	if c, ok := r.Rule.(lint.ConfigurableRule); ok && r.Name() == revivePackageNaming {
+		named = c
+		reviveConfigMu.Lock()
+		defer reviveConfigMu.Unlock()
+	}
+	out := map[string][]lint.Failure{}
+	files := pkg.Files()
+	for _, name := range r.files {
+		f := files[name]
+		if f == nil || r.config.MustExclude(name) {
+			continue
+		}
+		if named != nil {
+			// See Check.NamesPackage.
+			if err := named.Configure(arguments); err != nil {
+				out[name] = []lint.Failure{lint.NewInternalFailure(err.Error())}
+				return out
+			}
+		}
+		typed := pkg.TypesInfo() != nil
+		out[name] = r.Rule.Apply(f, arguments)
+		if !typed && pkg.TypesInfo() != nil {
+			// The rule had the package type-checked. Some rules skip the file
+			// when that fails, as it does for every package that imports more
+			// than the standard library, but not the files after it.
+			out[name] = r.Rule.Apply(f, arguments)
+		}
+	}
+	return out
 }
 
 // goFilePosition mirrors golangci-lint's choice of file name: the position

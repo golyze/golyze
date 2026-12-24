@@ -45,6 +45,10 @@ type Check struct {
 	// computes the package again. Nil, it reads none but those of the pass
 	// and go.mod.
 	Reads func(dir string, options map[string]any) []Read
+	// NamesPackage: the check is about the name of a package. It reports it in
+	// every file, of which golyze keeps one for a package and its external test:
+	// the configuration, which the check does not see, can leave out any file.
+	NamesPackage bool
 	// GoMod: the check reports in the go.mod of a package's module, so the
 	// configuration of that file decides whether it runs, too.
 	GoMod bool

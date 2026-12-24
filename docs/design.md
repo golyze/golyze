@@ -30,7 +30,7 @@ The core is written in Go (see [Alternatives considered](#alternatives-considere
 | shallow export data   | Export data that holds only the package's own types. Types from other packages are referenced by name (the format gopls uses).                                                                                                           |
 | facts                 | The mechanism by which a go/analysis analyzer passes the analysis result of one package to the packages that depend on it (for example, printf's "this function is a printf wrapper").                                                   |
 | early cutoff          | A mechanism that skips re-analyzing dependents when a dependency package changes but its output does not.                                                                                                                                 |
-| public API hash       | A hash of all information that affects the type check of dependents. It covers the same scope as export data, and includes unexported struct fields and embedded types (they affect assignability and the result of `unsafe.Sizeof`). Whether to include declaration positions (line numbers) is an open question; see Open questions and risks. |
+| public API hash       | A hash of all information that affects the type check of dependents. It covers the same scope as export data, and includes unexported struct fields and embedded types (they affect assignability and the result of `unsafe.Sizeof`). It leaves out declaration positions (line numbers), so that inserting a line keeps importers cached. |
 | typerefs              | A gopls mechanism. It walks the graph of symbol references between packages to find the range a change reaches.                                                                                                                          |
 | hook                  | A check that an editor or an AI agent calls on every file edit.                                                                                                                                                                          |
 | lower-bound prototype | A Go program written to obtain the numbers in this document. It does not lint. It measures only loading and type-checking time.                                                                                                          |
@@ -434,7 +434,7 @@ What users see is in [docs/cli.md](cli.md#cache). The rules are those of the Go 
 
 ### Coverage of built-in linters
 
-All of golangci-lint's linters (the 119 under `pkg/golinters`) are go/analysis analyzers wrapped by golangci-lint's `goanalysis` package. golyze runs 113 of them, all but the formatters and nolintlint, in its own process. There are two ways to cover a linter.
+All of golangci-lint's linters (the 119 under `pkg/golinters`) are go/analysis analyzers wrapped by golangci-lint's `goanalysis` package. golyze runs them in its own process, all but the formatters, nolintlint and gomodguard_v2 ([#113](https://github.com/golyze/golyze/issues/113)). There are two ways to cover a linter.
 
 | Path | Target | Strengths | Weaknesses |
 |---|---|---|---|
@@ -1273,23 +1273,7 @@ Each removes a manual step at the cost of more machinery. The layout above leave
 
 ### Command line
 
-golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as a replacement for golangci-lint, so its commands map onto golangci-lint v2's: `run`, `config`, and `migrate`; `rule list` for `linters`; and `fmt` if formatters are added. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks). [Command line](cli.md) shows which of these commands work today.
-
-```text
-golyze run [packages | files]    lint
-golyze explain <rule>            a rule's description, hint, examples, level
-golyze config show <file>        the configuration in effect for a file
-golyze config schema             print the JSON Schema for golyze.yaml
-golyze migrate                   rewrite names that the installed golyze renamed or removed
-golyze migrate golangci-lint     create golyze.yaml from .golangci.yml; --dry-run only reports
-golyze init                      write golyze.yaml, the skill stub, an AGENTS.md line, and the baseline
-golyze approve '<entry>'         approve one suppression or one configuration weakening
-golyze baseline <command>        record violations, move allowance, or shrink the baseline
-golyze rule <command>            list the rules; write, test, rename, or measure a rule, or dump the AST
-golyze feedback <rule> <place>   record whether a finding was useful
-golyze skill list | get <name>   print usage instructions for agents
-golyze version                   print the version (also --version)
-```
+golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as a replacement for golangci-lint, so its commands map onto golangci-lint v2's: `run`, `config`, and `migrate`; `rules` for `linters`; and `fmt` if formatters are added. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks). [Command line](cli.md) lists the commands. Those for [measuring a rule](#measuring-a-rule) do not exist yet.
 
 #### Command names
 
@@ -1324,12 +1308,7 @@ golyze version                   print the version (also --version)
 
 #### Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 | No `error` diagnostics. `warning` and `shadow` diagnostics do not fail the run, except `warning` with `--deny-warnings`. |
-| 1 | `error` diagnostics (with `--deny-warnings`, `warning` ones too), including syntax and type errors in the linted code |
-| 2 | Usage or configuration error: an unknown flag, an unknown rule ID, an unknown key |
-| 3 | golyze could not analyze: `go list` failed, or golyze itself failed |
+[Exit codes](cli.md#exit-codes) lists them.
 
 - `--deny-warnings` makes warnings fail, as in Oxlint ([#99](https://github.com/golyze/golyze/issues/99)). `warning` stays a level for introducing a rule gradually.
 - Syntax and type errors in the linted code are problems in the code that the agent fixes, so they are exit code 1. golyze reports them first and states which analysis was skipped. A package without an error of its own is skipped too when it uses what another package declares with a type that does not exist, and golyze reports the first such use in it, outside generated and ignored files if there is one. Skipping every package that imports one with type errors, as `go vet` does, would hide the findings of most of a module while a central package is being edited. staticcheck also reports compile errors as diagnostics; golangci-lint uses a separate code (7).
@@ -1491,7 +1470,7 @@ Numbers from the repositories that a prototype was tuned on said little about ne
 - **Work-in-progress code:** When handling a package with a type error, either continue while tolerating errors, as SonarQube does, or skip that package.
 - **Configuration:** See [Configuration](#configuration) for what is decided. Still open:
   - Whether presets and shared configurations may set `builds`.
-  - Detecting option changes that loosen a rule. Whether a change loosens depends on the rule (raising `max` from 15 to 30 loosens `gocyclo/complexity`).
+  - Detecting option changes that loosen a rule. Whether a change loosens depends on the rule (raising `min-complexity` from 15 to 30 loosens `gocyclo/high-complexity`).
   - The final file name.
 - **Suppressions:** See [Suppressions](#suppressions) for what is decided. Still open:
   - How suppressed diagnostics appear in JSON output.

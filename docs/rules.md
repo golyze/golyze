@@ -2,13 +2,13 @@
 
 # Rules
 
-These are the 697 rules built into golyze on `main`. For the version you have installed, `golyze rules` lists the rules, and [`golyze explain <rule>`](cli.md#golyze-explain) prints the options of one and its level.
+These are the rules built into golyze on `main`. For the version you have installed, `golyze rules` lists the rules, and [`golyze explain <rule>`](cli.md#golyze-explain) prints the options of one and its level.
 
 - **`recommended`:** the rule is in `golyze:recommended`. Without a `golyze.yaml`, the same rules apply, except those that need [a record](configuration.md#approving-new-suppressions).
 - **`golyze:<linter>`:** the rule is in the preset of its linter, such as `golyze:gosec`. `golyze:<linter>/all` has every rule of the linter. See [Presets](configuration.md#presets).
 - **Fix:** the rule can offer a [fix](cli.md#fixes).
 
-Linters with several rules: [clickhouselint](#clickhouselint) (2), [decorder](#decorder) (3), [embeddedstructfieldcheck](#embeddedstructfieldcheck) (3), [errorlint](#errorlint) (3), [funcorder](#funcorder) (3), [gocritic](#gocritic) (108), [godoclint](#godoclint) (9), [golyze](#golyze) (8), [gosec](#gosec) (63), [govet](#govet) (47), [iface](#iface) (5), [loggercheck](#loggercheck) (6), [mnd](#mnd) (6), [modernize](#modernize) (25), [revive](#revive) (107), [spancheck](#spancheck) (4), [staticcheck](#staticcheck) (160), [testifylint](#testifylint) (25), [thelper](#thelper) (12), [unqueryvet](#unqueryvet) (4). The others are under [Linters with one rule](#linters-with-one-rule).
+Linters with several rules: [clickhouselint](#clickhouselint), [decorder](#decorder), [embeddedstructfieldcheck](#embeddedstructfieldcheck), [errorlint](#errorlint), [funcorder](#funcorder), [gocritic](#gocritic), [godoclint](#godoclint), [golyze](#golyze), [gosec](#gosec), [govet](#govet), [iface](#iface), [loggercheck](#loggercheck), [mnd](#mnd), [modernize](#modernize), [revive](#revive), [spancheck](#spancheck), [staticcheck](#staticcheck), [testifylint](#testifylint), [thelper](#thelper), [unqueryvet](#unqueryvet). The others are under [Linters with one rule](#linters-with-one-rule).
 
 ## Linters with one rule
 

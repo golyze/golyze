@@ -129,8 +129,7 @@ func (p *Processor) Process(issues []Issue) []Issue {
 // suppression comments. It works per issue, so the issues of one package can be
 // filtered alone and kept.
 func (p *Processor) Filter(issues []Issue) []Issue {
-	if p.generated == nil {
-		p.generated = map[string]bool{}
+	if p.ranges == nil {
 		p.ranges = map[string][]nolintRange{}
 	}
 	out := issues[:0]
@@ -272,8 +271,11 @@ func (p *Processor) file(name string) (*ast.File, *token.FileSet) {
 	return f, fset
 }
 
-// IsGenerated reports whether the file is generated code. Filter comes first.
+// IsGenerated reports whether the file is generated code.
 func (p *Processor) IsGenerated(name string) bool {
+	if p.generated == nil {
+		p.generated = map[string]bool{}
+	}
 	if g, ok := p.generated[name]; ok {
 		return g
 	}

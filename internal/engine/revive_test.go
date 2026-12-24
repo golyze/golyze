@@ -1,0 +1,232 @@
+package engine
+
+import (
+	"cmp"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/golyze/golyze/internal/config"
+)
+
+// TestReviveFileOrder checks rules of revive whose findings depend on the
+// file they are applied to first, while revive applies them to all files of
+// a package at once.
+func TestReviveFileOrder(t *testing.T) {
+	const names = 6
+	files := map[string]string{
+		"go.mod":      "module m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  revive/package-naming: error\n  revive/confusing-naming: error\n  revive/epoch-naming: error\n  revive/inefficient-map-lookup: error\n",
+		// Before the others by name, and after them for go list.
+		"bad_name/a_test.go":  "package bad_name\n",
+		"bad_name/x_test.go":  "package bad_name_test\n\nimport _ \"m/bad_name\"\n",
+		"no_import/a.go":      "package no_import\n",
+		"no_import/x_test.go": "package no_import_test\n",
+		"alone/x_test.go":     "package alone_name_test\n",
+		"one_name/a.go":       "package one_name\n",
+		"one_name/b.go":       "//line a.go:1\npackage one_name\n",
+	}
+	want := []string{
+		"alone/x_test.go: revive/package-naming",
+		"bad_name/b0.go: revive/package-naming",
+		"no_import/a.go: revive/package-naming",
+		// Reported in the first, and placed in the last file called a.go.
+		"one_name/b.go: revive/package-naming",
+	}
+	// Revive type-checks a package without what it imports from its module.
+	for i := range names {
+		file := fmt.Sprintf("bad_name/b%d.go", i)
+		name := strings.Repeat("n", i+1) + strings.Repeat("N", names-i)
+		files[file] = fmt.Sprintf(`package bad_name
+
+import (
+	"time"
+
+	_ "m/dep"
+)
+
+func %s(m map[int]int) {
+	at := time.Now().Unix()
+	_ = at
+	for k := range m {
+		if k == 1 {
+			_ = k
+		}
+	}
+}
+`, name)
+		want = append(want, file+": revive/epoch-naming", file+": revive/inefficient-map-lookup")
+		if i > 0 {
+			want = append(want, file+": revive/confusing-naming")
+		}
+	}
+	files["dep/dep.go"] = "package dep\n"
+	slices.Sort(want)
+	dir := t.TempDir()
+	writeTree(t, dir, files)
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, is := range res.Issues {
+			rel, err := filepath.Rel(dir, is.Pos.Filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, filepath.ToSlash(rel)+": "+is.Rule)
+			if is.Rule == "revive/confusing-naming" && !strings.Contains(is.Text, "'nNNNNNN'") {
+				t.Errorf("%s: %s, want the name of the first file in it", rel, is.Text)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
+// TestReviveExclude checks each form of the exclude option, with files that
+// revive's other rules type-check while confusing-naming is at the first ones.
+func TestReviveExclude(t *testing.T) {
+	const tests = 40
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod":       "module m\n\ngo 1.27\n",
+		"p/a.go":       "package p\n\nfunc name() {}\n" + strings.Repeat("\nvar _ = func() int { return 1 }\n", 2000),
+		"p/b.go":       "package p\n\nfunc Name() {}\n",
+		"p/c.pb.go":    "package p\n\nfunc nAme() {}\n",
+		"p/t0_test.go": "package p\n\nfunc naMe() {}\n",
+	}
+	for i := 1; i < tests; i++ {
+		files[fmt.Sprintf("p/t%d_test.go", i)] = "package p\n"
+	}
+	writeTree(t, dir, files)
+	for _, tt := range []struct {
+		exclude string
+		want    []string
+	}{
+		{"", []string{"b.go", "c.pb.go", "t0_test.go"}},
+		{"TEST", []string{"b.go", "c.pb.go"}},
+		{"**/*.pb.go", []string{"b.go", "t0_test.go"}},
+		{`~/(b|t\d+_test)\.go$`, []string{"c.pb.go"}},
+		{filepath.ToSlash(filepath.Join(dir, "p", "b.go")), []string{"c.pb.go", "t0_test.go"}},
+		{"b.go", []string{"b.go", "c.pb.go", "t0_test.go"}},
+	} {
+		t.Run(tt.exclude, func(t *testing.T) {
+			name := filepath.Join(dir, "golyze.yaml")
+			text := fmt.Sprintf("rules:\n  revive/confusing-naming: { level: error, options: { exclude: ['%s'] } }\n", tt.exclude)
+			if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Load(name, Presets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 5 {
+				res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got []string
+				for _, is := range res.Issues {
+					got = append(got, filepath.Base(is.Pos.Filename))
+				}
+				slices.Sort(got)
+				if !slices.Equal(got, tt.want) {
+					t.Fatalf("findings in %q, want %q", got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+// TestPackageNamingOnce checks in which file the name of a package is reported,
+// when the configuration or the code leaves out some files of the package or of
+// its external test.
+func TestPackageNamingOnce(t *testing.T) {
+	const (
+		generated = "// Code generated by x. DO NOT EDIT.\n\npackage bad_name\n"
+		ignored   = "//golyze:ignore-file revive/package-naming the API has this name\npackage bad_name\n"
+	)
+	level := func(file, level string) string {
+		return fmt.Sprintf("overrides:\n  - files: [%q]\n    rules: { revive/package-naming: %s }\n", "p/"+file, level)
+	}
+	for _, tt := range []struct {
+		name    string
+		a, b    string // package clauses, by default without anything else
+		rule    string // default: error
+		config  string
+		want    []string
+		without []string // what is left without the external test
+	}{
+		{name: "plain", want: []string{"a.go error"}, without: []string{"a.go error"}},
+		{name: "first file generated", a: generated, want: []string{"b.go error"}, without: []string{"b.go error"}},
+		{name: "package generated", a: generated, b: generated, want: []string{"x_test.go error"}},
+		{name: "first file ignored", config: "ignores: [p/a.go]\n", want: []string{"b.go error"}, without: []string{"b.go error"}},
+		{name: "package ignored", config: "ignores: ['p/?.go']\n", want: []string{"x_test.go error"}},
+		{name: "first file off", config: level("a.go", "off"), want: []string{"b.go error"}, without: []string{"b.go error"}},
+		{name: "package off", config: level("?.go", "off"), want: []string{"x_test.go error"}},
+		{name: "test off", config: level("x_test.go", "off"), want: []string{"a.go error"}, without: []string{"a.go error"}},
+		{name: "package excluded", rule: "{ level: error, options: { exclude: ['~/[ab][.]go$'] } }", want: []string{"x_test.go error"}},
+		{name: "first file at shadow", config: level("a.go", "shadow"), want: []string{"b.go error"}, without: []string{"b.go error"}},
+		{name: "package at shadow", config: level("?.go", "shadow"), want: []string{"a.go shadow", "x_test.go error"}, without: []string{"a.go shadow"}},
+		{name: "test at shadow", config: level("x_test.go", "shadow"), want: []string{"a.go error"}, without: []string{"a.go error"}},
+		{name: "all at shadow", rule: "shadow", want: []string{"a.go shadow"}, without: []string{"a.go shadow"}},
+		{name: "package at warning", config: level("?.go", "warning"), want: []string{"a.go warning", "x_test.go error"}, without: []string{"a.go warning"}},
+		{name: "comment in the first file", a: ignored},
+		{name: "comment in another file", b: ignored, want: []string{"a.go error"}, without: []string{"a.go error"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, cache := t.TempDir(), t.TempDir()
+			files := map[string]string{
+				"go.mod":      "module m\n\ngo 1.27\n",
+				"golyze.yaml": "rules:\n  revive/package-naming: " + cmp.Or(tt.rule, "error") + "\n" + tt.config,
+				"p/a.go":      cmp.Or(tt.a, "package bad_name\n"),
+				"p/b.go":      cmp.Or(tt.b, "package bad_name\n"),
+				"p/x_test.go": "package bad_name_test\n",
+			}
+			writeTree(t, dir, files)
+			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(step string, want []string) {
+				t.Helper()
+				for _, cached := range []string{cache, ""} {
+					res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cached})
+					if err != nil {
+						t.Fatal(err)
+					}
+					var got []string
+					for _, is := range res.Issues {
+						if is.Rule == "revive/package-naming" {
+							got = append(got, filepath.Base(is.Pos.Filename)+" "+is.Level)
+						}
+					}
+					slices.Sort(got)
+					if !slices.Equal(got, want) {
+						t.Errorf("%s, cache %t: got %q, want %q", step, cached != "", got, want)
+					}
+				}
+			}
+			check("first run", tt.want)
+			for _, name := range []string{"p/x_test.go", "p/b.go"} {
+				writeTree(t, dir, map[string]string{name: files[name] + "\nvar _ = 1\n"})
+				check("edited "+name, tt.want)
+			}
+			if err := os.Remove(filepath.Join(dir, "p", "x_test.go")); err != nil {
+				t.Fatal(err)
+			}
+			check("without the external test", tt.without)
+		})
+	}
+}
