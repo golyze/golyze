@@ -871,7 +871,7 @@ builds:
 | `run.build-tags` | `builds` |
 | `nolintlint` | `golyze/unused-suppression: error` unless `allow-unused` is `true`, and `golyze/suppression-reason: error` with `require-explanation: true`. `require-specific` needs nothing, since a comment always names rules, and `allow-no-explanation` is reported |
 | `linters.exclusions.generated: lax` | the files only lax mode treats as generated, listed in `ignores` (it reads every comment up to and just past the package clause) |
-| `${config-path}` and `${base-path}` in settings | paths relative to `golyze.yaml`; options that hold paths, such as gocritic's ruleguard `rules`, resolve against the directory of the `golyze.yaml` that sets them |
+| `${config-path}` and `${base-path}` in settings | paths relative to `golyze.yaml`; options that hold paths, such as gocritic's ruleguard `rules`, resolve against the directory of the `golyze.yaml` that sets them. A file outside the repository is an error, since a configuration has to mean the same in every checkout |
 | `issues.fix` | reported, with `golyze run --fix` as the replacement ([#81](https://github.com/golyze/golyze/issues/81)) |
 | `issues.new-from-rev` and related settings | `--new` |
 | `//nolint`, `//lint:ignore`, and `#nosec` comments | `//golyze:ignore` comments (see [Migrating suppression comments](#migrating-suppression-comments)) |

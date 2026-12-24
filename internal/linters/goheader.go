@@ -3,7 +3,6 @@ package linters
 import (
 	"fmt"
 	"go/token"
-	"path/filepath"
 	"strings"
 
 	goheader "github.com/denis-tingaikin/go-header"
@@ -13,10 +12,6 @@ import (
 func init() { register(goheaderLinter()) }
 
 var goheaderConf goheader.Configuration
-
-// OptionsDir is the directory that file names in options are relative to. It
-// is empty for the working directory.
-var OptionsDir string
 
 // Place returns where a linted file is, for a run on copies of files, as the
 // configuration sees it. engine.Run sets it.
@@ -31,11 +26,6 @@ var goheaderAnalyzer = &analysis.Analyzer{
 		conf := &goheaderConf
 		if conf.TemplatePath == "" && conf.Template == "" {
 			return nil, nil
-		}
-		if p := conf.TemplatePath; p != "" {
-			at := *conf
-			at.TemplatePath = inOptionsDir(p)
-			conf = &at
 		}
 		template, err := conf.GetTemplate()
 		if err != nil {
@@ -79,20 +69,15 @@ func goheaderLinter() *Linter {
 	l := &Linter{Name: "goheader"}
 	l.Checks = []*Check{{Name: "header-mismatch", Analyzer: goheaderAnalyzer, Default: true, Doc: "Report files whose header does not match the configured template.", Reads: goheaderReads}}
 	l.Declare = sameOptions(l, func() []Option {
+		path := option("template-path", &goheaderConf.TemplatePath)
+		path.Path = true
 		return []Option{
 			option("template", &goheaderConf.Template),
-			option("template-path", &goheaderConf.TemplatePath),
+			path,
 			parsedOption("values", MapType, map[string]any{}, &goheaderConf.Values, goheaderValues),
 		}
 	})
 	return l
-}
-
-func inOptionsDir(path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(OptionsDir, path)
 }
 
 func goheaderReads(_ string, options map[string]any) []Read {
@@ -100,7 +85,7 @@ func goheaderReads(_ string, options map[string]any) []Read {
 	if path == "" {
 		return nil
 	}
-	return []Read{{Path: inOptionsDir(path)}}
+	return []Read{{Path: path}}
 }
 
 // goheaderValues reads the `values` option: maps of named values, by kind.

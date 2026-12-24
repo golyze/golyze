@@ -37,10 +37,13 @@ type Option struct {
 	// Default is the value without the option: a bool, int, float64, string,
 	// []string, []any or map[string]any, as Type says.
 	Default any
-	// Path: the value holds comma-separated file paths; relative ones are
-	// resolved against the directory of the golyze.yaml that sets them,
-	// before Configure sees them.
+	// Path: the value is the path of a file. A relative one is resolved against
+	// the directory of the golyze.yaml that sets it, before Configure sees it,
+	// and one outside the repository is an error. An option that makes a linter
+	// read files is a Path or has Globs.
 	Path bool
+	// Globs: the same for comma-separated globs of files.
+	Globs bool
 	// Resolve does the same for a value that holds paths in another form.
 	Resolve func(v any, dir string) any
 	// Uniform: the option must have the same value in every file, because

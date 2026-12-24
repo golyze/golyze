@@ -9,7 +9,6 @@ import (
 	"go/token"
 	"go/types"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -363,36 +362,6 @@ func (f *fileOptions) find(c *config.Config, id string) (*linters.Check, error) 
 
 // on reports whether a configuration turns a check on for some file.
 func (f *fileOptions) on(c *config.Config, chk *linters.Check) bool { return f.isOn[c][chk] }
-
-// resolvePaths returns the options with the check's path options resolved
-// against dir.
-func resolvePaths(chk *linters.Check, opts map[string]any, dir string) map[string]any {
-	if dir == "" {
-		return opts
-	}
-	out := maps.Clone(opts)
-	for k, v := range opts {
-		o, _ := chk.Option(k)
-		if o.Resolve != nil {
-			out[k] = o.Resolve(v, dir)
-			continue
-		}
-		s, ok := v.(string)
-		if !ok || !o.Path {
-			continue
-		}
-		parts := strings.Split(s, ",")
-		for i, p := range parts {
-			// go-critic trims each element too.
-			if p = strings.TrimSpace(p); p != "" && !filepath.IsAbs(p) {
-				p = filepath.Join(dir, p)
-			}
-			parts[i] = p
-		}
-		out[k] = strings.Join(parts, ",")
-	}
-	return out
-}
 
 // GoRules are the analyzers of the repository's Go rules, set in a golyze
 // built with them (see golyzemain).

@@ -186,7 +186,7 @@ func TestIgnoredFiles(t *testing.T) {
 // directory of the golyze.yaml that sets it, element by element.
 func TestResolvePaths(t *testing.T) {
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"sub/golyze.yaml": "rules:\n  gocritic/ruleguard:\n    level: error\n    options:\n      rules: \"r/a.go, /abs/b.go\"\n      failOn: dsl\n"})
+	writeTree(t, dir, map[string]string{"sub/golyze.yaml": "rules:\n  gocritic/ruleguard:\n    level: error\n    options:\n      rules: \"r/a.go, " + dir + "/sub/b.go\"\n      failOn: dsl\n"})
 	cfg, err := config.Load(filepath.Join(dir, "sub", "golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestResolvePaths(t *testing.T) {
 		t.Fatalf("checks = %d, want 1", len(checks))
 	}
 	got := resolvePaths(checks[0], cfg.Rules["gocritic/ruleguard"].Options, filepath.Join(dir, "sub"))
-	if want := filepath.Join(dir, "sub", "r", "a.go") + ",/abs/b.go"; got["rules"] != want || got["failOn"] != "dsl" {
+	if want := filepath.Join(dir, "sub", "r", "a.go") + "," + dir + "/sub/b.go"; got["rules"] != want || got["failOn"] != "dsl" {
 		t.Errorf("options %v, want rules %q", got, want)
 	}
 }
