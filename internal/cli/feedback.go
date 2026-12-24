@@ -349,9 +349,12 @@ func fromRoot(root, file string) (string, error) {
 }
 
 // realPlace is real for a file that may not be there, as one that a //line
-// directive names.
+// directive names: the links are resolved in the part that is.
 func realPlace(file string) string {
-	return filepath.Join(real(filepath.Dir(file)), filepath.Base(file))
+	if _, err := os.Lstat(file); err == nil || filepath.Dir(file) == file {
+		return real(file)
+	}
+	return filepath.Join(realPlace(filepath.Dir(file)), filepath.Base(file))
 }
 
 // placeArg reads <file>:<line>, which a column can follow, as the findings have it.

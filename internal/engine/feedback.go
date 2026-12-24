@@ -107,7 +107,8 @@ func sample(findings []Finding) {
 // judgment is of a finding with its code in its declaration. Of several, it is
 // the one at the same position among them while there are as many as then, since
 // lines move. Otherwise one of them was added or removed, and it is the one at
-// its line or none: a guess would mark a finding that nobody read.
+// its line or none, so that fixing one does not move its mark to another. A line
+// that was removed can still bring another of them to that number.
 func JudgmentsOf(findings []Finding, judgments []baseline.Judgment) [][]baseline.Judgment {
 	out := make([][]baseline.Judgment, len(findings))
 	for _, j := range judgments {

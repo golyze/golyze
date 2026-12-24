@@ -284,11 +284,34 @@ func TestFeedbackOfAGoRule(t *testing.T) {
 	run("feedback", "local/call", "main.go:3", "--useful")
 	run("feedback", "local/exit", "main.go:3", "--useful")
 	change(t, ".golyze/rules/rules.go", `Name: "call"`, `Name: "calls"`)
+	// A judgment of another rule does not make the rename read the configuration there.
+	for name, data := range map[string]string{
+		"sub/golyze.yaml":             "rules: [",
+		".golyze/feedback/other.yaml": "rule: errcheck/unchecked-error\ngolyze: v0\nuseful: true\nentry: \"sub:F:errcheck/unchecked-error\"\nat: sub/a.go:1\ncode: x()\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	run("rule", "rename", "local/call", "local/calls")
 	if out := run("rule", "sample", "local/exit"); !strings.Contains(out, "1 of 1 finding, 1 judged\n") {
 		t.Errorf("the other rule after a rename:\n%s", out)
 	}
 	if out := run("rule", "sample", "local/calls"); !strings.Contains(out, "1 of 1 finding, 1 judged\n") {
 		t.Errorf("after a rename:\n%s", out)
+	}
+}
+
+func TestRealPlaceOfAMissingFile(t *testing.T) {
+	dir := real(t.TempDir())
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip(err)
+	}
+	if got, want := realPlace(filepath.Join(link, "gen", "x.go")), filepath.Join(dir, "gen", "x.go"); got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }

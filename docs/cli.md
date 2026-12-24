@@ -216,7 +216,7 @@ code: reg := &httpmock.Registry{}
 reason: the next line defers reg.Verify
 ```
 
-`code` is the line of the finding, by which golyze finds it again. Read the file before you commit it when the line can hold a secret, as for a rule about hardcoded credentials. When several findings in one declaration have the same line, `nth` and `of` say which it is. Once one of them is added or removed, a judgment marks only the finding at its line number, if there is one.
+`code` is the line of the finding, by which golyze finds it again. Read the file before you commit it when the line can hold a secret, as for a rule about hardcoded credentials. When several findings in one declaration have the same line, `nth` and `of` say which it is. Once one of them is added or removed, a judgment marks only the finding at its line number, if there is one, which after a removed line can be another of them.
 
 | Flag | Meaning |
 |---|---|

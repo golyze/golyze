@@ -524,6 +524,11 @@ func (r *renamer) editJudgments() error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", r.rel(path), err)
 		}
+		rehashed := before != after && j.Detects == before
+		if j.Rule != r.old && !rehashed {
+			// ownerIn can fail on a configuration that nothing here depends on.
+			continue
+		}
 		entry, err := baseline.ParseEntry(j.Entry)
 		if err != nil {
 			return err
@@ -537,16 +542,12 @@ func (r *renamer) editJudgments() error {
 		if whose != ours {
 			continue
 		}
-		changed := false
-		if before != after && j.Detects == before {
-			j.Detects, changed = after, true
+		if rehashed {
+			j.Detects = after
 		}
 		if j.Rule == r.old {
 			entry.Rule, j.Rule = r.new, r.new
-			j.Entry, changed, r.named = entry.String(), true, true
-		}
-		if !changed {
-			continue
+			j.Entry, r.named = entry.String(), true
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
