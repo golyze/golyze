@@ -148,13 +148,13 @@ func TestRuleTryFixed(t *testing.T) {
 		"testdata/a.go": "func F(b int) {\n\tif b > 0 {\n\t\tlog.Println(\n\t\t\t\"a\",\n\t\t\tb)\n\t}\n}\n",
 		"a.go":          "package m\n\nimport \"log\"\n\nfunc F(b int) {\n\tif b > 0 {\n\t\tlog.Println(\n\t\t\t\"a\",\n\t\t\tb)\n\t}\n\tlog.Println(b /* why */)\n}\n",
 	})
-	want := "Do not call log.Println.\n  fixed to:\n    log.Print(\"a\",\n    \tb)\n" +
-		"Do not call log.Println.\n  no fix here: it would delete the comment \"/* why */\"\n"
-	for _, name := range []string{"a.go", "testdata/a.go"} {
-		if name != "a.go" {
-			want = "Do not call log.Println.\n  fixed to:\n    log.Print(\"a\",\n    \tb)\n"
-		}
-		if code, stdout, stderr := run("rule", "try", "r.yaml", name); code != 1 || stdout != want {
+	for name, want := range map[string]string{
+		"a.go": "a.go:7:3: Do not call log.Println.\n  fixed to:\n    log.Print(\"a\",\n    \tb)\n" +
+			"a.go:11:2: Do not call log.Println.\n  no fix here: it would delete the comment \"/* why */\"\n",
+		// Checked alone, without a package clause of its own.
+		"testdata/a.go": "testdata/a.go:3:3: Do not call log.Println.\n  fixed to:\n    log.Print(\"a\",\n    \tb)\n",
+	} {
+		if code, stdout, stderr := run("rule", "try", "r.yaml", name); code != 0 || stdout != want {
 			t.Errorf("%s: exit %d\n%swant\n%s%s", name, code, stdout, want, stderr)
 		}
 	}
@@ -190,10 +190,10 @@ func TestRuleTryNamesEveryMatch(t *testing.T) {
 		"b.go":   "package m\n\nfunc G() {\n\tuse(`\n  fixed to:\n    safe()`)\n}\n\nfunc use(string)  {}\nfunc drop(string) {}\n",
 	})
 	for args, want := range map[string]string{
-		"r.yaml a.go": "m\n  fixed to:\n    ab()\n  no fix here: it would delete the comment \"// why\"\n",
-		"s.yaml b.go": "Not `\n      fixed to:\n        safe()`.\n  fixed to:\n    \tdrop(`\n      fixed to:\n        safe()`)\n",
+		"r.yaml a.go": "a.go:3:10: m\n  fixed to:\n    ab()\n  no fix here: it would delete the comment \"// why\"\n",
+		"s.yaml b.go": "b.go:4:2: Not `\n      fixed to:\n        safe()`.\n  fixed to:\n    \tdrop(`\n      fixed to:\n        safe()`)\n",
 	} {
-		if code, stdout, stderr := run(append([]string{"rule", "try"}, strings.Fields(args)...)...); code != 1 || stdout != want || stderr != "" {
+		if code, stdout, stderr := run(append([]string{"rule", "try"}, strings.Fields(args)...)...); code != 0 || stdout != want || stderr != "" {
 			t.Errorf("%s: exit %d\n%swant\n%s%s", args, code, stdout, want, stderr)
 		}
 	}
@@ -207,6 +207,58 @@ func TestExplainFixInOverrides(t *testing.T) {
 	want := "\nLevel here: error (golyze.yaml:2)\n  error in sub/** (golyze.yaml:6), with its fix applied by golyze run --fix\n  shadow in old/** (golyze.yaml:9)\n"
 	if code, stdout, stderr := run("explain", "local/r"); code != 0 || !strings.Contains(stdout, want) || stderr != "" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// A match is what the author of a rule looks for, so it exits with 0 like no
+// match, and only what golyze cannot read exits with 2.
+func TestRuleTryExitCodes(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":    "module example.com/m\n\ngo 1.27\n",
+		"r.yaml":    "message: No.\nhint: h\npattern: os.Exit($x)\n",
+		"net/n.go":  "package net\n\nimport \"os\"\n\nfunc F() {\n\tos.Exit(1)\n}\n",
+		"net/o.go":  "package net\n\nfunc G() {}\n",
+		"part.go":   "// A part of a file.\nfunc f() {\n\tos.Exit(1)\n}\n",
+		"broken.go": "func f( {}\n",
+		"i.yaml":    "message: No.\nhint: h\npattern: import \"os\"\n",
+	})
+	for _, tc := range []struct {
+		args           string
+		code           int
+		stdout, stderr string
+	}{
+		{"r.yaml net/n.go", 0, "net/n.go:6:2: No.\n", ""},
+		{"r.yaml ./net/n.go", 0, "net/n.go:6:2: No.\n", ""},
+		{"r.yaml net/o.go", 0, "local/r matches nothing in net/o.go\n", ""},
+		{"r.yaml part.go", 0, "part.go:3:2: No.\n", ""},
+		// golyze imports os for part.go, which is no match in it.
+		{"i.yaml part.go", 0, "local/i matches nothing in part.go\n", ""},
+		{"i.yaml net/n.go", 0, "net/n.go:3:1: No.\n", ""},
+		{"none.yaml net/n.go", 2, "", "none.yaml"},
+		{"r.yaml none.go", 2, "", "none.go"},
+		{"r.yaml broken.go", 2, "", "golyze: broken.go:1:9: "},
+	} {
+		code, stdout, stderr := run(append([]string{"rule", "try"}, strings.Fields(tc.args)...)...)
+		if code != tc.code || stdout != tc.stdout || !strings.Contains(stderr, tc.stderr) || (tc.stderr == "") != (stderr == "") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", tc.args, code, stdout, stderr)
+		}
+	}
+}
+
+// In a package with cgo, only its output points back with line directives.
+func TestRuleTryKeepsPlacesBesideCgo(t *testing.T) {
+	cgoRunner(t)
+	t.Setenv("CGO_ENABLED", "1")
+	module(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n",
+		"r.yaml": "message: No.\nhint: h\npattern: os.Exit($x)\n",
+		"c.go":   "package m\n\nimport \"C\"\n\nimport \"os\"\n\nfunc C() {\n\tos.Exit(1)\n}\n",
+		"a.go":   "package m\n\nimport \"os\"\n\n//line b.y:50\nfunc A() {\n\tos.Exit(1)\n}\n",
+	})
+	for name, want := range map[string]string{"a.go": "a.go:7:2: No.\n", "c.go": "c.go:8:2: No.\n"} {
+		if code, stdout, stderr := run("rule", "try", "r.yaml", name); code != 0 || stdout != want || stderr != "" {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q, want %q", name, code, stdout, stderr, want)
+		}
 	}
 }
 

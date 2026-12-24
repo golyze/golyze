@@ -178,7 +178,7 @@ examples:
   valid: ["func f() { _ = time.Unix(0, 0) }"]
 ```
 
-`message`, `hint` and `pattern` are required. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it. Both import the standard library packages that the code names. `rule try` checks the file together with its package, so a rule matches in it what it matches in `golyze run`.
+`message`, `hint` and `pattern` are required. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it. Both import the standard library packages that the code names. `rule try` checks the file together with its package, so a rule matches in it what it matches in `golyze run`. It prints the file, line and column of each match, or says that nothing matched, and [exits with 0 either way](cli.md#golyze-rule-try).
 
 When a pattern does not match as you expect, [`golyze rule ast`](cli.md#golyze-rule-ast) shows how Go parses the code, the types golyze sees, and the names to write in `object`:
 
@@ -292,7 +292,7 @@ A rule that is new or at `shadow` can carry `fix-safety: safe` without an approv
 
 ```console
 $ golyze rule try .golyze/rules/no-println.yaml a.go
-Do not call log.Println.
+a.go:6:2: Do not call log.Println.
   fixed to:
     log.Print("a", b)
 ```

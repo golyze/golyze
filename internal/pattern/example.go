@@ -91,6 +91,10 @@ func (r *Rule) Fixable() bool { return r.fix != nil }
 // Finding is what a rule reports in a source text.
 type Finding struct {
 	Message string
+	// Pos is where the match starts, in the file as its author has it. Only
+	// the findings of a Source have it.
+	Pos token.Position
+	pos token.Pos
 	// Fixed are the lines that the fix changes, as they are afterwards. NoFix
 	// says why a match has none, when the rule has a fix. One finding can have
 	// both: that of a block with several matches.

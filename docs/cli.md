@@ -12,7 +12,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rules` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
 | `golyze rule new <name>` | Write a [pattern rule](custom-rules.md#pattern-rules) to start from |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
-| `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file, and the fixed code |
+| `golyze rule try <rule.yaml> <file.go>` | Print where a pattern rule matches in one file, and the fixed code |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
@@ -46,6 +46,22 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 - for a rule of the repository, where it is defined.
 
 `local`, or a `local/` name that no pattern rule defines, builds the Go rule modules and runs them first, also when no Go rule is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
+
+## `golyze rule try`
+
+```console
+$ golyze rule try .golyze/rules/r.yaml net/n.go
+net/n.go:6:2: No.
+```
+
+Each match has the file, line and column, as `golyze run` names them (a `//line` directive is not followed here), and the [fixed code](custom-rules.md#fixes) when the rule has a `fix`. When there is no match, it says so:
+
+```console
+$ golyze rule try .golyze/rules/r.yaml net/o.go
+local/r matches nothing in net/o.go
+```
+
+It exits with 0 with and without matches, since a match is what the author of a rule looks for. It exits with 2 when the rule or the file cannot be read.
 
 ## `golyze rule ast`
 
@@ -583,7 +599,7 @@ An explicit `--format` always wins. Issues go to stdout, and errors to stderr.
 
 ## Exit codes
 
-All commands use the same codes. For `golyze run`:
+All commands use the same codes. For `golyze run` (a match of [`golyze rule try`](#golyze-rule-try) is no fault, so it exits with 0):
 
 | Code | Meaning |
 |---|---|
