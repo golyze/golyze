@@ -71,6 +71,8 @@ func setupMigrate(fs *flag.FlagSet) runFunc {
 		r := migrationReport{Checked: res, rel: relativeTo(dir), dryRun: *dryRun, records: records}
 		if !records && !stdout {
 			r.unread = r.rel(path)
+			// It would apply to the code there in the migration too.
+			r.inTheWay = !*dryRun && isConfigFile(path) && inTree(dir, path)
 		}
 		if res.Lint != nil {
 			if r.covered, err = coveredModules(res.Lint.ModuleDirs); err != nil {
@@ -188,12 +190,36 @@ func outputFile(dir, out string) (path string, read bool) {
 	for at := dir; ; at = filepath.Dir(at) {
 		if info, err := os.Stat(at); err == nil && os.SameFile(info, target) {
 			// Spelled as dir is, which the paths of the packages follow.
-			isConfig := name == config.FileName || strings.EqualFold(name, config.FileName) && foldsCase(at)
-			return filepath.Join(at, name), isConfig && !shadowed
+			path = filepath.Join(at, name)
+			return path, isConfigFile(path) && !shadowed
 		}
 		shadowed = shadowed || config.Exists(filepath.Join(at, config.FileName))
 		if filepath.Dir(at) == at {
 			return filepath.Join(parent, name), false
+		}
+	}
+}
+
+// isConfigFile reports whether golyze takes the file at path for the
+// golyze.yaml of its directory.
+func isConfigFile(path string) bool {
+	name := filepath.Base(path)
+	return name == config.FileName || strings.EqualFold(name, config.FileName) && foldsCase(filepath.Dir(path))
+}
+
+// inTree reports whether the file at path is in dir or below it, however the
+// two are spelled.
+func inTree(dir, path string) bool {
+	top, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for at := filepath.Dir(path); ; at = filepath.Dir(at) {
+		if info, err := os.Stat(at); err == nil && os.SameFile(info, top) {
+			return true
+		}
+		if filepath.Dir(at) == at {
+			return false
 		}
 	}
 }

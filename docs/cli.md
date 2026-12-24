@@ -543,7 +543,7 @@ Exit code 2 means that the configuration cannot be converted, that the file to w
 
 The comments and the baseline change what `golyze run` reports, so golyze migrates them only when `golyze run` reads the written file as the `golyze.yaml` of the current directory: the file is named `golyze.yaml` and is in that directory, or above it with no other `golyze.yaml` in between. The file system decides which directory and which name a path means, so a path through a symbolic link counts, and so does `Golyze.yaml` where case is ignored.
 
-With any other file, such as `--output new.yaml`, the `golyze.yaml` of a directory below or one outside of the repository, golyze writes only that file. It changes no Go file and records nothing, as with `--output -`, so the findings that `//nolint` comments hid are reported, also with `--dry-run`. `golyze run --config new.yaml` shows what golyze finds with the file. To migrate the comments and the baseline, run the command without `--output`, after moving a `golyze.yaml` that is in the way.
+With any other file, such as `--output new.yaml`, the `golyze.yaml` of a directory below or one that `golyze run` does not read here, golyze writes only that file. It changes no Go file and records nothing, as with `--output -`, so the findings that `//nolint` comments hid are reported, also with `--dry-run`. `golyze run --config new.yaml` shows what golyze finds with the file. To migrate the comments and the baseline, run the command without `--output`, after moving away a `golyze.yaml` that is in the way: the one of the current directory, and the written file when it is the `golyze.yaml` of a directory below, which would otherwise apply there and keep its comments.
 
 ## `golyze skill`
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -165,49 +166,105 @@ func TestMigrateDoesNotReadThePathAsText(t *testing.T) {
 	}
 }
 
-var nextStep = regexp.MustCompile(`(?:move (\S+) away and )?run golyze (migrate golangci-lint)(?: --config '([^']*)')?(?: here| in (\S+))?, without --output`)
+var nextStep = regexp.MustCompile(`findings, (?:move (.+) away and )?run golyze (migrate golangci-lint)(?: --config '([^']*)')? here, without --output`)
 
-// The step that migrating to another file prints has to work as it says.
+// nextStepModule has, besides the Go packages, a directory without Go files.
+func nextStepModule(t *testing.T) {
+	t.Helper()
+	migratedModule(t)
+	if err := os.Mkdir("config", 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// migrated is what a migration left: the files, with the records under one name,
+// since each has a random one, and the files that stay out of the way left out.
+func migrated(t *testing.T, leftOut ...string) map[string]string {
+	t.Helper()
+	files, records := map[string]string{}, []string{}
+	for name, src := range tree(t) {
+		switch name = filepath.ToSlash(name); {
+		case strings.HasPrefix(name, ".golyze/"):
+			records = append(records, src)
+		case !strings.HasSuffix(name, ".away") && !slices.Contains(leftOut, name):
+			files[name] = src
+		}
+	}
+	slices.Sort(records)
+	files[".golyze"] = strings.Join(records, "---\n")
+	return files
+}
+
+// The step that migrating to another file prints leaves what a plain migration
+// leaves.
 func TestMigrateNextStep(t *testing.T) {
-	for _, out := range []string{"new.yaml", "net/golyze.yaml", "config/golyze.yaml", "l/golyze.yaml"} {
-		t.Run(out, func(t *testing.T) {
-			migratedModule(t)
-			// A directory without Go files, and one behind a symbolic link.
-			if err := os.Mkdir("config", 0o755); err != nil {
+	args := []string{"migrate", "golangci-lint", "--config", ".golangci.yml"}
+	for _, tc := range []struct{ out, written string }{
+		{"new.yaml", "new.yaml"},
+		{"net/golyze.yaml", "net/golyze.yaml"},
+		{"config/golyze.yaml", "config/golyze.yaml"},
+		{"l/golyze.yaml", "internal/db/golyze.yaml"},
+	} {
+		t.Run(tc.out, func(t *testing.T) {
+			nextStepModule(t)
+			if err := os.Remove("golyze.yaml"); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Symlink("internal/db", "l"); err != nil {
-				t.Skip(err)
+			if code, _, stderr := run(args...); code != 0 {
+				t.Fatalf("plain: exit %d, stderr:\n%s", code, stderr)
 			}
-			code, _, stderr := run("migrate", "golangci-lint", "--config", ".golangci.yml", "--output", out)
+			want := migrated(t)
+
+			nextStepModule(t)
+			if strings.HasPrefix(tc.out, "l/") {
+				if err := os.Symlink("internal/db", "l"); err != nil {
+					t.Skip(err)
+				}
+			}
+			code, _, stderr := run(append(args, "--output", tc.out)...)
 			step := nextStep.FindStringSubmatch(stderr)
 			if code != 0 || step == nil {
 				t.Fatalf("exit %d, stderr:\n%s", code, stderr)
 			}
-			if step[1] != "" {
-				if err := os.Rename(step[1], step[1]+".away"); err != nil {
+			for name := range strings.SplitSeq(step[1], " and ") {
+				if name == "" {
+					continue
+				}
+				if err := os.Rename(name, name+".away"); err != nil {
 					t.Fatal(err)
 				}
 			}
-			args := strings.Fields(step[2])
+			next := strings.Fields(step[2])
 			if step[3] != "" {
-				args = append(args, "--config", step[3])
+				next = append(next, "--config", step[3])
 			}
-			root, err := os.Getwd()
-			if err != nil {
+			if code, _, stderr := run(next...); code != 0 {
+				t.Fatalf("%q: exit %d, stderr:\n%s", step[0], code, stderr)
+			}
+			// The walk of the files cannot read a link to a directory.
+			if err := os.RemoveAll("l"); err != nil {
 				t.Fatal(err)
 			}
-			if step[4] != "" {
-				t.Chdir(step[4])
+			got := migrated(t, tc.written)
+			if !maps.Equal(got, want) {
+				t.Errorf("after %q:\n%q\nwant, as a plain migration:\n%q", step[0], got, want)
 			}
-			if code, _, stderr := run(args...); code != 0 || !strings.Contains(stderr, "Recorded ") {
-				t.Errorf("%q: exit %d, stderr:\n%s", step[0], code, stderr)
-			}
-			t.Chdir(root)
 			if code, stdout, stderr := run("run"); code != 0 {
 				t.Errorf("golyze run: exit %d, stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 			}
 		})
+	}
+}
+
+// Where nothing could be linted, no command is said to work.
+func TestMigrateToAnotherFileWithoutLinting(t *testing.T) {
+	migratedModule(t)
+	if err := os.WriteFile("go.mod", []byte("broken\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := run("migrate", "golangci-lint", "--output", "new.yaml")
+	if code != 3 || !strings.Contains(stderr, "no finding was recorded") || strings.Contains(stderr, "golyze run --config") || strings.Contains(stderr, "To migrate") {
+		t.Errorf("exit %d, stderr:\n%s", code, stderr)
 	}
 }
 

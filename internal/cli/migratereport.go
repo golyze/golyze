@@ -28,6 +28,9 @@ type migrationReport struct {
 	// unread is the file to write when golyze run does not read it as the
 	// golyze.yaml here, so that migrating writes nothing else.
 	unread string
+	// inTheWay: unread, once written, is a golyze.yaml of code that migrating
+	// here covers, so it has to go first.
+	inTheWay bool
 	// covered are the modules that need a record all the same, see
 	// coveredModules.
 	covered map[string]string
@@ -224,21 +227,29 @@ func (r migrationReport) writeUnread(w io.Writer, dir, in string) {
 		verb = "would be"
 	}
 	fmt.Fprintf(w, "%s is not the golyze.yaml here, so no Go file %s changed and no finding %[2]s recorded.", r.unread, verb)
-	if !r.dryRun {
+	// Either command would fail where this run could not lint.
+	linted := r.LintErr == nil && len(r.Lint.Errors) == 0
+	if !r.dryRun && linted {
 		fmt.Fprintf(w, " golyze run --config %s shows what golyze finds with it.", baseline.ShellQuote(r.unread))
 	}
 	fmt.Fprintln(w)
-	// The step would fail where this run could not lint.
-	if r.LintErr != nil || len(r.Lint.Errors) > 0 {
+	if !linted {
 		return
 	}
 	command := "golyze migrate golangci-lint"
 	if in != "" {
 		command += " --config " + baseline.ShellQuote(in)
 	}
-	first := ""
+	var away []string
+	if r.inTheWay {
+		away = append(away, r.unread)
+	}
 	if config.Exists(filepath.Join(dir, config.FileName)) {
-		first = "move golyze.yaml away and "
+		away = append(away, config.FileName)
+	}
+	first := ""
+	if len(away) > 0 {
+		first = "move " + strings.Join(away, " and ") + " away and "
 	}
 	fmt.Fprintf(w, "To migrate the comments and record the findings, %srun %s here, without --output.\n", first, command)
 }
