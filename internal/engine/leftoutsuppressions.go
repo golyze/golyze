@@ -34,7 +34,7 @@ func leftOutSuppressions(o Options, s *scope, l *config.Lookup, g *load.Graph, f
 		return nil
 	}
 	var out []Suppression
-	read, seen := readOverlaid(o.Overlay), map[string]bool{}
+	seen := map[string]bool{}
 	for _, p := range g.Packages {
 		wanted := dirs[p.Dir] || o.Compare && p.Module != nil && p.Module.Main
 		if !wanted || len(p.Ignored) == 0 {
@@ -50,7 +50,7 @@ func leftOutSuppressions(o Options, s *scope, l *config.Lookup, g *load.Graph, f
 				continue
 			}
 			seen[name] = true
-			src, err := read(name)
+			src, err := o.read(name)
 			if err != nil || !bytes.Contains(src, []byte("golyze:ignore")) {
 				continue
 			}

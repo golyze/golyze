@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -58,6 +59,10 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	if len(pkgs) == 0 {
 		return nil
 	}
+	o, err := editedCgo(o, pkgs)
+	if err != nil {
+		return err
+	}
 	root := o.CgoDir
 	if root == "" {
 		root = filepath.Join(os.TempDir(), "golyze-cgo")
@@ -68,6 +73,17 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	problems := map[string]string{}
 	var missing []*cgoJob
 	var unsure []*Package
+	pkgs = slices.DeleteFunc(pkgs, func(p *Package) bool {
+		// The go command and the cgo tool start in the directory, so a
+		// package whose files are all new cannot be compiled, and must not
+		// fail the run.
+		_, err := os.Stat(p.Dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			problems[p.PkgPath] = "cgo: cannot run before a file of the package is saved"
+			return true
+		}
+		return false
+	})
 	jobs, err := cgoJobs(ctx, g, o, root, pkgs)
 	if err != nil {
 		return err
@@ -111,6 +127,32 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		}
 	}
 	return nil
+}
+
+// editedCgo adds the Options.Edited files of the packages that use cgo to the
+// overlay: cgo compiles from it, and the go command must see that a file no
+// longer imports "C".
+func editedCgo(o Options, pkgs []*Package) (Options, error) {
+	overlay := maps.Clone(o.Overlay)
+	dirs := map[string]bool{}
+	for _, p := range pkgs {
+		dirs[p.Dir] = true
+	}
+	for name, at := range o.Edited {
+		if !dirs[filepath.Dir(name)] {
+			continue
+		}
+		b, err := os.ReadFile(at)
+		if err != nil {
+			return o, err
+		}
+		if overlay == nil {
+			overlay = map[string][]byte{}
+		}
+		overlay[name] = b
+	}
+	o.Overlay = overlay
+	return o, nil
 }
 
 // compiled is what cgo made of some packages, by package path: the Go files

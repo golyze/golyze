@@ -66,7 +66,7 @@ type ruleUse struct {
 
 // readSuppressions reads the comments of a package's files.
 func (sc *scope) readSuppressions(o Options, u *check.Unit, fset *token.FileSet) *suppressions {
-	s := &suppressions{scope: sc, config: sc.files[u.Pkg], read: readOverlaid(o.Overlay), unit: u, fset: fset, files: map[string]*suppressedFile{}, honorForeign: o.HonorForeign}
+	s := &suppressions{scope: sc, config: sc.files[u.Pkg], read: o.read, unit: u, fset: fset, files: map[string]*suppressedFile{}, honorForeign: o.HonorForeign}
 	for _, f := range u.Files {
 		name := s.source(f.Package).Filename
 		if !slices.Contains(u.Pkg.Sources, name) {

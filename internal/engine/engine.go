@@ -82,8 +82,12 @@ type Options struct {
 	// packages are listed from the disk.
 	Overlay map[string][]byte
 	// Edited is the text to take for Go files of the main modules, by path,
-	// over the one they have. Such a run is not one without a change.
+	// over the one they have. A file need not be on disk. Such a run is not one
+	// without a change.
 	Edited map[string][]byte
+	// LeaveOutUnbuilt leaves out an Edited file that is in no package of the
+	// run, and names it in Result.LeftOut, where the run would fail.
+	LeaveOutUnbuilt bool
 	// TempDir is where a run with Edited writes them, or empty for the
 	// default directory for temporary files.
 	TempDir string
@@ -98,6 +102,9 @@ type Options struct {
 	// Within narrows the files of Result.RuleLevels, for a run whose patterns
 	// are wider than what it reports.
 	Within *Targets
+	// read reads a file of the run by the path it has there or, as the output
+	// of cgo names it, outside: with Overlay and Edited applied.
+	read func(string) ([]byte, error)
 }
 
 // Result of one run.
@@ -173,6 +180,9 @@ type Result struct {
 	Listed     []Package
 	TypeErrors []TypeError
 	Hidden     []report.Issue
+	// LeftOut are the Edited files that Options.LeaveOutUnbuilt left out,
+	// sorted.
+	LeftOut []string
 }
 
 // Package is what a run found of a package, or of a variant of it with its

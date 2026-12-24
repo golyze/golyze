@@ -2,9 +2,13 @@ package engine
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -79,6 +83,20 @@ func (e *edited) original(name string) string {
 	return name
 }
 
+// cgo returns the files of those with a text that imports "C". The output of
+// cgo names the originals in its positions, so linters that read a file
+// themselves must be told where its text is.
+func (e *edited) cgo(texts map[string][]byte) map[string]string {
+	out := map[string]string{}
+	for name, text := range texts {
+		f, err := parser.ParseFile(token.NewFileSet(), name, text, parser.ImportsOnly)
+		if err == nil && slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return s.Path.Value == `"C"` }) {
+			out[name] = e.files[name]
+		}
+	}
+	return out
+}
+
 // lookup gives the files the configurations of the originals.
 func (e *edited) lookup(l *config.Lookup) *config.Lookup {
 	if e.none() {
@@ -98,22 +116,30 @@ func (e *edited) add(changed []string) []string {
 }
 
 // place puts the files in the graph, and returns the packages that have one.
-func (e *edited) place(g *load.Graph) (map[*load.Package]bool, error) {
+// A file that no package has is an error, unless leaveOut is set, which returns
+// its name instead.
+func (e *edited) place(g *load.Graph, leaveOut bool) (placed map[*load.Package]bool, leftOut []string, err error) {
 	if e.none() {
-		return nil, nil
+		return nil, nil, nil
 	}
 	// cgo changes the lists of files too, in the background.
 	if err := g.WaitCgo(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	left := maps.Clone(e.files)
-	placed, dirs := map[*load.Package]bool{}, map[string]bool{}
+	dirs := map[string]bool{}
+	placed = map[*load.Package]bool{}
 	for _, p := range g.Packages {
 		// With a replace directive that names the main module, a package of
 		// another one has the same files. It must not report about the old
 		// text, whose offsets are wrong for the new one.
 		if p.Module == nil {
 			continue
+		}
+		if leaveOut {
+			// The offsets of what is reported in the file on disk would be
+			// wrong for the unsaved text, and a new file is not there to read.
+			p.Ignored = slices.DeleteFunc(slices.Clone(p.Ignored), func(name string) bool { return e.files[name] != "" })
 		}
 		for _, name := range p.Sources {
 			if e.files[name] != "" {
@@ -128,15 +154,18 @@ func (e *edited) place(g *load.Graph) (map[*load.Package]bool, error) {
 		if !dirs[p.Dir] {
 			dirs[p.Dir] = true
 			if err := e.surround(p); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
+	if leaveOut {
+		return placed, slices.Sorted(maps.Keys(left)), nil
+	}
 	// The run would say nothing about the new text of such a file.
 	for name := range left {
-		return nil, fmt.Errorf("%s is in no package of the run after its fixes", name)
+		return nil, nil, fmt.Errorf("%s is in no package of the run after its fixes", name)
 	}
-	return placed, nil
+	return placed, nil, nil
 }
 
 func (e *edited) names(files []string) []string {
@@ -153,7 +182,8 @@ func (e *edited) names(files []string) []string {
 // of its directory, and the go.mod above it.
 func (e *edited) surround(p *load.Package) error {
 	entries, err := os.ReadDir(p.Dir)
-	if err != nil {
+	// Not there when all files of the package are new.
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	around := []string{filepath.Join(p.Module.Dir, "go.mod")}
@@ -221,6 +251,17 @@ func (e *edited) originals(names []string) []string {
 
 // read returns the text that the run has for a file.
 func (e *edited) read(name string) ([]byte, error) { return os.ReadFile(cmp.Or(e.files[name], name)) }
+
+// reader is read over the overlay of a run.
+func (e *edited) reader(overlay map[string][]byte) func(string) ([]byte, error) {
+	disk := readOverlaid(overlay)
+	return func(name string) ([]byte, error) {
+		if e.files[name] != "" {
+			return e.read(name)
+		}
+		return disk(name)
+	}
+}
 
 // typeErrors places the errors in the originals.
 func (e *edited) typeErrors(fset *token.FileSet, errors []types.Error) []TypeError {
