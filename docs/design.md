@@ -1319,7 +1319,7 @@ golyze version                   print the version (also --version)
 - A module below the current one is not linted. The last line of the run names it, and the exit code does not change ([#316](https://github.com/golyze/golyze/issues/316)).
   - Agents were asked whether a repository passes lint whose only finding was in such a module, 8 times each. Without the line, all of them said yes. With it, all named the module that was not linted, and half linted it too.
   - Rejected: exit code 2. All agents noticed that as well, but a run at the root could then never pass. Of 135 repositories, 67 have more than one `go.mod` outside `testdata`.
-- `golyze run --rule <ID>` ([#378](https://github.com/golyze/golyze/issues/378)) reports and fixes only what the named rules find, so one rule can be fixed at a time. With `--fix`, it narrows the fixes too. The last line names the rules, so that such a run is not taken for one of all rules. Until then, this takes a configuration of its own for `--config`.
+- `golyze run --rules <ID>` ([#378](https://github.com/golyze/golyze/issues/378)) reports and fixes only what the named rules find, so one rule can be fixed at a time. With `--fix`, it narrows the fixes too. The last line names the rules, so that such a run is not taken for one of all rules. The flag has the name and the form of the one of `golyze baseline record`. Until then, this takes a configuration of its own for `--config`.
 - Each file uses its nearest configuration, as described under [Lookup](#lookup).
 
 #### Exit codes
