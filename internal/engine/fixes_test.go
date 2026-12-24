@@ -116,7 +116,7 @@ func TestFixes(t *testing.T) {
 		},
 		"golyze.yaml decides, and an override without the key goes back to the default": {
 			yaml: "rules:\n  local/old: { level: error, fix: safe }\n  modernize/any: { level: error, fix: suggestion }\n" +
-				"overrides:\n  - files: [b.go]\n    rules:\n      local/old: warn\n      modernize/any: warn\n",
+				"overrides:\n  - files: [b.go]\n    rules:\n      local/old: warning\n      modernize/any: warning\n",
 			files: map[string]string{
 				"a.go": "package m\n\nvar old1 int\n\nvar x interface{}\n",
 				"b.go": "package m\n\nvar old2 int\n\nvar y interface{}\n",
@@ -237,8 +237,8 @@ func TestFixKeyErrors(t *testing.T) {
 		"rules:\n  errcheck/unchecked-error: { level: off, fix: safe }\n":                                       "golyze.yaml:2: errcheck/unchecked-error" + none,
 		"rules:\n  local/pat: { level: error, fix: suggestion }\n":                                              "golyze.yaml:2: local/pat" + none,
 		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/pat: { level: error, fix: safe }\n":           "golyze.yaml:4: local/pat" + none,
-		"rules:\n  golyze/unused-suppression: { level: warn, fix: suggestion }\n":                               "",
-		"rules:\n  golyze/suppression-reason: { level: warn, fix: safe }\n":                                     "golyze.yaml:2: golyze/suppression-reason" + none,
+		"rules:\n  golyze/unused-suppression: { level: warning, fix: suggestion }\n":                            "",
+		"rules:\n  golyze/suppression-reason: { level: warning, fix: safe }\n":                                  "golyze.yaml:2: golyze/suppression-reason" + none,
 		"rules:\n  local/old: { level: error, fix: always }\n":                                                  `golyze.yaml: rules: local/old: unknown fix "always" (want safe or suggestion)`,
 		"rules:\n  local/old: { level: error, fix: }\n":                                                         `golyze.yaml: rules: local/old: unknown fix "" (want safe or suggestion)`,
 		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/old: { level: error, fix: { edit: safe } }\n": `golyze.yaml: rules: local/old: unknown fix "" (want safe or suggestion)`,

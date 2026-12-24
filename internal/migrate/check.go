@@ -151,7 +151,7 @@ func Check(g *Golangci, o Options, lint func(Lint) (*engine.Result, error)) (*Ch
 		}
 		level := config.Error
 		if foreign.Count > 0 {
-			level, adjust.foreignLeft = config.Warn, true
+			level, adjust.foreignLeft = config.Warning, true
 			if res, err = convert(g, o, paths, adjust); err != nil {
 				return nil, err
 			}

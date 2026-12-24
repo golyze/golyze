@@ -111,7 +111,7 @@ func TestPresetsKeepTheRules(t *testing.T) {
 				if c.AlwaysOn || r.Float64() >= share {
 					continue
 				}
-				rules[c.ID()] = []any{"error", "error", "error", "error", "warn", "off"}[r.IntN(6)]
+				rules[c.ID()] = []any{"error", "error", "error", "error", "warning", "off"}[r.IntN(6)]
 			}
 		}
 		rules["gocyclo/high-complexity"] = map[string]any{"level": "error", "options": map[string]any{"min-complexity": 15}}

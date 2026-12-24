@@ -17,7 +17,7 @@ func TestRenames(t *testing.T) {
 	r := loadRecord(t, tree(t, map[string]string{
 		"baseline/snapshot.yaml":   "violations:\n  \".:A:local/a\": 2\n  \".:A:local/c\": 1\n",
 		"baseline/p/snapshot.yaml": "suppressions:\n  \"p:A:local/a\": 1\n",
-		"config/summary.yaml":      "config:\n  \"golyze.yaml:local/a in x\": warn\nsummaries:\n  golyze.yaml:\n    rules: {local/a: error}\n    overrides:\n      - files: [y]\n        rules: {local/a: shadow}\nrules:\n  \"local/a\": \"" + hashA + "\"\n  \"golyze.yaml:local/a premise\": \"" + hashB + "\"\n",
+		"config/summary.yaml":      "config:\n  \"golyze.yaml:local/a in x\": warning\nsummaries:\n  golyze.yaml:\n    rules: {local/a: error}\n    overrides:\n      - files: [y]\n        rules: {local/a: shadow}\nrules:\n  \"local/a\": \"" + hashA + "\"\n  \"golyze.yaml:local/a premise\": \"" + hashB + "\"\n",
 		"approvals/1.yaml":         "renames:\n  \"golyze.yaml:local/b\": \"local/c\"\n  \"local/b\": \"local/c\"\n",
 		"approvals/2.yaml":         "renames:\n  \"golyze.yaml:local/a\": \"local/b\"\n  \"local/a\": \"local/b\"\n",
 		// Another branch renamed it too, and one had recorded more.
@@ -36,7 +36,7 @@ func TestRenames(t *testing.T) {
 	if got := r.summaries["golyze.yaml"][0].Overrides[0].Rules; !maps.Equal(got, map[string]config.Level{"local/c": config.Shadow}) {
 		t.Errorf("the override has %v", got)
 	}
-	if level, ok := r.acceptedFor("golyze.yaml")("local/c in x"); !ok || level != config.Warn {
+	if level, ok := r.acceptedFor("golyze.yaml")("local/c in x"); !ok || level != config.Warning {
 		t.Errorf("accepted %v", r.accepted)
 	}
 	if !r.AcceptsRule("local/c", hashA) || !r.AcceptsRule("golyze.yaml:local/c premise", hashB) || r.AcceptsRule("local/a", hashA) {
@@ -95,8 +95,8 @@ func TestRenamesOfAConfigurationThatIsGone(t *testing.T) {
 func TestUnclearRenames(t *testing.T) {
 	for _, text := range []string{
 		"summaries: {sub/golyze.yaml: {rules: {local/a: error}}}\n",
-		"config: {\"sub/golyze.yaml:local/a\": warn}\n",
-		"config: {\"sub/golyze.yaml:local/a in x\": warn}\n",
+		"config: {\"sub/golyze.yaml:local/a\": warning}\n",
+		"config: {\"sub/golyze.yaml:local/a in x\": warning}\n",
 		"violations: {\"sub/deep:A:local/a\": 1}\n",
 		"suppressions: {\"sub:A:local/a\": 1}\n",
 	} {
@@ -182,7 +182,7 @@ func TestRenamesOfBuiltInRules(t *testing.T) {
 	}
 	files := map[string]string{
 		"baseline/snapshot.yaml": "violations:\n  \".:A:errcheck/first\": 2\n  \".:A:errcheck/second\": 3\n  \".:B:errcheck/first\": 1\n  \".:A:errcheck/former\": 4\nsuppressions:\n  \".:A:errcheck/now\": 1\n  \".:A:errcheck/first\": 1\n",
-		"config/summary.yaml":    "config:\n  \"golyze.yaml:errcheck/first\": warn\nsummaries:\n  golyze.yaml:\n    rules: {errcheck/first: warn, errcheck/second: error, errcheck/former: error}\n",
+		"config/summary.yaml":    "config:\n  \"golyze.yaml:errcheck/first\": warning\nsummaries:\n  golyze.yaml:\n    rules: {errcheck/first: warning, errcheck/second: error, errcheck/former: error}\n",
 	}
 	root := tree(t, files)
 	check := func(what string, r *Record) {
@@ -193,7 +193,7 @@ func TestRenamesOfBuiltInRules(t *testing.T) {
 		if want := (map[Entry]int{entryOf(t, ".:A:errcheck/now"): 1}); !maps.Equal(r.Suppressions, want) {
 			t.Errorf("%s: suppressions %v, want %v", what, r.Suppressions, want)
 		}
-		if got := r.summaries["golyze.yaml"][0].Rules; got["errcheck/now"] != config.Error || len(got) != 2 || r.LevelOf("golyze.yaml", "errcheck/now") != config.Warn {
+		if got := r.summaries["golyze.yaml"][0].Rules; got["errcheck/now"] != config.Error || len(got) != 2 || r.LevelOf("golyze.yaml", "errcheck/now") != config.Warning {
 			t.Errorf("%s: the levels are %v, accepted %v", what, got, r.accepted)
 		}
 	}

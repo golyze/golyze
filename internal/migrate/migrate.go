@@ -340,7 +340,7 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 	// The exclusions are not about this rule, which golangci-lint does not have.
 	rules[linters.ForeignSuppression] = "error"
 	if adjust.foreignLeft {
-		rules[linters.ForeignSuppression] = "warn"
+		rules[linters.ForeignSuppression] = "warning"
 	}
 	// Moving over does not change how a team works with suppressions.
 	for _, id := range guards {

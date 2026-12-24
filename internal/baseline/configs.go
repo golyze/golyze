@@ -98,11 +98,14 @@ func readConfigurations(doc document) (configurations, error) {
 		if _, ok := ConfigFile(entry); !ok || !Printable(entry) {
 			return out, fmt.Errorf("%q is no entry of a configuration (want <golyze.yaml>:<rule>)", entry)
 		}
-		want := []string{config.Off.String(), config.Shadow.String(), config.Warn.String()}
+		want := []string{config.Off.String(), config.Shadow.String(), config.Warning.String()}
 		if _, key, more := strings.Cut(entry, ":"); !more {
 			want = []string{removed}
 		} else if strings.HasPrefix(key, ignoresPrefix) {
 			want = []string{ignored}
+		}
+		if value == "warn" && slices.Contains(want, config.Warning.String()) {
+			return out, fmt.Errorf("%q has the value %q (did you mean warning?)", entry, value)
 		}
 		if !slices.Contains(want, value) {
 			return out, fmt.Errorf("%q has the value %q (want %s)", entry, value, strings.Join(want, ", "))
@@ -125,7 +128,7 @@ func rulesOf(s config.Summary) map[string]config.Level {
 
 // levelOf is the lowest level that a value accepts.
 func levelOf(value string) (config.Level, bool) {
-	for _, l := range []config.Level{config.Off, config.Shadow, config.Warn} {
+	for _, l := range []config.Level{config.Off, config.Shadow, config.Warning} {
 		if l.String() == value {
 			return l, true
 		}

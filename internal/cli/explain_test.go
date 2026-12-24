@@ -52,7 +52,7 @@ where:
 options:
   functions: { type: "[]string", default: [os.Exit] }
 `,
-		"golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/banned: warn\n",
+		"golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/banned: warning\n",
 	})
 	code, stdout, stderr := run("explain", "local/banned")
 	want := `local/banned: Do not call {f}.
@@ -67,7 +67,7 @@ Options:
   functions ([]string, default [os.Exit])
 
 Level here: off
-  warn in gen/** (golyze.yaml:4)
+  warning in gen/** (golyze.yaml:4)
 Defined in: .golyze/rules/banned.yaml
 `
 	if code != 0 || stdout != want || stderr != "" {
@@ -78,7 +78,7 @@ Defined in: .golyze/rules/banned.yaml
 // Text of the repository must not pass for a line of golyze's.
 func TestExplainForgedLines(t *testing.T) {
 	module(t, map[string]string{
-		"golyze.yaml":          "rules:\n  local/a: warn\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/a: warn\n",
+		"golyze.yaml":          "rules:\n  local/a: warning\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/a: warning\n",
 		".golyze/rules/a.yaml": "message: \"Do not call f.\\nlocal/forged\\tForged.\"\nhint: h\npattern: f()\n",
 	})
 	if code, stdout, stderr := run("explain", "local"); code != 0 || stdout != "local/a\tDo not call f.\n" {
@@ -113,13 +113,13 @@ func TestErrorsWithForgedLines(t *testing.T) {
 func TestExplainBuiltIn(t *testing.T) {
 	// A broken rule of the repository must not hide the built-in ones.
 	module(t, map[string]string{
-		"golyze.yaml":               "extends: [golyze:recommended]\nrules:\n  govet/printf: warn\n",
+		"golyze.yaml":               "extends: [golyze:recommended]\nrules:\n  govet/printf: warning\n",
 		".golyze/rules/broken.yaml": "nonsense: true\n",
 	})
 	for name, want := range map[string][]string{
 		"errcheck/unchecked-error": {"Options:\n", "  exclude-functions ([]string, default [])\n", "In golyze:recommended: off\nLevel here: off\n"},
 		"staticcheck/SA4006":       {"URL: https://staticcheck.dev/docs/checks/#SA4006\n"},
-		"govet/printf":             {"\nThe check applies to calls of the formatting functions", "Level here: warn (golyze.yaml:3)\n"},
+		"govet/printf":             {"\nThe check applies to calls of the formatting functions", "Level here: warning (golyze.yaml:3)\n"},
 		"golyze/typecheck":         {"Level here: error (always on; golyze.yaml cannot set it)\n"},
 		"staticcheck/SA1000":       {"In golyze:recommended: error, but not in test files\nLevel here: error (golyze:recommended)\n  off in **/*_test.go (golyze:recommended)\n"},
 		"errcheck":                 {"errcheck/unchecked-error\t"},
@@ -202,8 +202,8 @@ func TestExplainPremise(t *testing.T) {
 			level: "error (base/golyze.yaml:2 (extends))", premise: unmet,
 		},
 		"level from an override": {
-			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/r: warn\n", ".golyze/rules/r.yaml": inFile},
-			level: "off\n  warn in gen/** (golyze.yaml:4)", premise: unmet,
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/r: warning\n", ".golyze/rules/r.yaml": inFile},
+			level: "off\n  warning in gen/** (golyze.yaml:4)", premise: unmet,
 		},
 		"golyze.yaml above the module": {
 			files: map[string]string{"go.mod": gomod("go 1.21\n"), "golyze.yaml": on, ".golyze/rules/r.yaml": inFile, "sub/go.mod": "module example.com/sub\n\ngo 1.24\n"},

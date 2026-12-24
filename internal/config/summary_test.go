@@ -32,14 +32,14 @@ func keysOf(found []Weakening) []string {
 }
 
 func TestWeaker(t *testing.T) {
-	const base = "rules:\n  a/x: error\n  a/y: warn\n"
+	const base = "rules:\n  a/x: error\n  a/y: warning\n"
 	for _, tc := range []struct {
 		name, was, now string
 		want           []string
 	}{
 		{"the same", base, base, nil},
-		{"lower", base, "rules:\n  a/x: warn\n  a/y: off\n", []string{"a/x error>warn", "a/y warn>off"}},
-		{"removed", base, "rules:\n  a/x: error\n", []string{"a/y warn>off"}},
+		{"lower", base, "rules:\n  a/x: warning\n  a/y: off\n", []string{"a/x error>warning", "a/y warning>off"}},
+		{"removed", base, "rules:\n  a/x: error\n", []string{"a/y warning>off"}},
 		{"higher and more", base, "rules:\n  a/x: error\n  a/y: error\n  a/z: error\n", nil},
 		{"preset spelled out", "extends: [golyze:recommended]\n", "rules:\n  a/x: error\n  a/y: error\n", nil},
 		{"preset removed", "extends: [golyze:recommended]\n", "rules:\n  a/x: error\n", []string{"a/y error>off"}},
@@ -49,7 +49,7 @@ func TestWeaker(t *testing.T) {
 		},
 		{
 			"override of an override", base + "overrides:\n  - files: [\"gen/**\"]\n    rules: {a/x: off}\n",
-			base + "overrides:\n  - files: [\"gen/**\"]\n    rules: {a/x: warn}\n", nil,
+			base + "overrides:\n  - files: [\"gen/**\"]\n    rules: {a/x: warning}\n", nil,
 		},
 		{
 			"strict override removed", "overrides:\n  - files: [\"gen/**\"]\n    rules: {a/x: error}\n", "rules:\n  a/z: error\n",
@@ -77,14 +77,14 @@ func TestWeaker(t *testing.T) {
 			base + "overrides:\n  - files: [\"a/**\"]\n    rules: {a/x: off}\n",
 			base + "overrides:\n  - files: [\"a/**\", \"!a/b.go\"]\n    rules: {a/x: off}\n", nil,
 		},
-		{"base lowered below an override", base + "overrides:\n  - files: [\"a/**\"]\n    rules: {a/x: error}\n", "rules:\n  a/x: off\n  a/y: warn\noverrides:\n  - files: [\"a/**\"]\n    rules: {a/x: error}\n", []string{"a/x error>off"}},
+		{"base lowered below an override", base + "overrides:\n  - files: [\"a/**\"]\n    rules: {a/x: error}\n", "rules:\n  a/x: off\n  a/y: warning\noverrides:\n  - files: [\"a/**\"]\n    rules: {a/x: error}\n", []string{"a/x error>off"}},
 		{"ignores", base, base + "ignores: [\"gen/**\", \"!gen/a.go\"]\n", []string{"ignores gen/** !gen/a.go error>off"}},
 		{"ignores removed", base + "ignores: [\"gen/**\"]\n", base, nil},
 		{"ignores in another order", base + "ignores: [\"a/**\", \"b/**\"]\n", base + "ignores: [\"b/**\", \"a/**\"]\n", nil},
 		{"exception of ignores removed", base + "ignores: [\"a/**\", \"!a/b.go\"]\n", base + "ignores: [\"a/**\"]\n", []string{"ignores a/** error>off"}},
 		{"everything ignored, with an empty exception", base, base + "ignores: [\"**\", \"!\"]\n", []string{`ignores ** !"" error>off`}},
 		{"an empty exception in an override", base, base + "overrides:\n  - files: [\"**\", \"!\"]\n    rules: {a/x: off}\n", []string{`a/x in ** !"" error>off`}},
-		{"lowered, and raised for the empty glob", base, "rules:\n  a/x: off\n  a/y: warn\noverrides:\n  - files: [\"\"]\n    rules: {a/x: error}\n", []string{"a/x error>off"}},
+		{"lowered, and raised for the empty glob", base, "rules:\n  a/x: off\n  a/y: warning\noverrides:\n  - files: [\"\"]\n    rules: {a/x: error}\n", []string{"a/x error>off"}},
 		{"a glob with a space", base, base + "ignores: [\"a b\"]\n", []string{`ignores "a b" error>off`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,7 +102,7 @@ func TestWeaker(t *testing.T) {
 func TestWeakerMissesNoFile(t *testing.T) {
 	overrides := []string{
 		"  - files: [\"a/**\"]\n    rules: {a/x: off}\n",
-		"  - files: [\"a/**\", \"!a/b/**\"]\n    rules: {a/x: warn}\n",
+		"  - files: [\"a/**\", \"!a/b/**\"]\n    rules: {a/x: warning}\n",
 		"  - files: [\"**/c.go\"]\n    rules: {a/x: error}\n",
 		"  - files: [\"!a/b/**\", \"a/b/**\", \"d.go\"]\n    rules: {a/x: shadow}\n",
 		"  - files: [\"\", \"**\", \"!\"]\n    rules: {a/x: off}\n",
@@ -155,7 +155,7 @@ func TestWeakerAccepted(t *testing.T) {
 	accepted := func(key string) (Level, bool) {
 		switch key {
 		case "a/x":
-			return Warn, true
+			return Warning, true
 		case "a/x in gen/**":
 			return Off, true
 		}
@@ -165,10 +165,10 @@ func TestWeakerAccepted(t *testing.T) {
 		now  string
 		want []string
 	}{
-		{"rules: {a/x: warn}\n", nil},
+		{"rules: {a/x: warning}\n", nil},
 		{"rules: {a/x: off}\n", []string{"a/x error>off"}},
 		{"rules: {a/x: error}\noverrides:\n  - files: [\"gen/**\"]\n    rules: {a/x: off}\n", nil},
-		{"rules: {a/x: error}\noverrides:\n  - files: [\"api/**\"]\n    rules: {a/x: warn}\n", []string{"a/x in api/** error>warn"}},
+		{"rules: {a/x: error}\noverrides:\n  - files: [\"api/**\"]\n    rules: {a/x: warning}\n", []string{"a/x in api/** error>warning"}},
 	} {
 		if got := keysOf(parsed(t, dir, tc.now).Weaker([]Summary{was.Summary()}, accepted, allKnown)); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %q, want %q", tc.now, got, tc.want)
@@ -232,13 +232,13 @@ func TestSummaryIsTheSameWhenRead(t *testing.T) {
 
 func TestTightened(t *testing.T) {
 	dir := t.TempDir()
-	was := parsed(t, dir, "rules:\n  a/x: error\n  a/y: warn\nignores: [\"a\", \"b\"]\n").Summary()
-	now := parsed(t, dir, "rules:\n  a/x: off\n  a/y: error\n  a/z: warn\nignores: [\"a\"]\n")
+	was := parsed(t, dir, "rules:\n  a/x: error\n  a/y: warning\nignores: [\"a\", \"b\"]\n").Summary()
+	now := parsed(t, dir, "rules:\n  a/x: off\n  a/y: error\n  a/z: warning\nignores: [\"a\"]\n")
 	got, left := now.Tightened([]Summary{was}, noneAccepted, allKnown)
 	if want := []string{"a/x error>off"}; !slices.Equal(keysOf(left), want) {
 		t.Errorf("left %q, want %q", keysOf(left), want)
 	}
-	if got.Rules["a/x"] != Error || got.Rules["a/y"] != Error || got.Rules["a/z"] != Warn || !slices.Equal(got.Ignores, []string{"a"}) {
+	if got.Rules["a/x"] != Error || got.Rules["a/y"] != Error || got.Rules["a/z"] != Warning || !slices.Equal(got.Ignores, []string{"a"}) {
 		t.Errorf("tightened to %+v", got)
 	}
 }

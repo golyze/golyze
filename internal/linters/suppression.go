@@ -100,7 +100,7 @@ the go.mod, a golyze.yaml that is new beside recorded ones, and one that is gone
 It does not compare options.
 
 It also reports a change to what a rule in .golyze/rules detects while a
-configuration has the rule at warn or error: every key of a pattern rule but
+configuration has the rule at warning or error: every key of a pattern rule but
 message, hint and examples, the Go files of the Go rules but tests, and a premise
 in golyze.yaml. A new rule needs no approval, and one at shadow changes freely.
 

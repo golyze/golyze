@@ -46,9 +46,9 @@ func TestParseRuleKey(t *testing.T) {
 }
 
 // The rule of what needs an approval, for one part of a rule that a configuration
-// has at warn or error.
+// has at warning or error.
 func TestJudge(t *testing.T) {
-	const required, shadow = "summaries:\n  golyze.yaml:\n    rules:\n      local/r: warn\n", "summaries:\n  golyze.yaml:\n    rules:\n      local/r: shadow\n"
+	const required, shadow = "summaries:\n  golyze.yaml:\n    rules:\n      local/r: warning\n", "summaries:\n  golyze.yaml:\n    rules:\n      local/r: shadow\n"
 	rules := func(hash string) string { return "rules:\n  \"local/r\": \"" + hash + "\"\n" }
 	for _, tc := range []struct {
 		name  string

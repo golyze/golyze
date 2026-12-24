@@ -108,7 +108,7 @@ func removes(pkg string) string {
 
 func TestNearestConfiguration(t *testing.T) {
 	n := newNestedTree(t, map[string]string{
-		"golyze.yaml":                  "rules:\n  errcheck/unchecked-error: error\n  gochecknoglobals/global-variable: warn\n",
+		"golyze.yaml":                  "rules:\n  errcheck/unchecked-error: error\n  gochecknoglobals/global-variable: warning\n",
 		"n.go":                         removes("m"),
 		"services/billing/golyze.yaml": "rules:\n  errcheck/unchecked-error: off\n",
 		"services/billing/main.go":     removes("billing") + "\nvar V = 1\n",

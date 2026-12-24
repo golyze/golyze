@@ -19,7 +19,7 @@ const (
 	quietFile  = ".golyze/rules/quiet.yaml"
 )
 
-// While a rule is at warn or error, each part of what it detects is one that the
+// While a rule is at warning or error, each part of what it detects is one that the
 // record beside it accepts, or new with the rule.
 func TestChangedRules(t *testing.T) {
 	textFormat(t)
@@ -63,11 +63,11 @@ func TestChangedRules(t *testing.T) {
 		},
 		{"a rule that is off", nil, map[string]string{quietFile: strings.Replace(quiet, "println", "print", 1)}, nil},
 		{
-			"a rule at warn", map[string]string{"golyze.yaml": ownRule + "  local/quiet: warn\n"},
+			"a rule at warning", map[string]string{"golyze.yaml": ownRule + "  local/quiet: warning\n"},
 			map[string]string{quietFile: strings.Replace(quiet, "println", "print", 1)}, []string{quietFile + ":1 local/quiet"},
 		},
 		{
-			"a rule at warn for some files", map[string]string{"golyze.yaml": ownRule + "overrides:\n  - files: [sub/**]\n    rules: {local/quiet: warn}\n"},
+			"a rule at warning for some files", map[string]string{"golyze.yaml": ownRule + "overrides:\n  - files: [sub/**]\n    rules: {local/quiet: warning}\n"},
 			map[string]string{quietFile: strings.Replace(quiet, "println", "print", 1)}, []string{quietFile + ":1 local/quiet"},
 		},
 		{
@@ -150,7 +150,7 @@ func TestChangedRuleCannotBeHidden(t *testing.T) {
 		"a comment in it":       {ruleFile: "#golyze:ignore golyze/weakened-config x\n" + weakerExit},
 		"feedback":              {".golyze/feedback/1.yaml": "rules:\n  \"local/no-exit\": \"aaaaaaaaaaaaaaaa\"\n"},
 		"ignores":               {"golyze.yaml": ownRule + "ignores: [\"**\"]\n"},
-		"the rule at warn":      {"golyze.yaml": guarded + "rules:\n  local/no-exit: warn\n"},
+		"the rule at warning":   {"golyze.yaml": guarded + "rules:\n  local/no-exit: warning\n"},
 		"the guard at shadow":   {"golyze.yaml": ownRule + "  golyze/weakened-config: shadow\n"},
 		"an approval of old":    {".golyze/approvals/1.yaml": "rules:\n  \"local/no-exit\": \"aaaaaaaaaaaaaaaa\"\n"},
 		"a violation":           {".golyze/approvals/1.yaml": "violations:\n  \".golyze/rules:@no-exit.yaml:golyze/weakened-config\": 9\n"},
@@ -259,7 +259,7 @@ func TestApproveRule(t *testing.T) {
 	textFormat(t)
 	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit, "a.go": cleanA, "sub/a.go": "package sub\n"})
 	record(t, 0, "recorded 1 configuration and 1 rule in FILE\n", "--rules", recordGuard)
-	record(t, 0, "nothing to record: no finding at the error or warn level and no suppression and no weaker configuration and no change to a rule is outside the baseline\n", "--rules", recordGuard)
+	record(t, 0, "nothing to record: no finding at the error or warning level and no suppression and no weaker configuration and no change to a rule is outside the baseline\n", "--rules", recordGuard)
 	notApproved(t, "nothing to approve", "local/no-exit", "--reason", "x")
 	notApproved(t, `there is no "local/nothing"`, "local/nothing", "--reason", "x")
 	notApproved(t, `there is no "local/*.go"`, "local/*.go", "--reason", "x")

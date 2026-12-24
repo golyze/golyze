@@ -53,7 +53,7 @@ func record(t *testing.T, code int, want string, args ...string) string {
 const (
 	removeA  = "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n\terrors.New(\"b\")\n}\n"
 	removeAB = removeA + "\nfunc B() {\n\terrors.New(\"c\")\n}\n"
-	next     = "nothing to record: no finding at the error or warn level is outside the baseline\n"
+	next     = "nothing to record: no finding at the error or warning level is outside the baseline\n"
 )
 
 func TestBaseline(t *testing.T) {
@@ -159,7 +159,7 @@ func TestBaselineLevels(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "a.go": removeA})
 	put(t, at("shadow"))
 	record(t, 0, next)
-	put(t, at("warn"))
+	put(t, at("warning"))
 	wantRun(t, "warnings", 1, "a.go:6 govet/unusedresult\na.go:7 govet/unusedresult\n", "--deny-warnings")
 	record(t, 0, "recorded 2 findings in FILE\n")
 	wantRun(t, "recorded warnings", 0, "0 findings (2 in the baseline not shown)\n", "--deny-warnings")
@@ -219,13 +219,13 @@ func TestBaselineEntries(t *testing.T) {
 	const remove = "\terrors.New(\"a\")\n"
 	module(t, map[string]string{
 		"go.mod":      goMod,
-		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n" + noGuards + "  golyze/unused-suppression: error\n  golyze/suppression-reason: warn\n",
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n" + noGuards + "  golyze/unused-suppression: error\n  golyze/suppression-reason: warning\n",
 		"p/p.go":      "package p\n\nimport \"errors\"\nimport again \"errors\"\n\ntype T struct{}\n\nfunc (*T) M() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nvar _ = again.New\n",
 		"p/q.go":      "package p\n\nimport \"errors\"\n\nfunc init() {\n" + remove + "}\n\n//golyze:ignore govet/unusedresult\nfunc Fine() {}\n",
 		"p/p_test.go": "package p\n\nimport \"errors\"\n\nfunc helper() {\n" + remove + "}\n\nvar _ = helper\n",
 		"p/x_test.go": "package p_test\n\nimport \"errors\"\n\nfunc helper() {\n" + remove + "}\n\nvar _ = helper\n",
 		// The record is one, whatever configuration a file has.
-		"n/golyze.yaml": "rules:\n  govet/unusedresult: warn\n",
+		"n/golyze.yaml": "rules:\n  govet/unusedresult: warning\n",
 		"n/n.go":        "package n\n\nimport \"errors\"\n\nfunc F() {\n" + remove + "}\n",
 	})
 	want := `  "n:F:govet/unusedresult": 1

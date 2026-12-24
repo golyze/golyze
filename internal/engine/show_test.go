@@ -42,7 +42,7 @@ func %s(n int) {
   - ./lint/base.yaml
 rules:
   errcheck/unchecked-error: error
-  local/now: warn
+  local/now: warning
   ineffassign/ineffectual-assignment: off
 overrides:
   - files: ["**/*_test.go"]
@@ -50,12 +50,12 @@ overrides:
       errcheck/unchecked-error: off
       ineffassign/ineffectual-assignment: error
       local/now: shadow
-      gocyclo/high-complexity: { level: warn, options: { min-complexity: 0 } }
+      gocyclo/high-complexity: { level: warning, options: { min-complexity: 0 } }
 ignores: [gen/**]
 `,
 		"lint/base.yaml": `rules:
   gocyclo/high-complexity:
-    level: warn
+    level: warning
     options: { min-complexity: 1 }
   govet/printf: shadow
 `,

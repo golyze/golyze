@@ -186,7 +186,7 @@ func TestForeign(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yaml = append(yaml, "rules:\n  golyze/foreign-suppression: warn\n"...)
+	yaml = append(yaml, "rules:\n  golyze/foreign-suppression: warning\n"...)
 	cacheDir := t.TempDir()
 	run := func(honor bool) (map[string]string, []string) {
 		t.Helper()
@@ -308,7 +308,7 @@ func TestForeignSuppression(t *testing.T) {
 			},
 		},
 		"allowed": {
-			yaml: "  golyze/foreign-suppression: { level: warn, options: { allow: [nolint, nosec] } }\noverrides:\n  - files: [b.go]\n    rules:\n      golyze/foreign-suppression: { level: error, options: { allow: [lint] } }\n  - files: [c.go]\n    rules:\n      golyze/foreign-suppression: off\n",
+			yaml: "  golyze/foreign-suppression: { level: warning, options: { allow: [nolint, nosec] } }\noverrides:\n  - files: [b.go]\n    rules:\n      golyze/foreign-suppression: { level: error, options: { allow: [lint] } }\n  - files: [c.go]\n    rules:\n      golyze/foreign-suppression: off\n",
 			files: map[string]string{
 				"a.go": "package m\n\nvar bad1 int //nolint:local\n\n//lint:ignore SA1019 why\nvar a int // #nosec\n",
 				"b.go": "package m\n\nvar bad2 int //nolint:local\n\n//lint:ignore SA1019 why\nvar b int // #nosec\n",
@@ -436,7 +436,7 @@ func TestForeignSuppressionOfNestedConfigurations(t *testing.T) {
 	n := newNestedTree(t, map[string]string{
 		"golyze.yaml":         "rules: { golyze/foreign-suppression: error }\n",
 		"a.go":                src,
-		"allows/golyze.yaml":  "rules: { golyze/foreign-suppression: { level: warn, options: { allow: [nolint] } } }\n",
+		"allows/golyze.yaml":  "rules: { golyze/foreign-suppression: { level: warning, options: { allow: [nolint] } } }\n",
 		"allows/a.go":         src,
 		"without/golyze.yaml": "rules: { errcheck/unchecked-error: error }\n",
 		"without/a.go":        src,
@@ -448,7 +448,7 @@ func TestForeignSuppressionOfNestedConfigurations(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, is := range res.Issues {
-		if want := map[bool]string{true: "warn", false: "error"}[strings.Contains(is.Pos.Filename, "allows")]; is.Level != want {
+		if want := map[bool]string{true: "warning", false: "error"}[strings.Contains(is.Pos.Filename, "allows")]; is.Level != want {
 			t.Errorf("%s has the level %s, want %s", is.Pos, is.Level, want)
 		}
 	}

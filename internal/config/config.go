@@ -24,12 +24,12 @@ type Level int
 const (
 	Off Level = iota
 	Shadow
-	Warn
+	Warning
 	Error
 )
 
 func (l Level) String() string {
-	return [...]string{"off", "shadow", "warn", "error"}[l]
+	return [...]string{"off", "shadow", "warning", "error"}[l]
 }
 
 func parseLevel(s string) (Level, error) {
@@ -38,17 +38,20 @@ func parseLevel(s string) (Level, error) {
 		return Off, nil
 	case "shadow":
 		return Shadow, nil
-	case "warn":
-		return Warn, nil
+	case "warning":
+		return Warning, nil
 	case "error":
 		return Error, nil
 	}
-	return Off, fmt.Errorf("unknown level %q (want off, shadow, warn or error)", s)
+	if s == "warn" {
+		return Off, fmt.Errorf("unknown level %q (did you mean warning?)", s)
+	}
+	return Off, fmt.Errorf("unknown level %q (want off, shadow, warning or error)", s)
 }
 
 // AtLeast reports whether a level is as high as another one, both by name.
 func AtLeast(level, other string) bool {
-	order := []string{Off.String(), Shadow.String(), Warn.String(), Error.String()}
+	order := []string{Off.String(), Shadow.String(), Warning.String(), Error.String()}
 	return slices.Index(order, level) >= slices.Index(order, other)
 }
 

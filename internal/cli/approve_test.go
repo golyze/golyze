@@ -223,7 +223,7 @@ func TestBaselineRecordsSuppressions(t *testing.T) {
 	record(t, 0, "recorded 1 finding in FILE\n"+leftOut)
 	record(t, 0, next+leftOut)
 	record(t, 0, "recorded 2 suppressions in FILE\n", "--rules", "golyze/new-suppression")
-	record(t, 0, "nothing to record: no finding at the error or warn level and no suppression is outside the baseline\n", "--rules", "golyze/new-suppression")
+	record(t, 0, "nothing to record: no finding at the error or warning level and no suppression is outside the baseline\n", "--rules", "golyze/new-suppression")
 	record(t, 0, next)
 	wantFindings(t, "recorded", 0, "0 findings (1 in the baseline not shown)\n")
 
@@ -231,7 +231,7 @@ func TestBaselineRecordsSuppressions(t *testing.T) {
 	put(t, map[string]string{"a.go": suppressedA + "\nfunc B() {\n\terrors.New(\"b\")" + ignored + "\n}\n"})
 	wantFindings(t, "one more", 1, "a.go:10 golyze/new-suppression\n")
 	put(t, map[string]string{"golyze.yaml": "rules:\n  golyze/new-suppression: off\n"})
-	record(t, 0, "nothing to record: no finding at the error or warn level and no suppression is outside the baseline\nleft out 3 suppressions where golyze/new-suppression is off\n", "--rules", "golyze/new-suppression")
+	record(t, 0, "nothing to record: no finding at the error or warning level and no suppression is outside the baseline\nleft out 3 suppressions where golyze/new-suppression is off\n", "--rules", "golyze/new-suppression")
 	record(t, 0, next)
 	wantFindings(t, "off", 0, "")
 }
@@ -334,7 +334,7 @@ func TestNewSuppressionCannotBeHidden(t *testing.T) {
 // Of the findings of other rules on a line, one is shown, whatever its level.
 func TestNewSuppressionBesideAnotherFinding(t *testing.T) {
 	textFormat(t)
-	for _, level := range []string{"warn", "shadow"} {
+	for _, level := range []string{"warning", "shadow"} {
 		module(t, map[string]string{
 			"go.mod": goMod, "a.go": strings.Replace(suppressedA, "govet/unusedresult", "gosec/G104", 1),
 			"golyze.yaml": "rules:\n  govet/unusedresult: " + level + "\n  golyze/new-suppression: error\n",

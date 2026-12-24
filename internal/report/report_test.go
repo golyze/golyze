@@ -74,8 +74,8 @@ func TestFinishByLevel(t *testing.T) {
 		return is
 	}
 	in := []Issue{
-		at("warn-first", "warn", 1, 0), at("error-last", "error", 1, 1),
-		at("shadow-first", "shadow", 2, 0), at("warn", "warn", 2, 1), at("shadow-last", "shadow", 2, 2), variant(at("shadow-last", "shadow", 2, 2)),
+		at("warning-first", "warning", 1, 0), at("error-last", "error", 1, 1),
+		at("shadow-first", "shadow", 2, 0), at("warning", "warning", 2, 1), at("shadow-last", "shadow", 2, 2), variant(at("shadow-last", "shadow", 2, 2)),
 		at("second", "error", 3, 1), at("first", "error", 3, 0),
 		at("only-shadow", "shadow", 4, 0),
 	}
@@ -83,7 +83,7 @@ func TestFinishByLevel(t *testing.T) {
 	for _, is := range (&Processor{UniqByLine: true}).Finish(in) {
 		got = append(got, is.Rule)
 	}
-	if want := []string{"error-last", "shadow-first", "shadow-last", "warn", "first", "only-shadow"}; !slices.Equal(got, want) {
+	if want := []string{"error-last", "shadow-first", "shadow-last", "warning", "first", "only-shadow"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

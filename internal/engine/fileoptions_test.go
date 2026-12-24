@@ -138,7 +138,7 @@ overrides:
 overrides:
   - files: ["b.go"]
     rules:
-      mnd/argument: warn
+      mnd/argument: warning
 `,
 			files: map[string]string{"a.go": numbers("A"), "b.go": numbers("B")}, want: "b.go",
 		},
@@ -268,9 +268,9 @@ func TestOverrideOptionErrors(t *testing.T) {
 		"Go rule, unknown option":  {id: "local/go-rule", rule: "error", override: "{ level: error, options: { min: 2 } }", want: `:5: local/go-rule: unknown option "min" (have max)`},
 
 		"Go rule":                       {id: "local/go-rule", rule: "error", override: "{ level: error, options: { max: 2 } }", want: `local/go-rule: the option "max" cannot differ between files`},
-		"Go rule, level only":           {id: "local/go-rule", rule: "{ level: error, options: { max: 2 } }", override: "warn", want: `local/go-rule: the option "max" cannot differ between files`},
-		"Go rule, same options":         {id: "local/go-rule", rule: "{ level: error, options: { max: 2 } }", override: "{ level: warn, options: { max: 2 } }"},
-		"Go rule, default":              {id: "local/go-rule", rule: "{ level: error, options: { max: 3 } }", override: "warn"},
+		"Go rule, level only":           {id: "local/go-rule", rule: "{ level: error, options: { max: 2 } }", override: "warning", want: `local/go-rule: the option "max" cannot differ between files`},
+		"Go rule, same options":         {id: "local/go-rule", rule: "{ level: error, options: { max: 2 } }", override: "{ level: warning, options: { max: 2 } }"},
+		"Go rule, default":              {id: "local/go-rule", rule: "{ level: error, options: { max: 3 } }", override: "warning"},
 		"Go rule, off":                  {id: "local/go-rule", rule: "{ level: error, options: { max: 2 } }", override: "off"},
 		"Go rule, on in some files":     {id: "local/go-rule", rule: "off", override: "{ level: error, options: { max: 2 } }"},
 		"facts depend on the option":    {id: "govet/printf", rule: "error", override: "{ level: error, options: { funcs: [example.com/m.F] } }", want: `govet/printf: the option "funcs" cannot differ between files`},

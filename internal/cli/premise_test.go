@@ -10,7 +10,7 @@ func TestRunNotNeeded(t *testing.T) {
 	const line = "local/r is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:3\n"
 	module(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.24\n", "a.go": anyParam,
-		"golyze.yaml":          "rules:\n  modernize/any: warn\n  local/r: error\n",
+		"golyze.yaml":          "rules:\n  modernize/any: warning\n  local/r: error\n",
 		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n",
 	})
 	_, plain, stderr := run("run", "--format", "text")

@@ -74,9 +74,9 @@ func TestMigrateNames(t *testing.T) {
 	const code = "package db\n\nimport \"fmt\"\n\nfunc A() {\n\tfmt.Printf(\"%d\\n\", \"a\") //golyze:ignore vet/printf a is right\n\tfmt.Printf(\"%d\\n\", \"b\")\n}\n\n//golyze:ignore nolintlint/directive for an old tool\nfunc B() {}\n"
 	repository(t, map[string]string{
 		"go.mod":         goMod,
-		"golyze.yaml":    "extends: [./shared.conf, golyze:vet]\nrules:\n  vet/printf: error # calls\n  # directives\n  nolintlint/directive: error\n  errcheck/unchecked-error: off\noverrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      nolintlint/directive: off\n      vet/printf: warn\n",
-		"shared.conf":    "rules:\n  gosimple/S1000: warn\n",
-		"ci.yml":         "rules:\n  vetshadow/shadow: warn\n",
+		"golyze.yaml":    "extends: [./shared.conf, golyze:vet]\nrules:\n  vet/printf: error # calls\n  # directives\n  nolintlint/directive: error\n  errcheck/unchecked-error: off\noverrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      nolintlint/directive: off\n      vet/printf: warning\n",
+		"shared.conf":    "rules:\n  gosimple/S1000: warning\n",
+		"ci.yml":         "rules:\n  vetshadow/shadow: warning\n",
 		"other.yaml":     "rules:\n  vet/printf: 1\nmore: x\n", // of another tool
 		"db/db.go":       code,
 		"db/db_test.go":  "package db\n\nimport \"fmt\"\n\nfunc init() { fmt.Printf(\"%d\\n\", \"t\") }\n",
@@ -93,9 +93,9 @@ func TestMigrateNames(t *testing.T) {
 	before := outsideGit(t)
 	want := maps.Clone(before)
 	maps.Copy(want, map[string]string{
-		"golyze.yaml": "extends: [./shared.conf, golyze:govet]\nrules:\n  govet/printf: error # calls\n  # directives\n  errcheck/unchecked-error: off\noverrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      govet/printf: warn\n",
-		"shared.conf": "rules:\n  staticcheck/S1000: warn\n",
-		"ci.yml":      "rules:\n  govet/shadow: warn\n",
+		"golyze.yaml": "extends: [./shared.conf, golyze:govet]\nrules:\n  govet/printf: error # calls\n  # directives\n  errcheck/unchecked-error: off\noverrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      govet/printf: warning\n",
+		"shared.conf": "rules:\n  staticcheck/S1000: warning\n",
+		"ci.yml":      "rules:\n  govet/shadow: warning\n",
 		"db/db.go":    strings.NewReplacer("vet/printf", "govet/printf", "//golyze:ignore nolintlint/directive for an old tool\n", "").Replace(code),
 		"db/never.go": "//go:build never\n\npackage db\n\n//golyze:ignore-file staticcheck/ST1003 why\n",
 		"sub/sub.go":  "package sub\n\n//golyze:ignore govet/nilness x\nvar S int\n",
@@ -292,7 +292,7 @@ func TestMigrateARemovedRule(t *testing.T) {
 	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": conf, "a.go": both,
 		".golyze/baseline/snapshot.yaml":    "violations:\n  \".:A:nolintlint/directive\": 2\nsuppressions:\n  \".:A:errcheck/unchecked-error\": 1\n  \".:A:nolintlint/directive\": 1\n",
 		".golyze/config/summary.yaml":       "summaries:\n  golyze.yaml:\n    rules: {errcheck/unchecked-error: error, golyze/new-suppression: error, golyze/weakened-config: error, golyze/missing-baseline: error, nolintlint/directive: error}\n    overrides:\n      - files: [b.go]\n        rules: {nolintlint/directive: off}\n",
-		".golyze/approvals/0123456789.yaml": "config:\n  \"golyze.yaml:nolintlint/directive\": warn\n",
+		".golyze/approvals/0123456789.yaml": "config:\n  \"golyze.yaml:nolintlint/directive\": warning\n",
 	})
 	if out := migrates(t); strings.Contains(out, "FILE") || strings.Count(out, "nolintlint/directive was removed") != 3 {
 		t.Errorf("golyze migrate: %s", out)
@@ -345,7 +345,7 @@ func TestMigrateAgainAfterAMerge(t *testing.T) {
 func TestMigrateSeveralModules(t *testing.T) {
 	repository(t, map[string]string{
 		"go.mod": goMod, "golyze.yaml": printfOn, "a.go": printfs,
-		"x/go.mod": "module example.com/x\n\ngo 1.25\n", "x/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  govet/printf: warn\n", "x/x.go": printfs,
+		"x/go.mod": "module example.com/x\n\ngo 1.25\n", "x/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  govet/printf: warning\n", "x/x.go": printfs,
 	})
 	record(t, 0, "recorded 1 finding and 3 suppressions and 1 configuration in FILE\n", "--rules", recordGuard+",govet/printf")
 	t.Chdir("x")

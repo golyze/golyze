@@ -180,7 +180,7 @@ func TestRunNewRejectsARevisionAfterIt(t *testing.T) {
 
 func TestRunChangedDeniesOnlyAddedWarnings(t *testing.T) {
 	changedRepo(t)
-	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/unusedresult: warn\n"})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/unusedresult: warning\n"})
 	const none, one = "0 new since origin/main (1 existing not shown)\n", "lib/lib.go:10 govet/unusedresult\n1 new since origin/main (1 existing not shown)\n"
 	wantChanged(t, 0, none, "--deny-warnings")
 	put(t, map[string]string{"lib/lib.go": strings.Replace(oldViolation, "func Load", "func New() {\n\terrors.New(\"b\")\n}\n\nfunc Load", 1)})
@@ -197,17 +197,17 @@ func TestRunChangedWithOtherLevels(t *testing.T) {
 	}
 	const opens = "package lib\n\nimport \"os\"\n\nfunc Open(p string) { os.Open(p) }\n\nfunc Load() {}\n"
 	put(t, map[string]string{"lib/lib.go": opens})
-	put(t, levels("error", "warn"))
+	put(t, levels("error", "warning"))
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "opens")
-	for _, l := range [][2]string{{"error", "warn"}, {"warn", "error"}, {"error", "shadow"}, {"shadow", "error"}} {
+	for _, l := range [][2]string{{"error", "warning"}, {"warning", "error"}, {"error", "shadow"}, {"shadow", "error"}} {
 		put(t, levels(l[0], l[1]))
 		wantChanged(t, 0, "0 new since HEAD (1 existing not shown)\n", "--new=HEAD")
 	}
 
 	// A new error stands on the line of an old warning.
 	put(t, map[string]string{"lib/lib.go": strings.Replace(opens, "os.Open(p)", "os.Open(\"x\")", 1)})
-	put(t, levels("error", "warn"))
+	put(t, levels("error", "warning"))
 	git(t, "commit", "-q", "-a", "-m", "constant")
 	put(t, map[string]string{"lib/lib.go": opens})
 	wantChanged(t, 1, "lib/lib.go:5:23: G304: Potential file inclusion via variable (gosec/G304)\n1 new since HEAD (1 existing not shown)\n", "--new=HEAD")
@@ -306,7 +306,7 @@ func TestRunChangedNamesASlowRuleOnce(t *testing.T) {
 	carrySlowRule()
 	changedRepo(t)
 	t.Setenv("TEST_SLOW_RULE", "1")
-	put(t, map[string]string{"lib/slow": "", "golyze.yaml": "rules:\n  local/slow: warn\n"})
+	put(t, map[string]string{"lib/slow": "", "golyze.yaml": "rules:\n  local/slow: warning\n"})
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "slow")
 	const slow = "local/slow has been running on example.com/m/lib for 200ms\n"

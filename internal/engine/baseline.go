@@ -124,7 +124,7 @@ func (b baselines) stamp(m *manifest) {
 // another module, and for one that no baseline holds: code that does not
 // compile, and `shadow`, which is not shown and fails nothing.
 func entryOf(is report.Issue, modules map[string]bool) (string, baseline.Entry, bool) {
-	if is.Linter == "typecheck" || is.Level != "error" && is.Level != "warn" {
+	if is.Linter == "typecheck" || is.Level != "error" && is.Level != "warning" {
 		return "", baseline.Entry{}, false
 	}
 	dir := is.Place.Dir

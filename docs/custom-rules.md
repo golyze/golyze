@@ -1,6 +1,6 @@
 # Custom rules
 
-Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `golyze.yaml` lists it. Lowering its level there, or removing it, needs [an approval](configuration.md#approving-weaker-configuration) as for a built-in rule. So does [a change to what the rule detects](configuration.md#changes-to-your-own-rules) while it is at `warn` or `error`.
+Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `golyze.yaml` lists it. Lowering its level there, or removing it, needs [an approval](configuration.md#approving-weaker-configuration) as for a built-in rule. So does [a change to what the rule detects](configuration.md#changes-to-your-own-rules) while it is at `warning` or `error`.
 
 | | Use it for | Needs a build |
 |---|---|---|
@@ -279,7 +279,7 @@ examples:
 
 It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, and `--fix` does not. When it never changes what the code does, declare it with `fix-safety: safe` in the rule file, and `--fix` applies it too. The key [`fix`](configuration.md#fixes) in `golyze.yaml` wins over the rule file, in both directions.
 
-A rule that is new or at `shadow` can carry `fix-safety: safe` without an approval. The key and `fix` are part of [what the rule detects](configuration.md#changes-to-your-own-rules), so adding or changing either on a recorded rule at `warn` or `error` needs one. The key `fix` in `golyze.yaml` is [not compared](configuration.md#approving-weaker-configuration), so watch for `fix: safe` there in a review.
+A rule that is new or at `shadow` can carry `fix-safety: safe` without an approval. The key and `fix` are part of [what the rule detects](configuration.md#changes-to-your-own-rules), so adding or changing either on a recorded rule at `warning` or `error` needs one. The key `fix` in `golyze.yaml` is [not compared](configuration.md#approving-weaker-configuration), so watch for `fix: safe` there in a review.
 
 - **Metavariables** are those of `pattern`, and stand for the source text that they matched. `$_` and `$*_` have no name to use. In a string or a comment of the fix, `$x` is plain text.
 - **Parentheses** are added where the code needs them: with the pattern `double($x)` and the fix `$x + $x`, `double(a) * 3` becomes `(a + a) * 3`.

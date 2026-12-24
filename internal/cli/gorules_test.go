@@ -309,7 +309,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	}
 }
 
-// A finding of a Go rule at warn fails the run that denies warnings.
+// A finding of a Go rule at warning fails the run that denies warnings.
 func TestDenyWarningsWithGoRules(t *testing.T) {
 	bin := goRuleModule(t, `package rules
 
@@ -320,7 +320,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	return nil, nil
 }}}
 `)
-	if err := os.WriteFile("golyze.yaml", []byte("rules:\n  local/r: warn\n"), 0o644); err != nil {
+	if err := os.WriteFile("golyze.yaml", []byte("rules:\n  local/r: warning\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for code, args := range [][]string{{"run"}, {"run", "--deny-warnings"}} {

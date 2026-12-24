@@ -373,10 +373,10 @@ func TestForeignSuppressionLevel(t *testing.T) {
 		"another module":                 {files: map[string]string{"nested/go.mod": "module other\n", "nested/a.go": "package nested //nolint\n"}, left: 1, first: "a.go:1"},
 		"below a golyze.yaml of its own": {files: map[string]string{"sub/golyze.yaml": "rules: { errcheck/unchecked-error: error }\n", "sub/a.go": "package sub\n\nvar a int //nolint:staticcheck\n"}},
 		"below one that extends":         {files: map[string]string{"sub/golyze.yaml": "extends: [../golyze.yaml]\n", "sub/a.go": "package sub\n\nvar a int //nolint:staticcheck\n"}, left: 1, first: "a.go:3"},
-		"below one with its own level": {files: map[string]string{"sub/golyze.yaml": "extends: [../golyze.yaml]\nrules: { golyze/foreign-suppression: { level: warn, options: { allow: [nolint] } } }\n",
+		"below one with its own level": {files: map[string]string{"sub/golyze.yaml": "extends: [../golyze.yaml]\nrules: { golyze/foreign-suppression: { level: warning, options: { allow: [nolint] } } }\n",
 			"sub/a.go": "package sub\n\nvar a int //nolint:staticcheck\n"}},
-		"below one that reports them": {files: map[string]string{"sub/golyze.yaml": "rules: { golyze/foreign-suppression: { level: warn, options: { allow: [nosec] } } }\n",
-			"sub/a.go": "package sub\n\nvar a int //nolint:staticcheck\n\nvar b int // #nosec\n"}, other: "warn"},
+		"below one that reports them": {files: map[string]string{"sub/golyze.yaml": "rules: { golyze/foreign-suppression: { level: warning, options: { allow: [nosec] } } }\n",
+			"sub/a.go": "package sub\n\nvar a int //nolint:staticcheck\n\nvar b int // #nosec\n"}, other: "warning"},
 		"below one that turns it off": {files: map[string]string{"sub/golyze.yaml": "extends: [../golyze.yaml]\nrules: { golyze/foreign-suppression: off }\n",
 			"sub/a.go": "package sub\n\nvar a int //nolint:staticcheck\n"}},
 		"a tag of gosec below": {files: map[string]string{
@@ -393,7 +393,7 @@ func TestForeignSuppressionLevel(t *testing.T) {
 			res, on := check(t, files)
 			want := config.Error
 			if tc.left > 0 {
-				want = config.Warn
+				want = config.Warning
 			}
 			if got := on[linters.ForeignSuppression].Level; got != want || res.LeftComments.Count != tc.left {
 				t.Errorf("level %s, want %s; %+v left", got, want, res.LeftComments)
