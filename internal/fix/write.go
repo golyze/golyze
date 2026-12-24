@@ -48,20 +48,32 @@ func Write(files []File) (err error) {
 type replacement struct {
 	root       *os.Root
 	name, temp string
-	was        fs.FileInfo // the file when its text was compared
+	was        fs.FileInfo // the file when its text was compared, nil for a new one
 }
 
 // replace renames the new file over the old one, unless someone saved that
 // since: preparing the other files can take a while.
 func (r *replacement) replace() error {
-	fi, err := r.root.Lstat(r.name)
+	if r.was == nil {
+		if _, err := r.root.Lstat(r.name); !errors.Is(err, fs.ErrNotExist) {
+			return errors.Join(fmt.Errorf("%s exists already", r.name), err)
+		}
+	} else if err := as(r.root, r.name, r.was); err != nil {
+		return err
+	}
+	return r.root.Rename(r.temp, r.name)
+}
+
+// as returns an error when a file is not the one that was read.
+func as(root *os.Root, name string, was fs.FileInfo) error {
+	fi, err := root.Lstat(name)
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(fi, r.was) || fi.Size() != r.was.Size() || !fi.ModTime().Equal(r.was.ModTime()) {
-		return fmt.Errorf("%s changed while golyze ran; run it again", r.name)
+	if !os.SameFile(fi, was) || fi.Size() != was.Size() || !fi.ModTime().Equal(was.ModTime()) {
+		return fmt.Errorf("%s changed while golyze ran; run it again", name)
 	}
-	return r.root.Rename(r.temp, r.name)
+	return nil
 }
 
 // discard removes the new file when it did not take the place of the old one.
@@ -71,7 +83,7 @@ func (r *replacement) discard() {
 	}
 }
 
-func prepare(f File, roots map[string]*os.Root) (_ *replacement, err error) {
+func prepare(f File, roots map[string]*os.Root) (*replacement, error) {
 	module := load.ModuleRoot(filepath.Dir(f.Name))
 	if module == "" {
 		return nil, fmt.Errorf("%s is in no module", f.Name)
@@ -88,42 +100,60 @@ func prepare(f File, roots map[string]*os.Root) (_ *replacement, err error) {
 		}
 		roots[module] = root
 	}
+	return prepareIn(root, rel, f)
+}
+
+// prepareIn writes the new text next to a file, by its name in root.
+func prepareIn(root *os.Root, rel string, f File) (_ *replacement, err error) {
 	r := &replacement{root: root, name: rel}
 	defer func() {
 		if err != nil {
 			r.discard()
 		}
 	}()
+	if r.was, err = unchanged(root, rel, f.Name, f.Before); err != nil {
+		return nil, err
+	}
+	return r, r.write(f.After, r.was.Mode().Perm())
+}
+
+// unchanged returns a file that golyze can write and that still has a text.
+func unchanged(root *os.Root, rel, name string, text []byte) (fs.FileInfo, error) {
 	fi, err := root.Lstat(rel)
 	if err != nil {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is no regular file", f.Name)
+		return nil, fmt.Errorf("%s is no regular file", name)
 	}
 	// Opened to write, because a rename also replaces a read-only file.
-	old, err := root.OpenFile(rel, os.O_RDWR, 0)
+	f, err := root.OpenFile(rel, os.O_RDWR, 0)
 	if err != nil {
 		return nil, err
 	}
-	r.was, err = old.Stat()
-	var text []byte
+	was, err := f.Stat()
+	var now []byte
 	if err == nil {
-		text, err = io.ReadAll(old)
+		now, err = io.ReadAll(f)
 	}
-	if err = errors.Join(err, old.Close()); err != nil {
+	if err = errors.Join(err, f.Close()); err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(text, f.Before) {
-		return nil, fmt.Errorf("%s changed while golyze ran; run it again", f.Name)
+	if !bytes.Equal(now, text) {
+		return nil, fmt.Errorf("%s changed while golyze ran; run it again", name)
 	}
+	return was, nil
+}
+
+// write writes the file that takes the place of the old one.
+func (r *replacement) write(text []byte, perm fs.FileMode) error {
 	// go and golyze skip names that start with a dot.
-	name := filepath.Join(filepath.Dir(rel), ".golyze-fix-"+rand.Text())
-	temp, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	name := filepath.Join(filepath.Dir(r.name), ".golyze-fix-"+rand.Text())
+	temp, err := r.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	r.temp = name
-	_, err = temp.Write(f.After)
-	return r, errors.Join(err, temp.Chmod(fi.Mode().Perm()), temp.Close())
+	_, err = temp.Write(text)
+	return errors.Join(err, temp.Chmod(perm), temp.Close())
 }

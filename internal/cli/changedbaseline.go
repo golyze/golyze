@@ -40,7 +40,7 @@ func newChangedBaseline(now *engine.Result) (*changedBaseline, error) {
 // change allows, all are left, since golyze cannot tell which ones were meant.
 // gone are the findings that the change removed, or that Match could not
 // follow, as when their message names a function by its old name.
-func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, tree *changed.Tree, moduleBefore func(string) (string, error)) (left, allowed []report.Issue, err error) {
+func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, tree *changed.Tree, moduleBefore func(string) (string, error), renamed *renamedRules) (left, allowed []report.Issue, err error) {
 	if len(b.records) == 0 || len(added) == 0 {
 		return added, nil, nil
 	}
@@ -59,6 +59,7 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 		if err != nil {
 			continue // what the change allows cannot be told
 		}
+		old.Rename(renamed.byModule[module])
 		allows[module] = map[baseline.Entry]bool{}
 		hidden := map[string]int{}
 		for e, n := range addedTo[module] {

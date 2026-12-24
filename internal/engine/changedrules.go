@@ -266,7 +266,7 @@ func (r *Result) RulesToRecord(o Options, module string, record *baseline.Record
 		if err != nil {
 			return nil, &ConfigError{err}
 		}
-		parts, err := rr.unrecorded(o, records, record, configName(o, module, path), c)
+		parts, err := rr.unrecorded(o, records, record, ConfigName(o, module, path), c)
 		if err != nil {
 			return nil, err
 		}

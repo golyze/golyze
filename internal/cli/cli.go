@@ -50,6 +50,7 @@ var commands = []command{
 	ruleTryCommand,
 	ruleASTCommand,
 	ruleNewCommand,
+	ruleRenameCommand,
 	approveCommand,
 	baselineRecordCommand,
 	baselineMoveCommand,

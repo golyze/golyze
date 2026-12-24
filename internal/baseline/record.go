@@ -55,6 +55,8 @@ type document struct {
 	// Rules has what is accepted of what the rules in the same directory detect: a
 	// hash, by the key of a RulePart.
 	Rules map[string]hashes `yaml:"rules"`
+	// Renames has the new ID of each rule that was renamed.
+	Renames Renames `yaml:"renames"`
 	// At and Reason tell whoever reviews an approval where the code is, and
 	// why it stays.
 	At     string `yaml:"at"`
@@ -80,6 +82,7 @@ type Record struct {
 	// reasons has those that the approval files with a place give for the
 	// suppressions of an entry.
 	reasons map[Entry][]string
+	renames Renames
 }
 
 // File is a file of a record as it was read.
@@ -97,8 +100,17 @@ type Dir struct {
 
 // Load reads the baseline of the module in root. A module without one has an
 // empty record.
-func Load(root string) (*Record, error) {
-	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, configurations: newConfigurations(), reasons: map[Entry][]string{}}
+func Load(root string) (*Record, error) { return loadWith(root, (*Record).unclear) }
+
+// LoadLevels reads what Load does, but also a record that a rename left unclear, for
+// the levels of the built-in rules in it. That the change made it clear since does not
+// tell which rule had the rest at the time.
+func LoadLevels(root string) (*Record, error) {
+	return loadWith(root, func(*Record, []string, []content) error { return nil })
+}
+
+func loadWith(root string, unclear func(r *Record, paths []string, contents []content) error) (*Record, error) {
+	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, configurations: newConfigurations(), reasons: map[Entry][]string{}, renames: Renames{}}
 	snapshots, approvals := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir)
 	var files []string
 	if err := r.list(snapshots, true, func(name string) bool { return name == snapshotName }, &files); err != nil {
@@ -142,7 +154,7 @@ func Load(root string) (*Record, error) {
 	}
 	wg.Wait()
 	all := r.sections()
-	for _, in := range contents {
+	for i, in := range contents {
 		for j, s := range in.sections() {
 			for e, n := range s.of {
 				all[j].of[e] += n
@@ -154,7 +166,17 @@ func Load(root string) (*Record, error) {
 				r.reasons[e] = append(r.reasons[e], in.reason)
 			}
 		}
+		if err := r.renames.add(in.renames); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", escape(files[i]), printable(err)))
+		}
 	}
+	if err := errors.Join(errs...); err != nil {
+		return r, err // the renames may lead nowhere
+	}
+	if err := unclear(r, files, contents); err != nil {
+		return r, printable(err)
+	}
+	r.Rename(r.renames)
 	for _, s := range all {
 		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
 			// golyze would write it into one file, and could not read that.
@@ -225,7 +247,8 @@ func (r *Record) list(dir string, below bool, want func(name string) bool, files
 type content struct {
 	Counts
 	configurations
-	reason string // if the file approves one place
+	reason  string // if the file approves one place
+	renames Renames
 }
 
 func read(path string) (f File, c content, err error) {
@@ -249,6 +272,10 @@ func read(path string) (f File, c content, err error) {
 	if doc.At != "" {
 		c.reason = doc.Reason
 	}
+	if err := readRenames(doc.Renames); err != nil {
+		return f, c, err
+	}
+	c.renames = doc.Renames
 	c.configurations, err = readConfigurations(doc)
 	return f, c, err
 }
@@ -272,14 +299,14 @@ func readEntries(numbers map[string]int) (map[Entry]int, error) {
 // checkSummary and checkSnapshot report what `golyze baseline compact` never
 // writes.
 func (c content) checkSummary() error {
-	if !c.empty() {
+	if !c.empty() || len(c.renames) > 0 {
 		return errors.New("this file is only for configurations")
 	}
 	return nil
 }
 
 func (c content) checkSnapshot(dir, snapshots string) error {
-	if len(c.summaries)+len(c.accepted)+len(c.rules) > 0 {
+	if len(c.summaries)+len(c.accepted)+len(c.rules)+len(c.renames) > 0 {
 		return fmt.Errorf("a snapshot has no configurations; they are in %s/%s", configDir, summaryName)
 	}
 	return errors.Join(checkEntries(dir, snapshots, c.Violations), checkEntries(dir, snapshots, c.Suppressions))
@@ -454,9 +481,16 @@ func format(comment string, counts Counts) []byte {
 	return b.Bytes()
 }
 
-// create writes a new approval file with a random name, so that two branches that each
-// add one never conflict. No check sees the names on other branches: of 10,000
-// names with 48 bits, two are the same with a probability of 1 in 5 million.
+// newPath is that of a new approval file. Its name is random, so that two branches
+// that each add one never conflict. No check sees the names on other branches: of
+// 10,000 names with 48 bits, two are the same with a probability of 1 in 5 million.
+func newPath(root string) string {
+	id := make([]byte, 6)
+	_, _ = rand.Read(id) // never fails
+	return filepath.Join(root, dirName, approvalsDir, hex.EncodeToString(id)+extension)
+}
+
+// create writes a new approval file.
 func create(root string, data []byte) (_ string, err error) {
 	defer func() {
 		if err != nil {
@@ -466,14 +500,18 @@ func create(root string, data []byte) (_ string, err error) {
 	if err := InPlace(root); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(root, dirName, approvalsDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	doc, err := parse(data)
+	if err != nil {
+		return "", err
+	}
+	if err := renamedAway(root, doc); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Join(root, dirName, approvalsDir), 0o755); err != nil {
 		return "", err
 	}
 	for {
-		id := make([]byte, 6)
-		_, _ = rand.Read(id) // never fails
-		path := filepath.Join(dir, hex.EncodeToString(id)+extension)
+		path := newPath(root)
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if errors.Is(err, fs.ErrExist) {
 			continue

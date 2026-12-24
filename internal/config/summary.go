@@ -61,6 +61,26 @@ func (c *Config) Summary() Summary {
 	return out
 }
 
+// Renamed returns the summary with other rule IDs. Of two that become one, the
+// stricter level stays.
+func (s Summary) Renamed(to func(id string) string) Summary {
+	rename := func(rules map[string]Level) map[string]Level {
+		if rules == nil {
+			return nil
+		}
+		out := map[string]Level{}
+		for id, level := range rules {
+			out[to(id)] = max(out[to(id)], level)
+		}
+		return out
+	}
+	s.Rules, s.Overrides = rename(s.Rules), slices.Clone(s.Overrides)
+	for i := range s.Overrides {
+		s.Overrides[i].Rules = rename(s.Overrides[i].Rules)
+	}
+	return s
+}
+
 func (c *Config) from(dir string) string {
 	if dir == "" || dir == c.Dir {
 		return ""

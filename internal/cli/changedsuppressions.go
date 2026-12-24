@@ -70,6 +70,7 @@ type suppressionsBefore struct {
 	*findings
 	tree     *changed.Tree
 	moduleAt func(string) (string, error)
+	renamed  *renamedRules
 	// added reports whether the change added the comment of a suppression, and
 	// unread whether its file did not parse before, so that nothing is known of
 	// its comments.
@@ -109,6 +110,7 @@ func divideSuppressions(above []*suppressedNow, before suppressionsBefore) (news
 		if err != nil {
 			continue // as if all had been approved
 		}
+		record.Rename(before.renamed.byModule[s.module])
 		for e, n := range counted[dir] {
 			if left := n - record.Suppressions[e]; left > 0 {
 				was[suppressedEntry{s.module, e}] = left

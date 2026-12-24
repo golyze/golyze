@@ -14,6 +14,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
 | `golyze rule try <rule.yaml> <file.go>` | Print what a pattern rule reports on one file, and the fixed code |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
+| `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
 | `golyze baseline record [packages or files]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
@@ -107,6 +108,45 @@ In another module of the repository, `golyze init` writes a `golyze.yaml` and th
 
 Exit code 2 means that it is not in a Go module, that a file is in the way or cannot be written, or that golyze cannot read the configuration or the record. Exit code 3 means that the code does not compile or could not be analyzed. Nothing is written in either case.
 
+## `golyze rule rename`
+
+```console
+$ golyze rule rename local/no-time-now local/use-clock
+renamed local/no-time-now to local/use-clock in 4 files
+.golyze/rules/no-time-now.yaml -> .golyze/rules/use-clock.yaml
+.golyze/approvals/2b8e04d6c1f3.yaml
+golyze.yaml
+internal/api/handler.go
+```
+
+It gives a [rule of your own](custom-rules.md) another ID and changes nothing else, so `golyze run` finds the same as before:
+
+- **The rule:** the file of a pattern rule gets the new name. For a Go rule, change the `Name` of the analyzer first. golyze then builds the rules to read their names, and does the rest.
+- **Configurations:** the `golyze.yaml` next to the rule and every file in the repository that extends it, whatever its name, `overrides` included. Comments and formatting stay.
+- **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
+- **Baselines:** each one that covers a configuration with the rule gets an approval file, to commit with the rest. The numbers stay, and [`golyze baseline compact`](#golyze-baseline-compact) folds the file in. Other changes to the rule or its level still need [an approval](configuration.md#changes-to-your-own-rules).
+
+Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `golyze.yaml` with another such rule applies to. What the baseline has for the other files counts for that other rule, so `golyze run --config FILE` reports it again.
+
+It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when:
+
+- one of the IDs does not start with `local/`: built-in rules cannot be renamed;
+- a pattern rule has no file for the old ID, or the Go rules have no analyzer with the new `Name`, or still one with the old;
+- the baseline has the Go rules and more than the text after `Name` changed in them, so that the analyzer could be another rule, or nothing names the old ID of a Go rule;
+- the new ID is taken, by a rule, a configuration, a comment or a baseline of the repository, also of a rule that is gone. That an analyzer had the new `Name` before, golyze only knows from a baseline that has the rules;
+- a baseline of the repository has Go rules that changed since without an approval, or that are gone, since the new ID could be taken there;
+- one of the IDs is the old name of a rule renamed before: run `golyze baseline compact` first;
+- a configuration cannot be read, or names the rule in a way that golyze cannot edit, such as a YAML alias;
+- the directory is in no git repository.
+
+When a file cannot be written or changed in between, it exits with code 3 and puts back what it wrote.
+
+Give the old ID to another rule only in a later change: within one, `golyze run --changed` takes the one rule for the other.
+
+The command reads the configurations as they are. Undo a temporary change of one first: when it does not have the rule at the rename, `golyze run` reports what its baseline has once the rule is back.
+
+A `golyze.yaml` that is added after the rename, or on another branch, can have something in the baseline under the old ID, also for packages that were there before. golyze then exits with code 2 until the file with `renames` tells whether that was for the renamed rule or for another one. The message has both lines to choose from. An agent has to ask the user which one it is.
+
 ## `golyze run`
 
 ```sh
@@ -181,7 +221,7 @@ golyze lints the whole module before and after the change, so it also reports an
 
 - **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same file, and one that moved with its code to another file. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported. An old `//nolint` is not new either when other issues are under it now.
 - **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
-- **Baseline:** an issue that the change added is left out when the same change also records it, with `golyze baseline record`. The last line then counts it: `0 new since origin/main (1925 existing and 1 newly in the baseline not shown)`. Room that the baseline had before does not count, such as after a fix on the default branch, and neither does what `golyze baseline move` carries over. A change that also compacts can have its recorded issues reported, since the numbers it lowers are taken off. `golyze baseline record` records nothing in such room, so fix the issue or [suppress](configuration.md#suppressions) it. When the change added more of an entry than it records, all of them are reported.
+- **Baseline:** an issue that the change added is left out when the same change also records it, with `golyze baseline record`. The last line then counts it: `0 new since origin/main (1925 existing and 1 newly in the baseline not shown)`. Room that the baseline had before does not count, such as after a fix on the default branch, and neither does what `golyze baseline move` carries over. A change that also compacts can have its recorded issues reported, since the numbers it lowers are taken off. `golyze baseline record` records nothing in such room, so fix the issue or [suppress](configuration.md#suppressions) it. When the change added more of an entry than it records, all of them are reported. Room does count when the change renames a rule and compacts, and also edits the rule, or for a Go rule anything in its module, or gives its old ID to another one, since golyze then cannot tell that it is the same rule.
 - **The last line** is printed in the `text` and `agent` formats, also when nothing is new.
 - **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warn` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 3 even if the targets leave that package out.
 - **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--changed=REV`.

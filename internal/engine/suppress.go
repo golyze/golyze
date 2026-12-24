@@ -109,7 +109,10 @@ func (s *suppressions) parse(name string) *suppressedFile {
 func (s *suppressions) check(comments []*suppress.Comment) []*comment {
 	out := make([]*comment, 0, len(comments))
 	for _, c := range comments {
-		for _, r := range c.Rules {
+		for i, r := range c.Rules {
+			if now := s.config.OldIDs[r.ID]; now != "" {
+				r.ID, c.Rules[i].ID = now, now
+			}
 			// A nil check may be a Go rule this golyze was not built with.
 			chk, err := s.find(s.config, r.ID)
 			switch {

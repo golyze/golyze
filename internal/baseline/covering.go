@@ -123,11 +123,11 @@ func (r *Record) LevelAround(rule string) (level config.Level, dir string) {
 	return level, dir
 }
 
-// Nearest returns the first record with the summary of a configuration in a
-// directory or above it, up to top, or nil.
-func Nearest(dir, top string) (*Record, error) {
+// NearestLevels returns the first record with the summary of a configuration in a
+// directory or above it, up to top, or nil, as LoadLevels reads it.
+func NearestLevels(dir, top string) (*Record, error) {
 	for below(top, dir) {
-		r, err := Load(dir)
+		r, err := LoadLevels(dir)
 		if err != nil || len(r.summaries) > 0 {
 			return r, err
 		}

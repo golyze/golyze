@@ -140,6 +140,8 @@ type Config struct {
 	Tags      []string
 	// ignoresDir is Override.dir of Ignores.
 	ignoresDir string
+	// OldIDs is set by Lookup.WithOldIDs.
+	OldIDs map[string]string
 	// place is that of the Lookup the configuration is from.
 	place Place
 	// RuleDirs are the .golyze/rules directories whose rules are visible,

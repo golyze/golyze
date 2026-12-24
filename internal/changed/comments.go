@@ -89,7 +89,10 @@ type Suppression struct {
 //
 // All of changed is matched before files narrows the result: a comment that
 // stayed in another file would otherwise stand for an added one.
-func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files []string) ([]Suppression, error) {
+//
+// renamed returns the text of a file, named as it was at ref, with the IDs that rules
+// have now: a comment with another name for the same rule is not added either.
+func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files []string, renamed func(name string, data []byte) []byte) ([]Suppression, error) {
 	texts := lineTexts{}
 	var news, olds []*finding
 	var found []Suppression
@@ -119,7 +122,7 @@ func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files []strin
 		return nil, err
 	}
 	for i, name := range names {
-		data := contents[i]
+		data := renamed(name, contents[i])
 		key := ref.Commit + ":" + name
 		texts[key] = bytes.Split(data, []byte("\n"))
 		for _, s := range suppressionsIn(name, data) {

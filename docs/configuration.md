@@ -398,6 +398,7 @@ $ golyze run
 - **A new rule** needs no approval. The next [compaction](#keep-the-baseline-small) records what it detects. A new Go rule in a module with others changes that module, so it does.
 - **Dependencies of the Go rules:** new versions need no approval, unless a directory replaces the module for one version only. Adding or removing a `replace` directive does, and so does a change to the packages that the rules import from a directory that one names. When they import none, all packages in it count, unless the rules are inside it.
 - **A rule that was removed and comes back** is compared with what was approved before.
+- **A rule with a new ID** needs no approval when [`golyze rule rename`](cli.md#golyze-rule-rename) gave it, as long as it detects the same. The command adds a file with `renames` to `.golyze/approvals/`, which carries over what is recorded for the old ID.
 - **The approval is in the `.golyze/` beside the rule**, so that one is enough for all modules that use it. golyze finds the rule from any directory below.
 - **Not seen:** files that a Go rule reads while it runs, the code of its dependencies, and [options](#order) in `golyze.yaml`.
 - **From before golyze compared rules,** a baseline has nothing about them, so golyze reports each once. Look at the rules, and record them all with `golyze baseline record --rules golyze/weakened-config`, in every module, before the next compaction. A module for which a shared rule is new would record it as it is then. It accepts everything that `golyze/weakened-config` reports.

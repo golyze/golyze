@@ -42,12 +42,13 @@ func TestSkillCommands(t *testing.T) {
 
 // filled has the commands that a skill names without the arguments they need.
 var filled = map[string][]string{
-	"golyze explain <rule>":  {"explain", "errcheck/unchecked-error"},
-	"golyze approve":         {"approve", "internal/db:Close:errcheck/unchecked-error", "--reason", "r"},
-	"golyze baseline move":   {"baseline", "move", "internal/db:Old:errcheck/unchecked-error", "internal/db:Close:errcheck/unchecked-error"},
-	"golyze rule new":        {"rule", "new", "no-sleep"},
-	"golyze rule try":        {"rule", "try", ".golyze/rules/no-time-now.yaml", "internal/db/db.go"},
-	"golyze rule new <name>": {"rule", "new", "no-sleep"},
+	"golyze explain <rule>":          {"explain", "errcheck/unchecked-error"},
+	"golyze approve":                 {"approve", "internal/db:Close:errcheck/unchecked-error", "--reason", "r"},
+	"golyze baseline move":           {"baseline", "move", "internal/db:Old:errcheck/unchecked-error", "internal/db:Close:errcheck/unchecked-error"},
+	"golyze rule new":                {"rule", "new", "no-sleep"},
+	"golyze rule try":                {"rule", "try", ".golyze/rules/no-time-now.yaml", "internal/db/db.go"},
+	"golyze rule new <name>":         {"rule", "new", "no-sleep"},
+	"golyze rule rename <old> <new>": {"rule", "rename", "local/no-time-now", "local/use-clock"},
 }
 
 var (
