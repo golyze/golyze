@@ -99,3 +99,15 @@ jobs:
           latest=$(gh release list --exclude-drafts --json tagName,isLatest --jq '.[] | select(.isLatest).tagName')
           newest=$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -n 1)
           gh release edit "$TAG" --draft=false --latest="$([ "$newest" = "$TAG" ] && echo true || echo false)"
+
+  homebrew:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh workflow run homebrew.yaml --ref main

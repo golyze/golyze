@@ -1,0 +1,96 @@
+name: Homebrew
+
+# Starts the update of golyze/homebrew-tap when its formula is not at the
+# latest release. The tap has a schedule too, but GitHub runs it only every few
+# hours.
+on:
+  # The App trusts this file on main for these two events only, so renaming the
+  # file or changing the events needs a change of the App's policy.
+  #
+  # publish.yaml starts this. A workflow_run on Publish would never come: GitHub
+  # sends none for a run that GITHUB_TOKEN started.
+  workflow_dispatch:
+  # Tries again when an update failed, for example without a macOS runner.
+  # Nothing here runs code of the repository.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# A pull request from a fork's main branch gets here too. It has a group of its
+# own, so that it cannot take the place of a waiting update.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.event || 'push' }}
+
+env:
+  TAP: golyze/homebrew-tap
+
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      behind: ${{ steps.compare.outputs.behind }}
+    steps:
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          formula=$(gh api "repos/$TAP/contents/Formula/golyze.rb" -H "Accept: application/vnd.github.raw" |
+            sed -n 's#.*/download/\(v[^/]*\)/.*#\1#p' | head -n 1)
+          echo "latest release: $latest, formula: ${formula:-none}"
+          if [ "$formula" != "$latest" ]; then echo behind=true >> "$GITHUB_OUTPUT"; fi
+
+  start:
+    needs: check
+    if: needs.check.outputs.behind
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    outputs:
+      run: ${{ steps.start.outputs.run }}
+    steps:
+      # arbitre 3.1.0 still requires private-key, which the action made optional
+      # in v3.5.0.
+      # arbitre ignore=missing-action-input
+      - id: app
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+          repositories: homebrew-tap
+          permission-actions: write
+      - id: start
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          url=$(gh workflow run update.yaml --repo "$TAP" --ref main)
+          echo "$url"
+          echo "run=${url##*/}" >> "$GITHUB_OUTPUT"
+
+  # GitHub tells only the one who started a run that it failed, and nobody
+  # reads the mail of an App. Apart from the start, so that the App's token is
+  # revoked before the wait.
+  wait:
+    needs: start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: {}
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.start.outputs.run }}
+        run: |
+          echo "https://github.com/$TAP/actions/runs/$RUN"
+          until [ "$(gh api "repos/$TAP/actions/runs/$RUN" --jq .status)" = completed ]; do sleep 15; done
+          conclusion=$(gh api "repos/$TAP/actions/runs/$RUN" --jq .conclusion)
+          if [ "$conclusion" != success ]; then
+            echo "::error::the update of $TAP ended as $conclusion; the next push to main tries again"
+            exit 1
+          fi
