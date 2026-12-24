@@ -82,9 +82,17 @@ func TestConvertSelectsRules(t *testing.T) {
 		{"iface", "{enable: []}", "identical"},
 		{"iface", "{enable: [unused, unusedmethod], settings: {unused: {exclude: [a, b]}}}", "unused[exclude:[a b]] unusedmethod"},
 		{"ineffassign", "{}", "ineffectual-assignment"},
+		{"ineffassign", "{check-escaping-errors: }", "ineffectual-assignment"},
 		{"ineffassign", "{check-escaping-errors: true}", "ineffectual-assignment[check-escaping-errors:true]"},
 		{"exhaustive", "{check: [switch, map], explicit-exhaustive-map: true, ignore-enum-types: a, ignore-types: [b]}",
 			"non-exhaustive[check:[switch mapliteral] explicit-exhaustive:true ignore-types:[b a]]"},
+		{"errcheck", "{check-blank: , exclude-functions: [a]}", "unchecked-error[exclude-functions:[a]]"},
+		{"forbidigo", "{forbid: [{pattern: a, msg: }]}", "forbidden-identifier[forbid:[map[pattern:a]]]"},
+		{"gomodguard", "{allowed: {modules: , domains: [a]}, blocked: {modules: [{b: }]}}", "blocked-import[allowed:map[domains:[a]] blocked:map[modules:[map[b:map[]]]]]"},
+		{"revive", "{rules: [{name: redundant-var-decl, arguments: [{onlyTypes: }]}]}", "redundant-var-decl[arguments:[map[]]]"},
+		{"thelper", "{test: {begin: , first: false}, fuzz: , tb: {begin: false, first: false, name: false}, benchmark: {begin: false, first: false, name: false}}",
+			"f_begin f_first f_name t_begin t_name"},
+		{"testifylint", "{disable-all: true, enable: [expected-actual], expected-actual: {pattern: }}", "expected-actual"},
 		{"goconst", "{ignore-strings: a, ignore-string-values: [b]}", "repeated-string[ignore-string-values:[b a]]"},
 	} {
 		t.Run(c.linter+" "+c.settings, func(t *testing.T) {
@@ -129,16 +137,20 @@ func TestConvertSelectsWithExclusions(t *testing.T) {
 // TestConvertReportsUnknownKeys checks that a key which golangci-lint does not
 // know is reported also where no rule with options is left to give it to.
 func TestConvertReportsUnknownKeys(t *testing.T) {
-	for _, c := range []struct{ linter, settings, want string }{
-		{"funcorder", "{constructor: false, struct-method: false, nope: 1}", `"nope"`},
-		{"godoclint", "{options: {max-len: {nope: 1}}}", `"options.max-len.nope"`},
-		{"godoclint", "{options: {nope: {length: 1}}}", `"options.nope"`},
-		{"iface", "{enable: [nope]}", `"enable: nope"`},
-		{"exhaustive", "{check: [map], nope: 1}", `"nope"`},
+	const ignored = "golangci-lint ignores keys it does not know"
+	const fails = "golangci-lint stops with an error at it"
+	for _, c := range []struct{ linter, settings, want, golangci string }{
+		{"funcorder", "{constructor: false, struct-method: false, nope: 1}", `"nope"`, ignored},
+		{"godoclint", "{options: {max-len: {nope: 1}}}", `"options.max-len.nope"`, ignored},
+		{"godoclint", "{options: {nope: {length: 1}}}", `"options.nope"`, ignored},
+		{"iface", "{enable: [nope]}", `"enable: nope"`, ignored},
+		{"iface", "{settings: {identical: {nope: 1}}}", `"settings.identical.nope"`, fails},
+		{"iface", "{settings: {nope: {nerd: true}}}", `"settings.nope"`, fails},
+		{"exhaustive", "{check: [map], nope: 1}", `"nope"`, ignored},
 	} {
 		src := "linters: {default: none, enable: [" + c.linter + "], settings: {" + c.linter + ": " + c.settings + "}}"
 		_, report := selected(t, src, c.linter, "a.go")
-		if len(report) != 1 || !strings.Contains(report[0], "linters.settings."+c.linter+": "+c.want+" is not a setting") {
+		if len(report) != 1 || !strings.Contains(report[0], "linters.settings."+c.linter+": "+c.want+" is not a setting") || !strings.Contains(report[0], c.golangci) {
 			t.Errorf("%s %s: got the report %q, want %s", c.linter, c.settings, report, c.want)
 		}
 	}

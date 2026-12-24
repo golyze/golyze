@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // golangciMigrations translate a linter's golangci-lint settings into the checks
@@ -65,10 +66,10 @@ func (s selection) pick(l *Linter) map[string]map[string]any {
 // take removes key from s and decodes it with dec.
 func take[T any](s map[string]any, key string, dec func(any) (T, error), dst *T) error {
 	v, ok := s[key]
-	delete(s, key)
-	if !ok || v == nil { // golangci-lint keeps the default for a key without a value
+	if !ok {
 		return nil
 	}
+	delete(s, key)
 	t, err := dec(v)
 	if err != nil {
 		return fmt.Errorf("%s: %w", key, err)
@@ -77,9 +78,19 @@ func take[T any](s map[string]any, key string, dec func(any) (T, error), dst *T)
 	return nil
 }
 
+// UnknownSetting is a setting that no check has.
+type UnknownSetting struct {
+	Key string
+	// Fails: golangci-lint stops with an error at it. It ignores the others.
+	Fails bool
+}
+
+// fails marks a setting left in s as one that golangci-lint stops at.
+type fails struct{}
+
 // FromGolangci returns the checks golangci-lint's settings for the linter
 // enable, each with its options, and the settings that no check has.
-func (l *Linter) FromGolangci(settings map[string]any) (checks map[string]map[string]any, unknown []string, err error) {
+func (l *Linter) FromGolangci(settings map[string]any) (checks map[string]map[string]any, unknown []UnknownSetting, err error) {
 	if l.Migrate != nil {
 		checks, err = l.Migrate(settings)
 		return checks, nil, err
@@ -104,7 +115,7 @@ func (l *Linter) FromGolangci(settings map[string]any) (checks map[string]map[st
 			}
 		}
 		if !known {
-			unknown = append(unknown, key)
+			unknown = append(unknown, UnknownSetting{Key: key, Fails: s[key] == fails{}})
 		}
 	}
 	return checks, unknown, nil
@@ -357,7 +368,13 @@ func migrateIface(l *Linter, s map[string]any) (map[string]map[string]any, error
 		}
 	}
 	out := sel.pick(l)
-	return out, optionsByCheck(l, s, "settings", options, out)
+	err := optionsByCheck(l, s, "settings", options, out)
+	for key := range s {
+		if strings.HasPrefix(key, "settings.") {
+			s[key] = fails{}
+		}
+	}
+	return out, err
 }
 
 // optionsByCheck gives the checks in out their options from the setting key, which
@@ -369,9 +386,6 @@ func optionsByCheck(l *Linter, s map[string]any, key string, options map[string]
 			s[key+"."+name] = v
 			continue
 		}
-		if v == nil {
-			continue
-		}
 		opts, err := mapOpt(v)
 		if err != nil {
 			return fmt.Errorf("%s: %s: %s: %w", l.Name, key, name, err)
@@ -379,7 +393,7 @@ func optionsByCheck(l *Linter, s map[string]any, key string, options map[string]
 		for k, v := range opts {
 			if _, ok := c.Option(k); !ok {
 				s[key+"."+name+"."+k] = v
-			} else if o, on := out[name]; on && v != nil {
+			} else if o, on := out[name]; on {
 				o[k] = v
 			}
 		}

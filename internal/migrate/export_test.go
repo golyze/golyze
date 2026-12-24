@@ -19,3 +19,5 @@ func Rewrite(yaml []byte, enabled map[string]bool, lint func(Lint) (*engine.Resu
 }
 
 var UsePresets = usePresets
+
+var LeftOut = leftOut

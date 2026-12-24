@@ -19,13 +19,10 @@ import (
 )
 
 // notConverted are the settings of golangci-lint that `golyze migrate` leaves
-// out on purpose, with the reason.
+// out on purpose, with the reason, beside those of migrate.LeftOut.
 var notConverted = map[string]string{
 	"nolintlint.allow-no-explanation": "The report says it: golyze/suppression-reason asks for a reason whatever rule a comment names.",
 	"nolintlint.require-specific":     "A //golyze:ignore comment always names rules.",
-	"revive.error-code":               "The levels of golyze's rules decide its exit code.",
-	"revive.max-open-files":           "revive's own command opens files with it. golyze opens them itself.",
-	"revive.warning-code":             "The levels of golyze's rules decide its exit code.",
 }
 
 // emptyListDiffers are the lists that golangci-lint takes for absent when they are
@@ -93,7 +90,7 @@ func TestEverySettingIsConverted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []map[string]string{notConverted, emptyListDiffers, settingContexts, settingValues} {
+	for _, table := range []map[string]string{notConverted, migrate.LeftOut, emptyListDiffers, settingContexts, settingValues} {
 		for name := range table {
 			if !slices.ContainsFunc(slices.Collect(maps.Keys(golangci.Settings)), func(s string) bool { return s == name || below(s, name) }) {
 				t.Errorf("%s: golangci-lint has no such setting any more: remove it here", name)
@@ -118,6 +115,12 @@ func TestEverySettingIsConverted(t *testing.T) {
 			}
 		}
 		_, listed := notConverted[name]
+		if reason, ok := migrate.LeftOut[name]; ok {
+			listed = true
+			if len(dropped) != 1 || !strings.HasSuffix(dropped[0], reason) {
+				t.Errorf("%s: got the report %q, want the reason that it is left out", name, dropped)
+			}
+		}
 		switch {
 		case base == set && !listed:
 			t.Errorf("%s is dropped: convert it in internal/linters, or say in notConverted why not. If it changes nothing by itself, add what it needs to settingContexts\n%s", name, strings.Join(dropped, "\n"))
@@ -125,6 +128,12 @@ func TestEverySettingIsConverted(t *testing.T) {
 			t.Errorf("%s is converted: remove it from notConverted", name)
 		case base != set && len(dropped) > 0:
 			t.Errorf("%s: a part of it is dropped: %q", name, dropped)
+		}
+		if !strings.ContainsAny(name, "[*") {
+			_, defaults, _ := convertSettings(t, linter, map[string]any{})
+			if _, got, report := convertSettings(t, linter, withSetting(nil, steps, nil)); got != defaults || len(report) > 0 {
+				t.Errorf("%s without a value: got the rules %s and the report %q, want the default rules %s", name, got, report, defaults)
+			}
 		}
 		if golangci.Settings[name].Type != "[]string" {
 			continue

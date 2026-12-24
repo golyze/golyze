@@ -100,11 +100,49 @@ func Parse(data []byte) (*Golangci, error) {
 	if err := yaml.Unmarshal(data, &g); err != nil {
 		return nil, err
 	}
+	for name, settings := range g.Linters.Settings {
+		dropNulls(name, settings)
+	}
 	return &g, nil
+}
+
+// dropNulls removes the keys without a value, for which golangci-lint keeps its
+// default. In the lists of gomodguard, a key is the name of a module, so it stays,
+// without settings.
+func dropNulls(linter string, v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			if x == nil {
+				delete(v, k)
+			} else {
+				dropNulls(linter, x)
+			}
+		}
+	case []any:
+		for _, x := range v {
+			if modules, ok := x.(map[string]any); ok && linter == "gomodguard" {
+				for name, settings := range modules {
+					if settings == nil {
+						modules[name] = map[string]any{}
+					}
+				}
+			}
+			dropNulls(linter, x)
+		}
+	}
 }
 
 // nolintLinter is golangci-lint's linter for //nolint comments.
 const nolintLinter = "nolintlint"
+
+// leftOut are the settings that golyze has no place for, with the reason that the
+// report gives.
+var leftOut = map[string]string{
+	"revive.error-code":     "the levels of golyze's rules decide its exit code",
+	"revive.max-open-files": "it is for revive's own command; golyze opens the files itself",
+	"revive.warning-code":   "the levels of golyze's rules decide its exit code",
+}
 
 // standard is golangci-lint's `linters.default: standard` set.
 var standard = []string{"errcheck", "govet", "ineffassign", "staticcheck", "unused"}
@@ -252,8 +290,17 @@ func convert(g *Golangci, o Options, paths *pathGlobs, adjust adjustment) (*Resu
 		dropped := func(key string) {
 			note("linters.settings.%s: %q is not a setting golyze reads; golangci-lint ignores keys it does not know, so it was dropped", name, key)
 		}
-		for _, key := range unknown {
-			dropped(key)
+		for _, u := range unknown {
+			if u.Fails {
+				note("linters.settings.%s: %q is not a setting golyze reads, so it was dropped; golangci-lint stops with an error at it", name, u.Key)
+			} else {
+				dropped(u.Key)
+			}
+		}
+		for key, reason := range leftOut {
+			if of, key, _ := strings.Cut(key, "."); of == name && g.Linters.Settings[name][key] != nil {
+				note("linters.settings.%s: %s: %s", name, key, reason)
+			}
 		}
 		dropUnknown(l, checks, dropped)
 		for _, check := range slices.Sorted(maps.Keys(checks)) {
