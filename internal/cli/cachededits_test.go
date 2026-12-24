@@ -129,9 +129,11 @@ func TestCachedEdits(t *testing.T) {
 
 		// What only one rule reads.
 		{name: "pattern rule edited", rules: []string{"local/impl: error"}, edit: cachetest.Edit{Write: replaced("m/.golyze/rules/impl.yaml", "is an I", "is one")}},
-		{name: ".git created in a package", rules: []string{"revive/package-directory-mismatch: error"}, edit: cachetest.Edit{Write: cachetest.Files{"m/dir/.git/": ""}}, stale: "#149"},
-		{name: "header template edited", rules: []string{"goheader/header-mismatch: { level: error, options: { template-path: header.txt } }"}, files: cachetest.Files{"m/header/h.go": "// Copyright of m\n\npackage header\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/header.txt": "Copyright of n\n"}}, stale: "#150"},
-		{name: ".godoclint.yaml created", rules: []string{"godoclint/start-with-name: error"}, files: cachetest.Files{"m/doc/d.go": "package doc\n\n// Does something.\nfunc F() {}\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/.godoclint.yaml": "default: none\n"}}, stale: "#150"},
+		{name: ".git created in a package", rules: []string{"revive/package-directory-mismatch: error"}, edit: cachetest.Edit{Write: cachetest.Files{"m/dir/.git/": ""}}},
+		{name: "directory go.mod created in a package", rules: []string{"revive/package-directory-mismatch: error"}, edit: cachetest.Edit{Write: cachetest.Files{"m/dir/go.mod/": ""}}},
+		{name: "header template edited", rules: []string{"goheader/header-mismatch: { level: error, options: { template-path: header.txt } }"}, files: cachetest.Files{"m/header/h.go": "// Copyright of m\n\npackage header\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/header.txt": "Copyright of n\n"}}},
+		{name: ".godoclint.yaml created", rules: []string{"godoclint/start-with-name: error"}, files: cachetest.Files{"m/doc/d.go": "package doc\n\n// Does something.\nfunc F() {}\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/.godoclint.yaml": "default: none\n"}}},
+		{name: ".godoclint.yaml edited", rules: []string{"godoclint/start-with-name: error"}, files: cachetest.Files{"m/doc/d.go": "package doc\n\n// Does something.\nfunc F() {}\n", "m/.godoclint.yaml": "default: basic\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/.godoclint.yaml": "default: none\n"}}},
 	} {
 		for _, config := range []struct{ name, text string }{
 			{"alone", cachetest.Config(tc.rules...)},
