@@ -314,4 +314,13 @@ func TestRealPlaceOfAMissingFile(t *testing.T) {
 	if got, want := realPlace(filepath.Join(link, "gen", "x.go")), filepath.Join(dir, "gen", "x.go"); got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
+	if err := os.Symlink(filepath.Join(dir, "target.go"), filepath.Join(dir, "a.go")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "target.go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := realPlace(filepath.Join(link, "a.go")), filepath.Join(dir, "a.go"); got != want {
+		t.Errorf("a linked file: got %s, want %s", got, want)
+	}
 }

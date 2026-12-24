@@ -348,13 +348,18 @@ func fromRoot(root, file string) (string, error) {
 	return filepath.ToSlash(rel), err
 }
 
-// realPlace is real for a file that may not be there, as one that a //line
-// directive names: the links are resolved in the part that is.
+// realPlace resolves the links of the directories of a file, which may not be
+// there, as one that a //line directive names. The name itself stays.
 func realPlace(file string) string {
-	if _, err := os.Lstat(file); err == nil || filepath.Dir(file) == file {
-		return real(file)
+	return filepath.Join(realDir(filepath.Dir(file)), filepath.Base(file))
+}
+
+// realDir is real for the part of a directory that exists.
+func realDir(dir string) string {
+	if _, err := os.Stat(dir); err == nil || filepath.Dir(dir) == dir {
+		return real(dir)
 	}
-	return filepath.Join(realPlace(filepath.Dir(file)), filepath.Base(file))
+	return filepath.Join(realDir(filepath.Dir(dir)), filepath.Base(dir))
 }
 
 // placeArg reads <file>:<line>, which a column can follow, as the findings have it.
