@@ -1,0 +1,43 @@
+# Each item of `allowed` and `blocked` shows one way gomodguard_v2 judges a
+# module, and every dependency is a local directory, so local-replace-directives
+# tells a sibling module from an override.
+version: "2"
+linters:
+  default: none
+  enable:
+    - gomodguard_v2
+  settings:
+    gomodguard_v2:
+      local-replace-directives: true
+      allowed:
+        - module: example.com/allowed
+        - module: example.com/ORG/
+          match-type: prefix
+        - module: ^example\.com/re-
+          match-type: regex
+        - module: example.com/fresh
+          match-type: exact
+          version: ">= 1.0.0"
+        - module: example.com/stale
+          version: ">= 1.0.0"
+        - module: example.com/old
+        - module: example.com/new
+        - module: example.com/forked
+      blocked:
+        - module: example.com/homedir
+          recommendations: [os]
+          reason: os.UserHomeDir does the same.
+        - module: example.com/banned/
+          match-type: prefix
+          recommendations: [errors, fmt]
+        - module: legacy-[a-z]+$
+          match-type: regex
+          recommendations: [errors, fmt, os]
+          reason: It is not maintained
+        - module: example.com/old
+          version: "<= 1.1.0"
+          reason: Fixed in 1.2.0
+        - module: example.com/new
+          version: "<= 1.1.0"
+        - module: example.com/advised
+          recommendations: [example.com/guarded]

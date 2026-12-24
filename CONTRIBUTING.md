@@ -109,6 +109,8 @@ go test ./internal/upstream
 
 Add its record to `linters.yaml` or remove it. List a module under `modules` of the linter when golyze takes rules or options from it, and under `libraries` when the linter only uses it. Record under `golangci-lint` of the linter when golyze has its own version of code in golangci-lint, or follows a value that golangci-lint sets in place of the linter's default. The test cannot find every missing entry there, so compare golangci-lint's `pkg/golinters/<linter>`, the helpers it calls, and the defaults in `pkg/config/linters_settings.go`. A helper that several linters use goes under `files` of `golangci-lint` at the top of the file.
 
+The test also fails for a linter of golangci-lint that golyze lacks, at the revision that `bench/corpus.json` pins, so an update of that revision adds each new linter. Formatters do not count, and neither does a linter that `internal/gone` says what to use instead of.
+
 ### Record an option, flag or rule that golyze does not offer
 
 The test reads the options, flags and rules from the code of each linter's module, and fails for one that golyze neither offers nor records. It does so for a linter you add, and after an update that brings a new one. Then do one of these:

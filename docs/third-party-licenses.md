@@ -128,6 +128,7 @@ What `cmd/golyze` links on Linux, macOS and Windows.
 | github.com/raeperd/recvcheck | MIT |
 | github.com/rogpeppe/go-internal | BSD-3-Clause |
 | github.com/ryancurrah/gomodguard | MIT |
+| github.com/ryancurrah/gomodguard/v2 | MIT |
 | github.com/ryanrolds/sqlclosecheck | MIT |
 | github.com/sanposhiho/wastedassign/v2 | MIT |
 | github.com/sashamelentyev/interfacebloat | MIT |
@@ -6518,6 +6519,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 - github.com/ryancurrah/gomodguard: LICENSE
+- github.com/ryancurrah/gomodguard/v2: LICENSE
 
 ```text
 MIT License

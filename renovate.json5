@@ -90,13 +90,13 @@
     // own. internal/renovatetest compares this list with go.mod too.
     {
       "matchManagers": ["gomod"],
-      "matchPackageNames": ["dev.gaijin.team/go/exhaustruct/v4", "github.com/bombsimon/wsl/v4"],
+      "matchPackageNames": ["dev.gaijin.team/go/exhaustruct/v4", "github.com/bombsimon/wsl/v4", "github.com/ryancurrah/gomodguard"],
       "matchUpdateTypes": ["major"],
       "enabled": false,
     },
     // Not ignorePaths: setting it replaces the paths that config:best-practices ignores.
     {
-      "matchFileNames": ["**/testdata/**", "internal/third_party/**"],
+      "matchFileNames": ["**/testdata/**", "bench/compat/gomodguard-v2/**", "internal/third_party/**"],
       "enabled": false,
     },
   ],

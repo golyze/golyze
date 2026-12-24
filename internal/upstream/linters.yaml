@@ -69,6 +69,7 @@ golangci-lint:
 # Modules that linters use without taking a rule or an option from them, or that
 # every linter uses. A linter whose rules are in one names it in modules too.
 libraries:
+  github.com/Masterminds/semver/v3: Parses the version constraints of gomodguard_v2.
   github.com/ccojocar/zxcvbn-go: Rates the strength of a password for gosec's G101.
   github.com/gostaticanalysis/comment: Finds the comments that linters read as suppressions.
   github.com/hashicorp/go-version: Compares the Go versions that revive's rules need.
@@ -255,6 +256,10 @@ linters:
     modules: [github.com/ryancurrah/gomodguard]
     golangci-lint:
       files: [pkg/golinters/gomodguard/gomodguard.go]
+  gomodguard_v2:
+    modules: [github.com/ryancurrah/gomodguard/v2]
+    golangci-lint:
+      files: [pkg/golinters/gomodguard/gomodguard_v2.go]
   goprintffuncname:
     modules: [github.com/golangci/go-printf-func-name]
   gosec:

@@ -19,6 +19,7 @@ require (
 	github.com/Antonboom/testifylint v1.6.4
 	github.com/ClickHouse/clickhouse-go-linter v1.2.1
 	github.com/Djarvur/go-err113 v0.1.1
+	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/MirrexOne/unqueryvet v1.5.4
 	github.com/OpenPeeDeeP/depguard/v2 v2.3.0
 	github.com/alecthomas/go-check-sumtype v0.5.1-0.20260828200218-ae6904d28606
@@ -89,6 +90,7 @@ require (
 	github.com/raeperd/recvcheck v0.3.2
 	github.com/rogpeppe/go-internal v1.16.0
 	github.com/ryancurrah/gomodguard v1.4.1
+	github.com/ryancurrah/gomodguard/v2 v2.1.3
 	github.com/ryanrolds/sqlclosecheck v0.6.0
 	github.com/sanposhiho/wastedassign/v2 v2.1.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
@@ -132,7 +134,6 @@ require (
 	codeberg.org/chavacava/garif v0.2.1 // indirect
 	dev.gaijin.team/go/golib v0.9.0 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
-	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/alfatraining/structtag v1.0.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/ccojocar/zxcvbn-go v1.0.4 // indirect
