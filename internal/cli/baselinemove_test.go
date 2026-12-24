@@ -115,3 +115,43 @@ func TestBaselineMoveInAWorkspace(t *testing.T) {
 		t.Errorf("no %q in %q", want, stdout)
 	}
 }
+
+// One command moves every rule of a renamed function, and one with a rule that
+// rule alone.
+func TestBaselineMoveOfEveryRule(t *testing.T) {
+	textFormat(t)
+	const src = "package m\n\nimport \"fmt\"\n\nfunc F() {\n\tfmt.Printf(\"%d\", \"s\")\n}\n"
+	module(t, map[string]string{"go.mod": goMod, "a.go": src})
+	record(t, 0, "recorded 2 findings in FILE\n")
+	renamed := strings.Replace(src, "F()", "G()", 1)
+	put(t, map[string]string{"a.go": renamed})
+	const command = "golyze baseline move '.:F' '.:G'"
+	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "F is gone from .. If it is G now, run: "+command+"\n") || strings.Count(stdout, "baseline move") != 1 {
+		t.Errorf("exit %d, stdout %q", code, stdout)
+	}
+	refused := func(want string, args ...string) {
+		t.Helper()
+		if code, _, stderr := run(append([]string{"baseline", "move"}, args...)...); code != 2 || !strings.Contains(stderr, want) {
+			t.Errorf("%q: exit %d, stderr %q, want %q", args, code, stderr, want)
+		}
+	}
+	refused("only one of the entries has a rule", ".:F", ".:G:govet/printf")
+	refused(`the baseline has nothing for ".:H"`, ".:H", ".:G")
+	put(t, map[string]string{"a.go": src})
+	refused("F is still in .", ".:F", ".:G")
+	put(t, map[string]string{"a.go": renamed})
+	code, stdout, stderr := paste(t, command)
+	if code != 0 || !strings.HasPrefix(stdout, "moved 2 findings to .:G in .golyze/approvals/") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	wantRun(t, "moved", 0, "0 findings (2 in the baseline not shown)\n")
+
+	put(t, map[string]string{"a.go": strings.Replace(src, "F()", "H()", 1)})
+	code, stdout, stderr = run("baseline", "move", ".:G:govet/printf", ".:H:govet/printf")
+	if code != 0 || !strings.HasPrefix(stdout, "moved 1 finding to .:H:govet/printf in ") {
+		t.Errorf("one rule: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if _, stdout, _ := run("run"); !strings.Contains(stdout, "golyze baseline move '.:G:staticcheck/SA5009' '.:H:staticcheck/SA5009'\n") {
+		t.Errorf("the other rule is left: %q", stdout)
+	}
+}

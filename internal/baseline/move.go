@@ -13,7 +13,8 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 )
 
-// Move takes the allowance of a declaration that is gone to another one.
+// Move takes the allowance of a declaration that is gone to another one, that
+// of one rule or, when the entries have none, of every rule.
 type Move struct {
 	// Module is the directory of the module that both are in.
 	Module   string
@@ -37,7 +38,8 @@ func plain(s string) bool {
 
 // Moves suggests, for the entries that are above the record, those of the same
 // package and rule whose declaration is gone. Each is in one suggestion, for
-// the entry with the most similar number and name.
+// the entry with the most similar number and name. Those of several rules that
+// agree on where a declaration went are one suggestion.
 func (r *Record) Moves(above Counts) []Move {
 	type group struct {
 		dir, rule string
@@ -73,7 +75,7 @@ func (r *Record) Moves(above Counts) []Move {
 		for _, e := range wanted[of(old)] {
 			// The entry must have what e lacks.
 			helps := min(above.Violations[e], r.Violations[old]) > 0 || min(above.Suppressions[e], r.Suppressions[old]) > 0
-			if !helps || forFile(old) != forFile(e) || r.Fits(r.moving(old, e)) != nil {
+			if !helps || forFile(old) != forFile(e) || r.Fits(r.moving(e, old)) != nil {
 				continue
 			}
 			off := func(a, b int) int { return max(a-b, b-a) }
@@ -92,7 +94,45 @@ func (r *Record) Moves(above Counts) []Move {
 		}
 	}
 	slices.SortFunc(out, func(a, b Move) int { return compare(a.Old, b.Old) })
+	return r.together(out)
+}
+
+// together makes one move of a declaration out of the moves of several of its
+// rules to the same one. moves are sorted by their old entry. Rules that went to
+// different declarations stay apart, since a move of one would take the others.
+func (r *Record) together(moves []Move) []Move {
+	var out []Move
+	for len(moves) > 0 {
+		old, to := declarationOf(moves[0].Old), declarationOf(moves[0].New)
+		n, agree := 1, true
+		for ; n < len(moves) && declarationOf(moves[n].Old) == old; n++ {
+			agree = agree && declarationOf(moves[n].New) == to
+		}
+		if n > 1 && agree && r.Fits(r.moving(to, r.entriesAt(old)...)) == nil {
+			out = append(out, Move{r.root, old, to})
+		} else {
+			out = append(out, moves[:n]...)
+		}
+		moves = moves[n:]
+	}
 	return out
+}
+
+func declarationOf(e Entry) Entry {
+	e.Rule = ""
+	return e
+}
+
+// entriesAt returns what a move of from takes: from itself, or when it has no
+// rule, the entries of its declaration that the record allows anything for.
+func (r *Record) entriesAt(from Entry) []Entry {
+	if from.Rule != "" {
+		if r.movable(from) {
+			return []Entry{from}
+		}
+		return nil
+	}
+	return slices.DeleteFunc(entriesOf(r.Counts), func(e Entry) bool { return declarationOf(e) != from || !r.movable(e) })
 }
 
 type moveCost struct {
@@ -116,20 +156,26 @@ func alike(a, b string) int {
 func (r *Record) dirOf(e Entry) string { return filepath.Join(r.root, filepath.FromSlash(e.Dir)) }
 
 // Move adds an approval file that takes the whole allowance of one entry to
-// another, and returns the file and the number. The old declaration must be
-// gone, or the total could grow by what is then recorded for it again.
+// another, or of every entry of a declaration when neither has a rule, and
+// returns the file and the number. The old declaration must be gone, or the
+// total could grow by what is then recorded for it again.
 func (r *Record) Move(from, to Entry) (string, Total, error) {
 	switch {
 	case from == to:
 		return "", Total{}, errors.New("both entries are the same")
+	case (from.Rule == "") != (to.Rule == ""):
+		return "", Total{}, errors.New("only one of the entries has a rule: give both with one to move that rule, or both without to move every rule")
 	case from.Rule != to.Rule:
 		return "", Total{}, fmt.Errorf("the entries have different rules, %s and %s, and a move keeps the rule", from.Rule, to.Rule)
-	case !r.movable(from):
+	}
+	entries := r.entriesAt(from)
+	switch {
+	case len(entries) == 0:
 		return "", Total{}, fmt.Errorf("the baseline has nothing for %q", from)
 	case forFile(from) != forFile(to):
 		return "", Total{}, fmt.Errorf("only one of %s and %s is about the //golyze:ignore-file comments of a file, and a move cannot make a suppression cover more", from.Decl, to.Decl)
 	}
-	moving := r.moving(from, to)
+	moving := r.moving(to, entries...)
 	if err := r.Fits(moving); err != nil {
 		return "", Total{}, err
 	}
@@ -145,19 +191,30 @@ func (r *Record) Move(from, to Entry) (string, Total, error) {
 		return "", Total{}, fmt.Errorf("there is no %s in %s", to.Decl, place(to))
 	}
 	path, err := create(r.root, format("Moved with `golyze baseline move`; the total stays the same.\n# <package directory>:<declaration>:<rule>: how many more or fewer", moving))
-	return path, Total{max(r.Violations[from], 0), max(r.Suppressions[from], 0)}, err
+	var n Total
+	for _, e := range entries {
+		n.Violations += max(r.Violations[e], 0)
+		n.Suppressions += max(r.Suppressions[e], 0)
+	}
+	return path, n, err
 }
 
 // movable reports whether the record allows anything for an entry.
 func (r *Record) movable(e Entry) bool { return r.Violations[e] > 0 || r.Suppressions[e] > 0 }
 
-// moving is what a move changes.
-func (r *Record) moving(from, to Entry) Counts {
+// moving is what a move of the entries to the declaration of to changes. Each
+// keeps its rule.
+func (r *Record) moving(to Entry, from ...Entry) Counts {
 	move := func(allowed map[Entry]int) map[Entry]int {
-		if n := allowed[from]; n > 0 {
-			return map[Entry]int{from: -n, to: n}
+		out := map[Entry]int{}
+		for _, f := range from {
+			if n := allowed[f]; n > 0 {
+				target := to
+				target.Rule = f.Rule
+				out[f], out[target] = out[f]-n, out[target]+n
+			}
 		}
-		return nil
+		return out
 	}
 	return Counts{move(r.Violations), move(r.Suppressions)}
 }

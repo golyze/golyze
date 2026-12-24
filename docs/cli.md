@@ -461,7 +461,7 @@ It exits with 0 also when there is nothing to record, and with 2 for wrong usage
 
 ## `golyze baseline move`
 
-When you rename a function with recorded issues, or move it to another package, the baseline no longer matches. `golyze baseline move` gives the number of the old entry to the new one, in a new file to commit:
+When you rename a function with recorded issues, or move it to another package, the baseline no longer matches. `golyze baseline move` gives the numbers of the old entry to the new one, in a new file to commit:
 
 ```console
 $ golyze run
@@ -472,14 +472,23 @@ $ golyze baseline move 'internal/db:(*Client).Close:errcheck/unchecked-error' 'i
 moved 1 finding to internal/db:(*Client).Shutdown:errcheck/unchecked-error in .golyze/approvals/c04be1977a3d.yaml
 ```
 
-`golyze run` looks for the old declaration in the same package only. For code that moved to another package, write the entries yourself: `<package directory>:<declaration>:<rule>`, with the directory from the module root.
+An entry is `<package directory>:<declaration>:<rule>`. Leave the rule out of both to move the entries of every rule of a declaration:
+
+```console
+$ golyze baseline move 'internal/db:(*Client).Close' 'internal/db:(*Client).Shutdown'
+moved 3 findings to internal/db:(*Client).Shutdown in .golyze/approvals/5d1f0a9b7c24.yaml
+```
+
+When several rules of a declaration are affected and golyze suggests the same new declaration for each, `golyze run` prints this one command. It also moves what the declaration has of rules that the run did not report.
+
+`golyze run` looks for the old declaration in the same package only. For code that moved to another package, write the entries yourself, with the directory from the module root.
 
 - **The total stays the same**, so an agent can run it too.
-- **The old declaration must be gone** from every Go file of its package, whatever the build, and the new one must exist. Both entries have the same rule.
+- **The old declaration must be gone** from every Go file of its package, whatever the build, and the new one must exist. Both entries have the same rule, or neither has one.
 - **Approved suppressions** of the entry move with its violations.
 - **It works anywhere in the module**, and does not lint.
 
-It exits with 2 when it cannot move the number, and says why.
+It exits with 2 when it cannot move the numbers, and says why.
 
 ## `golyze baseline compact`
 

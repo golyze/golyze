@@ -21,6 +21,7 @@ type Entry struct {
 	Test bool
 	// Decl is a declaration as Decls.At and WholeFile name it.
 	Decl string
+	// Rule is empty in a move of every rule of a declaration.
 	Rule string
 }
 
@@ -34,18 +35,45 @@ func (e Entry) String() string {
 	if e.Test {
 		dir += testMark
 	}
+	if e.Rule == "" {
+		return dir + ":" + e.Decl
+	}
 	return dir + ":" + e.Decl + ":" + e.Rule
 }
 
-// ParseEntry reads what String writes.
+// ParseEntry reads what String writes of an entry with a rule.
 func ParseEntry(s string) (Entry, error) {
 	first, last := strings.Index(s, ":"), strings.LastIndex(s, ":")
 	if first == last {
 		return Entry{}, fmt.Errorf("%q is no entry (want <package directory>:<declaration>:<rule>)", s)
 	}
-	e := Entry{Dir: s[:first], Decl: s[first+1 : last], Rule: s[last+1:]}
-	e.Dir, e.Test = strings.CutSuffix(e.Dir, testMark)
-	linter, check, _ := strings.Cut(e.Rule, "/")
+	e, err := parseDecl(s, s[:first], s[first+1:last])
+	if err != nil {
+		return Entry{}, err
+	}
+	e.Rule = s[last+1:]
+	if linter, check, _ := strings.Cut(e.Rule, "/"); linter == "" || check == "" {
+		return Entry{}, fmt.Errorf("%q does not end with a rule ID", s)
+	}
+	return e, nil
+}
+
+// ParseMoved reads an argument of a move: an entry, or one without its rule,
+// which stands for every rule of the declaration.
+func ParseMoved(s string) (Entry, error) {
+	switch dir, decl, found := strings.Cut(s, ":"); {
+	case !found:
+		return Entry{}, fmt.Errorf("%q is no entry (want <package directory>:<declaration>[:<rule>])", s)
+	case !strings.Contains(decl, ":"):
+		return parseDecl(s, dir, decl)
+	}
+	return ParseEntry(s)
+}
+
+// parseDecl checks the package and declaration that the argument s names.
+func parseDecl(s, dir, decl string) (Entry, error) {
+	e := Entry{Decl: decl}
+	e.Dir, e.Test = strings.CutSuffix(dir, testMark)
 	switch {
 	case e.Dir == "" || path.Clean(e.Dir) != e.Dir || !filepath.IsLocal(filepath.FromSlash(e.Dir)):
 		return Entry{}, fmt.Errorf("%q does not start with a package directory below the module root", s)
@@ -53,8 +81,6 @@ func ParseEntry(s string) (Entry, error) {
 		return Entry{}, fmt.Errorf("%q names no declaration", s)
 	case escape.Needed(s):
 		return Entry{}, fmt.Errorf("%+q has a character that cannot be printed", s)
-	case linter == "" || check == "":
-		return Entry{}, fmt.Errorf("%q does not end with a rule ID", s)
 	}
 	return e, nil
 }
