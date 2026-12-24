@@ -3,10 +3,7 @@ package linters
 import (
 	"fmt"
 	"go/version"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/analysis"
@@ -32,24 +29,17 @@ func g6FlagValue(v any) string {
 	}
 }
 
-// g6RootGoVersion is the Go version golangci-lint judges a run by: the
-// toolchain line of the go.mod enclosing the working directory, else its
-// go line, else golangci-lint's default of 1.22.
-var g6RootGoVersion = sync.OnceValue(func() string {
-	dir, err := os.Getwd()
-	for err == nil {
-		data, rerr := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if rerr == nil {
-			return g6GoModVersion(data)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
+// g6GoVersion is the Go version golangci-lint judges a module by: the
+// toolchain line of its go.mod, else its go line, else golangci-lint's default
+// of 1.22. golangci-lint takes the go.mod of the working directory for every
+// package, and a cached result would not see an edit of that one.
+func g6GoVersion(pass *analysis.Pass) string {
+	data, err := readGoModFile(goModOf(pass))
+	if err != nil {
+		return "1.22"
 	}
-	return "1.22"
-})
+	return g6GoModVersion(data)
+}
 
 func g6GoModVersion(data []byte) string {
 	f, err := modfile.Parse("go.mod", data, nil)
@@ -67,11 +57,11 @@ func g6GoModVersion(data []byte) string {
 
 // g6GoAtLeast122 wraps an analyzer the way golangci-lint's no-op fallback
 // does for linters that need Go 1.22: nothing is reported when the
-// repository's go.mod says an older Go.
+// module's go.mod says an older Go.
 func g6GoAtLeast122(a *analysis.Analyzer) {
 	run := a.Run
 	a.Run = func(pass *analysis.Pass) (any, error) {
-		if version.Compare("go"+g6RootGoVersion(), "go1.22") < 0 {
+		if version.Compare("go"+g6GoVersion(pass), "go1.22") < 0 {
 			return nil, nil
 		}
 		return run(pass)

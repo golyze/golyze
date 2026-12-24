@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -34,7 +35,7 @@ type goModReport struct {
 }
 
 func readGoMod(goMod string) (goModReport, error) {
-	data, err := os.ReadFile(goMod)
+	data, err := readGoModFile(goMod)
 	if err != nil {
 		return goModReport{}, err
 	}
@@ -75,7 +76,7 @@ var gomoddirectivesAnalyzer = &analysis.Analyzer{
 // modules of a repository.
 var mainModules = sync.OnceValue(func() map[string]bool {
 	set := map[string]bool{}
-	info, err := gomod.GetModuleInfo(context.Background())
+	info, err := gomod.GetModuleInfo(context.Background()) //golyze:ignore local/linter-input -- a package of any other module has the module's version in its key
 	if err != nil {
 		return set
 	}
@@ -112,14 +113,49 @@ func gomoddirectivesLinter() *Linter {
 // goModOf finds the go.mod of the pass's package, the way the go command
 // does: the nearest one above the package's files.
 func goModOf(pass *analysis.Pass) string {
-	if len(pass.Files) == 0 {
-		return ""
+	for _, name := range sourceNames(pass) {
+		if root := load.ModuleRoot(filepath.Dir(name)); root != "" {
+			return filepath.Join(root, "go.mod")
+		}
 	}
-	root := load.ModuleRoot(filepath.Dir(pass.Fset.PositionFor(pass.Files[0].Pos(), false).Filename))
-	if root == "" {
-		return ""
+	return ""
+}
+
+// sourceNames lists the files that the package was written in. Those that cgo
+// made are in a cache, and name their source in a //line directive. In other
+// files such a directive can name a file of another module.
+func sourceNames(pass *analysis.Pass) []string {
+	var names []string
+	for _, f := range pass.Files {
+		name := pass.Fset.PositionFor(f.Pos(), false).Filename
+		if base := filepath.Base(name); filepath.Ext(base) != ".go" || base == "_cgo_gotypes.go" || strings.HasSuffix(base, ".cgo1.go") {
+			name = pass.Fset.PositionFor(f.Pos(), true).Filename
+			if filepath.Base(name) == "_cgo_gotypes.go" {
+				continue
+			}
+		}
+		names = append(names, original(name))
 	}
-	return filepath.Join(root, "go.mod")
+	return names
+}
+
+// moduleRoot is what paths in messages are relative to, where the configuration
+// sees it. golangci-lint takes the working directory, which a cached message
+// would keep in a run from another.
+func moduleRoot(pass *analysis.Pass) string {
+	if goMod := goModOf(pass); goMod != "" {
+		return filepath.Dir(Place(goMod))
+	}
+	for _, name := range sourceNames(pass) {
+		return filepath.Dir(Place(name))
+	}
+	return ""
+}
+
+// readGoModFile reads the go.mod that goModOf found. A check that calls it must
+// not set IgnoresGoMod.
+func readGoModFile(goMod string) ([]byte, error) {
+	return os.ReadFile(goMod) //golyze:ignore local/linter-input -- the go.mod of a package is in the key of its entry
 }
 
 // runeColumn returns the position of a 1-based line and rune column.

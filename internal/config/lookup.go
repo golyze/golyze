@@ -136,6 +136,15 @@ func (l *Lookup) placed(dir string, goMod bool) string {
 	return l.place(dir, goMod)
 }
 
+// Place is Current of the configurations that the lookup finds.
+func (l *Lookup) Place(file string) string {
+	if l.every != nil {
+		return l.every.placed(file)
+	}
+	dir, name := filepath.Split(file)
+	return filepath.Join(l.placed(filepath.Clean(dir), name == "go.mod"), name)
+}
+
 // Current returns where file is now, when the files that the configuration
 // applies to are a copy of them as they were.
 func (c *Config) Current(file string) string { return c.placed(file) }

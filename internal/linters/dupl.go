@@ -3,7 +3,6 @@ package linters
 import (
 	"fmt"
 	"go/token"
-	"os"
 	"path/filepath"
 
 	duplAPI "github.com/golangci/dupl/lib"
@@ -31,26 +30,17 @@ func duplLinter() *Linter {
 			if err != nil {
 				return nil, err
 			}
-			wd, err := os.Getwd()
-			if err != nil {
-				return nil, err
-			}
-			if r, err := filepath.EvalSymlinks(wd); err == nil {
-				wd = r
-			}
+			root := moduleRoot(pass)
 			for _, i := range issues {
 				tf := byName[i.From.Filename()]
 				if tf == nil {
 					continue
 				}
 				to := original(i.To.Filename())
-				if r, err := filepath.EvalSymlinks(to); err == nil {
-					to = r
-				}
 				if !filepath.IsAbs(to) {
-					to = filepath.Join(wd, to)
+					to = filepath.Join(root, to)
 				}
-				rel, err := filepath.Rel(wd, to)
+				rel, err := filepath.Rel(root, Place(to))
 				if err != nil {
 					return nil, err
 				}
