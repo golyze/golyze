@@ -10,6 +10,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/detects"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/pattern"
 )
@@ -246,7 +247,7 @@ func (rr *RuleReader) approvePartHint(o Options, p baseline.RulePart) string {
 	if in, _, err := rr.Nearest(o.Dir, p.Key); err != nil || !sameDir(in, p.Dir) {
 		command = baseline.CommandAt(o.Dir, p.Dir, command)
 	}
-	if p.Recordable() != nil || !baseline.Printable(command) {
+	if p.Recordable() != nil || escape.Needed(command) {
 		return fix + "; it cannot be approved, because the path has a colon or a character that cannot be printed"
 	}
 	return fix + "; if it has to stay, ask the user, and after they agree run:\n" + command

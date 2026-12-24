@@ -486,7 +486,8 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 // WriteText writes one line per issue.
 func WriteText(w io.Writer, issues []Issue, rel func(string) string) {
 	for _, is := range issues {
-		fmt.Fprintf(w, "%s:%d:%d: %s (%s)\n", rel(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Text, is.Rule)
+		at, rule, text := is.parts(rel)
+		fmt.Fprintf(w, "%s: %s (%s)\n", at, text, rule)
 		if is.Hint != "" {
 			fmt.Fprint(w, is.hintLines())
 		}
@@ -501,7 +502,8 @@ func WriteAgent(w io.Writer, issues []Issue, rel func(string) string, limit int)
 			fmt.Fprintf(w, "... %d more; narrow the run to fewer files or packages, or pass --max-diagnostics 0\n", len(issues)-limit)
 			return
 		}
-		line := fmt.Sprintf("%s:%d:%d: %s: %s", rel(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Rule, is.Text)
+		at, rule, text := is.parts(rel)
+		line := at + ": " + rule + ": " + text
 		if is.Hint != "" {
 			line += is.inlineHint()
 		}

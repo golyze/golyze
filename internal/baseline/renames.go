@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/gone"
 )
 
@@ -163,7 +164,7 @@ func scope(key string) (file, id string) {
 
 func isRuleID(id string) bool {
 	linter, check, _ := strings.Cut(id, "/")
-	return linter != "" && check != "" && Printable(id) && !strings.ContainsAny(id, " :")
+	return linter != "" && check != "" && !escape.Needed(id) && !strings.ContainsAny(id, " :")
 }
 
 // isLocal reports whether an ID is that of a repository's own rule.

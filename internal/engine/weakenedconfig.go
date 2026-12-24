@@ -11,6 +11,7 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
@@ -350,7 +351,7 @@ func LostRecord(o Options, module string, paths []string, dir string, level conf
 // pathFrom names a file or a directory by its path from a module.
 func pathFrom(module, path string) string {
 	rel, err := filepath.Rel(module, path)
-	if err != nil || !baseline.Printable(rel) {
+	if err != nil || escape.Needed(rel) {
 		return "another module"
 	}
 	return filepath.ToSlash(rel)
@@ -399,7 +400,7 @@ func approveConfigHint(o Options, module string, c baseline.ConfigChange) string
 		fix = "remove the file, and fix the code instead"
 	}
 	command := baseline.CommandIn(o.Dir, module, "golyze approve "+baseline.ShellQuote(c.Entry)+configFlag(o, module)+" --reason '...'")
-	if !baseline.IsConfigName(c.File) || !baseline.Printable(command) {
+	if !baseline.IsConfigName(c.File) || escape.Needed(command) {
 		return fix + "; it cannot be approved, because the path has a colon or a character that cannot be printed"
 	}
 	return fix + "; if it has to stay, ask the user, and after they agree run:\n" + command
@@ -408,7 +409,7 @@ func approveConfigHint(o Options, module string, c baseline.ConfigChange) string
 // recordCommand writes the first record of a module.
 func recordCommand(o Options, module string) string {
 	command := baseline.CommandIn(o.Dir, module, "golyze baseline record --rules "+linters.NewSuppression+","+linters.WeakenedConfig+configFlag(o, module))
-	if !baseline.Printable(command) {
+	if escape.Needed(command) {
 		command = "golyze baseline record --rules " + linters.NewSuppression + "," + linters.WeakenedConfig
 	}
 	return command
