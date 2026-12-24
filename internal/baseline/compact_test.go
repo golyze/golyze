@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,6 +253,32 @@ func TestMoves(t *testing.T) {
 	}
 	if moves := loadRecord(t, root).Moves(Counts{Violations: map[Entry]int{entryOf(t, "p:Here:l/c"): 1}}); len(moves) > 0 {
 		t.Errorf("suggested %v, which fails", moves)
+	}
+}
+
+// Rules of a declaration are moved together only when all of them go to one.
+func TestMovesOfSeveralRules(t *testing.T) {
+	root := tree(t, map[string]string{"approvals/1.yaml": "violations:\n  \"p:F:l/c\": 1\n  \"p:F:l/d\": 2\n  \"p:F:l/e\": 1\n"})
+	for _, tt := range []struct {
+		above []string
+		want  []string
+	}{
+		{[]string{"p:G:l/c", "p:G:l/d", "p:G:l/e"}, []string{"golyze baseline move 'p:F' 'p:G'"}},
+		{[]string{"p:G:l/c", "p:G:l/d"}, []string{"golyze baseline move 'p:F:l/c' 'p:G:l/c'", "golyze baseline move 'p:F:l/d' 'p:G:l/d'"}},
+		{[]string{"p:G:l/c"}, []string{"golyze baseline move 'p:F:l/c' 'p:G:l/c'"}},
+		{[]string{"p:G:l/c", "p:G:l/d", "p:H:l/e"}, []string{"golyze baseline move 'p:F:l/c' 'p:G:l/c'", "golyze baseline move 'p:F:l/d' 'p:G:l/d'", "golyze baseline move 'p:F:l/e' 'p:H:l/e'"}},
+	} {
+		above := Counts{Violations: map[Entry]int{}}
+		for _, s := range tt.above {
+			above.Violations[entryOf(t, s)] = 1
+		}
+		var got []string
+		for _, m := range loadRecord(t, root).Moves(above) {
+			got = append(got, m.Command())
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%q: got %q, want %q", tt.above, got, tt.want)
+		}
 	}
 }
 

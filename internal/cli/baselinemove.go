@@ -18,7 +18,8 @@ var baselineMoveCommand = command{
 }
 
 // setupBaselineMove is `golyze baseline move`: it gives what the baseline
-// allows for a declaration that is gone to the one it has become.
+// allows for a declaration that is gone to the one it has become, for one rule
+// or for all.
 func setupBaselineMove(*flag.FlagSet) runFunc {
 	return func(inv invocation) int {
 		fail := func(err error) int {
@@ -35,7 +36,7 @@ func setupBaselineMove(*flag.FlagSet) runFunc {
 		}
 		var entries [2]baseline.Entry
 		for i, arg := range inv.args {
-			if entries[i], err = baseline.ParseEntry(arg); err != nil {
+			if entries[i], err = baseline.ParseMoved(arg); err != nil {
 				return fail(err)
 			}
 		}
