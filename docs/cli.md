@@ -9,7 +9,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | Command | What it does |
 |---|---|
 | `golyze run [paths]` | Lint. Without paths, `./...` |
-| `golyze rules` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
+| `golyze rule list` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
 | `golyze rule new <name>` | Write a [pattern rule](custom-rules.md#pattern-rules) to start from |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
 | `golyze rule try <rule.yaml> <file.go>` | Print where a pattern rule matches in one file, and the fixed code |
@@ -33,7 +33,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 
 ```sh
 golyze explain errcheck/unchecked-error   # one rule
-golyze explain errcheck                   # the rules of a linter, as golyze rules lists them
+golyze explain errcheck                   # the rules of a linter, as golyze rule list lists them
 ```
 
 It takes any rule ID that can appear in a finding: built-in rules, the repository's pattern rules and Go rules, and golyze's own, such as `golyze/typecheck`. It prints, leaving out what a rule does not have:

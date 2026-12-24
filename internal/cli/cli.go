@@ -42,10 +42,10 @@ const anyArgs = int(^uint(0) >> 1)
 var commands = []command{
 	runCommand,
 	initCommand,
-	rulesCommand,
 	explainCommand,
 	configShowCommand,
 	configSchemaCommand,
+	ruleListCommand,
 	ruleTestCommand,
 	ruleTryCommand,
 	ruleASTCommand,
@@ -169,6 +169,8 @@ func unknown(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage:", strings.Join(usages, " | "))
 	case args[0] == "check" || args[0] == "lint":
 		fmt.Fprintf(stderr, "golyze: there is no %q command; use `golyze run` to lint\n", args[0])
+	case args[0] == "rules":
+		fmt.Fprintf(stderr, "golyze: there is no %q command; use `golyze rule list` to list the rules\n", args[0])
 	default:
 		fmt.Fprintf(stderr, "golyze: unknown command %q; use `golyze run` to lint\n", args[0])
 	}

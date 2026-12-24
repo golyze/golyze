@@ -151,10 +151,10 @@ func skillModule(t *testing.T) {
 }
 
 func TestSkillCommandsIn(t *testing.T) {
-	const text = "# golyze\n\n```sh\ngolyze run --new\ngolyze rules # all\n```\n\n" +
+	const text = "# golyze\n\n```sh\ngolyze run --new\ngolyze rule list # all\n```\n\n" +
 		"Run `golyze explain <rule>` or `GOOS=windows golyze run x.go`, with `--fix` too, `golyze`, `golyze.yaml` and `golyze/typecheck`.\n\n" +
 		"- like\n\n  ```go\n  f() //golyze:ignore a/b `golyze no`\n  ```\n"
-	want := []string{"GOOS=windows golyze run x.go", "golyze explain <rule>", "golyze rules", "golyze run --fix", "golyze run --new"}
+	want := []string{"GOOS=windows golyze run x.go", "golyze explain <rule>", "golyze rule list", "golyze run --fix", "golyze run --new"}
 	if got := skillCommandsIn(text); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
