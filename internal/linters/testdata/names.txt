@@ -455,6 +455,10 @@ option gosec/G408 concurrency
 option gosec/G408 confidence
 option gosec/G408 config
 option gosec/G408 severity
+option gosec/G409 concurrency
+option gosec/G409 confidence
+option gosec/G409 config
+option gosec/G409 severity
 option gosec/G501 concurrency
 option gosec/G501 confidence
 option gosec/G501 config
@@ -1412,6 +1416,7 @@ rule gosec/G405
 rule gosec/G406
 rule gosec/G407
 rule gosec/G408
+rule gosec/G409
 rule gosec/G501
 rule gosec/G502
 rule gosec/G503

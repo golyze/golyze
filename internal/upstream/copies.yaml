@@ -54,7 +54,7 @@ copies:
 
   gosec:
     module: github.com/securego/gosec/v2
-    version: v2.30.0
+    version: v2.31.0
     files:
       taint/analyzer.go:
         change: Reads gosec's internal SSA result through reflection, and leaves RuleInfo to gosec.
