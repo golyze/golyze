@@ -6,6 +6,7 @@ import (
 	"errors"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"os"
@@ -187,6 +188,16 @@ func parseUnit(o Options, u *Unit) {
 	u.ParseErrors = append(u.ParseErrors, errs...)
 }
 
+// ParseError is the syntax errors of one file. Their positions are where
+// //line directives put them, which can be a file that golyze shows nothing of.
+type ParseError struct {
+	error
+	// Written is where the first of them stands in the file as written.
+	Written token.Position
+}
+
+func (e *ParseError) Unwrap() error { return e.error }
+
 // parseFiles parses the named files of a package. Linters compare positions
 // in one file with those in another, so the positions always ascend in the
 // order of names.
@@ -201,6 +212,11 @@ func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
 	var errs []error
 	var last token.Pos
 	add := func(f *ast.File, err error) {
+		var list scanner.ErrorList
+		if errors.As(err, &list) && len(list) > 0 && f != nil {
+			tf := o.Fset.File(f.FileStart)
+			err = &ParseError{err, tf.PositionFor(tf.Pos(list[0].Pos.Offset), false)}
+		}
 		if err != nil {
 			errs = append(errs, err)
 		}

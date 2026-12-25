@@ -160,7 +160,7 @@ To see what applies to one file, and the file and line that set each value, run 
 - **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob for files below that directory matches them also when `--config` and the working directory reach the repository through different symbolic links. A glob that starts with `!` takes files out again.
 - **Options that name files**, `template-path` of `goheader/header-mismatch` and `rules` of `gocritic/ruleguard`, are relative to the directory of the `golyze.yaml` that sets them, wherever golyze starts. The files have to be in the same git repository, or without one in the same module, and not in `.git`. A symbolic link to a file elsewhere does not count.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
-- **One finding can still be in a generated or ignored file:** that golyze [did not analyze the package](cli.md#targets), because it uses a type that does not exist, or because of cgo or an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
+- **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#targets). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.
 
 ### Options per file
@@ -351,7 +351,7 @@ golyze makes approvals visible and does not enforce them. It cannot tell who ran
 - **Moving code** to another file of its package keeps the approval, except of a comment for a whole file, in an `init` function or a `_` declaration, or outside every declaration. After a rename or a move to another package, [`golyze baseline move`](cli.md#golyze-baseline-move) carries it over.
 - **Violations cannot be approved.** Fix one, or suppress it and have the comment approved.
 - **No comment suppresses this rule**, and turning it off is a [weaker configuration](#approving-weaker-configuration).
-- **Generated files and files in `ignores`** are left out, since golyze reports nothing in them, except that it [did not analyze a package](#files). A `//line` directive that names such a file hides findings as well, and golyze does not report it.
+- **Generated files and files in `ignores`** are left out, since golyze reports nothing in them, except that a package does not compile or [was not analyzed](#files). A `//line` directive that names such a file hides findings as well, and golyze does not report it.
 - **One run sees one build.** A comment in a file that the build leaves out, such as `x_windows.go` on Linux, is reported by a run of the build that has it. When files of several builds declare the same function, every one of these runs counts the comments of all of them.
 
 An older golyze that does not know a key of the baseline, such as `suppressions` or `summaries`, exits with code 2. Upgrade golyze everywhere, in CI and on every machine, before the first approval.
