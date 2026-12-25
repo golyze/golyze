@@ -15,7 +15,8 @@ import (
 	"github.com/golyze/golyze/internal/load"
 )
 
-// Times is what the rules of a run cost, with Options.Timing.
+// Times is what the rules of a run cost, with Options.Timing or, of a run that takes
+// long, Options.Progress.
 type Times struct {
 	timer driver.Timer
 	// checks are the rules that the run has on.
@@ -23,6 +24,7 @@ type Times struct {
 	// timed are the packages that were linted, and all those of the run.
 	timed, all map[string]bool
 	others     []*TimeTable // of the other golyzes
+	took       time.Duration
 }
 
 // TimeTable is what the rules cost, which the parts of a run send.
@@ -56,10 +58,13 @@ func rulesOf(checks []*linters.Check, a *analysis.Analyzer) []*linters.Check {
 func timePackage(p *load.Package) string { return cmp.Or(p.ForTest, p.PkgPath) }
 
 // Table returns the times, given the CPU profile of this process during the
-// run, which has what the rules did in goroutines of their own.
+// run, which has what the rules did in goroutines of their own. Without one, that is
+// missing.
 func (t *Times) Table(profile []byte) (*TimeTable, error) {
-	if err := t.timer.AddProfile(profile); err != nil {
-		return nil, fmt.Errorf("reading the CPU profile: %w", err)
+	if len(profile) > 0 {
+		if err := t.timer.AddProfile(profile); err != nil {
+			return nil, fmt.Errorf("reading the CPU profile: %w", err)
+		}
 	}
 	table := &TimeTable{Timed: slices.Sorted(maps.Keys(t.timed)), Rules: map[string]Cost{}, Linters: map[string]Cost{}, Shared: map[string]SharedCost{}}
 	add := func(to map[string]Cost, name string, c Cost) {

@@ -54,6 +54,9 @@ type Options struct {
 	Warn io.Writer
 	// Timing asks for Result.Times (costs a little).
 	Timing bool
+	// Progress has a run that takes long say on Warn how far it is, and asks for
+	// Result.Times of such a run, which then leave out how it began.
+	Progress bool
 	// Labels tags CPU profile samples with the analyzer's name.
 	Labels bool
 	// CacheDir holds results between runs; empty runs without a cache.

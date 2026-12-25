@@ -19,6 +19,9 @@ import (
 // Timer adds up what the analyzers cost in the runs that have it in
 // Options.Timer, which all have the same Options.Analyzers.
 type Timer struct {
+	// From, when set, is when the timer starts, so that a run that ends before costs
+	// nothing. A run of an analyzer that goes on then has its elapsed time as CPU time.
+	From  time.Time
 	mu    sync.Mutex
 	works []*Work
 	index map[workKey]*Work
@@ -82,9 +85,21 @@ type timedPass struct {
 	elapsed, cpu time.Duration
 }
 
+// on reports whether the timer has started.
+func (t *Timer) on() bool { return t.From.IsZero() || !time.Now().Before(t.From) }
+
 // timed returns run with its cost added to what a's runs on n are counted as.
 func (t *Timer) timed(n *node, a *analysis.Analyzer, pass *analysis.Pass, run func(context.Context)) func(context.Context) {
 	return func(ctx context.Context) {
+		if !t.on() {
+			start := time.Now()
+			run(ctx)
+			if t.on() {
+				d := time.Since(start)
+				t.add(n.works[a], d, d)
+			}
+			return
+		}
 		// The clock is the thread's, so the goroutine must stay on it.
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()

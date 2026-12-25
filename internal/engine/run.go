@@ -133,6 +133,8 @@ func Run(o Options) (*Result, error) {
 			fmt.Fprintf(o.Log, "golyze: %6.0fms "+format+"\n", append([]any{float64(time.Since(t0).Microseconds()) / 1000}, args...)...)
 		}
 	}
+	far := startProgress(o, t0)
+	defer far.stop()
 	linters.HonorComments(o.HonorForeign)
 	ed, err := newEdited(o.TempDir, o.Edited)
 	if err != nil {
@@ -518,6 +520,12 @@ func Run(o Options) (*Result, error) {
 			res.Times.all[timePackage(p)] = true
 		}
 		res.Times.checks, timer = checks, &res.Times.timer
+	} else if far != nil {
+		res.Times = &Times{checks: checks}
+		res.Times.timer.From = t0.Add(LongAfter / 2)
+	}
+	if res.Times != nil {
+		defer func() { res.Times.took = time.Since(t0) }()
 	}
 	var all []report.Issue
 	var writes sync.WaitGroup
@@ -622,6 +630,19 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 		waves++
+		if far != nil {
+			decided := 0
+			for _, p := range order {
+				if state[p].decided {
+					decided++
+				}
+			}
+			far.set(decided, len(order))
+			// To find out who needs what costs a run on a few packages more than it tells.
+			if !o.Timing && len(misses) >= timedFrom {
+				timer = &res.Times.timer
+			}
+		}
 		var wroots, compute, maybe []*load.Package
 		for _, p := range misses {
 			if roots[p] {
@@ -755,7 +776,12 @@ func Run(o Options) (*Result, error) {
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, ReadFile: o.read, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timer: timer, Labels: o.Labels,
 			Slow: slowWarning(o.Warn, checks), SlowAfter: SlowAfter,
-			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
+			Roots: wroots, Compute: compute, Maybe: maybe, Finished: func(f driver.Finished) {
+				w.done(f)
+				if w.in[f.Unit.Pkg] {
+					far.one()
+				}
+			},
 			Reruns: reruns, RerunRequired: rerunRequired,
 			// A Go rule that looks a name up must not find a package empty.
 			Prune:  !cut.far(),
@@ -845,6 +871,7 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 	}
+	far.set(len(order), len(order))
 	var saw []*seen
 	if len(elsewhere) > 0 {
 		found, err := collect(elsewhere, add)
@@ -1604,6 +1631,10 @@ func procs(n int) int {
 	}
 	return runtime.GOMAXPROCS(0)
 }
+
+// timedFrom is the number of packages to analyze from which Options.Progress times the
+// rules.
+const timedFrom = 50
 
 // SlowAfter is how long an analyzer, or the type check, runs on one package
 // before the run says so: far longer than one takes unless something is wrong.

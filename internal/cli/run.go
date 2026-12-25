@@ -157,7 +157,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			// the directory it works in, as in a test or a CI job.
 			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Progress: true, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only}
 		if fixes.on() {
 			o.Warn = &onceWriter{w: stderr, seen: map[string]bool{}}
 		}
@@ -181,6 +181,11 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			return 2
 		}
 		times, analyzed = res.Times, true
+		if !*timing && after == nil {
+			if err := times.WriteLong(stderr); err != nil {
+				printError(stderr, err)
+			}
+		}
 		addFoundLevels(only, res)
 		if wrong := checkRules(lookup, dir, only, res, stderr); len(wrong) > 0 {
 			for _, err := range wrong {

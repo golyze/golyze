@@ -535,7 +535,7 @@ func Run(g *load.Graph, o Options) *Result {
 	unshared := false
 	res := &Result{Units: map[*load.Package]*check.Unit{}, Spent: map[[2]string]time.Duration{}}
 	timed := func(p *load.Package, phase string, f func()) func() {
-		if o.Timer == nil {
+		if o.Timer == nil || !o.Timer.From.IsZero() {
 			return f
 		}
 		kind := "dep"
@@ -957,7 +957,10 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 				labels = append(labels, "analyzer", n.original(a).Name)
 			}
 			if w := n.works[a]; w != nil {
-				labels, run = append(labels, workLabel, w.label), o.Timer.timed(n, a, pass, run)
+				run = o.Timer.timed(n, a, pass, run)
+				if o.Timer.From.IsZero() { // else there is no profile of the whole run
+					labels = append(labels, workLabel, w.label)
+				}
 			}
 			if len(labels) > 0 {
 				pprof.Do(context.Background(), pprof.Labels(labels...), run)
