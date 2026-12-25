@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // typeExpr is a type that implements or assignable-to names: a name alone, or
@@ -23,11 +24,17 @@ type typeExpr struct {
 
 const qualifiedName = `[\pL\pN_][\pL\pN_.~/+-]*\.[\pL_][\pL\pN_]*`
 
+// Compiled when a rule first needs them: at start-up they would add 0.3ms to
+// every run, some percent of one on an unchanged repository.
 var (
-	nameAlone = regexp.MustCompile(`^(?:` + qualifiedName + `|[\pL_][\pL\pN_]*)$`)
+	nameAlone = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^(?:` + qualifiedName + `|[\pL_][\pL\pN_]*)$`)
+	})
 	// nameInType also finds strings, the tags of struct fields, so that the
 	// names in them are left alone.
-	nameInType = regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`|" + qualifiedName)
+	nameInType = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`|" + qualifiedName)
+	})
 )
 
 func placeholder(i int) string { return fmt.Sprintf("golyze_type%d", i) }
@@ -36,11 +43,11 @@ func placeholder(i int) string { return fmt.Sprintf("golyze_type%d", i) }
 // Whether the names in it exist is only known in a run.
 func parseType(text string) *typeExpr {
 	text = strings.TrimSpace(text)
-	if nameAlone.MatchString(text) {
+	if nameAlone().MatchString(text) {
 		return &typeExpr{name: text}
 	}
 	t := &typeExpr{}
-	src := nameInType.ReplaceAllStringFunc(text, func(s string) string {
+	src := nameInType().ReplaceAllStringFunc(text, func(s string) string {
 		if s[0] == '"' || s[0] == '`' {
 			return s
 		}
