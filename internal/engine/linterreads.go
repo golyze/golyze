@@ -133,7 +133,7 @@ func (r *linterReads) stamp(m *manifest, dirs stampedDirs) {
 			parent(path)
 		case errors.Is(err, fs.ErrNotExist) && dirs.shows(path):
 		default: // for one that cannot be read, the stamp never holds
-			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: noFile})
 		}
 	}
 	for read, f := range r.files {

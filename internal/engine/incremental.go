@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/gob"
+	"errors"
 	"go/types"
 	"io/fs"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -213,13 +215,24 @@ func pkgsByPath(p *load.Package) map[string]*load.Package {
 // fileStamp records a file as last seen, so an unchanged file is not read
 // again to hash it.
 type fileStamp struct {
-	Path  string
+	Path string
+	// Size is noFile or unreadFile when golyze has not read the file.
 	Size  int64
 	MTime int64
 	Hash  cache.Key
 	// Mode is what modeOf makes of the file's permissions.
 	Mode uint32
 }
+
+const (
+	// noFile is the size of a path that held nothing. A link that leads nowhere
+	// is not nothing: as a configuration, it is one that cannot be read.
+	noFile = -1
+	// unreadFile is the size of a file that go lists and golyze could not read. The
+	// stamp holds while there is still nothing to read, or a repository with a
+	// link to code that is not generated would be linted again in each run.
+	unreadFile = -2
+)
 
 func newFileStamp(path string, fi fs.FileInfo) fileStamp {
 	return fileStamp{Path: path, Size: fi.Size(), MTime: fi.ModTime().UnixNano(), Mode: modeOf(fi, 0o644)}
@@ -228,6 +241,17 @@ func newFileStamp(path string, fi fs.FileInfo) fileStamp {
 // holds reports whether fi is as the stamp has it, the content aside.
 func (st fileStamp) holds(fi fs.FileInfo) bool {
 	return fi.Size() == st.Size && fi.ModTime().UnixNano() == st.MTime && modeOf(fi, 0o644) == st.Mode
+}
+
+// holdsWithout reports whether the stamp holds when os.Stat fails with err.
+func (st fileStamp) holdsWithout(err error) bool {
+	switch st.Size {
+	case noFile:
+		return errors.Is(err, fs.ErrNotExist) && !config.Exists(st.Path)
+	case unreadFile:
+		return !errors.Is(err, fs.ErrPermission)
+	}
+	return false
 }
 
 // files hashes file contents, reusing the previous run's hash for a file

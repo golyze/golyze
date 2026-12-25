@@ -110,7 +110,7 @@ func (b baselines) stamp(m *manifest) {
 				continue
 			}
 			if data, err := os.ReadFile(path); err != nil {
-				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: noFile})
 			} else if fi, err := os.Stat(path); err == nil {
 				m.RecordFiles = append(m.RecordFiles, stampOf(path, fi, data))
 			}

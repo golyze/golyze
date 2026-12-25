@@ -43,6 +43,7 @@ type Package struct {
 	Sources    []string // the Go files as written, even when GoFiles are cgo's output
 	OtherFiles []string // non-Go sources (assembly, C), for asmdecl and friends
 	Ignored    []string // files excluded by build constraints, for buildtag
+	Invalid    []string // Go files that go cannot open or parse, some of them in Sources too
 	Embed      []string
 	Module     *Module
 	Standard   bool
@@ -238,6 +239,7 @@ type listed struct {
 	SysoFiles         []string
 	IgnoredGoFiles    []string
 	IgnoredOtherFiles []string
+	InvalidGoFiles    []string
 	EmbedFiles        []string
 	Imports           []string
 	ImportMap         map[string]string
@@ -253,7 +255,7 @@ type listed struct {
 }
 
 const listFields = "ImportPath,Name,Dir,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles," +
-	"SwigFiles,SwigCXXFiles,SysoFiles,IgnoredGoFiles,IgnoredOtherFiles,EmbedFiles,Imports,ImportMap," +
+	"SwigFiles,SwigCXXFiles,SysoFiles,IgnoredGoFiles,IgnoredOtherFiles,InvalidGoFiles,EmbedFiles,Imports,ImportMap," +
 	"Module,Standard,DepOnly,ForTest,Error,CgoCFLAGS,CgoCPPFLAGS,CgoPkgConfig"
 
 // Options control one load.
@@ -629,6 +631,7 @@ func build(all []*listed, tests bool) *Graph {
 		p.Cgo = len(l.CgoFiles) > 0
 		p.OtherFiles = abs(l.CFiles, l.CXXFiles, l.MFiles, l.HFiles, l.FFiles, l.SFiles, l.SwigFiles, l.SwigCXXFiles, l.SysoFiles)
 		p.Ignored = abs(l.IgnoredGoFiles, l.IgnoredOtherFiles)
+		p.Invalid = abs(l.InvalidGoFiles)
 		p.Embed = abs(l.EmbedFiles)
 		if l.Error != nil {
 			p.Errors = append(p.Errors, l.Error.Err)

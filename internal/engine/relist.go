@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/gob"
-	"errors"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -13,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/cache"
-	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -54,12 +52,12 @@ func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []stri
 	for _, st := range m.Files {
 		fi, err := os.Stat(st.Path)
 		if err != nil {
-			if st.Size == -1 && errors.Is(err, fs.ErrNotExist) && !config.Exists(st.Path) {
+			if st.holdsWithout(err) {
 				continue
 			}
 			return nil, false
 		}
-		if st.Size == -1 || modeOf(fi, 0o644) != st.Mode {
+		if st.Size < 0 || modeOf(fi, 0o644) != st.Mode {
 			return nil, false
 		}
 		same := st.holds(fi)

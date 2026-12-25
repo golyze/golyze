@@ -419,6 +419,7 @@ Beside the listed files and the environment, these decide which packages and fil
 - **The directories of all other packages that can change,** with those above them in their module: an import reaches packages in `testdata`, in a directory with `_`, and in a replaced module. golyze does not walk a whole replaced module, since each directory costs a run without changes one more look at the disk.
 - **The directories where an import would be in another module that can change,** when no module has it or a module with a longer path does.
 - **Go files that a pattern matches in a directory without a listed package.** A build constraint leaves each of them out, and an edit of one can bring the package back.
+- **Files that go names but cannot use:** a Go file with a malformed `//go:build` line, or a symbolic link that leads nowhere, such as one to code that is not generated yet. The directory of a link does not change when its target appears.
 
 A stamp also holds the permissions of its file or directory, which change no modification time but decide whether go can read it. A run that cannot list or read what go would fails, as `go list` without `-e` does: with `-e`, a `./...` pattern stops at the first directory that it cannot read and lists only what came before it.
 
