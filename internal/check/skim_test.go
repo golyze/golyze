@@ -57,7 +57,7 @@ const N = len(fs)
 `
 
 func TestBlankBodies(t *testing.T) {
-	out := blankBodies([]byte(skimSrc))
+	out := BlankBodies([]byte(skimSrc))
 	if len(out) != len(skimSrc) || bytes.Count(out, []byte("\n")) != strings.Count(skimSrc, "\n") {
 		t.Fatal("blanking must keep every offset and line")
 	}
@@ -73,7 +73,7 @@ func TestBlankBodies(t *testing.T) {
 			t.Errorf("%q was blanked:\n%s", kept, got)
 		}
 	}
-	if string(blankBodies([]byte("package p\nfunc f() {"))) != "package p\nfunc f() {" {
+	if string(BlankBodies([]byte("package p\nfunc f() {"))) != "package p\nfunc f() {" {
 		t.Error("an unbalanced body must be left for the parser to report")
 	}
 }
@@ -102,7 +102,7 @@ func TestBlankBodiesKeepsTypes(t *testing.T) {
 			continue
 		}
 		want := declTypes(t, name, []byte(src))
-		got := declTypes(t, name, blankBodies([]byte(src)))
+		got := declTypes(t, name, BlankBodies([]byte(src)))
 		if want != got {
 			t.Errorf("%s: declarations differ after blanking:\n--- source\n%s\n--- blanked\n%s", name, want, got)
 		}

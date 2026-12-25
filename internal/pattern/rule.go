@@ -58,6 +58,9 @@ type Rule struct {
 	// (Valid).
 	Invalid []Example
 	Valid   []string
+	// Outside finds the types of TypeNames that a linted package does not
+	// reach through its imports. Nil finds none.
+	Outside Outside
 }
 
 // Written holds the pattern and the conditions of a rule as its file has

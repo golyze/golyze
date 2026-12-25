@@ -271,7 +271,7 @@ examples:
 
 `type` compares types, not how they are written: `[]byte` also holds for a `[]uint8`, `rune` for an `int32`, `any` for an `interface{}`, and `string` for a value declared with an alias of `string`. The other way round, a `T` that names an alias, as `example.com/m.ID`, holds only for a value declared with that alias. The names of parameters and results in a function type are still compared as written.
 
-`assignable-to` takes such types too: `net/http.Header`, `*net/http.Request`, `[]byte` or `map[string]error`. It also holds for `nil` where `T` is a pointer, slice, map, channel, function or interface. `implements` takes the name of an interface, or one written out, as `interface{ Close() error }`.
+`assignable-to` takes such types too: `net/http.Header`, `*net/http.Request`, `[]byte` or `map[string]error`. It also holds for `nil` where `T` is a pointer, slice, map, channel, function or interface. `implements` takes the name of an interface, or one written out, as `interface{ Close() error }`. For both, the code need not import the package of the type: see [Names](#names).
 
 An option's type is `string`, `int`, `bool` or `[]string`.
 
@@ -300,7 +300,20 @@ A wrong name makes a rule find nothing, so golyze checks the names. `golyze run`
 
 `golyze run` decides by the rule file, `golyze.yaml` and the golyze version alone, so that a rule that is right for you does not stop the run of a colleague with another Go or another directory. It therefore says nothing of `filepath.Glob`, which can be a package of yours: run `golyze rule test` after writing a rule. `golyze rule test` fails on a name only when it can tell: it takes a name that the installed Go declares anywhere, a field or a name of another platform too, and only notes one in a package that it cannot read in full, as of a Go newer than golyze's.
 
-Both check the names that a rule file has, the defaults of its options included, and those that `golyze.yaml` gives an option. `golyze rule test` with rule files as arguments does not read `golyze.yaml`, and `golyze run` checks only enabled rules. The names in `type`, `implements` and `assignable-to` are not checked, but both commands fail on a rule whose `assignable-to` is not written as a type, such as `[]`, or whose `implements` cannot be an interface, such as `*net/http.Request`. `assignable-to` also refuses a struct with an embedded field.
+Both check the names that a rule file has, the defaults of its options included, and those that `golyze.yaml` gives an option. `golyze rule test` with rule files as arguments does not read `golyze.yaml`, and `golyze run` checks only enabled rules. The names in `type` are not checked. Both commands fail on a rule whose `assignable-to` is not written as a type, such as `[]`, or whose `implements` cannot be an interface, such as `*net/http.Request`. `assignable-to` also refuses a struct with an embedded field.
+
+`implements` and `assignable-to` name a type with the import path of its package too: `net/http.Handler`, `example.com/m/store.Store`. They hold for a value also when its package does not import that of the type, and golyze reads the package when nothing in the run does. The name of the package can stand for its import path, as in `http.Handler`, but the import path is safer, since what the name means can depend on the linted package:
+
+- When the linted package imports packages of that name, directly or through others, one of those is taken.
+- Otherwise it is the only package of that name with such a type, in the standard library and among those that the run reads. That depends on what you lint.
+
+A name without a package is a type of the package that is linted. In one that has no such type, the condition and its `not` report nothing.
+
+When golyze cannot tell which type a name means, its package does not compile, or a type argument does not fit, the rule reports nothing that depends on it, neither with the condition nor with `not`. `golyze run` says so on stderr each time, without a change of the exit code:
+
+```text
+golyze: local/r reports nothing that depends on the type rand.Source, which golyze cannot find: in package example.com/m it can be math/rand.Source or math/rand/v2.Source; write the import path
+```
 
 ### Fix what a rule reports
 

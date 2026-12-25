@@ -185,6 +185,12 @@ func LoadTypes(key string) (*Types, error) {
 	return t, nil
 }
 
+// Has reports whether the bundle has the package with the import path.
+func (t *Types) Has(importPath string) bool {
+	_, ok := t.packages[importPath]
+	return ok
+}
+
 // Package returns the export data of the package with the import path, or
 // nil when the bundle does not have it.
 func (t *Types) Package(importPath string) []byte {

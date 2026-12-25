@@ -47,7 +47,7 @@ func (s *Source) Report(r *Rule, opts map[string]any) []Finding {
 		}
 		return s.text, nil
 	}
-	found := s.t.report(r, s.file, s.pkg, s.info, opts, read)
+	found := s.t.report(r, s.file, s.pkg, s.info, opts, read, unknown)
 	for i := range found {
 		found[i].Pos = s.position(found[i].pos)
 	}
@@ -57,7 +57,7 @@ func (s *Source) Report(r *Rule, opts map[string]any) []Finding {
 		added := s.added > 0 && f.pos >= s.file.Decls[0].Pos() && f.pos < s.file.Decls[s.added-1].End()
 		return added || f.Pos.Line < 1
 	})
-	return shown(result{string(s.text), found})
+	return shown(result{text: string(s.text), findings: found})
 }
 
 // Package checks the file name together with its package, as golyze run

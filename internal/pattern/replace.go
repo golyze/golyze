@@ -20,7 +20,7 @@ import (
 
 // replacer makes the fixes of one rule in one package.
 type replacer struct {
-	pass *analysis.Pass
+	pass *env
 	fix  *template
 	// skipped is told why a match gets no fix; it can be nil.
 	skipped func(error)
@@ -36,7 +36,7 @@ type source struct {
 
 // runAtWithFix is runAt for a rule that has a fix, and reports the same
 // findings.
-func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]any) {
+func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor) {
 	pass, matched := x.pass, at.Node()
 	at = r.subject(at)
 	n := at.Node()
@@ -51,7 +51,7 @@ func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]an
 	var found *analysis.Diagnostic
 	r.pattern.candidates(pass.Fset, matched, nil, false, func(b binding, stmts []ast.Stmt) bool {
 		m := &matcher{fset: pass.Fset, b: b}
-		if !r.accepts(pass, m, at, stmts, opts) {
+		if !r.accepts(pass, m, at, stmts) {
 			return len(r.has)+len(r.notHas) > 0
 		}
 		found = &analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)}
@@ -67,7 +67,7 @@ func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]an
 		any := false
 		list, _ := stmtList(n)
 		r.pattern.nearest(pass.Fset, list, func(b binding, stmts []ast.Stmt) bool {
-			ok := r.accepts(pass, &matcher{fset: pass.Fset, b: b}, at, stmts, opts)
+			ok := r.accepts(pass, &matcher{fset: pass.Fset, b: b}, at, stmts)
 			if ok {
 				any = true
 				replace(b, stmts)

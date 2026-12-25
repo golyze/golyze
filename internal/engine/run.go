@@ -96,6 +96,8 @@ type manifest struct {
 	Views []config.View
 	// RuleLevels is that of the result.
 	RuleLevels map[string]config.Level
+	// TypeProblems are those of ruleTypes, which each run says again.
+	TypeProblems []string
 	// SkippedUnread: the run passed over a file that another one, with the same
 	// key, may fail for.
 	SkippedUnread bool
@@ -174,6 +176,7 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
+			warnTypes(o.Warn, prev.TypeProblems)
 			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, OtherModules: prev.OtherModules, golyzes: prev.Golyzes}
 			if res.Checked == 0 {
 				res.Unlinted = t.nothing()
@@ -331,12 +334,13 @@ func Run(o Options) (*Result, error) {
 			logf("checked the examples of %d pattern rules", n)
 		}
 	}
+	if !o.Part { // whose configurations are not all known yet
+		if err := listRuleTypes(full, g, lopts); err != nil {
+			return nil, err
+		}
+	}
 	readBaselines := startBaselines(o, g)
 	files := sync.OnceValue(func() *writable { return newWritable(g, ed) })
-	if prev == nil || prev.Fixes != (cache.Key{}) {
-		// It takes milliseconds, for which the end of an edit run would wait.
-		go files()
-	}
 	var notNeeded []report.NotNeeded
 	if !o.Part {
 		// Of all roots together: what one of them needs is not to be removed.
@@ -371,8 +375,17 @@ func Run(o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	typesFor, typesOf := full, everyRoot
 	if o.Part {
 		reads = newLinterReads(configs) // full can lack the options of a part
+		if err := listRuleTypes(configs, g, lopts); err != nil {
+			return nil, err
+		}
+		typesFor, typesOf = configs, g.Roots
+	}
+	if prev == nil || prev.Fixes != (cache.Key{}) {
+		// It takes milliseconds, for which the end of an edit run would wait.
+		go files()
 	}
 	if len(elsewhere) > 0 {
 		logf("%d other golyzes lint the packages that need their Go rules; %d packages are left", len(elsewhere), len(g.Roots))
@@ -406,17 +419,17 @@ func Run(o Options) (*Result, error) {
 	}()
 
 	factAnalyzers := driver.FactAnalyzers(analyzers)
-	var stdTypes *stdfacts.Types
-	if os.Getenv("GOLYZE_STDFACTS") != "off" {
-		key := stdfacts.Key(g.Toolchain, g.GoEnv, lopts.Tags)
-		if stdTypes, err = stdfacts.LoadTypes(key); err != nil {
-			return nil, err
-		}
-		logf("standard library types %q: %v", key, stdTypes != nil)
-		if stdTypes != nil {
-			linters.SetStdExport(stdTypes.Package)
-		}
+	stdTypes, err := stdTypesOf(g, lopts.Tags)
+	if err != nil {
+		return nil, err
 	}
+	logf("standard library types: %v", stdTypes != nil)
+	if stdTypes != nil {
+		linters.SetStdExport(stdTypes.Package)
+	}
+	sizes := types.SizesFor("gc", goarchOf(g))
+	named := newRuleTypes(o, typesFor, typesOf, ruleTypesFrom{g, ft, stdTypes, sizes})
+	named.serve(configs)
 	var bundle *stdfacts.Bundle
 	// The bundle has no facts of a repository's Go rule, whose name can be
 	// that of an analyzer it has. They are computed next to those it has.
@@ -504,7 +517,7 @@ func Run(o Options) (*Result, error) {
 				cfgKey = plainKey
 			}
 			if roots[p] {
-				cfgKey = reads.key(p, cfgKey)
+				cfgKey = named.key(p, reads.key(p, cfgKey))
 			}
 			src, ok := sourceHash(p, g, ft, goModInKey)
 			// The entry of a package with shipped facts holds only the others.
@@ -525,7 +538,6 @@ func Run(o Options) (*Result, error) {
 	logf("looked up %d packages", len(order))
 	skipUnreferenced(g, order, state)
 
-	sizes := types.SizesFor("gc", goarchOf(g))
 	res := &Result{NotNeeded: notNeeded, LeftOut: leftOutEdits}
 	var timer *driver.Timer
 	if o.Timing {
@@ -738,7 +750,7 @@ func Run(o Options) (*Result, error) {
 			}
 			// What cgo needs can appear where no key looks, such as a header
 			// that a system package installs.
-			if g.LacksCgo(p) {
+			if g.LacksCgo(p) || named.brokenFor(p) {
 				return
 			}
 			if roots[p] {
@@ -848,8 +860,10 @@ func Run(o Options) (*Result, error) {
 		untyped = ed.originals(untypedFiles(g, state))
 	}
 	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
+	typeProblems := named.problems
 	if o.Part {
 		res.Part = partOf(ed, configs, g.Roots, state, lacks, untyped, res)
+		res.Part.TypeProblems = typeProblems
 		res.Part.CgoFailed = cgoFailed
 		if o.Fresh {
 			res.Part.Seen = newSeen(configs, lintedFiles(configs, g, state, ft), g, state)
@@ -873,10 +887,16 @@ func Run(o Options) (*Result, error) {
 		}
 		res.addPackages(found.listed, found.typeErrors)
 		cgoFailed = cgoFailed || found.cgoFailed
+		typeProblems = append(typeProblems, found.typeProblems...)
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
 		res.golyzes, saw = golyzesOf(elsewhere), found.seen
+	}
+	slices.Sort(typeProblems)
+	typeProblems = slices.Compact(typeProblems)
+	if !o.Part { // whose problems the run that it is a part of says
+		warnTypes(o.Warn, typeProblems)
 	}
 	// A run that honors the comments can share the cache entries of others.
 	if !o.HonorForeign {
@@ -976,7 +996,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
