@@ -107,6 +107,12 @@ func TestGlob(t *testing.T) {
 		{"internal/gen/**", "internal/genx/b.go", false},
 		{"*.go", "x/a.go", false},
 		{"x/?.go", "x/a.go", true},
+		{"日本.go", "日本.go", true},
+		{"日本/**", "日本/a.go", true},
+		{"**/café.go", "x/café.go", true},
+		{"?本.go", "日本.go", true},
+		{"*本.go", "日本.go", true},
+		{"日本.go", "日木.go", false},
 	} {
 		gs, err := CompileGlobs([]string{tc.glob})
 		if err != nil {
