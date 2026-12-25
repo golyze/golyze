@@ -21,6 +21,7 @@ import (
 var configShowCommand = command{
 	name:    "config show",
 	usage:   "golyze config show [--config FILE] <file.go|go.mod>",
+	about:   "Print the configuration in effect for a file, and where each value comes from",
 	minArgs: 1,
 	maxArgs: 1,
 	setup:   setupConfigShow,

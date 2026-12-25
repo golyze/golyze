@@ -17,8 +17,8 @@ gocyclo/a.go:3:1 golyze does not honor //gocyclo:ignore; write //golyze:ignore <
 gocyclo/a.go:12:1 golyze does not honor //gocyclo:ignore; write //golyze:ignore <rule> <reason>
 godoclint/a.go:5:1 golyze does not honor //godoclint:disable; write //golyze:ignore <rule> <reason>
 godoclint/a.go:10:1 golyze does not honor //godoclint:disable; write //golyze:ignore <rule> <reason>
-godoclint/file.go:3:1 golyze does not honor //godoclint:disable; write //golyze:ignore <rule> <reason>
-godoclint/twice.go:3:1 golyze does not honor //godoclint:disable; write //golyze:ignore <rule> <reason>
+godoclint/file.go:3:1 golyze does not honor //godoclint:disable; no code starts on the next line, so remove it, or write //golyze:ignore-file <rule> <reason> above the package clause
+godoclint/twice.go:3:1 golyze does not honor //godoclint:disable; no code starts on the next line, so remove it, or write //golyze:ignore-file <rule> <reason> above the package clause
 gosec/a.go:6:23 golyze does not honor #nosec; write //golyze:ignore <rule> <reason>
 gosec/a.go:10:22 golyze does not honor //gosec:disable; write //golyze:ignore <rule> <reason>
 gosec/a.go:14:2 golyze does not honor #nosec; write //golyze:ignore <rule> <reason>

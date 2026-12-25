@@ -30,6 +30,7 @@ import (
 var ruleRenameCommand = command{
 	name:    "rule rename",
 	usage:   "golyze rule rename <old> <new> [--config FILE]",
+	about:   "Give a rule of the repository another ID",
 	minArgs: 2,
 	maxArgs: 2,
 	setup:   setupRuleRename,

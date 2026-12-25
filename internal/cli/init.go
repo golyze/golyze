@@ -22,6 +22,7 @@ import (
 var initCommand = command{
 	name:  "init",
 	usage: "golyze init",
+	about: "Set golyze up in a module",
 	setup: func(*flag.FlagSet) runFunc { return runInit },
 }
 

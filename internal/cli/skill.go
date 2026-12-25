@@ -11,12 +11,14 @@ import (
 var skillListCommand = command{
 	name:  "skill list",
 	usage: "golyze skill list",
+	about: "List the instructions for agents",
 	setup: func(*flag.FlagSet) runFunc { return skillList },
 }
 
 var skillGetCommand = command{
 	name:    "skill get",
 	usage:   "golyze skill get <name>",
+	about:   "Print instructions for agents",
 	minArgs: 1,
 	maxArgs: 1,
 	setup:   func(*flag.FlagSet) runFunc { return skillGet },

@@ -25,6 +25,7 @@ import (
 var ruleDemoteCommand = command{
 	name:  "rule demote",
 	usage: "golyze rule demote [--config FILE]",
+	about: "Lower style rules that are often judged not useful",
 	setup: setupRuleDemote,
 }
 

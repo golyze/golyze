@@ -11,6 +11,7 @@ import (
 var configSchemaCommand = command{
 	name:  "config schema",
 	usage: "golyze config schema",
+	about: "Print a JSON Schema of golyze.yaml for editors",
 	setup: func(*flag.FlagSet) runFunc { return configSchema },
 }
 

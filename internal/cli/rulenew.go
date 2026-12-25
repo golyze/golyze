@@ -25,6 +25,7 @@ import (
 var ruleNewCommand = command{
 	name:    "rule new",
 	usage:   "golyze rule new <name>",
+	about:   "Write a rule in Go to start from, with a test",
 	minArgs: 1,
 	maxArgs: 1,
 	setup:   func(*flag.FlagSet) runFunc { return ruleNew },
@@ -33,6 +34,7 @@ var ruleNewCommand = command{
 var ruleAddCommand = command{
 	name:    "rule add",
 	usage:   "golyze rule add <package>[@version]",
+	about:   "Add a published analyzer to the rules of the repository",
 	minArgs: 1,
 	maxArgs: 1,
 	setup:   func(*flag.FlagSet) runFunc { return ruleAdd },

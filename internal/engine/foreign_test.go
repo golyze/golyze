@@ -155,7 +155,7 @@ func TestForeignSuppression(t *testing.T) {
 				"doc.go:3:1 " + rule + "//nolint; write //golyze:ignore-file local/bad",
 				"doc.go:6:5 local/bad bad7",
 				"hidden.go:4:14 " + rule + "//nolint; write //golyze:ignore " + nothing,
-				"nocode.go:3:1 " + rule + "//nolint; write //golyze:ignore " + nothing,
+				"nocode.go:3:1 " + rule + "//nolint; no code starts on the next line, so remove it, or write //golyze:ignore-file " + nothing + " above the package clause",
 				"nocode.go:5:5 local/bad bad3",
 				"none.go:3:11 " + rule + "//nolint; write //golyze:ignore " + nothing,
 				"other.go:3:14 " + rule + "//nolint; write //golyze:ignore " + nothing,

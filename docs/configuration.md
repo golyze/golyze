@@ -241,11 +241,12 @@ package foo
 ```
 
 - **Rule IDs are required**, separated by commas without spaces. No form suppresses every rule or a whole linter. What follows the first space is the reason.
-- **At the end of a line**, the comment covers that line.
+- **At the end of a line**, the comment covers that line. Behind another comment on the line, it is part of that comment and an error.
 - **On a line of its own**, it covers the code that starts on the next line, with all of its lines: a statement, a declaration, a struct field, a `case` clause, an argument. The blocks inside that code are left out, so a comment above a function covers its signature and not its body. In a doc comment, it covers the doc comment too.
 - **`//golyze:ignore-file`** before the `package` clause covers the file.
+- **For a finding on a comment that has no code below it**, such as the last comment of a block, only `//golyze:ignore-file` works.
 
-A mistake in a comment, such as an unknown rule ID, a space after `//`, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
+A mistake in a comment, such as an unknown rule ID, a space after `//` or after a comma, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
 
 [`golyze/new-suppression`](#approving-new-suppressions) reports a comment that nobody has approved. Two more rules check these comments. They are off by default:
 

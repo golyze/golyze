@@ -202,6 +202,9 @@ func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []re
 			list += " <reason>"
 		}
 		text := fmt.Sprintf("golyze does not honor %s; write %s %s%s", fc.Form, form, list, where)
+		if fc.Alone && !fc.File && len(fc.Scope.Covered) == 0 {
+			text = fmt.Sprintf("golyze does not honor %s; no code starts on the next line, so remove it, or write //golyze:ignore-file %s above the package clause", fc.Form, list)
+		}
 		is := ownIssue(linters.ForeignSuppression, c.LevelFor(linters.ForeignSuppression, fc.Pos.Filename), fc.Pos, text)
 		is.Place = fc.Place
 		out = append(out, is)

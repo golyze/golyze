@@ -25,6 +25,7 @@ import (
 var lspCommand = command{
 	name:   "lsp",
 	usage:  "golyze lsp",
+	about:  "Show the findings in an editor, as a language server",
 	server: true,
 	setup: func(*flag.FlagSet) runFunc {
 		return func(inv invocation) int {

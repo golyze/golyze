@@ -165,6 +165,9 @@ func (r *Repo) Reference(rev string) (Reference, error) {
 		return Reference{}, err
 	}
 	name := r.defaultBranch(remote)
+	if name == "" && r.hasOther(remote) {
+		return Reference{}, refErrorf("--new cannot tell which branch of the remote %q is its default branch: run git remote set-head %s --auto, or pass --new=%s/<branch>", remote, remote, remote)
+	}
 	if name == "" {
 		return Reference{}, refErrorf("--new cannot find the default branch of the remote %q in this clone: %s, or pass --new=REV", remote, fetch)
 	}
@@ -206,6 +209,17 @@ func (r *Repo) defaultBranch(remote string) string {
 		}
 	}
 	return ""
+}
+
+// hasOther reports whether the clone has the history of a branch of the remote
+// other than the current one, so that only the name of the default branch is missing.
+func (r *Repo) hasOther(remote string) bool {
+	if r.ask("rev-parse", "--is-shallow-repository") != "false" {
+		return false
+	}
+	current := r.ask("symbolic-ref", "--quiet", "--short", "HEAD")
+	refs := strings.Fields(r.ask("for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/"+remote+"/"))
+	return slices.ContainsFunc(refs, func(b string) bool { return b != current && b != "HEAD" })
 }
 
 // BaselinesTouched lists the directories that had, at ref, a file of .golyze/

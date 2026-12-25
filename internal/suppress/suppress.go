@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -76,10 +77,28 @@ func Parse(fset *token.FileSet, f *ast.File) []*Comment {
 					r.place(fset, f, g, c)
 				}
 				out = append(out, r)
+			} else if r := behind(fset, f, c); r != nil {
+				out = append(out, r)
 			}
 		}
 	}
 	return out
+}
+
+// written is a //golyze:ignore with rule IDs, behind the text of another comment.
+var written = regexp.MustCompile(`[^/]//golyze:ignore(?:-file)?[ \t]+[\w.-]+/[\w.-]+(?:[\s,]|$)`)
+
+// behind returns the //golyze:ignore that stands behind other text in a comment at
+// the end of a line of code, where it is only more text, with that as its problem.
+// Elsewhere such a text is taken for prose about golyze.
+func behind(fset *token.FileSet, f *ast.File, c *ast.Comment) *Comment {
+	at := written.FindStringIndex(c.Text)
+	if at == nil || !strings.HasPrefix(c.Text, "//") || !FollowsCode(fset, f, c) {
+		return nil
+	}
+	r := &Comment{Pos: fset.PositionFor(c.Pos()+token.Pos(at[0]+1), false)}
+	r.problem("this is part of the comment before it (put it on a line of its own above the code, or first in the comment)")
+	return r
 }
 
 // Keep returns the edit of the comment's file, a part of src and what comes there,
@@ -136,13 +155,17 @@ func Read(pos token.Position, comment string) *Comment {
 	at.Offset += len(comment) - len(list)
 	list, reason := cutSpace(list)
 	r.Reason = strings.TrimSpace(reason)
-	if r.Reason != "" {
-		// The space after a comma ends the list.
-		list = strings.TrimSuffix(list, ",")
-	}
-	if list == "" {
+	if strings.Trim(list, ",") == "" {
 		r.problem("no rule ID (write //%s <linter>/<check>)", form)
 		return r
+	}
+	if ids := strings.TrimSuffix(list, ","); ids != list && r.Reason != "" {
+		next := "<linter>/<check>"
+		if word, _ := cutSpace(r.Reason); strings.Contains(word, "/") {
+			next = strings.TrimSuffix(word, ",")
+		}
+		r.problem("a space ends the list of rule IDs, and this one ends with a comma (write %s,%s without a space, or remove the comma)", ids, next)
+		list = ids // which a rename still finds
 	}
 	for id := range strings.SplitSeq(list, ",") {
 		if id == "" {
@@ -199,7 +222,11 @@ func (c *Comment) place(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, a
 		nodes = startingIn(f, lineStart(last+1), lineStart(last+2))
 	}
 	if len(nodes) == 0 {
-		c.problem("no code starts on the next line (put the comment directly above the code, or at the end of its line)")
+		more := ""
+		if at != g.List[len(g.List)-1] {
+			more = "; only //" + fileForm + " can suppress a finding on a comment that has no code below it"
+		}
+		c.problem("no code starts on the next line (put the comment directly above the code, or at the end of its line)%s", more)
 		return
 	}
 	first := own

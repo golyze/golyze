@@ -12,6 +12,7 @@ const honorsForeign = "built with golyze_honor_foreign: //nolint and the comment
 var versionCommand = command{
 	name:  "version",
 	usage: "golyze version",
+	about: "Print the version",
 	setup: func(*flag.FlagSet) runFunc { return printVersion },
 }
 

@@ -6,6 +6,8 @@ golyze <command> [flags] [arguments]
 
 Flags can come before, between or after the arguments of a command. After `--`, everything is an argument, and `-` on its own is one too, as is `-:6`. An unknown flag, or an argument a command does not take, is a usage error.
 
+`golyze --help` lists the commands, and `golyze <command> --help` prints the flags of one. `golyze help <command>` does the same.
+
 | Command | What it does |
 |---|---|
 | `golyze run [paths]` | Lint. Without paths, `./...` |
@@ -466,7 +468,7 @@ $ golyze run --rules modernize/any --fix-suggestions
 
 ### Only what a change added
 
-`golyze run --new` reports only the issues that a change added. The change is the difference between the working tree, uncommitted and untracked files included, and the merge base with the default branch of the remote. `--new=REV` compares with the revision `REV` itself. The `=` is needed: a word after `--new` is a [target](#targets). When that word names a revision, golyze exits with code 2 and says how to write it, also when a path has the same name: `--new=release` compares with the revision, and `./release` lints the path.
+`golyze run --new` reports only the issues that a change added. The change is the difference between the working tree, uncommitted and untracked files included, and the merge base with the default branch of the remote. `--new=REV` compares with the revision `REV` itself. The default branch is the one that `git remote set-head` or `git clone` recorded for the remote, and without a record `main` or else `master`. A clone by `actions/checkout` has no record, so with another default branch run `git remote set-head origin --auto` first. golyze does not ask the remote. The remote is `origin`, the only one, or the one that the current branch follows. The `=` is needed: a word after `--new` is a [target](#targets). When that word names a revision, golyze exits with code 2 and says how to write it, also when a path has the same name: `--new=release` compares with the revision, and `./release` lints the path.
 
 ```console
 $ golyze run --new

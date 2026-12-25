@@ -12,6 +12,7 @@ import (
 var baselineMoveCommand = command{
 	name:    "baseline move",
 	usage:   "golyze baseline move '<old entry>' '<new entry>'",
+	about:   "Carry a record over to the new name of a function",
 	minArgs: 2,
 	maxArgs: 2,
 	setup:   setupBaselineMove,

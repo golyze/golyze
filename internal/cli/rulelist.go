@@ -10,6 +10,7 @@ import (
 var ruleListCommand = command{
 	name:  "rule list",
 	usage: "golyze rule list",
+	about: "List every built-in rule",
 	setup: func(*flag.FlagSet) runFunc { return ruleList },
 }
 

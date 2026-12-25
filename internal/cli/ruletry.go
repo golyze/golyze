@@ -12,6 +12,7 @@ import (
 var ruleTryCommand = command{
 	name:    "rule try",
 	usage:   "golyze rule try <rule.yaml> <file.go>",
+	about:   "Print where a pattern rule matches in a file",
 	minArgs: 2,
 	maxArgs: 2,
 	setup:   func(*flag.FlagSet) runFunc { return ruleTry },

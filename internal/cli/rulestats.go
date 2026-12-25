@@ -27,6 +27,7 @@ import (
 var ruleStatsCommand = command{
 	name:    "rule stats",
 	usage:   "golyze rule stats [<rule>] [--config FILE] [--format text|json]",
+	about:   "Print what is known about the usefulness of each rule",
 	maxArgs: 1,
 	setup:   setupRuleStats,
 }
