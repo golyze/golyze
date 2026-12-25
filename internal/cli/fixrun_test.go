@@ -900,6 +900,18 @@ func TestRunFixKeepsWhatDoesNotTypeCheck(t *testing.T) {
 	wantFiles(t, map[string]string{"a.go": broken, "b/b.go": anyFixed})
 }
 
+// SA4013 also offers to write !b, which golyze would apply if it came first.
+// The operand keeps its parentheses, without which the code means another
+// thing.
+func TestRunFixDoubleNegation(t *testing.T) {
+	const src = "package m\n\ntype t struct{}\n\nfunc F(a, b bool) []bool {\n\tif !!(t{} == t{}) {\n\t\treturn nil\n\t}\n\treturn []bool{!!b, !(!b), !!!!b, a && !!(a || b)}\n}\n"
+	textModule(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  staticcheck/SA4013: error\n", "a.go": src})
+	if code, stdout, stderr := run("run", "--fix-suggestions"); code != 0 || stderr != "" {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	wantFiles(t, map[string]string{"a.go": strings.NewReplacer("!!(t{} == t{})", "(t{} == t{})", "!!b, !(!b), !!!!b, a && !!(a || b)", "b, b, b, a && (a || b)").Replace(src)})
+}
+
 // The options of whitespace that make its fix delete a comment make it a
 // suggestion.
 func TestRunFixUnsafeOptions(t *testing.T) {

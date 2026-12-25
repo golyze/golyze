@@ -32,9 +32,13 @@ var checkDoubleNegationQ = pattern.MustParse(`(UnaryExpr "!" single@(UnaryExpr "
 
 func run(pass *analysis.Pass) (any, error) {
 	for node, m := range code.Matches(pass, checkDoubleNegationQ) {
+		// Not m.State["x"], which has lost the parentheses that a && !!(b || c)
+		// needs.
+		operand := ast.Unparen(node.(*ast.UnaryExpr).X).(*ast.UnaryExpr).X
+		// The fix that keeps the value comes first, which golyze applies.
 		report.Report(pass, node, "negating a boolean twice has no effect; is this a typo?", report.Fixes(
-			edit.Fix("Turn into single negation", edit.ReplaceWithNode(pass.Fset, node, m.State["single"].(ast.Node))),
-			edit.Fix("Remove double negation", edit.ReplaceWithNode(pass.Fset, node, m.State["x"].(ast.Node)))))
+			edit.Fix("Remove double negation", edit.ReplaceWithNode(pass.Fset, node, operand)),
+			edit.Fix("Turn into single negation", edit.ReplaceWithNode(pass.Fset, node, m.State["single"].(ast.Node)))))
 	}
 	return nil, nil
 }
