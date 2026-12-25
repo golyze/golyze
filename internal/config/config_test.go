@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -157,6 +158,46 @@ func TestAliasKeyLine(t *testing.T) {
 	}
 	if r, _ := c.RuleFor("a/x", filepath.Join(c.Dir, "a.go")); r.Line != 5 || r.Level != Off {
 		t.Errorf("%+v", r)
+	}
+}
+
+// The value of a rule can hold an alias of what is written elsewhere in the file.
+func TestAliasInValue(t *testing.T) {
+	const base = "rules:\n  a/x: &v { &k level: &l error, options: &o { max: &n 3, names: [a] }, fix: &f suggestion }\n"
+	for name, value := range map[string]string{
+		"written out":           "{ level: error, options: { max: 3, names: [a] }, fix: suggestion }",
+		"options":               "{ level: error, options: *o, fix: suggestion }",
+		"every part":            "{ *k : *l, options: { max: *n, names: [a] }, fix: *f }",
+		"merged":                "{ <<: *v }",
+		"merged, own key first": "{ level: error, <<: *v }",
+		"a list of merged":      "{ <<: [{ level: error }, *v] }",
+		"merged into options":   "{ level: error, options: { <<: *o, max: 3 }, fix: suggestion }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, err := Load(write(t, t.TempDir(), "golyze.yaml", base+"  a/y: "+value+"\n"), presets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, got := c.Rules["a/x"], c.Rules["a/y"]
+			want.Line = 3
+			if !reflect.DeepEqual(got, want) || got.Level != Error || got.Fix != FixSuggestion || got.Options["max"] != 3 {
+				t.Errorf("got  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+	// An override that changes only the level.
+	for _, value := range []string{"{ level: warning, options: *o }", "{ <<: *v, level: warning }"} {
+		p := write(t, t.TempDir(), "golyze.yaml", base+"overrides:\n  - files: [a.go]\n    rules:\n      a/x: "+value+"\n")
+		c, err := Load(p, presets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, _ := c.RuleFor("a/x", filepath.Join(c.Dir, "a.go")); r.Level != Warning || r.Options["max"] != 3 || r.Line != 6 {
+			t.Errorf("%s: %+v", value, r)
+		}
+		if r, _ := c.RuleFor("a/x", filepath.Join(c.Dir, "b.go")); r.Level != Error {
+			t.Errorf("%s: %+v outside the override", value, r)
+		}
 	}
 }
 

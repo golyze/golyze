@@ -249,6 +249,7 @@ func TestConfigSchemaRejectsWhatGolyzeDoes(t *testing.T) {
 		"overrides:\n  - files: ['**/*_test.go']\n    rules: {errcheck/unchecked-error: off, local/a: error}\n",
 		"ignores: ['gen/**']\nbuilds: {default: {tags: [integration]}}\n",
 		"rules:\n  errcheck/unchecked-error: &l error\n  govet/printf: *l\n",
+		"rules:\n  errcheck/unchecked-error: &l error\n  govet/printf: &v {level: *l, options: {funcs: [a]}}\noverrides:\n  - files: [a]\n    rules: {govet/printf: {<<: *v, level: warning}}\n",
 		rule("ireturn/returns-interface", "{level: error, options: {allow: error}}"),
 		rule("govet/printf", "{level: error, options: {funcs: [a, b]}}"),
 		rule("predeclared/shadows-predeclared", "{level: error, options: {ignore: true}}"),
