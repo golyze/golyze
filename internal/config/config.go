@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 
@@ -342,7 +344,10 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		c.Tags = b.Tags
 	}
 	rd := RuleDir(path)
-	if fi, err := os.Stat(rd); err == nil && fi.IsDir() {
+	// A directory that cannot be looked at stays, for loading its rules to say
+	// why: leaving it out reports them as unknown, or not at all.
+	fi, err := os.Stat(rd)
+	if err == nil && fi.IsDir() || err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 		c.RuleDirs = append([]string{rd}, c.RuleDirs...)
 	}
 	return c, nil
