@@ -116,8 +116,8 @@ type comparison struct {
 	moduleDirs []string
 	// unanalyzed is that of the run on the working tree, for the targets.
 	unanalyzed []string
-	// otherModules is that of the targets.
-	otherModules []string
+	// notLinted is that of the targets.
+	notLinted report.NotLinted
 	// options are those of the run on the working tree, and stillAdded picks
 	// from its findings after edits those that the change added.
 	options engine.Options
@@ -326,7 +326,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			c.moduleDirs = append(c.moduleDirs, module)
 		}
 	}
-	c.otherModules = targets.OtherModules(c.moduleDirs)
+	c.notLinted = targets.NotLinted(c.moduleDirs)
 	spell := spelling(o.Dir, dir)
 	for _, f := range now.Unanalyzed {
 		ok, err := targets.CoversFile(f)

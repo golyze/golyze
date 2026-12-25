@@ -84,9 +84,9 @@ type manifest struct {
 	// Suppressions are those of the Result.
 	Suppressions []Suppression
 	// Checked is that of the Result.
-	Checked      int
-	OtherModules []string
-	Excluded     []string
+	Checked   int
+	NotLinted report.NotLinted
+	Excluded  []string
 	// Unanalyzed is that of the Result.
 	Unanalyzed []string
 	// Golyzes are the others that linted a part.
@@ -104,8 +104,8 @@ type manifest struct {
 	TypeProblems []string
 	// Unshown is that of the Result.
 	Unshown []Unshown
-	// SkippedUnread: the run passed over a file that another one, with the same
-	// key, may fail for.
+	// SkippedUnread: the run passed over a file or a target that another one,
+	// with the same key, may fail for.
 	SkippedUnread bool
 }
 
@@ -157,7 +157,7 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	if t.none() {
-		res := &Result{Unlinted: t.nothing(), OtherModules: t.otherModules(o.Dir, o.Patterns, nil)}
+		res := &Result{Unlinted: t.nothing()}
 		if o.LeaveOutUnbuilt {
 			res.LeftOut = slices.Sorted(maps.Keys(ed.files))
 		}
@@ -179,7 +179,7 @@ func Run(o Options) (*Result, error) {
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
 			warnTypes(o.Warn, prev.TypeProblems)
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, OtherModules: prev.OtherModules, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
 			if res.Checked == 0 {
 				res.Unlinted = t.nothing()
 			}
@@ -296,6 +296,12 @@ func Run(o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	builds := &buildOf{o.Dir, lookup, func() map[string]string { return g.GoEnv }, lopts.Tags}
+	skippedTarget, err := t.unimportable(o, builds, lopts, g)
+	if err != nil {
+		return nil, err
+	}
+	skippedUnread = skippedUnread || skippedTarget
 	if err := t.narrow(lopts, g); err != nil {
 		return nil, err
 	}
@@ -304,11 +310,11 @@ func Run(o Options) (*Result, error) {
 	// The walk goes beside the checks, not after them. A comparison runs on
 	// wider patterns than the run was given. A run without a change takes the
 	// answer of the run before, which stamped every directory that this reads.
-	var otherModules chan []string
+	var notLinted chan report.NotLinted
 	if !o.Part && !o.Compare {
-		otherModules = make(chan []string, 1)
+		notLinted = make(chan report.NotLinted, 1)
 		mains := slices.Sorted(maps.Keys(rootModuleDirs(g.Roots)))
-		go func() { otherModules <- t.otherModules(o.Dir, o.Patterns, mains) }()
+		go func() { notLinted <- t.unlintedDirs(builds, o.Patterns, mains) }()
 	}
 	placed, leftOutEdits, err := ed.place(g, o.LeaveOutUnbuilt)
 	if err != nil {
@@ -978,8 +984,8 @@ func Run(o Options) (*Result, error) {
 		}
 		res.Configs = full.paths()
 	}
-	if otherModules != nil {
-		res.OtherModules = <-otherModules
+	if notLinted != nil {
+		res.NotLinted = <-notLinted
 	}
 	if linted == 0 {
 		res.Unlinted = t.nothing()
@@ -1006,7 +1012,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems, Unshown: res.Unshown}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}

@@ -198,14 +198,14 @@ func absolute(dir, name string) string {
 	return filepath.Join(dir, name)
 }
 
-// otherModules is OtherModules of the patterns as paths, for the modules that
-// are linted.
-func (t *targets) otherModules(dir string, args, mains []string) []string {
-	// OtherModules takes no patterns for "./...", not for named files alone.
+// unlintedDirs returns the directories that the patterns reach into and the run
+// does not lint. mains are the modules that it lints.
+func (t *targets) unlintedDirs(b *buildOf, args, mains []string) report.NotLinted {
+	// The function takes no patterns for "./...", not for named files alone.
 	if len(args) > 0 && len(t.whole) == 0 {
-		return nil
+		return report.NotLinted{}
 	}
-	return OtherModules(dir, t.whole, mains)
+	return unlintedDirs(b.dir, t.whole, mains, b.lints)
 }
 
 // none reports that only skipped files were named. Loading no pattern would

@@ -444,27 +444,24 @@ func TestTargetWildcardInAName(t *testing.T) {
 	}
 }
 
-// go lists no files of a package whose directory cannot be in an import path.
-// Such a target is what it was before targets were paths, and what is given with
-// it keeps its findings.
-func TestTargetGoCannotName(t *testing.T) {
-	_, lint := targetsTree(t)
-	// Only "sp ace" starts with it.
-	if _, err := lint("m", "sp..."); err == nil {
-		t.Error("sp...: no error")
+// go cannot import a package from a directory whose name cannot be in an import
+// path. A target that names one fails, with or without "./", and so does a file
+// in it, unless a run would leave the file out in any directory.
+func TestTargetGoCannotImport(t *testing.T) {
+	root, lint := targetsTree(t)
+	fails := func(dir, arg string, more ...string) {
+		t.Helper()
+		var ue *UsageError
+		if _, err := lint(dir, append([]string{arg}, more...)...); !errors.As(err, &ue) || !strings.HasPrefix(err.Error(), arg+" matches no packages: malformed import path ") {
+			t.Errorf("%s: error %v, want a usage error", arg, err)
+		}
 	}
 	for _, name := range []string{"sp ace", "g[1]", "ü", `b\s`} {
-		for _, arg := range []string{name, name + "/..."} {
-			if strings.Contains(name, "\\") {
-				continue // go takes it for a slash
-			}
-			var ue *UsageError
-			if _, err := lint("m", arg); !errors.As(err, &ue) || !strings.HasPrefix(err.Error(), arg+" matches no packages: malformed import path ") {
-				t.Errorf("%s: error %v, want a usage error", arg, err)
-			}
-		}
-		for _, file := range []string{"a.go", "excluded.go", "gen.go", "_u.go", "README.md"} {
-			for _, before := range []string{"", "./"} {
+		for _, before := range []string{"", "./"} {
+			fails("m", before+name)
+			fails("m", before+name+"/a.go")
+			fails("m", before+name+"/a.go", "lib/l.go")
+			for _, file := range []string{"excluded.go", "gen.go", "_u.go", "README.md"} {
 				arg := before + name + "/" + file
 				if got, err := lint("m", arg); got != "" || err != nil {
 					t.Errorf("%s: findings in %q, %v", arg, got, err)
@@ -474,6 +471,40 @@ func TestTargetGoCannotName(t *testing.T) {
 				}
 			}
 		}
+		if name != `b\s` { // of which go says that there is no such path
+			fails("m", name+"/...")
+			fails("m", "example.com/m/"+name+"/...")
+		}
+		fails("m", "./"+name+"/...")
+		fails("m/"+name, ".")
+		fails("m/"+name, "a.go")
+		if _, err := lint("m/" + name); err == nil || !strings.HasPrefix(err.Error(), "./... matches no packages: malformed import path ") {
+			t.Errorf("no target in %s: error %v", name, err)
+		}
+		if got, err := lint("m/"+name, "../lib"); got != "../lib/l.go" || err != nil {
+			t.Errorf("../lib in %s: findings in %q, %v", name, got, err)
+		}
+	}
+	// Only "sp ace" starts with it.
+	if _, err := lint("m", "sp..."); err == nil {
+		t.Error("sp...: no error")
+	}
+	// go looks for b/s instead.
+	writeTree(t, root, map[string]string{"m/b/s/s.go": "package s\n\nvar bad int\n"})
+	fails("m", `./b\s`)
+}
+
+// A file that uses cgo is left out of a build without it.
+func TestCgoFileGoCannotImport(t *testing.T) {
+	root, lint := targetsTree(t)
+	writeTree(t, root, map[string]string{"m/sp ace/c.go": "package p\n\nimport \"C\"\n\nvar bad2 int\n"})
+	t.Setenv("CGO_ENABLED", "0")
+	if got, err := lint("m", "sp ace/c.go", "lib/l.go"); got != "lib/l.go" || err != nil {
+		t.Errorf("without cgo: findings in %q, %v", got, err)
+	}
+	t.Setenv("CGO_ENABLED", "1")
+	if _, err := lint("m", "sp ace/c.go", "lib/l.go"); err == nil {
+		t.Error("with cgo: no error")
 	}
 }
 
