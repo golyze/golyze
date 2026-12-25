@@ -686,7 +686,8 @@ func Run(o Options) (*Result, error) {
 			decls := newDeclFinder(f.Unit, fset)
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
 			var issues []report.Issue
-			issues, st.named = nameFindings(configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again), p, proc.IsGenerated)
+			issues, st.unshown = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
+			issues, st.named = nameFindings(issues, p, proc.IsGenerated)
 			// A //nolint in the file that a //line directive names is not in what
 			// honoring.matters looks at.
 			if o.HonorForeign && slices.ContainsFunc(issues, func(is report.Issue) bool { return !slices.Contains(p.Sources, is.Pos.Filename) }) {
@@ -714,7 +715,7 @@ func Run(o Options) (*Result, error) {
 			st.suppressions = nil // holds the package's syntax
 			cut.settle(p, f.Unit)
 			// No later run has an edited file at the same place.
-			if store == nil || placed[p] || !f.Clean || f.Unit.Types == nil || st.key == (cache.Key{}) {
+			if store == nil || placed[p] || !f.Clean || len(st.unshown) > 0 || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
 			// What cgo needs can appear where no key looks, such as a header
@@ -803,7 +804,10 @@ func Run(o Options) (*Result, error) {
 		res.Errors = append(res.Errors, dr.Errors...)
 		for _, p := range misses {
 			state[p].decided = true
+			res.Errors = append(res.Errors, state[p].unshown...)
 		}
+		// The variants of a package report the same.
+		res.Errors = distinctErrors(res.Errors)
 	}
 	if err := <-leftOut; err != nil {
 		return nil, err
@@ -1053,8 +1057,11 @@ const errorRank = -1
 
 // unitIssues turns one linted package's errors and diagnostics into issues
 // at their configured levels, with the findings about its suppression
-// comments.
-func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns) []report.Issue {
+// comments. A Go rule's diagnostic at warning or error that golyze cannot show
+// is an error instead, one for each rule: dropped, it would make the code look
+// clean.
+func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns, generated func(file string) bool) ([]report.Issue, []error) {
+	unshown := map[string]string{}
 	issues := sup.findings()
 	unadjust := unadjuster(u, fset)
 	for i, e := range u.ParseErrors {
@@ -1073,6 +1080,26 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			// Another configuration can turn chk on, or mean another rule by its ID.
 			c := s.of(pos.Filename, u.Pkg)
 			if !s.on(c, chk) || s.retired[u.Pkg][chk] {
+				continue
+			}
+			// Built-in linters report in other files too, such as asmdecl in
+			// assembly, which golangci-lint drops.
+			if chk.Linter.Name == "local" && !report.ShowsIn(pos.Filename) {
+				// Without a position, the files of the package say whether the
+				// rule's findings are wanted.
+				files, at := []string{pos.Filename}, fmt.Sprintf("at %s, which is not in a Go file", pos)
+				if pos.Filename == "" {
+					files, at = u.Pkg.Sources, "without a position"
+				}
+				if slices.ContainsFunc(files, func(name string) bool {
+					return !c.Ignored(name) && c.LevelFor(chk.ID(), name) >= config.Warning && !generated(name)
+				}) {
+					text := fmt.Sprintf("%s: %s: cannot show a finding %s (the rule has to report it in a Go file): %q", u.Pkg.PkgPath, chk.ID(), at, d.Message)
+					// The least, since an analyzer can report in the order of a map.
+					if old, ok := unshown[chk.ID()]; !ok || text < old {
+						unshown[chk.ID()] = text
+					}
+				}
 				continue
 			}
 			lvl := c.LevelFor(chk.ID(), pos.Filename)
@@ -1104,7 +1131,11 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			kept = append(kept, is)
 		}
 	}
-	return kept
+	var errs []error
+	for _, id := range slices.Sorted(maps.Keys(unshown)) {
+		errs = append(errs, errors.New(unshown[id]))
+	}
+	return kept, errs
 }
 
 // attachedHint returns the hint a Go rule gave d with golyze's hint package,

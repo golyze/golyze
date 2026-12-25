@@ -76,6 +76,7 @@ token/token.go:13:9: error: use Clock instead of time.Now (local/clock)
 golyze: fail: 1 error in 4 packages
 ```
 
+- **Positions:** report every finding at a position in a `.go` file or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated files. golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` the finding is left out.
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer.
 - **Options:** `options` in `golyze.yaml` set the analyzer's flags. An unknown option is an error, and so are [different options in some files](configuration.md#options-per-file).
 - **Facts:** golyze encodes an analyzer's facts with `encoding/gob`, as `go vet` does. A package that imports another reads only what the encoding keeps of its facts: an unexported field is empty there, unless the type has a `GobEncode` method that writes it. A fact that cannot be encoded fails the run, with the analyzer's name.

@@ -349,3 +349,94 @@ var Analyzers = []*analysis.Analyzer{nil}
 		t.Errorf("exit %d:\n%s", code, got)
 	}
 }
+
+// A finding that golyze cannot show fails the run, unless the configuration
+// drops the rule's findings there anyway.
+func TestGoRuleFindingThatCannotBeShown(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{
+	{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+		pass.Report(analysis.Diagnostic{Message: "about the package"})
+		return nil, nil
+	}},
+	{Name: "txt", Doc: "txt", Run: func(pass *analysis.Pass) (any, error) {
+		f := pass.Fset.AddFile("notes.txt", -1, 1)
+		pass.Reportf(f.Pos(0), "in a text file")
+		pass.Reportf(pass.Files[0].Name.Pos(), "in a Go file")
+		return nil, nil
+	}},
+}
+`)
+	const rules = "rules:\n  local/r: error\n  local/txt: error\n"
+	lint := func(config string, code int, wants ...string) {
+		t.Helper()
+		write(t, "golyze.yaml", config)
+		cmd := exec.Command(bin, "run", "--format", "text")
+		out, _ := cmd.CombinedOutput()
+		if code == 0 && strings.Contains(string(out), "cannot show") {
+			t.Errorf("%q: passes and says:\n%s", config, out)
+		}
+		if got := cmd.ProcessState.ExitCode(); got != code {
+			t.Errorf("%q: exit %d, want %d:\n%s", config, got, code, out)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%q: no %q in:\n%s", config, want, out)
+			}
+		}
+	}
+	// At shadow the run passes, also from the cache, and says nothing of it. A
+	// raise then fails, so the result of that run is not taken over.
+	const shadow = "rules:\n  local/r: shadow\n  local/txt: shadow\n"
+	for range 2 {
+		lint(shadow, 0, "golyze: pass: 0 findings in 1 package\n")
+	}
+	// Twice, since the first run must leave no result that passes.
+	for range 2 {
+		lint(rules, 2,
+			`example.com/m: local/r: cannot show a finding without a position (the rule has to report it in a Go file): "about the package"`,
+			`example.com/m: local/txt: cannot show a finding at notes.txt:1:1, which is not in a Go file (the rule has to report it in a Go file): "in a text file"`,
+			"in a Go file (local/txt)")
+	}
+	write(t, "other.go", "package main\n")
+	lint(shadow+"overrides:\n  - files: [other.go]\n    rules:\n      local/r: error\n", 2, "local/r: cannot show a finding without a position")
+	lint(rules+"overrides:\n  - files: [other.go]\n    rules:\n      local/r: shadow\n      local/txt: shadow\n", 2, "local/r: cannot show a finding without a position")
+	if err := os.Remove("other.go"); err != nil {
+		t.Fatal(err)
+	}
+	lint(rules+"ignores: [\"**/*.txt\", main.go]\n", 0)
+	lint(rules+"overrides:\n  - files: [main.go, \"*.txt\"]\n    rules:\n      local/r: off\n      local/txt: off\n", 0)
+}
+
+// cgo's copies in the build cache have no .go suffix. A finding there is in
+// generated code, and does not fail the run.
+func TestGoRuleFindingInCgoOutput(t *testing.T) {
+	if out, err := exec.Command("go", "env", "CGO_ENABLED").Output(); err != nil || strings.TrimSpace(string(out)) != "1" {
+		t.Skip("needs cgo")
+	}
+	bin := goRuleModule(t, `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+	for _, f := range pass.Files {
+		for _, d := range f.Decls {
+			pass.Reportf(d.Pos(), "a declaration")
+		}
+	}
+	return nil, nil
+}}}
+`)
+	// A flag that golyze does not pass to cgo itself, so that the go command
+	// does.
+	write(t, "main.go", "package main\n\n// #cgo CFLAGS: -ftrapping-math\nimport \"C\"\n\nfunc main() {}\n")
+	t.Setenv("CGO_CFLAGS_ALLOW", "-ftrapping-math")
+	cmd := exec.Command(bin, "run", "--format", "text")
+	out, _ := cmd.CombinedOutput()
+	if cmd.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "main.go:6:1: error: a declaration (local/r)") {
+		t.Fatalf("exit %d:\n%s", cmd.ProcessState.ExitCode(), out)
+	}
+}
