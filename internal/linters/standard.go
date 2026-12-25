@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -294,23 +295,34 @@ func errcheckLinter() *Linter {
 			checker.Exclusions.Symbols = append(checker.Exclusions.Symbols, errcheck.DefaultExcludedSymbols...)
 		}
 		checker.Exclusions.Symbols = append(checker.Exclusions.Symbols, o.excludeFunctions...)
-		res := checker.CheckPackage(&packages.Package{Fset: pass.Fset, Syntax: pass.Files, Types: pass.Pkg, TypesInfo: pass.TypesInfo}).Unique()
 		var ends map[token.Pos]token.Pos
-		if len(res.UncheckedErrors) > 0 {
-			ends = callEnds(pass.Files)
-		}
-		for _, e := range res.UncheckedErrors {
-			msg, category := "Error return value is not checked", ""
-			if e.FuncName != "" {
-				code := cmp.Or(e.SelectorName, e.FuncName)
-				if o.verbose {
-					code = e.FuncName
+		// A finding names the file that a //line directive assigns, but its
+		// offset is in the file as written, so each file is checked alone.
+		for _, f := range pass.Files {
+			res := checker.CheckPackage(&packages.Package{Fset: pass.Fset, Syntax: []*ast.File{f}, Types: pass.Pkg, TypesInfo: pass.TypesInfo}).Unique()
+			tf := pass.Fset.File(f.FileStart)
+			clause := pass.Fset.PositionFor(f.Pos(), true).Filename
+			for _, e := range res.UncheckedErrors {
+				// golangci-lint drops a finding below a directive that names a
+				// file other than Go, unless the package clause is under it too.
+				if name := e.Pos.Filename; filepath.Ext(name) != ".go" && name != clause {
+					continue
 				}
-				msg = fmt.Sprintf("Error return value of `%s` is not checked", code)
-				category = AboutPrefix + e.FuncName
+				msg, category := "Error return value is not checked", ""
+				if e.FuncName != "" {
+					code := cmp.Or(e.SelectorName, e.FuncName)
+					if o.verbose {
+						code = e.FuncName
+					}
+					msg = fmt.Sprintf("Error return value of `%s` is not checked", code)
+					category = AboutPrefix + e.FuncName
+				}
+				if ends == nil {
+					ends = callEnds(pass.Files)
+				}
+				pos := tf.Pos(e.Pos.Offset)
+				pass.Report(analysis.Diagnostic{Pos: pos, End: ends[pos], Category: category, Message: msg})
 			}
-			pos := position(pass, e.Pos.Filename, e.Pos.Offset)
-			pass.Report(analysis.Diagnostic{Pos: pos, End: ends[pos], Category: category, Message: msg})
 		}
 		return nil, nil
 	}
