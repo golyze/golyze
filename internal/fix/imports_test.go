@@ -133,6 +133,10 @@ func TestImports(t *testing.T) {
 			if got := string(Imports([]byte(tc.src), typeErrors(t, tc.src))); got != tc.want {
 				t.Errorf("got\n%s\nwant\n%s", got, tc.want)
 			}
+			src, want := crlf(tc.src), crlf(tc.want)
+			if got := string(Imports([]byte(src), typeErrors(t, src))); got != want {
+				t.Errorf("with CRLF: got %q, want %q", got, want)
+			}
 		})
 	}
 }

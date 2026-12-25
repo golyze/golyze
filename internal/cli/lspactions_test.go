@@ -188,6 +188,25 @@ func TestLSPFixesOneFinding(t *testing.T) {
 	}
 }
 
+func TestLSPFixesKeepLineEnds(t *testing.T) {
+	const src = "package m\r\n\r\nvar  odd = 1\r\n\r\nfunc F(x int) int {\r\n\tx++\r\n\treturn x\r\n}\r\n"
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "extends:\n  - golyze:nlreturn/all\n", "a.go": src})
+	path := filepath.Join(workingDir(t), "a.go")
+	e := startEditor(t, "", false, workingDir(t))
+	e.opens(path, src)
+	e.settle()
+	for _, kind := range []string{"quickfix", fixAllKind} {
+		got := e.actions(path, kind)
+		if len(got) != 1 {
+			t.Fatalf("%s: %+v, want one", kind, got)
+		}
+		if text := e.with(e.chooses(got[0]), path, src); text != strings.Replace(src, "\treturn", "\r\n\treturn", 1) {
+			t.Errorf("%s gives %q", kind, text)
+		}
+	}
+	e.quit()
+}
+
 // Only the findings that the cursor touches, or that the editor names.
 func TestLSPQuickFixAtTheCursor(t *testing.T) {
 	module(t, fixFiles)

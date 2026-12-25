@@ -70,6 +70,10 @@ func Imports(src []byte, errs []TypeError) []byte {
 	if !ParseText(src).coversSame(es) {
 		return src
 	}
+	ends := newLines(src)
+	for i, e := range es {
+		es[i].Text = withEnds(e.Text, ends.eol(e.Start))
+	}
 	return formatted(src, es.apply(src))
 }
 
