@@ -74,9 +74,9 @@ ignores: ["ignored/**", "plain/ignored/**"]
 			if _, err := fmt.Sscanf(w, "%d:%d-%d:%d %s", &line, &col, &endLine, &endCol, &rule); err != nil {
 				t.Fatal(err)
 			}
-			// As in a file without cgo, errcheck does not report a call that a
-			// directive moves to a file that the package does not have.
-			if rule == "errcheck/unchecked-error" && !strings.Contains(tc.directive, "p.go") {
+			// As in a file without cgo, errcheck does not report a call below a
+			// directive that names a file other than Go.
+			if rule == "errcheck/unchecked-error" && strings.Contains(tc.directive, "g.rl") {
 				continue
 			}
 			if endLine > 0 {
