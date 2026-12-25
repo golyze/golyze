@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +37,13 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 				"go.mod": require, "go.work": "go 1.27\n\nuse (\n\t.\n\t" + filepath.Dir(top) + "/lib\n)\n",
 				"../lib/go.mod": "module example.com/lib\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => " + top + "/dep\n",
 				"../lib/l.go":   "package lib\n",
+			}
+		}},
+		{"replace of a version in two modules", "", func(top string) map[string]string {
+			replace := "\nreplace example.com/dep v0.0.0 => " + top + "/dep\n"
+			return map[string]string{
+				"go.mod": require + replace, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n)\n",
+				"a/b/go.mod": "module example.com/b\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n" + replace, "a/b/b.go": "package b\n",
 			}
 		}},
 		{"-modfile", "-modfile=local.mod", func(top string) map[string]string {
@@ -84,6 +92,25 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		commitAll(t)
 		put(t, map[string]string{"app/bad.go": "package app\n\nimport \"os\"\n\n// F has a comment now.\nfunc F() { os.Remove(\"x\") }\n"})
 		wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+	})
+	t.Run("replaces with a directory outside the repository", func(t *testing.T) {
+		changedRepo(t)
+		git(t, "rm", "-qrf", "app", "lib")
+		outside := filepath.ToSlash(filepath.Dir(workingDir(t)))
+		mod := func(name string) string {
+			return "module example.com/" + name + "\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep v0.0.0 => " + outside + "/dep\n"
+		}
+		// Only this one names the directory of the version that go selects.
+		newer := strings.Replace(mod("c"), "dep v0.0.0\n", "dep v0.1.0\n", 1) + "\nreplace example.com/dep v0.1.0 => " + outside + "/newer\n"
+		put(t, map[string]string{
+			"golyze.yaml": dropsErrors, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n\t../c\n)\n",
+			"go.mod": mod("m"), "a/b/go.mod": mod("b"), "../c/go.mod": newer, "a/b/b.go": "package b\n", "../c/c.go": "package c\n",
+			"../dep/go.mod": dep, "../dep/d.go": "package dep\n",
+			"../newer/go.mod": dep, "../newer/d.go": fails, "app/g.go": callsDep,
+		})
+		commitAll(t)
+		put(t, map[string]string{"app/g.go": callsDep + "\n// A comment.\n"})
+		wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
 	})
 	// The code before the change needs a generated file of a module that the
 	// current code no longer imports.
