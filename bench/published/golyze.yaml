@@ -1,0 +1,24 @@
+# golyze-default.yaml, and published analyzers as Go rules, as a repository that
+# adopts them has it. The set covers what decides how fast an edit is: rules
+# with and without facts, rules that build SSA, and rules that look further
+# than the source of the package they check.
+extends:
+  - golyze:errcheck
+  - golyze:govet
+  - golyze:ineffassign
+  - golyze:staticcheck
+  - golyze:unused
+
+rules:
+  golyze/foreign-suppression: error
+  local/bodyclose: error
+  local/contextcheck: error
+  local/durationcheck: error
+  local/errcheck: error
+  local/exhaustive: error
+  local/ineffassign: error
+  local/nilerr: error
+  local/noctx: error
+  local/paralleltest: error
+  local/rowserrcheck: error
+  local/sqlclosecheck: error

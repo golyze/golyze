@@ -30,6 +30,8 @@ commands:
   admit     check repositories against the admission rules
   shapes    check that every required input shape has a repository
   measure   time the tools on repositories
+  published  build the golyze of -tools with the analyzers of bench/published as Go rules, into the directory -out
+  buildtime  time that build for golyze and golyze-base; fails when golyze takes much longer
   report    print Markdown tables for a measure run
   benchfmt  write a measure run's samples for benchstat, one file per tool
   profile   profile golyze on dev-cold with phase timings, what each rule costs, a CPU profile and a trace
@@ -60,7 +62,7 @@ func run(args []string) error {
 	groups := fs.String("group", "", "comma-separated groups (default: all)")
 	names := fs.String("repo", "", "comma-separated repository names")
 	toolNames := fs.String("tools", "golangci-lint,guff", "tools to measure")
-	scenarios := fs.String("scenario", strings.Join(allScenarios, ","), "scenarios to measure")
+	scenarios := fs.String("scenario", strings.Join(allScenarios, ","), "scenarios to measure; also "+strings.Join(publishedScenarios, ", "))
 	procs := fs.String("procs", "0,2", "core limits; 0 means no limit")
 	samples := fs.Int("samples", 5, "samples per tool, scenario, and core limit")
 	parallel := fs.Int("parallel", 4, "admit: repositories checked at once")
@@ -74,7 +76,8 @@ func run(args []string) error {
 	module := fs.String("module", "", "versions: the linter's module")
 	from := fs.String("from", "", "versions: the version of the module to compare with")
 	to := fs.String("to", "", "versions: the version of the module that may find something else")
-	out := fs.String("out", "", "versions: the JSON file to write; aligned: the file for the error, empty when it builds")
+	out := fs.String("out", "", "versions: the JSON file to write; aligned: the file for the error, empty when it builds; published: the directory to write")
+	withPublished := fs.Bool("published", false, "cachecheck, replay: run golyze with the analyzers of bench/published as Go rules")
 	rulesBase := fs.Bool("rules-base", false, "rules: also compare what the rules find with golyze-base (GOLYZE_BENCH_GOLYZE_BASE)")
 	baseBin := fs.String("base", "", "findings: internal/upstream/compare built from the base commit")
 	headBin := fs.String("head", "", "findings: internal/upstream/compare built from the head commit")
@@ -93,7 +96,7 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "ratios" && cmd != "goals" && cmd != "latency" {
+	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "ratios" && cmd != "goals" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
@@ -149,7 +152,7 @@ func run(args []string) error {
 			return err
 		}
 		for _, s := range split(*scenarios) {
-			if !slices.Contains(allScenarios, s) {
+			if !slices.Contains(allScenarios, s) && !slices.Contains(publishedScenarios, s) {
 				return fmt.Errorf("unknown scenario %q", s)
 			}
 		}
@@ -165,11 +168,38 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		published, err := publishedConfig(corpusDir)
+		if err != nil {
+			return err
+		}
 		logf("results in %s", out)
-		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, golyze: golyze, out: out, complete: *complete}); err != nil {
+		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, golyze: golyze, published: published, out: out, complete: *complete}); err != nil {
 			return err
 		}
 		return report(out, os.Stdout)
+	case "published":
+		ts, err := linters(c, w, split(*toolNames))
+		if err != nil {
+			return err
+		}
+		if len(ts) != 1 || *out == "" {
+			return fmt.Errorf("published needs -out and one tool in -tools")
+		}
+		config, err := publishedConfig(corpusDir)
+		if err != nil {
+			return err
+		}
+		return buildPublished(ts[0].bin, config, *out)
+	case "buildtime":
+		ts, err := linters(c, w, []string{"golyze", "golyze-base"})
+		if err != nil {
+			return err
+		}
+		config, err := publishedConfig(corpusDir)
+		if err != nil {
+			return err
+		}
+		return buildTimes(ts, config, *samples, os.Stdout)
 	case "diff":
 		repos, err := selected()
 		if err != nil {
@@ -267,6 +297,14 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		if *withPublished {
+			if golyze, err = publishedConfig(corpusDir); err != nil {
+				return err
+			}
+			if ts, err = publishedTools(w, ts, golyze); err != nil {
+				return err
+			}
+		}
 		return cacheCheck(c, w, repos, ts[0], golyze, os.Stdout)
 	case "replay":
 		repos, err := selected()
@@ -284,6 +322,14 @@ func run(args []string) error {
 		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
 		if err != nil {
 			return err
+		}
+		if *withPublished {
+			if golyze, err = publishedConfig(corpusDir); err != nil {
+				return err
+			}
+			if ts, err = publishedTools(w, ts, golyze); err != nil {
+				return err
+			}
 		}
 		out := *runDir
 		if out == "" {

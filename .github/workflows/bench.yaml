@@ -32,7 +32,7 @@ on:
       scenarios:
         description: Comma-separated scenarios.
         type: string
-        default: dev-cold,warm,edit-append,ci-cold
+        default: dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold
       samples:
         description: Samples per build and scenario.
         type: number
@@ -79,7 +79,7 @@ jobs:
           HEAD_INPUT: ${{ inputs.head }}
           BASE_INPUT: ${{ inputs.base }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,ci-cold' }}
+          SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold' }}
           # The jobs that measure speed-short: short measurements share one, and
           # a long repository has ci-cold in another. A row has all its samples
           # from one runner. A repository that is not here gets its own job.
@@ -122,6 +122,7 @@ jobs:
           ')
           {
             echo "parts=$parts"
+            echo "scenarios=$SCENARIOS"
             echo "head=$(git rev-parse "$head")"
             echo "base=$(git rev-parse "$base")"
           } >> "$GITHUB_OUTPUT"
@@ -141,21 +142,30 @@ jobs:
           EVENT: ${{ github.event_name }}
           HEAD_REV: ${{ steps.plan.outputs.head }}
           BASE_REV: ${{ steps.plan.outputs.base }}
+          SCENARIOS: ${{ steps.plan.outputs.scenarios }}
         run: |
           bin="$RUNNER_TEMP/bin" src="$RUNNER_TEMP/src"
           mkdir "$bin"
-          (go build -o "$bin/bench" ./bench && GOBIN="$bin" go install "$BENCHSTAT") &
-          tools=$!
+          go build -o "$bin/bench" ./bench &
+          bench=$!
+          GOBIN="$bin" go install "$BENCHSTAT" &
+          benchstat=$!
           git worktree add --detach "$src" "$HEAD_REV"
           # A binary holds the directory it was built in and, by default, its
           # commit, so either would make every two builds differ.
           build() {
             git -C "$src" checkout --quiet --detach "$2"
             (cd "$src" && go build -buildvcs=false -o "$bin/golyze-$1" ./cmd/golyze)
+            if [ -n "$bench" ]; then wait "$bench"; bench=; fi
+            # golyze builds itself again from the source it was built from, so
+            # this comes before the next checkout.
+            case "$SCENARIOS" in
+              *published-*) GOLYZE_BENCH_GOLYZE="$bin/golyze-$1" "$bin/bench" published -tools golyze -out "$bin/published/$1" ;;
+            esac
           }
           build head "$HEAD_REV"
           build base "$BASE_REV"
-          wait "$tools"
+          wait "$benchstat"
           if [ "$EVENT" = pull_request ] && cmp "$bin/golyze-head" "$bin/golyze-base" &&
             git diff --quiet "$BASE_REV" "$HEAD_REV" -- .github/workflows/bench.yaml bench ':!bench/*.md'; then
             echo "same=true" >> "$GITHUB_OUTPUT"
@@ -204,6 +214,8 @@ jobs:
           {
             echo "GOLYZE_BENCH_GOLYZE=$RUNNER_TEMP/bin/golyze-head"
             echo "GOLYZE_BENCH_GOLYZE_BASE=$RUNNER_TEMP/bin/golyze-base"
+            echo "GOLYZE_BENCH_GOLYZE_PUBLISHED=$RUNNER_TEMP/bin/published/head"
+            echo "GOLYZE_BENCH_GOLYZE_BASE_PUBLISHED=$RUNNER_TEMP/bin/published/base"
             echo "RUN_DIR=$RUNNER_TEMP/run"
           } >> "$GITHUB_ENV"
           nproc
@@ -214,7 +226,7 @@ jobs:
           name: binaries
           path: ${{ runner.temp }}/bin
       # An artifact does not keep the executable bit.
-      - run: chmod +x "$RUNNER_TEMP"/bin/*
+      - run: chmod -R +x "$RUNNER_TEMP/bin"
       # A job has at most three repositories, and a loop cannot use an action.
       - uses: $/.github/actions/bench-corpus
         with:
@@ -258,6 +270,40 @@ jobs:
           path: ${{ env.RUN_DIR }}
           if-no-files-found: warn
 
+  # How long the first run with Go rules waits for golyze to build itself with
+  # them. It is no part of the time to lint, and does not hold a pull request.
+  build-time:
+    needs: plan
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HEAD_REV: ${{ needs.plan.outputs.head }}
+      BASE_REV: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Time the builds
+        run: |
+          set -o pipefail
+          for side in head base; do
+            rev=$HEAD_REV; if [ "$side" = base ]; then rev=$BASE_REV; fi
+            git worktree add --detach "$RUNNER_TEMP/src-$side" "$rev"
+            (cd "$RUNNER_TEMP/src-$side" && go build -buildvcs=false -o "$RUNNER_TEMP/golyze-$side" ./cmd/golyze)
+          done
+          export GOLYZE_BENCH_GOLYZE="$RUNNER_TEMP/golyze-head" GOLYZE_BENCH_GOLYZE_BASE="$RUNNER_TEMP/golyze-base"
+          {
+            echo "## Building golyze with Go rules"
+            echo
+            go run ./bench buildtime -samples 3
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
   compare:
     needs: [plan, measure]
     # Merging needs this job, and GitHub counts a skipped job as passed, so it
@@ -286,7 +332,7 @@ jobs:
           name: binaries
           path: ${{ runner.temp }}/bin
       # An artifact does not keep the executable bit.
-      - run: chmod +x "$RUNNER_TEMP"/bin/*
+      - run: chmod -R +x "$RUNNER_TEMP/bin"
       - uses: actions/download-artifact@v8.0.2
         with:
           pattern: bench-*

@@ -69,6 +69,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 | `edit-append` | warm | warm | a comment appended to the most-imported own file |
 | `edit-shift` | warm | warm | a line inserted mid-file in that file, shifting later declarations |
 | `edit-api` | warm | warm | a documented exported function appended to that file: the package's API changes, so its importers are checked again (no Goals bound) |
+| `published-warm`, `published-edit-append`, `published-edit-shift`, `published-edit-api` | warm | warm | as without `published-`, with [published analyzers](#published-analyzers) as Go rules |
 
 - The edits are saved as Claude Code and many editors save: written to a temporary file in the same directory and renamed over the original. The rename changes the directory's modification time, which an in-place write does not. Before golyze checked a changed directory's names, such a save made golyze run `go list` again (lazygit: 239ms against 80ms locally).
 
@@ -80,6 +81,15 @@ Each sample records wall time, CPU time (user and system, including the `go list
 - `-procs 2` limits both tools to two cores (`GOMAXPROCS`, `-j`, and `RAYON_NUM_THREADS` for guff). It approximates a small CI runner; it does not reproduce one.
 - Each table shows the median with a 95% bootstrap interval and a noise figure: the difference between the medians of odd and even samples, as a fraction of the median (an A/A' estimate). A difference smaller than the noise is not a result.
 - The speedup over golangci-lint is a result to report, not a pass/fail gate.
+
+## Published analyzers
+
+[`published`](published) is a configuration with 11 published analyzers as Go rules on top of the default linters, as a repository that adopts them has it. What decides how fast an edit is differs between them: some use facts, some build SSA, and some look further than the source of the package they check. The scenarios `published-*` run it.
+
+- golyze builds itself again with such rules, and `go run ./bench published` keeps the result in a directory. Without `GOLYZE_BENCH_GOLYZE_PUBLISHED` and `GOLYZE_BENCH_GOLYZE_BASE_PUBLISHED`, which name such directories, a measurement makes them first. The scenarios start the built golyze directly, which leaves out one process start.
+- golyze and golyze-base are built with the same analyzers, those of the checkout that runs the harness.
+- `cachecheck` and `replay` take `-published` to compare cached results with uncached ones under these rules.
+- `go run ./bench buildtime` times the build itself for golyze and golyze-base, with an empty Go build cache and again with a warm one. It fails when golyze takes over 1.25 times as long. The Bench workflow runs it every night and by hand, not on pull requests: the wait comes once, not after every edit.
 
 ## Replaying history
 
@@ -139,6 +149,7 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 
 - The first job builds both golyze binaries, `bench` and `benchstat`, and the other jobs download them. `JOBS` in `bench.yaml` says which job measures what: short measurements share a job, and a long repository has `ci-cold` in another one. A repository that `JOBS` does not name runs in its own job. All samples of a row come from one runner, with both builds interleaved; the last job runs `benchstat` over all of them and `bench judge` on its CSV output. Absolute times are never compared: three runs of the same job got three CPU models (AMD EPYC 9V74, Intel Xeon Platinum 8573C, AMD EPYC 7763), and the same scenarios' geometric mean moved from 232ms to 293ms between them.
 - A pull request whose golyze is the same file at the head and at the base is not measured, since it cannot be slower. That holds for changes of tests, documents and other workflows: 18 of the last 40 commits on `main` before this rule. A change of `bench.yaml` or of anything in `bench` but Markdown is measured all the same, as are nightly and manual runs.
+- Pull requests measure `dev-cold`, `warm`, `edit-append`, `edit-api`, the `published-*` scenarios and `ci-cold`. The figures below are from before `edit-api` and `published-*` were added, when a run had 36 wall rows instead of 81, so a run without a slowdown now fails about twice as often as they say.
 - A row counts as changed when benchstat finds it significant (p < 0.05) and it moved by at least 3% (`-threshold`). In A/A runs benchstat finds about one row in 27 significant (8 of 216), each by at most 2.2%, so significance alone would flag a row in most pull requests.
 - A job measures a repository again at once, with as many samples, in the scenarios where its row is slower in wall time. The row fails the run when its median is still at least 1.5% slower then. CPU-time rows are reported only. The rows flagged without a cause so far were all CPU time (+3.3% on protobuf-go twice, once under a change that only slept), and some changes spend CPU time to cut wall time.
 - The error rates of the first measurement alone, measured on 2026-12-21 (`speed-short`, four scenarios, 10 samples, 36 wall rows a run):

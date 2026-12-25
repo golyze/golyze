@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -97,7 +98,7 @@ const againPct = 1.5
 // slowerScenarios lists the scenarios in which repo has a slower row of
 // gatingUnit.
 func slowerScenarios(changes []Change, repo string) (out []string) {
-	for _, sc := range allScenarios {
+	for _, sc := range slices.Concat(allScenarios, publishedScenarios) {
 		for _, c := range changes {
 			if c.slower() && strings.HasPrefix(c.Name, camel(sc)+"/repo="+repo+"/") {
 				out = append(out, sc)
