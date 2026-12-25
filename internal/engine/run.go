@@ -463,7 +463,7 @@ func Run(o Options) (*Result, error) {
 		logf("standard library facts %q: %v", key, bundle != nil)
 	}
 	shippedFacts := func(p *load.Package) ([]byte, bool) {
-		if bundle == nil || !p.Standard || p.ForTest != "" {
+		if bundle == nil || !p.Standard || p.ForTest != "" || p.RunsCgo {
 			return nil, false
 		}
 		facts, ok := bundle.Packages[p.PkgPath]
@@ -806,7 +806,7 @@ func Run(o Options) (*Result, error) {
 			// Export data leaves out what importers cannot reach, and a rule that
 			// lists all facts would miss those about it.
 			StdTypes: func(p *load.Package) []byte {
-				if stdTypes == nil || p.ForTest != "" || unknown && cut.wide {
+				if stdTypes == nil || p.ForTest != "" || p.RunsCgo || unknown && cut.wide {
 					return nil
 				}
 				return stdTypes.Package(p.PkgPath)

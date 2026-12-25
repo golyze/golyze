@@ -600,7 +600,7 @@ func Run(g *load.Graph, o Options) *Result {
 		if n.export != nil {
 			return
 		}
-		if p.Cgo && !p.Standard {
+		if p.RunsCgo {
 			// Without cgo's files the package is checked as written,
 			// with import "C" faked; the caller reports the error.
 			_ = g.WaitCgo()
@@ -693,6 +693,15 @@ func Run(g *load.Graph, o Options) *Result {
 				}
 				return nil
 			})
+			// Export data of its importers must refer to this package, not
+			// declare it again: the two would have different types.
+			if p.Standard && p.ForTest == "" && u.Types != nil {
+				stdMu.Lock()
+				if stdImports[p.PkgPath] == nil {
+					stdImports[p.PkgPath] = u.Types
+				}
+				stdMu.Unlock()
+			}
 		}
 		if u.Types != nil {
 			if err := n.decodeFacts(owners); err != nil {

@@ -262,7 +262,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		Sizes:     o.Sizes,
 		// A package that does not use cgo and imports "C" is one whose tests
 		// do, which go does not build.
-		FakeImportC:      p.Standard || p.Cgo && !p.Compiled,
+		FakeImportC:      (p.Standard || p.Cgo) && !p.Compiled,
 		IgnoreFuncBodies: u.Mode != ModeFull,
 		Error: func(err error) {
 			if te, ok := err.(types.Error); ok && (!u.Trimmed || !te.Soft) {
