@@ -62,7 +62,7 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 	case len(a.fixed) == 0:
 		return &lsp.FixResult{Refused: "it changes nothing"}, nil
 	}
-	f.now, f.fixed = a.edited, a.fixed
+	f.now = a.edited
 	files, _ := f.result()
 	return &lsp.FixResult{Files: files}, nil
 }

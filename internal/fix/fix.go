@@ -34,19 +34,42 @@ type File struct {
 // Edits that two fixes share, such as an added import, are made once. A fix
 // after which a //golyze:ignore would cover other code is not applied.
 func Apply(read func(name string) ([]byte, error), fixes []*report.Fix) (files []File, applied []bool, err error) {
+	p, err := Make(read, fixes)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, made := range p.Made {
+		applied = append(applied, made != nil)
+	}
+	return p.Files, applied, nil
+}
+
+// Pass is fixes that were applied together.
+type Pass struct {
+	// Files are those that change, by name.
+	Files []File
+	// Made are the edits made for each fix, or nil for one that was not applied.
+	Made [][]report.Edit
+
+	taken map[string]edits // all of them, by file
+}
+
+// Make is Apply for a caller that needs to know what was made of each fix.
+func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, error) {
+	var err error
 	texts, comments, taken := map[string][]byte{}, map[string]*Text{}, map[string]edits{}
 	ends := map[string]*lines{}
-	applied = make([]bool, len(fixes))
+	made := make([][]report.Edit, len(fixes))
 	for i, f := range fixes {
 		for _, e := range f.Edits {
 			if _, ok := texts[e.File]; !ok {
 				if texts[e.File], err = read(e.File); err != nil {
-					return nil, nil, err
+					return nil, err
 				}
 				comments[e.File], ends[e.File] = ParseText(texts[e.File]), newLines(texts[e.File])
 			}
 			if e.End > len(texts[e.File]) {
-				return nil, nil, fmt.Errorf("%s: the file changed while golyze ran", e.File)
+				return nil, fmt.Errorf("%s: the file changed while golyze ran", e.File)
 			}
 		}
 		var es []report.Edit
@@ -57,9 +80,11 @@ func Apply(read func(name string) ([]byte, error), fixes []*report.Fix) (files [
 			es, covers = append(es, kept...), covers && ok && comments[name].coversSame(kept)
 		}
 		changes := slices.ContainsFunc(es, func(e report.Edit) bool { return string(texts[e.File][e.Start:e.End]) != e.Text })
-		applied[i] = covers && changes && take(taken, es)
+		if covers && changes && take(taken, es) {
+			made[i] = es
+		}
 	}
-	files = make([]File, len(taken))
+	files := make([]File, len(taken))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, name := range slices.Sorted(maps.Keys(taken)) {
@@ -77,9 +102,11 @@ func Apply(read func(name string) ([]byte, error), fixes []*report.Fix) (files [
 		changed[f.Name] = true
 	}
 	for i, f := range fixes {
-		applied[i] = applied[i] && slices.ContainsFunc(f.Edits, func(e report.Edit) bool { return changed[e.File] })
+		if !slices.ContainsFunc(f.Edits, func(e report.Edit) bool { return changed[e.File] }) {
+			made[i] = nil
+		}
 	}
-	return files, applied, nil
+	return &Pass{Files: files, Made: made, taken: taken}, nil
 }
 
 // formatted returns after, formatted when gofmt accepts before: only code

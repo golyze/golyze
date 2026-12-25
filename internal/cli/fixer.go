@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ type fixer struct {
 	only    string
 	unsaved map[string][]byte
 
+	dir    string // that messages give paths from
 	stderr io.Writer
 	start  time.Time
 
@@ -53,7 +55,16 @@ type fixer struct {
 	// before the first one that says it.
 	packages map[string]engine.Package
 	dropped  map[ruleIn]bool
-	fixed    []report.Issue
+	steps    []step
+}
+
+// step is the code after a pass. The first one of a run is the code as it was,
+// without a pass.
+type step struct {
+	now     map[string][]byte
+	pass    *fix.Pass
+	fixed   []report.Issue // by the pass, in the order of its Made
+	dropped int            // how many rules had been dropped
 }
 
 // ruleIn is the fixes of one rule in the package in a directory.
@@ -63,7 +74,8 @@ func of(is report.Issue) ruleIn { return ruleIn{filepath.Dir(is.Fix().Edits[0].F
 
 // run applies the fixes of the findings.
 func (f *fixer) run(issues []report.Issue) error {
-	for range maxPasses {
+	f.steps = []step{{now: f.now, dropped: len(f.dropped)}}
+	for pass := 0; ; pass++ {
 		a, err := f.try(f.pick(issues))
 		if err != nil {
 			return err
@@ -79,17 +91,99 @@ func (f *fixer) run(issues []report.Issue) error {
 		if len(a.fixed) == 0 {
 			return nil
 		}
+		next := step{now: a.edited, pass: a.pass, fixed: a.fixed, dropped: len(f.dropped)}
+		if i := slices.IndexFunc(f.steps, func(s step) bool { return f.same(s, next) }); i >= 0 {
+			f.settle(i, next)
+			return nil
+		}
+		if pass >= maxPasses {
+			fmt.Fprintf(f.stderr, "golyze: fixes are left after %d passes; run the command again\n", maxPasses)
+			return nil
+		}
 		f.now, f.packages = a.edited, byID(a.res.Packages)
-		f.fixed = append(f.fixed, a.fixed...)
+		f.steps = append(f.steps, next)
 		if issues, err = f.stillAdded(a); err != nil {
 			return err
 		}
 	}
-	_, applied, err := f.apply(f.pick(issues))
-	if len(applied) > 0 {
-		fmt.Fprintf(f.stderr, "golyze: fixes are left after %d passes; run the command again\n", maxPasses)
+}
+
+// same reports whether the passes that follow two steps do the same.
+func (f *fixer) same(a, b step) bool {
+	if a.dropped != b.dropped {
+		return false
 	}
-	return err
+	text := func(s step, name string) []byte {
+		if t, ok := s.now[name]; ok {
+			return t
+		}
+		return f.disk[name]
+	}
+	for _, s := range []step{a, b} {
+		for name := range s.now {
+			if !bytes.Equal(text(a, name), text(b, name)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// settle ends a run whose next pass would lead back to a step it had: all that
+// the passes from there on did was undone. It goes back to the step in the
+// circle that has the fewest of those fixes, and says which ones they are.
+func (f *fixer) settle(back int, next step) {
+	steps := append(slices.Clone(f.steps), next)
+	at, fewest := back, len(left(steps[:back+1]))
+	for i := back + 1; i < len(f.steps); i++ {
+		if n := len(left(steps[:i+1])); n < fewest {
+			at, fewest = i, n
+		}
+	}
+	f.now, f.steps = steps[at].now, steps[:at+1]
+	rules, lines := map[string][]string{}, map[string][]int{}
+	for i, s := range steps[back+1:] {
+		for _, is := range s.fixed {
+			name := is.Pos.Filename
+			rules[name] = append(rules[name], printable(is.Rule))
+			if back+1+i == at+1 { // found in the code that is left
+				lines[name] = append(lines[name], is.Pos.Line)
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(rules)) {
+		slices.Sort(rules[name])
+		fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s undo each other", strings.Join(slices.Compact(rules[name]), " and "), printable(relativeTo(f.dir)(name)))
+		slices.Sort(lines[name])
+		var at []string
+		for _, line := range slices.Compact(lines[name]) {
+			at = append(at, strconv.Itoa(line))
+		}
+		if len(at) > 0 {
+			fmt.Fprintf(f.stderr, ": change the code by hand at line %s", strings.Join(at, ", "))
+		}
+		fmt.Fprintln(f.stderr)
+	}
+}
+
+// left returns the findings whose fixes the code after the last step has.
+func left(steps []step) []report.Issue {
+	var passes []*fix.Pass
+	var fixed [][]report.Issue
+	for _, s := range steps {
+		if s.pass != nil {
+			passes, fixed = append(passes, s.pass), append(fixed, s.fixed)
+		}
+	}
+	var out []report.Issue
+	for i, pass := range fix.Left(passes) {
+		for j, has := range pass {
+			if has {
+				out = append(out, fixed[i][j])
+			}
+		}
+	}
+	return out
 }
 
 func (f *fixer) stillAdded(a *attempt) ([]report.Issue, error) {
@@ -140,7 +234,9 @@ func (f *fixer) pick(issues []report.Issue) []report.Issue {
 // removesID reports whether a fix removes a rule ID from a suppression comment.
 func removesID(is report.Issue) bool { return is.Rule == linters.UnusedSuppression }
 
-func (f *fixer) apply(issues []report.Issue) ([]fix.File, []report.Issue, error) {
+// apply returns the pass that makes the fixes of the findings, and the findings
+// whose fixes it made.
+func (f *fixer) apply(issues []report.Issue) (*fix.Pass, []report.Issue, error) {
 	// First, as there is no later pass for those that meet another fix.
 	unused, others := []report.Issue(nil), []report.Issue(nil)
 	for _, is := range issues {
@@ -158,17 +254,18 @@ func (f *fixer) apply(issues []report.Issue) ([]fix.File, []report.Issue, error)
 	for i, is := range issues {
 		fixes[i] = is.Fix()
 	}
-	files, applied, err := fix.Apply(f.read, fixes)
+	pass, err := fix.Make(f.read, fixes)
 	if err != nil {
 		return nil, nil, err
 	}
 	var fixed []report.Issue
 	for i, is := range issues {
-		if applied[i] {
+		if pass.Made[i] != nil {
 			fixed = append(fixed, is)
 		}
 	}
-	return files, fixed, nil
+	pass.Made = slices.DeleteFunc(pass.Made, func(edits []report.Edit) bool { return edits == nil })
+	return pass, fixed, nil
 }
 
 // read returns the text of a file after the fixes so far.
@@ -197,6 +294,7 @@ func (f *fixer) read(name string) ([]byte, error) {
 // attempt is the code with some more fixes.
 type attempt struct {
 	edited map[string][]byte
+	pass   *fix.Pass
 	fixed  []report.Issue
 	res    *passResult
 	// broken are the packages that type-checked without the fixes.
@@ -206,13 +304,18 @@ type attempt struct {
 // try applies the fixes of the findings to the code so far, repairs the
 // imports, and lints the result.
 func (f *fixer) try(issues []report.Issue) (*attempt, error) {
-	files, fixed, err := f.apply(issues)
+	pass, fixed, err := f.apply(issues)
 	if err != nil || len(fixed) == 0 {
 		return &attempt{}, err
 	}
-	a := &attempt{edited: maps.Clone(f.now), fixed: fixed}
+	a := &attempt{edited: maps.Clone(f.now), pass: pass, fixed: fixed}
 	touched := map[string]bool{}
-	for _, file := range files {
+	defer func() {
+		for i, file := range pass.Files {
+			pass.Files[i].After = a.edited[file.Name]
+		}
+	}()
+	for _, file := range pass.Files {
 		a.edited[file.Name], touched[file.Name] = file.After, true
 	}
 	for round := 0; ; round++ {
@@ -520,7 +623,7 @@ func (f *fixer) drop(u ruleIn, packages map[string]engine.Package) {
 }
 
 // result returns the files that the fixes change, by name, and the findings
-// that were fixed in them. Fixes that undo each other leave a file as it was.
+// that were fixed in them.
 func (f *fixer) result() ([]fix.File, []report.Issue) {
 	var files []fix.File
 	for _, name := range slices.Sorted(maps.Keys(f.now)) {
@@ -528,7 +631,7 @@ func (f *fixer) result() ([]fix.File, []report.Issue) {
 			files = append(files, fix.File{Name: name, Before: f.disk[name], After: f.now[name]})
 		}
 	}
-	fixed := slices.DeleteFunc(f.fixed, func(is report.Issue) bool {
+	fixed := slices.DeleteFunc(left(f.steps), func(is report.Issue) bool {
 		return !slices.ContainsFunc(is.Fix().Edits, func(e report.Edit) bool {
 			return slices.ContainsFunc(files, func(file fix.File) bool { return file.Name == e.File })
 		})
