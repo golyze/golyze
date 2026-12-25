@@ -587,7 +587,7 @@ func distance(a, b string) int {
 // StdFacts computes the facts bundle of the standard library for the build
 // the go command in dir describes, with every analyzer golyze has.
 func StdFacts(dir string) (*stdfacts.Bundle, error) {
-	g, err := load.Load(load.Options{Dir: dir, Patterns: []string{"std"}})
+	g, err := load.Load(load.Options{Dir: dir, Patterns: []string{"std"}, Dependencies: true})
 	if err != nil {
 		return nil, err
 	}

@@ -54,9 +54,10 @@ type Package struct {
 	ErrorAt  token.Position
 	Target   bool // matched by the patterns, not only a dependency
 	Cgo      bool // has files that import "C"
+	RunsCgo  bool // is checked from cgo's output (see chooseCgo)
 	Compiled bool // GoFiles are cgo's output
-	// CgoErrors say why GoFiles are not cgo's output for a package outside the
-	// standard library that uses cgo. They are known once WaitCgo returns.
+	// CgoErrors say why GoFiles are not cgo's output for a package with RunsCgo.
+	// They are known once WaitCgo returns.
 	CgoErrors []CgoError
 
 	// ImportMap maps an import path as written in source to the ID of the
@@ -166,6 +167,7 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	g.stopCgo = cancel
 	g.pkgConfigs = newPkgConfigs(ctx, o.Env, g.GoEnv["PKG_CONFIG"])
+	chooseCgo(g, o)
 	compile := func() {
 		defer close(g.cgo)
 		if g.cgoErr = compileCgo(ctx, g, o, spec); g.cgoErr != nil {
@@ -185,7 +187,7 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 	// The imports change the graph's order, which the caller reads at
 	// once; only the file lists wait.
 	for _, p := range g.Packages {
-		if p.Cgo && !p.Standard {
+		if p.RunsCgo {
 			addCgoImports(g, p)
 		}
 	}
@@ -287,6 +289,9 @@ type Options struct {
 	// TempDir is where Load puts what it writes for Edited, or empty for the
 	// system's directory.
 	TempDir string
+	// Dependencies is set when the packages that the patterns name are not
+	// linted, only used by others (see chooseCgo).
+	Dependencies bool
 }
 
 // goListArgs are the arguments of the listing golyze runs.

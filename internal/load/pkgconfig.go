@@ -88,7 +88,7 @@ func (c *pkgConfigs) of(p *Package) (*PkgConfig, error) {
 // a package that does not ask it. The error is that of pkg-config, or says that
 // only the go command can ask.
 func (g *Graph) PkgConfig(p *Package) (*PkgConfig, error) {
-	if p.Standard || !p.Cgo || len(p.cgo.pkgConfig) == 0 || g.pkgConfigs == nil {
+	if !p.RunsCgo || len(p.cgo.pkgConfig) == 0 || g.pkgConfigs == nil {
 		return nil, nil
 	}
 	c, err := g.pkgConfigs.of(p)

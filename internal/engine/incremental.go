@@ -545,7 +545,7 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 	lists := [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed}
 	switch {
 	case p.Standard:
-		h.String("std").String(g.Toolchain)
+		h.String("std").String(g.Toolchain).Int(boolInt(p.RunsCgo))
 	case immutable(p, g.GoEnv["GOMODCACHE"]):
 		h.String("mod").String(p.Module.Path).String(p.Module.Version)
 	default:
