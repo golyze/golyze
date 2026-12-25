@@ -212,7 +212,7 @@ func (t *Tree) used(run Run, names []string, loaded map[string]bool) func(string
 	var use func(dir string)
 	// take uses the module in a directory that a file of the tree names.
 	take := func(file, name string) {
-		if rel, ok := relTo(t.Path(t.repo.Root), local(file, name)); ok && mods[rel] {
+		if rel, ok := relTo(t.Path(t.repo.Root), t.local(file, name)); ok && mods[rel] {
 			use(rel)
 		}
 	}
