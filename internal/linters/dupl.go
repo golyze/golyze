@@ -33,7 +33,10 @@ func duplLinter() *Linter {
 			root := moduleRoot(pass)
 			for _, i := range issues {
 				tf := byName[i.From.Filename()]
-				if tf == nil {
+				// dupl puts the right side of an assignment before the left one,
+				// so a fragment across both ends before it starts and gets line
+				// 0. Low thresholds match such fragments.
+				if tf == nil || i.From.LineStart() == 0 || i.To.LineStart() == 0 {
 					continue
 				}
 				to := original(i.To.Filename())
@@ -56,7 +59,7 @@ func duplLinter() *Linter {
 	}
 	l := &Linter{Name: "dupl", Reporter: true}
 	l.Checks = []*Check{{Name: "duplicate-code", Analyzer: a, Default: true, Doc: "Report code fragments duplicated across the package."}}
-	l.Declare = sameOptions(l, func() []Option { return []Option{option("threshold", &threshold)} })
+	l.Declare = sameOptions(l, func() []Option { return []Option{checkedOption(option("threshold", &threshold), atLeast(1))} })
 	return l
 }
 

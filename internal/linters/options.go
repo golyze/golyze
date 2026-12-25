@@ -282,6 +282,29 @@ func keep[T any](p *T) func() {
 	return func() { *p = v }
 }
 
+// checkedOption refuses the values that would make the linter panic, so that
+// they fail as golyze.yaml is read.
+func checkedOption(o Option, check func(v any) error) Option {
+	set := o.Set
+	o.Set = func(v any) error {
+		if err := check(v); err != nil {
+			return err
+		}
+		return set(v)
+	}
+	return o
+}
+
+func atLeast(min int) func(any) error {
+	return func(v any) error {
+		i, err := intOpt(v)
+		if err == nil && i < min {
+			return fmt.Errorf("must be at least %d", min)
+		}
+		return err
+	}
+}
+
 // parsedOption declares an option that parse turns into what p holds. def is
 // what p holds now, written as in golyze.yaml.
 func parsedOption[T any](name string, typ OptionType, def any, p *T, parse func(v any) (T, error)) Option {

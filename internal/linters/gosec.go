@@ -8,6 +8,7 @@ import (
 	"log"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -174,8 +175,12 @@ func gosecConfig(v any) (gosec.Config, error) {
 		return nil, err
 	}
 	conf := gosec.NewConfig()
-	for k, v := range settings {
+	for _, k := range slices.Sorted(maps.Keys(settings)) {
+		v := settings[k]
 		if k != gosec.Globals {
+			if err := checkGosecSection(strings.ToUpper(k), v); err != nil {
+				return nil, err
+			}
 			conf.Set(strings.ToUpper(k), v)
 			continue
 		}
@@ -194,6 +199,30 @@ func gosecConfig(v any) (gosec.Config, error) {
 		}
 	}
 	return conf, nil
+}
+
+// checkGosecSection refuses the parts of a rule's section that make gosec
+// panic.
+func checkGosecSection(id string, v any) error {
+	section, ok := v.(map[string]any)
+	// G101 and G111 assert that their section is a map.
+	if !ok && (id == "G101" || id == "G111") {
+		return fmt.Errorf("%s: want a map", id)
+	}
+	switch id {
+	case "G101", "G111", "G117":
+		if p, ok := section["pattern"].(string); ok {
+			if _, err := regexp.Compile(p); err != nil {
+				return fmt.Errorf("%s: pattern: %w", id, err)
+			}
+		}
+	}
+	if s, ok := section["truncate"].(string); ok && id == "G101" {
+		if n, err := strconv.Atoi(s); err == nil && n < 0 {
+			return fmt.Errorf("%s: truncate: must not be negative", id)
+		}
+	}
+	return nil
 }
 
 // withoutLineDirectives is the pass with positions that do not follow //line

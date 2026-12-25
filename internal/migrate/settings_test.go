@@ -73,7 +73,7 @@ var settingValues = map[string]string{
 	"tagliatelle.case.overrides[].rules":                                 "{json: snake}",
 	"tagliatelle.case.rules":                                             "{json: snake}",
 	"testifylint.enable":                                                 "[suite-thelper]",
-	// An entry without a type makes varnamelen panic, in golangci-lint too.
+	// golyze refuses an entry without a type, on which golangci-lint panics.
 	"varnamelen.ignore-decls": "[x int]",
 }
 

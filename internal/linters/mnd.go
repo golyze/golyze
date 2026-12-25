@@ -2,6 +2,7 @@ package linters
 
 import (
 	"go/ast"
+	"regexp"
 	"strings"
 
 	"github.com/tommy-muehle/go-mnd/v2/checks"
@@ -20,6 +21,21 @@ type mndSettings struct {
 type mndChecker interface {
 	NodeFilter() []ast.Node
 	Check(n ast.Node)
+}
+
+// mndPatterns compiles the patterns as go-mnd does, which panics on a broken
+// one: it splits them at commas first.
+func mndPatterns(v any) error {
+	list, err := stringList(v)
+	if err != nil {
+		return err
+	}
+	for p := range strings.SplitSeq(strings.Join(list, ","), ",") {
+		if _, err := regexp.Compile(p); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // mndLinter runs go-mnd's checkers one analyzer each, so a check can be
@@ -70,8 +86,8 @@ func mndLinter() *Linter {
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{
 			option("ignored-numbers", &o.ignoredNumbers),
-			option("ignored-files", &o.ignoredFiles),
-			option("ignored-functions", &o.ignoredFunctions),
+			checkedOption(option("ignored-files", &o.ignoredFiles), mndPatterns),
+			checkedOption(option("ignored-functions", &o.ignoredFunctions), mndPatterns),
 		}
 	})
 	return l

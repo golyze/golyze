@@ -1,6 +1,9 @@
 package linters
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/blizzy78/varnamelen"
 )
 
@@ -20,7 +23,22 @@ func varnamelenLinter() *Linter {
 			"ignore-type-assert-ok": "ignoreTypeAssertOk",
 			"ignore-map-index-ok":   "ignoreMapIndexOk",
 			"ignore-chan-recv-ok":   "ignoreChanRecvOk",
-		}), listFlagOption("ignore-names", &a.Flags, "ignoreNames"), listFlagOption("ignore-decls", &a.Flags, "ignoreDecls"))
+		}), listFlagOption("ignore-names", &a.Flags, "ignoreNames"), checkedOption(listFlagOption("ignore-decls", &a.Flags, "ignoreDecls"), varDecls))
 	})
 	return l
+}
+
+// varDecls requires a type after each name, or "const", without which
+// varnamelen panics. It splits the value as varnamelen does: at every comma.
+func varDecls(v any) error {
+	decls := flagValue(v)
+	if strings.TrimSpace(decls) == "" {
+		return nil
+	}
+	for d := range strings.SplitSeq(decls, ",") {
+		if d = strings.TrimSpace(d); !strings.Contains(d, " ") {
+			return fmt.Errorf("%q: want a name and its type, or const and a name", d)
+		}
+	}
+	return nil
 }
