@@ -411,10 +411,20 @@ type Position struct {
 type Changes struct {
 	Reference struct{ Commit, Name string }
 	// Existing is the number of issues that were there before.
-	Existing        int
+	Existing int
+	// Weaker is what makes golyze check less, left out when nothing does.
+	Weaker          []Weaker `json:",omitempty"`
 	NewSuppressions []Suppression
 	NotChecked      []NotChecked
 	NotCompared     []NotCompared
+}
+
+// Weaker is a change of the configuration, or of a rule, that makes golyze check
+// less.
+type Weaker struct {
+	Pos  Position
+	Rule string `json:",omitempty"` // when it is about one
+	Text string
 }
 
 // Suppression is a comment that hides issues.

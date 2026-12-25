@@ -96,7 +96,9 @@ type comparison struct {
 	// changed files that the build leaves out, and notCompared the
 	// directories of the packages that did not type-check before.
 	// notNeeded is that of the run on the working tree, for the targets.
-	notNeeded               []report.NotNeeded
+	notNeeded []report.NotNeeded
+	// weaker is what the change did to make golyze check less.
+	weaker                  []report.Weaker
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
 	// unknown are the directories with findings at shadow of which golyze could
@@ -159,6 +161,9 @@ func (c *comparison) writeUnchanged(w io.Writer) {
 // the outcome.
 func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	name := func(path string) string { return printable(rel(path)) }
+	for _, l := range c.weaker {
+		fmt.Fprintf(w, "weaker: %s:%d: %s\n", name(l.Pos.Filename), l.Pos.Line, l.Text)
+	}
 	for _, s := range c.suppressions {
 		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, printable(strings.Join(strings.Fields(s.Text), " ")))
 	}
@@ -186,6 +191,7 @@ func counted(issues []report.Issue) int {
 func (c *comparison) changes() *report.Changes {
 	out := &report.Changes{
 		Existing:        counted(c.existing),
+		Weaker:          c.weaker,
 		NewSuppressions: []report.Suppression{},
 		NotChecked:      []report.NotChecked{},
 		NotCompared:     []report.NotCompared{},
@@ -233,6 +239,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	defer func() {
 		if compared != nil {
 			compared.added, compared.existing = report.OnlyRules(compared.added, o.Rules), report.OnlyRules(compared.existing, o.Rules)
+			compared.weaker = notReported(compared.weaker, compared.added)
 		}
 	}()
 	module, err := moduleOf(repo, dir)
@@ -434,6 +441,12 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	renamed, err := records.renamedSince(o, repo, c.reference, diff)
 	if err != nil {
 		return nil, err
+	}
+	if c.weaker, err = (&weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff)}).find(); err != nil {
+		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, printable(err.Error()))
+	}
+	for i := range c.weaker {
+		c.weaker[i].Pos.Filename = spell(c.weaker[i].Pos.Filename)
 	}
 	text := renamed.text(repo, diff)
 	if err := c.changedFiles(repo, text, dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {

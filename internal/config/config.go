@@ -301,7 +301,11 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		if base.Tags != nil {
 			c.Tags = base.Tags
 		}
-		c.RuleDirs = append(c.RuleDirs, base.RuleDirs...)
+		for _, dir := range base.RuleDirs { // that of a file beside another one is the same
+			if !slices.Contains(c.RuleDirs, dir) {
+				c.RuleDirs = append(c.RuleDirs, dir)
+			}
+		}
 		c.Files = append(c.Files, base.Files...)
 	}
 	rules, err := convertRules(f.Rules, path, lines.rules, false)
@@ -350,7 +354,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 	// why: leaving it out reports them as unknown, or not at all.
 	fi, err := os.Stat(rd)
 	if err == nil && fi.IsDir() || err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
-		c.RuleDirs = append([]string{rd}, c.RuleDirs...)
+		c.RuleDirs = append([]string{rd}, slices.DeleteFunc(c.RuleDirs, func(dir string) bool { return dir == rd })...)
 	}
 	return c, nil
 }

@@ -217,6 +217,8 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 
 - Fail for a suppression without a reason, and for a new violation, which cannot be recorded as an old one.
 - List in `golyze run --new` what else makes golyze check less: a new suppression comment, a weaker configuration, a change to what a repository rule detects, and a record that grew. A person judges these in the pull request.
+  - The list compares the files in git with those of the working tree, not with a record. So it needs no `.golyze/`, and neither removing that nor lowering a rule of golyze hides an entry. An entry of `extends` that is gone gives one line with numbers, since 150 lines for a preset would hide the others.
+  - Which files a glob matches is not looked at, so rewriting a glob can be listed although no file changes. A new `golyze.yaml` below another one is listed whatever it holds, since its files leave the configuration above it.
 - Optionally, run the final check in CI with a configuration the agent cannot rewrite (`--config`; see [Explicit configuration](#explicit-configuration)).
 
 #### Keep measuring rule precision

@@ -1,0 +1,150 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/golyze/golyze/internal/report"
+)
+
+// weakerLines returns what golyze run --new lists, and fails the test when
+// anything else ends the run with another exit code than 0.
+func weakerLines(t *testing.T, args ...string) string {
+	t.Helper()
+	code, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
+	if code != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	return strings.ReplaceAll(strings.Join(weakerLine.FindAllString(stdout, -1), ""), "weaker: ", "")
+}
+
+func TestWeaker(t *testing.T) {
+	textFormat(t)
+	const base = "rules:\n  govet/assign: error\n  govet/shadow: warning\n  local/no-exit: error\n"
+	const plain = "rules:\n  govet/assign: error\n  govet/shadow: warning\n"
+	const preset = "extends: [\"golyze:recommended\"]\nrules:\n  golyze/missing-baseline: off\n"
+	files := map[string]string{
+		"go.mod": goMod, "a.go": "package m\n", "pay/a.go": "package pay\n", "user/a.go": "package user\n",
+		"golyze.yaml": base, ruleFile: noExit,
+	}
+	for _, tc := range []struct {
+		name     string
+		was, now map[string]string // "" removes a file
+		want     string
+	}{
+		{"nothing", nil, map[string]string{"a.go": "package m\n\nvar A = 1\n"}, ""},
+		{"a level", nil, map[string]string{"golyze.yaml": strings.Replace(base, "assign: error", "assign: off", 1)}, "golyze.yaml:2: govet/assign went from error to off\n"},
+		{"a level that is gone", nil, map[string]string{"golyze.yaml": strings.Replace(base, "  govet/shadow: warning\n", "", 1)}, "golyze.yaml:1: govet/shadow went from warning to off\n"},
+		{"a higher level", nil, map[string]string{"golyze.yaml": strings.Replace(base, "shadow: warning", "shadow: error", 1)}, ""},
+		{
+			"an override", nil, map[string]string{"golyze.yaml": base + "overrides:\n  - files: [\"pay/**\", \"user/**\"]\n    rules:\n      govet/assign: off\n"},
+			"golyze.yaml:8: govet/assign went from error to off in pay/**, user/**\n",
+		},
+		{"ignores", nil, map[string]string{"golyze.yaml": base + "ignores:\n  - user/**\n"}, "golyze.yaml:6: user/** is ignored\n"},
+		{"an ignore directive", nil, map[string]string{"go.mod": goMod + "\nignore ./user\n"}, "go.mod:5: ./user is ignored\n"},
+		{
+			"a file that is extended", map[string]string{"golyze.yaml": "extends: [./base.yaml]\n", "base.yaml": plain, "pay/golyze.yaml": "extends: [../base.yaml]\n"},
+			map[string]string{"base.yaml": strings.Replace(plain, "assign: error", "assign: warning", 1)}, "base.yaml:2: govet/assign went from error to warning\n",
+		},
+		{
+			"a file that is not extended any more", map[string]string{"golyze.yaml": "extends: [./base.yaml]\nrules:\n  govet/nilfunc: error\n", "base.yaml": plain},
+			map[string]string{"golyze.yaml": "rules:\n  govet/nilfunc: warning\n  govet/assign: warning\n"},
+			"golyze.yaml:1: ./base.yaml is no longer extended: 1 rule is off\ngolyze.yaml:2: govet/nilfunc went from error to warning\ngolyze.yaml:3: govet/assign went from error to warning\n",
+		},
+		{
+			"a file replaced by its rules", map[string]string{"golyze.yaml": "extends: [./base.yaml]\n", "base.yaml": plain},
+			map[string]string{"golyze.yaml": plain, "base.yaml": ""}, "",
+		},
+		{"a configuration below", nil, map[string]string{"pay/golyze.yaml": plain}, "pay/golyze.yaml:1: pay has a configuration of its own: golyze.yaml does not apply there\n"},
+		{"a configuration that is gone", map[string]string{"pay/golyze.yaml": plain}, map[string]string{"pay/golyze.yaml": ""}, "pay/golyze.yaml:1: this configuration is gone\n"},
+		{"a directory that is gone", map[string]string{"pay/golyze.yaml": plain}, map[string]string{"pay/golyze.yaml": "", "pay/a.go": ""}, ""},
+		{
+			"a directory that moved", map[string]string{"pay/golyze.yaml": plain},
+			map[string]string{"pay/golyze.yaml": "", "pay/a.go": "", "paid/golyze.yaml": plain, "paid/a.go": "package pay\n"}, "",
+		},
+		{
+			"a directory that moved with what it extends", map[string]string{"golyze.yaml": plain + "overrides:\n  - files: [\"x/**\"]\n    rules: {govet/assign: error}\n", "pay/golyze.yaml": "extends: [../golyze.yaml]\n"},
+			map[string]string{"pay/golyze.yaml": "", "pay/a.go": "", "x/y/golyze.yaml": "extends: [../../golyze.yaml]\n", "x/y/a.go": "package pay\n"}, "",
+		},
+		{"the first configuration", map[string]string{"golyze.yaml": ""}, map[string]string{"golyze.yaml": base}, ""},
+		{"a module below", nil, map[string]string{"user/go.mod": "module example.com/user\n\ngo 1.27\n"}, "user/go.mod:1: user is a module of its own: a run in this module does not check it\n"},
+		{"a module in testdata", nil, map[string]string{"testdata/x/go.mod": "module example.com/x\n\ngo 1.27\n"}, ""},
+		{"what a rule detects", nil, map[string]string{ruleFile: weakerExit}, ".golyze/rules/no-exit.yaml:1: local/no-exit detects something else than before\n"},
+		{
+			"what a rule at shadow detects", map[string]string{"golyze.yaml": strings.Replace(base, "exit: error", "exit: shadow", 1)},
+			map[string]string{ruleFile: weakerExit}, "",
+		},
+		{
+			"a premise", nil, map[string]string{"golyze.yaml": strings.Replace(base, "exit: error", "exit: {level: error, premise: {go: \"<1.99\"}}", 1)},
+			"golyze.yaml:4: local/no-exit detects something else than before\n",
+		},
+		{"a rule with another name", nil, map[string]string{ruleFile: "", ".golyze/rules/exits.yaml": noExit, "golyze.yaml": strings.Replace(base, "no-exit", "exits", 1)}, ""},
+		{
+			"a preset", map[string]string{"golyze.yaml": preset}, map[string]string{"golyze.yaml": strings.Replace(preset, "\"golyze:recommended\"", "", 1) + "  staticcheck/SA4006: error\n"},
+			"golyze.yaml:1: golyze:recommended is no longer extended: ",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repository(t, files)
+			change := func(files map[string]string) {
+				for name, text := range files {
+					if text == "" {
+						if err := os.Remove(name); err != nil {
+							t.Fatal(err)
+						}
+						delete(files, name)
+					}
+				}
+				put(t, files)
+			}
+			if tc.was != nil {
+				change(tc.was)
+				commitAll(t)
+			}
+			change(tc.now)
+			got := weakerLines(t)
+			if strings.HasSuffix(tc.want, ": ") {
+				if line, ok := strings.CutPrefix(got, tc.want); !ok || !strings.HasSuffix(line, " rules are off\n") {
+					t.Errorf("got %q", got)
+				}
+			} else if got != tc.want {
+				t.Errorf("got\n%swant\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
+// Targets and --rules do not narrow the list, and JSON has it too.
+func TestWeakerInJSON(t *testing.T) {
+	textFormat(t)
+	repository(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "pay/a.go": "package pay\n", "golyze.yaml": "rules:\n  govet/assign: error\n  govet/nilfunc: error\n"})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/assign: warning\n  govet/nilfunc: error\nignores: [x/**]\n"})
+	if got := weakerLines(t, "--rules", "govet/nilfunc", "./pay"); strings.Count(got, "\n") != 2 {
+		t.Errorf("got %q", got)
+	}
+	_, stdout, stderr := run("run", "--new=HEAD", "--format", "json")
+	var out struct{ Weaker []report.Weaker }
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("%v: %s", err, stderr)
+	}
+	if len(out.Weaker) != 2 || out.Weaker[0].Rule != "govet/assign" || out.Weaker[0].Pos.Line != 2 || out.Weaker[1].Rule != "" || out.Weaker[1].Text != "x/** is ignored" {
+		t.Errorf("got %+v", out.Weaker)
+	}
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/assign: error\n  govet/nilfunc: error\n"})
+	if _, stdout, _ := run("run", "--new=HEAD", "--format", "json"); strings.Contains(stdout, "Weaker") {
+		t.Errorf("without anything: %s", stdout)
+	}
+}
+
+// A configuration that golyze cannot read lists nothing, with the reason.
+func TestWeakerThanABrokenConfiguration(t *testing.T) {
+	textFormat(t)
+	repository(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "golyze.yaml": "rules:\n  govet/asign: error\n  - x\n"})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/assign: error\n"})
+	code, stdout, stderr := run("run", "--new=HEAD")
+	if code != 0 || strings.Contains(stdout, "weaker:") || !strings.Contains(stderr, "cannot tell what makes golyze check less than at HEAD") || strings.Contains(stderr, "golyze-configs") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}

@@ -1,0 +1,298 @@
+package cli
+
+import (
+	"cmp"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/golyze/golyze/internal/changed"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
+)
+
+// weakerChange finds what a change did to make golyze check less, from the
+// configurations as they were and as they are.
+type weakerChange struct {
+	o       engine.Options // of the working tree
+	repo    *changed.Repo
+	ref     changed.Reference
+	diff    *changed.Diff
+	b       *changedBaseline
+	renamed *renamedRules
+	// moduleBefore returns where a module was.
+	moduleBefore func(module string) (string, error)
+
+	then *changed.Configs
+	was  *config.Lookup
+	out  []report.Weaker
+}
+
+// find returns the list, and an error when what was there before cannot be read.
+func (w *weakerChange) find() (out []report.Weaker, err error) {
+	var more []string
+	for _, module := range w.b.linted() {
+		for _, path := range w.b.now.ModuleConfigs[module] {
+			c, err := w.o.Configs.File(path)
+			if err != nil {
+				return nil, err
+			}
+			more = append(more, c.Files...)
+			for _, dir := range c.RuleDirs {
+				more = append(more, replacedDirs(dir)...)
+			}
+		}
+	}
+	slices.Sort(more)
+	if w.then, err = w.repo.ConfigsAt(w.ref, slices.Compact(more)); w.then == nil || err != nil {
+		return nil, err
+	}
+	defer func() {
+		w.then.Close()
+		if err != nil {
+			out, err = nil, errors.New(w.then.Original(err.Error()))
+		}
+	}()
+	w.was = config.NearestIn(w.then.At, engine.Presets)
+	added := w.b.addedModules(w.repo, w.ref, w.diff)
+	for _, module := range w.b.linted() {
+		from, err := w.moduleBefore(module)
+		if err != nil {
+			return nil, err
+		}
+		if was := w.then.Path(from); load.IsModuleRoot(was) {
+			if err := w.module(module, was); err != nil {
+				return nil, err
+			}
+		}
+	}
+	w.newModules(added)
+	slices.SortStableFunc(w.out, func(a, b report.Weaker) int {
+		return cmp.Or(cmp.Compare(a.Pos.Filename, b.Pos.Filename), a.Pos.Line-b.Pos.Line)
+	})
+	for _, is := range w.out {
+		is.Text = escape.Text(is.Text)
+		if !slices.Contains(out, is) { // several configurations can extend a file
+			out = append(out, is)
+		}
+	}
+	return out, nil
+}
+
+// replacedDirs lists the directories that the go.mod of Go rules takes modules from,
+// apart from those around the rules, of which only the go.mod counts.
+func replacedDirs(rules string) []string {
+	data, err := os.ReadFile(filepath.Join(rules, "go.mod"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, dir := range changed.Replaced(data) {
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(rules, dir)
+		}
+		if !isBelow(dir, rules) {
+			out = append(out, dir)
+		}
+	}
+	return out
+}
+
+func (w *weakerChange) add(file, text string) {
+	w.out = append(w.out, report.Weaker{Pos: report.Position{Filename: file, Line: 1, Column: 1}, Text: text})
+}
+
+// module compares the configurations of a module, which was in the directory was of
+// the copy.
+func (w *weakerChange) module(module, was string) error {
+	ignored, err := engine.WeakerGoMod(w.o, was, module)
+	if err != nil {
+		return err
+	}
+	w.out = append(w.out, ignored...)
+	if w.o.Config != nil {
+		path := w.o.Config.Path
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(w.o.Dir, path)
+		}
+		if before := w.then.Path(path); before != path && config.Exists(before) {
+			return w.compare(module, was, before, w.o.Config.Path)
+		}
+		return nil
+	}
+	places, err := w.repo.PlacesNow(w.ref, w.diff)
+	if err != nil {
+		return err
+	}
+	paired := map[string]bool{}
+	for _, before := range w.configsIn(was) {
+		now := w.now(module, was, before)
+		if !config.Exists(now) {
+			if to := places.Packages[w.original(filepath.Dir(before))]; to != "" && config.Exists(filepath.Join(to, config.FileName)) {
+				now = filepath.Join(w.b.spelled(w.repo, to), config.FileName)
+			}
+		}
+		if !config.Exists(now) {
+			if hasGoFilesBelow(filepath.Dir(now)) {
+				w.add(now, "this configuration is gone")
+			}
+			continue
+		}
+		paired[config.RealPath(now)] = true
+		if isBelow(module, now) && nestedIn(module, filepath.Dir(now)) {
+			continue // its files are those of the new module
+		}
+		if err := w.compare(module, was, before, now); err != nil {
+			return err
+		}
+	}
+	for _, now := range w.b.now.ModuleConfigs[module] {
+		if paired[config.RealPath(now)] {
+			continue
+		}
+		dir := filepath.Dir(now)
+		in := was
+		if rel, err := filepath.Rel(module, dir); err == nil && filepath.IsLocal(rel) {
+			in = filepath.Join(was, rel)
+		}
+		above := w.was.Path(in)
+		if above == "" {
+			continue // nothing was configured
+		}
+		name := "this module"
+		if rel, err := filepath.Rel(module, dir); err == nil && rel != "." {
+			name = filepath.ToSlash(rel)
+		}
+		w.add(now, name+" has a configuration of its own: "+engine.ConfigName(engine.Options{Dir: was}, was, above)+" does not apply there")
+	}
+	return nil
+}
+
+// configsIn lists the configurations that files of a module in the copy had.
+func (w *weakerChange) configsIn(module string) []string {
+	var out []string
+	if path := w.was.GoModPath(module); path != "" {
+		out = append(out, path)
+	}
+	_ = filepath.WalkDir(module, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil
+		case d.IsDir() && path != module && (load.IsModuleRoot(path) || load.SkippedDir(d.Name())):
+			return filepath.SkipDir
+		case !d.IsDir() && d.Name() == config.FileName && !slices.Contains(out, path):
+			out = append(out, path)
+		}
+		return nil
+	})
+	return out
+}
+
+// original returns the name in the repository of a directory of the copy.
+func (w *weakerChange) original(dir string) string {
+	rel, err := filepath.Rel(w.then.Dir, dir)
+	if err != nil {
+		return dir
+	}
+	return filepath.Join(w.repo.Root, rel)
+}
+
+// now returns the name that a file of the copy has now, if it is still there. The
+// module can have moved, and what is in it with it.
+func (w *weakerChange) now(module, was, file string) string {
+	if rel, err := filepath.Rel(was, file); err == nil && filepath.IsLocal(rel) {
+		return filepath.Join(module, rel)
+	}
+	if !isBelow(w.then.Dir, file) {
+		if at := w.then.At(file); at != file {
+			return at // above the repository
+		}
+		return file
+	}
+	there := filepath.Join(w.b.spelled(w.repo, w.original(filepath.Dir(file))), filepath.Base(file))
+	if rel, err := filepath.Rel(was, file); err == nil && !config.Exists(there) {
+		if moved := filepath.Join(module, rel); config.Exists(moved) {
+			return moved // a workspace moved, with what is above its modules
+		}
+	}
+	return there
+}
+
+func (w *weakerChange) compare(module, was, before, now string) error {
+	then, err := w.was.File(before)
+	if err != nil {
+		return err
+	}
+	c, err := w.o.Configs.File(now)
+	if err != nil {
+		return err
+	}
+	pair := engine.ConfigPair{
+		Was: then, Now: c, At: w.then.At,
+		Path:   func(file string) string { return w.now(module, was, file) },
+		OldIDs: w.renamed.byModule[module].IDsOf(engine.ConfigName(w.o, module, now)),
+		SameGoRules: func(dir string) bool {
+			return slices.ContainsFunc(w.renamed.rules, func(r changed.RenamedRule) bool { return sameFile(r.Dir, dir) })
+		},
+	}
+	rules := w.b.now.RuleReader()
+	found, err := engine.WeakerConfig(w.o, pair, rules.At(w.then.Path), rules)
+	w.out = append(w.out, found...)
+	return err
+}
+
+// newModules lists the modules that the change took out of those of the run.
+func (w *weakerChange) newModules(added []string) {
+	var told []string
+	for _, dir := range added {
+		module := w.b.lintedAbove(dir)
+		// Files that were in another module before did not leave this one.
+		if module == "" || module == dir || nestedIn(module, filepath.Dir(dir), added...) ||
+			slices.ContainsFunc(told, func(above string) bool { return isBelow(above, dir) }) {
+			continue
+		}
+		rel, err := filepath.Rel(module, dir)
+		if err != nil || slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), load.SkippedDir) {
+			continue // no run looked there
+		}
+		if name, ok := w.repo.Rel(filepath.Join(dir, "go.mod")); ok && w.diff.Old(name) != name && w.diff.Old(name) != "" {
+			continue // it was one elsewhere
+		}
+		told = append(told, dir)
+		w.add(filepath.Join(dir, "go.mod"), filepath.ToSlash(rel)+" is a module of its own: a run in this module does not check it")
+	}
+}
+
+// notReported leaves out what golyze/weakened-config or golyze/missing-baseline
+// reports.
+func notReported(weaker []report.Weaker, issues []report.Issue) []report.Weaker {
+	return slices.DeleteFunc(weaker, func(w report.Weaker) bool {
+		return slices.ContainsFunc(issues, func(is report.Issue) bool {
+			return (is.Rule == linters.WeakenedConfig || is.Rule == linters.MissingBaseline) && is.Pos.Line == w.Pos.Line && sameFile(is.Pos.Filename, w.Pos.Filename)
+		})
+	})
+}
+
+func hasGoFilesBelow(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil
+		case d.IsDir() && path != dir && load.SkippedDir(d.Name()):
+			return filepath.SkipDir
+		case !d.IsDir() && filepath.Ext(path) == ".go":
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
