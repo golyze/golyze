@@ -42,7 +42,7 @@ Each way ends with the line for `golyze.yaml`, which step 4 adds.
 ### A published analyzer
 
 ```sh
-golyze rule add <package> ...
+golyze rule add <package>
 ```
 
 `<package>` is an import path such as `github.com/kisielk/errcheck/errcheck`, with `@version` behind it for one that is not the newest. The command adds the analyzer to the Go module in `.golyze/rules/`, which it creates when needed. It takes several packages at once. With exit code 2 it did not add all of them, and stderr says why not for each:
