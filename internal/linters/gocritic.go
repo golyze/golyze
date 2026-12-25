@@ -299,8 +299,8 @@ func migrateGocritic(l *Linter, s map[string]any) (map[string]map[string]any, er
 			return nil, fmt.Errorf("gocritic: %w", err)
 		}
 	}
-	if len(s) > 0 {
-		return nil, fmt.Errorf("gocritic: unknown settings %v", slices.Sorted(maps.Keys(s)))
+	if err := ignoreRest(l, s); err != nil {
+		return nil, err
 	}
 	if all && none {
 		return nil, fmt.Errorf("gocritic: enable-all and disable-all must not be combined")

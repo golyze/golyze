@@ -628,8 +628,8 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 			return nil, fmt.Errorf("revive: %w", err)
 		}
 	}
-	if len(s) > 0 {
-		return nil, fmt.Errorf("revive: unknown settings %v", slices.Sorted(maps.Keys(s)))
+	if err := ignoreRest(l, s); err != nil {
+		return nil, err
 	}
 	if all && defaults {
 		return nil, fmt.Errorf("revive: enable-all-rules and enable-default-rules must not be combined")
@@ -677,10 +677,9 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 					opts[k] = v
 				}
 			default:
-				return nil, fmt.Errorf("revive: rule %s: unknown setting %q", name, k)
-			}
-			if opts == nil {
-				break
+				if err := ignore(l, s, "rules."+name+".", k); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if opts != nil {
@@ -703,6 +702,12 @@ func migrateRevive(l *Linter, s map[string]any) (map[string]map[string]any, erro
 		name, err := stringOpt(m["name"])
 		if err != nil || !slices.Contains(reviveDirectives, name) {
 			return nil, fmt.Errorf("revive: directives[%d]: unknown directive %v", i, m["name"])
+		}
+		for k := range m {
+			// Not ignore: a key in another case passed here before.
+			if k != "name" && k != "severity" && k == strings.ToLower(k) {
+				s["directives."+name+"."+k] = unread{}
+			}
 		}
 		opts := map[string]any{}
 		if v, ok := m["severity"]; ok {
