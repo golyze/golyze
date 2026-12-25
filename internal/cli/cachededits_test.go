@@ -298,7 +298,7 @@ func TestCachedPermissions(t *testing.T) {
 				got := check(step)
 				all := strings.Join(got, "\n")
 				if tc.dependency {
-					if !strings.Contains(all, "could not import") {
+					if !strings.Contains(all, "golyze/typecheck") || !strings.Contains(all, "permission denied") {
 						t.Errorf("%s: the import is not reported:\n%s", step, all)
 					}
 					return

@@ -694,12 +694,13 @@ func Run(o Options) (*Result, error) {
 			}
 			st.issues = proc.Filter(issues)
 			// Past the filters, so that no package is skipped without a word.
-			// They also drop what cgo, or an import cycle, says about a generated or
+			// They also drop what cgo, or the go command, says about a generated or
 			// ignored file.
-			hidden := len(p.CgoErrors)+len(p.Refused) > 0 && !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule })
+			refused := len(p.CgoErrors)+len(p.Refused)+len(f.Unit.GoErrors) > 0 || f.Unit.UnbuiltImports
+			hidden := refused && !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule })
 			reasons := f.Unit.MissingTypes
 			if hidden {
-				reasons = f.Unit.TypeErrors
+				reasons = slices.Concat(f.Unit.TypeErrors, f.Unit.GoErrors)
 			}
 			if is := configs.skippedIssue(f.Unit, reasons, fset, proc); is != nil {
 				is.Place = decls.at(is.Written())
@@ -1062,6 +1063,9 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 	}
 	for i, e := range u.TypeErrors {
 		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true)), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
+	}
+	for i, e := range u.GoErrors {
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true)), Order: [2]int{errorRank, len(u.TypeErrors) + i}})
 	}
 	for _, d := range diags {
 		// A built-in check and a Go rule can have the same analyzer.

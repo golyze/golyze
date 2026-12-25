@@ -499,6 +499,14 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 				name = d.Name
 			}
 			h.String(path).String(name).String(p.Refused[path])
+			// Why go has no file of an import is in the findings, and can
+			// change while the name stays empty.
+			if d := g.ByID[p.ImportMap[path]]; d != nil && len(d.GoFiles) == 0 {
+				h.Int(int64(len(d.Errors)))
+				for _, e := range d.Errors {
+					h.String(e)
+				}
+			}
 		}
 	}
 	lists := [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed}
