@@ -104,7 +104,7 @@ func TestWeakerMissesNoFile(t *testing.T) {
 		"  - files: [\"a/**\"]\n    rules: {a/x: off}\n",
 		"  - files: [\"a/**\", \"!a/b/**\"]\n    rules: {a/x: warning}\n",
 		"  - files: [\"**/c.go\"]\n    rules: {a/x: error}\n",
-		"  - files: [\"!a/b/**\", \"a/b/**\", \"d.go\"]\n    rules: {a/x: shadow}\n",
+		"  - files: [\"a/b/**\", \"!a/b/**\", \"d.go\"]\n    rules: {a/x: shadow}\n",
 		"  - files: [\"\", \"**\", \"!\"]\n    rules: {a/x: off}\n",
 		"  - files: [\"\"]\n    rules: {a/x: error}\n",
 	}

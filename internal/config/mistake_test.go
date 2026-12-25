@@ -53,9 +53,9 @@ func TestMistakes(t *testing.T) {
 			{"rules: [a]", ":1: rules: want a mapping"},
 			{"rules:\n  ? [a]\n  : error", ":2: rules: want a string as the key"},
 			{"rules:\n  a/x: [error]", ":2: rules: a/x: want a level or a mapping"},
-			{"rules:\n  a/x:\n    level: error\n    line-length: 1", `:4: rules: a/x: unknown key "line-length" (want level, options, fix, premise or style)`},
-			{"rules:\n  a/x:\n    <<: {level: error, max: 1}", `:3: rules: a/x: unknown key "max" (want level, options, fix, premise or style)`},
-			{"ignores:\n  - &k max\nrules:\n  a/x: {level: error, *k : 1}", `:4: rules: a/x: unknown key "max" (want level, options, fix, premise or style)`},
+			{"rules:\n  a/x:\n    level: error\n    line-length: 1", `:4: rules: a/x: unknown key "line-length" (want level, options, fix, premise or style; the options of a rule go under options)`},
+			{"rules:\n  a/x:\n    <<: {level: error, max: 1}", `:3: rules: a/x: unknown key "max" (want level, options, fix, premise or style; the options of a rule go under options)`},
+			{"ignores:\n  - &k max\nrules:\n  a/x: {level: error, *k : 1}", `:4: rules: a/x: unknown key "max" (want level, options, fix, premise or style; the options of a rule go under options)`},
 		},
 		"rules.*.level": {
 			{"rules:\n  a/x:\n    level: error\n    level: off", `:4: rules: a/x: key "level" is written twice`},
@@ -68,7 +68,7 @@ func TestMistakes(t *testing.T) {
 			{"rules:\n  a/x:\n    options:\n      o: [{? [a] : b}]", ":4: rules: a/x: options: o: want a string as the key"},
 		},
 		// These two are read after decoding.
-		"rules.*.fix":     {{"rules:\n  a/x: {level: error, fix: [a]}", `: rules: a/x: unknown fix "" (want safe or suggestion)`}, {"rules:\n  a/x: {level: &l error, fix: *l}", `: rules: a/x: unknown fix "error" (want safe or suggestion)`}},
+		"rules.*.fix":     {{"rules:\n  a/x: {level: error, fix: [a]}", `:2: rules: a/x: unknown fix "" (want safe or suggestion)`}, {"rules:\n  a/x: {level: &l error, fix: *l}", `:2: rules: a/x: unknown fix "error" (want safe or suggestion)`}},
 		"rules.*.style":   {{"rules:\n  a/x: {level: error, style: [a]}", ":2: rules: a/x: style: want true or false"}, {"rules:\n  a/x: {style: true, level: [a]}", ":2: rules: a/x: level: want a string"}},
 		"rules.*.premise": {{"rules:\n  a/x: {level: error, premise: [a]}", ":2: rules: a/x: premise: want a mapping"}},
 		"overrides": {
@@ -80,7 +80,7 @@ func TestMistakes(t *testing.T) {
 		"overrides.*.rules":           {{"overrides:\n  - rules: a", ":2: overrides[0]: rules: want a mapping"}},
 		"overrides.*.rules.*.level":   {{"overrides:\n  - rules:\n      a/x: {level: {}}", ":3: overrides[0]: rules: a/x: level: want a string"}},
 		"overrides.*.rules.*.options": {{"overrides:\n  - rules:\n      a/x: {options: a}", ":3: overrides[0]: rules: a/x: options: want a mapping"}},
-		"overrides.*.rules.*.fix":     {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, fix: a}", `: rules: a/x: unknown fix "a" (want safe or suggestion)`}},
+		"overrides.*.rules.*.fix":     {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, fix: a}", `:4: rules: a/x: unknown fix "a" (want safe or suggestion)`}},
 		"overrides.*.rules.*.style":   {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, style: 1}", ":4: overrides[0]: rules: a/x: style: want true or false"}},
 		"overrides.*.rules.*.premise": {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, premise: a}", ":4: rules: a/x: premise: want a mapping"}},
 		"ignores":                     {{"ignores: a", ":1: ignores: want a list of strings"}},

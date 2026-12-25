@@ -147,7 +147,7 @@ func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 			// The second run has the cache of the first.
 			for range 2 {
 				out, err := golyzeProcess(append([]string{"run", "--new=HEAD"}, tc.args...)...)
-				if want := "0 new since HEAD (" + tc.existing + " existing not shown)\n"; err != nil || out != want {
+				if want := "0 new since HEAD (" + tc.existing + " existing not shown)\n"; err != nil || withoutNoRule(out) != want {
 					t.Errorf("%v\n%swant\n%s", err, out, want)
 				}
 			}

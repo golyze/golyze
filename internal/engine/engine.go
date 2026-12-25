@@ -181,8 +181,7 @@ type Result struct {
 	// ModuleConfigs are, by those, the golyze.yaml files that apply to the linted
 	// files of the module and its go.mod, the nearest to that first.
 	ModuleConfigs map[string][]string
-	// Packages are, by those, the directories of the linted packages, of a run with
-	// Compare.
+	// Packages are, by those, the directories of the linted packages.
 	Packages map[string][]string
 	// NotNeeded are the rules whose premise does not hold, per module.
 	NotNeeded []report.NotNeeded
@@ -356,7 +355,8 @@ func (f *fileOptions) resolve(c *config.Config, as use) ([]*linters.Check, error
 		chk, err := f.find(c, id)
 		if err != nil {
 			more := f.local.elsewhere(c, id)
-			if !strings.HasPrefix(id, "local/") {
+			// A name without a linter that a rule has is that rule.
+			if !strings.HasPrefix(id, "local/") && (strings.Contains(id, "/") || f.local.suggest(c, id) == "") {
 				more = notBuiltIn
 			}
 			return nil, at(fmt.Errorf("%w%s", err, more))
@@ -531,7 +531,23 @@ func suggest(id string, visible func(*linters.Check) bool, others ...string) str
 			}
 		}
 	}
-	return nearest(id, ids)
+	return cmp.Or(byCheck(id, ids), nearest(id, ids))
+}
+
+// byCheck names the rules whose check is name, for the part of a rule ID that
+// people remember, such as SA4006.
+func byCheck(name string, ids []string) string {
+	var found []string
+	for _, id := range ids {
+		if _, check, _ := strings.Cut(id, "/"); strings.EqualFold(check, name) {
+			found = append(found, id)
+		}
+	}
+	if len(found) == 0 {
+		return ""
+	}
+	slices.Sort(found)
+	return fmt.Sprintf(" (did you mean %s?)", strings.Join(found, " or "))
 }
 
 func nearest(id string, ids []string) string {

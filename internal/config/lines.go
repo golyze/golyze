@@ -12,6 +12,7 @@ import (
 // strict decoding into file does not keep positions, and a rule's value
 // cannot see the line of its key.
 type lines struct {
+	extends   []int
 	rules     map[string]int
 	overrides []map[string]int // the rules of each override
 	ignores   []int
@@ -27,6 +28,9 @@ func readLines(data []byte) (lines, error) {
 		return out, nil
 	}
 	top := mapping(doc.Content[0])
+	for _, e := range elements(top["extends"].value) {
+		out.extends = append(out.extends, e.Line)
+	}
 	out.rules = keyLines(top["rules"].value)
 	for _, o := range elements(top["overrides"].value) {
 		out.overrides = append(out.overrides, keyLines(mapping(o)["rules"].value))

@@ -142,6 +142,9 @@ func TestExplainUnknown(t *testing.T) {
 		"govet/unusedresul": "did you mean govet/unusedresult?",
 		"golyze/typechek":   "did you mean golyze/typecheck?",
 		"govett":            "did you mean govet?",
+		"SA4006":            "did you mean staticcheck/SA4006?",
+		"sa4006":            "did you mean staticcheck/SA4006?",
+		"printf":            "did you mean govet/printf?",
 		"local":             `there are no rules in "local"`,
 	} {
 		code, stdout, stderr := run("explain", name)
