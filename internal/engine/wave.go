@@ -78,7 +78,10 @@ func (w *wave) release(p *load.Package) {
 	if w.waiting[p]--; w.waiting[p] > 0 {
 		return
 	}
-	w.settle(p, *w.finished[p])
+	f := w.finished[p]
+	w.settle(p, *f)
+	delete(w.finished, p)
+	f.Release()
 	for _, imp := range w.importers[p] {
 		w.release(imp)
 	}

@@ -70,6 +70,7 @@ type bodyFacts struct {
 // takeFrom makes source the one that n has the facts of plan from.
 func (n *node) takeFrom(source *node, plan *bodyPlan, fset *token.FileSet, syntax func() *bodySyntax) {
 	n.source = source
+	source.readers.Add(1)
 	n.bodies = &bodyFacts{taken: map[*analysis.Analyzer]bool{}, acted: map[*analysis.Analyzer]bool{}, syntax: syntax, fset: fset}
 	for _, a := range plan.facts {
 		if n.facts[a] == nil {
@@ -77,6 +78,13 @@ func (n *node) takeFrom(source *node, plan *bodyPlan, fset *token.FileSet, synta
 			n.bodies.facts = append(n.bodies.facts, a)
 		}
 	}
+}
+
+// drop forgets what facts are taken from, once all are.
+func (b *bodyFacts) drop() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.syntax, b.own = nil, nil
 }
 
 // takes lists the analyzers whose facts about n come from its source.

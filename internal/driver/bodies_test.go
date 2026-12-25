@@ -359,6 +359,7 @@ func factsOf(t *testing.T, dir, pattern string, tests bool) (facts map[string]ma
 			return b, ok
 		},
 		Finished: func(f Finished) {
+			defer f.Release() // before the packages whose facts come from this one
 			p := f.Unit.Pkg
 			if !inMainModule(p) || p.ForTest != "" || p.Name == "main" || f.Unit.Types == nil {
 				return
@@ -386,6 +387,11 @@ func factsOf(t *testing.T, dir, pattern string, tests bool) (facts map[string]ma
 	})
 	for _, err := range res.Errors {
 		t.Error(err)
+	}
+	for _, r := range g.Roots {
+		if u := res.Units[r]; u != nil && (u.Files != nil || u.Info != nil) {
+			t.Errorf("%s: the syntax and types are still there", r.ID)
+		}
 	}
 	return facts, digests
 }

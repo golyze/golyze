@@ -526,7 +526,7 @@ The constraints on the Go worker path that this showed are:
 
 ### Memory
 
-Release the AST and type information of a package early, once its analysis is done. staticcheck writes the result for each package to disk and drops it from memory. Memory is recorded, not a target (see [Goals](#goals)).
+Release the AST and type information of a package early, once its analysis is done. A linted package keeps them until its result is written and every package that takes facts from its bodies has them. On Kubernetes, with 1,529 linted packages, keeping them until the end of the run filled the 3GiB limit, and collecting garbage took half of a cold run. staticcheck writes the result for each package to disk and drops it from memory. Memory is recorded, not a target (see [Goals](#goals)).
 
 ### Custom rules
 
