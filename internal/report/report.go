@@ -478,18 +478,14 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 		Text       string
 		Hint       string `json:",omitempty"`
 		Pos        Position
-		End        *End `json:",omitempty"`
+		End        End `json:",omitzero"`
 	}
 	list := func(issues []Issue) []issue {
 		out := make([]issue, 0, len(issues))
 		for _, is := range issues {
-			var end *End
-			if is.End != (End{}) {
-				end = &is.End
-			}
 			out = append(out, issue{
 				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: is.Text, Hint: is.Hint,
-				Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column}, End: end,
+				Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column}, End: is.End,
 			})
 		}
 		return out
