@@ -13,7 +13,6 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
-	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -268,16 +267,6 @@ func (w *weakerChange) newModules(added []string) {
 		told = append(told, dir)
 		w.add(filepath.Join(dir, "go.mod"), filepath.ToSlash(rel)+" is a module of its own: a run in this module does not check it")
 	}
-}
-
-// notReported leaves out what golyze/weakened-config or golyze/missing-baseline
-// reports.
-func notReported(weaker []report.Weaker, issues []report.Issue) []report.Weaker {
-	return slices.DeleteFunc(weaker, func(w report.Weaker) bool {
-		return slices.ContainsFunc(issues, func(is report.Issue) bool {
-			return (is.Rule == linters.WeakenedConfig || is.Rule == linters.MissingBaseline) && is.Pos.Line == w.Pos.Line && sameFile(is.Pos.Filename, w.Pos.Filename)
-		})
-	})
 }
 
 func hasGoFilesBelow(dir string) bool {

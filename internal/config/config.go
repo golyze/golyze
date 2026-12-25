@@ -144,8 +144,6 @@ type Override struct {
 	Rules map[string]Rule
 	// dir is the directory of the file it is written in, or nil for a preset.
 	dir *globDir
-	// preset: it is the limit of Rule.NotInTests, and in no file.
-	preset bool
 }
 
 // Config is a resolved configuration.
@@ -156,8 +154,6 @@ type Config struct {
 	Overrides []Override
 	Ignores   []Glob
 	Tags      []string
-	// presets are those extended, directly or by a file of extends, in order.
-	presets []preset
 	// ignoresDir is Override.dir of Ignores.
 	ignoresDir *globDir
 	// OldIDs is set by Lookup.WithOldIDs. A rule that was removed has "".
@@ -175,11 +171,11 @@ type Config struct {
 }
 
 // Presets maps a preset name to rule IDs; it is filled in by the caller,
-// which knows the linters. NoFile names the rules that apply without a golyze.yaml.
+// which knows the linters.
 type Presets func(name string) (map[string]Rule, error)
 
-// NoFile is no name that `extends` can have.
-const NoFile = ""
+// Recommended is the preset that applies without a golyze.yaml.
+const Recommended = "golyze:recommended"
 
 // source is what configuration files are read from.
 type source struct {
@@ -212,7 +208,7 @@ func Parse(path string, data []byte, presets Presets) (*Config, error) {
 
 // Default is the configuration used when no file exists.
 func Default(dir string, presets Presets) (*Config, error) {
-	rules, err := presets(NoFile)
+	rules, err := presets(Recommended)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +269,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			if err != nil {
 				return nil, fmt.Errorf("%s: extends: %v", at, err)
 			}
-			base = &Config{Rules: rules, presets: []preset{{e, rules}}}
+			base = &Config{Rules: rules}
 		case strings.HasPrefix(e, "./") || strings.HasPrefix(e, "../") || filepath.IsAbs(e):
 			p := e
 			if !filepath.IsAbs(p) {
@@ -293,7 +289,6 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			}
 			c.Rules[id] = r
 		}
-		c.presets = append(c.presets, base.presets...)
 		c.Overrides = append(c.Overrides, base.Overrides...)
 		if base.Ignores != nil {
 			c.Ignores, c.ignoresDir = base.Ignores, base.ignoresDir
@@ -696,6 +691,6 @@ func (c *Config) limitToCode() error {
 	if err != nil {
 		return err
 	}
-	c.Overrides = append([]Override{{Files: globs, Rules: off, preset: true}}, c.Overrides...)
+	c.Overrides = append([]Override{{Files: globs, Rules: off}}, c.Overrides...)
 	return nil
 }

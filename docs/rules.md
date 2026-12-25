@@ -4,7 +4,7 @@
 
 These are the rules built into golyze on `main`. For the version you have installed, `golyze rule list` lists the rules, and [`golyze explain <rule>`](cli.md#golyze-explain) prints the options of one and its level.
 
-- **`recommended`:** the rule is in `golyze:recommended`. Without a `golyze.yaml`, the same rules apply, except those that need [a record](configuration.md#approving-new-suppressions).
+- **`recommended`:** the rule is in `golyze:recommended`. Without a `golyze.yaml`, the same rules apply.
 - **Fix:** the rule can offer a [fix](cli.md#fixes).
 
 Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#modernize), [staticcheck](#staticcheck). The others are under [Linters with one rule](#linters-with-one-rule).
@@ -22,12 +22,9 @@ Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#mod
 | Rule | What it reports | `recommended` | Fix |
 |---|---|:-:|:-:|
 | `golyze/invalid-suppression` | Report a mistake in a //golyze:ignore comment. Always an error; golyze.yaml cannot set it. |  |  |
-| `golyze/suppression-reason` | Report a //golyze:ignore comment without a reason. |  |  |
+| `golyze/suppression-reason` | Report a //golyze:ignore comment without a reason. | ✓ |  |
 | `golyze/unused-suppression` | Report a rule ID in a //golyze:ignore comment that suppressed nothing. |  | ✓ |
 | `golyze/foreign-suppression` | Report a suppression comment of another tool, such as //nolint or #nosec. | ✓ |  |
-| `golyze/new-suppression` | Report a //golyze:ignore or //golyze:ignore-file comment that nobody has approved. | ✓ |  |
-| `golyze/weakened-config` | Report a weaker golyze.yaml or a changed rule of the repository without approval. | ✓ |  |
-| `golyze/missing-baseline` | Report a module that has no approved configuration in its baseline. | ✓ |  |
 | `golyze/lost-write` | Report a change to a copy of a struct that nothing reads. |  |  |
 
 ## govet

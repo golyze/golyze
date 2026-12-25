@@ -13,12 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/fix"
-	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -182,10 +180,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			return 2
 		}
 		times, analyzed = res.Times, true
-		if err := addModuleLevels(lookup, only, res); err != nil {
-			printError(stderr, err)
-			return 2
-		}
+		addFoundLevels(only, res)
 		if wrong := checkRules(lookup, dir, only, res, stderr); len(wrong) > 0 {
 			for _, err := range wrong {
 				printError(stderr, err)
@@ -286,7 +281,6 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			notes = stderr
 		}
 		if cmp != nil {
-			writeMoves(notes, cmp.moves, dir)
 			if isJSON {
 				cmp.writeUnchanged(stderr)
 			} else {
@@ -320,41 +314,14 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 	}
 }
 
-// addModuleLevels raises res.RuleLevels of the rules of --rules whose level is
-// not that of a file: those about a module's configuration and record have the
-// highest one of its configurations and of the record, and any rule has that of
-// its findings.
-func addModuleLevels(lookup *config.Lookup, rules []string, res *engine.Result) error {
+// addFoundLevels raises res.RuleLevels of the rules of --rules whose level is
+// lower than that of its findings.
+func addFoundLevels(rules []string, res *engine.Result) {
 	levels := maps.Clone(res.RuleLevels)
 	for _, id := range rules {
 		level, linted := levels[id]
 		if !linted {
 			continue
-		}
-		if id == linters.WeakenedConfig || id == linters.MissingBaseline {
-			for module, paths := range res.ModuleConfigs {
-				record, err := baseline.Load(module)
-				if err == nil {
-					// The records above and below the module, which cover it too.
-					err = record.LookAround(res.Packages[module])
-				}
-				if err != nil {
-					return err
-				}
-				if id == linters.WeakenedConfig {
-					level = max(level, record.HighestLevelOf(id))
-				} else {
-					around, _ := record.LevelAround(id)
-					level = max(level, around)
-				}
-				for _, path := range paths {
-					c, err := lookup.File(path)
-					if err != nil {
-						return err
-					}
-					level = max(level, c.Rules[id].Level)
-				}
-			}
 		}
 		for _, is := range res.Issues {
 			if is.Rule != id {
@@ -369,7 +336,6 @@ func addModuleLevels(lookup *config.Lookup, rules []string, res *engine.Result) 
 		levels[id] = level
 	}
 	res.RuleLevels = levels
-	return nil
 }
 
 // writeUnusedConfigs says which configuration files have no effect that their

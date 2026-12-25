@@ -1,16 +1,10 @@
 package config
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
-
-func noneAccepted(string) (Level, bool) { return Off, false }
 
 func allKnown(string) bool { return true }
 
@@ -90,7 +84,7 @@ func TestWeaker(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			was, now := parsed(t, dir, tc.was), parsed(t, dir, tc.now)
-			if got := keysOf(now.Weaker([]Summary{was.Summary()}, noneAccepted, allKnown)); !slices.Equal(got, tc.want) {
+			if got := keysOf(now.Weaker(was.Summary(), allKnown)); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -134,7 +128,7 @@ func TestWeakerMissesNoFile(t *testing.T) {
 	}
 	for i, was := range loaded {
 		for j, now := range loaded {
-			found := now.Weaker([]Summary{was.Summary()}, noneAccepted, allKnown)
+			found := now.Weaker(was.Summary(), allKnown)
 			lower := slices.ContainsFunc(files, func(f string) bool {
 				f = filepath.Join(dir, f)
 				return now.LevelFor("a/x", f) < was.LevelFor("a/x", f)
@@ -149,39 +143,11 @@ func TestWeakerMissesNoFile(t *testing.T) {
 	}
 }
 
-func TestWeakerAccepted(t *testing.T) {
+func TestWeakerLeavesOutAnUnknownRule(t *testing.T) {
 	dir := t.TempDir()
-	was := parsed(t, dir, "rules:\n  a/x: error\n")
-	accepted := func(key string) (Level, bool) {
-		switch key {
-		case "a/x":
-			return Warning, true
-		case "a/x in gen/**":
-			return Off, true
-		}
-		return Off, false
-	}
-	for _, tc := range []struct {
-		now  string
-		want []string
-	}{
-		{"rules: {a/x: warning}\n", nil},
-		{"rules: {a/x: off}\n", []string{"a/x error>off"}},
-		{"rules: {a/x: error}\noverrides:\n  - files: [\"gen/**\"]\n    rules: {a/x: off}\n", nil},
-		{"rules: {a/x: error}\noverrides:\n  - files: [\"api/**\"]\n    rules: {a/x: warning}\n", []string{"a/x in api/** error>warning"}},
-	} {
-		if got := keysOf(parsed(t, dir, tc.now).Weaker([]Summary{was.Summary()}, accepted, allKnown)); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: got %q, want %q", tc.now, got, tc.want)
-		}
-	}
-	// Of two summaries, one is enough for a rule, and another for the next.
-	other := parsed(t, dir, "rules:\n  a/y: error\n")
-	now := parsed(t, dir, "rules:\n  a/x: error\n")
-	if got := now.Weaker([]Summary{was.Summary(), other.Summary()}, noneAccepted, allKnown); got != nil {
-		t.Errorf("as strict as one of the summaries: got %q", keysOf(got))
-	}
+	was := parsed(t, dir, "rules:\n  a/x: error\n").Summary()
 	gone := func(id string) bool { return id != "a/x" }
-	if got := parsed(t, dir, "rules: {}\n").Weaker([]Summary{was.Summary()}, noneAccepted, gone); got != nil {
+	if got := parsed(t, dir, "rules: {}\n").Weaker(was, gone); got != nil {
 		t.Errorf("a rule that golyze no longer has: got %q", keysOf(got))
 	}
 }
@@ -191,7 +157,7 @@ func TestWeakerNamesTheLine(t *testing.T) {
 	write(t, dir, "shared/golyze.yaml", "rules:\n  a/x: error\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      a/x: off\n")
 	was := parsed(t, dir, "rules:\n  a/x: error\n  a/y: error\n").Summary()
 	now := parsed(t, dir, "extends: [./shared/golyze.yaml]\nrules:\n  a/y: off\nignores:\n  - \"b/**\"\n")
-	got := now.Weaker([]Summary{was}, noneAccepted, allKnown)
+	got := now.Weaker(was, allKnown)
 	type place struct {
 		key, file string
 		line      int
@@ -204,55 +170,5 @@ func TestWeakerNamesTheLine(t *testing.T) {
 	want := []place{{"a/x in gen/** from shared", "shared/golyze.yaml", 6}, {"a/y", "golyze.yaml", 3}, {"ignores b/**", "golyze.yaml", 5}}
 	if !slices.Equal(places, want) {
 		t.Errorf("got %v, want %v", places, want)
-	}
-}
-
-func TestSummaryIsTheSameWhenRead(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, "shared/golyze.yaml", "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      a/x: off\nignores: [\"x\"]\n")
-	c := parsed(t, dir, "extends: [golyze:recommended, ./shared/golyze.yaml]\nrules:\n  a/y: shadow\n  a/z: off\n")
-	data, err := yaml.Marshal(c.Summary())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "a/z") || !strings.Contains(string(data), "ignores-in: shared") {
-		t.Errorf("the summary is\n%s", data)
-	}
-	var read Summary
-	if err := yaml.Unmarshal(data, &read); err != nil {
-		t.Fatal(err)
-	}
-	if got := c.Weaker([]Summary{read}, noneAccepted, allKnown); got != nil {
-		t.Errorf("weaker than its own summary: %q", keysOf(got))
-	}
-	if err := yaml.Unmarshal([]byte("rules:\n  a/x: loud\n"), &read); err == nil {
-		t.Error("an unknown level is read")
-	}
-}
-
-func TestTightened(t *testing.T) {
-	dir := t.TempDir()
-	was := parsed(t, dir, "rules:\n  a/x: error\n  a/y: warning\nignores: [\"a\", \"b\"]\n").Summary()
-	now := parsed(t, dir, "rules:\n  a/x: off\n  a/y: error\n  a/z: warning\nignores: [\"a\"]\n")
-	got, left := now.Tightened([]Summary{was}, noneAccepted, allKnown)
-	if want := []string{"a/x error>off"}; !slices.Equal(keysOf(left), want) {
-		t.Errorf("left %q, want %q", keysOf(left), want)
-	}
-	if got.Rules["a/x"] != Error || got.Rules["a/y"] != Error || got.Rules["a/z"] != Warning || !slices.Equal(got.Ignores, []string{"a"}) {
-		t.Errorf("tightened to %+v", got)
-	}
-}
-
-func TestDefaultLeavesOutWhatNoFileMeans(t *testing.T) {
-	names := []string{}
-	_, err := Default("", func(name string) (map[string]Rule, error) {
-		names = append(names, name)
-		return nil, nil
-	})
-	if err != nil || !slices.Equal(names, []string{NoFile}) {
-		t.Errorf("the default asks for %q, %v", names, err)
-	}
-	if _, err := Parse(filepath.Join(t.TempDir(), FileName), []byte("extends: [\"\"]\n"), func(string) (map[string]Rule, error) { return nil, os.ErrInvalid }); err == nil {
-		t.Error("a file can extend NoFile")
 	}
 }

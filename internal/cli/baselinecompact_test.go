@@ -55,7 +55,7 @@ func TestBaselineCompact(t *testing.T) {
 	// Everything about x_test.go: unusedresult, and unused has nothing to say on A.
 	record(t, 0, "recorded 10 findings in FILE\n")
 	const root, p, test, q = "  \".:A:govet/unusedresult\": 2\n  \".:B:govet/unusedresult\": 1\n", "  \"p:A:govet/unusedresult\": 2\n  \"p:B:govet/unusedresult\": 1\n", "  \"p [test]:A:govet/unusedresult\": 2\n", "  \"q:A:govet/unusedresult\": 2\n"
-	if got := compacted(t, "folded in 1 approval file; the baseline has 10 findings, 0 fewer than before\n"); got != p+test+q+root {
+	if got := compacted(t, "folded in 1 added file; the baseline has 10 findings, 0 fewer than before\n"); got != p+test+q+root {
 		t.Errorf("snapshots:\n%s", got)
 	}
 	// golyze run reads what compact wrote.
@@ -75,7 +75,7 @@ func TestBaselineCompact(t *testing.T) {
 		t.Error("golyze run changed files")
 	}
 	t.Chdir("p") // the module is compacted wherever golyze runs
-	if code, stdout, stderr := run("baseline", "compact"); code != 0 || stdout != "folded in 0 approval files; the baseline has 6 findings, 4 fewer than before\n" {
+	if code, stdout, stderr := run("baseline", "compact"); code != 0 || stdout != "folded in 0 added files; the baseline has 6 findings, 4 fewer than before\n" {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	t.Chdir("..")
@@ -88,7 +88,7 @@ func TestBaselineCompact(t *testing.T) {
 	wantRun(t, "lowered", 1, above)
 
 	put(t, map[string]string{"a.go": "package m\n", "p/p.go": "package p\n", "p/x_test.go": "package p_test\n"})
-	if got := compacted(t, "folded in 0 approval files; the baseline has 0 findings, 6 fewer than before\n"); got != "" {
+	if got := compacted(t, "folded in 0 added files; the baseline has 0 findings, 6 fewer than before\n"); got != "" {
 		t.Errorf("snapshots:\n%s", got)
 	}
 }
@@ -124,13 +124,13 @@ func TestBaselineCompactKeepsWhatItCannotSee(t *testing.T) {
 	for _, e := range []string{"gen:A", "low:A", "off:A", "os:A", "os:B", "part:A", "part:B", "skip:A", "typed:A", "user:A"} {
 		want += "  \"" + e + ":govet/unusedresult\": 2\n"
 	}
-	if got := compacted(t, "folded in 2 approval files; the baseline has 20 findings, 0 fewer than before\nkept 12 findings"+unseen); got != want {
+	if got := compacted(t, "folded in 2 added files; the baseline has 20 findings, 0 fewer than before\nkept 12 findings"+unseen); got != want {
 		t.Errorf("snapshots:\n%swant:\n%s", got, want)
 	}
 	// Of the same packages, what the run sees is lowered.
 	put(t, map[string]string{"os/x.go": "package os\n", "part/a.go": "package part\n"})
 	want = strings.NewReplacer("  \"os:B:govet/unusedresult\": 2\n", "", "  \"part:A:govet/unusedresult\": 2\n", "").Replace(want)
-	if got := compacted(t, "folded in 0 approval files; the baseline has 16 findings, 4 fewer than before\nkept 12 findings"+unseen); got != want {
+	if got := compacted(t, "folded in 0 added files; the baseline has 16 findings, 4 fewer than before\nkept 12 findings"+unseen); got != want {
 		t.Errorf("snapshots:\n%swant:\n%s", got, want)
 	}
 	// Once it compiles again and everything is on, the record still holds.
@@ -148,11 +148,11 @@ func TestBaselineCompactWithARuleOff(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "a.go": removeA + assigns, "golyze.yaml": "rules:\n  govet/assign: error\n  govet/unusedresult: error\n"})
 	record(t, 0, "recorded 3 findings in FILE\n")
 	const all = "  \".:A:govet/unusedresult\": 2\n  \".:B:govet/assign\": 1\n"
-	if got := compacted(t, "folded in 1 approval file; the baseline has 3 findings, 0 fewer than before\nkept 3 findings"+unseen, "--config", noRules(t)); got != all {
+	if got := compacted(t, "folded in 1 added file; the baseline has 3 findings, 0 fewer than before\nkept 3 findings"+unseen, "--config", noRules(t)); got != all {
 		t.Errorf("snapshots:\n%swant:\n%s", got, all)
 	}
 	put(t, map[string]string{"a.go": removeA})
-	if got := compacted(t, "folded in 0 approval files; the baseline has 2 findings, 1 fewer than before\n"); got != "  \".:A:govet/unusedresult\": 2\n" {
+	if got := compacted(t, "folded in 0 added files; the baseline has 2 findings, 1 fewer than before\n"); got != "  \".:A:govet/unusedresult\": 2\n" {
 		t.Errorf("snapshots:\n%s", got)
 	}
 }
@@ -186,7 +186,7 @@ func TestBaselineCompactWithATypeErrorInAnImport(t *testing.T) {
 	})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	put(t, map[string]string{"lib/lib.go": strings.Replace(lib, "return \"lib\"", "return 1", 1)})
-	compacted(t, "folded in 1 approval file; the baseline has 1 finding, 0 fewer than before\nkept 1 finding"+unseen)
+	compacted(t, "folded in 1 added file; the baseline has 1 finding, 0 fewer than before\nkept 1 finding"+unseen)
 	put(t, map[string]string{"lib/lib.go": lib})
 	wantRun(t, "repaired", 0, "0 findings (1 in the baseline not shown)\n")
 
@@ -205,7 +205,7 @@ func TestBaselineCompactWithATypeErrorInAnImport(t *testing.T) {
 	})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	put(t, map[string]string{"via/via.go": strings.Replace(via, "return 1", "return \"\"", 1), "mid/x_test.go": strings.Replace(uses, "Old", "New", 1)})
-	compacted(t, "folded in 1 approval file; the baseline has 1 finding, 0 fewer than before\nkept 1 finding"+unseen)
+	compacted(t, "folded in 1 added file; the baseline has 1 finding, 0 fewer than before\nkept 1 finding"+unseen)
 }
 
 // A package that is not checked, as nothing uses it but bodies of dependencies,
@@ -223,7 +223,7 @@ func TestBaselineCompactWithASkippedPackage(t *testing.T) {
 	record(t, 0, "recorded 1 finding in FILE\n")
 	t.Setenv("GOLYZE_CACHE", t.TempDir())
 	put(t, map[string]string{"a.go": strings.Replace(old, "Old", "New", 1)})
-	compacted(t, "folded in 1 approval file; the baseline has 0 findings, 1 fewer than before\n")
+	compacted(t, "folded in 1 added file; the baseline has 0 findings, 1 fewer than before\n")
 }
 
 // Whether a suppression is unused shows only while its rule is at warning or error.
@@ -233,13 +233,13 @@ func TestBaselineCompactOfAnUnusedSuppression(t *testing.T) {
 	record(t, 0, "recorded 1 finding in FILE\n")
 	put(t, map[string]string{"golyze.yaml": on + "shadow\n"})
 	wantRun(t, "at shadow", 0, "")
-	compacted(t, "folded in 1 approval file; the baseline has 1 finding, 0 fewer than before\nkept 1 finding"+unseen)
+	compacted(t, "folded in 1 added file; the baseline has 1 finding, 0 fewer than before\nkept 1 finding"+unseen)
 	put(t, map[string]string{"golyze.yaml": on + "off\n"})
 	compacted(t, "nothing to compact: the baseline has 1 finding\nkept 1 finding"+unseen)
 	put(t, map[string]string{"golyze.yaml": on + "error\n"})
 	wantRun(t, "on again", 0, "0 findings (1 in the baseline not shown)\n")
 	put(t, map[string]string{"a.go": "package m\n\nfunc F() int { return 1 }\n"})
-	compacted(t, "folded in 0 approval files; the baseline has 0 findings, 1 fewer than before\n")
+	compacted(t, "folded in 0 added files; the baseline has 0 findings, 1 fewer than before\n")
 }
 
 func noRules(t *testing.T) string {
@@ -269,14 +269,14 @@ func TestBaselineCompactAndABranchWithAnApproval(t *testing.T) {
 
 	git(t, "switch", "-q", "feature")
 	put(t, map[string]string{"lib/lib.go": strings.Replace(lib, "\terrors.New(\"2\")", "\t_ = errors.New(\"2\")", 1)})
-	if got := compacted(t, "folded in 1 approval file; the baseline has 1 finding, 1 fewer than before\n"); got != "  \"lib:One:govet/unusedresult\": 1\n" {
+	if got := compacted(t, "folded in 1 added file; the baseline has 1 finding, 1 fewer than before\n"); got != "  \"lib:One:govet/unusedresult\": 1\n" {
 		t.Errorf("snapshots:\n%s", got)
 	}
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "compact")
 	git(t, "merge", "-q", "--no-edit", "add")
 	wantRun(t, "merged", 0, "0 findings (2 in the baseline not shown)\n")
-	compacted(t, "folded in 1 approval file; the baseline has 2 findings, 0 fewer than before\n")
+	compacted(t, "folded in 1 added file; the baseline has 2 findings, 0 fewer than before\n")
 }
 
 // git does not take the directory of the approvals for renamed when one large
@@ -295,7 +295,7 @@ func TestBaselineCompactIsNoRenamedDirectory(t *testing.T) {
 	record(t, 0, "recorded 1 finding in FILE\n")
 	commitAll(t)
 	git(t, "switch", "-q", "feature")
-	compacted(t, "folded in 1 approval file; the baseline has 40 findings, 0 fewer than before\n")
+	compacted(t, "folded in 1 added file; the baseline has 40 findings, 0 fewer than before\n")
 	commitAll(t)
 	git(t, "merge", "-q", "--no-edit", "add")
 	wantRun(t, "merged", 0, "0 findings (41 in the baseline not shown)\n")

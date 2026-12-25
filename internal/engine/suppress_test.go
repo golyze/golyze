@@ -308,16 +308,14 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", yaml, got, want)
 		}
 	}
-	guarded := []string{"golyze/foreign-suppression", "golyze/missing-baseline", "golyze/new-suppression", "golyze/weakened-config"}
-	for preset, want := range map[string][]string{"golyze:recommended": guarded, config.NoFile: guarded[:1]} {
-		rules, err := Presets(preset)
-		if err != nil {
-			t.Fatal(err)
-		}
-		maps.DeleteFunc(rules, func(id string, _ config.Rule) bool { return !strings.HasPrefix(id, "golyze/") })
-		if got := slices.Sorted(maps.Keys(rules)); !slices.Equal(got, want) || rules[want[0]].Level != config.Error {
-			t.Errorf("%q turns on %v", preset, rules)
-		}
+	rules, err := Presets(config.Recommended)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maps.DeleteFunc(rules, func(id string, _ config.Rule) bool { return !strings.HasPrefix(id, "golyze/") })
+	want := []string{"golyze/foreign-suppression", "golyze/suppression-reason"}
+	if got := slices.Sorted(maps.Keys(rules)); !slices.Equal(got, want) || rules[want[0]].Level != config.Error {
+		t.Errorf("%s turns on %v", config.Recommended, rules)
 	}
 }
 

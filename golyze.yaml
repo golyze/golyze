@@ -3,12 +3,6 @@ extends:
   - golyze:recommended
 
 rules:
-  # Off until a maintainer records what is there.
-  golyze/missing-baseline: off
-  golyze/new-suppression: off
-  golyze/weakened-config: off
-
-  golyze/suppression-reason: error
   golyze/unused-suppression: error
 
   # In .golyze/rules. Each stands for a mistake made here more than once.

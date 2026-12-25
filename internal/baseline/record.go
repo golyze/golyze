@@ -20,7 +20,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/escape"
 )
 
@@ -31,37 +30,45 @@ const (
 	approvalsDir = "approvals"
 	// snapshotName has an extension so that it is no package's directory.
 	snapshotName = "snapshot.yaml"
-	configDir    = "config"
-	summaryName  = "summary.yaml"
 	extension    = ".yaml"
 	// most is for a number in a file, so that no sum overflows, after which a
 	// negative number would allow anything, and for the sums.
 	most = 1_000_000
 )
 
-// document is a snapshot or an approval file. A key it does not know is an
-// error: an approval that is passed over would look like none.
+// document is a snapshot or a file in approvalsDir. A key it does not know is an
+// error: a file that is passed over would look like none.
 type document struct {
 	// Violations maps entries to their number: in a snapshot all that are
-	// allowed, in an approval file those it adds or, below zero, takes away.
+	// allowed, in the other files those that it adds or, below zero, takes away.
 	Violations map[string]int `yaml:"violations"`
-	// Suppressions does so for the comments that name the rule of the entry.
-	Suppressions map[string]int `yaml:"suppressions"`
-	// Summaries are configurations that are accepted as they are, by the path of
-	// the golyze.yaml from the module's root. Config has what is accepted of one
-	// besides, by configEntry: the lowest level of a rule, or that files are
-	// ignored or the golyze.yaml is gone.
-	Summaries map[string]config.Summary `yaml:"summaries"`
-	Config    map[string]string         `yaml:"config"`
-	// Rules has what is accepted of what the rules in the same directory detect: a
-	// hash, by the key of a RulePart.
-	Rules map[string]hashes `yaml:"rules"`
-	// Renames has the new ID of each rule that was renamed.
-	Renames Renames `yaml:"renames"`
-	// At and Reason tell whoever reviews an approval where the code is, and
-	// why it stays.
-	At     string `yaml:"at"`
-	Reason string `yaml:"reason"`
+}
+
+// What the files of an older golyze can have besides: a directory, and the
+// sections of a file.
+const oldConfigDir = "config"
+
+var oldSections = []string{"suppressions", "summaries", "config", "rules", "renames", "at", "reason"}
+
+// OldError tells of a record that an older golyze wrote, in a form that is not read
+// any more.
+type OldError struct{ root, what string }
+
+func (e *OldError) Error() string {
+	in := func(name string) string { return escape.Text(filepath.Join(e.root, dirName, name)) }
+	return fmt.Sprintf("%s, which golyze no longer reads: delete %s, %s and %s, and record the violations again with golyze baseline record", e.what, in(approvalsDir), in(baselineDir), in(oldConfigDir))
+}
+
+// Counts are the numbers of violations, by entry.
+type Counts map[Entry]int
+
+// Total returns the sum.
+func (c Counts) Total() int {
+	n := 0
+	for _, m := range c {
+		n += m
+	}
+	return n
 }
 
 // Record is the baseline of one module.
@@ -71,19 +78,13 @@ type Record struct {
 	Files  []File
 	Dirs   []Dir
 	Absent []string
-	// Around are the other records that cover the module, see LookAround.
-	Around []*Record
+	// Violations are the allowed ones.
+	Violations Counts
 
 	root string
 	// snapshots is how many of Files `golyze baseline compact` writes, before
-	// the approval files.
+	// the others.
 	snapshots int
-	Counts
-	configurations
-	// reasons has those that the approval files with a place give for the
-	// suppressions of an entry.
-	reasons map[Entry][]string
-	renames Renames
 }
 
 // File is a file of a record as it was read.
@@ -100,24 +101,16 @@ type Dir struct {
 }
 
 // Load reads the baseline of the module in root. A module without one has an
-// empty record.
-func Load(root string) (*Record, error) { return loadWith(root, (*Record).unclear) }
-
-// LoadLevels reads what Load does, but also a record that a rename left unclear, for
-// the levels of the built-in rules in it. That the change made it clear since does not
-// tell which rule had the rest at the time.
-func LoadLevels(root string) (*Record, error) {
-	return loadWith(root, func(*Record, []string, []content) error { return nil })
-}
-
-func loadWith(root string, unclear func(r *Record, paths []string, contents []content) error) (*Record, error) {
-	r := &Record{root: root, Counts: Counts{map[Entry]int{}, map[Entry]int{}}, configurations: newConfigurations(), reasons: map[Entry][]string{}, renames: Renames{}}
-	snapshots, approvals := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir)
+// empty record. An OldError tells that the record is in a form of before.
+func Load(root string) (*Record, error) {
+	r := &Record{root: root, Violations: Counts{}}
+	snapshots, approvals, old := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir), filepath.Join(root, dirName, oldConfigDir)
+	if _, err := os.Lstat(old); err == nil {
+		return nil, &OldError{root, escape.Text(old) + " is from an older version of golyze"}
+	}
+	r.Absent = append(r.Absent, old)
 	var files []string
 	if err := r.list(snapshots, true, func(name string) bool { return name == snapshotName }, &files); err != nil {
-		return nil, printable(err)
-	}
-	if err := r.list(filepath.Dir(r.summaryPath()), false, func(name string) bool { return name == summaryName }, &files); err != nil {
 		return nil, printable(err)
 	}
 	r.snapshots = len(files)
@@ -133,7 +126,7 @@ func loadWith(root string, unclear func(r *Record, paths []string, contents []co
 	}
 	// Each package has a snapshot, so a large module has hundreds.
 	r.Files = make([]File, len(files))
-	contents, errs := make([]content, len(files)), make([]error, len(files))
+	contents, errs := make([]Counts, len(files)), make([]error, len(files))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, path := range files {
@@ -142,48 +135,33 @@ func loadWith(root string, unclear func(r *Record, paths []string, contents []co
 			defer func() { <-sem }()
 			var err error
 			if r.Files[i], contents[i], err = read(path); err == nil && i < r.snapshots {
-				if path == r.summaryPath() {
-					err = contents[i].checkSummary()
-				} else {
-					err = contents[i].checkSnapshot(filepath.Dir(path), snapshots)
-				}
+				err = checkSnapshot(filepath.Dir(path), snapshots, contents[i])
 			}
-			if err != nil {
+			if section, ok := errors.AsType[oldSection](err); ok {
+				errs[i] = &OldError{root, fmt.Sprintf("%s has %q, from an older version of golyze", escape.Text(path), string(section))}
+			} else if err != nil {
 				errs[i] = fmt.Errorf("%s: %w", escape.Text(path), err)
 			}
 		})
 	}
 	wg.Wait()
-	all := r.sections()
-	for i, in := range contents {
-		for j, s := range in.sections() {
-			for e, n := range s.of {
-				all[j].of[e] += n
-			}
+	for _, err := range errs {
+		if old, ok := errors.AsType[*OldError](err); ok {
+			return nil, old // the same for every file
 		}
-		r.add(in.configurations)
-		if in.reason != "" {
-			for e := range in.Suppressions {
-				r.reasons[e] = append(r.reasons[e], in.reason)
-			}
-		}
-		if err := r.renames.add(in.renames); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", escape.Text(files[i]), printable(err)))
+	}
+	for _, in := range contents {
+		for e, n := range in {
+			r.Violations[e] += n
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
-		return r, err // the renames may lead nowhere
+		return nil, err
 	}
-	if err := unclear(r, files, contents); err != nil {
-		return r, printable(err)
-	}
-	r.Rename(r.renames)
-	for _, s := range all {
-		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
-			// golyze would write it into one file, and could not read that.
-			if n := s.of[e]; n < -most || n > most {
-				errs = append(errs, fmt.Errorf("%s: together, the files have the number %d for %q, and at most %d is allowed", escape.Text(filepath.Join(root, dirName)), n, e, most))
-			}
+	for _, e := range slices.SortedFunc(maps.Keys(r.Violations), compare) {
+		// golyze would write it into one file, and could not read that.
+		if n := r.Violations[e]; n < -most || n > most {
+			errs = append(errs, fmt.Errorf("%s: together, the files have the number %d for %q, and at most %d is allowed", escape.Text(filepath.Join(root, dirName)), n, e, most))
 		}
 	}
 	return r, errors.Join(errs...)
@@ -232,7 +210,7 @@ func (r *Record) list(dir string, below bool, want func(name string) bool, files
 			return linkError(path)
 		case !e.IsDir() && want(e.Name()):
 			*files = append(*files, path)
-		// Skipped, an approval would look as if nobody had approved.
+		// Skipped, a file would look as if nothing were recorded.
 		case !e.IsDir() && filepath.Ext(e.Name()) == ".yml" && want(strings.TrimSuffix(e.Name(), ".yml")+extension):
 			return fmt.Errorf("%s: golyze reads only %s files; rename it", path, extension)
 		case e.IsDir() && below:
@@ -244,45 +222,24 @@ func (r *Record) list(dir string, below bool, want func(name string) bool, files
 	return nil
 }
 
-// content is what a file of a record says.
-type content struct {
-	Counts
-	configurations
-	reason  string // if the file approves one place
-	renames Renames
-}
-
-func read(path string) (f File, c content, err error) {
+func read(path string) (f File, violations Counts, err error) {
 	f.Path = path
 	if f.Info, err = os.Stat(path); err != nil {
-		return f, c, errors.Unwrap(err)
+		return f, nil, errors.Unwrap(err)
 	}
 	if f.Data, err = os.ReadFile(path); err != nil {
-		return f, c, errors.Unwrap(err)
+		return f, nil, errors.Unwrap(err)
 	}
 	doc, err := parse(f.Data)
 	if err != nil {
-		return f, c, err
+		return f, nil, err
 	}
-	if c.Violations, err = readEntries(doc.Violations); err != nil {
-		return f, c, err
-	}
-	if c.Suppressions, err = readEntries(doc.Suppressions); err != nil {
-		return f, c, err
-	}
-	if doc.At != "" {
-		c.reason = doc.Reason
-	}
-	if err := readRenames(doc.Renames); err != nil {
-		return f, c, err
-	}
-	c.renames = doc.Renames
-	c.configurations, err = readConfigurations(doc)
-	return f, c, err
+	violations, err = readEntries(doc.Violations)
+	return f, violations, err
 }
 
-func readEntries(numbers map[string]int) (map[Entry]int, error) {
-	entries := make(map[Entry]int, len(numbers))
+func readEntries(numbers map[string]int) (Counts, error) {
+	entries := make(Counts, len(numbers))
 	for _, key := range slices.Sorted(maps.Keys(numbers)) {
 		e, err := ParseEntry(key)
 		if err != nil {
@@ -297,23 +254,8 @@ func readEntries(numbers map[string]int) (map[Entry]int, error) {
 	return entries, nil
 }
 
-// checkSummary and checkSnapshot report what `golyze baseline compact` never
-// writes.
-func (c content) checkSummary() error {
-	if !c.empty() || len(c.renames) > 0 {
-		return errors.New("this file is only for configurations")
-	}
-	return nil
-}
-
-func (c content) checkSnapshot(dir, snapshots string) error {
-	if len(c.summaries)+len(c.accepted)+len(c.rules)+len(c.renames) > 0 {
-		return fmt.Errorf("a snapshot has no configurations; they are in %s/%s", configDir, summaryName)
-	}
-	return errors.Join(checkEntries(dir, snapshots, c.Violations), checkEntries(dir, snapshots, c.Suppressions))
-}
-
-func checkEntries(dir, snapshots string, entries map[Entry]int) error {
+// checkSnapshot reports what `golyze baseline compact` never writes.
+func checkSnapshot(dir, snapshots string, entries Counts) error {
 	pkg, err := filepath.Rel(snapshots, dir)
 	if err != nil {
 		return err
@@ -329,8 +271,13 @@ func checkEntries(dir, snapshots string, entries map[Entry]int) error {
 	return nil
 }
 
+// oldSection is one of oldSections in a file.
+type oldSection string
+
+func (s oldSection) Error() string { return string(s) }
+
 // unknownField is what yaml says of a key that is not in document.
-var unknownField = regexp.MustCompile(`(?s)^(line \d+: field )(.*) not found in type (?:baseline\.document|config\.\w+)$`)
+var unknownField = regexp.MustCompile(`(?s)^(line \d+: field )(.*) not found in type baseline\.document$`)
 
 func parse(data []byte) (document, error) {
 	var doc document
@@ -344,6 +291,9 @@ func parse(data []byte) (document, error) {
 	if te, ok := errors.AsType[*yaml.TypeError](err); ok {
 		for i, s := range te.Errors {
 			if m := unknownField.FindStringSubmatch(s); m != nil {
+				if slices.Contains(oldSections, m[2]) {
+					return doc, oldSection(m[2])
+				}
 				s = m[1] + strconv.Quote(m[2]) + " is unknown to this version of golyze"
 			}
 			te.Errors[i] = escape.Text(s)
@@ -360,20 +310,13 @@ func parse(data []byte) (document, error) {
 }
 
 // Empty reports whether the record allows nothing.
-func (r *Record) Empty() bool { return r.empty() && len(r.summaries)+len(r.accepted)+len(r.rules) == 0 }
-
-// Allowed is the number of violations that the record allows for an entry.
-func (r *Record) Allowed(e Entry) int { return r.Violations[e] }
-
-// ApprovedFor returns the reasons that the approval files give for single ones of
-// the suppressions of an entry.
-func (r *Record) ApprovedFor(e Entry) []string { return r.reasons[e] }
+func (r *Record) Empty() bool { return len(r.Violations) == 0 }
 
 // Grown is how many more violations of each rule the record allows in total
 // than old did. A move adds nothing to it, whatever becomes of the old entry.
 // What an entry lost is not taken off as far as gone has as many violations of
 // it that the code no longer has: those left no room.
-func (r *Record) Grown(old *Record, gone map[Entry]int) map[string]int {
+func (r *Record) Grown(old *Record, gone Counts) map[string]int {
 	out := map[string]int{}
 	for e, n := range r.Violations {
 		out[e.Rule] += n
@@ -390,94 +333,44 @@ func (r *Record) Grown(old *Record, gone map[Entry]int) map[string]int {
 // Above returns what each entry has beyond the record, given the numbers in
 // the code.
 func (r *Record) Above(found Counts) Counts {
-	above := func(found, allowed map[Entry]int) map[Entry]int {
-		out := map[Entry]int{}
-		for e, n := range found {
-			if more := n - allowed[e]; more > 0 {
-				out[e] = more
-			}
+	out := Counts{}
+	for e, n := range found {
+		if more := n - r.Violations[e]; more > 0 {
+			out[e] = more
 		}
-		return out
 	}
-	return Counts{above(found.Violations, r.Violations), above(found.Suppressions, r.Suppressions)}
+	return out
 }
 
 // Fits returns an error when a file with these changes, or the record with it,
 // would have an entry or a number that Load refuses.
 func (r *Record) Fits(changes Counts) error {
-	had := r.sections()
-	for i, s := range changes.sections() {
-		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
-			if _, err := ParseEntry(e.String()); err != nil {
-				return err
-			}
-			if n := s.of[e]; n < -most || n > most {
-				return fmt.Errorf("%q would have the number %d in the new file, and at most %d is allowed", e, n, most)
-			}
-			if n := had[i].of[e] + s.of[e]; n < -most || n > most {
-				return fmt.Errorf("%q would have the number %d, and at most %d is allowed", e, n, most)
-			}
+	for _, e := range slices.SortedFunc(maps.Keys(changes), compare) {
+		if _, err := ParseEntry(e.String()); err != nil {
+			return err
+		}
+		if n := changes[e]; n < -most || n > most {
+			return fmt.Errorf("%q would have the number %d in the new file, and at most %d is allowed", e, n, most)
+		}
+		if n := r.Violations[e] + changes[e]; n < -most || n > most {
+			return fmt.Errorf("%q would have the number %d, and at most %d is allowed", e, n, most)
 		}
 	}
 	return nil
 }
 
-// Approve adds a file to the module in root that allows more, and accepts the
-// configurations, by their paths from there, of which nil is one that is gone, and
-// what the rules there detect, by the key of a RulePart. It returns the file's path.
-func Approve(root string, more Counts, configs map[string]*config.Summary, rules map[string]string) (string, error) {
-	var data []byte
-	if what := more.kinds(); what != "" {
-		data = format(strings.ToUpper(what[:1])+what[1:]+" that `golyze baseline record` found in the code and allows.\n# <package directory>:<declaration>:<rule>: how many more", more)
-	}
-	if len(configs) > 0 {
-		data = append(data, "# Configurations that `golyze baseline record` found and accepts.\n"...)
-		doc := document{Summaries: map[string]config.Summary{}, Config: map[string]string{}}
-		for name, s := range configs {
-			if s == nil {
-				doc.Config[name] = removed
-			} else {
-				doc.Summaries[name] = *s
-			}
-		}
-		more, err := formatConfigurations(doc)
-		if err != nil {
-			return "", err
-		}
-		data = append(data, more...)
-	}
-	if len(rules) > 0 {
-		data = append(data, "# What the rules here detect, as `golyze baseline record` found it.\n"+writeRules(each(rules))...)
-	}
-	if _, err := parse(data); err != nil {
-		return "", err
-	}
-	return create(root, data)
-}
-
-// ApproveSuppression adds a file to the module in root that allows one more
-// suppression of an entry. at says where it is, and reason why it stays.
-func ApproveSuppression(root string, e Entry, at, reason string) (string, error) {
-	data := format("A suppression that `golyze approve` allows.\n# <package directory>:<declaration>:<rule>: how many more", Counts{Suppressions: map[Entry]int{e: 1}})
-	data = fmt.Appendf(data, "at: %s\nreason: %s\n", strconv.Quote(at), strconv.Quote(reason))
-	if _, err := parse(data); err != nil {
-		return "", err
-	}
-	return create(root, data)
+// Add adds a file to the module in root that allows more violations, and returns
+// its path.
+func Add(root string, more Counts) (string, error) {
+	return create(root, format("Violations that `golyze baseline record` found in the code.\n# <package directory>:<declaration>:<rule>: how many more", more))
 }
 
 // format writes a document that parse reads, one entry a line.
-func format(comment string, counts Counts) []byte {
+func format(comment string, violations Counts) []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "# %s\n", comment)
-	for _, s := range counts.sections() {
-		if len(s.of) == 0 {
-			continue
-		}
-		fmt.Fprintf(&b, "%s:\n", s.name)
-		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
-			fmt.Fprintf(&b, "  %s: %d\n", strconv.Quote(e.String()), s.of[e])
-		}
+	fmt.Fprintf(&b, "# %s\nviolations:\n", comment)
+	for _, e := range slices.SortedFunc(maps.Keys(violations), compare) {
+		fmt.Fprintf(&b, "  %s: %d\n", strconv.Quote(e.String()), violations[e])
 	}
 	return b.Bytes()
 }
@@ -488,31 +381,22 @@ func format(comment string, counts Counts) []byte {
 func newPath(root, sub string) string {
 	id := make([]byte, 6)
 	_, _ = rand.Read(id) // never fails
-	return namedPath(root, sub, id)
-}
-
-func namedPath(root, sub string, id []byte) string {
 	return filepath.Join(root, dirName, sub, hex.EncodeToString(id)+extension)
 }
 
-// create writes a new approval file.
-func create(root string, data []byte) (_ string, err error) {
-	defer func() {
-		if err != nil {
-			err = printable(err)
-		}
-	}()
-	if err := InPlace(root); err != nil {
-		return "", err
+// create writes a new file that is added to the snapshots.
+func create(root string, data []byte) (string, error) {
+	path, err := "", InPlace(root)
+	if err == nil {
+		_, err = parse(data)
 	}
-	doc, err := parse(data)
+	if err == nil {
+		path, err = createIn(root, approvalsDir, data)
+	}
 	if err != nil {
-		return "", err
+		return "", printable(err)
 	}
-	if err := renamedAway(root, doc); err != nil {
-		return "", err
-	}
-	return createIn(root, approvalsDir, data)
+	return path, nil
 }
 
 // createIn writes a new file under a directory of the .golyze of root.

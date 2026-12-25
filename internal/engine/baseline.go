@@ -5,7 +5,6 @@ import (
 	"go/parser"
 	"go/token"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -29,13 +28,9 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 			b[dir] = nil
 		}
 	}
-	packages := modulePackages(g)
 	read := sync.OnceValues(func() (baselines, error) {
 		for dir := range b {
 			r, err := baseline.Load(dir)
-			if err == nil {
-				err = r.LookAround(packages[dir])
-			}
 			if err != nil {
 				return nil, &ConfigError{err}
 			}
@@ -60,11 +55,10 @@ func modulePackages(g *load.Graph) map[string][]string {
 
 // hide leaves out, of the findings to report, those of the entries that are
 // within their allowance, and returns those too, and what the entries
-// that it leaves may have been before, and those of unapproved, the
-// suppressions beyond the records. counted has all the findings of the
+// that it leaves may have been before. counted has all the findings of the
 // packages, also when only a file of one is reported.
-func (b baselines) hide(reported, counted []report.Issue, unapproved map[string]map[baseline.Entry]int) (left, hidden []report.Issue, moves []baseline.Move) {
-	above := map[string]map[baseline.Entry]int{}
+func (b baselines) hide(reported, counted []report.Issue) (left, hidden []report.Issue, moves []baseline.Move) {
+	above := map[string]baseline.Counts{}
 	modules, empty := map[string]bool{}, true
 	for module, r := range b {
 		modules[module], empty = true, empty && r.Empty()
@@ -73,9 +67,9 @@ func (b baselines) hide(reported, counted []report.Issue, unapproved map[string]
 		return reported, nil, nil
 	}
 	for module, entries := range countEntries(counted, modules) {
-		above[module] = b[module].Above(baseline.Counts{Violations: entries}).Violations
+		above[module] = b[module].Above(entries)
 	}
-	shown := map[string]map[baseline.Entry]int{}
+	shown := map[string]baseline.Counts{}
 	for _, is := range reported {
 		module, e, ok := entryOf(is, modules)
 		if ok && above[module][e] == 0 {
@@ -84,14 +78,14 @@ func (b baselines) hide(reported, counted []report.Issue, unapproved map[string]
 			left = append(left, is)
 			if ok {
 				if shown[module] == nil {
-					shown[module] = map[baseline.Entry]int{}
+					shown[module] = baseline.Counts{}
 				}
 				shown[module][e] = above[module][e]
 			}
 		}
 	}
 	for _, module := range slices.Sorted(maps.Keys(b)) {
-		moves = append(moves, b[module].Moves(baseline.Counts{Violations: shown[module], Suppressions: unapproved[module]})...)
+		moves = append(moves, b[module].Moves(shown[module])...)
 	}
 	return left, hidden, moves
 }
@@ -102,19 +96,7 @@ func (b baselines) stamp(m *manifest) {
 	for _, d := range m.Dirs {
 		stamped[d.Path] = true
 	}
-	for module, r := range b {
-		// One that is gone is reported, also when no file of the run has it.
-		for _, name := range r.Summarized() {
-			path := filepath.Join(module, filepath.FromSlash(name))
-			if slices.Contains(m.Configs, path) {
-				continue
-			}
-			if data, err := os.ReadFile(path); err != nil {
-				m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: noFile})
-			} else if fi, err := os.Stat(path); err == nil {
-				m.RecordFiles = append(m.RecordFiles, stampOf(path, fi, data))
-			}
-		}
+	for _, r := range b {
 		m.stampRecord(r, func(dir string) bool { return stamped[dir] })
 	}
 }
@@ -149,12 +131,12 @@ func entryIn(is report.Issue, modules map[string]bool) (string, baseline.Entry, 
 
 // countEntries counts the findings of each entry, by module. The variants of a
 // package repeat those of the files they share.
-func countEntries(issues []report.Issue, modules map[string]bool) map[string]map[baseline.Entry]int {
-	out := map[string]map[baseline.Entry]int{}
+func countEntries(issues []report.Issue, modules map[string]bool) map[string]baseline.Counts {
+	out := map[string]baseline.Counts{}
 	for _, is := range report.Distinct(issues) {
 		if module, e, ok := entryOf(is, modules); ok {
 			if out[module] == nil {
-				out[module] = map[baseline.Entry]int{}
+				out[module] = baseline.Counts{}
 			}
 			out[module][e]++
 		}
@@ -164,7 +146,7 @@ func countEntries(issues []report.Issue, modules map[string]bool) map[string]map
 
 // Entries counts the findings of a run with Compare by the entries of the
 // baseline, for the directory of each main module.
-func (r *Result) Entries() map[string]map[baseline.Entry]int {
+func (r *Result) Entries() map[string]baseline.Counts {
 	return countEntries(r.Issues, r.modules())
 }
 

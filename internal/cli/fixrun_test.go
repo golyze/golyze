@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -356,50 +354,21 @@ func TestRunFixSuppressions(t *testing.T) {
 	wantFiles(t, map[string]string{"end/a.go": unsafe})
 }
 
-// Removing an unused ID needs no approval, and those that are left stay
-// approved, or are reported.
-func TestRunFixWithApprovedSuppressions(t *testing.T) {
-	const ids, comment = "modernize/minmax,modernize/any", " //golyze:ignore modernize/minmax,modernize/any why\n"
-	const f, g = "package m\n\nfunc F(x interface{}) {}", "\nfunc G(x interface{}) {}\n"
-	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/minmax: error\n  golyze/unused-suppression: error\n  golyze/new-suppression: error\n",
-		"a.go":        f + comment + g,
-	})
-	if code, stdout, stderr := run("baseline", "record", "--rules", "golyze/new-suppression"); code != 0 {
-		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
-	}
-	needed := strings.Replace(comment, ids, "modernize/any", 1)
-	fixed := map[string]string{"a.go": f + needed + strings.Replace(g, "interface{}", "any", 1)}
-	if code, stdout, stderr := run("run", "--fix"); code != 0 || strings.Count(stdout, ": fixed: ") != 2 || stderr != "" {
-		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
-	}
-	wantFiles(t, fixed)
-
-	put(t, map[string]string{"b/b.go": f + comment})
-	code, stdout, stderr := run("run", "--fix")
-	if code != 1 || strings.Count(stdout, ": fixed: ") != 1 || strings.Count(stdout, "not approved") != 1 || !strings.Contains(stdout, "\nb/b.go:3:42: this suppression is not approved") || stderr != "" {
-		t.Errorf("one without an approval: exit %d\n%s%s", code, stdout, stderr)
-	}
-	fixed["b/b.go"] = f + needed
-	wantFiles(t, fixed)
-}
-
-// A fix of a Go rule can write a suppression, which then needs an approval like
-// any other.
+// A fix of a Go rule can write a suppression, which then needs a reason like any
+// other.
 func TestRunFixThatAddsASuppression(t *testing.T) {
 	textFormat(t)
-	bin := goRuleModule(t, strings.Replace(fixRules, `"Old", "New"`, `"Old", "New //golyze:ignore local/r ok"`, 1))
+	bin := goRuleModule(t, strings.Replace(fixRules, `"Old", "New"`, `"Old", "New //golyze:ignore local/r"`, 1))
 	const src = "package main\n\nconst (\n\tZero = iota\n\tOld\n)\n\nvar x = Old\n\nfunc main() { _ = x }\n"
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/new-suppression: error\n",
+		"golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/suppression-reason: error\n",
 		"main.go":     src,
 	})
 	out, _ := exec.Command(bin, "run", "--fix").CombinedOutput()
-	if strings.Count(string(out), ": fixed: ") != 2 || strings.Count(string(out), "this suppression is not approved") != 2 {
+	if strings.Count(string(out), ": fixed: ") != 2 || strings.Count(string(out), "this comment gives no reason") != 2 {
 		t.Errorf("%s", out)
 	}
-	want := strings.ReplaceAll(src, "Old", "New //golyze:ignore local/r ok")
+	want := strings.ReplaceAll(src, "Old", "New //golyze:ignore local/r")
 	wantFiles(t, map[string]string{"main.go": strings.Replace(want, "\tNew ", "\tNew  ", 1)}) // as gofmt does
 }
 
@@ -494,7 +463,7 @@ func rename(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok && id.Name == "Old" {
-				edits = append(edits, analysis.TextEdit{Pos: id.Pos(), End: id.End(), NewText: []byte("New //golyze:ignore local/r ok")})
+				edits = append(edits, analysis.TextEdit{Pos: id.Pos(), End: id.End(), NewText: []byte("New //golyze:ignore local/r")})
 			}
 			return true
 		})
@@ -513,7 +482,7 @@ var Analyzers = []*analysis.Analyzer{
 	ownGit(t)
 	git(t, "init", "-q")
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/new-suppression: error\n",
+		"golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/suppression-reason: error\n",
 	})
 	commitAll(t)
 	files := map[string]string{
@@ -529,7 +498,7 @@ var Analyzers = []*analysis.Analyzer{
 		wantFiles(t, files)
 	}
 	out, _ := exec.Command(bin, "run", "--fix", "a.go", "main.go").CombinedOutput()
-	if strings.Count(string(out), ": fixed: ") != 1 || strings.Count(string(out), "this suppression is not approved") != 2 {
+	if strings.Count(string(out), ": fixed: ") != 1 || strings.Count(string(out), "this comment gives no reason") != 2 {
 		t.Errorf("%s", out)
 	}
 }
@@ -1128,61 +1097,4 @@ func TestRunFixTimesTheFirstRun(t *testing.T) {
 	}
 	wantOneTable(t, stderr, "2 of 2", "modernize/any")
 	wantFiles(t, map[string]string{"a.go": "package m\n\nfunc F(x any) {}\n"})
-}
-
-// The findings of the guard rules are for a person to decide about: --fix
-// leaves them, and what they are about.
-func TestRunFixLeavesTheGuardRules(t *testing.T) {
-	const strict = "rules:\n  modernize/any: error\n  golyze/missing-baseline: error\n  golyze/new-suppression: error\n  golyze/weakened-config: error\n"
-	files := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": strict + "  govet/unusedresult: error\n",
-		"a.go":        "package m\n\nvar A = 1\n",
-	}
-	textModule(t, files)
-	ownGit(t)
-	git(t, "init", "-q")
-	if code, stdout, stderr := run("baseline", "record", "--rules", recordGuard); code != 0 {
-		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
-	}
-	git(t, "add", "-A")
-	git(t, "commit", "-q", "-m", "base")
-	record := map[string]string{}
-	if err := filepath.WalkDir(".golyze", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := os.ReadFile(name)
-		record[name] = string(b)
-		return err
-	}); err != nil || len(record) == 0 {
-		t.Fatal(record, err)
-	}
-	const weaker, before = strict + "  govet/unusedresult: off\n", "package m\n\nfunc F(x interface{}) {}\n\nfunc G(x interface{}) {} //golyze:ignore modernize/any why\n"
-	for _, args := range [][]string{{"--fix"}, {"--fix", "--new=HEAD"}, {"--fix", "--diff"}} {
-		put(t, map[string]string{"golyze.yaml": weaker, "a.go": before})
-		code, stdout, stderr := run(append([]string{"run"}, args...)...)
-		if code != 1 {
-			t.Errorf("%q: exit %d\n%s%s", args, code, stdout, stderr)
-		}
-		want := map[string]string{"golyze.yaml": weaker, "go.mod": files["go.mod"], "a.go": strings.Replace(before, "interface{}", "any", 1)}
-		if args[len(args)-1] == "--diff" {
-			want["a.go"] = before
-		} else if strings.Count(stdout, ": fixed: ") != 1 || !strings.Contains(stdout, "(golyze/weakened-config)") || !strings.Contains(stdout, "(golyze/new-suppression)") {
-			t.Errorf("%q: exit %d\n%s%s", args, code, stdout, stderr)
-		}
-		maps.Copy(want, record)
-		wantFiles(t, want)
-	}
-	// Without the record, one finding names the command that writes it.
-	if err := os.RemoveAll(".golyze"); err != nil {
-		t.Fatal(err)
-	}
-	code, stdout, stderr := run("run", "--fix")
-	if code != 1 || !strings.Contains(stdout, "(golyze/missing-baseline)") {
-		t.Errorf("without a record: exit %d\n%s%s", code, stdout, stderr)
-	}
-	if _, err := os.Stat(".golyze"); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the record: %v", err)
-	}
 }

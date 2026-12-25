@@ -21,7 +21,7 @@ func TestRunChangedReportsWhatAFixLeftRoomFor(t *testing.T) {
 	const added = "lib/lib.go:7 govet/unusedresult\n1 new since HEAD (1 existing not shown)\n"
 	wantSinceHead(t, 1, added)
 
-	compacted(t, "folded in 1 approval file; the baseline has 2 findings, 0 fewer than before\n")
+	compacted(t, "folded in 1 added file; the baseline has 2 findings, 0 fewer than before\n")
 	wantSinceHead(t, 1, added)
 }
 
@@ -44,7 +44,7 @@ func TestRunChangedLeavesOutWhatTheChangeRecords(t *testing.T) {
 	if code, stdout, stderr := run("run", "--new=HEAD", "--format", "json"); code != 0 || !strings.Contains(stdout, `"InBaseline":1,`) {
 		t.Errorf("json: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	compacted(t, "folded in 2 approval files; the baseline has 2 findings, 0 fewer than before\n")
+	compacted(t, "folded in 2 added files; the baseline has 2 findings, 0 fewer than before\n")
 	wantSinceHead(t, 0, left)
 
 	put(t, map[string]string{"lib/lib.go": strings.Replace(more, old, old+old, 1)})
@@ -102,7 +102,7 @@ func TestRunChangedRecordsACommentOfAnotherTool(t *testing.T) {
 	wantSinceHead(t, 0, "0 new since HEAD (2 existing and 2 newly in the baseline not shown)\n")
 
 	put(t, map[string]string{"lib/lib.go": head + strings.ReplaceAll(remove("New", "\"a\"")+remove("Old", "\"a\""), " //nolint:govet", "")})
-	if got, want := compacted(t, "folded in 3 approval files; the baseline has 2 findings, 2 fewer than before\n"), "  \"lib:New:govet/unusedresult\": 1\n  \"lib:Old:govet/unusedresult\": 1\n"; got != want {
+	if got, want := compacted(t, "folded in 3 added files; the baseline has 2 findings, 2 fewer than before\n"), "  \"lib:New:govet/unusedresult\": 1\n  \"lib:Old:govet/unusedresult\": 1\n"; got != want {
 		t.Errorf("snapshots:\n%swant:\n%s", got, want)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -28,7 +27,6 @@ type ConfigPair struct {
 // WeakerConfig lists what makes golyze check less with the configuration now.
 func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) ([]report.Weaker, error) {
 	to := func(id string) string { return cmp.Or(p.OldIDs[id], id) }
-	none := func(string) (config.Level, bool) { return config.Off, false }
 	before := p.Was.Summary().Renamed(to)
 	// The globs of a file that both extend are the same ones after a move.
 	from := func(in string) string {
@@ -45,7 +43,7 @@ func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) ([]report.Weake
 	for i := range before.Overrides {
 		before.Overrides[i].In = from(before.Overrides[i].In)
 	}
-	all := p.Now.Weaker([]config.Summary{before}, none, knownRule)
+	all := p.Now.Weaker(before, knownRule)
 	var out []report.Weaker
 	if len(all) > 0 {
 		lost, left, err := p.fromExtends(o, all, to)
@@ -60,24 +58,24 @@ func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) ([]report.Weake
 	}
 	hashes := map[string][]string{}
 	for _, part := range was.partsOf(p.Was.Dir, p.Was) {
-		key := baseline.Renames(p.OldIDs).OfPart("", part).Key
+		key := part.key(to(part.Rule))
 		hashes[key] = append(hashes[key], part.Hash)
 	}
 	told := map[string]bool{}
 	for _, part := range now.partsOf(o.Dir, p.Now) {
-		k, _ := baseline.ParseRuleKey(part.Key)
-		if k.Style || told[part.Key] || !required[part.Rule] || slices.Contains(hashes[part.Key], part.Hash) || part.Guess && len(hashes[part.Key]) == 0 {
+		key := part.key(part.Rule)
+		if told[key] || !required[part.Rule] || slices.Contains(hashes[key], part.Hash) || part.Guess && len(hashes[key]) == 0 {
 			continue
 		}
 		name := part.Rule
-		if part.Key == baseline.GoRules {
-			if name = part.Key; p.SameGoRules(filepath.Dir(part.File)) {
+		if part.Go {
+			if name = goRules; p.SameGoRules(filepath.Dir(part.File)) {
 				continue
 			}
 		}
-		told[part.Key] = true
+		told[key] = true
 		w := report.Weaker{Pos: report.Position{Filename: part.File, Line: part.Line, Column: 1}, Text: name + " detects something else than before"}
-		if part.Key != baseline.GoRules {
+		if !part.Go {
 			w.Rule = part.Rule
 		}
 		out = append(out, w)
@@ -96,8 +94,7 @@ func WeakerGoMod(o Options, was, module string) ([]report.Weaker, error) {
 	if err != nil {
 		return nil, err
 	}
-	none := func(string) (config.Level, bool) { return config.Off, false }
-	return weakerLines(o, now, now.Weaker([]config.Summary{before.Summary()}, none, knownRule)), nil
+	return weakerLines(o, now, now.Weaker(before.Summary(), knownRule)), nil
 }
 
 // weakerLines makes one line of the globs of an override that a rule is weaker for.
@@ -163,7 +160,6 @@ func (p ConfigPair) fromExtends(o Options, all []config.Weakening, to func(strin
 			}
 		}
 	}
-	none := func(string) (config.Level, bool) { return config.Off, false }
 	without, prev := map[string][]string{}, p.Was
 	by := map[string]int{} // key of a weakening → the entry that it is from
 	levels := map[string]config.Level{}
@@ -173,7 +169,7 @@ func (p ConfigPair) fromExtends(o Options, all []config.Weakening, to func(strin
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, w := range c.Weaker([]config.Summary{prev.Summary()}, none, knownRule) {
+		for _, w := range c.Weaker(prev.Summary(), knownRule) {
 			w.Key = strings.Replace(w.Key, w.Rule, to(w.Rule), 1)
 			by[w.Key], levels[w.Key] = i, w.To
 		}

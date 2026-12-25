@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/golyze/golyze/internal/changed"
-	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -40,13 +39,9 @@ func withoutBreaking(before *findings, tree *changed.Tree, lint func(without []s
 	issues := func(of []report.Issue, drop func(string) bool) []report.Issue {
 		return slices.DeleteFunc(slices.Clone(of), func(is report.Issue) bool { return drop(is.Pos.Filename) })
 	}
-	suppressions := func(of []engine.Suppression, drop func(string) bool) []engine.Suppression {
-		return slices.DeleteFunc(slices.Clone(of), func(s engine.Suppression) bool { return drop(s.Pos.Filename) })
-	}
 	merged := after
 	merged.Issues = append(issues(after.Issues, inBroken), issues(before.Issues, notInBroken)...)
 	report.Sort(merged.Issues)
-	merged.Suppressions = append(suppressions(after.Suppressions, inBroken), suppressions(before.Suppressions, notInBroken)...)
 	merged.Untyped = slices.DeleteFunc(slices.Clone(before.Untyped), notInBroken)
 	merged.Errors = before.Errors
 	return &merged, nil

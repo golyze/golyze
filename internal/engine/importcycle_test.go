@@ -80,7 +80,7 @@ func TestImportCycle(t *testing.T) {
 	} {
 		for rules, text := range map[string]string{
 			"a rule without facts": "rules:\n  staticcheck/SA4000: error\n",
-			"recommended":          "extends: [golyze:recommended]\nrules:\n  golyze/missing-baseline: \"off\"\n",
+			"recommended":          "extends: [golyze:recommended]\n",
 		} {
 			t.Run(name+"/"+rules, func(t *testing.T) {
 				root := t.TempDir()

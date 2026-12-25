@@ -145,11 +145,11 @@ func TestRecordAddsUp(t *testing.T) {
 		}
 		return e
 	}
-	above := r.Above(Counts{Violations: map[Entry]int{entry("a:F:l/c"): 7, entry("a [test]:F:l/c"): 1, entry("a/b:F:l/c"): 1, entry("a/b:G:l/c"): 1, entry("new:F:l/c"): 2}})
-	if want := map[Entry]int{entry("a:F:l/c"): 2, entry("a/b:F:l/c"): 1, entry("new:F:l/c"): 2}; !maps.Equal(above.Violations, want) {
+	above := r.Above(Counts{entry("a:F:l/c"): 7, entry("a [test]:F:l/c"): 1, entry("a/b:F:l/c"): 1, entry("a/b:G:l/c"): 1, entry("new:F:l/c"): 2})
+	if want := (Counts{entry("a:F:l/c"): 2, entry("a/b:F:l/c"): 1, entry("new:F:l/c"): 2}); !maps.Equal(above, want) {
 		t.Errorf("above the record: %v, want %v", above, want)
 	}
-	path, err := Approve(root, above, nil, nil)
+	path, err := Add(root, above)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,8 +157,8 @@ func TestRecordAddsUp(t *testing.T) {
 	if _, entries, _ := strings.Cut(string(data), "violations:\n"); err != nil || entries != "  \"a:F:l/c\": 2\n  \"a/b:F:l/c\": 1\n  \"new:F:l/c\": 2\n" {
 		t.Errorf("%s: %s", path, data)
 	}
-	if r, err = Load(root); err != nil || r.Allowed(entry("a:F:l/c")) != 7 || r.Allowed(entry("a/b:F:l/c")) != 1 {
-		t.Errorf("after approving: %v, %v", r, err)
+	if r, err = Load(root); err != nil || r.Violations[entry("a:F:l/c")] != 7 || r.Violations[entry("a/b:F:l/c")] != 1 {
+		t.Errorf("after recording: %v, %v", r, err)
 	}
 }
 
@@ -183,6 +183,17 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 			t.Errorf("%s with %q: %v, want %q", tc.file, tc.text, err, tc.want)
 		}
 	}
+	for _, tc := range []struct{ file, text, want string }{
+		{"config/summary.yaml", "summaries: {}\n", "config is from an older version of golyze"},
+		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\nsuppressions:\n  \"a:F:l/c\": 1\n", `1.yaml has "suppressions", from an older version of golyze`},
+		{"approvals/1.yaml", "config:\n  \"golyze.yaml:l/c\": \"off\"\nat: \"golyze.yaml:3\"\n", `1.yaml has "config", from`},
+		{"baseline/a/snapshot.yaml", "suppressions:\n  \"a:F:l/c\": 1\n", `snapshot.yaml has "suppressions", from`},
+	} {
+		_, err := Load(tree(t, map[string]string{tc.file: tc.text}))
+		if _, ok := errors.AsType[*OldError](err); !ok || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "record the violations again") {
+			t.Errorf("%s with %q: %v, want %q", tc.file, tc.text, err, tc.want)
+		}
+	}
 	const many = "violations:\n  \"a:F:l/c\": 600000\n"
 	if _, err := Load(tree(t, map[string]string{"approvals/1.yaml": many, "approvals/2.yaml": many})); err == nil || !strings.Contains(err.Error(), "the number 1200000 for \"a:F:l/c\"") {
 		t.Errorf("too many in two files: %v", err)
@@ -200,7 +211,7 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 	} {
 		e := entryOf(t, "a:F:l/c")
 		r := loadRecord(t, tree(t, map[string]string{"approvals/1.yaml": fmt.Sprintf("violations:\n  \"a:F:l/c\": %d\n", tc.allowed)}))
-		if err := r.Fits(Counts{Violations: map[Entry]int{e: tc.more}}); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+		if err := r.Fits(Counts{e: tc.more}); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%d more than %d: %v, want %q", tc.more, tc.allowed, err, tc.want)
 		}
 	}
@@ -222,13 +233,13 @@ func TestErrorsEscapeThePath(t *testing.T) {
 			t.Errorf("%s: %q", what, err)
 		}
 	}
-	all := func(Entry, bool) bool { return false }
+	all := func(Entry) bool { return false }
 	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": -5\n  \"a:G:l/c\": 1\n")
-	_, err := loadRecord(t, root).Compact(Counts{Violations: map[Entry]int{entryOf(t, "a:G:l/c"): 1}}, all, Configs{}, noRules)
+	_, err := loadRecord(t, root).Compact(Counts{entryOf(t, "a:G:l/c"): 1}, all)
 	check("below zero", err)
 
 	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\n")
-	c, err := loadRecord(t, root).Compact(Counts{}, all, Configs{}, noRules)
+	c, err := loadRecord(t, root).Compact(Counts{}, all)
 	if err != nil {
 		t.Fatal(err)
 	}

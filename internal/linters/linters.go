@@ -40,9 +40,6 @@ type Check struct {
 	// AlwaysOn: the check runs at the level error, and a configuration that
 	// names it is an error.
 	AlwaysOn bool
-	// NeedsRecord: the check compares with what a person recorded, so it is off
-	// without a golyze.yaml, where golyze must work without preparation.
-	NeedsRecord bool
 	// Fixable: the check can offer fixes with its findings, so golyze.yaml can
 	// say whether they are safe. Registration sets it for the built-in checks.
 	Fixable bool

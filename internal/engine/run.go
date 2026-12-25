@@ -924,31 +924,13 @@ func Run(o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	var suppressed, counted []Suppression
-	if o.Compare || len(records) > 0 {
-		counted = suppressionsOf(lookup, wholeUses)
-		leftOut := leftOutSuppressions(o, full, lookup, g, counted)
-		suppressed, counted = append(suppressionsOf(lookup, uses), leftOut...), append(counted, leftOut...)
-		sortSuppressions(suppressed)
-	}
 	res.ModuleConfigs = compared
-	rules := res.RuleReader()
-	weakened, missing, err := records.compareConfigs(o, res.ModuleConfigs, rules)
-	if err != nil {
-		return nil, err
-	}
-	unapproved, above := records.unapproved(o, suppressed, counted, missing)
 	// A comparison matches all findings, and narrows them itself.
 	var only []string
 	if !o.Compare {
 		only = o.Rules
 	}
-	if only != nil && !slices.Contains(only, linters.NewSuppression) {
-		above = nil // nor where their entries may have been before
-	}
-	all, hidden, moves := records.hide(report.OnlyRules(all, only), whole, above)
-	// Nothing hides these, neither a comment, nor `ignores`, nor the record.
-	all = report.OnlyRules(slices.Concat(all, unapproved, weakened), only)
+	all, hidden, moves := records.hide(report.OnlyRules(all, only), whole)
 	res.InBaseline, res.Moves = len(report.Distinct(hidden)), moves
 	if o.Listed {
 		res.Hidden, res.Untyped = hidden, untyped
@@ -981,7 +963,7 @@ func Run(o Options) (*Result, error) {
 	if o.Compare {
 		sources, others := dependedOn(inputs(), full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
-		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressed
+		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressionsOf(uses)
 		res.Unshown = distinctUnshown(res.Unshown)
 		for _, p := range g.Packages {
 			if p.Target {
@@ -999,14 +981,13 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems, Unshown: res.Unshown}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
 		dirs := <-dirStamps
 		m.record(inputs(), ft, full, dirs)
 		records.stamp(m)
-		rules.stamp(m)
 		m.Listing = listing
 		writes.Go(func() {
 			if m.Listing == (cache.Key{}) {

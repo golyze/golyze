@@ -29,8 +29,7 @@ func ParseText(src []byte) *Text {
 // Keep returns the edits of a fix to the file, in order, so that afterwards
 // each //golyze:ignore covers the code that it did. The lines that they add
 // below one go above it. It reports false when a comment would cover other code
-// all the same: it would hide findings that nobody saw, and the number of
-// comments, which golyze/new-suppression goes by, would not change.
+// all the same: it would hide findings that nobody saw.
 func (c *Text) Keep(fix []report.Edit) ([]report.Edit, bool) {
 	if c == nil {
 		return fix, true

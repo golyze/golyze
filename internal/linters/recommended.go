@@ -11,9 +11,7 @@ const (
 var recommended = map[string]bool{
 	"exptostd/exp-to-std":        everywhere,
 	"golyze/foreign-suppression": everywhere,
-	"golyze/missing-baseline":    everywhere,
-	"golyze/new-suppression":     everywhere,
-	"golyze/weakened-config":     everywhere,
+	"golyze/suppression-reason":  everywhere,
 	"govet/appends":              everywhere,
 	"govet/asmdecl":              everywhere,
 	"govet/assign":               everywhere,

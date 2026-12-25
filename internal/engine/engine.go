@@ -68,7 +68,7 @@ type Options struct {
 	// finding, since the one shown for a line can hide others, and Files.
 	Compare bool
 	// Baseline leaves out the findings within the committed record of each
-	// module, and reports the suppressions beyond it (golyze/new-suppression).
+	// module.
 	Baseline bool
 	// Fresh lints also when nothing changed since the last run, so that the
 	// result has everything. Results of packages still come from the cache.
@@ -242,15 +242,6 @@ func (e *ConfigError) Error() string { return e.Err.Error() }
 
 // Presets resolves golyze's built-in preset, golyze:recommended.
 func Presets(name string) (map[string]config.Rule, error) {
-	if name == config.NoFile {
-		rules, err := Presets(recommended)
-		for _, c := range linters.Get(report.OwnLinter).Checks {
-			if c.NeedsRecord {
-				delete(rules, c.ID())
-			}
-		}
-		return rules, err
-	}
 	if name != recommended {
 		linter, _ := strings.CutSuffix(strings.TrimPrefix(name, "golyze:"), "/all")
 		text := ""

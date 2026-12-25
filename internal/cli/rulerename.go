@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"os/signal"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -37,7 +36,7 @@ var ruleRenameCommand = command{
 }
 
 // setupRuleRename is `golyze rule rename`: it gives a rule of the repository another
-// ID wherever the repository names it, and tells the baselines.
+// ID wherever the repository names it.
 func setupRuleRename(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "find the rule with this configuration")
 	return func(inv invocation) int {
@@ -453,25 +452,25 @@ func (r *renamer) editConfigs() error {
 
 // ownerIn tells whose a rule with an ID is for the files in a directory. An ID that
 // their golyze.yaml does not know can only be for a run with --config.
-func (r *renamer) ownerIn(dir, id string) (owner, string, error) {
+func (r *renamer) ownerIn(dir, id string) (owner, error) {
 	path := r.lookup.Path(dir)
 	if path != "" {
 		c, err := r.lookup.File(path)
 		if err != nil {
-			return nobodys, path, err
+			return nobodys, err
 		}
 		if whose, err := r.ownerOf(c, id); whose != nobodys || err != nil {
-			return whose, path, err
+			return whose, err
 		}
 		// What is left of a rule that is gone would join that other rule.
 		if whose, err := r.ownerOf(c, r.new); whose == theirs || err != nil {
-			return nobodys, path, err
+			return nobodys, err
 		}
 	}
 	if r.everywhere || slices.ContainsFunc(r.seeing, func(c *config.Config) bool { return filepath.Base(c.Path) != config.FileName }) {
-		return ours, path, nil
+		return ours, nil
 	}
-	return nobodys, path, nil
+	return nobodys, nil
 }
 
 func (r *renamer) editComments() error {
@@ -487,7 +486,7 @@ func (r *renamer) editComments() error {
 			if n.ID != r.old && n.ID != r.new {
 				continue
 			}
-			whose, _, err := r.ownerIn(filepath.Dir(path), n.ID)
+			whose, err := r.ownerIn(filepath.Dir(path), n.ID)
 			switch {
 			case err != nil:
 				return err
@@ -548,7 +547,7 @@ func (r *renamer) editJudgments() error {
 		}
 		module := filepath.Dir(filepath.Dir(filepath.Dir(path)))
 		// Another module can have the same source, and so the same hash.
-		whose, _, err := r.ownerIn(filepath.Join(module, filepath.FromSlash(entry.Dir)), r.old)
+		whose, err := r.ownerIn(filepath.Join(module, filepath.FromSlash(entry.Dir)), r.old)
 		if err != nil {
 			return err
 		}
@@ -577,264 +576,53 @@ func (r *renamer) editJudgments() error {
 	return nil
 }
 
-// ownerOfMention tells whose a rule is that a record names, and which configuration
-// says so, "" when there is none. It is nobody's when that configuration is gone.
-func (r *renamer) ownerOfMention(dir string, record *baseline.Record, m baseline.Mention, id string) (owner, string, error) {
-	name := func(path string) string {
-		if rel, err := filepath.Rel(dir, path); err == nil && config.Exists(path) {
-			return filepath.ToSlash(rel)
-		}
-		return ""
-	}
-	switch {
-	case m.Dir != "":
-		whose, path, err := r.ownerIn(filepath.Join(dir, filepath.FromSlash(m.Dir)), id)
-		file := name(path)
-		// The configuration had a rule of its own that is gone.
-		if whose == ours && file != "" && !slices.ContainsFunc(r.seeing, func(c *config.Config) bool { return c.Path == path }) && slices.Contains(record.Mentions(id), baseline.Mention{File: file}) {
-			whose = nobodys
-		}
-		return whose, file, err
-	case m.File != "":
-		path := filepath.Join(dir, filepath.FromSlash(m.File))
-		if !config.Exists(path) {
-			return nobodys, m.File, nil
-		}
-		c, err := r.lookup.File(path)
-		if err != nil {
-			return nobodys, m.File, err
-		}
-		whose, err := r.ownerOf(c, id)
-		return whose, m.File, err
-	}
-	rules, file := filepath.Join(dir, ".golyze", "rules"), r.beside(dir)
-	if sameFile(rules, r.home) {
-		return ours, file, nil
-	}
-	has, err := r.defines(rules, id)
-	if has {
-		return theirs, file, err
-	}
-	return nobodys, file, err
-}
-
-// beside returns the name of the configuration in a directory, for the rules there,
-// or "". It can have any name when others extend it, and need not name a rule.
-func (r *renamer) beside(dir string) string {
-	if config.Exists(filepath.Join(dir, config.FileName)) {
-		return config.FileName
-	}
-	for _, c := range slices.Concat(r.seeing, r.others) {
-		for _, path := range c.Files {
-			if sameFile(filepath.Dir(path), dir) {
-				return filepath.Base(path)
-			}
-		}
-	}
-	return ""
-}
-
+// editRecords gives the recorded violations of the rule its new ID.
 func (r *renamer) editRecords() error {
-	records, renames := map[string]*baseline.Record{}, map[string]baseline.Renames{}
 	for _, dir := range r.tree.Records {
 		record, err := baseline.Load(dir)
 		if err != nil {
 			return err
 		}
-		if renames[dir], err = r.renamesFor(dir, record); err != nil {
-			return err
+		mine := map[string]bool{} // the package directories where the rule is the renamed one
+		for e := range record.Violations {
+			if e.Rule != r.old && e.Rule != r.new {
+				continue
+			}
+			whose, err := r.ownerIn(filepath.Join(dir, filepath.FromSlash(e.Dir)), e.Rule)
+			switch {
+			case err != nil:
+				return err
+			case e.Rule == r.new && whose != theirs:
+				return fmt.Errorf("the baseline in %s has %s already, from another rule: choose another ID", r.rel(filepath.Join(dir, ".golyze")), r.new)
+			case e.Rule == r.old && whose == ours:
+				mine[e.Dir] = true
+			}
 		}
-		records[dir] = record
+		if len(mine) == 0 {
+			continue
+		}
+		r.named = true
+		for _, f := range record.Files {
+			text, err := baseline.RenameIn(f.Data, func(e baseline.Entry) string {
+				if e.Rule == r.old && mine[e.Dir] {
+					return r.new
+				}
+				return e.Rule
+			})
+			if err != nil {
+				return fmt.Errorf("%s: %w", r.rel(f.Path), err)
+			}
+			if !bytes.Equal(text, f.Data) {
+				if err := r.edit(f.Path, f.Data, text); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	if !r.named && r.goRule {
 		return fmt.Errorf("no configuration, comment or baseline here names %s, so there is nothing to rename", r.old)
 	}
-	for _, dir := range r.tree.Records {
-		rules, err := r.goRulesFor(dir, records[dir])
-		if err != nil {
-			return err
-		}
-		if len(renames[dir])+len(rules) == 0 {
-			continue
-		}
-		path, data, err := records[dir].ApproveRenames(renames[dir], rules)
-		if err != nil {
-			return err
-		}
-		if err := r.edit(path, nil, data); err != nil {
-			return err
-		}
-	}
 	return nil
-}
-
-// covers reports whether the baseline of a directory can have entries for the files in
-// dir. Between the two there can be one beside rules, which has only what they
-// detect, but none of a module.
-func (r *renamer) covers(record, dir string) bool {
-	if !isBelow(record, dir) {
-		return false
-	}
-	for ; dir != record; dir = filepath.Dir(dir) {
-		if load.IsModuleRoot(dir) && slices.Contains(r.tree.Records, dir) {
-			return false
-		}
-	}
-	return true
-}
-
-// renamesFor returns what a record has to be told, or nothing when it covers no
-// configuration that sees the rule.
-func (r *renamer) renamesFor(dir string, record *baseline.Record) (baseline.Renames, error) {
-	for _, m := range record.Mentions(r.new) {
-		whose, _, err := r.ownerOfMention(dir, record, m, r.new)
-		if err != nil {
-			return nil, err
-		}
-		// What was allowed for that rule would be allowed for this one. Its hash alone
-		// is enough, since a configuration can see that rule later.
-		if whose != theirs || m == (baseline.Mention{}) {
-			return nil, fmt.Errorf("the baseline in %s has %s already, from another rule: choose another ID", r.rel(filepath.Join(dir, ".golyze")), r.new)
-		}
-	}
-	scoped, mine, other := baseline.Renames{}, false, false
-	// A key for a golyze.yaml that is not there would stand for one that comes later.
-	bare := false
-	add := func(file string, whose owner) {
-		to := r.old
-		if whose == ours {
-			mine, to = true, r.new
-			bare = bare || file == ""
-		} else {
-			other = true
-		}
-		if file != "" {
-			scoped[baseline.ScopedID(file, r.old)] = to
-		}
-	}
-	// Another branch can record something for a configuration that has nothing yet.
-	if !record.Empty() {
-		if sameFile(filepath.Join(dir, ".golyze", "rules"), r.home) {
-			add(r.beside(dir), ours)
-		}
-		for _, c := range slices.Concat(r.seeing, r.others) {
-			if !r.covers(dir, filepath.Dir(c.Path)) && r.lookup.Path(dir) != c.Path {
-				continue
-			}
-			if whose, err := r.ownerOf(c, r.old); err != nil {
-				return nil, err
-			} else if whose != nobodys {
-				file, err := filepath.Rel(dir, c.Path)
-				if err != nil {
-					return nil, err
-				}
-				add(filepath.ToSlash(file), whose)
-			}
-		}
-	}
-	var gone []string
-	for _, m := range record.Mentions(r.old) {
-		whose, file, err := r.ownerOfMention(dir, record, m, r.old)
-		if err != nil {
-			return nil, err
-		}
-		if whose == ours {
-			r.named = true
-		}
-		// What a rule left that is gone stays its own: another rule there can have
-		// the new ID. The hash of one is no configuration's.
-		if m.File != "" && !config.Exists(filepath.Join(dir, filepath.FromSlash(m.File))) {
-			gone = append(gone, m.File)
-		} else if m != (baseline.Mention{}) || whose != nobodys {
-			add(file, whose)
-		} else if key := baseline.ScopedID(file, r.old); file != "" && scoped[key] == "" {
-			scoped[key] = r.old
-		}
-	}
-	if !mine {
-		return nil, nil
-	}
-	// For the files that none of these configurations applies to: those of one that is
-	// gone, or that are linted with --config.
-	if !other || r.everywhere || bare {
-		scoped[r.old] = r.new
-	}
-	// The files of a configuration that is gone have the next one above.
-	above := maps.Clone(scoped)
-	for _, file := range gone {
-		scoped[baseline.ScopedID(file, r.old)] = above.For(path.Dir(file), r.old)
-	}
-	if !other {
-		maps.DeleteFunc(scoped, func(key, _ string) bool {
-			file, _, some := strings.Cut(key, ":"+r.old)
-			return some && !baseline.IsConfigName(file)
-		})
-	}
-	return scoped, nil
-}
-
-// goRulesFor returns the hash of the Go rules beside a record when it accepted them
-// as they were before the rename. It is an error when the baseline tells that the
-// analyzer is another rule, or cannot tell, since that rule must not take over what
-// the old one was recorded with.
-func (r *renamer) goRulesFor(dir string, record *baseline.Record) (map[string]string, error) {
-	rules := filepath.Join(dir, ".golyze", "rules")
-	seen := slices.ContainsFunc(r.seeing, func(c *config.Config) bool {
-		return slices.ContainsFunc(c.RuleDirs, func(dir string) bool { return sameFile(dir, rules) })
-	})
-	in, name := r.rel(filepath.Join(dir, ".golyze")), strings.TrimPrefix(r.new, local)
-	if r.goRule && seen && record.HasRule(r.old) {
-		// The rule can have been a pattern rule before it was an analyzer.
-		if home, err := baseline.Load(filepath.Dir(filepath.Dir(r.home))); err != nil {
-			return nil, err
-		} else if !home.AcceptsRule(baseline.GoRules, r.goRulesBefore()) {
-			return nil, fmt.Errorf("the baseline in %s has %s as a pattern rule, so the analyzer %s is another rule", in, r.old, name)
-		}
-	}
-	if !record.HasRule(baseline.GoRules) {
-		return nil, nil
-	}
-	now := ""
-	if load.IsModuleRoot(rules) {
-		now = detects.ReadGoModule(rules).Hash
-	}
-	accepted, before := record.AcceptsRule(baseline.GoRules, now), now
-	// An accepted rule with the new ID could take the place of this one later, also
-	// where no configuration sees it now. Names are only known of the rules that are
-	// there, so they have to be the accepted ones.
-	switch {
-	case r.goRule && sameFile(rules, r.home):
-		if before = r.goRulesBefore(); record.AcceptsRule(baseline.GoRules, before) {
-			break
-		}
-		if accepted {
-			return nil, fmt.Errorf("the baseline in %s accepted the Go rules with an analyzer %s already, so it is another rule than %s", in, name, r.old)
-		}
-		return nil, fmt.Errorf("more changed in the Go rules in %s than the text after Name, so nothing tells that %s is %s: undo the rest, and change it after the rename", r.rel(rules), name, r.old)
-	case accepted:
-		if names, err := r.goNames(rules); err != nil {
-			return nil, err
-		} else if slices.Contains(names, name) {
-			return nil, fmt.Errorf("the baseline in %s has %s already, from an analyzer: choose another ID", in, r.new)
-		}
-	case now == "":
-		return nil, fmt.Errorf("the baseline in %s accepted Go rules that are gone, and one of them could have the ID %s: put them back, or remove what it has for %s", in, r.new, baseline.GoRules)
-	default:
-		return nil, fmt.Errorf("the Go rules in %s are not those that the baseline accepted, and one of those could have the ID %s: undo the change, or have it approved first", r.rel(rules), r.new)
-	}
-	after := detects.ReadGoModuleAs(rules, func(path string, data []byte) []byte {
-		if f, ok := r.edits[real(path)]; ok {
-			return f.After
-		}
-		return data
-	}).Hash
-	switch {
-	case record.AcceptsRule(baseline.GoRules, after):
-		return nil, nil
-	case record.AcceptsRule(baseline.GoRules, before):
-		return map[string]string{baseline.GoRules: after}, nil
-	}
-	return nil, nil
 }
 
 // goRulesBefore returns the hash of the Go rules with the old name put back.

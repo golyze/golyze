@@ -59,22 +59,19 @@ Fix the code whenever you can. Otherwise propose one of these to the user:
         local/errcheck: off
   ```
 
-golyze can report a new comment or a weaker configuration until it is approved.
-
 ## Ask the user first
 
 Ask, and wait for the answer, before you:
 
-- run `golyze approve` or `golyze baseline record`, also when golyze prints the command, or edit their files in `.golyze/` by hand;
-- run `golyze rule demote`, which lowers rules from `error` to `warning` and writes the approval for that itself;
-- run `golyze init`, which records the findings and suppressions that are there;
+- add a suppression comment;
+- run `golyze baseline record`, or edit its files in `.golyze/` by hand;
+- run `golyze rule demote`, which lowers rules from `error` to `warning`;
+- run `golyze init`, which records the findings that are there;
 - change a rule that is `warning` or `error`: its level, its options, its `style` mark, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
 - take code out of the check in another way, such as `builds` or a `Code generated` header.
 
 Never turn off a rule whose name starts with `golyze/` to get past a finding. Only the user can choose that. If you cannot ask, leave the finding and report it.
 
-An approval is a new file in `.golyze/`, to commit with the change. golyze does not check who approved: what counts is that a person reads the file in the diff, so tell the user about it.
-
-If the repository has `.golyze/` and you renamed a function, also run `golyze run`. It can print a `golyze baseline move` command, which keeps old findings recorded and needs no approval. It prints one command without rules only when it has a destination for everything the baseline has for the function, and else one for each rule: run those as printed, rather than leaving the rules out yourself. For a function that you moved to another package, run `golyze baseline move '<old directory>:<old name>' '<new directory>:<new name>'`, with directories from the module root.
+If the repository has `.golyze/` and you renamed a function, also run `golyze run`. It can print a `golyze baseline move` command, which keeps old findings recorded: you can run it without asking. It prints one command without rules only when it has a destination for everything the baseline has for the function, and else one for each rule: run those as printed, rather than leaving the rules out yourself. For a function that you moved to another package, run `golyze baseline move '<old directory>:<old name>' '<new directory>:<new name>'`, with directories from the module root.
 
 When the user wants another name for a rule of `.golyze/rules`, run `golyze rule rename <old> <new>` with both IDs, such as `local/no-time-now`, instead of editing the files. For a rule in Go, change only the `Name` of its analyzer first.

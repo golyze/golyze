@@ -107,8 +107,6 @@ type comparison struct {
 	// inBaseline is the number of findings that the change added and also allows
 	// in the baseline, counted before one per line is kept.
 	inBaseline int
-	// moves are the entries that an approved suppression may have had before.
-	moves []baseline.Move
 	// times is that of the run on the working tree.
 	times *engine.Times
 	// packages is the number of linted package directories that the targets
@@ -239,7 +237,6 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	defer func() {
 		if compared != nil {
 			compared.added, compared.existing = report.OnlyRules(compared.added, o.Rules), report.OnlyRules(compared.existing, o.Rules)
-			compared.weaker = notReported(compared.weaker, compared.added)
 		}
 	}()
 	module, err := moduleOf(repo, dir)
@@ -380,30 +377,6 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	for is := range covered {
 		compares(is.Level, is.Pos.Filename)
 	}
-	coversSuppressions := func(s *suppressedNow) (bool, error) { return s.covered(targets.Covers) }
-	unapproved, toReport := records.unapproved(), false
-	if o.Rules != nil && !slices.Contains(o.Rules, linters.NewSuppression) {
-		unapproved = nil
-	}
-	for _, s := range unapproved {
-		ok, err := coversSuppressions(s)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			toReport = true
-			for _, f := range s.found { // an override can give their files other levels
-				compares(f.Level, f.Pos.Filename)
-			}
-		}
-	}
-	weakened, err := records.configFindings(o, targets)
-	if err != nil {
-		return nil, err
-	}
-	for _, is := range issuesOf(weakened) {
-		compares(is.Level, is.Pos.Filename)
-	}
 	findDiff := sync.OnceValues(func() (*changed.Diff, error) { return repo.Diff(c.reference) })
 	var wg sync.WaitGroup
 	wg.Go(func() { _, _ = findDiff() })
@@ -458,19 +431,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	for i, s := range c.suppressions {
 		c.suppressions[i].File = spell(s.File)
 	}
-	if c.added, err = records.newModules(o, targets, repo, c.reference, diff); err != nil {
-		return nil, err
-	}
-	ownerless, err := records.unreadRecords(o, targets, repo, c.reference, diff)
-	if err != nil {
-		return nil, err
-	}
-	c.added = append(c.added, ownerless...)
-	lost, err := lostRecords(repo, c.reference)
-	if err != nil {
-		return nil, err
-	}
-	if len(toCompare[false]) == 0 && len(lost) == 0 {
+	if len(toCompare[false]) == 0 {
 		if len(toCompare[true]) == 0 || !listShadow {
 			return c, nil
 		}
@@ -525,7 +486,6 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	c.before = before.Errors
 	before.Issues = slices.DeleteFunc(before.Issues, func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) })
-	before.Suppressions = slices.DeleteFunc(before.Suppressions, func(s engine.Suppression) bool { return tree.TypesOnly(s.Pos.Filename) })
 	shown := func(issues []report.Issue) []report.Issue {
 		issues = slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] })
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
@@ -533,7 +493,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	added, existing, gone := changed.Match(diff, tree, now.Issues, before.Issues, text)
 	c.compared, c.everyAdded = true, slices.Clone(added)
 	unread := map[string]bool{}
-	for _, m := range tree.Now(diff, unparsed(before.Untyped, added, toReport)) {
+	for _, m := range tree.Now(diff, unparsed(before.Untyped, added)) {
 		unread[m.File] = true
 	}
 	untyped := map[string]bool{}
@@ -576,16 +536,6 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
 	added = append(added, unanalyzed...)
 	c.added, c.existing = append(c.added, shown(added)...), shown(existing)
-	weaker, weakBefore, err := records.divideConfigs(o, weakened, repo, tree, was, renamed)
-	if err != nil {
-		return nil, err
-	}
-	if len(lost) > 0 {
-		if weaker, err = records.lost(o, weaker, weakBefore, lost, targets, repo, tree, was); err != nil {
-			return nil, err
-		}
-	}
-	c.added, c.existing = append(c.added, issuesOf(weaker)...), append(c.existing, issuesOf(weakBefore)...)
 	report.Sort(c.added)
 	offered := map[report.Issue]bool{}
 	for _, is := range added {
@@ -612,46 +562,15 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err := targets.KeepFixes(c.added); err != nil {
 		return nil, err
 	}
-	if !toReport {
-		return c, nil
-	}
-	isAdded := c.isAdded(repo)
-	news, olds, err := divideSuppressions(unapproved, suppressionsBefore{before, tree, was, renamed, isAdded, func(s engine.Suppression) bool {
-		name, ok := repo.Rel(s.Pos.Filename)
-		return ok && unread[name]
-	}})
-	if err != nil {
-		return nil, err
-	}
-	none := func(s *suppressedNow) bool {
-		ok, err := coversSuppressions(s)
-		return err != nil || !ok
-	}
-	news, olds = slices.DeleteFunc(news, none), slices.DeleteFunc(olds, none)
-	// A finding that a module has no record stands for the comments at its level
-	// or below, and for no others of their entry.
-	stoodFor := func(module, level string) bool { return withoutRecord(weaker, module, level) }
-	left := func(s *suppressedNow, only func(engine.Suppression) bool) []report.Issue {
-		return slices.DeleteFunc(s.issues(o, only), func(is report.Issue) bool { return stoodFor(s.module, is.Level) })
-	}
-	for _, s := range news {
-		c.added = append(c.added, left(s, isAdded)...)
-	}
-	for _, s := range olds {
-		c.existing = append(c.existing, left(s, func(engine.Suppression) bool { return true })...)
-	}
-	report.Sort(c.added)
-	c.moves = records.moves(news, stoodFor)
 	return c, nil
 }
 
 // unparsed returns those of the files whose package did not parse. It is asked
 // for the comments of other tools among the findings, which the engine reads
 // without types, but not in such a package. A syntax error is not always a
-// finding: one in a generated file is none. With always, something else than the
-// findings needs it.
-func unparsed(files []string, found []report.Issue, always bool) []string {
-	if !always && !slices.ContainsFunc(found, func(is report.Issue) bool { return is.Rule == linters.ForeignSuppression }) {
+// finding: one in a generated file is none.
+func unparsed(files []string, found []report.Issue) []string {
+	if !slices.ContainsFunc(found, func(is report.Issue) bool { return is.Rule == linters.ForeignSuppression }) {
 		return nil
 	}
 	broken := map[string]bool{}
@@ -869,9 +788,8 @@ type findings struct {
 	Issues  []report.Issue
 	Errors  []string
 	Untyped []string
-	// ModuleDirs and Suppressions are those of the engine's Result.
-	ModuleDirs   []string
-	Suppressions []engine.Suppression
+	// ModuleDirs is that of the engine's Result.
+	ModuleDirs []string
 	// Unmatched are the patterns that matched nothing, and Err is why the
 	// run failed; with either there is no result.
 	Unmatched []string
@@ -1199,7 +1117,7 @@ var findingsCommand = command{
 				}
 				found.Config = errors.As(err, &ce)
 			} else if found.Part = res.Part; found.Part == nil {
-				found.Issues, found.Untyped, found.ModuleDirs, found.Suppressions = res.Issues, res.Untyped, res.ModuleDirs, res.Suppressions
+				found.Issues, found.Untyped, found.ModuleDirs = res.Issues, res.Untyped, res.ModuleDirs
 				for _, e := range res.Errors {
 					found.Errors = append(found.Errors, e.Error())
 				}

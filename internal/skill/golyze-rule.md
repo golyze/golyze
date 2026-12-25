@@ -33,7 +33,7 @@ Then stop, and change no file until the user answers.
 - **A rule in Go** can check anything: names, types, control flow, several files of a package.
 - **A pattern rule** is a YAML file for a banned call, type or shape of code, with conditions on types. It needs no build.
 
-`golyze run` builds and runs the code of the first two. If `.golyze/rules/` already has rules at `warning` or `error`, a change to it needs an approval, so ask first.
+`golyze run` builds and runs the code of the first two. If `.golyze/rules/` already has rules at `warning` or `error`, ask before you change one of them.
 
 ## 3. Write or add it
 
@@ -115,7 +115,7 @@ golyze feedback local/no-time-now internal/db/db.go:42 --useful
 golyze feedback local/no-time-now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"
 ```
 
-Judge every one that the sample lists and has not marked, since a choice of which to record would skew the share. The files in `.golyze/feedback/` need no approval: commit them with the rule. When findings are not worth fixing, narrow the rule or add an override, and judge the sample again, since a changed rule ends the judgments from before. At `shadow`, a change to the rule file needs no approval. If `golyze run` reports an override as not approved, ask the user.
+Judge every one that the sample lists and has not marked, since a choice of which to record would skew the share. Commit the files in `.golyze/feedback/` with the rule. When findings are not worth fixing, narrow the rule or add an override, and judge the sample again, since a changed rule ends the judgments from before.
 
 At `shadow`, the rule hides no other finding, and all of its findings are in the `json` output. From `warning` on, golyze keeps one finding for each line, one of the highest level there, so `golyze run` can list fewer of yours.
 
@@ -124,8 +124,8 @@ At `shadow`, the rule hides no other finding, and all of its findings are in the
 Leave the rule at `shadow`. `golyze rule stats local/no-time-now` counts the judgments, prints why findings are not useful, and names the rule when more than 10% of the judged ones are not. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
 
 - **The level.** Propose `error` or `warning` only when most findings are worth fixing. Otherwise propose to narrow or drop the rule.
-- **Whether it is only about style.** If so, propose `style: true`, in the file of a pattern rule or next to the level of a Go rule. `golyze rule demote` can then lower the rule when people keep judging it as not useful. Never propose it for a rule about correctness or security. Add it while the rule is at `shadow`: on a recorded rule at `warning` or `error`, golyze reports the mark until the user approves it.
+- **Whether it is only about style.** If so, propose `style: true`, in the file of a pattern rule or next to the level of a Go rule. `golyze rule demote` can then lower the rule when people keep judging it as not useful. Never propose it for a rule about correctness or security.
 - **The findings that exist.** Either you fix them, or, after the level is raised, the user has them recorded with `golyze baseline record --rules local/no-time-now`.
 - **The text in `AGENTS.md`.** Once the rule is at `warning` or `error`, its message says the same at the right moment, so propose to remove the convention there.
 
-Do each only after the user agreed to it. From `warning` on, a change to what the rule finds, to its level or to its files needs their approval, as `golyze skill get golyze` says.
+Do each only after the user agreed to it. From `warning` on, a change to what the rule finds, to its level or to its files is theirs to decide, as `golyze skill get golyze` says.

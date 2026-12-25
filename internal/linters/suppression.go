@@ -20,13 +20,6 @@ const (
 	SuppressionReason  = "golyze/suppression-reason"
 	UnusedSuppression  = "golyze/unused-suppression"
 	ForeignSuppression = "golyze/foreign-suppression"
-	NewSuppression     = "golyze/new-suppression"
-)
-
-// The rules that compare the configuration with the baseline.
-const (
-	WeakenedConfig  = "golyze/weakened-config"
-	MissingBaseline = "golyze/missing-baseline"
 )
 
 // ReasonPattern reads the option `pattern` of SuppressionReason from the
@@ -75,66 +68,9 @@ The option allow is for a repository that still runs the other tool. It lists
 the first words of the comments that stay without a report, such as nolint,
 nosec or lint. golyze does not honor these comments either.`
 
-const newDoc = `Report a //golyze:ignore or //golyze:ignore-file comment that nobody has approved.
-Each rule ID in a comment needs an approval of its own. The baseline of the
-module, in .golyze/, has the number of them for each declaration and rule, and
-golyze reports the comments of a declaration that has more.
-
-Fix the code instead of suppressing the finding. If it cannot be fixed, ask the
-user, and after they agree run the golyze approve command that the message
-gives. It adds a file to commit, so the approval shows in the diff.
-
-For a repository that has suppressions when it turns the rule on, a person
-records them all with golyze baseline record --rules golyze/new-suppression.
-
-golyze cannot tell who ran a command. To enforce the approval, require a review
-by a code owner for .golyze/. No comment suppresses this rule.`
-
-const weakenedDoc = `Report a weaker golyze.yaml or a changed rule of the repository without approval.
-The baseline of the module, in .golyze/, has a summary of each golyze.yaml: the
-level of every rule, the overrides and ignores, with extends resolved. golyze
-reports a rule with a lower level or without one, also when only an override
-lowers it, files that ignores leaves out in addition, or an ignore directive of
-the go.mod, a golyze.yaml that is new beside recorded ones, and one that is gone.
-It does not compare options.
-
-It also reports a change to what a rule in .golyze/rules detects while a
-configuration has the rule at warning or error: every key of a pattern rule but
-message, hint, examples and style, the Go files of the Go rules but tests, and a
-premise in golyze.yaml. The mark style: true counts too when it is added, because
-golyze rule demote can then lower the rule without asking. A new rule needs no
-approval, and one at shadow changes freely.
-
-Undo the change and fix the code instead. If it has to stay, ask the user, and
-after they agree run the golyze approve command that the message gives. It adds
-a file to commit, so the approval shows in the diff.
-
-A stricter configuration needs no approval. golyze baseline compact records it.
-
-The rule keeps the level that the baseline has for it until a lower one is
-approved, so turning it off is reported too. No comment suppresses it. Without a
-golyze.yaml it does not run.`
-
-const missingDoc = `Report a module that has no approved configuration in its baseline.
-Without a record in .golyze/, golyze/weakened-config and golyze/new-suppression
-have nothing to compare with. This one finding then stands for theirs, also when
-somebody removes .golyze/.
-
-A person records the suppressions and the configuration that are there, with the
-command that the message gives, and commits .golyze/. An agent asks the user
-first. A repository that does not want these checks sets golyze/missing-baseline,
-golyze/new-suppression and golyze/weakened-config to off in golyze.yaml.
-
-A record covers every directory at and below the one with its .golyze/. There, a
-module needs a record of its own, whatever its golyze.yaml says.
-
-golyze baseline compact never writes the first record. No comment suppresses this
-rule. Without a golyze.yaml it runs only where a record covers the module.`
-
 // suppressionLinter declares golyze's own rules: those about suppression
-// comments, those that compare with the baseline, and those about code. The
-// engine reports the first two, since it alone knows what a comment suppressed,
-// so their analyzers do nothing.
+// comments, and those about code. The engine reports the first, since it alone
+// knows what a comment suppressed, so their analyzers do nothing.
 func suppressionLinter() *Linter {
 	check := func(name, doc string) *Check {
 		a := &analysis.Analyzer{Name: name, Doc: doc, Run: func(*analysis.Pass) (any, error) { return nil, nil }}
@@ -145,12 +81,7 @@ func suppressionLinter() *Linter {
 	reason := check("suppression-reason", "Report a //golyze:ignore comment without a reason.")
 	unused := check("unused-suppression", "Report a rule ID in a //golyze:ignore comment that suppressed nothing.")
 	foreign := check("foreign-suppression", foreignDoc)
-	checks := []*Check{invalid, reason, unused, foreign}
-	for _, c := range []*Check{check("new-suppression", newDoc), check("weakened-config", weakenedDoc), check("missing-baseline", missingDoc)} {
-		c.NeedsRecord = true
-		checks = append(checks, c)
-	}
-	l := &Linter{Name: "golyze", Checks: append(checks, lostWriteCheck())}
+	l := &Linter{Name: "golyze", Checks: []*Check{invalid, reason, unused, foreign, lostWriteCheck()}}
 	// The rule ID names the check, so no message repeats its analyzer's name.
 	l.Message = func(_ *Check, msg string) string { return msg }
 	// Declared to be checked; the engine takes them from ReasonPattern and

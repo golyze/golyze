@@ -14,7 +14,6 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
-	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -62,21 +61,11 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 				return fail(err)
 			}
 		}
-		above, err := found.above(recordOnly(only))
+		above, err := found.above(only)
 		if err != nil {
 			return fail(err)
 		}
-		var weaker map[string]acceptedConfigs
-		var changed map[string]acceptedRules
-		if slices.Contains(only, linters.WeakenedConfig) {
-			if weaker, err = found.configsToRecord(o); err != nil {
-				return fail(err)
-			}
-			if changed, err = found.rulesToRecord(o); err != nil {
-				return fail(err)
-			}
-		}
-		files, err := approve(above, weaker, changed)
+		files, err := addRecords(above)
 		for _, f := range files {
 			fmt.Fprintf(stdout, "recorded %s in %s\n", f, relativeTo(dir)(f.path))
 		}
@@ -84,17 +73,7 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 			return fail(err)
 		}
 		if len(files) == 0 {
-			what := []string{"no finding at the error or warning level"}
-			if slices.Contains(only, linters.NewSuppression) {
-				what = append(what, "no suppression")
-			}
-			if slices.Contains(only, linters.WeakenedConfig) {
-				what = append(what, "no weaker configuration", "no change to a rule")
-			}
-			fmt.Fprintf(stdout, "nothing to record: %s is outside the baseline\n", strings.Join(what, " and "))
-		}
-		if err := found.writeLeftOut(stdout, only); err != nil {
-			return fail(err)
+			fmt.Fprintln(stdout, "nothing to record: no finding at the error or warning level is outside the baseline")
 		}
 		return found.writeUnrecordable(stderr, relativeTo(dir))
 	}
@@ -122,135 +101,44 @@ func findUnrecorded(o engine.Options, stderr io.Writer) (unrecorded, error) {
 	return unrecorded{res}, err
 }
 
-// writeLeftOut says how many suppressions a person who records these rules, or
-// all when only is nil, may take for recorded.
-func (u unrecorded) writeLeftOut(w io.Writer, only []string) error {
-	n, why := 0, "without an approval ("+linters.NewSuppression+")"
-	switch {
-	case slices.Contains(only, linters.NewSuppression):
-		why = "where " + linters.NewSuppression + " is off"
-		for _, s := range engine.OfTheBuild(u.Suppressions) {
-			if _, _, ok := u.EntryOfSuppression(s); ok && !s.On() {
-				n++
-			}
-		}
-	case only == nil:
-		left, err := u.above(func(_ string, suppression bool) bool { return suppression })
-		if err != nil {
-			return err
-		}
-		for _, more := range left {
-			n += more.Total().Suppressions
-		}
-	}
-	if n > 0 {
-		fmt.Fprintf(w, "left out %s %s\n", count(n, "suppression"), why)
-	}
-	return nil
-}
-
-// recordable tells what of the violations and suppressions of a rule to record.
-type recordable func(rule string, suppression bool) bool
-
-// recordOnly records the violations of some rules, or of all when only is nil,
-// and the suppressions when golyze/new-suppression is one of them.
-func recordOnly(only []string) recordable {
-	return func(rule string, suppression bool) bool {
-		if suppression {
-			return slices.Contains(only, linters.NewSuppression)
-		}
-		return only == nil || slices.Contains(only, rule)
-	}
-}
-
-// above returns what the code has beyond the baseline of each module, of what is
-// to be recorded.
-func (u unrecorded) above(want recordable) (map[string]baseline.Counts, error) {
-	entries, suppressed, out := u.Entries(), u.Suppressed(engine.Suppression.On), map[string]baseline.Counts{}
+// above returns what the code has beyond the baseline of each module, of the rules
+// in only, or of all when it is nil.
+func (u unrecorded) above(only []string) (map[string]baseline.Counts, error) {
+	entries, out := u.Entries(), map[string]baseline.Counts{}
 	for _, module := range u.ModuleDirs {
 		r, err := baseline.Load(module)
 		if err != nil {
 			return nil, err
 		}
-		more := r.Above(baseline.Counts{Violations: entries[module], Suppressions: suppressed[module]})
-		maps.DeleteFunc(more.Violations, func(e baseline.Entry, _ int) bool { return !want(e.Rule, false) })
-		maps.DeleteFunc(more.Suppressions, func(e baseline.Entry, _ int) bool { return !want(e.Rule, true) })
+		more := r.Above(entries[module])
+		maps.DeleteFunc(more, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
 		if err := r.Fits(more); err != nil {
 			return nil, err
 		}
-		if more.Total() != (baseline.Total{}) {
+		if len(more) > 0 {
 			out[module] = more
 		}
 	}
 	return out, nil
 }
 
-// acceptedConfigs are configurations to accept as they are, as baseline.Approve
-// takes them.
-type acceptedConfigs map[string]*config.Summary
-
-// configsToRecord returns, by module, the configurations that the baselines have
-// not, or that are weaker than there, whatever their level of
-// golyze/weakened-config.
-func (u unrecorded) configsToRecord(o engine.Options) (map[string]acceptedConfigs, error) {
-	out := map[string]acceptedConfigs{}
-	for _, module := range u.ModuleDirs {
-		r, err := baseline.Load(module)
-		if err != nil {
-			return nil, err
-		}
-		found, err := u.ConfigsToRecord(o, module, r)
-		if err != nil {
-			return nil, err
-		}
-		if len(found) > 0 {
-			out[module] = found
-		}
-	}
-	return out, nil
-}
-
+// recordedIn is a new file of a record, and the number of findings in it.
 type recordedIn struct {
 	path     string
-	recorded baseline.Total
-	configs  int
-	rules    int
+	findings int
 }
 
-func (r recordedIn) String() string {
-	var what []string
-	if r.recorded != (baseline.Total{}) {
-		what = append(what, countOf(r.recorded))
-	}
-	if r.configs > 0 {
-		what = append(what, count(r.configs, "configuration"))
-	}
-	if r.rules > 0 {
-		what = append(what, count(r.rules, "rule"))
-	}
-	return strings.Join(what, " and ")
-}
+func (r recordedIn) String() string { return count(r.findings, "finding") }
 
-// approve writes one approval file for each module, and for each other directory
-// with rules, and returns those it wrote.
-func approve(above map[string]baseline.Counts, configs map[string]acceptedConfigs, rules map[string]acceptedRules) ([]recordedIn, error) {
-	modules := map[string]bool{}
-	for module := range above {
-		modules[module] = true
-	}
-	for dir := range rules {
-		modules[dir] = true
-	}
-	for module := range configs {
-		modules[module] = true
-	}
+// addRecords writes one file for each module, and returns those it wrote.
+func addRecords(above map[string]baseline.Counts) ([]recordedIn, error) {
 	var out []recordedIn
-	for _, module := range slices.Sorted(maps.Keys(modules)) {
-		path, err := baseline.Approve(module, above[module], configs[module], rules[module])
+	for _, module := range slices.Sorted(maps.Keys(above)) {
+		path, err := baseline.Add(module, above[module])
 		if err != nil {
 			return out, err
 		}
-		out = append(out, recordedIn{path, above[module].Total(), len(configs[module]), len(rules[module])})
+		out = append(out, recordedIn{path, above[module].Total()})
 	}
 	return out, nil
 }
@@ -321,4 +209,11 @@ func knownRule(cfgs []*config.Config, id string, res *engine.Result, stderr io.W
 		failed = cmp.Or(failed, err)
 	}
 	return cmp.Or(failed, unknown)
+}
+
+func count(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", n, what)
 }

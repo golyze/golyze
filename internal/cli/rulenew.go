@@ -305,7 +305,7 @@ func isModuleRoot(dir string) bool {
 }
 
 // next says how to try rules, after what todo says. They go into golyze.yaml
-// at shadow, where their findings fail no run and they need no approval.
+// at shadow, where their findings fail no run.
 func (p *rulePlace) next(ids []string, todo string) string {
 	lines := func(ids []string, indent string) string {
 		var b strings.Builder
@@ -329,8 +329,7 @@ func (p *rulePlace) next(ids []string, todo string) string {
 	case p.cfg.Path == "":
 		// Without extends, the file would turn every other rule off.
 		return then + "create golyze.yaml here with:\n" +
-			"  extends:\n    - golyze:recommended\n  rules:\n" + lines(ids, "    ") +
-			"golyze:recommended also compares with a record, so golyze run can then report golyze/missing-baseline or golyze/weakened-config, which say what to do\n"
+			"  extends:\n    - golyze:recommended\n  rules:\n" + lines(ids, "    ")
 	}
 	where := printable(p.rel(p.cfg.Path))
 	var missing []string

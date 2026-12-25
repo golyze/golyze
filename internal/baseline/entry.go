@@ -1,5 +1,5 @@
-// Package baseline reads and writes the committed record of the violations and
-// suppressions that a module already has, under .golyze at its root.
+// Package baseline reads and writes the committed record of the violations that
+// a module already has, under .golyze at its root.
 package baseline
 
 import (
@@ -13,13 +13,13 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 )
 
-// Entry is what the baseline counts violations and suppressions by.
+// Entry is what the baseline counts violations by.
 type Entry struct {
 	// Dir is the package's directory from the module root, with slashes.
 	Dir string
 	// Test marks the code of the external test package (foo_test).
 	Test bool
-	// Decl is a declaration as Decls.At and WholeFile name it.
+	// Decl is a declaration as Decls.At names it.
 	Decl string
 	// Rule is empty in a move of every rule of a declaration.
 	Rule string

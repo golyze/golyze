@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -59,9 +60,6 @@ type ruleUse struct {
 	// Used: the comment covered a finding of the rule, at any level.
 	Used  bool
 	Place report.Place
-	// File: the comment is for the whole file. Reason is that of the comment.
-	File   bool
-	Reason string
 }
 
 // readSuppressions reads the comments of a package's files.
@@ -221,7 +219,7 @@ func (s *suppressions) uses(decls *declFinder) []ruleUse {
 				chk, _ := s.find(s.config, r.ID)
 				unused := judged && !c.used[i] && s.config.LevelFor(r.ID, name) > config.Shadow && !s.retired[u.Pkg][chk]
 				if listed || c.used[i] {
-					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, Used: c.used[i], File: c.WholeFile, Reason: c.Reason}
+					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, Used: c.used[i]}
 					use.Place = decls.at(r.Pos)
 					out = append(out, use)
 				}
@@ -259,4 +257,39 @@ func unusedSuppressions(l *config.Lookup, uses []ruleUse, read func(string) ([]b
 		}
 	}
 	return out
+}
+
+// Suppression is one rule ID of a //golyze:ignore or //golyze:ignore-file
+// comment without a mistake.
+type Suppression struct {
+	Pos  token.Position // of the rule ID
+	Rule string
+	// Place is that of a finding there.
+	Place report.Place
+	// Covers: it hides a finding of the rule.
+	Covers bool
+}
+
+// suppressionsOf lists the suppressions of the files that a run found, sorted.
+func suppressionsOf(uses []ruleUse) []Suppression {
+	var out []Suppression
+	seen := map[token.Position]int{}
+	for _, u := range uses {
+		if i, ok := seen[u.Pos]; ok { // variants of a package share files
+			out[i].Covers = out[i].Covers || u.Used
+			continue
+		}
+		seen[u.Pos] = len(out)
+		out = append(out, Suppression{Pos: u.Pos, Rule: u.Rule, Place: u.Place, Covers: u.Used})
+	}
+	slices.SortFunc(out, func(a, b Suppression) int {
+		return cmp.Or(cmp.Compare(a.Pos.Filename, b.Pos.Filename), a.Pos.Line-b.Pos.Line, a.Pos.Column-b.Pos.Column)
+	})
+	return out
+}
+
+// ModuleOf returns the directory of the main module that a suppression is in, or "".
+func (r *Result) ModuleOf(s Suppression) string {
+	module, _, _ := entryIn(report.Issue{Rule: s.Rule, Place: s.Place}, r.modules())
+	return module
 }

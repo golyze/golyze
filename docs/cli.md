@@ -22,7 +22,6 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | [`golyze rule stats [<rule>]`](#golyze-rule-stats) | Print what is known about the usefulness of each rule, and name those that are often not useful |
 | [`golyze rule demote`](#golyze-rule-demote) | Lower style rules that are often judged not useful from `error` to `warning` |
 | [`golyze feedback <rule> <file>:<line>`](#golyze-feedback) | Record whether a finding was useful |
-| `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
 | `golyze baseline record [paths]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
 | `golyze baseline compact` | Lower the recorded numbers to what is left in the code |
@@ -119,7 +118,7 @@ Wrote golyze.yaml.
 Wrote .claude/skills/golyze/SKILL.md.
 Wrote .agents/skills/golyze/SKILL.md.
 Added a line to AGENTS.md.
-Recorded 3 findings and 1 suppression and 1 configuration in .golyze/approvals/4afdbb5773c7.yaml, which golyze run leaves out from now on.
+Recorded 3 findings in .golyze/approvals/4afdbb5773c7.yaml, which golyze run leaves out from now on.
 ```
 
 Run it in a Go module to set golyze up there. It asks nothing, so an agent can run it too, but it [records](configuration.md#old-violations) what is in the code, which is a decision to ask the user about.
@@ -132,11 +131,11 @@ Run it in a Go module to set golyze up there. It asks nothing, so an agent can r
 
 The repository's root is that of the Git working tree, or the module's root without one.
 
-Then golyze lints the module and records the findings, the suppression comments, the configuration and what [your own rules](custom-rules.md) detect, as [`golyze baseline record`](#golyze-baseline-record) does, so that `golyze run` passes right after it. Commit the files with `.golyze/`.
+Then golyze lints the module and records the findings, as [`golyze baseline record`](#golyze-baseline-record) does, so that `golyze run` passes right after it. Commit the files with `.golyze/`.
 
-It records nothing when a record says something about the module already: one in its `.golyze/`, one of a directory above it in the repository, or one below it in a directory of its packages or on the way to one, such as one left where a `go.mod` was removed. A record above the repository counts too when it holds a configuration. So it is in a module nested in one that has a record. It records nothing either when it would have to record rules of another module or of no module, rules behind a symbolic link, or rules that have a record beside them already. Rules that a record accepts as they are need no new one and do not stop it. It then writes the other files, and `golyze run` reports what nobody approved. With such a record in its `.golyze/` or above it, `golyze init` does not lint, so it writes them also when the code does not compile.
+It records nothing when there is a record in the `.golyze/` of the module already. It then writes the other files without a lint, so also when the code does not compile, and `golyze run` reports what the record does not have.
 
-In another module of the repository, `golyze init` writes a `golyze.yaml` and the record, since the other files are there. It names the modules below the current one that have no record of their own, since `golyze run` reports [`golyze/missing-baseline`](configuration.md#approving-weaker-configuration) when it lints one.
+In another module of the repository, `golyze init` writes a `golyze.yaml` and the record, since the other files are there.
 
 - **It overwrites nothing.** When `golyze.yaml` or a skill file with other content exists, it writes nothing.
 - **It writes nothing through a symbolic link.** When `AGENTS.md` or a skill's directory is one, it leaves it and says what to add. A skill directory that links to the other one needs nothing.
@@ -166,7 +165,7 @@ golyze has no list of linters to choose from. An unknown name in `golyze.yaml` s
 $ golyze rule rename local/no-time-now local/use-clock
 renamed local/no-time-now to local/use-clock in 4 files
 .golyze/rules/no-time-now.yaml -> .golyze/rules/use-clock.yaml
-.golyze/approvals/2b8e04d6c1f3.yaml
+.golyze/baseline/internal/api/snapshot.yaml
 golyze.yaml
 internal/api/handler.go
 ```
@@ -177,7 +176,7 @@ It gives a [rule of your own](custom-rules.md) another ID and changes nothing el
 - **Configurations:** the `golyze.yaml` next to the rule and every file in the repository that extends it, whatever its name, `overrides` included. Comments and formatting stay.
 - **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
 - **Judgments:** those that [`golyze feedback`](#golyze-feedback) recorded go on counting under the new ID.
-- **Baselines:** each one that covers a configuration with the rule gets an approval file, to commit with the rest. The numbers stay, and [`golyze baseline compact`](#golyze-baseline-compact) folds the file in. Other changes to the rule or its level still need [an approval](configuration.md#changes-to-your-own-rules).
+- **Baselines:** the entries of the rule get the new ID. The numbers stay.
 
 Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `golyze.yaml` with another such rule applies to. What the baseline has for the other files counts for that other rule, so `golyze run --config FILE` reports it again.
 
@@ -186,10 +185,8 @@ It writes all files or none, and nothing outside the repository or through a sym
 - one of the IDs does not start with `local/`: built-in rules keep the names that golyze gives them;
 - a pattern rule has no file for the old ID, or the Go rules have no analyzer with the new `Name`, or still one with the old;
 - the rule is a Go rule and the new name is no Go identifier, such as `no-quit`, which its analyzer [cannot have](custom-rules.md#analyzers);
-- the baseline has the Go rules and more than the text after `Name` changed in them, so that the analyzer could be another rule, or nothing names the old ID of a Go rule;
-- the new ID is taken, by a rule, a configuration, a comment or a baseline of the repository, also of a rule that is gone. That an analyzer had the new `Name` before, golyze only knows from a baseline that has the rules;
-- a baseline of the repository has Go rules that changed since without an approval, or that are gone, since the new ID could be taken there;
-- one of the IDs is the old name of a rule renamed before: run `golyze baseline compact` first;
+- nothing names the old ID of a Go rule;
+- the new ID is taken, by a rule, a configuration, a comment or a baseline of the repository, also of a rule that is gone;
 - a configuration cannot be read, or names the rule in a way that golyze cannot edit, such as a YAML alias;
 - the directory is in no git repository.
 
@@ -260,12 +257,12 @@ reason: the next line defers reg.Verify
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
 
 - **A person or an agent** can run it, also for a finding that [`golyze rule sample`](#golyze-rule-sample) did not pick: `sampled` tells the two apart.
-- **It needs no approval**, since it changes neither the result of a run nor what the baseline allows. Nothing is sent anywhere.
+- **It needs no review**, since it changes neither the result of a run nor what the baseline allows. Nothing is sent anywhere.
 - **Each judgment is a new file** with a random name, so two pull requests never conflict.
 - **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the pattern or the source of its Go rules changes (not its `message`, `hint`, `examples` or `style`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps judgments.
 - A place without a finding of the rule exits with code 2 and writes nothing.
 
-To request a [code owner's review](configuration.md#approving-new-suppressions) for `.golyze/` without one for each judgment, follow its line in `CODEOWNERS` with one that names no owner:
+To request a [code owner's review](configuration.md#new-suppressions-and-weaker-configuration) for `.golyze/` without one for each judgment, follow its line in `CODEOWNERS` with one that names no owner:
 
 ```text
 .golyze/               @your-org/lint-owners
@@ -314,17 +311,15 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 $ golyze rule demote
 staticcheck/ST1005: error -> warning (9 of 31 judged findings are not useful)
   golyze.yaml:14
-  .golyze/approvals/c81f02a94b7d.yaml
 ```
 
-It lowers a style rule from `error` to `warning` when people keep judging it as not useful, and writes the [approval](configuration.md#approving-weaker-configuration) for that. [Lowering rules that are not useful](configuration.md#lowering-rules-that-are-not-useful) has a scheduled job that runs it and opens a pull request.
+It lowers a style rule from `error` to `warning` when people keep judging it as not useful, and prints the numbers that speak for it. [Lowering rules that are not useful](configuration.md#lowering-rules-that-are-not-useful) has a scheduled job that runs it and opens a pull request.
 
 - **When:** at least 30 [judgments](#golyze-feedback) of findings that `golyze rule sample` picked count and are committed, and more than 10% of them are not useful. `golyze rule stats` has the same numbers, but counts judgments before they are committed. How often a rule fires or is fixed plays no role.
-- **Only style rules.** `golyze explain` says whether a rule is one, and [a rule of your own](custom-rules.md#style-rules) needs a mark that is approved. Any other rule with such numbers is named and stays as it is.
+- **Only style rules.** `golyze explain` says whether a rule is one, and [a rule of your own](custom-rules.md#style-rules) needs a mark. Any other rule with such numbers is named and stays as it is.
 - **What it changes:** each entry that has the rule at `error`, also in `overrides` and in a file that `extends` names. When a preset sets the level for all files, it adds an entry to `golyze.yaml`. It turns no rule off.
 - **What it cannot change**, it names with the line, and the rule stays at `error` everywhere: an entry outside the module, behind a symbolic link, or that uses a YAML alias, and a rule that `golyze:recommended` sets for all files but tests, for which the entry and an override have to be written by hand.
-- **A nested module** that uses the same `golyze.yaml` gets the lower level too. When it has a record of its own, `golyze run` reports the change there until a person approves it.
-- **The approval is only for what it lowered.** A change of the same rule that was not approved before stays so. In a module without a [record](configuration.md#set-it-up) it writes none.
+- **A nested module** that uses the same `golyze.yaml` gets the lower level too.
 - It does not commit. An agent asks the user before it runs the command.
 - `--config FILE` is that of `golyze run`. The exit code is 0 also when there is nothing to lower, and 2 for wrong usage, outside a git repository, or for code that cannot be analyzed. Nothing is written then.
 
@@ -512,8 +507,8 @@ Before the last line, golyze says what the issues alone do not show. None of the
   - a nested `go.mod` that is new: `tools is a module of its own: a run in this module does not check it`;
   - a rule of your own, at `warning` or `error`, that [detects something else](custom-rules.md), or whose premise changed: `local/no-exit detects something else than before`.
 
-  golyze compares the files as git has them before the change with those of the working tree. An equivalent rewrite, a rule of your own that was only renamed, and what an upgrade of golyze changed in a preset are not listed. Options, `builds` and fixes are not compared. The first `golyze.yaml` of a module lists nothing. When golyze cannot read the configuration from before the change, it says so on stderr and lists nothing. What `golyze/weakened-config` or `golyze/missing-baseline` reports as an issue is not listed again.
-- **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. The line fails nothing. Where [`golyze/new-suppression`](configuration.md#approving-new-suppressions) is on, a comment that is not approved is also an issue, and that one fails the run. One that nobody had approved before the change is an old issue, also after a rename. [`golyze/weakened-config`](configuration.md#approving-weaker-configuration) and `golyze/missing-baseline` are new issues when the `golyze.yaml` and `.golyze/` from before the change did not give them.
+  golyze compares the files as git has them before the change with those of the working tree. An equivalent rewrite, a rule of your own that was only renamed, and what an upgrade of golyze changed in a preset are not listed. Options, `builds` and fixes are not compared. The first `golyze.yaml` of a module lists nothing. When golyze cannot read the configuration from before the change, it says so on stderr and lists nothing.
+- **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. The line fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions).
 - **`not checked:`** a Go file that the change added or edited and that the build leaves out, by its build constraints or its name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check it. Generated files and files in `ignores` are not listed.
 - **`not compared:`** a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are, and so are added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare that is not at `shadow`. Any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
 
@@ -605,50 +600,6 @@ Only packages that golyze analyzes have times. Results from the [cache](#cache) 
 
 A table has the 8 rows with the most `cpu` and the 2 others with the most `elapsed`; `-v` prints them all. With `--new`, the times are those of the run on the working tree, not of the one on the state before the change; with `--fix`, those of the run before the fixes. The output is for people and can change.
 
-## `golyze approve`
-
-Where [`golyze/new-suppression`](configuration.md#approving-new-suppressions) is on, `golyze run` fails on a suppression comment that is not approved, and prints the command that approves it:
-
-```console
-$ golyze run
-internal/db/client.go:42:18: error: this suppression is not approved (golyze/new-suppression)
-	next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
-	      golyze approve 'internal/db:(*Client).Close:local/errcheck' --reason 'best-effort cleanup'
-golyze: fail: 1 error in 12 packages
-$ golyze approve 'internal/db:(*Client).Close:local/errcheck' --reason 'best-effort cleanup'
-approved internal/db:(*Client).Close:local/errcheck in .golyze/approvals/93733556431d.yaml
-```
-
-The new file says what is approved, where it is and why. Commit it with the comment. An agent asks the user before it runs the command.
-
-A [weaker configuration](configuration.md#approving-weaker-configuration), which `golyze/weakened-config` reports, is approved the same way:
-
-```console
-$ golyze approve 'golyze.yaml:local/errcheck' --reason 'too many findings in generated clients'
-approved golyze.yaml:local/errcheck in .golyze/approvals/1c5be20a7f94.yaml
-```
-
-So is a [change to a rule of the repository](configuration.md#changes-to-your-own-rules), with the ID of the rule, or `local/*.go` for its Go rules:
-
-```console
-$ golyze approve 'local/no-time-now' --reason 'the clock package may call it'
-approved local/no-time-now in .golyze/approvals/5d07c4b19e2a.yaml
-```
-
-| Flag | Meaning |
-|---|---|
-| `--reason TEXT` | Why the finding or the change stays, for the reviewer. Required. The command that golyze prints has the reason from the comment, or `'...'` to fill in |
-| `--config FILE` | Use this configuration for every file, as `golyze run` does |
-
-- **One call approves one comment**, or one of several rule IDs in it. When the entry has more that are not approved, golyze says how many.
-- **It works anywhere in the module**, and lints the package of the entry. For a configuration or a rule it lints nothing. A rule needs no `go.mod`: golyze takes the nearest `.golyze/rules/` that has it.
-- **For a rule, one call approves all of it** as it is now, for every module that uses it.
-- **With a new `golyze.yaml`**, golyze also records its new rules. For rules in another directory that is a file of its own, which golyze names.
-- **For a configuration, one call approves one change** as it is now: a rule in some files, a glob of `ignores`, or a file that is new or gone. A change that `golyze.yaml` does not have cannot be approved ahead.
-- **Violations** cannot be approved.
-
-It exits with 2 and writes nothing when the entry has nothing without an approval, or when the reason is missing.
-
 ## `golyze baseline record`
 
 ```console
@@ -668,7 +619,6 @@ It lints like `golyze run` and records the issues at the `error` and `warning` l
 With paths, which mean what they do for [`golyze run`](#targets), only the issues in them are recorded.
 
 - **Run it yourself**, for issues that come without new code: when you adopt golyze or a rule, or after an upgrade that finds more. Do not put it into a hook or an agent's instructions, since it records what an agent just added as well.
-- **Suppressions** are recorded only with `--rules golyze/new-suppression`, where that rule is on, and the `golyze.yaml` files that apply to the packages only with `--rules golyze/weakened-config`, whatever its level, with the `ignore` directives of `go.mod` and what the [rules of the repository](configuration.md#changes-to-your-own-rules) detect that these files have at `warning` or `error`. Without `--rules`, golyze says how many suppressions without an approval it left out. Use both once, for the [first record](configuration.md#set-it-up).
 - **Syntax and type errors** are not recorded. golyze prints them, records the rest and exits with 1. Fix them and record again, because they hide other issues of their packages.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. Each run adds a file with what is still missing.
 
@@ -700,7 +650,6 @@ moved 3 findings to internal/db:(*Client).Shutdown in .golyze/approvals/5d1f0a9b
 
 - **The total stays the same**, so an agent can run it too.
 - **The old declaration must be gone** from every Go file of its package, whatever the build, and the new one must exist. Both entries have the same rule, or neither has one.
-- **Approved suppressions** of the entry move with its violations.
 - **It works anywhere in the module**, and does not lint.
 
 It exits with 2 when it cannot move the numbers, and says why.
@@ -709,15 +658,12 @@ It exits with 2 when it cannot move the numbers, and says why.
 
 ```console
 $ golyze baseline compact
-folded in 12 approval files; the baseline has 2931 findings, 18 fewer than before
+folded in 12 added files; the baseline has 2931 findings, 18 fewer than before
 ```
 
-It lints the whole module that the current directory is in, lowers each number to what is left in the code, and puts the files of `.golyze/approvals/` into one `snapshot.yaml` for each package, in `.golyze/baseline/`, and one `.golyze/config/summary.yaml`. Rules in another directory have theirs there. Run it in [one scheduled job](configuration.md#keep-the-baseline-small) on the default branch, not in pull requests: two that both compact conflict.
+It lints the whole module that the current directory is in, lowers each number to what is left in the code, and puts the files of `.golyze/approvals/` into one `snapshot.yaml` for each package, in `.golyze/baseline/`. Run it in [one scheduled job](configuration.md#keep-the-baseline-small) on the default branch, not in pull requests: two that both compact conflict.
 
 - **It never raises a number**, so an agent can run it where there is no such job. Issues above the baseline stay above it.
-- **Approved suppressions** are lowered to the comments that are left, whether `golyze/new-suppression` is on or not. The first line then has their number too: `the baseline has 2931 findings, 18 fewer than before, and 41 suppressions, 2 fewer`.
-- **The summary of the configurations** takes over what is approved or stricter in `golyze.yaml`. What is weaker without an approval stays as it was recorded, and golyze names it. A configuration without a summary gets none, so removing `.golyze/` and compacting accepts nothing.
-- **What the rules of the repository detect** is recorded in the same way. For a rule in another directory, golyze writes to the `.golyze/` there, and folds in the approvals of rules that it has.
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, and functions in files that the build leaves out, such as `x_linux.go` on macOS. golyze prints how many issues that are.
 - **Run it with the build of `golyze run`.** When CI lints for several, an issue that only another build finds in a file they share is lowered away.
 - **Only the files that it read are removed**, so a pull request with a new file passes also when it is merged later. For the same reason, golyze puts a `README.md` into `.golyze/approvals/`: without a file that stays, git can take the directory for renamed and report a conflict.
@@ -747,11 +693,9 @@ A place is the line of the rule's entry, or the name of the preset. Rules that a
 
 For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
 
-For a `go.mod`, it lists only the rules that can report there: the [Go rules](custom-rules.md#analyzers) of the repository, `golyze/weakened-config` and `golyze/missing-baseline`. A note says that a run reports on `go.mod` when it lints a package of the module, not when it names only files. A `go.mod` that `ignores` matches gets the reason instead.
+For a `go.mod`, it lists only the rules that can report there: the [Go rules](custom-rules.md#analyzers) of the repository. A note says that a run reports on `go.mod` when it lints a package of the module, not when it names only files. A `go.mod` that `ignores` matches gets the reason instead.
 
-`golyze/weakened-config` and `golyze/missing-baseline` are about the module, so overrides and `ignores` do not reach them, and a run that names only files reports them too. Their level is that of the entry under `rules`, and they stay listed for a `go.mod` that `ignores` matches. Where a [record](configuration.md#approving-weaker-configuration) has a higher level, as after a level was lowered without approval, the level is that of the record and the place is its `.golyze`. A level that only a nested `golyze.yaml` of the module raises is not seen.
-
-It exits 0, or 2 for a file that does not exist, a mistake in the configuration, a package that go cannot list, or, for a `go.mod`, a baseline that cannot be read. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
+It exits 0, or 2 for a file that does not exist, a mistake in the configuration, or a package that go cannot list. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
 
 ## `golyze config schema`
 
@@ -811,7 +755,7 @@ $ golyze skill get golyze
 
 A skill tells a coding agent how to work with golyze. It is part of the binary, so it describes the version that is installed. `golyze skill get` prints it as Markdown in the [Agent Skills](https://agentskills.io) format.
 
-- **`golyze`** covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it approves a suppression, records a baseline or weakens a rule.
+- **`golyze`** covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it adds a suppression, records a baseline or weakens a rule.
 - **`golyze-rule`** covers [rules of your own](custom-rules.md). The agent looks for conventions in `AGENTS.md` and `CLAUDE.md` that a linter can check, and proposes them. The rules you agree to it writes, tests and adds at `shadow`, and it asks you before one goes to `warning` or `error`.
 
 The skill that `golyze init` installs is `golyze`, whose text names the other one. To start with that, tell the agent to run `golyze skill get golyze-rule` and to follow it.
@@ -923,7 +867,7 @@ $ cat ~/.local/state/golyze/example.com/shop/outcomes.json
 | `line-unchanged` | Its declaration and its line are as before: something was added on another line, or other code changed |
 
 - **`fixed` counts too many,** because a line can change for another reason, and misses fixes on another line, such as a missing `Close` added below. Those are under `line-unchanged`.
-- **What is counted:** issues at `error` and `warning`. Syntax and type errors are left out, and so are the rules about golyze's own comments and configuration, such as `golyze/new-suppression`.
+- **What is counted:** issues at `error` and `warning`. Syntax and type errors are left out, and so are the rules about golyze's own comments and configuration, such as `golyze/suppression-reason`.
 - **A finding stays open** while its package does not type-check, and while it is there, also when `--new` no longer shows it after a merge. So it does in a run that did not look for it: with another `--config`, for another build, on another branch, or when a rule failed. On a new branch, golyze first has to find it there again. And so it does when its function is gone and an old finding on the same line of another function can be it under a new name. [`--rules`](#only-some-rules) and targets only narrow what is shown, so a run with them still notes that a finding is gone. One that no run has found for 30 days is dropped without an outcome.
 
 **Where:** `golyze` in `$XDG_STATE_HOME`, or `~/.local/state/golyze`, and `~/Library/Application Support/golyze` on macOS. `GOLYZE_STATE` names another directory, and a relative path starts at the current directory. It has a directory for each module path, which all checkouts of the module on the machine share:

@@ -308,7 +308,7 @@ func TestForeignSuppressionsOnOneLine(t *testing.T) {
 	})
 	got, _ := lintTree(t, dir, "")
 	want := []string{
-		"a.go:5:26 golyze/foreign-suppression golyze does not honor //nolint; write //golyze:ignore govet/assign",
+		"a.go:5:26 golyze/foreign-suppression golyze does not honor //nolint; write //golyze:ignore govet/assign <reason>",
 		"a.go:5:8 golyze/foreign-suppression golyze does not honor #nosec; write //golyze:ignore <rule> <reason>",
 	}
 	got = slices.DeleteFunc(got, func(s string) bool { return !strings.Contains(s, "golyze/foreign-suppression") })
