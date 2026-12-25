@@ -19,7 +19,7 @@ import (
 func planPrune(order []*load.Package, nodes map[*load.Package]*node, sources []*load.Package, prune bool) map[*load.Package][]*load.Package {
 	keepsAll := func(n *node) bool {
 		p := n.unit.Pkg
-		return n.root || p.Standard || n.export != nil || p.Cgo || n.unit.Mode == check.ModeFull
+		return n.root || p.Standard || n.export != nil || p.Cgo || n.source != nil && n.source.root || n.unit.Mode == check.ModeFull && n.of == nil
 	}
 	var visit func(p *load.Package)
 	visit = func(p *load.Package) {
@@ -37,6 +37,11 @@ func planPrune(order []*load.Package, nodes map[*load.Package]*node, sources []*
 	for _, p := range sources {
 		visit(p)
 	}
+	for _, n := range nodes {
+		// A unit for the bodies of a package is needed as the package is. It
+		// tells itself which imports the bodies refer to.
+		n.static = n.static || n.of != nil && n.of.static
+	}
 	importers := map[*load.Package][]*load.Package{}
 	for _, p := range order {
 		n := nodes[p]
@@ -45,6 +50,11 @@ func planPrune(order []*load.Package, nodes map[*load.Package]*node, sources []*
 			if dn := nodes[d]; dn != nil && !dn.static {
 				importers[d] = append(importers[d], p)
 			}
+		}
+	}
+	for p, n := range nodes {
+		if n.of != nil && !n.static {
+			importers[p] = importers[n.of.unit.Pkg]
 		}
 	}
 	return importers
@@ -57,6 +67,9 @@ func (n *node) needed(importers []*load.Package, nodes map[*load.Package]*node) 
 		return true
 	}
 	p := n.unit.Pkg
+	if n.of != nil {
+		p = n.of.unit.Pkg
+	}
 	for _, d := range importers {
 		dn := nodes[d]
 		if !dn.skipped && (!dn.pruned || slices.Contains(dn.kept, p)) {

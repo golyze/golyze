@@ -24,11 +24,11 @@ const (
 	// depDecl: the facts come from declarations, or from bodies a syntactic
 	// test finds before type checking (see needsBodies).
 	depDecl
-	// depSkip: the facts need bodies and dependencies go without them.
-	// Analyzing every dependency body costs several times guff's whole run
-	// on large repositories (design.md, "Facts and dependency packages");
-	// on the corpus these facts changed no diagnostic. That another analyzer
-	// needs the bodies does not change it (see exactCopies).
+	// depSkip: the facts need bodies. Dependencies in the main module get
+	// them another way (bodyfacts.go), and those in other modules go without:
+	// analyzing every body costs several times guff's whole run on large
+	// repositories (design.md, "Facts and dependency packages"). That another
+	// analyzer needs the bodies does not change it (see exactCopies).
 	depSkip
 )
 

@@ -700,7 +700,7 @@ func Run(o Options) (*Result, error) {
 			st := state[p]
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
-			cut.finish(p, f.Unit)
+			cut.finish(p, f)
 			st.untyped = f.Unit.Untyped()
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if placed[p] {
@@ -753,7 +753,7 @@ func Run(o Options) (*Result, error) {
 			st := state[p]
 			sup := st.suppressions
 			st.suppressions = nil // holds the package's syntax
-			cut.settle(p, f.Unit)
+			cut.settle(p, f)
 			// No later run has an edited file at the same place.
 			if store == nil || placed[p] || !f.Clean || len(st.unshown) > 0 || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return

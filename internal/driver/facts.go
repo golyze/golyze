@@ -234,7 +234,10 @@ func encodeFacts(n *node) ([]byte, [32]byte, error) {
 	var data, content []byte
 	var enc objectpath.Encoder
 	others := make([]*analysis.Analyzer, 0, len(n.facts))
-	for _, a := range n.run {
+	for _, a := range n.takes() {
+		n.take(a)
+	}
+	for _, a := range append(slices.Clip(n.run), n.takes()...) {
 		e := n.facts[a]
 		if e == nil {
 			continue
