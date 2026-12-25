@@ -7,16 +7,22 @@ import (
 	"github.com/golyze/golyze/internal/load"
 )
 
+// within is Options.Within for a run with these build tags, with which go lists
+// the directories of the patterns.
+func (o Options) within(tags []string) *Targets {
+	if o.Within == nil {
+		return nil
+	}
+	w := *o.Within
+	w.Tags, w.dirs = tags, nil
+	return &w
+}
+
 // ruleLevels returns, for each of Options.Rules, the highest level that it has
 // in the files that the run reports on. A rule has no entry when there is no
 // such file.
 func ruleLevels(o Options, t *targets, s *scope, roots []*load.Package, tags []string) (map[string]config.Level, error) {
-	var within *Targets
-	if o.Within != nil {
-		w := *o.Within // go lists the directories of the patterns with the tags
-		w.Tags, w.dirs = tags, nil
-		within = &w
-	}
+	within := o.within(tags)
 	out := map[string]config.Level{}
 	for _, p := range roots {
 		c, files := s.files[p], p.Sources

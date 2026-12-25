@@ -342,20 +342,65 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 		}
 	}
 	if len(msgs) == 0 {
-		return unreadTarget(g, o.Tags)
+		return nil
 	}
 	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
 }
 
-// unreadTarget returns go's error for a target that may not be read, which has
-// none or not all of its files, so that its findings would be missing.
-func unreadTarget(g *load.Graph, tags []string) error {
+// unreadTargets returns the error that names the files of the targets that go
+// cannot read, since their findings would be missing. skipped tells that there
+// are some that do not fail this run.
+func unreadTargets(o Options, g *load.Graph, tags []string) (skipped bool, err error) {
+	within := o.within(tags)
+	var msgs []string
+	seen := map[string]bool{} // a package with tests is listed more than once
 	for _, p := range g.Packages {
-		if p.Target && p.Dir != "" && len(p.Errors) > 0 && len(load.Unreadable(g, tags, p.Dir)) > 0 {
-			return fmt.Errorf("go list: %s", strings.Join(p.Errors, "; "))
+		if !p.Target || p.Dir == "" || len(p.Errors) == 0 || seen[p.Dir] {
+			continue
+		}
+		seen[p.Dir] = true
+		files := load.Unread(g, tags, p.Dir)
+		if len(files) == 0 {
+			continue
+		}
+		skip := o.SkipUnread
+		if !skip && within != nil {
+			ok, err := within.CoversPackage(p.Dir)
+			if err != nil {
+				return false, err
+			}
+			skip = !ok
+		}
+		for _, f := range files {
+			switch {
+			case skip && !f.Denied():
+				skipped = true
+			case f.Path == p.Dir:
+				msgs = append(msgs, strings.Join(p.Errors, "; "))
+			default:
+				msgs = append(msgs, unreadReason(o.Dir, f))
+			}
 		}
 	}
-	return nil
+	if len(msgs) > 0 {
+		return false, errors.New("go list: " + strings.Join(msgs, "\n"))
+	}
+	return skipped, nil
+}
+
+// unreadReason is go's reason with the path of the file from dir, where go
+// gives the name alone.
+func unreadReason(dir string, f load.UnreadFile) string {
+	msg := f.Err.Error()
+	rest, ok := strings.CutPrefix(msg, filepath.Base(f.Path)+": ")
+	if !ok {
+		return msg
+	}
+	name := f.Path
+	if rel, err := filepath.Rel(dir, name); err == nil && !outside(rel) {
+		name = rel
+	}
+	return name + ": " + rest
 }
 
 // packageSets are go's names for sets of packages.

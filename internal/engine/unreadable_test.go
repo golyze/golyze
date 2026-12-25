@@ -2,18 +2,22 @@ package engine
 
 import (
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/golyze/golyze/internal/config"
 )
 
-// A run fails for a Go file that go may not read, not for one that go never
-// opens or that no permission keeps it from.
+// A run fails for a Go file that go cannot read, and names it, but not for one
+// that go never opens. Below a directory, go says other things about files that
+// were not just written.
 func TestUnreadableGoFiles(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("permissions do not keep this user from reading")
@@ -33,6 +37,10 @@ func TestUnreadableGoFiles(t *testing.T) {
 			}
 		}
 	}
+	source := func(name, content string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) { writeTree(t, dir, map[string]string{name: content}) }
+	}
+	const malformed = "//go:build linux ||\n\npackage b\n\nvar bad3 int\n"
 	socket := func(t *testing.T, dir string) {
 		// The whole path can be too long for a socket.
 		t.Chdir(dir)
@@ -49,15 +57,24 @@ func TestUnreadableGoFiles(t *testing.T) {
 		// twoNames gives go another error for b.
 		twoNames bool
 		ignores  string
-		fails    bool
+		// fails is what the error has to contain, with ROOT for the module.
+		fails string
 	}{
-		{name: "dangling link", add: link("x.go", "nowhere")},
-		{name: "link to itself", add: link("x.go", "x.go")},
-		{name: "socket", add: socket},
+		{name: "dangling link", add: link("x.go", "nowhere"), fails: "open ROOT/b/x.go: "},
+		{name: "dangling link beside another error", add: link("x.go", "nowhere"), twoNames: true, fails: "open ROOT/b/x.go: "},
+		{name: "link to itself", add: link("x.go", "x.go"), fails: "open ROOT/b/x.go: "},
+		{name: "link to a directory", add: link("x.go", ".")},
+		{name: "socket", add: socket, fails: "open ROOT/b/x.go: "},
+		{name: "malformed build constraint", add: source("x.go", malformed), fails: "go list: b/x.go: parsing //go:build line: "},
+		{name: "malformed build constraint of a test", add: source("x_test.go", malformed), fails: "go list: b/x_test.go: parsing //go:build line: "},
+		{name: "malformed build constraint of the only file", add: source("b.go", malformed), fails: "go list: b/b.go: parsing //go:build line: "},
+		{name: "malformed build constraint that ignores names", add: source("x.go", malformed), ignores: "ignores: [b/x.go]\n", fails: "go list: b/x.go: parsing //go:build line: "},
+		{name: "malformed build constraint that the name leaves out", add: source("x_windows.go", malformed), twoNames: true},
+		{name: "NUL", add: source("x.go", "package b\n\nimport \"os\"\x00\n"), fails: "read ROOT/b/x.go: unexpected NUL"},
 		{name: "dangling link that the name leaves out", add: link("x_windows.go", "nowhere"), twoNames: true},
 		{name: "unreadable file that the name leaves out", add: locked("x_windows.go"), twoNames: true},
-		{name: "unreadable file", add: locked("x.go"), fails: true},
-		{name: "unreadable file that ignores names", add: locked("x.go"), ignores: "ignores: [b/x.go]\n", fails: true},
+		{name: "unreadable file", add: locked("x.go"), fails: "open ROOT/b/x.go: permission denied"},
+		{name: "unreadable file that ignores names", add: locked("x.go"), ignores: "ignores: [b/x.go]\n", fails: "open ROOT/b/x.go: permission denied"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -77,11 +94,25 @@ func TestUnreadableGoFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg})
-			if (err != nil) != tc.fails {
-				t.Fatalf("error %v, want one: %v", err, tc.fails)
+			// After its index has the package, too.
+			old := time.Now().Add(-time.Hour)
+			if err := filepath.WalkDir(dir, func(name string, _ fs.DirEntry, _ error) error {
+				_ = os.Chtimes(name, old, old) // a link can lead nowhere
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, later := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg}); fmt.Sprint(later) != fmt.Sprint(err) {
+				t.Errorf("error %v with files that were just written, and %v later", err, later)
+			}
+			if tc.fails != "" {
+				if want := strings.ReplaceAll(tc.fails, "ROOT", dir); err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("error %v, want one with %q", err, want)
+				}
+				return
 			}
 			if err != nil {
-				return
+				t.Fatal(err)
 			}
 			var got []string
 			for _, is := range res.Issues {

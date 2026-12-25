@@ -422,6 +422,48 @@ func TestRunChangedErrors(t *testing.T) {
 	}
 }
 
+// A Go file that go cannot read fails the run on the working tree, when the
+// targets cover it. It does not in the state before the change, where the change
+// can be what corrects it.
+func TestRunChangedWithAFileThatGoCannotRead(t *testing.T) {
+	changedRepo(t)
+	const malformed = "//go:build linux ||\n\npackage lib\n"
+	corrected := strings.Replace(oldViolation, "func Load() {}\n", "", 1)
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  govet/unusedresult: error\n  modernize/any: error\n",
+		"README.md":   "# m\n",
+		"lib/more.go": malformed,
+	})
+	commitAll(t)
+	put(t, map[string]string{"lib/more.go": strings.ReplaceAll(corrected, "Old", "New")})
+	const one = "lib/more.go:6 govet/unusedresult\n1 new since HEAD (1 existing not shown)\n"
+	for range 2 { // the second time from the cache
+		wantSinceHead(t, 1, one)
+	}
+	commitAll(t)
+	put(t, map[string]string{"lib/more.go": malformed, "app/more.go": "package app\n\nvar more interface{}\n"})
+	const (
+		anyRule = "app/more.go:3:10: any: interface{} can be replaced by any (modernize/any)\n"
+		named   = "golyze: go list: lib/more.go: parsing //go:build line: "
+	)
+	for _, tc := range []struct{ args, want string }{
+		// It covers nothing, but lints the module as a run without targets does.
+		{"README.md", "0 new since HEAD"},
+		{"", named},
+		{"./app", anyRule},
+		{"app/more.go", anyRule},
+		{"--fix --diff ./app", "\n+var more any\n"},
+		{"./...", named},
+		{"./lib", named},
+		{"lib/lib.go", named},
+	} {
+		code, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, strings.Fields(tc.args)...)...)
+		if (code == 2) != (tc.want == named) || !strings.Contains(stdout+stderr, tc.want) {
+			t.Errorf("%q: exit %d, want %q\nstdout: %s\nstderr: %s", tc.args, code, tc.want, stdout, stderr)
+		}
+	}
+}
+
 // Modules and workspaces outside the repository are found from the state
 // before the change too.
 func TestRunChangedWithModulesOutsideTheRepository(t *testing.T) {

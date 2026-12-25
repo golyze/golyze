@@ -867,7 +867,7 @@ All commands use the same codes. For `golyze run` (a match of [`golyze rule try`
 |---|---|
 | 0 | Done: no issue at the `error` level, apart from those in the [baseline](configuration.md#old-violations) |
 | 1 | A fault in what was checked: at least one issue at the `error` level, or code that does not parse or type-check |
-| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a pattern rule whose [example](custom-rules.md#pattern-rules) does not hold, or code that could not be analyzed, such as with a directory or Go file that go has no permission to read, also a file that `ignores` names |
+| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a pattern rule whose [example](custom-rules.md#pattern-rules) does not hold, or code that could not be analyzed, such as with a directory or Go file that go cannot read. That is one without permission, a link that leads nowhere, or a file with a malformed `//go:build` line, also when `ignores` names it |
 
 A run that could analyze only part of the code exits with 2 even when it lists issues.
 

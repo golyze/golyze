@@ -272,9 +272,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		}
 	}
 	whole, wholeModules := slices.Clone(o.Patterns), modules
-	if o.Rules != nil {
-		o.Within = targets
-	}
+	o.Within = targets
 	now, err := engine.Run(o)
 	for module == "" || len(modules) > 1 {
 		// A module of the workspace can have no packages for this build.
@@ -463,7 +461,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		}()
 	}
 	then, moved := o, move{}
-	then.Rules, then.Within = nil, nil // only the levels of the working tree count
+	then.Rules, then.Within = nil, nil // both are about the working tree
 	then.Patterns = whole
 	for i, m := range wholeModules {
 		mv, err := findMove(repo, c.reference, findDiff, m)
@@ -1141,7 +1139,7 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, TempDir: input.Temp}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, HonorForeign: honorForeign, Compare: !*part, ExamplesHold: true, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, SkipUnread: true, TempDir: input.Temp}
 			if !*part {
 				others.places = &input.Places
 				o.Golyzes = others

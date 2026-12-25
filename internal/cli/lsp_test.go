@@ -688,6 +688,29 @@ func TestLSPCannotCheck(t *testing.T) {
 	e.wantRun(dir, nil)
 }
 
+// A Go file that go cannot read fails golyze run, but not the check of an
+// editor, which has the findings of the other packages. The cache holds nothing
+// of that for golyze run.
+func TestLSPWithAFileThatGoCannotRead(t *testing.T) {
+	module(t, lspFiles)
+	dir := workingDir(t)
+	e := startEditor(t, "", false, dir)
+	path := filepath.Join(dir, "a/a.go")
+	e.opens(path, lspFiles["a/a.go"])
+	e.settle()
+	found := e.shows()
+	put(t, map[string]string{"new/n.go": "//go:build linux ||\n\npackage n\n"})
+	e.sees(filepath.Join(dir, "new/n.go"))
+	e.settle()
+	if got := e.shows(); !slices.Equal(got, found) || len(e.messages) > 0 {
+		t.Errorf("shows %q with the messages %q, want %q", got, e.messages, found)
+	}
+	const want = "golyze: go list: new/n.go: parsing //go:build line: "
+	if code, _, stderr := run("run"); code != 2 || !strings.Contains(stderr, want) {
+		t.Errorf("golyze run: exit %d, stderr %q, want %q", code, stderr, want)
+	}
+}
+
 func TestLSPWithoutGo(t *testing.T) {
 	module(t, lspFiles)
 	dir := workingDir(t)

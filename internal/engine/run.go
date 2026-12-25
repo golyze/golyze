@@ -96,6 +96,9 @@ type manifest struct {
 	Views []config.View
 	// RuleLevels is that of the result.
 	RuleLevels map[string]config.Level
+	// SkippedUnread: the run passed over a file that another one, with the same
+	// key, may fail for.
+	SkippedUnread bool
 }
 
 type dirStamp struct {
@@ -165,6 +168,9 @@ func Run(o Options) (*Result, error) {
 	defer others.stop()
 	if manifests {
 		prev = readManifest(store, runKey)
+		if prev != nil && prev.SkippedUnread && !o.SkipUnread {
+			prev = nil
+		}
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
@@ -279,6 +285,10 @@ func Run(o Options) (*Result, error) {
 		})
 	}
 	if err := t.unmatched(lopts, g); err != nil {
+		return nil, err
+	}
+	skippedUnread, err := unreadTargets(o, g, lopts.Tags)
+	if err != nil {
 		return nil, err
 	}
 	if err := t.narrow(lopts, g); err != nil {
@@ -966,7 +976,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1561,7 +1571,11 @@ func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
 		// go lists none or part of the files of a package that it cannot read.
 		// Recorded as missing, what it may not open is looked at again.
 		if p.Dir != "" && len(p.Errors) > 0 {
-			others = append(others, load.Unreadable(g, in.tags, p.Dir)...)
+			for _, u := range load.Unread(g, in.tags, p.Dir) {
+				if u.Denied() {
+					others = append(others, u.Path)
+				}
+			}
 		}
 		for _, l := range [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed} {
 			sources = append(sources, l...)

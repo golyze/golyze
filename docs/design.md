@@ -423,6 +423,10 @@ Beside the listed files and the environment, these decide which packages and fil
 
 A stamp also holds the permissions of its file or directory, which change no modification time but decide whether go can read it. A run that cannot list or read what go would fails, as `go list` without `-e` does: with `-e`, a `./...` pattern stops at the first directory that it cannot read and lists only what came before it.
 
+- **Which files count:** golyze asks `go/build` about each Go file of a package for which go has an error. `InvalidGoFiles` does not tell: go leaves it empty when it takes the package from its index, as it does a few seconds after the last edit, and it also has files with a syntax error, which golyze reports as findings.
+- **What does not fail the run:** a file of a package that is only imported, which golyze does not check and whose missing names are type errors, and one outside the targets of `--new`, which lints the whole module.
+- **The code before a change and the check of an editor** pass over such a file, unless it is a matter of permission. The change can be what corrects the file, and its copy of the repository lacks the target of a link to code that git ignores. An editor would keep every finding of the module as it was while someone writes a `//go:build` line.
+
 #### What is removed
 
 What users see is in [docs/cli.md](cli.md#cache). The rules are those of the Go build cache, which also removes after five days what nothing has used ([#82](https://github.com/golyze/golyze/issues/82)).

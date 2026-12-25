@@ -323,16 +323,18 @@ func TestGoModEdit(t *testing.T) {
 
 // TestLinkTargetAppears generates the file that a symbolic link in a package
 // leads to: the directory of the link does not change then. Until that, a run
-// without a change is served from the cache.
+// fails that go needs the target for, and another without a change is served from
+// the cache.
 func TestLinkTargetAppears(t *testing.T) {
 	const unchecked = "import \"os\"\n\nfunc Gen() { os.Remove(\"x\") }\n"
 	for _, tc := range []struct {
 		name, link, to, text string
 		files                map[string]string
+		fails                bool
 	}{
-		{name: "source", link: "m/a/gen.go", to: "../../gen/x.go", text: "package a\n\n" + unchecked},
-		{name: "in a directory that is missing too", link: "m/a/gen.go", to: "../../gen/late/x.go", text: "package a\n\n" + unchecked},
-		{name: "test", link: "m/a/gen_test.go", to: "../../gen/x.go", text: "package a\n\n" + unchecked},
+		{name: "source", fails: true, link: "m/a/gen.go", to: "../../gen/x.go", text: "package a\n\n" + unchecked},
+		{name: "in a directory that is missing too", fails: true, link: "m/a/gen.go", to: "../../gen/late/x.go", text: "package a\n\n" + unchecked},
+		{name: "test", fails: true, link: "m/a/gen_test.go", to: "../../gen/x.go", text: "package a\n\n" + unchecked},
 		{name: "left out by its name", link: "m/a/gen_plan9.go", to: "../../gen/x.go", text: "//go:build linux ||\n\npackage a\n"},
 		{name: "in a replaced module", link: "r/gen.go", to: "../gen/x.go", text: "package r\n\nfunc E() error { return nil }\n", files: map[string]string{
 			"m/go.mod": "module example.com/m\n\ngo 1.27\n\nrequire example.com/r v0.0.0\n\nreplace example.com/r => ../r\n",
@@ -353,21 +355,68 @@ func TestLinkTargetAppears(t *testing.T) {
 			if err := os.Symlink(filepath.FromSlash(tc.to), filepath.Join(root, filepath.FromSlash(tc.link))); err != nil {
 				t.Fatal(err)
 			}
-			run := func(cacheDir string) ([]string, string) { return lintTree(t, filepath.Join(root, "m"), cacheDir) }
+			run := func(cacheDir string) ([]string, string) {
+				got, log, err := tryTree(t, filepath.Join(root, "m"), cacheDir, "./...")
+				if err != nil {
+					return []string{err.Error()}, log
+				}
+				return got, log
+			}
+			link := filepath.Join(root, filepath.FromSlash(tc.link))
+			failed := func(got []string) bool { return len(got) == 1 && strings.HasPrefix(got[0], "go list: open "+link+": ") }
 			before, _ := run(cacheDir)
-			if _, log := run(cacheDir); !strings.Contains(log, "no change since the last run") {
+			if failed(before) != tc.fails {
+				t.Errorf("got %q, want an error that names the link: %v", before, tc.fails)
+			}
+			if _, log := run(cacheDir); !tc.fails && !strings.Contains(log, "no change since the last run") {
 				t.Errorf("linted again without a change:\n%s", log)
 			}
 			target := filepath.Join(filepath.Dir(tc.link), tc.to)
 			writeTree(t, root, map[string]string{target: tc.text})
 			after, _ := cachetest.Check(t, "target added", cacheDir, run)
-			if slices.Equal(before, after) {
-				t.Errorf("the target changes nothing: %q", after)
+			if slices.Equal(before, after) || failed(after) {
+				t.Errorf("before the target %q, with it %q", before, after)
 			}
 			if err := os.Remove(filepath.Join(root, target)); err != nil {
 				t.Fatal(err)
 			}
-			cachetest.Check(t, "target deleted", cacheDir, run)
+			if gone, _ := cachetest.Check(t, "target deleted", cacheDir, run); failed(gone) != tc.fails {
+				t.Errorf("without the target again: got %q, want an error that names the link: %v", gone, tc.fails)
+			}
 		})
+	}
+}
+
+// TestConstraintCorrectedInDependency corrects a //go:build line that go cannot
+// parse, in a package that is no target, so that the run does not fail. The
+// files are old: go then does not list the one with the line.
+func TestConstraintCorrectedInDependency(t *testing.T) {
+	const p = "package p\n\nfunc E() error { return nil }\n"
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n",
+		"m.go":        "package m\n\nimport \"example.com/m/p\"\n\nfunc M() { p.E() }\n",
+		"p/p.go":      "//go:build linux ||\n\n" + p,
+	})
+	old := time.Now().Add(-time.Hour)
+	for _, name := range []string{"p/p.go", "p"} {
+		if err := os.Chtimes(filepath.Join(dir, name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(cacheDir string) ([]string, string) {
+		got, log, err := tryTree(t, dir, cacheDir, ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got, log
+	}
+	if got, _ := run(cacheDir); len(got) != 1 || !strings.Contains(got[0], "p.go: parsing //go:build line") {
+		t.Fatalf("got %q, want the import that go cannot build", got)
+	}
+	writeTree(t, dir, map[string]string{"p/p.go": p})
+	if got, _ := cachetest.Check(t, "corrected", cacheDir, run); len(got) != 1 || !strings.Contains(got[0], "errcheck/unchecked-error") {
+		t.Errorf("got %q, want the finding in m.go", got)
 	}
 }
