@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -240,6 +241,9 @@ func (r *renamer) findRule(c *config.Config) error {
 				return err
 			}
 			if slices.Contains(names, old) {
+				if possible := engine.AnalyzerName(id); possible != id {
+					return fmt.Errorf("%s is a Go rule, and %s cannot be the Name of its analyzer, which has to be a Go identifier, such as %s", r.old, id, cmp.Or(possible, "noexit"))
+				}
 				return fmt.Errorf("an analyzer in %s still has the name %s: change its Name to %s first, and golyze does the rest", r.rel(dir), old, id)
 			}
 			if at := slices.Index(names, id); at >= 0 && slices.Contains(names[at+1:], id) {
@@ -248,6 +252,9 @@ func (r *renamer) findRule(c *config.Config) error {
 			if r.home == "" && slices.Contains(names, id) {
 				r.home, r.goRule = dir, true
 			}
+		}
+		if r.home == "" && engine.AnalyzerName(id) != id {
+			return fmt.Errorf("there is no file %s.yaml in the directories of rules here, and %s cannot be the name of a Go rule, which has to be a Go identifier", old, id)
 		}
 		if r.home == "" {
 			return fmt.Errorf("there is no file %s.yaml in the directories of rules here, and no analyzer with the name %s: for a Go rule, change the Name of the analyzer first", old, id)

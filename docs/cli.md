@@ -157,6 +157,7 @@ It writes all files or none, and nothing outside the repository or through a sym
 
 - one of the IDs does not start with `local/`: only golyze renames built-in rules, and [`golyze migrate`](#golyze-migrate) follows;
 - a pattern rule has no file for the old ID, or the Go rules have no analyzer with the new `Name`, or still one with the old;
+- the rule is a Go rule and the new name is no Go identifier, such as `no-quit`, which its analyzer [cannot have](custom-rules.md#analyzers);
 - the baseline has the Go rules and more than the text after `Name` changed in them, so that the analyzer could be another rule, or nothing names the old ID of a Go rule;
 - the new ID is taken, by a rule, a configuration, a comment or a baseline of the repository, also of a rule that is gone. That an analyzer had the new `Name` before, golyze only knows from a baseline that has the rules;
 - a baseline of the repository has Go rules that changed since without an approval, or that are gone, since the new ID could be taken there;
