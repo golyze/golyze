@@ -135,6 +135,9 @@ func gocriticLinter() *Linter {
 			IgnoresGoMod: e.name == "stringsCompare", // the others were not checked
 			Doc:          e.summary,
 		}
+		if e.name == "ruleguard" {
+			c.Reads = func(_ string, options map[string]any) []Read { return globReads(c, options) }
+		}
 		l.Checks = append(l.Checks, c)
 	}
 	l.Declare = func() map[string][]Option {
@@ -148,6 +151,24 @@ func gocriticLinter() *Linter {
 		return out
 	}
 	return l
+}
+
+// globReads lists what the options of c with Globs name.
+func globReads(c *Check, options map[string]any) []Read {
+	var out []Read
+	for _, name := range slices.Sorted(maps.Keys(options)) {
+		o, _ := c.Option(name)
+		value, _ := options[name].(string)
+		if !o.Globs {
+			continue
+		}
+		for _, path := range o.Paths(value) {
+			if path != "" {
+				out = append(out, Read{Path: path, Glob: true})
+			}
+		}
+	}
+	return out
 }
 
 // gocriticInfos are the checkers by name, the embedded ones included, which it

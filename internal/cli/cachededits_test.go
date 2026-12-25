@@ -66,6 +66,26 @@ func TestCachedEdits(t *testing.T) {
 	maps.Copy(insideTagged, never("m/testdata/lib/tag/tag.go"))
 	ruleModule := cachetest.Files{"m/.golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.27\n", "m/.golyze/rules/r.go": "package rules\n", "m/.golyze/rules/added/": ""}
 
+	// ruleguard type-checks its rules, for which their module needs a dsl.
+	ruleguard := replaced("m/go.mod", "replace", "require github.com/quasilyte/go-ruleguard/dsl v0.0.0\n\nreplace github.com/quasilyte/go-ruleguard/dsl => ../dsl\n\nreplace")
+	ruleguard["dsl/go.mod"] = "module github.com/quasilyte/go-ruleguard/dsl\n\ngo 1.27\n"
+	ruleguard["dsl/dsl.go"] = "package dsl\n\ntype Matcher map[string]any\n\nfunc (m Matcher) Match(string, ...string) Matcher { return m }\n\nfunc (m Matcher) Report(string) Matcher { return m }\n"
+	ruleguard["m/self/s.go"] = "package self\n\nfunc F(x int) bool { return x == x }\n\nfunc G(x int) bool { return x != x }\n"
+	guard := func(name, group, pattern string) cachetest.Files {
+		return cachetest.Files{name: "//go:build ruleguard\n\npackage gorules\n\nimport \"github.com/quasilyte/go-ruleguard/dsl\"\n\nfunc " + group + "(m dsl.Matcher) { m.Match(`" + pattern + "`).Report(`self comparison`) }\n"}
+	}
+	guarded := func(name string) cachetest.Files {
+		out := maps.Clone(ruleguard)
+		maps.Copy(out, guard(name, "same", "$x == $x"))
+		out["m/_rules/b/"] = ""
+		return out
+	}
+	missing := maps.Clone(ruleguard)
+	missing["m/_tools/"] = ""
+	guardedBy := func(rules string) []string {
+		return []string{"gocritic/ruleguard: { level: error, options: { rules: \"" + rules + "\" } }"}
+	}
+
 	for _, tc := range []struct {
 		name  string
 		rules []string
@@ -141,6 +161,11 @@ func TestCachedEdits(t *testing.T) {
 		{name: "header template edited", rules: []string{"goheader/header-mismatch: { level: error, options: { template-path: header.txt } }"}, files: cachetest.Files{"m/header/h.go": "// Copyright of m\n\npackage header\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/header.txt": "Copyright of n\n"}}},
 		{name: ".godoclint.yaml created", rules: []string{"godoclint/start-with-name: error"}, files: cachetest.Files{"m/doc/d.go": "package doc\n\n// Does something.\nfunc F() {}\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/.godoclint.yaml": "default: none\n"}}},
 		{name: ".godoclint.yaml edited", rules: []string{"godoclint/start-with-name: error"}, files: cachetest.Files{"m/doc/d.go": "package doc\n\n// Does something.\nfunc F() {}\n", "m/.godoclint.yaml": "default: basic\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/.godoclint.yaml": "default: none\n"}}},
+		{name: "ruleguard rules edited", rules: guardedBy("_rules/r.go"), files: guarded("m/_rules/r.go"), edit: cachetest.Edit{Write: guard("m/_rules/r.go", "same", "$x != $x")}},
+		{name: "ruleguard rules edited that a glob matches", rules: guardedBy("_rules/*.go"), files: guarded("m/_rules/r.go"), edit: cachetest.Edit{Write: guard("m/_rules/r.go", "same", "$x != $x")}},
+		{name: "ruleguard rules added that a glob matches", rules: guardedBy("_rules/*.go"), files: guarded("m/_rules/r.go"), edit: cachetest.Edit{Write: guard("m/_rules/added.go", "other", "$x != $x")}},
+		{name: "ruleguard rules added in a directory that a glob matches", rules: guardedBy("_rules/*/r.go"), files: guarded("m/_rules/a/r.go"), edit: cachetest.Edit{Write: guard("m/_rules/b/r.go", "other", "$x != $x")}},
+		{name: "ruleguard rules added in a directory that is missing", rules: guardedBy("_tools/rules/*.go"), files: missing, edit: cachetest.Edit{Write: guard("m/_tools/rules/r.go", "same", "$x == $x")}},
 	} {
 		for _, config := range []struct{ name, text string }{
 			{"alone", cachetest.Config(tc.rules...)},
