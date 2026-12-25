@@ -73,6 +73,7 @@ func Build(o Options) (string, error) {
 	}
 	files := []*modfile.File{source}
 	var mods []string
+	var rules []ruleModule
 	replaced := map[string]string{}
 	for _, dir := range o.RuleDirs {
 		mf, err := readMod(dir)
@@ -81,11 +82,12 @@ func Build(o Options) (string, error) {
 		}
 		files = append(files, mf)
 		mods = append(mods, mf.Module.Mod.Path)
+		rules = append(rules, ruleModule{path: mf.Module.Mod.Path, dir: dir})
 		for _, r := range mf.Replace {
 			if r.New.Version == "" { // a directory
 				to := filepath.FromSlash(r.New.Path)
 				if !filepath.IsAbs(to) {
-					to = filepath.Join(dir, to)
+					to = filepath.Join(realDir(dir), to)
 				}
 				replaced[r.Old.Path] = to
 			}
@@ -96,7 +98,7 @@ func Build(o Options) (string, error) {
 	fmt.Fprintf(h, "modules\x00%q\x00", mods)
 	// The binary runs here, whatever system the run is about.
 	env := append(envOrCurrent(o.Env), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
-	if err := hashInputs(h, o.RuleDirs, replaced, env); err != nil {
+	if err := hashInputs(h, rules, replaced, env); err != nil {
 		return "", err
 	}
 	key := hex.EncodeToString(h.Sum(nil))[:32]
@@ -248,31 +250,42 @@ func quote(s string) string { return fmt.Sprintf("%q", s) }
 func useLines(dirs []string) string {
 	var b strings.Builder
 	for _, d := range dirs {
-		if r, err := filepath.EvalSymlinks(d); err == nil {
-			d = r
-		}
-		fmt.Fprintf(&b, "\t%s\n", quote(d))
+		fmt.Fprintf(&b, "\t%s\n", quote(realDir(d)))
 	}
 	return b.String()
+}
+
+// realDir returns dir without symbolic links, as go.work names a rule module
+// and as the go command resolves the relative paths in its go.mod.
+func realDir(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
 }
 
 // ruleFiles lists go.mod, go.sum and every Go file under dir. golangci-lint
 // module plugins returned stale results when their key missed the source
 // in subdirectories.
+//
+// The names start with dir also when it is a symbolic link: a binary knows the
+// rule directories it was built for, so two links to one directory need two.
 func ruleFiles(dir string) ([]string, error) {
 	var names []string
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	// WalkDir does not go into a root that is a symbolic link.
+	real := realDir(dir)
+	err := filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if path != dir && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata") {
+			if path != real && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata") {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		if strings.HasSuffix(path, ".go") || d.Name() == "go.mod" || d.Name() == "go.sum" {
-			names = append(names, path)
+			names = append(names, filepath.Join(dir, strings.TrimPrefix(path, real)))
 		}
 		return nil
 	})
