@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,12 +95,18 @@ var Analyzers = []*analysis.Analyzer{errcheck.Analyzer, {Name: "own", Doc: "own"
 		t.Helper()
 		cmd := exec.Command(bin, "run", "-format", "text")
 		cmd.Dir, cmd.Env = mod, append(env, "GOPROXY="+goproxy)
-		out, err := cmd.CombinedOutput()
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
 		var exit *exec.ExitError
 		if err != nil && !errors.As(err, &exit) {
 			t.Fatal(err)
 		}
-		return string(out), cmd.ProcessState.ExitCode()
+		// A build that takes long says so.
+		notes := slices.DeleteFunc(strings.SplitAfter(stderr.String(), "\n"), func(line string) bool {
+			return strings.HasPrefix(line, "golyze: building ")
+		})
+		return string(out) + strings.Join(notes, ""), cmd.ProcessState.ExitCode()
 	}
 
 	if out, code := golyze("off"); code != 2 || !strings.Contains(out, "could not download") || !strings.Contains(out, "GOPROXY") {

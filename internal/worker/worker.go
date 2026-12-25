@@ -69,7 +69,7 @@ type Options struct {
 // time, when it stores one more than Kept; see Hold.
 func Build(o Options) (string, error) {
 	h := sha256.New()
-	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00", o.BuildID, o.SourceDir, o.Tags)
+	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00%q\x00", o.BuildID, o.SourceDir, o.Published, o.Tags)
 	var files []*modfile.File
 	var mods []string
 	var rules []ruleModule
