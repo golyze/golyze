@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -17,6 +18,13 @@ func goSourceFile(pass *analysis.Pass, f *ast.File) (token.Position, bool) {
 		pos = pass.Fset.PositionFor(f.Pos(), false)
 	}
 	return pos, filepath.Ext(pos.Filename) == ".go"
+}
+
+// isCgoOutput reports whether a file of a pass, by its name without //line
+// directives, is what cgo made of one that imports "C". The copies in the go
+// command's build cache have no .go suffix.
+func isCgoOutput(name string) bool {
+	return !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".cgo1.go")
 }
 
 // endOfLine is the position of the end of a 1-based line, which is the end
