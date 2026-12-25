@@ -51,6 +51,17 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 
 `local`, or a `local/` name that no pattern rule defines, builds the Go rule modules and runs them first, also when no Go rule is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
 
+It describes the rule that the configuration of the current directory sees. When a [`golyze.yaml` below it](configuration.md#several-configurations) has a rule of its own with this ID, which a run from here applies to the files there, stderr names the command that explains that one:
+
+```console
+$ golyze explain local/no-now
+golyze: unknown rule "local/no-now"
+golyze: configurations below have their own rule with this ID:
+  (cd 'svc' && golyze explain local/no-now)
+```
+
+The exit code stays the same. With `--config`, golyze does not look below.
+
 ## `golyze rule try`
 
 ```console

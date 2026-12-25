@@ -299,11 +299,7 @@ func (j *judging) writeSample(w io.Writer, judged [][]baseline.Judgment) error {
 	}
 	fmt.Fprintf(w, "%d of %s, %d judged\n", sampled, count(len(j.findings), "finding"), read)
 	if read < sampled {
-		id := j.rule
-		if !plainRuleID.MatchString(id) {
-			id = baseline.ShellQuote(id)
-		}
-		feedback := "      golyze feedback " + id + " <file>:<line>"
+		feedback := "      golyze feedback " + shellRuleID(j.rule) + " <file>:<line>"
 		fmt.Fprintf(w, "next: for each finding, run\n%s --useful\n%s --not-useful --reason \"...\"\n", feedback, feedback)
 	}
 	return nil
