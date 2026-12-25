@@ -305,3 +305,34 @@ func TestOptionValuesThatWouldPanic(t *testing.T) {
 		})
 	}
 }
+
+// TestStringOptionShapes: a flag takes the text of any value, so an option of
+// a string or a list has to refuse the shapes whose text names nothing.
+func TestStringOptionShapes(t *testing.T) {
+	for _, l := range All() {
+		for _, c := range l.Checks {
+			for _, o := range c.Options() {
+				if o.Type != StringType && o.Type != StringsType {
+					continue
+				}
+				id := c.ID() + " " + o.Name
+				bad := []any{
+					map[string]any{"x": true}, map[any]any{1: true}, nil,
+					[]any{[]any{"x"}}, []any{map[string]any{"x": true}}, []any{nil},
+				}
+				// A predeclared identifier can be written as true, which YAML
+				// reads as a boolean.
+				if o.Type == StringsType && id != "predeclared/shadows-predeclared ignore" {
+					bad = append(bad, 5, true)
+				}
+				for _, v := range bad {
+					o.Reset()
+					if err := o.Set(v); err == nil {
+						t.Errorf("%s: accepts %#v", id, v)
+					}
+				}
+				o.Reset()
+			}
+		}
+	}
+}
