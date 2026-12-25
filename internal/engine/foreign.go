@@ -32,6 +32,11 @@ type foreignComment struct {
 	All            bool
 	Linters, Rules []string
 	Place          report.Place
+	// End is where the comment ends. A finding there is not about it: code can
+	// follow a /* */ one, and whitespace reports an empty line after it there.
+	End report.End
+	// Alone: no code stands before it on its line.
+	Alone bool
 }
 
 // foreignComments reads the comments to report in a file parsed as it is
@@ -65,6 +70,9 @@ func (s *suppressions) foreignComments(name string, fset *token.FileSet, f *ast.
 			fc.Scope.WholeFile = true
 		} // the other tools look only at the code right below
 		fc.name(c)
+		fc.Alone = !suppress.FollowsCode(fset, f, c.Comment)
+		end := fset.PositionFor(c.Comment.End(), false)
+		fc.End = report.End{Line: end.Line, Column: end.Column}
 		out = append(out, fc)
 	}
 	return out
@@ -103,6 +111,31 @@ func (fc *foreignComment) names(is report.Issue) bool {
 	})
 }
 
+// alsoMissing are the rules that report a doc comment at its line and, with no
+// comment left there, that it is missing.
+var alsoMissing = map[string]bool{"revive/exported": true, "staticcheck/ST1000": true}
+
+// about reports whether a finding in the comment's file is about the comment,
+// and so gone once another one replaces it.
+func (fc *foreignComment) about(is report.Issue) bool {
+	at := is.Written()
+	// A Go rule reports there about the whole file, with or without a comment.
+	if is.Linter == "local" && at.Line == 1 && at.Column == 1 {
+		return false
+	}
+	switch {
+	case alsoMissing[is.Rule] || at.Line < fc.Pos.Line || at.Line > fc.End.Line:
+		return false
+	case at.Line == fc.End.Line && at.Column >= fc.End.Column:
+		return false
+	case at.Line == fc.Pos.Line && at.Column < fc.Pos.Column:
+		// godot reports a comment at the start of its line, also one that
+		// follows code.
+		return fc.Alone || is.Linter == "godot"
+	}
+	return true
+}
+
 // reportedForeign lists the package's comments of other tools that no
 // //golyze:ignore covers.
 func (s *suppressions) reportedForeign(decls *declFinder) []foreignComment {
@@ -132,12 +165,15 @@ func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []re
 		return nil
 	}
 	inFile := map[string][]report.Issue{}
+	replaced := map[string][]foreignComment{}
 	for _, fc := range comments {
-		inFile[fc.Pos.Filename] = nil
+		replaced[fc.Pos.Filename] = append(replaced[fc.Pos.Filename], fc)
 	}
 	for _, is := range found {
 		at := is.Written().Filename
-		if _, ok := inFile[at]; ok && is.Linter != "typecheck" && !report.AboutGolyze(is.Linter, is.Rule) && is.Level != config.Shadow.String() {
+		cs, ok := replaced[at]
+		if ok && is.Linter != "typecheck" && !report.AboutGolyze(is.Linter, is.Rule) && is.Level != config.Shadow.String() &&
+			!slices.ContainsFunc(cs, func(fc foreignComment) bool { return fc.about(is) }) {
 			inFile[at] = append(inFile[at], is)
 		}
 	}

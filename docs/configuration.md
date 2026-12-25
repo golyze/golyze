@@ -277,7 +277,7 @@ a.go:7:17: error: golyze does not honor //nolint; write //golyze:ignore errcheck
 golyze: fail: 2 errors in 1 package
 ```
 
-- **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. When there are none, the message has `<rule> <reason>` instead. `//golyze:ignore` does not cover the body of a function, so give each finding there that is to stay suppressed its own comment. Then remove the old one, unless a build with other tags needs it. The message also asks for a `<reason>` where `golyze/suppression-reason` is on.
+- **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. A finding about the old comment itself, such as one of `godot/comment-period` on a `//nolint`, is gone once you replace it, so it does not count. `revive/exported` and `staticcheck/ST1000` do, since they report a doc comment that is then missing. When there are none, the message has `<rule> <reason>` instead. `//golyze:ignore` does not cover the body of a function, so give each finding there that is to stay suppressed its own comment. Then remove the old one, unless a build with other tags needs it. The message also asks for a `<reason>` where `golyze/suppression-reason` is on.
 - **Its level** is `error` in `golyze:recommended`. With `off`, the comments still suppress nothing.
 - **Comments that say something about the code** or ask for a check, such as `//exhaustive:enforce` and `//bodyclose:handled`, keep working and are not reported.
 
