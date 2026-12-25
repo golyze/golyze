@@ -1,7 +1,10 @@
 package linters
 
 import (
+	"go/ast"
 	"go/token"
+	"slices"
+	"strings"
 
 	"github.com/golangci/unconvert"
 	"golang.org/x/tools/go/analysis"
@@ -17,7 +20,7 @@ func unconvertLinter() *Linter {
 		Name: "unconvert",
 		Doc:  "Remove unnecessary type conversions",
 		Run: func(pass *analysis.Pass) (any, error) {
-			for _, p := range unconvert.Run(pass) {
+			for _, p := range unconvert.Run(unconvertPass(pass)) {
 				pass.Report(analysis.Diagnostic{Pos: unconvertPos(pass, p), Message: "unnecessary conversion"})
 			}
 			return nil, nil
@@ -36,9 +39,24 @@ func unconvertLinter() *Linter {
 	return l
 }
 
-// unconvertPos finds a position unconvert reports by line and column. The
-// position follows //line directives, which cgo's generated files carry, so
-// it can name a file that is no token file of the pass.
+// unconvertPass is the pass in which unconvert gives the written line and
+// column of a conversion: those after //line directives, which the engine
+// follows, can fit several places or another one. The output of cgo keeps its
+// directives, which lead to the columns of the source.
+func unconvertPass(pass *analysis.Pass) *analysis.Pass {
+	written := *pass
+	written.Files = slices.DeleteFunc(slices.Clone(pass.Files), func(f *ast.File) bool {
+		name := pass.Fset.File(f.FileStart).Name()
+		return !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".cgo1.go")
+	})
+	p := *pass
+	p.Fset = withoutLineDirectives(&written).Fset
+	return &p
+}
+
+// unconvertPos finds a position unconvert reports by line and column. In the
+// output of cgo, the position follows //line directives, so it can name a file
+// that is no token file of the pass.
 func unconvertPos(pass *analysis.Pass, p token.Position) token.Pos {
 	for _, f := range pass.Files {
 		tf := pass.Fset.File(f.Pos())
