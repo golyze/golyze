@@ -80,10 +80,7 @@ func adjustedPos(fset *token.FileSet, files []*ast.File, at token.Position) toke
 // unbuilt returns why go cannot build the package that p imports as path, when
 // go has no file of it.
 func unbuilt(p *load.Package, path string) string {
-	id, ok := p.ImportMap[path]
-	if !ok {
-		id = path
-	}
+	id, _ := importedID(p, path)
 	i := slices.IndexFunc(p.Imports, func(d *load.Package) bool { return d.ID == id })
 	if i < 0 || len(p.Imports[i].GoFiles) > 0 || len(p.Imports[i].Errors) == 0 {
 		return ""
