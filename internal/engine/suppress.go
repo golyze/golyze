@@ -243,7 +243,7 @@ func unusedSuppressions(l *config.Lookup, uses []ruleUse, read func(string) ([]b
 	}
 	var out []report.Issue
 	reported := map[token.Position]bool{}
-	removals := removals{read: read, files: map[string]map[int]report.Edit{}}
+	removals := removals{read: read, files: map[string]removable{}}
 	for _, u := range uses {
 		if !needed[u.Pos] && !reported[u.Pos] { // variants of a package share files
 			reported[u.Pos] = true

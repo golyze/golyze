@@ -23,39 +23,52 @@ import (
 // removals finds the fixes that remove unused rule IDs from comments.
 type removals struct {
 	read  func(string) ([]byte, error)
-	files map[string]map[int]report.Edit // by file and offset of the ID
+	files map[string]removable
 }
 
 // of returns the fix that removes the rule ID at pos, or nil.
 func (r removals) of(c *config.Config, pos token.Position) *report.Fix {
-	edits, ok := r.files[pos.Filename]
+	in, ok := r.files[pos.Filename]
 	if !ok {
 		if src, err := r.read(pos.Filename); err == nil {
-			edits = withoutRules(pos.Filename, src)
+			in = withoutRules(pos.Filename, src)
 		}
-		r.files[pos.Filename] = edits
-	}
-	edit, ok := edits[pos.Offset]
-	if !ok {
-		return nil
+		r.files[pos.Filename] = in
 	}
 	own := linters.Get(report.OwnLinter).Checks
 	i := slices.IndexFunc(own, func(c *linters.Check) bool { return c.ID() == linters.UnusedSuppression })
-	return &report.Fix{Safe: isSafe(c, own[i], pos.Filename), Edits: []report.Edit{edit}}
+	fix := &report.Fix{Safe: isSafe(c, own[i], pos.Filename)}
+	edit, ok := in.edits[pos.Offset]
+	switch {
+	case in.importsC:
+		fix.LeftOut = importsC
+	case !ok:
+		return nil
+	default:
+		fix.Edits = []report.Edit{edit}
+	}
+	return fix
+}
+
+// removable is what of finds in a file: the edits by the offset of the ID.
+type removable struct {
+	edits    map[int]report.Edit
+	importsC bool
 }
 
 // withoutRules returns, for each rule ID in the suppression comments of a
 // file, the edit that removes it, by its offset.
-func withoutRules(name string, src []byte) map[int]report.Edit {
+func withoutRules(name string, src []byte) removable {
+	comments, importsC := editableComments(name, src)
 	out := map[int]report.Edit{}
-	for _, c := range editableComments(name, src) {
+	for _, c := range comments {
 		for _, r := range c.Rules {
 			if e, ok := without(name, src, c, map[int]bool{r.Pos.Offset: true}); ok {
 				out[r.Pos.Offset] = e
 			}
 		}
 	}
-	return out
+	return removable{out, importsC}
 }
 
 // JoinRemovals gives the findings about unused rule IDs in one comment the same
@@ -77,7 +90,7 @@ func JoinRemovals(read func(string) ([]byte, error), issues []report.Issue) erro
 			return err
 		}
 		joined[name] = map[int]report.Edit{}
-		comments := editableComments(name, src)
+		comments, _ := editableComments(name, src)
 		slices.SortFunc(comments, func(a, b *suppress.Comment) int { return a.Pos.Offset - b.Pos.Offset })
 		var last report.Edit
 		var ids []int // that last removes
@@ -112,16 +125,19 @@ func JoinRemovals(read func(string) ([]byte, error), issues []report.Issue) erro
 }
 
 // editableComments returns the suppression comments of a file, or none when an
-// edit of them is not possible.
-func editableComments(name string, src []byte) []*suppress.Comment {
+// edit of them is not possible, as in one that imports "C".
+func editableComments(name string, src []byte) (comments []*suppress.Comment, importsC bool) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, name, src, parser.ParseComments|parser.SkipObjectResolution)
 	// The package has the output of cgo for a file that imports "C", so the
 	// next run would not see what an edit does to it.
-	if err != nil || slices.ContainsFunc(f.Imports, func(i *ast.ImportSpec) bool { return i.Path.Value == `"C"` }) {
-		return nil
+	if err != nil {
+		return nil, false
 	}
-	return suppress.Parse(fset, f)
+	if slices.ContainsFunc(f.Imports, func(i *ast.ImportSpec) bool { return i.Path.Value == `"C"` }) {
+		return nil, true
+	}
+	return suppress.Parse(fset, f), false
 }
 
 // without returns the edit that removes the unused ones of the rule IDs of a
@@ -148,7 +164,7 @@ func keepWritable(files func() *writable, issues []report.Issue) {
 			continue
 		}
 		if slices.ContainsFunc(fix.Edits, func(e report.Edit) bool { return !files().has(e.File) }) {
-			issues[i].SetFix(nil)
+			issues[i].LeaveOutFix("it edits a file that golyze does not write, such as one behind a symbolic link or of another module")
 		}
 	}
 }
@@ -174,7 +190,7 @@ func keepCovering(read func(string) ([]byte, error), commented map[string]bool, 
 				texts[name] = text
 			}
 			if _, ok := text.Keep(edits); !ok {
-				issues[i].SetFix(nil)
+				issues[i].LeaveOutFix("a //golyze:ignore could cover other code after it")
 				break
 			}
 		}

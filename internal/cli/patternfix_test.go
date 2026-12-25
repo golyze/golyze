@@ -83,7 +83,7 @@ func TestPatternRuleFixCompiles(t *testing.T) {
 	})
 	code, stdout, stderr := run("run", "--fix-suggestions")
 	if code != 1 || !strings.HasSuffix(stdout, "d/d.go:5:12: m (local/broken)\n\thint: h\n") || strings.Count(stdout, "\n") != 5 ||
-		stderr != "golyze: the fixes of local/broken in example.com/m/d are left out: the code does not type-check with them\n" {
+		stderr != "golyze: the fixes of local/broken in example.com/m/d are left out: the code does not type-check with them (d/d.go:5 with the fixes: undefined: missing)\n" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	wantFiles(t, map[string]string{

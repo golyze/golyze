@@ -152,6 +152,9 @@ func (t *Targets) Checks(dir string, excluded []string) (bool, error) {
 	}), nil
 }
 
+// notNamed is why a fix is left out that edits more than the command names.
+const notNamed = "it edits a file that the command does not name"
+
 // KeepFixes drops the fixes that change a file the targets do not cover.
 func (t *Targets) KeepFixes(issues []report.Issue) error {
 	for i := range issues {
@@ -165,7 +168,7 @@ func (t *Targets) KeepFixes(issues []report.Issue) error {
 				return err
 			}
 			if !ok {
-				issues[i].SetFix(nil)
+				issues[i].LeaveOutFix(notNamed)
 				break
 			}
 		}

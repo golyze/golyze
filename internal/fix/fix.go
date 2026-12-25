@@ -50,6 +50,8 @@ type Pass struct {
 	Files []File
 	// Made are the edits made for each fix, or nil for one that was not applied.
 	Made [][]report.Edit
+	// Lost are the comments that each fix deletes along with what it changes.
+	Lost [][]string
 
 	taken map[string]edits // all of them, by file
 }
@@ -58,8 +60,8 @@ type Pass struct {
 func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, error) {
 	var err error
 	texts, comments, taken := map[string][]byte{}, map[string]*Text{}, map[string]edits{}
-	ends := map[string]*lines{}
-	made := make([][]report.Edit, len(fixes))
+	ends, sources := map[string]*lines{}, map[string]*source{}
+	made, lost := make([][]report.Edit, len(fixes)), make([][]string, len(fixes))
 	for i, f := range fixes {
 		for _, e := range f.Edits {
 			if _, ok := texts[e.File]; !ok {
@@ -67,6 +69,7 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 					return nil, err
 				}
 				comments[e.File], ends[e.File] = ParseText(texts[e.File]), newLines(texts[e.File])
+				sources[e.File] = &source{src: texts[e.File]}
 			}
 			if e.End > len(texts[e.File]) {
 				return nil, fmt.Errorf("%s: the file changed while golyze ran", e.File)
@@ -82,6 +85,9 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 		changes := slices.ContainsFunc(es, func(e report.Edit) bool { return string(texts[e.File][e.Start:e.End]) != e.Text })
 		if covers && changes && take(taken, es) {
 			made[i] = es
+			for name, in := range f.ByFile() {
+				lost[i] = append(lost[i], sources[name].lost(in)...)
+			}
 		}
 	}
 	files := make([]File, len(taken))
@@ -106,7 +112,7 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 			made[i] = nil
 		}
 	}
-	return &Pass{Files: files, Made: made, taken: taken}, nil
+	return &Pass{Files: files, Made: made, Lost: lost, taken: taken}, nil
 }
 
 // formatted returns after, formatted when gofmt accepts before: only code
