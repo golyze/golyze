@@ -87,6 +87,8 @@ type manifest struct {
 	Checked      int
 	OtherModules []string
 	Excluded     []string
+	// Unanalyzed is that of the Result.
+	Unanalyzed []string
 	// Golyzes are the others that linted a part.
 	Golyzes []golyzeWith
 	// CgoFailed: cgo failed on a package of the run, or only the go command can
@@ -177,7 +179,7 @@ func Run(o Options) (*Result, error) {
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
 			warnTypes(o.Warn, prev.TypeProblems)
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, OtherModules: prev.OtherModules, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, OtherModules: prev.OtherModules, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
 			if res.Checked == 0 {
 				res.Unlinted = t.nothing()
 			}
@@ -866,10 +868,7 @@ func Run(o Options) (*Result, error) {
 	if o.Listed {
 		res.Listed, res.TypeErrors = packagesOf(g, roots, state)
 	}
-	var untyped []string
-	if o.Compare || o.Part || o.Listed {
-		untyped = ed.originals(untypedFiles(g, state))
-	}
+	untyped := ed.originals(untypedFiles(g, state))
 	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
 	typeProblems := named.problems
 	if o.Part {
@@ -972,7 +971,7 @@ func Run(o Options) (*Result, error) {
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	res.Tags, res.GoBuild = lopts.Tags, goBuild(g, lopts.Tags)
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
-	res.Checked = linted
+	res.Checked, res.Unanalyzed = linted, t.unanalyzed(lookup, untyped)
 	if o.Rules != nil && !o.Part {
 		if res.RuleLevels, err = ruleLevels(o, t, full, everyRoot, lopts.Tags); err != nil {
 			return nil, err
@@ -1007,7 +1006,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems, Unshown: res.Unshown}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1058,6 +1057,9 @@ func Run(o Options) (*Result, error) {
 // pkgState.untyped):
 // a package and its test variants share files.
 func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
+	if !slices.ContainsFunc(g.Roots, func(p *load.Package) bool { return state[p].untyped }) {
+		return nil
+	}
 	typed := map[string]bool{}
 	for _, p := range g.Roots {
 		if !state[p].untyped {

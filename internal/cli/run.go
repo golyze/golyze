@@ -170,7 +170,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		var cmp *comparison
 		if since.set {
 			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
-				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unlinted: cmp.unlinted, RuleLevels: cmp.ruleLevels, Configs: cmp.configs, ModuleConfigs: cmp.moduleConfigs, Packages: cmp.modulePackages}
+				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unanalyzed: cmp.unanalyzed, Unlinted: cmp.unlinted, RuleLevels: cmp.ruleLevels, Configs: cmp.configs, ModuleConfigs: cmp.moduleConfigs, Packages: cmp.modulePackages}
 			}
 		} else {
 			o.Baseline = true
@@ -251,7 +251,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			extra.Changes = cmp.changes()
 			res.OtherModules = cmp.otherModules
 		}
-		out.OtherModules = res.OtherModules
+		out.OtherModules, out.NotAnalyzed = res.OtherModules, report.NotAnalyzed(res.Unanalyzed)
 		if out.Packages == 0 {
 			out.NothingToLint = res.Unlinted
 		}

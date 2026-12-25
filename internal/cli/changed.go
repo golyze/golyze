@@ -114,6 +114,8 @@ type comparison struct {
 	packages   int
 	unlinted   []report.Unlinted
 	moduleDirs []string
+	// unanalyzed is that of the run on the working tree, for the targets.
+	unanalyzed []string
 	// otherModules is that of the targets.
 	otherModules []string
 	// options are those of the run on the working tree, and stillAdded picks
@@ -325,6 +327,16 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		}
 	}
 	c.otherModules = targets.OtherModules(c.moduleDirs)
+	spell := spelling(o.Dir, dir)
+	for _, f := range now.Unanalyzed {
+		ok, err := targets.CoversFile(f)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			c.unanalyzed = append(c.unanalyzed, spell(f))
+		}
+	}
 	c.moduleConfigs, c.modulePackages = map[string][]string{}, map[string][]string{}
 	for _, m := range c.moduleDirs {
 		c.moduleConfigs[m], c.modulePackages[m] = now.ModuleConfigs[m], now.Packages[m]
@@ -413,7 +425,6 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		below := err == nil && filepath.IsLocal(rel)
 		return m, below && slices.Contains(wholeModules, "") && (!ok || inWorkspace(m))
 	}
-	spell := spelling(o.Dir, dir)
 	diff, err := findDiff()
 	if err != nil {
 		return nil, err

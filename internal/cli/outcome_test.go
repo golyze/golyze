@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -101,6 +103,70 @@ func TestOutcomeNamesOtherModules(t *testing.T) {
 		put(t, map[string]string{dir + "/go.mod": "module example.com/" + dir + "\n"})
 	}
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; not linted: 4 other modules (sub, t, u, ...)")
+}
+
+// Without the names, a package looks clean but for its errors, and one that only
+// imports a package with a syntax error looks clean altogether.
+func TestOutcomeNamesUnanalyzedPackages(t *testing.T) {
+	const (
+		wrong   = "\n\nvar X int = \"s\"\n"
+		because = "; not analyzed because of errors: "
+	)
+	commit := func(t *testing.T) {
+		git(t, "add", "-A")
+		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x")
+	}
+	for _, tc := range []struct {
+		name, line string
+		code       int
+		files      map[string]string
+		args       []string
+	}{
+		{"type error", "1 error in 2 packages" + because + "1 package (a)", 1, map[string]string{"a/a.go": "package a\n", "a/b.go": "package a" + wrong, "b/b.go": "package b\n"}, nil},
+		{"other package", "0 findings in 1 package", 0, map[string]string{"a/a.go": "package a" + wrong, "b/b.go": "package b\n"}, []string{"./b"}},
+		{"named file", "1 error in 1 package" + because + "1 package (a)", 1, map[string]string{"a/a.go": "package a\n", "a/b.go": "package a" + wrong}, []string{"a/a.go"}},
+		{"internal test", "1 error in 1 package" + because + "1 package (a)", 1, map[string]string{"a/a.go": "package a\n", "a/a_test.go": "package a" + wrong}, nil},
+		{"external test", "1 error in 1 package" + because + "1 package (tests of a)", 1, map[string]string{"a/a.go": "package a\n", "a/a_test.go": "package a_test" + wrong}, nil},
+		{"named file beside an external test", "0 findings in 1 package", 0, map[string]string{"a/a.go": "package a\n", "a/a_test.go": "package a_test" + wrong}, []string{"a/a.go"}},
+		{"syntax error", "1 error in 4 packages" + because + "2 packages (a, b)", 1, map[string]string{"a/a.go": "package a\n\nfunc F( {\n", "b/b.go": "package b\n\nimport _ \"example.com/m/a\"\n", "c/c.go": "package c\n", "d/d.go": "package d\n"}, nil},
+		{"missing type", "2 errors in 3 packages" + because + "2 packages (a, b)", 1, map[string]string{"a/a.go": "package a\n\ntype T struct{ Missing }\n", "b/b.go": "package b\n\nimport \"example.com/m/a\"\n\nfunc F(t a.T) { t.Foo() }\n", "c/c.go": "package c\n\nimport _ \"example.com/m/a\"\n"}, nil},
+		{"import that go cannot build", "1 error in 1 package" + because + "1 package (a)", 1, map[string]string{"a/a.go": "package a\n\nimport _ \"example.com/nowhere\"\n"}, nil},
+		{"embed without a file", "1 error in 1 package", 1, map[string]string{"a/a.go": "package a\n\nimport _ \"embed\"\n\n//go:embed none.txt\nvar S string\n"}, nil},
+		{"ignored", "0 findings in 2 packages", 0, map[string]string{"golyze.yaml": "ignores: [\"a/**\"]\n", "a/a.go": "package a" + wrong, "b/b.go": "package b\n"}, nil},
+		{"many", "4 errors in 4 packages" + because + "4 packages (a, b, c, ...)", 1, map[string]string{"a/a.go": "package a" + wrong, "b/b.go": "package b" + wrong, "c/c.go": "package c" + wrong, "d/d.go": "package d" + wrong}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			module(t, tc.files)
+			put(t, map[string]string{"go.mod": goMod})
+			line := map[int]string{0: "golyze: pass: ", 1: "golyze: fail: "}[tc.code] + tc.line
+			for range 2 { // the second run finds no change
+				wantOutcome(t, tc.code, line, tc.args...)
+			}
+			wantOutcome(t, tc.code, line, append([]string{"--no-cache"}, tc.args...)...)
+		})
+	}
+	t.Run("new", func(t *testing.T) {
+		module(t, map[string]string{"go.mod": goMod, "a/a.go": "package a\n", "b/b.go": "package b\n"})
+		git(t, "init", "-q")
+		commit(t)
+		put(t, map[string]string{"a/b.go": "package a" + wrong})
+		const none = "; new since HEAD (0 existing not shown)"
+		wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages"+none+because+"1 package (a)", "--new=HEAD")
+		wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package"+none, "--new=HEAD", "b")
+		commit(t)
+		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; new since HEAD (1 existing not shown)"+because+"1 package (a)", "--new=HEAD")
+	})
+	t.Run("json", func(t *testing.T) {
+		module(t, map[string]string{"go.mod": goMod, "a/a.go": "package a" + wrong, "b/b.go": "package b\n", "b/b_test.go": "package b_test" + wrong})
+		_, stdout, _ := printed("run", "--format", "json")
+		dir, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := fmt.Sprintf(`"NotAnalyzed":[{"Dir":%q},{"Dir":%q,"TestsOnly":true}]`, filepath.Join(dir, "a"), filepath.Join(dir, "b")); !strings.Contains(stdout, want) {
+			t.Errorf("no %s in\n%s", want, stdout)
+		}
+	})
 }
 
 // A run lists every finding, the same for a coding agent as for anyone, unless
