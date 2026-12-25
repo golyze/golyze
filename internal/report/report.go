@@ -125,6 +125,12 @@ func (p *Processor) Process(issues []Issue) []Issue {
 	return p.Finish(p.Filter(issues))
 }
 
+// ShowsIn reports whether golyze shows issues in a file: a Go file, or go.mod,
+// the one other file whose issues golangci-lint keeps.
+func ShowsIn(filename string) bool {
+	return strings.HasSuffix(filename, ".go") || filepath.Base(filename) == "go.mod"
+}
+
 // Filter drops issues outside Go files and go.mod, in generated files, and under
 // suppression comments. It works per issue, so the issues of one package can be
 // filtered alone and kept.
@@ -134,8 +140,7 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 	}
 	out := issues[:0]
 	for _, is := range issues {
-		// go.mod is the one file besides Go sources whose issues golangci-lint keeps.
-		if is.Pos.Filename == "" || !strings.HasSuffix(is.Pos.Filename, ".go") && filepath.Base(is.Pos.Filename) != "go.mod" {
+		if !ShowsIn(is.Pos.Filename) {
 			continue
 		}
 		if p.Generated != GeneratedOff && p.IsGenerated(is.Pos.Filename) {

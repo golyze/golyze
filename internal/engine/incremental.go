@@ -86,6 +86,7 @@ type pkgState struct {
 	facts   []byte
 	issues  []report.Issue
 	named   map[string]string // see nameFindings
+	unshown []error           // see unitIssues
 	// suppressions holds the comments of a linted package computed in this
 	// run, uses what they were found to cover, and foreign the comments of
 	// other tools to report.
