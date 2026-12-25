@@ -118,7 +118,15 @@ func (in *listingInputs) stampDirs(configs []*config.Config) stampedDirs {
 		if p.Dir != "" && !immutable(p, modcache) {
 			w.listed[p.Dir] = true
 			local = append(local, p)
-			for _, name := range p.Invalid {
+			invalid := p.Invalid
+			if len(p.Errors) > 0 {
+				for _, u := range load.Unread(in.g, in.tags, p.Dir) {
+					if !u.Denied() {
+						invalid = append(slices.Clip(invalid), u.Path)
+					}
+				}
+			}
+			for _, name := range invalid {
 				// Reading a device might not end. A link that leads nowhere counts
 				// too: its directory does not show that the target appears.
 				if fi, err := os.Stat(name); err != nil || fi.Mode().IsRegular() {

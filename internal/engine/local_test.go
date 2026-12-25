@@ -30,14 +30,24 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 // run's log.
 func lintTree(t *testing.T, dir, cacheDir string) ([]string, string) {
 	t.Helper()
+	out, log, err := tryTree(t, dir, cacheDir, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out, log
+}
+
+// tryTree is lintTree for a run of these targets, which may fail.
+func tryTree(t *testing.T, dir, cacheDir string, patterns ...string) ([]string, string, error) {
+	t.Helper()
 	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var log strings.Builder
-	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Log: &log})
+	res, err := Run(Options{Dir: dir, Patterns: patterns, Config: cfg, CacheDir: cacheDir, Log: &log})
 	if err != nil {
-		t.Fatal(err)
+		return nil, log.String(), err
 	}
 	var out []string
 	for _, is := range res.Issues {
@@ -45,7 +55,7 @@ func lintTree(t *testing.T, dir, cacheDir string) ([]string, string) {
 		out = append(out, fmt.Sprintf("%s:%d:%d %s %s", rel, is.Pos.Line, is.Pos.Column, is.Rule, is.Text))
 	}
 	slices.Sort(out)
-	return out, log.String()
+	return out, log.String(), nil
 }
 
 // TestPatternRule runs a pattern rule with options from golyze.yaml, through

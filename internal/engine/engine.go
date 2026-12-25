@@ -88,6 +88,11 @@ type Options struct {
 	// LeaveOutUnbuilt leaves out an Edited file that is in no package of the
 	// run, and names it in Result.LeftOut, where the run would fail.
 	LeaveOutUnbuilt bool
+	// SkipUnread passes over the Go files that go cannot read, where the run
+	// would fail: for the code before a change, which may be what corrects them,
+	// while code is written, and for a run that belongs to one that has looked.
+	// One without permission still fails it.
+	SkipUnread bool
 	// TempDir is where a run with Edited writes them, or empty for the
 	// default directory for temporary files.
 	TempDir string
@@ -100,8 +105,9 @@ type Options struct {
 	// run, so that a comment of another one is not taken for unused. With
 	// Compare, the findings are all there, for the comparison.
 	Rules []string
-	// Within narrows the files of Result.RuleLevels, for a run whose patterns
-	// are wider than what it reports.
+	// Within narrows the files of Result.RuleLevels, and those that fail the run
+	// because go cannot read them, for a run whose patterns are wider than what
+	// it reports.
 	Within *Targets
 	// read reads a file of the run by the path it has there or, as the output
 	// of cgo names it, outside: with Overlay and Edited applied.
