@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/report"
@@ -219,8 +220,8 @@ func alike(gone, added []*unit) []renaming {
 		own := ownName(u.at.decl)
 		var out []string
 		for _, line := range u.lines {
-			if word.MatchString(line) {
-				out = append(out, qualified.ReplaceAllStringFunc(line, func(w string) string {
+			if word().MatchString(line) {
+				out = append(out, qualified().ReplaceAllStringFunc(line, func(w string) string {
 					first, second, dot := strings.Cut(w, ".")
 					if slices.Contains(own, first) {
 						first = "_"
@@ -308,10 +309,16 @@ func count(in []string, line string) int {
 	return n
 }
 
+const wordPattern = `[\pL_][\pL\pN_]*`
+
+// Only a comparison compiles these: the tables of the letters took 0.3ms of
+// every run, of which one with no change takes 20.
 var (
-	word = regexp.MustCompile(`[\pL_][\pL\pN_]*`)
+	word = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(wordPattern) })
 	// qualified is a word with the one after its dot.
-	qualified = regexp.MustCompile(word.String() + `(?:\.` + word.String() + `)?`)
+	qualified = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(wordPattern + `(?:\.` + wordPattern + `)?`)
+	})
 )
 
 // ownName returns the words that a declaration is named by: a method has its
@@ -320,7 +327,7 @@ func ownName(decl string) []string {
 	if decl, _, found := strings.Cut(decl, baseline.FileMark); found {
 		return []string{decl} // init and _
 	}
-	return word.FindAllString(decl, -1)
+	return word().FindAllString(decl, -1)
 }
 
 // names has, for each name that was renamed, the one that stands for all that it had.
@@ -361,7 +368,7 @@ func (n names) in(text string) string {
 	if len(n) == 0 {
 		return text
 	}
-	return qualified.ReplaceAllStringFunc(text, func(w string) string {
+	return qualified().ReplaceAllStringFunc(text, func(w string) string {
 		if to := n.of(w); to != w {
 			return to
 		}
