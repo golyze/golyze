@@ -32,6 +32,7 @@ func ruleTest(inv invocation) int {
 	// cfg is the configuration that the rules are visible from, or nil when
 	// the arguments name them.
 	var cfg *config.Config
+	noteLeftOut := func() {}
 	if len(args) > 0 {
 		for _, f := range args {
 			r, err := pattern.LoadFile(f)
@@ -49,13 +50,16 @@ func ruleTest(inv invocation) int {
 			printError(stderr, err)
 			return 2
 		}
-		if rs, err = pattern.Load(visibleRuleDirs(cfg, dir)); err != nil {
+		dirs := visibleRuleDirs(cfg, dir)
+		if rs, err = pattern.Load(dirs); err != nil {
 			printError(stderr, err)
 			return 2
 		}
+		noteLeftOut = func() { noteUntestedBelow(stderr, dir, cfg, dirs) }
 	}
 	if len(rs) == 0 {
 		fmt.Fprintln(stderr, "golyze: no rules to test")
+		noteLeftOut()
 		return 2
 	}
 	failed := 0
@@ -76,6 +80,7 @@ func ruleTest(inv invocation) int {
 			fmt.Fprintln(stdout, "note", printableLines(note, "  "))
 		}
 	}
+	noteLeftOut()
 	if failed > 0 {
 		return 1
 	}

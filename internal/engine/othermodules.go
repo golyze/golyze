@@ -11,6 +11,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -21,24 +22,11 @@ func OtherModules(dir string, args, mains []string) []string {
 	if len(args) == 0 {
 		args = []string{"./..."}
 	}
-	real := func(p string) string {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
-		}
-		return p
-	}
 	main := map[string]bool{}
 	for _, m := range mains {
 		main[real(m)] = true
 	}
-	left := map[string]bool{}
-	// A cache in the module has modules of its own, those of golyze's Go rules
-	// or of go.
-	for _, s := range []string{cache.DefaultDir(), os.Getenv("GOMODCACHE")} {
-		if s != "" {
-			left[real(s)] = true
-		}
-	}
+	left := caches()
 	found := map[string]bool{}
 	for _, pattern := range args {
 		if !strings.Contains(pattern, "...") {
@@ -89,6 +77,60 @@ func OtherModules(dir string, args, mains []string) []string {
 		}
 		out = append(out, module)
 	}
+	slices.Sort(out)
+	return out
+}
+
+// real returns p without symbolic links, or p when it cannot be read.
+func real(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
+}
+
+// caches are the directories of golyze's cache and of go's. One in a module has
+// modules of its own, those of golyze's Go rules or of go.
+func caches() map[string]bool {
+	out := map[string]bool{}
+	for _, s := range []string{cache.DefaultDir(), os.Getenv("GOMODCACHE")} {
+		if s != "" {
+			out[real(s)] = true
+		}
+	}
+	return out
+}
+
+// ConfigsBelow lists the configuration files in dir and below, where a run that
+// starts in dir finds those of Go files. It goes into other modules too: go
+// lints those of a workspace when a target names them.
+func ConfigsBelow(dir string) []string {
+	here, left := real(dir), caches()
+	var out []string
+	var walk func(start, root string)
+	walk = func(start, root string) {
+		ignored := load.Ignores(root)
+		// A run reports what cannot be read.
+		_ = filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+			case !d.IsDir():
+				if rel, err := filepath.Rel(here, p); err == nil && d.Name() == config.FileName {
+					// Under the spelling of dir, as config.Lookup names it.
+					out = append(out, filepath.Join(dir, rel))
+				}
+			case p == start:
+			case load.SkippedDir(d.Name()) || ignored(p) || left[p]:
+				return filepath.SkipDir
+			case load.IsModuleRoot(p):
+				// It has ignore directives of its own.
+				walk(p, p)
+				return filepath.SkipDir
+			}
+			return nil
+		})
+	}
+	walk(here, load.ModuleRoot(here))
 	slices.Sort(out)
 	return out
 }

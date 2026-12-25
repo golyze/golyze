@@ -191,6 +191,8 @@ When a pattern does not match as you expect, [`golyze rule ast`](cli.md#golyze-r
 golyze rule ast internal/api/handler.go:42
 ```
 
+Without arguments, `golyze rule test` tests the pattern rules that the configuration of the current directory sees. For those of a [`golyze.yaml` below it](configuration.md#several-configurations), it names the directories to run it in on stderr, and the exit code stays the same.
+
 `golyze run` checks the examples too, so that an edit which stops a rule from matching cannot pass as a clean result:
 
 - It checks each enabled rule whose file changed since its examples last passed, and again after golyze or Go changes. The result is kept in the cache, so `--no-cache` checks every time.

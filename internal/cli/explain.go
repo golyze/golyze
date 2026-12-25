@@ -49,7 +49,11 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 		}
 		x, err := engine.Explain(dir, cfg, inv.args[0])
 		if err != nil {
-			return fail(err)
+			code := fail(err)
+			if *cfgPath == "" {
+				noteRuleBelow(stderr, dir, cfg, inv.args[0], "")
+			}
+			return code
 		}
 		printExplanation(stdout, x, func(p string) string {
 			if r, err := filepath.Rel(dir, p); err == nil {
@@ -57,6 +61,9 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 			}
 			return printable(p)
 		})
+		if *cfgPath == "" {
+			noteRuleBelow(stderr, dir, cfg, inv.args[0], x.DefinedIn)
+		}
 		return 0
 	}
 }
