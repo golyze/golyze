@@ -84,7 +84,7 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		}
 		return false
 	})
-	jobs, err := cgoJobs(ctx, g, o, root, pkgs)
+	jobs, err := cgoJobs(g, o, root, pkgs)
 	if err != nil {
 		return err
 	}
@@ -586,18 +586,18 @@ type cgoJob struct {
 	unsure bool
 }
 
-func cgoJobs(ctx context.Context, g *Graph, o Options, root string, pkgs []*Package) ([]*cgoJob, error) {
+func cgoJobs(g *Graph, o Options, root string, pkgs []*Package) ([]*cgoJob, error) {
 	jobs := make([]*cgoJob, len(pkgs))
 	errs := make([]error, len(pkgs))
 	var wg sync.WaitGroup
 	for i, p := range pkgs {
-		wg.Go(func() { jobs[i], errs[i] = newCgoJob(ctx, g, o, root, p) })
+		wg.Go(func() { jobs[i], errs[i] = newCgoJob(g, o, root, p) })
 	}
 	wg.Wait()
 	return jobs, errors.Join(errs...)
 }
 
-func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
+func newCgoJob(g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
 	flags := strings.Fields(g.GoEnv["CGO_CPPFLAGS"])
 	flags = append(flags, strings.Fields(g.GoEnv["CGO_CFLAGS"])...)
 	flags = append(flags, p.cgo.cppflags...)
@@ -607,18 +607,11 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 		return &cgoJob{p: p, unsure: true}, nil
 	}
 	if len(p.cgo.pkgConfig) > 0 {
-		pc := g.GoEnv["PKG_CONFIG"]
-		if pc == "" {
-			pc = "pkg-config"
-		}
-		cmd := exec.CommandContext(ctx, pc, append([]string{"--cflags", "--"}, p.cgo.pkgConfig...)...)
-		cmd.Dir = p.Dir
-		cmd.Env = o.Env
-		b, err := cmd.Output()
+		c, err := g.PkgConfig(p)
 		if err != nil {
-			return nil, fmt.Errorf("cgo %s: pkg-config: %w", p.PkgPath, err)
+			return nil, fmt.Errorf("cgo %s: %w", p.PkgPath, err)
 		}
-		more, ok := pkgConfigFlags(string(b))
+		more, ok := pkgConfigFlags(c.Answer)
 		if !ok {
 			return &cgoJob{p: p, unsure: true}, nil
 		}

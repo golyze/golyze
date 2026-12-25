@@ -89,9 +89,11 @@ type manifest struct {
 	Excluded     []string
 	// Golyzes are the others that linted a part.
 	Golyzes []golyzeWith
-	// CgoFailed: cgo failed on a package of the run. It can work for the next
-	// one without a change of what the manifest lists, so that run lints again.
+	// CgoFailed: cgo failed on a package of the run, or only the go command can
+	// ask pkg-config for its flags. It can work for the next one, or differ,
+	// without a change of what the manifest lists, so that run lints again.
 	CgoFailed bool
+	PkgConfig []load.PkgConfig
 	// Views are those of the scope.
 	Views []config.View
 	// RuleLevels is that of the result.
@@ -535,6 +537,14 @@ func Run(o Options) (*Result, error) {
 		})
 	}
 	lookups.Wait()
+	pkgConfig, answered := g.PkgConfigs()
+	if !answered {
+		// Entries can hold for all that import a package for which pkg-config
+		// fails, and no wave would wait for the error.
+		if err := g.WaitCgo(); err != nil {
+			return nil, err
+		}
+	}
 	logf("looked up %d packages", len(order))
 	skipUnreferenced(g, order, state)
 
@@ -996,7 +1006,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1546,8 +1556,14 @@ func readManifest(store *cache.Store, k cache.Key) *manifest {
 // unchanged reports whether every file and directory the run depended on
 // is as it was, as far as the manifest can tell.
 func (m *manifest) unchanged() bool {
-	return !m.CgoFailed && m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs) &&
-		!slices.ContainsFunc(m.Views, func(v config.View) bool { return !v.Holds() })
+	if m.CgoFailed {
+		return false
+	}
+	// Beside the stamps, since each answer takes a process.
+	pkgConfig := make(chan bool, 1)
+	go func() { pkgConfig <- load.SamePkgConfig(m.PkgConfig) }()
+	return m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs) &&
+		!slices.ContainsFunc(m.Views, func(v config.View) bool { return !v.Holds() }) && <-pkgConfig
 }
 
 func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
