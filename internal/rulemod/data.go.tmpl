@@ -1,0 +1,11 @@
+package {{.Data}}
+
+import "time"
+
+func reported() time.Time {
+	return time.Now() // want "do not call time.Now"
+}
+
+func allowed(now time.Time) time.Time {
+	return now.Add(time.Second)
+}

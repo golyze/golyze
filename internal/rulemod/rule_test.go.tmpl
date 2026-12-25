@@ -1,0 +1,13 @@
+package {{.Package}}
+
+import (
+	"testing"
+
+	"golang.org/x/tools/go/analysis/analysistest"
+)
+
+// The examples are in testdata/src/{{.Data}}. A comment with want, and a regular
+// expression for the message, marks each line that the rule has to report.
+func Test{{.Var}}(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), {{.Var}}, "{{.Data}}")
+}

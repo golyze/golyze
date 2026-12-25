@@ -18,12 +18,12 @@ func TestRuleIDs(t *testing.T) {
 		worker bool
 		want   string // the error, "" for none
 	}{
-		"typo off":               {yaml: "rules:\n  govet/prinft: off\n", want: `unknown rule "govet/prinft" (did you mean govet/printf?)`},
-		"typo off in override":   {yaml: "overrides:\n  - files: [\"**\"]\n    rules:\n      govet/prinft: off\n", want: `unknown rule "govet/prinft" (did you mean govet/printf?)`},
-		"typo off in extended":   {yaml: "extends: [./base.yaml]\n", files: map[string]string{"base.yaml": "rules:\n  govet/prinft: off\n"}, want: `unknown rule "govet/prinft" (did you mean govet/printf?)`},
-		"old name off":           {yaml: "rules:\n  vet/printf: off\n", want: `unknown linter "vet" in rule ID "vet/printf" (did you mean govet/printf?)`},
-		"old name and typo":      {yaml: "rules:\n  vetshadow/shadw: warning\n", want: `unknown linter "vetshadow" in rule ID "vetshadow/shadw"`},
-		"old preset":             {yaml: "extends: [golyze:gosimple]\n", want: `unknown preset "golyze:gosimple"`},
+		"typo off":               {yaml: "rules:\n  govet/prinft: off\n", want: `unknown rule "govet/prinft" (did you mean govet/printf?)` + notBuiltIn},
+		"typo off in override":   {yaml: "overrides:\n  - files: [\"**\"]\n    rules:\n      govet/prinft: off\n", want: `unknown rule "govet/prinft" (did you mean govet/printf?)` + notBuiltIn},
+		"typo off in extended":   {yaml: "extends: [./base.yaml]\n", files: map[string]string{"base.yaml": "rules:\n  govet/prinft: off\n"}, want: `unknown rule "govet/prinft" (did you mean govet/printf?)` + notBuiltIn},
+		"old name off":           {yaml: "rules:\n  vet/printf: off\n", want: `unknown linter "vet" in rule ID "vet/printf" (did you mean govet/printf?)` + notBuiltIn},
+		"old name and typo":      {yaml: "rules:\n  vetshadow/shadw: warning\n", want: `unknown linter "vetshadow" in rule ID "vetshadow/shadw"` + notBuiltIn},
+		"old preset":             {yaml: "extends: [golyze:gosimple]\n", want: `unknown preset "golyze:gosimple"` + notBuiltIn},
 		"existing off":           {yaml: "rules:\n  govet/printf: off\n"},
 		"local off":              {yaml: "rules:\n  local/clock: off\n", files: map[string]string{pattern: "message: m\nhint: h\npattern: time.Now()\n"}},
 		"local unknown, pattern": {yaml: "rules:\n  local/nosuch: off\n", want: `unknown rule "local/nosuch"`},

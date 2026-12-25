@@ -15,14 +15,22 @@ An analyzer for golyze is a plain [`go/analysis`](https://pkg.go.dev/golang.org/
 
 ### Write one
 
-`.golyze/rules/` is a Go module of its own, which keeps the rules' dependencies out of your project:
+`golyze rule new` writes an analyzer to start from, with a test:
 
-```sh
-mkdir -p .golyze/rules && cd .golyze/rules
-go mod init example.com/shop/rules
+```console
+$ golyze rule new no_time_now
+wrote .golyze/rules/notimenow.go, with a test in .golyze/rules/notimenow_test.go and its examples in .golyze/rules/testdata/src/notimenowtest/notimenowtest.go
+next: edit the rule and the examples, run `go test ./...` in .golyze/rules, then add local/no_time_now: shadow under rules in golyze.yaml
 ```
 
-List the analyzers in a variable named `Analyzers`:
+- The rule reports calls of `time.Now` and passes its test as it is, so a later failure comes from your edit.
+- The files go to `.golyze/rules/` next to the `golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which records what is there and is therefore the user's decision.
+- A name has lower-case letters, digits and `_`. One that is taken is an error, and nothing is written.
+- At `shadow`, the rule's findings fail no run, and changing it [needs no approval](configuration.md#changes-to-your-own-rules) while you refine it.
+
+`.golyze/rules/` is a Go module of its own, which keeps the rules' dependencies out of your project. `golyze rule new` and [`golyze rule add`](#use-a-published-one) create it when there is none. In a repository with a `go.work` file, set `GOWORK=off` for the `go` commands that you run there.
+
+The package of the module lists the analyzers in a variable named `Analyzers`:
 
 ```go
 // .golyze/rules/rules.go
@@ -60,7 +68,7 @@ var Clock = &analysis.Analyzer{
 
 golyze refuses a module with exit code 2 when [`analysis.Validate`](https://pkg.go.dev/golang.org/x/tools/go/analysis#Validate) does, as `go vet -vettool` would, and names what is wrong. So each analyzer needs a `Doc`, a `Run` and a `Name` that is a Go identifier: `no_exit` works, `no-exit` does not.
 
-Run `go mod tidy` there, and enable the rule in `golyze.yaml`. The ID is `local/` and the analyzer's `Name`:
+After you import another package, run `go mod tidy` there. Enable the rule in `golyze.yaml`. The ID is `local/` and the analyzer's `Name`:
 
 ```yaml
 extends:
@@ -117,7 +125,20 @@ A fix can edit the files of the package that the finding is in. golyze adds impo
 
 ### Use a published one
 
-Import it in the same module. `go.mod` pins its version, so Dependabot and Renovate can update it:
+`golyze rule add` adds the analyzer of a package to the same module. A version can follow the path, as in `go get`:
+
+```console
+$ golyze rule add github.com/kisielk/errcheck/errcheck
+added errcheck.Analyzer v1.30.0 to .golyze/rules/rules.go
+next: add local/errcheck: shadow under rules in golyze.yaml
+```
+
+- It downloads the package and reads its source, and does not run it. `golyze run` does, once the rule is on.
+- The package has to offer exactly one analyzer: a variable, as most have, or a function that needs no arguments. For any other, golyze changes nothing, prints what the package offers and says what to write.
+- Many projects have their analyzer in a package below the one that they are known by. golyze then names the packages of the module that have one.
+- The author chose the analyzer's `Name`, so the ID can differ from the last part of the path.
+
+`go.mod` pins the version, so Dependabot and Renovate can update it. An analyzer that needs settings from code goes into the list by hand, next to your own:
 
 ```go
 // .golyze/rules/rules.go
@@ -125,13 +146,13 @@ package rules
 
 import (
 	"example.com/shop/rules/ctxfirst" // your own
-	"go.uber.org/nilaway"             // published
+	"github.com/kkHAIKE/contextcheck" // published
 	"golang.org/x/tools/go/analysis"
 )
 
 var Analyzers = []*analysis.Analyzer{
 	ctxfirst.Analyzer,
-	nilaway.Analyzer,
+	contextcheck.NewAnalyzer(contextcheck.Configuration{}),
 }
 ```
 
@@ -154,22 +175,9 @@ A rule that looks beyond the package it checks, for example by reading a file or
 The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. With empty caches, the first run took 50 seconds on a GitHub Linux runner, 45 of them to compile. With the Go caches of an earlier run it took 2 seconds, so keep those in CI too. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so do `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample`, `golyze rule stats` and `golyze feedback` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. Pattern rules run no code.
+> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so do `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample`, `golyze rule stats` and `golyze feedback` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. `golyze rule new` and `golyze rule add` run none of it, and neither do pattern rules.
 
 ## Pattern rules
-
-`golyze rule new` writes a rule to start from:
-
-```console
-$ golyze rule new no-time-now
-wrote .golyze/rules/no-time-now.yaml
-next: edit the pattern and the examples, run `golyze rule test`, then add local/no-time-now: shadow under rules in golyze.yaml
-```
-
-- The file goes to `.golyze/rules/` next to the `golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which records what is there and is therefore the user's decision.
-- The rule passes its examples as it is, so that a later failure comes from your edit. Comments in the file name the optional keys.
-- A name has lower-case letters, digits and `-`. An existing file, or a name that a Go rule or a rule of an extended configuration already has, is an error, and nothing is written. A `golyze.yaml` below that extends this one is not looked at: where it has a rule of the same name, a pattern rule there then fails as defined twice. A Go rule of that name there fails the same way, or, when it is the only Go rule that is on, no longer runs.
-- At `shadow`, the rule's findings fail no run, and changing it [needs no approval](configuration.md#changes-to-your-own-rules) while you refine it. A rule that does not load, or whose examples do not hold, still stops `golyze run`.
 
 A pattern rule is one YAML file. The file name is the rule's ID, here `local/no-time-now`:
 
@@ -183,7 +191,7 @@ examples:
   valid: ["func f() { _ = time.Unix(0, 0) }"]
 ```
 
-`message`, `hint` and `pattern` are required. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it. Both import the standard library packages that the code names. `rule try` checks the file together with its package, so a rule matches in it what it matches in `golyze run`. It prints the file, line and column of each match, or says that nothing matched, and [exits with 0 either way](cli.md#golyze-rule-try).
+`message`, `hint` and `pattern` are required. An ID that a Go rule or a rule of an extended configuration already has is an error, as is a rule that does not load. `golyze rule test` checks the examples, and `golyze rule try` runs a rule on one file while you write it. Both import the standard library packages that the code names. `rule try` checks the file together with its package, so a rule matches in it what it matches in `golyze run`. It prints the file, line and column of each match, or says that nothing matched, and [exits with 0 either way](cli.md#golyze-rule-try).
 
 When a pattern does not match as you expect, [`golyze rule ast`](cli.md#golyze-rule-ast) shows how Go parses the code, the types golyze sees, and the names to write in `object`:
 
