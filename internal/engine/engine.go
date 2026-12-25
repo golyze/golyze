@@ -359,7 +359,7 @@ func (f *fileOptions) resolve(c *config.Config, as use) ([]*linters.Check, error
 		if err != nil {
 			return nil, at(fmt.Errorf("%w%s", err, f.local.elsewhere(c, id)))
 		}
-		if as == forOthers && (chk == nil || slices.Contains(GoRules, chk.Analyzer)) {
+		if as == forOthers && (chk == nil || isGoRule(chk)) {
 			continue
 		}
 		if chk != nil && chk.AlwaysOn {
@@ -413,7 +413,13 @@ var GoRulesHeld []string
 // goRuleHeld reports whether a Go rule is among checks and GoRulesHeld
 // applies to it.
 func goRuleHeld(checks []*linters.Check) bool {
-	return len(GoRulesHeld) > 0 && slices.ContainsFunc(checks, func(c *linters.Check) bool { return slices.Contains(GoRules, c.Analyzer) })
+	return len(GoRulesHeld) > 0 && slices.ContainsFunc(checks, isGoRule)
+}
+
+// isGoRule reports whether c is a Go rule. A built-in check can have the same
+// analyzer.
+func isGoRule(c *linters.Check) bool {
+	return c.Linter.Name == "local" && slices.Contains(GoRules, c.Analyzer)
 }
 
 // heldReasons shortens GoRulesHeld for the log.

@@ -522,7 +522,7 @@ func Run(o Options) (*Result, error) {
 		for _, p := range everyRoot {
 			res.Times.all[timePackage(p)] = true
 		}
-		timer = &res.Times.timer
+		res.Times.checks, timer = checks, &res.Times.timer
 	}
 	var all []report.Issue
 	var writes sync.WaitGroup
@@ -752,7 +752,7 @@ func Run(o Options) (*Result, error) {
 		}
 		dr := driver.Run(g, driver.Options{
 			Fset: fset, Preparse: pre, ReadFile: o.read, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timer: timer, Labels: o.Labels,
-			Slow: slowWarning(o.Warn), SlowAfter: SlowAfter,
+			Slow: slowWarning(o.Warn, checks), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
 			// A Go rule that may look any name up must not find a package empty.
@@ -780,7 +780,7 @@ func Run(o Options) (*Result, error) {
 			return nil, err
 		}
 		if len(reruns) > 0 {
-			again.configure(0)
+			again.restore()
 			if again.err != nil {
 				return nil, &ConfigError{again.err}
 			}
@@ -1064,39 +1064,38 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true)), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
 	}
 	for _, d := range diags {
-		chk := linters.ForAnalyzer(d.Analyzer)
-		if chk == nil {
-			continue
-		}
-		pos := diagPosition(fset, d.Pos, chk.Linter.PhysicalPos, unadjust)
-		if !again.applies(u.Pkg, chk, d, pos.Filename, fset.PositionFor(d.Pos, false).Filename) {
-			continue
-		}
-		// Another configuration can turn chk on, or mean another rule by its ID.
-		c := s.of(pos.Filename, u.Pkg)
-		if !s.on(c, chk) || s.retired[u.Pkg][chk] {
-			continue
-		}
-		lvl := c.LevelFor(chk.ID(), pos.Filename)
-		if lvl == config.Off {
-			continue
-		}
-		rank := chk.Rank()
-		is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, Source: sup.source(d.Pos), Order: [2]int{rank}}
-		if about, ok := strings.CutPrefix(d.Category, linters.AboutPrefix); ok {
-			is.About = about
-		}
-		is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
-		issues = append(issues, is)
-		// Related information becomes issues of its own, as golangci-lint
-		// prints it, so suppressions and the baseline can address it.
-		for i, rel := range d.Related {
-			rpos, source := unadjust(fset.PositionFor(rel.Pos, true)), sup.source(rel.Pos)
-			if rpos.Filename != pos.Filename {
-				rpos, source = pos, is.Source
+		// A built-in check and a Go rule can have the same analyzer.
+		for _, chk := range linters.ChecksOf(d.Analyzer) {
+			pos := diagPosition(fset, d.Pos, chk.Linter.PhysicalPos, unadjust)
+			if !again.applies(u.Pkg, chk, d, pos.Filename, fset.PositionFor(d.Pos, false).Filename) {
+				continue
 			}
-			issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
-				Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Source: source, Order: [2]int{rank, i + 1}})
+			// Another configuration can turn chk on, or mean another rule by its ID.
+			c := s.of(pos.Filename, u.Pkg)
+			if !s.on(c, chk) || s.retired[u.Pkg][chk] {
+				continue
+			}
+			lvl := c.LevelFor(chk.ID(), pos.Filename)
+			if lvl == config.Off {
+				continue
+			}
+			rank := chk.Rank()
+			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, Source: sup.source(d.Pos), Order: [2]int{rank}}
+			if about, ok := strings.CutPrefix(d.Category, linters.AboutPrefix); ok {
+				is.About = about
+			}
+			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
+			issues = append(issues, is)
+			// Related information becomes issues of its own, as golangci-lint
+			// prints it, so suppressions and the baseline can address it.
+			for i, rel := range d.Related {
+				rpos, source := unadjust(fset.PositionFor(rel.Pos, true)), sup.source(rel.Pos)
+				if rpos.Filename != pos.Filename {
+					rpos, source = pos, is.Source
+				}
+				issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
+					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Source: source, Order: [2]int{rank, i + 1}})
+			}
 		}
 	}
 	kept := issues[:0]
@@ -1507,16 +1506,16 @@ func procs(n int) int {
 // so: far longer than one takes unless something is wrong. Only tests change it.
 var SlowAfter = 10 * time.Second
 
-// slowWarning names on w the rule of an analyzer that is slow on a package,
-// or the analyzer itself when it only serves rules.
-func slowWarning(w io.Writer) func(*analysis.Analyzer, *load.Package) {
+// slowWarning names on w the rule of the run whose analyzer is slow on a
+// package, or the analyzer itself when it only serves rules.
+func slowWarning(w io.Writer, checks []*linters.Check) func(*analysis.Analyzer, *load.Package) {
 	if w == nil {
 		return nil
 	}
 	return func(a *analysis.Analyzer, p *load.Package) {
 		name := a.Name
-		if c := linters.ForAnalyzer(a); c != nil {
-			name = c.ID()
+		if of := rulesOf(checks, a); len(of) > 0 {
+			name = of[0].ID()
 		}
 		fmt.Fprintf(w, "golyze: %s has been running on %s for %s\n", name, p.ID, SlowAfter)
 	}

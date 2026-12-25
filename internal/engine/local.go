@@ -22,6 +22,10 @@ type localRules struct {
 	byConfig map[*config.Config]map[string]*linters.Check
 	// patterns are the rules behind the checks of pattern rules.
 	patterns map[*linters.Check]*pattern.Rule
+	// shared lists the built-in checks that have the analyzer of a Go rule,
+	// by the check of the Go rule. The two read options from the same
+	// variables.
+	shared map[*linters.Check][]*linters.Check
 }
 
 // registerLocal registers the rules visible from the configurations as the
@@ -97,25 +101,70 @@ func registerLocal(configs []*config.Config, built func(*config.Config) []string
 			rules[c][chk.Name] = chk
 		}
 	}
-	// Also without a Go rule, so that there always is a linter called local.
-	l := localLinter(goChecks)
-	l.Declare = func() map[string][]linters.Option {
-		out := map[string][]linters.Option{}
-		for _, chk := range goChecks {
-			out[chk.Name] = goRuleOptions(chk.Analyzer)
+	shared := sharedChecks(goChecks)
+	// A Go rule that shares its analyzer is a linter of its own, so that
+	// configuring it leaves the flags of the other Go rules alone. Also
+	// without a Go rule, there is always a linter called local.
+	var together []*linters.Check
+	for _, chk := range goChecks {
+		if shared[chk] == nil {
+			together = append(together, chk)
+		} else {
+			all = append(all, goRuleLinter([]*linters.Check{chk}))
 		}
-		return out
 	}
-	all = append(all, l)
+	all = append(all, goRuleLinter(together))
 	// The Go rules are the same analyzers in every run, so an earlier run's
 	// options must be gone before Declare takes their flags as the defaults.
-	for _, old := range linters.Named("local") {
+	// So must those of the built-in rules that share them.
+	restore := linters.Named("local")
+	for _, builtins := range shared {
+		for _, b := range builtins {
+			b.Options()
+			restore = append(restore, b.Linter)
+		}
+	}
+	for _, old := range restore {
 		if err := old.Configure(nil); err != nil {
 			return nil, err
 		}
 	}
 	linters.Replace("local", all...)
-	return &localRules{byConfig: rules, patterns: patterns}, nil
+	// Before any linter sets a flag that they share.
+	for chk := range shared {
+		chk.Options()
+	}
+	return &localRules{byConfig: rules, patterns: patterns, shared: shared}, nil
+}
+
+// sharedChecks finds the built-in checks that run the analyzer of a Go rule.
+func sharedChecks(goChecks []*linters.Check) map[*linters.Check][]*linters.Check {
+	out := map[*linters.Check][]*linters.Check{}
+	for _, l := range linters.All() {
+		if l.Name == "local" {
+			continue
+		}
+		for _, b := range l.Checks {
+			for _, chk := range goChecks {
+				if chk.Analyzer == b.Analyzer {
+					out[chk] = append(out[chk], b)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func goRuleLinter(checks []*linters.Check) *linters.Linter {
+	l := localLinter(checks)
+	l.Declare = func() map[string][]linters.Option {
+		out := map[string][]linters.Option{}
+		for _, chk := range checks {
+			out[chk.Name] = goRuleOptions(chk.Analyzer)
+		}
+		return out
+	}
+	return l
 }
 
 func localLinter(checks []*linters.Check) *linters.Linter {
