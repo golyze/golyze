@@ -67,10 +67,11 @@ type manifest struct {
 	Packages      map[string][]string
 	// NotNeeded is that of the result.
 	NotNeeded []report.NotNeeded
-	// Tags and Tests are the builds of the run, Configs the golyze.yaml files
+	// Tags, GoBuild and Tests are the builds of the run, Configs the golyze.yaml files
 	// that apply to it, and OtherConfigs those of files that its build leaves
 	// out: what the next run of edited files need not find again.
 	Tags         []string
+	GoBuild      string
 	Tests        bool
 	Configs      []string
 	OtherConfigs []string
@@ -174,7 +175,7 @@ func Run(o Options) (*Result, error) {
 			for _, e := range prev.Errors {
 				res.Errors = append(res.Errors, errors.New(e))
 			}
-			res.Tags = prev.Tags
+			res.Tags, res.GoBuild = prev.Tags, prev.GoBuild
 			if o.Rules != nil {
 				res.RuleLevels, res.Configs = prev.RuleLevels, prev.Configs
 			}
@@ -929,7 +930,7 @@ func Run(o Options) (*Result, error) {
 		res.sight = newSight(lookup, all, wholeUses)
 	}
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
-	res.Tags = lopts.Tags
+	res.Tags, res.GoBuild = lopts.Tags, goBuild(g, lopts.Tags)
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	res.Checked = linted
 	if o.Rules != nil && !o.Part {
@@ -965,7 +966,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1480,6 +1481,17 @@ func buildKey(g *load.Graph, tags []string) cache.Key {
 		h.String(t)
 	}
 	return h.Sum()
+}
+
+// goBuild is a hash of the tags and of what the go command says that it builds
+// for, however that was set. Unlike buildKey, it leaves out where things are: GOMOD
+// depends on the directory of the run.
+func goBuild(g *load.Graph, tags []string) string {
+	h := cache.NewHasher("go build")
+	for _, k := range []string{"GOVERSION", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOWORK"} {
+		h.String(g.GoEnv[k])
+	}
+	return fmt.Sprintf("%x", h.String(strings.Join(tags, ",")).Sum())
 }
 
 func goarchOf(g *load.Graph) string {

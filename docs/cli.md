@@ -368,6 +368,7 @@ golyze lints the whole module before and after the change, so it also reports an
 - **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 2 even if the targets leave that package out.
 - **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--new=REV`.
 - **Submodules** are not compared: both sides use the files that are checked out.
+- **On your machine,** golyze notes [how the findings ended](#outcomes-of-findings) that it showed.
 
 Before the last line, golyze says what the issues alone do not show. None of these lines changes the exit code, and targets narrow all but the first as they narrow the issues.
 
@@ -820,5 +821,37 @@ A run without changes only uses the result of the last run. After five days of s
 Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.
 
 `--new` keeps a copy of the repository there, in `changed`, for each working tree it has run in, and a second one where an ignored file may have broken the old code. A copy has the files as they were before the change, and the ignored files that the build reads or read before the change, such as generated code. Files that a git filter such as git-crypt decrypts are decrypted in the copy too. Leave `changed` out of a cache that others can read.
+
+## Outcomes of findings
+
+`golyze run --new` notes on your machine how the findings it showed ended, so that it can be known how often the findings of a rule are fixed. It prints nothing about it, sends nothing anywhere and writes nothing to the repository. No other command and no `golyze run` without `--new` notes anything, and neither does `--diff`.
+
+```console
+$ golyze run --new        # reports errcheck/unchecked-error in list.go:18
+$ golyze run --new        # after the call was checked: reports nothing
+$ cat ~/.local/state/golyze/example.com/shop/outcomes.json
+{"errcheck/unchecked-error":{"new":1,"fixed":1,"removed":0,"suppressed":0,"rule-changed":0,"line-unchanged":0,"runs-until-gone":[1]}}
+```
+
+`new` counts the findings that a run showed for the first time. One that is gone counts under one of these, and `runs-until-gone` has the number of runs that showed it:
+
+| Outcome | When |
+|---|---|
+| `fixed` | Its declaration is still there, its line changed, and nothing below applies |
+| `suppressed` | A [suppression comment](configuration.md#suppressions) covers it now |
+| `rule-changed` | The rule is off, or its level, its options or what it detects changed |
+| `removed` | Its line, declaration or file is gone |
+| `line-unchanged` | Its declaration and its line are as before: something was added on another line, or other code changed |
+
+- **`fixed` counts too many,** because a line can change for another reason, and misses fixes on another line, such as a missing `Close` added below. Those are under `line-unchanged`.
+- **What is counted:** issues at `error` and `warning`. Syntax and type errors are left out, and so are the rules about golyze's own comments and configuration, such as `golyze/new-suppression`.
+- **A finding stays open** while its package does not type-check, and while it is there, also when `--new` no longer shows it after a merge. So it does in a run that did not look for it: with another `--config`, for another build, on another branch, or when a rule failed. On a new branch, golyze first has to find it there again. And so it does when its function is gone and an old finding on the same line of another function can be it under a new name. [`--rules`](#only-some-rules) and targets only narrow what is shown, so a run with them still notes that a finding is gone. One that no run has found for 30 days is dropped without an outcome.
+
+**Where:** `golyze` in `$XDG_STATE_HOME`, or `~/.local/state/golyze`, and `~/Library/Application Support/golyze` on macOS. `GOLYZE_STATE` names another directory, and a relative path starts at the current directory. It has a directory for each module path, which all checkouts of the module on the machine share:
+
+- `outcomes.json` has the totals above, for each rule.
+- `open-<checkout>.json` has the findings of one checkout that are still open: the package, declaration, rule, file and line, the commit and branch, short hashes of the line, of up to five lines on each side and of the rule's settings, how many runs showed it, and the day of the last run that found it. It holds no source code. The hash of a line has 16 bits. Many texts share one, but someone who can read the file can still check a short list of guesses at a password in the line.
+
+When golyze cannot write there, the run goes on as if it could, and `-v` says why. To delete the numbers, remove the directory of the module or the whole `golyze` directory. The next run starts from nothing. To keep none, set `GOLYZE_STATE` to a path that is not a directory, such as `/dev/null`.
 
 See [Command line in the design doc](design.md#command-line) for the reasoning behind the names and flags.

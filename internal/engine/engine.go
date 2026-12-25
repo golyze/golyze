@@ -164,6 +164,8 @@ type Result struct {
 	NotNeeded []report.NotNeeded
 	// Tags are the build tags of the run.
 	Tags []string
+	// GoBuild tells the build of the run, with its tags, from others.
+	GoBuild string
 	// Linted lists the Go files, as written, whose findings the run reports, and
 	// the generated ones beside them. Like All, it is nil when nothing changed.
 	// It leaves out those that another golyze linted.

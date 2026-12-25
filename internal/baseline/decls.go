@@ -98,6 +98,24 @@ func (d *Decls) At(line, column int) string {
 	return FileMark + d.file
 }
 
+// Lines returns the first and last line of what At gives a name to, in a file of
+// so many lines. It is false when the file has none of that name.
+func (d *Decls) Lines(name string, count int) (from, to int, ok bool) {
+	if name == FileMark+d.file {
+		return 1, count, true
+	}
+	for _, s := range d.spans {
+		if s.name != name {
+			continue
+		}
+		if !ok {
+			from, to, ok = s.from.Line, s.to.Line, true
+		}
+		from, to = min(from, s.from.Line), max(to, s.to.Line)
+	}
+	return from, to, ok
+}
+
 func funcName(f *ast.FuncDecl) string {
 	if f.Recv == nil || len(f.Recv.List) == 0 {
 		return f.Name.Name

@@ -298,6 +298,13 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		if cmp == nil && !isJSON && !fixes.diff {
 			fmt.Fprint(stdout, fixes.more(res.Issues, res.Safe))
 		}
+		// A diff shows no findings. golangci-lint's comments hide some that are there.
+		if cmp != nil && !fixes.diff && !honorForeign {
+			// Only the log says when it fails: the result does not depend on it.
+			if err := noteOutcomes(o, *cfgPath, cmp, shown, start); err != nil && *verbose {
+				printError(stderr, fmt.Errorf("the outcomes of findings are not noted: %w", err))
+			}
+		}
 		extra.Outcome = out
 		last = func() {
 			if !isJSON {

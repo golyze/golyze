@@ -30,7 +30,17 @@ func TestMain(m *testing.M) {
 	if os.Getenv("TEST_AS_GOLYZE") != "" {
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
+	// No test may write among the user's files, where golyze run --new does.
+	state, err := os.MkdirTemp("", "golyze-state-")
+	if err == nil {
+		err = os.Setenv("GOLYZE_STATE", state)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(1)
+	}
 	code := uncached.Run(m)
+	_ = os.RemoveAll(state)
 	if builtGolyze.bin != "" {
 		_ = os.RemoveAll(filepath.Dir(builtGolyze.bin))
 	}
