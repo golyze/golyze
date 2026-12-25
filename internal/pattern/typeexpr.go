@@ -22,7 +22,9 @@ type typeExpr struct {
 	qualified []string
 }
 
-const qualifiedName = `[\pL\pN_][\pL\pN_.~/+-]*\.[\pL_][\pL\pN_]*`
+// qualifiedName takes no two dots in a row: in func(a...io.Reader) they are not
+// part of a name.
+const qualifiedName = `[\pL\pN_][\pL\pN_~+-]*(?:(?:\.|/\.?)[\pL\pN_~+-]+)*\.[\pL_][\pL\pN_]*`
 
 // Compiled when a rule first needs them: at start-up they would add 0.3ms to
 // every run, some percent of one on an unchanged repository.
@@ -44,6 +46,9 @@ func placeholder(i int) string { return fmt.Sprintf("golyze_type%d", i) }
 func parseType(text string) *typeExpr {
 	text = strings.TrimSpace(text)
 	if nameAlone().MatchString(text) {
+		if token.IsKeyword(text[strings.LastIndex(text, ".")+1:]) {
+			return nil
+		}
 		return &typeExpr{name: text}
 	}
 	t := &typeExpr{}
@@ -56,6 +61,10 @@ func parseType(text string) *typeExpr {
 	})
 	var err error
 	if t.expr, err = parser.ParseExpr(src); err != nil || !isType(t.expr) {
+		return nil
+	}
+	// The parser reads the rest of net//http.Request as a comment.
+	if int(t.expr.End()) <= len(src) {
 		return nil
 	}
 	// A type of predeclared names alone is the same in every package.
@@ -119,11 +128,18 @@ func results(f *ast.FuncType) []*ast.Field {
 
 // canBeInterface reports whether t can be an interface in some package.
 func (t *typeExpr) canBeInterface() bool {
-	switch ast.Unparen(t.expr).(type) {
-	case nil, *ast.Ident, *ast.InterfaceType, *ast.IndexExpr, *ast.IndexListExpr:
+	name := t.name
+	switch e := ast.Unparen(t.expr).(type) {
+	case nil:
+	case *ast.Ident:
+		name = e.Name
+	case *ast.InterfaceType, *ast.IndexExpr, *ast.IndexListExpr:
 		return true
+	default:
+		return false
 	}
-	return false
+	obj := types.Universe.Lookup(name)
+	return obj == nil || types.IsInterface(obj.Type())
 }
 
 // isQualified reports whether t has a name with a package. t can be nil.

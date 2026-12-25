@@ -13,9 +13,9 @@ type local struct{}
 
 func sink(any) {}
 func f(r *list.List, h url.Values, b []byte, n *int, m map[string][]error, l *local, p *atomic.Pointer[local], c chan int,
-	fn func(io.Writer, *list.List), arr [2]int, u struct{ n int }, buf *bytes.Buffer, rc io.ReadCloser) {
+	fn func(io.Writer, *list.List), arr [2]int, u struct{ n int }, buf *bytes.Buffer, rc io.ReadCloser, va func(...io.Reader)) {
 	sink(r); sink(h); sink(b); sink(n); sink(m); sink(l); sink(p); sink(c)
-	sink(fn); sink(arr); sink(u); sink(buf); sink(rc); sink(1)
+	sink(fn); sink(arr); sink(u); sink(buf); sink(rc); sink(1); sink(va)
 }
 `
 
@@ -41,9 +41,12 @@ func TestAssignableToTypes(t *testing.T) {
 		"struct{ n int }":            "u",
 		"interface{ Close() error }": "rc",
 		"interface{ Read(p []byte) (n int, err error); io.Writer }": "buf",
-		"*no/such.Type":      "",
-		"*nosuch":            "",
-		"func(...io.Reader)": "",
+		"*no/such.Type":              "",
+		"*nosuch":                    "",
+		"func(...io.Reader)":         "va",
+		"func(a...io.Reader)":        "va",
+		"func(a ...io.Reader)":       "va",
+		"*example.com/.gen/x-y.v2.T": "",
 	} {
 		r := rule(t, "message: '{x}'\nhint: h\npattern: sink($x)\nwhere:\n  x: { assignable-to: '"+typ+"' }\n")
 		got, err := NewTester().Run(r, typeSource, nil)
@@ -59,6 +62,9 @@ func TestAssignableToTypes(t *testing.T) {
 func TestImplementsTypes(t *testing.T) {
 	for typ, want := range map[string][]string{
 		"io.Closer":                  {"rc"},
+		"any":                        {"r", "h", "b", "n", "m", "l", "p", "c", "fn", "arr", "u", "buf", "rc", "1", "va"},
+		"error":                      nil,
+		"(error)":                    nil,
 		"interface{ Close() error }": {"rc"},
 		"interface{ io.Reader; WriteString(string) (int, error) }": {"buf"},
 	} {
@@ -77,11 +83,11 @@ func TestLoadRejectsWhatIsNoType(t *testing.T) {
 	anywhere := []string{
 		"net/http", "http.", ".Request", "[]", "*", "[N]int", "[...]int", "*len", "*nil", "map[[]int]int", "(int, error)",
 		"untyped nil", "int | string", "f()", "func() {}", "[]int{1}", "time Duration", "net/http.Request/x", "...int",
-		"struct{ net/http.Request }", " ",
+		"struct{ net/http.Request }", " ", "func", "map", "go/token.func", "net/http..Request", "net//http.Request", "net/http/.Request",
 	}
 	for key, types := range map[string][]string{
 		"assignable-to": anywhere,
-		"implements":    append(anywhere, "*net/http.Request", "(*io.Reader)", "[]byte", "func()", "chan int", "struct{}"),
+		"implements":    append(anywhere, "*net/http.Request", "(*io.Reader)", "[]byte", "func()", "chan int", "struct{}", "string", "int", "(int)", "nil"),
 	} {
 		for _, typ := range types {
 			for _, cond := range []string{"{ " + key + ": '" + typ + "' }", "{ not: { " + key + ": '" + typ + "' } }"} {
