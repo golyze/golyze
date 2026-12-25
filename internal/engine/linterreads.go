@@ -143,6 +143,9 @@ func (r *linterReads) stamp(m *manifest, dirs stampedDirs) {
 	stamped := map[string]bool{}
 	parent := func(path string) {
 		dir := filepath.Dir(path)
+		if path != filepath.Clean(path) {
+			dir, _ = filepath.Split(path)
+		}
 		if dirs.seen[dir] || stamped[dir] {
 			return
 		}
@@ -152,7 +155,8 @@ func (r *linterReads) stamp(m *manifest, dirs stampedDirs) {
 		}
 	}
 	// A link is followed by hand: its directory does not show that a file
-	// appears where it leads.
+	// appears where it leads. What it names is not cleaned: the system takes a
+	// ".." from where the links before it lead, not from the path as written.
 	missing := func(path string) {
 		for range 40 { // it can lead to itself
 			to, err := os.Readlink(path)
@@ -161,7 +165,8 @@ func (r *linterReads) stamp(m *manifest, dirs stampedDirs) {
 			}
 			parent(path)
 			if !filepath.IsAbs(to) {
-				to = filepath.Join(filepath.Dir(path), to)
+				dir, _ := filepath.Split(path)
+				to = dir + to
 			}
 			path = to
 		}
@@ -169,7 +174,8 @@ func (r *linterReads) stamp(m *manifest, dirs stampedDirs) {
 		switch {
 		case err == nil && fi.IsDir():
 			parent(path)
-		case errors.Is(err, fs.ErrNotExist) && dirs.shows(path):
+		// shows cleans the path, so it cannot tell of one that is not clean.
+		case errors.Is(err, fs.ErrNotExist) && path == filepath.Clean(path) && dirs.shows(path):
 		default: // for one that cannot be read, the stamp never holds
 			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: noFile})
 		}
