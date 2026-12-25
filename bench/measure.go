@@ -55,6 +55,7 @@ type measureOpts struct {
 	samples   int
 	config    string
 	golyze    string
+	published string // the configuration of publishedScenarios
 	out       string
 	complete  bool // fail when a scenario or one of its samples failed
 }
@@ -72,6 +73,12 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 	}
 	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
+	var published []linter
+	if hasPublished(o.scenarios) {
+		if published, err = publishedTools(w, tools, o.published); err != nil {
+			return err
+		}
+	}
 	var failed []string
 	for _, r := range repos {
 		if err := checkFreeSpace(w); err != nil {
@@ -81,6 +88,8 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
 		m := repoMeasurer{c: c, w: w, r: r, tools: tools, o: o}
+		p := m
+		p.tools, p.o.golyze = published, o.published
 		if slices.ContainsFunc(tools, func(t linter) bool { return t.name == "golangci-lint" }) {
 			defer w.dropGocaches(r) // export data for big repos runs to gigabytes
 		}
@@ -91,14 +100,22 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 		} else {
 			err = m.primeTools()
 		}
+		if err == nil && published != nil {
+			err = p.primeTools()
+		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
 		for _, sc := range o.scenarios {
 			for _, procs := range o.procs {
 				logf("measure %s %s procs=%d", r.Name, sc, procs)
-				samples, err := m.scenario(sc, procs)
+				run, plain := m, strings.TrimPrefix(sc, publishedPrefix)
+				if plain != sc {
+					run = p
+				}
+				samples, err := run.scenario(plain, procs)
 				for _, s := range samples {
+					s.Scenario = sc
 					if err := enc.Encode(s); err != nil {
 						return err
 					}
