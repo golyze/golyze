@@ -147,6 +147,22 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 			}
 		})
 	}
+	// Only without a workspace does go compare the path as the go.mod has it.
+	t.Run("vendor of a module with and without a workspace", func(t *testing.T) {
+		changedRepo(t)
+		git(t, "rm", "-qrf", "app", "lib")
+		put(t, map[string]string{
+			"golyze.yaml": dropsErrors, "go.work": "go 1.27\n\nuse .\n", "go.mod": require + "\nreplace example.com/dep => ./dep/\n",
+			"dep/go.mod": dep, "dep/d.go": fails, "app/g.go": callsDep, "vendor/example.com/dep/d.go": fails,
+			"vendor/modules.txt": "# example.com/dep v0.0.0 => ./dep/\n## explicit; go 1.27\nexample.com/dep\n# example.com/dep => ./dep/\n",
+		})
+		commitAll(t)
+		put(t, map[string]string{"app/g.go": callsDep + "\n// A comment.\n"})
+		for _, gowork := range []string{"", "off", "", "off"} {
+			t.Setenv("GOWORK", gowork)
+			wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+		}
+	})
 	t.Run("vendor of a workspace around the repository", func(t *testing.T) {
 		changedRepo(t)
 		top := filepath.ToSlash(workingDir(t))
