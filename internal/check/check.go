@@ -261,6 +261,7 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 
 func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	p := u.Pkg
+	lost := len(p.CgoErrors) > 0 || u.DepCgoErrors
 	conf := types.Config{
 		GoVersion: p.GoVersion(),
 		Sizes:     o.Sizes,
@@ -293,26 +294,40 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			return nil, &importError{path: path}
 		}),
 	}
-	if u.Mode != ModeAPI {
-		u.Info = &types.Info{
-			Types:        map[ast.Expr]types.TypeAndValue{},
-			Defs:         map[*ast.Ident]types.Object{},
-			Uses:         map[*ast.Ident]types.Object{},
-			Implicits:    map[ast.Node]types.Object{},
-			Selections:   map[*ast.SelectorExpr]*types.Selection{},
-			Scopes:       map[ast.Node]*types.Scope{},
-			Instances:    map[*ast.Ident]types.Instance{},
-			FileVersions: map[*ast.File]string{},
-		}
-	}
-	info := u.Info
 	if u.Mode == ModeAPI {
 		for _, f := range u.Files {
 			elideVarElements(f)
 		}
 	}
-	pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, info)
-	u.Types = pkg
+	check := func() (*types.Package, *types.Info) {
+		u.TypeErrors = nil
+		info := &types.Info{
+			Types: map[ast.Expr]types.TypeAndValue{},
+			Uses:  map[*ast.Ident]types.Object{},
+		}
+		if u.Mode != ModeAPI {
+			info.Defs = map[*ast.Ident]types.Object{}
+			info.Implicits = map[ast.Node]types.Object{}
+			info.Selections = map[*ast.SelectorExpr]*types.Selection{}
+			info.Scopes = map[ast.Node]*types.Scope{}
+			info.Instances = map[*ast.Ident]types.Instance{}
+			info.FileVersions = map[*ast.File]string{}
+			u.Info = info
+		} else if !lost {
+			info = nil
+		}
+		pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, info)
+		return pkg, info
+	}
+	if lost {
+		u.Types = checkSizes(u.Files, check)
+	} else {
+		u.Types, _ = check()
+	}
+	pkg, info := u.Types, u.Info
+	// A syntax error says itself why a package is not analyzed, so there only
+	// type errors need missingTypes: they can come from what cgo failed on.
+	unparsed, wrong := u.DepErrors || len(u.ParseErrors) > 0, len(u.TypeErrors) > 0
 	if len(p.CgoErrors) > 0 {
 		// Those of go/types are left out, except about imports. A constant from
 		// C has no value here, so valid code has errors, such as duplicate keys
@@ -322,9 +337,9 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			u.TypeErrors = append(u.TypeErrors, cgoErrors(o.Fset, u)...)
 			u.LostToCgo = true
 		}
-	} else if !u.DepErrors && len(u.ParseErrors) == 0 && info != nil && (u.DepCgoErrors || u.DepTypeErrors && len(u.TypeErrors) == 0) {
+	} else if info != nil && (u.DepCgoErrors && (wrong || !unparsed) || u.DepTypeErrors && !wrong && !unparsed) {
 		if u.MissingTypes = missingTypes(o.Fset, u); len(u.MissingTypes) > 0 {
-			if len(p.Refused) > 0 { // an import cycle stays one whatever cgo does
+			if len(p.Refused) > 0 || u.DepErrors { // an import cycle stays one whatever cgo does
 				u.omitAllButImports()
 			} else {
 				u.Omitted, u.TypeErrors = u.TypeErrors, nil
