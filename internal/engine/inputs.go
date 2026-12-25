@@ -243,9 +243,13 @@ func (w *dirStamper) walk(dir string, matches bool) {
 
 // up stamps the directory of a package and those above it up to root, that of
 // its module: a go.mod in one of them would make the package part of another.
+// It does not end at a directory that is recorded already: those above a rule
+// directory, or above one where a pattern starts, may not be.
 func (w *dirStamper) up(dir, root string) {
-	for !w.seen[dir] {
-		w.stamp(dir)
+	for {
+		if !w.seen[dir] {
+			w.stamp(dir)
+		}
 		if dir == root || !below(root, dir) {
 			return
 		}
