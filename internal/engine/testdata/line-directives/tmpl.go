@@ -6,7 +6,7 @@ package line
 const tmplUnused = 1
 
 func tmplCopy(s []int, a int) []int {
-	n := 5
+	n := len(s)
 	n = a
 	return s[n:len(s)]
 }

@@ -334,7 +334,9 @@ func (e *editor) runsOn(dir string, unsaved map[string]string, in ...string) []s
 		if !e.utf8 {
 			column = len(utf16.Encode([]rune(texts[at][is.Pos.Line-1][:column])))
 		}
-		text := is.Text
+		// JSON keeps the space that SA1019 ends its message with; the editor has it
+		// on one line.
+		text := strings.TrimSpace(is.Text)
 		if is.Hint != "" {
 			text += "\nhint: " + strings.ReplaceAll(strings.TrimSpace(is.Hint), "\n", "\n      ")
 		}

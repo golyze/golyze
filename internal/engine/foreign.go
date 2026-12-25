@@ -49,7 +49,7 @@ func (s *suppressions) foreignComments(name string, fset *token.FileSet, f *ast.
 	if rule.Level == config.Off {
 		return nil
 	}
-	found := suppress.ForeignComments(f, ForeignGosecTags(s.config, name)...)
+	found := suppress.ForeignComments(f)
 	if len(found) == 0 || ast.IsGenerated(f) {
 		return nil
 	}
@@ -111,10 +111,6 @@ func (fc *foreignComment) names(is report.Issue) bool {
 	})
 }
 
-// alsoMissing are the rules that report a doc comment at its line and, with no
-// comment left there, that it is missing.
-var alsoMissing = map[string]bool{"revive/exported": true, "staticcheck/ST1000": true}
-
 // about reports whether a finding in the comment's file is about the comment,
 // and so gone once another one replaces it.
 func (fc *foreignComment) about(is report.Issue) bool {
@@ -124,14 +120,14 @@ func (fc *foreignComment) about(is report.Issue) bool {
 		return false
 	}
 	switch {
-	case alsoMissing[is.Rule] || at.Line < fc.Pos.Line || at.Line > fc.End.Line:
+	// ST1000 reports a package comment at its line and, with none left there,
+	// that it is missing.
+	case is.Rule == "staticcheck/ST1000" || at.Line < fc.Pos.Line || at.Line > fc.End.Line:
 		return false
 	case at.Line == fc.End.Line && at.Column >= fc.End.Column:
 		return false
 	case at.Line == fc.Pos.Line && at.Column < fc.Pos.Column:
-		// godot reports a comment at the start of its line, also one that
-		// follows code.
-		return fc.Alone || is.Linter == "godot"
+		return fc.Alone
 	}
 	return true
 }
@@ -211,20 +207,4 @@ func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []re
 		out = append(out, is)
 	}
 	return out
-}
-
-// ForeignGosecTags are linters.ForeignGosecTags in a file, whose overrides can
-// give the rules of gosec other options.
-func ForeignGosecTags(c *config.Config, file string) []string {
-	var overrides []int
-	if len(c.Overrides) > 0 {
-		overrides = c.Matching(file)
-	}
-	var options []map[string]any
-	for _, chk := range linters.Get("gosec").Checks {
-		if r, _, ok := c.OptionsIn(chk.ID(), overrides); ok && r.Options != nil {
-			options = append(options, r.Options)
-		}
-	}
-	return linters.ForeignGosecTags(options...)
 }

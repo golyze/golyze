@@ -11,59 +11,42 @@ import (
 	"github.com/golyze/golyze/internal/config"
 )
 
-// overlaid has a finding of every linter that reads files from the disk by
-// itself, in files whose lines the overlay moves.
+// overlaid has findings that golyze places by the text of a file, in files
+// whose lines the overlay moves.
 var overlaid = map[string]string{
-	"go.mod": "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ./dep\n",
+	"go.mod": "module example.com/m\n\ngo 1.27\n",
 	"golyze.yaml": `rules:
-  bodyclose/unclosed-body: error
-  dupl/duplicate-code: { level: error, options: { threshold: 20 } }
-  errcheck/unchecked-error: error
-  exhaustruct_v5/missing-struct-fields: error
-  gocritic/uncheckedInlineErr: error
-  godot/comment-period: error
-  gomodguard/blocked-import: { level: error, options: { blocked: { modules: [{ example.com/dep: { reason: no } }] } } }
-  lll/long-line: { level: error, options: { line-length: 60 } }
+  golyze/unused-suppression: error
+  govet/assign: error
+  modernize/any: error
+  staticcheck/SA4000: error
+  staticcheck/SA4017: error
+  staticcheck/ST1005: error
+  unused/unused-object: error
   local/c-call: error
 `,
 	".golyze/rules/c-call.yaml": "{ message: '{x}', hint: h, pattern: int($x) }\n",
-	"dep/go.mod":                "module example.com/dep\n\ngo 1.27\n",
-	"dep/dep.go":                "package dep\n\nfunc F() {}\n",
 	"a.go": `package m
 
 import (
-	"net/http"
-	"os"
-
-	"example.com/dep"
+	"errors"
+	"strings"
 )
 
-type t struct{ a, b int }
+var errNo = errors.New("No.")
 
-const long = "this is a line that is longer than the limit of 60 allows"
-
-// F has no period
-func F(name string, other error) error {
-	dep.F()
-	_ = t{a: 1}
-	os.Remove("y")
-	os.Remove("x") //nolint:errcheck
-	if err := os.Remove(name); other != nil {
-		return err
-	}
-	return nil
+func F(name string) (interface{}, error) {
+	name = name
+	strings.ToUpper(name)
+	strings.ToLower(name) //golyze:ignore staticcheck/SA4017 -- on purpose
+	//golyze:ignore staticcheck/SA4017 -- nothing is here
+	return name == name, errNo
 }
 
-//bodyclose:handled
-func handled(url string) { _, _ = http.Get(url) }
-
-func open(url string) { _, _ = http.Get(url) }
+func unused() {}
 `,
-	"b.go": "package m\n\nfunc a" + duplicated + "\nfunc b" + duplicated,
-	"c.go": "package m\n\n/*\nstatic int one(void) { return 1; }\n*/\nimport \"C\"\n\nimport \"os\"\n\nfunc one() int {\n\tos.Remove(\"one\")\n\treturn int(C.one())\n}\n",
+	"c.go": "package m\n\n/*\nstatic int one(void) { return 1; }\n*/\nimport \"C\"\n\nimport \"strings\"\n\nfunc one() int {\n\tstrings.ToUpper(\"one\")\n\treturn int(C.one())\n}\n",
 }
-
-const duplicated = "(n int) int {\n\tif n > 1 {\n\t\tn = n * 2\n\t}\n\tfor i := 0; i < n; i++ {\n\t\tn = n - i\n\t}\n\treturn n\n}\n"
 
 // A run with Edited reports what one does with the same files on disk, and
 // leaves nothing in the cache that a run without it would report.
@@ -108,7 +91,7 @@ func TestOverlay(t *testing.T) {
 	}
 	const added = "// One.\n// Two.\n// Three.\n\n"
 	overlay := map[string][]byte{}
-	for _, name := range []string{"a.go", "b.go", "c.go"} {
+	for _, name := range []string{"a.go", "c.go"} {
 		overlay[filepath.Join(dir, name)] = []byte(added + overlaid[name])
 	}
 
@@ -126,7 +109,7 @@ func TestOverlay(t *testing.T) {
 			t.Errorf("with the overlay:\n%s\nwith the files on disk (cache %q):\n%s", strings.Join(with, "\n"), cacheDir, strings.Join(want, "\n"))
 		}
 	}
-	for _, linter := range []string{"bodyclose", "dupl", "errcheck", "exhaustruct_v5", "gocritic", "godot", "gomodguard", "lll", "local"} {
+	for _, linter := range []string{"golyze", "govet", "local", "modernize", "staticcheck", "unused"} {
 		if !slices.ContainsFunc(with, func(s string) bool { return strings.Contains(s, " "+linter+"/") }) {
 			t.Errorf("no finding of %s", linter)
 		}

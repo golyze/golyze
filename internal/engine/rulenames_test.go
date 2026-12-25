@@ -72,7 +72,7 @@ func TestGoRuleNamedAsBuiltIn(t *testing.T) {
 			names = append(names, a.Name)
 		}
 	}
-	if len(names) < 10 {
+	if len(names) < 9 {
 		t.Fatalf("found only %q", names)
 	}
 	root := t.TempDir()

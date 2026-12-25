@@ -56,28 +56,24 @@ type partPackage struct {
 	Unshown []Unshown
 }
 
-// foundIn returns what a run found in a package, for the external test of
-// tested without what that reports. A comment that suppressed nothing can still
-// be needed when findings of the package can be missing.
-func foundIn(p *load.Package, state map[*load.Package]*pkgState, tested *load.Package, lacks func(*load.Package) bool) partPackage {
+// foundIn returns what a run found in a package. A comment that suppressed
+// nothing can still be needed when findings of the package can be missing.
+func foundIn(p *load.Package, state map[*load.Package]*pkgState, lacks func(*load.Package) bool) partPackage {
 	st := state[p]
-	issues, uses := st.issues, st.uses
-	if tested != nil {
-		issues = withoutNamed(issues, state[tested].named)
-	}
+	uses := st.uses
 	if slices.ContainsFunc(uses, func(u ruleUse) bool { return u.Unused }) && lacks(p) {
 		uses = slices.Clone(uses) // the cache entry says what is so without the errors
 		for i := range uses {
 			uses[i].Unused = false
 		}
 	}
-	return partPackage{ID: p.ID, Issues: issues, Uses: uses, Foreign: st.foreign, Unshown: st.atShadow}
+	return partPackage{ID: p.ID, Issues: st.issues, Uses: uses, Foreign: st.foreign, Unshown: st.atShadow}
 }
 
 func partOf(ed *edited, configs *scope, linted []*load.Package, state map[*load.Package]*pkgState, lacks func(*load.Package) bool, untyped []string, res *Result) *Part {
 	part := &Part{Untyped: untyped, Rules: GoRuleNames(), Counts: GoRuleCounts, Listed: res.Listed, TypeErrors: res.TypeErrors}
 	for _, p := range linted {
-		found := ed.report(foundIn(p, state, configs.tested[p], lacks))
+		found := ed.report(foundIn(p, state, lacks))
 		found.Fixes = encodeFixes(found.Issues)
 		part.Packages = append(part.Packages, found)
 	}

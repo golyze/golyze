@@ -129,21 +129,6 @@ main.go:5:2: at the root (local/call)
 		"a/a.go:11:2: in a (local/call)\na/a.go:11:11: golyze does not honor //nolint; write //golyze:ignore local/call (golyze/foreign-suppression)\n1 finding can be fixed with --fix\n")
 	put(t, files)
 
-	// A file that a linter reads by itself counts for the packages of the others.
-	put(t, map[string]string{
-		"a/a.go":        "package a\n\n// Bad start.\nfunc F() { print(1) }\n",
-		"a/golyze.yaml": on + "  godoclint/start-with-name: error\n", "main.go": "package main\n\nfunc main() {}\n", "b/b.go": "package b\n",
-	})
-	const inA, undocumented = "a/a.go:4:12: in a (local/call)\n", "a/a.go:3:1: godoc should start with symbol name (\"F\") (godoclint/start-with-name)\n"
-	want("godoclint", ".", 1, undocumented+inA)
-	put(t, map[string]string{".godoclint.yaml": "default: none\n"})
-	want("with a .godoclint.yaml", ".", 1, inA)
-	if err := os.Remove(".godoclint.yaml"); err != nil {
-		t.Fatal(err)
-	}
-	want("without it again", ".", 1, undocumented+inA)
-	put(t, files)
-
 	put(t, map[string]string{"a/wrong.go": "package a\n\nvar X int = \"s\"\n", "off/wrong.go": "package off\n\nvar X int = \"s\"\n"})
 	for range 2 {
 		out, _ := exec.Command(bin, "run").CombinedOutput()

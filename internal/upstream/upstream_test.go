@@ -125,23 +125,6 @@ func TestUpstreamCode(t *testing.T) {
 		}
 	}
 	report(t, r.CheckGolangciItems(golangci))
-
-	// CheckGolangciLint above holds that this is what bench/corpus.json pins.
-	code, err := ReadCode(root, r.Copies)
-	if err != nil {
-		t.Fatal(err)
-	}
-	report(t, r.CheckMissingLinters(golangci[r.GolangciLint.Version], code))
-}
-
-func TestCheckMissingLinters(t *testing.T) {
-	g := &Golangci{
-		Linters: map[string]GolangciLinter{"alpha": {}, "beta": {}, "nolintlint": {}, "gamma": {}},
-		src:     Source{Version: "v1.0.0"},
-	}
-	r := &Records{GolangciExceptions: map[string]Exception{"linter gamma": {Version: "v1.0.0", Reason: "x"}}}
-	want(t, r.CheckMissingLinters(g, Code{Linters: map[string]LinterCode{"alpha": {}}}),
-		"golyze has no linter beta of golangci-lint v1.0.0", "golyze has no linter gamma")
 }
 
 // want fails the test unless problems are exactly those that contain each of

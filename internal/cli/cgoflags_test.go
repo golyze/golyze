@@ -53,7 +53,7 @@ func TestRunRefusesCgoFlagEachTime(t *testing.T) {
 	reached := recordCompiler(t, harmlessFlag)
 	module(t, map[string]string{
 		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n",
+		"golyze.yaml": "rules:\n  govet/unusedresult: error\n",
 		"a/a.go":      cgoFile("a", harmlessFlag),
 		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc W() int { return a.V() }\n",
 	})

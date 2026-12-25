@@ -6,15 +6,15 @@ import (
 	"testing"
 )
 
-const twoRules = "package m\n\nimport \"os\"\n\nfunc F(v interface{}) { os.Remove(\"x\") }\n\nfunc G() {\n\tos.Remove(\"y\") //golyze:ignore errcheck/unchecked-error fine\n}\n"
+const twoRules = "package m\n\nimport \"errors\"\n\nfunc F(v interface{}) { errors.New(\"x\") }\n\nfunc G() {\n\terrors.New(\"y\") //golyze:ignore govet/unusedresult fine\n}\n"
 
 func onlyRulesModule(t *testing.T) {
 	t.Helper()
 	module(t, map[string]string{
 		"go.mod": goMod,
-		"golyze.yaml": "rules:\n  modernize/any: error\n  errcheck/unchecked-error: error\n  golyze/unused-suppression: error\n" +
-			"  modernize/forvar: shadow\n  staticcheck/SA4006: off\n  bodyclose/unclosed-body: off\n" +
-			"overrides:\n  - files: [\"b/*.go\"]\n    rules:\n      bodyclose/unclosed-body: error\n",
+		"golyze.yaml": "rules:\n  modernize/any: error\n  govet/unusedresult: error\n  golyze/unused-suppression: error\n" +
+			"  modernize/forvar: shadow\n  staticcheck/SA4006: off\n  unused/unused-object: off\n" +
+			"overrides:\n  - files: [\"b/*.go\"]\n    rules:\n      unused/unused-object: error\n",
 		"a.go":      twoRules,
 		"b/b.go":    "package b\n",
 		"README.md": "hi\n",
@@ -23,25 +23,25 @@ func onlyRulesModule(t *testing.T) {
 
 func TestRunOnlyRules(t *testing.T) {
 	onlyRulesModule(t)
-	wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages") // errcheck hides modernize/any
+	wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages") // govet/unusedresult hides modernize/any
 	// The second run finds no change.
 	for range 2 {
 		stdout := wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages; only modernize/any", "--rules", "modernize/any")
 		if !strings.Contains(stdout, "a.go:5:10: error: any: ") {
 			t.Errorf("the finding that shares its line is not listed: %q", stdout)
 		}
-		// The comment of errcheck is not unused.
+		// The comment of govet/unusedresult is not unused.
 		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; only golyze/unused-suppression", "--rules", "golyze/unused-suppression")
 		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; only modernize/forvar (at shadow)", "--rules", "modernize/forvar")
-		wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages; only errcheck/unchecked-error, modernize/any", "--rules", "modernize/any,errcheck/unchecked-error,modernize/any")
-		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; only bodyclose/unclosed-body", "--rules", "bodyclose/unclosed-body")
+		wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages; only govet/unusedresult, modernize/any", "--rules", "modernize/any,govet/unusedresult,modernize/any")
+		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; only unused/unused-object", "--rules", "unused/unused-object")
 		wantOutcome(t, 0, "golyze: pass: nothing to lint: README.md is not a Go file; only modernize/any", "--rules", "modernize/any", "README.md")
 		for args, want := range map[string]string{
 			"staticcheck/SA4006":               "--rules: staticcheck/SA4006 is off for every linted file",
 			"modernize/any,staticcheck/SA4006": "--rules: staticcheck/SA4006 is off for every linted file",
 			"modernize/any,modernize/anyy":     `unknown rule "modernize/anyy"`,
 			"local/nope":                       `unknown rule "local/nope"`,
-			"bodyclose/unclosed-body a.go":     "--rules: bodyclose/unclosed-body is off for every linted file",
+			"unused/unused-object a.go":        "--rules: unused/unused-object is off for every linted file",
 			"nope/x README.md":                 `unknown linter "nope"`,
 			"modernize/any,nope":               `"nope" is no rule ID`,
 		} {
@@ -55,7 +55,7 @@ func TestRunOnlyRules(t *testing.T) {
 
 func TestRunOnlyRulesFixes(t *testing.T) {
 	onlyRulesModule(t)
-	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; only errcheck/unchecked-error", "--rules", "errcheck/unchecked-error", "b", "--fix-suggestions")
+	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; only govet/unusedresult", "--rules", "govet/unusedresult", "b", "--fix-suggestions")
 	code, stdout, stderr := printed("run", "--rules", "modernize/any", "--fix")
 	want := "a.go:5:10: fixed: any: interface{} can be replaced by any (modernize/any)\ngolyze: pass: 0 findings in 2 packages; only modernize/any\n"
 	if code != 0 || stdout != want {
@@ -75,18 +75,18 @@ func TestRunOnlyRulesNew(t *testing.T) {
 	onlyRulesModule(t)
 	git(t, "init", "-q")
 	commitAll(t)
-	put(t, map[string]string{"c.go": "package m\n\nimport \"os\"\n\nfunc N(v interface{}) { os.Remove(\"n\") }\n"})
+	put(t, map[string]string{"c.go": "package m\n\nimport \"errors\"\n\nfunc N(v interface{}) { errors.New(\"n\") }\n"})
 	stdout := wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages; only modernize/any; new since HEAD (1 existing not shown)", "--new=HEAD", "--rules", "modernize/any")
 	if !strings.Contains(stdout, "c.go:5:10: error: any: ") {
 		t.Errorf("stdout %q", stdout)
 	}
-	// bodyclose is on for b alone, which the targets leave out or in.
+	// unused is on for b alone, which the targets leave out or in.
 	for range 2 {
-		code, _, stderr := printed("run", "--new=HEAD", "--rules", "bodyclose/unclosed-body", "a.go")
+		code, _, stderr := printed("run", "--new=HEAD", "--rules", "unused/unused-object", "a.go")
 		if code != 2 || !strings.Contains(stderr, "is off for every linted file") {
 			t.Errorf("exit %d\n%s", code, stderr)
 		}
-		wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; only bodyclose/unclosed-body; new since HEAD (0 existing not shown)", "--new=HEAD", "--rules", "bodyclose/unclosed-body", "b")
+		wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; only unused/unused-object; new since HEAD (0 existing not shown)", "--new=HEAD", "--rules", "unused/unused-object", "b")
 	}
 	// A file that is never linted leaves no file to judge the rule in.
 	for _, args := range [][]string{{"README.md"}, nil, {"README.md"}} {

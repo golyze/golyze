@@ -42,9 +42,9 @@ func TestSkillCommands(t *testing.T) {
 
 // filled has the commands that a skill names without the arguments they need.
 var filled = map[string][]string{
-	"golyze explain <rule>": {"explain", "errcheck/unchecked-error"},
-	"golyze approve":        {"approve", "internal/db:Close:errcheck/unchecked-error", "--reason", "r"},
-	"golyze baseline move":  {"baseline", "move", "internal/db:Old:errcheck/unchecked-error", "internal/db:Close:errcheck/unchecked-error"},
+	"golyze explain <rule>": {"explain", "govet/unusedresult"},
+	"golyze approve":        {"approve", "internal/db:Close:govet/unusedresult", "--reason", "r"},
+	"golyze baseline move":  {"baseline", "move", "internal/db:Old:govet/unusedresult", "internal/db:Close:govet/unusedresult"},
 	"golyze baseline move '<old directory>:<old name>' '<new directory>:<new name>'": {"baseline", "move", "internal/db:Old", "internal/db:Close"},
 	"golyze rule new":                 {"rule", "new", "no_sleep"},
 	"golyze rule add":                 {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
@@ -149,8 +149,8 @@ func skillModule(t *testing.T) {
 		"x_windows.go":                   "package m\n",
 		"clock.go":                       "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",
 		"m.go":                           "package m\n",
-		"internal/db/db.go":              "package db\n\nimport \"os\"\n\nfunc Close() {\n\tos.Remove(\"x\") //golyze:ignore errcheck/unchecked-error r\n}\n",
-		".golyze/approvals/one.yaml":     "violations:\n  \"internal/db:Old:errcheck/unchecked-error\": 1\n",
+		"internal/db/db.go":              "package db\n\nimport \"errors\"\n\nfunc Close() {\n\terrors.New(\"x\") //golyze:ignore govet/unusedresult r\n}\n",
+		".golyze/approvals/one.yaml":     "violations:\n  \"internal/db:Old:govet/unusedresult\": 1\n",
 	})
 }
 

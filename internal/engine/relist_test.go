@@ -11,10 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/tools/go/analysis"
+
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/rulescan"
 )
 
 // TestListingReuse checks that a content-only edit reuses the previous go
@@ -24,8 +27,8 @@ func TestListingReuse(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [golyze:recommended]\n",
-		"a/a.go":      "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n",
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n",
+		"a/a.go":      "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\") }\n",
 		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
 		"e/e.go":      "package e\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar D string\n",
 		"e/f.go":      "package e\n\nfunc F() int { return 1 }\n",
@@ -59,11 +62,11 @@ func TestListingReuse(t *testing.T) {
 		// file renamed over each.
 		rename bool
 	}{
-		{"body edit", map[string]string{"a/a.go": "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\"); os.Chdir(\"y\") }\n"}, true, false},
-		{"body edit saved by rename", map[string]string{"a/a.go": "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\"); os.Chdir(\"z\") }\n"}, true, true},
+		{"body edit", map[string]string{"a/a.go": "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\"); strings.ToLower(\"y\") }\n"}, true, false},
+		{"body edit saved by rename", map[string]string{"a/a.go": "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\"); strings.ToLower(\"z\") }\n"}, true, true},
 		{"backup file left beside", map[string]string{"a/a.go~": "package a\n"}, false, false},
-		{"new import", map[string]string{"a/a.go": "package a\n\nimport (\n\t\"os\"\n\t\"strings\"\n)\n\nfunc F() { os.Remove(strings.ToLower(\"x\")) }\n"}, false, false},
-		{"import moved between files", map[string]string{"a/a.go": "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n", "a/b.go": "package a\n"}, false, false},
+		{"new import", map[string]string{"a/a.go": "package a\n\nimport (\n\t\"os\"\n\t\"strings\"\n)\n\nfunc F() { strings.ToLower(os.Getenv(\"x\")) }\n"}, false, false},
+		{"import moved between files", map[string]string{"a/a.go": "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\") }\n", "a/b.go": "package a\n"}, false, false},
 		{"new file with a build constraint", map[string]string{"a/c.go": "// Header.\n\n//go:build !never\n\npackage a\n\nfunc H() {}\n"}, false, false},
 		{"body edit under a build constraint", map[string]string{"a/c.go": "// Header.\n\n//go:build !never\n\npackage a\n\nfunc H() { _ = 1 }\n"}, true, false},
 		{"header comment edit", map[string]string{"a/c.go": "// Header, edited.\n\n//go:build !never\n\npackage a\n\nfunc H() { _ = 1 }\n"}, false, false},
@@ -215,10 +218,10 @@ func TestSourceHash(t *testing.T) {
 // on an empty cache.
 func TestEditInvalidates(t *testing.T) {
 	dir := t.TempDir()
-	src := "package a\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n}\n\nfunc G() {\n\tos.Chdir(\"y\")\n}\n"
+	src := "package a\n\nimport \"strings\"\n\nfunc F() {\n\tstrings.ToUpper(\"x\")\n}\n\nfunc G() {\n\tstrings.ToLower(\"y\")\n}\n"
 	writeTree(t, dir, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":  "extends: [golyze:recommended]\nrules:\n  errcheck/unchecked-error: error\n",
+		"golyze.yaml":  "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n",
 		"a/a.go":       src,
 		"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n",
 		"a/b_plan9.go": "package a\n",
@@ -269,11 +272,11 @@ func TestGoModEdit(t *testing.T) {
 	)
 	files := map[string]string{
 		"go.mod":      head + v1,
-		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  errcheck/unchecked-error: error\n",
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA1019: error\n",
 		"d1/go.mod":   "module example.com/d\n\ngo 1.27\n",
 		"d1/d.go":     "package d\n\nfunc F() {}\n",
 		"d2/go.mod":   "module example.com/d\n\ngo 1.27\n",
-		"d2/d.go":     "package d\n\nfunc F() error { return nil }\n",
+		"d2/d.go":     "package d\n\n// F is old.\n//\n// Deprecated: no.\nfunc F() {}\n",
 		"a/a.go": "package a\n\nimport \"example.com/d\"\n\nfunc A(xs []int) {\n\td.F()\n" +
 			"\tfor _, x := range xs {\n\t\tgo func() { println(x) }()\n\t}\n}\n",
 	}
@@ -282,11 +285,17 @@ func TestGoModEdit(t *testing.T) {
 		changes, keeps      bool
 	}{
 		{name: "comment", goMod: head + v1 + "// edited\n", keeps: true},
-		{name: "comment, with a check that reads go.mod", config: "  gomoddirectives/go-mod-directive: error\n", goMod: head + v1 + "// edited\n"},
+		{name: "comment, with a check that reads go.mod", config: "  local/gomod: error\n", goMod: head + v1 + "// edited\n"},
 		{name: "go line", goMod: strings.Replace(head, "go 1.27", "go 1.21", 1) + v1, changes: true},
 		{name: "dependency", goMod: head + "replace example.com/d => ./d2\n", changes: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// A Go rule that reads files can read go.mod.
+			if tc.config != "" {
+				GoRules, IsWorker = []*analysis.Analyzer{identRule("gomod", "none", func(*analysis.Pass) bool { return true })}, true
+				GoRulesFollow = rulescan.Follows{Files: true}
+				t.Cleanup(func() { GoRules, GoRulesFollow, IsWorker = nil, rulescan.Follows{}, false })
+			}
 			dir := t.TempDir()
 			writeTree(t, dir, files)
 			writeTree(t, dir, map[string]string{"golyze.yaml": files["golyze.yaml"] + tc.config})
@@ -326,17 +335,17 @@ func TestGoModEdit(t *testing.T) {
 // fails that go needs the target for, and another without a change is served from
 // the cache.
 func TestLinkTargetAppears(t *testing.T) {
-	const unchecked = "import \"os\"\n\nfunc Gen() { os.Remove(\"x\") }\n"
+	const ignored = "import \"strings\"\n\nfunc Gen() { strings.ToUpper(\"x\") }\n"
 	for _, tc := range []struct {
 		name, link, to, text string
 		files                map[string]string
 		fails                bool
 	}{
-		{name: "source", fails: true, link: "m/a/gen.go", to: "../../gen/x.go", text: "package a\n\n" + unchecked},
-		{name: "in a directory that is missing too", fails: true, link: "m/a/gen.go", to: "../../gen/late/x.go", text: "package a\n\n" + unchecked},
-		{name: "test", fails: true, link: "m/a/gen_test.go", to: "../../gen/x.go", text: "package a\n\n" + unchecked},
+		{name: "source", fails: true, link: "m/a/gen.go", to: "../../gen/x.go", text: "package a\n\n" + ignored},
+		{name: "in a directory that is missing too", fails: true, link: "m/a/gen.go", to: "../../gen/late/x.go", text: "package a\n\n" + ignored},
+		{name: "test", fails: true, link: "m/a/gen_test.go", to: "../../gen/x.go", text: "package a\n\n" + ignored},
 		{name: "left out by its name", link: "m/a/gen_plan9.go", to: "../../gen/x.go", text: "//go:build linux ||\n\npackage a\n"},
-		{name: "in a replaced module", link: "r/gen.go", to: "../gen/x.go", text: "package r\n\nfunc E() error { return nil }\n", files: map[string]string{
+		{name: "in a replaced module", link: "r/gen.go", to: "../gen/x.go", text: "package r\n\n// E is old.\n//\n// Deprecated: no.\nfunc E() {}\n", files: map[string]string{
 			"m/go.mod": "module example.com/m\n\ngo 1.27\n\nrequire example.com/r v0.0.0\n\nreplace example.com/r => ../r\n",
 			"m/b/b.go": "package b\n\nimport \"example.com/r\"\n\nfunc B() { r.E() }\n",
 			"r/go.mod": "module example.com/r\n\ngo 1.27\n",
@@ -347,7 +356,7 @@ func TestLinkTargetAppears(t *testing.T) {
 			root, cacheDir := t.TempDir(), t.TempDir()
 			writeTree(t, root, map[string]string{
 				"m/go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"m/golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  govet/buildtag: error\n",
+				"m/golyze.yaml": "rules:\n  staticcheck/SA4017: error\n  staticcheck/SA1019: error\n  govet/buildtag: error\n",
 				"m/a/a.go":      "package a\n",
 				"gen/other.txt": "",
 			})
@@ -391,11 +400,11 @@ func TestLinkTargetAppears(t *testing.T) {
 // parse, in a package that is no target, so that the run does not fail. The
 // files are old: go then does not list the one with the line.
 func TestConstraintCorrectedInDependency(t *testing.T) {
-	const p = "package p\n\nfunc E() error { return nil }\n"
+	const p = "package p\n\n// E is old.\n//\n// Deprecated: no.\nfunc E() {}\n"
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n",
+		"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
 		"m.go":        "package m\n\nimport \"example.com/m/p\"\n\nfunc M() { p.E() }\n",
 		"p/p.go":      "//go:build linux ||\n\n" + p,
 	})
@@ -416,7 +425,7 @@ func TestConstraintCorrectedInDependency(t *testing.T) {
 		t.Fatalf("got %q, want the import that go cannot build", got)
 	}
 	writeTree(t, dir, map[string]string{"p/p.go": p})
-	if got, _ := cachetest.Check(t, "corrected", cacheDir, run); len(got) != 1 || !strings.Contains(got[0], "errcheck/unchecked-error") {
+	if got, _ := cachetest.Check(t, "corrected", cacheDir, run); len(got) != 1 || !strings.Contains(got[0], "staticcheck/SA1019") {
 		t.Errorf("got %q, want the finding in m.go", got)
 	}
 }

@@ -125,7 +125,7 @@ func TestSuppressions(t *testing.T) {
 		"unused": {
 			yaml: unusedOn + "overrides:\n  - files: [off.go]\n    rules:\n      local/bad: off\n  - files: [quiet.go]\n    rules:\n      golyze/unused-suppression: off\nignores: [ignored.go]\n",
 			files: map[string]string{
-				"some.go":      "package m\n\n//golyze:ignore local/bad,local/worse,errcheck/unchecked-error why\nvar bad1 int\n",
+				"some.go":      "package m\n\n//golyze:ignore local/bad,local/worse,govet/assign why\nvar bad1 int\n",
 				"off.go":       "package m\n\n//golyze:ignore local/bad\nvar bad2 int\n",
 				"quiet.go":     "package m\n\n//golyze:ignore local/bad\nvar a int\n",
 				"ignored.go":   "package m\n\n//golyze:ignore local/bad\nvar b int\n\n//golyze:ignore\nvar c int\n",
@@ -249,7 +249,7 @@ func TestSuppressionOfLocalRules(t *testing.T) {
 	unknown := []string{"a.go:3:1 " + invalid + `unknown rule "local/clock"` + void}
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n",
+		"golyze.yaml": "rules:\n  govet/assign: error\n",
 		"a.go":        "package m\n\n//golyze:ignore local/clock\nvar x int\n",
 	})
 	check := func(when string, want []string) {
@@ -282,7 +282,7 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		"rules:\n  golyze/invalid-suppression: off\n":                                              always,
 		"rules:\n  golyze/invalid-suppression: error\n":                                            always,
 		"overrides:\n  - files: [\"**\"]\n    rules:\n      golyze/invalid-suppression: warning\n": always,
-		"extends: [\"golyze:golyze/all\"]\n":                                                       "",
+		"extends: [\"golyze:recommended\"]\n":                                                      "",
 		"rules:\n  golyze/unused-suppression: { level: warning, options: { x: 1 } }\n":             `golyze/unused-suppression: unknown option "x" (the rule has no options)`,
 		"rules:\n  golyze/suppression-reason: { level: warning, options: { pattern: \"(\" } }\n":   "golyze/suppression-reason: option \"pattern\": error parsing regexp: missing closing ): `(`",
 		"rules:\n  golyze/suppression-reason: { level: warning, options: { pattern: x } }\n":       "",
@@ -308,7 +308,7 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		}
 	}
 	guarded := []string{"golyze/foreign-suppression", "golyze/missing-baseline", "golyze/new-suppression", "golyze/weakened-config"}
-	for preset, want := range map[string][]string{"golyze:recommended": guarded, "golyze:golyze": guarded, config.NoFile: guarded[:1]} {
+	for preset, want := range map[string][]string{"golyze:recommended": guarded, config.NoFile: guarded[:1]} {
 		rules, err := Presets(preset)
 		if err != nil {
 			t.Fatal(err)
@@ -320,66 +320,36 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 	}
 }
 
-// golyze/nil-wrap looks at code, so unlike golyze's rules about itself a comment
-// suppresses it and it takes its turn in the one issue per line.
-func TestNilWrapLikeAnyRule(t *testing.T) {
+// golyze/lost-write looks at code, so unlike golyze's rules about itself a
+// comment suppresses it and it takes its turn in the one issue per line.
+func TestLostWriteLikeAnyRule(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.24\n",
-		"golyze.yaml": "rules:\n  golyze/nil-wrap: error\n  govet/printf: error\n",
+		"golyze.yaml": "rules:\n  golyze/lost-write: error\n  govet/printf: error\n",
 		"a.go": `package m
 
-import (
-	"errors"
-	"fmt"
-)
+import "fmt"
 
-func a() (error, error) {
-	var err error
-	//golyze:ignore golyze/nil-wrap tried
-	first := fmt.Errorf("%w", err)
-	second := fmt.Errorf("%d: %w", "x", err)
-	third := fmt.Errorf("%w", err)
-	return first, errors.Join(second, third)
-}
-`,
-	})
-	got, _ := lintTree(t, dir, "")
-	// Line 12 has a finding of both rules and line 13 one of nil-wrap.
-	if len(got) != 2 || !strings.HasPrefix(got[0], "a.go:12:") || !strings.HasPrefix(got[1], "a.go:13:") || !strings.Contains(got[1], " golyze/nil-wrap ") {
-		t.Errorf("got %q, want one issue at line 12, and golyze/nil-wrap at line 13", got)
+type t struct{ s string }
+
+func a(list []t) {
+	for _, v := range list {
+		//golyze:ignore golyze/lost-write tried
+		v.s = ""
+	}
+	for _, v := range list {
+		v.s = fmt.Sprintf("%d", "x")
+	}
+	for _, v := range list {
+		v.s = ""
 	}
 }
-
-// golyze/late-header reads the whole package for trailers, so a helper in a
-// generated file declares them too.
-func TestLateHeaderTrailerOfGeneratedFile(t *testing.T) {
-	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.24\n",
-		"golyze.yaml": "rules:\n  golyze/late-header: error\n",
-		"a.go": `package m
-
-import "net/http"
-
-func a(w http.ResponseWriter) {
-	declare(w)
-	w.WriteHeader(200)
-	w.Header().Set("X-Sum", "a")
-	w.Header().Set("X-Other", "a")
-}
-`,
-		"gen.go": `// Code generated by hand. DO NOT EDIT.
-
-package m
-
-import "net/http"
-
-func declare(w http.ResponseWriter) { w.Header().Set("Trailer", "X-Sum") }
 `,
 	})
 	got, _ := lintTree(t, dir, "")
-	if len(got) != 1 || !strings.HasPrefix(got[0], "a.go:9:") {
-		t.Errorf("got %q, want one issue at line 9", got)
+	// Line 13 has a finding of both rules and line 16 one of lost-write.
+	if len(got) != 2 || !strings.HasPrefix(got[0], "a.go:13:") || !strings.HasPrefix(got[1], "a.go:16:") || !strings.Contains(got[1], " golyze/lost-write ") {
+		t.Errorf("got %q, want one issue at line 13, and golyze/lost-write at line 16", got)
 	}
 }

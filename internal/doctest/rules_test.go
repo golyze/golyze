@@ -41,7 +41,6 @@ const rulesIntro = `# Rules
 These are the rules built into golyze on ` + "`main`" + `. For the version you have installed, ` + "`golyze rule list`" + ` lists the rules, and [` + "`golyze explain <rule>`" + `](cli.md#golyze-explain) prints the options of one and its level.
 
 - **` + "`recommended`" + `:** the rule is in ` + "`golyze:recommended`" + `. Without a ` + "`golyze.yaml`" + `, the same rules apply, except those that need [a record](configuration.md#approving-new-suppressions).
-- **` + "`golyze:<linter>`" + `:** the rule is in the preset of its linter, such as ` + "`golyze:gosec`" + `. ` + "`golyze:<linter>/all`" + ` has every rule of the linter. See [Presets](configuration.md#presets).
 - **Fix:** the rule can offer a [fix](cli.md#fixes).
 
 `
@@ -51,7 +50,7 @@ These are the rules built into golyze on ` + "`main`" + `. For the version you h
 // that each add one would write the same number, and git would merge them into
 // a page that is wrong.
 func rulesPage(all []*linters.Linter) string {
-	const head = "| Rule | What it reports | `recommended` | `golyze:<linter>` | Fix |\n|---|---|:-:|:-:|:-:|\n"
+	const head = "| Rule | What it reports | `recommended` | Fix |\n|---|---|:-:|:-:|\n"
 	var single, several strings.Builder
 	var index []string
 	for _, l := range all {
@@ -88,7 +87,7 @@ func ruleRow(c *linters.Check) string {
 	if c.Recommended() && !c.RecommendedInTests() {
 		recommended += " not in tests"
 	}
-	return fmt.Sprintf("| %s | %s | %s | %s | %s |\n", id, cell(c.Doc), recommended, mark(c.Default && !c.AlwaysOn), mark(c.Fixable))
+	return fmt.Sprintf("| %s | %s | %s | %s |\n", id, cell(c.Doc), recommended, mark(c.Fixable))
 }
 
 // cell escapes a description, which is plain text apart from its code spans,

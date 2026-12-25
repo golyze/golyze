@@ -17,12 +17,12 @@ import (
 // type.
 func TestIndirectFactsMatchUncached(t *testing.T) {
 	const (
-		plain      = "package e\n\ntype X struct{}\n\nfunc (X) Old() {}\n\ntype K int\n\nconst (\n\tA K = iota\n\tB\n)\n"
-		deprecated = "package e\n\ntype X struct{}\n\n// Old is old.\n//\n// Deprecated: use New.\nfunc (X) Old() {}\n\ntype K int\n\nconst (\n\tA K = iota\n\tB\n)\n"
+		plain      = "package e\n\ntype X struct{}\n\nfunc (X) Old() {}\n"
+		deprecated = "package e\n\ntype X struct{}\n\n// Old is old.\n//\n// Deprecated: use New.\nfunc (X) Old() {}\n"
 	)
 	base := map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  exhaustive/non-exhaustive: error\n",
+		"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
 		"e/e.go":      plain,
 		// x is between: d names e.X only through what x gives it.
 		"x/x.go":         "package x\n\nimport \"example.com/m/e\"\n\ntype T struct{ F e.X }\n\nfunc New() T { return T{} }\n",

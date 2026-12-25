@@ -138,19 +138,13 @@ type config struct{ name, text, target string }
 
 // configs are the one with many rules, and one for each rule alone.
 func configs() []config {
-	rules := slices.Concat(cachetest.Many, []string{
-		"exhaustruct_v5/missing-struct-fields: error",
-		"goheader/header-mismatch: { level: error, options: { template-path: header.txt } }",
-		"godoclint/pkg-doc: error",
-		"ineffassign/ineffectual-assignment: error",
-	})
 	list := []config{
 		{"many rules", cachetest.ManyConfig(), "./..."},
 		// Apart from "./...": where golyze asks the go command to match the
 		// patterns, this one matches nothing, and golyze reports only that.
-		{"./testdata/...", cachetest.Config(cachetest.Many[0]), "./testdata/..."},
+		{"./testdata/...", cachetest.Config(cachetest.Deprecated), "./testdata/..."},
 	}
-	for _, r := range rules {
+	for _, r := range cachetest.Many {
 		id, _, _ := strings.Cut(r, ":")
 		list = append(list, config{id, cachetest.Config(r), "./..."})
 	}

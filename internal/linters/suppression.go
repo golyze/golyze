@@ -145,13 +145,12 @@ func suppressionLinter() *Linter {
 	reason := check("suppression-reason", "Report a //golyze:ignore comment without a reason.")
 	unused := check("unused-suppression", "Report a rule ID in a //golyze:ignore comment that suppressed nothing.")
 	foreign := check("foreign-suppression", foreignDoc)
-	foreign.Default = true
 	checks := []*Check{invalid, reason, unused, foreign}
 	for _, c := range []*Check{check("new-suppression", newDoc), check("weakened-config", weakenedDoc), check("missing-baseline", missingDoc)} {
-		c.Default, c.NeedsRecord = true, true
+		c.NeedsRecord = true
 		checks = append(checks, c)
 	}
-	l := &Linter{Name: "golyze", Checks: append(checks, nilWrapCheck(), lostWriteCheck(), lateHeaderCheck(), newPointerComparisonCheck(), scannerErrInLoopCheck(), localTimeAsUTCCheck())}
+	l := &Linter{Name: "golyze", Checks: append(checks, lostWriteCheck())}
 	// The rule ID names the check, so no message repeats its analyzer's name.
 	l.Message = func(_ *Check, msg string) string { return msg }
 	// Declared to be checked; the engine takes them from ReasonPattern and
@@ -166,4 +165,13 @@ func suppressionLinter() *Linter {
 		}
 	}
 	return l
+}
+
+// optionalPattern reads a regular expression; the empty one is none.
+func optionalPattern(v any) (*regexp.Regexp, error) {
+	s, err := stringOpt(v)
+	if err != nil || s == "" {
+		return nil, err
+	}
+	return regexp.Compile(s)
 }

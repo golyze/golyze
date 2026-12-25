@@ -3,14 +3,9 @@
 # with and without facts, rules that build SSA, and rules that look further
 # than the source of the package they check.
 extends:
-  - golyze:errcheck
-  - golyze:govet
-  - golyze:ineffassign
-  - golyze:staticcheck
-  - golyze:unused
+  - ../golyze-default.yaml
 
 rules:
-  golyze/foreign-suppression: error
   local/bodyclose: error
   local/contextcheck: error
   local/durationcheck: error

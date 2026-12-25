@@ -16,35 +16,35 @@ import (
 func TestLineDirectivesInCgoFiles(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	const (
-		head = "package p\n\n// int one(int n) { return n; }\nimport \"C\"\n\nimport \"os\"\n\n"
+		head = "package p\n\n// int one(int n) { return n; }\nimport \"C\"\n\nimport \"strings\"\n\n"
 		body = `func F(n int, userId string) int {
-	os.Remove(userId)
+	strings.ToUpper(userId)
 	if (n > 1) == true {
 		n++
 	}
-	return int(n)
+	return n - n
 }
 
 func G(n int) int {
-	return int(n) //golyze:ignore unconvert/unnecessary-conversion -- test
+	return n - n //golyze:ignore staticcheck/SA4000 -- test
 }
 `
 	)
 	// Those in the files as written, which no directive moves.
 	written := []string{
-		"8:15-8:21 staticcheck/ST1003", "9:11-9:19 errcheck/unchecked-error",
-		"10:5-10:20 staticcheck/S1002", "13:12-0:0 unconvert/unnecessary-conversion",
+		"8:15-8:21 staticcheck/ST1003", "9:2-9:25 staticcheck/SA4017",
+		"10:5-10:20 staticcheck/S1002", "13:9-13:14 staticcheck/SA4000",
 	}
 	files := map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
 		"golyze.yaml": `rules:
-  errcheck/unchecked-error: error
+  staticcheck/SA4017: error
   staticcheck/S1002: error
   staticcheck/ST1003: error
-  unconvert/unnecessary-conversion: error
+  staticcheck/SA4000: error
 overrides:
   - files: ["off/**", "plain/off/**"]
-    rules: { staticcheck/S1002: off, errcheck/unchecked-error: off, unconvert/unnecessary-conversion: off }
+    rules: { staticcheck/S1002: off, staticcheck/SA4017: off, staticcheck/SA4000: off }
 ignores: ["ignored/**", "plain/ignored/**"]
 `,
 		"none/p.go": head + body,
@@ -74,11 +74,6 @@ ignores: ["ignored/**", "plain/ignored/**"]
 			if _, err := fmt.Sscanf(w, "%d:%d-%d:%d %s", &line, &col, &endLine, &endCol, &rule); err != nil {
 				t.Fatal(err)
 			}
-			// As in a file without cgo, errcheck does not report a call below a
-			// directive that names a file other than Go.
-			if rule == "errcheck/unchecked-error" && strings.Contains(tc.directive, "g.rl") {
-				continue
-			}
 			if endLine > 0 {
 				endLine += tc.line - 8
 			}
@@ -86,13 +81,13 @@ ignores: ["ignored/**", "plain/ignored/**"]
 		}
 	}
 	files["nocolumn/p.go"] = head + "//line p.go:20\n" + body
-	want = append(want, "nocolumn/p.go:20:0-0:0 staticcheck/ST1003", "nocolumn/p.go:21:0-0:0 errcheck/unchecked-error",
-		"nocolumn/p.go:22:0-0:0 staticcheck/S1002", "nocolumn/p.go:25:0-0:0 unconvert/unnecessary-conversion")
+	want = append(want, "nocolumn/p.go:20:0-0:0 staticcheck/ST1003", "nocolumn/p.go:21:0-0:0 staticcheck/SA4017",
+		"nocolumn/p.go:22:0-0:0 staticcheck/S1002", "nocolumn/p.go:25:0-0:0 staticcheck/SA4000")
 	files["ignored/p.go"] = head + "//line p.go:20\n" + body
 	files["off/p.go"] = head + "//line p.go:20:1\n" + body
 	want = append(want, "off/p.go:20:15-20:21 staticcheck/ST1003")
 	files["clause/p.go"] = "//line q.go:30\n" + head + body
-	for _, w := range []string{"9:15-9:21 staticcheck/ST1003", "10:11-10:19 errcheck/unchecked-error", "11:5-11:20 staticcheck/S1002", "14:12-0:0 unconvert/unnecessary-conversion"} {
+	for _, w := range []string{"9:15-9:21 staticcheck/ST1003", "10:2-10:25 staticcheck/SA4017", "11:5-11:20 staticcheck/S1002", "14:9-14:14 staticcheck/SA4000"} {
 		want = append(want, "clause/p.go:"+w)
 	}
 	files["broken/p.go"] = "package p\n\nimport \"C\"\n\n//line p.go:20:1\nfunc f() int { return \"a\" }\n\n//line g.rl:20\nfunc g() int { return \"a\" }\n"
@@ -108,14 +103,16 @@ ignores: ["ignored/**", "plain/ignored/**"]
 	}
 	// cgo writes other code for a use of C, and a directive without a column
 	// leaves it unknown where the code between two of those is.
-	const uses = `	n += int(n) + int(C.one(1))
-	n += int(C.one(1)) + int(n)
-	n += int(C.one(1)) + int(n) + int(C.one(2))
+	const uses = `	n += (n - n) + int(C.one(1))
+	n += int(C.one(1)) + (n - n)
+	n += int(C.one(1)) + (n - n) + int(C.one(2))
 `
 	files["column/p.go"] = "package p\n\n// int one(int n) { return n; }\nimport \"C\"\n\nfunc f(n int) {\n//line g.rl:20\n" + uses + "//line g.rl:20:1\n" + uses +
-		"	_ = `\n//line p.go:1\n`\n	/*line :3:1*/ n += int(n) + int(C.one(1))\n	n += int(n) //golyze:ignore unconvert/unnecessary-conversion -- test\n}\n"
-	for _, at := range []string{"8:10", "9:26", "10:0", "12:10", "13:26", "14:26", "18:24"} {
-		want = append(want, "column/p.go:"+at+"-0:0 unconvert/unnecessary-conversion")
+		"	_ = `\n//line p.go:1\n`\n	/*line :3:1*/ n += (n - n) + int(C.one(1))\n	n += n - n //golyze:ignore staticcheck/SA4000 -- test\n}\n"
+	for _, at := range []string{
+		"8:8-8:13", "9:24-9:29", "10:0-0:0", "12:8-12:13", "13:24-13:29", "14:24-14:29", "18:22-18:27",
+	} {
+		want = append(want, "column/p.go:"+at+" staticcheck/SA4000")
 	}
 	slices.Sort(want)
 	dir, err := filepath.EvalSymlinks(t.TempDir())

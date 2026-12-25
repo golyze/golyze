@@ -117,12 +117,12 @@ func TestRecordCoversWhatIsBelow(t *testing.T) {
 		},
 		{
 			"add an extended file", func(t *testing.T) {
-				put(t, map[string]string{"more.yaml": "rules:\n  gosec/G104: \"off\"\n", "sub/golyze.yaml": "extends: [golyze:recommended, ../strict.yaml, ../more.yaml]\n"})
+				put(t, map[string]string{"more.yaml": "rules:\n  govet/shadow: \"off\"\n", "sub/golyze.yaml": "extends: [golyze:recommended, ../strict.yaml, ../more.yaml]\n"})
 			},
 			map[string]string{".": "more.yaml:2" + weaker}, "more.yaml:2" + weaker,
 		},
 		{
-			"edit an extended file", func(t *testing.T) { put(t, map[string]string{"strict.yaml": "rules:\n  gosec/G104: \"off\"\n"}) },
+			"edit an extended file", func(t *testing.T) { put(t, map[string]string{"strict.yaml": "rules:\n  govet/shadow: \"off\"\n"}) },
 			map[string]string{".": "strict.yaml:2" + weaker}, "strict.yaml:2" + weaker,
 		},
 		{
@@ -164,7 +164,7 @@ func TestRecordCoversWhatIsBelow(t *testing.T) {
 			ownGit(t)
 			module(t, nil)
 			put(t, map[string]string{
-				"work/go.mod": goMod, "work/a.go": cleanA, "work/golyze.yaml": guarded, "work/strict.yaml": "rules:\n  gosec/G104: error\n",
+				"work/go.mod": goMod, "work/a.go": cleanA, "work/golyze.yaml": guarded, "work/strict.yaml": "rules:\n  govet/shadow: error\n",
 				"work/sub/a.go": "package sub\n", "work/sub/golyze.yaml": "extends: [golyze:recommended, ../strict.yaml]\n",
 				"work/lib/a.go": "package lib\n", "work/lib/in/a.go": "package in\n",
 				"work/deep/app/go.mod": "module example.com/app\n\ngo 1.25\n", "work/deep/app/golyze.yaml": guarded,

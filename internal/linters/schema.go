@@ -3,8 +3,6 @@ package linters
 import (
 	"fmt"
 	"maps"
-	"strings"
-	"unicode"
 )
 
 // Schema is the JSON Schema of the values the option takes in golyze.yaml. It
@@ -33,28 +31,6 @@ func (o Option) Schema() map[string]any {
 	}
 	s["default"] = o.Default
 	return s
-}
-
-// NamePattern is a regular expression for the spellings of the name that the
-// option takes, or "" when it takes Name only.
-func (o Option) NamePattern() string {
-	if !o.anyCase {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("^")
-	for _, r := range o.Name {
-		switch lower, upper := unicode.ToLower(r), unicode.ToUpper(r); {
-		case lower != upper:
-			fmt.Fprintf(&b, "[%c%c]", lower, upper)
-		case r == '-' || r == '_' || unicode.IsDigit(r):
-			b.WriteRune(r)
-		default:
-			panic(fmt.Sprintf("option %s: unexpected %q in the name", o.Name, r))
-		}
-	}
-	b.WriteString("$")
-	return b.String()
 }
 
 // flagAccepts is the schema of the values whose text a flag of the type takes.

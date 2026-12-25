@@ -59,7 +59,7 @@ The README and the pages in `docs` describe the golyze we are building toward, a
 go test ./internal/doctest -run TestRulesPage -update
 ```
 
-`docs/third-party-licenses.md` is generated too, from the dependencies golyze links and the copies in `internal/third_party`. Its test also fails when the license of one of them is not known to allow distribution with GPL-3.0-only code, and says what to do. After you add or remove a dependency, write it again:
+`docs/third-party-licenses.md` is generated too, from the dependencies golyze links and the copies in `internal/third_party`. Its test also fails when the license of one of them is not known to fit the MIT license, and says what to do. After you add or remove a dependency, write it again:
 
 ```sh
 go test ./internal/doctest -run TestThirdPartyLicenses -update
@@ -101,9 +101,9 @@ go test ./internal/upstream
 
 ### Add or remove a linter
 
-Add its record to `linters.yaml` or remove it. List a module under `modules` of the linter when golyze takes rules or options from it, and under `libraries` when the linter only uses it. Record under `golangci-lint` of the linter when golyze has its own version of code in golangci-lint, or follows a value that golangci-lint sets in place of the linter's default. The test cannot find every missing entry there, so compare golangci-lint's `pkg/golinters/<linter>`, the helpers it calls, and the defaults in `pkg/config/linters_settings.go`. A helper that several linters use goes under `files` of `golangci-lint` at the top of the file.
+A rule gets into the core when it meets [the bar](docs/design.md#what-the-core-holds). Any other analyzer works as a [Go rule](docs/custom-rules.md#analyzers) of the repository that wants it.
 
-The test also fails for a linter of golangci-lint that golyze lacks, at the revision that `bench/corpus.json` pins, so an update of that revision adds each new linter. Formatters do not count, and neither does `nolintlint`, whose part golyze's rules about its own comments take.
+Add its record to `linters.yaml` or remove it. List a module under `modules` of the linter when golyze takes rules or options from it, and under `libraries` when the linter only uses it. Record under `golangci-lint` of the linter when golyze has its own version of code in golangci-lint, or follows a value that golangci-lint sets in place of the linter's default. The test cannot find every missing entry there, so compare golangci-lint's `pkg/golinters/<linter>`, the helpers it calls, and the defaults in `pkg/config/linters_settings.go`. A helper that several linters use goes under `files` of `golangci-lint` at the top of the file.
 
 ### Record an option, flag or rule that golyze does not offer
 
@@ -113,10 +113,10 @@ The test reads the options, flags and rules from the code of each linter's modul
 - **Decide not to offer it.** Add it to `not-offered` of the module, with a reason that a user who misses it can judge:
 
   ```yaml
-    github.com/fzipp/gocyclo:
+    honnef.co/go/tools:
       not-offered:
-        - reason: golyze.yaml leaves files out.
-          items: [flag ignore]
+        - reason: golyze.yaml turns rules on and off.
+          items: [option Config.Checks]
   ```
 
 Do not add to `unreviewed`. It holds what nobody had judged when the records began, [issue #191](https://github.com/golyze/golyze/issues/191) lists it, and the test fails when it grows. After judging one, move it, and lower `max-unreviewed` at the top of `options.yaml`; do the same after removing a linter that had some.
@@ -138,9 +138,9 @@ The summary of the run lists the differences by rule, and says what is left to d
 
   ```yaml
   modules:
-    github.com/securego/gosec/v2:
-      v2.31.0:
-        gosec/G108: Also reports a regular import of net/http/pprof; intended upstream.
+    honnef.co/go/tools:
+      v0.8.2:
+        staticcheck/SA4006: Also reports ...; intended upstream.
   ```
 
   A changed message counts too, and is listed apart from new and lost findings.
@@ -154,7 +154,7 @@ Each golyze lints everything twice, and what differs between its own two runs is
 go build -o /tmp/compare-head ./internal/upstream/compare
 (cd ../base && go build -o /tmp/compare-base ./internal/upstream/compare)
 /tmp/compare-head plan -base ../base -out /tmp/plan     # /tmp/plan/plan.json names the linters
-go run ./bench findings -group updates -plan /tmp/plan -linters gosec -base /tmp/compare-base -head /tmp/compare-head -run /tmp/results
+go run ./bench findings -group updates -plan /tmp/plan -linters staticcheck -base /tmp/compare-base -head /tmp/compare-head -run /tmp/results
 /tmp/compare-head report -plan /tmp/plan -results /tmp/results
 ```
 
@@ -231,7 +231,7 @@ go run ./internal/upstream/copies -out /tmp/copies
 
 ### The daily check of golangci-lint
 
-golyze has most of the linters of golangci-lint, the names of their settings, and their defaults. It does not have to match golangci-lint in everything, but each difference is meant to be a decision. [A workflow](.github/workflows/upstream-golangci-lint.yaml) compares golangci-lint's `main` branch each day with the revision that golyze was last reviewed against, which `linters.yaml` and [`bench/corpus.json`](bench/corpus.json) pin. Settings show up there before a release has them. It keeps one issue open that lists, since that revision:
+For the linters that golyze shares with golangci-lint, it has the names of their settings and their defaults. It does not have to match golangci-lint in everything, but each difference is meant to be a decision. [A workflow](.github/workflows/upstream-golangci-lint.yaml) compares golangci-lint's `main` branch each day with the revision that golyze was last reviewed against, which `linters.yaml` and [`bench/corpus.json`](bench/corpus.json) pin. Settings show up there before a release has them. It keeps one issue open that lists, since that revision:
 
 - the linters that were added, removed, renamed or deprecated, or are on by default now or no longer
 - the settings that were added, removed or renamed, or have another type, default or set of values
@@ -263,7 +263,7 @@ A pull request that adds an analyzer with facts, changes the options of one or m
 
 ## Pull requests
 
-- By opening a pull request, you provide your contribution under [GPL-3.0-only](LICENSE), the license of golyze.
+- By opening a pull request, you provide your contribution under the [MIT license](LICENSE) of golyze.
 - Commit messages and titles follow [Conventional Commits](https://www.conventionalcommits.org), with a scope when one fits: `fix(worker): ...`. The title becomes the commit on `main` and decides the next version, so the PR title check fails on another form. Mark a breaking change with `!`: `feat(config)!: ...`.
 - Code, comments, commit messages and documentation are in English.
 - A pull request that makes golyze slower fails the Bench check. When the cost is worth it, a maintainer adds the `bench-accept` label and re-runs the failed jobs. This accepts only the commit whose jobs were re-run: after a new push, remove the label and add it again.

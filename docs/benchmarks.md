@@ -103,7 +103,7 @@ The two are close: golyze took 0.76 of guff's time in geometric mean, between 0.
 ## Conditions
 
 - **Machine:** GitHub's hosted `ubuntu-24.04` runners with 4 CPUs. Each repository ran on one runner with the tools taking turns. CPU models differ between runners, so compare tools within a row, not times between rows.
-- **Rules:** golangci-lint's five default linters (errcheck, govet, ineffassign, staticcheck and unused), with tests included.
+- **Rules:** golangci-lint's five default linters (errcheck, govet, ineffassign, staticcheck and unused), with tests included. golyze had all five built in then. It no longer has errcheck and ineffassign.
 - **Versions:** golyze [`90e046c`](https://github.com/golyze/golyze/commit/90e046c99493cac48bedc89733713809cd39c9e5), golangci-lint [`a6dc024`](https://github.com/golangci/golangci-lint/commit/a6dc024d78db02da42e6ded2fe2ec910e88322c4), guff [`e41112e`](https://github.com/dakimura/guff/commit/e41112eac6d207690728bf0f5d432d58bf52a89c), Go 1.27.5 with `CGO_ENABLED=0`.
 
 To run it yourself, see the [benchmark corpus and harness](../bench/README.md). The history of measurements is in the [performance log](performance-log.md).

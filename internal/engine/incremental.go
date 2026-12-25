@@ -42,7 +42,6 @@ type pkgEntry struct {
 	Shown   []shownDeclaration
 	Facts   []byte
 	Issues  []report.Issue
-	Named   map[string]string // see nameFindings
 	Uses    []ruleUse
 	Foreign []foreignComment
 	Unshown []Unshown
@@ -101,9 +100,8 @@ type pkgState struct {
 	rewrite  bool
 	facts    []byte
 	issues   []report.Issue
-	named    map[string]string // see nameFindings
-	unshown  []error           // see unitIssues
-	atShadow []Unshown         // see unitIssues
+	unshown  []error   // see unitIssues
+	atShadow []Unshown // see unitIssues
 	// suppressions holds the comments of a linted package computed in this
 	// run, uses what they were found to cover, and foreign the comments of
 	// other tools to report.

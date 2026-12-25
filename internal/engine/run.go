@@ -142,9 +142,7 @@ func Run(o Options) (*Result, error) {
 	}
 	defer ed.close()
 	o.read = ed.read
-	defer linters.Overlay(ed.cgo(o.Edited))()
 	lookup := ed.lookup(o.lookup())
-	linters.Place = lookup.Place
 	var store *cache.Store
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {
@@ -360,10 +358,6 @@ func Run(o Options) (*Result, error) {
 	}
 	ft.prevHeaders = prevHeaders
 	ft.sources = g.Sources
-	var reads *linterReads
-	if !o.Part {
-		reads = newLinterReads(full)
-	}
 	inputs := sync.OnceValue(func() *listingInputs { return newListingInputs(g, lopts) })
 	if manifests && !o.Part && len(full.elsewhere) > 0 {
 		// Before another golyze reads them: stamped at the end, a file edited
@@ -371,9 +365,6 @@ func Run(o Options) (*Result, error) {
 		sources, rest := dependedOn(inputs(), full)
 		ft.hashAll(sources)
 		ft.hashAll(rest)
-		for _, p := range g.Roots {
-			reads.key(p, cache.Key{})
-		}
 	}
 	everyRoot := g.Roots
 	// From here on, g.Roots are the packages that this golyze lints.
@@ -383,7 +374,6 @@ func Run(o Options) (*Result, error) {
 	}
 	typesFor, typesOf := full, everyRoot
 	if o.Part {
-		reads = newLinterReads(configs) // full can lack the options of a part
 		if err := listRuleTypes(configs, g, lopts); err != nil {
 			return nil, err
 		}
@@ -430,9 +420,6 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	logf("standard library types: %v", stdTypes != nil)
-	if stdTypes != nil {
-		linters.SetStdExport(stdTypes.Package)
-	}
 	sizes := types.SizesFor("gc", goarchOf(g))
 	named := newRuleTypes(o, typesFor, typesOf, ruleTypesFrom{g, ft, stdTypes, sizes})
 	named.serve(configs)
@@ -488,7 +475,7 @@ func Run(o Options) (*Result, error) {
 	reruns, rerunRequired := again.driver()
 	var honor *honoring
 	if o.HonorForeign {
-		honor = newHonoring(o, configs, len(reruns) > 0)
+		honor = newHonoring(o, configs)
 	}
 	if len(reruns) > 0 {
 		logf("options differ between files: checks run with up to %d sets of options", len(reruns)+1)
@@ -525,7 +512,7 @@ func Run(o Options) (*Result, error) {
 				cfgKey = plainKey
 			}
 			if roots[p] {
-				cfgKey = named.key(p, reads.key(p, cfgKey))
+				cfgKey = named.key(p, cfgKey)
 			}
 			src, ok := sourceHash(p, g, ft, goModInKey)
 			// The entry of a package with shipped facts holds only the others.
@@ -603,7 +590,7 @@ func Run(o Options) (*Result, error) {
 				st.decided = true
 				st.api, st.digest, st.facts = st.entry.API, st.entry.FactsDigest, st.entry.Facts
 				st.setBeyond(st.entry.Beyond)
-				st.issues, st.named, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Named, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
+				st.issues, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
 				st.atShadow = st.entry.Unshown
 				if st.rewrite && store != nil {
 					e := *st.entry
@@ -731,7 +718,6 @@ func Run(o Options) (*Result, error) {
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
 			var issues []report.Issue
 			issues, st.unshown, st.atShadow = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
-			issues, st.named = nameFindings(issues, p, proc.IsGenerated)
 			// A //nolint in the file that a //line directive names is not in what
 			// honoring.matters looks at.
 			if o.HonorForeign && slices.ContainsFunc(issues, func(is report.Issue) bool { return !slices.Contains(p.Sources, is.Pos.Filename) }) {
@@ -784,7 +770,7 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Named: st.named, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped}
 			e.Shown = cut.shown(p, f.Unit, st.issues, st.atShadow)
 			pr := cut.refsOf(p)
 			key := st.key
@@ -887,7 +873,7 @@ func Run(o Options) (*Result, error) {
 	} else {
 		for _, p := range order {
 			if roots[p] {
-				add(p, ed.report(foundIn(p, state, configs.tested[p], lacks)))
+				add(p, ed.report(foundIn(p, state, lacks)))
 			}
 		}
 	}
@@ -1018,7 +1004,6 @@ func Run(o Options) (*Result, error) {
 		}
 		dirs := <-dirStamps
 		m.record(inputs(), ft, full, dirs)
-		reads.stamp(m, dirs)
 		records.stamp(m)
 		rules.stamp(m)
 		m.Listing = listing
@@ -1194,9 +1179,6 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			}
 			rank := chk.Rank()
 			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, End: endOf(sup.placer, d.Pos, d.End, pos, chk.Linter.PhysicalPos), Source: sup.written(d.Pos), Order: [2]int{rank}}
-			if about, ok := strings.CutPrefix(d.Category, linters.AboutPrefix); ok {
-				is.About = about
-			}
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
 			issues = append(issues, is)
 			// Related information becomes issues of its own, as golangci-lint
@@ -1431,19 +1413,14 @@ func runKey(o Options, t *targets) cache.Key {
 // honoring tells which packages Options.HonorForeign matters to. The others
 // share their results with a run that honors no comment of another tool.
 type honoring struct {
-	o           Options
-	enabled     map[string]bool // the linters
-	optionsVary bool            // between files
+	o Options
 	// factsKey and rootKey are those of scope.keys when none is honored.
 	factsKey cache.Key
 	rootKey  func(*load.Package) cache.Key
 }
 
-func newHonoring(o Options, configs *scope, optionsVary bool) *honoring {
-	h := &honoring{o: o, enabled: map[string]bool{}, optionsVary: optionsVary}
-	for _, c := range configs.checks {
-		h.enabled[c.Linter.Name] = true
-	}
+func newHonoring(o Options, configs *scope) *honoring {
+	h := &honoring{o: o}
 	o.HonorForeign = false
 	h.factsKey, h.rootKey = configs.keys(o)
 	return h
@@ -1457,15 +1434,9 @@ func (h *honoring) plainKey(p *load.Package, root bool) cache.Key {
 }
 
 func (h *honoring) matters(p *load.Package, root bool) bool {
-	switch {
-	case p.Standard:
+	// No linter puts what its comments say into facts.
+	if p.Standard || !root {
 		return false
-	case !root && !h.enabled["contextcheck"] && !h.enabled["exhaustruct_v5"]:
-		return false // no other linter puts what its comments say into facts
-	case root && h.enabled["exhaustruct_v5"]:
-		return true // the comments of other packages decide its findings
-	case h.enabled["gosec"] && (h.optionsVary || !slices.Equal(linters.GosecTags(), []string{suppress.GosecTag})):
-		return true // any text can be its comment
 	}
 	return slices.ContainsFunc(p.Sources, func(name string) bool {
 		src, err := h.o.read(name)

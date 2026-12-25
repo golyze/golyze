@@ -31,7 +31,7 @@ func register(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	linters.Replace(a.Name, &linters.Linter{Name: a.Name, Checks: []*linters.Check{{Name: "equality", Analyzer: a, Default: true}}})
+	linters.Replace(a.Name, &linters.Linter{Name: a.Name, Checks: []*linters.Check{{Name: "equality", Analyzer: a}}})
 	t.Cleanup(func() { linters.Replace(a.Name) })
 }
 

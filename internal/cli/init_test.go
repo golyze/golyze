@@ -215,7 +215,7 @@ func TestInitRecordsNothingBesideARecord(t *testing.T) {
 	})
 	t.Run("a golyze.yaml that is gone", func(t *testing.T) {
 		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
-		put(t, map[string]string{"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  revive/exported: error\n"})
+		put(t, map[string]string{"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/shadow: error\n"})
 		record(t, 0, "recorded 1 configuration in FILE\n", "--rules", "golyze/new-suppression,golyze/weakened-config")
 		if err := os.Remove("golyze.yaml"); err != nil {
 			t.Fatal(err)

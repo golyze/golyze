@@ -5,11 +5,14 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // An oracle report is golangci-lint's output for one repository and
@@ -236,8 +239,16 @@ func agreement(m, g, o int) string {
 
 // linterConfigs writes a golangci-lint configuration that enables only the
 // given linters with their default settings, and the golyze configuration
-// that enables the same linters' default checks.
-func linterConfigs(w Workdir, names []string) (string, string, error) {
+// that enables what base, golyze-default.yaml, has of them.
+func linterConfigs(w Workdir, base string, names []string) (string, string, error) {
+	data, err := os.ReadFile(base)
+	if err != nil {
+		return "", "", err
+	}
+	var defaults struct{ Rules map[string]string }
+	if err := yaml.Unmarshal(data, &defaults); err != nil {
+		return "", "", fmt.Errorf("%s: %w", base, err)
+	}
 	slices.Sort(names)
 	key := strings.Join(names, "+")
 	if len(key) > 100 {
@@ -250,10 +261,18 @@ func linterConfigs(w Workdir, names []string) (string, string, error) {
 	}
 	var gl, golyze strings.Builder
 	gl.WriteString("version: \"2\"\nrun:\n  tests: true\nlinters:\n  default: none\n  enable:\n")
-	golyze.WriteString("extends:\n")
+	golyze.WriteString("rules:\n")
 	for _, n := range names {
 		fmt.Fprintf(&gl, "    - %s\n", n)
-		fmt.Fprintf(&golyze, "  - golyze:%s\n", n)
+		before := golyze.Len()
+		for _, id := range slices.Sorted(maps.Keys(defaults.Rules)) {
+			if strings.HasPrefix(id, n+"/") {
+				fmt.Fprintf(&golyze, "  %s: %s\n", id, defaults.Rules[id])
+			}
+		}
+		if golyze.Len() == before {
+			return "", "", fmt.Errorf("%s has no rule of %s", base, n)
+		}
 	}
 	gl.WriteString("issues:\n  max-issues-per-linter: 0\n  max-same-issues: 0\n")
 	config, golyzeConfig := filepath.Join(dir, "golangci.yml"), filepath.Join(dir, "golyze.yaml")

@@ -132,12 +132,12 @@ func (e *editor) fixedByRun(dir string, unsaved map[string]string, file string, 
 // The findings of a file have different rules, so that golyze run can fix it alone.
 var fixFiles = map[string]string{
 	"go.mod": goMod,
-	"golyze.yaml": "rules:\n  perfsprint/faster-alternative: warning\n  modernize/any: error\n  modernize/slicescontains: error\n  errcheck/unchecked-error: error\n" +
+	"golyze.yaml": "rules:\n  staticcheck/S1025: warning\n  modernize/any: error\n  modernize/slicescontains: error\n" +
 		"  local/undefined: error\n",
 	".golyze/rules/undefined.yaml": "message: Do not print.\nhint: Log.\npattern: println($x)\nfix: undefined($x)\nexamples:\n  invalid:\n    - code: \"func f() { println(1) }\"\n      fixed: \"func f() { undefined(1) }\"\n",
-	"a/a.go":                       "package a\n\nimport \"fmt\"\n\n// Both need another import, and leave the one of fmt.\nfunc A(names []string, n int) (string, bool) {\n\tfmt.Println(n)\n\t/* 日本語𝒳 */ s := fmt.Sprintf(\"%d\", n)\n\tfor _, name := range names {\n\t\tif name == s {\n\t\t\treturn s, true\n\t\t}\n\t}\n\treturn s, false\n}\n",
+	"a/a.go":                       "package a\n\nimport \"fmt\"\n\n// One needs another import, and both leave the one of fmt.\nfunc A(names []string, n string) (string, bool) {\n\tfmt.Println(n)\n\t/* 日本語𝒳 */ s := fmt.Sprintf(\"%s\", n)\n\tfor _, name := range names {\n\t\tif name == s {\n\t\t\treturn s, true\n\t\t}\n\t}\n\treturn s, false\n}\n",
 	// Without it, fmt is not used.
-	"b/b.go": "package b\n\nimport \"fmt\"\n\nfunc B(x interface{}) string {\n\treturn /* é𝒳 */ fmt.Sprintf(\"b\")\n}\n",
+	"b/b.go": "package b\n\nimport \"fmt\"\n\nfunc B(x interface{}) string {\n\treturn /* é𝒳 */ fmt.Sprintf(\"%s\", \"b\")\n}\n",
 }
 
 func TestLSPFixesOneFinding(t *testing.T) {
@@ -177,7 +177,7 @@ func TestLSPFixesOneFinding(t *testing.T) {
 					fixed[file+" "+rule] = true
 				}
 			}
-			if want := []string{"a/a.go modernize/slicescontains", "a/a.go perfsprint/faster-alternative", "b/b.go modernize/any", "b/b.go perfsprint/faster-alternative"}; !slices.Equal(keysOf(fixed), want) {
+			if want := []string{"a/a.go modernize/slicescontains", "a/a.go staticcheck/S1025", "b/b.go modernize/any", "b/b.go staticcheck/S1025"}; !slices.Equal(keysOf(fixed), want) {
 				t.Errorf("fixed %q, want %q", keysOf(fixed), want)
 			}
 			if len(e.messages) > 0 {
@@ -189,8 +189,9 @@ func TestLSPFixesOneFinding(t *testing.T) {
 }
 
 func TestLSPFixesKeepLineEnds(t *testing.T) {
-	const src = "package m\r\n\r\nvar  odd = 1\r\n\r\nfunc F(x int) int {\r\n\tx++\r\n\treturn x\r\n}\r\n"
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "extends:\n  - golyze:nlreturn/all\n", "a.go": src})
+	const src = "package m\r\n\r\nvar  odd = 1\r\n\r\nfunc F(xs []int) bool {\r\n\tfor _, x := range xs {\r\n\t\tif x == 1 {\r\n\t\t\treturn true\r\n\t\t}\r\n\t}\r\n\treturn false\r\n}\r\n"
+	const fixed = "package m\r\n\r\nimport \"slices\"\r\n\r\nvar  odd = 1\r\n\r\nfunc F(xs []int) bool {\r\n\treturn slices.Contains(xs, 1)\r\n}\r\n"
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  modernize/slicescontains: error\n", "a.go": src})
 	path := filepath.Join(workingDir(t), "a.go")
 	e := startEditor(t, "", false, workingDir(t))
 	e.opens(path, src)
@@ -200,7 +201,7 @@ func TestLSPFixesKeepLineEnds(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%s: %+v, want one", kind, got)
 		}
-		if text := e.with(e.chooses(got[0]), path, src); text != strings.Replace(src, "\treturn", "\r\n\treturn", 1) {
+		if text := e.with(e.chooses(got[0]), path, src); text != fixed {
 			t.Errorf("%s gives %q", kind, text)
 		}
 	}
@@ -218,7 +219,7 @@ func TestLSPQuickFixAtTheCursor(t *testing.T) {
 		p := map[string]any{"line": line, "character": character}
 		return map[string]any{"start": p, "end": p}
 	}
-	for text, rule := range map[string]string{"func": "", "interface": "modernize/any", "return": "", "Sprintf": "perfsprint/faster-alternative"} {
+	for text, rule := range map[string]string{"func": "", "interface": "modernize/any", "return": "", "Sprintf": "staticcheck/S1025"} {
 		before, _, _ := strings.Cut(fixFiles["b/b.go"], text)
 		line := before[strings.LastIndexByte(before, '\n')+1:]
 		got := e.actionsAt(path, at(strings.Count(before, "\n"), len(utf16.Encode([]rune(line)))))
@@ -284,14 +285,14 @@ func TestLSPRefusesAFixThatBreaks(t *testing.T) {
 func TestLSPFixAll(t *testing.T) {
 	module(t, map[string]string{
 		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n  modernize/minmax: error\n  nlreturn/missing-newline: warning\n  whitespace/unnecessary-newline: warning\n  perfsprint/faster-alternative: error\n  godoclint/max-len: error\n  golyze/unused-suppression: error\n",
+		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n  modernize/minmax: error\n  staticcheck/S1025: error\n  golyze/unused-suppression: error\n",
 		"a.go":        "package m\n",
 		"b.go":        "package m\n\nfunc other(x interface{}) {}\n",
 	})
 	dir := workingDir(t)
 	path := filepath.Join(dir, "a.go")
 	e := startEditor(t, "", false, dir)
-	text := "package m\n\nimport \"fmt\"\n\nfunc F(names []string, x interface{}) (string, bool) {\n\n\tfmt.Println(/* 日𝒳 */ x)\n\tfor _, name := range names {\n\t\tif name == \"é\" {\n\t\t\tfmt.Println(name)\n\t\t\treturn fmt.Sprintf(\"%d\", 1), true\n\t\t}\n\t}\n\treturn \"\", false\n}\n\nfunc G(names []string, name string) bool {\n\tfor _, n := range names {\n\t\tif n == name {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
+	text := "package m\n\nimport \"fmt\"\n\nfunc F(names []string, x interface{}) (string, bool) {\n\n\tfmt.Println(/* 日𝒳 */ x)\n\tfor _, name := range names {\n\t\tif name == \"é\" {\n\t\t\tfmt.Println(name)\n\t\t\treturn fmt.Sprintf(\"%s\", \"1\"), true\n\t\t}\n\t}\n\treturn \"\", false\n}\n\nfunc G(names []string, name string) bool {\n\tfor _, n := range names {\n\t\tif n == name {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
 	e.edits(path, text)
 	got := e.actions(path, fixAllKind)
 	if len(got) != 1 || got[0].Kind != fixAllKind {
@@ -315,9 +316,9 @@ func TestLSPFixAll(t *testing.T) {
 		}
 	}
 
-	// A comment that suppresses something in the saved file, which a rule that
-	// looks at paths does not find in unsaved text.
-	text = "package m\n\n//golyze:ignore godoclint/max-len it is a table\n// F does it. " + strings.Repeat("word ", 30) + "\nfunc F(x interface{}) {}\n"
+	// A comment that suppresses nothing stays in unsaved text, where golyze removes
+	// no rule ID.
+	text = "package m\n\n//golyze:ignore modernize/minmax it is needed\nfunc F(x interface{}) {}\n"
 	e.edits(path, text)
 	if got := e.with(e.actions(path, fixAllKind)[0], path, text); got != strings.Replace(text, "interface{}", "any", 1) {
 		t.Errorf("fixed\n%s", got)

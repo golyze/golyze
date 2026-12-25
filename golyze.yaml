@@ -1,89 +1,112 @@
 # golyze lints its own code; `just lint` and CI run it.
 extends:
   - golyze:recommended
-  - golyze:errcheck
-  - golyze:govet
-  - golyze:ineffassign
-  - golyze:staticcheck/all
-  - golyze:unused
-  - golyze:asasalint
-  - golyze:bidichk
-  - golyze:durationcheck
-  - golyze:gocheckcompilerdirectives
-  - golyze:gocritic
-  - golyze:intrange
-  - golyze:misspell
-  - golyze:modernize
-  - golyze:reassign
-  - golyze:revive
-  - golyze:unconvert
-  - golyze:unparam
-  - golyze:wastedassign
-  - golyze:whitespace
 
-# A rule of the presets is off when most of what it reported here was wrong or
-# only a matter of taste.
 rules:
-  errcheck/unchecked-error:
-    level: error
-    options:
-      # What golyze and its benchmark print goes to stdout, stderr or a
-      # buffer, so a failed write has nowhere to be reported.
-      exclude-functions: [fmt.Fprint, fmt.Fprintf, fmt.Fprintln]
   # Off until a maintainer records what is there.
   golyze/missing-baseline: off
   golyze/new-suppression: off
   golyze/weakened-config: off
 
-  govet/nilness: error
-  govet/reflectvaluecompare: error
-  govet/sortslice: error
-  govet/unusedwrite: error
-
   golyze/suppression-reason: error
   golyze/unused-suppression: error
-
-  misspell/misspelling:
-    level: error
-    options:
-      ignore-rules: [importas] # the name of a linter
-
-  # Slices built for one use, and texts that quote a linter's message.
-  gocritic/appendAssign: off
-  gocritic/deprecatedComment: off
-  gocritic/ifElseChain: off
-  gocritic/offBy1: off
-
-  # No clearer here, and the code is not hot.
-  modernize/embedlit: off
-  modernize/reflecttypeassert: off
-  modernize/stringsbuilder: off
-
-  # `real` for a resolved path and `old, new` read well here.
-  revive/redefines-builtin-id: off
-  revive/blank-imports: off
-  revive/empty-block: off
-  revive/error-return: off
-  revive/exported: off
-  revive/unused-parameter: off # unparam knows when a signature is given
-
-  staticcheck/ST1016: off # another receiver name is fine where `s` is taken
 
   # In .golyze/rules. Each stands for a mistake made here more than once.
   local/adjusted-position: error
   local/module-root: error
   local/raw-error: error
 
+  # The rest of what golyze has, but for the rules most of whose findings here
+  # were wrong or only a matter of taste.
+  govet/composites: error
+  govet/copylocks: error
+  govet/hostport: error
+  govet/inline: error
+  govet/lostcancel: error
+  govet/nilness: error
+  govet/reflectvaluecompare: error
+  govet/sortslice: error
+  govet/stdmethods: error
+  govet/unreachable: error
+  govet/unusedwrite: error
+  modernize/any: error
+  modernize/importcomment: error
+  modernize/newexpr: error
+  modernize/rangeint: error
+  modernize/reflecttypefor: error
+  modernize/slicesbackward: error
+  modernize/slicesclip: error
+  modernize/stringscut: error
+  modernize/stringsseq: error
+  modernize/unsafefuncs: error
+  staticcheck/QF1001: error
+  staticcheck/QF1002: error
+  staticcheck/QF1003: error
+  staticcheck/QF1004: error
+  staticcheck/QF1005: error
+  staticcheck/QF1006: error
+  staticcheck/QF1007: error
+  staticcheck/QF1008: error
+  staticcheck/QF1009: error
+  staticcheck/QF1010: error
+  staticcheck/QF1011: error
+  staticcheck/QF1012: error
+  staticcheck/S1002: error
+  staticcheck/S1004: error
+  staticcheck/S1006: error
+  staticcheck/S1008: error
+  staticcheck/S1016: error
+  staticcheck/S1021: error
+  staticcheck/S1023: error
+  staticcheck/S1030: error
+  staticcheck/S1034: error
+  staticcheck/SA1012: error
+  staticcheck/SA1019: error
+  staticcheck/SA1024: error
+  staticcheck/SA1029: error
+  staticcheck/SA2001: error
+  staticcheck/SA4000: error
+  staticcheck/SA4001: error
+  staticcheck/SA4003: error
+  staticcheck/SA4004: error
+  staticcheck/SA4006: error
+  staticcheck/SA4009: error
+  staticcheck/SA4011: error
+  staticcheck/SA4017: error
+  staticcheck/SA4023: error
+  staticcheck/SA5001: error
+  staticcheck/SA5002: error
+  staticcheck/SA5008: error
+  staticcheck/SA6002: error
+  staticcheck/SA6005: error
+  staticcheck/SA9001: error
+  staticcheck/SA9003: error
+  staticcheck/SA9004: error
+  staticcheck/ST1000: error
+  staticcheck/ST1001: error
+  staticcheck/ST1003: error
+  staticcheck/ST1005: error
+  staticcheck/ST1006: error
+  staticcheck/ST1011: error
+  staticcheck/ST1012: error
+  staticcheck/ST1013: error
+  staticcheck/ST1015: error
+  staticcheck/ST1017: error
+  staticcheck/ST1018: error
+  staticcheck/ST1020: error
+  staticcheck/ST1021: error
+  staticcheck/ST1022: error
+  staticcheck/ST1023: error
+  unused/unused-object: error
+
 overrides:
   # The other packages read what a run depends on, and record it.
   - files: ["internal/linters/**"]
     rules:
       local/linter-input: error
-  # A helper that every test calls with the same argument is fine, and tests
-  # have no //line directives but those they are about.
+  # Tests have no //line directives but those they are about.
   - files: ["**/*_test.go"]
     rules:
-      unparam/unused-param: off
       local/adjusted-position: off
       local/linter-input: off
   # Neither prints for golyze: bench is run by hand on repositories that

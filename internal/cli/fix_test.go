@@ -15,7 +15,7 @@ func anyDiff(file string) string {
 }
 
 func TestRunFixDiff(t *testing.T) {
-	const rules = "rules:\n  modernize/any: warning\n  perfsprint/faster-alternative: error\n"
+	const rules = "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n"
 	const sprint = "package m\n\nimport \"fmt\"\n\nfunc G(s string) string { return fmt.Sprintf(\"%s\", s) }\n"
 	module(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": rules,
@@ -70,12 +70,12 @@ func TestRunFixDiff(t *testing.T) {
 func TestRunFixDiffOverlap(t *testing.T) {
 	module(t, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/slicescontains: error\n  nlreturn/missing-newline: error\n",
-		"a.go": "package m\n\nfunc F(xs []string) bool {\n\tprintln()\n\tfound := false\n\tfor _, x := range xs {\n\t\tif x == \"a\" {\n" +
-			"\t\t\tfound = true\n\t\t\tbreak\n\t\t}\n\t}\n\tprintln()\n\treturn found\n}\n",
+		"golyze.yaml": "rules:\n  staticcheck/S1025: { level: error, fix: safe }\n",
+		// The fix of the outer call meets that of the inner one.
+		"a.go": "package m\n\nimport \"fmt\"\n\nfunc F(s string) string {\n\treturn fmt.Sprintf(\"%s\", fmt.Sprintf(\"%s\", s))\n}\n",
 	})
 	code, stdout, stderr := run("run", "--fix", "--diff")
-	if code != 1 || !strings.Contains(stdout, "+\tfound := slices.Contains(xs, \"a\")\n+\tprintln()\n+\n \treturn found\n") || stderr != "" {
+	if code != 1 || !strings.Contains(stdout, "+\treturn s\n") || stderr != "" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 }
@@ -183,8 +183,8 @@ func TestRunFixDiffNested(t *testing.T) {
 			t.Errorf("%s: exit %d\n%swant\n%sstderr: %s", args, code, stdout, want, stderr)
 		}
 	}
-	put(t, map[string]string{"sub/golyze.yaml": "rules:\n  errcheck/unchecked-error: { level: error, fix: safe }\n"})
-	const want = "sub/golyze.yaml:2: errcheck/unchecked-error offers no fixes, so it cannot have the key `fix`\n"
+	put(t, map[string]string{"sub/golyze.yaml": "rules:\n  govet/unusedresult: { level: error, fix: safe }\n"})
+	const want = "sub/golyze.yaml:2: govet/unusedresult offers no fixes, so it cannot have the key `fix`\n"
 	if code, stdout, stderr := run("run", "--fix", "--diff"); code != 2 || stdout != "" || !strings.HasSuffix(stderr, want) {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}

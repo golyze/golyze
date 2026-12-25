@@ -57,22 +57,22 @@ func TestReleasedGolyze(t *testing.T) {
 	}
 	for name, content := range map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/own: error\n  local/errcheck: error\n",
+		"golyze.yaml": "rules:\n  local/own: error\n  local/inamedparam: error\n",
 		// Its go line is not one for the download of golyze's source.
 		"tmp/go.mod":           "module example.com/tmp\n\ngo 99.1\n",
-		"main.go":              "package main\n\nimport \"os\"\n\nfunc main() { os.Remove(\"a\") }\n",
+		"main.go":              "package main\n\ntype T interface{ M(int) }\n\nfunc main() {}\n",
 		"tmp/t/keep":           "",
 		".golyze/rules/go.sum": string(sum),
-		".golyze/rules/go.mod": fmt.Sprintf("module example.com/m/rules\n\ngo 1.27\n\nrequire (\n\tgithub.com/kisielk/errcheck %s\n\tgolang.org/x/tools %s\n)\n",
-			required(t, mf, "github.com/kisielk/errcheck"), required(t, mf, "golang.org/x/tools")),
+		".golyze/rules/go.mod": fmt.Sprintf("module example.com/m/rules\n\ngo 1.27\n\nrequire (\n\tgithub.com/macabu/inamedparam %s\n\tgolang.org/x/tools %s\n)\n",
+			required(t, mf, "github.com/macabu/inamedparam"), required(t, mf, "golang.org/x/tools")),
 		".golyze/rules/rules.go": `package rules
 
 import (
-	"github.com/kisielk/errcheck/errcheck"
+	"github.com/macabu/inamedparam"
 	"golang.org/x/tools/go/analysis"
 )
 
-var Analyzers = []*analysis.Analyzer{errcheck.Analyzer, {Name: "own", Doc: "own", Run: func(pass *analysis.Pass) (any, error) {
+var Analyzers = []*analysis.Analyzer{inamedparam.Analyzer, {Name: "own", Doc: "own", Run: func(pass *analysis.Pass) (any, error) {
 	pass.Reportf(pass.Files[0].Name.Pos(), "a rule of the repository")
 	return nil, nil
 }}}
@@ -117,7 +117,7 @@ var Analyzers = []*analysis.Analyzer{errcheck.Analyzer, {Name: "own", Doc: "own"
 	upstream := strings.TrimSpace(command(t, src, nil, "go", "env", "GOPROXY"))
 	online := "file://" + filepath.ToSlash(proxy) + ",file://" + filepath.ToSlash(filepath.Join(have, "cache", "download")) + "," + upstream
 	first, code := golyze(online)
-	if code != 1 || !strings.Contains(first, "(local/own)") || !strings.Contains(first, "(local/errcheck)") {
+	if code != 1 || !strings.Contains(first, "(local/own)") || !strings.Contains(first, "(local/inamedparam)") {
 		t.Fatalf("exit code %d:\n%s", code, first)
 	}
 	// A build after an edit has all modules on this machine.

@@ -126,18 +126,6 @@ func TestFixes(t *testing.T) {
 				`b.go:3 local/old suggestion b.go:15-19 "newold2"`, `b.go:5 modernize/any safe b.go:31-42 "any"`,
 			},
 		},
-		"the options of the file decide for whitespace": {
-			yaml: "rules:\n  whitespace/unnecessary-newline: error\noverrides:\n  - files: [b.go]\n    rules:\n" +
-				"      whitespace/unnecessary-newline: { level: error, options: { multi-func: true } }\n",
-			files: map[string]string{
-				"a.go": "package m\n\nfunc A() {\n\n\tprintln()\n}\n",
-				"b.go": "package m\n\nfunc B() {\n\n\tprintln()\n}\n",
-			},
-			want: []string{
-				`a.go:3 whitespace/unnecessary-newline safe a.go:21-24 "\n"`,
-				`b.go:3 whitespace/unnecessary-newline suggestion b.go:21-24 "\n"`,
-			},
-		},
 		"a hint is no fix, and neither are edits that overlap": {
 			yaml:  "rules:\n  local/hinted: error\n  local/broken: error\n",
 			files: map[string]string{"a.go": "package m\n\nvar hinted1 int\n\nvar broken1 int\n"},
@@ -232,9 +220,9 @@ func TestFixKeyErrors(t *testing.T) {
 	const none = " offers no fixes, so it cannot have the key `fix`"
 	for yaml, want := range map[string]string{
 		"rules:\n  local/old: { level: error, fix: suggestion }\n":                                              "",
-		"rules:\n  perfsprint/faster-alternative: { level: error, fix: safe }\n":                                "",
-		"rules:\n  misspell/misspelling: { level: error, fix: safe }\n":                                         "golyze.yaml:2: misspell/misspelling" + none,
-		"rules:\n  errcheck/unchecked-error: { level: off, fix: safe }\n":                                       "golyze.yaml:2: errcheck/unchecked-error" + none,
+		"rules:\n  modernize/any: { level: error, fix: safe }\n":                                                "",
+		"rules:\n  staticcheck/SA4000: { level: error, fix: safe }\n":                                           "golyze.yaml:2: staticcheck/SA4000" + none,
+		"rules:\n  govet/nilness: { level: off, fix: safe }\n":                                                  "golyze.yaml:2: govet/nilness" + none,
 		"rules:\n  local/pat: { level: error, fix: suggestion }\n":                                              "golyze.yaml:2: local/pat" + none,
 		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/pat: { level: error, fix: safe }\n":           "golyze.yaml:4: local/pat" + none,
 		"rules:\n  golyze/unused-suppression: { level: warning, fix: suggestion }\n":                            "",

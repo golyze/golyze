@@ -5,12 +5,8 @@ version: "2"
 linters:
   default: none
   settings:
-    gocritic:
-      enable-all: true
     govet:
       enable-all: true
-    revive:
-      enable-all-rules: true
     staticcheck:
       checks: [all]
 issues:

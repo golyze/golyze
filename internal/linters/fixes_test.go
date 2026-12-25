@@ -21,38 +21,9 @@ var setsFixes = regexp.MustCompile(`SuggestedFixes: |SuggestedFixes = |report\.F
 // fixSources names the linter of each package, or directory of packages, that
 // sets fixes. An empty linter is one whose fixes golyze never reports.
 var fixSources = map[string]string{
-	"codeberg.org/polyfloyd/go-errorlint/errorlint":               "errorlint",
-	"dev.gaijin.team/go/exhaustruct/v5/analyzer":                  "exhaustruct_v5",
-	"github.com/4meepo/tagalign":                                  "tagalign",
-	"github.com/Abirdcfly/dupword":                                "dupword",
-	"github.com/AlwxSin/noinlineerr":                              "noinlineerr",
-	"github.com/Antonboom/testifylint/internal/checkers":          "testifylint",
-	"github.com/Djarvur/go-err113":                                "err113",
-	"github.com/MirrexOne/unqueryvet/internal/analyzer":           "", // nothing calls the function
-	"github.com/OpenPeeDeeP/depguard/v2":                          "", // advice without edits
-	"github.com/alexkohler/nakedret/v2":                           "nakedret",
-	"github.com/bombsimon/wsl/v4":                                 "wsl",
-	"github.com/bombsimon/wsl/v5":                                 "wsl_v5",
-	"github.com/butuzov/mirror/internal/checker":                  "mirror",
-	"github.com/catenacyber/perfsprint/analyzer":                  "perfsprint",
-	"github.com/ckaznocha/intrange":                               "intrange",
-	"github.com/ghostiam/protogetter":                             "protogetter",
 	"github.com/golyze/golyze/internal/third_party/staticcheck":   "staticcheck",
 	"github.com/golyze/golyze/internal/third_party/xtools/printf": "govet",
-	"github.com/julz/importas":                                    "importas",
-	"github.com/karamaru-alpha/copyloopvar":                       "copyloopvar",
-	"github.com/lasiar/canonicalheader":                           "canonicalheader",
 	"github.com/ldez/exptostd":                                    "exptostd",
-	"github.com/ldez/usetesting":                                  "usetesting",
-	"github.com/manuelarte/embeddedstructfieldcheck/internal":     "embeddedstructfieldcheck",
-	"github.com/nunnatsa/ginkgolinter/internal/ginkgohandler":     "ginkgolinter",
-	"github.com/nunnatsa/ginkgolinter/internal/reports":           "ginkgolinter",
-	"github.com/sashamelentyev/usestdlibvars/pkg/analyzer":        "usestdlibvars",
-	"github.com/ssgreg/nlreturn/v2/pkg/nlreturn":                  "nlreturn",
-	"github.com/ultraware/whitespace":                             "whitespace",
-	"github.com/uudashr/iface":                                    "iface",
-	"go-simpler.org/sloglint":                                     "sloglint",
-	"go.augendre.info/fatcontext/pkg/analyzer":                    "fatcontext",
 	"golang.org/x/tools/go/analysis/passes":                       "govet",
 	"golang.org/x/tools/go/analysis/passes/modernize":             "modernize",
 	"golang.org/x/tools/go/analysis/passes/printf":                "", // golyze runs its copy
@@ -82,7 +53,6 @@ var fixesByName = map[string]func(pkg string) []string{
 			return []string{name}
 		}
 	},
-	"iface": func(pkg string) []string { return []string{path.Base(pkg)} },
 }
 
 // TestFixable compares fixable with the source of the packages that golyze is
@@ -191,27 +161,22 @@ func TestFixTablesNameChecks(t *testing.T) {
 
 func TestSafeFixes(t *testing.T) {
 	for _, tc := range []struct {
-		id      string
-		options map[string]any
-		want    bool
+		id   string
+		want bool
 	}{
-		{"modernize/any", nil, true},
-		{"modernize/slicesbackward", nil, false},
-		{"modernize/slicesclip", nil, false},
-		{"perfsprint/faster-alternative", nil, false},
-		{"errcheck/unchecked-error", nil, false},
-		{"wsl_v5/whitespace", map[string]any{"allow-whole-block": true}, true},
-		{"whitespace/unnecessary-newline", nil, true},
-		{"whitespace/unnecessary-newline", map[string]any{"multi-if": false}, true},
-		{"whitespace/unnecessary-newline", map[string]any{"multi-if": true}, false},
-		{"whitespace/unnecessary-newline", map[string]any{"multi-func": true}, false},
+		{"modernize/any", true},
+		{"modernize/slicesbackward", false},
+		{"modernize/slicesclip", false},
+		{"golyze/unused-suppression", true},
+		{"staticcheck/S1002", false},
+		{"unused/unused-object", false},
 	} {
 		c, err := Lookup(tc.id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := c.SafeFixes(tc.options); got != tc.want {
-			t.Errorf("%s with %v: safe %v, want %v", tc.id, tc.options, got, tc.want)
+		if got := c.SafeFixes(); got != tc.want {
+			t.Errorf("%s: safe %v, want %v", tc.id, got, tc.want)
 		}
 	}
 }

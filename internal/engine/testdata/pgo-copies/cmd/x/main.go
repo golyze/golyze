@@ -9,7 +9,7 @@ import (
 )
 
 func main() {
-	n := 5
+	n := len([]int(nil))
 	n = 1
 	_ = testing.Short
 	_ = lib.T{N: n}

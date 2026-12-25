@@ -16,7 +16,7 @@ import (
 func TestStandardTargetsWithShippedFacts(t *testing.T) {
 	useGoRules(t, ssaRule("ssa"))
 	// golyze reads the shipped facts when a rule needs them, as SA1019 does.
-	const everyFunc = "rules:\n  staticcheck/SA1019: error\n  gocyclo/high-complexity: { level: error, options: { min-complexity: 1 } }\n"
+	const everyFunc = "rules:\n  staticcheck/SA1019: error\n  govet/findcall: { level: error, options: { name: make } }\n"
 	for _, tc := range []struct{ name, config string }{
 		{"known facts", everyFunc},
 		{"a Go rule with facts", everyFunc + "  local/ssa: error\n"},

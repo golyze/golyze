@@ -213,8 +213,8 @@ func (e *ParseError) Unwrap() error { return e.error }
 func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 	mode := parser.SkipObjectResolution
 	if m != ModeAPI {
-		// ineffassign still reads ast.Ident.Obj, so analyzed packages keep
-		// object resolution.
+		// Published analyzers such as ineffassign still read ast.Ident.Obj,
+		// so analyzed packages keep object resolution.
 		mode = parser.ParseComments
 	}
 	files := make([]*ast.File, 0, len(p.GoFiles))

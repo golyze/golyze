@@ -41,8 +41,8 @@ local function steps()
   vim.cmd.edit(project .. "/a/a.go")
   wait("the first check", function() return checks > 0 end)
   vim.api.nvim_buf_set_lines(0, 1, 1, false, {
-    "", 'import "fmt"', "", "func F(/* 日本語𝒳 */ x interface{}, n int) string {",
-    "\tprintln(n)", '\t/* é𝒳 */ return fmt.Sprintf("%d", n)', "}",
+    "", 'import "fmt"', "", "func F(/* 日本語𝒳 */ x interface{}, n string) string {",
+    "\tprintln(n)", '\t/* é𝒳 */ return fmt.Sprintf("%s", n)', "}",
   })
   vim.cmd.write()
   out.saved, out.unsaved = read("a/a.go"), vim.bo.modified

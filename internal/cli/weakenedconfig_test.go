@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/engine"
 )
 
 const (
@@ -77,7 +80,7 @@ func TestMissingBaseline(t *testing.T) {
 
 func TestWeakenedConfig(t *testing.T) {
 	textFormat(t)
-	const strict = "extends:\n  - golyze:recommended\nrules:\n  gosec/G104: warning\n"
+	const strict = "extends:\n  - golyze:recommended\nrules:\n  staticcheck/SA5009: warning\n"
 	for _, tc := range []struct {
 		name string
 		now  map[string]string
@@ -85,8 +88,8 @@ func TestWeakenedConfig(t *testing.T) {
 		want []string
 	}{
 		{"a rule off", map[string]string{"golyze.yaml": strict + "  govet/unusedresult: off\n"}, []string{"golyze.yaml:5 golyze.yaml:govet/unusedresult"}},
-		{"a rule removed", map[string]string{"golyze.yaml": guarded}, []string{"golyze.yaml:1 golyze.yaml:gosec/G104"}},
-		{"an override", map[string]string{"golyze.yaml": strict + "overrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      gosec/G104: shadow\n"}, []string{"golyze.yaml:8 golyze.yaml:gosec/G104 in **/*_test.go"}},
+		{"a rule removed", map[string]string{"golyze.yaml": guarded}, []string{"golyze.yaml:1 golyze.yaml:staticcheck/SA5009"}},
+		{"an override", map[string]string{"golyze.yaml": strict + "overrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      staticcheck/SA5009: shadow\n"}, []string{"golyze.yaml:8 golyze.yaml:staticcheck/SA5009 in **/*_test.go"}},
 		{"ignores", map[string]string{"golyze.yaml": strict + "ignores:\n  - \"**\"\n"}, []string{"golyze.yaml:6 golyze.yaml:ignores **"}},
 		{"ignores of golyze.yaml", map[string]string{"golyze.yaml": strict + "  govet/unusedresult: off\nignores: [golyze.yaml]\n"}, []string{"golyze.yaml:5 golyze.yaml:govet/unusedresult", "golyze.yaml:6 golyze.yaml:ignores golyze.yaml"}},
 		{"the rule itself off", map[string]string{"golyze.yaml": strict + "  golyze/weakened-config: off\n"}, []string{"golyze.yaml:5 golyze.yaml:golyze/weakened-config"}},
@@ -145,11 +148,11 @@ func TestWeakenedConfigByPresets(t *testing.T) {
 		code      int
 		want      string
 	}{
-		{"a preset removed", "extends: [\"golyze:golyze\", \"golyze:errcheck\"]\n", 1, "golyze.yaml:1:1: unused/unused-object went from error to off"},
-		{"its rules spelled out", "extends: [\"golyze:errcheck\", \"golyze:golyze\"]\nrules:\n  unused/unused-object: error\n", 0, ""},
+		{"a preset removed", "rules:\n" + spelledOut(t, "govet/unusedresult"), 1, "golyze.yaml:1:1: govet/unusedresult went from error to off"},
+		{"its rules spelled out", "rules:\n" + spelledOut(t, ""), 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "extends: [\"golyze:golyze\", \"golyze:errcheck\", \"golyze:unused\"]\n", "a.go": cleanA})
+			module(t, map[string]string{"go.mod": goMod, "golyze.yaml": guarded, "a.go": cleanA})
 			record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 			put(t, map[string]string{"golyze.yaml": tc.now})
 			code, stdout, stderr := run("run")
@@ -158,6 +161,23 @@ func TestWeakenedConfigByPresets(t *testing.T) {
 			}
 		})
 	}
+}
+
+// spelledOut is the rules of golyze:recommended as lines of golyze.yaml, but for
+// without.
+func spelledOut(t *testing.T, without string) string {
+	t.Helper()
+	rules, err := engine.Presets("golyze:recommended")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	for _, id := range slices.Sorted(maps.Keys(rules)) {
+		if id != without {
+			out.WriteString("  " + id + ": error\n")
+		}
+	}
+	return out.String()
 }
 
 // keptFor is what golyze baseline compact says of entries that nobody approved.
@@ -178,8 +198,8 @@ func keptFor(t *testing.T, entries []string) string {
 func TestWeakenedConfigAfterAnUpgrade(t *testing.T) {
 	textFormat(t)
 	const (
-		gone    = "gosec/G104"
-		was     = "extends: [\"golyze:golyze\", \"golyze:unused\"]\n"
+		gone    = "staticcheck/SA5009"
+		was     = "extends: [\"golyze:recommended\"]\n"
 		finding = "golyze.yaml:1 golyze/weakened-config\n"
 	)
 	for _, tc := range []struct {
@@ -190,7 +210,7 @@ func TestWeakenedConfigAfterAnUpgrade(t *testing.T) {
 	}{
 		{"preset changed", was, true, 0, ""},
 		{"record without presets", was, false, 1, finding},
-		{"preset removed too", "extends: [\"golyze:golyze\"]\nrules:\n  unused/unused-object: error\n", true, 1, finding},
+		{"preset removed too", "rules:\n" + spelledOut(t, ""), true, 1, finding},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			module(t, map[string]string{"go.mod": goMod, "golyze.yaml": was, "a.go": cleanA})
@@ -204,7 +224,7 @@ func TestWeakenedConfigAfterAnUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 			text := string(data)
-			for _, add := range [][2]string{{"    rules:\n", "      " + gone + ": error\n"}, {"      golyze:unused:\n", "        - " + gone + "\n"}} {
+			for _, add := range [][2]string{{"golyze.yaml:\n    rules:\n", "      " + gone + ": error\n"}, {"      golyze:recommended:\n", "        - " + gone + "\n"}} {
 				if strings.Count(text, add[0]) != 1 {
 					t.Fatalf("no single %q in\n%s", add[0], text)
 				}
@@ -278,9 +298,9 @@ func TestMissingBaselineCannotBeHidden(t *testing.T) {
 // place of these: golyze shows one of a line for other rules.
 func TestGuardFindingsOfOneLine(t *testing.T) {
 	textFormat(t)
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "extends: [golyze:recommended]\nrules: {gosec/G104: error, gosec/G304: error}\n", "a.go": cleanA})
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "extends: [golyze:recommended]\nrules: {staticcheck/SA2002: error, staticcheck/SA5009: error}\n", "a.go": cleanA})
 	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
-	put(t, map[string]string{"golyze.yaml": "extends: [golyze:recommended]\nrules: {gosec/G104: \"off\", gosec/G304: warning}\n"})
+	put(t, map[string]string{"golyze.yaml": "extends: [golyze:recommended]\nrules: {staticcheck/SA2002: \"off\", staticcheck/SA5009: warning}\n"})
 	wantFindings(t, "two on a line", 1, "golyze.yaml:2 golyze/weakened-config\ngolyze.yaml:2 golyze/weakened-config\n")
 }
 
@@ -296,14 +316,14 @@ func TestWeakenedConfigAfterMoreChanges(t *testing.T) {
 	wantFindings(t, "warning is approved", 0, "")
 	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  govet/unusedresult: off\n"})
 	wantFindings(t, "off is not", 1, "golyze.yaml:4 golyze/weakened-config\n")
-	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  gosec/G104: error\n"})
+	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  staticcheck/SA5009: error\n"})
 	wantFindings(t, "stricter", 0, "")
 	compacted(t, "folded in 2 approval files; the baseline has 0 findings, 0 fewer than before\nupdated the summary of the configurations\n")
 	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  govet/unusedresult: warning\n"})
 	wantFindings(t, "going back after a compaction", 1, "golyze.yaml:1 golyze/weakened-config\ngolyze.yaml:4 golyze/weakened-config\n")
 
 	// An approved new file is recorded whole.
-	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  gosec/G104: error\n", "sub/golyze.yaml": "rules:\n  govet/unusedresult: error\n"})
+	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  staticcheck/SA5009: error\n", "sub/golyze.yaml": "rules:\n  govet/unusedresult: error\n"})
 	approved(t, "sub/golyze.yaml", "--reason", "sub is generated")
 	wantFindings(t, "the new file approved", 0, "")
 	put(t, map[string]string{"sub/golyze.yaml": "rules:\n  govet/unusedresult: off\n"})
@@ -464,15 +484,15 @@ func TestWeakenedConfigCannotLeave(t *testing.T) {
 	})
 	t.Run("what a run without a file to lint depends on", func(t *testing.T) {
 		setUp(t)
-		put(t, map[string]string{"strict.yaml": "rules:\n  gosec/G104: error\n", "e2e/golyze.yaml": "extends: [../strict.yaml, golyze:golyze]\nignores: [\"**/*_test.go\"]\n", "e2e/a_test.go": "package e2e\n\nimport \"errors\"\n\nfunc a() { errors.New(\"a\") }\n"})
+		put(t, map[string]string{"strict.yaml": "rules:\n  staticcheck/ST1003: error\n", "e2e/golyze.yaml": "extends: [../strict.yaml, golyze:recommended]\nignores: [\"**/*_test.go\"]\n", "e2e/a_test.go": "package e2e\n\nfunc A_b() {}\n"})
 		record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
 		wantFindings(t, "recorded", 0, "", "./e2e")
-		put(t, map[string]string{"strict.yaml": "rules:\n  gosec/G104: \"off\"\n"})
+		put(t, map[string]string{"strict.yaml": "rules:\n  staticcheck/ST1003: \"off\"\n"})
 		wantFindings(t, "an extended file edited", 1, "strict.yaml:2 golyze/weakened-config\n", "./e2e")
-		put(t, map[string]string{"strict.yaml": "rules:\n  gosec/G104: error\n"})
+		put(t, map[string]string{"strict.yaml": "rules:\n  staticcheck/ST1003: error\n"})
 		wantFindings(t, "and back", 0, "", "./e2e")
-		put(t, map[string]string{"e2e/golyze.yaml": "extends: [../strict.yaml, golyze:golyze]\n"})
-		if code, stdout, stderr := run("run", "./e2e"); code != 1 || !strings.Contains(stdout, "(gosec/G104)") {
+		put(t, map[string]string{"e2e/golyze.yaml": "extends: [../strict.yaml, golyze:recommended]\n"})
+		if code, stdout, stderr := run("run", "./e2e"); code != 1 || !strings.Contains(stdout, "(staticcheck/ST1003)") {
 			t.Errorf("linted again: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
 	})
@@ -505,7 +525,7 @@ func TestRunChangedReportsWeakenedConfig(t *testing.T) {
 	commitAll(t)
 	wantGuardsSinceHead(t, 0, clean)
 
-	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  gosec/G104: error\n  govet/unusedresult: warning\n"})
+	put(t, map[string]string{"golyze.yaml": guarded + "rules:\n  staticcheck/SA5009: error\n  govet/unusedresult: warning\n"})
 	const weaker = "golyze.yaml:5 golyze/weakened-config\n"
 	wantGuardsSinceHead(t, 1, weaker+"1 new since HEAD (1 existing not shown)\n")
 	wantGuardsSinceHead(t, 1, weaker+"1 new since HEAD (0 existing not shown)\n", "./app")
@@ -585,7 +605,7 @@ func TestRunChangedWithAConfigurationElsewhere(t *testing.T) {
 	wantGuardsSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n", "--config", "../strict.yaml")
 	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard, "--config", "../strict.yaml")
 	commitAll(t)
-	put(t, map[string]string{"../strict.yaml": guarded + "rules:\n  gosec/G104: \"off\"\n  govet/unusedresult: warning\n"})
+	put(t, map[string]string{"../strict.yaml": guarded + "rules:\n  staticcheck/SA5009: \"off\"\n  govet/unusedresult: warning\n"})
 	wantGuardsSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n", "--config", "../strict.yaml")
 	removed(t, ".golyze")
 	wantGuardsSinceHead(t, 1, "../strict.yaml:1 golyze/missing-baseline\n1 new since HEAD (1 existing not shown)\n", "--config", "../strict.yaml")

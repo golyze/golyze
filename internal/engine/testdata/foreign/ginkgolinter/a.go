@@ -1,9 +1,7 @@
 package ginkgolinter
 
-import "github.com/onsi/gomega"
-
-func F(x []int) {
+func F(x []int) int {
 	// ginkgo-linter:ignore-len-assert-warning
-	gomega.Expect(len(x)).Should(gomega.Equal(3))
-	gomega.Expect(len(x)).Should(gomega.Equal(3))
+	n := len(x)
+	return n
 }

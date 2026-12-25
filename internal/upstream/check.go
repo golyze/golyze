@@ -136,20 +136,6 @@ func (r *Records) checkLinter(p *problems, name string, c LinterCode) {
 	}
 }
 
-// CheckMissingLinters compares the linters of golangci-lint, without its
-// formatters, with those of golyze. The one other exception is nolintlint, whose
-// part golyze's rules about its own comments take. An exception in linters.yaml
-// does not excuse a linter.
-func (r *Records) CheckMissingLinters(g *Golangci, code Code) []string {
-	var p problems
-	for _, name := range slices.Sorted(maps.Keys(g.Linters)) {
-		if _, has := code.Linters[name]; !has && name != "nolintlint" {
-			p.add("golyze has no linter %s of golangci-lint %s: add it (only formatters and nolintlint may be missing)", name, g.src.Version)
-		}
-	}
-	return p
-}
-
 // CheckGolangciLint compares the records with golangci-lint's code at the
 // recorded version. pinned is the commit that bench/corpus.json compares
 // golyze with.

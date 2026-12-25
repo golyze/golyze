@@ -241,7 +241,7 @@ type ConfigError struct{ Err error }
 
 func (e *ConfigError) Error() string { return e.Err.Error() }
 
-// Presets resolves golyze's built-in presets.
+// Presets resolves golyze's built-in preset, golyze:recommended.
 func Presets(name string) (map[string]config.Rule, error) {
 	if name == config.NoFile {
 		rules, err := Presets(recommended)
@@ -252,34 +252,22 @@ func Presets(name string) (map[string]config.Rule, error) {
 		}
 		return rules, err
 	}
-	rest, ok := strings.CutPrefix(name, "golyze:")
-	if !ok {
-		return nil, fmt.Errorf("unknown preset %q", name)
+	if name != recommended {
+		linter, _ := strings.CutSuffix(strings.TrimPrefix(name, "golyze:"), "/all")
+		text := ""
+		if linters.Get(linter) == nil {
+			text = notBuiltIn
+		}
+		return nil, fmt.Errorf("unknown preset %q: golyze:recommended is the only one, and every other rule is turned on by its ID%s", name, text)
 	}
 	out := map[string]config.Rule{}
-	add := func(l *linters.Linter, all bool) {
+	for _, l := range linters.All() {
 		for _, c := range l.Checks {
-			if (all || c.Default) && !c.AlwaysOn {
-				out[c.ID()] = config.Rule{Level: config.Error, Source: name}
+			if c.Recommended() {
+				out[c.ID()] = config.Rule{Level: config.Error, Source: name, NotInTests: !c.RecommendedInTests()}
 			}
 		}
 	}
-	if rest == "recommended" {
-		for _, l := range linters.All() {
-			for _, c := range l.Checks {
-				if c.Recommended() {
-					out[c.ID()] = config.Rule{Level: config.Error, Source: name, NotInTests: !c.RecommendedInTests()}
-				}
-			}
-		}
-		return out, nil
-	}
-	ln, all := strings.CutSuffix(rest, "/all")
-	l := linters.Get(ln)
-	if l == nil {
-		return nil, fmt.Errorf("unknown preset %q%s", name, notBuiltIn)
-	}
-	add(l, all)
 	return out, nil
 }
 
@@ -308,8 +296,8 @@ func builtHere(*config.Config) []string { return GoRuleModules }
 type use int
 
 const (
-	// forGoMod: only a go.mod is under it. Just the rules that look at go.mod
-	// run with it, and its repository rules are not read.
+	// forGoMod: only a go.mod is under it. No rule runs with it, and its
+	// repository rules are not read.
 	forGoMod use = iota
 	forFiles
 	// forOthers: another golyze, which has its Go rules, lints its files. What
@@ -392,7 +380,7 @@ func (f *fileOptions) resolve(c *config.Config, as use) ([]*linters.Check, error
 			continue
 		}
 		switch {
-		case as == forGoMod && !chk.GoMod:
+		case as == forGoMod:
 			continue
 		case chk == nil:
 			return nil, at(fmt.Errorf("no pattern rule defines %s, so it must be a Go rule, which this golyze was not built with", id))

@@ -1,11 +1,10 @@
 message: The cache does not see what a linter reads by itself, so a change to it leaves an old result.
-hint: Take it from the pass, resolve it from the golyze.yaml that sets it with Option.Resolve, or list the file in Check.Reads. moduleRoot, goModOf and readGoModFile are safe.
+hint: Take it from the pass.
 pattern: $f($*_)
 where:
   f:
     object:
       in:
-        - github.com/ldez/grignotin/gomod.GetModuleInfo
         - os.Environ
         - os.Getenv
         - os.Getwd

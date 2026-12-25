@@ -1,8 +1,8 @@
 package ginkgolinter
 
 // ginkgo-linter:ignore-len-assert-warning
-import "github.com/onsi/gomega"
+import "strings"
 
-func G(x []int) {
-	gomega.Expect(len(x)).Should(gomega.Equal(3))
+func G(s string) string {
+	return strings.TrimSpace(s)
 }

@@ -77,7 +77,7 @@ func (sc *scope) readSuppressions(o Options, u *check.Unit, fset *token.FileSet)
 			// cgo's output has other lines than the file it was made from, and
 			// counts as generated.
 			s.files[name] = &suppressedFile{}
-			if len(comments) > 0 || len(suppress.ForeignComments(f, ForeignGosecTags(s.config, name)...)) > 0 {
+			if len(comments) > 0 || len(suppress.ForeignComments(f)) > 0 {
 				s.files[name] = s.parse(name)
 			}
 			s.files[name].own = true

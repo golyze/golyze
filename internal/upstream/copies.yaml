@@ -25,50 +25,13 @@
 # Every other file of a copy is identical to the upstream file at the same path.
 #
 # The version can be older than the one in go.mod where golyze copied only some
-# files and imports the module itself: gocritic, gosec, staticcheck, unused and
-# xtools. The test does not report that, and compares go.mod only with the copies
-# that replace a module. The Linter updates check of pull requests shows it, and a
-# daily check compares every copy with the latest release (CONTRIBUTING.md, "The
-# daily check of the copies").
+# files and imports the module itself: staticcheck, unused and xtools. The test
+# does not report that, and compares go.mod only with the copies that replace a
+# module. The Linter updates check of pull requests shows it, and a daily check
+# compares every copy with the latest release (CONTRIBUTING.md, "The daily check
+# of the copies").
 
 copies:
-  gocritic:
-    module: github.com/go-critic/go-critic
-    version: v0.15.0
-    files:
-      embedded.go:
-        from: [checkers/embedded_rules.go, checkers/ruleguard_checker.go]
-        change: >-
-          Holds only runRuleguardEngine of ruleguard_checker.go. Reads the groups from the
-          precompiled rules, shares the imported packages between the engines, and reuses
-          the runners' states.
-    own:
-      README.md: About the copy.
-      embedded_test.go: Runs go-critic's test data through the copy.
-    outside:
-      internal/linters/gocritic.go:
-        from: [checkers/rules/rules.go]
-        change: >-
-          Lists the names, tags and summaries of the embedded rules in embeddedGocritic. A test
-          in internal/linters compares them with go-critic.
-
-  gosec:
-    module: github.com/securego/gosec/v2
-    version: v2.31.0
-    files:
-      taint/analyzer.go:
-        change: Reads gosec's internal SSA result through reflection, and leaves RuleInfo to gosec.
-      taint/taint.go:
-        change: Builds the call graph on first use, and takes the configuration types from gosec.
-      trojansource.go:
-        from: [rules/trojansource.go]
-        change: Scans the file's bytes for the bidirectional characters instead of decoding it.
-    own:
-      README.md: About the copy.
-      taint/golyze.go: Reads gosec's internal SSA result.
-      taint/taint_test.go: Runs gosec's samples through the copy.
-      trojansource_test.go: Compares the scan with upstream's decoding.
-
   honnef:
     module: honnef.co/go/tools
     version: v0.8.2
@@ -110,39 +73,6 @@ copies:
     own:
       GOLYZE.md: About the copy.
       golyze/typeindex/typeindex.go: Exposes the type index that the checks share.
-
-  revive:
-    module: github.com/mgechev/revive
-    version: v1.18.0
-    files:
-      lint/config.go:
-        change: Adds Config.DisregardComments and Config.Importer.
-      lint/failure.go:
-        change: Adds FailurePosition.File.
-      lint/file.go:
-        change: Reports what //revive:disable comments hide for Config.DisregardComments.
-      lint/package.go:
-        change: Takes the packages for TypeCheck from Config.Importer when it is set.
-      lint/rule.go:
-        change: Sets FailurePosition.File.
-      rule/empty_lines.go:
-        change: Finds the last line of a comment in a file with CRLF line ends too.
-      rule/modifies_value_receiver.go:
-        change: Skips methods without a body, on which it panicked.
-      rule/package_comments.go:
-        change: >-
-          Sets FailurePosition.File for both findings, and finds a detached package comment
-          by the lines of the file, whatever its //line directives say.
-      rule/unused_receiver.go:
-        change: Skips methods without a body, on which it panicked.
-    own:
-      GOLYZE.md: About the copy.
-    outside:
-      internal/linters/revivedocs.go:
-        from: [README.md]
-        change: >-
-          Holds the descriptions in the table of rules, without their links and with a final
-          period, and golyze's own for the two directive rules, which have no row.
 
   staticcheck:
     module: honnef.co/go/tools
@@ -345,18 +275,3 @@ copies:
       stdsymbols/stdsymbols.go: Finds the packages that export some names, for the imports that fixes add, names a package from its path, and lists a package's names, for the names in pattern rules.
       stdversion/memo.go: Keeps the symbols that are too new for the run.
       stdversion/stdversion_test.go: Runs upstream's test data through the copy.
-
-  zxcvbn-go:
-    module: github.com/ccojocar/zxcvbn-go
-    version: v1.0.4
-    files:
-      entropy/entropyCalculator.go:
-        change: Computes the size and degree of the qwerty graph once.
-      frequency/frequency.go:
-        change: Loads the frequency lists on first use.
-      go.mod:
-        change: Leaves out the modules that only tests need.
-      matching/matching.go:
-        change: Loads the matchers on first use.
-    own:
-      GOLYZE.md: About the copy.

@@ -12,8 +12,8 @@ import (
 // form of 326 issues took such a run on lo 2% longer.
 type issueList []report.Issue
 
-func issueTexts(is *report.Issue) [10]*string {
-	return [...]*string{&is.Rule, &is.Linter, &is.Level, &is.Text, &is.Hint, &is.Pos.Filename, &is.Source.Filename, &is.Place.Dir, &is.Place.Decl, &is.About}
+func issueTexts(is *report.Issue) [9]*string {
+	return [...]*string{&is.Rule, &is.Linter, &is.Level, &is.Text, &is.Hint, &is.Pos.Filename, &is.Source.Filename, &is.Place.Dir, &is.Place.Decl}
 }
 
 func issueNumbers(is *report.Issue) [10]*int {

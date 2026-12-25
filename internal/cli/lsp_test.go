@@ -19,10 +19,10 @@ import (
 // another package, and one at shadow. The hint is of a rule of the repository.
 var lspFiles = map[string]string{
 	"go.mod":      "module example.com/m\n\ngo 1.27\n",
-	"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  staticcheck/S1002: warning\n  perfsprint/faster-alternative: shadow\n  unused/unused-object: error\n  local/no-panic: error\n",
+	"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/unusedresult: error\n  staticcheck/S1002: warning\n  staticcheck/S1025: shadow\n  unused/unused-object: error\n  local/no-panic: error\n",
 	".golyze/rules/no-panic.yaml": "message: Do not panic.\nhint: |\n  Return an error,\n  or call log.Fatal.\npattern: panic($_)\nexamples:\n" +
 		"  invalid: ['func f() { panic(1) }']\n  valid: ['func f() { print(1) }']\n",
-	"a/a.go": "package a\n\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n",
+	"a/a.go": "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n",
 	"b/b.go": "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Load()\n}\n",
 	"c/c.go": "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Load()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n",
 	// Nothing is open here.
@@ -35,14 +35,14 @@ var lspEdits = []struct {
 	name, file, text string
 	broken           bool
 }{
-	{"add a finding", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc F() {\n\tLoad()\n}\n\nfunc Same(b bool) bool { return b == true }\n", false},
-	{"break the syntax", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc broken( {\n\nfunc Same(b bool) bool { return b == true }\n", true},
-	{"repair it", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n", false},
-	{"rename a function", "a/a.go", "package a\n\nfunc Read() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n", true},
+	{"add a finding", "a/a.go", "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc F(b bool) bool { return b != false }\n\nfunc Same(b bool) bool { return b == true }\n", false},
+	{"break the syntax", "a/a.go", "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc broken( {\n\nfunc Same(b bool) bool { return b == true }\n", true},
+	{"repair it", "a/a.go", "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n", false},
+	{"rename a function", "a/a.go", "package a\n\n// Deprecated: do not.\nfunc Read() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n", true},
 	{"rename its use in b", "b/b.go", "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Read()\n}\n", true},
 	{"rename its use in c", "c/c.go", "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Read()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n", false},
-	{"add an import", "b/b.go", "package b\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\ta.Read()\n\tos.Remove(\"x\")\n}\n", false},
-	{"put text before a finding", "b/b.go", "package b\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\t/* é日𝒳 */ a.Read()\n\tos.Remove(\"x\")\n}\n", false},
+	{"add an import", "b/b.go", "package b\n\nimport (\n\t\"errors\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\ta.Read()\n\terrors.New(\"x\")\n}\n", false},
+	{"put text before a finding", "b/b.go", "package b\n\nimport (\n\t\"errors\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\t/* é日𝒳 */ a.Read()\n\terrors.New(\"x\")\n}\n", false},
 	{"remove the findings", "b/b.go", "package b\n", false},
 }
 
@@ -86,91 +86,60 @@ func TestLSPShowsWhatRunFinds(t *testing.T) {
 // it showed, moved with the lines, as golyze run would show it for code that
 // compiles and has the same lines.
 func TestLSPKeepsFindingsOfBrokenPackages(t *testing.T) {
-	const a = "package a\n\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n\nfunc Other(b bool) bool { return b == true }\n"
+	const a = "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n\nfunc Other(b bool) bool { return b == true }\n"
 	for _, tc := range []struct{ name, file, broken string }{
 		{"syntax", "a/a.go", "func broken( {"},
 		{"types", "a/a.go", `var broken int = "one"`},
 		{"tests", "a/a_test.go", "func broken( {"},
 		{"external tests", "a/x_test.go", "func broken( {"},
 	} {
-		// mnd needs no types, so it runs on the broken packages too.
-		for name, rules := range map[string]string{"typed": "", "mnd": "  mnd/argument: warning\n"} {
-			t.Run(tc.name+"/"+name, func(t *testing.T) {
-				files := maps.Clone(lspFiles)
-				files["a/a.go"] = a
-				files["a/a_test.go"] = "package a\n"
-				files["a/x_test.go"] = "package a_test\n"
-				files["c/c.go"] = strings.Replace(files["c/c.go"], "a.Load()", "a.Load(); print(42)", 1)
-				files["golyze.yaml"] += rules
-				module(t, files)
-				dir := workingDir(t)
-				at := func(name string) string { return filepath.Join(dir, name) }
-				e := startEditor(t, "", false, dir)
-				e.opens(at("a/a.go"), a)
-				e.settle()
-				e.wantRun(dir, nil)
-				if len(e.shows()) < 5 {
-					t.Fatalf("shows %q", e.shows())
-				}
+		t.Run(tc.name, func(t *testing.T) {
+			files := maps.Clone(lspFiles)
+			files["a/a.go"] = a
+			files["a/a_test.go"] = "package a\n"
+			files["a/x_test.go"] = "package a_test\n"
+			// SA1019 needs facts of a, which a package with a type error does not
+			// give; golyze run then has no such finding in the packages that import it.
+			files["golyze.yaml"] = strings.NewReplacer("staticcheck/SA1019: error", "govet/unusedresult: { level: error, options: { funcs: [example.com/m/a.Load] } }", "  govet/unusedresult: error\n", "").Replace(files["golyze.yaml"])
+			module(t, files)
+			dir := workingDir(t)
+			at := func(name string) string { return filepath.Join(dir, name) }
+			e := startEditor(t, "", false, dir)
+			e.opens(at("a/a.go"), a)
+			e.settle()
+			e.wantRun(dir, nil)
+			if len(e.shows()) < 5 {
+				t.Fatalf("shows %q", e.shows())
+			}
 
-				// One edit breaks the package, adds a line above the findings, and
-				// fixes one of them.
-				fixed := "// TODO: above.\n" + strings.Replace(a, "b == true", "b", 1)
-				texts := map[string]string{"a/a.go": fixed, "a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]}
-				texts[tc.file] += "\n" + tc.broken + "\n"
-				put(t, map[string]string{"a/a_test.go": texts["a/a_test.go"], "a/x_test.go": texts["a/x_test.go"]})
-				e.saves(at("a/a.go"), texts["a/a.go"])
-				e.settle()
-				compiles := map[string]string{}
-				for file, text := range texts {
-					compiles[at(file)] = strings.Replace(text, tc.broken, "// "+tc.broken, 1)
-				}
-				e.wantRun(dir, compiles)
+			// One edit breaks the package, adds a line above the findings, and
+			// fixes one of them.
+			fixed := "// TODO: above.\n" + strings.Replace(a, "b == true", "b", 1)
+			texts := map[string]string{"a/a.go": fixed, "a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]}
+			texts[tc.file] += "\n" + tc.broken + "\n"
+			put(t, map[string]string{"a/a_test.go": texts["a/a_test.go"], "a/x_test.go": texts["a/x_test.go"]})
+			e.saves(at("a/a.go"), texts["a/a.go"])
+			e.settle()
+			compiles := map[string]string{}
+			for file, text := range texts {
+				compiles[at(file)] = strings.Replace(text, tc.broken, "// "+tc.broken, 1)
+			}
+			e.wantRun(dir, compiles)
 
-				// An importer that changes on disk meanwhile.
-				moved := strings.Replace(files["c/c.go"], "func H", "// A line above.\n\nfunc H", 1)
-				put(t, map[string]string{"c/c.go": moved})
-				e.sees(at("c/c.go"))
-				e.settle()
-				compiles[at("c/c.go")] = moved
-				e.wantRun(dir, compiles)
+			// An importer that changes on disk meanwhile.
+			moved := strings.Replace(files["c/c.go"], "func H", "// A line above.\n\nfunc H", 1)
+			put(t, map[string]string{"c/c.go": moved})
+			e.sees(at("c/c.go"))
+			e.settle()
+			compiles[at("c/c.go")] = moved
+			e.wantRun(dir, compiles)
 
-				put(t, map[string]string{"a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]})
-				e.saves(at("a/a.go"), fixed)
-				e.settle()
-				e.wantRun(dir, nil)
-				e.quit()
-			})
-		}
-	}
-}
-
-// The rules about go.mod run with the packages, and none is analyzed here.
-func TestLSPKeepsFindingsOfGoMod(t *testing.T) {
-	mod := goMod + "\nreplace example.com/x => ./x\n"
-	const code = "package m\n\nfunc F() {}\n"
-	module(t, map[string]string{"go.mod": mod, "golyze.yaml": "rules:\n  gomoddirectives/go-mod-directive: error\n", "a.go": code})
-	dir := workingDir(t)
-	e := startEditor(t, "", false, dir)
-	path := filepath.Join(dir, "a.go")
-	e.opens(path, code)
-	e.settle()
-	e.wantRun(dir, nil)
-	all := e.shows()
-	if len(all) != 1 {
-		t.Fatalf("shows %q", all)
-	}
-	e.saves(path, code+"func broken( {\n")
-	e.settle()
-	if got := e.shows(); !slices.Equal(got, all) {
-		t.Errorf("shows %q, want %q", got, all)
-	}
-	// Removed while nothing is analyzed, its line is gone.
-	put(t, map[string]string{"go.mod": goMod})
-	e.sees(filepath.Join(dir, "go.mod"))
-	e.settle()
-	if got := e.shows(); len(got) != 0 {
-		t.Errorf("shows %q", got)
+			put(t, map[string]string{"a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]})
+			e.saves(at("a/a.go"), fixed)
+			e.settle()
+			e.wantRun(dir, nil)
+			e.quit()
+		})
 	}
 }
 
@@ -671,7 +640,7 @@ func TestLSPCannotCheck(t *testing.T) {
 	e.opens(path, lspFiles["a/a.go"])
 	e.settle()
 	found := e.shows()
-	put(t, map[string]string{"golyze.yaml": "rules:\n  unused/unused-object: error\n  errcheck/unchecked: error\n"})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  unused/unused-object: error\n  govet/unchecked: error\n"})
 	for range 2 {
 		e.sees(filepath.Join(dir, "golyze.yaml"))
 		e.settle()
@@ -895,9 +864,9 @@ func wantGone(t *testing.T, pid int) {
 
 var workspaceFiles = map[string]string{
 	"go.work":     "go 1.27\n\nuse (\n\t./one\n\t./two\n\t./three\n\t./four\n)\n",
-	"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  unused/unused-object: error\n",
+	"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  unused/unused-object: error\n",
 	"one/go.mod":  "module example.com/one\n\ngo 1.27\n",
-	"one/a.go":    "package one\n\nfunc A() error { return nil }\n",
+	"one/a.go":    "package one\n\n// Deprecated: do not.\nfunc A() error { return nil }\n",
 	"one/b.go":    "package one\n",
 	"two/go.mod":  "module example.com/two\n\ngo 1.27\n",
 	"two/a.go":    "package two\n\nimport \"example.com/one\"\n\nfunc G() {\n\tone.A()\n}\n",
@@ -1062,7 +1031,7 @@ func TestLSPWorkspaceTrust(t *testing.T) {
 // A check of another module that hangs does not stop the others.
 func TestLSPWorkspaceWithAHangingCheck(t *testing.T) {
 	files := maps.Clone(workspaceFiles)
-	files["golyze.yaml"] = "rules:\n  errcheck/unchecked-error: error\n"
+	files["golyze.yaml"] = "rules:\n  staticcheck/SA1019: error\n"
 	files["three/a.go"] = "package three\n\n// int x;\nimport \"C\"\n"
 	module(t, files)
 	dir := workingDir(t)

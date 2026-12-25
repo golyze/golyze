@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,12 +42,36 @@ func wantFixRun(t *testing.T, args string, code int, stdout, stderr string) {
 	}
 }
 
+// errorfRules replace fmt.Errorf by errors.New and leave the imports to golyze.
+const errorfRules = `package rules
+
+import (
+	"go/ast"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{{Name: "errorf", Doc: "errorf", Run: func(pass *analysis.Pass) (any, error) {
+	for _, f := range pass.Files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if s, ok := n.(*ast.SelectorExpr); ok && s.Sel.Name == "Errorf" {
+				pass.Report(analysis.Diagnostic{Pos: s.Pos(), Message: "use errors.New", SuggestedFixes: []analysis.SuggestedFix{
+					{Message: "use errors.New", TextEdits: []analysis.TextEdit{{Pos: s.Pos(), End: s.End(), NewText: []byte("errors.New")}}},
+				}})
+			}
+			return true
+		})
+	}
+	return nil, nil
+}}}
+`
+
 const anyFixed = "package m\n\nfunc F(x any) {}\n"
 
 const (
 	sprintf      = "package b\n\nimport \"fmt\"\n\nfunc G(s string) string { return fmt.Sprintf(\"%s\", s) }\n"
 	sprintfFixed = "package b\n\nfunc G(s string) string { return s }\n"
-	sprintfText  = "string-format: fmt.Sprintf can be replaced with just using the string"
+	sprintfText  = "S1025: the argument is already a string, there's no need to use fmt.Sprintf"
 	anyText      = "any: interface{} can be replaced by any"
 )
 
@@ -56,14 +79,14 @@ func TestRunFix(t *testing.T) {
 	for _, tc := range []struct{ name, args, before, after string }{
 		{
 			"text", "",
-			"a.go:3:10: fixed: " + anyText + " (modernize/any)\nb/b.go:5:34: " + sprintfText + " (perfsprint/faster-alternative)\n1 more finding can be fixed with --fix-suggestions\n",
-			"b/b.go:5:34: " + sprintfText + " (perfsprint/faster-alternative)\n1 more finding can be fixed with --fix-suggestions\n",
+			"a.go:3:10: fixed: " + anyText + " (modernize/any)\nb/b.go:5:34: " + sprintfText + " (staticcheck/S1025)\n1 more finding can be fixed with --fix-suggestions\n",
+			"b/b.go:5:34: " + sprintfText + " (staticcheck/S1025)\n1 more finding can be fixed with --fix-suggestions\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			textModule(t, map[string]string{
 				"go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"golyze.yaml": "rules:\n  modernize/any: warning\n  perfsprint/faster-alternative: error\n",
+				"golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n",
 				"a.go":        anyParam, "b/b.go": sprintf,
 			})
 			wantFixRun(t, "--fix"+tc.args, 1, tc.before, "")
@@ -81,7 +104,7 @@ func TestRunFix(t *testing.T) {
 func TestRunFixJSON(t *testing.T) {
 	textModule(t, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: warning\n  perfsprint/faster-alternative: error\n",
+		"golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n",
 		"a.go":        anyParam, "b/b.go": sprintf,
 	})
 	type issue struct {
@@ -95,9 +118,9 @@ func TestRunFixJSON(t *testing.T) {
 		args          string
 		issues, fixed string
 	}{
-		{"", "modernize/any perfsprint/faster-alternative", "absent"},
-		{"--fix", "perfsprint/faster-alternative", "modernize/any"},
-		{"--fix", "perfsprint/faster-alternative", ""},
+		{"", "modernize/any staticcheck/S1025", "absent"},
+		{"--fix", "staticcheck/S1025", "modernize/any"},
+		{"--fix", "staticcheck/S1025", ""},
 	} {
 		_, stdout, stderr := run(append([]string{"run", "--format", "json"}, strings.Fields(tc.args)...)...)
 		var out struct {
@@ -129,16 +152,16 @@ func TestRunFixJSON(t *testing.T) {
 func TestRunCountsFixes(t *testing.T) {
 	textModule(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: warning\n  perfsprint/faster-alternative: error\n" +
+		"golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n" +
 			"overrides:\n  - files: [shadow/**]\n    rules:\n      modernize/any: shadow\n",
 		"a.go": anyParam, "b.go": strings.Replace(anyParam, "F", "G", 1), "shadow/a.go": anyParam, "b/b.go": sprintf,
 	})
-	const want = "a.go:3:10: " + anyText + " (modernize/any)\nb.go:3:10: " + anyText + " (modernize/any)\nb/b.go:5:34: " + sprintfText + " (perfsprint/faster-alternative)\n"
+	const want = "a.go:3:10: " + anyText + " (modernize/any)\nb.go:3:10: " + anyText + " (modernize/any)\nb/b.go:5:34: " + sprintfText + " (staticcheck/S1025)\n"
 	for range 2 {
 		wantFixRun(t, "", 1, want+"2 findings can be fixed with --fix\n", "")
 	}
 	wantFixRun(t, "--no-cache a.go", 0, "a.go:3:10: "+anyText+" (modernize/any)\n1 finding can be fixed with --fix\n", "")
-	wantFixRun(t, "./b", 1, "b/b.go:5:34: "+sprintfText+" (perfsprint/faster-alternative)\n", "")
+	wantFixRun(t, "./b", 1, "b/b.go:5:34: "+sprintfText+" (staticcheck/S1025)\n", "")
 }
 
 // Imports that the fixes left unused go, and those of the standard library
@@ -146,17 +169,21 @@ func TestRunCountsFixes(t *testing.T) {
 // formatted.
 func TestRunFixImports(t *testing.T) {
 	const ugly = "package m\n\nimport \"fmt\"\n\nfunc  H() error { return fmt.Errorf(\"x\") }\n"
-	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  perfsprint/faster-alternative: error\n",
+	textFormat(t)
+	bin := goRuleModule(t, errorfRules)
+	if err := os.Remove("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  staticcheck/S1025: error\n  local/errorf: error\n",
 		"a.go":        "package m\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc F(s string) string { return os.Args[0] + fmt.Sprintf(\"%s\", s) }\n",
 		"b.go":        "package m\n\nimport \"fmt\"\n\nfunc G() error { return fmt.Errorf(\"x\") }\n\nvar _ = fmt.Sprint\n",
 		"c.go":        ugly,
 		"a_test.go":   "package m\n\nimport \"testing\"\n\nfunc TestF(*testing.T) { F(\"\") }\n",
 	})
-	code, stdout, stderr := run("run", "--fix-suggestions")
-	if code != 0 || strings.Count(stdout, "\n") != 3 || stderr != "" {
-		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	out, err := exec.Command(bin, "run", "--fix-suggestions").Output()
+	if err != nil || strings.Count(string(out), ": fixed: ") != 3 {
+		t.Errorf("%v\n%s", err, out)
 	}
 	wantFiles(t, map[string]string{
 		"a.go": "package m\n\nimport (\n\t\"os\"\n)\n\nfunc F(s string) string { return os.Args[0] + s }\n",
@@ -176,7 +203,7 @@ func TestRunFixPasses(t *testing.T) {
 	for _, args := range []string{"--fix", "--fix --no-cache"} {
 		textModule(t, map[string]string{
 			"go.mod":      "module example.com/m\n\ngo 1.27\n",
-			"golyze.yaml": "rules:\n  modernize/slicescontains: error\n  nlreturn/missing-newline: error\n",
+			"golyze.yaml": "rules:\n  modernize/slicescontains: error\n",
 			"a.go":        strings.TrimSuffix(src.String(), "\n"),
 		})
 		if args == "--fix" {
@@ -193,7 +220,7 @@ func TestRunFixPasses(t *testing.T) {
 		}
 		want := "package m\n\nimport \"slices\"\n"
 		for i := range 15 {
-			want += fmt.Sprintf("\nfunc F%d(xs []string) bool {\n\tprintln()\n\tfound := slices.Contains(xs, \"a\")\n\n\treturn found\n}\n", i)
+			want += fmt.Sprintf("\nfunc F%d(xs []string) bool {\n\tprintln()\n\tfound := slices.Contains(xs, \"a\")\n\treturn found\n}\n", i)
 		}
 		wantFiles(t, map[string]string{"a.go": want})
 		written, err := os.ReadFile("a.go")
@@ -211,48 +238,65 @@ func TestRunFixPasses(t *testing.T) {
 	}
 }
 
-// Two checks of wsl_v5 want the opposite of each other in F: a blank line above
-// go, and none before the check of err.
+// A rule that renames Old to New and one that renames it back want the
+// opposite of each other.
 func TestRunFixesThatUndoEachOther(t *testing.T) {
-	const f = "func next() (int, error) { return 0, nil }\n\nfunc F() {\n\ts, err := next()\n\tif err != nil {\n\t\treturn\n\t}\n\tgo func(v int) {\n\t\tif _, err := next(); err != nil {\n\t\t\tprintln(v)\n\t\t}\n\t}(s)\n}\n"
-	const text = "missing whitespace above this line (too many statements above go) (wsl_v5/whitespace)\n"
-	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [golyze:wsl_v5]\n",
-		"a/a.go":      "package a\n\n" + f,
-	})
-	stderr := "golyze: the fixes of wsl_v5/whitespace in a/a.go undo each other: change the code by hand at line 7\n"
-	for _, args := range []string{"--fix", "--fix --diff"} {
-		stdout := "a/a.go:7:2: " + text
-		if args != "--fix" {
-			stdout = ""
+	textFormat(t)
+	bin := goRuleModule(t, strings.Replace(fixRules, "rename(\"api\", \"Old\", \"New\"),", "rename(\"api\", \"Old\", \"New\"),\n\trename(\"back\", \"New\", \"Old\"),", 1))
+	golyze := func(args ...string) (string, string) {
+		var stdout, stderr strings.Builder
+		cmd := exec.Command(bin, append([]string{"run"}, args...)...)
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); cmd.ProcessState.ExitCode() != 1 {
+			t.Errorf("%q: %v", args, err)
 		}
-		wantFixRun(t, args, 1, stdout, stderr)
-		wantFiles(t, map[string]string{"a/a.go": "package a\n\n" + f})
+		return summarized(stdout.String()), summarized(stderr.String())
+	}
+	const src = "package main\n\nfunc Old() {}\n\nfunc main() {}\n"
+	const left = "main.go:3:6: use New (local/api)\n\thint: read the guide\n"
+	const stderr = "golyze: the fixes of local/api and local/back in main.go undo each other: change the code by hand at line 3\n"
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n  local/back: { level: error, fix: safe }\n",
+		"main.go":     src,
+	})
+	for _, args := range [][]string{{"--fix"}, {"--fix", "--diff"}} {
+		want := left
+		if len(args) > 1 {
+			want = ""
+		}
+		if out, errs := golyze(args...); out != want || errs != stderr {
+			t.Errorf("%q:\n%swant\n%sstderr: %s", args, out, want, errs)
+		}
+		wantFiles(t, map[string]string{"main.go": src})
 	}
 
-	put(t, map[string]string{"a/a.go": "package a\n\nfunc G() {\n\tprintln()\n\ta := 1\n\t_ = a\n}\n\n" + f})
-	stderr = strings.Replace(stderr, "line 7", "line 14", 1)
-	const left = "a/a.go:14:2: " + text
-	wantFixRun(t, "--fix", 1, "a/a.go:5:2: fixed: missing whitespace above this line (invalid statement above assign) (wsl_v5/whitespace)\n"+left, stderr)
-	wantFiles(t, map[string]string{"a/a.go": "package a\n\nfunc G() {\n\tprintln()\n\n\ta := 1\n\t_ = a\n}\n\n" + f})
-	wantFixRun(t, "--fix", 1, left, stderr)
+	const printing = "package main\n\nimport \"log\"\n\nfunc Old() {}\n\nfunc main() { log.Println() }\n"
+	put(t, map[string]string{"main.go": printing})
+	fixed := strings.Replace(printing, "Println", "Print", 1)
+	line5 := strings.NewReplacer("line 3", "line 5").Replace(stderr)
+	left5 := strings.Replace(left, ":3:6:", ":5:6:", 1)
+	for _, want := range []string{"main.go:7:19: fixed: use Print (local/r)\n" + left5, left5} {
+		if out, errs := golyze("--fix"); out != want || errs != line5 {
+			t.Errorf("\n%swant\n%sstderr: %s", out, want, errs)
+		}
+		wantFiles(t, map[string]string{"main.go": fixed})
+	}
 }
 
 func TestRunFixSuppressions(t *testing.T) {
 	const f = "func F(x interface{}) {}"
 	textModule(t, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/minmax: warning\n  errcheck/unchecked-error: warning\n  golyze/unused-suppression: warning\n",
+		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/minmax: warning\n  govet/unusedresult: warning\n  golyze/unused-suppression: warning\n",
 		"line/a.go":   "package m\n\n// F does it.\n//golyze:ignore modernize/minmax it is needed\n" + f + "\n",
 		"end/a.go":    "package m\n\nvar a int //golyze:ignore modernize/minmax\n",
 		"first/a.go":  "package m\n\n" + f + " //golyze:ignore modernize/minmax,modernize/any why\n",
-		"same/a.go":   "package m\n\n" + f + " //golyze:ignore modernize/minmax,errcheck/unchecked-error see modernize/minmax\n",
-		"middle/a.go": "package m\n\n" + f + " //golyze:ignore modernize/minmax,modernize/any,errcheck/unchecked-error why\n",
+		"same/a.go":   "package m\n\n" + f + " //golyze:ignore modernize/minmax,govet/unusedresult see modernize/minmax\n",
+		"middle/a.go": "package m\n\n" + f + " //golyze:ignore modernize/minmax,modernize/any,govet/unusedresult why\n",
 		"last/a.go":   "package m\n\n" + f + " //golyze:ignore modernize/any,modernize/minmax, why\n",
-		"all/a.go":    "package m\n\nvar a int //golyze:ignore modernize/any,modernize/minmax,errcheck/unchecked-error\n",
+		"all/a.go":    "package m\n\nvar a int //golyze:ignore modernize/any,modernize/minmax,govet/unusedresult\n",
 		"whole/a.go":  "//golyze:ignore-file modernize/minmax\n\npackage m\n",
-		"next/a.go":   "//golyze:ignore-file modernize/minmax\n//golyze:ignore-file errcheck/unchecked-error\n\npackage m\n\n//golyze:ignore modernize/minmax one\n//golyze:ignore modernize/any two\n//golyze:ignore errcheck/unchecked-error,modernize/minmax three\n//golyze:ignore modernize/minmax four\n" + f + "\n",
+		"next/a.go":   "//golyze:ignore-file modernize/minmax\n//golyze:ignore-file govet/unusedresult\n\npackage m\n\n//golyze:ignore modernize/minmax one\n//golyze:ignore modernize/any two\n//golyze:ignore govet/unusedresult,modernize/minmax three\n//golyze:ignore modernize/minmax four\n" + f + "\n",
 		"crlf/a.go":   "package m\r\n\r\nvar a int //golyze:ignore modernize/minmax\r\n\r\n//golyze:ignore modernize/minmax\r\nvar b int\r\n",
 		"eof/a.go":    "package m\n\nvar a int //golyze:ignore modernize/minmax",
 		"tests/a.go":  "package m\n\nvar a int //golyze:ignore modernize/minmax\n", "tests/a_test.go": "package m\n",
@@ -334,30 +378,59 @@ func TestRunFixThatAddsASuppression(t *testing.T) {
 // The fix makes one group of the declarations, and the comment would hide what
 // is wrong with the others.
 func TestRunFixThatWidensASuppression(t *testing.T) {
-	const src = "package m\n\nfunc F() {\n\t//golyze:ignore modernize/any it is old\n\tvar a interface{}\n\tvar b int\n\tvar c interface{}\n\n\tprintln(a, b, c)\n}\n"
-	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: { level: error, fix: suggestion }\n  wsl_v5/whitespace: error\n",
-		"a.go":        src,
+	textFormat(t)
+	bin := goRuleModule(t, `package rules
+
+import (
+	"go/ast"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{{Name: "group", Doc: "group", Run: func(pass *analysis.Pass) (any, error) {
+	for _, f := range pass.Files {
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || len(fn.Body.List) < 3 {
+				continue
+			}
+			if _, ok := fn.Body.List[2].(*ast.DeclStmt); !ok {
+				continue
+			}
+			first, second, third := fn.Body.List[0], fn.Body.List[1], fn.Body.List[2]
+			pass.Report(analysis.Diagnostic{Pos: second.Pos(), Message: "group them", SuggestedFixes: []analysis.SuggestedFix{{TextEdits: []analysis.TextEdit{
+				{Pos: first.Pos(), End: third.End(), NewText: []byte("var (\n\t\ta interface{}\n\t\tb int\n\t\tc interface{}\n\t)")},
+			}}}})
+		}
+	}
+	return nil, nil
+}}}
+`)
+	const src = "package main\n\nfunc main() {\n\t//golyze:ignore modernize/any it is old\n\tvar a interface{}\n\tvar b int\n\tvar c interface{}\n\n\tprintln(a, b, c)\n}\n"
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  modernize/any: { level: error, fix: suggestion }\n  local/group: { level: error, fix: safe }\n",
+		"main.go":     src,
 	})
 	for _, args := range [][]string{{}, {}, {"--fix"}} {
-		code, stdout, _ := run(append([]string{"run"}, args...)...)
-		if code != 1 || strings.Contains(stdout, "with --fix\n") || strings.Contains(stdout, ": fixed: ") || !strings.Contains(stdout, "a.go:6:2: ") || !strings.Contains(stdout, "a.go:7:8: ") {
-			t.Errorf("%q: exit %d\n%s", args, code, stdout)
+		cmd := exec.Command(bin, append([]string{"run"}, args...)...)
+		out, _ := cmd.CombinedOutput()
+		stdout := summarized(string(out))
+		if cmd.ProcessState.ExitCode() != 1 || strings.Contains(stdout, "with --fix\n") || strings.Contains(stdout, ": fixed: ") || !strings.Contains(stdout, "main.go:6:2: ") || !strings.Contains(stdout, "main.go:7:8: ") {
+			t.Errorf("%q: exit %d\n%s", args, cmd.ProcessState.ExitCode(), stdout)
 		}
-		wantFiles(t, map[string]string{"a.go": src})
+		wantFiles(t, map[string]string{"main.go": src})
 	}
 }
 
 // The finding that a comment hides is missing while the package it calls, or one
 // further away, lacks a generated file.
 func TestRunFixKeepsSuppressionsWithoutADependency(t *testing.T) {
-	const use = "package use\n\nimport \"example.com/m/dep\"\n\nfunc F() {\n\tdep.Close() //golyze:ignore errcheck/unchecked-error best effort\n}\n"
-	const far = "package far\n\nimport \"example.com/m/use\"\n\nvar a = use.F //golyze:ignore errcheck/unchecked-error\n"
+	const use = "package use\n\nimport \"example.com/m/dep\"\n\nfunc F() {\n\tdep.Close() //golyze:ignore govet/unusedresult best effort\n}\n"
+	const far = "package far\n\nimport \"example.com/m/use\"\n\nvar a = use.F //golyze:ignore govet/unusedresult\n"
 	gen := map[string]string{"dep/gen.go": "package dep\n\ntype Error interface {\n\terror\n\tCode() int\n}\n"}
 	textModule(t, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  golyze/unused-suppression: error\n",
+		"golyze.yaml": "rules:\n  govet/unusedresult: { level: error, options: { funcs: [example.com/m/dep.Close] } }\n  golyze/unused-suppression: error\n",
 		"dep/d.go":    "package dep\n\nfunc Close() Error { return nil }\n",
 		"use/u.go":    use,
 		"far/f.go":    far,
@@ -373,7 +446,7 @@ func TestRunFixKeepsSuppressionsWithoutADependency(t *testing.T) {
 	if code, stdout, stderr := run("run", "--fix"); code != 0 || strings.Count(stdout, ": fixed: ") != 1 {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
-	wantFiles(t, map[string]string{"use/u.go": use, "far/f.go": strings.Replace(far, " //golyze:ignore errcheck/unchecked-error", "", 1)})
+	wantFiles(t, map[string]string{"use/u.go": use, "far/f.go": strings.Replace(far, " //golyze:ignore govet/unusedresult", "", 1)})
 }
 
 // golyze would not report the suppression that such a fix adds to a file that
@@ -433,49 +506,46 @@ var Analyzers = []*analysis.Analyzer{
 	}
 }
 
-// While other fixes are tried, the file is in a directory where
-// godoclint/max-len finds nothing.
+// While other fixes are tried, the file is in a directory where local/here finds
+// nothing.
 func TestRunFixKeepsSuppressions(t *testing.T) {
-	src := "package m\n\n//golyze:ignore godoclint/max-len it is a table\n// F does it. " + strings.Repeat("word ", 30) + "\nfunc F(x interface{}) {} //golyze:ignore modernize/minmax\n"
-	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  godoclint/max-len: error\n  modernize/any: error\n  modernize/minmax: warning\n  golyze/unused-suppression: error\n",
-		"a.go":        src,
+	textFormat(t)
+	bin := goRuleModule(t, `package rules
+
+import (
+	"go/ast"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{{Name: "here", Doc: "here", Run: func(pass *analysis.Pass) (any, error) {
+	for _, f := range pass.Files {
+		dir := filepath.Dir(pass.Fset.File(f.Pos()).Name())
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+			continue
+		}
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Doc != nil {
+				pass.Report(analysis.Diagnostic{Pos: fn.Pos(), Message: "here"})
+			}
+		}
+	}
+	return nil, nil
+}}}
+`)
+	const src = "package main\n\n//golyze:ignore local/here it is documented\n// F does it.\nfunc F(x interface{}) {} //golyze:ignore modernize/minmax\n\nfunc main() {}\n"
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  local/here: error\n  modernize/any: error\n  modernize/minmax: warning\n  golyze/unused-suppression: error\n",
+		"main.go":     src,
 	})
-	// godoclint reads the working directory once, when a process starts.
-	for _, want := range []string{"a.go:5:10: fixed: " + anyText + " (modernize/any)\na.go:5:42: fixed: modernize/minmax suppresses nothing here; remove it (golyze/unused-suppression)\n", ""} {
-		cmd := exec.Command(os.Args[0], "run", "--fix")
-		cmd.Env = append(os.Environ(), "TEST_AS_GOLYZE=1")
+	for _, want := range []string{"main.go:5:10: fixed: " + anyText + " (modernize/any)\nmain.go:5:42: fixed: modernize/minmax suppresses nothing here; remove it (golyze/unused-suppression)\n", ""} {
+		cmd := exec.Command(bin, "run", "--fix")
 		if out, err := cmd.CombinedOutput(); err != nil || summarized(string(out)) != want {
 			t.Errorf("%v\n%swant\n%s", err, out, want)
 		}
-		wantFiles(t, map[string]string{"a.go": strings.Replace(strings.Replace(src, "interface{}", "any", 1), " //golyze:ignore modernize/minmax", "", 1)})
-	}
-}
-
-// wsl keeps its findings in a map, and one finding of a line is reported.
-func TestRunFixIsRepeatable(t *testing.T) {
-	const src = "package m\n\nfunc F(c bool) int {\n\ta := 1\n\tb := 2\n\tprintln(b)\n\tif c {\n\n\t\tprintln(a)\n\n\t}\n\treturn a\n}\n"
-	var first, firstOut string
-	for i := range 6 {
-		textModule(t, map[string]string{
-			"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  wsl/whitespace: error\n", "a.go": src,
-		})
-		_, found, _ := run("run")
-		_, stdout, _ := run("run", "--fix", "--no-cache")
-		got, err := os.ReadFile("a.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out := found + stdout; i == 0 {
-			first, firstOut = string(got), out
-			// The second is found once the first moved the line.
-			if !strings.Contains(stdout, "a.go:7:2: fixed: ") || !strings.Contains(stdout, "a.go:8:8: fixed: ") {
-				t.Fatalf("want both findings of line 7 fixed:\n%s%s", stdout, got)
-			}
-		} else if string(got) != first || out != firstOut {
-			t.Fatalf("run %d:\n%s%swant\n%s%s", i, out, got, firstOut, first)
-		}
+		wantFiles(t, map[string]string{"main.go": strings.Replace(strings.Replace(src, "interface{}", "any", 1), " //golyze:ignore modernize/minmax", "", 1)})
 	}
 }
 
@@ -592,18 +662,17 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 // With a replace directive that names the module itself, two modules have the
 // same files.
 func TestRunFixWithTwoModulesInOneDirectory(t *testing.T) {
-	const src = "package m\n\n// Read the the header\n// and body.\nfunc F() {\n\tprintln()\n}\n"
 	textModule(t, map[string]string{
 		"go.mod":      "module example.com/new\n\ngo 1.27\n\nrequire example.com/old v0.0.0\n\nreplace example.com/old => ./\n",
-		"golyze.yaml": "rules:\n  dupword/duplicate-word: { level: error, fix: safe }\n",
-		"a.go":        src,
+		"golyze.yaml": "rules:\n  modernize/any: error\n",
+		"a.go":        anyParam,
 	})
-	want := map[string]string{"a.go": strings.Replace(src, "the the", "the", 1)}
-	wantFixRun(t, "--fix ./... example.com/old/...", 0, "a.go:3:1: fixed: Duplicate words (the) found (dupword/duplicate-word)\n", "")
+	want := map[string]string{"a.go": anyFixed}
+	wantFixRun(t, "--fix ./... example.com/old/...", 0, "a.go:3:10: fixed: "+anyText+" (modernize/any)\n", "")
 	wantFiles(t, want)
 	// Now the package of the other module comes before those of the main one.
-	put(t, map[string]string{"a.go": src, "lib/lib.go": "package lib\n", "old.go": "package m\n\nimport _ \"example.com/old/lib\"\n"})
-	wantFixRun(t, "--fix", 0, "a.go:3:1: fixed: Duplicate words (the) found (dupword/duplicate-word)\n", "")
+	put(t, map[string]string{"a.go": anyParam, "lib/lib.go": "package lib\n", "old.go": "package m\n\nimport _ \"example.com/old/lib\"\n"})
+	wantFixRun(t, "--fix", 0, "a.go:3:10: fixed: "+anyText+" (modernize/any)\n", "")
 	wantFiles(t, want)
 }
 
@@ -653,11 +722,11 @@ func TestRunFixChanged(t *testing.T) {
 	changedRepo(t)
 	const loop = "func %s(xs []string) bool {\n\tprintln()\n\tfound := false\n\tfor _, x := range xs {\n\t\tif x == \"a\" {\n\t\t\tfound = true\n\t\t\tbreak\n\t\t}\n\t}\n\n\treturn found\n}\n"
 	old := "package lib\n\nfunc Load() {}\n\n" + fmt.Sprintf(loop, "Old") + "\nfunc OldAny(x interface{}) {}\n"
-	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n  nlreturn/missing-newline: error\n", "lib/lib.go": old})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n", "lib/lib.go": old})
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": old + "\n" + fmt.Sprintf(loop, "New") + "\nfunc NewAny(x interface{}) {}\n"})
 	code, stdout, stderr := run("run", "--new=HEAD", "--fix")
-	if code != 0 || strings.Count(stdout, ": fixed: ") != 2 || !strings.HasSuffix(stdout, "\n0 new since HEAD (3 existing not shown)\n") || stderr != "" {
+	if code != 0 || strings.Count(stdout, ": fixed: ") != 2 || !strings.HasSuffix(stdout, "\n0 new since HEAD (2 existing not shown)\n") || stderr != "" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	want := strings.Replace(old, "lib\n", "lib\n\nimport \"slices\"\n", 1) + "\nfunc New(xs []string) bool {\n\tprintln()\n\tfound := slices.Contains(xs, \"a\")\n\n\treturn found\n}\n\nfunc NewAny(x any) {}\n"
@@ -893,7 +962,7 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	const anyRule = "  modernize/any: error\n"
 	put(t, map[string]string{
 		"golyze.yaml":   "rules:\n" + anyRule,
-		"b/golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  perfsprint/faster-alternative: { level: error, fix: safe }\n" + anyRule,
+		"b/golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  staticcheck/S1025: { level: error, fix: safe }\n" + anyRule,
 		"b/.golyze/rules/rules.go": strings.NewReplacer("\"go/ast\"\n", "\"go/ast\"\n\t\"io\"\n\t\"os\"\n",
 			"var Analyzers = ", "var (\n\t_, _ = os.Stdout.WriteString(\"printed\\n\")\n\t_, _ = io.ReadAll(os.Stdin)\n)\n\nvar Analyzers = ").Replace(fixRules),
 		"b/b.go": "package b\n", "b/a.go": "package b\n",
@@ -940,145 +1009,6 @@ func TestRunFixDoubleNegation(t *testing.T) {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	wantFiles(t, map[string]string{"a.go": strings.NewReplacer("!!(t{} == t{})", "(t{} == t{})", "!(!t{}.ok)", "(t{}.ok)", "!!b, !(!b), !!!!b, a && !!(a || b)", "b, b, b, a && (a || b)").Replace(src)})
-}
-
-// The code keeps its indentation and the file its line ends, also when gofmt does
-// not format it afterwards.
-func TestRunFixBlankLines(t *testing.T) {
-	const (
-		src   = "package m\n\nfunc F(x int) int {\n\n\tif x > 0 {\n\t\tx++\n\t\treturn x\n\t}\n\treturn 0\n}\n\ntype T struct{}\n\ntype TT struct {\n\tT\n\tm int\n}\n"
-		fixed = "package m\n\nfunc F(x int) int {\n\tif x > 0 {\n\t\tx++\n\n\t\treturn x\n\t}\n\n\treturn 0\n}\n\ntype T struct{}\n\ntype TT struct {\n\tT\n\n\tm int\n}\n"
-		odd   = "\nvar  odd = TT{}.m\n"
-	)
-	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
-	for name, tc := range map[string]struct{ src, want string }{
-		"unformatted": {src + odd, fixed + odd}, "CRLF": {crlf(src), crlf(fixed)}, "unformatted with CRLF": {crlf(src + odd), crlf(fixed + odd)},
-	} {
-		t.Run(name, func(t *testing.T) {
-			textModule(t, map[string]string{
-				"go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"golyze.yaml": "extends:\n  - golyze:nlreturn/all\n  - golyze:whitespace/all\n  - golyze:wsl/all\n  - golyze:embeddedstructfieldcheck\n",
-				"a.go":        tc.src,
-			})
-			_, diff, _ := run("run", "--fix-suggestions", "--diff")
-			if code, stdout, stderr := run("run", "--fix-suggestions"); code != 0 || stderr != "" {
-				t.Errorf("exit %d\n%s%s", code, stdout, stderr)
-			}
-			wantFiles(t, map[string]string{"a.go": tc.want})
-			if err := os.WriteFile("a.go", []byte(tc.src), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			apply := exec.Command("git", "apply", "-p1")
-			apply.Stdin = strings.NewReader(diff)
-			if out, err := apply.CombinedOutput(); err != nil {
-				t.Fatalf("%v: %s\n%s", err, out, diff)
-			}
-			wantFiles(t, map[string]string{"a.go": tc.want})
-		})
-	}
-}
-
-// wsl_v5 takes the rest of a comment that starts on the line of a brace or a
-// colon for blank lines.
-func TestRunFixKeepsCommentOfOpeningLine(t *testing.T) {
-	const (
-		head    = "package m\n\nfunc x() {}\n\n"
-		message = "unnecessary whitespace (leading-whitespace) (wsl_v5/whitespace)\n"
-	)
-	for name, tc := range map[string]struct{ src, want, out string }{
-		"no blank line":              {src: "func F() { /* a\n\tb */\n\tx()\n}\n\nfunc G() {\n\t/* c */\n}\n"},
-		"blank lines in the comment": {src: "func F() { /* a\n\n\n\tb\n\n\n*/\n\tx()\n}\n"},
-		"two comments":               {src: "func F() { /* a\n\tb */ /* c\n\td */\n\t// e\n\tx()\n}\n"},
-		"case":                       {src: "func F(n int) {\n\tswitch n {\n\tcase 1: /* a\n\t\tb */\n\t\tx()\n\t}\n}\n"},
-		"line directive":             {src: "//line b.go:90\nfunc F() { /* a\n\tb */\n\tx()\n}\n"},
-		"closing line":               {src: "func F() {\n\tx() /* a\n\tb\n\tc */}\n"},
-		"blank line below": {
-			"func F() { /* a\n\tb */\n\n\tx()\n}\n", "func F() { /* a\n\tb */\n\tx()\n}\n", "a.go:7:1: fixed: " + message,
-		},
-		"blank line between comments": {
-			"func F() { /* a\n\tb */\n\n\t// c\n\tx()\n}\n", "func F() { /* a\n\tb */\n\t// c\n\tx()\n}\n", "a.go:7:1: fixed: " + message,
-		},
-	} {
-		for end, eol := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
-			t.Run(name+" with "+end, func(t *testing.T) {
-				text := func(s string) string { return strings.ReplaceAll(head+s, "\n", eol) }
-				textModule(t, map[string]string{
-					"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "extends:\n  - golyze:wsl_v5/all\n", "a.go": text(tc.src),
-				})
-				wantFixRun(t, "--fix", 0, tc.out, "")
-				wantFiles(t, map[string]string{"a.go": text(cmp.Or(tc.want, tc.src))})
-			})
-		}
-	}
-}
-
-// The \r of CRLF line ends are not in the text of a comment, whose length
-// go/ast takes for the end.
-func TestRunAfterLongCommentWithCRLF(t *testing.T) {
-	const (
-		comment = "\t/*\n\t\ta\n\t\tb\n\t\tc\n\t\td\n\t*/\n"
-		// Only H has a blank line, below its comment.
-		src = "package m\n\nfunc F() {\n" + comment + "\tprintln()\n}\n\nfunc G() {\n\tprintln()\n" + comment + "}\n\n" +
-			"func H() {\n\tprintln()\n" + comment + "\n}\n\n" +
-			"func I(n int) {\n\tswitch n {\n\tcase 1:\n\t\tprintln()\n\t" + comment + "\tcase 2:\n\t}\n}\n"
-		fixable = " can be fixed with --fix\n"
-	)
-	for rule, want := range map[string]string{
-		"whitespace/unnecessary-newline: error": "a.go:32:1: unnecessary trailing newline (whitespace/unnecessary-newline)\n1 finding" + fixable,
-		"wsl/whitespace: error": "a.go:21:1: block should not end with a whitespace (or comment) (wsl/whitespace)\n" +
-			"a.go:32:1: block should not end with a whitespace (or comment) (wsl/whitespace)\n2 findings" + fixable,
-		"wsl_v5/whitespace: { level: error, options: { case-max-lines: 1 } }": "a.go:31:1: unnecessary whitespace (trailing-whitespace) (wsl_v5/whitespace)\n" +
-			"a.go:43:4: missing whitespace below this line (case-trailing-newline) (wsl_v5/whitespace)\n2 findings" + fixable,
-		"revive/empty-lines: error": "a.go:23:10: empty-lines: extra empty line at the end of a block (revive/empty-lines)\n",
-	} {
-		for end, eol := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
-			name, _, _ := strings.Cut(rule, ":")
-			t.Run(name+" with "+end, func(t *testing.T) {
-				textModule(t, map[string]string{
-					"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  " + rule + "\n", "a.go": strings.ReplaceAll(src, "\n", eol),
-				})
-				wantFixRun(t, "", 1, want, "")
-			})
-		}
-	}
-}
-
-// whitespace and wsl take the lines of a comment for blank when it ends on the
-// line of the code below it.
-func TestRunFixKeepsCommentBeforeCode(t *testing.T) {
-	const comment = "/* a\n\tb\n\tc\n\td\n\t*/"
-	for linter, tc := range map[string]struct{ src, out string }{
-		"whitespace": {"func F() {\n\tprintln()\n\t" + comment + "}\n", "a.go:9:4: unnecessary trailing newline (whitespace/unnecessary-newline)\n"},
-		"wsl": {
-			"func F(n int) {\n\tswitch n {\n\tcase 1:\n\t" + comment + "println()\n\t}\n}\n",
-			"a.go:5:9: block should not start with a whitespace (wsl/whitespace)\n",
-		},
-	} {
-		for end, eol := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
-			t.Run(linter+" with "+end, func(t *testing.T) {
-				src := strings.ReplaceAll("package m\n\n"+tc.src, "\n", eol)
-				textModule(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "extends: [golyze:" + linter + "/all]\n", "a.go": src})
-				wantFixRun(t, "--fix", 1, tc.out, "")
-				wantFiles(t, map[string]string{"a.go": src})
-			})
-		}
-	}
-}
-
-// The options of whitespace that make its fix delete a comment make it a
-// suggestion.
-func TestRunFixUnsafeOptions(t *testing.T) {
-	const src = "package m\n\nfunc F() {\n\n\tprintln()\n}\n"
-	for options, fixed := range map[string]bool{"": true, ", multi-func: true": false} {
-		textModule(t, map[string]string{
-			"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  whitespace/unnecessary-newline: { level: error" + options + " }\n", "a.go": src,
-		})
-		run("run", "--fix")
-		got, err := os.ReadFile("a.go")
-		if err != nil || (string(got) != src) != fixed {
-			t.Errorf("%q: %v\n%s", options, err, got)
-		}
-	}
 }
 
 // What the baseline hides stays as it is, also in the passes over edited code.
@@ -1139,10 +1069,11 @@ func TestRunFixWithAConfigThatIsNoFile(t *testing.T) {
 
 // The temporary directory can be in the module.
 func TestRunFixWithTempDirInTheModule(t *testing.T) {
-	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n  perfsprint/faster-alternative: error\n",
-		"a.go":        "package m\n\nimport \"fmt\"\n\nfunc F(x interface{}) error { return fmt.Errorf(\"x\") }\n",
+	textFormat(t)
+	bin := goRuleModule(t, errorfRules)
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  modernize/any: error\n  local/errorf: { level: error, fix: safe }\n",
+		"main.go":     "package main\n\nimport \"fmt\"\n\nfunc F(x interface{}) error { return fmt.Errorf(\"x\") }\n\nfunc main() {}\n",
 		"tmp/x.txt":   "",
 	})
 	dir, err := os.Getwd()
@@ -1150,10 +1081,10 @@ func TestRunFixWithTempDirInTheModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMPDIR", filepath.Join(dir, "tmp"))
-	if code, stdout, stderr := run("run", "--fix-suggestions"); code != 0 || stderr != "" {
-		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	if out, err := exec.Command(bin, "run", "--fix-suggestions").Output(); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
-	wantFiles(t, map[string]string{"a.go": "package m\n\nimport \"errors\"\n\nfunc F(x any) error { return errors.New(\"x\") }\n"})
+	wantFiles(t, map[string]string{"main.go": "package main\n\nimport \"errors\"\n\nfunc F(x any) error { return errors.New(\"x\") }\n\nfunc main() {}\n"})
 }
 
 func TestRunFixTimesTheFirstRun(t *testing.T) {
@@ -1177,7 +1108,7 @@ func TestRunFixLeavesTheGuardRules(t *testing.T) {
 	const strict = "rules:\n  modernize/any: error\n  golyze/missing-baseline: error\n  golyze/new-suppression: error\n  golyze/weakened-config: error\n"
 	files := map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": strict + "  errcheck/unchecked-error: error\n",
+		"golyze.yaml": strict + "  govet/unusedresult: error\n",
 		"a.go":        "package m\n\nvar A = 1\n",
 	}
 	textModule(t, files)
@@ -1199,7 +1130,7 @@ func TestRunFixLeavesTheGuardRules(t *testing.T) {
 	}); err != nil || len(record) == 0 {
 		t.Fatal(record, err)
 	}
-	const weaker, before = strict + "  errcheck/unchecked-error: off\n", "package m\n\nfunc F(x interface{}) {}\n\nfunc G(x interface{}) {} //golyze:ignore modernize/any why\n"
+	const weaker, before = strict + "  govet/unusedresult: off\n", "package m\n\nfunc F(x interface{}) {}\n\nfunc G(x interface{}) {} //golyze:ignore modernize/any why\n"
 	for _, args := range [][]string{{"--fix"}, {"--fix", "--new=HEAD"}, {"--fix", "--diff"}} {
 		put(t, map[string]string{"golyze.yaml": weaker, "a.go": before})
 		code, stdout, stderr := run(append([]string{"run"}, args...)...)

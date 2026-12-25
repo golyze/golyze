@@ -79,7 +79,7 @@ func TestImportCycle(t *testing.T) {
 		},
 	} {
 		for rules, text := range map[string]string{
-			"a rule without facts": "rules:\n  errcheck/unchecked-error: error\n",
+			"a rule without facts": "rules:\n  staticcheck/SA4000: error\n",
 			"recommended":          "extends: [golyze:recommended]\nrules:\n  golyze/missing-baseline: \"off\"\n",
 		} {
 			t.Run(name+"/"+rules, func(t *testing.T) {
@@ -120,13 +120,13 @@ func TestImportCycleBack(t *testing.T) {
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n",
-		"a/a.go":      "package a\n\nimport _ \"example.com/m/b\"\n\nfunc E() error { return nil }\n\nfunc F() { E() }\n",
+		"golyze.yaml": "rules:\n  staticcheck/SA4000: error\n",
+		"a/a.go":      "package a\n\nimport _ \"example.com/m/b\"\n\nfunc F(x int) bool { return x == x }\n",
 		"b/b.go":      "package b\n\nimport _ \"example.com/m/c\"\n",
 	})
 	for _, src := range []string{open, closing, open, closing} {
 		writeTree(t, dir, map[string]string{"c/c.go": src})
-		want := []string{"a/a.go:7:13 errcheck/unchecked-error"}
+		want := []string{"a/a.go:5:29 staticcheck/SA4000"}
 		if src == closing {
 			want = []string{"a/a.go:3:10 golyze/typecheck", "b/b.go:3:10 golyze/typecheck", "c/c.go:3:10 golyze/typecheck"}
 		}

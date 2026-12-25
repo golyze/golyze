@@ -33,7 +33,8 @@ const (
 )
 
 // depTiers goes by an analyzer's fact type. A repository's Go rule can have
-// the name of one of these analyzers, but not its fact type.
+// the name of one of these analyzers, but not its fact type. Some are not built
+// in: they serve a repository that adds the published analyzer.
 var depTiers = map[string]depTier{
 	"honnef.co/go/tools/analysis/facts/deprecated.IsDeprecated":             depDecl,
 	"github.com/nishanths/exhaustive/passes/enumerated.isEnumeratedFact":    depDecl,
@@ -61,8 +62,8 @@ func factType(a *analysis.Analyzer) string {
 	return t.PkgPath() + "." + t.Name()
 }
 
-// KnownFacts reports whether golyze comes with the analyzer whose facts a
-// exports, whatever a's name. It holds for an analyzer without facts.
+// KnownFacts reports whether golyze knows the analyzer whose facts a exports,
+// whatever a's name. It holds for an analyzer without facts.
 func KnownFacts(a *analysis.Analyzer) bool {
 	if len(a.FactTypes) == 0 {
 		return true

@@ -448,34 +448,3 @@ func Close() error { return nil }
 		})
 	}
 }
-
-// The name of a package is reported in its external test while cgo fails on the
-// package, and in the first of its files otherwise, although golyze checks
-// cgo's output instead of them.
-func TestPackageNamingWithCgo(t *testing.T) {
-	module := cgoRunner(t)
-	include := t.TempDir()
-	files := cachetest.Files{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  revive/package-naming: error\n",
-		"p/x_test.go": "package bad_name_test\n",
-	}
-	files["p/c0.go"] = "package bad_name\n\n// #cgo CFLAGS: -I" + include + "\n// #include <late.h>\nimport \"C\"\n\nvar _ = C.LATE\n"
-	for i := range 5 {
-		files[fmt.Sprintf("p/c%d.go", i+1)] = "package bad_name\n\n// #define N 1\nimport \"C\"\n\nvar _ = C.N\n"
-	}
-	golyze := module(t, files)
-	check := func(step string, want [][2]string) {
-		t.Helper()
-		for _, args := range [][]string{{"./..."}, {"./..."}, {"--no-cache", "./..."}, {"--no-cache", "./..."}, {"--no-cache", "./..."}} {
-			if lines := golyze(args...); !hasLines(lines, want) {
-				t.Errorf("%s, %q: want %q, got\n%s", step, args, want, strings.Join(lines, "\n"))
-			}
-		}
-	}
-	check("without the header", [][2]string{{"p/c0.go:4:", "late.h"}, {"p/x_test.go:1:", "revive/package-naming"}, {"exit code 1", ""}})
-	if err := (cachetest.Files{"late.h": "#define LATE 1\n"}).Write(include); err != nil {
-		t.Fatal(err)
-	}
-	check("with the header", [][2]string{{"p/c0.go:1:", "revive/package-naming"}, {"exit code 1", ""}})
-}

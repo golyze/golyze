@@ -174,13 +174,13 @@ func TestRuleDemoteThroughALink(t *testing.T) {
 func TestRuleDemoteCannot(t *testing.T) {
 	const why = "local/no-println: stays at error, although 9 of 31 judged findings are not useful: "
 	t.Run("alias", func(t *testing.T) {
-		config := "rules:\n  local/no-println: &l error\n  errcheck/unchecked-error: *l\n"
+		config := "rules:\n  local/no-println: &l error\n  govet/unusedresult: *l\n"
 		demotable(t, styleRule, config, 31, 9, nil)
 		wantText(t, "output", demote(t), why+"golyze.yaml:2 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
 		wantText(t, "status", status(t), "")
 	})
 	t.Run("alias in a mapping", func(t *testing.T) {
-		config := "rules:\n  errcheck/unchecked-error: &l error\n  local/no-println: { level: *l }\n"
+		config := "rules:\n  govet/unusedresult: &l error\n  local/no-println: { level: *l }\n"
 		demotable(t, styleRule, config, 31, 9, nil)
 		wantText(t, "output", demote(t), why+"golyze.yaml:3 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
 		wantText(t, "status", status(t), "")
@@ -225,19 +225,19 @@ func TestRuleDemoteKeepsTestFilesOut(t *testing.T) {
 // memory before.
 func TestRuleDemoteNamesTheLineOnDisk(t *testing.T) {
 	var code strings.Builder
-	code.WriteString("package m\n")
+	code.WriteString("package m\n\nimport \"fmt\"\n")
 	for i := range 40 {
-		fmt.Fprintf(&code, "\n// V%d is reciev%s\nvar V%d int\n", i, "ed", i)
+		fmt.Fprintf(&code, "\nvar V_%d =\n\tfmt.Sprintf(\"x\")\n", i)
 	}
 	const why = ": stays at error, although 31 of 31 judged findings are not useful: golyze.yaml:%d sets it: the level is written in a way that golyze cannot edit: write it plainly\n"
-	const shared = "      errcheck/unchecked-error: &l error\n"
+	const shared = "      govet/unusedresult: &l error\n"
 	t.Run("the same rule", func(t *testing.T) {
-		demotableBuiltIn(t, "extends: [golyze:recommended, golyze:godot]\nrules:\n  govet/printf: error\noverrides:\n  - files: [\"b/**\"]\n    rules:\n"+shared+"      godot/comment-period: *l\n", code.String(), "godot/comment-period")
-		wantText(t, "output", demote(t), "godot/comment-period"+fmt.Sprintf(why, 8)+"nothing to lower\n")
+		demotableBuiltIn(t, "extends: [golyze:recommended]\nrules:\n  govet/printf: error\noverrides:\n  - files: [\"b/**\"]\n    rules:\n"+shared+"      staticcheck/S1039: *l\n", code.String(), "staticcheck/S1039")
+		wantText(t, "output", demote(t), "staticcheck/S1039"+fmt.Sprintf(why, 8)+"nothing to lower\n")
 	})
 	t.Run("another rule", func(t *testing.T) {
-		demotableBuiltIn(t, "extends: [golyze:recommended, golyze:godot]\nrules:\n  govet/printf: &l error\n  misspell/misspelling: *l\n", code.String(), "godot/comment-period", "misspell/misspelling")
-		wantText(t, "output", demote(t), "misspell/misspelling"+fmt.Sprintf(why, 4)+"godot/comment-period: error -> warning (31 of 31 judged findings are not useful)\n  golyze.yaml:3\n  X\n")
+		demotableBuiltIn(t, "extends: [golyze:recommended]\nrules:\n  govet/printf: &l error\n  staticcheck/ST1003: *l\n", code.String(), "staticcheck/S1039", "staticcheck/ST1003")
+		wantText(t, "output", demote(t), "staticcheck/ST1003"+fmt.Sprintf(why, 4)+"staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  golyze.yaml:3\n  X\n")
 	})
 }
 
@@ -281,15 +281,15 @@ func demotableBuiltIn(t *testing.T, config, code string, rules ...string) {
 }
 
 func TestRuleDemoteFromAPreset(t *testing.T) {
-	const config = "extends: [golyze:recommended, golyze:godot]\n"
+	const config = "extends: [golyze:recommended]\n"
 	var code strings.Builder
-	code.WriteString("package m\n")
+	code.WriteString("package m\n\nimport \"fmt\"\n")
 	for i := range 40 {
-		fmt.Fprintf(&code, "\n// V%d is one\nvar V%d int\n", i, i)
+		fmt.Fprintf(&code, "\nvar V%d = fmt.Sprintf(\"x\")\n", i)
 	}
-	demotableBuiltIn(t, config, code.String(), "godot/comment-period")
-	wantText(t, "output", demote(t), "godot/comment-period: error -> warning (31 of 31 judged findings are not useful)\n  golyze.yaml:3\n  X\n")
-	wantText(t, "golyze.yaml", read(t, "golyze.yaml"), config+"rules:\n  godot/comment-period: warning\n")
+	demotableBuiltIn(t, config, code.String(), "staticcheck/S1039")
+	wantText(t, "output", demote(t), "staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  golyze.yaml:3\n  X\n")
+	wantText(t, "golyze.yaml", read(t, "golyze.yaml"), config+"rules:\n  staticcheck/S1039: warning\n")
 	succeed(t, "run")
 }
 
@@ -346,7 +346,7 @@ func TestRuleDemoteNeedsAnApprovedMark(t *testing.T) {
 func TestExplainStyle(t *testing.T) {
 	demotable(t, styleRule, atErrorIn, 1, 0, nil)
 	const mark = "\nAbout style: golyze rule demote can lower it"
-	for rule, want := range map[string]bool{"local/no-println": true, "godot/comment-period": true, "funlen/long-function": true, "errcheck/unchecked-error": false} {
+	for rule, want := range map[string]bool{"local/no-println": true, "staticcheck/S1039": true, "staticcheck/ST1003": true, "govet/unusedresult": false} {
 		if out := succeed(t, "explain", rule); strings.Contains(out, mark) != want {
 			t.Errorf("golyze explain %s:\n%s", rule, out)
 		}

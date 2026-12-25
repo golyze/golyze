@@ -53,8 +53,7 @@
   ],
 
   // Every linter has a pull request of its own, and one that needs work stays
-  // open. In the year to December 2026, up to 17 modules had a release within
-  // the same 30 days.
+  // open.
   "prConcurrentLimit": 20,
   "dependencyDashboardAutoclose": true,
 
@@ -90,19 +89,7 @@
     // with the replace lines.
     {
       "matchManagers": ["gomod"],
-      "matchPackageNames": [
-        "github.com/ccojocar/zxcvbn-go",
-        "github.com/mgechev/revive",
-        "honnef.co/go/tools",
-      ],
-      "enabled": false,
-    },
-    // go.mod already requires the next major version of these, as a linter of its
-    // own. internal/renovatetest compares this list with go.mod too.
-    {
-      "matchManagers": ["gomod"],
-      "matchPackageNames": ["dev.gaijin.team/go/exhaustruct/v4", "github.com/bombsimon/wsl/v4", "github.com/ryancurrah/gomodguard"],
-      "matchUpdateTypes": ["major"],
+      "matchPackageNames": ["honnef.co/go/tools"],
       "enabled": false,
     },
     // Not ignorePaths: setting it replaces the paths that config:best-practices ignores.

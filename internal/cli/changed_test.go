@@ -49,9 +49,9 @@ func TestMain(m *testing.M) {
 
 const oldViolation = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\")\n}\n\nfunc Load() {}\n"
 
-// dropsErrors turns on the rule about callers that drop an error, for the tests
-// in which what a finding depends on is in another package.
-const dropsErrors = "rules:\n  errcheck/unchecked-error: error\n"
+// callerRules has a rule about callers, for the tests in which what a
+// finding depends on is in another package.
+const callerRules = "rules:\n  govet/unusedresult: error\n  staticcheck/SA1019: error\n"
 
 // changedRepo makes the clone of a repository the working directory, on a
 // branch of its own.
@@ -199,10 +199,10 @@ func TestRunChangedDeniesOnlyAddedWarnings(t *testing.T) {
 // of its findings are new.
 func TestRunChangedWithOtherLevels(t *testing.T) {
 	changedRepo(t)
-	levels := func(gosec, errcheck string) map[string]string {
-		return map[string]string{"golyze.yaml": "rules:\n  gosec/G304: " + gosec + "\n  errcheck/unchecked-error: " + errcheck + "\n"}
+	levels := func(assign, unused string) map[string]string {
+		return map[string]string{"golyze.yaml": "rules:\n  govet/assign: " + assign + "\n  govet/unusedresult: " + unused + "\n"}
 	}
-	const opens = "package lib\n\nimport \"os\"\n\nfunc Open(p string) { os.Open(p) }\n\nfunc Load() {}\n"
+	const opens = "package lib\n\nimport \"errors\"\n\nfunc Open(p string) { errors.New(p); p = p }\n\nfunc Load() {}\n"
 	put(t, map[string]string{"lib/lib.go": opens})
 	put(t, levels("error", "warning"))
 	git(t, "add", "-A")
@@ -213,17 +213,17 @@ func TestRunChangedWithOtherLevels(t *testing.T) {
 	}
 
 	// A new error stands on the line of an old warning.
-	put(t, map[string]string{"lib/lib.go": strings.Replace(opens, "os.Open(p)", "os.Open(\"x\")", 1)})
+	put(t, map[string]string{"lib/lib.go": strings.Replace(opens, "; p = p", "", 1)})
 	put(t, levels("error", "warning"))
 	git(t, "commit", "-q", "-a", "-m", "constant")
 	put(t, map[string]string{"lib/lib.go": opens})
-	wantChanged(t, 1, "lib/lib.go:5:23: G304: Potential file inclusion via variable (gosec/G304)\n1 new since HEAD (1 existing not shown)\n", "--new=HEAD")
+	wantChanged(t, 1, "lib/lib.go:5 govet/assign\n1 new since HEAD (1 existing not shown)\n", "--new=HEAD")
 }
 
 // Trying a rule at shadow makes no run fail because of the code before the
 // change, and adds nothing to what the text formats print.
 func TestRunChangedWithOnlyShadowFindings(t *testing.T) {
-	const removes = "package lib\n\nimport \"os\"\n\nfunc Load() { os.Remove(\"a\") }\n"
+	const removes = "package lib\n\nimport \"errors\"\n\nfunc Load() { errors.New(\"a\") }\n"
 	for name, before := range map[string]map[string]string{
 		"go.mod does not parse": {"go.mod": "module example.com/m\n\nrequire (\n"},
 		"a type error":          {"lib/lib.go": removes + "\nvar _ = missing\n"},
@@ -234,23 +234,23 @@ func TestRunChangedWithOnlyShadowFindings(t *testing.T) {
 			put(t, before)
 			git(t, "commit", "-q", "-a", "-m", "broken")
 			put(t, map[string]string{"go.mod": goMod, "lib/lib.go": removes})
-			for _, rules := range []string{"  errcheck/unchecked-error: shadow\n", "  golyze/weakened-config: shadow\n  golyze/missing-baseline: shadow\n"} {
+			for _, rules := range []string{"  govet/unusedresult: shadow\n", "  golyze/weakened-config: shadow\n  golyze/missing-baseline: shadow\n"} {
 				for _, format := range []string{"text"} {
-					put(t, map[string]string{"golyze.yaml": "rules:\n  gosec/G304: error\n"})
+					put(t, map[string]string{"golyze.yaml": "rules:\n  govet/printf: error\n"})
 					code, stdout, stderr := run("run", "--new=HEAD", "--format", format)
-					put(t, map[string]string{"golyze.yaml": "rules:\n  gosec/G304: error\n" + rules})
+					put(t, map[string]string{"golyze.yaml": "rules:\n  govet/printf: error\n" + rules})
 					if c, out, errs := run("run", "--new=HEAD", "--format", format); code != 0 || c != code || out != stdout || errs != stderr {
 						t.Errorf("%s with\n%sexit %d, stdout %q, stderr %q\nwithout: exit %d, stdout %q, stderr %q", format, rules, c, out, errs, code, stdout, stderr)
 					}
 				}
 			}
-			put(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/unchecked-error: shadow\n"})
+			put(t, map[string]string{"golyze.yaml": "rules:\n  govet/unusedresult: shadow\n"})
 			code, stdout, stderr := run("run", "--new=HEAD", "--format", "json")
 			if code != 0 || !strings.Contains(stdout, `"Issues":[]`) || strings.Count(stdout, `"Reason":`) != 1 {
 				t.Errorf("json: exit %d, stdout %s, stderr %s", code, stdout, stderr)
 			}
 			git(t, "commit", "-q", "-a", "-m", "fixed")
-			put(t, map[string]string{"lib/lib.go": removes + "\nfunc New() { os.Remove(\"b\") }\n"})
+			put(t, map[string]string{"lib/lib.go": removes + "\nfunc New() { errors.New(\"b\") }\n"})
 			code, stdout, stderr = run("run", "--new=HEAD", "--format", "json")
 			if code != 0 || strings.Count(stdout, `"shadow"`) != 1 || !strings.Contains(stdout, `"NotCompared":[]`) {
 				t.Errorf("json with an added finding: exit %d, stdout %s, stderr %s", code, stdout, stderr)
@@ -262,7 +262,7 @@ func TestRunChangedWithOnlyShadowFindings(t *testing.T) {
 // The suppressions of one entry can have several levels, and the first one be
 // at shadow.
 func TestRunChangedWithASuppressionAtShadowFirst(t *testing.T) {
-	const removes = "\nimport \"os\"\n\nfunc F() { os.Remove(\"a\") } //golyze:ignore errcheck/unchecked-error // x\n"
+	const removes = "\nimport \"errors\"\n\nfunc F() { errors.New(\"a\") } //golyze:ignore govet/unusedresult // x\n"
 	const never = "//go:build never\n\npackage m\n"
 	for name, tc := range map[string]struct{ shadow, a, b string }{
 		"the first is not in the build": {"a.go", never, "package m\n"},
@@ -271,7 +271,7 @@ func TestRunChangedWithASuppressionAtShadowFirst(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			changedRepo(t)
 			put(t, map[string]string{
-				"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  golyze/new-suppression: error\noverrides:\n  - files: [" + tc.shadow + "]\n    rules:\n      golyze/new-suppression: shadow\n",
+				"golyze.yaml": "rules:\n  govet/unusedresult: error\n  golyze/new-suppression: error\noverrides:\n  - files: [" + tc.shadow + "]\n    rules:\n      golyze/new-suppression: shadow\n",
 				"a.go":        tc.a + "\nfunc F() {}\n",
 				"b.go":        tc.b + "\nfunc F() {}\n",
 				"lib/lib.go":  "package lib\n\nfunc Load() {}\n", // another finding would do to compare
@@ -292,15 +292,15 @@ func TestRunChangedWithASuppressionAtShadowFirst(t *testing.T) {
 // A finding that the module has no record stands for the comments at its level
 // or below, and for no others of their entry.
 func TestRunChangedWithoutARecordAsksEachSuppression(t *testing.T) {
-	const removes = "\nimport \"os\"\n\nfunc F() { os.Remove(\"a\") } //golyze:ignore errcheck/unchecked-error // x\n"
+	const removes = "\nimport \"errors\"\n\nfunc F() { errors.New(\"a\") } //golyze:ignore govet/unusedresult // x\n"
 	const never = "//go:build never\n\npackage m\n"
 	for level, tc := range map[string]struct {
 		file string // whose golyze/new-suppression has the level
 		want []string
 		not  string
 	}{
-		"shadow":  {"a.go", []string{"b.go:5"}, "a.go:7:45"},
-		"warning": {"b.go", []string{"a.go:7:45"}, "b.go:5:45"},
+		"shadow":  {"a.go", []string{"b.go:5"}, "a.go:7:46"},
+		"warning": {"b.go", []string{"a.go:7:46"}, "b.go:5:46"},
 	} {
 		t.Run(level, func(t *testing.T) {
 			changedRepo(t)
@@ -309,7 +309,7 @@ func TestRunChangedWithoutARecordAsksEachSuppression(t *testing.T) {
 			git(t, "commit", "-q", "-m", "F")
 			// The change adds the configuration, so the missing record is new too.
 			put(t, map[string]string{
-				"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  golyze/new-suppression: error\n  golyze/missing-baseline: warning\noverrides:\n  - files: [" + tc.file + "]\n    rules:\n      golyze/new-suppression: " + level + "\n",
+				"golyze.yaml": "rules:\n  govet/unusedresult: error\n  golyze/new-suppression: error\n  golyze/missing-baseline: warning\noverrides:\n  - files: [" + tc.file + "]\n    rules:\n      golyze/new-suppression: " + level + "\n",
 				"a.go":        never + removes,
 				"b.go":        "package m\n" + removes,
 			})
@@ -331,11 +331,11 @@ func TestRunChangedWithoutARecordAsksEachSuppression(t *testing.T) {
 func TestRunChangedOffersAMoveWithASuppressionAtShadowFirst(t *testing.T) {
 	const never = "//go:build never\n\npackage m\n"
 	removes := func(decl string) string {
-		return "\nimport \"os\"\n\nfunc " + decl + "() { os.Remove(\"a\") } //golyze:ignore errcheck/unchecked-error // x\n"
+		return "\nimport \"errors\"\n\nfunc " + decl + "() { errors.New(\"a\") } //golyze:ignore govet/unusedresult // x\n"
 	}
 	changedRepo(t)
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  golyze/new-suppression: error\noverrides:\n  - files: [a.go]\n    rules:\n      golyze/new-suppression: shadow\n",
+		"golyze.yaml": "rules:\n  govet/unusedresult: error\n  golyze/new-suppression: error\noverrides:\n  - files: [a.go]\n    rules:\n      golyze/new-suppression: shadow\n",
 		"a.go":        never + removes("F"),
 		"b.go":        "package m\n" + removes("F"),
 	})
@@ -344,7 +344,7 @@ func TestRunChangedOffersAMoveWithASuppressionAtShadowFirst(t *testing.T) {
 	git(t, "commit", "-q", "-m", "F")
 	put(t, map[string]string{"a.go": never + removes("G"), "b.go": "package m\n" + removes("G")})
 	code, stdout, stderr := run("run", "--new=HEAD")
-	if code != 1 || !strings.Contains(stdout, "golyze baseline move '.:F:errcheck/unchecked-error' '.:G:errcheck/unchecked-error'") {
+	if code != 1 || !strings.Contains(stdout, "golyze baseline move '.:F:govet/unusedresult' '.:G:govet/unusedresult'") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
@@ -393,8 +393,8 @@ func TestRunChangedNamesASlowRuleOnce(t *testing.T) {
 
 func TestRunChangedReportsACallerInAnUntouchedFile(t *testing.T) {
 	changedRepo(t)
-	put(t, map[string]string{"golyze.yaml": dropsErrors, "lib/lib.go": strings.Replace(oldViolation, "Load() {}", "Load() error { return nil }", 1)})
-	const caller = "app/app.go:6 errcheck/unchecked-error\n"
+	put(t, map[string]string{"golyze.yaml": callerRules, "lib/lib.go": strings.Replace(oldViolation, "func Load", "// Deprecated: gone.\nfunc Load", 1)})
+	const caller = "app/app.go:6:2: SA1019: example.com/m/lib.Load is deprecated: gone. (staticcheck/SA1019)\n"
 	wantChanged(t, 1, caller+"1 new since origin/main (1 existing not shown)\n")
 	wantChanged(t, 1, caller+"1 new since origin/main (0 existing not shown)\n", "./app")
 	wantChanged(t, 1, caller+"1 new since origin/main (0 existing not shown)\n", "app/app.go")
@@ -422,17 +422,17 @@ func TestRunChangedKnowsWhatMoved(t *testing.T) {
 func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{
-		"lib/old.go":  "package lib\n\nvar Ignored = 1\n",
+		"lib/old.go":  "package lib\n\nvar Ignored_var = 1\n",
 		"golyze.yaml": "ignores: [\"lib/**\"]\n",
 	})
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "ignored")
 	put(t, map[string]string{
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n" + noGuards + "  gochecknoglobals/global-variable: error\noverrides:\n  - files: [\"app/**\"]\n    rules:\n      gochecknoglobals/global-variable: off\n",
-		"lib/new.go":  "package lib\n\nvar New = 1\n",
-		"app/new.go":  "package app\n\nvar New = 1\n",
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n" + noGuards + "  staticcheck/ST1003: error\noverrides:\n  - files: [\"app/**\"]\n    rules:\n      staticcheck/ST1003: off\n",
+		"lib/new.go":  "package lib\n\nvar New_var = 1\n",
+		"app/new.go":  "package app\n\nvar New_var = 1\n",
 	})
-	wantConfigured := "lib/new.go:3 gochecknoglobals/global-variable\n1 new since HEAD (2 existing not shown)\n"
+	wantConfigured := "lib/new.go:3:5: ST1003: should not use underscores in Go names; var New_var should be NewVar (staticcheck/ST1003)\n1 new since HEAD (2 existing not shown)\n"
 	code, stdout, stderr := run("run", "--new=HEAD")
 	if out := message.ReplaceAllString(stdout, "$1 $2"); code != 1 || out != wantConfigured {
 		t.Errorf("exit %d\n%swant\n%sstderr: %s", code, out, wantConfigured, stderr)
@@ -441,15 +441,15 @@ func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
 
 func TestRunChangedUsesTheOptionsOfOverrides(t *testing.T) {
 	changedRepo(t)
-	const branch = "(a bool) {\n\tif a {\n\t\tprintln(a)\n\t}\n}\n"
+	const abc = "Abc() {}\n"
 	put(t, map[string]string{
-		"golyze.yaml":  "rules:\n  gocyclo/high-complexity: error\noverrides:\n  - files: [\"lib/**\"]\n    rules:\n      gocyclo/high-complexity: {level: error, options: {min-complexity: 1}}\n",
-		"lib/old.go":   "package lib\n\nfunc Was" + branch,
-		"app/other.go": "package app\n\nfunc Was" + branch,
+		"golyze.yaml":  "rules:\n  staticcheck/ST1003: error\noverrides:\n  - files: [\"lib/**\"]\n    rules:\n      staticcheck/ST1003: {level: error, options: {initialisms: [ABC]}}\n",
+		"lib/old.go":   "package lib\n\nfunc Was" + abc,
+		"app/other.go": "package app\n\nfunc Was" + abc,
 	})
 	commitAll(t)
-	put(t, map[string]string{"lib/new.go": "package lib\n\nfunc New" + branch, "app/new.go": "package app\n\nfunc New" + branch})
-	wantSinceHead(t, 1, "lib/new.go:3 gocyclo/high-complexity\n1 new since HEAD (1 existing not shown)\n")
+	put(t, map[string]string{"lib/new.go": "package lib\n\nfunc New" + abc, "app/new.go": "package app\n\nfunc New" + abc})
+	wantSinceHead(t, 1, "lib/new.go:3:6: ST1003: func NewAbc should be NewABC (staticcheck/ST1003)\n1 new since HEAD (1 existing not shown)\n")
 }
 
 func TestRunChangedInNewPackagesAndModules(t *testing.T) {
@@ -529,9 +529,9 @@ func TestRunChangedWithAFileThatGoCannotRead(t *testing.T) {
 func TestRunChangedWithModulesOutsideTheRepository(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{
-		"golyze.yaml":    dropsErrors,
+		"golyze.yaml":    callerRules,
 		"../ext/go.mod":  "module example.com/ext\n\ngo 1.25\n",
-		"../ext/ext.go":  "package ext\n\nfunc E() error { return nil }\n",
+		"../ext/ext.go":  "package ext\n\n// Deprecated: gone.\nfunc E() {}\n",
 		"app/ext.go":     "package app\n\nimport \"example.com/ext\"\n\nfunc e() { ext.E() }\n\nvar _ = e\n",
 		"go.mod":         "module example.com/m\n\ngo 1.25\n\nrequire example.com/ext v0.0.0\n\nreplace example.com/ext => ../ext\n",
 		"../ws/README":   "",
@@ -693,9 +693,9 @@ func TestRunChangedWhereTheReferenceHasNoDirectory(t *testing.T) {
 // Modules outside the repository can contain each other and the repository.
 func TestRunChangedWithNestedModulesOutsideTheRepository(t *testing.T) {
 	changedRepo(t)
-	const e = "\n\nfunc E() error { return nil }\n"
+	const e = "\n\n// Deprecated: gone.\nfunc E() {}\n"
 	put(t, map[string]string{
-		"golyze.yaml": dropsErrors,
+		"golyze.yaml": callerRules,
 		"../go.mod":   "module example.com/up\n\ngo 1.25\n", "../up.go": "package up" + e,
 		"../go.work":      "go 1.25\n\nuse (\n\t.\n\t./work\n)\n",
 		"../ext/go.mod":   "module example.com/ext\n\ngo 1.25\n",
@@ -778,8 +778,8 @@ func TestRunChangedFollowsAMovedModule(t *testing.T) {
 			put(t, map[string]string{
 				".gitignore":      "*.gen.go\ngo.work\n",
 				"old/go.mod":      "module example.com/mod\n\ngo 1.25\n",
-				"old/p/p.go":      "package p\n\nvar V = 1" + "\n",
-				"old/golyze.yaml": "overrides:\n  - files: [\"p/**\"]\n    rules:\n      gochecknoglobals/global-variable: error\n",
+				"old/p/p.go":      "package p\n\nvar V_1 = 1" + "\n",
+				"old/golyze.yaml": "overrides:\n  - files: [\"p/**\"]\n    rules:\n      staticcheck/ST1003: error\n",
 			})
 			commitAll(t)
 			git(t, "mv", "old", "new")
@@ -790,19 +790,6 @@ func TestRunChangedFollowsAMovedModule(t *testing.T) {
 			wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
 		})
 	}
-}
-
-func TestRunChangedReadsTheCurrentHeaderTemplate(t *testing.T) {
-	changedRepo(t)
-	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  goheader/header-mismatch:\n    level: error\n    options:\n      template-path: header.txt\n",
-		"header.txt":  "Copyright 2025 Me\n",
-		"lib/lib.go":  "// Copyright 2025 Me\n\npackage lib\n\nfunc Load() {}\n",
-		"app/app.go":  "// Copyright 2025 Me\n\npackage app\n",
-	})
-	commitAll(t)
-	put(t, map[string]string{"header.txt": "Copyright 2026 Me\n"})
-	wantSinceHead(t, 0, "0 new since HEAD (3 existing not shown)\n")
 }
 
 func TestRunChangedWithTheCacheInTheRepository(t *testing.T) {
@@ -951,7 +938,7 @@ func TestRunChangedAboveTheModulesOfAWorkspace(t *testing.T) {
 		"go.work":       "go 1.25\n\nuse (\n\t./a\n\t./b\n\t./.tools\n\t./none\n)\n",
 		".tools/go.mod": "module example.com/tools\n\ngo 1.25\n", ".tools/t.go": "package tools\n",
 		"none/go.mod": "module example.com/none\n\ngo 1.25\n", "none/n.go": "//go:build never\n\npackage none\n",
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n" + noGuards + "  gomoddirectives/go-mod-directive: error\n",
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n" + noGuards,
 		"a/go.mod":    "module example.com/a\n\ngo 1.25\n", "a/a.go": "package a" + badF,
 		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b" + badF + "\nfunc Moved() { errors.New(\"m\") }\n",
 	})
@@ -964,10 +951,6 @@ func TestRunChangedAboveTheModulesOfAWorkspace(t *testing.T) {
 	wantSinceHead(t, 1, one+"1 new since HEAD (2 existing not shown)\n", "./a/...")
 	wantSinceHead(t, 1, one+"1 new since HEAD (3 existing not shown)\n", "./a", "./b")
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "b/b.go")
-	// Another module's go.mod is outside the target.
-	put(t, map[string]string{"b/go.mod": "module example.com/b\n\ngo 1.25\n\nreplace example.com/x => ../none\n"})
-	wantSinceHead(t, 1, one+"1 new since HEAD (2 existing not shown)\n", "./a/...")
-	put(t, map[string]string{"b/go.mod": "module example.com/b\n\ngo 1.25\n"})
 	git(t, "mv", "b", "c")
 	put(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t./a\n\t./c\n)\n"})
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./c/...")
@@ -1016,11 +999,11 @@ func movePackageToTheTop(t *testing.T, work string) {
 		t.Setenv("GOWORK", filepath.Join(dir, work))
 	}
 	put(t, map[string]string{
-		"golyze.yaml":    dropsErrors,
+		"golyze.yaml":    callerRules,
 		".gitignore":     "*.gen.go\n*.work\n",
 		work:             "go 1.25\n\nuse (\n\t.\n\t./b\n)\n",
 		"b/go.mod":       "module example.com/b\n\ngo 1.25\n",
-		"b/b.go":         "package b\n\nfunc B() error { return nil }\n",
+		"b/b.go":         "package b\n\n// Deprecated: gone.\nfunc B() {}\n",
 		"app/b.go":       "package app\n\nimport \"example.com/b\"\n\nfunc B() { b.B() }\n",
 		"cmd/m/main.go":  "package main" + badF + "\nfunc main() { generated() }\n",
 		"cmd/m/m.gen.go": "package main\n\nfunc generated() {}\n",
@@ -1077,13 +1060,13 @@ func TestRunChangedAddsFilesToAPackage(t *testing.T) {
 func TestRunChangedKeepsGeneratedPackages(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{
-		"golyze.yaml":     dropsErrors,
+		"golyze.yaml":     callerRules,
 		".gitignore":      "*.gen.go\n",
 		"ent/entc.go":     "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
 		"ent/generate.go": "package ent\n",
-		"ent/a.gen.go":    "package ent\n\nfunc E() error { return nil }\n",
+		"ent/a.gen.go":    "package ent\n\n// Deprecated: gone.\nfunc E() {}\n",
 		"data/gen.go":     "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
-		"data/a.gen.go":   "package data\n\nfunc D() error { return nil }\n",
+		"data/a.gen.go":   "package data\n\n// Deprecated: gone.\nfunc D() {}\n",
 		"app/use.go":      "package app\n\nimport (\n\t\"example.com/m/data\"\n\t\"example.com/m/ent\"\n)\n\nfunc Use() {\n\tent.E()\n\tdata.D()\n}\n",
 	})
 	commitAll(t)
@@ -1127,11 +1110,11 @@ func TestRunChangedMovesAWorkspace(t *testing.T) {
 	put(t, map[string]string{
 		".gitignore":     "go.work\n*.gen.go\n",
 		"ws/go.work":     "go 1.25\n\nuse ./a\n\nreplace example.com/x => ./x\n",
-		"ws/golyze.yaml": dropsErrors,
+		"ws/golyze.yaml": callerRules,
 		"ws/a/go.mod":    "module example.com/a\n\ngo 1.25\n\nrequire example.com/x v0.0.0\n",
 		"ws/a/a.go":      "package a\n\nimport \"example.com/x\"\n\nfunc A() { x.E() }\n",
 		"ws/x/go.mod":    "module example.com/x\n\ngo 1.25\n",
-		"ws/x/x.go":      "package x\n\nfunc E() error { return nil }\n",
+		"ws/x/x.go":      "package x\n\n// Deprecated: gone.\nfunc E() {}\n",
 	})
 	commitAll(t)
 	if err := os.MkdirAll("ws/libs", 0o755); err != nil {

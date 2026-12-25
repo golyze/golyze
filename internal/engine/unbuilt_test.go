@@ -20,7 +20,7 @@ func TestUnsavedFiles(t *testing.T) {
 		calls  = "package a\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\\n\", helper()) }\n"
 		helper = "package a\n\nimport \"fmt\"\n\nfunc helper() string {\n\tfmt.Printf(\"%d\\n\", \"new\")\n\treturn \"\"\n}\n"
 		ofB    = "package b\n\nimport \"fmt\"\n\nfunc Name() string {\n\tfmt.Printf(\"%d\\n\", \"b\")\n\treturn \"\"\n}\n"
-		cgo    = "package a\n\n// int one(void) { return 1; }\nimport \"C\"\n\nimport \"fmt\"\n\nfunc N() {\n\t_ = C.one()\n\tfmt.Printf(\"%d\\n\", \"cgo\")\n}\n\n// Long is longer than the limit of lll: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nfunc Long() {}\n\nfunc ignored() {\n\t//golyze:ignore govet/printf wrong on purpose\n\tfmt.Printf(\"%d\\n\", \"ignored\")\n}\n"
+		cgo    = "package a\n\n// int one(void) { return 1; }\nimport \"C\"\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nfunc N() {\n\t_ = C.one()\n\tfmt.Printf(\"%d\\n\", \"cgo\")\n}\n\nvar ErrNo = errors.New(\"No.\")\n\nfunc ignored() {\n\t//golyze:ignore govet/printf wrong on purpose\n\tfmt.Printf(\"%d\\n\", \"ignored\")\n}\n"
 	)
 	for _, tc := range []struct {
 		name string
@@ -60,7 +60,7 @@ func TestUnsavedFiles(t *testing.T) {
 				}
 				writeTree(t, dir, map[string]string{
 					"go.mod":         "module m\n\ngo 1.27\n",
-					"golyze.yaml":    "rules:\n  govet/printf: error\n  govet/buildtag: error\n  lll/long-line: error\n  revive/exported: error\n",
+					"golyze.yaml":    "rules:\n  govet/printf: error\n  govet/buildtag: error\n  staticcheck/ST1005: error\n  staticcheck/SA4017: error\n",
 					"a/a.go":         "package a\n",
 					"a/x_windows.go": "package a\n",
 				})
@@ -192,12 +192,11 @@ func TestUnsavedCgoPackage(t *testing.T) {
 	}
 }
 
-// TestUnsavedCgoFileLinters checks the linters that read files by themselves,
-// which take the path of a cgo file from the output of cgo.
+// TestUnsavedCgoFileLinters checks the rules that place findings by the text or
+// the name of a file, which for a cgo file come from the output of cgo.
 func TestUnsavedCgoFileLinters(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
-	text := strings.Replace(overlaid["c.go"], "func one() int {", "// one has no period\nfunc one() int {", 1) +
-		"\nfunc a" + duplicated + "\nfunc b" + duplicated
+	text := overlaid["c.go"] + "\nfunc two(s string) { s = s }\n"
 	for name, onDisk := range map[string]string{"new": "", "edited": "package m\n\nimport \"C\"\n"} {
 		t.Run(name, func(t *testing.T) {
 			dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -234,7 +233,7 @@ func TestUnsavedCgoFileLinters(t *testing.T) {
 			if saved := run(nil); !slices.Equal(got, saved) {
 				t.Errorf("unsaved:\n%s\nsaved:\n%s", strings.Join(got, "\n"), strings.Join(saved, "\n"))
 			}
-			for _, linter := range []string{"dupl", "errcheck", "godot", "local"} {
+			for _, linter := range []string{"govet", "local", "staticcheck"} {
 				if !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, " "+linter+"/") }) {
 					t.Errorf("no finding of %s in %q", linter, got)
 				}

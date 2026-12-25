@@ -216,8 +216,8 @@ func (f *fixer) stillAdded(a *attempt) ([]report.Issue, error) {
 
 // pick returns the findings whose fixes are to be applied. A rule ID is only
 // removed from a suppression comment while the files are as they were: an edited
-// one is in another directory, where a rule that looks at paths, such as
-// godoclint/max-len, finds nothing, and its IDs seem to be unused.
+// one is in another directory, where a rule that looks at paths, such as a Go
+// rule about names of directories, finds nothing, and its IDs seem to be unused.
 func (f *fixer) pick(issues []report.Issue) []report.Issue {
 	var out []report.Issue
 	for _, is := range issues {

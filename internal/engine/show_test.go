@@ -19,20 +19,25 @@ func TestShow(t *testing.T) {
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 )
 
 func %s(n int) {
 	regexp.MustCompile("(")
-	os.Remove("x")
-	v := 1
+	strings.ToUpper("x")
+	v := len(os.Args)
 	v = 2
 	fmt.Println(v)
 	fmt.Printf("%%d\n", "s")
 	_ = time.Now()
 	if n > 0 {
+		n := 2
+		fmt.Println(n)
+	} else if n > 0 {
 		return
 	}
+	fmt.Println(n)
 }
 `
 	writeTree(t, dir, map[string]string{
@@ -41,22 +46,22 @@ func %s(n int) {
   - golyze:recommended
   - ./lint/base.yaml
 rules:
-  errcheck/unchecked-error: error
+  staticcheck/SA4017: error
   local/now: warning
-  ineffassign/ineffectual-assignment: off
+  staticcheck/SA4006: off
 overrides:
   - files: ["**/*_test.go"]
     rules:
-      errcheck/unchecked-error: off
-      ineffassign/ineffectual-assignment: error
+      staticcheck/SA4017: off
+      staticcheck/SA4006: error
       local/now: shadow
-      gocyclo/high-complexity: { level: warning, options: { min-complexity: 0 } }
+      govet/shadow: { level: warning, options: { ignore-names: [y] } }
 ignores: [gen/**]
 `,
 		"lint/base.yaml": `rules:
-  gocyclo/high-complexity:
+  govet/shadow:
     level: warning
-    options: { min-complexity: 1 }
+    options: { ignore-names: [x] }
   govet/printf: shadow
 `,
 		".golyze/rules/now.yaml": "message: no time.Now\nhint: use a clock\npattern: time.Now()\n",
@@ -70,22 +75,22 @@ ignores: [gen/**]
 	}
 	places := map[string]map[string]string{
 		"a.go": {
-			"errcheck/unchecked-error":           "golyze.yaml:5",
-			"gocyclo/high-complexity":            "lint/base.yaml:2 extended",
-			"govet/printf":                       "lint/base.yaml:5 extended",
-			"ineffassign/ineffectual-assignment": "golyze.yaml:7",
-			"local/now":                          "golyze.yaml:6",
-			"staticcheck/SA1000":                 "golyze:recommended",
-			"staticcheck/SA5009":                 "golyze:recommended",
+			"staticcheck/SA4017": "golyze.yaml:5",
+			"govet/shadow":       "lint/base.yaml:2 extended",
+			"govet/printf":       "lint/base.yaml:5 extended",
+			"staticcheck/SA4006": "golyze.yaml:7",
+			"local/now":          "golyze.yaml:6",
+			"staticcheck/SA1000": "golyze:recommended",
+			"staticcheck/SA4014": "golyze:recommended",
 		},
 		"a_test.go": {
-			"errcheck/unchecked-error":           "golyze.yaml:11 **/*_test.go",
-			"gocyclo/high-complexity":            "golyze.yaml:14 **/*_test.go",
-			"govet/printf":                       "lint/base.yaml:5 extended",
-			"ineffassign/ineffectual-assignment": "golyze.yaml:12 **/*_test.go",
-			"local/now":                          "golyze.yaml:13 **/*_test.go",
-			"staticcheck/SA1000":                 "golyze:recommended **/*_test.go",
-			"staticcheck/SA5009":                 "golyze:recommended",
+			"staticcheck/SA4017": "golyze.yaml:11 **/*_test.go",
+			"govet/shadow":       "golyze.yaml:14 **/*_test.go",
+			"govet/printf":       "lint/base.yaml:5 extended",
+			"staticcheck/SA4006": "golyze.yaml:12 **/*_test.go",
+			"local/now":          "golyze.yaml:13 **/*_test.go",
+			"staticcheck/SA1000": "golyze:recommended **/*_test.go",
+			"staticcheck/SA4014": "golyze:recommended",
 		},
 	}
 	res, err := Run(Options{Dir: dir, Config: cfg})
@@ -120,10 +125,10 @@ ignores: [gen/**]
 				t.Errorf("%s: %s shown at %q, reported at %q", file, r.ID, r.Level, reported[r.ID])
 			}
 			delete(reported, r.ID)
-			if r.ID == "gocyclo/high-complexity" {
-				limit := map[string]int{"a.go": 1, "a_test.go": 0}[file]
-				if len(r.Options) != 1 || r.Options[0].Value != limit || placeText(dir, r.Options[0].Place) != p {
-					t.Errorf("%s: gocyclo options %+v", file, r.Options)
+			if r.ID == "govet/shadow" {
+				name := map[string]string{"a.go": "[x]", "a_test.go": "[y]"}[file]
+				if len(r.Options) != 1 || fmt.Sprint(r.Options[0].Value) != name || placeText(dir, r.Options[0].Place) != p {
+					t.Errorf("%s: shadow options %+v", file, r.Options)
 				}
 			}
 		}

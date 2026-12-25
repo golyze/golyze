@@ -183,14 +183,14 @@ func TestConfigShow(t *testing.T) {
 	}
 }
 
-// go.mod has the rules that can report there, at the levels a run gives them.
+// go.mod has no rule when none that can report there is on, and `ignores` can
+// leave it out.
 func TestConfigShowGoMod(t *testing.T) {
 	module(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.25\n\nreplace example.com/dep => ./dep\n",
-		"a.go":        "package m\n",
-		"golyze.yaml": "extends: [golyze:gomoddirectives]\nrules:\n  govet/printf: error\noverrides:\n  - files: [go.mod]\n    rules:\n      gomoddirectives/go-mod-directive: warning\n",
-		"off.yaml":    "rules:\n  govet/printf: error\n",
-		"skip.yaml":   "extends: [golyze:gomoddirectives]\nignores: [go.mod]\n",
+		"go.mod":    "module example.com/m\n\ngo 1.25\n",
+		"a.go":      "package m\n",
+		"off.yaml":  "rules:\n  govet/printf: error\n",
+		"skip.yaml": "rules:\n  govet/printf: error\nignores: [go.mod]\n",
 	})
 	show := func(args ...string) string {
 		code, stdout, stderr := run(append([]string{"config", "show"}, args...)...)
@@ -199,19 +199,10 @@ func TestConfigShowGoMod(t *testing.T) {
 		}
 		return stdout
 	}
-	want := "configuration: golyze.yaml\n\n" +
-		"note: a run reports on go.mod when it lints a package of the module, not when it names only files\n\n" +
-		"gomoddirectives/go-mod-directive  warning  golyze.yaml:7 (overrides: go.mod)\n"
-	if got := show("go.mod"); got != want {
-		t.Errorf("go.mod:\n%s\nwant:\n%s", got, want)
-	}
-	if out, err := golyzeProcess("run", "--format", "text"); err != nil || !strings.Contains(out, "go.mod:5:1:") {
-		t.Errorf("run: %v, want a warning only:\n%s", err, out)
-	}
 	if got := show("--config", "off.yaml", "go.mod"); !strings.HasSuffix(got, "files\n\nno rule that reports in go.mod is on\n") {
 		t.Errorf("no rule:\n%s", got)
 	}
-	if got := show("--config", "skip.yaml", "go.mod"); !strings.Contains(got, `not linted: ignores "go.mod" (skip.yaml:2)`) {
+	if got := show("--config", "skip.yaml", "go.mod"); !strings.Contains(got, `not linted: ignores "go.mod" (skip.yaml:3)`) {
 		t.Errorf("ignored:\n%s", got)
 	}
 }
@@ -320,8 +311,8 @@ func TestRunDenyWarnings(t *testing.T) {
 	} {
 		module(t, map[string]string{
 			"go.mod":      goMod,
-			"golyze.yaml": "rules:\n  errcheck/unchecked-error: " + tc.level + "\n",
-			"n.go":        "package m\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n}\n",
+			"golyze.yaml": "rules:\n  govet/unusedresult: " + tc.level + "\n",
+			"n.go":        "package m\n\nimport \"errors\"\n\nfunc F() {\n\terrors.New(\"x\")\n}\n",
 		})
 		for _, format := range []string{"text", "json"} {
 			args := []string{"run", "--format", format, "--no-cache"}
@@ -332,7 +323,7 @@ func TestRunDenyWarnings(t *testing.T) {
 			}
 			// Only the json format shows shadow findings.
 			shown := tc.level == "warning" || format == "json"
-			if denied != stdout || strings.Contains(stdout, "errcheck/unchecked-error") != shown {
+			if denied != stdout || strings.Contains(stdout, "govet/unusedresult") != shown {
 				t.Errorf("%s %s: stdout %q, with --deny-warnings %q", tc.level, format, stdout, denied)
 			}
 		}
@@ -342,27 +333,30 @@ func TestRunDenyWarnings(t *testing.T) {
 // Trying a rule at shadow changes only the json output, and one at warning takes
 // no line from an error.
 func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
-	const on = "rules:\n  gosec/G304: error\n  golyze/foreign-suppression: warning\n  golyze/unused-suppression: error\n"
+	const on = "rules:\n  staticcheck/SA4017: error\n  golyze/foreign-suppression: warning\n  golyze/unused-suppression: error\n"
 	module(t, map[string]string{
 		"go.mod": goMod,
-		"a.go":   "package m\n\nimport \"os\"\n\nfunc F(p string) { os.Open(p) }\n\nfunc G(p string) {\n\tos.Remove(p) //nolint:errcheck\n\tprintln() //golyze:ignore errcheck/unchecked-error\n}\n",
+		"a.go":   "package m\n\nimport \"strings\"\n\nfunc keep(s string) string {\n\tprintln(s)\n\treturn s\n}\n\nfunc F(p string) { strings.ToUpper(p); keep(p) }\n\nfunc G(p string) {\n\tkeep(p) //nolint:errcheck\n\tprintln() //golyze:ignore govet/unusedresult\n}\n",
 	})
+	trial := func(level string) string {
+		return "  govet/unusedresult: { level: \"" + level + "\", options: { funcs: [example.com/m.keep] } }\n"
+	}
 	alone := map[string]string{}
 	for _, level := range []string{"off", "shadow", "warning"} {
-		put(t, map[string]string{"golyze.yaml": on + "  errcheck/unchecked-error: " + level + "\n"})
+		put(t, map[string]string{"golyze.yaml": on + trial(level)})
 		for _, format := range []string{"text"} {
 			code, stdout, stderr := run("run", "--format", format)
 			if level == "off" {
 				alone[format] = stdout
 			}
-			if code != 1 || !strings.Contains(stdout, "a.go:5:20: ") || strings.Contains(stdout, "a.go:5:27: ") || level == "shadow" && stdout != alone[format] {
+			if code != 1 || !strings.Contains(stdout, "a.go:10:20: ") || strings.Contains(stdout, "a.go:10:40: ") || level == "shadow" && stdout != alone[format] {
 				t.Errorf("%s %s: exit %d, stdout %q, stderr %q, with the rule off %q", level, format, code, stdout, stderr, alone[format])
 			}
 		}
 	}
-	put(t, map[string]string{"golyze.yaml": on + "  errcheck/unchecked-error: shadow\n"})
+	put(t, map[string]string{"golyze.yaml": on + trial("shadow")})
 	_, stdout, _ := run("run", "--format", "json")
-	if strings.Count(stdout, `"shadow"`) != 2 || strings.Count(stdout, `"gosec/G304"`) != 1 {
+	if strings.Count(stdout, `"shadow"`) != 2 || strings.Count(stdout, `"staticcheck/SA4017"`) != 1 {
 		t.Errorf("json: %s", stdout)
 	}
 }

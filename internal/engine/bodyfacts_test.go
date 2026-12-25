@@ -162,10 +162,12 @@ func TestModuleBodyFacts(t *testing.T) {
 		},
 		"a test of w that does not compile": {"w/w_test.go": "package w\n\nimport \"testing\"\n\nfunc TestW(t *testing.T) { undefined() }\n"},
 		"a rule that needs every body": {
-			"golyze.yaml": bodyTree["golyze.yaml"] + "  contextcheck/non-inherited-context: error\n",
+			"golyze.yaml": bodyTree["golyze.yaml"] + "  local/nothing: error\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			// A Go rule with facts needs the bodies of every dependency.
+			useGoRules(t, &analysis.Analyzer{Name: "nothing", Doc: "nothing", FactTypes: []analysis.Fact{new(lossyFact)}, Run: func(*analysis.Pass) (any, error) { return nil, nil }})
 			dir := t.TempDir()
 			writeTree(t, dir, bodyTree)
 			writeTree(t, dir, more)

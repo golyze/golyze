@@ -54,10 +54,10 @@ func wantOutcome(t *testing.T, code int, line string, args ...string) string {
 }
 
 func TestOutcome(t *testing.T) {
-	const bad = "package m\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"x\")\n\tprintln()\n}\n"
+	const bad = "package m\n\nimport \"errors\"\n\nfunc F() {\n\terrors.New(\"x\")\n\tprintln()\n}\n"
 	module(t, map[string]string{
 		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  errcheck/unchecked-error: warning\n",
+		"golyze.yaml": "rules:\n  govet/unusedresult: warning\n",
 		"a.go":        bad,
 		"b/b.go":      "package b\n",
 		"README.md":   "hi\n",
@@ -65,7 +65,7 @@ func TestOutcome(t *testing.T) {
 		"x_plan9.go":  "package m\n",
 	})
 	stdout := wantOutcome(t, 0, "golyze: pass: 1 warning in 2 packages")
-	if !strings.Contains(stdout, "a.go:6:11: warning: ") {
+	if !strings.Contains(stdout, "a.go:6:2: warning: ") {
 		t.Errorf("no level in %q", stdout)
 	}
 	wantOutcome(t, 1, "golyze: fail: 1 warning in 2 packages", "--deny-warnings")

@@ -17,8 +17,8 @@ const Nolint = "nolint"
 // takes it: a //nolint:contextcheck is one for Nolint and one for
 // contextcheck, which looks for it by itself.
 type Foreign struct {
-	// Reader is Nolint, or the name of the bundled linter that reads the
-	// comment by itself.
+	// Reader is Nolint, or the name of the linter that reads the comment by
+	// itself.
 	Reader  string
 	Comment *ast.Comment
 	// Names are the linters (for Nolint) or the checks of the reader that the
@@ -29,23 +29,11 @@ type Foreign struct {
 	// Reason is what the comment itself says besides; the comments below it in
 	// the group are not part of it.
 	Reason string
-	// Others are the names in the comment that this reader takes for something
-	// else, or not at all: the checks beside U1000 in a //lint:ignore, and the
-	// optional of an //exhaustruct:ignore,optional.
-	Others []string
 	// Ends: the comment hides nothing, and ends what an earlier one hides.
 	Ends bool
 
 	// form is how the comment starts, if not as foreignForm.form.
 	form string
-	// marks are the parts of the comment's text that make the reader honor it.
-	marks []span
-}
-
-// span is a part of a comment to overwrite, with x unless with says otherwise.
-type span struct {
-	from, to int
-	with     byte
 }
 
 type foreignForm struct {
@@ -55,21 +43,21 @@ type foreignForm struct {
 	word string
 	// form is how the comments start, but for those with a Foreign.form.
 	form string
-	read func(g *ast.CommentGroup, gosecTags []string) []Foreign
+	read func(g *ast.CommentGroup) []Foreign
 }
 
-func (form foreignForm) find(g *ast.CommentGroup, gosecTags []string) []Foreign {
+func (form foreignForm) find(g *ast.CommentGroup) []Foreign {
 	if !slices.ContainsFunc(g.List, func(c *ast.Comment) bool { return strings.Contains(c.Text, form.word) }) {
 		return nil
 	}
-	return form.read(g, gosecTags)
+	return form.read(g)
 }
 
-// foreignForms are the suppression comments of golangci-lint and of the linters
-// bundled with golyze, by reader. Left out are the comments that tell a linter
+// foreignForms are the suppression comments of golangci-lint and of its
+// linters, by reader. Left out are the comments that tell a linter
 // what the code does or what to check, such as //bodyclose:handled,
 // //exhaustruct:optional and //exhaustive:enforce: they correct what the linter
-// knows, and golyze leaves them their effect.
+// knows, and keep their effect on one that a repository adds.
 var foreignForms = []foreignForm{
 	{Nolint, "nolint", "//nolint", each(readNolint)},
 	{"contextcheck", "contextcheck", "//nolint", each(readContextcheck)},
@@ -100,27 +88,25 @@ func Readers() []string {
 	return out
 }
 
-// GosecTag is the tag gosec looks for unless it is set to another.
-const GosecTag = "#nosec"
+// gosecTag is the tag gosec looks for by default.
+const gosecTag = "#nosec"
 
 var foreignWords = regexp.MustCompile(`nolint|#nosec|gosec:disable|lint:(file-)?ignore|nozero|ginkgo-linter:|(exhaustive|exhaustruct|gocognit|gocyclo|godoclint|iface|revive):`)
 
 // MayHoldForeign reports whether a file can hold a comment that ParseForeign
-// finds without tags for gosec.
+// finds.
 func MayHoldForeign(src []byte) bool { return foreignWords.Match(src) }
 
 // ParseForeign returns the suppression comments of other tools in a file
 // parsed with its comments, by position and then by reader. It goes by their
 // text: one that stands where its reader does not look, such as a
 // //gocyclo:ignore inside a function, is among them.
-//
-// gosecTags are the tags gosec is set to look for, #nosec without any.
-func ParseForeign(f *ast.File, gosecTags ...string) []Foreign {
+func ParseForeign(f *ast.File) []Foreign {
 	var out []Foreign
 	for _, g := range f.Comments {
 		start := len(out)
 		for _, form := range foreignForms {
-			for _, c := range form.find(g, gosecTags) {
+			for _, c := range form.find(g) {
 				c.Reader, c.form = form.reader, cmp.Or(c.form, form.form)
 				out = append(out, c)
 			}
@@ -150,9 +136,9 @@ var lintRe = regexp.MustCompile(`^//lint:(file-)?ignore(?:\s+(\S+)|$)`)
 
 // ForeignComments returns the comments of ParseForeign that hide something, and
 // every other //lint:ignore and //lint:file-ignore, by position.
-func ForeignComments(f *ast.File, gosecTags ...string) []ForeignComment {
+func ForeignComments(f *ast.File) []ForeignComment {
 	readings := map[*ast.Comment][]Foreign{}
-	for _, r := range ParseForeign(f, gosecTags...) {
+	for _, r := range ParseForeign(f) {
 		if !r.Ends {
 			readings[r.Comment] = append(readings[r.Comment], r)
 		}
@@ -182,7 +168,7 @@ func ForeignComments(f *ast.File, gosecTags ...string) []ForeignComment {
 
 func toolOf(form string) string {
 	if strings.HasPrefix(form, "#") {
-		return "nosec" // gosec can be set to another tag
+		return "nosec"
 	}
 	tool, _, _ := strings.Cut(strings.TrimPrefix(form, "//"), ":")
 	return tool
@@ -203,59 +189,9 @@ func (c ForeignComment) Except(tools []string) (ForeignComment, bool) {
 	return c, true
 }
 
-// Without returns the comment groups of a file whose text makes the reader
-// honor a comment, each with a copy that does not. A copy keeps every position
-// and the shape of the comments: only letters are replaced.
-func Without(f *ast.File, reader string) map[*ast.CommentGroup]*ast.CommentGroup {
-	i := slices.IndexFunc(foreignForms, func(form foreignForm) bool { return form.reader == reader })
-	form := foreignForms[i]
-	var out map[*ast.CommentGroup]*ast.CommentGroup
-	for _, g := range f.Comments {
-		found := form.find(g, nil)
-		if len(found) == 0 {
-			continue
-		}
-		hidden := map[*ast.Comment]*ast.Comment{}
-		for _, c := range found {
-			hidden[c.Comment] = &ast.Comment{Slash: c.Comment.Slash, Text: blank(c.Comment.Text, c.marks)}
-		}
-		list := slices.Clone(g.List)
-		for i, c := range list {
-			if h := hidden[c]; h != nil {
-				list[i] = h
-			}
-		}
-		if out == nil {
-			out = map[*ast.CommentGroup]*ast.CommentGroup{}
-		}
-		out[g] = &ast.CommentGroup{List: list}
-	}
-	return out
-}
-
-// WithoutGodoclint is Without for the bytes of a file, which godoclint
-// searches for the comments that stand on their own.
-func WithoutGodoclint(src []byte) []byte {
-	c, ok := readGodoclint(string(src))
-	if !ok {
-		return src
-	}
-	return []byte(blank(string(src), c.marks))
-}
-
-func blank(text string, marks []span) string {
-	b := []byte(text)
-	for _, m := range marks {
-		for i := m.from; i < m.to; i++ {
-			b[i] = cmp.Or(m.with, 'x')
-		}
-	}
-	return string(b)
-}
-
 // each reads the comments of a group one by one.
-func each(read func(text string) (Foreign, bool)) func(*ast.CommentGroup, []string) []Foreign {
-	return func(g *ast.CommentGroup, _ []string) []Foreign {
+func each(read func(text string) (Foreign, bool)) func(*ast.CommentGroup) []Foreign {
+	return func(g *ast.CommentGroup) []Foreign {
 		var out []Foreign
 		for _, c := range g.List {
 			if f, ok := read(c.Text); ok {
@@ -267,12 +203,8 @@ func each(read func(text string) (Foreign, bool)) func(*ast.CommentGroup, []stri
 	}
 }
 
-// tool marks the name of the tool after the first two bytes of a comment.
-func tool(name string) []span { return []span{{from: 2, to: 2 + len(name)}} }
-
 func exactly(text string) func(string) (Foreign, bool) {
-	name, _, _ := strings.Cut(text[2:], ":")
-	return func(s string) (Foreign, bool) { return Foreign{marks: tool(name)}, s == text }
+	return func(s string) (Foreign, bool) { return Foreign{}, s == text }
 }
 
 func listOf(s, sep string) []string {
@@ -283,10 +215,6 @@ func listOf(s, sep string) []string {
 		}
 	}
 	return out
-}
-
-func except(names []string, name string) []string {
-	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name || n == "" })
 }
 
 var nolintRe = regexp.MustCompile(`^nolint( |:|$)`)
@@ -329,15 +257,14 @@ func readNolint(text string) (Foreign, bool) {
 	return f, true
 }
 
-var contextcheckRe = regexp.MustCompile(`^//\s?(nolint):`)
+var contextcheckRe = regexp.MustCompile(`^//\s?nolint:`)
 
 func readContextcheck(text string) (Foreign, bool) {
-	at := contextcheckRe.FindStringSubmatchIndex(text)
-	if at == nil || !strings.Contains(text, "contextcheck") {
+	if !contextcheckRe.MatchString(text) || !strings.Contains(text, "contextcheck") {
 		return Foreign{}, false
 	}
 	_, reason, _ := strings.Cut(text[2:], "//")
-	return Foreign{Reason: strings.TrimSpace(reason), marks: []span{{from: at[2], to: at[3]}}}, true
+	return Foreign{Reason: strings.TrimSpace(reason)}, true
 }
 
 func readExhaustive(text string) (Foreign, bool) {
@@ -346,13 +273,13 @@ func readExhaustive(text string) (Foreign, bool) {
 		return Foreign{}, false
 	}
 	hides := []string{"ignore", "ignore-default-case-required", "defrequire=0"}
-	return Foreign{form: "//exhaustive:" + d.Name, marks: tool("exhaustive")}, slices.Contains(hides, d.Name)
+	return Foreign{form: "//exhaustive:" + d.Name}, slices.Contains(hides, d.Name)
 }
 
 func readExhaustruct(text string) (Foreign, bool) {
 	rest, ok := strings.CutPrefix(text, "//exhaustruct:ignore")
-	list, reason := cutSpace(rest)
-	return Foreign{Reason: strings.TrimSpace(reason), Others: listOf(list, ","), marks: tool("exhaustruct")}, ok
+	_, reason := cutSpace(rest)
+	return Foreign{Reason: strings.TrimSpace(reason)}, ok
 }
 
 func readExhaustructV5(text string) (Foreign, bool) {
@@ -365,21 +292,7 @@ func readExhaustructV5(text string) (Foreign, bool) {
 	if i := strings.IndexAny(list, " \t\n"); i >= 0 {
 		list, reason = list[:i], strings.TrimSpace(list[i:])
 	}
-	names := strings.Split(list, ",")
-	f := Foreign{Reason: reason, Others: except(names, "ignore"), marks: tool("exhaustruct")}
-	if len(f.Others) > 0 {
-		// The others keep their effect. Only commas can take the place of the
-		// name: exhaustruct reports a name it does not know.
-		f.marks = nil
-		at := len("//exhaustruct:")
-		for _, name := range names {
-			if name == "ignore" {
-				f.marks = append(f.marks, span{from: at, to: at + len(name), with: ','})
-			}
-			at += len(name) + 1
-		}
-	}
-	return f, ok && slices.Contains(names, "ignore")
+	return Foreign{Reason: reason}, ok && slices.Contains(strings.Split(list, ","), "ignore")
 }
 
 var ginkgolinterKinds = []string{
@@ -390,51 +303,33 @@ var ginkgolinterKinds = []string{
 
 func readGinkgolinter(text string) (Foreign, bool) {
 	const prefix = "ginkgo-linter:"
-	var f Foreign
-	at := 0
 	for line := range strings.SplitSeq(text, "\n") {
 		s := strings.TrimPrefix(strings.TrimPrefix(line, "//"), "/*")
 		s = strings.TrimSpace(strings.TrimSuffix(s, "*/"))
 		if kind, ok := strings.CutPrefix(s, prefix); ok && slices.Contains(ginkgolinterKinds, kind) {
-			i := at + strings.Index(line, prefix)
-			f.marks = append(f.marks, span{from: i, to: i + len(prefix) - 1})
-			f.form = cmp.Or(f.form, "//"+prefix+kind)
+			return Foreign{form: "//" + prefix + kind}, true
 		}
-		at += len(line) + 1
 	}
-	return f, len(f.marks) > 0
+	return Foreign{}, false
 }
 
 func readGocyclo(text string) (Foreign, bool) {
 	name, ok := strings.CutPrefix(text, "//gocyclo:")
-	return Foreign{marks: tool("gocyclo")}, ok && strings.TrimSpace(name) == "ignore"
+	return Foreign{}, ok && strings.TrimSpace(name) == "ignore"
 }
 
 var godoclintRe = regexp.MustCompile(`(?m)//godoclint:disable(?: *([^\r\n]+))?\r?$`)
 
 func readGodoclint(text string) (Foreign, bool) {
 	var f Foreign
-	all := false
-	for _, m := range godoclintRe.FindAllStringSubmatchIndex(text, -1) {
-		// Without the first, a second one on the line would count.
-		for at := m[0]; at < m[1]; {
-			i := strings.Index(text[at:m[1]], "//godoclint:disable")
-			if i < 0 {
-				break
-			}
-			at += i + len("//")
-			f.marks = append(f.marks, span{from: at, to: at + len("godoclint")})
+	all := godoclintRe.FindAllStringSubmatch(text, -1)
+	for _, m := range all {
+		if m[1] == "" {
+			return Foreign{}, true
 		}
-		if m[2] < 0 {
-			all = true
-			continue
-		}
-		f.Names = append(f.Names, listOf(text[m[2]:m[3]], " ")...)
+		f.Names = append(f.Names, listOf(m[1], " ")...)
 	}
-	if all {
-		f.Names = nil
-	}
-	return f, len(f.marks) > 0
+	return f, len(all) > 0
 }
 
 var gosecRuleRe = regexp.MustCompile(`G\d{3}`)
@@ -442,23 +337,18 @@ var gosecRuleRe = regexp.MustCompile(`G\d{3}`)
 // readGosec follows gosec's findNoSecDirective, which reads a group as one
 // text. gosec stops at the first comment it finds; those after it in the group
 // are listed too, because they would count if it were gone.
-func readGosec(g *ast.CommentGroup, tags []string) []Foreign {
-	if len(tags) == 0 {
-		tags = []string{GosecTag}
-	}
+func readGosec(g *ast.CommentGroup) []Foreign {
 	var out []Foreign
 	for i, c := range g.List {
-		if !strings.Contains(c.Text, "gosec:disable") && !slices.ContainsFunc(tags, func(tag string) bool { return strings.Contains(c.Text, tag) }) {
+		if !strings.Contains(c.Text, "gosec:disable") && !strings.Contains(c.Text, gosecTag) {
 			continue
 		}
 		text := strings.TrimSpace((&ast.CommentGroup{List: g.List[i:]}).Text())
 		own := strings.TrimSpace((&ast.CommentGroup{List: g.List[i : i+1]}).Text())
 		args, ownArgs, form, ok := "", "", "//gosec:disable", false
-		for _, tag := range tags {
-			if at := tagAt(own, tag); at >= 0 && !ok {
-				// The rule IDs may follow in the next comments of the group.
-				args, ownArgs, form, ok = text[strings.Index(text, tag)+len(tag):], own[at+len(tag):], tag, true
-			}
+		if at := tagAt(own, gosecTag); at >= 0 {
+			// The rule IDs may follow in the next comments of the group.
+			args, ownArgs, form, ok = text[strings.Index(text, gosecTag)+len(gosecTag):], own[at+len(gosecTag):], gosecTag, true
 		}
 		if after, found := strings.CutPrefix(c.Text, "//gosec:disable"); found && !ok && (after == "" || after[0] == ' ') {
 			args, ownArgs, ok = after, after, true
@@ -498,13 +388,13 @@ func tagAt(text, tag string) int {
 func readIface(text string) (Foreign, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(text), "//iface:ignore")
 	names, limited := strings.CutPrefix(rest, "=")
-	return Foreign{Names: listOf(names, ","), marks: tool("iface")}, ok && (limited || rest == "")
+	return Foreign{Names: listOf(names, ",")}, ok && (limited || rest == "")
 }
 
 var nozeroRe = regexp.MustCompile(`^\s*nozero\b`)
 
 // readMakezero looks at the start of a group only, as makezero does.
-func readMakezero(g *ast.CommentGroup, _ []string) []Foreign {
+func readMakezero(g *ast.CommentGroup) []Foreign {
 	if !nozeroRe.MatchString(g.Text()) {
 		return nil
 	}
@@ -514,8 +404,7 @@ func readMakezero(g *ast.CommentGroup, _ []string) []Foreign {
 			continue // a directive, which is no part of the group's text
 		}
 		_, reason, _ := strings.Cut(text, "nozero")
-		at := strings.Index(c.Text, "nozero")
-		return []Foreign{{Comment: c, Reason: strings.TrimSpace(strings.TrimLeft(reason, " :/-")), marks: []span{{from: at, to: at + len("nozero")}}}}
+		return []Foreign{{Comment: c, Reason: strings.TrimSpace(strings.TrimLeft(reason, " :/-"))}}
 	}
 	return nil
 }
@@ -526,8 +415,7 @@ func readNilerr(text string) (Foreign, bool) {
 	if !ok || len(fields) < 3 || fields[0] != "lint:ignore" || !slices.Contains(strings.Split(fields[1], ","), "nilerr") {
 		return Foreign{}, false
 	}
-	at := strings.Index(text, "lint")
-	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " ")), Others: except(strings.Split(fields[1], ","), "nilerr"), marks: []span{{from: at, to: at + len("lint")}}}, true
+	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " "))}, true
 }
 
 var reviveRe = regexp.MustCompile(`^//[\s]*(revive:(enable|disable)(?:-(?:line|next-line))?)(?::([^\s]+))?[\s]*(?: (.+))?$`)
@@ -547,5 +435,5 @@ func readUnused(text string) (Foreign, bool) {
 	if !ok {
 		return Foreign{}, false
 	}
-	return Foreign{form: "//lint:" + fields[0], Reason: strings.TrimSpace(strings.Join(fields[2:], " ")), Others: except(strings.Split(fields[1], ","), "U1000")}, true
+	return Foreign{form: "//lint:" + fields[0], Reason: strings.TrimSpace(strings.Join(fields[2:], " "))}, true
 }

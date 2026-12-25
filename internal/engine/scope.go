@@ -50,8 +50,6 @@ type scope struct {
 	// retired are the rules that a root reports nothing of, as their premise
 	// does not hold in its module.
 	retired map[*load.Package]map[*linters.Check]bool
-	// tested has, for each root that is an external test, the root it tests.
-	tested map[*load.Package]*load.Package
 	// premiseFiles are the go.mod files that premises were read from or looked
 	// for in. Those of the run on the code before a change, and of nested
 	// modules, are no files of its packages.
@@ -74,7 +72,7 @@ type aside struct {
 
 // newScope finds the configurations of the roots.
 func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, error) {
-	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}, tested: testedRoots(roots)}
+	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}}
 	var failed []string
 	errs := map[string]error{}
 	in := func(path string) *config.Config {
@@ -134,20 +132,6 @@ func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, 
 	return s, err
 }
 
-func testedRoots(roots []*load.Package) map[*load.Package]*load.Package {
-	byPath := map[string]*load.Package{}
-	for _, p := range roots {
-		byPath[p.PkgPath] = p
-	}
-	tested := map[*load.Package]*load.Package{}
-	for _, p := range roots {
-		if beside := byPath[p.ForTest]; beside != nil && p.PkgPath == p.ForTest+"_test" {
-			tested[p] = beside
-		}
-	}
-	return tested
-}
-
 // of returns the configuration for what p reports in a file. A file that is
 // none of p's, which only a //line directive names, has that of p: a cache
 // entry of p covers no other.
@@ -158,14 +142,8 @@ func (s *scope) of(file string, p *load.Package) *config.Config {
 	return s.files[p]
 }
 
-// runsOn reports whether a configuration turns chk on for the files of p, or
-// for the go.mod of its module when chk looks at that.
-func (s *scope) runsOn(chk *linters.Check, p *load.Package) bool {
-	if c := s.goMods[p]; c != nil && chk.GoMod {
-		return s.on(c, chk)
-	}
-	return s.on(s.files[p], chk)
-}
+// runsOn reports whether a configuration turns chk on for the files of p.
+func (s *scope) runsOn(chk *linters.Check, p *load.Package) bool { return s.on(s.files[p], chk) }
 
 // selection returns driver.Options.Select: a rule runs only on the packages
 // whose configuration turns it on. Nil when all have the same rules.
@@ -173,10 +151,9 @@ func (s *scope) selection() func(*load.Package) *driver.Selection {
 	if len(s.configs) < 2 {
 		return nil
 	}
-	type pair struct{ files, goMod *config.Config }
-	made := map[pair]*driver.Selection{}
+	made := map[*config.Config]*driver.Selection{}
 	return func(p *load.Package) *driver.Selection {
-		k := pair{s.files[p], s.goMods[p]}
+		k := s.files[p]
 		if made[k] == nil {
 			made[k] = &driver.Selection{}
 			for _, chk := range s.checks {
@@ -231,15 +208,6 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 		}
 		for _, id := range s.retiredIDs(p) {
 			h.String("retired").String(id)
-		}
-		if c := s.goMods[p]; c != nil && c != s.files[p] {
-			file := filepath.Join(p.Module.Dir, "go.mod")
-			for _, chk := range s.checks {
-				if chk.GoMod && s.on(c, chk) {
-					r, _ := c.RuleFor(chk.ID(), file)
-					h.String(chk.ID()).Int(int64(r.Level)).String(fmt.Sprint(r.Options)).Int(boolInt(c.Ignored(file)))
-				}
-			}
 		}
 		return h.Sum()
 	}

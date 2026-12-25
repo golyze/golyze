@@ -32,7 +32,7 @@ func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 	t.Chdir("services/billing")
 	want(1, "../../n.go:5 govet/unusedresult\n", "../../...")
 	want(0, "")
-	put(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/uncheckd: off\n"})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/uncheckd: off\n"})
 	t.Chdir("../..")
 	if code, stdout, stderr := run("run"); code != 2 || stdout != "" || !strings.Contains(stderr, "services/billing/golyze.yaml:2: unknown rule") {
 		t.Errorf("a typo: exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -98,40 +98,11 @@ func golyzeProcess(args ...string) (string, error) {
 	return summarized(string(out)), err
 }
 
-// go.mod has the configuration of its own directory, and is reported once,
-// whatever packages the run and the one before it name.
-func TestGoModHasItsOwnConfiguration(t *testing.T) {
-	const on = "rules:\n  gomoddirectives/go-mod-directive: error\n"
-	module(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n\nreplace example.com/x => ./x\n",
-		"golyze.yaml": on, "a/golyze.yaml": "{}\n", "a/a.go": "package a\n", "z/z.go": "package z\n",
-	})
-	for _, tc := range []struct {
-		root, nested string
-		found        bool
-	}{{on, "{}\n", true}, {"{}\n", on, false}, {on, on, true}} {
-		put(t, map[string]string{"golyze.yaml": tc.root, "a/golyze.yaml": tc.nested})
-		for _, target := range []string{"./...", "./a", "./z", "./..."} {
-			out, err := golyzeProcess("run", "--format", "text", target)
-			if n := strings.Count(out, "go.mod:5:"); tc.found != (n == 1) || !tc.found && len(out) > 0 {
-				t.Errorf("root %q, nested %q, %s: %v\n%s", tc.root, tc.nested, target, err, out)
-			}
-		}
-	}
-	// The finding, which every package has, keeps none out of the cache.
-	put(t, map[string]string{"a/a.go": "package a\n\nvar X = 1\n"})
-	if out, err := golyzeProcess("run", "-v", "./..."); !strings.Contains(out, "computed 1 packages (1 linted") {
-		t.Errorf("after an edit of one package of two: %v\n%s", err, out)
-	}
-}
-
 // A package that moved is linted, as it was, with what applies to it now: the
 // golyze.yaml nearest to its new place, and the globs that name that place.
 func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 	const off, on = "rules:\n  govet/unusedresult: off\n", "rules:\n  govet/unusedresult: error\n"
 	const onInX = off + "overrides:\n  - files: [\"x/**\"]\n    rules: { govet/unusedresult: error }\n"
-	const directives = "rules:\n  gomoddirectives/go-mod-directive: error\n"
-	const replaced = "module example.com/m\n\ngo 1.27\n\nreplace example.com/x => ./x\n"
 	for _, tc := range []struct {
 		name          string
 		before, after map[string]string
@@ -153,8 +124,6 @@ func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 			map[string]string{"cmd/app/golyze.yaml": off, "util/u.go": "", "x/x.go": "package x" + badF}, "main.go", "cmd/app/main.go", nil, "1"},
 		{"next to another that is gone", map[string]string{"golyze.yaml": on, "in/a/a.go": "package a\n", "in/util/u.go": "package util" + badF, "x/x.go": "package x\n"},
 			map[string]string{"new/golyze.yaml": off, "x/x.go": "package x" + badF, "in/util/u.go": ""}, "in/a", "new/a", nil, "1"},
-		{"away from go.mod", map[string]string{"go.mod": replaced, "golyze.yaml": directives, "main.go": "package main\n\nfunc main() {}\n"},
-			map[string]string{"cmd/golyze.yaml": "rules: {}\n"}, "main.go", "cmd/main.go", nil, "1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changedRepo(t)
@@ -190,8 +159,7 @@ func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 func TestRunChangedFollowsGoModAlone(t *testing.T) {
 	changedRepo(t)
 	git(t, "rm", "-q", "-r", ".")
-	const directives = "rules:\n  gomoddirectives/go-mod-directive: error\n"
-	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n\nreplace example.com/x => ./x\n", "golyze.yaml": directives, "m.go": "package m\n", "tool.go": "package m\n\nvar Tool = 1\n"})
+	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  govet/unusedresult: error\n", "m.go": "package m" + badF, "tool.go": "package m\n\nvar Tool = 1\n"})
 	commitAll(t)
 	if err := os.Mkdir("backend", 0o755); err != nil {
 		t.Fatal(err)
@@ -212,7 +180,7 @@ func TestRunChangedWithAMistakeThatAppliesOnlyBefore(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{"a/a.go": "package a" + badF, "gone/g.go": "package gone\n"})
 	commitAll(t)
-	put(t, map[string]string{"gone/golyze.yaml": "rules:\n  errcheck/uncheckd: off\n"})
+	put(t, map[string]string{"gone/golyze.yaml": "rules:\n  govet/uncheckd: off\n"})
 	if err := os.Remove("gone/g.go"); err != nil {
 		t.Fatal(err)
 	}

@@ -42,7 +42,7 @@ func addWorkspace() []cachetest.Edit {
 	}
 }
 
-const finding = "\n\nimport \"os\"\n\nfunc Added() { os.Remove(\"x\") }\n"
+const finding = "\n\nimport \"strings\"\n\nfunc Added() string { return strings.Title(\"x\") }\n"
 
 func editsOfDir(files cachetest.Files, dir string) []cachetest.Edit {
 	var edits []cachetest.Edit
@@ -68,7 +68,6 @@ func editsOfDir(files cachetest.Files, dir string) []cachetest.Edit {
 	add("testdata/added/added.go", "package added"+finding)
 	add("go.mod/", "")
 	add(".git/", "")
-	add(".godoclint.yaml", "default: none\n")
 	add("golyze.yaml", "rules: {}\n")
 	add("go.mod", "module example.com/added\n\ngo 1.27\n")
 	add("vendor/modules.txt", "# example.com/lib v0.0.0\n")
@@ -115,7 +114,7 @@ func editsOfFile(name, content string) []cachetest.Edit {
 	change("deprecate all in", declaration.ReplaceAllString(content, "// Deprecated: use another.\n$1 "))
 	change("unexport the types of", strings.ReplaceAll(content, "type ", "type x"))
 	change("make fields optional in", field.ReplaceAllString(content, "$1 //exhaustruct:optional"))
-	change("ignore findings in", strings.Replace(content, clause, "//golyze:ignore-file errcheck/unchecked-error -- no\n"+clause, 1))
+	change("ignore findings in", strings.Replace(content, clause, "//golyze:ignore-file staticcheck/SA1019 -- no\n"+clause, 1))
 	return edits
 }
 

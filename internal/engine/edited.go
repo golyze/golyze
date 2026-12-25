@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -23,9 +21,9 @@ import (
 // edited gives a run other text for some files than the ones they have.
 //
 // The text is in files of a temporary directory, which take the place of the
-// originals in the package graph. Handing it to the parser alone would not
-// do: analyzers such as godot, and Go rules, open a file themselves by the
-// name in its positions. Each file keeps its absolute path below root.
+// originals in the package graph. Handing it to the parser alone would not do:
+// Go rules open a file themselves by the name in its positions. Each file keeps
+// its absolute path below root.
 type edited struct {
 	root  string
 	files map[string]string // original → the file with its text
@@ -81,20 +79,6 @@ func (e *edited) original(name string) string {
 		return string(filepath.Separator) + rest
 	}
 	return name
-}
-
-// cgo returns the files of those with a text that imports "C". The output of
-// cgo names the originals in its positions, so linters that read a file
-// themselves must be told where its text is.
-func (e *edited) cgo(texts map[string][]byte) map[string]string {
-	out := map[string]string{}
-	for name, text := range texts {
-		f, err := parser.ParseFile(token.NewFileSet(), name, text, parser.ImportsOnly)
-		if err == nil && slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return s.Path.Value == `"C"` }) {
-			out[name] = e.files[name]
-		}
-	}
-	return out
 }
 
 // lookup gives the files the configurations of the originals.

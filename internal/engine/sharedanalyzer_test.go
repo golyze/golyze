@@ -7,9 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/macabu/inamedparam"
-	"github.com/nishanths/exhaustive/passes/exhaustive"
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/findcall"
 	"golang.org/x/tools/go/analysis/passes/nilness"
 	"golang.org/x/tools/go/analysis/passes/unusedresult"
 
@@ -20,7 +19,7 @@ import (
 // run as Go rules: each rule keeps its own level and options.
 func TestGoRuleSharingAnAnalyzer(t *testing.T) {
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
-	GoRules, IsWorker = []*analysis.Analyzer{nilness.Analyzer, unusedresult.Analyzer, exhaustive.Analyzer, inamedparam.Analyzer}, true
+	GoRules, IsWorker = []*analysis.Analyzer{nilness.Analyzer, unusedresult.Analyzer, findcall.Analyzer}, true
 	code := `package p
 
 import (
@@ -28,56 +27,44 @@ import (
 	"strings"
 )
 
-type Color int
+func probe() {}
 
-const (
-	Red Color = iota
-	Green
-)
-
-type I interface{ M(int) }
-
-func F(c Color, x *int) {
+func F(x *int) {
 	if x == nil {
 		_ = *x
 	}
-	switch c {
-	case Red:
-	default:
-	}
+	probe()
 	fmt.Sprintf("a")
 	strings.ToUpper("a")
 }
 `
 	const (
-		nilLine, ifaceLine, switchLine, sprintfLine, upperLine = 19, 15, 21, 25, 26
+		nilLine, probeLine, sprintfLine, upperLine = 12, 14, 15, 16
 	)
 	at := func(file string, line int, rule, level string) string {
 		return fmt.Sprintf("%s:%d %s %s", file, line, rule, level)
 	}
 	builtins := func(level string, lines ...int) (out []string) {
-		rules := map[int]string{nilLine: "govet/nilness", ifaceLine: "inamedparam/unnamed-interface-param", switchLine: "exhaustive/non-exhaustive", sprintfLine: "govet/unusedresult", upperLine: "govet/unusedresult"}
+		rules := map[int]string{nilLine: "govet/nilness", probeLine: "govet/findcall", sprintfLine: "govet/unusedresult", upperLine: "govet/unusedresult"}
 		for _, l := range lines {
 			out = append(out, at("p/p.go", l, rules[l], level))
 		}
 		return out
 	}
 	goRules := func(level string, lines ...int) (out []string) {
-		rules := map[int]string{nilLine: "local/nilness", ifaceLine: "local/inamedparam", switchLine: "local/exhaustive", sprintfLine: "local/unusedresult", upperLine: "local/unusedresult"}
+		rules := map[int]string{nilLine: "local/nilness", probeLine: "local/findcall", sprintfLine: "local/unusedresult", upperLine: "local/unusedresult"}
 		for _, l := range lines {
 			out = append(out, at("p/p.go", l, rules[l], level))
 		}
 		return out
 	}
-	const errorRules = "rules:\n  govet/nilness: error\n  govet/unusedresult: error\n  exhaustive/non-exhaustive: error\n  inamedparam/unnamed-interface-param: error\n"
+	const errorRules = "rules:\n  govet/nilness: error\n  govet/unusedresult: error\n  govet/findcall: error\n"
 	const builtinOptions = `rules:
   govet/unusedresult: {level: error, options: {funcs: strings.ToUpper}}
-  exhaustive/non-exhaustive: {level: error, options: {default-signifies-exhaustive: true}}
-  inamedparam/unnamed-interface-param: {level: error, options: {skip-single-param: true}}
+  govet/findcall: {level: error, options: {name: probe}}
 `
 	const goRuleOptionsOnly = `  local/unusedresult: {level: warning, options: {funcs: strings.ToUpper}}
-  local/exhaustive: {level: warning, options: {d: true}}
-  local/inamedparam: {level: warning, options: {skip-single-param: true}}
+  local/findcall: {level: warning, options: {name: probe}}
 `
 	cases := []struct {
 		name, config string
@@ -85,24 +72,24 @@ func F(c Color, x *int) {
 	}{
 		{
 			name:   "Go rules at shadow",
-			config: errorRules + "  local/nilness: shadow\n  local/unusedresult: shadow\n  local/exhaustive: shadow\n  local/inamedparam: shadow\n",
+			config: errorRules + "  local/nilness: shadow\n  local/unusedresult: shadow\n  local/findcall: shadow\n",
 			want: slices.Concat(
-				builtins("error", nilLine, ifaceLine, switchLine, sprintfLine),
-				goRules("shadow", nilLine, ifaceLine, switchLine, sprintfLine)),
+				builtins("error", nilLine, sprintfLine),
+				goRules("shadow", nilLine, sprintfLine)),
 		},
 		{
 			name:   "options of the Go rules",
 			config: errorRules + goRuleOptionsOnly,
 			want: slices.Concat(
-				builtins("error", nilLine, ifaceLine, switchLine, sprintfLine),
-				goRules("warning", upperLine)),
+				builtins("error", nilLine, sprintfLine),
+				goRules("warning", probeLine, upperLine)),
 		},
 		{
 			name:   "options of the built-in rules",
-			config: builtinOptions + "  local/unusedresult: warning\n  local/exhaustive: warning\n  local/inamedparam: warning\n",
+			config: builtinOptions + "  local/unusedresult: warning\n  local/findcall: warning\n",
 			want: slices.Concat(
-				builtins("error", upperLine),
-				goRules("warning", ifaceLine, switchLine, sprintfLine)),
+				builtins("error", probeLine, upperLine),
+				goRules("warning", sprintfLine)),
 		},
 		{
 			name: "options of a Go rule beside another govet rule with options",
@@ -114,15 +101,14 @@ func F(c Color, x *int) {
 			name: "options per file of a built-in rule",
 			config: errorRules + "  local/unusedresult: {level: warning, options: {funcs: strings.ToUpper}}\n" +
 				"overrides:\n  - files: [\"q/**\"]\n    rules:\n      govet/unusedresult: {level: error, options: {funcs: strings.ToUpper}}\n" +
-				"      local/nilness: shadow\n",
+				"      govet/findcall: {level: error, options: {name: probe}}\n      local/nilness: shadow\n",
 			want: slices.Concat(
-				builtins("error", nilLine, ifaceLine, switchLine, sprintfLine),
+				builtins("error", nilLine, sprintfLine),
 				goRules("warning", upperLine),
 				[]string{
 					at("q/q.go", nilLine, "govet/nilness", "error"), at("q/q.go", nilLine, "local/nilness", "shadow"),
-					at("q/q.go", ifaceLine, "inamedparam/unnamed-interface-param", "error"),
-					at("q/q.go", switchLine, "exhaustive/non-exhaustive", "error"),
-					// Both report line 26 there, and the error is kept.
+					at("q/q.go", probeLine, "govet/findcall", "error"),
+					// Both report line 16 there, and the error is kept.
 					at("q/q.go", upperLine, "govet/unusedresult", "error"),
 				}),
 		},
@@ -130,7 +116,7 @@ func F(c Color, x *int) {
 		{
 			name:   "no options",
 			config: errorRules,
-			want:   builtins("error", nilLine, ifaceLine, switchLine, sprintfLine),
+			want:   builtins("error", nilLine, sprintfLine),
 		},
 	}
 	cacheDir := t.TempDir()

@@ -4,7 +4,7 @@ package line
 
 //line mid.go:100
 func midCopy(s []int, a int) []int {
-	n := 5
+	n := len(s)
 	n = a
 	return s[n:len(s)]
 }
