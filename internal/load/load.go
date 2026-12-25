@@ -342,6 +342,7 @@ func Load(o Options) (*Graph, error) {
 		var u *unsupported
 		switch {
 		case err == nil:
+			dropEndless(all, env["GOMODCACHE"])
 			g := build(all, o.Tests)
 			g.Sources = src
 			g.GoEnv = <-goEnv
@@ -372,10 +373,12 @@ func Load(o Options) (*Graph, error) {
 		(<-specs).stop()
 		return nil, err
 	}
+	env := <-goEnv
+	dropEndless(all, env["GOMODCACHE"])
 	g := build(all, o.Tests)
 	g.placeErrors(o)
 	g.Unmatched = unmatched(stderr.String())
-	g.GoEnv = <-goEnv
+	g.GoEnv = env
 	g.ListCPU = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 	g.EnvCPU = envCPU
 	g.OwnFallback = ownFallback

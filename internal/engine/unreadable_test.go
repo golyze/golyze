@@ -50,6 +50,7 @@ func TestUnreadableGoFiles(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = l.Close() })
 	}
+	stopOnMemory(t)
 	both := []string{"a.go:3:5 local/bad bad1", "b/b.go:3:5 local/bad bad2"}
 	for _, tc := range []struct {
 		name string
@@ -65,6 +66,10 @@ func TestUnreadableGoFiles(t *testing.T) {
 		{name: "link to itself", add: link("x.go", "x.go"), fails: "open ROOT/b/x.go: "},
 		{name: "link to a directory", add: link("x.go", ".")},
 		{name: "socket", add: socket, fails: "open ROOT/b/x.go: "},
+		{name: "device", add: link("x.go", "/dev/zero"), fails: "read ROOT/b/x.go: unexpected NUL"},
+		{name: "device in a test", add: link("x_test.go", "/dev/zero"), fails: "read ROOT/b/x_test.go: unexpected NUL"},
+		{name: "device beside another error", add: link("x.go", "/dev/zero"), twoNames: true, fails: "read ROOT/b/x.go: unexpected NUL"},
+		{name: "device that the name leaves out", add: link("x_windows.go", "/dev/zero")},
 		{name: "malformed build constraint", add: source("x.go", malformed), fails: "go list: b/x.go: parsing //go:build line: "},
 		{name: "malformed build constraint of a test", add: source("x_test.go", malformed), fails: "go list: b/x_test.go: parsing //go:build line: "},
 		{name: "malformed build constraint of the only file", add: source("b.go", malformed), fails: "go list: b/b.go: parsing //go:build line: "},
@@ -127,4 +132,95 @@ func TestUnreadableGoFiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A device can be the target itself, and one that the build leaves out is named
+// as such.
+func TestDeviceAsTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/zero")
+	}
+	stopOnMemory(t)
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n", "a.go": "package m\n"})
+	for _, name := range []string{"x.go", "x_windows.go"} {
+		if err := os.Symlink("/dev/zero", filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := config.Default(dir, Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(Options{Dir: dir, Patterns: []string{"x.go"}, Config: cfg}); err == nil || !strings.Contains(err.Error(), "x.go: unexpected NUL") {
+		t.Errorf("error %v, want one that names x.go", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "x.go")); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Options{Dir: dir, Patterns: []string{"x_windows.go"}, Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Unlinted) != 1 || filepath.Base(res.Unlinted[0].Filename) != "x_windows.go" {
+		t.Errorf("unlinted %v, want x_windows.go", res.Unlinted)
+	}
+}
+
+// go lists no package in a directory where the build leaves every file out. A run
+// with a cache hashes these files, to see an edit that brings the package back.
+func TestDeviceWithoutPackage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/zero")
+	}
+	stopOnMemory(t)
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n", "a.go": "package m\n", "b/y_windows.go": "package b\n"})
+	device := filepath.Join(dir, "b", "x_windows.go")
+	if err := os.Symlink("/dev/zero", device); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Default(dir, Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: t.TempDir()}
+	for range 2 {
+		if _, err := Run(o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(device); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, dir, map[string]string{"b/x.go": "package b\n\nvar x int = \"a\"\n"})
+	res, err := Run(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Issues) != 1 {
+		t.Errorf("issues %v, want the type error of the file that came instead of the device", res.Issues)
+	}
+}
+
+// stopOnMemory ends the tests when they take memory as reading /dev/zero does,
+// several GB per second, before the machine runs out of it.
+func stopOnMemory(t *testing.T) {
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			var now runtime.MemStats
+			if runtime.ReadMemStats(&now); now.Sys > before.Sys+4<<30 {
+				panic("a file is read without end")
+			}
+		}
+	}()
 }

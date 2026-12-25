@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -42,9 +43,9 @@ func Unread(g *Graph, tags []string, dir string) []UnreadFile {
 			continue
 		}
 		path := filepath.Join(dir, name)
-		// go passes over a link to a directory. Reading a pipe or a device
-		// might not end.
-		if fi, err := os.Stat(path); err == nil && fi.Mode()&(fs.ModeDir|fs.ModeNamedPipe|fs.ModeDevice) != 0 {
+		// go passes over a link to a directory. Opening a pipe might not end;
+		// go has read a device to its end or to its first NUL.
+		if fi, err := os.Stat(path); err == nil && fi.Mode()&(fs.ModeDir|fs.ModeNamedPipe) != 0 {
 			continue
 		}
 		if _, err := ctxt.MatchFile(dir, name); err != nil {
@@ -52,4 +53,27 @@ func Unread(g *Graph, tags []string, dir string) []UnreadFile {
 		}
 	}
 	return out
+}
+
+// Endless reports whether reading a file whole might not end, as that of a link
+// to /dev/zero: go stops at the first NUL of a Go file.
+func Endless(fi fs.FileInfo) bool { return fi.Mode()&(fs.ModeNamedPipe|fs.ModeDevice) != 0 }
+
+// dropEndless takes the Endless files that the build leaves out from a listing.
+// go never opens them, but golyze hashes such files and analyzers read them.
+// The module cache holds regular files only.
+func dropEndless(all []*listed, modcache string) {
+	for _, l := range all {
+		if l.Standard || modcache != "" && strings.HasPrefix(l.Dir, modcache+string(filepath.Separator)) {
+			continue
+		}
+		is := func(name string) bool {
+			fi, err := os.Stat(filepath.Join(l.Dir, name))
+			return err == nil && Endless(fi)
+		}
+		// The variants of a package can share the slice.
+		if slices.ContainsFunc(l.IgnoredGoFiles, is) {
+			l.IgnoredGoFiles = slices.DeleteFunc(slices.Clone(l.IgnoredGoFiles), is)
+		}
+	}
 }

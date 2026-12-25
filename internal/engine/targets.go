@@ -260,6 +260,9 @@ func skipReason(dir string, l *config.Lookup, file string) (string, error) {
 }
 
 func generatedFile(file string) bool {
+	if fi, err := os.Stat(file); err != nil || load.Endless(fi) {
+		return false
+	}
 	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments|parser.PackageClauseOnly)
 	return err == nil && ast.IsGenerated(f)
 }
@@ -445,6 +448,8 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 			}
 		}
 		switch {
+		// The build leaves it out, and so does the listing.
+		case load.Endless(f.info) && len(errs) == 0:
 		case covered:
 			unbuilt = append(unbuilt, f.dir)
 		case len(errs) > 0:

@@ -285,6 +285,7 @@ func walkPatterns(root string, patterns []string, fn func(dir string, entries []
 		sem <- struct{}{}
 		entries, err := os.ReadDir(dir)
 		nested := !top && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == "go.mod" && !e.IsDir() })
+		entries = slices.DeleteFunc(entries, func(e fs.DirEntry) bool { return EndlessGoFile(dir, e) })
 		if err == nil && !nested {
 			fn(dir, entries)
 		}
@@ -305,6 +306,15 @@ func walkPatterns(root string, patterns []string, fn func(dir string, entries []
 	}
 	wg.Wait()
 	return true
+}
+
+// EndlessGoFile is Endless for the entry of a Go file in dir. Most need no stat.
+func EndlessGoFile(dir string, e fs.DirEntry) bool {
+	if e.IsDir() || e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".go") {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && Endless(fi)
 }
 
 var quotedC = []byte(`"C"`)

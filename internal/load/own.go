@@ -535,17 +535,20 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 			if !strings.HasSuffix(name, ".go") {
 				return os.Open(name)
 			}
-			var info fs.FileInfo
-			if mutable {
-				fi, err := os.Stat(cmp.Or(l.o.Edited[name], name))
-				if err != nil {
-					return nil, err
-				}
-				info = fi
+			info, err := os.Stat(cmp.Or(l.o.Edited[name], name))
+			if err != nil {
+				return nil, err
+			}
+			// go list says what is wrong with it.
+			if Endless(info) {
+				return nil, fmt.Errorf("%s is a device or a pipe", name)
 			}
 			b, err := os.ReadFile(cmp.Or(l.o.Edited[name], name))
 			if err != nil {
 				return nil, err
+			}
+			if !mutable {
+				info = nil
 			}
 			l.src.put(name, b, info)
 			return io.NopCloser(bytes.NewReader(b)), nil
