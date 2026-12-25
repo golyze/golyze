@@ -75,11 +75,10 @@ type manifest struct {
 	Tests        bool
 	Configs      []string
 	OtherConfigs []string
-	// InBaseline, Renamed and Fewer are those of the Result. What the baselines were read from is
+	// InBaseline and OfBaseline are those of the Result. What the baselines were read from is
 	// apart from Files and Dirs, since the listing stays valid when it changes.
 	InBaseline  int
-	Renamed     []Renamed
-	Fewer       map[string]baseline.Fewer
+	OfBaseline  ofBaseline
 	RecordFiles []fileStamp
 	RecordDirs  []dirStamp
 	// Suppressions are those of the Result.
@@ -175,7 +174,7 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Renamed: prev.Renamed, Fewer: prev.Fewer, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, Packages: prev.Packages, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Renamed: prev.OfBaseline.Renamed, Fewer: prev.OfBaseline.Fewer, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, Packages: prev.Packages, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
 			if res.Checked == 0 {
 				res.Unlinted = t.nothing()
 			}
@@ -956,7 +955,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Renamed: res.Renamed, Fewer: res.Fewer, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, OfBaseline: ofBaseline{res.Renamed, res.Fewer}, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}

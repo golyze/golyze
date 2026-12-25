@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
+	"encoding/gob"
 	"reflect"
 	"testing"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -49,6 +52,31 @@ func TestIssueListKeepsEveryField(t *testing.T) {
 	for i := range data {
 		if err := new(issueList).GobDecode(data[:i]); err == nil {
 			t.Errorf("no error for the first %d bytes of %d", i, len(data))
+		}
+	}
+}
+
+// TestManifestKeepsOfBaseline also checks that a run without them does not pay
+// for reading their types.
+func TestManifestKeepsOfBaseline(t *testing.T) {
+	want := ofBaseline{
+		Renamed: []Renamed{{Renamed: baseline.Renamed{Module: "/shop", Old: baseline.Entry{Dir: "cart", Decl: "Old"}, New: baseline.Entry{Dir: "cart", Decl: "New"}}, Issue: 2}},
+		Fewer:   map[string]baseline.Fewer{"/shop": {"a": 3}},
+	}
+	for _, o := range []ofBaseline{want, {}} {
+		var buf bytes.Buffer
+		if err := gob.NewEncoder(&buf).Encode(manifest{OfBaseline: o}); err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(buf.Bytes(), []byte("Fewer")) != (o.Fewer != nil) {
+			t.Errorf("the types are in the manifest of %+v, or missing", o)
+		}
+		var got manifest
+		if err := gob.NewDecoder(&buf).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.OfBaseline, o) {
+			t.Errorf("read %+v, want %+v", got.OfBaseline, o)
 		}
 	}
 }

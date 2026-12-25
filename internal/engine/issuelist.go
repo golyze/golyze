@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/binary"
+	"encoding/gob"
 	"errors"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -90,4 +93,26 @@ func (l *issueList) GobDecode(data []byte) error {
 	}
 	*l = out
 	return nil
+}
+
+// ofBaseline is what a manifest has of Result.Renamed and Result.Fewer. Most
+// runs have neither, and gob prepares to read the types of all fields, also of
+// those that are left out. This hides the types from it until there is something to read.
+type ofBaseline struct {
+	Renamed []Renamed
+	Fewer   map[string]baseline.Fewer
+}
+
+type plainOfBaseline ofBaseline
+
+// GobEncode is not called for the zero value, which gob leaves out.
+func (o ofBaseline) GobEncode() ([]byte, error) {
+	var buf bytes.Buffer
+	err := gob.NewEncoder(&buf).Encode(plainOfBaseline(o))
+	return buf.Bytes(), err
+}
+
+// GobDecode reads what GobEncode wrote.
+func (o *ofBaseline) GobDecode(data []byte) error {
+	return gob.NewDecoder(bytes.NewReader(data)).Decode((*plainOfBaseline)(o))
 }

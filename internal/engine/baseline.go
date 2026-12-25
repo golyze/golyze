@@ -117,7 +117,7 @@ func (b baselines) fewer(counted []report.Issue, see func() *sight) map[string]b
 		modules[module] = true
 	}
 	found := countEntries(stillThere(counted), modules)
-	out := map[string]baseline.Fewer{}
+	var out map[string]baseline.Fewer
 	var s *sight
 	for module, r := range b {
 		misses := (func(baseline.Entry) bool)(nil)
@@ -132,6 +132,9 @@ func (b baselines) fewer(counted []report.Issue, see func() *sight) map[string]b
 				misses = s.missing(module)
 			}
 			if !misses(e) {
+				if out == nil {
+					out = map[string]baseline.Fewer{}
+				}
 				if out[module] == nil {
 					out[module] = baseline.Fewer{}
 				}
