@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/gob"
 	"fmt"
+	"go/types"
 	"io"
 	"reflect"
 	"slices"
@@ -267,6 +268,20 @@ func encodeFacts(n *node) ([]byte, [32]byte, error) {
 		return nil, [32]byte{}, nil
 	}
 	return data, sha256.Sum256(content), nil
+}
+
+// factObjects returns the objects that the facts are about, without those of
+// the analyzers of KnownFacts.
+func (n *node) factObjects() []types.Object {
+	var out []types.Object
+	for _, a := range n.run {
+		if e := n.facts[a]; e != nil && !KnownFacts(a) {
+			for k := range e.shared.obj {
+				out = append(out, k.obj)
+			}
+		}
+	}
+	return out
 }
 
 // factOwner finds the analyzer of an encoded fact. A name alone can be that

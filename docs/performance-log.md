@@ -665,6 +665,55 @@ What kept whole modules from getting slower:
   counted. Without the size, text was 4 to 8% slower.
 - Dropping, before the type check, the bodies that cannot give a fact.
 
+### 2026-12-26: an edit stays fast with published analyzers
+
+With a Go rule that the scan did not pass, each change of an API checked every
+importer again, one import at a time. 10 of the 11 analyzers of `bench/published`
+did not pass. golyze now tracks what they look at
+([design.md](design.md#go-rules)), and all 11 pass.
+
+Linux runners with 4 cores, medians of 10 samples
+([run](https://github.com/golyze/golyze/actions/runs/51808180287)), with the 11
+analyzers:
+
+| Repository | body, main | body | API, main | API |
+|---|---|---|---|---|
+| lazygit | 247ms | 256ms | 3071ms | 260ms |
+| text | 132ms | 134ms | 2694ms | 136ms |
+| protobuf-go | 118ms | 123ms | 1978ms | 128ms |
+| lo | 67ms | 66ms | 978ms | 68ms |
+| zap | 147ms | 147ms | 418ms | 206ms |
+| sys | 90ms | 90ms | 115ms | 91ms |
+| go-sqlite3 | 260ms | 271ms | 292ms | 294ms |
+| wireguard-go | 121ms | 119ms | 376ms | 376ms |
+| cobra | 290ms | 296ms | 344ms | 352ms |
+
+"body" is a comment added at the end of the most imported file, and "API" an
+exported function added there.
+
+- **On macOS** with `GOMAXPROCS=4`, the medians of all nine are below 0.3
+  seconds, the highest 160ms after an API edit of cobra.
+- **Above 0.3 seconds on the runners:** wireguard-go and cobra after an API edit.
+  They take as long as on main: a package fact changes with each new function,
+  so the importers have to be checked. Runners differ by up to 1.7 times, and on
+  [a slower one](https://github.com/golyze/golyze/actions/runs/51806299235)
+  lazygit took 330ms too.
+- **The cost:** golyze now records the references and the places of declarations
+  for these analyzers. An edit that changes no API takes 1 to 3ms longer for it on
+  macOS. On the runners the wall time of lazygit rose by 3.8%, and by 2.3% when
+  measured again. Edits with built-in rules only did not get slower.
+
+What did not work:
+
+- Running only the rules that do not pass again. The type check and the SSA of
+  every importer remain, 0.3 to 0.8 seconds on lazygit, protobuf-go and text.
+- The line of a declaration in what importers depend on. An inserted line then
+  took about a second on lazygit and protobuf-go.
+- All comments above a declaration instead of the marks in them. An edit of a doc
+  comment took 0.8 seconds on lo.
+- Checking again whatever shows a number. `nilerr` shows lines of the package
+  itself, and each edit of lazygit took 0.8 seconds.
+
 ### 2026-12-25: a rule that needs exact facts no longer changes other rules
 
 A correction. With contextcheck or a Go rule with facts, every analyzer with

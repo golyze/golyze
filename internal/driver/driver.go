@@ -145,6 +145,9 @@ type Finished struct {
 	// would hold for the package.
 	Facts       []byte
 	FactsDigest [32]byte
+	// FactObjects are the objects of the package that Facts has facts of Go
+	// rules about.
+	FactObjects []types.Object
 	// Clean is false once the run has recorded an error, here or in any
 	// package before.
 	Clean bool
@@ -572,6 +575,7 @@ func Run(g *load.Graph, o Options) *Result {
 		var err error
 		if len(n.run)+len(n.takes()) > 0 && n.unit.Types != nil {
 			f.Facts, f.FactsDigest, err = encodeFacts(n)
+			f.FactObjects = n.factObjects()
 		}
 		resMu.Lock()
 		if err != nil {

@@ -9,6 +9,9 @@
 // packages listed here, a few packages of golang.org/x/tools, and any other
 // package whose source passes the same scan. Whatever is not known to be
 // harmless is a finding, and costs only time.
+//
+// Some of what a rule can look at beyond the references of a package can be
+// followed too, when it is known what that is: Follows says it.
 package rulescan
 
 import (
@@ -18,7 +21,6 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/golyze/golyze/internal/check"
@@ -39,7 +41,7 @@ var harmless = set(
 	"crypto/sha256", "encoding/base64", "encoding/gob", "encoding/hex", "encoding/json", "errors", "flag", "fmt",
 	"go/ast", "go/build/constraint", "go/constant", "go/format", "go/parser", "go/printer",
 	"go/scanner", "go/token", "go/types", "go/version", "hash", "hash/fnv", "io", "iter", "log",
-	"maps", "math", "math/big", "math/bits", "path", "path/filepath", "reflect", "regexp",
+	"maps", "math", "math/big", "math/bits", "os", "path", "path/filepath", "reflect", "regexp",
 	"regexp/syntax", "slices", "sort", "strconv", "strings", "sync", "sync/atomic", "time",
 	"unicode", "unicode/utf16", "unicode/utf8",
 )
@@ -65,6 +67,7 @@ var allowed = map[string]map[string]bool{
 	"flag": set("FlagSet", "NewFlagSet", "Flag", "Value", "Getter", "ErrorHandling", "ContinueOnError", "ExitOnError", "PanicOnError",
 		"FlagSet.*", "Value.*", "Getter.*"),
 	"go/parser": set("ParseExpr", "Mode", "ParseComments", "SkipObjectResolution", "AllErrors"),
+	"os":        set("Stdout", "Stderr", "File", "File.Close", "File.Name", "File.Write", "File.WriteString", "ErrNotExist", "IsNotExist", "PathSeparator"),
 	"path/filepath": set("Base", "Clean", "Dir", "Ext", "FromSlash", "IsAbs", "IsLocal", "Join", "ListSeparator", "Match", "Rel",
 		"Separator", "Split", "SplitList", "ToSlash", "VolumeName"),
 	// The rest of reflect can call the methods this scan looks for.
@@ -77,33 +80,105 @@ var allowed = map[string]map[string]bool{
 // the scopes and import lists that scan.accessor finds by their type. A
 // field is given as ".Name".
 var denied = map[string]map[string]bool{
-	// An object with a fact need not be one the package refers to.
-	analysisPath: set(".AllObjectFacts", ".AllPackageFacts", ".ReadFile", "Validate"),
+	analysisPath: set("Validate"),
 	"go/token":   set("FileSet.Iterate", "FileSet.Read"),
 	// These type-check source given as text, or a package again.
 	"go/types": set("CheckExpr", "Checker", "Config", "Eval", "Importer", "ImporterFrom", "NewChecker"),
 	// An SSA program holds every member of each imported package.
-	ssaPath: set(".Members", "NewProgram", "Package.Const", "Package.Func", "Package.Type", "Package.Var", "Package.WriteTo", "Function.WriteTo", "WriteFunction",
-		"Program.AllPackages", "Program.CreatePackage", "Program.ImportedPackage", "Program.Package", "Program.RuntimeTypes", "WritePackage"),
+	ssaPath: set(".Members", "NewProgram", "Package.WriteTo", "Function.WriteTo", "WriteFunction",
+		"Program.CreatePackage", "Program.RuntimeTypes", "WritePackage"),
 }
 
-// Scan returns why the rules in the packages o.Patterns name may depend on
-// more than the cutoffs know, one line for each reason; none means they do
-// not. An error leaves the question open.
-func Scan(o load.Options) ([]string, error) {
+// Follows is what the findings of the rules in a package can depend on
+// besides what its source refers to and the facts of its imports.
+type Follows struct {
+	// Names are strings of the rules. An object of any package that the
+	// package imports, directly or not, counts when its name is in one of them.
+	Names []string
+	// Imports: which packages those import, and their versions of Go.
+	Imports bool
+	// Facts: the facts of any package that it imports, directly or not.
+	Facts bool
+	// Positions: where the objects that it refers to are declared, or what is
+	// written there when Files is set too.
+	Positions bool
+	// Files: the content of files, go.mod among them.
+	Files bool
+
+	// imported: a fact of one object or package. Those that the analyzed source
+	// refers to are tracked without this.
+	imported bool
+}
+
+// follow maps what a rule uses of the harmless packages to what the cache
+// has to follow for it.
+var follow = map[string]map[string]func(*Follows){
+	analysisPath: {
+		// An object with a fact need not be one the package refers to.
+		".AllObjectFacts":    func(f *Follows) { f.Facts, f.Imports = true, true },
+		".AllPackageFacts":   func(f *Follows) { f.Facts, f.Imports = true, true },
+		".ImportObjectFact":  func(f *Follows) { f.imported = true },
+		".ImportPackageFact": func(f *Follows) { f.imported = true },
+		".ReadFile":          func(f *Follows) { f.Files = true },
+	},
+	"go/parser": {"ParseFile": func(f *Follows) { f.Files = true }},
+	"os": {
+		"Open":      func(f *Follows) { f.Files = true },
+		"ReadFile":  func(f *Follows) { f.Files = true },
+		"File.Read": func(f *Follows) { f.Files = true },
+	},
+	ssaPath: {
+		"Program.AllPackages":     func(f *Follows) { f.Imports = true },
+		"Program.ImportedPackage": func(f *Follows) { f.Imports = true },
+		"Program.Package":         func(f *Follows) { f.Imports = true },
+	},
+}
+
+// byName are the methods that look an object of a package up by the name they
+// are given.
+var byName = map[string]map[string]bool{
+	"go/types": set("Scope.Lookup"),
+	ssaPath:    set("Package.Const", "Package.Func", "Package.Type", "Package.Var"),
+}
+
+// Scan returns what the rules in the packages o.Patterns name depend on, and
+// why it may be more than the cutoffs can follow, one line for each reason;
+// none means it is not. An error leaves the question open.
+func Scan(o load.Options) (follows Follows, reasons []string, err error) {
+	// A rule that the scan has not foreseen must not end every run.
+	defer func() {
+		if r := recover(); r != nil {
+			follows, reasons, err = Follows{}, nil, fmt.Errorf("the scan of the Go rules failed: %v", r)
+		}
+	}()
+	s := &scan{fset: token.NewFileSet(), seen: map[*load.Package]bool{}}
+	if err := s.load(o); err != nil {
+		return Follows{}, nil, err
+	}
+	slices.Sort(s.reasons)
+	slices.Sort(s.follows.Names)
+	s.follows.Names = slices.Compact(s.follows.Names)
+	if s.follows.imported {
+		s.follows.imported = false
+		s.follows.Facts = s.follows.Facts || s.follows.Imports || len(s.follows.Names) > 0
+	}
+	return s.follows, slices.Compact(s.reasons), nil
+}
+
+func (s *scan) load(o load.Options) error {
 	g, err := load.Load(o)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := g.WaitCgo(); err != nil {
-		return nil, err
+		return err
 	}
-	s := &scan{fset: token.NewFileSet(), modcache: g.GoEnv["GOMODCACHE"], seen: map[*load.Package]bool{}}
+	s.modcache = g.GoEnv["GOMODCACHE"]
 	for _, p := range g.Roots {
 		s.reach(p)
 	}
 	if len(s.scanned) == 0 {
-		return nil, fmt.Errorf("no package matches %s", strings.Join(o.Patterns, " "))
+		return fmt.Errorf("no package matches %s", strings.Join(o.Patterns, " "))
 	}
 	units := check.Check(g, check.Options{
 		Fset:  s.fset,
@@ -116,26 +191,41 @@ func Scan(o load.Options) ([]string, error) {
 		},
 		Refers: func(*load.Package) bool { return false },
 	})
+	scanned := map[*load.Package]*check.Unit{}
 	for p := range s.scanned {
 		u := units[p]
 		switch {
 		case u == nil || u.Types == nil || u.DepErrors || len(u.MissingTypes) > 0:
-			return nil, fmt.Errorf("package %s does not type-check", p.PkgPath)
+			return fmt.Errorf("package %s does not type-check", p.PkgPath)
 		case len(u.ParseErrors) > 0:
-			return nil, u.ParseErrors[0]
+			return u.ParseErrors[0]
 		case len(u.TypeErrors) > 0:
-			return nil, u.TypeErrors[0]
+			return u.TypeErrors[0]
 		}
-		s.unit(u)
+		scanned[p] = u
 	}
-	slices.Sort(s.reasons)
-	return slices.Compact(s.reasons), nil
+	var roots []*check.Unit
+	for _, p := range g.Roots {
+		if u := scanned[p]; u != nil {
+			roots = append(roots, u)
+		}
+	}
+	for _, prog := range newSource(scanned).programs(roots) {
+		s.flows = newFlows(prog)
+		for _, r := range prog.regions {
+			s.region(r)
+		}
+	}
+	return nil
 }
 
 type scan struct {
 	fset     *token.FileSet
+	flows    *flows
+	follows  Follows
 	modcache string
 	seen     map[*load.Package]bool
+	notGo    map[*check.Unit]bool // reported
 	scanned  map[*load.Package]bool
 	reasons  []string
 }
@@ -147,8 +237,8 @@ func (s *scan) reach(p *load.Package) {
 		return
 	}
 	s.seen[p] = true
-	// An import of a standard library package that is not listed is
-	// reported where it is written.
+	// What is used of a standard library package that is not listed is
+	// reported where it is used.
 	if p.Standard || s.published(p) {
 		return
 	}
@@ -173,41 +263,130 @@ func (s *scan) report(pos token.Pos, format string, args ...any) {
 	s.reasons = append(s.reasons, fmt.Sprintf("%s:%d: %s", p.Filename, p.Line, fmt.Sprintf(format, args...)))
 }
 
-func (s *scan) unit(u *check.Unit) {
-	if u.Pkg.Cgo || len(u.Pkg.OtherFiles) > 0 {
+func (s *scan) region(r region) {
+	u := r.unit
+	if (u.Pkg.Cgo || len(u.Pkg.OtherFiles) > 0) && !s.notGo[u] {
+		if s.notGo == nil {
+			s.notGo = map[*check.Unit]bool{}
+		}
+		s.notGo[u] = true
 		s.reasons = append(s.reasons, fmt.Sprintf("%s: has files that are not Go", u.Pkg.PkgPath))
 	}
-	standard := map[string]bool{}
-	for _, d := range u.Pkg.Imports {
-		standard[d.PkgPath] = d.Standard
+	ast.PreorderStack(r.node, nil, func(n ast.Node, stack []ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			if n.Body == nil {
+				s.report(n.Pos(), "%s has no body", n.Name.Name)
+			}
+		case *ast.Ident:
+			if obj := u.Info.Uses[n]; obj != nil {
+				s.use(n, obj)
+				s.lookup(u.Info, n, obj, stack)
+			}
+		case *ast.SelectorExpr:
+			s.accessor(u.Info, n, stack)
+			s.position(u.Info, n, stack)
+			s.passPackage(u.Info, n, stack)
+		case *ast.CompositeLit:
+			s.passLiteral(u.Info, n)
+		}
+		return true
+	})
+}
+
+// lookup reports a use of a method that finds an object by its name, unless
+// the name comes from the source of the rules. The scope of the analyzed
+// package leads only to its own objects.
+func (s *scan) lookup(info *types.Info, id *ast.Ident, obj types.Object, stack []ast.Node) {
+	fn, ok := obj.(*types.Func)
+	if !ok || fn.Pkg() == nil || fn.Signature().Recv() == nil || !byName[fn.Pkg().Path()][typeName(fn.Signature().Recv().Type())+"."+fn.Name()] {
+		return
 	}
-	for _, f := range u.Files {
-		for _, imp := range f.Imports {
-			path, _ := strconv.Unquote(imp.Path.Value)
-			if (standard[path] || path == "unsafe" || path == "C") && !harmless[path] {
-				s.report(imp.Pos(), "imports %s", path)
+	sel, ok := parent(stack).(*ast.SelectorExpr)
+	if ok {
+		x := ast.Unparen(sel.X)
+		if fn.Pkg().Path() == "go/types" {
+			// Every other scope was looked at where it came from.
+			call, isCall := x.(*ast.CallExpr)
+			if !isCall {
+				return
+			}
+			from, isSel := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+			if isSel && ownPackage(info, from.X) {
+				return
 			}
 		}
-		ast.PreorderStack(f, nil, func(n ast.Node, stack []ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.FuncDecl:
-				if n.Body == nil {
-					s.report(n.Pos(), "%s has no body", n.Name.Name)
-				}
-			case *ast.Ident:
-				if obj := u.Info.Uses[n]; obj != nil {
-					s.use(n, obj)
-				}
-			case *ast.SelectorExpr:
-				s.accessor(u.Info, n, stack)
-				s.position(u.Info, n, stack)
-				s.passPackage(u.Info, n, stack)
-			case *ast.CompositeLit:
-				s.passLiteral(u.Info, n)
+		if call := called(sel, stack[:len(stack)-1]); call != nil {
+			if itself(info, sel, call, stack) {
+				return
 			}
-			return true
-		})
+			if names, ok := s.flows.constants(info, call.Args[0]); ok {
+				s.follows.Names = append(s.follows.Names, names...)
+				return
+			}
+		}
 	}
+	s.report(id.Pos(), "looks up a name that is not in its source with %s", fn.Name())
+}
+
+// called is the call of the function e, found under stack, or nil.
+func called(e ast.Expr, stack []ast.Node) *ast.CallExpr {
+	if call, ok := parent(stack).(*ast.CallExpr); ok && ast.Unparen(call.Fun) == e {
+		return call
+	}
+	return nil
+}
+
+// itself reports whether the lookup only asks whether an object that the rule
+// has is the one of its package with its name, as in
+// obj.Pkg().Scope().Lookup(obj.Name()) == obj.
+func itself(info *types.Info, sel *ast.SelectorExpr, call *ast.CallExpr, stack []ast.Node) bool {
+	part := func(e ast.Expr, method string) ast.Expr {
+		c, ok := ast.Unparen(e).(*ast.CallExpr)
+		if !ok {
+			return nil
+		}
+		f, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
+		if !ok || f.Sel.Name != method {
+			return nil
+		}
+		return f.X
+	}
+	variable := func(e ast.Expr) types.Object {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		if !ok {
+			return nil
+		}
+		v, _ := info.Uses[id].(*types.Var)
+		if v == nil {
+			return nil
+		}
+		return v
+	}
+	scope := part(sel.X, "Scope")
+	if scope == nil {
+		return false
+	}
+	pkg, named := part(scope, "Pkg"), part(call.Args[0], "Name")
+	if pkg == nil || named == nil {
+		return false
+	}
+	obj := variable(pkg)
+	if obj == nil || variable(named) != obj {
+		return false
+	}
+	for _, s := range slices.Backward(stack) {
+		if cmp, ok := s.(*ast.BinaryExpr); ok {
+			return (cmp.Op == token.EQL || cmp.Op == token.NEQ) &&
+				(ast.Unparen(cmp.X) == call && variable(cmp.Y) == obj || ast.Unparen(cmp.Y) == call && variable(cmp.X) == obj)
+		}
+		switch s.(type) {
+		case *ast.SelectorExpr, *ast.CallExpr, *ast.ParenExpr:
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // use reports a use of what a harmless package holds back.
@@ -219,8 +398,12 @@ func (s *scan) use(id *ast.Ident, obj types.Object) {
 		return
 	}
 	path := obj.Pkg().Path()
-	allow, deny := allowed[path], denied[path]
-	if allow == nil && deny == nil {
+	if !s.flows.p.packages[obj.Pkg()] && !harmless[path] && !harmlessTools[path] {
+		s.report(id.Pos(), "uses %s.%s", path, obj.Name())
+		return
+	}
+	allow, deny, follow := allowed[path], denied[path], follow[path]
+	if allow == nil && deny == nil && follow == nil || s.flows.p.packages[obj.Pkg()] {
 		return
 	}
 	name, recv := obj.Name(), ""
@@ -233,6 +416,9 @@ func (s *scan) use(id *ast.Ident, obj types.Object) {
 		}
 	case *types.Var:
 		if o.IsField() {
+			if add := follow["."+name]; add != nil {
+				add(&s.follows)
+			}
 			if deny["."+name] {
 				s.report(id.Pos(), "uses %s, field %s", path, name)
 			}
@@ -246,6 +432,10 @@ func (s *scan) use(id *ast.Ident, obj types.Object) {
 	}
 	if recv != "" {
 		name = recv + "." + name
+	}
+	if add := follow[name]; add != nil {
+		add(&s.follows)
+		return
 	}
 	if deny[name] || allow != nil && !allow[name] && (recv == "" || !allow[recv+".*"]) {
 		s.report(id.Pos(), "uses %s.%s", path, name)
@@ -261,8 +451,18 @@ func (s *scan) accessor(info *types.Info, sel *ast.SelectorExpr, stack []ast.Nod
 		return
 	}
 	version := fn.Name() == "GoVersion"
-	results := fn.Signature().Results()
-	if !version && !givesScope(results) || ownPackage(info, sel.X) {
+	sig := fn.Signature()
+	if t, ok := info.TypeOf(sel).(*types.Signature); ok {
+		sig = t // with the type arguments of a generic function
+	}
+	results := sig.Results()
+	recv := fn.Signature().Recv()
+	scope, packages := givesScope(results, recv != nil && types.IsInterface(recv.Type()))
+	if !version && !scope && !packages || ownPackage(info, sel.X) {
+		return
+	}
+	if !scope {
+		s.follows.Imports = true
 		return
 	}
 	// Every scope was looked at where it came from, and a scope of the
@@ -270,12 +470,15 @@ func (s *scan) accessor(info *types.Info, sel *ast.SelectorExpr, stack []ast.Nod
 	if !version && (isType(info.Types[sel.X].Type, "go/types", "Scope") || results.Len() == 1 && isType(results.At(0).Type(), "go/types", "Scope") && compared(sel, stack)) {
 		return
 	}
+	if results.Len() == 1 && isType(results.At(0).Type(), "go/types", "Scope") && lookedUp(sel, stack) {
+		return
+	}
 	s.report(sel.Sel.Pos(), "looks through %s.%s", types.ExprString(sel.X), sel.Sel.Name)
 }
 
-// position reports a position in a file asked for something other than the
-// analyzed syntax: an object of a dependency moves without a change that
-// the cache tracks.
+// position finds a position in a file asked for something other than the
+// analyzed syntax: an object of a dependency moves without a change of what
+// it is.
 func (s *scan) position(info *types.Info, sel *ast.SelectorExpr, stack []ast.Node) {
 	fn, ok := info.Uses[sel.Sel].(*types.Func)
 	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "go/token" {
@@ -294,7 +497,7 @@ func (s *scan) position(info *types.Info, sel *ast.SelectorExpr, stack []ast.Nod
 			return
 		}
 	}
-	s.report(sel.Sel.Pos(), "asks for the %s of what may be another package's", fn.Name())
+	s.follows.Positions = true
 }
 
 // ownSyntax reports whether e is a position taken from a go/ast node, as
@@ -376,6 +579,22 @@ func ownPackage(info *types.Info, e ast.Expr) bool {
 	return ok && v.IsField() && v.Pkg() != nil && v.Pkg().Path() == analysisPath
 }
 
+// lookedUp reports whether sel, found under stack, is called and the scope it
+// gives only used for Lookup, which scan.lookup judges.
+func lookedUp(sel *ast.SelectorExpr, stack []ast.Node) bool {
+	call := called(sel, stack)
+	if call == nil {
+		return false
+	}
+	for i, s := range slices.Backward(stack) {
+		if s == call {
+			x, ok := parent(stack[:i]).(*ast.SelectorExpr)
+			return ok && x.Sel.Name == "Lookup"
+		}
+	}
+	return false
+}
+
 // compared reports whether sel, found under stack, is called and the result
 // only compared, as in obj.Parent() == obj.Pkg().Scope(): that tells
 // about an object the rule already has.
@@ -399,50 +618,49 @@ func compared(sel *ast.SelectorExpr, stack []ast.Node) bool {
 	return false
 }
 
-// givesScope reports whether t holds a *types.Scope or a list of packages,
-// or of a type parameter, which can stand for a package.
-func givesScope(t types.Type) bool {
+// givesScope reports whether t holds a *types.Scope, and whether it holds a
+// list of packages. A type parameter can stand for either in what a method of
+// an interface returns (open). A generic function returns what it is given, and
+// that was looked at where it came from.
+func givesScope(t types.Type, open bool) (scope, packages bool) {
 	seen := map[types.Type]bool{}
-	var in func(t types.Type, many bool) bool
-	in = func(t types.Type, many bool) bool {
+	var in func(t types.Type, many bool)
+	in = func(t types.Type, many bool) {
 		if t == nil || seen[t] {
-			return false
+			return
 		}
 		switch t := types.Unalias(t).(type) {
 		case *types.Tuple:
 			for v := range t.Variables() {
-				if in(v.Type(), many) {
-					return true
-				}
+				in(v.Type(), many)
 			}
 		case *types.Pointer:
-			return in(t.Elem(), many)
+			in(t.Elem(), many)
 		case *types.Slice:
-			return in(t.Elem(), true)
+			in(t.Elem(), true)
 		case *types.Array:
-			return in(t.Elem(), true)
+			in(t.Elem(), true)
 		case *types.Chan:
-			return in(t.Elem(), true)
+			in(t.Elem(), true)
 		case *types.Map:
-			return in(t.Key(), true) || in(t.Elem(), true)
+			in(t.Key(), true)
+			in(t.Elem(), true)
 		case *types.Signature:
-			return in(t.Results(), many) || in(t.Params(), many)
+			in(t.Results(), many)
+			in(t.Params(), many)
 		case *types.TypeParam:
-			return many
+			scope = scope || open
 		case *types.Named:
-			if isType(t, "go/types", "Scope") || many && isType(t, "go/types", "Package") {
-				return true
-			}
+			scope = scope || isType(t, "go/types", "Scope")
+			packages = packages || many && isType(t, "go/types", "Package")
 			seen[t] = true
 			for a := range t.TypeArgs().Types() {
-				if in(a, true) {
-					return true
-				}
+				in(a, true)
 			}
 		}
-		return false
 	}
-	return in(t, false)
+	in(t, false)
+	return scope, packages
 }
 
 func isType(t types.Type, path, name string) bool {
