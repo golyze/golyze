@@ -331,3 +331,21 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		}
 	}
 }
+
+// A golyze with Go rules refuses a module that go vet would refuse, which it
+// otherwise crashes on.
+func TestRunWithAnInvalidGoRule(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{nil}
+`)
+	put(t, map[string]string{"golyze.yaml": "rules:\n  local/r: error\n", "main.go": "package main\n\nfunc main() {}\n"})
+	cmd := exec.Command(bin, "run")
+	out, _ := cmd.CombinedOutput()
+	got := string(out)
+	if code := cmd.ProcessState.ExitCode(); code != 2 || !strings.Contains(got, filepath.Join(".golyze", "rules")+": nil *Analyzer\n") || strings.Contains(got, "panic") {
+		t.Errorf("exit %d:\n%s", code, got)
+	}
+}

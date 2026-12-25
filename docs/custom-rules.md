@@ -58,6 +58,8 @@ var Clock = &analysis.Analyzer{
 }
 ```
 
+golyze refuses a module with exit code 2 when [`analysis.Validate`](https://pkg.go.dev/golang.org/x/tools/go/analysis#Validate) does, as `go vet -vettool` would, and names what is wrong. So each analyzer needs a `Doc`, a `Run` and a `Name` that is a Go identifier: `no_exit` works, `no-exit` does not.
+
 Run `go mod tidy` there, and enable the rule in `golyze.yaml`. The ID is `local/` and the analyzer's `Name`:
 
 ```yaml

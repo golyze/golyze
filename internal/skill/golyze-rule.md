@@ -48,7 +48,7 @@ golyze rule try .golyze/rules/no-time-now.yaml internal/db/db.go
 - Under `invalid`, put each form that the rule has to find. Under `valid`, put what to write instead, and the most similar code that is fine.
 - When a pattern does not match, `golyze rule ast internal/db/db.go:6` shows how golyze sees that line, with the names for `object`. `object` takes import paths (`path/filepath.Glob`, not `filepath.Glob`), and methods as `(os.File).Close`, with the type that declares them.
 
-**In Go**, these commands do not apply. `.golyze/rules/` is a Go module of its own, with a package that lists `go/analysis` analyzers in `var Analyzers = []*analysis.Analyzer{...}`. The ID of a rule is `local/` and the analyzer's `Name`. Test it with `analysistest`. If the module already has rules at `warning` or `error`, a change to it needs an approval, so ask first.
+**In Go**, these commands do not apply. `.golyze/rules/` is a Go module of its own, with a package that lists `go/analysis` analyzers in `var Analyzers = []*analysis.Analyzer{...}`. The ID of a rule is `local/` and the analyzer's `Name`, which must be a Go identifier (no `-`). golyze also refuses an analyzer without a `Doc` or a `Run`. Test it with `analysistest`. If the module already has rules at `warning` or `error`, a change to it needs an approval, so ask first.
 
 ## 4. Try it at shadow
 

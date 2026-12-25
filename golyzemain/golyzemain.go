@@ -5,6 +5,7 @@
 package golyzemain
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,12 +23,17 @@ import (
 // Main runs golyze with args and returns the exit code. goRules are the
 // analyzers of the repository's Go rules; golyze's own command passes none.
 // Without them, a configuration that enables Go rules makes Main replace the
-// process with the golyze that has them; Main then does not return.
+// process with the golyze that has them; Main then does not return. A rule
+// module that analysis.Validate refuses ends Main with exit code 2.
 func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer) int {
 	if !cli.IsServer(args) {
 		tuneGC()
 	}
 	worker.KeepHeld()
+	if err := validateRules(goRules); err != nil {
+		cli.PrintError(stderr, err)
+		return 2
+	}
 	engine.GoRules = goRules
 	return cli.Main(args, stdout, stderr)
 }
@@ -41,6 +47,24 @@ func RuleModules(analyzers ...int) {
 	info := worker.InfoOf(exe)
 	engine.IsWorker, engine.GoRuleCounts = true, analyzers
 	engine.GoRulesHeld, engine.GoRuleModules = info.Held, info.RuleDirs
+}
+
+// validateRules refuses what go vet refuses, before anything reads the
+// analyzers. Each module is checked alone: two that no configuration sees
+// together can list the same published analyzer.
+func validateRules(goRules []*analysis.Analyzer) error {
+	next := 0
+	for i, n := range engine.GoRuleCounts {
+		if err := analysis.Validate(goRules[next : next+n]); err != nil {
+			module := "a module"
+			if i < len(engine.GoRuleModules) {
+				module = engine.GoRuleModules[i]
+			}
+			return fmt.Errorf("the Go rules of %s: %w", module, err)
+		}
+		next += n
+	}
+	return nil
 }
 
 // SourceDir is the root of the golyze module this binary was built from, or
