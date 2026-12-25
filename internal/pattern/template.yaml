@@ -13,7 +13,7 @@ examples:
 # where: conditions on metavariables, keyed by name without the $ (x for $x), each with
 #   type: a type that the expression has
 #   implements: an interface that its type implements
-#   assignable-to: a type that it can be assigned to
+#   assignable-to: a type that it can be assigned to, as in "*net/http.Request"
 #   object: the function, method, type or variable it refers to, as in {in: [time.Now]}
 #     in: that list, or $options.<name>
 #   text: a regular expression on its source text

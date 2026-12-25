@@ -271,6 +271,8 @@ examples:
 
 `type` compares types, not how they are written: `[]byte` also holds for a `[]uint8`, `rune` for an `int32`, `any` for an `interface{}`, and `string` for a value declared with an alias of `string`. The other way round, a `T` that names an alias, as `example.com/m.ID`, holds only for a value declared with that alias. The names of parameters and results in a function type are still compared as written.
 
+`assignable-to` takes such types too: `net/http.Header`, `*net/http.Request`, `[]byte` or `map[string]error`. It also holds for `nil` where `T` is a pointer, slice, map, channel, function or interface. `implements` takes the name of an interface, or one written out, as `interface{ Close() error }`.
+
 An option's type is `string`, `int`, `bool` or `[]string`.
 
 #### Names
@@ -298,7 +300,7 @@ A wrong name makes a rule find nothing, so golyze checks the names. `golyze run`
 
 `golyze run` decides by the rule file, `golyze.yaml` and the golyze version alone, so that a rule that is right for you does not stop the run of a colleague with another Go or another directory. It therefore says nothing of `filepath.Glob`, which can be a package of yours: run `golyze rule test` after writing a rule. `golyze rule test` fails on a name only when it can tell: it takes a name that the installed Go declares anywhere, a field or a name of another platform too, and only notes one in a package that it cannot read in full, as of a Go newer than golyze's.
 
-Both check the names that a rule file has, the defaults of its options included, and those that `golyze.yaml` gives an option. `golyze rule test` with rule files as arguments does not read `golyze.yaml`, and `golyze run` checks only enabled rules. `type`, `implements` and `assignable-to` are not checked.
+Both check the names that a rule file has, the defaults of its options included, and those that `golyze.yaml` gives an option. `golyze rule test` with rule files as arguments does not read `golyze.yaml`, and `golyze run` checks only enabled rules. The names in `type`, `implements` and `assignable-to` are not checked, but both commands fail on a rule whose `assignable-to` is not written as a type, such as `[]`, or whose `implements` cannot be an interface, such as `*net/http.Request`. `assignable-to` also refuses a struct with an embedded field.
 
 ### Fix what a rule reports
 

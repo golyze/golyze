@@ -79,11 +79,11 @@ func (o Option) Convert(v any) (any, error) { return convert(o.Type, v) }
 
 // Cond is a condition on what a metavariable matched.
 type Cond struct {
-	Type        string   // the type, printed with package paths or names
-	Implements  string   // an interface the type implements
-	Assignable  string   // a type the value is assignable to
-	Object      *ObjCond // the object the identifier or selector refers to
-	Text        string   // a regular expression on the source text
+	Type        string    // the type, printed with package paths or names
+	Implements  *typeExpr // an interface the type implements, or nil
+	Assignable  *typeExpr // a type the value is assignable to, or nil
+	Object      *ObjCond  // the object the identifier or selector refers to
+	Text        string    // a regular expression on the source text
 	Not         *Cond
 	textPattern *regexp.Regexp
 }
@@ -282,7 +282,17 @@ func uses(patterns []*compiled, mv string) bool {
 }
 
 func (r *Rule) cond(cf condFile) (Cond, error) {
-	c := Cond{Type: cf.Type, Implements: cf.Implements, Assignable: cf.Assignable, Object: cf.Object, Text: cf.Text}
+	c := Cond{Type: cf.Type, Object: cf.Object, Text: cf.Text}
+	if cf.Implements != "" {
+		if c.Implements = parseType(cf.Implements); c.Implements == nil || !c.Implements.canBeInterface() {
+			return c, fmt.Errorf("implements: %q is not an interface; write one as in error, io.Reader or net/http.Handler", cf.Implements)
+		}
+	}
+	if cf.Assignable != "" {
+		if c.Assignable = parseType(cf.Assignable); c.Assignable == nil {
+			return c, fmt.Errorf("assignable-to: golyze cannot read %q as a type; write one as in error, *net/http.Request or []byte", cf.Assignable)
+		}
+	}
 	if cf.Text != "" {
 		re, err := regexp.Compile(cf.Text)
 		if err != nil {
