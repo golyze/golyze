@@ -20,6 +20,7 @@ modules:
     v1.18.0:
       revive/add-constant: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
       revive/cognitive-complexity: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
+      revive/confusing-naming: "Of two names that differ only by case, always reports the one in the later file in the order of go list, where the file that revive came to first decided before. The pairs are the same. The adapter of golyze changed, not revive."
       revive/cyclomatic: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
       revive/deep-exit: "Also reports calls through an import of os, log, flag or syscall under another name; intended upstream."
       revive/defer: "Also reports os.Exit, syscall.Exit and log.Fatal after a defer statement, which keep the deferred calls from running; intended upstream."
@@ -33,6 +34,7 @@ modules:
       revive/max-control-nesting: "Counts range loops, which it did not count as nesting before. A place that exceeds the limit through one is reported at the statement that exceeds it first, and no longer at those inside; intended upstream."
       revive/package-comments: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
       revive/package-directory-mismatch: "Ignores only directories with exactly the names of ignore-directories, by default testdata, and no longer those whose path contains one, such as mytestdata; intended upstream."
+      revive/package-naming: "Always reports the name in the first file of the package in the order of go list, where any file of the directory could have it before. The names are the same; the comparison counts more only because it leaves out findings that move between runs. The adapter of golyze changed, not revive."
       revive/redundant-build-tag: "Also reports a constraint that the name of the file implies, wholly or in part, such as //go:build linux in a_linux.go. Of a file with both forms it reports // +build, where it reported a //go:build line that the Go version made redundant; intended upstream."
       revive/time-equal: "Knows the types of packages from other modules, and so also reports comparisons of times that need them; intended upstream."
       revive/unchecked-type-assertion: "Also looks at files that have the header of generated code only after the package clause, such as in a text that a generator prints; intended upstream."
