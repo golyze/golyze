@@ -81,6 +81,8 @@ copies:
         change: Collects the facts on first use.
       analysis/facts/purity/purity.go:
         change: Collects the facts on first use.
+      analysis/report/report.go:
+        change: Does not count the output of cgo as generated when it leaves out generated files.
       go/ir/builder.go:
         change: Leaves out the initializers that Package.SkipInit names.
       go/ir/ssa.go:

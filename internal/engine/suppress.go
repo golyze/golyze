@@ -26,10 +26,8 @@ const (
 // linted package can fall under.
 type suppressions struct {
 	*scope
-	config *config.Config // of the package
-	read   func(string) ([]byte, error)
-	unit   *check.Unit
-	fset   *token.FileSet
+	*placer
+	config *config.Config             // of the package
 	files  map[string]*suppressedFile // by path as in Package.Sources
 	// elsewhere: a comment in a file of another package covered a finding of
 	// this one.
@@ -68,9 +66,9 @@ type ruleUse struct {
 
 // readSuppressions reads the comments of a package's files.
 func (sc *scope) readSuppressions(o Options, u *check.Unit, fset *token.FileSet) *suppressions {
-	s := &suppressions{scope: sc, config: sc.files[u.Pkg], read: o.read, unit: u, fset: fset, files: map[string]*suppressedFile{}, honorForeign: o.HonorForeign}
+	s := &suppressions{scope: sc, placer: newPlacer(u, fset, o.read), config: sc.files[u.Pkg], files: map[string]*suppressedFile{}, honorForeign: o.HonorForeign}
 	for _, f := range u.Files {
-		name := s.source(f.Package).Filename
+		name := s.written(f.Package).Filename
 		if !slices.Contains(u.Pkg.Sources, name) {
 			continue // written by cgo
 		}
@@ -132,23 +130,6 @@ func (s *suppressions) check(comments []*suppress.Comment) []*comment {
 		out = append(out, &comment{Comment: c, used: make([]bool, len(c.Rules))})
 	}
 	return out
-}
-
-// source is where a position stands in the file as written: in the file cgo
-// read rather than in its output.
-func (s *suppressions) source(p token.Pos) token.Position {
-	pos, sources := s.fset.PositionFor(p, false), s.unit.Pkg.Sources
-	if !s.unit.Pkg.Compiled || slices.Contains(sources, pos.Filename) {
-		return pos
-	}
-	pos = s.fset.PositionFor(p, true)
-	// cgo names the file by its path without symbolic links. The files it
-	// reads are all in the package's directory.
-	base := filepath.Base(pos.Filename)
-	if i := slices.IndexFunc(sources, func(src string) bool { return filepath.Base(src) == base }); i >= 0 {
-		pos.Filename = sources[i]
-	}
-	return pos
 }
 
 // covers reports whether a comment covers a finding, and records its rule ID

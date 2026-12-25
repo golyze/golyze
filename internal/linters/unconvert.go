@@ -1,9 +1,8 @@
 package linters
 
 import (
-	"go/ast"
 	"go/token"
-	"slices"
+	"path/filepath"
 
 	"github.com/golangci/unconvert"
 	"golang.org/x/tools/go/analysis"
@@ -19,8 +18,9 @@ func unconvertLinter() *Linter {
 		Name: "unconvert",
 		Doc:  "Remove unnecessary type conversions",
 		Run: func(pass *analysis.Pass) (any, error) {
-			for _, p := range unconvert.Run(unconvertPass(pass)) {
-				pass.Report(analysis.Diagnostic{Pos: unconvertPos(pass, p), Message: "unnecessary conversion"})
+			written := unconvertPass(pass)
+			for _, p := range unconvert.Run(written) {
+				pass.Report(analysis.Diagnostic{Pos: lineColumn(written, p.Filename, p.Line, p.Column), Message: "unnecessary conversion"})
 			}
 			return nil, nil
 		},
@@ -40,48 +40,18 @@ func unconvertLinter() *Linter {
 
 // unconvertPass is the pass in which unconvert gives the written line and
 // column of a conversion: those after //line directives, which the engine
-// follows, can fit several places or another one. The output of cgo keeps its
-// directives, which lead to the columns of the source.
+// follows, can fit several places or another one, and miss the column. It has
+// another name for the output of cgo in the go command's cache, where unconvert
+// takes names that end in -d for files that only cgo has code in.
 func unconvertPass(pass *analysis.Pass) *analysis.Pass {
-	written := *pass
-	written.Files = slices.DeleteFunc(slices.Clone(pass.Files), func(f *ast.File) bool {
-		return isCgoOutput(pass.Fset.File(f.FileStart).Name())
-	})
-	p := *pass
-	p.Fset = withoutLineDirectives(&written).Fset
-	return &p
-}
-
-// unconvertPos finds a position unconvert reports by line and column. In the
-// output of cgo, the position follows //line directives, so it can name a file
-// that is no token file of the pass.
-func unconvertPos(pass *analysis.Pass, p token.Position) token.Pos {
+	written := withoutLineDirectives(pass)
+	named := map[*token.File]*token.File{}
 	for _, f := range pass.Files {
-		tf := pass.Fset.File(f.Pos())
-		if tf == nil {
-			continue
-		}
-		if tf.Name() == p.Filename && p.Line <= tf.LineCount() {
-			return tf.LineStart(p.Line) + token.Pos(p.Column-1)
+		if tf := written.Fset.File(f.FileStart); hasLineDirective(f) && filepath.Ext(tf.Name()) != ".go" {
+			c := token.NewFileSet().AddFile(tf.Name()+".cgo1.go", tf.Base(), tf.Size())
+			c.SetLines(tf.Lines())
+			named[tf] = c
 		}
 	}
-	for _, f := range pass.Files {
-		tf := pass.Fset.File(f.Pos())
-		if tf == nil || pass.Fset.PositionFor(f.Pos(), true).Filename == "" {
-			continue
-		}
-		for l := 1; l <= tf.LineCount(); l++ {
-			start := tf.LineStart(l)
-			end := tf.Pos(tf.Size())
-			if l < tf.LineCount() {
-				end = tf.LineStart(l + 1)
-			}
-			for pos := start; pos < end; pos++ {
-				if q := pass.Fset.PositionFor(pos, true); q.Filename == p.Filename && q.Line == p.Line && q.Column == p.Column {
-					return pos
-				}
-			}
-		}
-	}
-	return token.NoPos
+	return withFiles(written, named)
 }

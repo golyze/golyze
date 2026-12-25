@@ -187,7 +187,7 @@ func TypeCheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 }
 
 func parseUnit(o Options, u *Unit) {
-	files, errs := parseFiles(o, u.Mode, u.Pkg.GoFiles)
+	files, errs := parseFiles(o, u.Mode, u.Pkg)
 	u.Files = files
 	u.ParseErrors = append(u.ParseErrors, errs...)
 }
@@ -202,17 +202,17 @@ type ParseError struct {
 
 func (e *ParseError) Unwrap() error { return e.error }
 
-// parseFiles parses the named files of a package. Linters compare positions
-// in one file with those in another, so the positions always ascend in the
-// order of names.
-func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
+// parseFiles parses the files of a package. Linters compare positions in one
+// file with those in another, so the positions always ascend in the order of
+// GoFiles.
+func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 	mode := parser.SkipObjectResolution
 	if m != ModeAPI {
 		// ineffassign still reads ast.Ident.Obj, so analyzed packages keep
 		// object resolution.
 		mode = parser.ParseComments
 	}
-	files := make([]*ast.File, 0, len(names))
+	files := make([]*ast.File, 0, len(p.GoFiles))
 	var errs []error
 	var last token.Pos
 	add := func(f *ast.File, err error) {
@@ -229,7 +229,7 @@ func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
 			last = f.FileStart
 		}
 	}
-	for _, name := range names {
+	for _, name := range p.GoFiles {
 		if m == ModeFull && o.Preparse != nil {
 			// A file parsed before the previous one of the unit was, as
 			// when another unit took that one, would be out of order.
@@ -246,7 +246,11 @@ func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
 		if m != ModeFull {
 			src = BlankBodies(src)
 		}
-		add(parser.ParseFile(o.Fset, name, src, mode))
+		f, err := parser.ParseFile(o.Fset, name, src, mode)
+		if f != nil {
+			relativeNames(o.Fset, o.Fset.File(f.FileStart), src, p)
+		}
+		add(f, err)
 	}
 	return files, errs
 }

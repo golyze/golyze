@@ -526,7 +526,14 @@ func TestReviveCgo(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	// The text of an editor, two lines longer than the file on disk.
-	edited := map[string][]byte{filepath.Join(dir, "plain", "a.go"): []byte("// Package plain is edited.\n\npackage plain\n\n" + head + body)}
+	ignored, err := os.ReadFile(filepath.Join(dir, "ignored", "a.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := map[string][]byte{
+		filepath.Join(dir, "plain", "a.go"):   []byte("// Package plain is edited.\n\npackage plain\n\n" + head + body),
+		filepath.Join(dir, "ignored", "a.go"): ignored,
+	}
 	want[3], want[4] = "plain/a.go:14:27-14:33"+userID, "plain/a.go:16:31-16:38"+httpAPI
 	if got := lint(edited); !slices.Equal(got, want) {
 		t.Errorf("edited: got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
