@@ -80,7 +80,9 @@ func (w *walk) check(n *yaml.Node, t reflect.Type, where string) error {
 			}
 		}
 		return nil
-	case t.Kind() == reflect.String && v.Decode(new(string)) == nil:
+	case t.Kind() == reflect.Pointer:
+		return w.check(n, t.Elem(), where)
+	case t.Kind() == reflect.String && v.Decode(new(string)) == nil, t.Kind() == reflect.Bool && v.Decode(new(bool)) == nil:
 		return nil
 	}
 	return w.at(n, where, "want %s", kindName(t))
@@ -178,6 +180,8 @@ func kindName(t reflect.Type) string {
 		return "a list of " + strings.TrimPrefix(kindName(t.Elem()), "a ") + "s"
 	case reflect.Struct, reflect.Map:
 		return "a mapping"
+	case reflect.Bool:
+		return "true or false"
 	}
 	return "a string"
 }

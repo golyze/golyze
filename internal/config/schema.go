@@ -61,7 +61,7 @@ func Schema(presets []string, rules []SchemaRule) map[string]any {
 					object{"type": "string", "pattern": `^(\./|\.\./|/)`},
 				}},
 			},
-			"rules": ruleMap("localRuleWithPremise"),
+			"rules": ruleMap("localRuleUnderRules"),
 			"overrides": object{
 				"type":        []any{"array", "null"},
 				"description": "Rules for the files that globs match.",
@@ -99,13 +99,16 @@ func Schema(presets []string, rules []SchemaRule) map[string]any {
 				"additionalProperties": false,
 			},
 			"localRule": local(nil),
-			"localRuleWithPremise": local(object{"premise": object{
-				"type":                 "object",
-				"description":          "What the rule depends on.",
-				"properties":           premise.Schema(),
-				"minProperties":        1,
-				"additionalProperties": false,
-			}}),
+			"localRuleUnderRules": local(object{
+				"premise": object{
+					"type":                 "object",
+					"description":          "What the rule depends on.",
+					"properties":           premise.Schema(),
+					"minProperties":        1,
+					"additionalProperties": false,
+				},
+				"style": object{"type": "boolean", "description": "Whether the Go rule is about style, so that golyze rule demote can lower it."},
+			}),
 		},
 	}
 }

@@ -373,6 +373,9 @@ func (f *fileOptions) resolve(c *config.Config, as use) ([]*linters.Check, error
 		if err := f.checkPremise(c, id, chk); err != nil {
 			return nil, at(err)
 		}
+		if err := f.checkStyle(c, id, chk); err != nil {
+			return nil, at(err)
+		}
 		if _, enabled := slices.BinarySearch(on, id); !enabled {
 			continue
 		}

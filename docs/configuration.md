@@ -37,7 +37,7 @@ An upgrade of golyze can rename or remove a rule, an option or a preset. `golyze
 
 A linter's older golangci-lint names, `vet`, `vetshadow`, `gosimple` and `stylecheck`, are unknown in rule IDs and presets, and `golyze migrate` rewrites them too, to `govet/...` and `staticcheck/...`. `golyze migrate golangci-lint` reads them in `.golangci.yml` and `//nolint` comments.
 
-The value is a level, or a level with options, [`fix`](#fixes) and [`premise`](#premises):
+The value is a level, or a level with options, [`fix`](#fixes), [`premise`](#premises) and [`style`](custom-rules.md#style-rules):
 
 | Level | Effect |
 |---|---|
@@ -133,7 +133,7 @@ A few of its rules, marked "not in tests", are off in `**/*_test.go`. An entry f
 
 ## Order
 
-`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The one exception is [`premise`](#premises): only the entry under `rules` has it, and an override does not change it.
+`extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The exceptions are [`premise`](#premises) and [`style`](custom-rules.md#style-rules): only the entry under `rules` has them, and an override does not change them.
 
 `extends` takes presets and other `golyze.yaml` files by relative path:
 
@@ -177,7 +177,7 @@ overrides:
 
 An issue follows the options for the file it is in. A rule that compares files, such as `goconst` or `dupl`, still looks at the whole package.
 
-An override replaces the whole value, but for a [`premise`](#premises). With `gocyclo/high-complexity: warning` above, files under `cmd` would get the default limit, not 15.
+An override replaces the whole value, but for a [`premise`](#premises) and the mark [`style`](custom-rules.md#style-rules). With `gocyclo/high-complexity: warning` above, files under `cmd` would get the default limit, not 15.
 
 A few options must be the same in every file where the rule is on, or golyze exits with code 2 and names the rule and the option:
 
@@ -415,9 +415,11 @@ golyze: fail: 1 error in 12 packages
 
 | Change | What to approve |
 |---|---|
-| Any key of a pattern rule but `message`, `hint` and `examples` | `local/no-time-now` |
+| Any key of a pattern rule but `message`, `hint`, `examples` and `style` | `local/no-time-now` |
 | A Go file of the module with the [Go rules](custom-rules.md#analyzers), except tests | `local/*.go`, once for all rules of the module |
 | A [premise](#premises) in `golyze.yaml`, new or another one | `golyze.yaml:local/pooled premise` |
+| The mark of a [style rule](custom-rules.md#style-rules), `style: true`, when it is added in the file of a pattern rule | `local/no-time-now style` |
+| The same mark, added to a Go rule in `golyze.yaml` | `golyze.yaml:local/receivername style` |
 
 - **A rule at `shadow` or `off`** in every configuration changes freely, so write and refine a rule at `shadow`. Lowering it to that is a weaker configuration.
 - **A new rule** needs no approval. The next [compaction](#keep-the-baseline-small) records what it detects. A new Go rule in a module with others changes that module, so it does.
@@ -427,6 +429,72 @@ golyze: fail: 1 error in 12 packages
 - **The approval is in the `.golyze/` beside the rule**, so that one is enough for all modules that use it. golyze finds the rule from any directory below.
 - **Not seen:** files that a Go rule reads while it runs, the code of its dependencies, and [options](#order) in `golyze.yaml`.
 - **From before golyze compared rules,** a baseline has nothing about them, so golyze reports each once. Look at the rules, and record them all with `golyze baseline record --rules golyze/weakened-config`, in every module, before the next compaction. A module for which a shared rule is new would record it as it is then. It accepts everything that `golyze/weakened-config` reports.
+
+### Lowering rules that are not useful
+
+A rule about style that people keep judging as not useful should not fail runs. [`golyze rule demote`](cli.md#golyze-rule-demote) lowers such a rule to `warning` and writes the approval, with the numbers as the reason:
+
+```yaml
+# .golyze/approvals/c81f02a94b7d.yaml
+config:
+  "golyze.yaml:godot/comment-period": "warning"
+at: "golyze.yaml:14"
+reason: "9 of 31 judged findings are not useful"
+```
+
+It goes by the committed judgments of [`golyze feedback`](cli.md#golyze-feedback). `golyze run` does not read those, so nothing changes until someone merges what the command wrote. Run it in a scheduled job on the default branch:
+
+```yaml
+# .github/workflows/demote.yaml
+name: demote
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency: demote
+jobs:
+  demote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # golyze runs the Go rules of the repository, which could read it.
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Install golyze here, as the job that runs `golyze run` does.
+      - run: golyze rule demote
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git ls-files -z --modified -- '*.yaml' '*.yml' | xargs -0r git add --
+          # An approval must not come without the change that it is for.
+          git diff --exit-code
+          # There is no approval file to add in a repository without a baseline.
+          git ls-files -z --others --exclude-standard -- ':(glob)**/.golyze/approvals/**' | xargs -0r git add --
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+          git switch -c golyze-demote
+          git commit -m "chore: lower golyze rules that are judged not useful"
+          git push --force origin golyze-demote
+          # Without the pull requests of forks, whose branches can have any name.
+          if [ "$(gh pr list --head golyze-demote --json isCrossRepository --jq 'map(select(.isCrossRepository | not)) | length')" = 0 ]; then
+            gh pr create --head golyze-demote --fill
+          fi
+```
+
+- **Who merges the pull request approves the lower level.** Unlike `golyze approve`, the command asks nobody, so do not merge the pull request automatically.
+- **To keep the rule at `error`**, close the pull request, and narrow the rule by the reasons that `golyze rule stats <rule>` prints, or take the [mark](custom-rules.md#style-rules) off a rule of your own. Otherwise the next run opens it again.
+- **Permissions** are as for the [compaction](#keep-the-baseline-small).
+- **Go rules run in this job**, and what they leave behind can reach the token of the step after them and get into the pull request. To keep the two apart, run the command in a job with `contents: read`, and give a second job the change as a patch: the lines above from the first `git ls-files` to the second, and then `git diff --cached --binary`, and there `git apply --index --allow-empty`. Let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/golyze.yaml' ':(exclude,glob)**/.golyze/approvals/**'` does, which finds a change to any other file. Exclude the files that `extends` names too. The commands for the compaction do not fit here: they leave out `golyze.yaml`, and an approval without the change to it would allow a lower level later.
 
 ## Moving from golangci-lint
 

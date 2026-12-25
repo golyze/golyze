@@ -53,7 +53,7 @@ func TestMistakes(t *testing.T) {
 			{"rules: [a]", ":1: rules: want a mapping"},
 			{"rules:\n  ? [a]\n  : error", ":2: rules: want a string as the key"},
 			{"rules:\n  a/x: [error]", ":2: rules: a/x: want a level or a mapping"},
-			{"rules:\n  a/x:\n    level: error\n    line-length: 1", `:4: rules: a/x: unknown key "line-length" (want level, options, fix or premise)`},
+			{"rules:\n  a/x:\n    level: error\n    line-length: 1", `:4: rules: a/x: unknown key "line-length" (want level, options, fix, premise or style)`},
 		},
 		"rules.*.level": {
 			{"rules:\n  a/x:\n    level: error\n    level: off", `:4: rules: a/x: key "level" is written twice`},
@@ -67,6 +67,7 @@ func TestMistakes(t *testing.T) {
 		},
 		// These two are read after decoding.
 		"rules.*.fix":     {{"rules:\n  a/x: {level: error, fix: [a]}", `: rules: a/x: unknown fix "" (want safe or suggestion)`}},
+		"rules.*.style":   {{"rules:\n  a/x: {level: error, style: [a]}", ":2: rules: a/x: style: want true or false"}, {"rules:\n  a/x: {style: true, level: [a]}", ":2: rules: a/x: level: want a string"}},
 		"rules.*.premise": {{"rules:\n  a/x: {level: error, premise: [a]}", ":2: rules: a/x: premise: want a mapping"}},
 		"overrides": {
 			{"overrides: {a: b}", ":1: overrides: want a list of mappings"},
@@ -78,6 +79,7 @@ func TestMistakes(t *testing.T) {
 		"overrides.*.rules.*.level":   {{"overrides:\n  - rules:\n      a/x: {level: {}}", ":3: overrides[0]: rules: a/x: level: want a string"}},
 		"overrides.*.rules.*.options": {{"overrides:\n  - rules:\n      a/x: {options: a}", ":3: overrides[0]: rules: a/x: options: want a mapping"}},
 		"overrides.*.rules.*.fix":     {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, fix: a}", `: rules: a/x: unknown fix "a" (want safe or suggestion)`}},
+		"overrides.*.rules.*.style":   {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, style: 1}", ":4: overrides[0]: rules: a/x: style: want true or false"}},
 		"overrides.*.rules.*.premise": {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, premise: a}", ":4: rules: a/x: premise: want a mapping"}},
 		"ignores":                     {{"ignores: a", ":1: ignores: want a list of strings"}},
 		"builds": {

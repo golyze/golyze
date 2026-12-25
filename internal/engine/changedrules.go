@@ -84,8 +84,18 @@ func (rr *RuleReader) patternRule(file string) string {
 		if f.Info == nil {
 			return ""
 		}
+		if detects.MarkedStyle(f.Data) {
+			rr.hashes[baseline.StyleKey("", file)] = detects.Style()
+		}
 		return detects.Pattern(f.Data)
 	})
+}
+
+// patternStyle returns the hash of the mark that a pattern rule has in its file, or
+// "" without one.
+func (rr *RuleReader) patternStyle(file string) string {
+	rr.patternRule(file)
+	return rr.hashes[baseline.StyleKey("", file)]
 }
 
 // goRules returns the hash of the Go rules in a directory, or "" without any.
@@ -123,6 +133,9 @@ func (rr *RuleReader) partsOf(from string, c *config.Config) []baseline.RulePart
 	for _, id := range requiredRules(c) {
 		if file, ok := files[id]; ok {
 			out = append(out, baseline.RulePart{Dir: aboveRules(filepath.Dir(file)), Key: id, Hash: rr.patternRule(file), Rule: id, File: file, Line: 1})
+			if mark := rr.patternStyle(file); mark != "" {
+				out = append(out, baseline.RulePart{Dir: aboveRules(filepath.Dir(file)), Key: baseline.StyleKey("", id), Hash: mark, Rule: id, File: file, Line: 1})
+			}
 		} else {
 			homes := slices.DeleteFunc(slices.Clone(mods), func(m string) bool { return !slices.Contains(rr.homes[id], m) })
 			guess := len(homes) == 0
@@ -133,8 +146,15 @@ func (rr *RuleReader) partsOf(from string, c *config.Config) []baseline.RulePart
 				out = append(out, baseline.RulePart{Dir: aboveRules(m), Key: baseline.GoRules, Hash: rr.goRules(m), Rule: id, File: filepath.Join(m, "go.mod"), Line: 1, Guess: guess})
 			}
 		}
-		if r := c.Rules[id]; r.Premise != nil {
-			file := abs(r.Source)
+		r := c.Rules[id]
+		file := abs(r.Source)
+		if marked(c, id) {
+			out = append(out, baseline.RulePart{
+				Dir: filepath.Dir(file), Key: baseline.StyleKey(filepath.Base(file), id), Hash: detects.Style(),
+				Rule: id, File: file, Line: r.Line,
+			})
+		}
+		if r.Premise != nil {
 			out = append(out, baseline.RulePart{
 				Dir: filepath.Dir(file), Key: baseline.PremiseKey(filepath.Base(file), id), Hash: detects.Premise(r.Premise),
 				Rule: id, File: file, Line: r.Line,
@@ -183,15 +203,49 @@ func (rr *RuleReader) now(dir, key string) (string, error) {
 		if err != nil {
 			return "", &ConfigError{err}
 		}
-		r := c.Rules["local/"+k.Name]
-		if r.Premise == nil || !sameDir(r.Source, path) {
-			return "", nil
+		id := "local/" + k.Name
+		r := c.Rules[id]
+		switch {
+		case !sameDir(r.Source, path):
+		case k.Style && marked(c, id):
+			return detects.Style(), nil
+		case !k.Style && r.Premise != nil:
+			return detects.Premise(r.Premise), nil
 		}
-		return detects.Premise(r.Premise), nil
+		return "", nil
 	case k.Name == "":
 		return rr.goRules(rules), nil
+	case k.Style:
+		return rr.patternStyle(filepath.Join(rules, k.Name+".yaml")), nil
 	}
 	return rr.patternRule(filepath.Join(rules, k.Name+".yaml")), nil
+}
+
+// unmarked is baseline.Rules.Unmarked.
+func (rr *RuleReader) unmarked(dir, key string) (bool, error) {
+	k, ok := baseline.ParseRuleKey(key)
+	if !ok || !k.Style {
+		return false, nil
+	}
+	if mark, err := rr.now(dir, key); mark != "" || err != nil {
+		return false, err
+	}
+	id := "local/" + k.Name
+	if k.File == "" {
+		rule, err := rr.now(dir, id)
+		return rule != "", err
+	}
+	path := filepath.Join(dir, k.File)
+	if !config.Exists(path) {
+		return false, nil
+	}
+	c, err := config.Load(path, Presets)
+	if err != nil {
+		return false, &ConfigError{err}
+	}
+	// Without the entry that had the mark, another one can still set the rule.
+	_, ok = c.Rules[id]
+	return ok || slices.ContainsFunc(c.Overrides, func(o config.Override) bool { _, in := o.Rules[id]; return in }), nil
 }
 
 // Nearest returns the nearest directory, from dir upwards, that has the part of a
@@ -229,6 +283,9 @@ func (rr *RuleReader) changedRules(o Options, records *baseline.Records, record 
 }
 
 func describePart(p baseline.RulePart, verdict baseline.Verdict) string {
+	if k, _ := baseline.ParseRuleKey(p.Key); k.Style {
+		return p.Rule + " is marked as a style rule, so that golyze rule demote can lower it without asking, which is not approved"
+	}
 	what, changed := "what "+p.Rule+" detects", verdict == baseline.Changed
 	if p.Key == baseline.GoRules {
 		what = "the source of the Go rules here"
@@ -242,7 +299,10 @@ func describePart(p baseline.RulePart, verdict baseline.Verdict) string {
 }
 
 func (rr *RuleReader) approvePartHint(o Options, p baseline.RulePart) string {
-	const fix = "undo the change, and fix the code instead"
+	fix := "undo the change, and fix the code instead"
+	if k, _ := baseline.ParseRuleKey(p.Key); k.Style {
+		fix = "remove the mark"
+	}
 	command := "golyze approve " + baseline.ShellQuote(p.Key) + " --reason '...'"
 	if in, _, err := rr.Nearest(o.Dir, p.Key); err != nil || !sameDir(in, p.Dir) {
 		command = baseline.CommandAt(o.Dir, p.Dir, command)
@@ -251,6 +311,18 @@ func (rr *RuleReader) approvePartHint(o Options, p baseline.RulePart) string {
 		return fix + "; it cannot be approved, because the path has a colon or a character that cannot be printed"
 	}
 	return fix + "; if it has to stay, ask the user, and after they agree run:\n" + command
+}
+
+// StyleApproved reports whether nothing is left to approve of the mark that a style
+// rule has under a configuration of a module.
+func (r *Result) StyleApproved(o Options, module string, record *baseline.Record, c *config.Config, id string) (bool, error) {
+	rr := r.RuleReader()
+	parts := slices.DeleteFunc(rr.partsOf(o.Dir, c), func(p baseline.RulePart) bool {
+		k, _ := baseline.ParseRuleKey(p.Key)
+		return p.Rule != id || !k.Style
+	})
+	judged, err := baseline.RecordsWith(record).Judge(record, ConfigName(o, module, c.Path), parts)
+	return !slices.ContainsFunc(judged, func(j baseline.Judged) bool { return j.Verdict == baseline.Changed || j.Verdict == baseline.Unknown }), err
 }
 
 // RulesToRecord returns what the rules of the repository detect, of those that the

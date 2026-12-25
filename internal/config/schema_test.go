@@ -48,9 +48,9 @@ func TestSchemaHasEveryKey(t *testing.T) {
 	check("builds", tags("builds", field(file, "Builds")), top["builds"].(object)["additionalProperties"].(object)["properties"].(object))
 
 	rule := tags("a rule", reflect.TypeFor[ruleValue]())
-	// premise is for the repository's rules, under `rules` only.
-	noPremise := slices.DeleteFunc(slices.Clone(rule), func(k string) bool { return k == "premise" })
-	check("a repository rule", rule, mapping(definitions["localRuleWithPremise"]))
-	check("a repository rule in an override", noPremise, mapping(definitions["localRule"]))
-	check("a built-in rule with fixes", noPremise, mapping(definitions["rules"].(object)["properties"].(object)["a/b"]))
+	// premise and style are for the repository's rules, under `rules` only.
+	shared := slices.DeleteFunc(slices.Clone(rule), func(k string) bool { return k == "premise" || k == "style" })
+	check("a repository rule", rule, mapping(definitions["localRuleUnderRules"]))
+	check("a repository rule in an override", shared, mapping(definitions["localRule"]))
+	check("a built-in rule with fixes", shared, mapping(definitions["rules"].(object)["properties"].(object)["a/b"]))
 }

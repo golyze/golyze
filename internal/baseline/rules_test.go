@@ -9,7 +9,7 @@ import (
 )
 
 // noRules is for a repository without rules of its own.
-var noRules = Rules{Parts: func(*config.Config) []RulePart { return nil }}
+var noRules = Rules{Parts: func(*config.Config) []RulePart { return nil }, Beside: func(*config.Config) []string { return nil }}
 
 const (
 	hashA = "aaaaaaaaaaaaaaaa"
@@ -25,6 +25,12 @@ func TestParseRuleKey(t *testing.T) {
 		"local/no-exit":                       {RuleKey{Name: "no-exit"}, true},
 		"local/*.go":                          {RuleKey{}, true},
 		"golyze.yaml:local/no-exit premise":   {RuleKey{Name: "no-exit", File: "golyze.yaml"}, true},
+		"local/no-exit style":                 {RuleKey{Name: "no-exit", Style: true}, true},
+		"golyze.yaml:local/no-exit style":     {RuleKey{Name: "no-exit", File: "golyze.yaml", Style: true}, true},
+		"golyze.yaml:local/x premise style":   {},
+		"local/*.go style":                    {},
+		"a/golyze.yaml:local/x style":         {},
+		"errcheck/x style":                    {},
 		"local/golyze.yaml":                   {},
 		"local/":                              {},
 		"local/a b":                           {},
@@ -121,6 +127,7 @@ func TestCompactRules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tree(t, tc.files)
 			c, err := loadRecord(t, root).Compact(Counts{}, func(Entry, bool) bool { return false }, Configs{Read: readsOnly(now), Known: every}, Rules{
+				Beside: func(*config.Config) []string { return nil },
 				Parts: func(*config.Config) []RulePart {
 					return []RulePart{{Dir: root, Key: "local/r", Hash: tc.hash, Rule: "local/r"}}
 				},

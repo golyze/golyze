@@ -65,8 +65,9 @@ golyze can report a new comment or a weaker configuration until it is approved.
 Ask, and wait for the answer, before you:
 
 - run `golyze approve` or `golyze baseline record`, also when golyze prints the command, or edit their files in `.golyze/` by hand;
+- run `golyze rule demote`, which lowers rules from `error` to `warning` and writes the approval for that itself;
 - run `golyze init`, which records the findings and suppressions that are there;
-- change a rule that is `warning` or `error`: its level, its options, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
+- change a rule that is `warning` or `error`: its level, its options, its `style` mark, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
 - take code out of the check in another way, such as `builds` or a `Code generated` header.
 
 Never turn off a rule whose name starts with `golyze/` to get past a finding. Only the user can choose that. If you cannot ask, leave the finding and report it.

@@ -68,6 +68,9 @@ type Rule struct {
 	// Premise is what the rule depends on, or nil; only an entry under
 	// `rules` has one.
 	Premise *premise.Premise
+	// Style says whether a Go rule is about style, or is nil; only an entry under
+	// `rules` has it.
+	Style *bool
 	// Source is the file or preset that set the value.
 	Source string
 	// Line is the line of the rule's entry in Source; 0 for a preset.
@@ -99,6 +102,7 @@ type ruleValue struct {
 	// A node, which tells an empty value from no value.
 	Fix     yaml.Node `yaml:"fix"`
 	Premise yaml.Node `yaml:"premise"`
+	Style   *bool     `yaml:"style"`
 }
 
 func (r *ruleValue) UnmarshalYAML(n *yaml.Node) error {
@@ -353,7 +357,10 @@ func convertRules(in map[string]ruleValue, path string, lines map[string]int, ov
 		if wrong, ok := errors.AsType[*premise.Error](err); ok {
 			return nil, fmt.Errorf("%s:%d: rules: %s: %v", path, wrong.Line, id, err)
 		}
-		out[id] = Rule{Level: lvl, Options: v.Options, Fix: v.Fix.Value, Premise: pr, Source: path, Line: lines[id]}
+		if v.Style != nil && override {
+			return nil, fmt.Errorf("%s:%d: rules: %s: style is allowed under rules only, not in overrides", path, lines[id], id)
+		}
+		out[id] = Rule{Level: lvl, Options: v.Options, Fix: v.Fix.Value, Premise: pr, Style: v.Style, Source: path, Line: lines[id]}
 	}
 	return out, nil
 }

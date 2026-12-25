@@ -79,6 +79,35 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 	return l
 }
 
+// Edited returns the lookup as it will be once files hold other text. The files go by
+// their RealPath.
+func (l *Lookup) Edited(files map[string][]byte, presets Presets) (*Lookup, error) {
+	from := source{presets, func(p string) ([]byte, error) {
+		// A file can also be read through a link to itself.
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			if data, ok := files[real]; ok {
+				return data, nil
+			}
+		}
+		return os.ReadFile(p)
+	}}
+	if l.every != nil {
+		c, err := load(l.every.Path, from, nil)
+		if err != nil {
+			return nil, err
+		}
+		return &Lookup{every: c, unsaved: true}, nil
+	}
+	out := newLookup(func(p string) (*Config, error) {
+		if p == "" {
+			return Default("", presets)
+		}
+		return load(p, from, nil)
+	})
+	out.unsaved = true
+	return out, nil
+}
+
 // Unsaved reports whether a configuration is not what its file holds, so that
 // nothing may take a result of this lookup for one of the files, or the
 // reverse.

@@ -44,7 +44,9 @@ type Explanation struct {
 	Recommended *config.Level
 	// NotInTests: golyze:recommended leaves the rule out of test files.
 	NotInTests bool
-	Level      config.Level
+	// Style: golyze rule demote can lower the rule.
+	Style bool
+	Level config.Level
 	// Place is where the configuration sets Level; empty when nothing does.
 	Place Place
 	// Premised is judged by the module of the current directory, as Level is
@@ -143,6 +145,7 @@ func Explain(dir string, c *config.Config, name string) (*Explanation, error) {
 		return out, nil
 	}
 	out.Settable = true
+	out.Style = out.Style || chk.Style
 	rule := c.Rules[name]
 	out.Level, out.Place = rule.Level, placeOf(c, rule, nil)
 	differs := false
@@ -180,13 +183,14 @@ func explainLocal(dir string, c *config.Config, chk *linters.Check, out *Explana
 	for _, r := range rules {
 		if r.Name == chk.Name {
 			out.Written, out.Invalid, out.Valid = &r.Written, r.Invalid, r.Valid
-			out.ruleFixSafe = r.FixSafe
+			out.ruleFixSafe, out.Style = r.FixSafe, r.Style
 			out.FixSafe = out.fixSafe(c.Rules[chk.ID()])
 			out.Premised = premisedIn(premiseOf(c, chk, r), dir)
 			return nil
 		}
 	}
 	// A Go rule.
+	out.Style = marked(c, chk.ID())
 	out.Premised = premisedIn(premiseOf(c, chk, nil), dir)
 	out.Summary, out.Description, _ = strings.Cut(strings.TrimSpace(chk.Analyzer.Doc), "\n")
 	return nil

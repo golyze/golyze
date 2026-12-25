@@ -14,6 +14,7 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -175,6 +176,32 @@ func (rr *RuleReader) StateOf(from string, c *config.Config, id, file string) Ru
 		}
 	}
 	return out
+}
+
+// IsStyle reports whether a rule is marked as one about style under a
+// configuration: golyze marks its own, and a repository those that it has.
+func IsStyle(c *config.Config, id string) (bool, error) {
+	name, local := strings.CutPrefix(id, "local/")
+	if !local {
+		chk, err := linters.Lookup(id)
+		return err == nil && chk.Style, err
+	}
+	for _, f := range pattern.Files(c.RuleDirs) {
+		if strings.TrimSuffix(filepath.Base(f), ".yaml") == name {
+			r, err := pattern.LoadFile(f)
+			if err != nil {
+				return false, &ConfigError{err}
+			}
+			return r.Style, nil
+		}
+	}
+	return marked(c, id), nil
+}
+
+// marked reports whether golyze.yaml marks a Go rule as one about style.
+func marked(c *config.Config, id string) bool {
+	style := c.Rules[id].Style
+	return style != nil && *style
 }
 
 // Counts reports whether a judgment of a finding in the file still counts.

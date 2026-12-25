@@ -154,7 +154,7 @@ A rule that looks beyond the package it checks, for example by reading a file or
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` when it records what remains, if a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so do `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample`, `golyze rule stats` and `golyze feedback` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule stats` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. Pattern rules run no code.
+> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` when it records what remains, if a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so do `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample`, `golyze rule stats` and `golyze feedback` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. Pattern rules run no code.
 
 ## Pattern rules
 
@@ -415,6 +415,33 @@ Judgments need no approval. A team that lists `.golyze/` in `CODEOWNERS` can lea
 .golyze/               @your-org/lint-owners
 **/.golyze/feedback/
 ```
+
+## Style rules
+
+A rule about style can turn out to be not worth failing runs. When you mark it with `style: true`, [`golyze rule demote`](cli.md#golyze-rule-demote) lowers it from `error` to `warning` once more than 10% of at least 30 judged findings are not useful. A pattern rule has the mark in its file:
+
+```yaml
+# .golyze/rules/no-naked-interface.yaml
+message: Write any instead of interface{}.
+hint: Replace interface{} with any.
+pattern: interface{}
+style: true
+```
+
+A Go rule, a published one too, has it in `golyze.yaml` next to the level:
+
+```yaml
+rules:
+  local/receivername:
+    level: error
+    style: true
+```
+
+- **Leave it off a rule about correctness or security.** Without the mark no number lowers a rule.
+- **Adding it can need an approval.** `golyze rule demote` approves the lower level by itself, so `golyze/weakened-config` [reports](configuration.md#changes-to-your-own-rules) the mark on a recorded rule at `warning` or `error` until a person approves it. Until then the command does not lower the rule. A rule that is new or at `shadow` can carry the mark without an approval, and taking it away needs none. Once the baseline is [compacted](configuration.md#keep-the-baseline-small) without the mark, adding it again needs a new approval.
+- **It changes nothing else**: neither what the rule finds, so it ends no judgment, nor the level.
+- **golyze marks its built-in rules itself**, those about layout, naming, comments, the size of code, or the choice between forms that do the same. No mark means that a rule can also point at a bug, a vulnerability or a performance problem, or that this is in doubt. `golyze explain` shows the mark for all rules. The key is an error on a built-in rule, under `overrides`, and in `golyze.yaml` for a pattern rule.
+- Like a [premise](#premises), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it. The rule is lowered only when every configuration that has it at `error` has the mark.
 
 ## Renaming a rule
 

@@ -17,6 +17,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | [`golyze rule sample <rule>`](#golyze-rule-sample) | Print the findings of a rule to read, to judge whether it is right |
 | [`golyze rule stats [<rule>]`](#golyze-rule-stats) | Print what is known about the usefulness of each rule, and name those that are often not useful |
+| [`golyze rule demote`](#golyze-rule-demote) | Lower style rules that are often judged not useful from `error` to `warning` |
 | [`golyze feedback <rule> <file>:<line>`](#golyze-feedback) | Record whether a finding was useful |
 | `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
 | `golyze baseline record [paths]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
@@ -47,6 +48,7 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 - the options with their types and defaults;
 - the level in `golyze:recommended` and whether that leaves the rule out of test files, and the level in the current directory with the line that sets it, and the `overrides` that change it, or whether `--fix` applies the fix of a pattern rule, for some files;
 - the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the current directory's module has when it does not hold, as `config show` prints it;
+- whether the rule is about style, so that [`golyze rule demote`](#golyze-rule-demote) can lower it;
 - for a rule of the repository, where it is defined.
 
 `local`, or a `local/` name that no pattern rule defines, builds the Go rule modules and runs them first, also when no Go rule is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
@@ -230,7 +232,7 @@ reason: the next line defers reg.Verify
 - **A person or an agent** can run it, also for a finding that [`golyze rule sample`](#golyze-rule-sample) did not pick: `sampled` tells the two apart.
 - **It needs no approval**, since it changes neither the result of a run nor what the baseline allows. Nothing is sent anywhere.
 - **Each judgment is a new file** with a random name, so two pull requests never conflict.
-- **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the pattern or the source of its Go rules changes (not its `message`, `hint` or `examples`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps judgments.
+- **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the pattern or the source of its Go rules changes (not its `message`, `hint`, `examples` or `style`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps judgments.
 - A place without a finding of the rule exits with code 2 and writes nothing.
 
 To request a [code owner's review](configuration.md#approving-new-suppressions) for `.golyze/` without one for each judgment, follow its line in `CODEOWNERS` with one that names no owner:
@@ -275,6 +277,26 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 - **The second table** has [what `golyze run --new` noted](#outcomes-of-findings) on this machine about all checkouts of the module, with the findings still `open` in any of them. It is left out where nothing was noted, as in CI.
 - `--format json` prints the same numbers, and also how many findings ended as `rule-changed`.
 - `--config FILE` is that of `golyze run`. The exit code is 0 whatever the numbers are, and 2 for wrong usage or code that cannot be analyzed.
+
+## `golyze rule demote`
+
+```console
+$ golyze rule demote
+godot/comment-period: error -> warning (9 of 31 judged findings are not useful)
+  golyze.yaml:14
+  .golyze/approvals/c81f02a94b7d.yaml
+```
+
+It lowers a style rule from `error` to `warning` when people keep judging it as not useful, and writes the [approval](configuration.md#approving-weaker-configuration) for that. [Lowering rules that are not useful](configuration.md#lowering-rules-that-are-not-useful) has a scheduled job that runs it and opens a pull request.
+
+- **When:** at least 30 [judgments](#golyze-feedback) of findings that `golyze rule sample` picked count and are committed, and more than 10% of them are not useful. `golyze rule stats` has the same numbers, but counts judgments before they are committed. How often a rule fires or is fixed plays no role.
+- **Only style rules.** `golyze explain` says whether a rule is one, and [a rule of your own](custom-rules.md#style-rules) needs a mark that is approved. Any other rule with such numbers is named and stays as it is.
+- **What it changes:** each entry that has the rule at `error`, also in `overrides` and in a file that `extends` names. When a preset sets the level for all files, it adds an entry to `golyze.yaml`. It turns no rule off.
+- **What it cannot change**, it names with the line, and the rule stays at `error` everywhere: an entry outside the module, behind a symbolic link, or that uses a YAML alias, and a rule that `golyze:recommended` sets for all files but tests, for which the entry and an override have to be written by hand.
+- **A nested module** that uses the same `golyze.yaml` gets the lower level too. When it has a record of its own, `golyze run` reports the change there until a person approves it.
+- **The approval is only for what it lowered.** A change of the same rule that was not approved before stays so. In a module without a [record](configuration.md#set-it-up) it writes none.
+- It does not commit. An agent asks the user before it runs the command.
+- `--config FILE` is that of `golyze run`. The exit code is 0 also when there is nothing to lower, and 2 for wrong usage, outside a git repository, or for code that cannot be analyzed. Nothing is written then.
 
 ## `golyze run`
 

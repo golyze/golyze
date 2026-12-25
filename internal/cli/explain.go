@@ -176,6 +176,9 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		}
 		fmt.Fprintf(&level, "  %s in %s (%s)%s\n", o.Level, globs, formatPlace(o.Place, rel), fix)
 	}
+	if x.Style {
+		level.WriteString("About style: golyze rule demote can lower it from error to warning\n")
+	}
 	if x.Premise != "" {
 		fmt.Fprintf(&level, "Premise: %s\n", premiseText(x.Premised))
 	}
