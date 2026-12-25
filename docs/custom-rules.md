@@ -294,6 +294,7 @@ golyze refuses a rule with an option in `implements` or `assignable-to`, with on
 - A function, type, variable, constant or field is `path.Name`, as in `time.Now` or `net/http.Timeout`.
 - A method is `(path.Type).Method`, without `*`, with the type that declares it. `t.Errorf` on a `*testing.T` is `(testing.common).Errorf`, and a method of `os.PathError`, an alias, is one of `(io/fs.PathError)`.
 - A predeclared name has no package: `len`, and `Error` for the method of `error`.
+- What a function declares has no name, such as a parameter or a local variable, so `object` never holds for it, even where it shadows a function of the package. A field or method of a type declared there is still named as above.
 
 [`golyze rule ast`](cli.md#golyze-rule-ast) prints the name of anything in your code.
 

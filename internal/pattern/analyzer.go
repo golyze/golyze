@@ -290,7 +290,10 @@ func (c Cond) check(pass *env, m *matcher, n ast.Node) truth {
 	}
 	if c.Object != nil {
 		obj := objectOf(pass.TypesInfo, n)
-		if obj == nil || !slices.Contains(c.Object.names(pass.opts), qualified(obj)) {
+		if obj == nil {
+			return no
+		}
+		if name := qualified(obj); name == "" || !slices.Contains(c.Object.names(pass.opts), name) {
 			return no
 		}
 	}
@@ -394,10 +397,16 @@ func objectOf(info *types.Info, n ast.Node) types.Object {
 }
 
 // qualified names an object as in rule files: time.Now for a function,
-// (net/http.Client).Do for a method.
+// (net/http.Client).Do for a method. It is "" for what a function declares,
+// which has none: a package path would give a local the name of what it
+// shadows.
 func qualified(obj types.Object) string {
 	if obj.Pkg() == nil {
 		return obj.Name()
+	}
+	// Fields and methods have no parent scope.
+	if scope := obj.Parent(); scope != nil && scope != obj.Pkg().Scope() {
+		return ""
 	}
 	if fn, ok := obj.(*types.Func); ok {
 		if sig := fn.Type().(*types.Signature); sig.Recv() != nil {
