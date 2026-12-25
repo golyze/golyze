@@ -55,14 +55,14 @@ type Shown struct {
 	// NotLinted says why a run reports nothing on the file; Rules is then
 	// empty.
 	NotLinted string
-	// Note says what keeps the file out of a run that does not name it.
+	// Note says when a run does not report on the file although Rules apply.
 	Note  string
 	Rules []ShownRule
 }
 
 // Show resolves what a run from dir with this configuration applies to file,
-// which must exist. Like a run, it rejects a mistake anywhere in the
-// configuration.
+// a Go file or a go.mod, which must exist. Like a run, it rejects a mistake
+// anywhere in the configuration.
 func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	options, err := configureOne(c)
 	if err != nil {
@@ -73,7 +73,12 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	if out.NotLinted, err = notLinted(dir, c, file); err != nil || out.NotLinted != "" {
 		return out, err
 	}
-	out.Note = skippedDir(dir, file)
+	goMod := filepath.Base(file) == "go.mod"
+	if goMod {
+		out.Note = "a run reports on go.mod when it lints a package of the module, not when it names only files"
+	} else {
+		out.Note = skippedDir(dir, file)
+	}
 	defined, err := definitions(c)
 	if err != nil {
 		return nil, &ConfigError{err}
@@ -89,6 +94,9 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 		chk, err := options.find(c, id)
 		if err != nil {
 			return nil, &ConfigError{err}
+		}
+		if goMod && !reportsInGoMod(chk) {
+			continue
 		}
 		s := ShownRule{ID: id, Level: r.Level, Place: placeOf(c, r, override), DefinedIn: defined[id], Fix: r.Fix, Unchecked: chk == nil && defined[id] == ""}
 		if chk != nil && r.Level != config.Off {
@@ -109,13 +117,21 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	}
 	for _, l := range linters.All() {
 		for _, chk := range l.Checks {
-			if chk.AlwaysOn {
+			// The one that is always on reads comments of Go files.
+			if chk.AlwaysOn && !goMod {
 				out.Rules = append(out.Rules, ShownRule{ID: chk.ID(), Level: config.Error})
 			}
 		}
 	}
 	slices.SortFunc(out.Rules, func(a, b ShownRule) int { return cmp.Compare(a.ID, b.ID) })
 	return out, nil
+}
+
+// reportsInGoMod says whether a run can report a finding of chk in a go.mod.
+// A nil chk is a name that may be of a Go rule.
+func reportsInGoMod(chk *linters.Check) bool {
+	return chk == nil || chk.GoMod || isGoRule(chk) ||
+		chk.ID() == linters.WeakenedConfig || chk.ID() == linters.MissingBaseline
 }
 
 // listedPath is file as go lists it from dir, which is what a run matches
@@ -182,6 +198,17 @@ func globPlace(dir string, g config.Glob) string {
 
 // notLinted says why a run that names file reports nothing on it, or "".
 func notLinted(dir string, c *config.Config, file string) (string, error) {
+	// Not in skipReason: a run that names go.mod still says it is no Go file.
+	if filepath.Base(file) == "go.mod" {
+		switch {
+		case ruleFile(file):
+			return "it is part of a rule under .golyze/rules", nil
+		case c.Ignored(file):
+			g, _ := c.IgnoredBy(file)
+			return "ignores " + globPlace(dir, g), nil
+		}
+		return "", nil
+	}
 	if reason, err := skipReason(dir, config.Every(c), file); err != nil || reason != "" {
 		return reason, err
 	}
