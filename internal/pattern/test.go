@@ -351,7 +351,7 @@ func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.In
 		},
 	}
 	names := newTypeNames(pkg, testTypes{t})
-	r.run(&env{pass, opts, names, missing}, func(err error) { noFix = err })
+	r.run(&env{Pass: pass, opts: opts, types: names, missing: missing}, func(err error) { noFix = err })
 	t.missing = names.unresolved
 	return out
 }

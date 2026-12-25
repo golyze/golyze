@@ -75,20 +75,31 @@ type Written struct {
 type Option struct {
 	Type    string // string, int, bool, []string
 	Default any
+	regexp  bool // a text condition refers to it
 }
 
-// Convert checks a value as YAML decodes it against the option's type.
-func (o Option) Convert(v any) (any, error) { return convert(o.Type, v) }
+// Convert checks a value as YAML decodes it against the option's type, and
+// against what the conditions that refer to the option take.
+func (o Option) Convert(v any) (any, error) {
+	cv, err := convert(o.Type, v)
+	if err == nil && o.regexp {
+		_, err = regexp.Compile(cv.(string))
+	}
+	return cv, err
+}
+
+// optionPrefix starts a value of a condition that is the name of an option.
+const optionPrefix = "$options."
 
 // Cond is a condition on what a metavariable matched.
 type Cond struct {
-	Type        string    // the type, printed with package paths or names
+	Type        string    // the type, printed with package paths or names, or $options.<name>
 	Implements  *typeExpr // an interface the type implements, or nil
 	Assignable  *typeExpr // a type the value is assignable to, or nil
 	Object      *ObjCond  // the object the identifier or selector refers to
-	Text        string    // a regular expression on the source text
+	Text        string    // a regular expression on the source text, or $options.<name>
 	Not         *Cond
-	textPattern *regexp.Regexp
+	textPattern *regexp.Regexp // nil when Text is an option
 }
 
 // ObjCond matches the object an identifier refers to.
@@ -284,8 +295,38 @@ func uses(patterns []*compiled, mv string) bool {
 	return slices.ContainsFunc(patterns, func(c *compiled) bool { return slices.Contains(c.vars, mv) })
 }
 
+// optionIn returns the name of the string option that a value of a condition
+// refers to, or "". Inside a longer value the reference would be plain text
+// that matches nothing.
+func (r *Rule) optionIn(key, value string) (string, error) {
+	// In a regular expression, \$options. stands for that text.
+	if !strings.Contains(strings.ReplaceAll(value, `\$`, ""), optionPrefix) {
+		return "", nil
+	}
+	name, ok := strings.CutPrefix(value, optionPrefix)
+	if !ok {
+		return "", fmt.Errorf("%s: %q has more than $options.<name>; put the whole value in the option", key, value)
+	}
+	if o, ok := r.Options[name]; !ok || o.Type != "string" {
+		return "", fmt.Errorf("%s: %s is not a string option", key, value)
+	}
+	return name, nil
+}
+
 func (r *Rule) cond(cf condFile) (Cond, error) {
 	c := Cond{Type: cf.Type, Object: cf.Object, Text: cf.Text}
+	for _, k := range []struct{ key, value string }{{"implements", cf.Implements}, {"assignable-to", cf.Assignable}} {
+		if strings.Contains(k.value, optionPrefix) {
+			return c, fmt.Errorf("%s: %q: it takes no option; type, text and object.in do", k.key, k.value)
+		}
+	}
+	if _, err := r.optionIn("type", cf.Type); err != nil {
+		return c, err
+	}
+	textOption, err := r.optionIn("text", cf.Text)
+	if err != nil {
+		return c, err
+	}
 	if cf.Implements != "" {
 		if c.Implements = parseType(cf.Implements); c.Implements == nil || !c.Implements.canBeInterface() {
 			return c, fmt.Errorf("implements: %q is not an interface; write one as in error, io.Reader or net/http.Handler", cf.Implements)
@@ -296,17 +337,22 @@ func (r *Rule) cond(cf condFile) (Cond, error) {
 			return c, fmt.Errorf("assignable-to: golyze cannot read %q as a type; write one as in error, *net/http.Request or []byte", cf.Assignable)
 		}
 	}
-	if cf.Text != "" {
-		re, err := regexp.Compile(cf.Text)
-		if err != nil {
+	if textOption != "" {
+		o := r.Options[textOption]
+		o.regexp = true
+		if _, err := o.Convert(o.Default); err != nil {
+			return c, fmt.Errorf("text: default of option %s: %v", textOption, err)
+		}
+		r.Options[textOption] = o
+	} else if cf.Text != "" {
+		if c.textPattern, err = regexp.Compile(cf.Text); err != nil {
 			return c, err
 		}
-		c.textPattern = re
 	}
 	if cf.Object != nil {
 		switch in := cf.Object.In.(type) {
 		case string:
-			name, ok := strings.CutPrefix(in, "$options.")
+			name, ok := strings.CutPrefix(in, optionPrefix)
 			if !ok {
 				return c, fmt.Errorf("object.in: %q is neither a list nor $options.<name>", in)
 			}

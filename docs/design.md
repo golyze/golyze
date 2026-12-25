@@ -557,7 +557,7 @@ examples:
 
 - One rule per YAML file. The ID comes from the file name: `no-banned-call.yaml` is `local/no-banned-call`. `message` and `hint` are required.
 - A rule declares its options with a type and a default. `golyze.yaml` sets them like the options of built-in rules, and unknown keys and wrong types are configuration errors.
-  - Options are referenced only in `where` conditions and in the message, never spliced into the pattern text. The pattern alone then decides which nodes the rule subscribes to, and a value in `golyze.yaml` cannot turn the pattern into invalid Go.
+  - Options are referenced only in `where` conditions and in the message, never spliced into the pattern text. The pattern alone then decides which nodes the rule subscribes to, and a value in `golyze.yaml` cannot turn the pattern into invalid Go. The conditions `object`, `type` and `text` take one. golyze refuses one in `implements` or `assignable-to`, whose types it finds before the options of each file are known.
   - A rule has one set of options per file, as built-in rules do. Banning two lists with different messages takes two rules.
   - Without options, a monorepo that wants a shared rule with a different list per module would have to copy the rule, which undoes the sharing.
 - A `fix` is a suggestion by default, applied by `--fix-suggestions`. `--fix` applies it only when the rule (`fix-safety: safe`) or `golyze.yaml` declares it `safe`, and `golyze.yaml` wins. `golyze rule test` asks a rule with a fix for an example of the fixed code ([#101](https://github.com/golyze/golyze/issues/101)).

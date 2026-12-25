@@ -406,6 +406,66 @@ func TestLoadErrors(t *testing.T) {
 	}
 }
 
+func TestOptionInTypeAndText(t *testing.T) {
+	const src = "func sink(any) {}\nfunc f(secretKey string, n int, b []byte) { sink(secretKey); sink(n); sink(b) }"
+	for _, tc := range []struct {
+		where string
+		opts  map[string]any
+		want  []string
+	}{
+		{"text: $options.names", nil, []string{"secretKey"}},
+		{"text: $options.names", map[string]any{"names": "^n$"}, []string{"n"}},
+		{"text: $options.names", map[string]any{"names": ""}, []string{"secretKey", "n", "b"}},
+		{"not: { text: $options.names }", nil, []string{"n", "b"}},
+		{"type: $options.banned", nil, []string{"n"}},
+		{"type: $options.banned", map[string]any{"banned": "[]byte"}, []string{"b"}},
+		{"type: $options.banned", map[string]any{"banned": ""}, nil},
+		{"not: { type: $options.banned }", nil, []string{"secretKey", "b"}},
+		{"type: $options.banned, text: $options.names", map[string]any{"names": "n"}, []string{"n"}},
+		{"type: $options.banned, not: { text: $options.banned }", map[string]any{"banned": "int"}, []string{"n"}},
+		{"text: '\\$options.names'", nil, nil},
+	} {
+		r := rule(t, "message: '{x}'\nhint: h\npattern: sink($x)\noptions:\n  names: { type: string, default: ^secret }\n  banned: { type: string, default: int }\nwhere:\n  x: { "+tc.where+" }\n")
+		opts, err := r.Resolve(tc.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := NewTester().Run(r, src, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := messages(found); !slices.Equal(got, tc.want) {
+			t.Errorf("%s with %v: got %q, want %q", tc.where, tc.opts, got, tc.want)
+		}
+	}
+}
+
+// Taken as plain text, each of these would make a rule that finds nothing.
+func TestLoadRejectsOption(t *testing.T) {
+	for where, want := range map[string]string{
+		"text: $options.nmaes":                       "text: $options.nmaes is not a string option",
+		"text: $options.max":                         "text: $options.max is not a string option",
+		"text: $options.list":                        "text: $options.list is not a string option",
+		"text: ^$options.names":                      "more than $options.<name>",
+		"text: $options.names$":                      "text: $options.names$ is not a string option",
+		"text: $options.broken":                      "text: default of option broken: error parsing regexp",
+		"not: { text: $options.broken }":             "text: default of option broken: error parsing regexp",
+		"type: $options.max":                         "type: $options.max is not a string option",
+		"type: '*$options.names'":                    "more than $options.<name>",
+		"not: { type: $options.nmaes }":              "type: $options.nmaes is not a string option",
+		"implements: $options.names":                 "implements: \"$options.names\": it takes no option",
+		"not: { assignable-to: '*$options.names' } ": "assignable-to: \"*$options.names\": it takes no option",
+	} {
+		p := filepath.Join(t.TempDir(), "r.yaml")
+		if err := writeFile(p, "message: m\nhint: h\npattern: f($x)\noptions:\n  names: { type: string }\n  broken: { type: string, default: '(' }\n  max: { type: int }\n  list: { type: '[]string' }\nwhere:\n  x: { "+where+" }\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadFile(p); err == nil || !strings.Contains(err.Error(), "where.x: ") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", where, err, want)
+		}
+	}
+}
+
 func TestLoadErrorsNameTheKey(t *testing.T) {
 	for _, key := range []string{"inside", "not-inside", "has", "not-has"} {
 		p := filepath.Join(t.TempDir(), "r.yaml")

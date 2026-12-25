@@ -105,6 +105,53 @@ where:
 	}
 }
 
+// TestPatternRuleTextAndTypeOptions sets the options of text and type for the
+// module and for one file, runs through the cache, and changes them.
+func TestPatternRuleTextAndTypeOptions(t *testing.T) {
+	dir, cache := t.TempDir(), t.TempDir()
+	const conf = `rules:
+  local/by-text: { level: error, options: { names: ^secret } }
+  local/by-type: error
+overrides:
+  - files: [b.go]
+    rules:
+      local/by-text: { level: error, options: { names: ^token } }
+      local/by-type: { level: error, options: { banned: float64 } }
+`
+	const src = "\nfunc %s(secret, token string, n %s) {\n\tsink(secret)\n\tsink(token)\n\tsink(n)\n}\n"
+	writeTree(t, dir, map[string]string{
+		"go.mod":                     "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml":                conf,
+		"a.go":                       "package m\n\nfunc sink(any) {}\n" + fmt.Sprintf(src, "a", "int"),
+		"b.go":                       "package m\n" + fmt.Sprintf(src, "b", "float64"),
+		".golyze/rules/by-text.yaml": "message: text {x}\nhint: h\npattern: sink($x)\noptions: { names: { type: string } }\nwhere: { x: { text: $options.names } }\n",
+		".golyze/rules/by-type.yaml": "message: type {x}\nhint: h\npattern: sink($x)\noptions: { banned: { type: string, default: int } }\nwhere: { x: { type: $options.banned } }\n",
+	})
+	want := []string{
+		"a.go:6:2 local/by-text text secret",
+		"a.go:8:2 local/by-type type n",
+		"b.go:5:2 local/by-text text token",
+		"b.go:6:2 local/by-type type n",
+	}
+	for range 2 {
+		if got, _ := lintTree(t, dir, cache); !slices.Equal(got, want) {
+			t.Fatalf("got\n%q\nwant\n%q", got, want)
+		}
+	}
+	writeTree(t, dir, map[string]string{"golyze.yaml": strings.Replace(conf, "^secret", "ken$", 1)})
+	want[0] = "a.go:7:2 local/by-text text token"
+	if got, _ := lintTree(t, dir, cache); !slices.Equal(got, want) {
+		t.Errorf("after a change of the option: got\n%q\nwant\n%q", got, want)
+	}
+	for old, line := range map[string]int{"^secret": 2, "^token": 7} {
+		writeTree(t, dir, map[string]string{"golyze.yaml": strings.Replace(conf, old, `"("`, 1)})
+		_, _, err := tryTree(t, dir, cache, "./...")
+		if want := fmt.Sprintf("golyze.yaml:%d: local/by-text: option \"names\": error parsing regexp", line); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("a wrong regular expression: got %v, want %s", err, want)
+		}
+	}
+}
+
 // runFixture copies a fixture of bench/compat to a temporary directory and
 // lints it with the given golyze.yaml, returning "file:line rule" per issue.
 // `go run ./bench compat` compares the same fixtures with golangci-lint; the

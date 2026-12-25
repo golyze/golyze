@@ -37,10 +37,35 @@ type env struct {
 	types *typeNames
 	// missing is what a condition on a type that does not exist comes to.
 	missing truth
+	texts   map[string]*regexp.Regexp // of the options in text, compiled when used
 }
 
 func (r *Rule) env(pass *analysis.Pass, opts map[string]any) *env {
-	return &env{pass, opts, newTypeNames(pass.Pkg, r.Outside), unknown}
+	return &env{Pass: pass, opts: opts, types: newTypeNames(pass.Pkg, r.Outside), missing: unknown}
+}
+
+// value returns the text of a condition, or that of the option it refers to.
+func (e *env) value(text string) string {
+	if name, ok := strings.CutPrefix(text, optionPrefix); ok {
+		text, _ = e.opts[name].(string)
+	}
+	return text
+}
+
+// textPattern returns the regular expression of a condition that has a text.
+func (e *env) textPattern(c Cond) *regexp.Regexp {
+	if c.textPattern != nil {
+		return c.textPattern
+	}
+	re := e.texts[c.Text]
+	if re == nil {
+		if e.texts == nil {
+			e.texts = map[string]*regexp.Regexp{}
+		}
+		re = regexp.MustCompile(e.value(c.Text)) // Option.Convert has checked it
+		e.texts[c.Text] = re
+	}
+	return re
 }
 
 // run reports the matches of the rule. skipped is told why a match gets no fix
@@ -236,7 +261,7 @@ func (c Cond) check(pass *env, m *matcher, n ast.Node) truth {
 		t = pass.TypesInfo.TypeOf(expr)
 	}
 	if c.Type != "" {
-		if t == nil || !typeIs(t, c.Type) {
+		if t == nil || !typeIs(t, pass.value(c.Type)) {
 			return no
 		}
 	}
@@ -269,7 +294,7 @@ func (c Cond) check(pass *env, m *matcher, n ast.Node) truth {
 			return no
 		}
 	}
-	if c.textPattern != nil && !c.textPattern.MatchString(m.text(n)) {
+	if c.Text != "" && !pass.textPattern(c).MatchString(m.text(n)) {
 		return no
 	}
 	return holds
@@ -278,7 +303,7 @@ func (c Cond) check(pass *env, m *matcher, n ast.Node) truth {
 func (o *ObjCond) names(opts map[string]any) []string {
 	switch in := o.In.(type) {
 	case string:
-		list, _ := opts[strings.TrimPrefix(in, "$options.")].([]string)
+		list, _ := opts[strings.TrimPrefix(in, optionPrefix)].([]string)
 		return list
 	case []any:
 		out := make([]string, 0, len(in))

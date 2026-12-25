@@ -369,7 +369,7 @@ func (r *Rule) ObjectOptions() []string {
 	walk = func(c Cond) {
 		if c.Object != nil {
 			if in, ok := c.Object.In.(string); ok {
-				out = append(out, strings.TrimPrefix(in, "$options."))
+				out = append(out, strings.TrimPrefix(in, optionPrefix))
 			}
 		}
 		if c.Not != nil {
