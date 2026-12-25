@@ -21,10 +21,15 @@ func (r *Rule) Analyzer(opts func() map[string]any) *analysis.Analyzer {
 	a := &analysis.Analyzer{
 		Name:     "local/" + r.Name,
 		Doc:      r.Message,
-		Requires: []*analysis.Analyzer{inspect.Analyzer, indexAnalyzer},
+		Requires: []*analysis.Analyzer{inspect.Analyzer, syntaxAnalyzer},
 	}
 	a.Run = func(pass *analysis.Pass) (any, error) {
-		r.run(r.env(pass, opts()), nil)
+		code := *pass.ResultOf[syntaxAnalyzer].(*syntax)
+		if len(code.cgo) == 0 {
+			// The driver leaves generated files out of this one.
+			code.inspector = pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
+		}
+		r.run(r.env(pass, &code, opts()), nil)
 		return nil, nil
 	}
 	return a
@@ -33,6 +38,7 @@ func (r *Rule) Analyzer(opts func() map[string]any) *analysis.Analyzer {
 // env is what the conditions of a rule are checked against.
 type env struct {
 	*analysis.Pass
+	code  *syntax // instead of the files and the types of Pass
 	opts  map[string]any
 	types *typeNames
 	// missing is what a condition on a type that does not exist comes to.
@@ -47,8 +53,8 @@ type sequenceIn struct {
 	in ast.Node
 }
 
-func (r *Rule) env(pass *analysis.Pass, opts map[string]any) *env {
-	return &env{Pass: pass, opts: opts, types: newTypeNames(pass.Pkg, r.Outside), missing: unknown}
+func (r *Rule) env(pass *analysis.Pass, code *syntax, opts map[string]any) *env {
+	return &env{Pass: pass, code: code, opts: opts, types: newTypeNames(pass.Pkg, r.Outside), missing: unknown}
 }
 
 // value returns the text of a condition, or that of the option it refers to.
@@ -78,16 +84,14 @@ func (e *env) textPattern(c Cond) *regexp.Regexp {
 // run reports the matches of the rule. skipped is told why a match gets no fix
 // from a rule that has one; it can be nil.
 func (r *Rule) run(pass *env, skipped func(error)) {
-	ins := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
-	index := pass.ResultOf[indexAnalyzer].(callIndex)
 	if r.fix != nil {
 		x := &replacer{pass: pass, fix: r.fix, skipped: skipped, sources: map[*token.File]*source{}}
-		for at := range r.starts(ins, index, pass.opts) {
+		for at := range r.starts(pass.code.inspector, pass.code.calls, pass.opts) {
 			r.runAtWithFix(x, at)
 		}
 		return
 	}
-	r.runAt(pass, r.starts(ins, index, pass.opts))
+	r.runAt(pass, r.starts(pass.code.inspector, pass.code.calls, pass.opts))
 }
 
 // runAt reports the matches that start at one of the nodes of starts.
@@ -300,7 +304,7 @@ func (c Cond) check(pass *env, m *matcher, n ast.Node) truth {
 	expr, _ := n.(ast.Expr)
 	var t types.Type
 	if expr != nil {
-		t = pass.TypesInfo.TypeOf(expr)
+		t = pass.code.info.TypeOf(expr)
 	}
 	if c.Type != "" {
 		if t == nil || !typeIs(t, pass.value(c.Type)) {
@@ -331,7 +335,7 @@ func (c Cond) check(pass *env, m *matcher, n ast.Node) truth {
 		return no
 	}
 	if c.Object != nil {
-		obj := objectOf(pass.TypesInfo, n)
+		obj := objectOf(pass.code.info, n)
 		if obj == nil {
 			return no
 		}

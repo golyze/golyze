@@ -23,8 +23,6 @@ import (
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/passes/inspect"
-	"golang.org/x/tools/go/ast/inspector"
 
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/third_party/xtools/stdsymbols"
@@ -194,7 +192,7 @@ func (t *Tester) run(r *Rule, src string, opts map[string]any) (result, error) {
 	if t.refused != nil {
 		return result{}, t.refused
 	}
-	found := t.report(r, f, pkg, info, opts, readText(src), unknown)
+	found := t.report(r, newSyntax([]*ast.File{f}, info, nil), pkg, opts, readText(src), unknown)
 	return result{src, found, t.missing}, nil
 }
 
@@ -285,13 +283,14 @@ func (t *Tester) runStd(r *Rule, src string, opts map[string]any) (result, bool,
 	}
 	t.stdOnly, t.elsewhere = true, false
 	defer func() { t.stdOnly = false }()
-	found := t.report(r, f, pkg, info, opts, readText(src), unknown)
+	code := newSyntax([]*ast.File{f}, info, nil)
+	found := t.report(r, code, pkg, opts, readText(src), unknown)
 	res := result{src, found, t.missing}
 	if t.failed != nil {
 		return result{}, false, fmt.Errorf("cannot check the example: %w", t.failed)
 	}
 	// With the type, the rule can report it.
-	if len(found) == 0 && len(res.missing) > 0 && (t.elsewhere || len(t.report(r, f, pkg, info, opts, readText(src), no)) > 0) {
+	if len(found) == 0 && len(res.missing) > 0 && (t.elsewhere || len(t.report(r, code, pkg, opts, readText(src), no)) > 0) {
 		return result{}, false, nil
 	}
 	return res, true, nil
@@ -333,25 +332,21 @@ func (t *Tester) typeCheck(f *ast.File) (*types.Package, *types.Info, bool) {
 	return pkg, info, ok
 }
 
-func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.Info, opts map[string]any, read func(string) ([]byte, error), missing truth) []Finding {
+func (t *Tester) report(r *Rule, code *syntax, pkg *types.Package, opts map[string]any, read func(string) ([]byte, error), missing truth) []Finding {
 	var out []Finding
 	var noFix error
-	ins := inspector.New([]*ast.File{f})
 	pass := &analysis.Pass{
-		Analyzer:  &analysis.Analyzer{Name: "local/" + r.Name},
-		Fset:      t.fset,
-		Files:     []*ast.File{f},
-		Pkg:       pkg,
-		TypesInfo: info,
-		ResultOf:  map[*analysis.Analyzer]any{inspect.Analyzer: ins, indexAnalyzer: newCallIndex(ins)},
-		ReadFile:  read,
+		Analyzer: &analysis.Analyzer{Name: "local/" + r.Name},
+		Fset:     t.fset,
+		Pkg:      pkg,
+		ReadFile: read,
 		Report: func(d analysis.Diagnostic) {
 			out = append(out, Finding{Message: d.Message, pos: d.Pos, NoFix: noFix, edits: editsOf(t.fset, d)})
 			noFix = nil
 		},
 	}
 	names := newTypeNames(pkg, testTypes{t})
-	r.run(&env{Pass: pass, opts: opts, types: names, missing: missing}, func(err error) { noFix = err })
+	r.run(&env{Pass: pass, code: code, opts: opts, types: names, missing: missing}, func(err error) { noFix = err })
 	t.missing = names.unresolved
 	return out
 }

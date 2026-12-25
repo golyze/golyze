@@ -3,13 +3,11 @@ package pattern
 import (
 	"cmp"
 	"go/ast"
+	"go/types"
 	"iter"
-	"reflect"
 	"slices"
 	"strings"
 
-	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
 )
 
@@ -22,26 +20,22 @@ import (
 // and not a walk that matches every call of the package.
 type callIndex map[string][]inspector.Cursor
 
-var indexAnalyzer = &analysis.Analyzer{
-	Name:       "patterncalls",
-	Doc:        "index calls by function name for pattern rules",
-	Requires:   []*analysis.Analyzer{inspect.Analyzer},
-	ResultType: reflect.TypeFor[callIndex](),
-	Run: func(pass *analysis.Pass) (any, error) {
-		return newCallIndex(pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)), nil
-	},
-}
-
-func newCallIndex(ins *inspector.Inspector) callIndex {
+func newCallIndex(ins *inspector.Inspector, info *types.Info) callIndex {
 	index := callIndex{}
 	add := func(n ast.Node, at inspector.Cursor) {
 		call := callOf(n)
 		if call == nil {
 			return
 		}
-		name := lastName(call.Fun)
-		if l := index[name]; name != "" && (len(l) == 0 || l[len(l)-1] != at) {
-			index[name] = append(l, at)
+		names := []string{lastName(call.Fun)}
+		// The object of C.f is the _Cfunc_f of cgo's output.
+		if c := cgoName(ast.Unparen(call.Fun)); c != nil && info.Uses[c] != nil {
+			names = append(names, info.Uses[c].Name())
+		}
+		for _, name := range names {
+			if l := index[name]; name != "" && (len(l) == 0 || l[len(l)-1] != at) {
+				index[name] = append(l, at)
+			}
 		}
 	}
 	for c := range ins.Root().Preorder((*ast.CallExpr)(nil), (*ast.DeferStmt)(nil), (*ast.GoStmt)(nil), (*ast.AssignStmt)(nil), (*ast.BlockStmt)(nil), (*ast.CaseClause)(nil), (*ast.CommClause)(nil)) {
