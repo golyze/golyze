@@ -420,8 +420,11 @@ func TestReviveLineDirective(t *testing.T) {
 		// Only the names in them tell the two files apart.
 		"alike/a.go": "//line g.rl:1\n// Package alike is a scanner.\npackage alike\n\nfunc a(n int) int {\n" + branch,
 		"alike/b.go": "//line g.rl:1\n// Package alike is a scanner.\npackage alike\n\nfunc b(n int) int {\n" + branch,
-		// The rule takes the comment for a detached one, by the lines of g.rl.
-		"between/a.go": "// Package between is a scanner.\n//line g.rl:50\npackage between\n",
+		// By the lines of g.rl, many lines part the comment from the package
+		// clause. A line of the file has the number that would be reported.
+		"between/a.go": "// Package between is a scanner.\n//line g.rl:50\npackage between\n\n//line g.rl:1\nvar a = 1\nvar b = 2\nvar c = 3\n",
+		// By the lines of g.rl, the package clause is above the comment.
+		"parted/a.go": "// Package parted is a scanner.\n//line g.rl:1\n\npackage parted\n",
 		// b.go has other code on the lines that the directive names.
 		"names/a.go":    "// Package names is a scanner.\npackage names\n\nfunc a(n int) int {\n//line b.go:3\n" + branch,
 		"names/b.go":    "package names\n\nfunc b(n int) int {\n\tn++\n\treturn n\n}\n",
@@ -458,6 +461,7 @@ func TestReviveLineDirective(t *testing.T) {
 		"long/a.go:5:1 line-length-limit",
 		"middle/a.go:8:9 indent-error-flow",
 		"names/b.go:5:0 indent-error-flow",
+		"parted/a.go:3:1 package-comments",
 		"scan/a.go:10:9 indent-error-flow",
 		"twice/a.go:8:9 indent-error-flow",
 		"twice/b.go:7:9 indent-error-flow",
