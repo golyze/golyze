@@ -623,6 +623,48 @@ higher than those under [Goals](#goals):
 - After the edits, the editor had the findings of `golyze run --no-cache` in all
   three.
 
+### 2026-12-25: facts from bodies in the main module
+
+Not a speed-up. `golyze run ./pkg` missed findings that need a fact from a
+function body in another package of the module (#407), so those facts are now
+computed ([design.md](design.md#facts-and-dependency-packages)).
+
+Runs of one package, median of 9 that take turns, `GOMAXPROCS=4` on macOS with
+other work running (load 5):
+
+| Run | main | with the facts |
+|---|---|---|
+| lazygit `./pkg/gui`, cold | 181ms | 279ms |
+| prometheus `./cmd/prometheus`, cold | 386ms | 534ms |
+| tailscale `./cmd/tailscaled`, cold | 206ms | 364ms |
+| golangci-lint `./pkg/commands`, cold | 206ms | 228ms |
+| lazygit `./pkg/gui`, no change | 20ms | 20ms |
+| lazygit `./pkg/gui`, after an edit of `pkg/gui/gui.go` | 124ms | 127ms |
+| lazygit `./pkg/gui`, after an edit of `pkg/utils/utils.go` | 50ms | 72ms |
+
+Whole modules, on Linux runners with 4 cores:
+
+- **Against main**
+  ([51748320976](https://github.com/golyze/golyze/actions/runs/51748320976)):
+  wall time +0.62% and CPU time +0.39% in the geometric mean. The CPU time of
+  a cold run of protobuf-go is 3.4% higher: its tests import 13 generated
+  packages that `./...` leaves out.
+- **Against guff**
+  ([51746108257](https://github.com/golyze/golyze/actions/runs/51746108257),
+  7 dev-cold samples each on 19 repositories): geometric mean 0.809. One
+  repository is above 1.05, opentelemetry-go at 1.089 on an EPYC 7763.
+- **opentelemetry-go again**, two runs each: main 1.050 and 1.048, with the
+  facts 1.052 and 1.042. It is at the bound without this change too. None of
+  the four ran on an EPYC 7763.
+
+What kept whole modules from getting slower:
+
+- Reusing the facts of linted packages. Where tests import each other, the
+  largest packages give theirs, since the others are checked again.
+- Starting early what others wait for, with the size of the linted packages
+  counted. Without the size, text was 4 to 8% slower.
+- Dropping, before the type check, the bodies that cannot give a fact.
+
 ### 2026-12-25: a rule that needs exact facts no longer changes other rules
 
 A correction. With contextcheck or a Go rule with facts, every analyzer with
