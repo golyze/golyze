@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/modfile"
 
@@ -128,10 +129,11 @@ func moduleDir(dir string, joined ...string) string {
 	}
 }
 
-// OtherModules are the modules that the targets reach into and are not in
-// mains, which are linted.
-func (t *Targets) OtherModules(mains []string) []string {
-	return t.t.otherModules(t.o.Dir, t.o.Patterns, mains)
+// NotLinted are the directories that the targets reach into and no run lints,
+// where mains are the modules that are linted.
+func (t *Targets) NotLinted(mains []string) report.NotLinted {
+	env := sync.OnceValue(func() map[string]string { return load.ReadGoEnv(load.Options{Dir: t.o.Dir}) })
+	return t.t.unlintedDirs(&buildOf{t.o.Dir, t.o.lookup(), env, t.Tags}, t.o.Patterns, mains)
 }
 
 // Checks reports whether a run of the targets alone would check a package in

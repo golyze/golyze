@@ -40,3 +40,42 @@ func TestPatternDirsLeaveOutDevices(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// LeavesOut agrees with go list, which has the files of a directory that it can
+// import a package from.
+func TestLeavesOut(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		tags       []string
+		goflags    string
+		cgo        string
+		want       bool
+	}{
+		{name: "a.go", text: "package m\n"},
+		{name: "a_plan9.go", text: "package m\n", want: true},
+		{name: "a.go", text: "//go:build special\n\npackage m\n", want: true},
+		{name: "a.go", text: "//go:build special\n\npackage m\n", tags: []string{"special"}},
+		{name: "a.go", text: "//go:build special\n\npackage m\n", goflags: "-tags=special"},
+		{name: "a.go", text: "package m\n\nimport \"C\"\n", cgo: "0", want: true},
+		{name: "a.go", text: "package m\n\nimport \"C\"\n", cgo: "1"},
+		{name: "a_test.go", text: "package m\n"},
+		{name: "a.go", text: "package m\n\nfunc {\n"},
+	} {
+		dir := t.TempDir()
+		for name, text := range map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n", tc.name: tc.text, "b.go": "package other\n"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("GOFLAGS", tc.goflags)
+		t.Setenv("CGO_ENABLED", tc.cgo)
+		o := Options{Dir: dir, Patterns: []string{"."}, Tags: tc.tags}
+		listed, problem, err := FileStatus(o, tc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := LeavesOut(ReadGoEnv(o), tc.tags, filepath.Join(dir, tc.name)); got != tc.want || got != listed {
+			t.Errorf("%+v: %v, go list says %v %s", tc, got, listed, problem)
+		}
+	}
+}

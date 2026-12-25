@@ -32,9 +32,7 @@ type Outcome struct {
 	Packages int
 	// NotShown is the number of findings that a limit left out of the list.
 	NotShown int `json:",omitempty"`
-	// OtherModules are the directories of the modules below the targets,
-	// which are not linted.
-	OtherModules []string `json:",omitempty"`
+	NotLinted
 	// NotAnalyzed are the packages that errors in the code kept the analyzers from
 	// running on.
 	NotAnalyzed []Unanalyzed `json:",omitempty"`
@@ -43,6 +41,15 @@ type Outcome struct {
 	// Incomplete: not all that was asked for was done, and findings can be
 	// missing.
 	Incomplete bool `json:",omitempty"`
+}
+
+// NotLinted has the directories below the targets that a run does not lint.
+type NotLinted struct {
+	// OtherModules are those of other modules.
+	OtherModules []string `json:",omitempty"`
+	// Unimportable are those that go cannot import a package from, because of
+	// their names.
+	Unimportable []string `json:",omitempty"`
 }
 
 // Unlinted is a named file that a run does not lint.
@@ -148,8 +155,21 @@ func (o Outcome) Line(extra Extra, rel func(string) string) string {
 			return name(o.NotAnalyzed[i].Dir)
 		})))
 	}
-	if n := len(o.OtherModules); n > 0 {
-		clauses = append(clauses, fmt.Sprintf("not linted: %s (%s)", plural(n, "other module"), first(n, func(i int) string { return name(o.OtherModules[i]) })))
+	var left []string
+	leave := func(dirs []string, one, several string) {
+		n, what := len(dirs), several
+		switch n {
+		case 0:
+			return
+		case 1:
+			what = one
+		}
+		left = append(left, fmt.Sprintf("%d %s (%s)", n, what, first(n, func(i int) string { return name(dirs[i]) })))
+	}
+	leave(o.OtherModules, "other module", "other modules")
+	leave(o.Unimportable, "directory that go cannot import", "directories that go cannot import")
+	if len(left) > 0 {
+		clauses = append(clauses, "not linted: "+strings.Join(left, ", "))
 	}
 	return strings.Join(clauses, "; ")
 }

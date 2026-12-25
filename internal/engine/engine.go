@@ -86,10 +86,11 @@ type Options struct {
 	// LeaveOutUnbuilt leaves out an Edited file that is in no package of the
 	// run, and names it in Result.LeftOut, where the run would fail.
 	LeaveOutUnbuilt bool
-	// SkipUnread passes over the Go files that go cannot read, where the run
-	// would fail: for the code before a change, which may be what corrects them,
-	// while code is written, and for a run that belongs to one that has looked.
-	// One without permission still fails it.
+	// SkipUnread passes over the Go files that go cannot read, and the targets
+	// that it cannot import, where the run would fail: for the code before a
+	// change, which may be what corrects them, while code is written, and for a
+	// run that belongs to one that has looked. One without permission still
+	// fails it.
 	SkipUnread bool
 	// TempDir is where a run with Edited writes them, or empty for the
 	// default directory for temporary files.
@@ -104,8 +105,8 @@ type Options struct {
 	// Compare, the findings are all there, for the comparison.
 	Rules []string
 	// Within narrows the files of Result.RuleLevels, and those that fail the run
-	// because go cannot read them, for a run whose patterns are wider than what
-	// it reports.
+	// because go cannot read or import them, for a run whose patterns are wider
+	// than what it reports.
 	Within *Targets
 	// read reads a file of the run by the path it has there or, as the output
 	// of cgo names it, outside: with Edited applied.
@@ -143,9 +144,8 @@ type Result struct {
 	// Unlinted says why each named file is not linted when that is none.
 	Checked  int
 	Unlinted []report.Unlinted
-	// OtherModules are the directories of the modules that the patterns reach
-	// into and no run lints.
-	OtherModules []string
+	// NotLinted has the directories that the patterns reach into and no run lints.
+	NotLinted report.NotLinted
 	// Unanalyzed are the files that no analyzer needing types ran on, since their
 	// package or one that it imports has errors, of those that the patterns cover
 	// and no configuration ignores.

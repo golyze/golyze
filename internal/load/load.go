@@ -575,6 +575,12 @@ var GoEnvNames = []string{
 	"GOROOT", "GOVERSION", "GOMOD", "GOWORK", "GO111MODULE", "GOFIPS140",
 }
 
+// ReadGoEnv returns what Graph.GoEnv has, without a listing.
+func ReadGoEnv(o Options) map[string]string {
+	env, _ := readGoEnv(o)
+	return env
+}
+
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) (map[string]string, time.Duration) {

@@ -9,25 +9,42 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // OtherModules returns the directories of the modules that a run of args in dir
 // does not lint, though a `...` target among them would cover their directory
 // without its go.mod. mains are the directories of the modules that go lints.
 func OtherModules(dir string, args, mains []string) []string {
+	return unlintedDirs(dir, args, mains, func(string) bool { return false }).OtherModules
+}
+
+// unlintedDirs returns what OtherModules does, and the directories that such a
+// target covers and go cannot import a package from. It leaves out those of
+// which lints says that they have no file to lint.
+func unlintedDirs(dir string, args, mains []string, lints func(dir string) bool) report.NotLinted {
 	if len(args) == 0 {
 		args = []string{"./..."}
 	}
-	main := map[string]bool{}
+	w := walker{main: map[string]bool{}, left: caches()}
 	for _, m := range mains {
-		main[real(m)] = true
+		w.main[real(m)] = true
 	}
-	left := caches()
-	found := map[string]bool{}
+	here := real(dir)
+	// spelled returns p under the spelling of dir, which the configurations and
+	// the other paths of a run follow.
+	spelled := func(p string) string {
+		if rel, err := filepath.Rel(here, p); err == nil {
+			return filepath.Join(dir, rel)
+		}
+		return p
+	}
+	modules, unimportable := map[string]bool{}, map[string]bool{}
 	for _, pattern := range args {
 		if !strings.Contains(pattern, "...") {
 			continue
@@ -36,15 +53,21 @@ func OtherModules(dir string, args, mains []string) []string {
 		if pattern == "..." {
 			pattern = "./..."
 		}
-		// add takes the modules below start whose names the pattern matches,
+		// add takes the directories below start whose names the pattern matches,
 		// where name says what go would call one.
-		add := func(start, root, pattern string, name func(module string) string) {
+		add := func(start, root, pattern string, name func(dir string) string) {
 			matches := patternRegexp(pattern).MatchString
-			walkModule(start, root, main, left, func(module string) {
-				if matches(name(module)) {
-					found[module] = true
+			w.module = func(dir string) {
+				if matches(name(dir)) {
+					modules[dir] = true
 				}
-			})
+			}
+			w.unimportable = func(dir string) {
+				if matches(name(dir)) && lints(spelled(dir)) {
+					unimportable[dir] = true
+				}
+			}
+			w.walk(start, root)
 		}
 		if isDirPattern(pattern) {
 			if !filepath.IsAbs(pattern) {
@@ -62,23 +85,21 @@ func OtherModules(dir string, args, mains []string) []string {
 				continue
 			}
 			start := real(m)
-			add(start, start, pattern, func(module string) string {
-				rel, _ := filepath.Rel(start, module)
+			add(start, start, pattern, func(dir string) string {
+				rel, _ := filepath.Rel(start, dir)
 				return path.Join(modfile.ModulePath(data), filepath.ToSlash(rel))
 			})
 		}
 	}
-	var out []string
-	here := real(dir)
-	for module := range found {
-		// Under the spelling of dir, which the other paths of a run follow.
-		if rel, err := filepath.Rel(here, module); err == nil {
-			module = filepath.Join(dir, rel)
+	sorted := func(found map[string]bool) []string {
+		var out []string
+		for p := range found {
+			out = append(out, spelled(p))
 		}
-		out = append(out, module)
+		slices.Sort(out)
+		return out
 	}
-	slices.Sort(out)
-	return out
+	return report.NotLinted{OtherModules: sorted(modules), Unimportable: sorted(unimportable)}
 }
 
 // real returns p without symbolic links, or p when it cannot be read.
@@ -135,9 +156,18 @@ func ConfigsBelow(dir string) []string {
 	return out
 }
 
-// walkModule calls other for each module below start that is none of main,
-// leaving out what a pattern of the module in root leaves out.
-func walkModule(start, root string, main, left map[string]bool, other func(string)) {
+// walker looks for what go does not lint in the directories of a module.
+type walker struct {
+	main map[string]bool // the modules that go lints
+	left map[string]bool // directories to leave out
+	// module is called with each other module, and unimportable with each
+	// directory whose name a package that go can import cannot have.
+	module, unimportable func(dir string)
+}
+
+// walk goes through the directories below start, leaving out what a pattern of
+// the module in root leaves out.
+func (w walker) walk(start, root string) {
 	ignored := load.Ignores(root)
 	// What cannot be read, go reports when it lints.
 	_ = filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
@@ -146,15 +176,20 @@ func walkModule(start, root string, main, left map[string]bool, other func(strin
 			return nil
 		case p == start:
 			return nil
-		case load.SkippedDir(d.Name()) || ignored(p) || left[p]:
+		case load.SkippedDir(d.Name()) || ignored(p) || w.left[p]:
 			return filepath.SkipDir
 		case !load.IsModuleRoot(p):
+			// Below start, which has another path in the module when a link leads there.
+			rel, err := filepath.Rel(start, p)
+			if root != "" && err == nil && module.CheckImportPath(filepath.ToSlash(rel)) != nil {
+				w.unimportable(p)
+			}
 			return nil
-		case main[p]:
+		case w.main[p]:
 			// A module of the workspace has ignore directives of its own.
-			walkModule(p, p, main, left, other)
+			w.walk(p, p)
 		default:
-			other(p)
+			w.module(p)
 		}
 		return filepath.SkipDir
 	})

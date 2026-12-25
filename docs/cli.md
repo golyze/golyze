@@ -410,6 +410,21 @@ golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
 
 It names none in `testdata`, `vendor`, a directory that starts with `.` or `_`, or one that an `ignore` directive leaves out. Of more than three, it has the number and the first three. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The message says what to type instead where golyze can tell.
 
+go cannot import a package from a directory whose name cannot be in an import path, such as one with a space, `[` or a letter outside of ASCII, and golyze cannot lint it. After a target with `...`, the last line names these directories too, apart from those without a file to lint, and the exit code does not change:
+
+```console
+$ golyze run
+golyze: pass: 0 findings in 1 package; not linted: 1 directory that go cannot import (a b)
+```
+
+A target that names such a directory, such as `./a b` or `./a b/...`, or a file in it that would be linted elsewhere, is a usage error:
+
+```console
+$ golyze run './a b'
+golyze: ./a b matches no packages: malformed import path "example.com/m/a b": invalid char ' '
+golyze: error: the run did not finish
+```
+
 ### With a baseline
 
 When the module has a [baseline](configuration.md#old-violations), the issues it holds are not shown and do not change the exit code. The last line then says how many there are:
@@ -821,7 +836,7 @@ golyze: error: the run did not finish
 
 - **`pass`, `fail` and `error`** stand for the [exit codes](#exit-codes) 0, 1 and 2.
 - **The counts** are of the issues at `error` and `warning` and of the linted package directories.
-- **What follows** says what is not listed or linted: `only ...` for the rules of [`--rules`](#only-some-rules), `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the packages that were [not analyzed](#targets) because of errors, the [other modules](#targets), and `not all code could be analyzed` when golyze lints only a part.
+- **What follows** says what is not listed or linted: `only ...` for the rules of [`--rules`](#only-some-rules), `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the packages that were [not analyzed](#targets) because of errors, the [other modules and the directories that go cannot import](#targets), and `not all code could be analyzed` when golyze lints only a part.
 
 A wrong flag, such as one that golyze does not have, prints the usage and no outcome.
 
@@ -837,6 +852,7 @@ A wrong flag, such as one that golyze does not have, prints the usage and no out
 | `NotShown` | The issues that `--max-diagnostics` left out |
 | `NotAnalyzed` | `Dir` of each package that errors in the code kept the rules from running on. `TestsOnly` is `true` when that is so only for its tests |
 | `OtherModules` | The directories of the modules that are not linted |
+| `Unimportable` | The directories that go cannot import and that are not linted |
 | `NothingToLint` | `Filename` and `Reason` of each named file, when no package is linted |
 | `Incomplete` | `true` when not all that was asked for was done, so issues can be missing |
 

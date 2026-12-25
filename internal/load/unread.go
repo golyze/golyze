@@ -34,8 +34,7 @@ func Unread(g *Graph, tags []string, dir string) []UnreadFile {
 	if errors.Is(err, fs.ErrPermission) {
 		return []UnreadFile{{dir, err}}
 	}
-	ctxt := gobuild.Default
-	ctxt.GOOS, ctxt.GOARCH, ctxt.BuildTags = g.GoEnv["GOOS"], g.GoEnv["GOARCH"], buildTags(tags, g.GoEnv["GOFLAGS"])
+	ctxt := fileContext(g.GoEnv, tags)
 	var out []UnreadFile
 	for _, e := range entries {
 		name := e.Name()
@@ -54,6 +53,38 @@ func Unread(g *Graph, tags []string, dir string) []UnreadFile {
 	}
 	return out
 }
+
+// fileContext is what decides which files of a directory a build has. env is
+// that of Graph.GoEnv.
+func fileContext(env map[string]string, tags []string) gobuild.Context {
+	ctxt := gobuild.Default
+	ctxt.GOOS, ctxt.GOARCH, ctxt.BuildTags = env["GOOS"], env["GOARCH"], buildTags(tags, env["GOFLAGS"])
+	ctxt.CgoEnabled = env["CGO_ENABLED"] == "1"
+	return ctxt
+}
+
+// LeavesOut reports whether a build leaves out a Go file, by its constraints,
+// its name or its use of cgo. It asks no go list, which has no files of a
+// directory whose package go cannot import.
+func LeavesOut(env map[string]string, tags []string, file string) bool {
+	fi, err := os.Stat(file)
+	if err != nil {
+		return false
+	}
+	ctxt, name := fileContext(env, tags), filepath.Base(file)
+	// Opening another file of the directory might not end, if it is a pipe.
+	ctxt.ReadDir = func(string) ([]fs.FileInfo, error) { return []fs.FileInfo{namedInfo{fi, name}}, nil }
+	p, _ := ctxt.ImportDir(filepath.Dir(file), 0)
+	return p != nil && slices.Contains(p.IgnoredGoFiles, name)
+}
+
+// namedInfo has the name of a link, with the rest of what the link leads to.
+type namedInfo struct {
+	fs.FileInfo
+	name string
+}
+
+func (i namedInfo) Name() string { return i.name }
 
 // Endless reports whether reading a file whole might not end, as that of a link
 // to /dev/zero: go stops at the first NUL of a Go file.
