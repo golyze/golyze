@@ -14,6 +14,53 @@ import (
 	"github.com/golyze/golyze/internal/load"
 )
 
+// TestSlowTypeCheck checks that a type check is reported while it goes on,
+// once, when it takes longer than SlowAfter, and not when it returns before.
+func TestSlowTypeCheck(t *testing.T) {
+	dir := t.TempDir()
+	pkg := func(name string) *load.Package {
+		path := filepath.Join(dir, name+".go")
+		if err := os.WriteFile(path, []byte("package p\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return &load.Package{ID: name, PkgPath: name, Name: "p", ImportMap: map[string]string{}, GoFiles: []string{path}}
+	}
+	slow, quick := pkg("slow"), pkg("quick")
+	synctest.Test(t, func(t *testing.T) {
+		var reported []string
+		g := &load.Graph{ByID: map[string]*load.Package{"slow": slow, "quick": quick}, Roots: []*load.Package{slow, quick}}
+		res := Run(g, Options{
+			Fset: token.NewFileSet(), Roots: g.Roots, Procs: 2,
+			// The type check asks Refers before it returns.
+			Refers: func(p *load.Package) bool {
+				if p == quick {
+					time.Sleep(time.Second)
+					return true
+				}
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				if !slices.Equal(reported, []string{"slow"}) {
+					t.Errorf("reported %q before the type check returned", reported)
+				}
+				return true
+			},
+			Slow: func(a *analysis.Analyzer, p *load.Package) {
+				if a != nil {
+					t.Errorf("analyzer %s, want none", a.Name)
+				}
+				reported = append(reported, p.ID)
+			},
+			SlowAfter: 10 * time.Second,
+		})
+		if len(res.Errors) > 0 {
+			t.Fatal(res.Errors)
+		}
+		if !slices.Equal(reported, []string{"slow"}) {
+			t.Errorf("reported %q, want the slow type check once", reported)
+		}
+	})
+}
+
 // TestSlow checks that a run of an analyzer is reported while it goes on,
 // once, when it takes longer than SlowAfter, and not when it returns before.
 func TestSlow(t *testing.T) {

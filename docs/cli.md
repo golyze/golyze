@@ -325,6 +325,14 @@ golyze run --fix --diff       # only show what they would change
 | `--fix-suggestions` | The same for the safe fixes and the suggestions |
 | `--diff` | With one of these two flags, print what the fixes change as a unified diff instead of the findings, and write no file |
 
+When the type check of a package, or a rule on it, has not returned after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
+
+```text
+golyze: the type check has been running on example.com/shop/token for 10s
+```
+
+The type checker of Go does not end on some invalid code, such as `unsafe.Sizeof` of a generic type that contains itself with a growing type argument, and `go build` does not end on it either. Fix the code of the named package, then run golyze again.
+
 ### Targets
 
 A target is a path, with or without `./`. Several can be given together:
