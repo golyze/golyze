@@ -238,7 +238,9 @@ func TestInitRefuses(t *testing.T) {
 		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 			t.Skip("the mode of a directory does not stop writes")
 		}
-		initRepo(t, with(map[string]string{".golyze/approvals/.keep": ""}))
+		initRepo(t, with(map[string]string{
+			"a.go": "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n", ".golyze/approvals/.keep": "",
+		}))
 		if err := os.Chmod(".golyze/approvals", 0o500); err != nil {
 			t.Fatal(err)
 		}

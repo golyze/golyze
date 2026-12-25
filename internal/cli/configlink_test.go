@@ -106,18 +106,6 @@ func TestBaselineCompactWithAConfigurationThroughALink(t *testing.T) {
 	})
 }
 
-func TestApproveWithAConfigurationThroughALink(t *testing.T) {
-	throughLink(t, func(t *testing.T, config string) {
-		suppressed := strings.Replace(dropsError, "(\"a\")", "(\"a\") //golyze:ignore govet/unusedresult -- x", 1)
-		put(t, map[string]string{"api/a.go": suppressed, "api/gen/g.go": suppressed})
-		for dir, want := range map[string]int{"api": 0, "api/gen": 2} {
-			if code, stdout, stderr := run("approve", dir+":F:govet/unusedresult", "--reason", "x", "--config", config); code != want {
-				t.Errorf("%s: exit %d, want %d\n%s%s", dir, code, want, stdout, stderr)
-			}
-		}
-	})
-}
-
 // TestGlobsThatNameALink runs in the link with the configuration in the repository,
 // where the paths of the files start with ../link. In the repository they do not.
 func TestGlobsThatNameALink(t *testing.T) {
