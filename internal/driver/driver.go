@@ -868,7 +868,7 @@ const heightBytes = 128 << 10
 
 func sourceSize(p *load.Package, sources *load.Sources) int {
 	size := 0
-	for _, name := range p.GoFiles {
+	for _, name := range p.Sources {
 		_, info, _ := sources.Stamped(name)
 		if info == nil {
 			var err error
