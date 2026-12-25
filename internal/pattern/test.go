@@ -427,7 +427,7 @@ func (t *Tester) stdPackage(name string, sels map[string]bool) string {
 next:
 	for _, p := range t.std[name] {
 		// A later major version only serves what no other package has.
-		if found != "" && isMajorVersion(path.Base(p)) {
+		if found != "" && stdsymbols.PackageName(p) != path.Base(p) {
 			continue
 		}
 		pkg, err := t.Import(p)
@@ -451,12 +451,6 @@ next:
 		found = p
 	}
 	return found
-}
-
-func isMajorVersion(elem string) bool {
-	v, ok := strings.CutPrefix(elem, "v")
-	_, err := strconv.Atoi(v)
-	return ok && err == nil
 }
 
 // stdPackages lists the importable packages of the standard library by name.
@@ -488,10 +482,7 @@ func stdPackages() map[string][]string {
 			return nil
 		}
 		p := filepath.ToSlash(rel)
-		name := path.Base(p)
-		if isMajorVersion(name) {
-			name = path.Base(path.Dir(p))
-		}
+		name := stdsymbols.PackageName(p)
 		if !slices.Contains(out[name], p) {
 			out[name] = append(out[name], p)
 		}
