@@ -88,6 +88,10 @@ func (c *compiled) uses() map[string][]use {
 	return out
 }
 
+// errPairFix: the fix is parsed as what replaces a statement, and dropping the
+// key of an element could compile and mean something else.
+var errPairFix = errors.New("golyze replaces no key and its value; use the literal around them as the pattern")
+
 // parseFix parses the fix of a rule with the pattern p.
 func parseFix(src string, p *compiled) (*template, error) {
 	text, err := placeholders(strings.TrimSpace(src))
@@ -96,6 +100,9 @@ func parseFix(src string, p *compiled) (*template, error) {
 	}
 	if text == "" {
 		return nil, errors.New("the code is empty")
+	}
+	if _, ok := p.root.(*ast.KeyValueExpr); ok {
+		return nil, errPairFix
 	}
 	var t *template
 	if declares(p.root) {

@@ -44,6 +44,7 @@ golyze rule try .golyze/rules/no-time-now.yaml internal/db/db.go
 
 - The pattern is Go code. `$x` stands for one expression, statement or type, `$*args` for any number of arguments or statements, and `$_` and `$*_` for the same without a name. In a string, a rune literal or a comment of a pattern, `$` is plain text.
 - `time.Now()` matches only calls. `time.Now` also matches the function passed on as a value.
+- `"Timeout: $_"`, in quotes, matches a key and its value in a composite literal. `not-has` with it finds a literal that leaves the field out.
 - `hint` says what to write instead.
 - Under `invalid`, put each form that the rule has to find. Under `valid`, put what to write instead, and the most similar code that is fine.
 - When a pattern does not match, `golyze rule ast internal/db/db.go:6` shows how golyze sees that line, with the names for `object`. `object` takes import paths (`path/filepath.Glob`, not `filepath.Glob`), and methods as `(os.File).Close`, with the type that declares them. `implements` and `assignable-to` take import paths too (`net/http.Handler`), and `golyze run` says on stderr when it cannot find such a type.

@@ -164,6 +164,7 @@ func TestNoFix(t *testing.T) {
 		{"nothing to change", "pattern: from($x)\nfix: from($x)\n", "func f() { from(1) }", "changes nothing"},
 		{"conditions that hold beyond the first end", "pattern: |\n  a()\n  $*x\n  b()\nhas: [c()]\nfix: ab()\n", "func f() { a(); b(); c(); b() }", "beyond the first end"},
 		{"statements for a declaration at package level", "pattern: var $x = $v\nfix: $x := $v\n", "var a = 1", "not Go code"},
+		{"a key and its value", "pattern: 'A: $x'\nfix: $x\n", "var a = [...]int{A: 1}", "no key and its value"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)
@@ -216,6 +217,7 @@ func TestFixErrors(t *testing.T) {
 		{"empty", "pattern: f()\nfix: ''\n", "fix: the code is empty"},
 		{"a comment only", "pattern: f()\nfix: // gone\n", "fix: the code is empty"},
 		{"no Go", "pattern: f()\nfix: 'g('\n", "fix: not Go code"},
+		{"a key and its value", "pattern: '\"a\": $x'\nfix: '\"b\": $x'\n", "fix: golyze replaces no key and its value"},
 		{"code around the wrapper", "pattern: f()\nfix: '}; func h() {'\n", "fix: not Go statements"},
 		{"a declaration for an expression", "pattern: f()\nfix: 'func g() {}'\n", "fix: not Go code"},
 		{"a call for a declaration", "pattern: 'func $f() {}'\nfix: g()\n", "fix: not Go code"},
