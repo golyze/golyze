@@ -130,9 +130,16 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 			module = dir
 		}
 	}
-	suppressed := map[string]int{}
+	// A comment can name a rule twice, and a line has one comment.
+	type comment struct {
+		file, rule string
+		line       int
+	}
+	counted, suppressed := map[comment]bool{}, map[string]int{}
 	for _, s := range j.res.Suppressions {
-		if at, _, ok := j.res.EntryOfSuppression(s); ok && at == module && s.Covers {
+		c := comment{s.Pos.Filename, s.Rule, s.Pos.Line}
+		if at, _, ok := j.res.EntryOfSuppression(s); ok && at == module && s.Covers && !counted[c] {
+			counted[c] = true
 			suppressed[s.Rule]++
 		}
 	}
@@ -145,7 +152,7 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 		ids = []string{j.rule}
 	} else {
 		for _, is := range j.res.Issues {
-			if is.Linter != "typecheck" && !report.AboutGolyze(is.Linter, is.Rule) {
+			if is.Linter != "typecheck" {
 				ids = append(ids, is.Rule)
 			}
 		}
@@ -160,7 +167,12 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 			ids = append(ids, id)
 		}
 		slices.Sort(ids)
-		ids = slices.Compact(ids)
+		// As golyze feedback refuses them: a comment or a file can name one of the
+		// rules about golyze's comments and configuration.
+		ids = slices.DeleteFunc(slices.Compact(ids), func(id string) bool {
+			linter, _, _ := strings.Cut(id, "/")
+			return report.AboutGolyze(linter, id)
+		})
 	}
 	out := []ruleNumbers{}
 	for _, id := range ids {

@@ -91,7 +91,9 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 		if err := knownRule(configsOf(lookup, start, res), rule, res, stderr); err != nil {
 			return fail(err)
 		}
-		if linted {
+		// golyze rule stats shows the judgments that still count, which can be of
+		// files that are gone.
+		if linted && command != "rule stats" {
 			return fail(fmt.Errorf("%s is off for every file, and golyze finds nothing for a rule that is off", rule))
 		}
 	}

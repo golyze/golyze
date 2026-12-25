@@ -141,11 +141,13 @@ func TestRuleStatsOtherReportsAndChanges(t *testing.T) {
 
 func TestRuleStatsSuppressedAndLevel(t *testing.T) {
 	judgedModule(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/no-println: shadow\n  errcheck/unchecked-error: warning\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/no-println: error\n",
+		"golyze.yaml": "rules:\n  local/no-println: shadow\n  golyze/foreign-suppression: error\n  errcheck/unchecked-error: warning\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/no-println: error\n",
 		"c/c.go":      "package c\n\nfunc G() {\n\tprintln() //golyze:ignore local/no-println -- meant\n\t//golyze:ignore local/no-println,errcheck/unchecked-error -- nothing here\n\tprint()\n}\n",
 		"a_test.go":   "package m\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\tos.Remove(\"t\") //golyze:ignore errcheck/unchecked-error -- meant\n}\n",
 	})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
+	// A rule about golyze's comments has no row, even with a suppression.
+	change(t, "c/c.go", "\tprint()\n", "\tprint() //golyze:ignore golyze/foreign-suppression -- meant\n\t//nolint\n\tprint()\n")
 	// The second run has the packages from the cache.
 	for range 2 {
 		got := stats(t)
@@ -180,6 +182,38 @@ func TestRuleStatsOfTheMachine(t *testing.T) {
 	}
 	if got := stats(t, "errcheck/unchecked-error").Local; len(got) != 1 || got[0].Fixed != 1 || *got[0].RunsUntilGone != 1 {
 		t.Errorf("golyze rule stats errcheck/unchecked-error: %+v", got)
+	}
+}
+
+func TestRuleStatsCountsACommentOnce(t *testing.T) {
+	printlns(t, 1)
+	change(t, "a.go", "println(0)", "println(0) //golyze:ignore local/no-println,local/no-println -- meant")
+	if got := stats(t).Rules; len(got) != 1 || got[0].Suppressed != 1 {
+		t.Errorf("golyze rule stats: %+v", got)
+	}
+}
+
+func TestRuleStatsOfARuleThatIsOff(t *testing.T) {
+	printlns(t, 1)
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  local/no-println: off\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/no-println: error\n",
+		"c/c.go":      "package c\n\nfunc G() {\n\tprintln()\n}\n",
+	})
+	succeed(t, "feedback", "local/no-println", "c/c.go:4", "--not-useful", "--reason", "meant")
+	if err := os.RemoveAll("c"); err != nil {
+		t.Fatal(err)
+	}
+	if got := stats(t, "local/no-println").Rules; len(got) != 1 || got[0].Level != "off" || got[0].Judged != 1 || len(got[0].Reasons) != 1 {
+		t.Errorf("golyze rule stats local/no-println: %+v", got)
+	}
+}
+
+func TestRuleStatsWithCodeThatDoesNotCompile(t *testing.T) {
+	printlns(t, 2)
+	judgeSample(t, 2, 1)
+	put(t, map[string]string{"b/b.go": "package b\n\nvar X int = \"\"\n"})
+	if got := stats(t).Rules[0]; !got.TooFew || got.Judged != 2 {
+		t.Errorf("golyze rule stats: %+v", got)
 	}
 }
 
