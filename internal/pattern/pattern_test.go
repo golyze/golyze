@@ -368,6 +368,60 @@ func TestMatching(t *testing.T) {
 			src:  "func g(int) int { return 0 }\nvar a = g(1)\nconst b = g(2)\nfunc f() { g(3) }",
 			want: []string{"1"},
 		},
+		{
+			name: "a key and its value in not-has",
+			rule: "message: '{x}'\nhint: h\npattern: 'var $x = &http.Client{$*_}'\nnot-has: ['Timeout: $_']\n",
+			src:  "var a = &http.Client{Timeout: time.Second}\nvar b = &http.Client{}\nvar c = &http.Client{Jar: nil}",
+			want: []string{"b", "c"},
+		},
+		{
+			name: "a key and its value in has, with a condition",
+			rule: "message: '{x}'\nhint: h\npattern: 'var $x = $_'\nhas: ['$_: $v']\nwhere:\n  v: { type: string }\n",
+			src:  "var a = map[int]string{1: \"a\"}\nvar b = map[int]int{1: 1}\nvar c = []string{\"c\"}",
+			want: []string{"a"},
+		},
+		{
+			name: "inside a key and its value",
+			rule: "message: '{x}'\nhint: h\npattern: g($x)\ninside: ['A: $_']\n",
+			src:  "type T struct{ A, B int }\nfunc g(int) int { return 0 }\nvar a = T{A: g(1), B: g(2)}",
+			want: []string{"1"},
+		},
+		{
+			name: "a key and its value, and a labeled statement",
+			rule: "message: '{x}'\nhint: h\npattern: 'A: $x'\n",
+			src:  "type T struct{ A, B int }\nvar a = T{A: 1, B: 2}\nfunc g() {\nA:\n\tg()\n\tgoto A\n}",
+			want: []string{"1", "g()"},
+		},
+		{
+			name: "a labeled statement only",
+			rule: "message: '{l}'\nhint: h\npattern: '$l: $_;'\n",
+			src:  "type T struct{ A int }\nvar a = T{A: 1}\nfunc g() {\nL:\n\tg()\n\tgoto L\n}",
+			want: []string{"L"},
+		},
+		{
+			name: "a key that is no name",
+			rule: "message: '{v}'\nhint: h\npattern: '\"a\": $v'\n",
+			src:  "var a = map[string]int{\"a\": 1, \"b\": 2}",
+			want: []string{"1"},
+		},
+		{
+			name: "a value without its type",
+			rule: "message: '{v}'\nhint: h\npattern: 'A: {$v}'\n",
+			src:  "const A = \"a\"\nvar a = map[string][]int{A: {1}, \"b\": {2}}",
+			want: []string{"1"},
+		},
+		{
+			name: "a key and its value before a comma and a comment",
+			rule: "message: '{v}'\nhint: h\npattern: |\n  A: $v, // the first\n",
+			src:  "type T struct{ A, B int }\nvar a = T{A: 1, B: 2}",
+			want: []string{"1"},
+		},
+		{
+			name: "a key and its value before a comment",
+			rule: "message: '{v}'\nhint: h\npattern: |\n  A: $v // the first\n",
+			src:  "type T struct{ A, B int }\nvar a = T{A: 1, B: 2}",
+			want: []string{"1"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := rule(t, tc.rule)
@@ -402,6 +456,26 @@ func TestLoadErrors(t *testing.T) {
 		}
 		if _, err := LoadFile(p); err == nil {
 			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+func TestLoadRejectsWhatIsNoPair(t *testing.T) {
+	for pattern, want := range map[string]string{
+		"A: $*_":           "not-has: a key and its value are one expression each",
+		"$*k: $_":          "not-has: a key and its value are one expression each",
+		"A: $_, B: $_":     "not-has: several elements of a literal are no pattern",
+		"$*_, A: $_, $*_":  "not-has: several elements of a literal are no pattern",
+		"$_, $_":           "not-has: not a Go expression, statement or declaration",
+		"A: 1} + _{B: 2":   "not-has: not a Go expression, statement or declaration",
+		"\"a\": $_; b: $_": "not-has: not a Go expression, statement or declaration",
+	} {
+		p := filepath.Join(t.TempDir(), "r.yaml")
+		if err := writeFile(p, "message: m\nhint: h\npattern: f()\nnot-has: ['"+pattern+"']\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadFile(p); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %s", pattern, err, want)
 		}
 	}
 }

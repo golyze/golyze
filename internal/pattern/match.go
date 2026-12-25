@@ -2,6 +2,7 @@ package pattern
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -24,15 +25,19 @@ var metavar = regexp.MustCompile(`\$(\*?)([A-Za-z_][A-Za-z0-9_]*)`)
 // compiled is a parsed pattern.
 type compiled struct {
 	src  string
-	root ast.Node   // a single node to match
-	list []ast.Stmt // or a statement sequence to find in a list of statements
+	root ast.Node // a single node to match
+	// pair is the other thing that root, a labeled statement such as
+	// Timeout: $_, is written like: a key and its value in a composite literal.
+	pair *ast.KeyValueExpr
+	list []ast.Stmt // instead of root, a statement sequence to find in a list of statements
 	vars []string
 	// marks is that of the matchers.
 	marks bool
 }
 
-// compile parses a pattern as an expression, then as statements, then as
-// declarations. Metavariables become identifiers the matcher recognizes.
+// compile parses a pattern as an expression, then as statements, then as a key
+// and its value, then as declarations. Metavariables become identifiers the
+// matcher recognizes.
 func compile(src string) (*compiled, error) {
 	c := &compiled{src: src}
 	anon := 0
@@ -59,6 +64,10 @@ func compile(src string) (*compiled, error) {
 		c.root = e
 		return c, nil
 	}
+	pair, err := parsePair(text)
+	if err != nil {
+		return nil, err
+	}
 	fset := token.NewFileSet()
 	if f, err := parser.ParseFile(fset, "", "package p; func _() {\n"+text+"\n}", 0); err == nil {
 		body := f.Decls[0].(*ast.FuncDecl).Body.List
@@ -71,6 +80,8 @@ func compile(src string) (*compiled, error) {
 				// Only a function has a DeclStmt; the GenDecl in it is also
 				// what a package has.
 				c.root = s.Decl
+			case *ast.LabeledStmt:
+				c.root, c.pair = s, pair
 			default:
 				c.root = s
 			}
@@ -79,6 +90,10 @@ func compile(src string) (*compiled, error) {
 		default:
 			return nil, fmt.Errorf("empty pattern")
 		}
+		return c, nil
+	}
+	if pair != nil {
+		c.root = pair
 		return c, nil
 	}
 	f, err := parser.ParseFile(fset, "", "package p\n"+text, 0)
@@ -95,6 +110,47 @@ func compile(src string) (*compiled, error) {
 		c.root = d.Specs[0]
 	}
 	return c, nil
+}
+
+// parsePair returns the key and its value that text is as an element of a
+// composite literal, and nil when it is something else.
+func parsePair(text string) (*ast.KeyValueExpr, error) {
+	// An element on a line of its own needs a comma, which a comment after it
+	// would hide.
+	var s scanner.Scanner
+	file := token.NewFileSet().AddFile("", -1, len(text))
+	s.Init(file, []byte(text), nil, 0)
+	end, comma := 0, ","
+	for _, tok, lit := s.Scan(); tok != token.EOF; _, tok, lit = s.Scan() {
+		if tok == token.SEMICOLON && lit == "\n" {
+			continue // the end of a line
+		}
+		if end, comma = file.Offset(s.End()), ","; tok == token.COMMA {
+			comma = ""
+		}
+	}
+	e, err := parser.ParseExpr("_{" + text[:end] + comma + text[end:] + "\n}")
+	if err != nil {
+		return nil, nil
+	}
+	lit, ok := e.(*ast.CompositeLit)
+	if !ok {
+		return nil, nil
+	}
+	i := slices.IndexFunc(lit.Elts, func(e ast.Expr) bool { _, ok := e.(*ast.KeyValueExpr); return ok })
+	if i < 0 {
+		return nil, nil
+	}
+	if len(lit.Elts) > 1 {
+		return nil, errors.New("several elements of a literal are no pattern; write one key and its value, as in Timeout: $_, or the literal around them, as in http.Client{$*_, Timeout: $_, $*_}")
+	}
+	pair := lit.Elts[i].(*ast.KeyValueExpr)
+	for _, e := range []ast.Expr{pair.Key, pair.Value} {
+		if _, ok := listName(e); ok {
+			return nil, errors.New("a key and its value are one expression each; write $_ or $x for them, not $*_ or $*x")
+		}
+	}
+	return pair, nil
 }
 
 // replaceMetavars puts what replace returns in place of each metavariable of
@@ -460,12 +516,13 @@ func (c *compiled) matchAt(fset *token.FileSet, n ast.Node, bound binding) (b bi
 // matches too, for has, which asks whether any match will do.
 func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, every bool, yield func(binding, []ast.Stmt) bool) {
 	if c.root != nil {
+		root := c.rootFor(n)
 		// has tries every node inside a match, so other types leave early.
-		if _, isVar := varName(c.root); !isVar && reflect.TypeOf(c.root) != reflect.TypeOf(n) {
+		if _, isVar := varName(root); !isVar && reflect.TypeOf(root) != reflect.TypeOf(n) {
 			return
 		}
 		m := &matcher{fset: fset, b: slices.Clone(bound), marks: c.marks}
-		if m.match(c.root, n) {
+		if m.match(root, n) {
 			yield(m.b, nil)
 		}
 		return
@@ -515,6 +572,16 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 	}
 }
 
+// rootFor returns what to compare n with: root, or pair for a key and its value.
+func (c *compiled) rootFor(n ast.Node) ast.Node {
+	if c.pair != nil {
+		if _, ok := n.(*ast.KeyValueExpr); ok {
+			return c.pair
+		}
+	}
+	return c.root
+}
+
 // stmtList returns the statements of a node that has a list of them.
 func stmtList(n ast.Node) ([]ast.Stmt, bool) {
 	if block, ok := n.(*ast.BlockStmt); ok {
@@ -541,6 +608,9 @@ func (c *compiled) subscribe() []ast.Node {
 	if c.root != nil {
 		if _, isVar := varName(c.root); isVar {
 			return nil
+		}
+		if c.pair != nil {
+			return []ast.Node{c.root, c.pair}
 		}
 		return []ast.Node{c.root}
 	}

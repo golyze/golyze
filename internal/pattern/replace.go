@@ -42,7 +42,11 @@ func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor) {
 	n := at.Node()
 	var edits []analysis.TextEdit
 	replace := func(b binding, stmts []ast.Stmt) {
-		if e, err := x.replace(b, at, stmts); err == nil {
+		e, err := analysis.TextEdit{}, errPairFix
+		if r.pattern.rootFor(n) == r.pattern.root {
+			e, err = x.replace(b, at, stmts)
+		}
+		if err == nil {
 			edits = append(edits, e)
 		} else if x.skipped != nil {
 			x.skipped(err)
