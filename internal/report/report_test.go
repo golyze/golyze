@@ -113,3 +113,25 @@ func TestFinishInAnyOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestDistinctIgnoresTheEnd(t *testing.T) {
+	is := Issue{Rule: "l/r", Pos: token.Position{Filename: "a.go", Line: 1, Column: 1}, End: End{1, 2}}
+	other := is
+	other.End = End{1, 3}
+	if got := Distinct([]Issue{is, other}); len(got) != 1 || got[0].End != is.End {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestTheEndDoesNotChooseTheFindingOfALine(t *testing.T) {
+	at := func(rule string, column, end int) Issue {
+		return Issue{Rule: rule, Level: "error", Pos: token.Position{Filename: "a.go", Line: 1, Column: column}, End: End{1, end}}
+	}
+	for _, ends := range [][2]int{{0, 0}, {9, 3}, {3, 9}} {
+		p := &Processor{UniqByLine: true}
+		got := p.Finish([]Issue{at("l/right", 2, ends[0]), at("l/left", 1, ends[1])})
+		if len(got) != 1 || got[0].Rule != "l/left" {
+			t.Errorf("ends %v: got %v", ends, got)
+		}
+	}
+}

@@ -72,6 +72,10 @@ type Finding struct {
 	Line, Column int // in bytes, from 1
 	Level, Rule  string
 	Message      string
+
+	// EndLine and EndColumn are the first byte after the finding, or zero when
+	// its rule gives none.
+	EndLine, EndColumn int
 }
 
 // server is used by one goroutine, which runs what others send to events.

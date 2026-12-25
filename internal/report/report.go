@@ -29,6 +29,9 @@ type Issue struct {
 	Text   string
 	Hint   string
 	Pos    token.Position
+	// End is the first byte after the finding, in the file of Pos. It is zero
+	// when the rule gives none.
+	End End
 	// Order is the rank of the check, and what comes first within one
 	// diagnostic or list of errors. It decides which issue survives when only
 	// one per line is kept, before the column and the text do. The order in which
@@ -49,6 +52,9 @@ type Issue struct {
 
 	fix *Fix // see SetFix
 }
+
+// End is where a finding ends: a line, and a column that counts bytes from 1.
+type End struct{ Line, Column int }
 
 // Place says in which code a finding is without a line number.
 type Place struct {
@@ -233,7 +239,7 @@ func Distinct(issues []Issue) []Issue {
 	for _, is := range issues {
 		k := is
 		// A variant can have other errors before the same one.
-		k.Order, k.Pos.Offset, k.fix = [2]int{}, 0, nil
+		k.Order, k.Pos.Offset, k.End, k.fix = [2]int{}, 0, End{}, nil
 		if !seen[k] {
 			seen[k] = true
 			out = append(out, is)
@@ -472,13 +478,18 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 		Text       string
 		Hint       string `json:",omitempty"`
 		Pos        Position
+		End        *End `json:",omitempty"`
 	}
 	list := func(issues []Issue) []issue {
 		out := make([]issue, 0, len(issues))
 		for _, is := range issues {
+			var end *End
+			if is.End != (End{}) {
+				end = &is.End
+			}
 			out = append(out, issue{
 				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: is.Text, Hint: is.Hint,
-				Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column},
+				Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column}, End: end,
 			})
 		}
 		return out

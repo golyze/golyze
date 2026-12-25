@@ -16,8 +16,8 @@ func issueTexts(is *report.Issue) [10]*string {
 	return [...]*string{&is.Rule, &is.Linter, &is.Level, &is.Text, &is.Hint, &is.Pos.Filename, &is.Source.Filename, &is.Place.Dir, &is.Place.Decl, &is.About}
 }
 
-func issueNumbers(is *report.Issue) [8]*int {
-	return [...]*int{&is.Pos.Offset, &is.Pos.Line, &is.Pos.Column, &is.Order[0], &is.Order[1], &is.Source.Offset, &is.Source.Line, &is.Source.Column}
+func issueNumbers(is *report.Issue) [10]*int {
+	return [...]*int{&is.Pos.Offset, &is.Pos.Line, &is.Pos.Column, &is.End.Line, &is.End.Column, &is.Order[0], &is.Order[1], &is.Source.Offset, &is.Source.Line, &is.Source.Column}
 }
 
 // GobEncode writes the length of all texts, the texts, and then each issue: the

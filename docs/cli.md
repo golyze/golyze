@@ -710,7 +710,7 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 
 **When it checks.** When a file is opened or saved, and when a `.go` file, `go.mod`, `go.work`, `golyze.yaml` or a file below `.golyze` changes on disk, if the editor reports that. It checks the whole module that the file is in, as `golyze run` does in the root of the module, and not the other modules of a workspace. A new check ends the one that runs. A module where no Go file has a `golyze.yaml` in its directory or above is not checked.
 
-**What it shows.** `error` findings as errors and `warning` findings as warnings, with the hint below the message. It leaves out:
+**What it shows.** `error` findings as errors and `warning` findings as warnings, with the hint below the message. It underlines from the start of a finding to its [end](#output-formats), and no further than the first line, so that a finding about a loop does not underline its body. Without an end, it underlines the name or number at the start. It leaves out:
 
 - findings that a comment or the [baseline](configuration.md#old-violations) hides, and those at `shadow`;
 - `golyze/typecheck` and `golyze/syntax`, which the language server for Go shows.
@@ -754,6 +754,7 @@ Both commands work in any directory and without network access. An unknown name 
   For golyze's rules about its comments and configuration, the line below is `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
   A message of several lines is on one line, and each line of a hint is indented. Control characters are written as in Go, such as `\x1b`.
 - **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them, and the outcome in `Outcome`.
+  An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7. `End` is left out when the rule gives none, and when golyze cannot place it: it is in another file because of a `//line` directive, a `//line` directive without a column leaves the column unknown or puts the end before the start, or, in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`. For `errcheck/unchecked-error` about a call, `End` is after the call, but the range starts at the `(` of the call, such as at `()` in `file.Close()`, or at the `_` that takes its error: that is golangci-lint's column, which `Pos` and the `text` format keep. One about a `range` over an iterator that is a call starts at the `for`, or at the `_`, and ends with the call. One about a type assertion, a channel receive or a `range` over another iterator has no `End`.
 
 Issues and the outcome go to stdout, and errors to stderr.
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
+	"go/ast"
 	"go/token"
 	"regexp"
 	"strings"
@@ -288,6 +289,10 @@ func errcheckLinter() *Linter {
 		}
 		checker.Exclusions.Symbols = append(checker.Exclusions.Symbols, o.excludeFunctions...)
 		res := checker.CheckPackage(&packages.Package{Fset: pass.Fset, Syntax: pass.Files, Types: pass.Pkg, TypesInfo: pass.TypesInfo}).Unique()
+		var ends map[token.Pos]token.Pos
+		if len(res.UncheckedErrors) > 0 {
+			ends = callEnds(pass.Files)
+		}
 		for _, e := range res.UncheckedErrors {
 			msg, category := "Error return value is not checked", ""
 			if e.FuncName != "" {
@@ -298,7 +303,8 @@ func errcheckLinter() *Linter {
 				msg = fmt.Sprintf("Error return value of `%s` is not checked", code)
 				category = AboutPrefix + e.FuncName
 			}
-			pass.Report(analysis.Diagnostic{Pos: position(pass, e.Pos.Filename, e.Pos.Offset), Category: category, Message: msg})
+			pos := position(pass, e.Pos.Filename, e.Pos.Offset)
+			pass.Report(analysis.Diagnostic{Pos: pos, End: ends[pos], Category: category, Message: msg})
 		}
 		return nil, nil
 	}
@@ -316,6 +322,55 @@ func errcheckLinter() *Linter {
 		}
 	})
 	return l
+}
+
+// callEnds returns where the call ends for each place that errcheck reports one
+// at: its opening parenthesis, or a _ that takes its error.
+func callEnds(files []*ast.File) map[token.Pos]token.Pos {
+	ends := map[token.Pos]token.Pos{}
+	blank := func(to, from []ast.Expr) {
+		for i, x := range to {
+			if id, ok := x.(*ast.Ident); !ok || id.Name != "_" || len(from) != 1 && i >= len(from) {
+				continue
+			}
+			value := from[0]
+			if len(from) > 1 {
+				value = from[i]
+			}
+			if call, ok := value.(*ast.CallExpr); ok {
+				ends[x.Pos()] = call.End()
+			}
+		}
+	}
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				ends[n.Lparen] = n.End()
+			case *ast.AssignStmt:
+				blank(n.Lhs, n.Rhs)
+			case *ast.RangeStmt:
+				// An iterator that yields errors is reported at the for, or at
+				// the _ that takes them.
+				if call, ok := ast.Unparen(n.X).(*ast.CallExpr); ok {
+					ends[n.For] = call.End()
+					for _, x := range []ast.Expr{n.Key, n.Value} {
+						if id, ok := x.(*ast.Ident); ok && id.Name == "_" {
+							ends[id.Pos()] = call.End()
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, len(n.Names))
+				for i, name := range n.Names {
+					names[i] = name
+				}
+				blank(names, n.Values)
+			}
+			return true
+		})
+	}
+	return ends
 }
 
 func ineffassignLinter() *Linter {
