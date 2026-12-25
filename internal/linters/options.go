@@ -2,6 +2,7 @@ package linters
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"maps"
@@ -321,9 +322,10 @@ func parsedOption[T any](name string, typ OptionType, def any, p *T, parse func(
 }
 
 // FlagOption declares an option kept in a flag. It takes every value whose
-// text the flag accepts, and a list as its elements joined by commas. The
-// default comes back only if the flag.Value holds its state itself, which a
-// flag.Func does not.
+// text the flag accepts, and a list as its elements joined by commas; a flag
+// of no other type than a string takes no map, null or list inside a list.
+// The default comes back only if the flag.Value holds its state itself, which
+// a flag.Func does not.
 func FlagOption(name string, fs *flag.FlagSet, flagName string) Option {
 	f := fs.Lookup(flagName)
 	if f == nil {
@@ -350,6 +352,10 @@ func FlagOption(name string, fs *flag.FlagSet, flagName string) Option {
 		}
 	}
 	o.accepts = flagAccepts(o.Type)
+	if o.Type == StringType {
+		// Such a flag takes any text, also Go's for a map, which names nothing.
+		return checkedOption(o, scalarsOnly)
+	}
 	return o
 }
 
@@ -387,7 +393,35 @@ func listFlagOption(name string, fs *flag.FlagSet, flagName string) Option {
 		list = strings.Split(s, ",")
 	}
 	o.Type, o.Default, o.accepts = StringsType, list, flagAccepts(StringsType)
-	return o
+	return checkedOption(o, stringOrList)
+}
+
+var errStringOrList = errors.New("want a string or a list of strings")
+
+// scalarsOnly refuses a map or a null, alone or in a list, and a list in a
+// list.
+func scalarsOnly(v any) error {
+	list, ok := v.([]any)
+	if !ok {
+		list = []any{v}
+	}
+	for _, e := range list {
+		switch e.(type) {
+		case nil, []any, map[string]any, map[any]any:
+			return errStringOrList
+		}
+	}
+	return nil
+}
+
+// stringOrList refuses a number or a boolean that is not in a list. FlagOption
+// checks the rest.
+func stringOrList(v any) error {
+	switch v.(type) {
+	case string, []any, []string:
+		return nil
+	}
+	return errStringOrList
 }
 
 // flagValue is the text of an option value for a flag.

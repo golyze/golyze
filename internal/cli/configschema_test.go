@@ -143,8 +143,8 @@ func TestConfigSchemaLists(t *testing.T) {
 
 // Each option is given values of every type. The schema takes what golyze takes
 // of the option's type and of texts, and rejects a value of another type that
-// golyze rejects. A flag also takes junk such as true for a list of words,
-// which the schema does not offer.
+// golyze rejects. A flag also takes junk such as a list of one number for a
+// number, which the schema does not offer.
 func TestConfigSchemaOptionTypes(t *testing.T) {
 	valid := schematest.Compile(t, printedSchema(t))
 	samples := []struct {
@@ -251,6 +251,9 @@ func TestConfigSchemaRejectsWhatGolyzeDoes(t *testing.T) {
 		"overrides:\n  - files: ['**/*_test.go']\n    rules: {errcheck/unchecked-error: off, local/a: error}\n",
 		"ignores: ['gen/**']\nbuilds: {default: {tags: [integration]}}\n",
 		"rules:\n  errcheck/unchecked-error: &l error\n  govet/printf: *l\n",
+		rule("ireturn/returns-interface", "{level: error, options: {allow: error}}"),
+		rule("govet/printf", "{level: error, options: {funcs: [a, b]}}"),
+		rule("predeclared/shadows-predeclared", "{level: error, options: {ignore: true}}"),
 	} {
 		if golyze, schema := loadRejects(t, dir, content), valid(content); golyze != nil || schema != nil {
 			t.Errorf("%q: golyze: %v, schema: %v, want both to accept it", content, golyze, schema)
@@ -295,6 +298,11 @@ func TestConfigSchemaRejectsWhatGolyzeDoes(t *testing.T) {
 		"ignores: gen/**\n",
 		"builds: {a: {}, b: {}}\n",
 		"builds: {a: {flags: []}}\n",
+		rule("ireturn/returns-interface", "{level: error, options: {allow: {error: true}}}"),
+		rule("ireturn/returns-interface", "{level: error, options: {allow: 5}}"),
+		rule("ireturn/returns-interface", "{level: error, options: {allow: [[error]]}}"),
+		rule("govet/printf", "{level: error, options: {funcs: }}"),
+		rule("predeclared/shadows-predeclared", "{level: error, options: {ignore: {new: true}}}"),
 	} {
 		golyze, schema := loadRejects(t, dir, content), valid(content)
 		if golyze == nil || schema == nil {
