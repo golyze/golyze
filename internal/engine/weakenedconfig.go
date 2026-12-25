@@ -279,7 +279,9 @@ func missingBaseline(o Options, module string, paths []string, record *baseline.
 	}
 	f.Around = pathFrom(module, filepath.Join(dir, ".golyze"))
 	if len(dir) < len(module) {
-		f.Text, f.Hint = coveredBy(o, module, f.Around, len(paths) > 0)
+		// The module can have been there before golyze, so do not say that a
+		// change made it one.
+		f.Text, f.Hint = coveredBy(o, module, f.Around, len(paths) > 0, "if the change added a go.mod that made this a module, undo that; otherwise ask the user")
 	} else {
 		f.Text, f.Hint = unread(o, module, f.Around)
 	}
@@ -318,14 +320,14 @@ func missingLevel(o Options, module string, paths []string) (config.Level, token
 }
 
 // coveredBy says that a module without a record is in a directory that another
-// one covers, and what to do.
-func coveredBy(o Options, module, record string, configured bool) (text, hint string) {
+// one covers, and what to do: first, and then how to record.
+func coveredBy(o Options, module, record string, configured bool, first string) (text, hint string) {
 	agree := "after they agree run:\n"
 	if !configured {
 		agree = "after they agree add a golyze.yaml and run:\n"
 	}
 	return noRecord + ", but " + record + " has one for this directory",
-		"undo a change that made this a module of its own; if it has to be one, ask the user, and " + agree + recordCommand(o, module)
+		first + ", and " + agree + recordCommand(o, module)
 }
 
 // NewModule is the finding about a module that a change added in a directory
@@ -334,7 +336,7 @@ func coveredBy(o Options, module, record string, configured bool) (text, hint st
 func NewModule(o Options, module, dir string, level config.Level) ConfigFinding {
 	at := token.Position{Filename: filepath.Join(module, "go.mod"), Line: 1, Column: 1}
 	f := ConfigFinding{Issue: configIssue(linters.MissingBaseline, level, at), Unrecorded: true, Around: pathFrom(module, filepath.Join(dir, ".golyze"))}
-	f.Text, f.Hint = coveredBy(o, module, f.Around, o.lookup().Path(module) != "")
+	f.Text, f.Hint = coveredBy(o, module, f.Around, o.lookup().Path(module) != "", "undo a change that made this a module of its own; if it has to be one, ask the user")
 	return f
 }
 

@@ -279,10 +279,32 @@ func planInit(module, repo string, rel func(string) string) (*initPlan, error) {
 	if above != "" {
 		p.notes = append(p.notes, fmt.Sprintf("Until now %s applied to this module. The new golyze.yaml takes its place, and has none of its settings.", rel(above)))
 	}
+	p.planModules(module, rel)
 	if err := p.planSkills(repo, rel); err != nil {
 		return nil, err
 	}
 	return p, p.planAgents(filepath.Join(repo, "AGENTS.md"), rel)
+}
+
+// planModules names the modules below that golyze run will report: the run that
+// lints this module does not reach them.
+func (p *initPlan) planModules(module string, rel func(string) string) {
+	var unrecorded []string
+	// OtherModules stops at the first module on each way down.
+	for queue := []string{module}; len(queue) > 0; queue = queue[1:] {
+		for _, dir := range engine.OtherModules(queue[0], nil, queue[:1]) {
+			queue = append(queue, dir)
+			// golyze run there says what is wrong with a record that cannot be read.
+			if record, err := baseline.Load(dir); err == nil && len(record.Summarized()) == 0 {
+				unrecorded = append(unrecorded, printable(rel(dir)))
+			}
+		}
+	}
+	if len(unrecorded) == 0 {
+		return
+	}
+	slices.Sort(unrecorded)
+	p.notes = append(p.notes, fmt.Sprintf("golyze run reports golyze/missing-baseline when it lints a module below this one that has no record of its own: %s. Its next: line says what to do there.", strings.Join(unrecorded, ", ")))
 }
 
 func (p *initPlan) planSkills(repo string, rel func(string) string) error {
