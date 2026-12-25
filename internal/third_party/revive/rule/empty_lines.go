@@ -3,6 +3,7 @@ package rule
 import (
 	"go/ast"
 	"go/token"
+	"strings"
 
 	"github.com/mgechev/revive/lint"
 )
@@ -94,8 +95,10 @@ func (*EmptyLinesRule) commentLines(cmap ast.CommentMap, file *lint.File) map[in
 	for _, comments := range cmap {
 		for _, comment := range comments {
 			start := file.ToPosition(comment.Pos())
-			end := file.ToPosition(comment.End())
-			for i := start.Line; i <= end.Line; i++ {
+			// comment.End() is short in a file with CRLF line ends.
+			last := comment.List[len(comment.List)-1]
+			end := max(file.ToPosition(comment.End()).Line, file.ToPosition(last.Pos()).Line+strings.Count(last.Text, "\n"))
+			for i := start.Line; i <= end; i++ {
 				result[i] = struct{}{}
 			}
 		}

@@ -32,6 +32,8 @@ func wslV4Linter() *Linter {
 	}
 	a := wslv4.NewAnalyzer(conf)
 	skipCgoFiles(a)
+	spareComments(a)
+	wholeComments(a)
 	l := &Linter{Name: "wsl"}
 	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Deprecated, use wsl_v5. Add or remove empty lines."}}
 	l.Declare = sameOptions(l, func() []Option {
@@ -68,6 +70,7 @@ func wslV5Linter() *Linter {
 	a.Name = "wsl_v5"
 	skipCgoFiles(a)
 	keepComments(a)
+	wholeComments(a)
 	l := &Linter{Name: "wsl_v5"}
 	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Add or remove empty lines."}}
 	preset := "default"
@@ -161,8 +164,7 @@ func afterComments(pass *analysis.Pass, d *analysis.Diagnostic) bool {
 				for _, group := range comments {
 					for _, c := range group.List {
 						if c.Pos() < e.End {
-							// c.End() is short in a file with CRLF line ends.
-							first = max(first, line(c.Pos())+strings.Count(c.Text, "\n")+1)
+							first = max(first, line(c.End())+1)
 						}
 					}
 				}

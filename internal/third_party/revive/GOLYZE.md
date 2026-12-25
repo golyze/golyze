@@ -6,7 +6,7 @@ A copy of the packages golyze uses from github.com/mgechev/revive
 The version, and the files that differ from upstream, are in
 [copies.yaml](../../upstream/copies.yaml).
 
-Five changes. `lint.Config.Importer` gives `Package.TypeCheck` the packages that
+Six changes. `lint.Config.Importer` gives `Package.TypeCheck` the packages that
 the linted one imports. Without it, revive has `go list -export` compile them,
 once more for each package that golyze lints. golyze sets one that returns the
 packages it has already type-checked, so the rules see the same types.
@@ -20,6 +20,10 @@ and `End` follow `//line` directives, and several files can name the same one.
 
 `unused-receiver` and `modifies-value-receiver` skip a method without a body.
 Upstream panics on it, in a goroutine of its own, which ends the whole run.
+
+`empty-lines` counts the line ends of a comment to find its last line. Upstream
+asks `go/ast`, whose answer is too early in a file with CRLF line ends, and
+reports an empty line after a comment where there is none.
 
 `package-comments` looks for blank lines between the package comment and
 `package` by the lines of the file. Upstream takes the lines that `//line`
