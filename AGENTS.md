@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project
 
-golyze is a fast Go linter built for AI coding agents. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior or proposing to add, drop, postpone or redesign something, and quote what it already decided in the proposal. Update it when a decision changes the design.
+golyze is a Go linter with which a repository adopts analyzers step by step, next to `go vet` and inside the edit loop of a coding agent. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior or proposing to add, drop, postpone or redesign something, and quote what it already decided in the proposal. Update it when a decision changes the design.
 
 The core is written in Go (see "Alternatives considered" in the design doc for why not Rust). The repository holds:
 

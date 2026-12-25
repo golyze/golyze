@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports and issues are welcome, and so are reports of a difference from golangci-lint.
+Bug reports and issues are welcome. golyze is where a repository [adopts analyzers step by step](README.md#why-golyze), next to `go vet` and inside the edit loop of a coding agent. It has few built-in rules on purpose: `golyze rule add` takes any other analyzer, so a request for a new built-in linter needs a reason why that is not enough.
 
 The design still changes often. Before a large pull request, open an issue so that we can agree on the direction first. Small fixes can go straight to a pull request.
 
