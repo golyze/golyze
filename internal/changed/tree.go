@@ -636,55 +636,21 @@ func (t *Tree) outside(run Run, work string) error {
 	}
 	defer func() { _ = in.Close() }()
 	files := append(t.goFilesOf(run.Dir, work), t.goFilesOf(t.dir, "")...)
-	if err := t.ownAll(in, run, work, files); err != nil {
+	owned := map[string]bool{}
+	if err := t.ownAll(in, run, work, files, owned); err != nil {
 		return err
 	}
-	var mods []string
-	var replaced []*modfile.Replace
-	from := map[*modfile.Replace]string{}
-	if work := t.goWork(); work != "" {
-		if data, err := os.ReadFile(work); err == nil {
-			if f, err := modfile.ParseWork(work, data, nil); err == nil {
-				for _, u := range f.Use {
-					to := local(work, u.Path)
-					if err := t.linkDir(in, to); err != nil {
-						return err
-					}
-					mods = append(mods, filepath.Join(to, "go.mod"))
-				}
-				for _, rep := range f.Replace {
-					from[rep] = work
-				}
-				replaced = append(replaced, f.Replace...)
-			}
-		}
+	dirs, err := t.relativeAll(in)
+	if err != nil {
+		return err
 	}
-	if mod := t.up("go.mod"); mod != "" {
-		mods = append(mods, mod)
-	}
-	for _, mod := range mods {
-		data, err := os.ReadFile(mod)
-		if err != nil {
-			continue
-		}
-		f, err := modfile.Parse(mod, data, nil)
-		if err != nil {
-			continue // go reports it
-		}
-		for _, rep := range f.Replace {
-			from[rep] = mod
-		}
-		replaced = append(replaced, f.Replace...)
-	}
-	for _, rep := range replaced {
-		if rep.New.Version == "" {
-			if err := t.linkDir(in, local(from[rep], rep.New.Path)); err != nil {
-				return err
-			}
+	for _, dir := range dirs {
+		if err := t.linkDir(in, dir); err != nil {
+			return err
 		}
 	}
 	// A linked directory can bring a go.mod above the repository.
-	if err := t.ownAll(in, run, work, nil); err != nil {
+	if err := t.ownAll(in, run, work, nil, owned); err != nil {
 		return err
 	}
 	return t.sealed(in)
@@ -707,9 +673,9 @@ func (t *Tree) written() []string {
 }
 
 // ownAll runs own on files and on what the go command uses then, which can be
-// other files when own has removed one.
-func (t *Tree) ownAll(in *os.Root, run Run, work string, files []string) error {
-	owned := map[string]bool{}
+// other files when own has removed one. It leaves those in owned as they are,
+// and adds the others to it.
+func (t *Tree) ownAll(in *os.Root, run Run, work string, files []string, owned map[string]bool) error {
 	for {
 		for _, name := range t.written() {
 			files = append(files, t.Original(name))
