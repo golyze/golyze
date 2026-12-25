@@ -47,6 +47,9 @@ type Result struct {
 	// Unanalyzed is the number of packages that no rule ran on, because they or
 	// packages that they import do not compile.
 	Unanalyzed int
+	// Untyped are the files that only those packages hold, and go.mod when no
+	// package was analyzed.
+	Untyped []string
 	// Failures say which rules failed, and in which packages.
 	Failures []string
 	// LeftOut are the files of Request.Edited that are in no package of the build.

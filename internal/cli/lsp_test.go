@@ -29,17 +29,21 @@ var lspFiles = map[string]string{
 	"d/d.go": "package d\n\nfunc unused() {}\n",
 }
 
-// lspEdits are texts that a file gets one after the other.
-var lspEdits = []struct{ name, file, text string }{
-	{"add a finding", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc F() {\n\tLoad()\n}\n\nfunc Same(b bool) bool { return b == true }\n"},
-	{"break the syntax", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc broken( {\n\nfunc Same(b bool) bool { return b == true }\n"},
-	{"repair it", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n"},
-	{"rename a function", "a/a.go", "package a\n\nfunc Read() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n"},
-	{"rename its use in b", "b/b.go", "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Read()\n}\n"},
-	{"rename its use in c", "c/c.go", "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Read()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n"},
-	{"add an import", "b/b.go", "package b\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\ta.Read()\n\tos.Remove(\"x\")\n}\n"},
-	{"put text before a finding", "b/b.go", "package b\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\t/* é日𝒳 */ a.Read()\n\tos.Remove(\"x\")\n}\n"},
-	{"remove the findings", "b/b.go", "package b\n"},
+// lspEdits are texts that a file gets one after the other. After a broken one, a
+// package does not compile, and golyze run shows less than the editor keeps.
+var lspEdits = []struct {
+	name, file, text string
+	broken           bool
+}{
+	{"add a finding", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc F() {\n\tLoad()\n}\n\nfunc Same(b bool) bool { return b == true }\n", false},
+	{"break the syntax", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc broken( {\n\nfunc Same(b bool) bool { return b == true }\n", true},
+	{"repair it", "a/a.go", "package a\n\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n", false},
+	{"rename a function", "a/a.go", "package a\n\nfunc Read() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n", true},
+	{"rename its use in b", "b/b.go", "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Read()\n}\n", true},
+	{"rename its use in c", "c/c.go", "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Read()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n", false},
+	{"add an import", "b/b.go", "package b\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\ta.Read()\n\tos.Remove(\"x\")\n}\n", false},
+	{"put text before a finding", "b/b.go", "package b\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\t/* é日𝒳 */ a.Read()\n\tos.Remove(\"x\")\n}\n", false},
+	{"remove the findings", "b/b.go", "package b\n", false},
 }
 
 func TestLSPShowsWhatRunFinds(t *testing.T) {
@@ -62,7 +66,9 @@ func TestLSPShowsWhatRunFinds(t *testing.T) {
 				e.saves(at(edit.file), edit.text)
 				e.settle()
 				t.Log(edit.name)
-				e.wantRun(dir, nil)
+				if !edit.broken {
+					e.wantRun(dir, nil)
+				}
 			}
 			if want := []string{
 				"golyze did not analyze 3 packages of " + dir + ", because they or packages that they import do not compile.",
@@ -73,6 +79,98 @@ func TestLSPShowsWhatRunFinds(t *testing.T) {
 			}
 			e.quit()
 		})
+	}
+}
+
+// Package a, which b and c import, does not compile. The editor then keeps what
+// it showed, moved with the lines, as golyze run would show it for code that
+// compiles and has the same lines.
+func TestLSPKeepsFindingsOfBrokenPackages(t *testing.T) {
+	const a = "package a\n\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n\nfunc Other(b bool) bool { return b == true }\n"
+	for _, tc := range []struct{ name, file, broken string }{
+		{"syntax", "a/a.go", "func broken( {"},
+		{"types", "a/a.go", `var broken int = "one"`},
+		{"tests", "a/a_test.go", "func broken( {"},
+		{"external tests", "a/x_test.go", "func broken( {"},
+	} {
+		// mnd needs no types, so it runs on the broken packages too.
+		for name, rules := range map[string]string{"typed": "", "mnd": "  mnd/argument: warning\n"} {
+			t.Run(tc.name+"/"+name, func(t *testing.T) {
+				files := maps.Clone(lspFiles)
+				files["a/a.go"] = a
+				files["a/a_test.go"] = "package a\n"
+				files["a/x_test.go"] = "package a_test\n"
+				files["c/c.go"] = strings.Replace(files["c/c.go"], "a.Load()", "a.Load(); print(42)", 1)
+				files["golyze.yaml"] += rules
+				module(t, files)
+				dir := workingDir(t)
+				at := func(name string) string { return filepath.Join(dir, name) }
+				e := startEditor(t, "", false, dir)
+				e.opens(at("a/a.go"), a)
+				e.settle()
+				e.wantRun(dir, nil)
+				if len(e.shows()) < 5 {
+					t.Fatalf("shows %q", e.shows())
+				}
+
+				// One edit breaks the package, adds a line above the findings, and
+				// fixes one of them.
+				fixed := "// TODO: above.\n" + strings.Replace(a, "b == true", "b", 1)
+				texts := map[string]string{"a/a.go": fixed, "a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]}
+				texts[tc.file] += "\n" + tc.broken + "\n"
+				put(t, map[string]string{"a/a_test.go": texts["a/a_test.go"], "a/x_test.go": texts["a/x_test.go"]})
+				e.saves(at("a/a.go"), texts["a/a.go"])
+				e.settle()
+				compiles := map[string]string{}
+				for file, text := range texts {
+					compiles[at(file)] = strings.Replace(text, tc.broken, "// "+tc.broken, 1)
+				}
+				e.wantRun(dir, compiles)
+
+				// An importer that changes on disk meanwhile.
+				moved := strings.Replace(files["c/c.go"], "func H", "// A line above.\n\nfunc H", 1)
+				put(t, map[string]string{"c/c.go": moved})
+				e.sees(at("c/c.go"))
+				e.settle()
+				compiles[at("c/c.go")] = moved
+				e.wantRun(dir, compiles)
+
+				put(t, map[string]string{"a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]})
+				e.saves(at("a/a.go"), fixed)
+				e.settle()
+				e.wantRun(dir, nil)
+				e.quit()
+			})
+		}
+	}
+}
+
+// The rules about go.mod run with the packages, and none is analyzed here.
+func TestLSPKeepsFindingsOfGoMod(t *testing.T) {
+	mod := goMod + "\nreplace example.com/x => ./x\n"
+	const code = "package m\n\nfunc F() {}\n"
+	module(t, map[string]string{"go.mod": mod, "golyze.yaml": "rules:\n  gomoddirectives/go-mod-directive: error\n", "a.go": code})
+	dir := workingDir(t)
+	e := startEditor(t, "", false, dir)
+	path := filepath.Join(dir, "a.go")
+	e.opens(path, code)
+	e.settle()
+	e.wantRun(dir, nil)
+	all := e.shows()
+	if len(all) != 1 {
+		t.Fatalf("shows %q", all)
+	}
+	e.saves(path, code+"func broken( {\n")
+	e.settle()
+	if got := e.shows(); !slices.Equal(got, all) {
+		t.Errorf("shows %q, want %q", got, all)
+	}
+	// Removed while nothing is analyzed, its line is gone.
+	put(t, map[string]string{"go.mod": goMod})
+	e.sees(filepath.Join(dir, "go.mod"))
+	e.settle()
+	if got := e.shows(); len(got) != 0 {
+		t.Errorf("shows %q", got)
 	}
 }
 
@@ -120,6 +218,10 @@ func TestLSPBursts(t *testing.T) {
 				e.sees(filepath.Join(dir, edit.file), filepath.Join(dir, "golyze.yaml"))
 			}
 			time.Sleep(time.Duration(r.IntN(150)) * time.Millisecond)
+		}
+		// A burst can end in code that does not compile.
+		for _, file := range []string{"a/a.go", "b/b.go", "c/c.go"} {
+			e.saves(filepath.Join(dir, file), lspFiles[file])
 		}
 		e.settle()
 		e.wantRun(dir, nil)
@@ -458,9 +560,13 @@ func TestLSPThroughALink(t *testing.T) {
 		e.wantRun(link, nil)
 		text := strings.Replace(lspFiles["a/a.go"], "Load", "Read", 1)
 		e.edits(path, text)
+		want := slices.DeleteFunc(e.shows(), func(s string) bool { return strings.HasPrefix(s, filepath.Join(link, "b/b.go")+":") })
 		e.saves(filepath.Join(link, "b/b.go"), "package b\n")
 		e.settle()
-		e.wantRun(link, map[string]string{path: text})
+		// Package c does not compile now, and keeps its findings under the link.
+		if got := e.shows(); !slices.Equal(got, want) {
+			t.Errorf("shows %q, want %q", got, want)
+		}
 		put(t, map[string]string{"real/b/b.go": lspFiles["b/b.go"]})
 	}
 }

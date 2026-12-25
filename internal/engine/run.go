@@ -821,7 +821,7 @@ func Run(o Options) (*Result, error) {
 		res.Listed, res.TypeErrors = packagesOf(g, roots, state)
 	}
 	var untyped []string
-	if o.Compare || o.Part {
+	if o.Compare || o.Part || o.Listed {
 		untyped = ed.originals(untypedFiles(g, state))
 	}
 	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
@@ -905,7 +905,7 @@ func Run(o Options) (*Result, error) {
 	all = report.OnlyRules(slices.Concat(all, unapproved, weakened), only)
 	res.InBaseline, res.Moves = len(report.Distinct(hidden)), moves
 	if o.Listed {
-		res.Hidden = hidden
+		res.Hidden, res.Untyped = hidden, untyped
 	}
 	res.Linted = func() []File { return lintedFiles(configs, g, state, ft) }
 	if o.Fresh && !o.Part {

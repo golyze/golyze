@@ -107,7 +107,10 @@ func checkModule(ctx context.Context, run func(context.Context, Request) (*Resul
 			out.res.LeftOut[i] = moved(path, real, dir)
 		}
 		out.res.LeftOut = append(out.res.LeftOut, linked...)
-		out.files = place(out.res.Findings, docs, encoding)
+		for i, path := range out.res.Untyped {
+			out.res.Untyped[i] = moved(path, real, dir)
+		}
+		out.files = place(out.res.Findings, out.res.Untyped, docs, encoding)
 	}
 	out.took = time.Since(start)
 	return out
@@ -139,6 +142,12 @@ func (s *server) finish(m *module, out outcome) {
 		if len(out.res.Failures) > 0 {
 			s.log(severityError, "golyze: "+strings.Join(out.res.Failures, "\n"))
 			problems = append(problems, failed(out.res.Failures))
+		}
+		for _, path := range out.res.Untyped {
+			if was, now := m.files[path], out.files[path]; len(was.diagnostics) > 0 {
+				now.diagnostics = keep(was, now)
+				out.files[path] = now
+			}
 		}
 		s.update(m, out.files)
 	}

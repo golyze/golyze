@@ -20,17 +20,23 @@ type document struct {
 // shown is what the editor has of a file: findings, and the text that they are
 // placed in.
 type shown struct {
+	// text is zero when the findings have to be sent again, and base is the text
+	// in any case.
 	text        [sha256.Size]byte
+	base        []byte // never changed in place
 	diagnostics []diagnostic
 	version     *int
 }
 
 // place turns findings into diagnostics by file, with an entry for each open
-// document too. A position counts in the units of the encoding, for which a
+// document and each of the other files too. A position counts in the units of the encoding, for which a
 // file that is not open is read.
-func place(findings []Finding, docs map[string]document, encoding string) map[string]shown {
+func place(findings []Finding, others []string, docs map[string]document, encoding string) map[string]shown {
 	byFile := map[string][]Finding{}
 	for path := range docs {
+		byFile[path] = nil
+	}
+	for _, path := range others {
 		byFile[path] = nil
 	}
 	for _, f := range findings {
@@ -44,7 +50,7 @@ func place(findings []Finding, docs map[string]document, encoding string) map[st
 			// Without its text, the start of the line is still right.
 			text, _ = os.ReadFile(path)
 		}
-		sh := shown{text: sha256.Sum256(text), version: doc.version, diagnostics: make([]diagnostic, 0, len(findings))}
+		sh := shown{text: sha256.Sum256(text), base: text, version: doc.version, diagnostics: make([]diagnostic, 0, len(findings))}
 		lines := splitLines(text, findings)
 		for _, f := range findings {
 			sh.diagnostics = append(sh.diagnostics, diagnosticOf(f, lines[f.Line], encoding))

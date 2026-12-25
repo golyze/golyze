@@ -197,13 +197,22 @@ func lintForEditor(req lspRequest, others *golyzeGroup, stderr, warn io.Writer) 
 		}
 		res.Findings = append(res.Findings, lsp.Finding{File: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column, Level: is.Level, Rule: is.Rule, Message: is.Message()})
 	}
-	untyped := map[string]bool{}
+	untyped, typed := map[string]bool{}, false
 	for _, p := range run.Listed {
-		if p.Root && p.Untyped {
-			untyped[p.Dir] = true
+		if p.Root {
+			if p.Untyped {
+				untyped[p.Dir] = true
+			} else {
+				typed = true
+			}
 		}
 	}
-	res.Unanalyzed = len(untyped)
+	res.Unanalyzed, res.Untyped = len(untyped), run.Untyped
+	// The rules about go.mod run with every package, so their findings are
+	// missing only when no package was analyzed.
+	if len(untyped) > 0 && !typed {
+		res.Untyped = append(res.Untyped, filepath.Join(dir, "go.mod"))
+	}
 	for _, e := range run.Errors {
 		res.Failures = append(res.Failures, req.printable(e.Error()))
 	}
