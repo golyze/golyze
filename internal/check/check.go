@@ -55,7 +55,8 @@ type Unit struct {
 	// has type errors.
 	DepTypeErrors bool
 	// Omitted are errors of go/types that are not in TypeErrors, because cgo
-	// failed on the package or on one that it needs, and they can be false.
+	// failed on the package or on one that it needs, or go could not read its
+	// imports, and they can be false.
 	Omitted []types.Error
 	// Trimmed: function bodies were dropped after parsing. The soft errors of
 	// go/types, which code without them has, are not recorded then: imports
@@ -198,6 +199,9 @@ type ParseError struct {
 	error
 	// Written is where the first of them stands in the file as written.
 	Written token.Position
+	// InImports is set when they keep go from reading every import (see
+	// inImports).
+	InImports bool
 }
 
 func (e *ParseError) Unwrap() error { return e.error }
@@ -220,7 +224,7 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 		var list scanner.ErrorList
 		if errors.As(err, &list) && len(list) > 0 && f != nil {
 			tf := o.Fset.File(f.FileStart)
-			err = &ParseError{err, tf.PositionFor(tf.Pos(list[0].Pos.Offset), false)}
+			err = &ParseError{err, tf.PositionFor(tf.Pos(list[0].Pos.Offset), false), inImports(tf, f, list)}
 		}
 		if err != nil {
 			errs = append(errs, err)
@@ -284,12 +288,14 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			if why := p.Refused[path]; why != "" {
 				return nil, errors.New(why)
 			}
-			id, ok := p.ImportMap[path]
-			if !ok {
-				id = path
-			}
-			if tp := lookup(id); tp != nil {
-				return tp, nil
+			id, ok := importedID(p, path)
+			// Nothing waited for a package that go did not list as an import, so
+			// whether the lookup finds it differs between runs. go does not list
+			// what the files that cgo makes import.
+			if ok || p.Compiled {
+				if tp := lookup(id); tp != nil {
+					return tp, nil
+				}
 			}
 			return nil, &importError{path: path}
 		}),
@@ -325,6 +331,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		u.Types, _ = check()
 	}
 	pkg, info := u.Types, u.Info
+	unread := u.omitForUnreadImports(o.Fset)
 	// A syntax error says itself why a package is not analyzed, so there only
 	// type errors need missingTypes: they can come from what cgo failed on.
 	unparsed, wrong := u.DepErrors || len(u.ParseErrors) > 0, len(u.TypeErrors) > 0
@@ -332,12 +339,14 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		// Those of go/types are left out, except about imports. A constant from
 		// C has no value here, so valid code has errors, such as duplicate keys
 		// of a map.
-		u.omitAllButImports()
+		if !unread {
+			u.omitAllButImports()
+		}
 		if len(u.ParseErrors) == 0 {
 			u.TypeErrors = append(u.TypeErrors, cgoErrors(o.Fset, u)...)
 			u.LostToCgo = true
 		}
-	} else if info != nil && (u.DepCgoErrors && (wrong || !unparsed) || u.DepTypeErrors && !wrong && !unparsed) {
+	} else if info != nil && !unread && (u.DepCgoErrors && (wrong || !unparsed) || u.DepTypeErrors && !wrong && !unparsed) {
 		if u.MissingTypes = missingTypes(o.Fset, u); len(u.MissingTypes) > 0 {
 			if len(p.Refused) > 0 || u.DepErrors { // an import cycle stays one whatever cgo does
 				u.omitAllButImports()
