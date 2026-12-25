@@ -192,32 +192,55 @@ func TestRunReportsCgoFailure(t *testing.T) {
 	}
 }
 
-// A flag that the go command refuses and a pkg-config that fails stop the run
-// for all packages, each time, with nothing about the others.
+// A flag that the go command refuses and a pkg-config that fails are findings at
+// import "C", each time, and the package beside is linted. One that needs what cgo
+// would have made is not, and says why. Of a dependency that fails and is
+// not linted, golyze says nothing when nothing needs its C.
 func TestRunFailsForCgoFlags(t *testing.T) {
 	module := cgoRunner(t)
-	pkgConfig := filepath.Join(t.TempDir(), "pkg-config")
-	if err := os.WriteFile(pkgConfig, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
+	// pkgConfig makes a pkg-config of a shell script.
+	pkgConfig := func(script string) string {
+		name := filepath.Join(t.TempDir(), "pkg-config")
+		if err := os.WriteFile(name, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return "PKG_CONFIG=" + name
 	}
+	const onlyGo = "CGO_CFLAGS_DISALLOW=-DX"
 	for _, tc := range []struct{ name, line, env, want string }{
-		{"refused flag", "CFLAGS: -fplugin=x.so", "", "invalid flag in #cgo CFLAGS: -fplugin=x.so"},
+		{"refused flag", "CFLAGS: -fplugin=x.so", "", "invalid flag in #cgo CFLAGS: -fplugin=x.so (see https://go.dev/s/invalidflag)"},
 		{"refused package name", "pkg-config: ./x.pc", "", "invalid pkg-config package name: ./x.pc"},
-		{"pkg-config fails", "pkg-config: nosuch", "PKG_CONFIG=" + pkgConfig, "pkg-config: exit status 1"},
-		{"no pkg-config", "pkg-config: nosuch", "PKG_CONFIG=nosuchpc", `pkg-config: exec: "nosuchpc"`},
-		{"refused flag for the linker, when only the go command runs", "LDFLAGS: -fplugin=x.so", "CGO_CFLAGS_DISALLOW=-DX", "invalid flag in #cgo LDFLAGS: -fplugin=x.so"},
+		{"pkg-config fails", "pkg-config: nosuch", pkgConfig("echo Package nosuch was not found. >&2; echo; echo ' Install it.' >&2; exit 1"), "pkg-config: Package nosuch was not found.; Install it."},
+		{"pkg-config fails and says nothing", "pkg-config: nosuch other", pkgConfig("exit 1"), "pkg-config nosuch other: exit status 1"},
+		{"no pkg-config", "pkg-config: nosuch", "PKG_CONFIG=nosuchpc", `pkg-config nosuch: exec: "nosuchpc": executable file not found in $PATH`},
+		{"pkg-config gives a refused flag", "pkg-config: some", pkgConfig("echo -fplugin=x.so"), "invalid flag in pkg-config --cflags: -fplugin=x.so (see https://go.dev/s/invalidflag)"},
+		{"refused flag for the linker, when only the go command runs", "LDFLAGS: -fplugin=x.so", onlyGo, "invalid flag in #cgo LDFLAGS: -fplugin=x.so (see https://go.dev/s/invalidflag)"},
+		{"pkg-config --libs fails, when only the go command runs", "pkg-config: some", onlyGo + "\x00" + pkgConfig(`case "$1" in --libs) echo no libs >&2; exit 1;; esac`), "pkg-config: no libs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			golyze := module(t, cachetest.Files{
 				"go.mod":     goMod,
-				"other/o.go": "package other\n\nimport \"errors\"\n\nfunc F() { errors.New(\"x\") }\n",
-				"p/p.go":     "package p\n\n// #cgo " + tc.line + "\n// int f(void);\nimport \"C\"\n\nfunc F() int { return int(C.f()) }\n",
-			}, tc.env)
-			for range 2 {
-				got := strings.Join(golyze("./..."), "\n")
-				if !strings.Contains(got, "golyze: cgo example.com/m/p: "+tc.want) || !strings.Contains(got, "exit code 2") || strings.Contains(got, "other/o.go") {
-					t.Errorf("want %q and exit code 2 only, got\n%s", tc.want, got)
+				"other/o.go": "package other\n\nimport (\n\t\"errors\"\n\n\t_ \"example.com/m/p\"\n)\n\nfunc F() { errors.New(\"x\") }\n",
+				"p/p.go":     "package p\n\n// #cgo " + tc.line + "\n// int f(void);\nimport \"C\"\n\ntype T struct{ X C.int }\n\nfunc F() int { return int(C.f()) }\n",
+				"q/q.go":     "package q\n\nimport \"example.com/m/p\"\n\nvar X = p.T{}.X\n",
+			}, strings.Split(tc.env, "\x00")...)
+			other := [2]string{"other/o.go:9:12:", "(govet/unusedresult)"}
+			inP := [2]string{"p/p.go:5:8: cgo: " + tc.want + " (golyze/typecheck)", ""}
+			inQ := [2]string{"q/q.go:5:", "on which cgo failed: " + tc.want}
+			exit := [2]string{"exit code 1", ""}
+			for _, c := range []struct {
+				args []string
+				want [][2]string
+			}{
+				{[]string{"./..."}, [][2]string{other, inP, inQ, exit}},
+				{[]string{"./..."}, [][2]string{other, inP, inQ, exit}},
+				{[]string{"--no-cache", "./..."}, [][2]string{other, inP, inQ, exit}},
+				{[]string{"./other"}, [][2]string{other, exit}},
+				{[]string{"./q"}, [][2]string{inQ, exit}},
+			} {
+				if lines := golyze(c.args...); !hasLines(lines, c.want) {
+					t.Errorf("%q: want %q, got\n%s", c.args, c.want, strings.Join(lines, "\n"))
 				}
 			}
 		})
@@ -229,15 +252,23 @@ func TestRunFailsForCgoFlags(t *testing.T) {
 func TestRunNewReportsCgoFailure(t *testing.T) {
 	cgoRunner(t)
 	t.Setenv("CGO_ENABLED", "1")
+	t.Run("missing header", func(t *testing.T) { testNewReportsCgoFailure(t, "#include <nosuch.h>", 3) })
+	t.Run("missing library", func(t *testing.T) {
+		t.Setenv("PKG_CONFIG", "nosuchpc")
+		testNewReportsCgoFailure(t, "#cgo pkg-config: nosuch", 4)
+	})
+}
+
+func testNewReportsCgoFailure(t *testing.T, preamble string, line int) {
 	repository(t, map[string]string{
 		"go.mod":     goMod,
-		"p/p.go":     "package p\n\n// #include <nosuch.h>\nimport \"C\"\n\ntype T struct{ X C.int }\n",
+		"p/p.go":     "package p\n\n// " + preamble + "\nimport \"C\"\n\ntype T struct{ X C.int }\n",
 		"p/b.go":     "package p\n",
 		"q/q.go":     "package q\n\nimport \"example.com/m/p\"\n\nvar X = p.T{}.X\n",
 		"other/o.go": "package other\n",
 	})
+	inP := fmt.Sprintf("p/p.go:%d golyze/typecheck\n", line)
 	const (
-		inP = "p/p.go:3 golyze/typecheck\n"
 		inQ = "q/q.go:5 golyze/typecheck\n"
 		noP = "not compared: p (does not type-check at HEAD)\n"
 		noQ = "not compared: q (does not type-check at HEAD)\n"
@@ -417,4 +448,32 @@ func Close() error { return nil }
 			check("with the header", works)
 		})
 	}
+}
+
+// The same for a library that pkg-config does not find at first.
+func TestRunAfterPkgConfigWorksAgain(t *testing.T) {
+	module := cgoRunner(t)
+	dir := t.TempDir()
+	script, found := filepath.Join(dir, "pkg-config"), filepath.Join(dir, "found")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntest -e '"+found+"' || { echo not found >&2; exit 1; }\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	golyze := module(t, cachetest.Files{
+		"go.mod": goMod,
+		"p/p.go": "package p\n\n// #cgo pkg-config: late\n// typedef int late;\nimport \"C\"\n\nimport \"errors\"\n\ntype T struct{ X C.late }\n\nfunc F() { errors.New(\"x\") }\n",
+		"q/q.go": "package q\n\nimport (\n\t\"errors\"\n\n\t\"example.com/m/p\"\n)\n\nvar X = p.T{}.X\n\nfunc F() { errors.New(\"x\") }\n",
+	}, "PKG_CONFIG="+script)
+	check := func(step string, want [][2]string) {
+		t.Helper()
+		for range 2 {
+			if lines := golyze("./..."); !hasLines(lines, append(want, [2]string{"exit code 1", ""})) {
+				t.Errorf("%s: want %q, got\n%s", step, want, strings.Join(lines, "\n"))
+			}
+		}
+	}
+	check("without the library", [][2]string{{"p/p.go:5:8: cgo: pkg-config: not found", ""}, {"q/q.go:9:", "on which cgo failed: pkg-config: not found"}})
+	if err := os.WriteFile(found, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check("with the library", [][2]string{{"p/p.go:11:12:", "(govet/unusedresult)"}, {"q/q.go:11:12:", "(govet/unusedresult)"}})
 }

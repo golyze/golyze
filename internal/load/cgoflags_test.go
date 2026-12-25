@@ -196,13 +196,14 @@ func TestCgoFlagsReachCompiler(t *testing.T) {
 			}
 			maps.Copy(env, tc.env)
 			g, err := Load(Options{Dir: root, Patterns: []string{"./..."}, CgoDir: t.TempDir(), Env: Env(env)})
-			switch {
-			case tc.err == "" && err != nil:
+			if err != nil {
 				t.Fatal(err)
-			case tc.err == "" && !g.ByID["example.com/m/a"].Compiled:
+			}
+			switch p := g.ByID["example.com/m/a"]; {
+			case tc.err == "" && !p.Compiled:
 				t.Error("the package has no files from cgo")
-			case tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)):
-				t.Errorf("error %v, want %q", err, tc.err)
+			case tc.err != "" && (len(p.CgoErrors) != 1 || !strings.HasPrefix(p.CgoErrors[0].Msg, tc.err)):
+				t.Errorf("errors %v, want %q", p.CgoErrors, tc.err)
 			}
 			b, err := os.ReadFile(log)
 			if err != nil && !os.IsNotExist(err) {

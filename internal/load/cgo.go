@@ -60,8 +60,8 @@ func chooseCgo(g *Graph, o Options) {
 // does neither.
 //
 // A package for which the C compiler or the cgo tool fails keeps its files and
-// gets CgoErrors. A flag that the go command refuses and a pkg-config that fails
-// are the error that compileCgo returns, for all packages.
+// gets CgoErrors, as does one with a flag that the go command refuses or for which
+// pkg-config fails.
 func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) error {
 	defer spec.stop()
 	var pkgs []*Package
@@ -86,7 +86,7 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := map[string][]string{}
-	problems := map[string]string{}
+	problems, rejected := map[string]string{}, map[string]string{}
 	var missing []*cgoJob
 	var unsure []*Package
 	pkgs = slices.DeleteFunc(pkgs, func(p *Package) bool {
@@ -106,6 +106,8 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	}
 	for _, j := range jobs {
 		switch {
+		case j.rejected != "":
+			rejected[j.p.PkgPath] = j.rejected
 		case j.unsure:
 			unsure = append(unsure, j.p)
 		case cache.UseDir(j.dir, "done"):
@@ -119,14 +121,12 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		if err == nil {
 			err = l.relist(ctx, o, unsure)
 		}
-		if err == nil {
-			err = l.rejection(unsure)
-		}
 		if err != nil {
 			return err
 		}
 		maps.Copy(done, l.files)
 		maps.Copy(problems, l.problems)
+		maps.Copy(rejected, l.rejected)
 	}
 	if len(missing) > 0 {
 		c, err := raceCgo(ctx, g, o, root, missing, spec)
@@ -135,10 +135,16 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		}
 		maps.Copy(done, c.files)
 		maps.Copy(problems, c.problems)
+		maps.Copy(rejected, c.rejected)
 	}
 	apply(g, done)
 	for _, p := range g.Packages {
-		if p.RunsCgo && !p.Compiled {
+		if !p.RunsCgo || p.Compiled {
+			continue
+		}
+		if text := rejected[p.PkgPath]; text != "" && problems[p.PkgPath] == "" {
+			p.CgoErrors = []CgoError{{Msg: rejection(p, text)}}
+		} else {
 			p.CgoErrors = cgoErrors(p, o.Dir, problems[p.PkgPath])
 		}
 	}
@@ -178,23 +184,12 @@ type compiled struct {
 	files    map[string][]string
 	problems map[string]string
 	// rejected is what the go command says when it ran neither the cgo tool nor
-	// the C compiler: it refuses a flag, or pkg-config fails.
+	// the C compiler: it refuses a flag, or pkg-config fails. See rejection.
 	rejected map[string]string
 }
 
 func newCompiled() *compiled {
 	return &compiled{files: map[string][]string{}, problems: map[string]string{}, rejected: map[string]string{}}
-}
-
-// rejection returns the error for those of the packages that are rejected.
-func (c *compiled) rejection(pkgs []*Package) error {
-	var errs []error
-	for _, p := range pkgs {
-		if text := c.rejected[p.PkgPath]; text != "" {
-			errs = append(errs, fmt.Errorf("cgo %s: %s", p.PkgPath, text))
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // inOrder returns the options for a run in which the cgo tool takes the files of a
@@ -316,8 +311,10 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 		maps.Copy(out.files, store(root, left, byList.files))
 		// The tool does not get the flags for the linker, and its reason to fail
 		// is the one that matters to the Go files.
-		if err := byList.rejection(packagesOf(without(without(left, out.files), out.problems))); err != nil {
-			return nil, err
+		for _, j := range without(without(left, out.files), out.problems) {
+			if text := byList.rejected[j.p.PkgPath]; text != "" {
+				out.rejected[j.p.PkgPath] = text
+			}
 		}
 	}
 	// Those that only the tool gave a reason for.
@@ -600,6 +597,8 @@ type cgoJob struct {
 	// package's flags. The cgo tool passes any flag on to the C compiler, so
 	// it must not run on the package.
 	unsure bool
+	// rejected is why pkg-config gave no flags for p, and only p is set with it.
+	rejected string
 }
 
 func cgoJobs(g *Graph, o Options, root string, pkgs []*Package) ([]*cgoJob, error) {
@@ -628,7 +627,9 @@ func newCgoJob(g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
 	}
 	if len(p.cgo.pkgConfig) > 0 {
 		c, err := g.PkgConfig(p)
-		if err != nil {
+		if failed := (*pkgConfigError)(nil); errors.As(err, &failed) {
+			return &cgoJob{p: p, rejected: failed.Error()}, nil
+		} else if err != nil {
 			return nil, fmt.Errorf("cgo %s: %w", p.PkgPath, err)
 		}
 		more, ok := pkgConfigFlags(c.Answer)
