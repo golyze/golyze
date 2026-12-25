@@ -191,10 +191,6 @@ func TestConfigSchemaOptionTypes(t *testing.T) {
 		for _, c := range l.Checks {
 			for _, o := range c.Options() {
 				for _, s := range samples {
-					// varnamelen panics on a text that is no declaration.
-					if o.Name == "ignore-decls" && s.value != "[]" && s.value != `""` {
-						continue
-					}
 					content := fmt.Sprintf("rules:\n  %s:\n    level: error\n    options:\n      %s: %s\n", c.ID(), o.Name, s.value)
 					var f struct {
 						Rules map[string]struct{ Options map[string]any }

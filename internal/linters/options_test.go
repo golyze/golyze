@@ -260,3 +260,48 @@ func TestChangedKey(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// Each refused value made its linter panic, and the accepted ones are the
+// nearest that do not.
+func TestOptionValuesThatWouldPanic(t *testing.T) {
+	gosecSection := func(id string, v any) any { return map[string]any{id: v} }
+	for name, tc := range map[string]struct {
+		id, option string
+		value      any
+		want       string // "" for a value that is accepted
+	}{
+		"dupl threshold 0":       {"dupl/duplicate-code", "threshold", 0, `dupl/duplicate-code: option "threshold": must be at least 1`},
+		"dupl threshold -1":      {"dupl/duplicate-code", "threshold", -1, `dupl/duplicate-code: option "threshold": must be at least 1`},
+		"dupl threshold 1":       {"dupl/duplicate-code", "threshold", 1, ""},
+		"dupl wrong type":        {"dupl/duplicate-code", "threshold", "x", `dupl/duplicate-code: option "threshold": want an integer`},
+		"lll tab-width -1":       {"lll/long-line", "tab-width", -1, `lll/long-line: option "tab-width": must be at least 0`},
+		"lll tab-width 0":        {"lll/long-line", "tab-width", 0, ""},
+		"goconst occurrences -1": {"goconst/repeated-string", "min-occurrences", -1, `goconst/repeated-string: option "min-occurrences": must be at least 0`},
+		"goconst occurrences 0":  {"goconst/repeated-string", "min-occurrences", 0, ""},
+		"mnd functions":          {"mnd/return", "ignored-functions", []any{"("}, "mnd/return: option \"ignored-functions\": error parsing regexp: missing closing ): `(`"},
+		"mnd files":              {"mnd/return", "ignored-files", []any{"a", "("}, "mnd/return: option \"ignored-files\": error parsing regexp: missing closing ): `(`"},
+		// go-mnd splits at commas, so both halves compile on their own.
+		"mnd comma":               {"mnd/return", "ignored-files", []any{"a{1,2}"}, ""},
+		"gosec G101 pattern":      {"gosec/G101", "config", gosecSection("G101", map[string]any{"pattern": "("}), "gosec/G101: option \"config\": G101: pattern: error parsing regexp: missing closing ): `(`"},
+		"gosec G101 not a map":    {"gosec/G101", "config", gosecSection("g101", 1), `gosec/G101: option "config": G101: want a map`},
+		"gosec G111 empty":        {"gosec/G101", "config", gosecSection("G111", nil), `gosec/G101: option "config": G111: want a map`},
+		"gosec G117 pattern":      {"gosec/G101", "config", gosecSection("G117", map[string]any{"pattern": "("}), "gosec/G101: option \"config\": G117: pattern: error parsing regexp: missing closing ): `(`"},
+		"gosec G117 not a map":    {"gosec/G101", "config", gosecSection("G117", 1), ""},
+		"gosec G101 truncate":     {"gosec/G101", "config", gosecSection("G101", map[string]any{"truncate": "-1"}), `gosec/G101: option "config": G101: truncate: must not be negative`},
+		"varnamelen no type":      {"varnamelen/short-variable-name", "ignore-decls", []any{"x int", "y"}, `varnamelen/short-variable-name: option "ignore-decls": "y": want a name and its type, or const and a name`},
+		"varnamelen declarations": {"varnamelen/short-variable-name", "ignore-decls", []any{"x int", "const C"}, ""},
+		"varnamelen no decls":     {"varnamelen/short-variable-name", "ignore-decls", []any{}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			linter, check, _ := strings.Cut(tc.id, "/")
+			l := All()[slices.IndexFunc(All(), func(l *Linter) bool { return l.Name == linter })]
+			err := configure(t, l, map[string]map[string]any{check: {tc.option: tc.value}})
+			switch {
+			case tc.want == "" && err != nil:
+				t.Error(err)
+			case tc.want != "" && (err == nil || err.Error() != tc.want):
+				t.Errorf("got %v, want %s", err, tc.want)
+			}
+		})
+	}
+}

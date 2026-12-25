@@ -83,7 +83,7 @@ func goconstLinter() *Linter {
 			option("ignore-string-values", &ignoreStrings),
 			option("match-constant", &matchConstants),
 			option("min-len", &minLen),
-			option("min-occurrences", &minOccurrences),
+			checkedOption(option("min-occurrences", &minOccurrences), atLeast(0)),
 			option("numbers", &parseNumbers),
 			option("min", &numberMin),
 			option("max", &numberMax),

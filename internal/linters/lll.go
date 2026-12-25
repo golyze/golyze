@@ -77,7 +77,7 @@ func lllLinter() *Linter {
 	l := &Linter{Name: "lll"}
 	l.Checks = []*Check{{Name: "long-line", Analyzer: a, Default: true, Doc: "Report lines longer than the limit."}}
 	l.Declare = sameOptions(l, func() []Option {
-		return []Option{option("line-length", &lineLength), option("tab-width", &tabWidth)}
+		return []Option{option("line-length", &lineLength), checkedOption(option("tab-width", &tabWidth), atLeast(0))}
 	})
 	return l
 }
