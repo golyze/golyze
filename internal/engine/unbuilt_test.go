@@ -204,7 +204,7 @@ func TestUnsavedCgoFileLinters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			files := map[string]string{"go.mod": "module m\n\ngo 1.27\n", "golyze.yaml": overlaid["golyze.yaml"], "a.go": "package m\n"}
+			files := map[string]string{"go.mod": "module m\n\ngo 1.27\n", "golyze.yaml": overlaid["golyze.yaml"], ".golyze/rules/c-call.yaml": overlaid[".golyze/rules/c-call.yaml"], "a.go": "package m\n"}
 			if onDisk != "" {
 				files["c.go"] = onDisk
 			}
@@ -234,7 +234,7 @@ func TestUnsavedCgoFileLinters(t *testing.T) {
 			if saved := run(nil); !slices.Equal(got, saved) {
 				t.Errorf("unsaved:\n%s\nsaved:\n%s", strings.Join(got, "\n"), strings.Join(saved, "\n"))
 			}
-			for _, linter := range []string{"dupl", "errcheck", "godot"} {
+			for _, linter := range []string{"dupl", "errcheck", "godot", "local"} {
 				if !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, " "+linter+"/") }) {
 					t.Errorf("no finding of %s in %q", linter, got)
 				}

@@ -60,7 +60,7 @@ $ golyze rule try .golyze/rules/r.yaml net/n.go
 net/n.go:6:2: No.
 ```
 
-Each match has the file, line and column, as `golyze run` names them (a `//line` directive is not followed here, except that line and column can follow it in a file that imports `"C"`), and the [fixed code](custom-rules.md#fixes) when the rule has a `fix`. When there is no match, it says so:
+Each match has the file, line and column, as `golyze run` names them (a `//line` directive is not followed here), and the [fixed code](custom-rules.md#fixes) when the rule has a `fix`. When there is no match, it says so:
 
 ```console
 $ golyze rule try .golyze/rules/r.yaml net/o.go

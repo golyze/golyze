@@ -48,11 +48,11 @@ func (s *Source) printNode(w io.Writer, n ast.Node, depth int) {
 	pos := s.position(n.Pos())
 	var typ, object string
 	if e, ok := n.(ast.Expr); ok {
-		typ = typeText(s.info.TypeOf(e))
+		typ = typeText(s.code.info.TypeOf(e))
 	}
 	switch n.(type) {
 	case *ast.Ident, *ast.SelectorExpr:
-		switch obj := objectOf(s.info, n).(type) {
+		switch obj := objectOf(s.code.info, n).(type) {
 		// Not what a condition on an object is written for.
 		case nil, *types.PkgName, *types.Nil, *types.Label:
 		default:

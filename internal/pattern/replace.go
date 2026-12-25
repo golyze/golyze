@@ -188,6 +188,9 @@ func (x *replacer) source(pos token.Pos) (*source, error) {
 	if s := x.sources[file]; s != nil {
 		return s, nil
 	}
+	if x.pass.code.cgo[file] {
+		return nil, errors.New("golyze fixes no file that imports \"C\"")
+	}
 	text, err := x.pass.ReadFile(file.Name())
 	if err != nil {
 		return nil, err
@@ -196,7 +199,7 @@ func (x *replacer) source(pos token.Pos) (*source, error) {
 		return nil, fmt.Errorf("%s changed since it was read", file.Name())
 	}
 	s := &source{file: file, text: text}
-	for _, f := range x.pass.Files {
+	for _, f := range x.pass.code.files {
 		if x.pass.Fset.File(f.Package) == file {
 			for _, g := range f.Comments {
 				s.comments = append(s.comments, g.List...)

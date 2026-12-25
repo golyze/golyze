@@ -221,6 +221,8 @@ A key and its value, such as `Timeout: $_`, match an element of a composite lite
 - Go writes a labeled statement the same way, so `$l: $_` matches those too. A semicolon at the end, as in `$l: $_;`, matches only labeled statements.
 - For several elements, write the literal around them: `http.Client{$*_, Timeout: $_, $*_}`.
 
+In a file that imports `"C"`, a pattern matches the code as it is written, such as `C.CString($s)`. A `fix` is not applied there.
+
 Four keys take lists of patterns that look around the match:
 
 | Key | The finding is reported only when |
@@ -295,6 +297,7 @@ golyze refuses a rule with an option in `implements` or `assignable-to`, with on
 - A function, type, variable, constant or field is `path.Name`, as in `time.Now` or `net/http.Timeout`.
 - A method is `(path.Type).Method`, without `*`, with the type that declares it. `t.Errorf` on a `*testing.T` is `(testing.common).Errorf`, and a method of `os.PathError`, an alias, is one of `(io/fs.PathError)`.
 - A predeclared name has no package: `len`, and `Error` for the method of `error`.
+- What a file takes from `C` has the name that cgo gives it in the package: `C.free` is `example.com/m._Cfunc_free`, and as a `type`, `C.char` is `example.com/m._Ctype_char`.
 - What a function declares has no name, such as a parameter or a local variable, so `object` never holds for it, even where it shadows a function of the package. A field or method of a type declared there is still named as above.
 
 [`golyze rule ast`](cli.md#golyze-rule-ast) prints the name of anything in your code.
