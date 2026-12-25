@@ -16,8 +16,9 @@ import (
 // a package that uses what was declared with it, go/types records an invalid
 // type, or leaves identifiers that depend on it out of types.Info. When cgo
 // failed on a package that u imports, a constant without a value counts too: its
-// value comes from C. In a u with errors of its own, which can be why a type is
-// invalid, only uses of what needs such a package count.
+// value comes from C. In a u with errors of its own, or with an import that does
+// not parse, which can be why a type is invalid, only uses of what needs such a
+// package count.
 func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 	type use struct {
 		types.Error
@@ -26,6 +27,7 @@ func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 		offset int
 	}
 	uses := map[string]use{}
+	onlyCgo := len(u.ParseErrors)+len(u.TypeErrors) > 0 || u.DepErrors
 	found := func(pos token.Pos, obj types.Object) {
 		// The interface that go/types makes around the constraint in
 		// `[P ~[]T]` has no position. The constraint itself has one.
@@ -44,6 +46,9 @@ func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 		}
 		if msg := cgoReason(u, obj); msg != "" {
 			it.Msg, it.cgo = msg, true
+		}
+		if onlyCgo && (!it.cgo || !it.named) {
+			return
 		}
 		first, ok := uses[p.Filename]
 		if !ok || it.named && !first.named || it.named == first.named && it.offset < first.offset {
@@ -87,7 +92,7 @@ func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 					}
 				}
 			case *ast.CallExpr:
-				if obj := unsized(u.Info, n); u.DepCgoErrors && obj != nil {
+				if obj, ok := unsized(u.Info, n); u.DepCgoErrors && ok {
 					found(n.Pos(), obj)
 				}
 			case *ast.Ident:
@@ -103,10 +108,8 @@ func missingTypes(fset *token.FileSet, u *Unit) []types.Error {
 	}
 	var out []types.Error
 	for _, name := range slices.Sorted(maps.Keys(uses)) {
-		if use := uses[name]; use.cgo && use.named || len(u.TypeErrors) == 0 {
-			out = append(out, use.Error)
-			u.LostToCgo = u.LostToCgo || use.cgo
-		}
+		out = append(out, uses[name].Error)
+		u.LostToCgo = u.LostToCgo || uses[name].cgo
 	}
 	return out
 }
@@ -174,16 +177,65 @@ func structOf(t types.Type) *types.Struct {
 	return st
 }
 
-// unsized returns the type that gives a call of a function of unsafe, such as
-// Sizeof, a wrong value, because it has a field of a type that does not exist.
-func unsized(info *types.Info, call *ast.CallExpr) types.Object {
-	fun, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok || len(call.Args) != 1 {
-		return nil
+// unknownSize takes the place of the name of a function of unsafe in a call
+// that unsized reports. It is no valid name, so that go/types reports no error
+// about it.
+const unknownSize = "unknown size"
+
+// checkSizes calls check, which type-checks files, until no constant has the
+// size of a type that does not exist. go/types gives such a type a size, and
+// with it a wrong value to constants and array lengths, also in the packages
+// that import this one. Without a name that exists, the call has no value, and
+// what depends on it has an invalid type.
+func checkSizes(files []*ast.File, check func() (*types.Package, *types.Info)) *types.Package {
+	replaced := map[*ast.Ident]string{}
+	for {
+		pkg, info := check()
+		found := false
+		for _, f := range files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if _, ok := unsized(info, call); ok {
+						fun := funcName(call)
+						replaced[fun], fun.Name, found = fun.Name, unknownSize, true
+					}
+				}
+				return true
+			})
+		}
+		if found {
+			continue // a type can have the size of another one as a length
+		}
+		for fun, name := range replaced {
+			fun.Name = name
+			info.Uses[fun] = types.Unsafe.Scope().Lookup(name)
+		}
+		return pkg
 	}
-	b, ok := info.Uses[fun.Sel].(*types.Builtin)
+}
+
+// funcName returns the name of the function that call calls, or nil.
+func funcName(call *ast.CallExpr) *ast.Ident {
+	switch fun := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident: // of an import with a dot
+		return fun
+	case *ast.SelectorExpr:
+		return fun.Sel
+	}
+	return nil
+}
+
+// unsized reports whether a call of a function of unsafe, such as Sizeof, has a
+// wrong value, because it is about a type with a field of a type that does not
+// exist. It returns the innermost named type with such a field, or nil.
+func unsized(info *types.Info, call *ast.CallExpr) (types.Object, bool) {
+	fun := funcName(call)
+	if fun == nil || len(call.Args) != 1 {
+		return nil, false
+	}
+	b, ok := info.Uses[fun].(*types.Builtin)
 	if !ok {
-		return nil
+		return nil, false
 	}
 	arg := ast.Unparen(call.Args[0])
 	switch b.Name() {
@@ -193,11 +245,11 @@ func unsized(info *types.Info, call *ast.CallExpr) types.Object {
 			arg = field.X
 		}
 	default:
-		return nil
+		return nil, false
 	}
 	t := info.TypeOf(arg)
 	if t == nil {
-		return nil
+		return nil, false
 	}
 	if p, ok := t.Underlying().(*types.Pointer); ok && b.Name() == "Offsetof" {
 		t = p.Elem()
@@ -205,12 +257,12 @@ func unsized(info *types.Info, call *ast.CallExpr) types.Object {
 	return holdsMissing(t, nil, visited{})
 }
 
-// holdsMissing returns the innermost named type, or else in, whose memory holds
-// a value of a type that does not exist.
-func holdsMissing(t types.Type, in types.Object, seen visited) types.Object {
+// holdsMissing reports whether the memory of t holds a value of a type that does
+// not exist. It returns the innermost named type that does, or else in.
+func holdsMissing(t types.Type, in types.Object, seen visited) (types.Object, bool) {
 	if n, ok := types.Unalias(t).(*types.Named); ok {
 		if seen[n] { // code with errors can have a struct that holds itself
-			return nil
+			return nil, false
 		}
 		seen[n] = true
 		in = n.Obj()
@@ -218,18 +270,18 @@ func holdsMissing(t types.Type, in types.Object, seen visited) types.Object {
 	switch t := t.Underlying().(type) {
 	case *types.Basic:
 		if t.Kind() == types.Invalid {
-			return in
+			return in, true
 		}
 	case *types.Array:
 		return holdsMissing(t.Elem(), in, seen)
 	case *types.Struct:
 		for f := range t.Fields() {
-			if obj := holdsMissing(f.Type(), in, seen); obj != nil {
-				return obj
+			if obj, ok := holdsMissing(f.Type(), in, seen); ok {
+				return obj, true
 			}
 		}
 	}
-	return nil
+	return nil, false
 }
 
 // visited holds what a call of invalid looked at and can meet again: type

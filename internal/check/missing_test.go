@@ -5,7 +5,10 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"slices"
 	"testing"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 // TestInvalid looks at types that refer to themselves, some of which
@@ -53,5 +56,37 @@ func self[T Self[T]](T) {}
 		if got := invalid(pkg.Scope().Lookup(name).Type(), visited{}); got != want {
 			t.Errorf("%s: got %v, want %v", name, got, want)
 		}
+	}
+}
+
+// TestQuotedUnknownSize has a type error that quotes the text which checkSizes
+// puts in the place of a function of unsafe.
+func TestQuotedUnknownSize(t *testing.T) {
+	const src = `package p
+
+import "unsafe"
+
+const Size = unsafe.Sizeof(0)
+
+var X int = "unknown size"
+`
+	want := []string{`cannot use "unknown size" (untyped string constant) as int value in variable declaration`}
+	for name, lost := range map[string]bool{"no cgo failure": false, "cgo failed on an import": true} {
+		t.Run(name, func(t *testing.T) {
+			o := Options{Fset: token.NewFileSet(), Sizes: types.SizesFor("gc", "amd64")}
+			f, err := parser.ParseFile(o.Fset, "p.go", src, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u := &Unit{Pkg: &load.Package{PkgPath: "p", Name: "p"}, Mode: ModeFull, Files: []*ast.File{f}, DepCgoErrors: lost}
+			TypeCheck(o, u, func(string) *types.Package { return nil })
+			var got []string
+			for _, e := range u.TypeErrors {
+				got = append(got, e.Msg)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
 	}
 }
