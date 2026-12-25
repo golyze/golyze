@@ -680,7 +680,9 @@ For a file that `golyze run` does not lint even when named, it says why instead,
 
 For a `go.mod`, it lists only the rules that can report there: `gomoddirectives`, the [Go rules](custom-rules.md#analyzers) of the repository, `golyze/weakened-config` and `golyze/missing-baseline`. A note says that a run reports on `go.mod` when it lints a package of the module, not when it names only files. A `go.mod` that `ignores` matches gets the reason instead.
 
-It exits 0, or 2 for a file that does not exist, a mistake in the configuration, or a package that go cannot list. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
+`golyze/weakened-config` and `golyze/missing-baseline` are about the module, so overrides and `ignores` do not reach them, and a run that names only files reports them too. Their level is that of the entry under `rules`, and they stay listed for a `go.mod` that `ignores` matches. Where a [record](configuration.md#approving-weaker-configuration) has a higher level, as after a level was lowered without approval, the level is that of the record and the place is its `.golyze`. A level that only a nested `golyze.yaml` of the module raises is not seen.
+
+It exits 0, or 2 for a file that does not exist, a mistake in the configuration, a package that go cannot list, or, for a `go.mod`, a baseline that cannot be read. The findings in the code play no role. With Go rules enabled, it builds and runs them first, as `golyze run` does, so it runs code from the repository.
 
 ## `golyze config schema`
 
