@@ -208,6 +208,18 @@ func TestRuleStatsOfARuleThatIsOff(t *testing.T) {
 	}
 }
 
+func TestRuleStatsLevelOfTheLintedFiles(t *testing.T) {
+	printlns(t, 1)
+	put(t, map[string]string{
+		// go.mod matches no override, and the build leaves out the other file.
+		"golyze.yaml": "rules:\n  local/no-println: error\noverrides:\n  - files: [\"**/*.go\"]\n    rules:\n      local/no-println: shadow\n  - files: [\"b.go\"]\n    rules:\n      local/no-println: warning\n",
+		"b.go":        "//go:build never\n\npackage m\n",
+	})
+	if got := stats(t).Rules[0]; got.Level != "shadow" {
+		t.Errorf("level = %s", got.Level)
+	}
+}
+
 func TestRuleStatsWithCodeThatDoesNotCompile(t *testing.T) {
 	printlns(t, 2)
 	judgeSample(t, 2, 1)

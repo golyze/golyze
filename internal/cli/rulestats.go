@@ -223,10 +223,20 @@ func (j *judging) level() (config.Level, error) {
 			}
 		}
 	}
-	files := []string{filepath.Join(j.root, "go.mod")}
+	var files []string
+	excluded := map[string]bool{}
+	for _, f := range j.res.Excluded {
+		excluded[f] = true
+	}
 	for _, f := range j.res.Files {
-		if strings.HasSuffix(f, ".go") && dirs[filepath.Dir(f)] {
+		if strings.HasSuffix(f, ".go") && dirs[filepath.Dir(f)] && !excluded[f] {
 			files = append(files, f)
+		}
+	}
+	// Only a rule that reads go.mod has a level there, and it shows one.
+	for _, f := range j.findings {
+		if filepath.Base(f.Issue.Pos.Filename) == "go.mod" {
+			files = append(files, f.Issue.Pos.Filename)
 		}
 	}
 	out := config.Off
