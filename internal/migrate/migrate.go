@@ -102,6 +102,7 @@ func Parse(data []byte) (*Golangci, error) {
 	}
 	for name, settings := range g.Linters.Settings {
 		dropNulls(name, settings)
+		dropEmptyLists(name, settings)
 	}
 	return &g, nil
 }
@@ -129,6 +130,24 @@ func dropNulls(linter string, v any) {
 				}
 			}
 			dropNulls(linter, x)
+		}
+	}
+}
+
+// keptEmpty are the lists that golangci-lint takes as written when they are
+// empty, not for its default, with what an empty one means to it.
+var keptEmpty = map[string]string{
+	"staticcheck.dot-import-whitelist":       "no import is allowed",
+	"staticcheck.http-status-code-whitelist": "no status code is allowed",
+	"staticcheck.initialisms":                "no initialism is known",
+}
+
+// dropEmptyLists removes the empty lists for which golangci-lint keeps its
+// default. golyze would take some of them for no entries, and reject others.
+func dropEmptyLists(linter string, settings map[string]any) {
+	for k, v := range settings {
+		if list, ok := v.([]any); ok && len(list) == 0 && keptEmpty[linter+"."+k] == "" {
+			delete(settings, k)
 		}
 	}
 }
@@ -464,9 +483,6 @@ func nolintlint(settings, rules map[string]any, note func(string, ...any)) error
 			}
 			on[key] = b
 		case "allow-no-explanation":
-			if list, ok := v.([]any); ok && len(list) == 0 {
-				break
-			}
 			note("linters.settings.nolintlint: allow-no-explanation: %s asks for a reason whatever rule a comment names", linters.SuppressionReason)
 		default:
 			note("linters.settings.nolintlint: %q is not a setting golyze reads; golangci-lint ignores keys it does not know, so it was dropped", key)

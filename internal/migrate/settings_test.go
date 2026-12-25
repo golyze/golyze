@@ -25,13 +25,6 @@ var notConverted = map[string]string{
 	"nolintlint.require-specific":     "A //golyze:ignore comment always names rules.",
 }
 
-// emptyListDiffers are the lists that golangci-lint takes for absent when they are
-// empty, while the conversion turns rules off.
-var emptyListDiffers = map[string]string{
-	"mnd.checks":       "golangci-lint runs every check of mnd.",
-	"spancheck.checks": "golangci-lint runs the check end.",
-}
-
 // settingContexts are the other settings of a linter without which a setting, or
 // every setting below a name, changes nothing.
 var settingContexts = map[string]string{
@@ -94,7 +87,7 @@ func TestEverySettingIsConverted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []map[string]string{notConverted, migrate.LeftOut, emptyListDiffers, settingContexts, settingValues} {
+	for _, table := range []map[string]string{notConverted, migrate.LeftOut, migrate.KeptEmpty, settingContexts, settingValues} {
 		for name := range table {
 			if !slices.ContainsFunc(slices.Collect(maps.Keys(golangci.Settings)), func(s string) bool { return s == name || below(s, name) }) {
 				t.Errorf("%s: golangci-lint has no such setting any more: remove it here", name)
@@ -106,13 +99,24 @@ func TestEverySettingIsConverted(t *testing.T) {
 		if linter != "nolintlint" && linters.Get(linter) == nil {
 			continue // the report says so of the linter
 		}
+		steps := strings.Split(strings.ReplaceAll(path, "[]", ".[]"), ".")
+		if s := golangci.Settings[name].Type; len(steps) == 1 && (s == "list" || s == "[]string") {
+			with := parseSetting(t, contextOf(name))
+			absent, _, _ := convertSettings(t, linter, withSetting(with, steps, nil))
+			empty, _, _ := convertSettings(t, linter, withSetting(with, steps, []any{}))
+			switch _, kept := migrate.KeptEmpty[name]; {
+			case empty != absent && !kept:
+				t.Errorf("%s: an empty list converts otherwise than no setting:\n%s", name, empty)
+			case empty == absent && kept:
+				t.Errorf("%s: an empty list converts as no setting: remove it from keptEmpty", name)
+			}
+		}
 		if s := golangci.Settings[name].Type; s == "list" || s == "map" {
 			continue // what is in it has names of its own
 		}
 		with := parseSetting(t, contextOf(name))
-		base, on, _ := convertSettings(t, linter, with)
+		base, _, _ := convertSettings(t, linter, with)
 		set, dropped := base, []string(nil)
-		steps := strings.Split(strings.ReplaceAll(path, "[]", ".[]"), ".")
 		for _, value := range valuesOf(name, golangci.Settings[name]) {
 			if set, _, dropped = convertSettings(t, linter, withSetting(with, steps, parseSetting(t, value))); set != base {
 				break
@@ -138,16 +142,6 @@ func TestEverySettingIsConverted(t *testing.T) {
 			if _, got, report := convertSettings(t, linter, withSetting(nil, steps, nil)); got != defaults || len(report) > 0 {
 				t.Errorf("%s without a value: got the rules %s and the report %q, want the default rules %s", name, got, report, defaults)
 			}
-		}
-		if golangci.Settings[name].Type != "[]string" {
-			continue
-		}
-		_, withEmpty, _ := convertSettings(t, linter, withSetting(with, steps, []any{}))
-		switch _, listed := emptyListDiffers[name]; {
-		case withEmpty != on && !listed:
-			t.Errorf("%s: an empty list turns on the rules %s, and without the setting %s are on", name, withEmpty, on)
-		case withEmpty == on && listed:
-			t.Errorf("%s: an empty list changes no rule any more: remove it from emptyListDiffers", name)
 		}
 	}
 }
