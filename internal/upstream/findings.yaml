@@ -68,3 +68,6 @@ modules:
   golang.org/x/mod:
     v0.44.0:
       dupl/duplicate-code: "The message names the other file by its path from the root of its module, no longer from the directory golyze runs in, so that a cached run from another directory reports the right path. The adapter of golyze changed, not x/mod, which is listed only because the package that the adapter now finds the root with imports it."
+  github.com/kunwardeep/paralleltest:
+    v1.1.0:
+      paralleltest/missing-parallel: "No longer asks for t.Parallel where t.Setenv or t.Chdir is reached through a helper, a loop or a subtest, or where the test is passed to a function that paralleltest cannot follow, since the call could panic. Asks for it in more subtests, such as one whose own subtests alone call it or one of a renamed *testing.T, and reports a loop variable where a Run callback that was not followed before captures it; intended upstream."
