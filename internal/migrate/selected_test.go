@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -147,11 +148,45 @@ func TestConvertReportsUnknownKeys(t *testing.T) {
 		{"iface", "{settings: {identical: {nope: 1}}}", `"settings.identical.nope"`, fails},
 		{"iface", "{settings: {nope: {nerd: true}}}", `"settings.nope"`, fails},
 		{"exhaustive", "{check: [map], nope: 1}", `"nope"`, ignored},
+		{"modernize", "{nope: true}", `"nope"`, ignored},
+		{"gocritic", "{nope: true}", `"nope"`, ignored},
+		// A check of gocritic has an option of this name, which must not get it.
+		{"gocritic", "{enabled-checks: [hugeParam], sizeThreshold: x}", `"sizeThreshold"`, ignored},
+		{"revive", "{nope: true}", `"nope"`, ignored},
+		{"revive", "{rules: [{name: exported, nope: 1}]}", `"rules.exported.nope"`, ignored},
+		{"revive", "{rules: [{name: exported, disabled: true, nope: 1}]}", `"rules.exported.nope"`, ignored},
+		{"revive", "{directives: [{name: specify-disable-reason, nope: 1}]}", `"directives.specify-disable-reason.nope"`, ignored},
+		{"testifylint", "{nope: true}", `"nope"`, ignored},
+		{"testifylint", "{len: {nope: 1}}", `"len"`, ignored},
+		// Likewise for testifylint's expected-actual.
+		{"testifylint", "{enable-all: true, pattern: 1}", `"pattern"`, ignored},
 	} {
 		src := "linters: {default: none, enable: [" + c.linter + "], settings: {" + c.linter + ": " + c.settings + "}}"
 		_, report := selected(t, src, c.linter, "a.go")
 		if len(report) != 1 || !strings.Contains(report[0], "linters.settings."+c.linter+": "+c.want+" is not a setting") || !strings.Contains(report[0], c.golangci) {
 			t.Errorf("%s %s: got the report %q, want %s", c.linter, c.settings, report, c.want)
+		}
+	}
+}
+
+// TestConvertStopsAtCapitalKeys checks that a key which golangci-lint may read,
+// since it reads keys in any case, is not dropped as one that it ignores.
+func TestConvertStopsAtCapitalKeys(t *testing.T) {
+	for _, c := range []struct{ linter, settings, key string }{
+		{"modernize", "{Disable: [any]}", "Disable"},
+		{"gocritic", "{Enable-All: true}", "Enable-All"},
+		{"revive", "{Severity: error}", "Severity"},
+		{"revive", "{rules: [{name: line-length-limit, Arguments: [10]}]}", "rules.line-length-limit.Arguments"},
+		{"testifylint", "{Enable-All: true}", "Enable-All"},
+	} {
+		src := "version: \"2\"\nlinters: {default: none, enable: [" + c.linter + "], settings: {" + c.linter + ": " + c.settings + "}}"
+		g, err := migrate.Parse([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = migrate.Convert(g, migrate.Options{})
+		if err == nil || !strings.Contains(err.Error(), strconv.Quote(c.key)) {
+			t.Errorf("%s %s: got the error %v, want one about %q", c.linter, c.settings, err, c.key)
 		}
 	}
 }

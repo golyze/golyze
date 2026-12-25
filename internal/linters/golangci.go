@@ -89,6 +89,44 @@ type UnknownSetting struct {
 // fails marks a setting left in s as one that golangci-lint stops at.
 type fails struct{}
 
+// unread marks a setting left in s as one that golangci-lint does not read. It keeps
+// the setting from the checks that have an option of its name.
+type unread struct{}
+
+// golangciReads are the keys that golangci-lint reads in the settings of the
+// linters that call ignore, and in revive's rules. testifylint also has
+// testifylintOptions.
+var golangciReads = []string{
+	"arguments", "confidence", "directives", "disable", "disable-all", "disabled",
+	"disabled-checks", "disabled-tags", "enable", "enable-all", "enable-all-rules",
+	"enable-default-rules", "enabled-checks", "enabled-tags", "error-code", "exclude",
+	"max-open-files", "name", "rules", "settings", "severity", "warning-code",
+}
+
+// ignore leaves prefix+key in s as a setting that golangci-lint ignores. It reads
+// a key in any case, so one that differs from a key of golangciReads only in that
+// is not ignored, and stops the migration.
+func ignore(l *Linter, s map[string]any, prefix, key string) error {
+	lower := strings.ToLower(key)
+	_, option := testifylintOptions[lower]
+	if key != lower && (option || slices.Contains(golangciReads, lower)) {
+		return fmt.Errorf("%s: unknown setting %q: golangci-lint reads a key in any case, so write it in lower case", l.Name, prefix+key)
+	}
+	s[prefix+key] = unread{}
+	return nil
+}
+
+// ignoreRest is for a linter whose migration has taken from s all that
+// golangci-lint reads.
+func ignoreRest(l *Linter, s map[string]any) error {
+	for _, key := range slices.Sorted(maps.Keys(s)) {
+		if err := ignore(l, s, "", key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // FromGolangci returns the checks golangci-lint's settings for the linter
 // enable, each with its options, and the settings that no check has.
 func (l *Linter) FromGolangci(settings map[string]any) (checks map[string]map[string]any, unknown []UnknownSetting, err error) {
@@ -105,6 +143,10 @@ func (l *Linter) FromGolangci(settings map[string]any) (checks map[string]map[st
 		return nil, nil, err
 	}
 	for _, key := range slices.Sorted(maps.Keys(s)) {
+		if s[key] == (unread{}) {
+			unknown = append(unknown, UnknownSetting{Key: key})
+			continue
+		}
 		known := false
 		for _, c := range l.Checks {
 			if _, ok := c.Option(key); !ok {
@@ -162,8 +204,8 @@ func migrateModernize(l *Linter, s map[string]any) (map[string]map[string]any, e
 	if err := take(s, "disable", stringList, &sel.disable); err != nil {
 		return nil, err
 	}
-	if len(s) > 0 {
-		return nil, fmt.Errorf("modernize: unknown settings %v", slices.Sorted(maps.Keys(s)))
+	if err := ignoreRest(l, s); err != nil {
+		return nil, err
 	}
 	return sel.pick(l), nil
 }
@@ -182,17 +224,20 @@ func migrateTestifylint(l *Linter, s map[string]any) (map[string]map[string]any,
 	}
 	out := sel.pick(l)
 	for name, v := range s {
+		if _, ok := testifylintOptions[name]; !ok {
+			continue
+		}
 		opts, err := mapOpt(v)
 		if err != nil {
 			return nil, fmt.Errorf("testifylint: %s: %w", name, err)
-		}
-		if _, ok := testifylintOptions[name]; !ok {
-			return nil, fmt.Errorf("testifylint: unknown setting %q", name)
 		}
 		if o, ok := out[name]; ok {
 			maps.Copy(o, opts)
 		}
 		delete(s, name)
+	}
+	if err := ignoreRest(l, s); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
