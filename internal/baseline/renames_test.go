@@ -6,7 +6,7 @@ import (
 )
 
 func TestRename(t *testing.T) {
-	r := loadRecord(t, tree(t, map[string]string{"baseline/snapshot.yaml": "violations:\n  \".:A:local/a\": 2\n  \".:A:local/c\": 1\n  \".:B:l/c\": 1\n"}))
+	r := loadRecord(t, tree(t, map[string]string{"baseline/local/a.yaml": "\".:A\": 2\n", "baseline/local/c.yaml": "\".:A\": 1\n", "baseline/l/c.yaml": "\".:B\": 1\n"}))
 	r.Rename(Renames{"golyze.yaml:local/a": "local/b", "local/b": "local/c"})
 	if want := (Counts{entryOf(t, ".:A:local/c"): 3, entryOf(t, ".:B:l/c"): 1}); !maps.Equal(r.Violations, want) {
 		t.Errorf("violations %v, want %v", r.Violations, want)
@@ -31,24 +31,6 @@ func TestRenamesWithMore(t *testing.T) {
 		if got := rs.With(tc.more); !maps.Equal(got, want) {
 			t.Errorf("with %v: %v, want %v", tc.more, got, want)
 		}
-	}
-}
-
-func TestRenameIn(t *testing.T) {
-	const text = "# local/a in a comment\nviolations:\n  \"p:F:local/a\": 1 # local/a\n  'q:F:local/a': 2\n  r:F:local/a: 3\n  \"p:F:local/ab\": 4\n"
-	const want = "# local/a in a comment\nviolations:\n  \"p:F:local/new\": 1 # local/a\n  'q:F:local/new': 2\n  r:F:local/a: 3\n  \"p:F:local/ab\": 4\n"
-	got, err := RenameIn([]byte(text), func(e Entry) string {
-		if e.Rule == "local/a" && e.Dir != "r" {
-			return "local/new"
-		}
-		return e.Rule
-	})
-	if err != nil || string(got) != want {
-		t.Errorf("%v:\n%s\nwant\n%s", err, got, want)
-	}
-	got, err = RenameIn([]byte("violations: {\"p:F:local/a\": 1, \"q:F:local/a\": 1}\n"), func(Entry) string { return "local/new" })
-	if want := "violations: {\"p:F:local/new\": 1, \"q:F:local/new\": 1}\n"; err != nil || string(got) != want {
-		t.Errorf("%v: %s", err, got)
 	}
 }
 

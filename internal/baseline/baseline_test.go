@@ -2,7 +2,6 @@ package baseline
 
 import (
 	"errors"
-	"fmt"
 	"go/parser"
 	"go/token"
 	"maps"
@@ -107,12 +106,19 @@ type (
 	}
 }
 
-// tree writes files below .golyze of a new module root.
+// tree writes files, and directories with a slash at the end, below .golyze of a new
+// module root.
 func tree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
 	for name, text := range files {
 		path := filepath.Join(root, dirName, name)
+		if strings.HasSuffix(name, "/") {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -123,97 +129,197 @@ func tree(t *testing.T, files map[string]string) string {
 	return root
 }
 
-func TestRecordAddsUp(t *testing.T) {
+func TestRecord(t *testing.T) {
 	root := tree(t, map[string]string{
-		"baseline/a/snapshot.yaml":   "violations:\n  \"a:F:l/c\": 3\n  \"a [test]:F:l/c\": 1\n",
-		"baseline/snapshot.yaml":     "violations:\n  \".:main:l/c\": 1\n",
-		"baseline/a/b/snapshot.yaml": "violations:\n  \"a/b:F:l/c\": 1\n",
-		"approvals/1.yaml":           "violations:\n  \"a:F:l/c\": 1\n",
-		"approvals/2.yaml":           "violations:\n  \"a:F:l/c\": 1\n  \"a/b:F:l/c\": -1\n  \"a/b:G:l/c\": 1\n",
-		"approvals/.3.yaml":          "of an editor",
-		"approvals/README.md":        "# Approvals",
-		"feedback/4.yaml":            "useful: true",
+		"baseline/l/c.yaml":         "# legacy\n\"a:F\": 3\n\"a [test]:F\": 1\n\"a:init@x:y.go\": 1\n",
+		"baseline/l/deep/er.yaml":   "\".:main\": 1\n",
+		"baseline/l/none.yaml":      "{}\n",
+		"baseline/l/.c.yaml.new":    "of an update that was interrupted",
+		"baseline/l/.editor.yaml":   "of an editor",
+		"baseline/README.md":        "# The record",
+		"feedback/4.yaml":           "useful: true",
+		"baseline/l/removed_later/": "",
 	})
-	r, err := Load(root)
-	if err != nil {
-		t.Fatal(err)
+	r := loadRecord(t, root)
+	c, main := "l/c", entryOf(t, ".:main:l/deep/er")
+	f := Entry{Dir: "a", Decl: "F", Rule: c}
+	if want := (Counts{f: 3, {Dir: "a", Test: true, Decl: "F", Rule: c}: 1, {Dir: "a", Decl: "init@x:y.go", Rule: c}: 1, main: 1}); !maps.Equal(r.Violations, want) {
+		t.Errorf("read %v, want %v", r.Violations, want)
 	}
-	entry := func(s string) Entry {
-		e, err := ParseEntry(s)
+	above := r.Above(Counts{f: 5, main: 1, entryOf(t, "new:F:l/c"): 2})
+	if want := (Counts{f: 2, entryOf(t, "new:F:l/c"): 2}); !maps.Equal(above, want) {
+		t.Errorf("above the record: %v, want %v", above, want)
+	}
+	if got, want := r.Violations.Totals(), map[string]int{"l/c": 5, "l/deep/er": 1}; !maps.Equal(got, want) {
+		t.Errorf("totals %v, want %v", got, want)
+	}
+
+	files := map[string][]byte{}
+	for _, f := range r.Files {
+		name, err := filepath.Rel(Path(root), f.Path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return e
+		files[filepath.ToSlash(name)] = f.Data
 	}
-	above := r.Above(Counts{entry("a:F:l/c"): 7, entry("a [test]:F:l/c"): 1, entry("a/b:F:l/c"): 1, entry("a/b:G:l/c"): 1, entry("new:F:l/c"): 2})
-	if want := (Counts{entry("a:F:l/c"): 2, entry("a/b:F:l/c"): 1, entry("new:F:l/c"): 2}); !maps.Equal(above, want) {
-		t.Errorf("above the record: %v, want %v", above, want)
+	if at, err := At(root, files); err != nil || !maps.Equal(at.Violations, r.Violations) {
+		t.Errorf("from the files: %v, %v", at, err)
 	}
-	path, err := Add(root, above)
+}
+
+func TestUpdate(t *testing.T) {
+	const kept = "# by hand\n'a:F': 1\n"
+	root := tree(t, map[string]string{"baseline/l/c.yaml": "\"b:G\": 1\n", "baseline/l/kept.yaml": kept, "baseline/x/gone.yaml": "\"a:F\": 1\n", "baseline/l/none.yaml": "{}\n"})
+	want := Counts{entryOf(t, "a:F:l/kept"): 1, entryOf(t, "a [test]:F:l/c"): 1, entryOf(t, "a:G:l/c"): 2, entryOf(t, "a:F:l/c"): 3, entryOf(t, ".:H:new/one"): 1, entryOf(t, "a:Z:l/c"): 0}
+	before := filesIn(t, root)
+	u, err := loadRecord(t, root).With(want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(path)
-	if _, entries, _ := strings.Cut(string(data), "violations:\n"); err != nil || entries != "  \"a:F:l/c\": 2\n  \"a/b:F:l/c\": 1\n  \"new:F:l/c\": 2\n" {
-		t.Errorf("%s: %s", path, data)
+	if err := u.Write(); err != nil {
+		t.Fatal(err)
 	}
-	if r, err = Load(root); err != nil || r.Violations[entry("a:F:l/c")] != 7 || r.Violations[entry("a/b:F:l/c")] != 1 {
-		t.Errorf("after recording: %v, %v", r, err)
+	after := map[string]string{"baseline/l/c.yaml": "\"a:F\": 3\n\"a:G\": 2\n\"a [test]:F\": 1\n", "baseline/l/kept.yaml": kept, "baseline/new/one.yaml": "\".:H\": 1\n"}
+	if got := filesIn(t, root); !maps.Equal(got, after) {
+		t.Errorf("wrote %q, want %q", got, after)
 	}
+	if _, err := os.Stat(filepath.Join(Path(root), "x")); err == nil {
+		t.Error("an empty directory is left")
+	}
+	delete(want, entryOf(t, "a:Z:l/c"))
+	r := loadRecord(t, root)
+	if !maps.Equal(r.Violations, want) {
+		t.Errorf("read %v, want %v", r.Violations, want)
+	}
+	if u, err := r.With(want); err != nil || u.Changes() {
+		t.Errorf("the same numbers: %v, %v", u, err)
+	}
+	if err := u.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if got := filesIn(t, root); !maps.Equal(got, before) {
+		t.Errorf("undone %q, want %q", got, before)
+	}
+
+	for want, c := range map[string]Counts{
+		"at most 1000000":        {entryOf(t, "a:F:l/c"): most + 1},
+		"no entry":               {{Dir: "a", Decl: "F"}: 1},
+		"below the module root":  {{Dir: "../a", Decl: "F", Rule: "l/c"}: 1},
+		"that cannot be printed": {{Dir: "a", Decl: "F\x1b", Rule: "l/c"}: 1},
+	} {
+		if _, err := r.With(c); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: %v, want %q", c, err, want)
+		}
+	}
+}
+
+// An update that fails leaves the files as they were.
+func TestUpdateWritesAllOrNothing(t *testing.T) {
+	const old = "\"a:F\": 1\n"
+	three := map[string]string{"baseline/l/a.yaml": old, "baseline/l/b.yaml": old, "baseline/l/c.yaml": old}
+	numbers := Counts{entryOf(t, "a:F:l/a"): 2, entryOf(t, "a:F:l/new"): 1}
+	for name, tc := range map[string]struct {
+		spoil func(root string) error
+		want  string
+	}{
+		"a file that changed": {func(root string) error {
+			return os.WriteFile(filepath.Join(Path(root), "l", "c.yaml"), []byte("\"a:F\": 2\n"), 0o644)
+		}, "changed while golyze was working"},
+		"a file that is new": {func(root string) error {
+			return os.WriteFile(filepath.Join(Path(root), "l", "new.yaml"), []byte(old), 0o644)
+		}, "changed while golyze was working"},
+		"a file that is gone": {func(root string) error { return os.Remove(filepath.Join(Path(root), "l", "b.yaml")) }, "b.yaml"},
+		"a directory in the way": {func(root string) error {
+			return os.MkdirAll(filepath.Join(Path(root), "l", ".new.yaml.new", "x"), 0o755)
+		}, ".new.yaml.new"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := tree(t, three)
+			u, err := loadRecord(t, root).With(numbers)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.spoil(root); err != nil {
+				t.Fatal(err)
+			}
+			before := filesIn(t, root)
+			if err := u.Write(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%v, want %q", err, tc.want)
+			}
+			if got := filesIn(t, root); !maps.Equal(got, before) {
+				t.Errorf("the files are %q, want %q", got, before)
+			}
+		})
+	}
+	// What an interrupted run left is in no way.
+	root := tree(t, map[string]string{"baseline/l/a.yaml": old, "baseline/l/.a.yaml.new": "half"})
+	u, err := loadRecord(t, root).With(Counts{entryOf(t, "a:F:l/a"): 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Write(); err != nil {
+		t.Error(err)
+	}
+	if got, want := filesIn(t, root), map[string]string{"baseline/l/a.yaml": "\"a:F\": 2\n"}; !maps.Equal(got, want) {
+		t.Errorf("the files are %q, want %q", got, want)
+	}
+}
+
+// filesIn returns the files below .golyze.
+func filesIn(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	top := filepath.Join(root, dirName)
+	if err := filepath.WalkDir(top, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		name, _ := filepath.Rel(top, path)
+		out[filepath.ToSlash(name)] = string(data)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func TestRecordThatCannotBeRead(t *testing.T) {
 	for _, tc := range []struct{ file, text, want string }{
-		{"approvals/1.yaml", "", "the file is empty"},
-		{"approvals/1.yaml", "<<<<<<< HEAD\n", "yaml"},
-		{"approvals/1.yaml", "violation:\n  \"a:F:l/c\": 1\n", `field "violation" is unknown to this version of golyze`},
-		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": many\n", "into int"},
-		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\n  \"a:F:l/c\": 1\n", "already defined"},
-		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": -9223372036854775808\n", "at most 1000000"},
-		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1000001\n", "at most 1000000"},
-		{"approvals/1.yaml", "violations:\n  F: 1\n", `"F" is no entry`},
-		{"approvals/1.yaml", "violations: {}\n---\nviolations: {}\n", "more than one"},
-		{"approvals/1.yml", "violations: {}\n", "rename it"},
-		{"baseline/a/snapshot.yml", "violations: {}\n", "rename it"},
-		{"baseline/a/snapshot.yaml", "violations:\n  \"b:F:l/c\": 1\n", `"b:F:l/c" is not of the package a`},
-		{"baseline/a/snapshot.yaml", "violations:\n  \"a:F:l/c\": 0\n", "at least 1"},
+		{"l/c.yaml", "", "the file is empty"},
+		{"l/c.yaml", "\"a:F\": [\n", "yaml"},
+		{"l/c.yaml", "- a\n", "cannot unmarshal"},
+		{"l/c.yaml", "\"a:F\": 1\n<<<<<<< HEAD\n\"a:G\": 1\n=======\n>>>>>>> x\n", "conflict of a merge: take the side of the default branch, and run golyze baseline update"},
+		{"l/c.yaml", "\"a:F\": many\n", "into int"},
+		{"l/c.yaml", "\"a:F\": 1\n\"a:F\": 1\n", "already defined"},
+		{"l/c.yaml", "\"a:F\": 0\n", "from 1 to 1000000"},
+		{"l/c.yaml", "\"a:F\": -9223372036854775808\n", "from 1 to 1000000"},
+		{"l/c.yaml", "\"a:F\": 1000001\n", "from 1 to 1000000"},
+		{"l/c.yaml", "F: 1\n", `"F" is no entry`},
+		{"l/c.yaml", "\"a:\": 1\n", "names no declaration"},
+		{"l/c.yaml", "\"../a:F\": 1\n", "below the module root"},
+		{"l/c.yaml", "\"a:F\": 1\n---\n\"a:F\": 1\n", "more than one"},
+		{"l/c.yml", "\"a:F\": 1\n", "rename it"},
+		{"c.yaml", "\"a:F\": 1\n", "the name is no rule ID"},
 	} {
-		_, err := Load(tree(t, map[string]string{tc.file: tc.text}))
-		if err == nil || !strings.Contains(err.Error(), tc.file+": ") || !strings.Contains(err.Error(), tc.want) {
+		_, err := Load(tree(t, map[string]string{"baseline/" + tc.file: tc.text}))
+		if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), tc.file+": ") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s with %q: %v, want %q", tc.file, tc.text, err, tc.want)
 		}
 	}
-	for _, tc := range []struct{ file, text, want string }{
-		{"config/summary.yaml", "summaries: {}\n", "config is from an older version of golyze"},
-		{"approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\nsuppressions:\n  \"a:F:l/c\": 1\n", `1.yaml has "suppressions", from an older version of golyze`},
-		{"approvals/1.yaml", "config:\n  \"golyze.yaml:l/c\": \"off\"\nat: \"golyze.yaml:3\"\n", `1.yaml has "config", from`},
-		{"baseline/a/snapshot.yaml", "suppressions:\n  \"a:F:l/c\": 1\n", `snapshot.yaml has "suppressions", from`},
+	for file, text := range map[string]string{
+		"config/summary.yaml":        "summaries: {}\n",
+		"approvals/1.yaml":           "violations:\n  \"a:F:l/c\": 1\n",
+		"baseline/snapshot.yaml":     "violations:\n  \"a:F:l/c\": 1\n",
+		"baseline/l/c/snapshot.yaml": "suppressions:\n  \"a:F:l/c\": 1\n",
 	} {
-		_, err := Load(tree(t, map[string]string{tc.file: tc.text}))
-		if _, ok := errors.AsType[*OldError](err); !ok || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "record the violations again") {
-			t.Errorf("%s with %q: %v, want %q", tc.file, tc.text, err, tc.want)
+		_, err := Load(tree(t, map[string]string{file: text}))
+		if _, ok := errors.AsType[*OldError](err); !ok || !strings.Contains(err.Error(), "from an older version of golyze: delete ") || !strings.Contains(err.Error(), "and run golyze baseline update") {
+			t.Errorf("%s with %q: %v", file, text, err)
 		}
 	}
-	const many = "violations:\n  \"a:F:l/c\": 600000\n"
-	if _, err := Load(tree(t, map[string]string{"approvals/1.yaml": many, "approvals/2.yaml": many})); err == nil || !strings.Contains(err.Error(), "the number 1200000 for \"a:F:l/c\"") {
-		t.Errorf("too many in two files: %v", err)
-	}
-	r := loadRecord(t, tree(t, map[string]string{"approvals/1.yaml": many + "  \"a:G:l/c\": 600000\n"}))
-	if _, _, err := r.Move(entryOf(t, "a:F:l/c"), entryOf(t, "a:G:l/c")); err == nil || !strings.Contains(err.Error(), "would have the number 1200000") {
-		t.Errorf("too many by a move: %v", err)
-	}
-	for _, tc := range []struct {
-		allowed, more int
-		want          string
-	}{
-		{0, most, ""}, {most - 1, 1, ""}, {-most, most, ""},
-		{most, 1, "would have the number 1000001, "}, {-most, most + 1, "would have the number 1000001 in the new file"},
-	} {
-		e := entryOf(t, "a:F:l/c")
-		r := loadRecord(t, tree(t, map[string]string{"approvals/1.yaml": fmt.Sprintf("violations:\n  \"a:F:l/c\": %d\n", tc.allowed)}))
-		if err := r.Fits(Counts{e: tc.more}); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%d more than %d: %v, want %q", tc.more, tc.allowed, err, tc.want)
-		}
+	if r, err := Load(tree(t, map[string]string{"approvals/": ""})); err != nil || !r.Empty() {
+		t.Errorf("an empty directory of an older golyze: %v, %v", r, err)
 	}
 }
 
@@ -233,38 +339,38 @@ func TestErrorsEscapeThePath(t *testing.T) {
 			t.Errorf("%s: %q", what, err)
 		}
 	}
-	all := func(Entry) bool { return false }
-	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": -5\n  \"a:G:l/c\": 1\n")
-	_, err := loadRecord(t, root).Compact(Counts{entryOf(t, "a:G:l/c"): 1}, all)
-	check("below zero", err)
-
-	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 1\n")
-	c, err := loadRecord(t, root).Compact(Counts{}, all)
+	const file = "baseline/l/c.yaml"
+	put(file, "\"a:F\": 1\n")
+	u, err := loadRecord(t, root).With(Counts{entryOf(t, "a:F:l/c"): 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 2\n")
-	check("changed", c.Write())
+	put(file, "\"a:F\": 3\n")
+	check("changed", u.Write())
 
-	put("approvals/1.yaml", "")
+	put(file, "")
 	_, err = Load(root)
 	check("empty", err)
 
-	put("approvals/1.yaml", "violations:\n  \"a:F:l/c\": 600000\n")
-	put("approvals/2.yaml", "violations:\n  \"a:F:l/c\": 600000\n")
+	put("approvals/1.yaml", "x")
 	_, err = Load(root)
-	check("too many", err)
+	check("old", err)
 }
 
-func TestParseMoved(t *testing.T) {
-	for _, s := range []string{"p:F", "p [test]:(*T).M", "p:init@a:b.go", "p:init@a:b.go:govet/printf", "p:F:l/c"} {
-		if e, err := ParseMoved(s); err != nil || e.String() != s {
-			t.Errorf("%q: %q, %v", s, e, err)
-		}
+func loadRecord(t *testing.T, root string) *Record {
+	t.Helper()
+	r, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, s := range []string{"F", "p:", ":F", "p:F:errcheck", "p:F\x1b", "../p:F"} {
-		if e, err := ParseMoved(s); err == nil {
-			t.Errorf("%q: read as %q", s, e)
-		}
+	return r
+}
+
+func entryOf(t *testing.T, s string) Entry {
+	t.Helper()
+	e, err := ParseEntry(s)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return e
 }

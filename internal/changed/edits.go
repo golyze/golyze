@@ -1,0 +1,466 @@
+package changed
+
+import (
+	"cmp"
+	"go/parser"
+	"go/token"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/report"
+)
+
+// Edits tells which declarations a change wrote, edited, removed, renamed or moved.
+// They are compared by their text, without the space around lines: one that is only
+// somewhere else was not edited.
+type Edits struct {
+	repo *Repo
+	diff *Diff
+	now  map[string][]*unit // by the file in the working tree
+	// touched are the declarations of which the change left something else than it
+	// found, by their place in the working tree.
+	touched map[place]bool
+	// was has, for a declaration that was renamed or moved, the one that it had been.
+	// The key is where it would be at the reference if only its file had moved, and
+	// that of movedFrom where it is.
+	was, movedFrom map[place]place
+	names          names
+}
+
+// place is a declaration in a package directory of the repository, named as in
+// baseline.Decls.
+type place struct {
+	dir  string
+	test bool
+	decl string
+}
+
+// unit is a declaration or import in a file.
+type unit struct {
+	// at is where it is, and old where it was unless it moved: git can have
+	// followed its file to another directory.
+	at, old  place
+	span     baseline.Span
+	imported bool
+	pkg      string
+	lines    []string
+	edited   bool
+	paired   bool // stands for one on the other side
+}
+
+// Edits compares the declarations of the Go files that the change touched. text
+// returns a file of the reference as it is to be compared; see Match.
+func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []byte) []byte) (*Edits, error) {
+	e := &Edits{repo: r, diff: diff, now: map[string][]*unit{}, touched: map[place]bool{}, was: map[place]place{}, movedFrom: map[place]place{}}
+	isGo := func(name string) bool { return strings.HasSuffix(name, ".go") }
+	removed := slices.DeleteFunc(diff.Removed(), func(n string) bool { return !isGo(n) })
+	contents, err := r.contents(ref, removed)
+	if err != nil {
+		return nil, err
+	}
+	var olds, news []*unit
+	imports := map[string]map[string]bool{} // the lines, by the file at the reference
+	for i, name := range removed {
+		imports[name] = map[string]bool{}
+		for _, u := range unitsOf(name, name, text(name, contents[i])) {
+			if u.imported {
+				imports[name][strings.Join(u.lines, "\n")] = true
+			} else {
+				olds = append(olds, u)
+			}
+		}
+	}
+	for _, name := range diff.Changed() {
+		if !isGo(name) {
+			continue
+		}
+		data, err := os.ReadFile(r.path(name))
+		if err != nil {
+			continue // such as a link to nothing, which has no finding
+		}
+		e.now[name] = unitsOf(name, cmp.Or(diff.Old(name), name), lines(data))
+		for _, u := range e.now[name] {
+			if u.imported {
+				u.edited = !imports[diff.Old(name)][strings.Join(u.lines, "\n")]
+			} else {
+				news = append(news, u)
+			}
+		}
+	}
+	e.pair(olds, news)
+	for name, f := range diff.files {
+		if f.old == "" || f.old == name {
+			continue
+		}
+		for _, test := range []bool{false, true} {
+			at := func(name string) place { return place{path.Dir(name), test, baseline.FileMark + path.Base(name)} }
+			e.movedFrom[at(name)] = at(f.old)
+		}
+	}
+	for _, name := range slices.Concat(removed, diff.Changed()) {
+		if f := diff.files[name]; f == nil || f.old != name || len(f.hunks) > 0 {
+			for _, test := range []bool{false, true} {
+				e.touched[place{path.Dir(name), test, baseline.FileMark + path.Base(name)}] = true
+			}
+		}
+	}
+	return e, nil
+}
+
+// unitsOf reads the declarations and imports of a file, which was at old before.
+func unitsOf(name, old string, data []byte) []*unit {
+	fset := token.NewFileSet()
+	f, _ := parser.ParseFile(fset, name, data, parser.ParseComments|parser.SkipObjectResolution)
+	if f == nil {
+		return nil
+	}
+	text := strings.Split(string(data), "\n")
+	decls, before := baseline.DeclsOf(fset, f, name), baseline.DeclsOf(fset, f, old)
+	var out []*unit
+	add := func(s baseline.Span, was string, imported bool) {
+		u := &unit{at: place{path.Dir(name), decls.Test, s.Name}, old: place{path.Dir(old), decls.Test, was}, span: s, imported: imported, pkg: f.Name.Name}
+		from := min(max(s.From.Line-1, 0), len(text))
+		for _, line := range text[from:max(from, min(s.To.Line, len(text)))] { // a syntax error can leave no end
+			if line = strings.TrimSpace(line); line != "" {
+				u.lines = append(u.lines, line)
+			}
+		}
+		out = append(out, u)
+	}
+	for _, i := range f.Imports {
+		from := i.Pos()
+		if i.Doc != nil {
+			from = i.Doc.Pos()
+		}
+		add(baseline.Span{From: fset.PositionFor(from, false), To: fset.PositionFor(i.End(), false)}, "", true)
+	}
+	for i, s := range decls.Spans() {
+		add(s, before.Spans()[i].Name, false)
+	}
+	return out
+}
+
+// pair finds what each declaration was, and marks the edited ones.
+func (e *Edits) pair(olds, news []*unit) {
+	take := func(u, was *unit, same bool) {
+		u.paired, was.paired, u.edited = true, true, !same
+		if u.at != was.at {
+			e.movedFrom[u.at] = was.at
+		}
+		if !same || u.at != was.at {
+			e.touched[was.at], e.touched[u.at] = true, true
+		}
+	}
+	type key struct {
+		place
+		group bool
+	}
+	left := map[key][]*unit{}
+	for _, u := range olds {
+		k := key{u.at, u.span.Group}
+		left[k] = append(left[k], u)
+	}
+	// By name, first those with the same text: a file can have several of `init`.
+	same := func(u *unit, was *unit) bool { return slices.Equal(e.names.all(u.lines), e.names.all(was.lines)) }
+	named := func(want func(u, was *unit) bool) {
+		for _, u := range news {
+			for _, was := range left[key{u.old, u.span.Group}] {
+				if !u.paired && !was.paired && want(u, was) {
+					take(u, was, same(u, was))
+				}
+			}
+		}
+	}
+	named(same)
+	there := map[place]bool{} // the names that the working tree still has
+	for _, u := range news {
+		there[u.old] = true
+	}
+	var gone, added []*unit
+	for _, u := range olds {
+		if !u.paired && !there[u.at] {
+			gone = append(gone, u)
+		}
+	}
+	for _, u := range news {
+		if !u.paired && len(left[key{u.old, u.span.Group}]) == 0 {
+			added = append(added, u)
+		}
+	}
+	renamed := alike(gone, added)
+	for _, p := range renamed {
+		e.names.join(p.was, p.now)
+		e.was[p.now.old] = p.was.at
+	}
+	for _, p := range renamed {
+		take(p.now, p.was, same(p.now, p.was))
+	}
+	named(func(u, was *unit) bool { return true })
+	for _, u := range slices.Concat(olds, news) {
+		if !u.paired {
+			u.edited = true
+			e.touched[u.at] = true
+		}
+	}
+}
+
+type renaming struct{ was, now *unit }
+
+// alike pairs the declarations that are gone with new ones that have the same text
+// apart from the name, or most of its lines.
+func alike(gone, added []*unit) []renaming {
+	// Lines without a word, such as a brace, are in all of them.
+	linesOf := func(u *unit) []string {
+		own := ownName(u.at.decl)
+		var out []string
+		for _, line := range u.lines {
+			if word.MatchString(line) {
+				out = append(out, qualified.ReplaceAllStringFunc(line, func(w string) string {
+					first, second, dot := strings.Cut(w, ".")
+					if slices.Contains(own, first) {
+						first = "_"
+					}
+					// After a dot, the name of a function is that of another package.
+					if !dot {
+						return first
+					}
+					if len(own) > 1 && slices.Contains(own, second) {
+						second = "_"
+					}
+					return first + "." + second
+				}))
+			}
+		}
+		return out
+	}
+	// Lines that so many have tell nothing, and would take long.
+	const common = 50
+	having, texts := map[string][]int{}, make([][]string, len(added))
+	for i, u := range added {
+		texts[i] = linesOf(u)
+		for _, line := range slices.Compact(slices.Sorted(slices.Values(texts[i]))) {
+			having[line] = append(having[line], i)
+		}
+	}
+	type match struct {
+		renaming
+		same  int // of 1000 lines
+		close int // how much of the name and place is the same
+	}
+	var found []match
+	for _, was := range gone {
+		text, hits := linesOf(was), map[int]int{}
+		whole := strings.Join(text, "\n")
+		seen := map[string]bool{}
+		for _, line := range text {
+			if seen[line] {
+				continue
+			}
+			seen[line] = true
+			in := having[line]
+			if len(in) > common {
+				in = slices.DeleteFunc(slices.Clone(in), func(i int) bool { return strings.Join(texts[i], "\n") != whole })
+			}
+			for _, i := range in {
+				hits[i] += min(count(text, line), count(texts[i], line))
+			}
+		}
+		for i, n := range hits {
+			now := added[i]
+			if most := max(len(text), len(texts[i])); n*2 > most && was.span.Group == now.span.Group {
+				m := match{renaming{was, now}, n * 1000 / most, 0}
+				if was.at.dir == now.old.dir {
+					m.close = 1
+				}
+				if was.at.decl == now.old.decl {
+					m.close += 2
+				}
+				found = append(found, m)
+			}
+		}
+	}
+	slices.SortStableFunc(found, func(a, b match) int {
+		return cmp.Or(b.same-a.same, b.close-a.close, cmp.Compare(a.was.at.decl, b.was.at.decl), cmp.Compare(a.now.at.decl, b.now.at.decl), cmp.Compare(a.was.at.dir, b.was.at.dir), cmp.Compare(a.now.at.dir, b.now.at.dir))
+	})
+	var out []renaming
+	taken := map[*unit]bool{}
+	for _, m := range found {
+		if !taken[m.was] && !taken[m.now] {
+			taken[m.was], taken[m.now] = true, true
+			out = append(out, m.renaming)
+		}
+	}
+	return out
+}
+
+func count(in []string, line string) int {
+	n := 0
+	for _, l := range in {
+		if l == line {
+			n++
+		}
+	}
+	return n
+}
+
+var (
+	word = regexp.MustCompile(`[\pL_][\pL\pN_]*`)
+	// qualified is a word with the one after its dot.
+	qualified = regexp.MustCompile(word.String() + `(?:\.` + word.String() + `)?`)
+)
+
+// ownName returns the words that a declaration is named by: a method has its
+// receiver and its name.
+func ownName(decl string) []string {
+	if decl, _, found := strings.Cut(decl, baseline.FileMark); found {
+		return []string{decl} // init and _
+	}
+	return word.FindAllString(decl, -1)
+}
+
+// names has, for each name that was renamed, the one that stands for all that it had.
+type names map[string]string
+
+func (n *names) join(was, now *unit) {
+	if *n == nil {
+		*n = names{}
+	}
+	a, b := ownName(was.at.decl), ownName(now.at.decl)
+	if len(a) != len(b) {
+		return // a method that became a function
+	}
+	add := func(a, b string) {
+		if a, b = n.of(a), n.of(b); a != b {
+			(*n)[a] = b
+		}
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			add(a[i], b[i])
+		}
+	}
+	if len(a) == 1 && was.at.dir != now.old.dir {
+		add(was.pkg+"."+a[0], now.pkg+"."+b[0])
+	}
+}
+
+func (n names) of(name string) string {
+	for n[name] != "" {
+		name = n[name]
+	}
+	return name
+}
+
+// in returns a text with one name for all that a declaration had.
+func (n names) in(text string) string {
+	if len(n) == 0 {
+		return text
+	}
+	return qualified.ReplaceAllStringFunc(text, func(w string) string {
+		if to := n.of(w); to != w {
+			return to
+		}
+		a, b, found := strings.Cut(w, ".")
+		if !found {
+			return w
+		}
+		w = n.of(a) + "." + n.of(b)
+		return n.of(w)
+	})
+}
+
+func (n names) all(lines []string) []string {
+	if len(n) == 0 {
+		return lines
+	}
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = n.in(line)
+	}
+	return out
+}
+
+// Wrote reports whether a finding of the working tree is in a declaration or import
+// that the change wrote or edited or, outside of both, in such a file.
+func (e *Edits) Wrote(is report.Issue) bool {
+	at := is.Written()
+	name, ok := e.repo.Rel(at.Filename)
+	if !ok {
+		return false
+	}
+	f := e.diff.files[name]
+	if f == nil {
+		return false
+	}
+	var beside *unit
+	for _, u := range e.now[name] {
+		switch from, to := u.span.From, u.span.To; {
+		case at.Line < from.Line || at.Line == from.Line && at.Column < from.Column:
+		case at.Line < to.Line || at.Line == to.Line && at.Column < to.Column:
+			return u.edited
+		case beside == nil && at.Line == to.Line:
+			beside = u // a comment at the end of the line
+		}
+	}
+	if beside != nil {
+		return beside.edited
+	}
+	return f.old == "" || len(f.hunks) > 0
+}
+
+// Touched reports whether the change edited, removed or moved the declaration of an
+// entry of the baseline of a module.
+func (e *Edits) Touched(module string, entry baseline.Entry) bool {
+	dir, ok := e.repo.Rel(filepath.Join(module, filepath.FromSlash(entry.Dir)))
+	if !ok {
+		// Rel resolves the links above a name, which can be gone.
+		top, in := e.repo.Rel(module)
+		if !in {
+			return false
+		}
+		dir = path.Join(top, entry.Dir)
+	}
+	return e.touched[place{dir, entry.Test, entry.Decl}]
+}
+
+// MovedFrom returns the entry that one of a module was before its declaration was
+// renamed or moved within the module.
+func (e *Edits) MovedFrom(module string, entry baseline.Entry) (baseline.Entry, bool) {
+	top, ok := e.repo.Rel(module)
+	if !ok {
+		return entry, false
+	}
+	was, ok := e.movedFrom[place{path.Join(top, entry.Dir), entry.Test, entry.Decl}]
+	if !ok {
+		return entry, false
+	}
+	dir, err := filepath.Rel(filepath.FromSlash(top), filepath.FromSlash(was.dir))
+	return baseline.Entry{Dir: filepath.ToSlash(dir), Test: was.test, Decl: was.decl, Rule: entry.Rule}, err == nil && filepath.IsLocal(dir)
+}
+
+// before returns the declaration at the reference that the one of a finding in a file
+// of the working tree was, and whether it was renamed or moved.
+func (e *Edits) before(name string, p report.Place) (place, bool) {
+	old := cmp.Or(e.diff.Old(name), name)
+	at := place{path.Dir(old), p.ExternalTest, p.Decl}
+	if decl, ok := strings.CutSuffix(p.Decl, baseline.FileMark+path.Base(name)); ok {
+		at.decl = decl + baseline.FileMark + path.Base(old)
+	}
+	if was, ok := e.was[at]; ok {
+		return was, true
+	}
+	return at, false
+}
+
+// text returns a file or a message with the one name for all that a declaration had.
+func (e *Edits) text(data []byte) []byte {
+	if len(e.names) == 0 {
+		return data
+	}
+	return []byte(e.names.in(string(data)))
+}

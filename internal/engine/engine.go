@@ -68,6 +68,8 @@ type Options struct {
 	// Baseline leaves out the findings within the committed record of each
 	// module.
 	Baseline bool
+	// Fewer asks for Result.Fewer. The run must cover whole modules.
+	Fewer bool
 	// Fresh lints also when nothing changed since the last run, so that the
 	// result has everything. Results of packages still come from the cache.
 	Fresh bool
@@ -133,8 +135,11 @@ type Result struct {
 	// InBaseline is the number of findings that Options.Baseline left out,
 	// counted before one per line is kept.
 	InBaseline int
-	// Moves are the entries of the baseline that the ones above it may have been.
-	Moves []baseline.Move
+	// Renamed are the entries of the baseline that the ones above it may have been.
+	Renamed []Renamed
+	// Fewer are the entries of the baseline, by the directory of the module, that the
+	// code has fewer findings of, and how many: only what the run could see.
+	Fewer map[string]baseline.Fewer
 	// Checked is the number of package directories that the run lints, and
 	// Unlinted says why each named file is not linted when that is none.
 	Checked  int
@@ -200,6 +205,13 @@ type Result struct {
 	// LeftOut are the Edited files that Options.LeaveOutUnbuilt left out,
 	// sorted.
 	LeftOut []string
+}
+
+// Renamed is a baseline.Renamed with the index in Result.Issues of the first finding
+// of the new entry.
+type Renamed struct {
+	baseline.Renamed
+	Issue int
 }
 
 // Package is what a run found of a package, or of a variant of it with its

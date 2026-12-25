@@ -21,13 +21,13 @@ type Entry struct {
 	Test bool
 	// Decl is a declaration as Decls.At names it.
 	Decl string
-	// Rule is empty in a move of every rule of a declaration.
+	// Rule is empty for a declaration as a whole, and in the file of a rule.
 	Rule string
 }
 
 const testMark = " [test]"
 
-// String writes the entry as files and commands have it, such as
+// String writes the entry as judgments have it, such as
 // `internal/db:(*Client).Close:errcheck/unchecked-error`. An import path has
 // neither a colon nor a space, and a rule ID no colon.
 func (e Entry) String() string {
@@ -58,17 +58,14 @@ func ParseEntry(s string) (Entry, error) {
 	return e, nil
 }
 
-// ParseMoved reads an argument of a move: an entry, or one without its rule,
-// which stands for every rule of the declaration.
-func ParseMoved(s string) (Entry, error) {
-	switch dir, decl, found := strings.Cut(s, ":"); {
-	case !found:
-		return Entry{}, fmt.Errorf("%q is no entry (want <package directory>:<declaration>[:<rule>])", s)
-	// A file name can have a colon, as in init@a:b.go. A rule ID has a slash.
-	case !strings.Contains(decl, ":") || strings.HasSuffix(decl, ".go") && !strings.Contains(decl[strings.LastIndex(decl, ":"):], "/"):
-		return parseDecl(s, dir, decl)
+// parseKey reads what String writes of an entry without its rule. A file name in it
+// can have a colon, as in init@a:b.go.
+func parseKey(s string) (Entry, error) {
+	dir, decl, found := strings.Cut(s, ":")
+	if !found {
+		return Entry{}, fmt.Errorf("%q is no entry (want <package directory>:<declaration>)", s)
 	}
-	return ParseEntry(s)
+	return parseDecl(s, dir, decl)
 }
 
 // parseDecl checks the package and declaration that the argument s names.

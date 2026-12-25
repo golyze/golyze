@@ -2,9 +2,9 @@ package cli
 
 import (
 	"cmp"
-	"errors"
 	"maps"
 	"path/filepath"
+	"slices"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
@@ -34,59 +34,66 @@ func newChangedBaseline(now *engine.Result) (*changedBaseline, error) {
 	return b, nil
 }
 
-// divide takes, from the findings that the change added, those that it also
-// allows in the baseline. Room that the baseline had before is not for them:
-// neither what a fix left, nor what stands for findings that were there, also
-// when the change moved it to another entry. Of an entry with more than the
-// change allows, all are left, since golyze cannot tell which ones were meant.
-// gone are the findings that the change removed, or that Match could not
-// follow, as when their message names a function by its old name.
-func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, tree *changed.Tree, moduleBefore func(string) (string, error), renamed *renamedRules) (left, allowed []report.Issue, err error) {
+// divide takes, from the findings that the change added, those that the baseline
+// allows. In code that the change wrote it allows none: that it has them there is an
+// edit by hand, or the room that a fix left. A finding that the change caused in
+// other code is recorded when its entry has no more than the baseline allows.
+func (b *changedBaseline) divide(added []report.Issue, edits *changed.Edits) (left, recorded []report.Issue) {
 	if len(b.records) == 0 || len(added) == 0 {
-		return added, nil, nil
+		return added, nil
 	}
 	all := b.now.Entries()
-	addedTo := (&engine.Result{Issues: added, ModuleDirs: b.now.ModuleDirs}).Entries()
-	was := (&engine.Result{Issues: before.Issues, ModuleDirs: before.ModuleDirs}).Entries()
-	goneFrom := (&engine.Result{Issues: gone, ModuleDirs: before.ModuleDirs}).Entries()
-	allows := map[string]map[baseline.Entry]bool{}
-	for module, record := range b.records {
-		from, err := moduleBefore(module)
-		if err != nil {
-			return nil, nil, err
-		}
-		dir := tree.Path(from)
-		old, err := baseline.Load(dir)
-		if _, ok := errors.AsType[*baseline.OldError](err); ok {
-			old = &baseline.Record{} // as if there had been none
-		} else if err != nil {
-			continue // what the change allows cannot be told
-		}
-		old.Rename(renamed.byModule[module])
-		allowedBy := func(now, old *baseline.Record) map[baseline.Entry]bool {
-			out, hidden := map[baseline.Entry]bool{}, map[string]int{}
-			for e, n := range addedTo[module] {
-				existing := max(was[dir][e], all[module][e]-n)
-				if n <= now.Violations[e]-max(old.Violations[e], existing) {
-					out[e] = true
-					hidden[e.Rule] += n
-				}
-			}
-			// What was moved here can have been room.
-			grown := now.Grown(old, goneFrom[dir])
-			maps.DeleteFunc(out, func(e baseline.Entry, _ bool) bool { return hidden[e.Rule] > grown[e.Rule] })
-			return out
-		}
-		allows[module] = allowedBy(record, old)
-	}
 	for _, is := range added {
-		if module, e, ok := b.now.EntryOf(is); ok && allows[module][e] {
-			allowed = append(allowed, is)
+		module, e, ok := b.now.EntryOf(is)
+		if record := b.records[module]; ok && record != nil && all[module][e] <= record.Violations[e] && !edits.Wrote(is) {
+			recorded = append(recorded, is)
 		} else {
 			left = append(left, is)
 		}
 	}
-	return left, allowed, nil
+	return left, recorded
+}
+
+// grown lists the rules of which the record has more violations than before, in the
+// modules with one of dirs. A record in a form of before counts as none, and is not
+// compared.
+func (b *changedBaseline) grown(repo *changed.Repo, ref changed.Reference, moduleBefore func(string) (string, error), renamed *renamedRules, dirs, only []string) ([]report.Recorded, error) {
+	more := map[string]int{}
+	for module, record := range b.records {
+		if !slices.Contains(dirs, module) {
+			continue
+		}
+		from, err := moduleBefore(module)
+		if err != nil {
+			return nil, err
+		}
+		files, err := repo.FilesAt(ref, baseline.Path(from))
+		if err != nil {
+			return nil, err
+		}
+		older, err := repo.FilesAt(ref, filepath.Join(from, ".golyze", "approvals"))
+		if err != nil {
+			return nil, err
+		}
+		old, err := baseline.At(from, files)
+		if err != nil || len(older) > 0 {
+			return nil, nil // what grew cannot be told
+		}
+		old.Rename(renamed.byModule[module])
+		for rule, n := range record.Violations.Totals() {
+			more[rule] += n
+		}
+		for rule, n := range old.Violations.Totals() {
+			more[rule] -= n
+		}
+	}
+	var out []report.Recorded
+	for _, rule := range slices.Sorted(maps.Keys(more)) {
+		if more[rule] > 0 && (only == nil || slices.Contains(only, rule)) {
+			out = append(out, report.Recorded{Rule: rule, Count: more[rule]})
+		}
+	}
+	return out, nil
 }
 
 // moduleBefore returns where a module was at the reference.

@@ -57,7 +57,7 @@ func files(t *testing.T, dir string) map[string]string {
 func wantInit(t *testing.T, code int, wants ...string) string {
 	t.Helper()
 	got, stdout, stderr := run("init")
-	out := filepath.ToSlash(approval.ReplaceAllString(stdout+stderr, "RECORD"))
+	out := filepath.ToSlash(stdout + stderr)
 	if got != code {
 		t.Fatalf("golyze init: exit %d, want %d\n%s", got, code, out)
 	}
@@ -119,7 +119,7 @@ func TestInit(t *testing.T) {
 		"sub/" + rulesFile: noCalls("nonow", "time.Now"),
 	})
 	wantInit(t, 0, "Wrote golyze.yaml.", "Wrote "+claudeSkill, "Wrote "+codexSkill, "Wrote AGENTS.md.",
-		"Recorded 4 findings in RECORD")
+		"Recorded 4 findings in .golyze/baseline")
 	wantFile(t, "golyze.yaml", "extends: [golyze:recommended]\n")
 	wantFile(t, claudeSkill, string(initSkill))
 	wantFile(t, codexSkill, string(initSkill))
@@ -143,7 +143,7 @@ func TestInitBesideGolangciLint(t *testing.T) {
 		"a.go":          "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n",
 		".golangci.yml": yml,
 	})
-	out := wantInit(t, 0, "Wrote golyze.yaml.", "Recorded 1 finding in RECORD")
+	out := wantInit(t, 0, "Wrote golyze.yaml.", "Recorded 1 finding in .golyze/baseline")
 	if strings.Contains(out, "golangci") {
 		t.Errorf("golyze init printed\n%swant no word of golangci-lint", out)
 	}
@@ -197,7 +197,7 @@ func TestInitInASecondModule(t *testing.T) {
 func TestInitRecordsNothingBesideARecord(t *testing.T) {
 	initRepo(t, map[string]string{
 		"go.mod": goMod, "a.go": "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n",
-		".golyze/approvals/a.yaml": "violations:\n  \".:B:govet/unusedresult\": 1\n",
+		".golyze/baseline/govet/unusedresult.yaml": "\".:B\": 1\n",
 	})
 	wantInit(t, 0, "Wrote golyze.yaml.", "Recorded nothing, because there is a record in .golyze already")
 	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "govet/unusedresult") {
@@ -222,7 +222,7 @@ func TestInitRefuses(t *testing.T) {
 		{"a type error", with(map[string]string{"b.go": "package m\n\nfunc F() { x() }\n"}), 2, "nothing was written"},
 		{"a syntax error", with(map[string]string{"b.go": "package m\n\nfunc (\n"}), 2, "golyze/syntax"},
 		{"a file for a directory", with(map[string]string{".agents": ""}), 2, "nothing was written"},
-		{"a record that cannot be read", with(map[string]string{".golyze/approvals/a.yaml": "x: 1\n"}), 2, "nothing was written"},
+		{"a record that cannot be read", with(map[string]string{".golyze/baseline/govet/unusedresult.yaml": "x: 1\n"}), 2, "nothing was written"},
 		{"a rule that cannot be read", with(map[string]string{".golyze/rules/a.yaml": "x: 1\n"}), 2, "nothing was written"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -239,12 +239,12 @@ func TestInitRefuses(t *testing.T) {
 			t.Skip("the mode of a directory does not stop writes")
 		}
 		initRepo(t, with(map[string]string{
-			"a.go": "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n", ".golyze/approvals/.keep": "",
+			"a.go": "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n", ".golyze/baseline/.keep": "",
 		}))
-		if err := os.Chmod(".golyze/approvals", 0o500); err != nil {
+		if err := os.Chmod(".golyze/baseline", 0o500); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(".golyze/approvals", 0o700) })
+		t.Cleanup(func() { _ = os.Chmod(".golyze/baseline", 0o700) })
 		wantRefused(t, 2, "nothing was written, so run golyze init again")
 	})
 }
@@ -377,7 +377,7 @@ func TestInitWriteChecksAgain(t *testing.T) {
 			}
 			c.change(t)
 			before := files(t, ".")
-			if _, err := plan.write(nil); err == nil || !strings.Contains(err.Error(), c.want) {
+			if err := plan.write(nil); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("write: %v, want %q", err, c.want)
 			}
 			if after := files(t, "."); !maps.Equal(before, after) {

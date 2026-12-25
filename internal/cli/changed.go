@@ -43,6 +43,8 @@ type newFlag struct {
 	// next is the argument after a bare --new, a target that may have been
 	// meant as the revision.
 	next string
+	// base: it is --base of a command about the baseline.
+	base bool
 }
 
 func (f *newFlag) followedBy(arg string) { f.next = arg }
@@ -105,9 +107,13 @@ type comparison struct {
 	// unknown are the directories with findings at shadow of which golyze could
 	// not tell whether the change added them.
 	unknown []string
-	// inBaseline is the number of findings that the change added and also allows
-	// in the baseline, counted before one per line is kept.
-	inBaseline int
+	// wrote are those of the findings that the change added, in any code of the
+	// modules, that are in code that it wrote.
+	wrote []report.Issue
+	// recorded are the rules of which the baseline has more findings than before.
+	recorded []report.Recorded
+	diff     *changed.Diff
+	edits    *changed.Edits // set when the baseline is compared
 	// times is that of the run on the working tree.
 	times *engine.Times
 	// packages is the number of linted package directories that the targets
@@ -172,6 +178,9 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, d := range c.notCompared {
 		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
 	}
+	for _, r := range c.recorded {
+		fmt.Fprintf(w, "recorded: %s: %d more existing %s\n", printable(r.Rule), r.Count, strings.TrimPrefix(count(r.Count, "finding"), strconv.Itoa(r.Count)+" "))
+	}
 	c.writeUnchanged(w)
 }
 
@@ -191,6 +200,7 @@ func (c *comparison) changes() *report.Changes {
 	out := &report.Changes{
 		Existing:        counted(c.existing),
 		Weaker:          c.weaker,
+		Recorded:        c.recorded,
 		NewSuppressions: []report.Suppression{},
 		NotChecked:      []report.NotChecked{},
 		NotCompared:     []report.NotCompared{},
@@ -224,14 +234,22 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	repo, err := changed.Open(dir)
+	open := func() (*changed.Repo, changed.Reference, error) {
+		repo, err := changed.Open(dir)
+		if err != nil {
+			return nil, changed.Reference{}, err
+		}
+		ref, err := repo.Reference(since.rev)
+		return repo, ref, err
+	}
+	if since.base {
+		open = func() (*changed.Repo, changed.Reference, error) { return openForBase(dir, since.rev) }
+	}
+	repo, ref, err := open()
 	if err != nil {
 		return nil, err
 	}
-	c := &comparison{}
-	if c.reference, err = repo.Reference(since.rev); err != nil {
-		return nil, err
-	}
+	c := &comparison{reference: ref}
 	warn := &warnings{w: o.Warn, reference: c.reference.Name, seen: map[string]bool{}}
 	o.Warn = warn
 	// Also on the returns that find nothing to compare.
@@ -411,7 +429,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	// The diff has only the Go files, and most changes are to one.
-	c.unchanged = diff.Empty() && repo.Unchanged(c.reference)
+	c.diff, c.unchanged = diff, diff.Empty() && repo.Unchanged(c.reference)
 	renamed, err := records.renamedSince(o, repo, c.reference, diff)
 	if err != nil {
 		return nil, err
@@ -429,6 +447,15 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		c.weaker[i].Pos.Filename = spell(c.weaker[i].Pos.Filename)
 	}
 	text := renamed.text(repo, diff)
+	if c.recorded, err = records.grown(repo, c.reference, weaker.moduleBefore, renamed, c.moduleDirs, o.Rules); err != nil {
+		return nil, err
+	}
+	edits := sync.OnceValues(func() (*changed.Edits, error) { return repo.Edits(c.reference, diff, text) })
+	if since.base || len(now.Fewer) > 0 {
+		if c.edits, err = edits(); err != nil {
+			return nil, err
+		}
+	}
 	if err := c.changedFiles(repo, text, dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {
 		return nil, err
 	}
@@ -497,7 +524,10 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		issues = slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] })
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
 	}
-	added, existing, gone := changed.Match(diff, tree, now.Issues, before.Issues, text)
+	if c.edits, err = edits(); err != nil {
+		return nil, err
+	}
+	added, existing := changed.Match(diff, c.edits, tree, now.Issues, before.Issues, text)
 	c.compared, c.everyAdded = true, slices.Clone(added)
 	unread := map[string]bool{}
 	for _, m := range tree.Now(diff, unparsed(before.Untyped, added)) {
@@ -536,11 +566,13 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		from, err := was(module)
 		return old()[tree.Path(from)][e] > 0, err
 	}
-	added, allowed, err := records.divide(added, gone, before, tree, was, renamed)
-	if err != nil {
-		return nil, err
+	for _, is := range added {
+		if c.edits.Wrote(is) {
+			c.wrote = append(c.wrote, is)
+		}
 	}
-	c.inBaseline = len(report.Distinct(slices.DeleteFunc(allowed, func(is report.Issue) bool { return !covered[is] })))
+	added, recorded := records.divide(added, c.edits)
+	existing = append(existing, recorded...)
 	added = append(added, unanalyzed...)
 	c.added, c.existing = append(c.added, shown(added)...), shown(existing)
 	report.Sort(c.added)
@@ -740,7 +772,7 @@ func moduleOf(repo *changed.Repo, dir string) (string, error) {
 		if load.IsModuleRoot(dir) {
 			mod := filepath.Join(dir, "go.mod")
 			if _, ok := repo.Rel(mod); !ok {
-				return "", &changed.ReferenceError{Msg: fmt.Sprintf("--new cannot compare a module whose go.mod is outside the git repository (%s)", mod)}
+				return "", &changed.ReferenceError{Msg: fmt.Sprintf("golyze cannot compare a module whose go.mod is outside the git repository (%s)", mod)}
 			}
 			return dir, nil
 		}

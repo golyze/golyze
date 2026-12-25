@@ -12,20 +12,26 @@ type Decls struct {
 	// Test: the file is of the external test package.
 	Test  bool
 	file  string
-	spans []span
+	spans []Span
 }
 
-type span struct {
-	from, to token.Position
-	name     string
+// Span is where a declaration is in its file, with the comment above it.
+type Span struct {
+	From, To token.Position
+	Name     string
+	// Group: it has others in parentheses, and the name of the first.
+	Group bool
 }
+
+// Spans lists the declarations, those in a group before it.
+func (d *Decls) Spans() []Span { return d.spans }
 
 // DeclsOf reads the declarations of a file parsed with its comments. name is
 // the file's.
 func DeclsOf(fset *token.FileSet, f *ast.File, name string) *Decls {
 	d := &Decls{file: filepath.Base(name)}
 	d.Test = strings.HasSuffix(d.file, "_test.go") && strings.HasSuffix(f.Name.Name, "_test")
-	add := func(name string, n ast.Node, doc *ast.CommentGroup) {
+	add := func(name string, n ast.Node, doc *ast.CommentGroup, group bool) {
 		// Both can repeat in a package.
 		if name == "init" || name == "_" || strings.HasSuffix(name, "._") {
 			name += FileMark + d.file
@@ -34,12 +40,12 @@ func DeclsOf(fset *token.FileSet, f *ast.File, name string) *Decls {
 		if doc != nil {
 			from = doc.Pos()
 		}
-		d.spans = append(d.spans, span{fset.PositionFor(from, false), fset.PositionFor(n.End(), false), name})
+		d.spans = append(d.spans, Span{fset.PositionFor(from, false), fset.PositionFor(n.End(), false), name, group})
 	}
 	for _, decl := range f.Decls {
 		switch decl := decl.(type) {
 		case *ast.FuncDecl:
-			add(funcName(decl), decl, decl.Doc)
+			add(funcName(decl), decl, decl.Doc, false)
 		case *ast.GenDecl:
 			// In a group, what is not in one of its parts goes by the first.
 			first := ""
@@ -52,11 +58,11 @@ func DeclsOf(fset *token.FileSet, f *ast.File, name string) *Decls {
 					first = name
 				}
 				if decl.Lparen.IsValid() {
-					add(name, s, doc)
+					add(name, s, doc, false)
 				}
 			}
 			if first != "" {
-				add(first, decl, decl.Doc)
+				add(first, decl, decl.Doc, decl.Lparen.IsValid())
 			}
 		}
 	}
@@ -75,11 +81,11 @@ func (d *Decls) At(line, column int) string {
 	beside := ""
 	for _, s := range d.spans {
 		switch {
-		case !after(s.from):
-		case !after(s.to):
-			return s.name
-		case beside == "" && line == s.to.Line:
-			beside = s.name // a comment at the end of the line
+		case !after(s.From):
+		case !after(s.To):
+			return s.Name
+		case beside == "" && line == s.To.Line:
+			beside = s.Name // a comment at the end of the line
 		}
 	}
 	if beside != "" {
@@ -95,13 +101,13 @@ func (d *Decls) Lines(name string, count int) (from, to int, ok bool) {
 		return 1, count, true
 	}
 	for _, s := range d.spans {
-		if s.name != name {
+		if s.Name != name {
 			continue
 		}
 		if !ok {
-			from, to, ok = s.from.Line, s.to.Line, true
+			from, to, ok = s.From.Line, s.To.Line, true
 		}
-		from, to = min(from, s.from.Line), max(to, s.to.Line)
+		from, to = min(from, s.From.Line), max(to, s.To.Line)
 	}
 	return from, to, ok
 }

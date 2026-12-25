@@ -2,11 +2,19 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"maps"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/baseline"
 )
 
 // textFormat makes the text format the default, as outside a coding agent.
@@ -26,38 +34,163 @@ func wantRun(t *testing.T, what string, code int, want string, args ...string) {
 	}
 }
 
-var approval = regexp.MustCompile(`\.golyze/approvals/[0-9a-f]{12}\.yaml`)
+// update runs golyze baseline update as if all of the code had been committed, so
+// that nothing in it is new.
+func update(t *testing.T, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	asCommitted(t, func() { code, stdout, stderr = run(append([]string{"baseline", "update", "--base=HEAD"}, args...)...) })
+	return code, stdout, stderr
+}
 
-// record runs golyze baseline record and returns the entries it wrote.
+// updateWith is update with the golyze that a test built.
+func updateWith(t *testing.T, bin, want string) {
+	t.Helper()
+	asCommitted(t, func() {
+		cmd := exec.Command(bin, "baseline", "update", "--base=HEAD")
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		if out, err := cmd.Output(); string(out) != want {
+			t.Errorf("golyze baseline update: %v\n%swant\n%s%s", err, out, want, &stderr)
+		}
+	})
+}
+
+// asCommitted calls f with a repository in which all of the module is committed.
+func asCommitted(t *testing.T, f func()) {
+	t.Helper()
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if module, err := baseline.ModuleRoot(top); err == nil {
+		top = module
+	}
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE"} {
+		if old, ok := os.LookupEnv(name); ok {
+			defer func() { _ = os.Setenv(name, old) }()
+		} else {
+			defer func() { _ = os.Unsetenv(name) }()
+		}
+	}
+	if err := errors.Join(os.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "git")), os.Setenv("GIT_WORK_TREE", top)); err != nil {
+		t.Fatal(err)
+	}
+	git(t, "init", "-q")
+	git(t, "add", "-A", "-f")
+	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "all")
+	f()
+}
+
+// record adds the violations in the code to the record, or with paths and --rules only
+// those of them, and returns the new entries.
 func record(t *testing.T, code int, want string, args ...string) string {
 	t.Helper()
-	got, stdout, stderr := run(append([]string{"baseline", "record"}, args...)...)
-	if out := approval.ReplaceAllString(stdout, "FILE"); got != code || out != want {
-		t.Fatalf("golyze baseline record %s: exit %d, want %d\n%swant\n%sstderr: %s", strings.Join(args, " "), got, code, stdout, want, stderr)
+	fs := flag.NewFlagSet("record", flag.ContinueOnError)
+	config := fs.String("config", "", "")
+	var only []string
+	rulesFlag(fs, &only, "")
+	paths, err := parse(fs, args)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var entries strings.Builder
-	for _, path := range approval.FindAllString(stdout, -1) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
+	want = strings.TrimSuffix(want, " in FILE\n")
+	args = nil
+	if *config != "" {
+		args = []string{"--config", *config}
+	}
+	before := loadRecord(t)
+	got, stdout, stderr := update(t, args...)
+	after := loadRecord(t)
+	added, now := baseline.Counts{}, maps.Clone(before.Violations)
+	for e, n := range before.Above(after.Violations) {
+		if (only == nil || slices.Contains(only, e.Rule)) && (len(paths) == 0 || slices.ContainsFunc(paths, func(p string) bool { return path.Clean(p) == e.Dir || path.Dir(p) == e.Dir })) {
+			added[e] = n
+			now[e] += n
 		}
-		_, text, _ := strings.Cut(string(data), "violations:\n")
-		entries.WriteString(text)
 	}
-	return entries.String()
+	u, err := after.With(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Write(); err != nil {
+		t.Fatal(err)
+	}
+	out := next
+	if len(added) > 0 {
+		out = "recorded " + count(added.Total(), "finding")
+	}
+	if got != code || out != want && want != "" {
+		t.Fatalf("recording %s: exit %d, want %d\n%swant\n%s%sstderr: %s", strings.Join(args, " "), got, code, out, want, stdout, stderr)
+	}
+	return written(added)
 }
+
+func loadRecord(t *testing.T) *baseline.Record {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	module, err := baseline.ModuleRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := baseline.Load(module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// written lists entries, one a line.
+func written(entries baseline.Counts) string {
+	var out strings.Builder
+	keys := map[string]int{}
+	for e, n := range entries {
+		keys[e.String()] = n
+	}
+	for _, e := range slices.Sorted(maps.Keys(keys)) {
+		fmt.Fprintf(&out, "%s %d\n", e, keys[e])
+	}
+	return out.String()
+}
+
+// updated runs golyze baseline update as update does, and again to see that it changes
+// nothing, and returns the entries of the record. want is without the last line, unless
+// that is the one for errors in the code.
+func updated(t *testing.T, want string, args ...string) string {
+	t.Helper()
+	wantCode, last := 0, matches
+	if before, ok := strings.CutSuffix(want, hiding); ok {
+		wantCode, last, want = 1, hiding, before
+	}
+	code, stdout, stderr := update(t, args...)
+	if code != wantCode || stdout != want+last {
+		t.Errorf("exit %d, stdout:\n%swant:\n%sstderr: %s", code, stdout, want+last, stderr)
+	}
+	once := tree(t)
+	if code, stdout, stderr := update(t, args...); code != wantCode || stdout != last || !maps.Equal(tree(t), once) {
+		t.Errorf("again: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	return written(loadRecord(t).Violations)
+}
+
+const (
+	matches = "golyze: pass: the record matches the code\n"
+	hiding  = "golyze: fail: errors in the code hide other findings\n"
+)
 
 const (
 	removeA  = "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n\terrors.New(\"b\")\n}\n"
 	removeAB = removeA + "\nfunc B() {\n\terrors.New(\"c\")\n}\n"
-	next     = "nothing to record: no finding at the error or warning level is outside the baseline\n"
+	next     = "nothing to record\n"
 )
 
 func TestBaseline(t *testing.T) {
 	textFormat(t)
 	module(t, map[string]string{"go.mod": goMod, "a.go": removeAB})
 	wantRun(t, "without a record", 1, "a.go:6 govet/unusedresult\na.go:7 govet/unusedresult\na.go:11 govet/unusedresult\n")
-	if got, want := record(t, 0, "recorded 3 findings in FILE\n"), "  \".:A:govet/unusedresult\": 2\n  \".:B:govet/unusedresult\": 1\n"; got != want {
+	if got, want := record(t, 0, "recorded 3 findings in FILE\n"), ".:A:govet/unusedresult 2\n.:B:govet/unusedresult 1\n"; got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
 	}
 	wantRun(t, "recorded", 0, "0 findings (3 in the baseline not shown)\n")
@@ -76,7 +209,7 @@ func TestBaseline(t *testing.T) {
 	}
 
 	put(t, map[string]string{"b.go": "package m\n\nimport \"errors\"\n\nfunc C() {\n\terrors.New(\"c\")\n}\n"})
-	wantRun(t, "renamed", 1, "b.go:6 govet/unusedresult\n"+gone(".", "B", "C")+"1 finding (1 in the baseline not shown)\n")
+	wantRun(t, "renamed", 1, "b.go:6 govet/unusedresult\n"+gone("B", ".")+"1 finding (1 in the baseline not shown)\n")
 	wantRun(t, "another file of the package", 0, "0 findings (1 in the baseline not shown)\n", "a.go")
 }
 
@@ -86,16 +219,25 @@ func TestBaselineChangesUnderACachedRun(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "a.go": removeA, "p/p.go": strings.Replace(removeA, "package m", "package p", 1)})
 	const a, p = "a.go:6 govet/unusedresult\na.go:7 govet/unusedresult\n", "p/p.go:6 govet/unusedresult\np/p.go:7 govet/unusedresult\n"
 	wantRun(t, "no .golyze", 1, a+p)
-	put(t, map[string]string{".golyze/approvals/1.yaml": "violations:\n  \".:A:govet/unusedresult\": 2\n"})
-	wantRun(t, "an approval", 1, p+"2 findings (2 in the baseline not shown)\n")
-	put(t, map[string]string{".golyze/baseline/p/snapshot.yaml": "violations:\n  \"p:A:govet/unusedresult\": 1\n"})
-	wantRun(t, "a snapshot", 1, p+"2 findings (2 in the baseline not shown)\n")
-	put(t, map[string]string{".golyze/baseline/p/snapshot.yaml": "violations:\n  \"p:A:govet/unusedresult\": 2\n"})
-	wantRun(t, "a snapshot of the same size", 0, "0 findings (4 in the baseline not shown)\n")
-	if err := os.Remove(".golyze/approvals/1.yaml"); err != nil {
+	const file = ".golyze/baseline/govet/unusedresult.yaml"
+	put(t, map[string]string{file: "\".:A\": 2\n"})
+	wantRun(t, "a file", 1, p+"2 findings (2 in the baseline not shown)\n")
+	put(t, map[string]string{file: "\".:A\": 1\n"})
+	wantRun(t, "a file of the same size", 1, a+p)
+	put(t, map[string]string{file: "\".:A\": 2\n\"p:A\": 2\n"})
+	wantRun(t, "another entry", 0, "0 findings (4 in the baseline not shown)\n")
+	put(t, map[string]string{".golyze/approvals/1.yaml": "violations: {}\n"})
+	if code, _, stderr := run("run"); code != 2 || !strings.Contains(stderr, "is from an older version of golyze") {
+		t.Errorf("an old directory: exit %d, stderr %q", code, stderr)
+	}
+	if err := os.RemoveAll(".golyze/approvals"); err != nil {
 		t.Fatal(err)
 	}
-	wantRun(t, "an approval that is gone", 1, a+"2 findings (2 in the baseline not shown)\n")
+	wantRun(t, "no old directory", 0, "0 findings (4 in the baseline not shown)\n")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	wantRun(t, "no file", 1, a+p)
 	if err := os.RemoveAll(".golyze"); err != nil {
 		t.Fatal(err)
 	}
@@ -103,9 +245,9 @@ func TestBaselineChangesUnderACachedRun(t *testing.T) {
 }
 
 func TestBaselineThatCannotBeRead(t *testing.T) {
-	const file = ".golyze/approvals/1.yaml"
-	module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", file: "violations: 3\n"})
-	for _, args := range [][]string{{"run"}, {"run", "a.go"}, {"baseline", "record"}} {
+	const file = ".golyze/baseline/govet/unusedresult.yaml"
+	module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", file: "A: 3\n"})
+	for _, args := range [][]string{{"run"}, {"run", "a.go"}, {"baseline"}, {"baseline", "update"}} {
 		if code, stdout, stderr := run(args...); code != 2 || stdout != "" || !strings.Contains(stderr, file+": ") {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
@@ -182,33 +324,56 @@ func TestBaselineCountsBeforeOnePerLine(t *testing.T) {
 	wantRun(t, "one more on the line", 1, "a.go:5 govet/unusedresult\n1 finding (1 in the baseline not shown)\n")
 }
 
-func TestBaselineRecordArguments(t *testing.T) {
+func TestBaselineLists(t *testing.T) {
 	textFormat(t)
-	files := map[string]string{
+	in := func(pkg string) string { return strings.Replace(removeAB, "package m", "package "+pkg, 1) }
+	module(t, map[string]string{
 		"go.mod": goMod, "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: error\n",
 		rulesFile: noCalls("f", "errors.New"),
-		"a.go":    removeA, "p/p.go": strings.Replace(removeA, "package m", "package p", 1),
-	}
-	module(t, files)
-	if code, stdout, stderr := run("baseline", "record", "--rules", "govet/unusedresults"); code != 2 || stdout != "" || !strings.Contains(stderr, "did you mean govet/unusedresult?") {
-		t.Errorf("unknown rule: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	for _, rules := range []string{"govet", "", "govet/unusedresult,"} {
-		if code, stdout, stderr := run("baseline", "record", "--rules", rules); code != 2 || stdout != "" || !strings.Contains(stderr, "no rule ID") {
-			t.Errorf("--rules %q: exit %d, stdout %q, stderr %q", rules, code, stdout, stderr)
+		"a.go":    removeA, "p/p.go": in("p"), "p/x/x.go": in("x"), "p/x/y/y.go": in("y"),
+	})
+	want := func(want string, args ...string) {
+		t.Helper()
+		if code, stdout, stderr := run(append([]string{"baseline"}, args...)...); code != 0 || stdout != want || stderr != "" {
+			t.Errorf("%q: exit %d\n%swant\n%sstderr: %s", args, code, stdout, want, stderr)
 		}
 	}
-	record(t, 0, next, "--rules", "staticcheck/SA4006")
-	if got, want := record(t, 0, "recorded 2 findings in FILE\n", "--rules", "govet/unusedresult", "p/p.go"), "  \"p:A:govet/unusedresult\": 2\n"; got != want {
-		t.Errorf("a rule in a file: recorded\n%swant\n%s", got, want)
+	want("no recorded violations\n")
+	record(t, 0, "recorded 2 findings in FILE\n", "--rules", "govet/unusedresult", ".")
+	want("govet/unusedresult  2\n")
+	record(t, 0, "recorded 20 findings in FILE\n")
+	want("govet/unusedresult  11\nlocal/f             11\n")
+	want("p  9\n.  2\n", "--rules", "local/f")
+	want("govet/unusedresult  3\nlocal/f             3\n", "p")
+	want("govet/unusedresult  3\nlocal/f             3\n", "p/p.go")
+	want(".  3\n", "--rules", "local/f", "p")
+	want("x  6\n.  3\n", "--rules", "local/f", "p/...")
+	want("govet/unusedresult  2\n", "--rules", "govet/unusedresult,staticcheck/SA4006", ".")
+	want("no recorded violations\n", "--rules", "staticcheck/SA4006")
+
+	// What is fixed is not left, and what golyze cannot see is as it was recorded.
+	put(t, map[string]string{"a.go": "package m\n", "p/p.go": in("p") + "\nfunc C() {\n\terrors.New(\"d\")\n}\n", "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: off\n"})
+	want("local/f             11 (off)\ngovet/unusedresult   9\n")
+	put(t, map[string]string{"p/x/y/y.go": in("y") + "\nvar x int = \"\"\n"})
+	if code, stdout, stderr := run("baseline"); code != 1 || !strings.HasSuffix(stdout, "govet/unusedresult   9\n") || !strings.Contains(stderr, "p/x/y/y.go:14:") {
+		t.Errorf("a type error: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if got, want := record(t, 0, "recorded 4 findings in FILE\n", "--rules", "local/f, golyze/unused-suppression"), "  \".:A:local/f\": 2\n  \"p:A:local/f\": 2\n"; got != want {
-		t.Errorf("a rule: recorded\n%swant\n%s", got, want)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--rules", "govet/unusedresults"}, "did you mean govet/unusedresult?"},
+		{[]string{"--rules", "govet"}, "no rule ID"},
+		{[]string{"--rules", ""}, "no rule ID"},
+		{[]string{"--rules", "govet/unusedresult,"}, "no rule ID"},
+		{[]string{"record"}, `unknown baseline command "record"`},
+		{[]string{"./nosuch"}, "nosuch"},
+	} {
+		if code, stdout, stderr := run(append([]string{"baseline"}, tc.args...)...); code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q, want %q", tc.args, code, stdout, stderr, tc.want)
+		}
 	}
-	if got, want := record(t, 0, "recorded 2 findings in FILE\n"), "  \".:A:govet/unusedresult\": 2\n"; got != want {
-		t.Errorf("the rest: recorded\n%swant\n%s", got, want)
-	}
-	wantRun(t, "all recorded", 0, "0 findings (8 in the baseline not shown)\n")
 }
 
 func TestBaselineEntries(t *testing.T) {
@@ -225,15 +390,15 @@ func TestBaselineEntries(t *testing.T) {
 		"n/golyze.yaml": "rules:\n  govet/unusedresult: warning\n",
 		"n/n.go":        "package n\n\nimport \"errors\"\n\nfunc F() {\n" + remove + "}\n",
 	})
-	want := `  "n:F:govet/unusedresult": 1
-  "p:(*T).M:govet/unusedresult": 1
-  "p:@p.go:staticcheck/ST1019": 2
-  "p:Fine:golyze/suppression-reason": 1
-  "p:Fine:golyze/unused-suppression": 1
-  "p:helper:govet/unusedresult": 1
-  "p:init@p.go:govet/unusedresult": 2
-  "p:init@q.go:govet/unusedresult": 1
-  "p [test]:helper:govet/unusedresult": 1
+	want := `n:F:govet/unusedresult 1
+p [test]:helper:govet/unusedresult 1
+p:(*T).M:govet/unusedresult 1
+p:@p.go:staticcheck/ST1019 2
+p:Fine:golyze/suppression-reason 1
+p:Fine:golyze/unused-suppression 1
+p:helper:govet/unusedresult 1
+p:init@p.go:govet/unusedresult 2
+p:init@q.go:govet/unusedresult 1
 `
 	if got := record(t, 0, "recorded 11 findings in FILE\n"); got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
@@ -252,7 +417,7 @@ func TestBaselineOfForeignSuppressions(t *testing.T) {
 	textFormat(t)
 	const src = "package m //nolint\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\") //nolint:govet\n}\n"
 	module(t, map[string]string{"go.mod": goMod, "a.go": src, "b.go": "package m\n"})
-	const want = "  \".:@a.go:golyze/foreign-suppression\": 1\n  \".:A:golyze/foreign-suppression\": 1\n  \".:A:govet/unusedresult\": 1\n"
+	const want = ".:@a.go:golyze/foreign-suppression 1\n.:A:golyze/foreign-suppression 1\n.:A:govet/unusedresult 1\n"
 	if got := record(t, 0, "recorded 3 findings in FILE\n"); got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
 	}
@@ -272,40 +437,49 @@ func TestBaselineLeavesOutErrorsInTheCode(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "a.go": removeA, "p/p.go": "package p\n\nvar x int = \"\"\n"})
 	record(t, 1, "recorded 2 findings in FILE\n")
 	wantRun(t, "a type error", 1, "p/p.go:3 golyze/typecheck\n1 finding (2 in the baseline not shown)\n")
-	_, _, stderr := run("baseline", "record")
+	_, _, stderr := update(t)
 	if !strings.Contains(stderr, "p/p.go:3:13: ") || !strings.Contains(stderr, "not recorded") {
 		t.Errorf("stderr %q", stderr)
 	}
 }
 
-// Two branches that fix what the baseline holds, or add to it, merge without a
-// conflict and pass, also when both add to one entry.
+// Two branches that turn on different rules, or that fix different functions, merge
+// without a conflict.
 func TestBaselineMerges(t *testing.T) {
 	changedRepo(t)
-	const lib = "package lib\n\nimport \"errors\"\n\nfunc One() {\n\terrors.New(\"1\")\n\n\tprintln()\n\n\tprintln()\n}\n\nfunc Two() {\n\terrors.New(\"2\")\n}\n\nfunc Load() {}\n"
-	branch := func(name, old, new string, add bool) {
+	const lib = "package lib\n\nimport \"errors\"\n\nfunc One() {\n\terrors.New(\"1\")\n\n\tprintln()\n\n\tprintln()\n}\n\nfunc Two(p string) {\n\terrors.New(\"2\")\n\tp = p\n}\n\nfunc Load() {}\n"
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/assign: off\n  # ----\n  # ----\n  # ----\n  govet/unusedresult: off\n", "lib/lib.go": lib})
+	commitAll(t)
+	branch := func(name string, files map[string]string) {
+		t.Helper()
 		git(t, "switch", "-q", "-c", name, "feature")
-		put(t, map[string]string{"lib/lib.go": strings.Replace(lib, old, new, 1)})
-		if add {
-			record(t, 0, "recorded 1 finding in FILE\n")
+		put(t, files)
+		if code, stdout, stderr := run("baseline", "update", "--base=feature"); code != 0 {
+			t.Fatalf("exit %d, %s%s", code, stdout, stderr)
 		}
-		git(t, "add", "-A")
-		git(t, "commit", "-q", "-m", name)
+		commitAll(t)
 	}
-	put(t, map[string]string{"lib/lib.go": lib})
-	record(t, 0, "recorded 2 findings in FILE\n")
-	git(t, "add", "-A")
-	git(t, "commit", "-q", "-m", "record")
+	config := func(old string) map[string]string {
+		data, err := os.ReadFile("golyze.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]string{"golyze.yaml": strings.Replace(string(data), old+": off", old+": error", 1)}
+	}
+	branch("one-rule", config("govet/assign"))
+	git(t, "switch", "-q", "feature")
+	branch("another-rule", config("govet/unusedresult"))
+	git(t, "merge", "-q", "--no-edit", "one-rule")
+	wantRun(t, "both rules", 0, "0 findings (3 in the baseline not shown)\n")
+	git(t, "branch", "-f", "feature", "HEAD")
 
-	branch("fix-one", "errors.New(\"1\")", "_ = errors.New(\"1\")", false)
-	branch("fix-two", "errors.New(\"2\")", "_ = errors.New(\"2\")", false)
+	branch("fix-one", map[string]string{"lib/lib.go": strings.Replace(lib, "errors.New(\"1\")", "_ = errors.New(\"1\")", 1)})
+	branch("fix-two", map[string]string{"lib/lib.go": strings.Replace(lib, "\tp = p\n", "", 1)})
 	git(t, "merge", "-q", "--no-edit", "fix-one")
-	wantRun(t, "both fixes", 0, "")
-
-	branch("add-first", "func One() {\n", "func One() {\n\terrors.New(\"first\")\n", true)
-	branch("add-last", "\tprintln()\n}", "\tprintln()\n\terrors.New(\"last\")\n}", true)
-	git(t, "merge", "-q", "--no-edit", "add-first")
-	wantRun(t, "both approvals", 0, "0 findings (4 in the baseline not shown)\n")
+	wantRun(t, "both fixes", 0, "0 findings (1 in the baseline not shown)\n")
+	if got, want := written(loadRecord(t).Violations), "lib:Two:govet/unusedresult 1\n"; got != want {
+		t.Errorf("record\n%swant\n%s", got, want)
+	}
 }
 
 // The findings in a file that cgo rewrites have the path without symbolic links.
@@ -319,7 +493,7 @@ func TestBaselineWithCgo(t *testing.T) {
 	module(t, nil)
 	t.Chdir(link)
 	put(t, map[string]string{"go.mod": goMod, "a.go": "package m\n\n// int one(void) { return 1; }\nimport \"C\"\nimport \"errors\"\n\nvar one = C.one()\n\nfunc F() {\n\terrors.New(\"a\")\n}\n"})
-	if got, want := record(t, 0, "recorded 1 finding in FILE\n"), "  \".:F:govet/unusedresult\": 1\n"; got != want {
+	if got, want := record(t, 0, "recorded 1 finding in FILE\n"), ".:F:govet/unusedresult 1\n"; got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
 	}
 	wantRun(t, "recorded", 0, "0 findings (1 in the baseline not shown)\n")
@@ -340,4 +514,10 @@ func TestRunFixDiffWithABaseline(t *testing.T) {
 			}
 		}
 	}
+}
+
+// recordSome records what record does, whatever that is.
+func recordSome(t *testing.T, args ...string) {
+	t.Helper()
+	record(t, 0, "", args...)
 }

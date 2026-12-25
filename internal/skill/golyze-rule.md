@@ -96,7 +96,7 @@ Leave the rule at `shadow`. `golyze rule stats local/no_time_now` counts the jud
 
 - **The level.** Propose `error` or `warning` only when most findings are worth fixing. Otherwise propose to narrow or drop the rule.
 - **Whether it is only about style.** If so, propose `style: true` next to its level. `golyze rule demote` can then lower the rule when people keep judging it as not useful. Never propose it for a rule about correctness or security.
-- **The findings that exist.** Either you fix them, or, after the level is raised, the user has them recorded with `golyze baseline record --rules local/no_time_now`.
+- **The findings that exist.** Either you fix them, or, after the level is raised, you record them with `golyze baseline update`, which also refuses those in code that you wrote.
 - **The text in `AGENTS.md`.** Once the rule is at `warning` or `error`, its message says the same at the right moment, so propose to remove the convention there.
 
 Do each only after the user agreed to it. From `warning` on, a change to what the rule finds, to its level or to its files is theirs to decide, as `golyze skill get golyze` says.

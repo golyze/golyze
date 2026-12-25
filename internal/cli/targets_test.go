@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -41,19 +39,5 @@ func TestTargetsArePathsInEveryCommand(t *testing.T) {
 		put(t, files)
 		wantFixRun(t, "--new=HEAD net/...", 1, finding+"1 new since HEAD (0 existing not shown)\n", "")
 		wantFixRun(t, "--new=HEAD internal/db net", 1, "internal/db/d.go:3:10: "+anyText+" (modernize/any)\n"+finding+"2 new since HEAD (0 existing not shown)\n", "")
-	})
-	t.Run("baseline record", func(t *testing.T) {
-		textModule(t, files)
-		if code, stdout, stderr := run("baseline", "record", "net/..."); code != 0 || !strings.HasPrefix(stdout, "recorded 1 finding") {
-			t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
-		}
-		recorded, err := filepath.Glob(".golyze/approvals/*.yaml")
-		if err != nil || len(recorded) != 1 {
-			t.Fatalf("approval files %q, %v", recorded, err)
-		}
-		text, err := os.ReadFile(recorded[0])
-		if err != nil || !strings.Contains(string(text), "net:F:modernize/any") || strings.Contains(string(text), "internal/db") {
-			t.Errorf("%v\n%s", err, text)
-		}
 	})
 }

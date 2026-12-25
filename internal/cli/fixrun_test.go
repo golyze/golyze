@@ -730,23 +730,25 @@ func TestRunFixChanged(t *testing.T) {
 	wantFiles(t, map[string]string{"lib/lib.go": want})
 }
 
-// What the change records in the baseline is left as it is, also in a file that
-// other fixes change.
+// What was there before the change is left as it is, also in a file that other fixes
+// change. What the change wrote is fixed even if it is in the baseline.
 func TestRunFixChangedWithABaseline(t *testing.T) {
 	changedRepo(t)
-	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n", "lib/lib.go": "package lib\n\nfunc Load() {}\n"})
+	const kept, recorded = "\nfunc Kept(x interface{}) {}\n", "\nfunc Recorded(x interface{}) {}\n"
+	const old = "package lib\n\nfunc Load() {}\n" + kept
+	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n", "lib/lib.go": old})
+	record(t, 0, "recorded 1 finding in FILE\n")
 	commitAll(t)
-	const recorded = "\nfunc Kept(x interface{}) {}\n"
-	put(t, map[string]string{"lib/lib.go": "package lib\n\nfunc Load() {}\n" + recorded})
+	put(t, map[string]string{"lib/lib.go": old + recorded})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	const loop = "\nfunc New(xs []string) bool {\n\tfor _, x := range xs {\n\t\tif x == \"a\" {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}\n"
-	put(t, map[string]string{"lib/lib.go": "package lib\n\nfunc Load() {}\n" + loop + recorded + "\nfunc NewAny(x interface{}) {}\n"})
+	put(t, map[string]string{"lib/lib.go": old + loop + recorded})
 	for _, fixed := range []int{2, 0} {
 		code, stdout, stderr := run("run", "--new=HEAD", "--fix")
-		if code != 0 || strings.Count(stdout, ": fixed: ") != fixed || !strings.HasSuffix(stdout, "0 new since HEAD (0 existing and 1 newly in the baseline not shown)\n") || stderr != "" {
+		if code != 0 || strings.Count(stdout, ": fixed: ") != fixed || !strings.HasSuffix(stdout, "\nrecorded: modernize/any: 1 more existing finding\n0 new since HEAD (1 existing not shown)\n") && fixed > 0 || stderr != "" {
 			t.Errorf("exit %d, want %d fixed\n%s%s", code, fixed, stdout, stderr)
 		}
-		wantFiles(t, map[string]string{"lib/lib.go": "package lib\n\nimport \"slices\"\n\nfunc Load() {}\n\nfunc New(xs []string) bool {\n\treturn slices.Contains(xs, \"a\")\n}\n" + recorded + "\nfunc NewAny(x any) {}\n"})
+		wantFiles(t, map[string]string{"lib/lib.go": "package lib\n\nimport \"slices\"\n\nfunc Load() {}\n" + kept + "\nfunc New(xs []string) bool {\n\treturn slices.Contains(xs, \"a\")\n}\n\nfunc Recorded(x any) {}\n"})
 	}
 }
 
@@ -1043,9 +1045,7 @@ func TestRunFixRenamesInABaseline(t *testing.T) {
 	}
 	const old = "package main\n\nimport \"log\"\n\nfunc Old() { log.Println(\"x\") }\n\nfunc wrap(f func()) func() { return f }\n"
 	put(t, map[string]string{"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n", "main.go": old + "\nfunc main() {}\n"})
-	if code, out := golyze("baseline", "record"); code != 0 {
-		t.Fatalf("exit %d\n%s", code, out)
-	}
+	updateWith(t, bin, "local/r: 1 more\n"+matches)
 	// The fix of main's log.Println waits for the one around it.
 	put(t, map[string]string{
 		"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n",

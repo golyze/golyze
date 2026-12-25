@@ -367,8 +367,8 @@ jobs:
 
 - **Who merges the pull request decides about the lower level**, with the numbers in its description, so do not merge it automatically.
 - **To keep the rule at `error`**, close the pull request, and narrow the rule by the reasons that `golyze rule stats <rule>` prints, or take the [mark](custom-rules.md#style-rules) off a rule of your own. Otherwise the next run opens it again.
-- **Permissions** are as for the [compaction](#keep-the-baseline-small).
-- **Go rules run in this job**, and what they leave behind can reach the token of the step after them and get into the pull request. To keep the two apart, run the command in a job with `contents: read`, and give a second job the change as a patch: the `git ls-files` line above, and then `git diff --cached --binary`, and there `git apply --index --allow-empty`. Let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/golyze.yaml'` does, which finds a change to any other file. Exclude the files that `extends` names too. The commands for the compaction do not fit here, since they leave out `golyze.yaml`.
+- **Permissions:** the repository setting that lets GitHub Actions create pull requests must be on. A pull request opened with `github.token` starts no other workflows, so when yours needs checks to merge, use the token of a GitHub App.
+- **Go rules run in this job**, and what they leave behind can reach the token of the step after them and get into the pull request. To keep the two apart, run the command in a job with `contents: read`, and give a second job the change as a patch: the `git ls-files` line above, and then `git diff --cached --binary`, and there `git apply --index --allow-empty`. Let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/golyze.yaml'` does, which finds a change to any other file. Exclude the files that `extends` names too.
 
 ## Old violations
 
@@ -376,80 +376,29 @@ jobs:
 - **For the whole module:** a baseline is a committed record of the violations that exist. [`golyze run`](cli.md#with-a-baseline) then fails only on what exceeds it.
 
 ```console
-$ golyze baseline record
-recorded 2949 findings in .golyze/approvals/7f3a9c2e51d0.yaml
+$ golyze baseline update
+errcheck/unchecked-error: 139 more
+staticcheck/SA1019: 1090 more
+golyze: pass: the record matches the code
 $ git add .golyze
 ```
 
-golyze counts by package directory, declaration and rule, without line numbers:
+Each rule with recorded violations has one file. It counts by package directory and declaration, without line numbers:
 
 ```yaml
-# .golyze/approvals/7f3a9c2e51d0.yaml
-violations:
-  "internal/db:(*Client).Close:local/errcheck": 2
-  "internal/db [test]:TestOpen:staticcheck/SA4006": 1
+# .golyze/baseline/staticcheck/SA4006.yaml
+"internal/db:(*Client).Close": 2
+"internal/db [test]:TestOpen": 1
 ```
 
-- **Edits elsewhere** change nothing, and neither does moving a function to another file of its package. When a function is renamed or moved to another package, its violations are reported until you [move its entry](cli.md#golyze-baseline-move). `golyze run` prints the command for a renamed one.
+- **[`golyze baseline update`](cli.md#golyze-baseline-update) makes the record match the code.** Run it in the pull request that turns a rule on, that fixes or moves code with recorded violations, or that upgrades golyze. An agent can run it without asking, since it refuses a violation in code that the change wrote: that one has to be fixed, or [suppressed](#suppressions) with a reason.
+- **[`golyze baseline`](cli.md#golyze-baseline) lists what is left**, for each rule or, of one rule, for each directory. The file of a rule without violations goes.
+- **Edits elsewhere** change nothing, and neither does moving a function to another file of its package. After a function was renamed or moved to another package, `golyze run` reports its violations and names the command that takes them along.
+- **Forgetting it after a fix** fails nothing. The entry then leaves room for another violation of the same rule in the same declaration, until the next update. `golyze run --new` reports that one all the same.
+- **When a pull request conflicts in the record**, take the side of the default branch, and run `golyze baseline update` again.
 - **The files are at the root of the module**, also when a directory below has a `golyze.yaml` of its own. Of a workspace, each module has its own.
-- **Pull requests do not conflict**, since each recording is a new file with a random name. All files add up.
 - **`[test]`** marks the external test package (`foo_test`), and `init@a.go` an `init` function in `a.go`.
-- **A fix** needs no change to the files. Until the next [compaction](#keep-the-baseline-small), it leaves room for another violation of the same rule in the same declaration. `golyze run --new` reports that one all the same.
-- **When you turn on a rule**, record what it finds with [`golyze baseline record --rules <ID>`](cli.md#golyze-baseline-record).
 
-### Keep the baseline small
-
-[`golyze baseline compact`](cli.md#golyze-baseline-compact) lowers the numbers of what was fixed, and puts all files into one snapshot for each package, in `.golyze/baseline/`. Run it in one scheduled job on the default branch. In GitHub Actions:
-
-```yaml
-# .github/workflows/baseline.yaml
-name: baseline
-on:
-  schedule:
-    - cron: "0 3 * * 1"
-  workflow_dispatch:
-permissions:
-  contents: write
-  pull-requests: write
-concurrency: baseline
-jobs:
-  compact:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          # golyze runs the Go rules of the repository, which could read it.
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      # Install golyze here, as the job that runs `golyze run` does.
-      - run: golyze baseline compact
-      - name: Open or update the pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -z "$(git status --porcelain -- ':(glob)**/.golyze/**')" ]; then exit 0; fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          gh auth setup-git
-          git switch -c golyze-baseline
-          git add -- ':(glob)**/.golyze/**'
-          git commit -m "chore: compact the golyze baseline"
-          git push --force origin golyze-baseline
-          # Without the pull requests of forks, whose branches can have any name.
-          if [ "$(gh pr list --head golyze-baseline --json isCrossRepository --jq 'map(select(.isCrossRepository | not)) | length')" = 0 ]; then
-            gh pr create --head golyze-baseline --fill
-          fi
-```
-
-- **The pull request** only lowers numbers and removes files that are part of the snapshots now. Other pull requests do not conflict with it, also those that add files to `.golyze/approvals/`.
-- **Permissions:** the repository setting that lets GitHub Actions create pull requests must be on. A pull request opened with `github.token` starts no other workflows, so when yours needs checks to merge, use the token of a GitHub App.
-- **Go rules run in this job**, as code of the repository and its dependencies, and what they leave behind can reach the token of the step after them. To keep the two apart, compact in a job with `contents: read`, and give a second job the change as a patch: `git add -- ':(glob)**/.golyze/**' && git diff --cached --binary`, and there `git apply --index --allow-empty`. Go rules can also have written that patch, so let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/.golyze/baseline/**' ':(exclude,glob)**/.golyze/approvals/**'` does, which finds a change to any other file. A copy of the directory is not enough, since the removed files would stay and count twice.
-- **Use the runner that lints.** The run only lowers what it can see. When CI lints for several operating systems, compact on the one where golyze finds the most.
-- **Without such a job**, run the command yourself now and then, or let an agent do it.
-
-**After an upgrade** from a golyze that approved suppressions and configurations, `golyze run` exits with 2 and names the old files. Delete `.golyze/approvals`, `.golyze/baseline` and `.golyze/config`, and record the violations again.
+**After an upgrade** from a golyze that had `.golyze/approvals`, `golyze run` exits with 2 and names the old files. Delete `.golyze/approvals`, `.golyze/baseline` and `.golyze/config`, and run `golyze baseline update`.
 
 See [Baseline in the design doc](design.md#baseline).

@@ -23,7 +23,7 @@ type baselines map[string]*baseline.Record
 // function that waits for them. One that cannot be read is a ConfigError.
 func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 	b := baselines{}
-	if o.Baseline {
+	if o.Baseline || o.Fewer {
 		for dir := range mainModuleDirs(g) {
 			b[dir] = nil
 		}
@@ -57,7 +57,7 @@ func modulePackages(g *load.Graph) map[string][]string {
 // within their allowance, and returns those too, and what the entries
 // that it leaves may have been before. counted has all the findings of the
 // packages, also when only a file of one is reported.
-func (b baselines) hide(reported, counted []report.Issue) (left, hidden []report.Issue, moves []baseline.Move) {
+func (b baselines) hide(reported, counted []report.Issue) (left, hidden []report.Issue, renamed []baseline.Renamed) {
 	above := map[string]baseline.Counts{}
 	modules, empty := map[string]bool{}, true
 	for module, r := range b {
@@ -66,7 +66,8 @@ func (b baselines) hide(reported, counted []report.Issue) (left, hidden []report
 	if empty {
 		return reported, nil, nil
 	}
-	for module, entries := range countEntries(counted, modules) {
+	found := countEntries(counted, modules)
+	for module, entries := range found {
 		above[module] = b[module].Above(entries)
 	}
 	shown := map[string]baseline.Counts{}
@@ -85,9 +86,60 @@ func (b baselines) hide(reported, counted []report.Issue) (left, hidden []report
 		}
 	}
 	for _, module := range slices.Sorted(maps.Keys(b)) {
-		moves = append(moves, b[module].Moves(shown[module])...)
+		renamed = append(renamed, b[module].Renamed(shown[module], found[module])...)
 	}
-	return left, hidden, moves
+	return left, hidden, renamed
+}
+
+// at finds the first of the sorted findings of each entry.
+func (b baselines) at(renamed []baseline.Renamed, issues []report.Issue) []Renamed {
+	modules := map[string]bool{}
+	for module := range b {
+		modules[module] = true
+	}
+	var out []Renamed
+	for _, g := range renamed {
+		if i := slices.IndexFunc(issues, func(is report.Issue) bool {
+			module, e, ok := entryOf(is, modules)
+			return ok && module == g.Module && e == g.New
+		}); i >= 0 {
+			out = append(out, Renamed{g, i})
+		}
+	}
+	return out
+}
+
+// fewer returns, by module, how many recorded violations the code no longer has.
+// see tells what the run could have missed, and is not asked when it has all.
+func (b baselines) fewer(counted []report.Issue, see func() *sight) map[string]baseline.Fewer {
+	modules := map[string]bool{}
+	for module := range b {
+		modules[module] = true
+	}
+	found := countEntries(stillThere(counted), modules)
+	out := map[string]baseline.Fewer{}
+	var s *sight
+	for module, r := range b {
+		misses := (func(baseline.Entry) bool)(nil)
+		for e, n := range r.Violations {
+			if found[module][e] >= n {
+				continue
+			}
+			if misses == nil {
+				if s == nil {
+					s = see()
+				}
+				misses = s.missing(module)
+			}
+			if !misses(e) {
+				if out[module] == nil {
+					out[module] = baseline.Fewer{}
+				}
+				out[module][e.String()] = n - found[module][e]
+			}
+		}
+	}
+	return out
 }
 
 // stamp notes in the manifest what the records were read from.

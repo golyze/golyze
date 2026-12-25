@@ -167,9 +167,10 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		warn := o.Warn
 		var res *engine.Result
 		var cmp *comparison
+		o.Fewer = !fixes.on() && after == nil && *format == "text" && only == nil && coversRecord(dir, inv.args)
 		if since.set {
 			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
-				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, InBaseline: cmp.inBaseline, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unanalyzed: cmp.unanalyzed, Unlinted: cmp.unlinted, RuleLevels: cmp.ruleLevels, Configs: cmp.configs, ModuleConfigs: cmp.moduleConfigs, Packages: cmp.modulePackages}
+				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, Fewer: cmp.now.Fewer, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unanalyzed: cmp.unanalyzed, Unlinted: cmp.unlinted, RuleLevels: cmp.ruleLevels, Configs: cmp.configs, ModuleConfigs: cmp.moduleConfigs, Packages: cmp.modulePackages}
 			}
 		} else {
 			o.Baseline = true
@@ -219,6 +220,12 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		for _, id := range only {
 			if level, linted := res.RuleLevels[id]; linted && level == config.Shadow {
 				out.Shadow = append(out.Shadow, id)
+			}
+		}
+		fixing := fixes.on() || after != nil
+		if !fixing {
+			for _, g := range res.Renamed {
+				res.Issues[g.Issue].Note = g.Hint(dir)
 			}
 		}
 		var shown []report.Issue
@@ -286,8 +293,6 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			} else {
 				cmp.writeText(notes, rel)
 			}
-		} else {
-			writeMoves(notes, res.Moves, dir)
 		}
 		writeNotNeeded(stderr, res.NotNeeded, rel)
 		writeUnusedConfigs(stderr, lookup, res, rel)
@@ -299,6 +304,12 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			// Only the log says when it fails: the result does not depend on it.
 			if err := noteOutcomes(o, *cfgPath, cmp, shown, start); err != nil && *verbose {
 				printError(stderr, fmt.Errorf("the outcomes of findings are not noted: %w", err))
+			}
+		}
+		if len(res.Fewer) > 0 && !fixing && !out.Incomplete {
+			edits := editsBefore(cmp, dir)
+			if edits != nil {
+				writeFewer(stdout, dir, res.Fewer, edits)
 			}
 		}
 		extra.Outcome = out

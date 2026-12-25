@@ -76,7 +76,7 @@ func runInit(inv invocation) int {
 		kept = "there is a record in " + rel(filepath.Join(module, ".golyze")) + " already"
 	}
 
-	var above map[string]baseline.Counts
+	var first []firstRecord
 	if kept == "" {
 		lookup := config.NearestWith(filepath.Join(module, config.FileName), []byte(initConfig), engine.Presets)
 		// The new golyze.yaml turns no Go rule on, so this golyze lints it. Those
@@ -94,13 +94,12 @@ func runInit(inv invocation) int {
 		if found.writeUnrecordable(stderr, rel) != 0 {
 			return fail(errors.New("golyze could not check all of the code, so nothing was written; fix the errors and run golyze init again"))
 		}
-		if above, err = found.above(nil); err != nil {
+		if first, err = found.first(); err != nil {
 			return fail(fmt.Errorf("%w; nothing was written", err))
 		}
 	}
 
-	recorded, err := plan.write(above)
-	if err != nil {
+	if err := plan.write(first); err != nil {
 		return fail(err)
 	}
 	for _, f := range plan.files {
@@ -109,8 +108,8 @@ func runInit(inv invocation) int {
 	if plan.agents != "" {
 		fmt.Fprintf(stdout, "Added a line to %s.\n", rel(plan.agents))
 	}
-	for _, f := range recorded {
-		fmt.Fprintf(stdout, "Recorded %s in %s, which golyze run leaves out from now on.\n", f, rel(f.path))
+	for _, f := range first {
+		fmt.Fprintf(stdout, "Recorded %s in %s, which golyze run leaves out from now on.\n", count(f.number, "finding"), rel(baseline.Path(f.module)))
 	}
 	if kept != "" {
 		fmt.Fprintf(stdout, "Recorded nothing, because %s.\n", kept)
@@ -307,7 +306,7 @@ func follow(path string) (to, link string, err error) {
 
 // write writes the files and then the record, and takes all of it back when one
 // of them cannot be written. An interrupt does not stop it halfway.
-func (p *initPlan) write(above map[string]baseline.Counts) (recorded []recordedIn, err error) {
+func (p *initPlan) write(first []firstRecord) (err error) {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(interrupts)
@@ -348,28 +347,28 @@ func (p *initPlan) write(above map[string]baseline.Counts) (recorded []recordedI
 		dir := filepath.Dir(f.path)
 		// The lint took a while since the check for links.
 		if _, link, err := follow(dir); err != nil || link != "" {
-			return nil, errors.Join(err, fmt.Errorf("%s became a symbolic link", link))
+			return errors.Join(err, fmt.Errorf("%s became a symbolic link", link))
 		}
 		missing(dir)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, err
+			return err
 		}
 		if err := create(f.path, f.data); err != nil {
-			return nil, err
+			return err
 		}
 		files = append(files, f.path)
 	}
 	if p.agents != "" {
 		before, err := os.Lstat(p.agents)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !before.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s is no regular file any more", p.agents)
+			return fmt.Errorf("%s is no regular file any more", p.agents)
 		}
 		f, err := os.OpenFile(p.agents, os.O_WRONLY|os.O_APPEND, 0)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		// Another golyze init, in another module, may have added the line.
 		info, err := f.Stat()
@@ -378,22 +377,24 @@ func (p *initPlan) write(above map[string]baseline.Counts) (recorded []recordedI
 			now, err = os.ReadFile(p.agents)
 		}
 		if err != nil || !os.SameFile(before, info) || !bytes.Equal(now, p.before) {
-			return nil, errors.Join(err, f.Close(), fmt.Errorf("%s changed while golyze init ran", p.agents))
+			return errors.Join(err, f.Close(), fmt.Errorf("%s changed while golyze init ran", p.agents))
 		}
 		size = info.Size()
 		_, err = f.Write(p.suffix)
 		if err := errors.Join(err, f.Close()); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	for dir := range above {
-		missing(filepath.Join(dir, ".golyze", "approvals"))
+	for _, record := range first {
+		for _, path := range record.update.Paths() {
+			missing(filepath.Dir(path))
+		}
+		if err := record.update.Write(); err != nil {
+			return err
+		}
+		files = append(files, record.update.Paths()...)
 	}
-	recorded, err = addRecords(above)
-	for _, f := range recorded {
-		files = append(files, f.path)
-	}
-	return recorded, err
+	return nil
 }
 
 // create writes a file that must not exist.

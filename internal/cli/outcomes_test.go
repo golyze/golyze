@@ -398,7 +398,7 @@ func TestOutcomesCountWhatIsShown(t *testing.T) {
 
 func TestOutcomesAreOnlyOfNew(t *testing.T) {
 	state := shopRepo(t, map[string]string{"list.go": listed})
-	for _, args := range [][]string{{"run"}, {"run", "--rules", "govet/unusedresult"}, {"rule", "sample", "govet/unusedresult"}, {"baseline", "record"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--rules", "govet/unusedresult"}, {"rule", "sample", "govet/unusedresult"}, {"baseline"}, {"baseline", "update"}} {
 		printed(args...)
 		if _, err := os.Stat(state); err == nil {
 			t.Errorf("golyze %q writes to the state directory", args)

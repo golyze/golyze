@@ -570,7 +570,7 @@ func TestRunChangedThroughASymbolicLink(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{"bad/b.go": "package bad\n\nvar X = = 1\n"})
 	commitAll(t)
-	put(t, map[string]string{"bad/b.go": "package bad\n\nvar Y = = 2\n"})
+	put(t, map[string]string{"bad/b.go": "package bad\n\nvar X = = 2\n"})
 	top, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

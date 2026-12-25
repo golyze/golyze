@@ -57,9 +57,8 @@ var commands = []command{
 	ruleSampleCommand,
 	ruleStatsCommand,
 	ruleDemoteCommand,
-	baselineRecordCommand,
-	baselineMoveCommand,
-	baselineCompactCommand,
+	baselineUpdateCommand, // before the one whose name it starts with
+	baselineCommand,
 	feedbackCommand,
 	skillListCommand,
 	skillGetCommand,

@@ -75,10 +75,11 @@ type manifest struct {
 	Tests        bool
 	Configs      []string
 	OtherConfigs []string
-	// InBaseline and Moves are those of the Result. What the baselines were read from is
+	// InBaseline, Renamed and Fewer are those of the Result. What the baselines were read from is
 	// apart from Files and Dirs, since the listing stays valid when it changes.
 	InBaseline  int
-	Moves       []baseline.Move
+	Renamed     []Renamed
+	Fewer       map[string]baseline.Fewer
 	RecordFiles []fileStamp
 	RecordDirs  []dirStamp
 	// Suppressions are those of the Result.
@@ -174,7 +175,7 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, Packages: prev.Packages, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Renamed: prev.Renamed, Fewer: prev.Fewer, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, Packages: prev.Packages, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
 			if res.Checked == 0 {
 				res.Unlinted = t.nothing()
 			}
@@ -835,7 +836,7 @@ func Run(o Options) (*Result, error) {
 	if o.Part {
 		res.Part = partOf(ed, configs, g.Roots, state, lacks, untyped, res)
 		res.Part.CgoFailed = cgoFailed
-		if o.Fresh {
+		if o.Fresh || o.Fewer {
 			res.Part.Seen = newSeen(configs, g, state)
 		}
 	} else {
@@ -891,18 +892,30 @@ func Run(o Options) (*Result, error) {
 	if !o.Compare {
 		only = o.Rules
 	}
-	all, hidden, moves := records.hide(report.OnlyRules(all, only), whole)
-	res.InBaseline, res.Moves = len(report.Distinct(hidden)), moves
+	var hidden []report.Issue
+	var renamed []baseline.Renamed
+	if o.Baseline {
+		all, hidden, renamed = records.hide(report.OnlyRules(all, only), whole)
+	} else {
+		all = report.OnlyRules(all, only)
+	}
+	res.InBaseline = len(report.Distinct(hidden))
 	if o.Listed {
 		res.Hidden, res.Untyped = hidden, untyped
 	}
-	if o.Fresh && !o.Part {
+	see := func() *sight {
 		all := newSeen(configs, g, state)
 		for _, s := range saw {
 			all.add(s)
 		}
 		all.spread(everyRoot)
-		res.sight = newSight(lookup, all, wholeUses)
+		return newSight(lookup, all, wholeUses)
+	}
+	if o.Fresh && !o.Part {
+		res.sight = see()
+	}
+	if o.Fewer && !o.Part && len(res.Errors) == 0 {
+		res.Fewer = records.fewer(whole, see)
 	}
 	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	res.Tags, res.GoBuild = lopts.Tags, goBuild(g, lopts.Tags)
@@ -934,6 +947,7 @@ func Run(o Options) (*Result, error) {
 		res.Files = ed.originals(res.Files)
 	} else {
 		res.Issues = proc.Finish(all)
+		res.Renamed = records.at(renamed, res.Issues)
 		for i := range res.Issues {
 			// A run with no change need not decode it.
 			res.Issues[i].Place = report.Place{}
@@ -942,7 +956,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Renamed: res.Renamed, Fewer: res.Fewer, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1329,7 +1343,7 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, p := range t.whole {
 		h.String(p)
 	}
-	h.Int(boolInt(o.HonorForeign)).Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Part))
+	h.Int(boolInt(o.HonorForeign)).Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part))
 	h.String(o.lookup().Key())
 	h.Int(int64(len(o.Rules)))
 	for _, id := range o.Rules {
