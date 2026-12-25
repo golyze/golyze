@@ -205,8 +205,8 @@ func TestConfigShowGoMod(t *testing.T) {
 	if got := show("go.mod"); got != want {
 		t.Errorf("go.mod:\n%s\nwant:\n%s", got, want)
 	}
-	if code, stdout, _ := run("run", "--no-cache"); code != 0 || !strings.Contains(stdout, "go.mod:5:1:") {
-		t.Errorf("run: exit %d, want a warning only:\n%s", code, stdout)
+	if out, err := golyzeProcess("run", "--format", "text"); err != nil || !strings.Contains(out, "go.mod:5:1:") {
+		t.Errorf("run: %v, want a warning only:\n%s", err, out)
 	}
 	if got := show("--config", "off.yaml", "go.mod"); !strings.HasSuffix(got, "files\n\nno rule that reports in go.mod is on\n") {
 		t.Errorf("no rule:\n%s", got)
