@@ -91,8 +91,8 @@ func TestRunChangedReportsForeignSuppressions(t *testing.T) {
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
 
 	put(t, map[string]string{"lib/lib.go": src + "\nfunc Load() {\n\terrors.New(\"b\") //nolint:govet\n\terrors.New(\"c\") // #nosec G104\n}\n"})
-	wantSinceHead(t, 1, "lib/lib.go:10 govet/unusedresult why\nlib/lib.go:10 golyze/foreign-suppression\n"+
-		"lib/lib.go:11 govet/unusedresult why\nlib/lib.go:11 golyze/foreign-suppression\n4 new since HEAD (2 existing not shown)\n")
+	wantSinceHead(t, 1, "lib/lib.go:10 govet/unusedresult\nlib/lib.go:10 golyze/foreign-suppression\n"+
+		"lib/lib.go:11 govet/unusedresult\nlib/lib.go:11 golyze/foreign-suppression\n4 new since HEAD (2 existing not shown)\n")
 
 	// One that goes does not stand for another above other code.
 	put(t, map[string]string{"lib/lib.go": strings.Replace(src, " //nolint", "", 1) + "\n//nolint\nfunc Load() {}\n"})
@@ -240,7 +240,7 @@ func TestRunChangedDoesNotCompareWhatDidNotTypeCheck(t *testing.T) {
 	line := func(name string) string {
 		return "not compared: " + name + " (does not type-check at HEAD)\n"
 	}
-	want := "app/new.go:6 govet/unusedresult why\n" + line("broken") + line("typed") + line("user") + "1 new since HEAD (1 existing not shown)\n"
+	want := "app/new.go:6 govet/unusedresult\n" + line("broken") + line("typed") + line("user") + "1 new since HEAD (1 existing not shown)\n"
 	wantChanged(t, 1, want, "--new=HEAD")
 	wantChanged(t, 1, want, "--new=HEAD") // from the cache
 	wantChanged(t, 0, line("typed")+"0 new since HEAD (0 existing not shown)\n", "--new=HEAD", "./typed")
