@@ -269,6 +269,18 @@ var (
 	nodeType  = reflect.TypeFor[ast.Node]()
 )
 
+// statementVar returns the metavariable that stands for a whole statement of a
+// pattern. The parser makes it a statement of one expression.
+// A case or select clause is an ast.Stmt, but no statement of Go.
+func statementVar(n ast.Node) (ast.Expr, bool) {
+	if s, ok := n.(*ast.ExprStmt); ok {
+		if _, ok := varName(s.X); ok {
+			return s.X, true
+		}
+	}
+	return nil, false
+}
+
 // match compares a pattern node with a syntax node.
 func (m *matcher) match(p, n ast.Node) bool {
 	if name, ok := varName(p); ok {
@@ -296,6 +308,19 @@ func (m *matcher) value(p, n reflect.Value) bool {
 		if pn, ok := p.Interface().(ast.Node); ok {
 			if _, isVar := varName(pn); isVar {
 				return m.match(pn, n.Interface().(ast.Node))
+			}
+			// A call or another expression statement is compared below, which
+			// binds the expression: the conditions on types and objects need it.
+			if x, ok := statementVar(pn); ok {
+				if s, ok := n.Interface().(ast.Stmt); ok {
+					switch s.(type) {
+					case *ast.ExprStmt: // compared below
+					case *ast.CaseClause, *ast.CommClause:
+						return false
+					default:
+						return m.match(x, s)
+					}
+				}
 			}
 		}
 		p, n = p.Elem(), n.Elem()
@@ -446,6 +471,8 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 	_, open := listName(c.list[0])
 	last := c.list[len(c.list)-1]
 	_, openEnd := listName(last)
+	_, anyLast := statementVar(last)
+	anyLast = anyLast || openEnd
 	for first := range stmts {
 		// The first statement binds the same for every end.
 		m.b = m.b[:len(bound)]
@@ -458,7 +485,7 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 		}
 		head := len(m.b)
 		for end := len(stmts); end > first; end-- {
-			if !openEnd && reflect.TypeOf(last) != reflect.TypeOf(stmts[end-1]) {
+			if !anyLast && reflect.TypeOf(last) != reflect.TypeOf(stmts[end-1]) {
 				continue
 			}
 			m.b = m.b[:head]

@@ -112,6 +112,9 @@ func TestFix(t *testing.T) {
 		{"an operand of defer", plain, "func f() { defer from(1); go from(2) }", "func f() { defer to(1); go to(2) }"},
 		{"an else", "pattern: 'if $c { a() }'\nfix: 'if $c { b() }'\n", "func f() { if x { } else if y { a() } }", "func f() {\n\tif x {\n\t} else if y {\n\t\tb()\n\t}\n}"},
 		{"several statements in clause bodies", "pattern: |\n  $m.Lock()\n  $m.Unlock()\nfix: $m.Sync()\n", "func f(m T, k int, c chan int) {\n\tswitch k {\n\tcase 1:\n\t\ta()\n\t\tm.Lock()\n\t\tm.Unlock()\n\t}\n\tselect {\n\tcase <-c:\n\t\tm.Lock()\n\t\tm.Unlock()\n\tdefault:\n\t\tm.Lock()\n\t\tm.Unlock()\n\t}\n}", "func f(m T, k int, c chan int) {\n\tswitch k {\n\tcase 1:\n\t\ta()\n\t\tm.Sync()\n\t}\n\tselect {\n\tcase <-c:\n\t\tm.Sync()\n\tdefault:\n\t\tm.Sync()\n\t}\n}"},
+		{"a statement for a metavariable alone", "pattern: 'if true { $s }'\nfix: $s\n", "func f(n int) {\n\tif true {\n\t\tn++\n\t}\n}", "func f(n int) {\n\tn++\n}"},
+		{"a statement for a metavariable in a function", "pattern: 'if true { $s }'\nfix: func() { $s }()\n", "func f(n int) {\n\tif true {\n\t\tn = 1\n\t}\n}", "func f(n int) {\n\tfunc() { n = 1 }()\n}"},
+		{"a statement out of the function of a call", "pattern: run(func() { $s })\nfix: $s\n", "func f(n int) { run(func() { n++ }) }", "func f(n int) { n++ }"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)
@@ -276,6 +279,9 @@ func TestFixOnlyWhereItCanStand(t *testing.T) {
 		{"a value without its assignment", "pattern: _ = $x\nfix: $x\n", "func f() {\n\t_ = g()\n\t_ = a + b\n}", "func f() {\n\tg()\n\t_ = a + b\n}", "cannot stand as a statement"},
 		{"a value without its statements", "pattern: |\n  $x := $y\n  _ = $x\nfix: $y\n", "func f() {\n\ta := 1\n\t_ = a\n}", "func f() {\n\ta := 1\n\t_ = a\n}", "cannot stand as a statement"},
 		{"what has its address taken", "pattern: $x.Name\nfix: $x.GetName()\n", "func f(p T) { g(&p.Name, p.Name) }", "func f(p T) { g(&p.Name, p.GetName()) }", "a CallExpr cannot stand"},
+		{"a statement in the place of an expression", "pattern: 'if true { $s }'\nfix: g($s)\n", "func f(n int) {\n\tif true {\n\t\tn++\n\t}\n}", "func f(n int) {\n\tif true {\n\t\tn++\n\t}\n}", "an IncDecStmt cannot stand in the place of $s"},
+		{"a block in the header of a loop", "pattern: |\n  $s\n  for $c { $*b }\nfix: |\n  for $s; $c; { $*b }\n", "func f() {\n\t{\n\t\tg()\n\t}\n\tfor cond() {\n\t\th()\n\t}\n}", "func f() {\n\t{\n\t\tg()\n\t}\n\tfor cond() {\n\t\th()\n\t}\n}", "a BlockStmt cannot stand in the place of $s"},
+		{"an assignment as the communication of a clause", "pattern: 'if true { $s }'\nfix: |\n  select {\n  case $s:\n  }\n", "func f(n int) {\n\tif true {\n\t\tn = 2\n\t}\n}", "func f(n int) {\n\tif true {\n\t\tn = 2\n\t}\n}", "an AssignStmt cannot stand in the place of $s"},
 		{"an address of a metavariable", "pattern: ptr($x)\nfix: '&$x'\n", "func f(v T) { g(ptr(v), ptr(1), ptr(T{})) }", "func f(v T) { g(&v, ptr(1), &T{}) }", "cannot stand in the place of $x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
