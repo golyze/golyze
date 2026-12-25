@@ -43,9 +43,6 @@ type Issue struct {
 	Source token.Position
 	// Place is what the baseline knows the finding by.
 	Place Place
-	// About is the full name of the function an errcheck issue is about, whose
-	// message gives the call as the source writes it.
-	About string
 	// CgoFailed: the package was not analyzed because cgo failed on it or on one
 	// that it needs. No comparison with older code may leave the issue out.
 	CgoFailed bool

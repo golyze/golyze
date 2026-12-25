@@ -68,7 +68,7 @@ func TestBaselineMoveToAnotherPackage(t *testing.T) {
 		}
 	}
 	refused("A is still in a", a, b)
-	refused("different rules", a, "b:A:gosec/G104")
+	refused("different rules", a, "b:A:govet/printf")
 	refused("has nothing for", "a:C:govet/unusedresult", b)
 	refused("is no entry", "A", b)
 	refused("usage: golyze baseline move", a)
@@ -116,12 +116,15 @@ func TestBaselineMoveInAWorkspace(t *testing.T) {
 	}
 }
 
+// withFormat adds a second rule about a format that does not fit.
+const withFormat = "extends: [golyze:recommended]\nrules:\n" + noGuards + "  staticcheck/SA5009: error\n"
+
 // One command moves every rule of a renamed function, and one with a rule that
 // rule alone.
 func TestBaselineMoveOfEveryRule(t *testing.T) {
 	textFormat(t)
 	const src = "package m\n\nimport \"fmt\"\n\nfunc F() {\n\tfmt.Printf(\"%d\", \"s\")\n}\n"
-	module(t, map[string]string{"go.mod": goMod, "a.go": src})
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": withFormat, "a.go": src})
 	record(t, 0, "recorded 2 findings in FILE\n")
 	renamed := strings.Replace(src, "F()", "G()", 1)
 	put(t, map[string]string{"a.go": renamed})
@@ -167,7 +170,7 @@ func TestBaselineMoveOfASplitDeclaration(t *testing.T) {
 	source := func(pkg, name, body string) string {
 		return "package " + pkg + "\n\nimport \"fmt\"\n\nfunc " + name + "() {\n" + body + "}\n"
 	}
-	module(t, map[string]string{"go.mod": goMod, "p/a.go": source("p", "F", printf+assign), "q/h.go": "package q\n"})
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": withFormat, "p/a.go": source("p", "F", printf+assign), "q/h.go": "package q\n"})
 	record(t, 0, "recorded 4 findings in FILE\n")
 	put(t, map[string]string{"p/a.go": source("p", "G", printf), "q/h.go": source("q", "H", assign)})
 	stayed, left := []string{"govet/printf", "staticcheck/SA5009"}, []string{"govet/assign", "staticcheck/SA4018"}

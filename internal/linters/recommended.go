@@ -10,7 +10,6 @@ const (
 // are chosen. That a linter is on by default somewhere else is no reason.
 var recommended = map[string]bool{
 	"exptostd/exp-to-std":        everywhere,
-	"gocritic/stringsCompare":    everywhere,
 	"golyze/foreign-suppression": everywhere,
 	"golyze/missing-baseline":    everywhere,
 	"golyze/new-suppression":     everywhere,
@@ -35,7 +34,6 @@ var recommended = map[string]bool{
 	"govet/sigchanyzer":          everywhere,
 	"govet/slog":                 everywhere,
 	"govet/stdversion":           everywhere,
-	"govet/sqlrowserr":           outsideTests,
 	"govet/stringintconv":        everywhere,
 	"govet/structtag":            everywhere,
 	"govet/testinggoroutine":     everywhere,
@@ -112,7 +110,6 @@ var recommended = map[string]bool{
 	"staticcheck/SA1031":         everywhere,
 	"staticcheck/SA1032":         everywhere,
 	"staticcheck/SA2000":         everywhere,
-	"staticcheck/SA2002":         everywhere,
 	"staticcheck/SA2003":         everywhere,
 	"staticcheck/SA3000":         everywhere,
 	"staticcheck/SA3001":         everywhere,
@@ -143,7 +140,6 @@ var recommended = map[string]bool{
 	"staticcheck/SA5004":         everywhere,
 	"staticcheck/SA5005":         everywhere,
 	"staticcheck/SA5007":         everywhere,
-	"staticcheck/SA5009":         everywhere,
 	"staticcheck/SA5010":         everywhere,
 	"staticcheck/SA5012":         everywhere,
 	"staticcheck/SA6000":         outsideTests,

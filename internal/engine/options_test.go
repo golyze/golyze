@@ -16,71 +16,31 @@ import (
 	"github.com/golyze/golyze/internal/linters"
 )
 
-// testOptions are options that change the findings in testdata/options. The
-// linters are the ones that keep more than a variable an analyzer reads:
-// analyzers that compile their options on first use, flags that add to what
-// they hold, and state kept from one package to the next.
+// testOptions are options that change the findings in testdata/options, of
+// each way options are kept: flags of an analyzer, variables, and settings that
+// the analyzers of a linter share.
 func testOptions() map[string]map[string]any {
 	return map[string]map[string]any{
-		"depguard/import-not-allowed":          {"rules": map[string]any{"main": map[string]any{"deny": []any{map[string]any{"pkg": "net/http", "desc": "no"}}}}},
-		"dupword/duplicate-word":               {"keywords": []any{"foo"}},
-		"errorlint/comparison":                 {"allowed-errors": []any{map[string]any{"err": "io.EOF", "fun": "example.com/dep.Read"}}},
-		"exhaustruct/missing-struct-fields":    {"exclude": []any{".*point2?$"}},
-		"funcorder/constructor":                {"alphabetical": true},
-		"gocritic/captLocal":                   {"paramsOnly": false},
-		"godoclint/max-len":                    {"length": 200},
-		"gomoddirectives/go-mod-directive":     {"replace-local": true},
-		"gomodguard/blocked-import":            {"blocked": map[string]any{"modules": []any{map[string]any{"example.com/dep": map[string]any{"reason": "no"}}}}},
-		"gosec/G101":                           {"config": map[string]any{"G101": map[string]any{"pattern": "nothing"}}},
-		"gosec/G401":                           {"severity": "high"},
-		"govet/printf":                         {"funcs": []any{"example.com/dep.Reportf"}},
-		"importas/import-alias":                {"alias": []any{map[string]any{"pkg": "os", "alias": "goos"}}, "no-unaliased": true},
-		"ireturn/returns-interface":            {"allow": []any{"stringer"}},
-		"local/go-rule":                        {"names": "goRuleOther"},
-		"local/no-call":                        {"functions": []any{"os.Getenv"}},
-		"loggercheck/slog":                     {"require-string-key": true},
-		"misspell/misspelling":                 {"locale": "US"},
-		"musttag/missing-tag":                  {"functions": []any{map[string]any{"name": "example.com/dep.Encode", "tag": "enc", "arg-pos": 0}}},
-		"nilnil/nil-nil-return":                {"checked-types": []any{"map"}},
-		"predeclared/shadows-predeclared":      {"ignore": []any{"new"}},
-		"revive/argument-limit":                {"arguments": []any{1}},
-		"tagliatelle/tag-case":                 {"case": map[string]any{"rules": map[string]any{"json": "snake"}}},
-		"wrapcheck/unwrapped-error":            {"ignore-sigs": []any{"dep.Read("}},
-		"wsl_v5/whitespace":                    {"default": "none"},
-		"errcheck/unchecked-error":             {"exclude-functions": []any{"example.com/dep.Close"}},
-		"unqueryvet/select-star":               {"allowed-patterns": []any{"USERS"}},
-		"forbidigo/forbidden-identifier":       {"forbid": []any{"^os.Getenv$"}},
-		"reassign/reassigned-package-variable": {"patterns": []any{"nothing"}},
-		"recvcheck/mixed-receivers":            {"exclusions": []any{"*.*"}},
-		"tagalign/tag-alignment":               {"align": false, "sort": false},
-		"rowserrcheck/unchecked-rows-err":      {"packages": []any{"example.com/dep"}},
-		"canonicalheader/non-canonical-header": {"exclusions": []any{"x-foo"}},
-		"testpackage/external-test-package":    {"allow-packages": []any{"m"}},
-		"maintidx/low-maintainability":         {"under": 100},
-		"cyclop/high-complexity":               {"max-complexity": 1},
-		"errchkjson/unchecked-json-error":      {"check-error-free-encoding": true},
-		"decorder/dec-order":                   {"dec-order": []any{"const", "type"}},
-		"exhaustive/non-exhaustive":            {"ignore-constants": []any{"example.com/m.Green"}},
-		"goconst/repeated-string":              {"min-occurrences": 2, "min-len": 1},
-		"govet/shadow":                         {"strict": true, "ignore-names": []any{"kept"}},
-		"staticcheck/SA1019":                   {"ignore-symbols": []any{"strings.Title", "example.com/dep"}},
-		"noctx/missing-context":                {"ignore-functions": []any{"net/http.NewRequest"}},
-		"gosec/G115":                           {"ignore-conversions": []any{"int -> int32"}},
-		"staticcheck/ST1003":                   {"initialisms": []any{"LONG"}},
+		"govet/printf":         {"funcs": []any{"example.com/dep.Reportf"}},
+		"govet/shadow":         {"strict": true, "ignore-names": []any{"kept"}},
+		"govet/unusedresult":   {"funcs": []any{"example.com/dep.Close"}},
+		"local/go-rule":        {"names": "goRuleOther"},
+		"local/no-call":        {"functions": []any{"os.Getenv"}},
+		"staticcheck/SA1019":   {"ignore-symbols": []any{"strings.Title", "example.com/dep"}},
+		"staticcheck/ST1001":   {"dot-import-whitelist": []any{"math"}},
+		"staticcheck/ST1003":   {"initialisms": []any{"LONG"}},
+		"staticcheck/ST1013":   {"http-status-code-whitelist": []any{}},
+		"unused/unused-object": {"field-writes-are-uses": false},
 	}
 }
 
 // useOptionsModule prepares linting testdata/options with a configuration,
 // given as in golyze.yaml, and returns the findings by rule.
 func useOptionsModule(t *testing.T) func(cfg map[string]any) map[string][]string {
-	// In the source tree, because godoclint skips files outside the directory
-	// the process starts in, and gomoddirectives other modules than the
-	// working directory's.
 	module, err := filepath.Abs(filepath.Join("testdata", "options"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(module)
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{".golyze/rules/no-call.yaml": noCallRule})
 	names := "goRuleFunc"
@@ -164,21 +124,18 @@ func TestOptionsFollowFiles(t *testing.T) {
 	}
 	plain, changed := ruleValues(options, false), ruleValues(options, true)
 	before, other := lint(map[string]any{"rules": plain}), lint(map[string]any{"rules": changed})
-	files := []any{"**/m.go", "**/go.mod"}
+	files := []any{"**/m.go"}
 	in := func(found []string, listed bool) []string {
 		var out []string
 		for _, f := range found {
 			name, _, _ := strings.Cut(f, ":")
-			if slices.Contains([]string{"m.go", "go.mod"}, name) == listed {
+			if (name == "m.go") == listed {
 				out = append(out, f)
 			}
 		}
 		return out
 	}
 	for id := range options {
-		if id == "gomoddirectives/go-mod-directive" || id == "testpackage/external-test-package" {
-			continue // one file only
-		}
 		for _, listed := range []bool{true, false} {
 			if slices.Equal(in(before[id], listed), in(other[id], listed)) {
 				t.Errorf("%s: the options change nothing in the files listed (%v), so the test shows nothing", id, listed)

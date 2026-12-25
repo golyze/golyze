@@ -31,7 +31,7 @@ body:
     attributes:
       label: Expected
       description: |
-        What should happen instead, and why. For a finding, name the rule, such as `errcheck/unchecked-error`, and say what golangci-lint reports if you know.
+        What should happen instead, and why. For a finding, name the rule, such as `staticcheck/SA4006`, and say what `go vet` or staticcheck reports if you know.
     validations:
       required: true
   - type: textarea

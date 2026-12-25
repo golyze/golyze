@@ -2,7 +2,7 @@
 
 [`golyze init`](cli.md#golyze-init) writes a first `golyze.yaml`, with the [record](#approving-new-suppressions) of what the code already has.
 
-Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets `golyze:recommended`, except for the rules that need [a record](#approving-new-suppressions). [Presets](#presets) says what is in it.
+Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets `golyze:recommended`, except for the rules that need [a record](#approving-new-suppressions). [The preset](#the-preset) says what is in it.
 
 ```yaml
 extends:
@@ -10,13 +10,13 @@ extends:
 
 rules:
   staticcheck/ST1003: warning
-  gocyclo/high-complexity: { level: warning, options: { min-complexity: 15 } }
+  govet/shadow: { level: warning, options: { ignore-names: [err] } }
   local/clock: error
 
 overrides:
   - files: ["**/*_test.go"]
     rules:
-      gocyclo/high-complexity: off
+      govet/shadow: off
 
 ignores:
   - "internal/gen/**"
@@ -46,14 +46,12 @@ The value is a level, or a level with options, [`fix`](#fixes), [`premise`](#pre
 
 golyze reports one issue per line, of the highest level there. Issues at `shadow` are not part of this: they hide no other issue, and `json` has all of them.
 
-Options have the names of golangci-lint's settings. Four rules have one more, which lists code to leave out:
+Options have the names of golangci-lint's settings. Two rules have one more, which lists code to leave out:
 
 | Rule | Option | Entries | Example |
 |---|---|---|---|
 | `staticcheck/SA1019` | `ignore-symbols` | Deprecated symbols, or import paths for a package and every symbol in it | `google.golang.org/grpc.WithBlock`, `golang.org/x/crypto/openpgp` |
-| `noctx/missing-context` | `ignore-functions` | Functions and methods | `net/http.Get`, `(*net/http.Client).Get` |
 | `govet/shadow` | `ignore-names` | Names of variables | `err` |
-| `gosec/G115` | `ignore-conversions` | Pairs of integer types | `int -> uint32` |
 
 An entry is written as the rule's message writes it, methods and fields included: `(*net/http.Transport).CancelRequest`. A package entry does not cover the packages below it.
 
@@ -61,15 +59,12 @@ An entry is written as the rule's message writes it, methods and fields included
 rules:
   staticcheck/SA1019: { level: error, options: { ignore-symbols: [google.golang.org/grpc.WithBlock] } }
   govet/shadow: { level: error, options: { ignore-names: [err, ctx] } }
-  gosec/G115: { level: error, options: { ignore-conversions: ["int -> uint32"] } }
 ```
 
 ### Fixes
 
 [`golyze run --fix`](cli.md#fixes) applies the fixes that are safe, and `--fix-suggestions` the others too. The fixes of these built-in rules are safe:
 
-- `nlreturn`, `wsl` and `wsl_v5`, which add and remove blank lines (`wsl_v5` also groups declarations);
-- `whitespace`, unless its option `multi-if` or `multi-func` is on, since its fix then deletes a comment at the end of a function;
 - `modernize`, except `importcomment`, `reflecttypeassert`, `slicesbackward` and `slicesclip`. These are the fixes that `go fix` applies by default, without the one of `slicesbackward`, which changes what a loop does when its body changes the slice;
 - `golyze/unused-suppression`, which removes the rule ID, and the whole comment when it is the last one.
 
@@ -82,7 +77,7 @@ rules:
 ```
 
 - `fix` is part of the value, as the options are: an override that gives the rule another value without `fix` returns to the rule's default.
-- `fix` is an error on a rule that offers no fixes: a pattern rule without a fix, or a built-in rule whose analyzer returns none in golyze. That includes some that golangci-lint can fix, such as `misspell`, `godot`, `gocritic` and `revive`.
+- `fix` is an error on a rule that offers no fixes: a pattern rule without a fix, or a built-in rule whose analyzer returns none in golyze.
 
 ### Premises
 
@@ -108,23 +103,21 @@ local/pooled is not needed in this module: it applies to go <1.22, and api/go.mo
 
 golyze reads the `require` line of the module's `go.mod`. A `replace` to another version, and a workspace that selects a newer one, are not seen. [Premises](custom-rules.md#premises) has the rest.
 
-## Presets
+## The preset
 
-| Preset | Rules |
-|---|---|
-| `golyze:recommended` | Rules that are rarely wrong in any Go repository, [`golyze/foreign-suppression`](#comments-of-other-tools), and the rules that ask for an approval of [new suppressions](#approving-new-suppressions) and [weaker configuration](#approving-weaker-configuration) |
-| `golyze:<linter>` | The checks that a linter enables by default |
-| `golyze:<linter>/all` | Every check of a linter |
+`golyze:recommended` has the rules that are rarely wrong in any Go repository, [`golyze/foreign-suppression`](#comments-of-other-tools), and the rules that ask for an approval of [new suppressions](#approving-new-suppressions) and [weaker configuration](#approving-weaker-configuration). It is the only preset. Every other rule is turned on by its ID.
 
-Every rule in a preset is an `error`. What a preset holds changes only in releases that raise the minor version.
+Each of its rules is an `error`. What it holds changes only in releases that raise the minor version.
 
-`golyze:recommended` has rules about mistakes, and about idioms that the Go project itself describes. Of the findings of each, fewer than 10% were wrong or not worth a change in public repositories. [Rules](rules.md) marks them. Some linters that golangci-lint runs by default are not in it, since most of what they report is no mistake. Add the ones you want:
+The rules are about mistakes, and about idioms that the Go project itself describes. Of the findings of each, fewer than 10% were wrong or not worth a change in public repositories. [Rules](rules.md) marks them. The others are built in for the repositories that want them:
 
 ```yaml
 extends:
   - golyze:recommended
-  - golyze:errcheck
-  - golyze:unused
+
+rules:
+  unused/unused-object: error # unused constants, variables, functions and types
+  staticcheck/SA1019: warning # deprecated symbols
 ```
 
 A few of its rules, marked "not in tests", are off in `**/*_test.go`. An entry for the rule under `rules` turns it on there too.
@@ -133,7 +126,7 @@ A few of its rules, marked "not in tests", are off in `**/*_test.go`. An entry f
 
 `extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The exceptions are [`premise`](#premises) and [`style`](custom-rules.md#style-rules): only the entry under `rules` has them, and an override does not change them.
 
-`extends` takes presets and other `golyze.yaml` files by relative path:
+`extends` takes `golyze:recommended` and other `golyze.yaml` files by relative path:
 
 ```yaml
 extends:
@@ -156,7 +149,6 @@ To see what applies to one file, and the file and line that set each value, run 
 - **`overrides`** changes the level and the options of rules in the files its globs match. See [Options per file](#options-per-file).
 - **`ignores`** drops the issues in the files its globs match. They are still type-checked. One finding is an exception, see below.
 - **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob for files below that directory matches them also when `--config` and the working directory reach the repository through different symbolic links. A glob that starts with `!` takes files out again.
-- **Options that name files**, `template-path` of `goheader/header-mismatch` and `rules` of `gocritic/ruleguard`, are relative to the directory of the `golyze.yaml` that sets them, wherever golyze starts. The files have to be in the same git repository, or without one in the same module, and not in `.git`. A symbolic link to a file elsewhere does not count.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
 - **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#targets). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.
@@ -165,22 +157,22 @@ To see what applies to one file, and the file and line that set each value, run 
 
 ```yaml
 rules:
-  gocyclo/high-complexity: { level: error, options: { min-complexity: 15 } }
+  govet/shadow: { level: error, options: { ignore-names: [err] } }
 
 overrides:
   - files: ["cmd/**"]
     rules:
-      gocyclo/high-complexity: { level: error, options: { min-complexity: 30 } }
+      govet/shadow: { level: error, options: { ignore-names: [err, ctx] } }
 ```
 
-An issue follows the options for the file it is in. A rule that compares files, such as `goconst` or `dupl`, still looks at the whole package.
+An issue follows the options for the file it is in. A rule that compares files, such as `unused/unused-object`, still looks at the whole package.
 
-An override replaces the whole value, but for a [`premise`](#premises) and the mark [`style`](custom-rules.md#style-rules). With `gocyclo/high-complexity: warning` above, files under `cmd` would get the default limit, not 15.
+An override replaces the whole value, but for a [`premise`](#premises) and the mark [`style`](custom-rules.md#style-rules). With `govet/shadow: warning` there, files under `cmd` would get the default of no names, not `err`.
 
 A few options must be the same in every file where the rule is on, or golyze exits with code 2 and names the rule and the option:
 
 - all options of [Go rules](custom-rules.md#analyzers), since such a rule may read them only once
-- `funcs` of `govet/printf`, and `package-scope-only`, `only-iota-constants` and `disregard-constants-bitwise` of `exhaustive/non-exhaustive`, since what the rule finds in one package decides what it reports in others
+- `funcs` of `govet/printf`, since what the rule finds in one package decides what it reports in others
 
 Repeat these options in the override when you only want another level. Turning a rule `off` in an override always works.
 
@@ -203,7 +195,7 @@ Configurations are not merged. A nested one stands alone unless it extends the o
 extends:
   - ../../golyze.yaml
 rules:
-  errcheck/unchecked-error: off
+  local/errcheck: off
 ```
 
 - **`go.mod`** has the `golyze.yaml` nearest to it, like any file, also when the run lints only a directory below.
@@ -235,10 +227,10 @@ The schema does not change with the repository: it accepts any `local/` ID. Run 
 A comment suppresses the findings of the exact rules it names, and can give the reason:
 
 ```go
-//golyze:ignore errcheck/unchecked-error,gosec/G104 best-effort cleanup, see #123
+//golyze:ignore local/errcheck,staticcheck/SA4017 best-effort cleanup, see #123
 os.Remove(tmp)
 
-os.Remove(tmp) //golyze:ignore errcheck/unchecked-error
+os.Remove(tmp) //golyze:ignore local/errcheck
 ```
 
 ```go
@@ -272,14 +264,14 @@ Only `//golyze:ignore` and `//golyze:ignore-file` suppress findings. golyze does
 
 ```console
 $ golyze run
-a.go:7:11: error: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
-a.go:7:17: error: golyze does not honor //nolint; write //golyze:ignore errcheck/unchecked-error (golyze/foreign-suppression)
+a.go:10:22: error: SA1019: os.SEEK_END has been deprecated since Go 1.7: Use io.SeekStart, io.SeekCurrent, and io.SeekEnd. (staticcheck/SA1019)
+a.go:10:35: error: golyze does not honor //nolint; write //golyze:ignore staticcheck/SA1019 (golyze/foreign-suppression)
 golyze: fail: 2 errors in 1 package
 ```
 
-- **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. A finding about the old comment itself, such as one of `godot/comment-period` on a `//nolint`, is gone once you replace it, so it does not count. `revive/exported` and `staticcheck/ST1000` do, since they report a doc comment that is then missing. When there are none, the message has `<rule> <reason>` instead. `//golyze:ignore` does not cover the body of a function, so give each finding there that is to stay suppressed its own comment. Then remove the old one, unless a build with other tags needs it. The message also asks for a `<reason>` where `golyze/suppression-reason` is on.
+- **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. `staticcheck/ST1000` counts too, although the old comment is what it reports, since the doc comment is then missing. When there are none, as for a linter that golyze does not have built in, the message has `<rule> <reason>` instead. `//golyze:ignore` does not cover the body of a function, so give each finding there that is to stay suppressed its own comment. Then remove the old one, unless a build with other tags needs it. The message also asks for a `<reason>` where `golyze/suppression-reason` is on.
 - **Its level** is `error` in `golyze:recommended`. With `off`, the comments still suppress nothing.
-- **Comments that say something about the code** or ask for a check, such as `//exhaustive:enforce` and `//bodyclose:handled`, keep working and are not reported.
+- **Comments that say something about the code** or ask for a check, such as `//exhaustive:enforce` and `//bodyclose:handled`, are not reported. An analyzer that you added as a [Go rule](custom-rules.md#analyzers) reads its own comments as it does elsewhere.
 
 If the repository still runs the other tool as well, the option `allow` lists comments not to report. They suppress nothing in golyze all the same:
 
@@ -298,7 +290,7 @@ An agent that gets stuck on a finding can add a comment and pass. With `golyze/n
 $ golyze run
 internal/db/client.go:42:18: error: this suppression is not approved (golyze/new-suppression)
 	next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
-	      golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
+	      golyze approve 'internal/db:(*Client).Close:local/errcheck' --reason 'best-effort cleanup'
 golyze: fail: 1 error in 12 packages
 ```
 
@@ -307,7 +299,7 @@ golyze: fail: 1 error in 12 packages
 ```yaml
 # .golyze/approvals/93733556431d.yaml
 suppressions:
-  "internal/db:(*Client).Close:errcheck/unchecked-error": 1
+  "internal/db:(*Client).Close:local/errcheck": 1
 at: "internal/db/client.go:42"
 reason: "best-effort cleanup"
 ```
@@ -362,16 +354,16 @@ Turning the rule off would be as easy as a comment. `golyze/weakened-config`, al
 
 ```console
 $ golyze run
-golyze.yaml:5:1: error: errcheck/unchecked-error went from error to off, which is not approved (golyze/weakened-config)
+golyze.yaml:5:1: error: local/errcheck went from error to off, which is not approved (golyze/weakened-config)
 	next: undo the change, and fix the code instead; if it has to stay, ask the user, and after they agree run:
-	      golyze approve 'golyze.yaml:errcheck/unchecked-error' --reason '...'
+	      golyze approve 'golyze.yaml:local/errcheck' --reason '...'
 golyze: fail: 1 error in 12 packages
 ```
 
 | Change | What to approve |
 |---|---|
-| A rule has a lower level, or is no longer there | `golyze.yaml:errcheck/unchecked-error` |
-| An override gives some files a lower level | `golyze.yaml:errcheck/unchecked-error in **/*_test.go` |
+| A rule has a lower level, or is no longer there | `golyze.yaml:local/errcheck` |
+| An override gives some files a lower level | `golyze.yaml:local/errcheck in **/*_test.go` |
 | `ignores` has another glob | `golyze.yaml:ignores gen/**` |
 | `go.mod` has another `ignore` directive | `go.mod:ignores ./gen` |
 | A `golyze.yaml` is new beside recorded ones, or a recorded one is gone | `api/golyze.yaml` |
@@ -381,7 +373,7 @@ The approval is a file in `.golyze/approvals/` as for a suppression, to commit w
 ```yaml
 # .golyze/approvals/1c5be20a7f94.yaml
 config:
-  "golyze.yaml:errcheck/unchecked-error": "off"
+  "golyze.yaml:local/errcheck": "off"
 at: "golyze.yaml:5"
 reason: "too many findings in generated clients"
 ```
@@ -510,7 +502,7 @@ golyze counts by package directory, declaration and rule, without line numbers:
 ```yaml
 # .golyze/approvals/7f3a9c2e51d0.yaml
 violations:
-  "internal/db:(*Client).Close:errcheck/unchecked-error": 2
+  "internal/db:(*Client).Close:local/errcheck": 2
   "internal/db [test]:TestOpen:staticcheck/SA4006": 1
 ```
 

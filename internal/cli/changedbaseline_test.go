@@ -173,15 +173,15 @@ func TestRunChangedWithARenameInTheMessage(t *testing.T) {
 	changedRepo(t)
 	body := "() {\n" + strings.Repeat("\tif len(os.Args) > 1 {\n\t\treturn\n\t}\n", 4) + "}\n"
 	const head = "package lib\n\nimport \"os\"\n\nfunc Load() {}\n"
-	put(t, map[string]string{"golyze.yaml": "rules:\n  gocyclo/high-complexity: { level: error, options: { min-complexity: 3 } }\n", "lib/lib.go": head + "\nfunc F" + body})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  unused/unused-object: error\n", "lib/lib.go": head + "\nfunc f" + body})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	commitAll(t)
-	put(t, map[string]string{"lib/lib.go": head + "\nfunc G" + body})
-	if code, _, stderr := run("baseline", "move", "lib:F:gocyclo/high-complexity", "lib:G:gocyclo/high-complexity"); code != 0 {
+	put(t, map[string]string{"lib/lib.go": head + "\nfunc g" + body})
+	if code, _, stderr := run("baseline", "move", "lib:f:unused/unused-object", "lib:g:unused/unused-object"); code != 0 {
 		t.Fatal(stderr)
 	}
 	wantSinceHead(t, 0, "0 new since HEAD (0 existing and 1 newly in the baseline not shown)\n")
-	put(t, map[string]string{"lib/more.go": "package lib\n\nimport \"os\"\n\nfunc H" + body})
+	put(t, map[string]string{"lib/more.go": "package lib\n\nimport \"os\"\n\nfunc h" + body})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	wantSinceHead(t, 0, "0 new since HEAD (0 existing and 2 newly in the baseline not shown)\n")
 }

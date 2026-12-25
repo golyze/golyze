@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"reflect"
 	"slices"
 
@@ -70,18 +69,13 @@ func (f *fileOptions) configureLinters(configs []*config.Config) error {
 			order = append(order, l)
 		}
 		entries, on := f.entries(configs, chk)
-		for _, e := range entries {
-			if err := checkPaths(chk, e.Options, filepath.Dir(e.Source)); err != nil {
-				return fmt.Errorf("%s: %w", e.place(), err)
-			}
-		}
 		if len(on[0].Options) > 0 {
-			f.first[l][chk.Name] = resolvePaths(chk, on[0].Options, filepath.Dir(on[0].Source))
+			f.first[l][chk.Name] = on[0].Options
 		}
 		check := func() error {
 			for _, e := range entries {
 				if withOptions(e) {
-					if err := l.Configure(checkOptions{chk.Name: resolvePaths(chk, e.Options, filepath.Dir(e.Source))}); err != nil {
+					if err := l.Configure(checkOptions{chk.Name: e.Options}); err != nil {
 						return fmt.Errorf("%s: %w", e.place(), err)
 					}
 				}
@@ -285,7 +279,7 @@ func (f *fileOptions) in(l *linters.Linter, at place) checkOptions {
 			continue
 		}
 		if r, _, ok := at.config.OptionsIn(chk.ID(), at.overrides); ok && len(r.Options) > 0 {
-			out[chk.Name] = resolvePaths(chk, r.Options, filepath.Dir(r.Source))
+			out[chk.Name] = r.Options
 		}
 	}
 	return out
@@ -378,20 +372,12 @@ func newReruns(s *scope, roots []*load.Package) *reruns {
 				keys = append(keys, key)
 			}
 		}
-		module := ""
-		if p.Module != nil && p.Module.Main {
-			module = add(filepath.Join(p.Module.Dir, "go.mod"))
-		}
 		r.again[p] = map[int][]*analysis.Analyzer{}
 		for _, chk := range s.checks {
 			if slices.Contains(s.apart, chk) {
 				continue
 			}
-			in := keys
-			if chk.GoMod && module != "" {
-				in = []string{module}
-			}
-			for _, key := range in {
+			for _, key := range keys {
 				if i := r.index[key][chk]; i > 0 && !slices.Contains(r.again[p][i], chk.Analyzer) {
 					r.again[p][i] = append(r.again[p][i], chk.Analyzer)
 				}

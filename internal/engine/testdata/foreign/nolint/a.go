@@ -1,14 +1,14 @@
 package nolint
 
-import "os"
-
-func F() {
-	os.Remove("a") //nolint:errcheck,gosec // a reason
-	os.Remove("b") // nolint
-	os.Remove("c")
+func F(a, b, c int) {
+	// Each assignment is one of govet's.
+	//
+	a = a //nolint:vet,gosec // a reason
+	b = b // nolint
+	c = c
 }
 
-//nolint:errcheck,gosec
-func G() {
-	os.Remove("d")
+//nolint:govet,gosec
+func G(d int) {
+	d = d
 }

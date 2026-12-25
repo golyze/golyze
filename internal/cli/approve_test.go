@@ -175,7 +175,7 @@ func TestNewSuppressionCounts(t *testing.T) {
 	}
 
 	// Two rules in a comment are two suppressions, and so is a repeated one.
-	put(t, map[string]string{"a.go": two + "\nfunc B() {\n\terrors.New(\"b\") //golyze:ignore govet/unusedresult,gosec/G104 x\n}\n"})
+	put(t, map[string]string{"a.go": two + "\nfunc B() {\n\terrors.New(\"b\") //golyze:ignore govet/unusedresult,govet/printf x\n}\n"})
 	wantFindings(t, "two rules", 1, "a.go:11 golyze/new-suppression\na.go:11 golyze/new-suppression\n")
 }
 
@@ -332,7 +332,7 @@ func TestNewSuppressionBesideAnotherFinding(t *testing.T) {
 	textFormat(t)
 	for _, level := range []string{"warning", "shadow"} {
 		module(t, map[string]string{
-			"go.mod": goMod, "a.go": strings.Replace(suppressedA, "govet/unusedresult", "gosec/G104", 1),
+			"go.mod": goMod, "a.go": strings.Replace(suppressedA, "govet/unusedresult", "govet/printf", 1),
 			"golyze.yaml": "rules:\n  govet/unusedresult: " + level + "\n  golyze/new-suppression: error\n",
 		})
 		code, stdout, stderr := run("run")

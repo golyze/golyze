@@ -11,9 +11,8 @@ type SchemaRule struct {
 	ID, Doc string
 	// Fixable: the rule's value can have `fix`.
 	Fixable bool
-	// Options and OptionPatterns are the schemas of the rule's options, by
-	// name and by a regular expression for the names.
-	Options, OptionPatterns map[string]any
+	// Options are the schemas of the rule's options, by name.
+	Options map[string]any
 }
 
 type object = map[string]any
@@ -133,9 +132,6 @@ func builtinRule(r SchemaRule) object {
 	options := object{"type": []any{"object", "null"}, "additionalProperties": false}
 	if len(r.Options) > 0 {
 		options["properties"] = r.Options
-	}
-	if len(r.OptionPatterns) > 0 {
-		options["patternProperties"] = r.OptionPatterns
 	}
 	properties := object{"level": ref("level"), "options": options}
 	if r.Fixable {

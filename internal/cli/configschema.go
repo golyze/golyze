@@ -17,13 +17,12 @@ var configSchemaCommand = command{
 // configSchema prints the JSON Schema of golyze.yaml for the rules built into
 // this golyze. It reads nothing of the repository.
 func configSchema(inv invocation) int {
-	presets, rules := []string{"golyze:recommended"}, []config.SchemaRule{}
+	rules := []config.SchemaRule{}
 	for _, l := range linters.All() {
 		// The repository's rules, when something has registered them.
 		if l.Name == "local" {
 			continue
 		}
-		presets = append(presets, "golyze:"+l.Name, "golyze:"+l.Name+"/all")
 		for _, c := range l.Checks {
 			// golyze.yaml cannot name a rule that is always on.
 			if !c.AlwaysOn {
@@ -34,7 +33,7 @@ func configSchema(inv invocation) int {
 	enc := json.NewEncoder(inv.stdout)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(config.Schema(presets, rules)); err != nil {
+	if err := enc.Encode(config.Schema([]string{"golyze:recommended"}, rules)); err != nil {
 		printError(inv.stderr, err)
 		return 2
 	}
@@ -42,12 +41,9 @@ func configSchema(inv invocation) int {
 }
 
 func schemaRule(c *linters.Check) config.SchemaRule {
-	r := config.SchemaRule{ID: c.ID(), Doc: c.Doc, Fixable: c.Fixable, Options: map[string]any{}, OptionPatterns: map[string]any{}}
+	r := config.SchemaRule{ID: c.ID(), Doc: c.Doc, Fixable: c.Fixable, Options: map[string]any{}}
 	for _, o := range c.Options() {
 		r.Options[o.Name] = o.Schema()
-		if p := o.NamePattern(); p != "" {
-			r.OptionPatterns[p] = o.Schema()
-		}
 	}
 	return r
 }

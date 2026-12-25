@@ -117,18 +117,15 @@ func TestExplainBuiltIn(t *testing.T) {
 		".golyze/rules/broken.yaml": "nonsense: true\n",
 	})
 	for name, want := range map[string][]string{
-		"errcheck/unchecked-error": {"Options:\n", "  exclude-functions ([]string, default [])\n", "In golyze:recommended: off\nLevel here: off\n"},
-		"staticcheck/SA4006":       {"URL: https://staticcheck.dev/docs/checks/#SA4006\n"},
-		"govet/printf":             {"\nThe check applies to calls of the formatting functions", "Level here: warning (golyze.yaml:3)\n"},
-		"golyze/typecheck":         {"Level here: error (always on; golyze.yaml cannot set it)\n"},
-		"staticcheck/SA1000":       {"In golyze:recommended: error, but not in test files\nLevel here: error (golyze:recommended)\n  off in **/*_test.go (golyze:recommended)\n"},
-		"errcheck":                 {"errcheck/unchecked-error\t"},
-		"govet":                    {"govet/unusedresult (recommended)\t", "govet/copylocks\t"},
-		"govet/unusedresult":       {"In golyze:recommended: error\nLevel here: error (golyze:recommended)\n"},
-		"gosec":                    {"gosec/G115\t"},
-		"staticcheck/S1003":        {"staticcheck/S1003: Replace call to strings.Index with strings.Contains\n\nBefore:"},
-		"gocritic/captLocal":       {"gocritic/captLocal: Detects capitalized names for local variables\n\nBefore:\n\n    "},
-		"revive/exported":          {"URL: https://github.com/mgechev/revive/blob/master/RULES_DESCRIPTIONS.md#exported\n"},
+		"govet/shadow":       {"Options:\n", "  ignore-names ([]string, default [])\n", "In golyze:recommended: off\nLevel here: off\n"},
+		"staticcheck/SA4006": {"URL: https://staticcheck.dev/docs/checks/#SA4006\n"},
+		"govet/printf":       {"\nThe check applies to calls of the formatting functions", "Level here: warning (golyze.yaml:3)\n"},
+		"golyze/typecheck":   {"Level here: error (always on; golyze.yaml cannot set it)\n"},
+		"staticcheck/SA1000": {"In golyze:recommended: error, but not in test files\nLevel here: error (golyze:recommended)\n  off in **/*_test.go (golyze:recommended)\n"},
+		"staticcheck":        {"staticcheck/SA1000"},
+		"govet":              {"govet/unusedresult (recommended)\t", "govet/copylocks\t"},
+		"govet/unusedresult": {"In golyze:recommended: error\nLevel here: error (golyze:recommended)\n"},
+		"staticcheck/S1003":  {"staticcheck/S1003: Replace call to strings.Index with strings.Contains\n\nBefore:"},
 	} {
 		code, stdout, stderr := run("explain", name)
 		for _, w := range want {
@@ -142,11 +139,10 @@ func TestExplainBuiltIn(t *testing.T) {
 func TestExplainUnknown(t *testing.T) {
 	module(t, nil)
 	for name, want := range map[string]string{
-		"errcheck/unchecked-eror": "did you mean errcheck/unchecked-error?",
-		"golyze/typechek":         "did you mean golyze/typecheck?",
-		"errchek":                 "did you mean errcheck?",
-		"gas":                     "did you mean gosec?",
-		"local":                   `there are no rules in "local"`,
+		"govet/unusedresul": "did you mean govet/unusedresult?",
+		"golyze/typechek":   "did you mean golyze/typecheck?",
+		"govett":            "did you mean govet?",
+		"local":             `there are no rules in "local"`,
 	} {
 		code, stdout, stderr := run("explain", name)
 		if code != 2 || stdout != "" || !strings.Contains(stderr, want) {

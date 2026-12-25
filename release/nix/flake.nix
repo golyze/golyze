@@ -36,7 +36,7 @@
             meta = {
               description = "Fast Go linter built for AI coding agents";
               homepage = "https://github.com/golyze/golyze";
-              license = pkgs.lib.licenses.gpl3Only;
+              license = pkgs.lib.licenses.mit;
               mainProgram = "golyze";
               platforms = builtins.attrNames release.archives;
               sourceProvenance = [ pkgs.lib.sourceTypes.binaryNativeCode ];

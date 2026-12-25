@@ -65,7 +65,7 @@ func fixOf(c *config.Config, u *check.Unit, fset *token.FileSet, chk *linters.Ch
 
 func isSafe(c *config.Config, chk *linters.Check, file string) bool {
 	rule, _ := c.RuleFor(chk.ID(), file)
-	return rule.Fix == config.FixSafe || rule.Fix == "" && chk.SafeFixes(rule.Options)
+	return rule.Fix == config.FixSafe || rule.Fix == "" && chk.SafeFixes()
 }
 
 // editOf places an edit in the file as written. It reports false for one in a

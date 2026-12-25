@@ -495,3 +495,45 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		t.Fatalf("exit %d:\n%s", cmd.ProcessState.ExitCode(), out)
 	}
 }
+
+// go.mod has the configuration of its own directory, and is reported once,
+// whatever packages the run and the one before it name.
+func TestGoRuleFindingInGoMod(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import (
+	"os"
+	"path/filepath"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+	dir := filepath.Dir(pass.Fset.Position(pass.Files[0].Pos()).Filename)
+	for {
+		name := filepath.Join(dir, "go.mod")
+		if data, err := os.ReadFile(name); err == nil {
+			f := pass.Fset.AddFile(name, -1, len(data))
+			f.SetLinesForContent(data)
+			pass.Reportf(f.LineStart(3), "in go.mod")
+			return nil, nil
+		}
+		dir = filepath.Dir(dir)
+	}
+}}}
+`)
+	const on = "rules:\n  local/r: error\n"
+	put(t, map[string]string{"a/a.go": "package a\n", "z/z.go": "package z\n"})
+	for _, tc := range []struct {
+		root, nested string
+		found        bool
+	}{{on, "{}\n", true}, {on, "extends: [../golyze.yaml]\n", true}, {"{}\n", "{}\n", false}} {
+		put(t, map[string]string{"golyze.yaml": tc.root, "a/golyze.yaml": tc.nested})
+		for _, target := range []string{"./...", "./z", "./..."} {
+			out, err := exec.Command(bin, "run", "--format", "text", target).CombinedOutput()
+			if n := strings.Count(string(out), "go.mod:3:1: error: in go.mod (local/r)"); tc.found != (n == 1) {
+				t.Errorf("root %q, nested %q, %s: %v\n%s", tc.root, tc.nested, target, err, out)
+			}
+		}
+	}
+}

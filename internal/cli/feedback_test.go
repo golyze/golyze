@@ -27,10 +27,10 @@ func judgedModule(t *testing.T, extra map[string]string) {
 	t.Helper()
 	files := map[string]string{
 		"go.mod":                        goMod,
-		"golyze.yaml":                   "rules:\n  local/no-println: shadow\n  errcheck/unchecked-error: error\n",
+		"golyze.yaml":                   "rules:\n  local/no-println: shadow\n  govet/unusedresult: error\n",
 		".golyze/rules/no-println.yaml": printlnRule,
-		"a.go":                          "package m\n\nimport \"os\"\n\nfunc F() {\n\tprintln(\"a\")\n\tos.Remove(\"x\")\n\tif true {\n\t\tprintln(\"a\")\n\t}\n}\n",
-		"a_test.go":                     "package m\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\tos.Remove(\"t\")\n}\n",
+		"a.go":                          "package m\n\nimport \"errors\"\n\nfunc F() {\n\tprintln(\"a\")\n\terrors.New(\"x\")\n\tif true {\n\t\tprintln(\"a\")\n\t}\n}\n",
+		"a_test.go":                     "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\")\n}\n",
 		"b/b.go":                        "package b\n",
 	}
 	maps.Copy(files, extra)
@@ -80,7 +80,7 @@ func change(t *testing.T, name, old, new string) {
 func TestRuleSampleAndFeedback(t *testing.T) {
 	judgedModule(t, nil)
 	first := succeed(t, "rule", "sample", "local/no-println")
-	want := "a.go:6:2: local/no-println: println is for debugging\n    println(\"a\")\n    os.Remove(\"x\")\n    if true {\n" +
+	want := "a.go:6:2: local/no-println: println is for debugging\n    println(\"a\")\n    errors.New(\"x\")\n    if true {\n" +
 		"a.go:9:3: local/no-println: println is for debugging\n            println(\"a\")\n        }\n    }\n" +
 		"2 of 2 findings, 0 judged\nnext: for each finding, run\n" +
 		"      golyze feedback local/no-println <file>:<line> --useful\n" +
@@ -128,7 +128,7 @@ func TestRuleSampleAndFeedback(t *testing.T) {
 }
 
 func TestFeedbackOfABuiltInRule(t *testing.T) {
-	const rule = "errcheck/unchecked-error"
+	const rule = "govet/unusedresult"
 	judgedModule(t, nil)
 	succeed(t, "feedback", rule, "a.go:7", "--useful")
 	succeed(t, "feedback", rule, "a_test.go:9", "--useful")
@@ -138,9 +138,9 @@ func TestFeedbackOfABuiltInRule(t *testing.T) {
 		}
 	}
 	wantJudged(t, rule, "2 of 2 findings, 2 judged")
-	change(t, "golyze.yaml", "unchecked-error: error\n", "unchecked-error: error\noverrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      errcheck/unchecked-error: off\n")
+	change(t, "golyze.yaml", "unusedresult: error\n", "unusedresult: error\noverrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      govet/unusedresult: off\n")
 	wantJudged(t, rule, "1 of 1 finding, 1 judged")
-	change(t, "golyze.yaml", "unchecked-error: error\n", "unchecked-error: {level: error, options: {exclude-functions: [fmt.Println]}}\n")
+	change(t, "golyze.yaml", "unusedresult: error\n", "unusedresult: {level: error, options: {funcs: [errors.New]}}\n")
 	wantJudged(t, rule, "1 of 1 finding, 0 judged")
 }
 
@@ -210,7 +210,7 @@ func TestFeedbackRefuses(t *testing.T) {
 	judgedModule(t, nil)
 	for args, want := range map[string]string{
 		"feedback local/no-println a.go:1 --useful":              "there is no finding of local/no-println at a.go:1",
-		"feedback errcheck/unchecked-error a.go:6 --useful":      "there is no finding of errcheck/unchecked-error at a.go:6",
+		"feedback govet/unusedresult a.go:6 --useful":            "there is no finding of govet/unusedresult at a.go:6",
 		"feedback local/no-println a.go:6":                       "--useful or --not-useful",
 		"feedback local/no-println a.go:6 --useful --not-useful": "--useful or --not-useful",
 		"feedback local/no-println a.go:6 --not-useful":          "--reason",
@@ -287,7 +287,7 @@ func TestFeedbackOfAGoRule(t *testing.T) {
 	// A judgment of another rule does not make the rename read the configuration there.
 	for name, data := range map[string]string{
 		"sub/golyze.yaml":             "rules: [",
-		".golyze/feedback/other.yaml": "rule: errcheck/unchecked-error\ngolyze: v0\nuseful: true\nentry: \"sub:F:errcheck/unchecked-error\"\nat: sub/a.go:1\ncode: x()\n",
+		".golyze/feedback/other.yaml": "rule: govet/unusedresult\ngolyze: v0\nuseful: true\nentry: \"sub:F:govet/unusedresult\"\nat: sub/a.go:1\ncode: x()\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			t.Fatal(err)

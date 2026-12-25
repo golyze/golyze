@@ -41,7 +41,7 @@ func nilnesserrLinter() *Linter {
 		return run(&check)
 	}
 	l := &Linter{Name: "nilnesserr"}
-	l.Checks = []*Check{{Name: "nilness-error", Analyzer: a, Default: true, IgnoresGoMod: true}}
+	l.Checks = []*Check{{Name: "nilness-error", Analyzer: a, IgnoresGoMod: true}}
 	return l
 }
 

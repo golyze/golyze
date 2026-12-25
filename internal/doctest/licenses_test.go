@@ -29,29 +29,23 @@ const (
 )
 
 // allowedLicenses are the licenses, by their names in licensecheck, of code
-// that may be distributed as part of a GPL-3.0-only program.
+// that a program under the MIT license may hold, and whose terms its users can
+// meet with the texts in docs/third-party-licenses.md alone.
 var allowedLicenses = map[string]bool{
-	"Apache-2.0":       true,
-	"BSD-2-Clause":     true,
-	"BSD-3-Clause":     true,
-	"GPL-3.0":          true,
-	"GPL-3.0-or-later": true,
-	"MIT":              true,
-	"MPL-2.0":          true,
-	"Unlicense":        true,
+	"Apache-2.0":   true,
+	"BSD-2-Clause": true,
+	"BSD-3-Clause": true,
+	"MIT":          true,
 }
 
 // readLicenses are license files that licensecheck does not know and a person
 // has read, by the SHA-256 of their text, so that a changed text is read again.
-var readLicenses = map[string]string{
-	"01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f": "go-check-sumtype's COPYING, which offers the UNLICENSE and LICENSE-MIT next to it",
-}
+var readLicenses = map[string]string{}
 
 // component is a module or a copy whose code is in the golyze binary.
 type component struct {
-	name    string
-	files   []licenseFile
-	sources []string // Go files, read only for a notice under MPL-2.0
+	name  string
+	files []licenseFile
 }
 
 type licenseFile struct {
@@ -112,17 +106,11 @@ func TestLicenseProblems(t *testing.T) {
 	const (
 		agpl = "https://www.gnu.org/licenses/agpl.txt\n"
 		mit  = "https://www.opensource.org/licenses/mit\n"
-		mpl  = "https://opensource.org/licenses/mpl-2.0\n"
 	)
-	secondary := filepath.Join(t.TempDir(), "secondary.go")
-	write(t, secondary, "// This Source Code Form is \"Incompatible With Secondary Licenses\", as\n// defined by the Mozilla Public License, v. 2.0.\n\npackage p\n")
-	plain := filepath.Join(t.TempDir(), "plain.go")
-	write(t, plain, "package p\n")
 	for _, tt := range []struct {
-		name    string
-		files   []licenseFile
-		sources []string
-		want    string // "" for no problem
+		name  string
+		files []licenseFile
+		want  string // "" for no problem
 	}{
 		{name: "allowed", files: []licenseFile{{"LICENSE", mit}}},
 		{name: "notice", files: []licenseFile{{"LICENSE", mit}, {"NOTICE", "This product includes software."}}},
@@ -132,11 +120,9 @@ func TestLicenseProblems(t *testing.T) {
 		{name: "mostly unknown", files: []licenseFile{{"LICENSE", mit + strings.Repeat("You may use this on Sundays. ", 100)}}, want: "cannot tell"},
 		{name: "no file", want: "no license file"},
 		{name: "only a notice", files: []licenseFile{{"NOTICE", "This product includes software."}}, want: "no license file"},
-		{name: "MPL", files: []licenseFile{{"LICENSE", mpl}}, sources: []string{plain}},
-		{name: "MPL without secondary licenses", files: []licenseFile{{"LICENSE", mpl}}, sources: []string{plain, secondary}, want: "secondary.go"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := strings.Join(component{name: "example.com/dep", files: tt.files, sources: tt.sources}.problems(), "\n")
+			got := strings.Join(component{name: "example.com/dep", files: tt.files}.problems(), "\n")
 			if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
@@ -162,22 +148,11 @@ func (c component) problems() []string {
 		licensed = true
 		ids, known := f.licenses()
 		if !known {
-			out = append(out, fmt.Sprintf("%s: licensecheck cannot tell the license in %s. Read it. If GPL-3.0-only code can be distributed with it, add its SHA-256, %s, to readLicenses in internal/doctest/licenses_test.go. Otherwise, %s.", c.name, f.path, f.sum(), remove))
+			out = append(out, fmt.Sprintf("%s: licensecheck cannot tell the license in %s. Read it. If its terms allow what those in allowedLicenses do, add its SHA-256, %s, to readLicenses in internal/doctest/licenses_test.go. Otherwise, %s.", c.name, f.path, f.sum(), remove))
 		}
 		for _, id := range ids {
 			if !allowedLicenses[id] {
-				out = append(out, fmt.Sprintf("%s: %s has the license %s, which golyze does not allow yet. If GPL-3.0-only code can be distributed with that license, add it to allowedLicenses in internal/doctest/licenses_test.go. Otherwise, %s.", c.name, f.path, id, remove))
-			}
-		}
-		if !slices.Contains(ids, "MPL-2.0") {
-			continue
-		}
-		for _, path := range c.sources {
-			src, err := os.ReadFile(path)
-			if err != nil {
-				out = append(out, fmt.Sprintf("%s: %v", c.name, err))
-			} else if bytes.Contains(src, []byte("Incompatible With Secondary Licenses")) {
-				out = append(out, fmt.Sprintf("%s: %s says that its MPL-2.0 code cannot be combined with the GPL, so %s.", c.name, path, remove))
+				out = append(out, fmt.Sprintf("%s: %s has the license %s, which golyze does not allow yet. If a program under the MIT license can hold code under it, and nothing more is asked of its users, add it to allowedLicenses in internal/doctest/licenses_test.go. Otherwise, %s.", c.name, f.path, id, remove))
 			}
 		}
 	}
@@ -215,10 +190,8 @@ func (f licenseFile) licenses() (ids []string, known bool) {
 // links on any of the systems golyze is for.
 func linkedModules() ([]component, error) {
 	type pkg struct {
-		Dir      string
-		GoFiles  []string
-		CgoFiles []string
-		Module   *struct{ Path, Dir string }
+		Dir    string
+		Module *struct{ Path, Dir string }
 	}
 	systems := []string{"darwin", "linux", "windows"}
 	lists := make([][]pkg, len(systems))
@@ -226,7 +199,7 @@ func linkedModules() ([]component, error) {
 	var wg sync.WaitGroup
 	for i, goos := range systems {
 		wg.Go(func() {
-			out, err := goCommand([]string{"GOOS=" + goos}, "list", "-deps", "-json=Dir,GoFiles,CgoFiles,Module", "./cmd/golyze")
+			out, err := goCommand([]string{"GOOS=" + goos}, "list", "-deps", "-json=Dir,Module", "./cmd/golyze")
 			if err != nil {
 				errs[i] = err
 				return
@@ -267,12 +240,6 @@ func linkedModules() ([]component, error) {
 			c = &component{name: p.Module.Path}
 			byName[c.name] = c
 		}
-		for _, name := range slices.Concat(p.GoFiles, p.CgoFiles) {
-			if path := filepath.Join(p.Dir, name); !seen[path] {
-				seen[path] = true
-				c.sources = append(c.sources, path)
-			}
-		}
 		// A package can have a license of its own, in addition to its module's.
 		for dir := p.Dir; !seen[dir]; dir = filepath.Dir(dir) {
 			seen[dir] = true
@@ -309,9 +276,6 @@ func copiedCode() ([]component, error) {
 				return err
 			}
 			if !e.IsDir() {
-				if filepath.Ext(path) == ".go" {
-					c.sources = append(c.sources, path)
-				}
 				return nil
 			}
 			rel, err := filepath.Rel(dir, path)
@@ -377,7 +341,7 @@ func goCommand(env []string, args ...string) ([]byte, error) {
 
 const licensesIntro = `# Third-party licenses
 
-golyze is licensed under [GPL-3.0-only](../LICENSE). It contains the code of other projects, which stays under their own licenses. This page lists that code with its license texts and notices. ` + "`go.mod`" + ` has the versions of the modules, and [copies.yaml](../internal/upstream/copies.yaml) those of the copies.
+golyze is licensed under the [MIT license](../LICENSE). It contains the code of other projects, which stays under their own licenses. This page lists that code with its license texts and notices. ` + "`go.mod`" + ` has the versions of the modules, and [copies.yaml](../internal/upstream/copies.yaml) those of the copies.
 
 `
 
@@ -432,10 +396,6 @@ func (c component) licenses() string {
 		}
 		ids, _ := f.licenses()
 		all = append(all, ids...)
-	}
-	// The text of the GPL ends with an example notice that says "or later".
-	if slices.Contains(all, "GPL-3.0") {
-		all = slices.DeleteFunc(all, func(id string) bool { return id == "GPL-3.0-or-later" })
 	}
 	slices.Sort(all)
 	return strings.Join(slices.Compact(all), ", ")

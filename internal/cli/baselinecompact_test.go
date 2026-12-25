@@ -52,7 +52,7 @@ func TestBaselineCompact(t *testing.T) {
 	if code, stdout, _ := run("baseline", "compact"); code != 0 || stdout != "nothing to compact: there is no baseline\n" {
 		t.Errorf("without a baseline: exit %d, stdout %q", code, stdout)
 	}
-	// Everything about x_test.go: errcheck, and unused has nothing to say on A.
+	// Everything about x_test.go: unusedresult, and unused has nothing to say on A.
 	record(t, 0, "recorded 10 findings in FILE\n")
 	const root, p, test, q = "  \".:A:govet/unusedresult\": 2\n  \".:B:govet/unusedresult\": 1\n", "  \"p:A:govet/unusedresult\": 2\n  \"p:B:govet/unusedresult\": 1\n", "  \"p [test]:A:govet/unusedresult\": 2\n", "  \"q:A:govet/unusedresult\": 2\n"
 	if got := compacted(t, "folded in 1 approval file; the baseline has 10 findings, 0 fewer than before\n"); got != p+test+q+root {
@@ -140,17 +140,18 @@ func TestBaselineCompactKeepsWhatItCannotSee(t *testing.T) {
 	wantRun(t, "for "+other, 0, "0 findings (16 in the baseline not shown)\n")
 }
 
+const assigns = "\nfunc B(x int) {\n\tx = x\n}\n"
+
 // A rule that is off everywhere is one that the run cannot see either.
 func TestBaselineCompactWithARuleOff(t *testing.T) {
 	textFormat(t)
-	module(t, map[string]string{"go.mod": goMod, "a.go": removeA, "golyze.yaml": "rules:\n  gomoddirectives/go-mod-directive: error\n  govet/unusedresult: error\n"})
-	put(t, map[string]string{"go.mod": goMod + "\nreplace example.com/x => ../x\n"})
+	module(t, map[string]string{"go.mod": goMod, "a.go": removeA + assigns, "golyze.yaml": "rules:\n  govet/assign: error\n  govet/unusedresult: error\n"})
 	record(t, 0, "recorded 3 findings in FILE\n")
-	const all = "  \".:@go.mod:gomoddirectives/go-mod-directive\": 1\n  \".:A:govet/unusedresult\": 2\n"
+	const all = "  \".:A:govet/unusedresult\": 2\n  \".:B:govet/assign\": 1\n"
 	if got := compacted(t, "folded in 1 approval file; the baseline has 3 findings, 0 fewer than before\nkept 3 findings"+unseen, "--config", noRules(t)); got != all {
 		t.Errorf("snapshots:\n%swant:\n%s", got, all)
 	}
-	put(t, map[string]string{"go.mod": goMod})
+	put(t, map[string]string{"a.go": removeA})
 	if got := compacted(t, "folded in 0 approval files; the baseline has 2 findings, 1 fewer than before\n"); got != "  \".:A:govet/unusedresult\": 2\n" {
 		t.Errorf("snapshots:\n%s", got)
 	}

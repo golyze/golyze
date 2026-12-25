@@ -80,7 +80,7 @@ func TestRunChangedCopiesTheIgnoredFilesOfWhatLeftTheBuild(t *testing.T) {
 			}
 			put(t, map[string]string{
 				".gitignore":    "*.gen.go\n*.dat\n",
-				"golyze.yaml":   dropsErrors,
+				"golyze.yaml":   callerRules,
 				"app/app.go":    "package app\n\nfunc Run() { generated() }\n",
 				"app/x.gen.go":  "package app\n\nfunc generated() {}\n",
 				"other/old.go":  "package other" + badF,
@@ -103,7 +103,7 @@ func TestRunChangedCopiesTheIgnoredFilesOfWhatLeftTheBuild(t *testing.T) {
 // added: not one that they have themselves, and none of a module that git
 // ignores.
 func TestRunChangedKeepsFindingsBesideIgnoredFiles(t *testing.T) {
-	const call = "\n\nimport \"os\"\n\nfunc F() { os.Remove(\"new\") }\n"
+	const call = "\n\nimport \"errors\"\n\nfunc F() { errors.New(\"new\") }\n"
 	for _, tc := range []struct {
 		name          string
 		before, after map[string]string
@@ -126,12 +126,12 @@ func TestRunChangedKeepsFindingsBesideIgnoredFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changedRepo(t)
-			put(t, map[string]string{".gitignore": "*.gen.go\nscratch/\n", "golyze.yaml": dropsErrors})
+			put(t, map[string]string{".gitignore": "*.gen.go\nscratch/\n", "golyze.yaml": callerRules})
 			put(t, tc.before)
 			commitAll(t)
 			put(t, tc.after)
 			put(t, map[string]string{"new/new.go": "package new" + call})
-			wantSinceHead(t, 1, "new/new.go:5 errcheck/unchecked-error\n1 new since HEAD (1 existing not shown)\n")
+			wantSinceHead(t, 1, "new/new.go:5 govet/unusedresult\n1 new since HEAD (1 existing not shown)\n")
 		})
 	}
 }
@@ -144,7 +144,7 @@ func TestRunChangedCopiesNoMoreThanGoReads(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{
 		".gitignore":  "*.gen.go\n*.dat\n*.c\n.env\n_*\n",
-		"golyze.yaml": dropsErrors,
+		"golyze.yaml": callerRules,
 		"app/e.go":    "package app\n\nimport \"embed\"\n\n//go:embed static\nvar Static embed.FS\n",
 	})
 	commitAll(t)
@@ -186,13 +186,13 @@ func TestRunChangedCopiesNoMoreThanGoReads(t *testing.T) {
 // everything twice.
 func TestRunChangedCopiesNoIgnoredFileInPlaceOfATrackedOne(t *testing.T) {
 	const generated = "package app\n\nfunc generated() {}\n"
-	const moved = "\nimport \"os\"\n\nfunc M() {\n\tos.Remove(\"moved\")\n}\n"
+	const moved = "\nimport \"errors\"\n\nfunc M() {\n\terrors.New(\"moved\")\n}\n"
 	changedRepo(t)
 	if err := os.Remove("app/x.gen.go"); err != nil {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{
-		"golyze.yaml": dropsErrors,
+		"golyze.yaml": callerRules,
 		"app/app.go":  "package app\n" + moved + "\nfunc Run() { generated() }\n",
 		"app/gen.go":  generated,
 	})
@@ -211,8 +211,8 @@ func TestRunChangedCopiesNoIgnoredFileInPlaceOfATrackedOne(t *testing.T) {
 // An ignored file that is copied only for the old code to type-check can break
 // it instead. The package is then taken without what was copied into it.
 func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
-	const removes = "\nimport \"os\"\n\nfunc M() {\n\tos.Remove(\"moved\")\n}\n"
-	const suppressed = "\nimport \"os\"\n\nfunc M() {\n\tos.Remove(\"moved\") //golyze:ignore errcheck/unchecked-error // x\n}\n"
+	const removes = "\nimport \"errors\"\n\nfunc M() {\n\terrors.New(\"moved\")\n}\n"
+	const suppressed = "\nimport \"errors\"\n\nfunc M() {\n\terrors.New(\"moved\") //golyze:ignore govet/unusedresult // x\n}\n"
 	const nested = "module example.com/app\n\ngo 1.25\n"
 	const libMod = "module example.com/lib\n\ngo 1.25\n"
 	const junk = "package app\n\nfunc J() { missing() }\n"
@@ -272,8 +272,8 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 			// is old only if it is known to be in the same file.
 			name:   "with a cache whose path has unusual characters",
 			cache:  `R&D <é> "q"`,
-			before: map[string]string{"use/u.go": "package use\n\nimport \"os\"\n\nfunc U() { os.Remove(\"x\") }\n"},
-			after:  map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk, "use/u.go": "package use\n\nimport \"os\"\n\nfunc U() { os.Remove(\"x2\") }\n"},
+			before: map[string]string{"use/u.go": "package use\n\nimport \"errors\"\n\nfunc U() { errors.New(\"x\") }\n"},
+			after:  map[string]string{"app/go.mod": nested, "app/junk.gen.go": junk, "use/u.go": "package use\n\nimport \"errors\"\n\nfunc U() { errors.New(\"x2\") }\n"},
 		},
 		{
 			name:  "with a suppression that moved",
@@ -296,7 +296,7 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 			gen := "package app\n\nfunc generated() {}\n"
 			put(t, map[string]string{
 				".gitignore":  "*.gen.go\n",
-				"golyze.yaml": dropsErrors + "  golyze/new-suppression: error\n",
+				"golyze.yaml": callerRules + "  golyze/new-suppression: error\n",
 				"app/app.go":  "package app\n" + code + "\nfunc Run() { generated() }\n",
 				"app/gen.go":  gen,
 			})

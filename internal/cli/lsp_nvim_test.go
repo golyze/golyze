@@ -116,7 +116,7 @@ func TestNeovimPinned(t *testing.T) {
 func TestNeovimFixes(t *testing.T) {
 	n := neovimSetup(t, `cmd = { "golyze", "lsp" }`, "source.fixAll.golyze")
 	put(t, map[string]string{
-		filepath.Join(n.project, "golyze.yaml"):                  "rules:\n  modernize/any: error\n  perfsprint/faster-alternative: warning\n  local/undefined: error\n",
+		filepath.Join(n.project, "golyze.yaml"):                  "rules:\n  modernize/any: error\n  staticcheck/S1025: warning\n  local/undefined: error\n",
 		filepath.Join(n.project, ".golyze/rules/undefined.yaml"): fixFiles[".golyze/rules/undefined.yaml"],
 		filepath.Join(n.project, "a/a.go"):                       "package a\n",
 		filepath.Join(n.project, "b/b.go"):                       "package b\n",
@@ -132,11 +132,11 @@ func TestNeovimFixes(t *testing.T) {
 	if result.Error != "" {
 		t.Error(result.Error)
 	}
-	const text = "package a\n\nimport \"fmt\"\n\nfunc F(/* 日本語𝒳 */ x any, n int) string {\n\tprintln(n)\n\t/* é𝒳 */ return fmt.Sprintf(\"%d\", n)\n}\n"
+	const text = "package a\n\nimport \"fmt\"\n\nfunc F(/* 日本語𝒳 */ x any, n string) string {\n\tprintln(n)\n\t/* é𝒳 */ return fmt.Sprintf(\"%s\", n)\n}\n"
 	if result.Saved != text || result.Unsaved {
 		t.Errorf("saved, with changes left %v:\n%s\nwant\n%s", result.Unsaved, result.Saved, text)
 	}
-	if want := strings.Replace(strings.Replace(text, `"fmt"`, `"strconv"`, 1), `fmt.Sprintf("%d", n)`, "strconv.Itoa(n)", 1); result.Fixed != want {
+	if want := strings.Replace(strings.Replace(text, "import \"fmt\"\n\n", "\n", 1), `fmt.Sprintf("%s", n)`, "n", 1); result.Fixed != want {
 		t.Errorf("fixed\n%s\nwant\n%s", result.Fixed, want)
 	}
 	// Later ones are about the new file, which is empty at first.
@@ -271,7 +271,7 @@ func neovimRun(t *testing.T, stdout string) []string {
 		if is.Rule == "golyze/typecheck" || is.Rule == "golyze/syntax" || is.Level == "shadow" {
 			continue
 		}
-		text := is.Text
+		text := strings.TrimSpace(is.Text)
 		if is.Hint != "" {
 			text += "\nhint: " + strings.ReplaceAll(strings.TrimSpace(is.Hint), "\n", "\n      ")
 		}

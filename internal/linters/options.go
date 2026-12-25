@@ -36,15 +36,6 @@ type Option struct {
 	// Default is the value without the option: a bool, int, float64, string,
 	// []string, []any or map[string]any, as Type says.
 	Default any
-	// Path: the value is the path of a file. A relative one is resolved against
-	// the directory of the golyze.yaml that sets it, before Configure sees it,
-	// and one outside the repository is an error. An option that makes a linter
-	// read files is a Path or has Globs.
-	Path bool
-	// Globs: the same for comma-separated globs of files.
-	Globs bool
-	// Resolve does the same for a value that holds paths in another form.
-	Resolve func(v any, dir string) any
 	// Uniform: the option must have the same value in every file, because
 	// the facts that other packages read depend on it, or because nobody can
 	// tell what the analyzer keeps of it.
@@ -55,8 +46,6 @@ type Option struct {
 	Reset func()
 	// accepts is Schema's answer when Set takes more than Type says.
 	accepts map[string]any
-	// anyCase: the name matches without regard to case.
-	anyCase bool
 	// store tells where the value is kept: copies of one Option, in several
 	// checks, share it.
 	store *byte
@@ -70,28 +59,12 @@ func (c *Check) Option(name string) (Option, bool) { return findOption(c.Options
 
 func findOption(opts []Option, name string) (Option, bool) {
 	i := slices.IndexFunc(opts, func(o Option) bool {
-		return o.Name == name || o.anyCase && strings.EqualFold(o.Name, name)
+		return o.Name == name
 	})
 	if i < 0 {
 		return Option{}, false
 	}
 	return opts[i], true
-}
-
-// Paths lists the paths in a value of the option, nil for an option that holds
-// none.
-func (o Option) Paths(value string) []string {
-	switch {
-	case o.Path:
-		return []string{value}
-	case o.Globs:
-		paths := strings.Split(value, ",")
-		for i, p := range paths {
-			paths[i] = strings.TrimSpace(p) // as go-critic does
-		}
-		return paths
-	}
-	return nil
 }
 
 // options runs Declare on first use, before anything can change an option,
@@ -110,9 +83,6 @@ func (l *Linter) options() map[string][]Option {
 // nothing an earlier run left behind stays. After an error the linter needs
 // another call before it runs. It must not be called during a run.
 func (l *Linter) Configure(opts map[string]map[string]any) error {
-	if l.Forget != nil {
-		l.Forget()
-	}
 	if len(opts) == 0 && !l.configured {
 		return nil
 	}
@@ -147,11 +117,6 @@ func (l *Linter) Configure(opts map[string]map[string]any) error {
 	for _, f := range set {
 		if err := f(); err != nil {
 			return err
-		}
-	}
-	if l.Apply != nil {
-		if err := l.Apply(); err != nil {
-			return fmt.Errorf("%s: %w", l.Name, err)
 		}
 	}
 	return nil
@@ -290,16 +255,6 @@ func checkedOption(o Option, check func(v any) error) Option {
 	return o
 }
 
-func atLeast(min int) func(any) error {
-	return func(v any) error {
-		i, err := intOpt(v)
-		if err == nil && i < min {
-			return fmt.Errorf("must be at least %d", min)
-		}
-		return err
-	}
-}
-
 // parsedOption declares an option that parse turns into what p holds. def is
 // what p holds now, written as in golyze.yaml.
 func parsedOption[T any](name string, typ OptionType, def any, p *T, parse func(v any) (T, error)) Option {
@@ -351,32 +306,6 @@ func FlagOption(name string, fs *flag.FlagSet, flagName string) Option {
 		return checkedOption(o, scalarsOnly)
 	}
 	return o
-}
-
-// flagOptions declares an option for each flag; flags maps option names to
-// flag names.
-func flagOptions(fs *flag.FlagSet, flags map[string]string) []Option {
-	var out []Option
-	for _, name := range slices.Sorted(maps.Keys(flags)) {
-		out = append(out, FlagOption(name, fs, flags[name]))
-	}
-	return out
-}
-
-// boolFlagOptions is flagOptions for flags whose options take true and false
-// only, not their text.
-func boolFlagOptions(fs *flag.FlagSet, flags map[string]string) []Option {
-	out := flagOptions(fs, flags)
-	for i, o := range out {
-		out[i].accepts = nil
-		out[i].Set = func(v any) error {
-			if _, err := boolOpt(v); err != nil {
-				return err
-			}
-			return o.Set(v)
-		}
-	}
-	return out
 }
 
 // listFlagOption is FlagOption for a flag that holds a comma-separated list.
@@ -501,17 +430,6 @@ func intOpt(v any) (int, error) {
 	return 0, fmt.Errorf("want an integer")
 }
 
-func uintOpt(v any) (uint, error) {
-	i, err := intOpt(v)
-	if err != nil {
-		return 0, err
-	}
-	if i < 0 {
-		return 0, fmt.Errorf("must not be negative")
-	}
-	return uint(i), nil
-}
-
 func floatOpt(v any) (float64, error) {
 	switch v := v.(type) {
 	case int:
@@ -548,35 +466,12 @@ func stringList(v any) ([]string, error) {
 	return nil, fmt.Errorf("want a list of strings")
 }
 
-func listOpt(v any) ([]any, error) {
-	l, ok := v.([]any)
-	if !ok {
-		return nil, fmt.Errorf("want a list")
-	}
-	return l, nil
-}
-
 func mapOpt(v any) (map[string]any, error) {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("want a map")
 	}
 	return m, nil
-}
-
-// setOptions reads a map inside an option's value: each key is assigned to
-// the variable dst holds for it, and unknown keys and wrong types fail.
-func setOptions(id string, opts map[string]any, dst map[string]any) error {
-	for _, k := range slices.Sorted(maps.Keys(opts)) {
-		p, ok := dst[k]
-		if !ok {
-			return fmt.Errorf("%s: unknown option %q", id, k)
-		}
-		if err := decodeInto(p, opts[k]); err != nil {
-			return fmt.Errorf("%s: option %q: %w", id, k, err)
-		}
-	}
-	return nil
 }
 
 // decodeInto decodes v into the variable p points to (*bool, *int, *float64,

@@ -23,7 +23,7 @@
 
 - **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file, and 16 to 76 times faster than golangci-lint in CI with empty caches ([benchmarks](docs/benchmarks.md)).
 - **Reports what your change added.** Old violations stay out of the way, so a rule can be turned on before the code is clean.
-- **The linters you already use.** Over 100 of golangci-lint's linters, with [every rule on one page](docs/rules.md). With the default linters, the results are the same on 19 open source repositories, apart from what `//nolint` comments hide.
+- **Few built-in rules, and any analyzer you add.** golyze has the rules of vet and staticcheck, with [every rule on one page](docs/rules.md). One command adds a published analyzer, such as errcheck.
 - **Says what to do next.** One line per issue, with a hint on what to use instead when the rule has one.
 - **Built on `go/analysis`.** Your own analyzers and published ones run next to the built-in linters, with no golyze-specific API to learn.
 
@@ -39,7 +39,7 @@ The Go team is also working on [`go.vet` files](https://github.com/golang/go/iss
 
 ### golangci-lint
 
-golangci-lint brought Go's linters together, and golyze builds on that work. It runs the same linters, and it is meant to replace golangci-lint in your setup. It does not honor `//nolint` comments.
+golangci-lint brought Go's linters together, and golyze builds on that work. It is a wider collection: golyze has govet, staticcheck and a few more built in, and you add the analyzers you want with [`golyze rule add`](docs/cli.md#golyze-rule-add). golyze does not read golangci-lint's configuration or honor `//nolint` comments, and both can run side by side.
 
 What differs is how it runs. golangci-lint compiles every dependency to learn its types. golyze type-checks from source in one process, and after an edit it checks again only what the edit can affect. Linting lazygit in CI with empty caches takes 1.1 seconds instead of 36.8.
 
@@ -114,9 +114,9 @@ With `--new`, the agent sees only the issues it added, not the ones that were th
 
 **[All rules](docs/rules.md)** are on one page, with what each reports.
 
-- **On without a configuration:** about 150 rules that are rarely wrong in any Go repository, on mistakes and on Go's own idioms, mostly from staticcheck, govet and modernize, and a rule against `//nolint` and the other comments that golyze does not honor. [Presets](docs/configuration.md#presets) says how they are chosen. errcheck and unused are not among them.
-- **A whole linter:** add its preset, such as `golyze:gosec`, to `extends` in `golyze.yaml`.
-- **A single rule:** give it a level under `rules`.
+- **On without a configuration:** about 140 rules that are rarely wrong in any Go repository, on mistakes and on Go's own idioms, from staticcheck, govet and modernize, and a rule against `//nolint` and the other comments that golyze does not honor. [The preset](docs/configuration.md#the-preset) says how they are chosen.
+- **An analyzer that golyze does not have:** `golyze rule add` with its package. See [Custom rules](#custom-rules).
+- **A single built-in rule:** give it a level under `rules`.
 
 ```sh
 golyze rule list                    # the rules of the version you have installed
@@ -132,19 +132,19 @@ extends:
   - golyze:recommended          # rules that are rarely wrong, and no //nolint
 
 rules:
-  gocyclo/high-complexity: { level: warning, options: { min-complexity: 15 } }
+  govet/shadow: { level: warning, options: { ignore-names: [err] } }
   local/ctxfirst: error         # a rule of your own
 
 overrides:
   - files: ["**/*_test.go"]
     rules:
-      gocyclo/high-complexity: off
+      govet/shadow: off
 
 ignores:
   - "internal/gen/**"
 ```
 
-To accept a single finding, write a [`//golyze:ignore`](docs/configuration.md#suppressions) comment that names the rule and gives the reason. See [Configuration](docs/configuration.md) for levels, presets and options per file.
+To accept a single finding, write a [`//golyze:ignore`](docs/configuration.md#suppressions) comment that names the rule and gives the reason. See [Configuration](docs/configuration.md) for levels, the preset and options per file.
 
 ## Custom rules
 
@@ -213,4 +213,4 @@ Bug reports and issues are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for t
 
 Copyright (c) 2026 wadackel
 
-golyze is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). The code of other projects that it contains stays under their own licenses, listed in [Third-party licenses](docs/third-party-licenses.md).
+golyze is licensed under the [MIT license](LICENSE). The code of other projects that it contains stays under their own licenses, listed in [Third-party licenses](docs/third-party-licenses.md).

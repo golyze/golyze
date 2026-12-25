@@ -21,165 +21,21 @@ var update = flag.Bool("update", false, "write the golden files of testdata")
 
 // foreignFindings are the findings in testdata/foreign, which has a directory
 // for each reader of suppression comments. Under "" are those that no comment
-// hides, and under a reader those that its comments hide.
+// hides, and under a reader those that its comments hide. The readers of tools
+// whose rules golyze does not have hide nothing.
 var foreignFindings = map[string][]string{
 	"": {
-		"contextcheck/b.go:7:6",
-		"exhaustive/a.go:32:2",
-		"exhaustive/b.go:14:2", // enforced by a comment
-		"exhaustruct/a.go:10:23",
-		"ginkgolinter/a.go:8:2",
-		"gocognit/a.go:11:1",
-		"godoclint/a.go:13:1",
-		"godoclint/twice.go:5:1", // names max-len, and what follows is no comment of its own
-		"gosec/a.go:18:11",
-		"makezero/a.go:6:6",
-		"nilerr/a.go:9:3",
-		"nolint/a.go:8:11",
-		"revive/a.go:8:6",
+		"nolint/a.go:8:2",
 		"unused/a.go:8:6",
 		"unused/a.go:11:6", // //lint:ignore for staticcheck, which golyze never honored
 	},
-	suppress.Nolint: {"nolint/a.go:6:11", "nolint/a.go:7:11", "nolint/a.go:13:11"},
-	// The comment stands in another file than the finding.
-	"contextcheck":   {"contextcheck/b.go:6:7"},
-	"exhaustive":     {"exhaustive/a.go:11:13", "exhaustive/a.go:16:11", "exhaustive/a.go:23:2", "exhaustive/a.go:28:2"},
-	"exhaustruct":    {"exhaustruct/a.go:6:9", "exhaustruct/a.go:9:7"},
-	"exhaustruct_v5": {"exhaustruct_v5/a.go:11:9", "exhaustruct_v5/a.go:16:7", "exhaustruct_v5/a.go:17:7", "exhaustruct_v5/a.go:18:7", "exhaustruct_v5/a.go:19:18"},
-	"ginkgolinter":   {"ginkgolinter/a.go:7:2", "ginkgolinter/file.go:7:2"},
-	"gocognit":       {"gocognit/a.go:4:1"},
-	"gocyclo":        {"gocyclo/a.go:4:1", "gocyclo/a.go:13:9"},
-	"godoclint":      {"godoclint/a.go:3:1", "godoclint/a.go:8:1", "godoclint/file.go:5:1"},
-	"gosec":          {"gosec/a.go:6:12", "gosec/a.go:10:11", "gosec/a.go:14:29", "gosec/a.go:27:9"},
-	"iface":          {"iface/a.go:3:6", "iface/a.go:6:6", "iface/a.go:10:2", "iface/a.go:15:2", "iface/a.go:16:2", "iface/a.go:22:3"},
-	"makezero":       {"makezero/a.go:5:6"},
-	"nilerr":         {"nilerr/a.go:6:3"},
-	"revive":         {"revive/a.go:4:6", "revive/a.go:10:6", "revive/a.go:13:6", "revive/a.go:15:1", "revive/a.go:16:16"},
-	"unused":         {"unused/a.go:4:6", "unused/a.go:6:6", "unused/file.go:5:6"},
-}
-
-// TestForeignBesideAnother: exhaustruct_v5 keeps the first of two directives
-// for a line, so one that is not honored must not displace the other.
-func TestForeignBesideAnother(t *testing.T) {
-	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  exhaustruct_v5/missing-struct-fields: { level: error, options: { explicit-mode: true } }\n",
-		"a.go":        "package m\n\ntype T struct{ A, B int }\n\n//exhaustruct:ignore\nvar x = T{A: 1} //exhaustruct:enforce\n",
-	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Issues) != 1 || res.Issues[0].Text != "m.T is missing field B" {
-		t.Errorf("got %+v", res.Issues)
-	}
-}
-
-// TestForeignKeepsOthers: a comment that is not honored for its ignore still
-// makes optional what it says is, in a package that another one imports.
-func TestForeignKeepsOthers(t *testing.T) {
-	want := []string{"dep.T is missing field B"}
-	got := lintExhaustruct(t, map[string]string{
-		"dep/dep.go": "package dep\n\n//exhaustruct:ignore,optional\ntype T struct {\n\tA int\n\tB int //exhaustruct:enforce\n}\n",
-		"a.go":       "package m\n\nimport \"example.com/m/dep\"\n\nvar x = dep.T{}\n",
-	}, nil)
-	if !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-// TestForeignMistakes: a mistake in a directive that is not honored is reported
-// all the same, and the directive still hides nothing.
-func TestForeignMistakes(t *testing.T) {
-	for _, tc := range []struct{ comment, mistake string }{
-		{"//exhaustruct:ignore, optional", "directive after a space is not read"},
-		{"//exhaustruct:ignore,ignore", "duplicate directives"},
-		{"//exhaustruct:ignore,ignore,optional", "duplicate directives"},
-		{"//exhaustruct:ignore,bogus", "unknown directive"},
-	} {
-		got := lintExhaustruct(t, map[string]string{
-			"a.go": "package m\n\ntype T struct{ A int }\n\nvar x = T{\n} " + tc.comment + "\n",
-		}, nil)
-		// Optional says nothing about a literal.
-		if len(got) != 2 || !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, tc.mistake) }) || !slices.Contains(got, "m.T is missing field A") {
-			t.Errorf("%s: got %q, want %q and the missing field", tc.comment, got, tc.mistake)
-		}
-	}
-}
-
-// TestOverlayDirective: exhaustruct_v5 reads the directives of an imported
-// package from the contents that its files have in the run.
-func TestOverlayDirective(t *testing.T) {
-	const plain = "package dep\n\ntype T struct {\n\tA int\n\tB int\n}\n"
-	files := map[string]string{
-		"dep/dep.go": plain,
-		"a.go":       "package m\n\nimport \"example.com/m/dep\"\n\nvar x = dep.T{A: 1}\n",
-	}
-	overlay := map[string]string{"dep/dep.go": strings.Replace(plain, "B int", "B int //exhaustruct:optional", 1)}
-	if got := lintExhaustruct(t, files, overlay); len(got) != 0 {
-		t.Errorf("with the overlay: got %q, want none", got)
-	}
-}
-
-// lintExhaustruct returns what exhaustruct_v5 reports in a module with the
-// overlay, after a run on the disk and before another, which must report the
-// same and something, all with one cache. Without an overlay it runs once.
-func lintExhaustruct(t *testing.T, files, overlay map[string]string) []string {
-	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  exhaustruct_v5/missing-struct-fields: error\n",
-	}
-	maps.Copy(tree, files)
-	writeTree(t, dir, tree)
-	cacheDir := t.TempDir()
-	run := func(overlay map[string]string) []string {
-		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
-		if err != nil {
-			t.Fatal(err)
-		}
-		replaced := map[string][]byte{}
-		for name, content := range overlay {
-			replaced[filepath.Join(dir, name)] = []byte(content)
-		}
-		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Edited: replaced})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(res.Errors) > 0 {
-			t.Fatal(res.Errors)
-		}
-		var out []string
-		for _, is := range res.Issues {
-			out = append(out, is.Text)
-		}
-		return out
-	}
-	disk := run(nil)
-	if overlay == nil {
-		return disk
-	}
-	with := run(overlay)
-	if after := run(nil); len(disk) == 0 || !slices.Equal(disk, after) {
-		t.Errorf("on disk: %q before the overlay, %q after it", disk, after)
-	}
-	return with
+	suppress.Nolint: {"nolint/a.go:6:2", "nolint/a.go:7:2", "nolint/a.go:13:2"},
+	"unused":        {"unused/a.go:4:6", "unused/a.go:6:6", "unused/file.go:5:6"},
 }
 
 // TestForeign lints testdata/foreign with and without honoring the comments,
 // with one cache for all runs.
 func TestForeign(t *testing.T) {
-	// godoclint checks only files below the working directory.
 	dir, err := filepath.Abs("testdata/foreign")
 	if err != nil {
 		t.Fatal(err)
@@ -215,13 +71,7 @@ func TestForeign(t *testing.T) {
 		}
 		return found, comments
 	}
-	var all []string
-	for _, reader := range slices.Concat([]string{""}, suppress.Readers()) {
-		if len(foreignFindings[reader]) == 0 {
-			t.Errorf("testdata/foreign has nothing that the comments of %s hide", reader)
-		}
-		all = append(all, foreignFindings[reader]...)
-	}
+	all := slices.Concat(slices.Collect(maps.Values(foreignFindings))...)
 	for _, honor := range []bool{false, true, false, true} {
 		got, comments := run(honor)
 		want := slices.Clone(all)
@@ -252,6 +102,11 @@ func TestForeign(t *testing.T) {
 		}
 		if want, err := os.ReadFile(golden); err != nil || text != string(want) {
 			t.Errorf("%s is not what golyze reports (%v):\n%s", golden, err, text)
+		}
+		for _, reader := range suppress.Readers() {
+			if !slices.ContainsFunc(comments, func(c string) bool { return strings.HasPrefix(c, reader+"/") }) {
+				t.Errorf("testdata/foreign has no comment of %s", reader)
+			}
 		}
 	}
 }
@@ -346,19 +201,6 @@ func TestForeignSuppression(t *testing.T) {
 				"c.go:3:1 " + rule + "//lint:ignore; write //golyze:ignore " + nothing,
 			},
 		},
-		"nosec turned off": {
-			yaml:  "  gosec/G304: { level: error, options: { config: { global: { nosec: true } } } }\n" + on,
-			files: map[string]string{"a.go": "package m\n\nvar a int // #nosec G304\n\n// #true\nvar b int\n"},
-			want:  []string{"a.go:3:11 " + rule + "#nosec; write //golyze:ignore " + nothing},
-		},
-		"tag of an override": {
-			yaml:  "  gosec/G304: error\n" + on + "overrides:\n  - files: [a.go]\n    rules:\n      gosec/G304: { level: error, options: { config: { global: { \"#nosec\": \"#ours\" } } } }\n",
-			files: map[string]string{"a.go": "package m\n\nvar a int // #ours G304\n\nvar c int // #nosec\n", "b.go": "package m\n\nvar b int // #ours G304\n"},
-			want: []string{
-				"a.go:3:11 " + rule + "#ours; write //golyze:ignore " + nothing,
-				"a.go:5:11 " + rule + "#nosec; write //golyze:ignore " + nothing,
-			},
-		},
 		"suppressed": {
 			yaml: on + unusedOn,
 			files: map[string]string{
@@ -440,7 +282,7 @@ func TestForeignSuppressionOfNestedConfigurations(t *testing.T) {
 		"a.go":                src,
 		"allows/golyze.yaml":  "rules: { golyze/foreign-suppression: { level: warning, options: { allow: [nolint] } } }\n",
 		"allows/a.go":         src,
-		"without/golyze.yaml": "rules: { errcheck/unchecked-error: error }\n",
+		"without/golyze.yaml": "rules: { govet/assign: error }\n",
 		"without/a.go":        src,
 	})
 	const rule = " golyze/foreign-suppression"
@@ -461,40 +303,17 @@ func TestForeignSuppressionsOnOneLine(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules: { gosec/G304: error, gosec/G104: error, errcheck/unchecked-error: error }\n",
-		"a.go":        "package m\n\nimport \"os\"\n\n// F is exported.\nfunc F(p string) {\n\tos.Open(p) /* #nosec G304 */ //nolint:errcheck\n}\n",
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\n",
+		"a.go":        "package m\n\n// F is exported.\nfunc F(p string) {\n\tp = p /* #nosec G304 */ //nolint:govet\n}\n",
 	})
 	got, _ := lintTree(t, dir, "")
 	want := []string{
-		"a.go:7:13 golyze/foreign-suppression golyze does not honor #nosec; write //golyze:ignore gosec/G304",
-		"a.go:7:31 golyze/foreign-suppression golyze does not honor //nolint; write //golyze:ignore errcheck/unchecked-error",
+		"a.go:5:26 golyze/foreign-suppression golyze does not honor //nolint; write //golyze:ignore govet/assign",
+		"a.go:5:8 golyze/foreign-suppression golyze does not honor #nosec; write //golyze:ignore <rule> <reason>",
 	}
 	got = slices.DeleteFunc(got, func(s string) bool { return !strings.Contains(s, "golyze/foreign-suppression") })
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-}
-
-// godoclint searches the text of a file, where a string can look like a comment
-// that stands on its own.
-func TestGodoclintCommentInString(t *testing.T) {
-	// It checks only files below the working directory.
-	dir, err := os.MkdirTemp("testdata", "module")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	if dir, err = filepath.Abs(dir); err != nil {
-		t.Fatal(err)
-	}
-	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules: { godoclint/start-with-name: error }\n",
-		"a.go":        "package m\n\nconst text = `\n//godoclint:disable\n\n`\n\n// Does something.\nfunc F() {}\n",
-	})
-	got, _ := lintTree(t, dir, "")
-	if len(got) != 1 || !strings.Contains(got[0], "godoclint/start-with-name") {
-		t.Errorf("got %q", got)
 	}
 }
 
@@ -609,22 +428,12 @@ func TestForeignOwnFindings(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  godot/comment-period: { level: error, options: { scope: all } }\n  lll/long-line: { level: error, options: { line-length: 40 } }\n  revive/exported: error\n  golyze/foreign-suppression: error\n  exhaustruct_v5/missing-struct-fields: error\n  whitespace/unnecessary-newline: error\n",
-		"a.go": `// Package a is a.
+		"golyze.yaml": "rules:\n  staticcheck/ST1000: error\n  staticcheck/ST1020: error\n  unused/unused-object: error\n  golyze/foreign-suppression: error\n",
+		"a.go": `//nolint
 package a
 
 //nolint
-func a() {}
-
-//nolint
 func Exported() {}
-
-// t is t.
-type t struct {
-	// A is a.
-	//nolint
-	A int
-}
 
 //nolint
 //nolint
@@ -632,16 +441,6 @@ func b() {}
 
 //nolint
 func c() {} //nolint
-
-/*exhaustruct:ignore*/ var d = struct{ A, B int }{A: 1}
-
-//nolint
-func longNameThatGoesPastTheLineLimit() {} //nolint
-
-func e() { //nolint
-
-	a()
-}
 `,
 	})
 	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
@@ -659,11 +458,10 @@ func e() { //nolint
 			got = append(got, fmt.Sprintf("%d %s", is.Pos.Line, strings.TrimSuffix(write, " <reason>")))
 		}
 	}
-	const none, long = "//golyze:ignore <rule>", "//golyze:ignore lll/long-line"
+	const none, unused = "//golyze:ignore <rule>", "//golyze:ignore unused/unused-object"
 	want := []string{
-		"4 " + none, "7 //golyze:ignore revive/exported", "13 " + none, "17 " + none, "18 " + none,
-		"21 " + none, "22 " + none, "24 //golyze:ignore exhaustruct_v5/missing-struct-fields",
-		"26 " + long, "27 " + long, "29 //golyze:ignore whitespace/unnecessary-newline",
+		"1 //golyze:ignore-file staticcheck/ST1000,unused/unused-object", "4 " + none, "7 " + unused, "8 " + unused,
+		"11 " + unused, "12 " + unused,
 	}
 	slices.Sort(want)
 	slices.Sort(got)
@@ -677,7 +475,7 @@ func e() { //nolint
 func TestForeignFileStart(t *testing.T) {
 	at := token.Position{Filename: "a.go", Line: 1, Column: 1}
 	fc := foreignComment{Pos: at, Alone: true, End: report.End{Line: 1, Column: 9}}
-	for linter, about := range map[string]bool{"godot": true, "local": false} {
+	for linter, about := range map[string]bool{"staticcheck": true, "local": false} {
 		if got := fc.about(report.Issue{Linter: linter, Rule: linter + "/x", Pos: at}); got != about {
 			t.Errorf("%s: about = %v", linter, got)
 		}

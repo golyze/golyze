@@ -9,14 +9,14 @@ import (
 
 // TestShadowAcrossFiles checks a finding that depends on a test file coming
 // after the file it tests: shadow reports the inner limit only while the
-// outer one is in use, and its last use is in the test. contextcheck also
-// analyzes m/p without its tests, as the dependency of m/q, and one worker
-// does that first.
+// outer one is in use, and its last use is in the test. printf, which has
+// facts, also analyzes m/p without its tests, as the dependency of m/q, and
+// one worker does that first.
 func TestShadowAcrossFiles(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":        "module m\n\ngo 1.27\n",
-		"golyze.yaml":   "rules:\n  govet/shadow: error\n  contextcheck/non-inherited-context: error\n",
+		"golyze.yaml":   "rules:\n  govet/shadow: error\n  govet/printf: error\n",
 		"p/p.go":        "package p\n\nvar limit = 1\n\nfunc F() int {\n\tlimit := 2\n\treturn limit\n}\n",
 		"p/use_test.go": "package p\n\nfunc use() int { return limit }\n",
 		"q/q.go":        "package q\n\nimport \"m/p\"\n\nfunc G() int { return p.F() }\n",

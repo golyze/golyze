@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"path/filepath"
-
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 )
@@ -31,12 +29,7 @@ func ruleLevels(o Options, t *targets, s *scope, roots []*load.Package, tags []s
 			if err != nil {
 				chk = nil // the caller tells an unknown ID from a rule that is off
 			}
-			names := files
-			if chk != nil && chk.GoMod && !t.partial[p] && p.Module != nil && p.Module.Main && p.Module.Dir != "" {
-				names = append([]string{filepath.Join(p.Module.Dir, "go.mod")}, files...)
-			}
-			for _, name := range names {
-				c := s.of(name, p) // go.mod can have another one
+			for _, name := range files {
 				if c.Ignored(name) || t.partial[p] && !t.isNamed(name) {
 					continue
 				}

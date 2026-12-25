@@ -283,6 +283,7 @@ var missing = regexp.MustCompile(`could not import (\S+) `)
 var readersPackage = map[string]bool{
 	"example.com/shop/rules/ctxfirst": true,
 	"go.uber.org/nilaway":             true,
+	"github.com/kkHAIKE/contextcheck": true,
 }
 
 func write(t *testing.T, path, content string) {

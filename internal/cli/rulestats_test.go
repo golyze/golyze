@@ -141,9 +141,9 @@ func TestRuleStatsOtherReportsAndChanges(t *testing.T) {
 
 func TestRuleStatsSuppressedAndLevel(t *testing.T) {
 	judgedModule(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/no-println: shadow\n  golyze/foreign-suppression: error\n  errcheck/unchecked-error: warning\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/no-println: error\n",
-		"c/c.go":      "package c\n\nfunc G() {\n\tprintln() //golyze:ignore local/no-println -- meant\n\t//golyze:ignore local/no-println,errcheck/unchecked-error -- nothing here\n\tprint()\n}\n",
-		"a_test.go":   "package m\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\tos.Remove(\"t\") //golyze:ignore errcheck/unchecked-error -- meant\n}\n",
+		"golyze.yaml": "rules:\n  local/no-println: shadow\n  golyze/foreign-suppression: error\n  govet/unusedresult: warning\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/no-println: error\n",
+		"c/c.go":      "package c\n\nfunc G() {\n\tprintln() //golyze:ignore local/no-println -- meant\n\t//golyze:ignore local/no-println,govet/unusedresult -- nothing here\n\tprint()\n}\n",
+		"a_test.go":   "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\") //golyze:ignore govet/unusedresult -- meant\n}\n",
 	})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 	// A rule about golyze's comments has no row, even with a suppression.
@@ -152,7 +152,7 @@ func TestRuleStatsSuppressedAndLevel(t *testing.T) {
 	for range 2 {
 		got := stats(t)
 		want := []ruleNumbers{
-			{Rule: "errcheck/unchecked-error", Level: "warning", Findings: 1, Suppressed: 1, TooFew: true},
+			{Rule: "govet/unusedresult", Level: "warning", Findings: 1, Suppressed: 1, TooFew: true},
 			{Rule: "local/no-println", Level: "error", Findings: 2, Suppressed: 1, TooFew: true},
 		}
 		if fmt.Sprintf("%+v", got.Rules) != fmt.Sprintf("%+v", want) || got.Local != nil {
@@ -168,20 +168,20 @@ func TestRuleStatsOfTheMachine(t *testing.T) {
 		t.Errorf("without a log:\n%s", out)
 	}
 	runNew(t, 1)
-	edit(t, "shop.go", "\tf.Close()\n", "\t_ = f.Close()\n")
+	edit(t, "shop.go", "\tfmt.Sprint(f)\n", "\t_ = fmt.Sprint(f)\n")
 	runNew(t, 1)
 	out = succeed(t, "rule", "stats")
 	const want = "\nOn this machine, from golyze run --new:\n" +
-		"rule                      new  fixed*  line unchanged  removed  suppressed  open  runs until gone (median)\n" +
-		"bodyclose/unclosed-body     1       0               0        0           0     1                         -\n" +
-		"errcheck/unchecked-error    1       1               0        0           0     0                         1\n" +
+		"rule                  new  fixed*  line unchanged  removed  suppressed  open  runs until gone (median)\n" +
+		"govet/unusedresult      1       1               0        0           0     0                         1\n" +
+		"unused/unused-object    1       0               0        0           0     1                         -\n" +
 		"* Its line changed, which can have another reason: in merged commits, 60 of 98 such changes were fixes.\n" +
 		"  A fix on another line is under \"line unchanged\".\n"
 	if !strings.HasSuffix(out, want) {
 		t.Errorf("golyze rule stats:\n%s\nwant at its end:\n%s", out, want)
 	}
-	if got := stats(t, "errcheck/unchecked-error").Local; len(got) != 1 || got[0].Fixed != 1 || *got[0].RunsUntilGone != 1 {
-		t.Errorf("golyze rule stats errcheck/unchecked-error: %+v", got)
+	if got := stats(t, "govet/unusedresult").Local; len(got) != 1 || got[0].Fixed != 1 || *got[0].RunsUntilGone != 1 {
+		t.Errorf("golyze rule stats govet/unusedresult: %+v", got)
 	}
 }
 

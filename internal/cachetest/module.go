@@ -15,8 +15,8 @@ const Main = "m"
 // with "_", an embedded file, a package imported for its side effects, and types that a
 // package reaches through another one. It has no golyze.yaml: see Config.
 func Module() Files {
-	// Adding `func (T) Close() error` in another file of the package makes
-	// `t.Close()` an unchecked error.
+	// Adding a deprecated `func (T) Close()` in another file of the package makes
+	// `t.Close()` a finding.
 	closer := func(pkg string) string {
 		return "package " + pkg + "\n\ntype E struct{}\n\nfunc (E) Close() {}\n\ntype T struct{ E }\n"
 	}
@@ -26,7 +26,6 @@ func Module() Files {
 	return Files{
 		"m/go.mod":                  "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
 		"m/.golyze/rules/impl.yaml": "message: \"{x} is an I.\"\nhint: Pass something else.\npattern: use($x)\nwhere:\n  x: { implements: example.com/m/b.I }\n",
-		"m/header.txt":              "Copyright of m\n",
 
 		// a is what b shows of it to c, d and x.
 		"m/a/a.go":      "package a\n\ntype X struct {\n\tN int\n\tS string\n}\n\nfunc (X) Old() {}\n\ntype K int\n\nconst (\n\tA K = iota\n\tB\n)\n",
@@ -38,35 +37,37 @@ func Module() Files {
 
 		"m/embed/embed.go":  "package embed\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar Data string\n",
 		"m/embed/data.txt":  "data\n",
-		"m/remove/r.go":     "package remove\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n",
-		"m/dir/other.go":    "package other\n",
+		"m/remove/r.go":     "package remove\n\nimport \"strings\"\n\nfunc F() string { return strings.Title(\"x\") }\n",
 		"m/usest/u.go":      closes("usest", "example.com/m/testdata/t"),
 		"m/usesx/u.go":      strings.Replace(closes("usesx", "example.com/m/_x"), "_x.T", "x.T", 1),
 		"m/useslib/u.go":    closes("useslib", "example.com/lib"),
 		"m/testdata/t/t.go": closer("t"),
-		"m/testdata/t/f.go": "package t\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n",
+		"m/testdata/t/f.go": "package t\n\nimport \"strings\"\n\nfunc F() string { return strings.Title(\"x\") }\n",
 		"m/_x/x.go":         closer("x"),
 		"lib/go.mod":        "module example.com/lib\n\ngo 1.27\n",
 		"lib/lib.go":        closer("lib"),
 		// Another version of lib.
 		"lib2/go.mod": "module example.com/lib\n\ngo 1.27\n",
-		"lib2/lib.go": "package lib\n\ntype T struct{}\n\nfunc (T) Close() error { return nil }\n",
+		"lib2/lib.go": "package lib\n\ntype T struct{}\n\n// Deprecated: use another.\nfunc (T) Close() {}\n",
 	}
 }
 
-// Closer is a file that makes T in a package of Module return an error.
+// Closer is a file that gives T in a package of Module a deprecated method.
 func Closer(pkg string) string {
-	return "package " + pkg + "\n\nfunc (T) Close() error { return nil }\n"
+	return "package " + pkg + "\n\n// Deprecated: use another.\nfunc (T) Close() {}\n"
 }
+
+// Deprecated turns on the rule whose findings most edits of Module change.
+const Deprecated = "staticcheck/SA1019: error"
 
 // Many are the rules of a configuration in which one rule can hide that another
 // one is stale: some make golyze analyze a package that it would skip.
 var Many = []string{
-	"errcheck/unchecked-error: error",
-	"exhaustive/non-exhaustive: error",
+	Deprecated,
+	"govet/copylocks: error",
+	"govet/shadow: error",
 	"local/impl: error",
-	"revive/package-directory-mismatch: error",
-	"staticcheck/SA1019: error",
+	"staticcheck/SA4006: error",
 	"unused/unused-object: error",
 }
 

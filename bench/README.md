@@ -38,7 +38,7 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 | `diag` | What golyze finds on `main` before and after an update of a linter | Every night by the Nightly findings workflow |
 | `updates` | What golyze finds before and after an update of a linter | By the Linter updates check, or by hand with `go run ./bench findings` |
 
-Speed groups use the fixed rule set in [`golangci-default.yaml`](golangci-default.yaml) (golangci-lint's five default linters, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for.
+Speed groups use the fixed rule set in [`golangci-default.yaml`](golangci-default.yaml) (`govet`, `staticcheck` and `unused` with golangci-lint's default checks, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. [`golyze-default.yaml`](golyze-default.yaml) lists the same rules by ID, so that golyze-base, which reads it too, runs the same ones. Until 2026-12-26 the set had `errcheck` and `ineffassign` too, which golyze no longer has built in: baselines from before then are not comparable.
 
 ## Admission
 
@@ -84,7 +84,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 
 ## Published analyzers
 
-[`published`](published) is a configuration with 11 published analyzers as Go rules on top of the default linters, as a repository that adopts them has it. What decides how fast an edit is differs between them: some use facts, some build SSA, and some look further than the source of the package they check. The scenarios `published-*` run it. The time after an edit there has a target in [docs/design.md](../docs/design.md#goals).
+[`published`](published) is a configuration with 11 published analyzers as Go rules on top of the fixed rule set, as a repository that adopts them has it. What decides how fast an edit is differs between them: some use facts, some build SSA, and some look further than the source of the package they check. The scenarios `published-*` run it. The time after an edit there has a target in [docs/design.md](../docs/design.md#goals).
 
 - golyze builds itself again with such rules, and `go run ./bench published` keeps the result in a directory. Without `GOLYZE_BENCH_GOLYZE_PUBLISHED` and `GOLYZE_BENCH_GOLYZE_BASE_PUBLISHED`, which name such directories, a measurement makes them first. The scenarios start the built golyze directly, which leaves out one process start.
 - golyze and golyze-base are built with the same analyzers, those of the checkout that runs the harness.
@@ -125,8 +125,8 @@ The commands that time golangci-lint, and `admit`, use the pinned one as it is. 
 `versions` shows what a new version of a linter changes, before golyze has it. It builds golangci-lint twice, with the linter's module at `-from` and at `-to`, and writes the findings that only one of the two has. The linters run with every rule on, as [`golangci-all.yaml`](golangci-all.yaml) says:
 
 ```sh
-go run ./bench versions -group speed-short -module github.com/mgechev/revive \
-  -from v1.17.1 -to v1.18.0 -linters revive -out findings.json
+go run ./bench versions -group speed-short -module honnef.co/go/tools \
+  -from v0.8.1 -to v0.8.2 -linters staticcheck,unused -out findings.json
 ```
 
 The [daily check of the copies](../CONTRIBUTING.md#the-daily-check-of-the-copies) uses it.

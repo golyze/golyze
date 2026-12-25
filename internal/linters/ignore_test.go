@@ -32,25 +32,3 @@ func TestNamesSymbol(t *testing.T) {
 		}
 	}
 }
-
-func TestParseConversions(t *testing.T) {
-	got, err := parseConversions([]any{"int->uint8", "rune -> int16"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	configured := ignoredConversions
-	t.Cleanup(func() { ignoredConversions = configured })
-	ignoredConversions = got
-	for what, want := range map[string]bool{
-		"int -> uint8": true, "int -> byte": true, "int32 -> int16": true, "int -> uint16": false, "uint8 -> int": false,
-	} {
-		if ignoresConversion(conversionMessage+what) != want {
-			t.Errorf("%s: want %v", what, want)
-		}
-	}
-	for _, bad := range []string{"int", "int -> string", "int - > uint8", ""} {
-		if _, err := parseConversions([]any{bad}); err == nil {
-			t.Errorf("%q: no error", bad)
-		}
-	}
-}

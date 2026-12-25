@@ -34,33 +34,43 @@ func timesOf(t *testing.T, files map[string]string) *TimeTable {
 	return table
 }
 
+// sharedByRules sums what is no rule's own and yet needed by some.
+func sharedByRules(table *TimeTable) (cpu time.Duration) {
+	for _, c := range table.Shared {
+		if len(c.Rules) > 0 {
+			cpu += c.CPU
+		}
+	}
+	return cpu
+}
+
 // TestSaved checks that the run which the rules of a linter share is saved
 // with the linter, and with a rule only where no other one needs it.
 func TestSaved(t *testing.T) {
-	const two = "rules:\n  revive/var-declaration: error\n  revive/range: error\n"
-	const one = "rules:\n  revive/range: error\n"
-	const shared = "revive's default rules"
+	const two = "rules:\n  staticcheck/SA4012: error\n  staticcheck/SA4005: error\n"
+	const one = "rules:\n  staticcheck/SA4005: error\n"
+	const shared = "buildir"
 	const src = "\n\nvar X int = 1\n"
 	table := timesOf(t, map[string]string{"golyze.yaml": two, "a.go": "package m" + src})
-	both, rule, linter := table.Shared[shared], table.Rules["revive/range"], table.Linters["revive"]
-	if want := []string{"revive/range", "revive/var-declaration"}; both.CPU == 0 || !slices.Equal(both.Rules, want) {
+	both, rule, linter := table.Shared[shared], table.Rules["staticcheck/SA4005"], table.Linters["staticcheck"]
+	if want := []string{"staticcheck/SA4005", "staticcheck/SA4012"}; both.CPU == 0 || !slices.Equal(both.Rules, want) {
 		t.Errorf("shared: %+v, want some CPU time and the rules %q", both, want)
 	}
 	if rule.Saved != rule.CPU {
 		t.Errorf("rule: %+v, want nothing saved but its own", rule)
 	}
-	if linter.Saved != linter.CPU+both.CPU {
-		t.Errorf("linter: %+v, want what the rules share, %v, saved too", linter, both.CPU)
+	if linter.Saved != linter.CPU+sharedByRules(table) {
+		t.Errorf("linter: %+v, want what the rules share, %v, saved too", linter, sharedByRules(table))
 	}
 
-	// Where range is the only rule, the run is for it alone.
+	// Where SA4005 is the only rule, the run is for it alone.
 	table = timesOf(t, map[string]string{"golyze.yaml": two, "a.go": "package m" + src, "sub/golyze.yaml": one, "sub/a.go": "package sub" + src})
-	both, rule, linter = table.Shared[shared], table.Rules["revive/range"], table.Linters["revive"]
+	both, rule, linter = table.Shared[shared], table.Rules["staticcheck/SA4005"], table.Linters["staticcheck"]
 	if alone := rule.Saved - rule.CPU; alone <= 0 || alone >= both.CPU {
 		t.Errorf("rule: %+v, want a part of the shared %v saved too", rule, both.CPU)
 	}
-	if linter.Saved != linter.CPU+both.CPU {
-		t.Errorf("linter: %+v, want what the rules share, %v, saved too", linter, both.CPU)
+	if linter.Saved != linter.CPU+sharedByRules(table) {
+		t.Errorf("linter: %+v, want what the rules share, %v, saved too", linter, sharedByRules(table))
 	}
 }
 

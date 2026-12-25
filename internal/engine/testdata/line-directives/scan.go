@@ -9,7 +9,7 @@ package line
 const scanStart int = 0
 
 func scanCopy(s []int, a int) []int {
-	n := 5
+	n := len(s)
 	n = a
 	return s[n:len(s)]
 }
@@ -17,7 +17,7 @@ func scanCopy(s []int, a int) []int {
 //line scan.rl:40
 
 func scanRL(s []int, a int) []int {
-	n := 5
+	n := len(s)
 	n = a
 	return s[n:len(s)]
 }

@@ -20,7 +20,6 @@ type Check struct {
 	Linter   *Linter
 	Name     string // the part after the slash in the rule ID
 	Analyzer *analysis.Analyzer
-	Default  bool // enabled by `golyze:<linter>`
 	Doc      string
 	Hint     string // what to do instead, for checks that carry one
 	// Local: the check's diagnostics in a file depend only on that file's
@@ -38,18 +37,6 @@ type Check struct {
 	// path, version and go line stay the same. Unset is the safe default:
 	// a check that reads the file itself would report from the old one.
 	IgnoresGoMod bool
-	// Reads lists the files that the analyzer reads by itself for the package
-	// in dir, with options as Configure takes them. A change to one of them
-	// computes the package again. Nil, it reads none but those of the pass
-	// and go.mod.
-	Reads func(dir string, options map[string]any) []Read
-	// NamesPackage: the check is about the name of a package. It reports it in
-	// every file, of which golyze keeps one for a package and its external test:
-	// the configuration, which the check does not see, can leave out any file.
-	NamesPackage bool
-	// GoMod: the check reports in the go.mod of a package's module, so the
-	// configuration of that file decides whether it runs, too.
-	GoMod bool
 	// AlwaysOn: the check runs at the level error, and a configuration that
 	// names it is an error.
 	AlwaysOn bool
@@ -69,15 +56,6 @@ type Check struct {
 // ID is the rule ID.
 func (c *Check) ID() string { return c.Linter.Name + "/" + c.Name }
 
-// Read is a file that a check reads by itself. It need not exist.
-type Read struct {
-	Path string // a relative one is in the working directory
-	// Presence: only whether something is at Path counts.
-	Presence bool
-	// Glob: Path is a pattern of filepath.Glob, and the files it matches count.
-	Glob bool
-}
-
 // Linter groups checks under one name, the name golangci-lint uses.
 type Linter struct {
 	Name    string
@@ -90,12 +68,6 @@ type Linter struct {
 	// linter takes none. It is the only list of them: Configure rejects any
 	// other option, and puts these back to their defaults for each run.
 	Declare func() map[string][]Option
-	// Apply hands the options to analyzers that do not read them where
-	// Declare keeps them, such as one built from its settings. Configure
-	// calls it after setting them.
-	Apply func() error
-	// Forget drops what the analyzers remember of the packages of a run.
-	Forget func()
 	// Independent: the options of a check change no finding of another check,
 	// unless both declare them. Unset is the safe default: one run of an
 	// analyzer can serve several checks, and what it reports for one can

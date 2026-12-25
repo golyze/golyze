@@ -86,17 +86,15 @@ func TestConfigSchemaLists(t *testing.T) {
 	}
 	listed := schema.Definitions.Rules.Properties
 	presets := schema.Properties.Extends.Items.AnyOf[0].Enum
+	if !slices.Equal(presets, []string{"golyze:recommended"}) {
+		t.Errorf("extends lists %q", presets)
+	} else if _, err := engine.Presets(presets[0]); err != nil {
+		t.Error(err)
+	}
 	want := 0
 	for _, l := range linters.All() {
 		if l.Name == "local" {
 			continue
-		}
-		for _, preset := range []string{"golyze:" + l.Name, "golyze:" + l.Name + "/all"} {
-			if !slices.Contains(presets, preset) {
-				t.Errorf("extends lacks %s", preset)
-			} else if _, err := engine.Presets(preset); err != nil {
-				t.Error(err)
-			}
 		}
 		for _, c := range l.Checks {
 			r, ok := listed[c.ID()]
@@ -236,23 +234,20 @@ func TestConfigSchemaRejectsWhatGolyzeDoes(t *testing.T) {
 		"",
 		"# nothing\n",
 		"rules:\nextends:\noverrides:\nignores:\nbuilds:\n",
-		"extends: [golyze:recommended, golyze:govet, golyze:revive/all]\n",
-		rule("errcheck/unchecked-error", "off"),
-		rule("errcheck/unchecked-error", "{level: shadow, options: ~}"),
-		"rules:\n  errcheck/unchecked-error:\n    level: shadow\n    options:\n",
-		rule("errcheck/unchecked-error", "{level: warning, options: {}}"),
+		"extends: [golyze:recommended]\n",
+		rule("staticcheck/SA1019", "off"),
+		rule("staticcheck/SA1019", "{level: shadow, options: ~}"),
+		"rules:\n  staticcheck/SA1019:\n    level: shadow\n    options:\n",
+		rule("staticcheck/SA1019", "{level: warning, options: {}}"),
 		rule("golyze/foreign-suppression", "{level: warning, options: {allow: [nolint]}}"),
 		rule("golyze/suppression-reason", "error"),
 		rule("modernize/any", "{level: error, fix: suggestion}"),
-		rule("gocritic/hugeParam", "{level: error, options: {SIZETHRESHOLD: 2}}"),
 		rule("local/a", "{level: error, premise: {go: <1.22, require: {example.com/m: '>=v1.2.0 <v2', example.com/n: }}}"),
-		"overrides:\n  - files: ['**/*_test.go']\n    rules: {errcheck/unchecked-error: off, local/a: error}\n",
+		"overrides:\n  - files: ['**/*_test.go']\n    rules: {staticcheck/SA1019: off, local/a: error}\n",
 		"ignores: ['gen/**']\nbuilds: {default: {tags: [integration]}}\n",
-		"rules:\n  errcheck/unchecked-error: &l error\n  govet/printf: *l\n",
-		"rules:\n  errcheck/unchecked-error: &l error\n  govet/printf: &v {level: *l, options: {funcs: [a]}}\noverrides:\n  - files: [a]\n    rules: {govet/printf: {<<: *v, level: warning}}\n",
-		rule("ireturn/returns-interface", "{level: error, options: {allow: error}}"),
+		"rules:\n  staticcheck/SA1019: &l error\n  govet/printf: *l\n",
+		"rules:\n  staticcheck/SA1019: &l error\n  govet/printf: &v {level: *l, options: {funcs: [a]}}\noverrides:\n  - files: [a]\n    rules: {govet/printf: {<<: *v, level: warning}}\n",
 		rule("govet/printf", "{level: error, options: {funcs: [a, b]}}"),
-		rule("predeclared/shadows-predeclared", "{level: error, options: {ignore: true}}"),
 	} {
 		if golyze, schema := loadRejects(t, dir, content), valid(content); golyze != nil || schema != nil {
 			t.Errorf("%q: golyze: %v, schema: %v, want both to accept it", content, golyze, schema)
@@ -263,45 +258,42 @@ func TestConfigSchemaRejectsWhatGolyzeDoes(t *testing.T) {
 		"extends: golyze:recommended\n",
 		"extends: [golyze:nothing]\n",
 		"extends: [golyze:vet]\n",
+		"extends: [golyze:govet]\n",
+		"extends: [golyze:govet/all]\n",
 		"extends: [example.com/shared]\n",
-		rule("errcheck/nothing", "error"),
+		rule("staticcheck/nothing", "error"),
 		rule("nothing/nothing", "off"),
-		rule("errcheck", "error"),
+		rule("staticcheck", "error"),
 		rule("vet/printf", "error"),
 		rule("golyze/invalid-suppression", "off"),
 		rule("golyze/typecheck", "off"),
-		rule("nolintlint/directive", "off"),
-		rule("errcheck/unchecked-error", "on"),
-		rule("errcheck/unchecked-error", ""),
-		rule("errcheck/unchecked-error", "{}"),
-		rule("errcheck/unchecked-error", "{level: error, severity: high}"),
-		rule("errcheck/unchecked-error", "{level: error, options: {nothing: 1}}"),
-		rule("errcheck/unchecked-error", "{level: error, options: {exclude-functions: fmt.Println}}"),
-		rule("errcheck/unchecked-error", "{level: error, fix: safe}"),
+		rule("staticcheck/SA1019", "on"),
+		rule("staticcheck/SA1019", ""),
+		rule("staticcheck/SA1019", "{}"),
+		rule("staticcheck/SA1019", "{level: error, severity: high}"),
+		rule("staticcheck/SA1019", "{level: error, options: {nothing: 1}}"),
+		rule("staticcheck/SA1019", "{level: error, options: {ignore-symbols: fmt.Println}}"),
+		rule("staticcheck/SA1019", "{level: error, fix: safe}"),
 		rule("golyze/unused-suppression", "{level: error, options: {allow: [nolint]}}"),
 		rule("golyze/foreign-suppression", "{level: error, options: {allow: nolint}}"),
 		rule("modernize/any", "{level: error, fix: always}"),
 		rule("modernize/any", "{level: error, fix: }"),
-		rule("errcheck/unchecked-error", "{level: error, premise: {go: <1.22}}"),
+		rule("staticcheck/SA1019", "{level: error, premise: {go: <1.22}}"),
 		rule("local/a", "{level: error, premise: {}}"),
 		rule("local/a", "{level: error, premise: }"),
 		rule("local/a", "{level: error, premise: {go: 1.22}}"),
 		rule("local/a", "{level: error, premise: {require: {}}}"),
 		rule("local/a", "{level: error, premise: {tags: x}}"),
 		rule("local/a", "{level: error, extra: 1}"),
-		"overrides:\n  - rules: {errcheck/unchecked-error: off}\n",
+		"overrides:\n  - rules: {staticcheck/SA1019: off}\n",
 		"overrides:\n  - files: []\n",
 		"overrides:\n  - files: [a]\n    ignores: [a]\n",
 		"overrides:\n  - files: [a]\n    rules: {local/a: {level: error, premise: {go: <1.22}}}\n",
-		"overrides:\n  - files: [a]\n    rules: {errcheck/nothing: off}\n",
+		"overrides:\n  - files: [a]\n    rules: {staticcheck/nothing: off}\n",
 		"ignores: gen/**\n",
 		"builds: {a: {}, b: {}}\n",
 		"builds: {a: {flags: []}}\n",
-		rule("ireturn/returns-interface", "{level: error, options: {allow: {error: true}}}"),
-		rule("ireturn/returns-interface", "{level: error, options: {allow: 5}}"),
-		rule("ireturn/returns-interface", "{level: error, options: {allow: [[error]]}}"),
 		rule("govet/printf", "{level: error, options: {funcs: }}"),
-		rule("predeclared/shadows-predeclared", "{level: error, options: {ignore: {new: true}}}"),
 	} {
 		golyze, schema := loadRejects(t, dir, content), valid(content)
 		if golyze == nil || schema == nil {

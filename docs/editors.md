@@ -106,7 +106,7 @@ local repeated = {
   -- govet
   "appends", "asmdecl", "assign", "atomic", "bools", "buildtag", "cgocall", "defers",
   "directive", "errorsas", "framepointer", "httpresponse", "ifaceassert", "loopclosure",
-  "nilfunc", "printf", "shift", "sigchanyzer", "slog", "sqlrowserr", "stdversion",
+  "nilfunc", "printf", "shift", "sigchanyzer", "slog", "stdversion",
   "stringintconv", "structtag", "testinggoroutine", "tests", "timeformat", "unmarshal",
   "unsafeptr", "unusedresult", "waitgroup",
   -- modernize
@@ -123,7 +123,7 @@ vim.lsp.config("gopls", {
 })
 ```
 
-In test files `golyze:recommended` has `sqlrowserr` and `atomictypes` off, so with this list neither gopls nor golyze shows them there.
+In test files `golyze:recommended` has `atomictypes` off, so with this list neither gopls nor golyze shows it there.
 
 The rest depends on your `golyze.yaml`, because `golyze:recommended` does not have all that gopls shows:
 

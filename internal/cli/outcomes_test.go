@@ -14,7 +14,10 @@ import (
 
 const listed = `package shop
 
-import "os"
+import (
+	"fmt"
+	"os"
+)
 
 // List lists.
 func List(p string) error {
@@ -22,21 +25,17 @@ func List(p string) error {
 	if err != nil {
 		return err
 	}
-	f.Close()
+	fmt.Sprint(f)
 	return nil
 }
 `
 
 const fetched = `package shop
 
-import "net/http"
+func fetch() {}
 
-func Fetch(u string) (int, error) {
-	resp, err := http.Get(u)
-	if err != nil {
-		return 0, err
-	}
-	return resp.StatusCode, nil
+// Fetch fetches.
+func Fetch() {
 }
 `
 
@@ -47,7 +46,7 @@ func shopRepo(t *testing.T, files map[string]string) (state string) {
 	ownGit(t)
 	module(t, map[string]string{
 		"go.mod":      "module example.com/shop\n\ngo 1.25\n",
-		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  bodyclose/unclosed-body: error\n",
+		"golyze.yaml": "rules:\n  govet/unusedresult: error\n  unused/unused-object: error\n",
 		"shop.go":     "package shop\n",
 	})
 	git(t, "init", "-q", "-b", "main")
@@ -107,25 +106,25 @@ func TestOutcomes(t *testing.T) {
 		code   int
 		want   string
 	}{
-		"fixed":                               {change("\tf.Close()", "\tif err := f.Close(); err != nil {\n\t\treturn err\n\t}"), 0, ended("fixed")},
+		"fixed":                               {change("\tfmt.Sprint(f)", "\tif s := fmt.Sprint(f); s == \"\" {\n\t\treturn nil\n\t}"), 0, ended("fixed")},
 		"function deleted":                    {func(t *testing.T) { put(t, map[string]string{"list.go": "package shop\n"}) }, 0, ended("removed")},
 		"file deleted":                        {func(t *testing.T) { _ = os.Remove("list.go") }, 0, ended("removed")},
-		"line deleted, which leaves f unused": {change("\tf.Close()\n\treturn nil", "\treturn nil\n}\n\nfunc use(f *os.File) {"), 1, opened},
-		"ignored on its line":                 {change("f.Close()", "f.Close() //golyze:ignore errcheck/unchecked-error // x"), 0, ended("suppressed")},
-		"ignored above":                       {change("\tf.Close()", "\t//golyze:ignore errcheck/unchecked-error // x\n\tf.Close()"), 0, ended("suppressed")},
-		"ignored in the file":                 {change("package shop", "//golyze:ignore-file errcheck/unchecked-error // x\n\npackage shop"), 0, ended("suppressed")},
-		"rule off":                            {func(t *testing.T) { edit(t, "golyze.yaml", "error: error", "error: off") }, 0, ended("rule-changed")},
-		"rule at shadow":                      {func(t *testing.T) { edit(t, "golyze.yaml", "error: error", "error: shadow") }, 0, ended("rule-changed")},
+		"line deleted, which leaves f unused": {change("\tfmt.Sprint(f)\n\treturn nil", "\treturn nil\n}\n\nfunc use(f *os.File) {"), 1, opened},
+		"ignored on its line":                 {change("fmt.Sprint(f)", "fmt.Sprint(f) //golyze:ignore govet/unusedresult // x"), 0, ended("suppressed")},
+		"ignored above":                       {change("\tfmt.Sprint(f)", "\t//golyze:ignore govet/unusedresult // x\n\tfmt.Sprint(f)"), 0, ended("suppressed")},
+		"ignored in the file":                 {change("package shop", "//golyze:ignore-file govet/unusedresult // x\n\npackage shop"), 0, ended("suppressed")},
+		"rule off":                            {func(t *testing.T) { edit(t, "golyze.yaml", "result: error", "result: off") }, 0, ended("rule-changed")},
+		"rule at shadow":                      {func(t *testing.T) { edit(t, "golyze.yaml", "result: error", "result: shadow") }, 0, ended("rule-changed")},
 		"options changed": {func(t *testing.T) {
-			edit(t, "golyze.yaml", "error: error", "error:\n    level: error\n    options: {exclude-functions: [(*os.File).Close]}")
+			edit(t, "golyze.yaml", "result: error", "result:\n    level: error\n    options: {funcs: [fmt.Errorf]}")
 		}, 0, ended("rule-changed")},
 		"file ignored":        {func(t *testing.T) { edit(t, "golyze.yaml", "rules:", "ignores: [list.go]\nrules:") }, 0, ended("rule-changed")},
-		"line edited only":    {change("f.Close()", "(f).Close()"), 1, opened},
+		"line edited only":    {change("fmt.Sprint(f)", "(fmt.Sprint)(f)"), 1, opened},
 		"moved below":         {change("// List lists.", "// List lists\n// all."), 1, opened},
 		"function renamed":    {change("func List", "func Lists"), 1, opened},
 		"file renamed":        {func(t *testing.T) { _ = os.Rename("list.go", "lists.go") }, 1, opened},
-		"does not type-check": {change("f.Close()", "f.Clos()"), 1, opened},
-		"does not parse":      {change("f.Close()", "f.Close("), 1, opened},
+		"does not type-check": {change("fmt.Sprint(f)", "fmt.Sprin(f)"), 1, opened},
+		"does not parse":      {change("fmt.Sprint(f)", "fmt.Sprint(f"), 1, opened},
 		"committed":           {func(t *testing.T) { commitAll(t) }, 1, opened},
 		"no longer new": {func(t *testing.T) {
 			commitAll(t)
@@ -206,10 +205,10 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 
 func TestOutcomeOfAFixOnAnotherLine(t *testing.T) {
 	state := shopRepo(t, map[string]string{"fetch.go": fetched})
-	edit(t, "golyze.yaml", "  errcheck/unchecked-error: error\n", "")
+	edit(t, "golyze.yaml", "  govet/unusedresult: error\n", "")
 	runNew(t, 1)
 	runNew(t, 1)
-	edit(t, "fetch.go", "\treturn resp", "\tdefer resp.Body.Close()\n\treturn resp")
+	edit(t, "fetch.go", "func Fetch() {\n", "func Fetch() {\n\tfetch()\n")
 	runNew(t, 0)
 	if got, want := numbers(t, state), `"new":1,"line-unchanged":1,"runs-until-gone":[2]`; got != want {
 		t.Errorf("%s, want %s", got, want)
@@ -218,9 +217,9 @@ func TestOutcomeOfAFixOnAnotherLine(t *testing.T) {
 
 // One finding of a function goes while another with the same text stays.
 func TestOutcomeBesideTheSameLine(t *testing.T) {
-	state := shopRepo(t, map[string]string{"list.go": strings.Replace(listed, "\tf.Close()\n", "\tf.Close()\n\tprintln()\n\tf.Close()\n", 1)})
+	state := shopRepo(t, map[string]string{"list.go": strings.Replace(listed, "\tfmt.Sprint(f)\n", "\tfmt.Sprint(f)\n\tprintln()\n\tfmt.Sprint(f)\n", 1)})
 	runNew(t, 1)
-	edit(t, "list.go", "\tf.Close()\n\tprintln()\n", "\tprintln()\n")
+	edit(t, "list.go", "\tfmt.Sprint(f)\n\tprintln()\n", "\tprintln()\n")
 	runNew(t, 1)
 	if got, want := numbers(t, state), `"new":2,"removed":1,"runs-until-gone":[1]`; got != want {
 		t.Errorf("%s, want %s", got, want)
@@ -231,25 +230,25 @@ func TestOutcomeBesideTheSameLine(t *testing.T) {
 func TestOutcomesOfRunsThatDoNotLook(t *testing.T) {
 	const opened = `"new":1`
 	const ended = `"new":1,"fixed":1,"runs-until-gone":[1]`
-	fix := func(t *testing.T) { edit(t, "list.go", "f.Close()", "_ = f.Close()") }
+	fix := func(t *testing.T) { edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)") }
 	for name, tc := range map[string]struct {
 		change     func(t *testing.T)
 		args       []string
 		want, then string
 	}{
-		"another rule, with the finding there": {func(*testing.T) {}, []string{"--rules", "bodyclose/unclosed-body"}, opened, opened},
+		"another rule, with the finding there": {func(*testing.T) {}, []string{"--rules", "unused/unused-object"}, opened, opened},
 		"another path, with the finding there": {func(*testing.T) {}, []string{"./sub"}, opened, opened},
 		// Such runs look for every finding of the module, and only show less.
-		"another rule": {fix, []string{"--rules", "bodyclose/unclosed-body"}, ended, ended},
+		"another rule": {fix, []string{"--rules", "unused/unused-object"}, ended, ended},
 		"another path": {fix, []string{"./sub"}, ended, ended},
 		"another configuration": {func(t *testing.T) {
-			put(t, map[string]string{"other.yaml": "rules:\n  bodyclose/unclosed-body: error\n"})
+			put(t, map[string]string{"other.yaml": "rules:\n  unused/unused-object: error\n"})
 		}, []string{"--config", "other.yaml"}, opened, opened},
 		"another build": {func(t *testing.T) {
 			t.Setenv("GOFLAGS", "-tags=other")
 			edit(t, "list.go", "package shop", "//go:build !other\n\npackage shop")
 		}, nil, opened, opened},
-		"another rule, renamed": {func(t *testing.T) { edit(t, "list.go", "func List", "func Lists") }, []string{"--rules", "bodyclose/unclosed-body"}, opened, opened},
+		"another rule, renamed": {func(t *testing.T) { edit(t, "list.go", "func List", "func Lists") }, []string{"--rules", "unused/unused-object"}, opened, opened},
 		"another path, renamed": {func(t *testing.T) { edit(t, "list.go", "func List", "func Lists") }, []string{"./sub"}, opened, opened},
 		"a diff":                {fix, []string{"--fix", "--diff"}, opened, ended},
 		"another branch": {func(t *testing.T) {
@@ -282,7 +281,7 @@ func TestOutcomeOnAnAmendedCommit(t *testing.T) {
 	commitAll(t)
 	runNew(t, 1)
 	git(t, "commit", "-q", "--amend", "-m", "other")
-	edit(t, "list.go", "f.Close()", "_ = f.Close()")
+	edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
 	runNew(t, 0)
 	if got, want := numbers(t, state), `"new":1,"fixed":1,"runs-until-gone":[1]`; got != want {
 		t.Errorf("%s, want %s", got, want)
@@ -307,7 +306,7 @@ func TestOutcomeOfStashedWork(t *testing.T) {
 	git(t, "switch", "-q", "main")
 	runNew(t, 0)
 	want(`"new":1`)
-	put(t, map[string]string{"more.go": "package shop\n\nfunc more() {}\n"}) // for a comparison
+	put(t, map[string]string{"more.go": "package shop\n\nfunc More() {}\n"}) // for a comparison
 	runNew(t, 0)
 	want(`"new":1`)
 	_ = os.Remove("more.go")
@@ -315,7 +314,7 @@ func TestOutcomeOfStashedWork(t *testing.T) {
 	git(t, "stash", "pop", "-q")
 	runNew(t, 1)
 	want(`"new":1`)
-	edit(t, "list.go", "f.Close()", "_ = f.Close()")
+	edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
 	runNew(t, 0)
 	want(`"new":1,"fixed":1,"runs-until-gone":[2]`)
 }
@@ -326,7 +325,7 @@ func TestOutcomeOnANewBranch(t *testing.T) {
 	runNew(t, 1)
 	git(t, "switch", "-q", "-c", "next")
 	runNew(t, 1)
-	edit(t, "list.go", "f.Close()", "_ = f.Close()")
+	edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
 	runNew(t, 0)
 	if got, want := numbers(t, state), `"new":1,"fixed":1,"runs-until-gone":[2]`; got != want {
 		t.Errorf("%s, want %s", got, want)
@@ -336,9 +335,10 @@ func TestOutcomeOnANewBranch(t *testing.T) {
 // go env -w sets a build that no variable of the environment shows.
 func TestOutcomeOfABuildOfTheGoCommand(t *testing.T) {
 	state := shopRepo(t, map[string]string{
-		"a.go":    "//go:build !other\n\npackage shop\n\nfunc do() error { return nil }\n",
-		"b.go":    "//go:build other\n\npackage shop\n\nfunc do() {}\n",
-		"list.go": "package shop\n\nfunc A() {\n\tdo()\n}\n",
+		"golyze.yaml": "rules:\n  govet/printf: error\n",
+		"a.go":        "//go:build !other\n\npackage shop\n\nconst v = \"s\"\n",
+		"b.go":        "//go:build other\n\npackage shop\n\nconst v = 1\n",
+		"list.go":     "package shop\n\nimport \"fmt\"\n\nfunc A() {\n\tfmt.Printf(\"%d\", v)\n}\n",
 	})
 	t.Setenv("GOENV", filepath.Join(t.TempDir(), "env"))
 	runNew(t, 1)
@@ -359,7 +359,7 @@ func TestOutcomeOfARenameAfterAMerge(t *testing.T) {
 	if got, want := numbers(t, state), `"new":1`; got != want {
 		t.Errorf("%s, want %s", got, want)
 	}
-	edit(t, "list.go", "f.Close()", "_ = f.Close()")
+	edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
 	runNew(t, 0)
 	if got, want := numbers(t, state), `"new":1,"fixed":1,"runs-until-gone":[1]`; got != want {
 		t.Errorf("%s, want %s", got, want)
@@ -373,9 +373,9 @@ func TestOutcomeBesideAFunctionLikeIt(t *testing.T) {
 	git(t, "branch", "-f", "main", "HEAD")
 	put(t, map[string]string{"list.go": listed})
 	runNew(t, 1)
-	put(t, map[string]string{"list.go": "package shop\n\nfunc other() {}\n"})
+	put(t, map[string]string{"list.go": "package shop\n\nfunc Other() {}\n"})
 	runNew(t, 0)
-	edit(t, "old.go", "f.Close()", "_ = f.Close()")
+	edit(t, "old.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
 	runNew(t, 0)
 	if got, want := numbers(t, state), `"new":1,"removed":1,"runs-until-gone":[1]`; got != want {
 		t.Errorf("%s, want %s", got, want)
@@ -384,12 +384,12 @@ func TestOutcomeBesideAFunctionLikeIt(t *testing.T) {
 
 // Old code often has the line of a finding too.
 func TestOutcomeBesideAnOldFinding(t *testing.T) {
-	state := shopRepo(t, map[string]string{"old.go": "package shop\n\nimport \"os\"\n\nfunc old(f *os.File) {\n\tprintln()\n\tf.Close()\n}\n"})
+	state := shopRepo(t, map[string]string{"old.go": "package shop\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc Old(f *os.File) {\n\tprintln()\n\tfmt.Sprint(f)\n}\n"})
 	commitAll(t)
 	git(t, "branch", "-f", "main", "HEAD")
 	put(t, map[string]string{"list.go": listed})
 	runNew(t, 1)
-	put(t, map[string]string{"list.go": "package shop\n\nfunc other() {}\n"})
+	put(t, map[string]string{"list.go": "package shop\n\nfunc Other() {}\n"})
 	runNew(t, 0)
 	if got, want := numbers(t, state), `"new":1,"removed":1,"runs-until-gone":[1]`; got != want {
 		t.Errorf("%s, want %s", got, want)
@@ -411,14 +411,14 @@ func TestOutcomesCountWhatIsShown(t *testing.T) {
 
 func TestOutcomesAreOnlyOfNew(t *testing.T) {
 	state := shopRepo(t, map[string]string{"list.go": listed})
-	for _, args := range [][]string{{"run"}, {"run", "--rules", "errcheck/unchecked-error"}, {"rule", "sample", "errcheck/unchecked-error"}, {"baseline", "record"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--rules", "govet/unusedresult"}, {"rule", "sample", "govet/unusedresult"}, {"baseline", "record"}} {
 		printed(args...)
 		if _, err := os.Stat(state); err == nil {
 			t.Errorf("golyze %q writes to the state directory", args)
 		}
 	}
 	// Nor does one that has nothing to note.
-	edit(t, "list.go", "f.Close()", "_ = f.Close()")
+	edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
 	runNew(t, 0)
 	if _, err := os.Stat(state); err == nil {
 		t.Error("a run without findings writes to the state directory")
@@ -476,7 +476,7 @@ func TestOutcomesOfTwoWorktrees(t *testing.T) {
 		t.Errorf("%s, want %s", got, want)
 	}
 	for _, dir := range []string{".", other} {
-		edit(t, filepath.Join(dir, "list.go"), "f.Close()", "_ = f.Close()")
+		edit(t, filepath.Join(dir, "list.go"), "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
 	}
 	both(0)
 	if got, want := numbers(t, state), `"new":2,"fixed":2,"runs-until-gone":[1,1]`; got != want {
@@ -503,7 +503,7 @@ func TestOutcomesAfter30Days(t *testing.T) {
 		t.Errorf("it holds source code: %s", data)
 	}
 	put(t, map[string]string{files[0]: strings.Replace(string(data), open[0].Seen, "2020-01-01", 1)})
-	edit(t, "list.go", "f.Close()", "_ = f.Close()")
+	edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
 	runNew(t, 0)
 	if got, want := numbers(t, state), `"new":1`; got != want {
 		t.Errorf("%s, want %s", got, want)

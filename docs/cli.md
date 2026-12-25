@@ -36,8 +36,8 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 ## `golyze explain`
 
 ```sh
-golyze explain errcheck/unchecked-error   # one rule
-golyze explain errcheck                   # the rules of a linter, as golyze rule list lists them
+golyze explain staticcheck/SA4006   # one rule
+golyze explain staticcheck          # the rules of a linter, as golyze rule list lists them
 ```
 
 It takes any rule ID that can appear in a finding: built-in rules, the repository's pattern rules and Go rules, and golyze's own, such as `golyze/typecheck`. It prints, leaving out what a rule does not have:
@@ -275,7 +275,7 @@ To request a [code owner's review](configuration.md#approving-new-suppressions) 
 ```console
 $ golyze rule stats
 rule                      level   findings  judged  not useful  suppressed  other reports
-errcheck/unchecked-error  error         12       4     too few           9              1
+local/errcheck            error         12       4     too few           9              1
 local/require-for-errors  shadow      1025      30      0 (0%)           0              0
 local/verify-registry     shadow       390      30    23 (77%)           0              2
 
@@ -284,7 +284,7 @@ local/require-for-errors: meets the 10% bar.
 
 On this machine, from golyze run --new:
 rule                      new  fixed*  line unchanged  removed  suppressed  open  runs until gone (median)
-errcheck/unchecked-error   14      10               1        1           2     0                         1
+local/errcheck             14      10               1        1           2     0                         1
 * Its line changed, which can have another reason: in merged commits, 60 of 98 such changes were fixes.
   A fix on another line is under "line unchanged".
 ```
@@ -310,7 +310,7 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 
 ```console
 $ golyze rule demote
-godot/comment-period: error -> warning (9 of 31 judged findings are not useful)
+staticcheck/ST1005: error -> warning (9 of 31 judged findings are not useful)
   golyze.yaml:14
   .golyze/approvals/c81f02a94b7d.yaml
 ```
@@ -431,7 +431,7 @@ When the module has a [baseline](configuration.md#old-violations), the issues it
 
 ```console
 $ golyze run
-api/client.go:31:11: error: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+api/client.go:31:11: error: unchecked error (local/errcheck)
 golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
 ```
 
@@ -470,9 +470,9 @@ $ golyze run --rules modernize/any --fix-suggestions
 
 ```console
 $ golyze run --new
-internal/ghrepo/list.go:18:15: error: Error return value of `f.Close` is not checked (errcheck/unchecked-error)
-cmd/list.go:42:9: error: Error return value of `ghrepo.Load` is not checked (errcheck/unchecked-error)
-new suppression: internal/api/client.go:77: //golyze:ignore errcheck/unchecked-error
+internal/ghrepo/list.go:18:15: error: unchecked error (local/errcheck)
+cmd/list.go:42:9: error: unchecked error (local/errcheck)
+new suppression: internal/api/client.go:77: //golyze:ignore local/errcheck
 not checked: internal/db/db_integration_test.go (excluded by its build constraints)
 not compared: pkg/a (does not type-check at origin/main)
 golyze: fail: 2 errors in 31 packages; new since origin/main (1925 existing not shown)
@@ -512,7 +512,7 @@ Many rules offer a fix with a finding. `golyze run --fix` applies the safe ones,
 ```console
 $ golyze run --fix
 a.go:5:12: fixed: use log.Print (local/oldlog)
-b.go:9:2: error: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
+b.go:9:2: error: unchecked error (local/errcheck)
 2 more findings can be fixed with --fix-suggestions
 golyze: fail: 1 error in 2 packages
 ```
@@ -561,21 +561,21 @@ With `--diff`:
 `golyze run --no-cache --timing` prints what each rule costs to stderr, after the findings:
 
 ```text
-times for 94 of 94 packages
+times for 102 of 102 packages
 
-rule                                cpu    elapsed  saved if off
-wastedassign/wasted-assignment   1288ms     4195ms        1288ms
-unparam/unused-param              605ms     2426ms         605ms
+rule                            cpu    elapsed  saved if off
+nilnesserr/nilness-error      121ms      417ms         121ms
+govet/printf                   56ms      112ms          56ms
 ...
-218 more (-v lists them)         1439ms     9702ms
+219 more (-v lists them)      838ms     1222ms
 
-linter                              cpu    elapsed  saved if off
-wastedassign                     1288ms     4195ms        1288ms
-staticcheck                       914ms     1667ms        1473ms
+linter             cpu    elapsed  saved if off
+staticcheck      817ms     1117ms        1285ms
+govet            301ms      541ms         603ms
 ...
 
-shared by several rules             cpu    elapsed         rules
-buildir                           468ms     1572ms            54
+shared by several rules        cpu    elapsed         rules
+buildir                      364ms     1047ms            53
 ...
 ```
 
@@ -597,10 +597,10 @@ Where [`golyze/new-suppression`](configuration.md#approving-new-suppressions) is
 $ golyze run
 internal/db/client.go:42:18: error: this suppression is not approved (golyze/new-suppression)
 	next: fix the code; if it cannot be fixed, ask the user, and after they agree run:
-	      golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
+	      golyze approve 'internal/db:(*Client).Close:local/errcheck' --reason 'best-effort cleanup'
 golyze: fail: 1 error in 12 packages
-$ golyze approve 'internal/db:(*Client).Close:errcheck/unchecked-error' --reason 'best-effort cleanup'
-approved internal/db:(*Client).Close:errcheck/unchecked-error in .golyze/approvals/93733556431d.yaml
+$ golyze approve 'internal/db:(*Client).Close:local/errcheck' --reason 'best-effort cleanup'
+approved internal/db:(*Client).Close:local/errcheck in .golyze/approvals/93733556431d.yaml
 ```
 
 The new file says what is approved, where it is and why. Commit it with the comment. An agent asks the user before it runs the command.
@@ -608,8 +608,8 @@ The new file says what is approved, where it is and why. Commit it with the comm
 A [weaker configuration](configuration.md#approving-weaker-configuration), which `golyze/weakened-config` reports, is approved the same way:
 
 ```console
-$ golyze approve 'golyze.yaml:errcheck/unchecked-error' --reason 'too many findings in generated clients'
-approved golyze.yaml:errcheck/unchecked-error in .golyze/approvals/1c5be20a7f94.yaml
+$ golyze approve 'golyze.yaml:local/errcheck' --reason 'too many findings in generated clients'
+approved golyze.yaml:local/errcheck in .golyze/approvals/1c5be20a7f94.yaml
 ```
 
 So is a [change to a rule of the repository](configuration.md#changes-to-your-own-rules), with the ID of the rule, or `local/*.go` for its Go rules:
@@ -664,11 +664,11 @@ When you rename a function with recorded issues, or move it to another package, 
 
 ```console
 $ golyze run
-internal/db/client.go:42:12: error: Error return value of `c.conn.Close` is not checked (errcheck/unchecked-error)
-(*Client).Close is gone from internal/db. If it is (*Client).Shutdown now, run: golyze baseline move 'internal/db:(*Client).Close:errcheck/unchecked-error' 'internal/db:(*Client).Shutdown:errcheck/unchecked-error'
+internal/db/client.go:42:12: error: unchecked error (local/errcheck)
+(*Client).Close is gone from internal/db. If it is (*Client).Shutdown now, run: golyze baseline move 'internal/db:(*Client).Close:local/errcheck' 'internal/db:(*Client).Shutdown:local/errcheck'
 golyze: fail: 1 error in 12 packages; 2948 in the baseline not shown
-$ golyze baseline move 'internal/db:(*Client).Close:errcheck/unchecked-error' 'internal/db:(*Client).Shutdown:errcheck/unchecked-error'
-moved 1 finding to internal/db:(*Client).Shutdown:errcheck/unchecked-error in .golyze/approvals/c04be1977a3d.yaml
+$ golyze baseline move 'internal/db:(*Client).Close:local/errcheck' 'internal/db:(*Client).Shutdown:local/errcheck'
+moved 1 finding to internal/db:(*Client).Shutdown:local/errcheck in .golyze/approvals/c04be1977a3d.yaml
 ```
 
 An entry is `<package directory>:<declaration>:<rule>`. Leave the rule out of both to move the entries of every rule of a declaration:
@@ -716,22 +716,22 @@ It lints the whole module that the current directory is in, lowers each number t
 $ golyze config show internal/db/client_test.go
 configuration: golyze.yaml
 
-errcheck/unchecked-error    off      golyze.yaml:9 (overrides: **/*_test.go)
-gocyclo/high-complexity     error    lint/base.yaml:2 (extends)
-    min-complexity: 15
+local/errcheck              off      golyze.yaml:9 (overrides: **/*_test.go)
+govet/shadow                error    lint/base.yaml:2 (extends)
+    ignore-names: [err]
 golyze/invalid-suppression  error    always on
 local/no-time-now           warning  golyze.yaml:5
     defined in .golyze/rules/no-time-now.yaml
 staticcheck/SA5007          error    golyze:recommended
 ```
 
-It prints the rules in effect for one Go file or `go.mod`, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, `fix` where the rule's entry sets it, and the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold. An option is followed by its own place when another entry than the level's sets it, such as the entry of another rule that shares the option.
+It prints the rules in effect for one Go file or `go.mod`, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, `fix` where the rule's entry sets it, and the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold. An option is followed by its own place when another entry than the level's sets it.
 
 A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off, or `golyze:recommended` leaves them out of test files.
 
 For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
 
-For a `go.mod`, it lists only the rules that can report there: `gomoddirectives`, the [Go rules](custom-rules.md#analyzers) of the repository, `golyze/weakened-config` and `golyze/missing-baseline`. A note says that a run reports on `go.mod` when it lints a package of the module, not when it names only files. A `go.mod` that `ignores` matches gets the reason instead.
+For a `go.mod`, it lists only the rules that can report there: the [Go rules](custom-rules.md#analyzers) of the repository, `golyze/weakened-config` and `golyze/missing-baseline`. A note says that a run reports on `go.mod` when it lints a package of the module, not when it names only files. A `go.mod` that `ignores` matches gets the reason instead.
 
 `golyze/weakened-config` and `golyze/missing-baseline` are about the module, so overrides and `ignores` do not reach them, and a run that names only files reports them too. Their level is that of the entry under `rules`, and they stay listed for a `go.mod` that `ignores` matches. Where a [record](configuration.md#approving-weaker-configuration) has a higher level, as after a level was lowered without approval, the level is that of the record and the place is its `.golyze`. A level that only a nested `golyze.yaml` of the module raises is not seen.
 
@@ -739,7 +739,7 @@ It exits 0, or 2 for a file that does not exist, a mistake in the configuration,
 
 ## `golyze config schema`
 
-It prints on stdout a JSON Schema (draft 7) of `golyze.yaml`, with each built-in rule, its description and its options with their types and defaults, and the presets. It reads no file, so the output depends only on the golyze you run. `local/` IDs are accepted without a check. How to use it: [Editor completion](configuration.md#editor-completion).
+It prints on stdout a JSON Schema (draft 7) of `golyze.yaml`, with each built-in rule, its description and its options with their types and defaults, and the preset. It reads no file, so the output depends only on the golyze you run. `local/` IDs are accepted without a check. How to use it: [Editor completion](configuration.md#editor-completion).
 
 The schema and golyze reject the same unknown keys, unknown built-in rules, and unknown options and wrong types of a rule that is on, with these differences:
 
@@ -817,7 +817,7 @@ Both commands work in any directory and without network access. An unknown name 
   For golyze's rules about its comments and configuration, the line below is `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
   A message of several lines is on one line, and each line of a hint is indented. Control characters are written as in Go, such as `\x1b`.
 - **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them, and the outcome in `Outcome`. A finding at `shadow` that golyze [cannot show](#golyze-rule-sample) is not among them.
-  An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7. `End` is left out when the rule gives none, and when golyze cannot place it: it is in another file because of a `//line` directive, a `//line` directive without a column leaves the column unknown or puts the end before the start, or, in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`. A finding of a [pattern rule](custom-rules.md) has its `End` there too, since it is placed in the file as written. For `errcheck/unchecked-error` about a call, `End` is after the call, but the range starts at the `(` of the call, such as at `()` in `file.Close()`, or at the `_` that takes its error: that is golangci-lint's column, which `Pos` and the `text` format keep. One about a `range` over an iterator that is a call starts at the `for`, or at the `_`, and ends with the call. One about a type assertion, a channel receive or a `range` over another iterator has no `End`.
+  An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7. `End` is left out when the rule gives none, and when golyze cannot place it: it is in another file because of a `//line` directive, a `//line` directive without a column leaves the column unknown or puts the end before the start, or, in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`. A finding of a [pattern rule](custom-rules.md) has its `End` there too, since it is placed in the file as written.
 
 Issues and the outcome go to stdout, and errors to stderr.
 
@@ -890,10 +890,10 @@ Runs can share the cache at the same time: what one removed, another computes or
 `golyze run --new` notes on your machine how the findings it showed ended, so that it can be known how often the findings of a rule are fixed. It prints nothing about it, sends nothing anywhere and writes nothing to the repository. No other command and no `golyze run` without `--new` notes anything, and neither does `--diff`.
 
 ```console
-$ golyze run --new        # reports errcheck/unchecked-error in list.go:18
+$ golyze run --new        # reports local/errcheck in list.go:18
 $ golyze run --new        # after the call was checked: reports nothing
 $ cat ~/.local/state/golyze/example.com/shop/outcomes.json
-{"errcheck/unchecked-error":{"new":1,"fixed":1,"removed":0,"suppressed":0,"rule-changed":0,"line-unchanged":0,"runs-until-gone":[1]}}
+{"local/errcheck":{"new":1,"fixed":1,"removed":0,"suppressed":0,"rule-changed":0,"line-unchanged":0,"runs-until-gone":[1]}}
 ```
 
 `new` counts the findings that a run showed for the first time. One that is gone counts under one of these, and `runs-until-gone` has the number of runs that showed it:

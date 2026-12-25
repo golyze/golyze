@@ -156,7 +156,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 // reportsInGoMod says whether a run can report a finding of chk in a go.mod,
 // the rules of moduleRules aside. A nil chk is a name that may be of a Go rule.
 func reportsInGoMod(chk *linters.Check) bool {
-	return chk == nil || chk.GoMod || isGoRule(chk)
+	return chk == nil || isGoRule(chk)
 }
 
 func isModuleRule(id string) bool {

@@ -46,7 +46,7 @@ Fix the code whenever you can. Otherwise propose one of these to the user:
 - **For one place**, a comment with the exact rule and the reason, at the end of the line or on its own line above the statement. `//nolint` and `#nosec` do nothing here.
 
   ```go
-  os.Remove(tmp) //golyze:ignore errcheck/unchecked-error best-effort cleanup
+  os.Remove(tmp) //golyze:ignore local/errcheck best-effort cleanup
   ```
 
 - **For a rule that does not fit a kind of files**, such as tests, `overrides` in `golyze.yaml` instead of many comments:
@@ -55,7 +55,7 @@ Fix the code whenever you can. Otherwise propose one of these to the user:
   overrides:
     - files: ["**/*_test.go"]
       rules:
-        errcheck/unchecked-error: off
+        local/errcheck: off
   ```
 
 golyze can report a new comment or a weaker configuration until it is approved.

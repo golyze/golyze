@@ -198,19 +198,19 @@ func runFixture(t *testing.T, name, golyze string) []string {
 // the file's package clause to another name, and always at the physical
 // line for unused.
 func TestLineDirectivePositions(t *testing.T) {
-	got := runFixture(t, "line-directives", "rules:\n  ineffassign/ineffectual-assignment: error\n  staticcheck/S1010: error\n  unused/unused-object: error\n")
+	got := runFixture(t, "line-directives", "rules:\n  staticcheck/SA4006: error\n  staticcheck/S1010: error\n  unused/unused-object: error\n")
 	want := []string{
-		"mid.go:101 ineffassign/ineffectual-assignment",
+		"mid.go:101 staticcheck/SA4006",
 		"mid.go:103 staticcheck/S1010",
 		"mid.go:12 unused/unused-object",
 		"scan.go:11 staticcheck/S1010",
-		"scan.go:20 ineffassign/ineffectual-assignment",
+		"scan.go:20 staticcheck/SA4006",
 		"scan.go:22 staticcheck/S1010",
 		"scan.go:27 unused/unused-object",
 		"scan.go:9 unused/unused-object",
 		"tmpl.go:11 staticcheck/S1010",
 		"tmpl.go:6 unused/unused-object",
-		"tmpl.go:9 ineffassign/ineffectual-assignment",
+		"tmpl.go:9 staticcheck/SA4006",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("issues\n%q\nwant\n%q", got, want)
@@ -221,8 +221,8 @@ func TestLineDirectivePositions(t *testing.T) {
 // package's dependencies are one package: the test passes its *testing.T
 // and a lib.T to a package only the test imports.
 func TestPGOCopies(t *testing.T) {
-	got := runFixture(t, "pgo-copies", "rules:\n  ineffassign/ineffectual-assignment: error\n")
-	want := []string{"cmd/x/main.go:12 ineffassign/ineffectual-assignment"}
+	got := runFixture(t, "pgo-copies", "rules:\n  staticcheck/SA4006: error\n")
+	want := []string{"cmd/x/main.go:12 staticcheck/SA4006"}
 	if !slices.Equal(got, want) {
 		t.Errorf("issues %q, want %q", got, want)
 	}
@@ -235,28 +235,6 @@ func TestIgnoredFiles(t *testing.T) {
 	want := []string{"debug_plan9.go:3 govet/directive"}
 	if !slices.Equal(got, want) {
 		t.Errorf("issues %q, want %q", got, want)
-	}
-}
-
-// TestResolvePaths checks that a path option is resolved against the
-// directory of the golyze.yaml that sets it, element by element.
-func TestResolvePaths(t *testing.T) {
-	dir := config.RealDir(t.TempDir())
-	writeTree(t, dir, map[string]string{"sub/golyze.yaml": "rules:\n  gocritic/ruleguard:\n    level: error\n    options:\n      rules: \"r/a.go, " + dir + "/sub/b.go\"\n      failOn: dsl\n"})
-	cfg, err := config.Load(filepath.Join(dir, "sub", "golyze.yaml"), Presets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checks, err := Checks(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(checks) != 1 {
-		t.Fatalf("checks = %d, want 1", len(checks))
-	}
-	got := resolvePaths(checks[0], cfg.Rules["gocritic/ruleguard"].Options, filepath.Join(dir, "sub"))
-	if want := filepath.Join(dir, "sub", "r", "a.go") + "," + dir + "/sub/b.go"; got["rules"] != want || got["failOn"] != "dsl" {
-		t.Errorf("options %v, want rules %q", got, want)
 	}
 }
 

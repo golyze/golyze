@@ -106,17 +106,22 @@ func removes(pkg string) string {
 	return "package " + pkg + "\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n"
 }
 
+// drops is a file of package pkg that ignores the result of a pure function.
+func drops(pkg string) string {
+	return "package " + pkg + "\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\") }\n"
+}
+
 func TestNearestConfiguration(t *testing.T) {
 	n := newNestedTree(t, map[string]string{
-		"golyze.yaml":                  "rules:\n  errcheck/unchecked-error: error\n  gochecknoglobals/global-variable: warning\n",
-		"n.go":                         removes("m"),
-		"services/billing/golyze.yaml": "rules:\n  errcheck/unchecked-error: off\n",
-		"services/billing/main.go":     removes("billing") + "\nvar V = 1\n",
-		"services/billing/sub/s.go":    removes("sub"),
-		"services/other/o.go":          removes("other"),
+		"golyze.yaml":                  "rules:\n  staticcheck/SA4017: error\n  unused/unused-object: warning\n",
+		"n.go":                         drops("m"),
+		"services/billing/golyze.yaml": "rules:\n  staticcheck/SA4017: off\n",
+		"services/billing/main.go":     drops("billing") + "\nvar v = 1\n",
+		"services/billing/sub/s.go":    drops("sub"),
+		"services/other/o.go":          drops("other"),
 	})
-	const root, other, sub, billing = "n.go:5 errcheck/unchecked-error", "services/other/o.go:5 errcheck/unchecked-error", "services/billing/sub/s.go:5 errcheck/unchecked-error", "services/billing/main.go:5 errcheck/unchecked-error"
-	const global = "services/billing/main.go:7 gochecknoglobals/global-variable"
+	const root, other, sub, billing = "n.go:5 staticcheck/SA4017", "services/other/o.go:5 staticcheck/SA4017", "services/billing/sub/s.go:5 staticcheck/SA4017", "services/billing/main.go:5 staticcheck/SA4017"
+	const global = "services/billing/main.go:7 unused/unused-object"
 	n.want("off in billing", root, other)
 	got, _, err := n.run("services/billing", n.cache, "../../...")
 	if err != nil || !slices.Equal(got, []string{root, other}) {
@@ -125,9 +130,9 @@ func TestNearestConfiguration(t *testing.T) {
 	if got, _, err = n.run(".", n.cache, "services/billing/main.go"); err != nil || len(got) > 0 {
 		t.Errorf("a named file: %v, %v", got, err)
 	}
-	n.put(map[string]string{"services/billing/golyze.yaml": "extends: [../../golyze.yaml]\nrules:\n  errcheck/unchecked-error: off\n"})
+	n.put(map[string]string{"services/billing/golyze.yaml": "extends: [../../golyze.yaml]\nrules:\n  staticcheck/SA4017: off\n"})
 	n.want("extends the root", root, other, global)
-	n.put(map[string]string{"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n"})
+	n.put(map[string]string{"golyze.yaml": "rules:\n  staticcheck/SA4017: error\n"})
 	n.want("the extended file edited", root, other)
 	n.remove("services/billing/golyze.yaml")
 	n.want("removed", root, other, sub, billing)
@@ -135,14 +140,14 @@ func TestNearestConfiguration(t *testing.T) {
 	n.want("added below", root, other, billing)
 	n.put(map[string]string{"services/golyze.yaml": "{}\n"})
 	n.want("added between", root)
-	n.put(map[string]string{"services/other/o.go": removes("other") + "\n"})
+	n.put(map[string]string{"services/other/o.go": drops("other") + "\n"})
 	n.want("a file edited", root)
 }
 
 // The file system above the module decides too, though no run stamps its
 // directories.
 func TestConfigurationAboveTheModule(t *testing.T) {
-	n := newNestedTree(t, map[string]string{"n.go": removes("m")})
+	n := newNestedTree(t, map[string]string{"n.go": drops("m")})
 	mod := &nestedTree{t: t, dir: filepath.Join(n.dir, "mod"), cache: n.cache}
 	mod.put(map[string]string{"go.mod": "module example.com/mod\n\ngo 1.27\n", "a.go": "package mod\n\nimport \"errors\"\n\nfunc F() { errors.New(\"x\") }\n"})
 	const found = "a.go:5 govet/unusedresult"
@@ -155,17 +160,17 @@ func TestConfigurationAboveTheModule(t *testing.T) {
 
 func TestPathsOfAnExtendedConfiguration(t *testing.T) {
 	n := newNestedTree(t, map[string]string{
-		"golyze.yaml":     "rules:\n  errcheck/unchecked-error: error\noverrides:\n  - files: [\"svc/gen/**\"]\n    rules: { errcheck/unchecked-error: off }\nignores: [\"svc/skip/**\"]\n",
-		"svc/golyze.yaml": "extends: [../golyze.yaml]\noverrides:\n  - files: [\"own/**\"]\n    rules: { errcheck/unchecked-error: off }\n",
-		"svc/gen/a.go":    removes("gen"), "svc/own/a.go": removes("own"), "svc/skip/a.go": removes("skip"), "svc/svc/gen/a.go": removes("gen"),
+		"golyze.yaml":     "rules:\n  staticcheck/SA4017: error\noverrides:\n  - files: [\"svc/gen/**\"]\n    rules: { staticcheck/SA4017: off }\nignores: [\"svc/skip/**\"]\n",
+		"svc/golyze.yaml": "extends: [../golyze.yaml]\noverrides:\n  - files: [\"own/**\"]\n    rules: { staticcheck/SA4017: off }\n",
+		"svc/gen/a.go":    drops("gen"), "svc/own/a.go": drops("own"), "svc/skip/a.go": drops("skip"), "svc/svc/gen/a.go": drops("gen"),
 	})
-	n.want("globs of the root", "svc/svc/gen/a.go:5 errcheck/unchecked-error")
+	n.want("globs of the root", "svc/svc/gen/a.go:5 staticcheck/SA4017")
 }
 
 func TestMistakesInNestedConfigurations(t *testing.T) {
-	n := newNestedTree(t, map[string]string{"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n", "n.go": removes("m"), "a/a.go": removes("a"), "b/b.go": removes("b"), "docs/README": ""})
-	n.put(map[string]string{"a/golyze.yaml": "rules:\n  errcheck/uncheckd: error\n"})
-	n.wantError(".", "a/golyze.yaml:2: unknown rule \"errcheck/uncheckd\"")
+	n := newNestedTree(t, map[string]string{"golyze.yaml": "rules:\n  staticcheck/SA4017: error\n", "n.go": drops("m"), "a/a.go": drops("a"), "b/b.go": drops("b"), "docs/README": ""})
+	n.put(map[string]string{"a/golyze.yaml": "rules:\n  staticcheck/SA40177: error\n"})
+	n.wantError(".", "a/golyze.yaml:2: unknown rule \"staticcheck/SA40177\"")
 	n.wantError("a", "a/golyze.yaml:2")
 	if _, _, err := n.run("b", n.cache, "."); err != nil {
 		t.Errorf("a mistake that applies to no linted file: %v", err)
@@ -178,7 +183,7 @@ func TestMistakesInNestedConfigurations(t *testing.T) {
 	n.remove("a/golyze.yaml")
 	n.remove("b/golyze.yaml")
 	n.put(map[string]string{"docs/golyze.yaml": "rule: {}\n"})
-	n.want("a mistake beside no Go file", "n.go:5 errcheck/unchecked-error", "a/a.go:5 errcheck/unchecked-error", "b/b.go:5 errcheck/unchecked-error")
+	n.want("a mistake beside no Go file", "n.go:5 staticcheck/SA4017", "a/a.go:5 staticcheck/SA4017", "b/b.go:5 staticcheck/SA4017")
 }
 
 func TestNestedPatternRules(t *testing.T) {
@@ -233,22 +238,22 @@ func TestNestedGoRules(t *testing.T) {
 
 func TestNestedOptions(t *testing.T) {
 	branch := func(pkg string) string {
-		return "package " + pkg + "\n\nfunc F(a bool) {\n\tif a {\n\t\tprintln(a)\n\t}\n}\n"
+		return "package " + pkg + "\n\nfunc GetAbc() {}\n"
 	}
-	limit := func(n string) string {
-		return "rules:\n  gocyclo/high-complexity: { level: error, options: { min-complexity: " + n + " } }\n"
+	initialisms := func(list string) string {
+		return "rules:\n  staticcheck/ST1003: { level: error, options: { initialisms: [" + list + "] } }\n"
 	}
-	n := newNestedTree(t, map[string]string{"golyze.yaml": limit("9"), "m.go": branch("m"), "a/a.go": branch("a"), "a/golyze.yaml": limit("1"), "b/b.go": branch("b"), "b/golyze.yaml": limit("2")})
-	n.want("a limit of its own", "a/a.go:3 gocyclo/high-complexity")
-	n.put(map[string]string{"b/golyze.yaml": limit("1")})
-	n.want("edited", "a/a.go:3 gocyclo/high-complexity", "b/b.go:3 gocyclo/high-complexity")
+	n := newNestedTree(t, map[string]string{"golyze.yaml": initialisms("QQ"), "m.go": branch("m"), "a/a.go": branch("a"), "a/golyze.yaml": initialisms("ABC"), "b/b.go": branch("b"), "b/golyze.yaml": initialisms("XY")})
+	n.want("a list of its own", "a/a.go:3 staticcheck/ST1003")
+	n.put(map[string]string{"b/golyze.yaml": initialisms("ABC")})
+	n.want("edited", "a/a.go:3 staticcheck/ST1003", "b/b.go:3 staticcheck/ST1003")
 }
 
 // The rules that a package's configuration turns off run there all the same
 // for the facts that others need.
 func TestNestedRulesWithFacts(t *testing.T) {
 	n := newNestedTree(t, map[string]string{
-		"golyze.yaml":   "rules:\n  errcheck/unchecked-error: error\n",
+		"golyze.yaml":   "rules:\n  staticcheck/SA4017: error\n",
 		"lib/lib.go":    "package lib\n\nimport \"fmt\"\n\n// Old does nothing.\n//\n// Deprecated: use nothing.\nfunc Old() {}\n\nfunc Logf(format string, args ...any) { fmt.Printf(format, args...) }\n",
 		"a/golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/printf: error\n",
 		"a/a.go":        "package a\n\nimport \"example.com/m/lib\"\n\nfunc F() {\n\tlib.Old()\n\tlib.Logf(\"%d\", \"x\")\n}\n",
@@ -260,26 +265,26 @@ func TestNestedRulesWithFacts(t *testing.T) {
 
 func TestNestedBuilds(t *testing.T) {
 	tags := func(tag string) string { return "builds:\n  default: { tags: [" + tag + "] }\n" }
-	n := newNestedTree(t, map[string]string{"golyze.yaml": "{}\n", "m.go": "package m\n", "e2e/golyze.yaml": tags("e2e") + "rules:\n  errcheck/unchecked-error: error\n", "e2e/e.go": "//go:build e2e\n\n" + removes("e2e"), "gen/golyze.yaml": tags("other"), "gen/main.go": "//go:build ignore\n\npackage main\n"})
+	n := newNestedTree(t, map[string]string{"golyze.yaml": "{}\n", "m.go": "package m\n", "e2e/golyze.yaml": tags("e2e") + "rules:\n  staticcheck/SA4017: error\n", "e2e/e.go": "//go:build e2e\n\n" + drops("e2e"), "gen/golyze.yaml": tags("other"), "gen/main.go": "//go:build ignore\n\npackage main\n"})
 	n.wantError(".", filepath.Join(n.dir, "golyze.yaml")+" sets no build tags", filepath.Join(n.dir, "e2e/golyze.yaml")+" sets the build tags e2e")
 	n.wantError("e2e/..", "different builds")
 	for _, args := range [][2]string{{".", "./e2e"}, {"e2e", "."}, {".", "e2e/e.go"}, {".", "./e2e/..."}} {
 		got, _, err := n.run(args[0], n.cache, args[1])
-		if err != nil || !slices.Equal(got, []string{"e2e/e.go:7 errcheck/unchecked-error"}) {
+		if err != nil || !slices.Equal(got, []string{"e2e/e.go:7 staticcheck/SA4017"}) {
 			t.Errorf("%v: %v, %v", args, got, err)
 		}
 	}
 	// With no other file, the tags of the start are not asked for.
 	n.remove("m.go")
-	n.want("only one build has files", "e2e/e.go:7 errcheck/unchecked-error")
+	n.want("only one build has files", "e2e/e.go:7 staticcheck/SA4017")
 }
 
 func TestNestedConfigurationWithoutTests(t *testing.T) {
 	n := newNestedTree(t, map[string]string{
 		"golyze.yaml": "ignores: [\"**/*_test.go\"]\nrules:\n  unused/unused-object: error\n", "m.go": "package m\n\nfunc onlyTested() {}\n", "m_test.go": "package m\n\nvar _ = onlyTested\n",
-		"a/golyze.yaml": "rules:\n  unused/unused-object: error\n  errcheck/unchecked-error: error\n", "a/a.go": "package a\n\nfunc onlyTested() {}\n", "a/a_test.go": "package a\n\nimport \"os\"\n\nfunc init() { onlyTested(); os.Remove(\"x\") }\n",
+		"a/golyze.yaml": "rules:\n  unused/unused-object: error\n  staticcheck/SA4017: error\n", "a/a.go": "package a\n\nfunc onlyTested() {}\n", "a/a_test.go": "package a\n\nimport \"strings\"\n\nfunc init() { onlyTested(); strings.ToUpper(\"x\") }\n",
 	})
-	n.want("tests in a only", "m.go:3 unused/unused-object", "a/a_test.go:5 errcheck/unchecked-error")
+	n.want("tests in a only", "m.go:3 unused/unused-object", "a/a_test.go:5 staticcheck/SA4017")
 }
 
 // go list does not mention a directory whose files the build tags leave out,

@@ -18,34 +18,25 @@ func TestStdTypes(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  errcheck/unchecked-error: error\n  musttag/missing-tag: error\n  staticcheck/SA1019: error\n",
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n  staticcheck/SA1019: error\n",
 		"m.go": `package m
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"runtime"
 	"strings"
 )
 
 func F(s string) {
-	os.Remove(s)
+	strings.ToUpper(s)
 	fmt.Printf("%d", s)
 	log.Printf("%s")
 	_ = runtime.GOROOT()
 	_ = strings.Title(s)
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("%s", s))
-	_, _ = json.Marshal(text{})
 }
-
-// text implements encoding.TextMarshaler, which encoding/json's API does
-// not mention, so musttag must find it through json's imports.
-type text struct{ V string }
-
-func (t text) MarshalText() ([]byte, error) { return []byte(t.V), nil }
 `,
 	})
 	run := func() ([]string, string) {

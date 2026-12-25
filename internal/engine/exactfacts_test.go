@@ -187,36 +187,40 @@ func useGoRules(t *testing.T, rules ...*analysis.Analyzer) {
 	GoRules, IsWorker = rules, true
 }
 
-// TestFindingsWithoutOtherRules enables every built-in rule but contextcheck,
-// alone and next to rules that need every body of the dependencies: the
-// findings of the others must stay the same, on an empty cache, after an edit
-// that leaves the dependency to the cache, and after one that also leaves a
-// linted package to it.
-func TestFindingsWithoutOtherRules(t *testing.T) {
-	nothing := &analysis.Analyzer{Name: "nothing", Doc: "nothing", FactTypes: []analysis.Fact{new(lossyFact)}, Run: func(*analysis.Pass) (any, error) { return nil, nil }}
-	const contextcheck = "contextcheck/non-inherited-context"
-	useGoRules(t, nothing, ssaRule("ssa"))
-	var presets strings.Builder
-	presets.WriteString("extends:\n")
-	// gomoddirectives finds the main module once per process, by the working
-	// directory, which is not that of the fixture.
-	others := []string{"local", "contextcheck", "golyze", "gomoddirectives"}
+// rulesOfLinters turns on, under rules, every rule of the linters that pick takes.
+func rulesOfLinters(pick func(linter string) bool) string {
+	var out strings.Builder
+	out.WriteString("rules:\n")
 	for _, l := range linters.All() {
-		if !slices.Contains(others, l.Name) {
-			fmt.Fprintf(&presets, "  - golyze:%s/all\n", l.Name)
+		for _, chk := range l.Checks {
+			if pick(l.Name) && !chk.AlwaysOn {
+				fmt.Fprintf(&out, "  %s: error\n", chk.ID())
+			}
 		}
 	}
+	return out.String()
+}
+
+// TestFindingsWithoutOtherRules enables every built-in rule, alone and next to
+// rules that need every body of the dependencies: the findings of the others
+// must stay the same, on an empty cache, after an edit that leaves the
+// dependency to the cache, and after one that also leaves a linted package to
+// it.
+func TestFindingsWithoutOtherRules(t *testing.T) {
+	nothing := &analysis.Analyzer{Name: "nothing", Doc: "nothing", FactTypes: []analysis.Fact{new(lossyFact)}, Run: func(*analysis.Pass) (any, error) { return nil, nil }}
+	useGoRules(t, nothing, ssaRule("ssa"))
+	builtin := rulesOfLinters(func(linter string) bool { return linter != "local" && linter != "golyze" })
 	// of returns the findings of all rules but one after each edit.
 	edits := []string{"", "a/a.go", "b/b.go"}
 	of := func(t *testing.T, rule string) [][]string {
 		root := t.TempDir()
 		writeTree(t, root, exactTree)
 		dir, cacheDir := filepath.Join(root, "m"), t.TempDir()
-		rules := ""
+		rules := builtin
 		if rule != "" {
-			rules = "rules:\n  " + rule + ": error\n"
+			rules += "  " + rule + ": error\n"
 		}
-		writeTree(t, dir, map[string]string{"golyze.yaml": presets.String() + rules})
+		writeTree(t, dir, map[string]string{"golyze.yaml": rules})
 		var out [][]string
 		for _, file := range edits {
 			if file != "" {
@@ -239,7 +243,7 @@ func TestFindingsWithoutOtherRules(t *testing.T) {
 			t.Errorf("a finding with %q, which needs a fact about the dependency, in:\n%s", s, all)
 		}
 	}
-	for _, rule := range []string{contextcheck, "local/nothing", "local/ssa"} {
+	for _, rule := range []string{"local/nothing", "local/ssa"} {
 		t.Run(rule, func(t *testing.T) {
 			for i, got := range of(t, rule) {
 				for _, s := range got {
@@ -291,8 +295,9 @@ func TestGoRuleFactsAreExact(t *testing.T) {
 	for _, shipped := range []string{"", "off"} {
 		t.Setenv("GOLYZE_STDFACTS", shipped)
 		// govet's nilness builds the same SSA form from other facts.
-		for _, others := range []string{"", "extends: [golyze:recommended]\n", "extends: [golyze:recommended, golyze:govet/all]\n"} {
-			writeTree(t, dir, map[string]string{"golyze.yaml": others + "rules:\n  local/ssa: error\n"})
+		govet := rulesOfLinters(func(linter string) bool { return linter == "govet" })
+		for _, others := range []string{"rules:\n", "extends: [golyze:recommended]\nrules:\n", "extends: [golyze:recommended]\n" + govet} {
+			writeTree(t, dir, map[string]string{"golyze.yaml": others + "  local/ssa: error\n"})
 			found, log := allFindings(t, dir, "")
 			var got []string
 			for _, s := range found {

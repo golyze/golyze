@@ -1,16 +1,9 @@
 package linters
 
 import (
-	"cmp"
 	"flag"
 	"fmt"
-	"go/ast"
 	"go/token"
-	"path/filepath"
-	"regexp"
-
-	"github.com/gordonklaus/ineffassign/pkg/ineffassign"
-	"github.com/kisielk/errcheck/errcheck"
 
 	// Faster copies of some staticcheck checks; see its README.
 	_ "github.com/golyze/golyze/internal/third_party/staticcheck"
@@ -64,7 +57,6 @@ import (
 	"golang.org/x/tools/go/analysis/passes/unusedresult"
 	"golang.org/x/tools/go/analysis/passes/unusedwrite"
 	"golang.org/x/tools/go/analysis/passes/waitgroup"
-	"golang.org/x/tools/go/packages"
 	"honnef.co/go/tools/analysis/lint"
 	scconfig "honnef.co/go/tools/config"
 	"honnef.co/go/tools/golyze/typeindex"
@@ -111,13 +103,11 @@ var xtoolsTypeindex = func() *analysis.Analyzer {
 func init() {
 	register(govetLinter())
 	register(staticcheckLinter())
-	register(errcheckLinter())
-	register(ineffassignLinter())
 	register(unusedLinter())
 }
 
-// govet's defaults are the analyzers `go vet` runs, which is also what
-// golangci-lint enables by default.
+// govet has the analyzers of golang.org/x/tools that golangci-lint offers under
+// this name. Those of `go vet` are among them.
 func govetLinter() *Linter {
 	all := []*analysis.Analyzer{
 		appends.Analyzer, asmdecl.Analyzer, assign.Analyzer, atomic.Analyzer, atomicalign.Analyzer,
@@ -132,15 +122,9 @@ func govetLinter() *Linter {
 		unmarshal.Analyzer, unreachable.Analyzer, unsafeptr.Analyzer, unusedresult.Analyzer,
 		unusedwrite.Analyzer, waitgroup.Analyzer,
 	}
-	nonDefault := map[*analysis.Analyzer]bool{
-		atomicalign.Analyzer: true, deepequalerrors.Analyzer: true, fieldalignment.Analyzer: true,
-		findcall.Analyzer: true, httpmux.Analyzer: true, nilness.Analyzer: true,
-		reflectvaluecompare.Analyzer: true, shadow.Analyzer: true, sortslice.Analyzer: true,
-		sqlrowserr.Analyzer: true, unusedwrite.Analyzer: true,
-	}
 	l := &Linter{Name: "govet", Aliases: []string{"vet", "vetshadow"}, Independent: true}
 	for _, a := range all {
-		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a], Local: !notLocal[a.Name], IgnoresGoMod: true})
+		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Local: !notLocal[a.Name], IgnoresGoMod: true})
 	}
 	l.Declare = func() map[string][]Option {
 		lists := map[string]bool{"printf/funcs": true, "unusedresult/funcs": true, "unusedresult/stringmethods": true}
@@ -183,14 +167,12 @@ var staticcheckConfig = scconfig.Config{
 
 func staticcheckLinter() *Linter {
 	scconfig.Analyzer.Run = func(*analysis.Pass) (any, error) { return &staticcheckConfig, nil }
-	// golangci-lint's default check list for staticcheck.
-	off := map[string]bool{"ST1000": true, "ST1003": true, "ST1016": true, "ST1020": true, "ST1021": true, "ST1022": true}
 	l := &Linter{Name: "staticcheck", Aliases: []string{"gosimple", "stylecheck"}, Independent: true}
 	for _, set := range [][]*lint.Analyzer{staticcheck.Analyzers, stylecheck.Analyzers, simple.Analyzers, quickfix.Analyzers} {
 		for _, a := range set {
 			// Doc is left to registration, which takes the first line of the
 			// analyzer's: a.Doc.Title still has its markup.
-			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Local: !notLocal[a.Analyzer.Name], IgnoresGoMod: true})
+			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Local: !notLocal[a.Analyzer.Name], IgnoresGoMod: true})
 		}
 	}
 	l.Declare = func() map[string][]Option {
@@ -202,140 +184,6 @@ func staticcheckLinter() *Linter {
 			"ST1013": {option("http-status-code-whitelist", &c.HTTPStatusCodeWhitelist)},
 		}
 	}
-	return l
-}
-
-// AboutPrefix starts the category of a diagnostic whose message leaves out the
-// full name of what it is about; the name follows (see report.Issue.About).
-const AboutPrefix = "about:"
-
-// errcheck has no analyzer upstream; this one wraps its checker.
-var errcheckAnalyzer = &analysis.Analyzer{
-	Name: "errcheck",
-	Doc:  "checks for unchecked errors",
-}
-
-type errcheckSettings struct {
-	checkBlank, checkTypeAssertions, disableDefaultExclusions, verbose bool
-	excludeFunctions                                                   []string
-}
-
-var errcheckOpts errcheckSettings
-
-func errcheckLinter() *Linter {
-	errcheckAnalyzer.Run = func(pass *analysis.Pass) (any, error) {
-		o := errcheckOpts
-		checker := errcheck.Checker{Exclusions: errcheck.Exclusions{
-			BlankAssignments:       !o.checkBlank,
-			TypeAssertions:         !o.checkTypeAssertions,
-			SymbolRegexpsByPackage: map[string]*regexp.Regexp{},
-		}}
-		if !o.disableDefaultExclusions {
-			checker.Exclusions.Symbols = append(checker.Exclusions.Symbols, errcheck.DefaultExcludedSymbols...)
-		}
-		checker.Exclusions.Symbols = append(checker.Exclusions.Symbols, o.excludeFunctions...)
-		var ends map[token.Pos]token.Pos
-		// A finding names the file that a //line directive assigns, but its
-		// offset is in the file as written, so each file is checked alone.
-		for _, f := range pass.Files {
-			res := checker.CheckPackage(&packages.Package{Fset: pass.Fset, Syntax: []*ast.File{f}, Types: pass.Pkg, TypesInfo: pass.TypesInfo}).Unique()
-			tf := pass.Fset.File(f.FileStart)
-			clause := pass.Fset.PositionFor(f.Pos(), true).Filename
-			for _, e := range res.UncheckedErrors {
-				// golangci-lint drops a finding below a directive that names a
-				// file other than Go, unless the package clause is under it too.
-				if name := e.Pos.Filename; filepath.Ext(name) != ".go" && name != clause {
-					continue
-				}
-				msg, category := "Error return value is not checked", ""
-				if e.FuncName != "" {
-					code := cmp.Or(e.SelectorName, e.FuncName)
-					if o.verbose {
-						code = e.FuncName
-					}
-					msg = fmt.Sprintf("Error return value of `%s` is not checked", code)
-					category = AboutPrefix + e.FuncName
-				}
-				if ends == nil {
-					ends = callEnds(pass.Files)
-				}
-				pos := tf.Pos(e.Pos.Offset)
-				pass.Report(analysis.Diagnostic{Pos: pos, End: ends[pos], Category: category, Message: msg})
-			}
-		}
-		return nil, nil
-	}
-	l := &Linter{Name: "errcheck", Reporter: true}
-	l.Checks = []*Check{{Name: "unchecked-error", Analyzer: errcheckAnalyzer, Default: true, Doc: "Report calls whose error result is not checked.", Local: true, IgnoresGoMod: true}}
-	l.Message = func(_ *Check, msg string) string { return msg }
-	l.Declare = sameOptions(l, func() []Option {
-		o := &errcheckOpts
-		return []Option{
-			option("check-blank", &o.checkBlank),
-			option("check-type-assertions", &o.checkTypeAssertions),
-			option("disable-default-exclusions", &o.disableDefaultExclusions),
-			option("verbose", &o.verbose),
-			option("exclude-functions", &o.excludeFunctions),
-		}
-	})
-	return l
-}
-
-// callEnds returns where the call ends for each place that errcheck reports one
-// at: its opening parenthesis, or a _ that takes its error.
-func callEnds(files []*ast.File) map[token.Pos]token.Pos {
-	ends := map[token.Pos]token.Pos{}
-	blank := func(to, from []ast.Expr) {
-		for i, x := range to {
-			if id, ok := x.(*ast.Ident); !ok || id.Name != "_" || len(from) != 1 && i >= len(from) {
-				continue
-			}
-			value := from[0]
-			if len(from) > 1 {
-				value = from[i]
-			}
-			if call, ok := value.(*ast.CallExpr); ok {
-				ends[x.Pos()] = call.End()
-			}
-		}
-	}
-	for _, f := range files {
-		ast.Inspect(f, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.CallExpr:
-				ends[n.Lparen] = n.End()
-			case *ast.AssignStmt:
-				blank(n.Lhs, n.Rhs)
-			case *ast.RangeStmt:
-				// An iterator that yields errors is reported at the for, or at
-				// the _ that takes them.
-				if call, ok := ast.Unparen(n.X).(*ast.CallExpr); ok {
-					ends[n.For] = call.End()
-					for _, x := range []ast.Expr{n.Key, n.Value} {
-						if id, ok := x.(*ast.Ident); ok && id.Name == "_" {
-							ends[id.Pos()] = call.End()
-						}
-					}
-				}
-			case *ast.ValueSpec:
-				names := make([]ast.Expr, len(n.Names))
-				for i, name := range n.Names {
-					names[i] = name
-				}
-				blank(names, n.Values)
-			}
-			return true
-		})
-	}
-	return ends
-}
-
-func ineffassignLinter() *Linter {
-	l := &Linter{Name: "ineffassign"}
-	l.Checks = []*Check{{Name: "ineffectual-assignment", Analyzer: ineffassign.Analyzer, Default: true, Local: true, IgnoresGoMod: true}}
-	l.Declare = sameOptions(l, func() []Option {
-		return boolFlagOptions(&ineffassign.Analyzer.Flags, map[string]string{"check-escaping-errors": "check-escaping-errors"})
-	})
 	return l
 }
 
@@ -370,7 +218,7 @@ var unusedAnalyzer = &analysis.Analyzer{
 
 func unusedLinter() *Linter {
 	l := &Linter{Name: "unused", Reporter: true, PhysicalPos: true}
-	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, Default: true, IgnoresGoMod: true}}
+	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, IgnoresGoMod: true}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{
 			option("field-writes-are-uses", &unusedOpts.FieldWritesAreUses),

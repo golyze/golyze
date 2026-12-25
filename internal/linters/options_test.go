@@ -62,13 +62,10 @@ func TestOptionDeclarations(t *testing.T) {
 // with uniform, and add the check here.
 func TestOptionsAndFacts(t *testing.T) {
 	want := map[string][]string{
-		"exhaustive/non-exhaustive":             {"disregard-constants-bitwise", "only-iota-constants", "package-scope-only"},
-		"exhaustruct_v5/missing-struct-fields":  nil, // the directives as written, whatever the options
-		"gochecksumtype/non-exhaustive-sumtype": nil, // the definitions, whatever the options
-		"govet/findcall":                        nil, // nothing reads them
-		"govet/inline":                          nil, // what can be inlined, not how
-		"govet/printf":                          {"funcs"},
-		"staticcheck/SA1019":                    nil, // what is deprecated, not what to report
+		"govet/findcall":     nil, // nothing reads them
+		"govet/inline":       nil, // what can be inlined, not how
+		"govet/printf":       {"funcs"},
+		"staticcheck/SA1019": nil, // what is deprecated, not what to report
 	}
 	got := map[string][]string{}
 	for _, l := range All() {
@@ -106,36 +103,7 @@ func TestOptionsAndFacts(t *testing.T) {
 // optionSamples are values for the options that do not take an arbitrary one
 // of their type.
 var optionSamples = map[string]any{
-	"decorder/dec-order dec-order":                 []any{"var"},
-	"depguard/import-not-allowed rules":            map[string]any{"main": map[string]any{"deny": []any{map[string]any{"pkg": "os"}}}},
-	"errorlint/asserts allowed-errors":             []any{map[string]any{"err": "io.EOF", "fun": "os.Open"}},
-	"errorlint/asserts allowed-errors-wildcard":    []any{map[string]any{"err": "io.EOF", "fun": "os.Open"}},
-	"errorlint/comparison allowed-errors":          []any{map[string]any{"err": "io.EOF", "fun": "os.Open"}},
-	"errorlint/comparison allowed-errors-wildcard": []any{map[string]any{"err": "io.EOF", "fun": "os.Open"}},
-	"exhaustive/non-exhaustive check":              []any{"mapliteral"},
-	"forbidigo/forbidden-identifier forbid":        []any{"^x$"},
-	"goheader/header-mismatch values":              map[string]any{"const": map[string]any{"a": "b"}},
-	"gomodguard/blocked-import allowed":            map[string]any{"modules": []any{"a/b"}},
-	"gomodguard/blocked-import blocked":            map[string]any{"local-replace-directives": true},
-	"gomodguard_v2/blocked-import allowed":         []any{map[string]any{"module": "a/b"}},
-	"gomodguard_v2/blocked-import blocked":         []any{map[string]any{"module": "a/b"}},
-	"gosec/G115 ignore-conversions":                []any{"int -> uint8"},
-	"golyze/foreign-suppression allow":             []any{"nosec"},
-	"gosmopolitan/non-cosmopolitan escape-hatches": []any{"a/b.C"},
-	"importas/import-alias alias":                  []any{map[string]any{"pkg": "a/b", "alias": "c"}},
-	"misspell/misspelling extra-words":             []any{map[string]any{"typo": "abc", "correction": "xyz"}},
-	"musttag/missing-tag functions":                []any{map[string]any{"name": "a/b.C", "tag": "json", "arg-pos": 0}},
-	"nilnil/nil-nil-return checked-types":          []any{"ptr"},
-	"predeclared/shadows-predeclared mode":         []any{"declare"},
-	"sloglint/slog-style custom-funcs":             []any{map[string]any{"name": "a/b.C", "msg-pos": 0, "args-pos": 1}},
-	"spancheck/end extra-start-span-signatures":    []any{"a/b.C:opentelemetry"},
-	"tagliatelle/tag-case case":                    map[string]any{"rules": map[string]any{"json": "snake"}},
-	"testifylint/suite-extra-assert-call mode":     "require",
-	"unqueryvet/select-star sql-builders":          map[string]any{"gorm": false},
-	"varnamelen/short-variable-name ignore-decls":  []any{"c context.Context"},
-	"wsl_v5/whitespace default":                    "none",
-	"wsl_v5/whitespace enable":                     []any{"if"},
-	"wsl_v5/whitespace disable":                    []any{"if"},
+	"golyze/foreign-suppression allow": []any{"nosec"},
 }
 
 // flagState describes what the flags of l's analyzers hold, beyond the text
@@ -204,108 +172,6 @@ func TestOptionsReset(t *testing.T) {
 	}
 }
 
-// TestDupwordKeywords checks that keywords, golangci-lint's name, wins over
-// keyword, though both set a flag that adds to what it holds.
-func TestDupwordKeywords(t *testing.T) {
-	l := Get("dupword")
-	opts := map[string]any{"keyword": []any{"the"}, "keywords": []any{"and"}}
-	if err := configure(t, l, map[string]map[string]any{"duplicate-word": opts}); err != nil {
-		t.Fatal(err)
-	}
-	if got := l.Checks[0].Analyzer.Flags.Lookup("keyword").Value.String(); got != "and" {
-		t.Errorf("got keyword %q, want %q", got, "and")
-	}
-}
-
-// TestChanged: the checks of a linter whose options are shared run with what
-// another check's entry sets, the last by name winning. A default is not a
-// change.
-func TestChanged(t *testing.T) {
-	if got := Get("gocyclo").Changed(map[string]map[string]any{"high-complexity": {"min-complexity": 30}}, "high-complexity"); len(got) != 0 {
-		t.Errorf("a default is listed: %+v", got)
-	}
-	opts := map[string]map[string]any{"argument": {"ignored-numbers": []any{"1"}}, "return": {"ignored-numbers": []any{"2"}}}
-	got := Get("mnd").Changed(opts, "case")
-	if len(got) != 1 || got[0].From != "return" {
-		t.Errorf("shared option: %+v", got)
-	}
-}
-
-// TestChangedPartlyShared: linters that declare their own options can still
-// keep one of them in the same place for several checks.
-func TestChangedPartlyShared(t *testing.T) {
-	opts := map[string]map[string]any{
-		"dec-num":   {"ignore-underscore-vars": true, "disable-type-dec-num-check": true},
-		"dec-order": {"ignore-underscore-vars": false},
-	}
-	l := Get("decorder")
-	// The later entry put the shared option back to its default.
-	if got := l.Changed(opts, "dec-num"); len(got) != 1 || got[0].Name != "disable-type-dec-num-check" {
-		t.Errorf("dec-num: %+v", got)
-	}
-	if got := l.Changed(opts, "dec-order"); len(got) != 0 {
-		t.Errorf("dec-order: %+v", got)
-	}
-	got := Get("loggercheck").Changed(map[string]map[string]any{"slog": {"require-string-key": true}}, "zap")
-	if len(got) != 1 || got[0].From != "slog" {
-		t.Errorf("loggercheck: %+v", got)
-	}
-}
-
-// TestChangedKey: the key that set a value is told, for a checker whose
-// option names ignore case.
-func TestChangedKey(t *testing.T) {
-	got := Get("gocritic").Changed(map[string]map[string]any{"hugeParam": {"SizeThreshold": 1, "sizethreshold": 2}}, "hugeParam")
-	if len(got) != 1 || got[0].Name != "sizeThreshold" || got[0].Key != "sizethreshold" {
-		t.Errorf("%+v", got)
-	}
-}
-
-// Each refused value made its linter panic, and the accepted ones are the
-// nearest that do not.
-func TestOptionValuesThatWouldPanic(t *testing.T) {
-	gosecSection := func(id string, v any) any { return map[string]any{id: v} }
-	for name, tc := range map[string]struct {
-		id, option string
-		value      any
-		want       string // "" for a value that is accepted
-	}{
-		"dupl threshold 0":       {"dupl/duplicate-code", "threshold", 0, `dupl/duplicate-code: option "threshold": must be at least 1`},
-		"dupl threshold -1":      {"dupl/duplicate-code", "threshold", -1, `dupl/duplicate-code: option "threshold": must be at least 1`},
-		"dupl threshold 1":       {"dupl/duplicate-code", "threshold", 1, ""},
-		"dupl wrong type":        {"dupl/duplicate-code", "threshold", "x", `dupl/duplicate-code: option "threshold": want an integer`},
-		"lll tab-width -1":       {"lll/long-line", "tab-width", -1, `lll/long-line: option "tab-width": must be at least 0`},
-		"lll tab-width 0":        {"lll/long-line", "tab-width", 0, ""},
-		"goconst occurrences -1": {"goconst/repeated-string", "min-occurrences", -1, `goconst/repeated-string: option "min-occurrences": must be at least 0`},
-		"goconst occurrences 0":  {"goconst/repeated-string", "min-occurrences", 0, ""},
-		"mnd functions":          {"mnd/return", "ignored-functions", []any{"("}, "mnd/return: option \"ignored-functions\": error parsing regexp: missing closing ): `(`"},
-		"mnd files":              {"mnd/return", "ignored-files", []any{"a", "("}, "mnd/return: option \"ignored-files\": error parsing regexp: missing closing ): `(`"},
-		// go-mnd splits at commas, so both halves compile on their own.
-		"mnd comma":               {"mnd/return", "ignored-files", []any{"a{1,2}"}, ""},
-		"gosec G101 pattern":      {"gosec/G101", "config", gosecSection("G101", map[string]any{"pattern": "("}), "gosec/G101: option \"config\": G101: pattern: error parsing regexp: missing closing ): `(`"},
-		"gosec G101 not a map":    {"gosec/G101", "config", gosecSection("g101", 1), `gosec/G101: option "config": G101: want a map`},
-		"gosec G111 empty":        {"gosec/G101", "config", gosecSection("G111", nil), `gosec/G101: option "config": G111: want a map`},
-		"gosec G117 pattern":      {"gosec/G101", "config", gosecSection("G117", map[string]any{"pattern": "("}), "gosec/G101: option \"config\": G117: pattern: error parsing regexp: missing closing ): `(`"},
-		"gosec G117 not a map":    {"gosec/G101", "config", gosecSection("G117", 1), ""},
-		"gosec G101 truncate":     {"gosec/G101", "config", gosecSection("G101", map[string]any{"truncate": "-1"}), `gosec/G101: option "config": G101: truncate: must not be negative`},
-		"varnamelen no type":      {"varnamelen/short-variable-name", "ignore-decls", []any{"x int", "y"}, `varnamelen/short-variable-name: option "ignore-decls": "y": want a name and its type, or const and a name`},
-		"varnamelen declarations": {"varnamelen/short-variable-name", "ignore-decls", []any{"x int", "const C"}, ""},
-		"varnamelen no decls":     {"varnamelen/short-variable-name", "ignore-decls", []any{}, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			linter, check, _ := strings.Cut(tc.id, "/")
-			l := All()[slices.IndexFunc(All(), func(l *Linter) bool { return l.Name == linter })]
-			err := configure(t, l, map[string]map[string]any{check: {tc.option: tc.value}})
-			switch {
-			case tc.want == "" && err != nil:
-				t.Error(err)
-			case tc.want != "" && (err == nil || err.Error() != tc.want):
-				t.Errorf("got %v, want %s", err, tc.want)
-			}
-		})
-	}
-}
-
 // TestStringOptionShapes: a flag takes the text of any value, so an option of
 // a string or a list has to refuse the shapes whose text names nothing.
 func TestStringOptionShapes(t *testing.T) {
@@ -320,9 +186,7 @@ func TestStringOptionShapes(t *testing.T) {
 					map[string]any{"x": true}, map[any]any{1: true}, nil,
 					[]any{[]any{"x"}}, []any{map[string]any{"x": true}}, []any{nil},
 				}
-				// A predeclared identifier can be written as true, which YAML
-				// reads as a boolean.
-				if o.Type == StringsType && id != "predeclared/shadows-predeclared ignore" {
+				if o.Type == StringsType {
 					bad = append(bad, 5, true)
 				}
 				for _, v := range bad {
@@ -333,6 +197,50 @@ func TestStringOptionShapes(t *testing.T) {
 				}
 				o.Reset()
 			}
+		}
+	}
+}
+
+// TestChanged: a default is not a change, whether an option is set to it or not.
+func TestChanged(t *testing.T) {
+	l := Get("govet")
+	if got := l.Changed(map[string]map[string]any{"shadow": {"strict": false}}, "shadow"); len(got) != 0 {
+		t.Errorf("a default is listed: %+v", got)
+	}
+	got := l.Changed(map[string]map[string]any{"shadow": {"strict": true, "ignore-names": []any{}}}, "shadow")
+	if len(got) != 1 || got[0].Name != "strict" || got[0].From != "shadow" || got[0].Key != "strict" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// TestChangedShared: checks that share an option run with what another check's
+// entry sets, the last by name winning.
+func TestChangedShared(t *testing.T) {
+	var shared, own bool
+	l := &Linter{Name: "t", Declare: func() map[string][]Option {
+		o := option("shared", &shared)
+		return map[string][]Option{"a": {o, option("own", &own)}, "b": {o}, "c": {o}}
+	}}
+	opts := map[string]map[string]any{"a": {"shared": true, "own": true}, "b": {"shared": false}}
+	// The later entry put the shared option back to its default.
+	if got := l.Changed(opts, "a"); len(got) != 1 || got[0].Name != "own" {
+		t.Errorf("a: %+v", got)
+	}
+	if got := l.Changed(opts, "c"); len(got) != 0 {
+		t.Errorf("c: %+v", got)
+	}
+	if got := l.Changed(map[string]map[string]any{"a": {"shared": false}, "b": {"shared": true}}, "c"); len(got) != 1 || got[0].From != "b" {
+		t.Errorf("c, set by b: %+v", got)
+	}
+}
+
+func TestConfigureRejectsWhatIsUnknown(t *testing.T) {
+	for _, l := range All() {
+		if err := configure(t, l, map[string]map[string]any{l.Checks[0].Name: {"no-such-option": true}}); err == nil {
+			t.Errorf("%s: unknown option accepted", l.Name)
+		}
+		if err := configure(t, l, map[string]map[string]any{"no-such-check": {}}); err == nil {
+			t.Errorf("%s: unknown check accepted", l.Name)
 		}
 	}
 }

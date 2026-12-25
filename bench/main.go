@@ -218,7 +218,7 @@ func run(args []string) error {
 			return err
 		}
 		if *linterNames != "" {
-			if config, golyze, err = linterConfigs(w, split(*linterNames)); err != nil {
+			if config, golyze, err = linterConfigs(w, golyze, split(*linterNames)); err != nil {
 				return err
 			}
 		}

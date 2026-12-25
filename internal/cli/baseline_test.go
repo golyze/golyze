@@ -172,14 +172,14 @@ func TestBaselineLevels(t *testing.T) {
 // does not come up when the first is fixed.
 func TestBaselineCountsBeforeOnePerLine(t *testing.T) {
 	textFormat(t)
-	const two = "package m\n\nimport \"os\"\n\nfunc F(p string) { os.Open(p) }\n"
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  gosec/G304: error\n  errcheck/unchecked-error: error\n", "a.go": two})
-	wantRun(t, "without a record", 1, "a.go:5 errcheck/unchecked-error\n")
+	const two = "package m\n\nimport \"errors\"\n\nfunc F(p string) { errors.New(p); p = p }\n"
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  govet/assign: error\n  govet/unusedresult: error\n", "a.go": two})
+	wantRun(t, "without a record", 1, "a.go:5 govet/assign\n")
 	record(t, 0, "recorded 2 findings in FILE\n")
-	put(t, map[string]string{"a.go": strings.Replace(two, "os.Open", "_, _ = os.Open", 1)})
+	put(t, map[string]string{"a.go": strings.Replace(two, "; p = p", "", 1)})
 	wantRun(t, "one fixed", 0, "0 findings (1 in the baseline not shown)\n")
-	put(t, map[string]string{"a.go": strings.Replace(two, "os.Open(p)", "os.Open(p); os.Remove(\"x\")", 1)})
-	wantRun(t, "one more on the line", 1, "a.go:5 errcheck/unchecked-error\n1 finding (1 in the baseline not shown)\n")
+	put(t, map[string]string{"a.go": strings.Replace(two, "p = p", "p = p; errors.New(\"x\")", 1)})
+	wantRun(t, "one more on the line", 1, "a.go:5 govet/unusedresult\n1 finding (1 in the baseline not shown)\n")
 }
 
 func TestBaselineRecordArguments(t *testing.T) {

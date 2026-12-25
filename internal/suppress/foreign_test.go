@@ -30,8 +30,8 @@ func TestParseForeign(t *testing.T) {
 		{"// exhaustive:ignore", nil},
 		{"//exhaustive:ignore a reason", nil}, // an error to exhaustive
 		{"//exhaustruct:ignore a reason", []string{"exhaustruct (a reason)", "exhaustruct_v5 (a reason)"}},
-		{"//exhaustruct:optional,ignore a reason", []string{"exhaustruct_v5 (a reason) and optional"}},
-		{"//exhaustruct:ignore,enforce a reason", []string{"exhaustruct (a reason) and enforce", "exhaustruct_v5 (a reason) and enforce"}},
+		{"//exhaustruct:optional,ignore a reason", []string{"exhaustruct_v5 (a reason)"}},
+		{"//exhaustruct:ignore,enforce a reason", []string{"exhaustruct (a reason)", "exhaustruct_v5 (a reason)"}},
 		{"/*exhaustruct:ignore*/", []string{"exhaustruct_v5"}},
 		{"//exhaustruct:optional", nil},
 		{"//exhaustruct:enforce", nil},
@@ -61,7 +61,7 @@ func TestParseForeign(t *testing.T) {
 		{"//nozero: a reason", []string{"makezero (a reason)"}},
 		{"// text\n// nozero", nil},
 		{"//lint:ignore U1000 a reason", []string{"unused (a reason)"}},
-		{"//lint:file-ignore SA1019,U1000 a reason", []string{"unused (a reason) and SA1019"}},
+		{"//lint:file-ignore SA1019,U1000 a reason", []string{"unused (a reason)"}},
 		{"//lint:ignore U1000", []string{"unused"}},
 		{"//lint:ignore SA4006 a reason", nil},
 		{"// lint:ignore nilerr a reason", []string{"nilerr (a reason)"}},
@@ -87,9 +87,6 @@ func TestParseForeign(t *testing.T) {
 			if c.Reason != "" {
 				s += fmt.Sprintf(" (%s)", c.Reason)
 			}
-			if len(c.Others) > 0 {
-				s += " and " + strings.Join(c.Others, ",")
-			}
 			if c.Ends {
 				s += " ends"
 			}
@@ -98,61 +95,5 @@ func TestParseForeign(t *testing.T) {
 		if strings.Join(got, "; ") != strings.Join(tc.want, "; ") {
 			t.Errorf("%q: got %q, want %q", tc.comments, got, tc.want)
 		}
-	}
-}
-
-func TestParseForeignGosecTags(t *testing.T) {
-	f, err := parser.ParseFile(token.NewFileSet(), "a.go", "package p\n\n// #audited G304\nvar x int\n\n// #nosec\nvar y int\n", parser.ParseComments)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := ParseForeign(f, "#audited")
-	if len(got) != 1 || got[0].Names[0] != "G304" {
-		t.Errorf("got %+v", got)
-	}
-}
-
-// TestWithout checks that no reader finds its comments in what Without
-// returns, and that all of it stays in place.
-func TestWithout(t *testing.T) {
-	const src = `package p
-
-//exhaustive:ignore
-//nolint:contextcheck // contextcheck is wrong here
-//exhaustruct:ignore a reason
-//gocognit:ignore
-//gocyclo:ignore
-//iface:ignore=unused
-/*
-  ginkgo-linter:ignore-len-assert-warning
-  ginkgo-linter:ignore-nil-assert-warning
-*/
-//godoclint:disable max-len //godoclint:disable
-//lint:ignore nilerr a reason
-var x int // nozero
-`
-	f, err := parser.ParseFile(token.NewFileSet(), "a.go", src, parser.ParseComments)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, reader := range []string{"contextcheck", "exhaustive", "exhaustruct", "ginkgolinter", "gocognit", "gocyclo", "godoclint", "iface", "makezero", "nilerr"} {
-		groups := Without(f, reader)
-		if len(groups) != 1 {
-			t.Errorf("%s: %d groups changed, want 1", reader, len(groups))
-		}
-		file := *f
-		file.Comments = nil
-		for from, to := range groups {
-			if from.Pos() != to.Pos() || from.End() != to.End() {
-				t.Errorf("%s: the group moved", reader)
-			}
-			file.Comments = append(file.Comments, to)
-		}
-		if again := Without(&file, reader); again != nil {
-			t.Errorf("%s: still finds %v", reader, again)
-		}
-	}
-	if got := string(WithoutGodoclint([]byte(src))); got != strings.ReplaceAll(src, "godoclint", "xxxxxxxxx") {
-		t.Errorf("godoclint: got\n%s", got)
 	}
 }
