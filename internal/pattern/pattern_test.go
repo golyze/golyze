@@ -224,6 +224,48 @@ func TestMatching(t *testing.T) {
 			src:  "func a(string) {}\nfunc s() { a(\"$v\") }\nfunc t() { a(\"v\") }\nfunc u() { a(\"$v\"); a(\"$w\") }",
 			want: []string{"s"},
 		},
+		{
+			name: "a type condition takes byte for uint8",
+			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { type: '[]uint8' }\n",
+			src:  "type Byte = byte\nfunc take(any) {}\nfunc f(a []byte, b []uint8, c []Byte, d []rune) { take(a); take(b); take(c); take(d) }",
+			want: []string{"a", "b", "c"},
+		},
+		{
+			name: "a type condition takes any for interface{}",
+			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { type: 'map[rune]any' }\n",
+			src:  "type Any = interface{}\nfunc take(any) {}\nfunc f(a map[int32]interface{}, b map[rune]Any, c map[rune]interface{ M() }) { take(a); take(b); take(c) }",
+			want: []string{"a", "b"},
+		},
+		{
+			name: "a type condition looks through aliases at any depth",
+			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { type: 'func(p []string) struct{F *string; G [2]chan p.List[uint8]}' }\n",
+			src:  "type Name = string\ntype List[T any] []T\nfunc take(any) {}\nfunc f(a func(p []Name) struct{ F *Name; G [2]chan List[byte] }, b func(p []int) struct{}) { take(a); take(b) }",
+			want: []string{"a"},
+		},
+		{
+			name: "a type condition that names an alias keeps to its spelling",
+			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { type: '*p.ID' }\n",
+			src:  "type ID = string\nfunc take(any) {}\nfunc f(a *ID, b *string) { take(a); take(b) }",
+			want: []string{"a"},
+		},
+		{
+			name: "a type condition keeps an embedded alias apart",
+			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { type: 'struct{string}' }\n",
+			src:  "type ID = string\nfunc take(any) {}\nfunc f(a struct{ ID }, b struct{ string }) { take(a); take(b) }",
+			want: []string{"b"},
+		},
+		{
+			name: "a type parameter named as a predeclared type is not that type",
+			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { type: string }\n",
+			src:  "func take(any) {}\nfunc f[string any](x string) { take(x) }",
+			want: nil,
+		},
+		{
+			name: "not type drops the other spellings too",
+			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { not: { type: '[]byte' } }\n",
+			src:  "func take(any) {}\nfunc f(a []uint8, b []int8) { take(a); take(b) }",
+			want: []string{"b"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := rule(t, tc.rule)

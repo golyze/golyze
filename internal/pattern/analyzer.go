@@ -235,14 +235,6 @@ func (o *ObjCond) names(opts map[string]any) []string {
 	return nil
 }
 
-// typeIs compares a type with a type written by package path or by package
-// name: net/http.Header and http.Header both name http.Header.
-func typeIs(t types.Type, want string) bool {
-	byPath := types.TypeString(t, func(p *types.Package) string { return p.Path() })
-	byName := types.TypeString(t, func(p *types.Package) string { return p.Name() })
-	return want == byPath || want == byName
-}
-
 // FindsByName reports whether a condition of the rule names a type of
 // another package, which lookupType finds among the imports by name.
 func (r *Rule) FindsByName() bool {

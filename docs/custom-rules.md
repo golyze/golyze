@@ -262,6 +262,8 @@ examples:
 | `text: REGEXP` | Its source text matches |
 | `not: {...}` | The condition inside does not hold |
 
+`type` compares types, not how they are written: `[]byte` also holds for a `[]uint8`, `rune` for an `int32`, `any` for an `interface{}`, and `string` for a value declared with an alias of `string`. The other way round, a `T` that names an alias, as `example.com/m.ID`, holds only for a value declared with that alias. The names of parameters and results in a function type are still compared as written.
+
 An option's type is `string`, `int`, `bool` or `[]string`.
 
 #### Names
