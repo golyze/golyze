@@ -29,6 +29,7 @@ import (
 	"runtime/pprof"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/tools/go/analysis"
@@ -168,6 +169,10 @@ type Finished struct {
 	Reused bool
 	// Bodies is the package as its bodies were checked, apart from Unit.
 	Bodies *types.Package
+	// Release, called once when the caller reads neither Unit.Files nor Unit.Info
+	// any more, lets the run drop them. They are most of the memory of a root.
+	// Of another package, they are gone before.
+	Release func()
 }
 
 // Result of a run.
@@ -283,6 +288,10 @@ type node struct {
 	views, copyOf map[*analysis.Analyzer]*analysis.Analyzer
 	local         map[*analysis.Analyzer]bool
 	files         []*ast.File
+
+	// readers counts who may still read the syntax and the type information of a
+	// root once its analyzers are done: the caller, and the nodes whose source it is.
+	readers atomic.Int32
 
 	mu        sync.Mutex
 	results   map[*analysis.Analyzer]any
@@ -418,6 +427,7 @@ func Run(g *load.Graph, o Options) *Result {
 			twins:     exact.twinsAmong(run),
 			differs:   map[*analysis.Analyzer]bool{},
 		}
+		n.readers.Store(1)
 		if mode == check.ModeDecl {
 			n.bodyOnly = deps.bodyOnly
 		}
@@ -584,6 +594,11 @@ func Run(g *load.Graph, o Options) *Result {
 		unshared = unshared || n.hasFactError()
 		f.Clean = len(res.Errors) == 0 && !unshared
 		resMu.Unlock()
+		f.Release = n.release
+		if n.source != nil {
+			n.bodies.drop()
+			n.source.release()
+		}
 		o.Finished(f)
 	}
 	if o.Finished != nil {
@@ -1023,6 +1038,14 @@ func (n *node) done(diags []Diagnostic) bool {
 		n.unit.Files, n.unit.Info = nil, nil
 	}
 	return true
+}
+
+// release takes one from the readers of a root, and drops what they read after the
+// last one.
+func (n *node) release() {
+	if n.root && n.readers.Add(-1) == 0 {
+		n.unit.Files, n.unit.Info, n.files = nil, nil, nil
+	}
 }
 
 // PanicError is a panic of an analyzer on a package.
