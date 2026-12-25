@@ -210,8 +210,8 @@ func (c Cond) check(pass *analysis.Pass, m *matcher, n ast.Node, opts map[string
 			return false
 		}
 	}
-	if c.Implements != "" {
-		iface := lookupType(pass.Pkg, c.Implements)
+	if c.Implements != nil {
+		iface := c.Implements.resolve(pass.Pkg)
 		it, ok := iface.(*types.Interface)
 		if iface != nil {
 			it, ok = iface.Underlying().(*types.Interface)
@@ -220,8 +220,8 @@ func (c Cond) check(pass *analysis.Pass, m *matcher, n ast.Node, opts map[string
 			return false
 		}
 	}
-	if c.Assignable != "" {
-		to := lookupType(pass.Pkg, c.Assignable)
+	if c.Assignable != nil {
+		to := c.Assignable.resolve(pass.Pkg)
 		if t == nil || to == nil || !types.AssignableTo(t, to) {
 			return false
 		}
@@ -267,7 +267,7 @@ func (r *Rule) FindsByName() bool {
 }
 
 func (c Cond) findsByName() bool {
-	if strings.Contains(c.Implements, ".") || strings.Contains(c.Assignable, ".") {
+	if c.Implements.isQualified() || c.Assignable.isQualified() {
 		return true
 	}
 	return c.Not != nil && c.Not.findsByName()
