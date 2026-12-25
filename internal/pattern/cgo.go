@@ -23,8 +23,8 @@ type syntax struct {
 	info      *types.Info
 	inspector *inspector.Inspector
 	calls     callIndex
-	// cgo are the files that import "C". A package is checked from what cgo
-	// makes of them.
+	// cgo are the files that import "C", or cgo's output for one that is not
+	// there as cgo read it. A package is checked from the output.
 	cgo map[*token.File]bool
 }
 
@@ -54,11 +54,11 @@ var syntaxAnalyzer = &analysis.Analyzer{
 				if name == "" {
 					continue
 				}
-				written, err := asWritten(pass.Fset, name, f, pass.TypesInfo, info, pass.ReadFile)
-				if err != nil {
-					return nil, err
+				// Built with -trimpath, the output in the go command's cache can
+				// name a file of another checkout, which may be gone by now.
+				if written, err := asWritten(pass.Fset, name, f, pass.TypesInfo, info, pass.ReadFile); err == nil {
+					f = written
 				}
-				f = written
 				cgo[pass.Fset.File(f.FileStart)] = true
 			}
 			files = append(files, f)
