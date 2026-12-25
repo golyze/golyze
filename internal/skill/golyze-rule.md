@@ -42,7 +42,7 @@ golyze rule try .golyze/rules/no-time-now.yaml internal/db/db.go
 
 `golyze rule new` writes `.golyze/rules/<name>.yaml`, whose comments name every key. Edit it until `golyze rule test` passes and `golyze rule try` reports what it should in a file of the repository. It prints `file:line:column: message` for each match, or says that the rule matches nothing, and exits with 0 either way: read the output, not the exit code. Exit code 2 means that the rule or the file cannot be read.
 
-- The pattern is Go code. `$x` stands for one expression, statement or type, `$*args` for any number of arguments or statements, and `$_` and `$*_` for the same without a name.
+- The pattern is Go code. `$x` stands for one expression, statement or type, `$*args` for any number of arguments or statements, and `$_` and `$*_` for the same without a name. In a string, a rune literal or a comment of a pattern, `$` is plain text.
 - `time.Now()` matches only calls. `time.Now` also matches the function passed on as a value.
 - `hint` says what to write instead.
 - Under `invalid`, put each form that the rule has to find. Under `valid`, put what to write instead, and the most similar code that is fine.

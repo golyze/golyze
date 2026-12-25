@@ -206,6 +206,24 @@ func TestMatching(t *testing.T) {
 			src:  "func use(any) {}\nfunc f(n int, s string) { use(n); use(s) }",
 			want: []string{"n"},
 		},
+		{
+			name: "a $ in a string is plain text",
+			rule: "message: 'home'\nhint: h\npattern: 'os.ExpandEnv(\"$HOME\")'\n",
+			src:  "func f() { _ = os.ExpandEnv(\"$HOME\"); _ = os.ExpandEnv(\"HOME\") }",
+			want: []string{"home"},
+		},
+		{
+			name: "a $ in a string or rune literal beside a metavariable",
+			rule: "message: '{x}'\nhint: h\npattern: 'f($x, \"^a$x\", ''$'', `$$*_`)'\n",
+			src:  "func f(int, string, rune, string) {}\nfunc g() { f(1, \"^a$x\", '$', `$$*_`); f(2, \"^ab\", '$', `$$*_`) }",
+			want: []string{"1"},
+		},
+		{
+			name: "a $ in a string of has and not-has",
+			rule: "message: '{f}'\nhint: h\npattern: 'func $f() { $*_ }'\nhas: ['a(\"$v\")']\nnot-has: ['a(\"$w\")']\n",
+			src:  "func a(string) {}\nfunc s() { a(\"$v\") }\nfunc t() { a(\"v\") }\nfunc u() { a(\"$v\"); a(\"$w\") }",
+			want: []string{"s"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := rule(t, tc.rule)
@@ -227,6 +245,7 @@ func TestLoadErrors(t *testing.T) {
 		"bad pattern":     "message: m\nhint: h\npattern: 'func ('\n",
 		"unknown var":     "message: m\nhint: h\npattern: f($x)\nwhere:\n  y: { type: int }\n",
 		"message var":     "message: '{y}'\nhint: h\npattern: f($x)\n",
+		"var in string":   "message: m\nhint: h\npattern: f(\"$x\")\nwhere:\n  x: { type: int }\n",
 		"option type":     "message: m\nhint: h\npattern: f()\noptions:\n  o: { type: float }\n",
 		"unknown field":   "message: m\nhint: h\npattern: f()\nwhen: {}\n",
 		"message has var": "message: '{x}'\nhint: h\npattern: f()\nhas: ['g($x)']\n",

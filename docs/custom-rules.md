@@ -206,6 +206,8 @@ A pattern is a snippet of Go with metavariables:
 | `$*args` | Any number of arguments or statements |
 | `$_`, `$*_` | The same, without a name |
 
+In a string, a rune literal or a comment of a pattern, `$` is plain text: `os.ExpandEnv("$HOME")` matches that code.
+
 Four keys take lists of patterns that look around the match:
 
 | Key | The finding is reported only when |
