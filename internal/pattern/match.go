@@ -64,10 +64,15 @@ func compile(src string) (*compiled, error) {
 		body := f.Decls[0].(*ast.FuncDecl).Body.List
 		switch {
 		case len(body) == 1:
-			if es, ok := body[0].(*ast.ExprStmt); ok {
-				c.root = es.X
-			} else {
-				c.root = body[0]
+			switch s := body[0].(type) {
+			case *ast.ExprStmt:
+				c.root = s.X
+			case *ast.DeclStmt:
+				// Only a function has a DeclStmt; the GenDecl in it is also
+				// what a package has.
+				c.root = s.Decl
+			default:
+				c.root = s
 			}
 		case len(body) > 1:
 			c.list = body

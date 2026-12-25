@@ -211,6 +211,8 @@ A pattern is a snippet of Go with metavariables:
 
 In a string, a rune literal or a comment of a pattern, `$` is plain text: `os.ExpandEnv("$HOME")` matches that code.
 
+A `var`, `const` or `type` declaration as a pattern matches in a function and at package level. It does not match a declaration inside a group of several, such as `var (a = 1; b = 2)`.
+
 Four keys take lists of patterns that look around the match:
 
 | Key | The finding is reported only when |

@@ -115,6 +115,8 @@ func TestFix(t *testing.T) {
 		{"a statement for a metavariable alone", "pattern: 'if true { $s }'\nfix: $s\n", "func f(n int) {\n\tif true {\n\t\tn++\n\t}\n}", "func f(n int) {\n\tn++\n}"},
 		{"a statement for a metavariable in a function", "pattern: 'if true { $s }'\nfix: func() { $s }()\n", "func f(n int) {\n\tif true {\n\t\tn = 1\n\t}\n}", "func f(n int) {\n\tfunc() { n = 1 }()\n}"},
 		{"a statement out of the function of a call", "pattern: run(func() { $s })\nfix: $s\n", "func f(n int) { run(func() { n++ }) }", "func f(n int) { n++ }"},
+		{"a declaration at package level and in a function", "pattern: var $x = old($v)\nfix: var $x = new($v)\n", "var a = old(1)\n\nfunc f() { var b = old(2) }", "var a = new(1)\n\nfunc f() { var b = new(2) }"},
+		{"statements for a declaration in a function", "pattern: var $x = $v\nfix: $x := $v\n", "func f() { var a = 1 }", "func f() { a := 1 }"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)
@@ -161,6 +163,7 @@ func TestNoFix(t *testing.T) {
 		{"an else that needs braces", "pattern: 'if $c { a() }'\nfix: b($c)\n", "func f() { if x { } else if y { a() } }", "IfStmt"},
 		{"nothing to change", "pattern: from($x)\nfix: from($x)\n", "func f() { from(1) }", "changes nothing"},
 		{"conditions that hold beyond the first end", "pattern: |\n  a()\n  $*x\n  b()\nhas: [c()]\nfix: ab()\n", "func f() { a(); b(); c(); b() }", "beyond the first end"},
+		{"statements for a declaration at package level", "pattern: var $x = $v\nfix: $x := $v\n", "var a = 1", "not Go code"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)

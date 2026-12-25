@@ -326,6 +326,30 @@ func TestMatching(t *testing.T) {
 			src:  "func g() int { return 0 }\nfunc f(c bool, n int) { if c { g() }; if c { n++ } }",
 			want: []string{"g()"},
 		},
+		{
+			name: "a var declaration at package level and in a function",
+			rule: "message: '{x}'\nhint: h\npattern: var $x = g($_)\n",
+			src:  "func g(int) int { return 0 }\nvar a = g(1)\nvar (\n\tb = g(2)\n)\nfunc f() { var c = g(3); _ = c }",
+			want: []string{"a", "b", "c"},
+		},
+		{
+			name: "a type declaration at package level",
+			rule: "message: '{x}'\nhint: h\npattern: type $x struct{ sync.Mutex }\n",
+			src:  "type T struct{ sync.Mutex }\ntype U struct{}",
+			want: []string{"T"},
+		},
+		{
+			name: "a const declaration at package level",
+			rule: "message: '{x}'\nhint: h\npattern: const $x = 42\n",
+			src:  "const a = 42\nconst b = 43",
+			want: []string{"a"},
+		},
+		{
+			name: "inside and not-inside a declaration at package level",
+			rule: "message: '{x}'\nhint: h\npattern: g($x)\nnot-inside: ['const $_ = g($_)']\ninside: ['var $_ = $_']\n",
+			src:  "func g(int) int { return 0 }\nvar a = g(1)\nconst b = g(2)\nfunc f() { g(3) }",
+			want: []string{"1"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := rule(t, tc.rule)

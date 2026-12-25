@@ -138,6 +138,10 @@ func (x *replacer) replace(b binding, at inspector.Cursor, stmts []ast.Stmt) (an
 	if err != nil {
 		return analysis.TextEdit{}, err
 	}
+	// A declaration in a function is a statement, and its fix can be others.
+	if at.ParentEdgeKind() == edge.DeclStmt_Decl {
+		at = at.Parent()
+	}
 	f := &filling{template: x.fix, src: src, b: b, start: start, end: end}
 	text, err := f.fill()
 	if err != nil {
