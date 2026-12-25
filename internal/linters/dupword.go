@@ -1,11 +1,24 @@
 package linters
 
-import "github.com/Abirdcfly/dupword"
+import (
+	"go/ast"
+	"go/token"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/Abirdcfly/dupword"
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/inspect"
+	"golang.org/x/tools/go/ast/inspector"
+)
 
 func init() { register(dupwordLinter()) }
 
 func dupwordLinter() *Linter {
 	a := dupword.NewAnalyzer()
+	run := a.Run
+	a.Run = func(pass *analysis.Pass) (any, error) { return run(withoutBrokenStrings(pass)) }
 	l := &Linter{Name: "dupword"}
 	l.Checks = []*Check{{Name: "duplicate-word", Analyzer: a, Default: true, Doc: "Report duplicate words in the source code."}}
 	l.Declare = sameOptions(l, func() []Option {
@@ -27,4 +40,33 @@ func dupwordLinter() *Linter {
 		}
 	})
 	return l
+}
+
+// withoutBrokenStrings returns the pass with syntax trees in which a string
+// that a syntax error left incomplete is no string. dupword prints a line to
+// stdout for each of them, in the middle of golyze's output.
+func withoutBrokenStrings(pass *analysis.Pass) *analysis.Pass {
+	broken := map[*ast.BasicLit]*ast.BasicLit{}
+	for n := range pass.ResultOf[inspect.Analyzer].(*inspector.Inspector).PreorderSeq((*ast.BasicLit)(nil)) {
+		lit := n.(*ast.BasicLit)
+		if lit.Kind != token.STRING {
+			continue
+		}
+		if _, err := strconv.Unquote(lit.Value); err != nil {
+			c := *lit
+			c.Kind = token.ILLEGAL
+			broken[lit] = &c
+		}
+	}
+	if len(broken) == 0 {
+		return pass
+	}
+	p := *pass
+	p.Files = slices.Clone(pass.Files)
+	for i, f := range p.Files {
+		p.Files[i] = copyWith(f, broken, map[ast.Node]ast.Node{})
+	}
+	p.ResultOf = maps.Clone(pass.ResultOf)
+	p.ResultOf[inspect.Analyzer] = inspector.New(p.Files)
+	return &p
 }

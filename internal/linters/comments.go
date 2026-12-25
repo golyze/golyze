@@ -85,13 +85,16 @@ func withoutComments(pass *analysis.Pass, linter string) (*analysis.Pass, map[*a
 	return &p, originals
 }
 
-// copyWith copies a file with other comment groups in place of some, and
-// records the copy of each node.
-func copyWith(f *ast.File, groups map[*ast.CommentGroup]*ast.CommentGroup, copied map[ast.Node]ast.Node) *ast.File {
-	for from, to := range groups {
+// copyWith copies a file with other nodes in place of some, such as comment
+// groups, and records the copy of each node.
+func copyWith[N interface {
+	comparable
+	ast.Node
+}](f *ast.File, nodes map[N]N, copied map[ast.Node]ast.Node) *ast.File {
+	for from, to := range nodes {
 		copied[from] = to
 	}
-	// The nodes that hold a group, and those around them.
+	// The nodes that hold one of them, and those around them.
 	holders := map[ast.Node]bool{f: true}
 	var stack []ast.Node
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -100,7 +103,11 @@ func copyWith(f *ast.File, groups map[*ast.CommentGroup]*ast.CommentGroup, copie
 			return true
 		}
 		stack = append(stack, n)
-		if g, ok := n.(*ast.CommentGroup); ok && groups[g] != nil {
+		from, ok := n.(N)
+		if ok {
+			_, ok = nodes[from]
+		}
+		if ok {
 			for _, holder := range stack[:len(stack)-1] {
 				holders[holder] = true
 			}

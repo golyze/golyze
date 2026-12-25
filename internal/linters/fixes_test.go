@@ -172,7 +172,8 @@ func TestFixTablesNameChecks(t *testing.T) {
 			}
 		}
 	}
-	// Every analyzer of the suite has fixes; three are not in `go fix`.
+	// Every analyzer of the suite has fixes; three are not in `go fix`, and
+	// slicesbackward can change what a loop does.
 	var suite []string
 	for _, a := range modernize.Suite {
 		suite = append(suite, a.Name)
@@ -181,7 +182,7 @@ func TestFixTablesNameChecks(t *testing.T) {
 		t.Errorf("fixable modernize %q, want the suite %q", got, suite)
 	}
 	safe := slices.DeleteFunc(suite, func(n string) bool {
-		return slices.Contains([]string{"importcomment", "reflecttypeassert", "slicesclip"}, n)
+		return slices.Contains([]string{"importcomment", "reflecttypeassert", "slicesbackward", "slicesclip"}, n)
 	})
 	if got := slices.Sorted(slices.Values(safeFixes["modernize"])); !slices.Equal(got, slices.Sorted(slices.Values(safe))) {
 		t.Errorf("safe modernize %q, want %q", got, safe)
@@ -195,6 +196,7 @@ func TestSafeFixes(t *testing.T) {
 		want    bool
 	}{
 		{"modernize/any", nil, true},
+		{"modernize/slicesbackward", nil, false},
 		{"modernize/slicesclip", nil, false},
 		{"perfsprint/faster-alternative", nil, false},
 		{"errcheck/unchecked-error", nil, false},

@@ -132,7 +132,6 @@ var optionSamples = map[string]any{
 	"tagliatelle/tag-case case":                    map[string]any{"rules": map[string]any{"json": "snake"}},
 	"testifylint/suite-extra-assert-call mode":     "require",
 	"unqueryvet/select-star sql-builders":          map[string]any{"gorm": false},
-	"unqueryvet/select-star custom-rules":          []any{map[string]any{"id": "x", "pattern": "$x"}},
 	"varnamelen/short-variable-name ignore-decls":  []any{"c context.Context"},
 	"wsl_v5/whitespace default":                    "none",
 	"wsl_v5/whitespace enable":                     []any{"if"},

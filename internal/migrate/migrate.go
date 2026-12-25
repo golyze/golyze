@@ -139,9 +139,10 @@ const nolintLinter = "nolintlint"
 // leftOut are the settings that golyze has no place for, with the reason that the
 // report gives.
 var leftOut = map[string]string{
-	"revive.error-code":     "the levels of golyze's rules decide its exit code",
-	"revive.max-open-files": "it is for revive's own command; golyze opens the files itself",
-	"revive.warning-code":   "the levels of golyze's rules decide its exit code",
+	"revive.error-code":       "the levels of golyze's rules decide its exit code",
+	"revive.max-open-files":   "it is for revive's own command; golyze opens the files itself",
+	"revive.warning-code":     "the levels of golyze's rules decide its exit code",
+	"unqueryvet.custom-rules": "unqueryvet's analyzer never applies them; write pattern rules instead",
 }
 
 // standard is golangci-lint's `linters.default: standard` set.

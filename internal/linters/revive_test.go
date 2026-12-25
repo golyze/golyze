@@ -2,6 +2,7 @@ package linters
 
 import (
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -96,5 +97,49 @@ func TestReviveRulesConfigureOnce(t *testing.T) {
 	wg.Wait()
 	if n := failures.Load(); n > 0 {
 		t.Errorf("unused-parameter reported _m %d times; allowRegex ^_ allows it", n)
+	}
+}
+
+// TestReviveMissingBody lints functions that are implemented elsewhere with every
+// rule. A panic in revive's goroutines ends the process.
+func TestReviveMissingBody(t *testing.T) {
+	src := []byte(`package p
+
+type t struct{ n int }
+
+func (x t) a()
+
+func (x t) SetN(n int)
+
+func (x *t) String() string
+
+func f(b bool, s string) (n int, err error)
+
+func TestMain(m int)
+
+func (x t) b() {}
+`)
+	for _, c := range Get("revive").Checks {
+		if slices.Contains(reviveDirectives, c.Name) {
+			continue
+		}
+		conf := &lint.Config{Rules: lint.RulesConfig{c.Name: {}}}
+		reviveConfig.Normalize(conf)
+		rules, err := reviveRules(conf, []string{c.Name})
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		linter := lint.New(func(string) ([]byte, error) { return src, nil }, 0)
+		ch, err := linter.Lint([][]string{{"p.go"}}, rules, *conf)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		var lines []int
+		for f := range ch {
+			lines = append(lines, f.Position.Start.Line)
+		}
+		if c.Name == "unused-receiver" && !slices.Equal(lines, []int{15}) {
+			t.Errorf("%s: findings in lines %v, want one in line 15", c.Name, lines)
+		}
 	}
 }
