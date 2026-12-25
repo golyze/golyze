@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -38,6 +39,11 @@ type fileOptions struct {
 	first map[*linters.Linter]checkOptions
 	// varied are the linters whose options can differ between files.
 	varied []*linters.Linter
+	// apart are the Go rules that run in a round of their own, because a
+	// built-in rule has their analyzer and one of the two has options.
+	apart []*linters.Check
+	// order is that in which the linters get their first options.
+	order []*linters.Linter
 }
 
 // configureLinters checks the options of every entry of the enabled checks
@@ -46,6 +52,16 @@ func (f *fileOptions) configureLinters(configs []*config.Config) error {
 	f.first = map[*linters.Linter]checkOptions{}
 	var order []*linters.Linter
 	withOptions := func(e entry) bool { return len(e.Options) > 0 }
+	setsOptions := func(chk *linters.Check) bool {
+		_, on := f.entries(configs, chk)
+		return slices.ContainsFunc(on, withOptions)
+	}
+	for _, chk := range f.checks {
+		builtins := slices.DeleteFunc(slices.Clone(f.local.shared[chk]), func(b *linters.Check) bool { return !slices.Contains(f.checks, b) })
+		if len(builtins) > 0 && (setsOptions(chk) || slices.ContainsFunc(builtins, setsOptions)) {
+			f.apart = append(f.apart, chk)
+		}
+	}
 	var checked []func() error
 	for _, chk := range f.checks {
 		l := chk.Linter
@@ -89,12 +105,30 @@ func (f *fileOptions) configureLinters(configs []*config.Config) error {
 		if err := sameUniform(chk, on); err != nil {
 			return err
 		}
-		if !slices.Contains(f.varied, l) {
+		// Its options are uniform, so its own round has the only set.
+		if !slices.Contains(f.apart, chk) && !slices.Contains(f.varied, l) {
 			f.varied = append(f.varied, l)
 		}
 	}
+	// The linters of rules that share flags all set them. The Go rules that run
+	// apart come first and give the flags back, to have their options in their
+	// own round only. The other Go rules come after the built-in linters, which
+	// reset every flag of theirs.
+	slices.SortStableFunc(order, func(a, b *linters.Linter) int {
+		turn := func(l *linters.Linter) int {
+			switch {
+			case f.apartRule(l) != nil:
+				return 0
+			case l.Name != "local":
+				return 1
+			}
+			return 2
+		}
+		return cmp.Compare(turn(a), turn(b))
+	})
+	f.order = order
 	for _, l := range order {
-		if err := l.Configure(f.first[l]); err != nil {
+		if err := f.configureFirst(l); err != nil {
 			// Alone, the entry at fault tells where it is written.
 			for _, check := range checked {
 				if err := check(); err != nil {
@@ -105,6 +139,36 @@ func (f *fileOptions) configureLinters(configs []*config.Config) error {
 		}
 	}
 	return nil
+}
+
+// apartRule returns the rule of l that runs apart, or nil.
+func (f *fileOptions) apartRule(l *linters.Linter) *linters.Check {
+	if i := slices.IndexFunc(f.apart, func(chk *linters.Check) bool { return chk.Linter == l }); i >= 0 {
+		return f.apart[i]
+	}
+	return nil
+}
+
+// configureFirst gives l what it has in the first round.
+func (f *fileOptions) configureFirst(l *linters.Linter) error {
+	if err := l.Configure(f.first[l]); err != nil {
+		return err
+	}
+	if chk := f.apartRule(l); chk != nil {
+		return l.Configure(checkOptions{chk.Name: nil})
+	}
+	return nil
+}
+
+// sharesFlags reports whether l has a rule with the analyzer of a rule of
+// another linter.
+func (f *fileOptions) sharesFlags(l *linters.Linter) bool {
+	for chk, builtins := range f.local.shared {
+		if chk.Linter == l || slices.ContainsFunc(builtins, func(b *linters.Check) bool { return b.Linter == l }) {
+			return true
+		}
+	}
+	return false
 }
 
 // entry is an entry of a rule, in a file or preset that a configuration
@@ -243,6 +307,10 @@ type reruns struct {
 	// again holds, by root and set, the checks that run again.
 	again map[*load.Package]map[int][]*analysis.Analyzer
 	max   int
+	// own is the round of each rule that runs apart, and linters are those
+	// that a round configures.
+	own     map[*linters.Check]int
+	linters []*linters.Linter
 	// err is the first failure to configure a linter during the run.
 	err error
 }
@@ -282,7 +350,7 @@ func newOptionSet(f *fileOptions, l *linters.Linter, options checkOptions) *opti
 
 // newReruns plans the reruns on the roots; nil when no options differ.
 func newReruns(s *scope, roots []*load.Package) *reruns {
-	if len(s.varied) == 0 {
+	if len(s.varied) == 0 && len(s.apart) == 0 {
 		return nil
 	}
 	r := &reruns{
@@ -291,6 +359,7 @@ func newReruns(s *scope, roots []*load.Package) *reruns {
 		places: map[reportedFile]string{},
 		index:  map[string]map[*linters.Check]int{},
 		again:  map[*load.Package]map[int][]*analysis.Analyzer{},
+		own:    map[*linters.Check]int{},
 	}
 	for _, l := range s.varied {
 		r.sets[l] = []*optionSet{newOptionSet(s.fileOptions, l, s.first[l])}
@@ -315,6 +384,9 @@ func newReruns(s *scope, roots []*load.Package) *reruns {
 		}
 		r.again[p] = map[int][]*analysis.Analyzer{}
 		for _, chk := range s.checks {
+			if slices.Contains(s.apart, chk) {
+				continue
+			}
 			in := keys
 			if chk.GoMod && module != "" {
 				in = []string{module}
@@ -326,7 +398,33 @@ func newReruns(s *scope, roots []*load.Package) *reruns {
 			}
 		}
 	}
+	r.planApart(roots)
 	return r
+}
+
+// planApart gives the rules that run apart a round after those of the varied
+// linters. They can share it, since no two of them have the same analyzer.
+func (r *reruns) planApart(roots []*load.Package) {
+	r.linters = slices.Clone(r.varied)
+	round := 1
+	for _, sets := range r.sets {
+		round = max(round, len(sets))
+	}
+	for _, chk := range r.apart {
+		options := r.first[chk.Linter]
+		if len(options) == 0 {
+			options = checkOptions{chk.Name: nil}
+		}
+		sets := make([]*optionSet, round+1)
+		sets[round] = newOptionSet(r.fileOptions, chk.Linter, options)
+		r.sets[chk.Linter], r.own[chk], r.max = sets, round, round
+		r.linters = append(r.linters, chk.Linter)
+		for _, p := range roots {
+			if r.runsOn(chk, p) {
+				r.again[p][round] = append(r.again[p][round], chk.Analyzer)
+			}
+		}
+	}
 }
 
 // key identifies the place of a file that package p reports in.
@@ -366,8 +464,15 @@ func (r *reruns) resolve(at place) map[*linters.Check]int {
 // options that the package did not run with; written, the file that holds the
 // directive, then decides.
 func (r *reruns) applies(p *load.Package, chk *linters.Check, d driver.Diagnostic, file, written string) bool {
-	if r == nil || !slices.Contains(r.varied, chk.Linter) {
+	if r == nil {
 		return true
+	}
+	if round, ok := r.own[chk]; ok {
+		return d.Rerun == round
+	}
+	// Another rule can run the analyzer of chk again.
+	if !slices.Contains(r.varied, chk.Linter) {
+		return d.Rerun == 0
 	}
 	for _, name := range []string{file, written} {
 		i, ok := r.index[r.key(name, p)][chk]
@@ -402,10 +507,23 @@ func (r *reruns) driver() ([]driver.Rerun, map[*analysis.Analyzer]bool) {
 	return out, own
 }
 
+// restore puts back the options of the first round between two waves. Linters
+// that share flags reset each other's, so it configures all of them, in order.
+func (r *reruns) restore() {
+	for _, l := range r.order {
+		if !slices.Contains(r.varied, l) && !r.sharesFlags(l) {
+			continue
+		}
+		if err := r.configureFirst(l); err != nil && r.err == nil {
+			r.err = err
+		}
+	}
+}
+
 // configure gives the linters the set i, where they have one.
 func (r *reruns) configure(i int) {
-	for _, l := range r.varied {
-		if i < len(r.sets[l]) {
+	for _, l := range r.linters {
+		if i < len(r.sets[l]) && r.sets[l][i] != nil {
 			if err := l.Configure(r.sets[l][i].options); err != nil && r.err == nil {
 				r.err = err
 			}

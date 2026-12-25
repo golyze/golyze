@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	"golang.org/x/tools/go/analysis"
+
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
@@ -16,6 +18,8 @@ import (
 // Times is what the rules of a run cost, with Options.Timing.
 type Times struct {
 	timer driver.Timer
+	// checks are the rules that the run has on.
+	checks []*linters.Check
 	// timed are the packages that were linted, and all those of the run.
 	timed, all map[string]bool
 	others     []*TimeTable // of the other golyzes
@@ -43,6 +47,11 @@ type SharedCost struct {
 	Rules        []string // that need it
 }
 
+// rulesOf returns the rules among checks that run a, the built-in ones first.
+func rulesOf(checks []*linters.Check, a *analysis.Analyzer) []*linters.Check {
+	return slices.DeleteFunc(linters.ChecksOf(a), func(c *linters.Check) bool { return !slices.Contains(checks, c) })
+}
+
 // timePackage is the name a package is counted by, once with its tests.
 func timePackage(p *load.Package) string { return cmp.Or(p.ForTest, p.PkgPath) }
 
@@ -60,11 +69,12 @@ func (t *Times) Table(profile []byte) (*TimeTable, error) {
 	for _, w := range t.timer.Works() {
 		rules, of := map[string]bool{}, map[string]bool{}
 		for _, a := range w.For {
-			if c := linters.ForAnalyzer(a); c != nil {
+			for _, c := range rulesOf(t.checks, a) {
 				rules[c.ID()], of[c.Linter.Name] = true, true
 			}
 		}
-		if c := linters.ForAnalyzer(w.Analyzer); c != nil {
+		if own := rulesOf(t.checks, w.Analyzer); len(own) > 0 {
+			c := own[0]
 			add(table.Rules, c.ID(), Cost{CPU: w.CPU, Elapsed: w.Elapsed})
 			add(table.Linters, c.Linter.Name, Cost{CPU: w.CPU, Elapsed: w.Elapsed})
 		} else {

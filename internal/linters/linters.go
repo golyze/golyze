@@ -132,7 +132,9 @@ var (
 	// registry holds one linter by name, but for the repository's rules: each
 	// directory of them is a linter of its own (see Replace).
 	registry = map[string][]*Linter{}
-	byAnalyz = map[*analysis.Analyzer]*Check{}
+	// byAnalyz lists the built-in check of an analyzer before that of a Go
+	// rule, which can be the same published analyzer.
+	byAnalyz = map[*analysis.Analyzer][]*Check{}
 )
 
 // Replace registers the linters called name, whose checks come from the
@@ -144,7 +146,10 @@ func Replace(name string, ls ...*Linter) {
 	defer mu.Unlock()
 	for _, old := range registry[name] {
 		for _, c := range old.Checks {
-			delete(byAnalyz, c.Analyzer)
+			byAnalyz[c.Analyzer] = slices.DeleteFunc(byAnalyz[c.Analyzer], func(o *Check) bool { return o == c })
+			if len(byAnalyz[c.Analyzer]) == 0 {
+				delete(byAnalyz, c.Analyzer)
+			}
 		}
 	}
 	delete(registry, name)
@@ -172,7 +177,7 @@ func add(l *Linter) {
 		if c.Doc == "" && c.Analyzer != nil {
 			c.Doc = firstLine(c.Analyzer.Doc)
 		}
-		byAnalyz[c.Analyzer] = c
+		byAnalyz[c.Analyzer] = append(byAnalyz[c.Analyzer], c)
 	}
 }
 
@@ -340,11 +345,11 @@ func Lookup(id string) (*Check, error) {
 	return nil, fmt.Errorf("unknown rule %q", id)
 }
 
-// ForAnalyzer returns the check an analyzer reports for.
-func ForAnalyzer(a *analysis.Analyzer) *Check {
+// ChecksOf returns every check an analyzer reports for.
+func ChecksOf(a *analysis.Analyzer) []*Check {
 	mu.Lock()
 	defer mu.Unlock()
-	return byAnalyz[a]
+	return slices.Clone(byAnalyz[a])
 }
 
 // Text is the message as golangci-lint prints it: prefixed with the
