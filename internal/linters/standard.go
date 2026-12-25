@@ -8,8 +8,6 @@ import (
 	"go/token"
 	"path/filepath"
 	"regexp"
-	"strings"
-	"unicode"
 
 	"github.com/gordonklaus/ineffassign/pkg/ineffassign"
 	"github.com/kisielk/errcheck/errcheck"
@@ -144,43 +142,6 @@ func govetLinter() *Linter {
 	for _, a := range all {
 		l.Checks = append(l.Checks, &Check{Name: a.Name, Analyzer: a, Default: !nonDefault[a], Local: !notLocal[a.Name], IgnoresGoMod: true})
 	}
-	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
-		on := map[string]bool{}
-		all, _ := settings["enable-all"].(bool)
-		none, _ := settings["disable-all"].(bool)
-		for _, c := range l.Checks {
-			// golangci-lint does not have sqlrowserr, so its enable-all is without.
-			on[c.Name] = all && c.Name != sqlrowserr.Analyzer.Name || (!none && c.Default)
-		}
-		// The list applied last wins a name in both: enable, as golangci-lint
-		// reads them, except under enable-all, where it reads disable alone.
-		keys := []string{"disable", "enable"}
-		if all {
-			keys = []string{"enable", "disable"}
-		}
-		for _, key := range keys {
-			names, err := stringList(orEmpty(settings[key]))
-			if err != nil {
-				return nil, fmt.Errorf("govet: %s: %w", key, err)
-			}
-			for _, n := range names {
-				if findCheck(l, n) == nil {
-					return nil, fmt.Errorf("govet: unknown analyzer %q", n)
-				}
-				on[n] = key == "enable"
-			}
-		}
-		per, _ := settings["settings"].(map[string]any)
-		out := map[string]map[string]any{}
-		for n, ok := range on {
-			if !ok {
-				continue
-			}
-			opts, _ := per[n].(map[string]any)
-			out[n] = opts
-		}
-		return out, nil
-	}
 	l.Declare = func() map[string][]Option {
 		lists := map[string]bool{"printf/funcs": true, "unusedresult/funcs": true, "unusedresult/stringmethods": true}
 		out := map[string][]Option{}
@@ -231,28 +192,6 @@ func staticcheckLinter() *Linter {
 			// analyzer's: a.Doc.Title still has its markup.
 			l.Checks = append(l.Checks, &Check{Name: a.Analyzer.Name, Analyzer: a.Analyzer, Default: !off[a.Analyzer.Name], Local: !notLocal[a.Analyzer.Name], IgnoresGoMod: true})
 		}
-	}
-	l.Migrate = func(settings map[string]any) (map[string]map[string]any, error) {
-		checks, err := stringList(orEmpty(settings["checks"]))
-		if err != nil {
-			return nil, fmt.Errorf("staticcheck: checks: %w", err)
-		}
-		out := map[string]map[string]any{}
-		for _, c := range l.Checks {
-			on := c.Default
-			if len(checks) > 0 {
-				on = staticcheckEnabled(checks, c.Name)
-			}
-			if on {
-				out[c.Name] = map[string]any{}
-			}
-		}
-		for key, check := range map[string]string{"initialisms": "ST1003", "dot-import-whitelist": "ST1001", "http-status-code-whitelist": "ST1013"} {
-			if v, ok := settings[key]; ok && out[check] != nil {
-				out[check][key] = v
-			}
-		}
-		return out, nil
 	}
 	l.Declare = func() map[string][]Option {
 		c := &staticcheckConfig
@@ -445,41 +384,6 @@ func unusedLinter() *Linter {
 	return l
 }
 
-// StaticcheckChecks expands a golangci-lint style staticcheck check list
-// ("all", "-ST1000", "SA*") into check names.
-func StaticcheckChecks(list []string) map[string]bool {
-	l := Get("staticcheck")
-	names := make([]string, len(l.Checks))
-	for i, c := range l.Checks {
-		names[i] = c.Name
-	}
-	allowed := map[string]bool{}
-	for _, check := range list {
-		b := true
-		if len(check) > 1 && check[0] == '-' {
-			b, check = false, check[1:]
-		}
-		switch {
-		case check == "*" || check == "all":
-			for _, c := range names {
-				allowed[c] = b
-			}
-		case strings.HasSuffix(check, "*"):
-			prefix := strings.TrimSuffix(check, "*")
-			isCat := strings.IndexFunc(prefix, unicode.IsNumber) == -1
-			for _, a := range names {
-				idx := strings.IndexFunc(a, unicode.IsNumber)
-				if (isCat && idx >= 0 && a[:idx] == prefix) || (!isCat && strings.HasPrefix(a, prefix)) {
-					allowed[a] = b
-				}
-			}
-		default:
-			allowed[check] = b
-		}
-	}
-	return allowed
-}
-
 // position turns a filename and offset, as wrapped checkers report them,
 // back into a token.Pos of one of the pass's files.
 func position(pass *analysis.Pass, filename string, offset int) token.Pos {
@@ -496,29 +400,4 @@ func position(pass *analysis.Pass, filename string, offset int) token.Pos {
 		}
 	}
 	return token.NoPos
-}
-
-func orEmpty(v any) any {
-	if v == nil {
-		return []string(nil)
-	}
-	return v
-}
-
-// staticcheckEnabled applies a staticcheck check list in order: "all",
-// "*", exact names and prefix globs like "ST1*", each negated by "-".
-func staticcheckEnabled(list []string, name string) bool {
-	on := false
-	for _, pat := range list {
-		neg := strings.HasPrefix(pat, "-")
-		pat = strings.TrimPrefix(pat, "-")
-		match := pat == "all" || pat == "*" || pat == name
-		if p, ok := strings.CutSuffix(pat, "*"); ok && strings.HasPrefix(name, p) {
-			match = true
-		}
-		if match {
-			on = !neg
-		}
-	}
-	return on
 }

@@ -33,8 +33,6 @@ type Foreign struct {
 	// else, or not at all: the checks beside U1000 in a //lint:ignore, and the
 	// optional of an //exhaustruct:ignore,optional.
 	Others []string
-	// Justified: gosec finds a reason after a "--".
-	Justified bool
 	// Ends: the comment hides nothing, and ends what an earlier one hides.
 	Ends bool
 
@@ -468,8 +466,8 @@ func readGosec(g *ast.CommentGroup, tags []string) []Foreign {
 		if !ok {
 			continue
 		}
-		rules, why, _ := strings.Cut(args, "--")
-		out = append(out, Foreign{Comment: c, form: form, Names: gosecRuleRe.FindAllString(rules, -1), Reason: gosecReason(ownArgs), Justified: strings.Trim(why, "- \t\n") != ""})
+		rules, _, _ := strings.Cut(args, "--")
+		out = append(out, Foreign{Comment: c, form: form, Names: gosecRuleRe.FindAllString(rules, -1), Reason: gosecReason(ownArgs)})
 	}
 	return out
 }

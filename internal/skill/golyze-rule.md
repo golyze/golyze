@@ -7,7 +7,7 @@ description: Turn a convention of the repository into a golyze rule. Use when as
 
 The user decides which rules the repository has. Propose a rule, wait for the answer, and write only what they agreed to. When they asked for one exact rule, that is the answer: start at step 2. A rule that is already at `warning` or `error` is different: show the user what you would change in it, and ask, before you edit it.
 
-Without a `golyze.yaml`, golyze is not set up here. Ask the user about that first: `golyze init` does it, or `golyze skill get golyze-migrate` where golangci-lint is configured.
+Without a `golyze.yaml`, golyze is not set up here. Ask the user about that first: `golyze init` does it.
 
 ## 1. Propose
 

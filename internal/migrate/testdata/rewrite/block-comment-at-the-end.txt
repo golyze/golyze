@@ -1,6 +1,0 @@
-== a.go
--//nolint:errcheck // cleaning up
--	os.Remove(p) /* #nosec G104 */
-+	os.Remove(p) //golyze:ignore errcheck/unchecked-error,gosec/G104 cleaning up
-+	//golyze:ignore errcheck/unchecked-error cleaning up
-left a.go:10 /* #nosec G104 */: G104 has no effect here

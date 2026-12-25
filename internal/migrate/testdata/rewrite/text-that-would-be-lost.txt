@@ -1,8 +1,0 @@
-== a.go
--//godoclint:disable max-len
-+//golyze:ignore godoclint/max-len
--	os.Remove("a") //nolint:all legacy code
-+	os.Remove("a") //golyze:ignore errcheck/unchecked-error legacy code
-left a.go:7 // b reads the long file. //godoclint:disable max-len: it also says "b reads the long file."
-left a.go:10 // Max-len: //godoclint:disable max-len: it also says "Max-len:"
-left c.go:4 // //nolint:errcheck // for lint: it is in the C code of cgo

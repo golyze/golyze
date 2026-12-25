@@ -23,12 +23,10 @@ type Admission struct {
 	Shape    *Shape    `json:"shape,omitempty"`
 	ListErrs []string  `json:"listErrors,omitempty"`
 	Fixed    *Outcome  `json:"fixed,omitempty"`
-	Own      *Outcome  `json:"own,omitempty"`
 	Problems []string  `json:"problems,omitempty"`
 }
 
-// Outcome is one golangci-lint run: with the corpus's fixed rule set, or with
-// the repository's own configuration.
+// Outcome is one golangci-lint run with the corpus's fixed rule set.
 type Outcome struct {
 	Config   string         `json:"config"`
 	WallSec  float64        `json:"wallSec"`
@@ -140,14 +138,6 @@ func admitOne(c *Corpus, w Workdir, r Repo, gcl linter, fixedConfig string) Admi
 	if !a.Fixed.ok() {
 		a.Problems = append(a.Problems, "fixed rules: "+a.Fixed.summary())
 	}
-	if own := ownConfig(w, r); own != "" {
-		a.Own = runOutcome(c, w, r, gcl, own)
-		if !a.Own.ok() {
-			a.Problems = append(a.Problems, "own config: "+a.Own.summary())
-		}
-	} else if slices.ContainsFunc(r.Groups, isDiagGroup) {
-		a.Problems = append(a.Problems, "own config: none found")
-	}
 	return a
 }
 
@@ -184,20 +174,6 @@ func (o *Outcome) summary() string {
 	}
 	return fmt.Sprintf("%d type errors, first: %s", len(o.TypeErrs), o.TypeErrs[0])
 }
-
-func ownConfig(w Workdir, r Repo) string {
-	if r.Config != "" {
-		return filepath.Join(w.repo(r), r.Config)
-	}
-	for _, name := range []string{".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"} {
-		if p := filepath.Join(w.repo(r), name); fileExists(p) {
-			return p
-		}
-	}
-	return ""
-}
-
-func isDiagGroup(g string) bool { return strings.HasPrefix(g, "diag") }
 
 func relTo(base, path string) string {
 	if rel, err := filepath.Rel(base, path); err == nil && !strings.HasPrefix(rel, "..") {

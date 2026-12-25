@@ -23,8 +23,6 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze baseline record [paths]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
 | `golyze baseline move '<old entry>' '<new entry>'` | Carry the record of a function that was renamed or moved over to its new name |
 | `golyze baseline compact` | Lower the recorded numbers to what is left in the code |
-| [`golyze migrate`](#golyze-migrate) | Rewrite the names of rules, options and presets that the installed golyze renamed or removed |
-| `golyze migrate golangci-lint` | Create `golyze.yaml` from `.golangci.yml`, rewrite `//nolint` comments and record the findings that remain, or show with `--dry-run` what golyze would find |
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
@@ -128,7 +126,7 @@ In another module of the repository, `golyze init` writes a `golyze.yaml` and th
 
 - **It overwrites nothing.** When `golyze.yaml` or a skill file with other content exists, it writes nothing.
 - **It writes nothing through a symbolic link.** When `AGENTS.md` or a skill's directory is one, it leaves it and says what to add. A skill directory that links to the other one needs nothing.
-- **With a golangci-lint configuration** in the module or above it in the repository, it writes nothing: use [`golyze migrate golangci-lint`](#golyze-migrate-golangci-lint), which converts it.
+- **A golangci-lint configuration** such as `.golangci.yml` changes nothing: golyze does not read it, and leaves it as it is.
 
 Exit code 2 means that it is not in a Go module, that a file is in the way or cannot be written, that golyze cannot read the configuration or the record, or that the code does not compile or could not be analyzed. Nothing is written then.
 
@@ -155,7 +153,7 @@ Another rule with the same ID, in a module that does not see this one, is left a
 
 It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when:
 
-- one of the IDs does not start with `local/`: only golyze renames built-in rules, and [`golyze migrate`](#golyze-migrate) follows;
+- one of the IDs does not start with `local/`: built-in rules keep the names that golyze gives them;
 - a pattern rule has no file for the old ID, or the Go rules have no analyzer with the new `Name`, or still one with the old;
 - the rule is a Go rule and the new name is no Go identifier, such as `no-quit`, which its analyzer [cannot have](custom-rules.md#analyzers);
 - the baseline has the Go rules and more than the text after `Name` changed in them, so that the analyzer could be another rule, or nothing names the old ID of a Go rule;
@@ -685,75 +683,6 @@ The schema and golyze reject the same unknown keys, unknown built-in rules, and 
 - It accepts any option of a `local/` rule, and does not look for the rule.
 - It rejects some values that golyze takes by chance, such as `true` or a number for an option that is a list of words, or a number for a path in `ignores`.
 
-## `golyze migrate`
-
-Run it after an upgrade of golyze that renamed or removed a rule, an option or a preset. `golyze run` exits with code 2 then, and names this command.
-
-```console
-$ golyze migrate
-golyze.yaml:4: vet/printf -> govet/printf
-golyze.yaml:7: nolintlint/directive was removed; use golyze/unused-suppression and golyze/suppression-reason for the comments of golyze
-internal/db/client.go:42: vet/printf -> govet/printf
-.golyze/approvals/2b8e04d6c1f3.yaml: what the baseline has for vet/printf counts for govet/printf
-```
-
-It changes the whole git repository, wherever you run it:
-
-- **Configurations:** every `golyze.yaml` and every file that one extends, whatever its name, `overrides` included. Comments and formatting stay. When the new name is there already, its value stays, and the output says so when the two differ.
-- **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments, also in files that the build leaves out. The reasons stay.
-- **What was removed** is taken out, and the output names what to use instead. It turns no rule on that was off. A comment that names no other rule goes whole, and the output has its text.
-- **Baselines:** each one with an old ID gets an approval file, to commit with the rest. It approves nothing new. [`golyze baseline compact`](#golyze-baseline-compact) folds the file in, and drops what is recorded for removed rules.
-
-A second run changes nothing. When another branch adds an old name later, run it again after the merge. An ID that golyze never had, such as a typo, stays, and `golyze run` suggests the right one.
-
-It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when a file with an old name is outside the repository or below `vendor` or `node_modules`, when golyze cannot edit it, as with a YAML alias, when a baseline cannot be read, or when the directory is in no git repository. When a file cannot be written, it exits with code 2 and puts back what it wrote.
-
-## `golyze migrate golangci-lint`
-
-```sh
-golyze migrate golangci-lint --dry-run  # try golyze; writes nothing
-golyze migrate golangci-lint            # write golyze.yaml, rewrite //nolint, record the rest
-```
-
-Both convert `.golangci.yml`, lint the module, and check that the converted configuration hides nothing that the exclusions of golangci-lint did not. Without `--dry-run`, the suppression comments of golangci-lint and its linters become `//golyze:ignore` comments in your Go files, and the findings that remain go into the [baseline](configuration.md#old-violations), so that `golyze run` passes right after it. See [Moving from golangci-lint](configuration.md#moving-from-golangci-lint) for what is converted.
-
-| Flag | Meaning |
-|---|---|
-| `--dry-run` | Write nothing, and list the findings that migrating would record. Works when `golyze.yaml` exists |
-| `--config FILE` | Read this file instead of `.golangci.yml` or `.golangci.yaml` |
-| `--output FILE`, `-o FILE` | Write to this file instead of `golyze.yaml`. When `golyze run` does not read the file as the `golyze.yaml` of the current directory, golyze [writes nothing else](#writing-to-another-file). `-` is stdout |
-| `--max-diagnostics N` | List only this many of the other findings. The default is 0, which lists all |
-
-```console
-$ golyze migrate golangci-lint --dry-run
-Not carried over:
-  formatters: gofmt is a formatter; golyze does not format code
-
-Exclusions that need a decision, since golyze still reports findings they match:
-  linters.exclusions.rules: source "mustNot", linters errcheck: 1 finding
-    errcheck/unchecked-error: 1 (first at m.go:9:9)
-    golyze cannot exclude by source text; the rules stay on
-
-Other findings:
-m.go:8:11: error: Error return value of `os.Remove` is not checked (errcheck/unchecked-error)
-
-Would rewrite 1 of 1 suppression comment to golyze's, in 1 file.
-Checked on darwin/arm64 with no build tags: module example.com/m. On another OS or with other build tags, golyze can report other findings. Comments in files that this build leaves out stay as they are.
-With the converted configuration, golyze finds 2 findings: 1 that exclusions above match, and 1 other.
-Migrating records the findings in a baseline, so that golyze run reports only what comes on top.
-Nothing was written.
-```
-
-With `--dry-run`, the report goes to stdout and the [exit code](#exit-codes) is that of `golyze run` after migrating, without the baseline. Lines are those of the files as they are, and a directory with a `golyze.yaml` of its own counts with the converted configuration all the same, except that `golyze/foreign-suppression` has the level and `allow` of its own there. Without `--dry-run`, the report goes to stderr, gives the lines of the rewritten files, and ends with every file that golyze wrote. golyze then exits with 0, whatever it found. Errors in the code are not recorded, so `golyze run` still reports those.
-
-Exit code 2 means that the configuration cannot be converted, that the file to write exists, that there is a baseline that cannot be read, or that a Go file cannot be written or was edited during the run; golyze changes nothing then. It is also 2 when the code could not be linted. `golyze.yaml` is written in that case, but nothing confirms that it matches the exclusions, comments that golyze could not check stay as they are, and the findings are not recorded.
-
-### Writing to another file
-
-The comments and the baseline change what `golyze run` reports, so golyze migrates them only when `golyze run` reads the written file as the `golyze.yaml` of the current directory: the file is named `golyze.yaml` and is in that directory, or above it with no other `golyze.yaml` in between. The file system decides which directory and which name a path means, so a path through a symbolic link counts, and so does `Golyze.yaml` where case is ignored.
-
-With any other file, such as `--output new.yaml`, the `golyze.yaml` of a directory below or one that `golyze run` does not read here, golyze writes only that file. It changes no Go file and records nothing, as with `--output -`, so the findings that `//nolint` comments hid are reported, also with `--dry-run`. `golyze run --config new.yaml` shows what golyze finds with the file. To migrate the comments and the baseline, run the command without `--output`, after moving away a `golyze.yaml` that is in the way: the one of the current directory, and the written file when it is the `golyze.yaml` of a directory below, which would otherwise apply there and keep its comments.
-
 ## `golyze lsp`
 
 ```sh
@@ -794,7 +723,6 @@ There is no quick fix after an edit until the next check, also after an edit in 
 
 ```console
 $ golyze skill list
-golyze-migrate	Move a Go repository from golangci-lint to golyze. Use when asked to migrate from golangci-lint, to replace it, or to compare the two.
 golyze-rule	Turn a convention of the repository into a golyze rule. Use when asked to write or improve a lint rule, or to find what a linter could check in AGENTS.md or CLAUDE.md.
 golyze	Lint Go code with golyze and fix what it reports. Use after editing Go files, and before adding a suppression comment or changing golyze.yaml.
 $ golyze skill get golyze
@@ -804,9 +732,8 @@ A skill tells a coding agent how to work with golyze. It is part of the binary, 
 
 - **`golyze`** covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it approves a suppression, records a baseline or weakens a rule.
 - **`golyze-rule`** covers [rules of your own](custom-rules.md). The agent looks for conventions in `AGENTS.md` and `CLAUDE.md` that a linter can check, and proposes them. The rules you agree to it writes, tests and adds at `shadow`, and it asks you before one goes to `warning` or `error`.
-- **`golyze-migrate`** covers [moving from golangci-lint](configuration.md#moving-from-golangci-lint). The agent tries the conversion, compares both linters, and tells you what is not converted before it changes anything. It asks whether you want approvals for new suppressions, and then replaces golangci-lint in CI, hooks and the instructions for agents.
 
-The skill that `golyze init` installs is `golyze`, whose text names the other two. To start with one of them, tell the agent to run `golyze skill get golyze-rule` and to follow it.
+The skill that `golyze init` installs is `golyze`, whose text names the other one. To start with that, tell the agent to run `golyze skill get golyze-rule` and to follow it.
 
 Both commands work in any directory and without network access. An unknown name exits with code 2 and lists the skills.
 

@@ -1,5 +1,0 @@
-== a.go
--//lint:ignore nilerr,U1000 for later
-+//golyze:ignore nilerr/nil-error-return,unused/unused-object for later
--	return os.Open(p) //nolint:contextcheck,gosec // #nosec G304
-+	return os.Open(p) //golyze:ignore contextcheck/non-inherited-context,gosec/G304

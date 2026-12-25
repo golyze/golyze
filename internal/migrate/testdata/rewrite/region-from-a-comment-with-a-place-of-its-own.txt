@@ -1,4 +1,0 @@
-== a.go
-+//golyze:ignore revive/exported
-left a.go:8 //revive:disable:exported: no //golyze:ignore comment can hide only its finding of revive/exported at line 11
-left a.go:14 //revive:enable:exported: it ends a comment that stays

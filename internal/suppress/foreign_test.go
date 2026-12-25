@@ -45,14 +45,14 @@ func TestParseForeign(t *testing.T) {
 		{"//godoclint:disable", []string{"godoclint"}},
 		{"//godoclint:disable max-len pkg-doc", []string{"godoclint max-len,pkg-doc"}},
 		{"// #nosec", []string{"gosec"}},
-		{"// #nosec G304 G401 -- a reason", []string{"gosec G304,G401 (a reason) justified"}},
-		{"// text\n// #nosec G304\n// G401 -- a reason", []string{"gosec G304,G401 justified"}},
+		{"// #nosec G304 G401 -- a reason", []string{"gosec G304,G401 (a reason)"}},
+		{"// text\n// #nosec G304\n// G401 -- a reason", []string{"gosec G304,G401"}},
 		{"// #nosec G304 --", []string{"gosec G304"}},
 		{"// #nosec G304 G401: a reason\n// goes on", []string{"gosec G304,G401 (a reason)"}},
 		{"/* #nosec (G304) a reason, not G401 */", []string{"gosec G304,G401 (a reason, not G401)"}},
-		{"// #nosec G304 -- (known) a reason", []string{"gosec G304 ((known) a reason) justified"}},
+		{"// #nosec G304 -- (known) a reason", []string{"gosec G304 ((known) a reason)"}},
 		{"// text #nosec", nil},
-		{"//gosec:disable G304 -- a reason", []string{"gosec G304 (a reason) justified"}},
+		{"//gosec:disable G304 -- a reason", []string{"gosec G304 (a reason)"}},
 		{"//gosec:disabled", nil},
 		{"//iface:ignore", []string{"iface"}},
 		{"//iface:ignore=unused, identical", []string{"iface unused,identical"}},
@@ -89,9 +89,6 @@ func TestParseForeign(t *testing.T) {
 			}
 			if len(c.Others) > 0 {
 				s += " and " + strings.Join(c.Others, ",")
-			}
-			if c.Justified {
-				s += " justified"
 			}
 			if c.Ends {
 				s += " ends"

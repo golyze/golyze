@@ -115,16 +115,9 @@ func (l *Lookup) Unsaved() bool {
 	return l.unsaved || l.every != nil && l.every.Unsaved != nil
 }
 
-// NearestIn is Nearest for a copy of files, of which at tells where to read one, and
-// edited returns the text to read.
-func NearestIn(at func(path string) string, edited func(data []byte) ([]byte, error), presets Presets) *Lookup {
-	from := source{presets, func(p string) ([]byte, error) {
-		data, err := os.ReadFile(at(p))
-		if err != nil {
-			return nil, err
-		}
-		return edited(data)
-	}}
+// NearestIn is Nearest for a copy of files, of which at tells where to read one.
+func NearestIn(at func(path string) string, presets Presets) *Lookup {
+	from := source{presets, func(p string) ([]byte, error) { return os.ReadFile(at(p)) }}
 	l := newLookup(func(p string) (*Config, error) {
 		if p == "" {
 			return Default("", presets)

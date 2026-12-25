@@ -1,4 +1,0 @@
-== a.go
--func a() {} //nolint:errcheck // nothing
-+func a() {} //golyze:ignore errcheck/unchecked-error nothing
-left a.go:5 //nolint:gosec: it hides nothing of gosec here, which has several rules in golyze

@@ -83,8 +83,6 @@ type Record struct {
 	// reasons has those that the approval files with a place give for the
 	// suppressions of an entry.
 	reasons map[Entry][]string
-	// gone is what Gone returns.
-	gone    map[string]string
 	renames Renames
 }
 
@@ -180,7 +178,6 @@ func loadWith(root string, unclear func(r *Record, paths []string, contents []co
 		return r, printable(err)
 	}
 	r.Rename(r.renames)
-	r.findGone()
 	for _, s := range all {
 		for _, e := range slices.SortedFunc(maps.Keys(s.of), compare) {
 			// golyze would write it into one file, and could not read that.

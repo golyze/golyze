@@ -15,8 +15,6 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
-
-	"github.com/golyze/golyze/internal/gone"
 )
 
 // ruleDefaults is the key of GolangciLint.Defaults for which rules are on.
@@ -139,14 +137,14 @@ func (r *Records) checkLinter(p *problems, name string, c LinterCode) {
 }
 
 // CheckMissingLinters compares the linters of golangci-lint, without its
-// formatters, with those of golyze. The one other exception is a linter that
-// golyze removed and internal/gone says what to use instead of, such as
-// nolintlint. An exception in linters.yaml does not excuse a linter.
+// formatters, with those of golyze. The one other exception is nolintlint, whose
+// part golyze's rules about its own comments take. An exception in linters.yaml
+// does not excuse a linter.
 func (r *Records) CheckMissingLinters(g *Golangci, code Code) []string {
 	var p problems
 	for _, name := range slices.Sorted(maps.Keys(g.Linters)) {
-		if _, has := code.Linters[name]; !has && gone.All.Linters[name].Instead == "" {
-			p.add("golyze has no linter %s of golangci-lint %s: add it (only formatters, and a linter that internal/gone records as removed with what to use instead, may be missing)", name, g.src.Version)
+		if _, has := code.Linters[name]; !has && name != "nolintlint" {
+			p.add("golyze has no linter %s of golangci-lint %s: add it (only formatters and nolintlint may be missing)", name, g.src.Version)
 		}
 	}
 	return p

@@ -168,3 +168,18 @@ func gomodguardBlocked(v any) (gomodguard.Blocked, error) {
 	}
 	return out, nil
 }
+
+// take removes key from s and decodes it with dec.
+func take[T any](s map[string]any, key string, dec func(any) (T, error), dst *T) error {
+	v, ok := s[key]
+	if !ok {
+		return nil
+	}
+	delete(s, key)
+	t, err := dec(v)
+	if err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	*dst = t
+	return nil
+}

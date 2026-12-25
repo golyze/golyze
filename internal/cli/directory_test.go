@@ -187,22 +187,3 @@ func TestCgoFilesThroughALink(t *testing.T) {
 		}
 	}
 }
-
-// The migration writes the placeholders of golangci-lint as relative globs.
-func TestMigratedGlobsMatch(t *testing.T) {
-	for _, glob := range []string{"${base-path}/*.go", "${config-path}/{a,b}.go"} {
-		t.Run(glob, func(t *testing.T) {
-			module(t, map[string]string{
-				"go.mod":        goMod,
-				".golangci.yml": "version: \"2\"\nlinters:\n  default: none\n  enable: [depguard]\n  settings:\n    depguard:\n      rules:\n        main:\n          files: ['" + glob + "']\n          deny: [{ pkg: fmt, desc: no }]\n",
-				"a.go":          "package m\n\nimport \"fmt\"\n\nvar _ = fmt.Sprint\n",
-			})
-			code, converted, stderr := run("migrate", "golangci-lint", "-o", "-")
-			if code != 0 {
-				t.Fatalf("exit %d: %s", code, stderr)
-			}
-			put(t, map[string]string{"golyze.yaml": converted})
-			wantSameWithoutCache(t, glob, "'fmt' is not allowed")
-		})
-	}
-}

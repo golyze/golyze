@@ -35,7 +35,6 @@ type Repo struct {
 	Reason    string            `json:"reason"`
 	Packages  []string          `json:"packages,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
-	Config    string            `json:"config,omitempty"`
 	Workspace bool              `json:"workspace,omitempty"`
 	// AllModules lints every module go.work uses in one run. In workspace
 	// mode ./... still matches only the module in the current directory.

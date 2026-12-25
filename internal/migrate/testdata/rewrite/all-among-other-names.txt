@@ -1,7 +1,0 @@
-== a.go
--	os.Remove("a") //nolint:gosec,all // why
--	os.Remove("b") //nolint:all,errcheck
--	os.Remove("c") //nolint:wsl_v5,all
-+	os.Remove("a") //golyze:ignore errcheck/unchecked-error why
-+	os.Remove("b") //golyze:ignore errcheck/unchecked-error
-+	os.Remove("c") //golyze:ignore errcheck/unchecked-error

@@ -3,9 +3,6 @@ package linters
 import (
 	"cmp"
 	"go/token"
-	"os"
-	"path/filepath"
-	"strconv"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -17,48 +14,25 @@ var overlay struct {
 	copies, originals map[string]string
 }
 
-// Overlay sets the contents that files have in the next runs instead of those
-// on disk, until done: files gives them, and written the files that hold them
-// already. Like HonorComments, it must come before Configure and must not be
-// called during a run.
-func Overlay(files map[string][]byte, written map[string]string) (done func(), err error) {
+// Overlay names, until done, the files that hold the text the next runs have in
+// place of that on disk. Like HonorComments, it must come before Configure and
+// must not be called during a run.
+func Overlay(written map[string]string) (done func()) {
 	mu.Lock()
 	defer mu.Unlock()
-	if len(files) == 0 && len(written) == 0 {
-		return func() {}, nil
-	}
-	dir := ""
-	if len(files) > 0 {
-		if dir, err = os.MkdirTemp("", "golyze-overlay-"); err != nil {
-			return nil, err
-		}
+	if len(written) == 0 {
+		return func() {}
 	}
 	copies, originals := map[string]string{}, map[string]string{}
 	for name, c := range written {
 		copies[name], originals[c] = c, name
 	}
-	for name, src := range files {
-		// Some checks look at the name of a file.
-		c := filepath.Join(dir, strconv.Itoa(len(copies)), filepath.Base(name))
-		if err = os.Mkdir(filepath.Dir(c), 0o700); err == nil {
-			err = os.WriteFile(c, src, 0o600)
-		}
-		if err != nil {
-			_ = os.RemoveAll(dir)
-			return nil, err
-		}
-		copies[name], originals[c] = c, name
-	}
-	set := func(copies, originals map[string]string) {
-		overlay.copies, overlay.originals = copies, originals
-	}
-	set(copies, originals)
+	overlay.copies, overlay.originals = copies, originals
 	return func() {
 		mu.Lock()
 		defer mu.Unlock()
-		set(nil, nil)
-		_ = os.RemoveAll(dir)
-	}, nil
+		overlay.copies, overlay.originals = nil, nil
+	}
 }
 
 // onDisk is the pass for an analyzer that reads the files again from the disk.

@@ -59,7 +59,6 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 		if err != nil {
 			continue // what the change allows cannot be told
 		}
-		upgrades := old.Upgrades()
 		old.Rename(renamed.byModule[module])
 		allowedBy := func(now, old *baseline.Record) map[baseline.Entry]bool {
 			out, hidden := map[baseline.Entry]bool{}, map[string]int{}
@@ -76,24 +75,6 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 			return out
 		}
 		allows[module] = allowedBy(record, old)
-		if len(upgrades)+len(record.Upgrades()) == 0 {
-			continue
-		}
-		// As written, what golyze migrate moves to a new ID looks like room that the change
-		// allows. With the new IDs on both sides alone, an approval under an old ID would
-		// pay for room that the new one had before.
-		now, err := baseline.Load(module)
-		if err != nil {
-			return nil, nil, &engine.ConfigError{Err: err}
-		}
-		if old, err = baseline.Load(dir); err != nil {
-			return nil, nil, &engine.ConfigError{Err: err}
-		}
-		now.Rename(now.Upgrades())
-		old.Rename(upgrades)
-		old.Rename(renamed.byModule[module])
-		upgraded := allowedBy(now, old)
-		maps.DeleteFunc(allows[module], func(e baseline.Entry, _ bool) bool { return !upgraded[e] })
 	}
 	for _, is := range added {
 		if module, e, ok := b.now.EntryOf(is); ok && allows[module][e] {

@@ -44,7 +44,7 @@ func testifylintLinter() *Linter {
 	// golangci-lint passes the zero value of this setting, not the analyzer's default.
 	set("formatter.require-string-msg", "false")
 	base := splitBase(a)
-	l := &Linter{Name: "testifylint", Message: identityMessage, NamesCheck: true}
+	l := &Linter{Name: "testifylint", Message: identityMessage}
 	for _, name := range testifylintCheckers {
 		view := splitView(base, "testifylint_"+name, "testifylint "+name, func(d analysis.Diagnostic) bool { return d.Category == name })
 		l.Checks = append(l.Checks, &Check{Name: name, Analyzer: view, Default: name != "suite-thelper", Doc: "testifylint: " + name + " checker"})

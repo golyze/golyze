@@ -252,17 +252,6 @@ func (e *edited) originals(names []string) []string {
 // read returns the text that the run has for a file.
 func (e *edited) read(name string) ([]byte, error) { return os.ReadFile(cmp.Or(e.files[name], name)) }
 
-// reader is read over the overlay of a run.
-func (e *edited) reader(overlay map[string][]byte) func(string) ([]byte, error) {
-	disk := readOverlaid(overlay)
-	return func(name string) ([]byte, error) {
-		if e.files[name] != "" {
-			return e.read(name)
-		}
-		return disk(name)
-	}
-}
-
 // typeErrors places the errors in the originals.
 func (e *edited) typeErrors(fset *token.FileSet, errors []types.Error) []TypeError {
 	out := make([]TypeError, 0, len(errors))

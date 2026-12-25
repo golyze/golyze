@@ -38,7 +38,7 @@ func tagliatelleBase(id string, o map[string]any, dst *tagliatelle.Base) error {
 		case "ignore":
 			dst.Ignore, err = boolOpt(v)
 		default:
-			return unknownOption(k, "%s: unknown option %q", id, k)
+			return fmt.Errorf("%s: unknown option %q", id, k)
 		}
 		if err != nil {
 			return fmt.Errorf("%s: option %q: %w", id, k, err)

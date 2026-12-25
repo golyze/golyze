@@ -1,5 +1,0 @@
-== a.go
--	return os.Open(p)
-+	return os.Open(p) //golyze:ignore gosec/G304 checked
-left a.go:8 // #nosec G304 -- checked: gosec reads only the first of the comments for it that stand together
-left a.go:9 // #nosec G401 -- not for security: gosec reads only the first of the comments for it that stand together

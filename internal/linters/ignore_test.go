@@ -1,7 +1,6 @@
 package linters
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -30,23 +29,6 @@ func TestNamesSymbol(t *testing.T) {
 	} {
 		if got := NamesSymbol(tc.entry, tc.name); got != tc.want {
 			t.Errorf("NamesSymbol(%q, %q) = %v", tc.entry, tc.name, got)
-		}
-	}
-}
-
-// TestStdPackages: an entry for a package covers its symbols, so the migration
-// of a text about a deprecated package of the standard library would hide more
-// than the text if the package had deprecated symbols as well.
-func TestStdPackages(t *testing.T) {
-	std := StdDeprecations()
-	for pkg := range std {
-		if strings.Contains(pkg[strings.LastIndex(pkg, "/")+1:], ".") {
-			continue
-		}
-		for name := range std {
-			if name != pkg && NamesSymbol(pkg, name) {
-				t.Errorf("%s and %s are both deprecated: migrate has to tell a text about the first from one about both", pkg, name)
-			}
 		}
 	}
 }

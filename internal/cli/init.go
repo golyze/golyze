@@ -64,7 +64,7 @@ func runInit(inv invocation) int {
 	}
 	repo := repositoryRoot(module)
 	rel := relativeTo(real)
-	plan, err := planInit(real, module, repo, rel)
+	plan, err := planInit(module, repo, rel)
 	if err != nil {
 		return fail(fmt.Errorf("%w; nothing was written", err))
 	}
@@ -154,9 +154,8 @@ func keptRecord(module, repo string, dirs []string, rel func(string) string) (st
 	case len(record.Around) > 0:
 		return fmt.Sprintf("the record of %s covers this module", rel(filepath.Join(record.Around[0].Dir(), ".golyze"))), nil
 	}
-	// LookAround passes over a record without the summary of a configuration,
-	// such as the violations that golyze migrate golangci-lint records, and
-	// stops below the file system's root.
+	// LookAround passes over a record without the summary of a configuration, such
+	// as violations alone, and stops below the file system's root.
 	var others []string
 	within := func(dir, root string) bool {
 		at, err := filepath.Rel(root, dir)
@@ -261,7 +260,7 @@ type initFile struct {
 }
 
 // planInit checks everything that can keep golyze init from writing.
-func planInit(cwd, module, repo string, rel func(string) string) (*initPlan, error) {
+func planInit(module, repo string, rel func(string) string) (*initPlan, error) {
 	p := &initPlan{}
 	cfg := filepath.Join(module, config.FileName)
 	if config.Exists(cfg) {
@@ -270,25 +269,6 @@ func planInit(cwd, module, repo string, rel func(string) string) (*initPlan, err
 	p.files = append(p.files, initFile{cfg, []byte(initConfig)})
 	above := ""
 	for dir := module; ; dir = filepath.Dir(dir) {
-		for _, name := range []string{".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"} {
-			path := filepath.Join(dir, name)
-			if _, err := os.Lstat(path); err != nil {
-				continue
-			}
-			command := "golyze migrate golangci-lint"
-			if dir != module {
-				from, err := filepath.Rel(module, path)
-				if err != nil {
-					return nil, err
-				}
-				command += " -config " + baseline.ShellQuote(from)
-			}
-			// It writes golyze.yaml where it runs.
-			if cwd != module {
-				command = baseline.CommandAt(cwd, module, command)
-			}
-			return nil, fmt.Errorf("%s configures golangci-lint, which golyze init does not read; convert it instead with: %s", rel(path), command)
-		}
 		if path := filepath.Join(dir, config.FileName); above == "" && dir != module && config.Exists(path) {
 			above = path
 		}
@@ -485,10 +465,6 @@ func (p *initPlan) write(record initRecord) (recorded []recordedIn, err error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
-		// create names flags that golyze init does not have.
-		if _, err := os.Lstat(f.path); err == nil {
-			return nil, fmt.Errorf("%s was created while golyze init ran", f.path)
-		}
 		if err := create(f.path, f.data); err != nil {
 			return nil, err
 		}
@@ -529,4 +505,20 @@ func (p *initPlan) write(record initRecord) (recorded []recordedIn, err error) {
 		files = append(files, f.path)
 	}
 	return recorded, err
+}
+
+// create writes a file that must not exist.
+func create(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s was created while golyze init ran", path)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
 }

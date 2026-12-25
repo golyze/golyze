@@ -139,12 +139,8 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	defer ed.close()
-	o.read = ed.reader(o.Overlay)
-	done, err := linters.Overlay(o.Overlay, ed.cgo(o.Edited))
-	if err != nil {
-		return nil, err
-	}
-	defer done()
+	o.read = ed.read
+	defer linters.Overlay(ed.cgo(o.Edited))()
 	lookup := ed.lookup(o.lookup())
 	linters.Place = lookup.Place
 	var store *cache.Store
@@ -169,7 +165,7 @@ func Run(o Options) (*Result, error) {
 	var prev *manifest
 	// The manifest names the configuration by its file, which does not hold an
 	// unsaved one: a later run with the file would return this run's issues.
-	manifests := store != nil && !o.Fresh && !lookup.Unsaved() && len(o.Overlay) == 0
+	manifests := store != nil && !o.Fresh && !lookup.Unsaved()
 	others := newParts(o)
 	defer others.stop()
 	if manifests {
@@ -205,13 +201,13 @@ func Run(o Options) (*Result, error) {
 	manifests = manifests && ed.none()
 	PrepareHeap()
 	build := guessBuilds(o.Dir, lookup, t, prev)
-	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Overlay: o.Overlay, Edited: ed.files, TempDir: ed.root}
+	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Edited: ed.files, TempDir: ed.root}
 	if store != nil {
 		lopts.CgoDir = cache.Cgo.In(o.CacheDir)
 		// After a run of the same configuration, the cgo cache most likely
 		// holds the files already (an edit of go-sqlite3's plain Go files
 		// paid 6% wall time and 50% CPU time for the early listing).
-		lopts.EarlyCgo = prev == nil && len(o.Overlay) == 0 && ed.none() // it lists the files on disk
+		lopts.EarlyCgo = prev == nil && ed.none() // it lists the files on disk
 	}
 	var prevHeaders map[string]listingText
 	lostHeaders := false // removed from the cache since that run
@@ -257,7 +253,7 @@ func Run(o Options) (*Result, error) {
 		// the same wall time as all, for less CPU time. After a run, most
 		// packages are cached and the parses would be wasted (lo's edit of
 		// a file with constraints: 31% more CPU time).
-		if ctxt, ok := load.BuildContext(lopts); ok && prev == nil && len(o.Overlay) == 0 {
+		if ctxt, ok := load.BuildContext(lopts); ok && prev == nil {
 			pre = check.StartPreparse(fset, ctxt, max(1, procs(o.Procs)/2), func(fn func(string, []fs.DirEntry)) { load.PatternDirs(lopts, fn) })
 		}
 	}
@@ -350,12 +346,10 @@ func Run(o Options) (*Result, error) {
 		// Of all roots together: what one of them needs is not to be removed.
 		notNeeded = full.retire(g.Roots)()
 	}
-	g.Sources = g.Sources.Overlaid(o.Overlay)
 	ft := newFiles(prev)
 	if lostHeaders {
 		ft = newFiles(nil) // reads every file again, for its header
 	}
-	ft.overlay = o.Overlay
 	ft.prevHeaders = prevHeaders
 	ft.sources = g.Sources
 	var reads *linterReads
@@ -570,7 +564,7 @@ func Run(o Options) (*Result, error) {
 	// longer than the same writes a few at a time (APFS serializes changes
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
-	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: o.HonorForeign, UniqByLine: true, Fset: fset, ReadFile: o.read, Aliases: linters.Aliases()}
+	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: o.HonorForeign, UniqByLine: true, Fset: fset, ReadFile: o.read, Aliases: linters.NolintAliases()}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
@@ -778,11 +772,6 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
-			// An analyzer can read a file from the disk all the same, and what it
-			// finds then must not outlive the overlay.
-			if slices.ContainsFunc(p.Sources, func(name string) bool { return o.Overlay[name] != nil }) {
-				return
-			}
 			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Named: st.named, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped}
 			pr := cut.refsOf(p)
 			key := st.key
@@ -883,7 +872,7 @@ func Run(o Options) (*Result, error) {
 		res.Part.TypeProblems = typeProblems
 		res.Part.CgoFailed = cgoFailed
 		if o.Fresh {
-			res.Part.Seen = newSeen(configs, lintedFiles(configs, g, state, ft), g, state)
+			res.Part.Seen = newSeen(configs, g, state)
 		}
 	} else {
 		for _, p := range order {
@@ -967,9 +956,8 @@ func Run(o Options) (*Result, error) {
 	if o.Listed {
 		res.Hidden, res.Untyped = hidden, untyped
 	}
-	res.Linted = func() []File { return lintedFiles(configs, g, state, ft) }
 	if o.Fresh && !o.Part {
-		all := newSeen(configs, res.Linted(), g, state)
+		all := newSeen(configs, g, state)
 		for _, s := range saw {
 			all.add(s)
 		}
@@ -1322,40 +1310,22 @@ func logSpent(w io.Writer, dr *driver.Result) {
 	}
 }
 
-// readOverlaid reads the files of a run from its overlay and else from disk.
-func readOverlaid(overlay map[string][]byte) func(string) ([]byte, error) {
-	if len(overlay) == 0 {
-		return os.ReadFile
-	}
-	return func(name string) ([]byte, error) {
-		if b, ok := overlay[name]; ok {
-			return b, nil
-		}
-		return os.ReadFile(name)
-	}
-}
-
-// lintedFiles lists the files of the roots that their golyze.yaml does not ignore,
-// sorted.
-func lintedFiles(configs *scope, g *load.Graph, state map[*load.Package]*pkgState, ft *files) []File {
-	list := map[string]File{}
+// lintedFiles gives the files of the roots that their golyze.yaml does not
+// ignore. A file is true when analyzers ran on every package of it, which they
+// do not on one that does not compile or imports one that does not.
+func lintedFiles(configs *scope, g *load.Graph, state map[*load.Package]*pkgState) map[string]bool {
+	out := map[string]bool{}
 	for _, p := range g.Roots {
 		analyzed := state[p] != nil && !state[p].untyped
 		for _, name := range p.Sources {
-			f, ok := list[name]
-			switch {
-			case ok:
-				f.Analyzed = f.Analyzed && analyzed
-			case configs.files[p].Ignored(name):
-				continue
-			default:
-				f = File{Path: name, Analyzed: analyzed}
-				f.hash, _ = ft.hash(name)
+			if before, ok := out[name]; ok {
+				out[name] = before && analyzed
+			} else if !configs.files[p].Ignored(name) {
+				out[name] = analyzed
 			}
-			list[name] = f
 		}
 	}
-	return slices.SortedFunc(maps.Values(list), func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return out
 }
 
 // BinaryID identifies the running golyze build, since rules change with it.

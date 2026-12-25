@@ -52,35 +52,6 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	wantChanged(t, 0, "new suppression: moved.go:6: //golyze:ignore govet/unusedresult\n"+summary)
 }
 
-// Migrating makes no old finding new, and records those about its own comments.
-func TestRunChangedAfterMigrating(t *testing.T) {
-	changedRepo(t)
-	const yml = "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n"
-	put(t, map[string]string{
-		".golangci.yml": yml,
-		"lib/moved.go":  "package lib\n\nimport \"errors\"\n\n//nolint:errcheck // cleaning up\nfunc Moved() {\n\terrors.New(\"a\")\n}\n\nfunc None() {} //nolint:errcheck // nothing\n",
-	})
-	commitAll(t)
-	const listed = "new suppression: lib/moved.go:6: //golyze:ignore errcheck/unchecked-error cleaning up\n" +
-		"new suppression: lib/moved.go:9: //golyze:ignore errcheck/unchecked-error nothing\n"
-	migrate := func() {
-		t.Helper()
-		if code, _, stderr := run("migrate", "golangci-lint"); code != 0 {
-			t.Fatalf("migrate: exit %d, stderr %q", code, stderr)
-		}
-	}
-	migrate()
-	wantSinceHead(t, 0, listed+"0 new since HEAD (1 existing not shown)\n")
-
-	git(t, "checkout", "-q", "HEAD", "--", ".")
-	if err := os.Remove("golyze.yaml"); err != nil {
-		t.Fatal(err)
-	}
-	put(t, map[string]string{".golangci.yml": strings.Replace(yml, "errcheck]", "errcheck, nolintlint]", 1)})
-	migrate()
-	wantSinceHead(t, 0, listed+"0 new since HEAD (1 existing and 1 newly in the baseline not shown)\n")
-}
-
 // A comment that stays in a file outside the targets does not stand for the
 // same one added inside them.
 func TestRunChangedListsASuppressionLikeOneElsewhere(t *testing.T) {

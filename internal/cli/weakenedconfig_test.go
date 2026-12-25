@@ -11,8 +11,6 @@ import (
 const (
 	guarded     = "extends:\n  - golyze:recommended\n"
 	recordGuard = "golyze/new-suppression,golyze/weakened-config"
-	// guardsOff is what the report of a migration says of them.
-	guardsOff = "golyze/missing-baseline, golyze/new-suppression and golyze/weakened-config are off. They report new suppressions and weaker configuration until a person approves them. To turn them on, set the three to error in the new file, and run golyze baseline record --rules " + recordGuard + "\n"
 	// noGuards turns the rules that need a record off.
 	noGuards = "  golyze/missing-baseline: off\n  golyze/new-suppression: off\n  golyze/weakened-config: off\n"
 	// cleanA has nothing to report.
@@ -600,59 +598,4 @@ func wantGuardsSinceHead(t *testing.T, code int, want string, args ...string) {
 	if out := findingLines(stdout); got != code || out != want {
 		t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
 	}
-}
-
-// uncheckedA has a finding of a linter that golangci-lint has on by default, and a
-// comment for it.
-const uncheckedA = "package m\n\nimport \"os\"\n\nfunc A() {\n\tos.Remove(\"a\") //golyze:ignore errcheck/unchecked-error best effort\n}\n"
-
-func TestMigrateBelowARecord(t *testing.T) {
-	textFormat(t)
-	module(t, map[string]string{
-		"go.mod": goMod, "a.go": cleanA, "golyze.yaml": guarded,
-		"api/go.mod": nestedMod, "api/a.go": strings.Replace(uncheckedA, "package m", "package api", 1), "api/.golangci.yml": "version: \"2\"\n",
-	})
-	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", recordGuard)
-	t.Chdir("api")
-	const command = "golyze baseline record --rules " + recordGuard
-	code, stdout, stderr := run("migrate", "golangci-lint")
-	if want := "The record in ../.golyze covers the module in . too, so golyze run reports golyze/missing-baseline there, whatever the new file says, until the module has a record of its own. Ask the maintainers, and then run there " + command + "\n"; code != 0 || !strings.Contains(stderr, want) {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	wantFindings(t, "migrated", 1, "golyze.yaml:1 golyze/missing-baseline\n")
-	if code, stdout, stderr := paste(t, command); code != 0 {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	wantFindings(t, "recorded", 0, "")
-}
-
-func TestMigrateLeavesTheGuardsOff(t *testing.T) {
-	textFormat(t)
-	module(t, map[string]string{"go.mod": goMod, "a.go": uncheckedA, ".golangci.yml": "version: \"2\"\n"})
-	code, stdout, stderr := run("migrate", "golangci-lint")
-	const command = "golyze baseline record --rules " + recordGuard
-	if code != 0 || !strings.Contains(stdout+stderr, guardsOff) {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	data, err := os.ReadFile("golyze.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	config := string(data)
-	if !strings.Contains(config, "  # "+command+"\n  golyze/missing-baseline: \"off\"\n") {
-		t.Errorf("golyze.yaml has no comment that says how to turn the rules on:\n%s", config)
-	}
-	wantFindings(t, "after migrating", 0, "")
-	for _, id := range []string{"missing-baseline", "new-suppression", "weakened-config"} {
-		if !strings.Contains(config, "golyze/"+id+": \"off\"") {
-			t.Errorf("golyze/%s is not off:\n%s", id, config)
-		}
-		config = strings.Replace(config, "golyze/"+id+": \"off\"", "golyze/"+id+": error", 1)
-	}
-	put(t, map[string]string{"golyze.yaml": config})
-	wantFindings(t, "turned on", 1, "golyze.yaml:1 golyze/missing-baseline\n")
-	if code, stdout, stderr := paste(t, command); code != 0 {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	wantFindings(t, "turned on and recorded", 0, "")
 }

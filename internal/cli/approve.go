@@ -156,3 +156,10 @@ func placeOfNext(places, meant []string, reasonUsed, noneApproved bool) string {
 	}
 	return "one of " + strings.Join(places, ", ")
 }
+
+func count(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", n, what)
+}

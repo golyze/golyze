@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Documentation
     url: https://github.com/golyze/golyze/blob/main/docs/README.md
-    about: How to configure golyze, write rules and migrate from golangci-lint.
+    about: How to configure golyze and write rules.

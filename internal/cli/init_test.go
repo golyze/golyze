@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -107,27 +106,6 @@ func TestInitSkillStub(t *testing.T) {
 	t.Error("there is no skill golyze")
 }
 
-// golyze init writes nothing in a repository that migrated, so the skill for
-// that has the agent write the same.
-func TestMigrateSkillHasWhatInitWrites(t *testing.T) {
-	skills, err := skill.All()
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(skills, func(s skill.Skill) bool { return s.Name == "golyze-migrate" })
-	if i < 0 {
-		t.Fatal("there is no skill golyze-migrate")
-	}
-	// golyze init in another module of the repository accepts only the same
-	// bytes.
-	want := append([]string{"\n```md\n" + initAgentsLine + "\n```\n", "\n```md\n" + string(initSkill) + "```\n"}, initSkillFiles...)
-	for _, text := range want {
-		if !strings.Contains(skills[i].Text, text) {
-			t.Errorf("golyze-migrate.md does not have %q", text)
-		}
-	}
-}
-
 // golyze run passes right after golyze init, whatever the code already has, and
 // still reports what is added.
 func TestInit(t *testing.T) {
@@ -158,6 +136,23 @@ func TestInit(t *testing.T) {
 	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "golyze/weakened-config") {
 		t.Errorf("a weaker configuration: exit %d, %s", code, stdout)
 	}
+}
+
+// The configuration of golangci-lint is none of golyze's business, so both can
+// run side by side.
+func TestInitBesideGolangciLint(t *testing.T) {
+	yml := "version: \"2\"\nlinters:\n  disable: [govet]\n"
+	initRepo(t, map[string]string{
+		"go.mod":        goMod,
+		"a.go":          "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n",
+		".golangci.yml": yml,
+	})
+	out := wantInit(t, 0, "Wrote golyze.yaml.", "Recorded 1 finding and 1 configuration in RECORD")
+	if strings.Contains(out, "golangci") {
+		t.Errorf("golyze init printed\n%swant no word of golangci-lint", out)
+	}
+	wantFile(t, ".golangci.yml", yml)
+	wantRun(t, "after init", 0, "0 findings (1 in the baseline not shown)\n")
 }
 
 // The cache tells runs apart by the directory, which golyze init resolves.
@@ -281,7 +276,6 @@ func TestInitRefuses(t *testing.T) {
 	}{
 		{"a golyze.yaml", with(map[string]string{"golyze.yaml": ""}), 2, "golyze.yaml already exists"},
 		{"another skill", with(map[string]string{codexSkill: "mine\n"}), 2, codexSkill + " exists with other content"},
-		{"golangci-lint", with(map[string]string{".golangci.toml": ""}), 2, "golyze migrate golangci-lint"},
 		{"a type error", with(map[string]string{"b.go": "package m\n\nfunc F() { x() }\n"}), 2, "nothing was written"},
 		{"a syntax error", with(map[string]string{"b.go": "package m\n\nfunc (\n"}), 2, "golyze/syntax"},
 		{"a file for a directory", with(map[string]string{".agents": ""}), 2, "nothing was written"},
@@ -432,7 +426,7 @@ func TestInitWriteChecksAgain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := planInit(root, root, root, relativeTo(root))
+			plan, err := planInit(root, root, relativeTo(root))
 			if err != nil {
 				t.Fatal(err)
 			}

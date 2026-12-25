@@ -1,7 +1,0 @@
-== a.go
--//godoclint:disable single-pkg-doc
-+//golyze:ignore-file godoclint/single-pkg-doc
-== b.go
-+//
-+//golyze:ignore-file godoclint/single-pkg-doc
-assumed b.go:1 godoclint/single-pkg-doc

@@ -345,30 +345,6 @@ func (p *Processor) buildRanges(name string) []nolintRange {
 	return nolintRanges(f, fset, p.Aliases)
 }
 
-// NolintScope is a range of lines, as //line directives number them, that one
-// comment for golangci-lint covers.
-type NolintScope struct {
-	Comment  *ast.Comment
-	From, To int
-	linters  []string // empty: all linters
-}
-
-// Covers reports whether the comment hides an issue in this range.
-func (s NolintScope) Covers(is Issue) bool {
-	return s.From <= is.Pos.Line && is.Pos.Line <= s.To && !is.aboutGolyze() && nolintNames(s.linters, is.Linter)
-}
-
-// NolintScopes lists what the //nolint comments of a file parsed with its
-// comments cover: for each the lines of its group, and the code below it when
-// that starts at the same column. Aliases are as in Processor.
-func NolintScopes(f *ast.File, fset *token.FileSet, aliases map[string]string) []NolintScope {
-	var out []NolintScope
-	for _, r := range nolintRanges(f, fset, aliases) {
-		out = append(out, NolintScope{r.comment, r.from, r.to, r.linters})
-	}
-	return out
-}
-
 // nolintNames reports whether a comment with these linters is for an issue of
 // one.
 func nolintNames(linters []string, linter string) bool {

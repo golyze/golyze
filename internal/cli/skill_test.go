@@ -111,12 +111,8 @@ func TestSkillsNameWorkingCommands(t *testing.T) {
 		for _, line := range commands {
 			t.Run(s.Name+"/"+line, func(t *testing.T) {
 				skillModule(t)
-				migrates := strings.Contains(line, "golyze migrate golangci-lint")
-				if migrates {
-					put(t, map[string]string{".golangci.yaml": "version: \"2\"\n", "../.golangci.yaml": "version: \"2\"\n"})
-				}
 				// They refuse where golyze is set up.
-				if migrates || line == "golyze init" {
+				if line == "golyze init" {
 					if err := os.Remove("golyze.yaml"); err != nil {
 						t.Fatal(err)
 					}

@@ -33,9 +33,7 @@ There is one exception. golyze learns the names of [Go rules](custom-rules.md#an
 
 A rule ID has the form `linter/check`: `govet/printf`, `staticcheck/SA4006`. [Rules](rules.md) has all of them, and `golyze rule list` lists those of the version you have installed. Rules under `local/` are [your own](custom-rules.md).
 
-An upgrade of golyze can rename or remove a rule, an option or a preset. `golyze run` exits with code 2 then, and [`golyze migrate`](cli.md#golyze-migrate) updates your `golyze.yaml` files, suppression comments and baseline.
-
-A linter's older golangci-lint names, `vet`, `vetshadow`, `gosimple` and `stylecheck`, are unknown in rule IDs and presets, and `golyze migrate` rewrites them too, to `govet/...` and `staticcheck/...`. `golyze migrate golangci-lint` reads them in `.golangci.yml` and `//nolint` comments.
+An upgrade of golyze can rename or remove a rule, an option or a preset. An old name is then unknown, and `golyze run` exits with code 2.
 
 The value is a level, or a level with options, [`fix`](#fixes), [`premise`](#premises) and [`style`](custom-rules.md#style-rules):
 
@@ -495,67 +493,6 @@ jobs:
 - **To keep the rule at `error`**, close the pull request, and narrow the rule by the reasons that `golyze rule stats <rule>` prints, or take the [mark](custom-rules.md#style-rules) off a rule of your own. Otherwise the next run opens it again.
 - **Permissions** are as for the [compaction](#keep-the-baseline-small).
 - **Go rules run in this job**, and what they leave behind can reach the token of the step after them and get into the pull request. To keep the two apart, run the command in a job with `contents: read`, and give a second job the change as a patch: the lines above from the first `git ls-files` to the second, and then `git diff --cached --binary`, and there `git apply --index --allow-empty`. Let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/golyze.yaml' ':(exclude,glob)**/.golyze/approvals/**'` does, which finds a change to any other file. Exclude the files that `extends` names too. The commands for the compaction do not fit here: they leave out `golyze.yaml`, and an approval without the change to it would allow a lower level later.
-
-## Moving from golangci-lint
-
-```sh
-golyze migrate golangci-lint --dry-run  # try golyze; writes nothing
-golyze migrate golangci-lint            # write golyze.yaml, rewrite //nolint, record the rest
-```
-
-A coding agent can do the whole move, from comparing the two linters to changing CI, and asks you before it changes anything: tell it to run `golyze skill get golyze-migrate` and to follow it. If you migrate by hand, also tell your agents about golyze, since the command does not: the line for `AGENTS.md` is in the [README](../README.md#with-a-coding-agent).
-
-This reads `.golangci.yml` or `.golangci.yaml` (version 2), which stays as it is. The findings that remain go into the [baseline](#old-violations), so `golyze run` passes right after it. To compare the two, use `--dry-run`: once the comments are rewritten, golangci-lint no longer sees your suppressions. With `--output` naming a file that `golyze run` does not read, it [writes only that file](cli.md#writing-to-another-file). See [the command](cli.md#golyze-migrate-golangci-lint) for its flags and exit codes.
-
-- **Converted:** the enabled linters and their settings, build tags, and exclusions by path, by rule and by preset. Paths become globs in `ignores` and `overrides`, checked against the Go files you have. A `text` turns a rule off when it matches every message of it, and becomes one of the [options that leave code out](#rules) when it names a deprecated symbol, a function called without a context, a shadowed variable or an integer conversion. Texts about errcheck, forbidigo, goconst, misspell, dupword and revive's `exported` and `unused-parameter` become options of those rules, such as errcheck's `exclude-functions`.
-- **Presets of the linters:** where it makes the file shorter, golyze writes `golyze:<linter>` or `golyze:<linter>/all` under `extends`, and turns off the rules in it that golangci-lint did not run. The file then follows the [changes of the presets](#presets).
-- **Names from your code:** a `text` such as `SA1019: .*NewClient` or `.*Close` gives only part of a name. The option then lists the matching symbols and functions that your code uses now, and for errcheck also those of the standard library.
-- **`nolintlint`:** it becomes `golyze/unused-suppression`, and `golyze/suppression-reason` when it has `require-explanation`.
-- **Added:** [`golyze/foreign-suppression`](#comments-of-other-tools), so that nobody adds another `//nolint`. It is an `error` when no comment of another tool is left in the files that this `golyze.yaml` is for, also in those of other builds and other modules, and a `warning` otherwise.
-- **Off:** the rules that ask for an approval of [new suppressions](#approving-new-suppressions) and [weaker configuration](#approving-weaker-configuration), so that moving over does not change how your team works. To turn them on, set `golyze/missing-baseline`, `golyze/new-suppression` and `golyze/weakened-config` to `error` in the new file, and run `golyze baseline record --rules golyze/new-suppression,golyze/weakened-config`.
-- **Not converted:** exclusions by `source`, and by any other `text`. The rule stays on, so expect findings that golangci-lint hid.
-- **Out of scope:** formatters.
-
-The command lints your module without any exclusion and with the converted ones. Where the converted configuration would hide a finding that no exclusion matches, it leaves that part out: a rule stays on, or an option goes without a name. So a check does not disappear without a word, but you can get findings that golangci-lint hid.
-
-### Suppression comments
-
-The command replaces `//nolint` and the comments that single linters read, such as `#nosec`, `//lint:ignore U1000`, `//revive:disable` and `//exhaustive:ignore`, by `//golyze:ignore` with the rules that fired there:
-
-```go
-os.Remove(tmp) //nolint:errcheck,gosec // best-effort cleanup
-
-os.Remove(tmp) //golyze:ignore errcheck/unchecked-error,gosec/G104 best-effort cleanup
-```
-
-- **A comment above a function** that hides findings in its body becomes a comment at each of those lines.
-- **A comment for the whole file** becomes `//golyze:ignore-file`.
-- **A comment that hides nothing** is rewritten when it names exact rules (`#nosec G304`) or linters that have a single rule in golyze. The rest stay as they are, and the report lists them. They may be needed on another OS.
-- **A comment that stays** has no effect in golyze. Where it hid a finding, a `//golyze:ignore` is added for it. Remove the old ones once you know that nothing needs them, and set `golyze/foreign-suppression` to `error`.
-- **Files that stay as they are:** generated files, files under `ignores`, files with a [`golyze.yaml` of their own](#several-configurations) in a directory below, symbolic links, files of packages that do not compile or that import one, and files that are not part of the build on your machine. The report names the build.
-
-golyze lints again with the new comments before it writes them, and lists what differs. It changes your Go files in place and names each one, so look at them with `git diff`. Commit your own edits first to keep the two apart. Until that change is merged, `golyze run --new` lists the rewritten comments as [new suppressions](cli.md#only-what-a-change-added).
-
-### The report
-
-Read what it prints:
-
-| Section | Meaning |
-|---|---|
-| Not carried over | These settings were left out, for the reason given |
-| Carried over, please check | The result can hide more or less than golangci-lint did in code you write later, as the line says |
-| Carried over, but not verified | Nothing here matches the exclusion, so nothing confirms the result. It may be for another OS or other build tags |
-| No longer reported, though no exclusion matches them | These findings went away for another reason, such as test files that are no longer loaded |
-| Not confirmed here, because golyze could not analyze this code | Code that does not compile, for example. The conversion was not checked there |
-| Exclusions that need a decision | golyze still reports findings that these exclusions match. Those that exist go into the baseline. For new ones, turn the rule off or down yourself |
-| Suppression comments left as they are | These hide nothing here, or cannot be rewritten, for the reason given |
-| Names dropped from rewritten suppression comments | These linters found nothing at the comment, and have no single rule in golyze that could stand for them |
-| Suppression comments removed | They named only `nolintlint`, for example |
-| Given a comment, though no comment stood where it surely hides them | They were not reported, and a comment elsewhere can be why: `//lint:ignore U1000` on a function also keeps what it calls |
-| Reported again, though a comment hid them before | No `//golyze:ignore` comment could take over |
-| No longer reported, because a rewritten comment hides them too | A new comment covers more than the old one |
-| New findings, because of the rewritten comments | For example a line that is too long now, a comment that `golyze/unused-suppression` calls unused, or one without a required reason |
-| Other findings | What golyze finds and no exclusion matches. Migrating records it in the baseline |
 
 ## Old violations
 

@@ -150,7 +150,7 @@ func lintExhaustruct(t *testing.T, files, overlay map[string]string) []string {
 		for name, content := range overlay {
 			replaced[filepath.Join(dir, name)] = []byte(content)
 		}
-		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Overlay: replaced})
+		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Edited: replaced})
 		if err != nil {
 			t.Fatal(err)
 		}

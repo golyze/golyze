@@ -11,8 +11,8 @@ import (
 	"github.com/golyze/golyze/internal/config"
 )
 
-// guardedConfig is what migrate makes of the golangci-lint configuration of
-// the fixture bench/compat/gomodguard-v2.
+// guardedConfig is the golyze.yaml for the golangci-lint configuration of
+// the fixture testdata/gomodguard-v2.
 const guardedConfig = `rules:
   gomodguard_v2/blocked-import:
     level: error
@@ -41,7 +41,7 @@ const guardedConfig = `rules:
 func guarded(t *testing.T) (dir string, lint func(yaml, cache string) []string) {
 	t.Helper()
 	dir = t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "..", "bench", "compat", "gomodguard-v2"))); err != nil {
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "gomodguard-v2"))); err != nil {
 		t.Fatal(err)
 	}
 	return dir, func(yaml, cache string) []string {
@@ -66,7 +66,7 @@ func guarded(t *testing.T) (dir string, lint func(yaml, cache string) []string) 
 }
 
 // TestGomodguardV2 checks the findings on a fixture against those of
-// golangci-lint, which `go run ./bench compat` compares on the same one.
+// golangci-lint on the same one.
 func TestGomodguardV2(t *testing.T) {
 	_, lint := guarded(t)
 	blocked := func(line int, module, why string) string {

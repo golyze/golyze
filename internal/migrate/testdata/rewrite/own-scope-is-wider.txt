@@ -1,9 +1,0 @@
-== a.go
--//revive:disable-next-line:var-naming
--func a_b(
-+func a_b( //golyze:ignore revive/var-naming
--//revive:disable:exported
--	T int
--	//revive:enable:exported
-+	T int //golyze:ignore revive/exported
-removed a.go:12 //revive:enable:exported: nothing it ends is left

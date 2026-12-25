@@ -12,8 +12,6 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/golyze/golyze/internal/gone"
 )
 
 // OptionType is the type of an option's value in golyze.yaml. The names are
@@ -125,9 +123,8 @@ func (l *Linter) Configure(opts map[string]map[string]any) error {
 			o.Reset()
 		}
 	}
-	// Unknown options come before wrong values, because the migration drops
-	// them; and all in order, so that of several checks that share a setting
-	// the same one wins every time.
+	// In order, so that of several checks that share a setting the same one
+	// wins every time.
 	var set []func() error
 	for _, name := range slices.Sorted(maps.Keys(opts)) {
 		id := l.Name + "/" + name
@@ -136,11 +133,8 @@ func (l *Linter) Configure(opts map[string]map[string]any) error {
 		}
 		for _, k := range slices.Sorted(maps.Keys(opts[name])) {
 			o, ok := findOption(declared[name], k)
-			if f, was := gone.Option(id, k); !ok && was {
-				return unknownOption(k, "%s: unknown option %q: %s", id, k, f)
-			}
 			if !ok {
-				return unknownOption(k, "%s: unknown option %q (%s)", id, k, optionNames(declared[name]))
+				return fmt.Errorf("%s: unknown option %q (%s)", id, k, optionNames(declared[name]))
 			}
 			set = append(set, func() error {
 				if err := o.Set(opts[name][k]); err != nil {
@@ -576,7 +570,7 @@ func setOptions(id string, opts map[string]any, dst map[string]any) error {
 	for _, k := range slices.Sorted(maps.Keys(opts)) {
 		p, ok := dst[k]
 		if !ok {
-			return unknownOption(k, "%s: unknown option %q", id, k)
+			return fmt.Errorf("%s: unknown option %q", id, k)
 		}
 		if err := decodeInto(p, opts[k]); err != nil {
 			return fmt.Errorf("%s: option %q: %w", id, k, err)
@@ -605,17 +599,4 @@ func decodeInto(p, v any) (err error) {
 		panic(fmt.Sprintf("decodeInto: unsupported %T", p))
 	}
 	return err
-}
-
-// UnknownOptionError is an option key a linter does not read. golangci-lint
-// ignores such keys in its settings, so the migration drops them.
-type UnknownOptionError struct {
-	Key string
-	msg string
-}
-
-func (e *UnknownOptionError) Error() string { return e.msg }
-
-func unknownOption(key, format string, args ...any) error {
-	return &UnknownOptionError{Key: key, msg: fmt.Sprintf(format, args...)}
 }

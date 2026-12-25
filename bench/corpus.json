@@ -181,7 +181,6 @@
         "updates"
       ],
       "reason": "Has its own golangci-lint config (undefined).",
-      "config": "tools/.golangci.yaml",
       "workspace": true
     },
     {

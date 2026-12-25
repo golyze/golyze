@@ -288,7 +288,7 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		"rules:\n  golyze/suppression-reason: { level: warning, options: { pattern: x } }\n":       "",
 		"rules:\n  golyze/foreign-suppression: { level: warning, options: { allow: [nosec] } }\n":  "",
 		"rules:\n  golyze/foreign-suppression: { level: warning, options: { allow: [gosek] } }\n":  `golyze/foreign-suppression: option "allow": unknown comment "gosek" (have exhaustive, exhaustruct, ginkgo-linter, gocognit, gocyclo, godoclint, gosec, iface, lint, nolint, nosec, nozero, revive)`,
-		"rules:\n  nolintlint/directive: error\n":                                                  `unknown rule "nolintlint/directive": it was removed; use golyze/unused-suppression and golyze/suppression-reason for the comments of golyze; run golyze migrate, which updates golyze.yaml and the comments`,
+		"rules:\n  nolintlint/directive: error\n":                                                  `unknown linter "nolintlint" in rule ID "nolintlint/directive"`,
 	} {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"golyze.yaml": yaml})

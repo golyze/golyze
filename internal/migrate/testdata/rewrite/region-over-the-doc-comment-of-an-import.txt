@@ -1,6 +1,0 @@
-== a.go
--	//revive:disable:comment-spacings
-+	//golyze:ignore revive/comment-spacings
--	//revive:enable:comment-spacings
--
-removed a.go:9 //revive:enable:comment-spacings: nothing it ends is left

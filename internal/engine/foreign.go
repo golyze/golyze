@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -76,8 +77,10 @@ func (fc *foreignComment) name(c suppress.ForeignComment) {
 		case r.Reader == suppress.Nolint && len(r.Names) == 0:
 			fc.All = true
 		case r.Reader == suppress.Nolint:
+			aliases := linters.NolintAliases()
 			for _, n := range r.Names {
-				fc.Linters = append(fc.Linters, linters.Canonical(strings.ToLower(n)))
+				n = strings.ToLower(n)
+				fc.Linters = append(fc.Linters, cmp.Or(aliases[n], n))
 			}
 		case len(r.Names) == 0:
 			fc.Linters = append(fc.Linters, r.Reader)

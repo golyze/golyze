@@ -1,5 +1,0 @@
-== a.go
--//nolint:errcheck // a reason that makes the line longer than lll allows
--	os.Remove("a")
-+	os.Remove("a") //golyze:ignore errcheck/unchecked-error a reason that makes the line longer than lll allows
-left a.go:13 //nolint:errcheck // a reason that makes the line longer than lll allows: errcheck has no effect here

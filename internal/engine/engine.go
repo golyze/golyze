@@ -25,7 +25,6 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
-	"github.com/golyze/golyze/internal/gone"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pattern"
@@ -79,10 +78,6 @@ type Options struct {
 	// Fixes asks for the fixes of the issues (see report.Issue.Fix), which a
 	// result without a change since the last run leaves out otherwise.
 	Fixes bool
-	// Overlay gives, by absolute path, contents to lint files with instead of
-	// those on disk. They must be the files on disk but for their comments: the
-	// packages are listed from the disk.
-	Overlay map[string][]byte
 	// Edited is the text to take for Go files of the main modules, by path,
 	// over the one they have. A file need not be on disk. Such a run is not one
 	// without a change.
@@ -112,7 +107,7 @@ type Options struct {
 	// it reports.
 	Within *Targets
 	// read reads a file of the run by the path it has there or, as the output
-	// of cgo names it, outside: with Overlay and Edited applied.
+	// of cgo names it, outside: with Edited applied.
 	read func(string) ([]byte, error)
 }
 
@@ -190,11 +185,7 @@ type Result struct {
 	Tags []string
 	// GoBuild tells the build of the run, with its tags, from others.
 	GoBuild string
-	// Linted lists the Go files, as written, whose findings the run reports, and
-	// the generated ones beside them. Like All, it is nil when nothing changed.
-	// It leaves out those that another golyze linted.
-	Linted func() []File
-	Part   *Part
+	Part    *Part
 	// golyzes are the others that linted a part.
 	golyzes []golyzeWith
 	sight   *sight // with Options.Fresh
@@ -231,19 +222,6 @@ type TypeError struct {
 	Offset  int
 	Message string
 }
-
-// File is a Go file that a run linted.
-type File struct {
-	Path string
-	// Analyzed is false when analyzers skipped a package of the file, because it
-	// or one that it imports does not compile.
-	Analyzed bool
-
-	hash cache.Key
-}
-
-// Holds says whether the run linted the file with these contents.
-func (f File) Holds(src []byte) bool { return f.hash == contentHash(src) }
 
 func contentHash(src []byte) cache.Key { return cache.NewHasher("file").Bytes(src).Sum() }
 
@@ -290,9 +268,6 @@ func Presets(name string) (map[string]config.Rule, error) {
 			}
 		}
 		return out, nil
-	}
-	if f, ok := gone.Preset(name); ok {
-		return nil, fmt.Errorf("unknown preset %q: %w", name, f)
 	}
 	ln, all := strings.CutSuffix(rest, "/all")
 	l := linters.Get(ln)
@@ -532,14 +507,8 @@ func unbuiltGoRules(c *config.Config, built []string) bool {
 }
 
 // suggest names the rule ID nearest to id, among those of the visible checks
-// and others. The error for one that golyze had once says what it is now.
+// and others.
 func suggest(id string, visible func(*linters.Check) bool, others ...string) string {
-	if _, ok := linters.Gone(id); ok {
-		return ""
-	}
-	if ln, cn, ok := strings.Cut(id, "/"); ok {
-		id = linters.Canonical(ln) + "/" + cn
-	}
 	ids := others
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {
