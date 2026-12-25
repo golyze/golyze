@@ -35,7 +35,7 @@ func Unread(g *Graph, tags []string, dir string) []UnreadFile {
 		return []UnreadFile{{dir, err}}
 	}
 	ctxt := gobuild.Default
-	ctxt.GOOS, ctxt.GOARCH, ctxt.BuildTags = g.GoEnv["GOOS"], g.GoEnv["GOARCH"], tags
+	ctxt.GOOS, ctxt.GOARCH, ctxt.BuildTags = g.GoEnv["GOOS"], g.GoEnv["GOARCH"], buildTags(tags, g.GoEnv["GOFLAGS"])
 	var out []UnreadFile
 	for _, e := range entries {
 		name := e.Name()

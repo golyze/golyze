@@ -141,7 +141,6 @@ func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownList
 	default:
 		return nil, decline("platform %s/%s", env["GOOS"], env["GOARCH"])
 	}
-	tags := o.Tags
 	modFlag := ""
 	for f := range strings.FieldsSeq(env["GOFLAGS"]) {
 		name, val, _ := strings.Cut(f, "=")
@@ -149,16 +148,11 @@ func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownList
 		if !allowedGoFlags[name] {
 			return nil, decline("GOFLAGS %s", f)
 		}
-		switch name {
-		case "-mod":
+		if name == "-mod" {
 			if val != "vendor" && val != "readonly" {
 				return nil, decline("GOFLAGS %s", f)
 			}
 			modFlag = val
-		case "-tags":
-			if len(o.Tags) == 0 {
-				tags = strings.Split(val, ",")
-			}
 		}
 	}
 	mod, err := loadModuleSet(env, modFlag)
@@ -173,7 +167,7 @@ func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownList
 	ctx.GOROOT = env["GOROOT"]
 	ctx.GOOS = env["GOOS"]
 	ctx.GOARCH = env["GOARCH"]
-	ctx.BuildTags = tags
+	ctx.BuildTags = buildTags(o.Tags, env["GOFLAGS"])
 	l := &ownLister{o: o, env: env, ctxt: ctx, mod: mod, pkgs: map[string]*ownPkg{}, folds: map[string]string{}, found: map[foundKey]found{}, src: &Sources{m: map[string]source{}}}
 	if l.cwd, err = goCwd(o); err != nil {
 		return nil, decline("working directory: %v", err)

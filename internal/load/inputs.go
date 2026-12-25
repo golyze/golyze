@@ -110,6 +110,26 @@ func splitGoFlags(s string) []string {
 	}
 }
 
+// buildTags returns the tags of a build: those of the configuration, or else
+// those of GOFLAGS, which go reads when its command line has no -tags.
+func buildTags(configured []string, goflags string) []string {
+	if len(configured) > 0 {
+		return configured
+	}
+	var tags []string
+	for _, f := range splitGoFlags(goflags) {
+		if name, value, _ := strings.Cut(f, "="); strings.TrimLeft(name, "-") == "tags" {
+			// As go does: a list with a space or a quote is not split at commas.
+			separators := ","
+			if strings.ContainsAny(value, " '") {
+				separators = " '"
+			}
+			tags = strings.FieldsFunc(value, func(r rune) bool { return strings.ContainsRune(separators, r) })
+		}
+	}
+	return tags
+}
+
 // above notes the directories from Dir upwards that go looks for a file in
 // before the one that has it, which is found, or "".
 func (in *ModuleInputs) above(name, found string) {

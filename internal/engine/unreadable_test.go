@@ -57,6 +57,7 @@ func TestUnreadableGoFiles(t *testing.T) {
 		add  func(*testing.T, string) // to the directory of b
 		// twoNames gives go another error for b.
 		twoNames bool
+		goflags  string
 		ignores  string
 		// fails is what the error has to contain, with ROOT for the module.
 		fails string
@@ -78,6 +79,13 @@ func TestUnreadableGoFiles(t *testing.T) {
 		{name: "NUL", add: source("x.go", "package b\n\nimport \"os\"\x00\n"), fails: "read ROOT/b/x.go: unexpected NUL"},
 		{name: "dangling link that the name leaves out", add: link("x_windows.go", "nowhere"), twoNames: true},
 		{name: "unreadable file that the name leaves out", add: locked("x_windows.go"), twoNames: true},
+		{name: "unreadable file that a tag of GOFLAGS puts in by its name", add: locked("x_windows.go"), goflags: "-tags=windows", fails: "open ROOT/b/x_windows.go: permission denied"},
+		{name: "unreadable only file that a tag of GOFLAGS puts in by its name", add: func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "b.go")); err != nil {
+				t.Fatal(err)
+			}
+			locked("x_windows.go")(t, dir)
+		}, goflags: "-tags=windows", fails: "open ROOT/b/x_windows.go: permission denied"},
 		{name: "unreadable file", add: locked("x.go"), fails: "open ROOT/b/x.go: permission denied"},
 		{name: "unreadable file that ignores names", add: locked("x.go"), ignores: "ignores: [b/x.go]\n", fails: "open ROOT/b/x.go: permission denied"},
 	} {
@@ -94,6 +102,9 @@ func TestUnreadableGoFiles(t *testing.T) {
 			}
 			writeTree(t, dir, files)
 			tc.add(t, filepath.Join(dir, "b"))
+			if tc.goflags != "" {
+				t.Setenv("GOFLAGS", tc.goflags)
+			}
 			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)

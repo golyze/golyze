@@ -118,3 +118,25 @@ func TestSplitGoFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildTags(t *testing.T) {
+	for _, tc := range []struct {
+		configured []string
+		goflags    string
+		want       []string
+	}{
+		{},
+		{configured: []string{"a"}, goflags: "-tags=b", want: []string{"a"}},
+		{goflags: "-mod=mod -tags=a,,b", want: []string{"a", "b"}},
+		{goflags: "--tags=a", want: []string{"a"}},
+		{goflags: `"-tags=a b"`, want: []string{"a", "b"}},
+		{goflags: "-tags='a'", want: []string{"a"}},
+		{goflags: "-tags='a,b'", want: []string{"a,b"}},
+		{goflags: "-tags=a -tags=b", want: []string{"b"}},
+		{goflags: "-tags=a -tags="},
+	} {
+		if got := buildTags(tc.configured, tc.goflags); !slices.Equal(got, tc.want) {
+			t.Errorf("buildTags(%q, %q) = %q, want %q", tc.configured, tc.goflags, got, tc.want)
+		}
+	}
+}
