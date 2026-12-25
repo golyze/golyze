@@ -1353,7 +1353,9 @@ func TestRenameGoRule(t *testing.T) {
 	git(t, "checkout", "-q", "--", ".")
 
 	golyze(2, "an analyzer in .golyze/rules still has the name noexit: change its Name to noquit first", "rule", "rename", "local/noexit", "local/noquit")
+	golyze(2, "local/noexit is a Go rule, and no-quit cannot be the Name of its analyzer, which has to be a Go identifier, such as noquit", "rule", "rename", "local/noexit", "local/no-quit")
 	put(t, map[string]string{".golyze/rules/rules.go": strings.Replace(source, `Name: "noexit"`, `Name: "other"`, 1)})
+	golyze(2, "no-quit cannot be the name of a Go rule", "rule", "rename", "local/noexit", "local/no-quit")
 	golyze(2, "no analyzer with the name noquit", "rule", "rename", "local/noexit", "local/noquit")
 	renamed := strings.Replace(source, `Name: "noexit"`, `Name: "noquit"`, 1)
 	put(t, map[string]string{".golyze/rules/rules.go": renamed})

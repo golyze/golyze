@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cli"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/worker"
@@ -60,11 +62,34 @@ func validateRules(goRules []*analysis.Analyzer) error {
 			if i < len(engine.GoRuleModules) {
 				module = engine.GoRuleModules[i]
 			}
-			return fmt.Errorf("the Go rules of %s: %w", module, err)
+			return fmt.Errorf("the Go rules of %s: %w%s", module, err, renaming(err, goRules[next:next+n]))
 		}
 		next += n
 	}
 	return nil
+}
+
+// unquoted is what a shell takes as it is.
+var unquoted = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+
+// renaming says how to go on after an error of analysis.Validate about the name
+// of a rule, and nothing after another error.
+func renaming(err error, rules []*analysis.Analyzer) string {
+	for _, a := range rules {
+		if a == nil || err.Error() != fmt.Sprintf("invalid analyzer name %q", a) {
+			continue
+		}
+		name := engine.AnalyzerName(a.Name)
+		if name == "" {
+			break
+		}
+		old := "local/" + a.Name
+		if !unquoted.MatchString(old) {
+			old = baseline.ShellQuote(old)
+		}
+		return fmt.Sprintf(": a Name has to be a Go identifier. Change it, for example to %s, then run golyze rule rename %s local/%s", name, old, name)
+	}
+	return ""
 }
 
 // SourceDir is the root of the golyze module this binary was built from, or

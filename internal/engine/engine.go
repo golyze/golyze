@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
@@ -432,6 +433,18 @@ var (
 	GoRuleModules []string
 	GoRuleCounts  []int
 )
+
+// AnalyzerName is name without what analysis.Validate refuses in the Name of an
+// analyzer, or empty when nothing is left.
+func AnalyzerName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, name)
+	return strings.TrimLeftFunc(name, unicode.IsDigit)
+}
 
 // GoRulesHeld says why the source of GoRules does not show that their
 // findings depend only on what the cutoffs know (see package rulescan).
