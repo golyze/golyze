@@ -89,7 +89,7 @@ $ golyze rule ast a.go:6
 6:12      BasicLit "x"        string
 ```
 
-Each line has the position, the syntax node and, for an expression, its type. A name that refers to a function, method, type, variable or constant also has the spelling that `object: { in: [...] }` takes, such as `(net/http.Client).Do`.
+Each line has the position, the syntax node and, for an expression, its type. A name that refers to a function, method, type, variable or constant also has the spelling that `object: { in: [...] }` takes, such as `(net/http.Client).Do`, unless a function declares it, as a local variable or a parameter.
 
 With a line, it prints the innermost statement or declaration that contains the line. A statement in the header of another one, such as the `err := f()` of an `if`, is printed with that one.
 

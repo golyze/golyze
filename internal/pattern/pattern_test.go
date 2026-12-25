@@ -225,6 +225,35 @@ func TestMatching(t *testing.T) {
 			want: []string{"do"},
 		},
 		{
+			name: "a local has no name in object",
+			rule: "message: '{x}'\nhint: h\npattern: use($x)\nwhere:\n  x: { object: { in: [p.New, p.T, p.c, p.len, len] } }\n",
+			src: `func New() {}
+type T struct{ New func() }
+const c = 0
+func use(any) {}
+func f(t T, New func()) {
+	use(New)
+	use(t.New)
+	{
+		const c = 1
+		len := 2
+		use(c)
+		use(len)
+	}
+	use(c)
+}
+func g(x any) (New int) {
+	use(New)
+	switch New := x.(type) {
+	default:
+		use(New)
+	}
+	return
+}
+func h() { use(New) }`,
+			want: []string{"t.New", "c", "New"},
+		},
+		{
 			name: "not inside not narrows the outer not",
 			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { not: { type: int, not: { text: '^ok' } } }\n",
 			src:  "func take(any) {}\nfunc f(okInt, badInt int) { take(okInt); take(badInt) }",

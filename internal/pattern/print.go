@@ -56,7 +56,9 @@ func (s *Source) printNode(w io.Writer, n ast.Node, depth int) {
 		// Not what a condition on an object is written for.
 		case nil, *types.PkgName, *types.Nil, *types.Label:
 		default:
-			object = "object: " + qualified(obj)
+			if name := qualified(obj); name != "" {
+				object = "object: " + name
+			}
 		}
 	}
 	out := fmt.Sprintf("%-5s %-22s", fmt.Sprintf("%d:%d", pos.Line, pos.Column), strings.Repeat("  ", depth)+label(n))
