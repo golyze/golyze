@@ -1,10 +1,12 @@
 package lsp
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -148,5 +150,65 @@ func TestKeep(t *testing.T) {
 	want := []diagnostic{on(0, "r/new"), on(1, "r/a"), on(1, "golyze/d"), on(2, "r/e"), on(3, "golyze/c")}
 	if got := keep(was, now); !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// A module that is not trusted can have a link that never ends.
+func TestDependencies(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"go.work":    "go 1.27\n\nreplace example.org/x => ./c\n\nuse (\n\t./a\n\t./a/b\n\t./c\n\t./d\n\t./e\n\t./f\n\t./g\n\t./y\n)\n",
+		"a/go.mod":   "module example.com/a\n",
+		"a/b/b.go":   "package b\n",
+		"a/b/go.mod": "module example.com/a/b\n",
+		"c/go.mod":   "module example.com/c\n",
+		"c/c.go":     "package c\n\nimport _ \"example.com/a/b/x\"\n",
+		// The longer path has no such package.
+		"a/y/z/z.go": "package z\n",
+		"y/go.mod":   "module example.com/a/y\n",
+		"e/go.mod":   "module example.com/e\n",
+		"e/e.go":     "package e\n\nimport _ \"example.com/a/y/z\"\n",
+		// Replaced under another path.
+		"f/go.mod": "module example.com/f\n\nrequire example.org/old v1.0.0\n\nreplace example.org/old v1.0.0 => ../c\n",
+		"g/go.mod": "module example.com/g\n\nrequire example.org/x v1.0.0\n\nreplace example.org/x => ../e\n",
+		"d/go.mod": "module example.com/d\n\nrequire example.com/c v0.0.0\n",
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/dev/zero", filepath.Join(root, "c/zero.go")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", "")
+	got := slices.Sorted(maps.Keys(dependencies(filepath.Join(root, "d"), nil, map[string][]string{})))
+	if want := []string{filepath.Join(root, "a/b"), filepath.Join(root, "c")}; !slices.Equal(got, want) {
+		t.Errorf("d depends on %q, want %q", got, want)
+	}
+	for module, want := range map[string]string{"e": "a", "f": "c a/b", "g": "c a/b"} {
+		var dirs []string
+		for name := range strings.FieldsSeq(want) {
+			dirs = append(dirs, filepath.Join(root, name))
+		}
+		slices.Sort(dirs)
+		if got := slices.Sorted(maps.Keys(dependencies(filepath.Join(root, module), nil, map[string][]string{}))); !slices.Equal(got, dirs) {
+			t.Errorf("%s depends on %q, want %q", module, got, dirs)
+		}
+	}
+	// Unsaved text counts, and a module outside of the workspace has none.
+	edited := map[string][]byte{filepath.Join(root, "a/a.go"): []byte("package a\n\nimport _ \"example.com/d\"\n")}
+	if got := dependencies(filepath.Join(root, "a"), edited, map[string][]string{}); len(got) != 3 {
+		t.Errorf("a depends on %v", got)
+	}
+	t.Setenv("GOWORK", "off")
+	if got := dependencies(filepath.Join(root, "d"), nil, map[string][]string{}); len(got) != 0 {
+		t.Errorf("without a workspace, d depends on %v", got)
 	}
 }
