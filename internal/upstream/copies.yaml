@@ -97,6 +97,10 @@ copies:
         change: Offers no fix that leaves the call without signals, and SIGTERM only for Notify.
       staticcheck/sa1019/sa1019.go:
         change: Follows the result type of the deprecated analyzer.
+      staticcheck/sa4013/sa4013.go:
+        change: >-
+          Offers the removal of the double negation first, and keeps the parentheses of the
+          operand in it.
       staticcheck/sa4017/sa4017.go:
         change: Follows the result type of the purity analyzer.
       staticcheck/sa4018/sa4018.go:

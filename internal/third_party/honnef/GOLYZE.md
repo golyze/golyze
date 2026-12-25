@@ -46,6 +46,10 @@ in place of `SIGKILL` only for `Notify`. Its findings are the same.
 `internal/third_party/staticcheck/testdata/sa1016` has the expected fixes, which
 replace those of the upstream test data.
 
+SA4013 offers "Remove double negation" before "Turn into single negation",
+which changes the value, since golyze applies the first fix. The removal
+keeps the parentheses of the operand. Its findings are the same.
+
 Update the copy by taking the upstream packages again (the list is
 `go list -deps -test ./...` filtered to the module) and reapplying these
 changes.
