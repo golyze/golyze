@@ -399,7 +399,7 @@ func TestForeignSuppression(t *testing.T) {
 			want: []string{
 				"a.go:3:16 golyze/typecheck cannot use 1 (untyped int constant) as string value in variable declaration",
 				"a.go:3:18 " + rule + "//nolint; write //golyze:ignore " + nothing,
-				"b/b.go:5:6 golyze/syntax b/b.go:5:6: expected 'IDENT', found '{'",
+				"b/b.go:5:6 golyze/syntax expected 'IDENT', found '{'",
 			},
 		},
 		"moved by a line directive": {
