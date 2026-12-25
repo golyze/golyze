@@ -92,17 +92,18 @@ type ObjCond struct {
 }
 
 type file struct {
-	Message   string               `yaml:"message"`
-	Hint      string               `yaml:"hint"`
-	Pattern   string               `yaml:"pattern"`
-	Fix       *string              `yaml:"fix"`
-	FixSafety string               `yaml:"fix-safety"`
-	Inside    []string             `yaml:"inside"`
-	NotInside []string             `yaml:"not-inside"`
-	Has       []string             `yaml:"has"`
-	NotHas    []string             `yaml:"not-has"`
-	Where     map[string]yaml.Node `yaml:"where"`
-	Options   map[string]struct {
+	Message   string   `yaml:"message"`
+	Hint      string   `yaml:"hint"`
+	Pattern   string   `yaml:"pattern"`
+	Fix       *string  `yaml:"fix"`
+	FixSafety string   `yaml:"fix-safety"`
+	Inside    []string `yaml:"inside"`
+	NotInside []string `yaml:"not-inside"`
+	Has       []string `yaml:"has"`
+	NotHas    []string `yaml:"not-has"`
+	// Not yaml.Node: Node.Decode would accept an unknown key of a condition.
+	Where   map[string]condFile `yaml:"where"`
+	Options map[string]struct {
 		Type    string `yaml:"type"`
 		Default any    `yaml:"default"`
 	} `yaml:"options"`
@@ -179,6 +180,13 @@ func LoadFile(path string) (*Rule, error) {
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("%s: %v", path, err)
 	}
+	// The conditions as written, without the fields of condFile they leave out.
+	var written struct {
+		Where map[string]any `yaml:"where"`
+	}
+	if err := yaml.Unmarshal(data, &written); err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
 	r := &Rule{
 		Name:    strings.TrimSuffix(filepath.Base(path), ".yaml"),
 		File:    path,
@@ -240,7 +248,7 @@ func LoadFile(path string) (*Rule, error) {
 		}
 		r.Options[name] = Option{Type: o.Type, Default: def}
 	}
-	for mv, node := range f.Where {
+	for mv, cf := range f.Where {
 		if !slices.Contains(r.pattern.vars, mv) {
 			if !uses(r.has, mv) {
 				return nil, errf("where: $%s does not occur in pattern or has", mv)
@@ -250,20 +258,12 @@ func LoadFile(path string) (*Rule, error) {
 				return nil, errf("where: $%s of has also occurs in not-has, which takes no conditions; rename one", mv)
 			}
 		}
-		var cf condFile
-		if err := node.Decode(&cf); err != nil {
-			return nil, errf("where.%s: %v", mv, err)
-		}
 		c, err := r.cond(cf)
 		if err != nil {
 			return nil, errf("where.%s: %v", mv, err)
 		}
 		r.Where[mv] = c
-		var written any
-		if err := node.Decode(&written); err != nil {
-			return nil, errf("where.%s: %v", mv, err)
-		}
-		r.Written.Where[mv] = written
+		r.Written.Where[mv] = written.Where[mv]
 	}
 	for _, ref := range regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`).FindAllStringSubmatch(r.Message, -1) {
 		if !slices.Contains(r.pattern.vars, ref[1]) {

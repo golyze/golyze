@@ -243,6 +243,24 @@ func TestLoadErrorsNameTheKey(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsUnknownConditionKey(t *testing.T) {
+	for name, tc := range map[string]struct{ where, key string }{
+		"condition":   {"  x: { typ: string }\n", "typ"},
+		"under not":   {"  x: { not: { tyep: string } }\n", "tyep"},
+		"object":      {"  x: { object: { in: [time.Now], inn: [] } }\n", "inn"},
+		"merged":      {"  x: { <<: { typ: string } }\n", "typ"},
+		"second name": {"  x: { type: string }\n  y: { txet: a }\n", "txet"},
+	} {
+		p := filepath.Join(t.TempDir(), "r.yaml")
+		if err := writeFile(p, "message: m\nhint: h\npattern: f($x, $y)\nwhere:\n"+tc.where); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadFile(p); err == nil || !strings.Contains(err.Error(), "field "+tc.key+" not found") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
 func TestResolve(t *testing.T) {
 	r, err := LoadFile("testdata/no-banned-call.yaml")
 	if err != nil {
