@@ -45,6 +45,12 @@ func ScopeAt(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, at *ast.Comm
 	return c.Scope
 }
 
+// FollowsCode reports whether code stands before a comment on its line.
+func FollowsCode(fset *token.FileSet, f *ast.File, at *ast.Comment) bool {
+	tf := fset.File(at.Pos())
+	return codeIn(f, tf.LineStart(tf.PositionFor(at.Pos(), false).Line), at.Pos())
+}
+
 // Rule is a rule ID in a comment.
 type Rule struct {
 	ID  string

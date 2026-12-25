@@ -3,6 +3,7 @@ package engine
 import (
 	"flag"
 	"fmt"
+	"go/token"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/suppress"
 )
 
@@ -597,5 +599,87 @@ func TestForeignSuppressionWithCgo(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestForeignOwnFindings: the message does not name a rule for its findings
+// about a comment of another tool, which are gone with the comment. A missing
+// doc comment is still reported without one.
+func TestForeignOwnFindings(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  godot/comment-period: { level: error, options: { scope: all } }\n  lll/long-line: { level: error, options: { line-length: 40 } }\n  revive/exported: error\n  golyze/foreign-suppression: error\n  exhaustruct_v5/missing-struct-fields: error\n  whitespace/unnecessary-newline: error\n",
+		"a.go": `// Package a is a.
+package a
+
+//nolint
+func a() {}
+
+//nolint
+func Exported() {}
+
+// t is t.
+type t struct {
+	// A is a.
+	//nolint
+	A int
+}
+
+//nolint
+//nolint
+func b() {}
+
+//nolint
+func c() {} //nolint
+
+/*exhaustruct:ignore*/ var d = struct{ A, B int }{A: 1}
+
+//nolint
+func longNameThatGoesPastTheLineLimit() {} //nolint
+
+func e() { //nolint
+
+	a()
+}
+`,
+	})
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, is := range res.Issues {
+		if is.Rule == linters.ForeignSuppression {
+			_, write, _ := strings.Cut(is.Text, "; write ")
+			got = append(got, fmt.Sprintf("%d %s", is.Pos.Line, strings.TrimSuffix(write, " <reason>")))
+		}
+	}
+	const none, long = "//golyze:ignore <rule>", "//golyze:ignore lll/long-line"
+	want := []string{
+		"4 " + none, "7 //golyze:ignore revive/exported", "13 " + none, "17 " + none, "18 " + none,
+		"21 " + none, "22 " + none, "24 //golyze:ignore exhaustruct_v5/missing-struct-fields",
+		"26 " + long, "27 " + long, "29 //golyze:ignore whitespace/unnecessary-newline",
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestForeignFileStart: a Go rule reports at the start of a file about all of
+// it, also where a comment of another tool stands.
+func TestForeignFileStart(t *testing.T) {
+	at := token.Position{Filename: "a.go", Line: 1, Column: 1}
+	fc := foreignComment{Pos: at, Alone: true, End: report.End{Line: 1, Column: 9}}
+	for linter, about := range map[string]bool{"godot": true, "local": false} {
+		if got := fc.about(report.Issue{Linter: linter, Rule: linter + "/x", Pos: at}); got != about {
+			t.Errorf("%s: about = %v", linter, got)
+		}
 	}
 }
