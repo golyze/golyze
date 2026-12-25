@@ -32,6 +32,8 @@ type weakerChange struct {
 	then *changed.Configs
 	was  *config.Lookup
 	out  []report.Weaker
+	// goBefore has the version that a lowered `go` line had, by go.mod.
+	goBefore map[string]string
 }
 
 // find returns the list, and an error when what was there before cannot be read.
@@ -116,6 +118,9 @@ func (w *weakerChange) module(module, was string) error {
 		return err
 	}
 	w.out = append(w.out, ignored...)
+	if err := w.goLine(module, was); err != nil {
+		return err
+	}
 	if w.o.Config != nil {
 		path := w.o.Config.Path
 		if !filepath.IsAbs(path) {
@@ -170,6 +175,33 @@ func (w *weakerChange) module(module, was string) error {
 			name = filepath.ToSlash(rel)
 		}
 		w.add(now, name+" has a configuration of its own: "+engine.ConfigName(engine.Options{Dir: was}, was, above)+" does not apply there")
+	}
+	return nil
+}
+
+// goLine compares the `go` lines of a module.
+func (w *weakerChange) goLine(module, was string) error {
+	configs := []*config.Config{w.o.Config}
+	if w.o.Config == nil {
+		c, err := w.o.Configs.In(module)
+		if err != nil {
+			return err
+		}
+		configs[0] = c
+		for _, path := range w.b.now.ModuleConfigs[module] {
+			if c, err = w.o.Configs.File(path); err != nil {
+				return err
+			}
+			configs = append(configs, c)
+		}
+	}
+	lower := engine.LoweredGo(was, module, configs)
+	if lower == nil {
+		return nil
+	}
+	w.goBefore[filepath.Join(module, "go.mod")] = lower.From
+	if lower.Off > 0 {
+		w.out = append(w.out, lower.Weaker)
 	}
 	return nil
 }

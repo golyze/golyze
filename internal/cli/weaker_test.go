@@ -44,6 +44,7 @@ func TestWeaker(t *testing.T) {
 		},
 		{"ignores", nil, map[string]string{"golyze.yaml": base + "ignores:\n  - user/**\n"}, "golyze.yaml:6: user/** is ignored\n"},
 		{"an ignore directive", nil, map[string]string{"go.mod": goMod + "\nignore ./user\n"}, "go.mod:5: ./user is ignored\n"},
+		{"a lower go line", map[string]string{"go.mod": strings.Replace(goMod, "go 1.25", "go 1.26", 1)}, nil, ""},
 		{
 			"a file that is extended", map[string]string{"golyze.yaml": "extends: [./base.yaml]\n", "base.yaml": plain, "pay/golyze.yaml": "extends: [../base.yaml]\n"},
 			map[string]string{"base.yaml": strings.Replace(plain, "assign: error", "assign: warning", 1)}, "base.yaml:2: govet/assign went from error to warning\n",
@@ -146,5 +147,42 @@ func TestWeakerThanABrokenConfiguration(t *testing.T) {
 	code, stdout, stderr := run("run", "--new=HEAD")
 	if code != 0 || strings.Contains(stdout, "weaker:") || !strings.Contains(stderr, "cannot tell what makes golyze check less than at HEAD") || strings.Contains(stderr, "golyze-configs") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// A lower go line turns off the rules that need a newer Go. Those of the repository
+// among them are not out of date.
+func TestWeakerGoLine(t *testing.T) {
+	textFormat(t)
+	mod := func(v string) string { return "module example.com/m\n\ngo " + v + "\n" }
+	const premised = "extends: [golyze:recommended]\nrules:\n  local/no-exit: { level: error, premise: { go: \">=1.25\" } }\n"
+	repository(t, map[string]string{"go.mod": mod("1.26"), "a.go": "package m\n", "golyze.yaml": premised, ruleFile: noExit})
+	for _, tc := range []struct{ now, want string }{
+		{"1.26.3", ""},
+		{"1.27", ""},
+		{"1.25", "go.mod:3: go went from 1.26 to 1.25: 1 rule is off\n"},
+		{"1.24", "go.mod:3: go went from 1.26 to 1.24: 3 rules are off\n"},
+	} {
+		put(t, map[string]string{"go.mod": mod(tc.now)})
+		if got := weakerLines(t); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.now, got, tc.want)
+		}
+		if _, _, stderr := run("run", "--new=HEAD"); strings.Contains(stderr, "needed") {
+			t.Errorf("%s: %s", tc.now, stderr)
+		}
+	}
+	if _, _, stderr := run("run"); !strings.Contains(stderr, "local/no-exit is no longer needed") {
+		t.Errorf("without --new: %s", stderr)
+	}
+	commitAll(t)
+	if _, _, stderr := run("run", "--new=HEAD"); !strings.Contains(stderr, "local/no-exit is no longer needed") {
+		t.Errorf("not in the change: %s", stderr)
+	}
+
+	put(t, map[string]string{"go.mod": mod("1.26"), "golyze.yaml": "rules:\n  govet/assign: error\n  modernize/any: shadow\n"})
+	commitAll(t)
+	put(t, map[string]string{"go.mod": mod("1.17")})
+	if got := weakerLines(t); got != "" {
+		t.Errorf("no rule turned off: %q", got)
 	}
 }

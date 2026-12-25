@@ -29,6 +29,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -415,9 +416,15 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	if c.weaker, err = (&weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff)}).find(); err != nil {
+	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), goBefore: map[string]string{}}
+	if c.weaker, err = weaker.find(); err != nil {
 		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, printable(err.Error()))
 	}
+	// Such a rule is not out of date, and the list has the change.
+	c.notNeeded = slices.DeleteFunc(c.notNeeded, func(n report.NotNeeded) bool {
+		before, lowered := weaker.goBefore[n.GoMod]
+		return lowered && premise.HoldsForGo(n.Premise, before)
+	})
 	for i := range c.weaker {
 		c.weaker[i].Pos.Filename = spell(c.weaker[i].Pos.Filename)
 	}

@@ -503,6 +503,7 @@ Before the last line, golyze says what the issues alone do not show. None of the
   - a rule with a lower level, in `rules` or in an override: `golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**`;
   - an entry that is gone from `extends`, with the number of rules that it leaves lower: `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning`;
   - a glob in `ignores`, or an `ignore` directive in `go.mod`: `user/** is ignored`;
+  - a lower `go` line in `go.mod`, when it turns off a rule at `warning` or `error` that needs a newer Go: `go went from 1.26 to 1.20: 12 rules are off`. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed;
   - a `golyze.yaml` below another one that is new, and one that is gone: `pay has a configuration of its own: golyze.yaml does not apply there`;
   - a nested `go.mod` that is new: `tools is a module of its own: a run in this module does not check it`;
   - a rule of your own, at `warning` or `error`, that [detects something else](custom-rules.md), or whose premise changed: `local/no-exit detects something else than before`.

@@ -3,12 +3,16 @@ package engine
 import (
 	"cmp"
 	"fmt"
+	"go/version"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -95,6 +99,83 @@ func WeakerGoMod(o Options, was, module string) ([]report.Weaker, error) {
 		return nil, err
 	}
 	return weakerLines(o, now, now.Weaker(before.Summary(), knownRule)), nil
+}
+
+// LowerGo is the line about a go.mod whose `go` line a change lowered.
+type LowerGo struct {
+	report.Weaker
+	// From is the version before.
+	From string
+	// Off is the number of rules that this turns off.
+	Off int
+}
+
+// LoweredGo compares the go.mod of a module with the one that it had in the directory
+// was. configs are those that apply in the module. It returns nil unless the version
+// is lower.
+func LoweredGo(was, module string, configs []*config.Config) *LowerGo {
+	before, now := moduleFile(was), moduleFile(module)
+	if before == nil || now == nil {
+		return nil
+	}
+	from, to := goLine(before), goLine(now)
+	if version.Compare("go"+to, "go"+from) >= 0 {
+		return nil
+	}
+	// The rest of go.mod is as it is, so that only this line counts.
+	raised := *now
+	raised.Go = before.Go
+	off := map[string]bool{}
+	add := func(rules map[string]config.Rule) {
+		for id, r := range rules {
+			if r.Level < config.Warning {
+				continue
+			}
+			if r.Premise != nil {
+				if r.Premise.Check(&raised) == nil && r.Premise.Check(now) != nil {
+					off[id] = true
+				}
+				continue
+			}
+			c, err := linters.Lookup(id)
+			if err != nil || c.NeedsGo() == "" {
+				continue
+			}
+			needs := "go" + c.NeedsGo()
+			if version.Compare("go"+from, needs) >= 0 && version.Compare("go"+to, needs) < 0 {
+				off[id] = true
+			}
+		}
+	}
+	for _, c := range configs {
+		add(c.Rules)
+		for _, o := range c.Overrides {
+			add(o.Rules)
+		}
+	}
+	line := 1
+	if now.Go != nil {
+		line = now.Go.Syntax.Start.Line
+	}
+	rules := fmt.Sprintf("%d rules are off", len(off))
+	if len(off) == 1 {
+		rules = "1 rule is off"
+	}
+	return &LowerGo{
+		Weaker: report.Weaker{
+			Pos:  report.Position{Filename: filepath.Join(module, "go.mod"), Line: line, Column: 1},
+			Text: fmt.Sprintf("go went from %s to %s: %s", from, to, rules),
+		},
+		From: from, Off: len(off),
+	}
+}
+
+// goLine returns the version of a go.mod, which is 1.16 without a line.
+func goLine(f *modfile.File) string {
+	if f.Go == nil {
+		return "1.16"
+	}
+	return f.Go.Version
 }
 
 // weakerLines makes one line of the globs of an override that a rule is weaker for.
