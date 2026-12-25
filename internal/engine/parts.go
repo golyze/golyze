@@ -53,6 +53,7 @@ type partPackage struct {
 	Fixes   []byte // see encodeFixes; only in a Part
 	Uses    []ruleUse
 	Foreign []foreignComment
+	Unshown []Unshown
 }
 
 // foundIn returns what a run found in a package, for the external test of
@@ -70,7 +71,7 @@ func foundIn(p *load.Package, state map[*load.Package]*pkgState, tested *load.Pa
 			uses[i].Unused = false
 		}
 	}
-	return partPackage{ID: p.ID, Issues: issues, Uses: uses, Foreign: st.foreign}
+	return partPackage{ID: p.ID, Issues: issues, Uses: uses, Foreign: st.foreign, Unshown: st.atShadow}
 }
 
 func partOf(ed *edited, configs *scope, linted []*load.Package, state map[*load.Package]*pkgState, lacks func(*load.Package) bool, untyped []string, res *Result) *Part {

@@ -3,6 +3,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"go/scanner"
@@ -114,6 +115,19 @@ type Options struct {
 	read func(string) ([]byte, error)
 }
 
+// Unshown is a finding of a Go rule at shadow without a position in a Go file
+// or go.mod. At warning and error it is one of Result.Errors.
+type Unshown struct{ Rule, Package, Text string }
+
+// distinctUnshown sorts found and keeps one for each rule and package, which is
+// linted with and without its tests.
+func distinctUnshown(found []Unshown) []Unshown {
+	slices.SortFunc(found, func(a, b Unshown) int {
+		return cmp.Or(strings.Compare(a.Rule, b.Rule), strings.Compare(a.Package, b.Package), strings.Compare(a.Text, b.Text))
+	})
+	return slices.CompactFunc(found, func(a, b Unshown) bool { return a.Rule == b.Rule && a.Package == b.Package })
+}
+
 // Result of one run.
 type Result struct {
 	// Times is what the rules cost, with Options.Timing; nil when nothing
@@ -158,6 +172,9 @@ type Result struct {
 	Configs []string
 	// Suppressions are the //golyze:ignore comments, of a run with Compare.
 	Suppressions []Suppression
+	// Unshown are the findings at shadow, of a run with Compare, that golyze
+	// cannot show: one for each rule and package, by rule and then by package.
+	Unshown []Unshown
 	// ModuleDirs are the directories of the main modules.
 	ModuleDirs []string
 	// ModuleConfigs are, by those, the golyze.yaml files that apply to the linted

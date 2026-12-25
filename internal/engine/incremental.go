@@ -41,6 +41,7 @@ type pkgEntry struct {
 	Named       map[string]string // see nameFindings
 	Uses        []ruleUse
 	Foreign     []foreignComment
+	Unshown     []Unshown
 	// Fixes holds the fixes of Issues (see encodeFixes), which writeEntry and
 	// readEntry fill and attach.
 	Fixes []byte
@@ -85,11 +86,12 @@ type pkgState struct {
 	foreignTypes []*types.TypeName // the types of other packages its API names, until settled
 	// rewrite: the entry was found valid through its refSet, so it is
 	// written again with the dependencies' new API hashes.
-	rewrite bool
-	facts   []byte
-	issues  []report.Issue
-	named   map[string]string // see nameFindings
-	unshown []error           // see unitIssues
+	rewrite  bool
+	facts    []byte
+	issues   []report.Issue
+	named    map[string]string // see nameFindings
+	unshown  []error           // see unitIssues
+	atShadow []Unshown         // see unitIssues
 	// suppressions holds the comments of a linted package computed in this
 	// run, uses what they were found to cover, and foreign the comments of
 	// other tools to report.

@@ -101,6 +101,7 @@ func setupRuleStats(fs *flag.FlagSet) runFunc {
 		if done {
 			return code
 		}
+		j.sayUnshown(inv.stderr)
 		stats := ruleStats{}
 		if stats.Rules, err = j.measure(); err != nil {
 			return fail(err)
@@ -173,15 +174,17 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 			return nil, err
 		}
 		u := engine.Measure(current, others)
-		// Findings can be missing where a package does not compile.
-		if u.All && len(j.res.Untyped) > 0 {
+		// Findings can be missing where a package does not compile, and those that
+		// golyze cannot show are.
+		unshown := slices.ContainsFunc(j.res.Unshown, func(f engine.Unshown) bool { return f.Rule == id })
+		if len(j.res.Untyped) > 0 || unshown {
 			u.All = false
 		}
 		n := ruleNumbers{Rule: id, Findings: len(r.findings), Judged: u.Judged, NotUseful: u.NotUseful, Suppressed: suppressed[id], OtherReports: u.Others, TooFew: !u.Known()}
 		if j.rule == "" && n.Findings == 0 && n.Suppressed == 0 && n.Judged == 0 && n.OtherReports == 0 {
 			continue
 		}
-		n.AboveBar, n.MeetsBar = u.Known() && u.AboveBar(), u.Known() && u.BelowBar()
+		n.AboveBar, n.MeetsBar = u.Known() && u.AboveBar(), u.Known() && u.BelowBar() && !unshown
 		level, err := r.level()
 		if err != nil {
 			return nil, err

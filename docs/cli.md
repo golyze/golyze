@@ -196,6 +196,7 @@ next: for each finding, run
 - **It picks 30.** When all 30 are right, the share of wrong ones is below 10% with 95% confidence. A rule with fewer findings lists all.
 - **The choice depends only on the code of each finding**: its line, the declaration that the line is in, and which one it is of several with the same line there. Running it again gives the same findings, also after lines moved or another file changed.
 - **A finding with a judgment that still [counts](#golyze-feedback) is marked.**
+- **It names on stderr what it cannot show**: a finding of a Go rule at `shadow` [without a position in a Go file](custom-rules.md#analyzers), with its package. `golyze run` leaves it out without a message, and fails once the rule is at `warning` or `error`. The other findings are listed, and the exit code stays 0.
 - It takes `--config FILE` as `golyze run` does, and runs [Go rules](custom-rules.md#analyzers) as `golyze run` does. It exits with code 2 when the rule is off for every file, or about golyze's comments or configuration.
 
 ## `golyze feedback`
@@ -268,11 +269,11 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 | `level` | The highest level of the rule in a linted file |
 | `findings` | The findings in the code as it is, as [`golyze rule sample`](#golyze-rule-sample) takes them |
 | `judged` | The findings with a judgment that still [counts](#golyze-feedback) and that `golyze rule sample` had picked, also those fixed or suppressed since |
-| `not useful` | Those of `judged` with a judgment that they are not. `too few` below 30 judged, unless every finding of the rule is judged and all of the module compiles |
+| `not useful` | Those of `judged` with a judgment that they are not. `too few` below 30 judged, unless every finding of the rule is judged, golyze can show all of them, and all of the module compiles |
 | `suppressed` | The [suppression comments](configuration.md#suppressions) that cover a finding of the rule, at every level |
 | `other reports` | The findings that were only judged although `golyze rule sample` had not picked them. Findings reported on their own are mostly bad ones, so they change no share |
 
-- **A rule is named** when more than 10% of its judged findings are not useful, and meets the bar when less than 10% are. Only the judgments decide that.
+- **A rule is named** when more than 10% of its judged findings are not useful, and meets the bar when less than 10% are. Only the judgments decide that, but a rule with a finding that golyze [cannot show](#golyze-rule-sample) never meets it. Such a finding is named on stderr.
 - **`golyze rule stats <rule>`** also prints the reasons given for `not useful`. They say how to narrow the rule.
 - **The second table** has [what `golyze run --new` noted](#outcomes-of-findings) on this machine about all checkouts of the module, with the findings still `open` in any of them. It is left out where nothing was noted, as in CI.
 - `--format json` prints the same numbers, and also how many findings ended as `rule-changed`.
@@ -822,7 +823,7 @@ Both commands work in any directory and without network access. An unknown name 
 
   For golyze's rules about its comments and configuration, the line below is `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
   A message of several lines is on one line, and each line of a hint is indented. Control characters are written as in Go, such as `\x1b`.
-- **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them, and the outcome in `Outcome`.
+- **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them, and the outcome in `Outcome`. A finding at `shadow` that golyze [cannot show](#golyze-rule-sample) is not among them.
   An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7. `End` is left out when the rule gives none, and when golyze cannot place it: it is in another file because of a `//line` directive, a `//line` directive without a column leaves the column unknown or puts the end before the start, or, in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`. A finding of a [pattern rule](custom-rules.md) has its `End` there too, since it is placed in the file as written. For `errcheck/unchecked-error` about a call, `End` is after the call, but the range starts at the `(` of the call, such as at `()` in `file.Close()`, or at the `_` that takes its error: that is golangci-lint's column, which `Pos` and the `text` format keep. One about a `range` over an iterator that is a call starts at the `for`, or at the `_`, and ends with the call. One about a type assertion, a channel receive or a `range` over another iterator has no `End`.
 
 Issues and the outcome go to stdout, and errors to stderr.
