@@ -42,6 +42,34 @@ func wantFixRun(t *testing.T, args string, code int, stdout, stderr string) {
 	}
 }
 
+// notWritten is what a run with --fix says of a finding of modernize/any in a file
+// that golyze does not write.
+func notWritten(at string) string {
+	return "golyze: the fix of modernize/any is left out at " + at + ": it edits a file that golyze does not write, such as one behind a symbolic link or of another module\n"
+}
+
+// Fixes that a run does not apply, and comments that go with the code.
+func TestRunFixSaysWhatItLeavesOutAndDeletes(t *testing.T) {
+	textModule(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: { level: error, fix: suggestion }\n  golyze/unused-suppression: error\n",
+		"c/c.go":      "package c\n\nimport \"C\"\n\nvar a, b interface{}\nvar c int //golyze:ignore modernize/any\n",
+		"a.go":        "package m\n\nfunc F(a []int) bool {\n\t// Stays.\n\tfor _, x := range a { // each one\n\t\tif x == 1 {\n\t\t\treturn true /* found */\n\t\t}\n\t}\n\treturn false\n}\n",
+	})
+	const cgo = "golyze: the fix of modernize/any is left out at c/c.go:5: golyze fixes no file that imports \"C\"\n" +
+		"golyze: the fix of golyze/unused-suppression is left out at c/c.go:6: golyze fixes no file that imports \"C\"\n"
+	const deleted = "golyze: a.go:5: the fix of modernize/slicescontains deletes the comment // each one\n" +
+		"golyze: a.go:5: the fix of modernize/slicescontains deletes the comment /* found */\n"
+	if _, _, stderr := run("run"); stderr != "" {
+		t.Errorf("without --fix: %s", stderr)
+	}
+	for flag, want := range map[string]string{"--fix": cgo, "--fix-suggestions": cgo + deleted} {
+		if code, _, stderr := run("run", flag, "--diff"); code != 1 || stderr != want {
+			t.Errorf("%s: exit %d\n%swant\n%s", flag, code, stderr, want)
+		}
+	}
+}
+
 // errorfRules replace fmt.Errorf by errors.New and leave the imports to golyze.
 const errorfRules = `package rules
 
@@ -495,7 +523,7 @@ var Analyzers = []*analysis.Analyzer{
 	put(t, files)
 	for _, args := range [][]string{{"a.go"}, {"a.go"}, {"--new=HEAD", "a.go"}} {
 		out, _ := exec.Command(bin, append([]string{"run", "--fix"}, args...)...).CombinedOutput()
-		if !strings.HasPrefix(summarized(string(out)), "a.go:3:9: use New (local/api)\n") || strings.Contains(string(out), "fix") {
+		if !strings.HasPrefix(summarized(string(out)), "golyze: the fix of local/api is left out at a.go:3: it edits a file that the command does not name\na.go:3:9: use New (local/api)\n") || strings.Contains(string(out), "fixed") {
 			t.Errorf("%q:\n%s", args, out)
 		}
 		wantFiles(t, files)
@@ -570,7 +598,7 @@ func TestRunFixLeavesFiles(t *testing.T) {
 	}
 	code, stdout, stderr := run("run", "--fix-suggestions")
 	const want = "a.go:3:10: fixed: " + anyText + " (modernize/any)\nlink/a.go:3:10: " + anyText + " (modernize/any)\n"
-	if code != 1 || stdout != want || stderr != "" {
+	if code != 1 || stdout != want || stderr != notWritten("link/a.go:3") {
 		t.Errorf("exit %d\n%swant\n%s%s", code, stdout, want, stderr)
 	}
 	wantFiles(t, map[string]string{"a.go": anyFixed, "ignored/a.go": anyParam, filepath.Join(outside, "a.go"): anyParam})
@@ -594,7 +622,7 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 	fixed := strings.Replace(use, "interface{}", "any", 1)
 	t.Run("replace", func(t *testing.T) {
 		textModule(t, files)
-		wantFixRun(t, "--fix ./... example.com/lib", 1, "a.go:5:10: fixed: "+anyText+" (modernize/any)\nlib/lib.go:3:10: "+anyText+" (modernize/any)\n", "")
+		wantFixRun(t, "--fix ./... example.com/lib", 1, "a.go:5:10: fixed: "+anyText+" (modernize/any)\nlib/lib.go:3:10: "+anyText+" (modernize/any)\n", notWritten("lib/lib.go:3"))
 		wantFiles(t, map[string]string{"a.go": fixed, "lib/lib.go": lib})
 	})
 	t.Run("vendor", func(t *testing.T) {
@@ -603,14 +631,14 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		const vendored = "vendor/example.com/lib/lib.go"
-		wantFixRun(t, "--fix a.go "+vendored, 1, "a.go:5:10: fixed: "+anyText+" (modernize/any)\n"+vendored+":3:10: "+anyText+" (modernize/any)\n", "")
+		wantFixRun(t, "--fix a.go "+vendored, 1, "a.go:5:10: fixed: "+anyText+" (modernize/any)\n"+vendored+":3:10: "+anyText+" (modernize/any)\n", notWritten(vendored+":3"))
 		wantFiles(t, map[string]string{"a.go": fixed, vendored: lib})
 	})
 	t.Run("vendor of a directory", func(t *testing.T) {
 		textModule(t, files)
 		const vendored = "a/vendor/example.com/old/lib.go"
 		put(t, map[string]string{vendored: lib})
-		wantFixRun(t, "--fix "+vendored, 1, vendored+":3:10: "+anyText+" (modernize/any)\n", "")
+		wantFixRun(t, "--fix "+vendored, 1, vendored+":3:10: "+anyText+" (modernize/any)\n", notWritten(vendored+":3"))
 		wantFiles(t, map[string]string{vendored: lib})
 	})
 	t.Run("a link in go.work", func(t *testing.T) {
@@ -624,7 +652,7 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("GOWORK", "")
-		wantFixRun(t, "--fix ./link/...", 1, "link/lib.go:3:10: "+anyText+" (modernize/any)\n", "")
+		wantFixRun(t, "--fix ./link/...", 1, "link/lib.go:3:10: "+anyText+" (modernize/any)\n", notWritten("link/lib.go:3"))
 		wantFiles(t, map[string]string{"link/lib.go": lib})
 	})
 	t.Run("a link next to go.work", func(t *testing.T) {
@@ -642,7 +670,7 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 		}
 		t.Setenv("GOWORK", "")
 		t.Chdir("sub")
-		wantFixRun(t, "--fix ../link/... ../next/...", 1, "../next/lib.go:3:10: fixed: "+anyText+" (modernize/any)\n../link/lib.go:3:10: "+anyText+" (modernize/any)\n", "")
+		wantFixRun(t, "--fix ../link/... ../next/...", 1, "../next/lib.go:3:10: fixed: "+anyText+" (modernize/any)\n../link/lib.go:3:10: "+anyText+" (modernize/any)\n", notWritten("../link/lib.go:3"))
 		wantFiles(t, map[string]string{"../link/lib.go": lib, "../next/lib.go": strings.Replace(lib, "interface{}", "any", 1)})
 	})
 	t.Run("a link to the module cache", func(t *testing.T) {
@@ -654,7 +682,7 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 		}
 		t.Setenv("GOMODCACHE", cache)
 		t.Chdir("link")
-		wantFixRun(t, "--fix", 1, "lib.go:3:10: "+anyText+" (modernize/any)\n", "")
+		wantFixRun(t, "--fix", 1, "lib.go:3:10: "+anyText+" (modernize/any)\n", notWritten("lib.go:3"))
 		wantFiles(t, map[string]string{"lib.go": lib})
 	})
 }
@@ -694,7 +722,7 @@ func TestRunFixLeavesFilesWithLinks(t *testing.T) {
 		}
 	}
 	code, stdout, stderr := run("run", "--fix", "./...", "./linked")
-	if code != 1 || strings.Count(stdout, "fixed: ") != 2 || strings.Contains(stdout, "can be fixed") || stderr != "" {
+	if code != 1 || strings.Count(stdout, "fixed: ") != 2 || strings.Contains(stdout, "can be fixed") || !strings.HasPrefix(stderr, "golyze: the fixes of modernize/any are left out at dir/a.go:3, file/a.go:3, linked/a.go:3 and 1 more: it edits a file that golyze does not write") {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	wantFiles(t, map[string]string{"a.go": anyFixed, "lib/lib.go": anyFixed, "file/a.go": anyParam, "test/x_test.go": anyParam, "dir/a.go": anyParam})
@@ -858,7 +886,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 		const two = "package main\n\nimport \"log\"\n\nfunc main() {\n\tlog.Println(\"x\")\n\tlog.Fatal(\"x\")\n}\n"
 		put(t, map[string]string{"main.go": two, "golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/broken: { level: error, fix: safe }\n"})
 		code, out := golyze("--fix")
-		const said = "golyze: the fixes of local/broken in example.com/m are left out: the code does not type-check with them\n"
+		const said = "golyze: the fixes of local/broken in example.com/m are left out: the code does not type-check with them (main.go:7 with the fixes: undefined: log.Nope)\n"
 		if code != 1 || !strings.Contains(out, said) || !strings.Contains(out, "main.go:7:6: use Nope (local/broken)\n") || !strings.Contains(out, "main.go:6:6: fixed: use Print (local/r)\n") || strings.Contains(out, "can be fixed") {
 			t.Errorf("exit %d\n%s", code, out)
 		}

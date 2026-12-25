@@ -538,7 +538,7 @@ func (t *targets) report(p *load.Package, found partPackage) partPackage {
 	for _, i := range found.Issues {
 		if i.Linter == "typecheck" || t.isNamed(i.Pos.Filename) {
 			if fix := i.Fix(); fix != nil && slices.ContainsFunc(fix.Edits, func(e report.Edit) bool { return !t.isNamed(e.File) }) {
-				i.SetFix(nil)
+				i.LeaveOutFix(notNamed)
 			}
 			named.Issues = append(named.Issues, i)
 		}

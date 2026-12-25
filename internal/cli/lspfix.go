@@ -2,15 +2,12 @@ package cli
 
 import (
 	"bytes"
-	"cmp"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/lsp"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -70,12 +67,9 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 // brokenBy says what does not type-check after a fix.
 func brokenBy(a *attempt) string {
 	why := printable(a.broken[0].Path) + " does not type-check with it"
-	errs := slices.DeleteFunc(slices.Clone(a.res.TypeErrors), func(e engine.TypeError) bool {
-		return !slices.ContainsFunc(a.broken, func(p engine.Package) bool { return p.Dir == filepath.Dir(e.File) })
-	})
-	if len(errs) == 0 {
+	e := a.firstError()
+	if e == nil {
 		return why
 	}
-	e := slices.MinFunc(errs, func(a, b engine.TypeError) int { return cmp.Or(strings.Compare(a.File, b.File), a.Offset-b.Offset) })
 	return fmt.Sprintf("%s: %s", why, printable(e.Message))
 }

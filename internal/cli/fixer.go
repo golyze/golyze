@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
 	"maps"
@@ -56,6 +57,10 @@ type fixer struct {
 	packages map[string]engine.Package
 	dropped  map[ruleIn]bool
 	steps    []step
+	// last are the findings of the last run, and lost the comments that the fix
+	// of a finding deletes.
+	last []report.Issue
+	lost map[report.Issue][]string
 }
 
 // step is the code after a pass. The first one of a run is the code as it was,
@@ -76,6 +81,7 @@ func of(is report.Issue) ruleIn { return ruleIn{filepath.Dir(is.Fix().Edits[0].F
 func (f *fixer) run(issues []report.Issue) error {
 	f.steps = []step{{now: f.now, dropped: len(f.dropped)}}
 	for pass := 0; ; pass++ {
+		f.last = issues
 		a, err := f.try(f.pick(issues))
 		if err != nil {
 			return err
@@ -262,6 +268,12 @@ func (f *fixer) apply(issues []report.Issue) (*fix.Pass, []report.Issue, error) 
 	for i, is := range issues {
 		if pass.Made[i] != nil {
 			fixed = append(fixed, is)
+			if len(pass.Lost[i]) > 0 && !removesID(is) {
+				if f.lost == nil {
+					f.lost = map[report.Issue][]string{}
+				}
+				f.lost[is] = pass.Lost[i]
+			}
 		}
 	}
 	pass.Made = slices.DeleteFunc(pass.Made, func(edits []report.Edit) bool { return edits == nil })
@@ -483,10 +495,10 @@ func (s *search) halves(rules [][]ruleIn) error {
 // single drops the fixes of one rule in the packages where they break
 // something, and adds the others.
 func (s *search) single(units []ruleIn) error {
-	drop := func(at []ruleIn) {
+	drop := func(at []ruleIn, a *attempt) {
 		units = without(units, at)
 		for _, u := range at {
-			s.drop(u, s.packages)
+			s.drop(u, s.packages, a)
 		}
 	}
 	for round := 0; ; round++ {
@@ -513,7 +525,7 @@ func (s *search) single(units []ruleIn) error {
 				return err
 			}
 			if len(b.broken) == 0 {
-				drop(own)
+				drop(own, a)
 				return nil
 			}
 		}
@@ -521,7 +533,7 @@ func (s *search) single(units []ruleIn) error {
 		if err != nil {
 			return err
 		}
-		drop(at)
+		drop(at, a)
 	}
 }
 
@@ -611,7 +623,9 @@ func (s *search) blame(a *attempt, units []ruleIn) ([]ruleIn, error) {
 	return slices.Compact(own), nil
 }
 
-func (f *fixer) drop(u ruleIn, packages map[string]engine.Package) {
+// drop leaves out fixes for the rest of the run, and says why. a is the code
+// that does not type-check with them.
+func (f *fixer) drop(u ruleIn, packages map[string]engine.Package, a *attempt) {
 	f.dropped[u] = true
 	name := u.dir
 	for _, p := range packages {
@@ -619,7 +633,73 @@ func (f *fixer) drop(u ruleIn, packages map[string]engine.Package) {
 			name = p.Path
 		}
 	}
-	fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s are left out: the code does not type-check with them\n", printable(u.rule), printable(name))
+	fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s are left out: the code does not type-check with them", printable(u.rule), printable(name))
+	if e := a.firstError(); e != nil {
+		text, ok := a.edited[e.File]
+		if !ok {
+			text, _ = f.read(e.File)
+		}
+		line := 1 + bytes.Count(text[:min(e.Offset, len(text))], []byte("\n"))
+		fmt.Fprintf(f.stderr, " (%s:%d with the fixes: %s)", printable(relativeTo(f.dir)(e.File)), line, printable(e.Message))
+	}
+	fmt.Fprintln(f.stderr)
+}
+
+// firstError returns the first type error in the packages that broke, or nil
+// when none of them has an edited file.
+func (a *attempt) firstError() *engine.TypeError {
+	var first *engine.TypeError
+	for i, e := range a.res.TypeErrors {
+		if !slices.ContainsFunc(a.broken, func(p engine.Package) bool { return p.Dir == filepath.Dir(e.File) }) {
+			continue
+		}
+		if first == nil || cmp.Or(strings.Compare(e.File, first.File), e.Offset-first.Offset) < 0 {
+			first = &a.res.TypeErrors[i]
+		}
+	}
+	return first
+}
+
+// maxPlaces is how many findings a line about their fixes names.
+const maxPlaces = 3
+
+// writeNotes says what a run that asked for fixes has to know beside the findings:
+// the fixes that golyze did not apply because of what they edit, and the comments
+// that the applied ones delete.
+func (f *fixer) writeNotes(fixed []report.Issue) {
+	at := func(is report.Issue) string {
+		return fmt.Sprintf("%s:%d", printable(relativeTo(f.dir)(is.Pos.Filename)), is.Pos.Line)
+	}
+	type leftOut struct{ rule, why string }
+	places := map[leftOut][]string{}
+	var order []leftOut
+	for _, is := range f.last {
+		fx := is.OfferedFix()
+		if fx == nil || fx.LeftOut == "" || is.Level == "shadow" || !fx.Safe && !f.suggestions {
+			continue
+		}
+		key := leftOut{is.Rule, fx.LeftOut}
+		if places[key] == nil {
+			order = append(order, key)
+		}
+		places[key] = append(places[key], at(is))
+	}
+	for _, key := range order {
+		in, more, what := places[key], "", "fixes of %s are"
+		if len(in) == 1 {
+			what = "fix of %s is"
+		}
+		if n := len(in) - maxPlaces; n > 0 {
+			in, more = in[:maxPlaces], fmt.Sprintf(" and %d more", n)
+		}
+		fmt.Fprintf(f.stderr, "golyze: the "+what+" left out at %s%s: %s\n", printable(key.rule), strings.Join(in, ", "), more, key.why)
+	}
+	for _, is := range fixed {
+		for _, text := range f.lost[is] {
+			text, _, _ = strings.Cut(text, "\n")
+			fmt.Fprintf(f.stderr, "golyze: %s: the fix of %s deletes the comment %s\n", at(is), printable(is.Rule), printable(text))
+		}
+	}
 }
 
 // result returns the files that the fixes change, by name, and the findings

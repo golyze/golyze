@@ -68,7 +68,8 @@ const tempPrefix = lsp.TempPrefix
 type passResult struct {
 	Warning string
 	Issues  []report.Issue
-	// Fixes are those of Issues, whose encoding leaves them out, by index.
+	// Fixes are those of Issues, whose encoding leaves them out, by index, also
+	// the ones that golyze does not apply.
 	Fixes      map[int]*report.Fix
 	Hidden     []report.Issue
 	Packages   []engine.Package
@@ -189,7 +190,7 @@ func pass(req passRequest, stderr, warn io.Writer) (*passResult, error) {
 func newPassResult(run *engine.Result) *passResult {
 	res := &passResult{Issues: run.Issues, Fixes: map[int]*report.Fix{}, Hidden: run.Hidden, Packages: run.Listed, TypeErrors: run.TypeErrors}
 	for i, is := range run.Issues {
-		if f := is.Fix(); f != nil {
+		if f := is.OfferedFix(); f != nil {
 			res.Fixes[i] = f
 		}
 	}

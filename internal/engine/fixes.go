@@ -36,17 +36,18 @@ func checkFixable(c *config.Config, chk *linters.Check) error {
 
 // fixOf returns the fix that a diagnostic offers for a finding in file, or
 // nil. The first of several counts, as for the tools of go/analysis. One
-// without edits is advice or a hint, and no fix.
+// without edits is advice or a hint, and no fix. One that golyze does not apply
+// says why.
 func fixOf(c *config.Config, u *check.Unit, fset *token.FileSet, chk *linters.Check, d analysis.Diagnostic, file string) *report.Fix {
 	i := slices.IndexFunc(d.SuggestedFixes, func(f analysis.SuggestedFix) bool { return len(f.TextEdits) > 0 })
 	if i < 0 {
 		return nil
 	}
-	fix := &report.Fix{}
+	fix := &report.Fix{Safe: isSafe(c, chk, file)}
 	for _, e := range d.SuggestedFixes[i].TextEdits {
-		edit, ok := editOf(c, u, fset, e)
-		if !ok {
-			return nil
+		edit, wrong := editOf(c, u, fset, e)
+		if wrong != "" {
+			return &report.Fix{Safe: fix.Safe, LeftOut: wrong}
 		}
 		fix.Edits = append(fix.Edits, edit)
 	}
@@ -56,10 +57,9 @@ func fixOf(c *config.Config, u *check.Unit, fset *token.FileSet, chk *linters.Ch
 	})
 	for i, e := range fix.Edits[1:] {
 		if prev := fix.Edits[i]; prev.File == e.File && e.Start < prev.End {
-			return nil
+			return &report.Fix{Safe: fix.Safe, LeftOut: "its edits overlap"}
 		}
 	}
-	fix.Safe = isSafe(c, chk, file)
 	return fix
 }
 
@@ -68,29 +68,42 @@ func isSafe(c *config.Config, chk *linters.Check, file string) bool {
 	return rule.Fix == config.FixSafe || rule.Fix == "" && chk.SafeFixes()
 }
 
-// editOf places an edit in the file as written. It reports false for one in a
-// file that golyze reports nothing in: one of another package, cgo's output,
-// a generated file, or one that ignores matches.
-func editOf(c *config.Config, u *check.Unit, fset *token.FileSet, e analysis.TextEdit) (report.Edit, bool) {
+// importsC is why a file that uses cgo gets no fix: the package has the output of
+// cgo for it, whose text is not that of the file.
+const importsC = `golyze fixes no file that imports "C"`
+
+// editOf places an edit in the file as written. For one in a file that golyze
+// reports nothing in, it says why: one of another package, cgo's output, a
+// generated file, or one that ignores matches.
+func editOf(c *config.Config, u *check.Unit, fset *token.FileSet, e analysis.TextEdit) (edit report.Edit, wrong string) {
 	f := fset.File(e.Pos)
-	if f == nil || !slices.Contains(u.Pkg.Sources, f.Name()) || c.Ignored(f.Name()) {
-		return report.Edit{}, false
+	switch {
+	case f == nil:
+		return report.Edit{}, "it has an edit without a position"
+	case slices.Contains(u.Pkg.Sources, f.Name()):
+	case slices.Contains(u.Pkg.GoFiles, f.Name()):
+		return report.Edit{}, importsC
+	default:
+		return report.Edit{}, "it edits a file of another package"
+	}
+	if c.Ignored(f.Name()) {
+		return report.Edit{}, "it edits a file that `ignores` matches"
 	}
 	if slices.ContainsFunc(u.Files, func(a *ast.File) bool { return fset.File(a.Package) == f && ast.IsGenerated(a) }) {
-		return report.Edit{}, false
+		return report.Edit{}, "it edits a generated file"
 	}
 	end, eof := e.End, token.Pos(f.Base()+f.Size())
 	switch {
 	case !end.IsValid():
 		end = e.Pos
 	case end < e.Pos || end > eof+10:
-		return report.Edit{}, false
+		return report.Edit{}, "it has an edit that ends outside its file"
 	case end > eof:
 		// go/ast computes some ends to be slightly past the file's
 		// (https://go.dev/issue/71659).
 		end = eof
 	}
-	return report.Edit{File: f.Name(), Start: f.Offset(e.Pos), End: f.Offset(end), Text: string(e.NewText)}, true
+	return report.Edit{File: f.Name(), Start: f.Offset(e.Pos), End: f.Offset(end), Text: string(e.NewText)}, ""
 }
 
 // storedFix is the fix of the issue at an index.
@@ -103,7 +116,7 @@ type storedFix struct {
 func encodeFixes(issues []report.Issue) []byte {
 	var fixes []storedFix
 	for i, is := range issues {
-		if f := is.Fix(); f != nil {
+		if f := is.OfferedFix(); f != nil {
 			fixes = append(fixes, storedFix{i, f})
 		}
 	}
