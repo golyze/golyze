@@ -28,6 +28,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/premise"
+	"github.com/golyze/golyze/internal/yamldoc"
 )
 
 // Rule is one loaded pattern rule.
@@ -196,6 +197,11 @@ func LoadFile(path string) (*Rule, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	if line, err := yamldoc.Second(dec); err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	} else if line != 0 {
+		return nil, fmt.Errorf("%s:%d: a second YAML document: a rule file holds one rule", path, line)
 	}
 	// The conditions as written, without the fields of condFile they leave out.
 	var written struct {

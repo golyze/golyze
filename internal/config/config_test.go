@@ -229,3 +229,27 @@ func TestUnknownLevelWarn(t *testing.T) {
 		t.Errorf("warn: %v", err)
 	}
 }
+
+func TestSecondDocument(t *testing.T) {
+	dir := t.TempDir()
+	base := write(t, dir, "base.yaml", "rules:\n  a/x: off\n---\nrules:\n  a/y: off\n")
+	for name, body := range map[string]string{
+		"golyze.yaml":  "rules:\n  a/x: off\n---\nrules:\n  a/y: off\n",
+		"empty.yaml":   "---\n---\nrules:\n  a/y: off\n",
+		"syntax.yaml":  "rules:\n  a/x: off\n---\n[\n",
+		"extends.yaml": "extends: [./base.yaml]\n",
+	} {
+		p := write(t, dir, name, body)
+		at := p
+		if name == "extends.yaml" {
+			at = base
+		}
+		if _, err := Load(p, presets); err == nil || !strings.HasPrefix(err.Error(), at+":") {
+			t.Errorf("%s: got %v, want an error about %s", name, err, at)
+		}
+	}
+	p := write(t, dir, "trailing.yaml", "rules:\n  a/x: off\n---\n# more\n")
+	if _, err := Load(p, presets); err != nil {
+		t.Errorf("a marker with only comments after it: %v", err)
+	}
+}
