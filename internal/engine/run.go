@@ -694,16 +694,22 @@ func Run(o Options) (*Result, error) {
 				st.suppressions.elsewhere = true
 			}
 			st.issues = proc.Filter(issues)
-			// Past the filters, so that no package is skipped without a word.
-			// They also drop what cgo, or the go command, says about a generated or
-			// ignored file.
-			refused := len(p.CgoErrors)+len(p.Refused)+len(f.Unit.GoErrors) > 0 || f.Unit.UnbuiltImports
-			hidden := refused && !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule })
-			reasons := f.Unit.MissingTypes
-			if hidden {
-				reasons = slices.Concat(f.Unit.TypeErrors, f.Unit.GoErrors)
+			// Past the filters, so that no package that does not compile, or is
+			// skipped, passes without a word. They also drop the errors in a
+			// generated or ignored file.
+			reasons := missingTypeIssues(f.Unit, fset)
+			if !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule }) {
+				// cgo's output is no file to report: an error can stay there below
+				// a //line directive, and a golyze cache inside the module makes
+				// packages of it.
+				errs := slices.DeleteFunc(compileIssues(f.Unit, fset), func(is report.Issue) bool {
+					return !report.ShowsIn(is.Pos.Filename) || cgoWrote(f.Unit, fset, is.Pos.Filename)
+				})
+				if len(errs) > 0 {
+					reasons = errs
+				}
 			}
-			if is := configs.skippedIssue(f.Unit, reasons, fset, proc); is != nil {
+			if is := configs.skippedIssue(f.Unit, reasons, proc); is != nil {
 				is.Place = decls.at(is.Written())
 				st.issues = append(st.issues, *is)
 			}
@@ -1032,29 +1038,50 @@ func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 	return slices.Compact(files)
 }
 
-// skippedIssue says that u was not analyzed because of the reasons, such as
-// uses of missing types, at the first that is outside the files golyze reports
-// nothing in, or else at the first of all. It returns nil without a reason, and
-// for a package that has only ignored files.
-func (s *scope) skippedIssue(u *check.Unit, reasons []types.Error, fset *token.FileSet, proc *report.Processor) *report.Issue {
+func missingTypeIssues(u *check.Unit, fset *token.FileSet) []report.Issue {
+	unadjust := unadjuster(u, fset)
+	var out []report.Issue
+	for _, m := range u.MissingTypes {
+		out = append(out, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: m.Msg, Pos: diagPosition(fset, m.Pos, false, unadjust), CgoFailed: u.LostToCgo})
+	}
+	return out
+}
+
+// skippedIssue returns the one of the reasons why u does not compile, or was
+// not analyzed, that is reported when the filters left none: the first outside
+// the files golyze reports nothing in, or else the first of all. It returns nil
+// without a reason, and for a package that has only ignored files.
+func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report.Processor) *report.Issue {
 	c := s.files[u.Pkg]
 	if len(reasons) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
 		return nil
 	}
-	unadjust := unadjuster(u, fset)
-	var uses []report.Issue
-	for _, m := range reasons {
-		uses = append(uses, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: m.Msg, Pos: diagPosition(fset, m.Pos, false, unadjust), CgoFailed: u.LostToCgo})
-	}
-	report.Sort(uses)
-	i := slices.IndexFunc(uses, func(is report.Issue) bool {
+	report.Sort(reasons)
+	i := slices.IndexFunc(reasons, func(is report.Issue) bool {
 		return !c.Ignored(is.Pos.Filename) && !proc.IsGenerated(is.Pos.Filename)
 	})
-	return &uses[max(i, 0)]
+	return &reasons[max(i, 0)]
 }
 
 // errorRank puts syntax and type errors before the findings of every linter.
 const errorRank = -1
+
+// compileIssues are the syntax and type errors of u, and what else go refuses
+// it for.
+func compileIssues(u *check.Unit, fset *token.FileSet) []report.Issue {
+	unadjust := unadjuster(u, fset)
+	var issues []report.Issue
+	for i, e := range u.ParseErrors {
+		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: e.Error(), Pos: syntaxPosition(e), Order: [2]int{errorRank, i}})
+	}
+	for i, e := range u.TypeErrors {
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: errorPosition(u, e, unadjust), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
+	}
+	for i, e := range u.GoErrors {
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: errorPosition(u, e, unadjust), Order: [2]int{errorRank, len(u.TypeErrors) + i}})
+	}
+	return issues
+}
 
 // unitIssues turns one linted package's errors and diagnostics into issues
 // at their configured levels, with the findings about its suppression
@@ -1063,17 +1090,8 @@ const errorRank = -1
 // clean.
 func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns, generated func(file string) bool) ([]report.Issue, []error) {
 	unshown := map[string]string{}
-	issues := sup.findings()
+	issues := append(sup.findings(), compileIssues(u, fset)...)
 	unadjust := unadjuster(u, fset)
-	for i, e := range u.ParseErrors {
-		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: e.Error(), Pos: errPos(e), Order: [2]int{errorRank, i}})
-	}
-	for i, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true)), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
-	}
-	for i, e := range u.GoErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: unadjust(e.Fset.PositionFor(e.Pos, true)), Order: [2]int{errorRank, len(u.TypeErrors) + i}})
-	}
 	for _, d := range diags {
 		// A built-in check and a Go rule can have the same analyzer.
 		for _, chk := range linters.ChecksOf(d.Analyzer) {
@@ -1192,6 +1210,48 @@ func asWritten(f *token.File, from, to token.Pos, pos, end token.Position, read 
 	}
 	start, stop := offset(pos), offset(end)
 	return start <= stop && stop <= len(source) && bytes.Equal(source[start:stop], output[f.Offset(from):f.Offset(to)])
+}
+
+// cgoWrote reports whether the file of u is one that cgo wrote.
+func cgoWrote(u *check.Unit, fset *token.FileSet, name string) bool {
+	return slices.ContainsFunc(u.Files, func(f *ast.File) bool {
+		return fset.PositionFor(f.Package, false).Filename == name && len(f.Comments) > 0 &&
+			f.Comments[0].List[0].Text == "// Code generated by cmd/cgo; DO NOT EDIT."
+	})
+}
+
+// errorPosition places a type error as diagPosition places a diagnostic. That
+// can be in cgo's output, which golyze shows nothing of; the error is then at
+// the same line of the file cgo read, since cgo keeps the lines.
+func errorPosition(u *check.Unit, e types.Error, unadjust func(token.Position) token.Position) token.Position {
+	pos := diagPosition(e.Fset, e.Pos, false, unadjust)
+	// A name in a directive of cgo can differ from that in Sources by symbolic
+	// links, so what says that pos is in cgo's output is that it is physical.
+	if !u.Pkg.Compiled || pos.Filename != e.Fset.PositionFor(e.Pos, false).Filename || slices.Contains(u.Pkg.Sources, pos.Filename) {
+		return pos
+	}
+	i := slices.IndexFunc(u.Files, func(f *ast.File) bool { return e.Fset.File(f.Pos()) == e.Fset.File(e.Pos) })
+	if i < 0 {
+		return pos
+	}
+	// The header cgo writes ends in a directive that names the file it read,
+	// by its path without symbolic links.
+	written, raw := e.Fset.PositionFor(u.Files[i].Package, true), e.Fset.PositionFor(u.Files[i].Package, false)
+	base := filepath.Base(written.Filename)
+	if j := slices.IndexFunc(u.Pkg.Sources, func(src string) bool { return filepath.Base(src) == base }); j >= 0 {
+		return token.Position{Filename: u.Pkg.Sources[j], Line: pos.Line - (raw.Line - written.Line), Column: pos.Column}
+	}
+	return pos
+}
+
+// syntaxPosition places a syntax error as diagPosition places a diagnostic.
+func syntaxPosition(err error) token.Position {
+	pos := errPos(err)
+	var parse *check.ParseError
+	if filepath.Ext(pos.Filename) != ".go" && errors.As(err, &parse) {
+		return parse.Written
+	}
+	return pos
 }
 
 // attachedHint returns the hint a Go rule gave d with golyze's hint package,
