@@ -415,7 +415,8 @@ func (t *ruleTypes) key(p *load.Package, root cache.Key) cache.Key {
 }
 
 // source identifies what the types of p are checked from: its files, without
-// the function bodies, and those of all that it imports.
+// the function bodies, with cgo also its C files, and those of all that it
+// imports.
 func (t *ruleTypes) source(p *load.Package) cache.Key {
 	t.mu.Lock()
 	k, ok := t.keys[p]
@@ -448,6 +449,12 @@ func (t *ruleTypes) source(p *load.Package) cache.Key {
 		for _, file := range p.Sources {
 			src, err := t.read(p, file)
 			h.String(file).Int(boolInt(err == nil)).Bytes(check.BlankBodies(src))
+		}
+		if p.Cgo {
+			for _, file := range p.OtherFiles {
+				k, ok := t.files.hash(file)
+				h.String(file).Int(boolInt(ok)).Key(k)
+			}
 		}
 	}
 	visit(p)
