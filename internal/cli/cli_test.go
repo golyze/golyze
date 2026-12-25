@@ -101,7 +101,7 @@ func TestCommandNames(t *testing.T) {
 		{"rule", "usage: golyze rule list | golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go> | golyze rule ast <file.go>[:line] | golyze rule new <name> | golyze rule rename <old> <new> [--config FILE] | golyze rule sample <rule> [--config FILE] | golyze rule stats [<rule>] [--config FILE] [--format text|json] | golyze rule demote [--config FILE]\n"},
 		{"rules", "golyze: there is no \"rules\" command; use `golyze rule list` to list the rules\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},
-		{"config", "usage: golyze config show [--config FILE] <file.go> | golyze config schema\n"},
+		{"config", "usage: golyze config show [--config FILE] <file.go|go.mod> | golyze config schema\n"},
 		{"migrate", "golyze: unknown command \"migrate\"; use `golyze run` to lint\n"},
 		{"skill", "usage: golyze skill list | golyze skill get <name>\n"},
 		{"lint ./...", "golyze: there is no \"lint\" command; use `golyze run` to lint\n"},
@@ -180,6 +180,39 @@ func TestConfigShow(t *testing.T) {
 	t.Chdir("testdata/x")
 	if code, stdout, stderr := run("config", "show", "f.go"); code != 0 || strings.Contains(stdout, "note:") {
 		t.Errorf("from testdata: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// go.mod has the rules that can report there, at the levels a run gives them.
+func TestConfigShowGoMod(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.25\n\nreplace example.com/dep => ./dep\n",
+		"a.go":        "package m\n",
+		"golyze.yaml": "extends: [golyze:gomoddirectives]\nrules:\n  govet/printf: error\noverrides:\n  - files: [go.mod]\n    rules:\n      gomoddirectives/go-mod-directive: warning\n",
+		"off.yaml":    "rules:\n  govet/printf: error\n",
+		"skip.yaml":   "extends: [golyze:gomoddirectives]\nignores: [go.mod]\n",
+	})
+	show := func(args ...string) string {
+		code, stdout, stderr := run(append([]string{"config", "show"}, args...)...)
+		if code != 0 {
+			t.Errorf("config show %v: exit %d\n%s%s", args, code, stdout, stderr)
+		}
+		return stdout
+	}
+	want := "configuration: golyze.yaml\n\n" +
+		"note: a run reports on go.mod when it lints a package of the module, not when it names only files\n\n" +
+		"gomoddirectives/go-mod-directive  warning  golyze.yaml:7 (overrides: go.mod)\n"
+	if got := show("go.mod"); got != want {
+		t.Errorf("go.mod:\n%s\nwant:\n%s", got, want)
+	}
+	if out, err := golyzeProcess("run", "--format", "text"); err != nil || !strings.Contains(out, "go.mod:5:1:") {
+		t.Errorf("run: %v, want a warning only:\n%s", err, out)
+	}
+	if got := show("--config", "off.yaml", "go.mod"); !strings.HasSuffix(got, "files\n\nno rule that reports in go.mod is on\n") {
+		t.Errorf("no rule:\n%s", got)
+	}
+	if got := show("--config", "skip.yaml", "go.mod"); !strings.Contains(got, `not linted: ignores "go.mod" (skip.yaml:2)`) {
+		t.Errorf("ignored:\n%s", got)
 	}
 }
 
