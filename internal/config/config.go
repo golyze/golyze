@@ -581,7 +581,9 @@ func globRegexp(p string) (*regexp.Regexp, error) {
 		case '?':
 			b.WriteString("[^/]")
 		default:
-			b.WriteString(regexp.QuoteMeta(string(ch)))
+			// Not string(ch), which reads one byte of a character outside
+			// ASCII as a character of its own.
+			b.WriteString(regexp.QuoteMeta(p[i : i+1]))
 		}
 	}
 	b.WriteString("$")
