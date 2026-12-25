@@ -646,6 +646,9 @@ func (s *bodySyntax) reachClauses(f *function, body *ast.BlockStmt, every bool) 
 // among them: go wants one after log.Fatal, and it says nothing about f.
 func (s *bodySyntax) eachReturn(f *function, list []ast.Stmt, on func(*ast.ReturnStmt)) (end bool) {
 	clauses := func(body *ast.BlockStmt, every bool) (end bool) {
+		if slices.ContainsFunc(body.List, s.clauseStops) {
+			return false
+		}
 		for _, c := range body.List {
 			var list []ast.Stmt
 			switch c := c.(type) {
@@ -678,6 +681,10 @@ func (s *bodySyntax) eachReturn(f *function, list []ast.Stmt, on func(*ast.Retur
 			end = s.eachReturn(f, stmt.List, on)
 		case *ast.AssignStmt, *ast.DeclStmt, *ast.IncDecStmt, *ast.SendStmt:
 			end = !s.stops(stmt)
+		case *ast.GoStmt:
+			end = !slices.ContainsFunc(stmt.Call.Args, func(e ast.Expr) bool { return s.stops(e) })
+		case *ast.DeferStmt:
+			end = !slices.ContainsFunc(stmt.Call.Args, func(e ast.Expr) bool { return s.stops(e) })
 		case *ast.IfStmt:
 			if s.stops(stmt.Init) || s.stops(stmt.Cond) {
 				return false
@@ -741,6 +748,17 @@ func (s *bodySyntax) stops(n ast.Node) (yes bool) {
 		return !yes
 	})
 	return yes
+}
+
+// clauseStops is stops for what a clause evaluates before its body.
+func (s *bodySyntax) clauseStops(c ast.Stmt) bool {
+	switch c := c.(type) {
+	case *ast.CaseClause:
+		return slices.ContainsFunc(c.List, func(e ast.Expr) bool { return s.stops(e) })
+	case *ast.CommClause:
+		return s.stops(c.Comm)
+	}
+	return false
 }
 
 // callee is the function that c calls, without type arguments.

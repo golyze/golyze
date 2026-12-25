@@ -229,6 +229,10 @@ func NeverInIndex(x bool, m map[int]int) error { if x { return newErr() }; m[num
 func NeverInSend(x bool, c chan int) error { if x { return newErr() }; c <- number(); return nil }
 func NeverInGeneric(x bool) error { if x { return newErr() }; n := value[int](); _ = n; return nil }
 func NeverInTag(x bool) error { if x { return newErr() }; switch number() { }; return nil }
+func NeverInCase(x bool) error { if x { return newErr() }; switch { case number() > 1: }; return nil }
+func NeverInComm(x bool, c chan int) error { if x { return newErr() }; select { case c <- number(): }; return nil }
+func NeverInGo(x bool) error { if x { return newErr() }; go println(number()); return nil }
+func NeverInDefer(x bool) error { if x { return newErr() }; defer println(number()); return nil }
 func number() int { panic(1) }
 func value[T any]() T { panic(1) }
 func NeverFarFatal() error { return below.NewOrStop(true) }

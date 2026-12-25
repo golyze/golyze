@@ -20,6 +20,17 @@ func TestReusableRoots(t *testing.T) {
 		}
 		return &load.Package{ID: id, PkgPath: path, ForTest: forTest, GoFiles: []string{file}, Imports: imports, Module: &load.Module{Main: true}}
 	}
+	// The tests of m/w import another module, which imports m/x, whose tests
+	// import m/w.
+	w, x := pkg("m/w", "m/w", "", 1), pkg("m/x", "m/x", "", 1)
+	kit := pkg("kit", "kit", "", 1, x)
+	kit.Module = &load.Module{}
+	wTest := pkg("m/w [m/w.test]", "m/w", "m/w", 10, kit)
+	xTest := pkg("m/x [m/x.test]", "m/x", "m/x", 1, w)
+	r := newReusable([]*load.Package{wTest, xTest}, nil, &load.Sources{})
+	if r.of(w) != wTest || r.of(x) != nil {
+		t.Errorf("through another module: m/w gets its facts from %v and m/x from %v", r.of(w), r.of(x))
+	}
 	for _, large := range []string{"m/a", "m/b"} {
 		size := map[string]int{"m/a": 10, "m/b": 10, large: 1000}
 		a, b, c := pkg("m/a", "m/a", "", 1), pkg("m/b", "m/b", "", 1), pkg("m/c", "m/c", "", 1)

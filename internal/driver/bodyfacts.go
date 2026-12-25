@@ -367,10 +367,10 @@ func (r reusable) of(p *load.Package) *load.Package {
 }
 
 // after calls f for what p waits for: its imports, and the root it gets its
-// facts from.
+// facts from. A package of another module can import one of the main module.
 func (r reusable) after(p *load.Package, f func(*load.Package)) {
 	for _, d := range p.Imports {
-		if inMainModule(d) {
+		if !d.Standard {
 			f(d)
 		}
 	}
