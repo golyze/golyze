@@ -311,7 +311,6 @@ func (p *Processor) IsGenerated(name string) bool {
 }
 
 type nolintRange struct {
-	comment  *ast.Comment
 	from, to int
 	col      int
 	linters  []string // empty: all linters
@@ -392,7 +391,7 @@ func parseNolint(c *ast.Comment, g *ast.CommentGroup, fset *token.FileSet, alias
 		return nolintRange{}, false
 	}
 	pos := fset.PositionFor(g.Pos(), true)
-	r := nolintRange{comment: c, from: pos.Line, to: fset.PositionFor(g.End(), true).Line, col: pos.Column}
+	r := nolintRange{from: pos.Line, to: fset.PositionFor(g.End(), true).Line, col: pos.Column}
 	for _, name := range names {
 		name = strings.ToLower(name)
 		if a, ok := aliases[name]; ok {

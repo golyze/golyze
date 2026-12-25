@@ -881,7 +881,7 @@ builds:
 
 #### golangci-lint and old names
 
-- golyze does not convert a golangci-lint configuration. `golyze init` treats a repository that has one like any other, and `golyze run` does not read it. golyze is where a repository adopts analyzers step by step next to `go vet`, not a replacement for golangci-lint ([#625](https://github.com/golyze/golyze/issues/625)), so it does not keep a converter up with golangci-lint's settings ([#627](https://github.com/golyze/golyze/issues/627)).
+- golyze does not convert a golangci-lint configuration. `golyze init` treats a repository that has one like any other, and `golyze run` does not read it. golyze is to be where a repository adopts analyzers step by step next to `go vet` ([#625](https://github.com/golyze/golyze/issues/625)), so it does not keep a converter up with golangci-lint's settings ([#627](https://github.com/golyze/golyze/issues/627)).
 - golyze keeps no table of old names, and no command rewrites them. It is pre-release, so nothing keeps a compatible form or a transition period.
 - golangci-lint's other names for linters, such as `vet` and `gosimple`, are read in `//nolint` comments only, for the message of `golyze/foreign-suppression` and the comparisons with golangci-lint.
 
@@ -890,6 +890,7 @@ godoclint has a configuration file of its own, `.godoclint.yaml` or `.godoc-lint
 - The file replaces the rules that `golyze.yaml` chose, and `golyze/weakened-config` does not see it. With only `default: none` in it, all findings of godoclint were gone, and the exit code was 0. With other rules in it, their findings carried the name of the rule that `golyze.yaml` turned on.
 - `golyze run` does not mention the file.
 - Rejected: reading it and closing these gaps. The file can be in every directory under six names, and `golyze/weakened-config` would have to record them all. GitHub code search found it in 10 public repositories besides godoclint's own.
+
 golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching. Some rules have an option that lists the code to leave out instead, by symbol, function, variable or conversion.
 
 ### Suppressions
@@ -988,7 +989,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   - The option `allow` lists the comments to leave out, by their first word. It is for repositories that run another tool on the same code, such as gosec for `#nosec`. It does not bring their effect back.
   - `//golyze:ignore golyze/foreign-suppression` works, for a single comment that another tool needs.
 - There is no option to honor the comments. To compare golyze with golangci-lint, which honors them, the benchmark runs a golyze that is built with the tag `golyze_honor_foreign` ([bench/README.md](../bench/README.md#comments-of-other-tools)). A flag or an environment variable would let whoever runs golyze turn them on again. That build says what it is in every run.
-- `nolintlint/directive` was a rule about `//nolint` and is gone. The ID is unknown, and the error names `golyze/unused-suppression` and `golyze/suppression-reason`.
+- `nolintlint/directive` was a rule about `//nolint` and is gone. `golyze/unused-suppression` and `golyze/suppression-reason` are about golyze's own comments.
 
 #### New suppressions and weakened configuration
 

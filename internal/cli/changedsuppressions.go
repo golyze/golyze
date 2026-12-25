@@ -71,8 +71,6 @@ type suppressionsBefore struct {
 	tree     *changed.Tree
 	moduleAt func(string) (string, error)
 	renamed  *renamedRules
-	// records are those after the change, by module.
-	records map[string]*baseline.Record
 	// added reports whether the change added the comment of a suppression, and
 	// unread whether its file did not parse before, so that nothing is known of
 	// its comments.
