@@ -665,16 +665,18 @@ func (s *bodySyntax) eachReturn(f *function, list []ast.Stmt, on func(*ast.Retur
 		end := true
 		switch stmt := stmt.(type) {
 		case *ast.ReturnStmt:
-			on(stmt)
+			if !s.stops(stmt) {
+				on(stmt)
+			}
 			end = false
 		case *ast.BranchStmt:
 			end = false
 		case *ast.ExprStmt:
 			c, ok := stmt.X.(*ast.CallExpr)
-			end = !ok || !s.mayNotReturn(f, c)
+			end = !s.stops(stmt) && (!ok || !s.mayNotReturn(f, c))
 		case *ast.BlockStmt:
 			end = s.eachReturn(f, stmt.List, on)
-		case *ast.AssignStmt, *ast.DeclStmt:
+		case *ast.AssignStmt, *ast.DeclStmt, *ast.IncDecStmt, *ast.SendStmt:
 			end = !s.stops(stmt)
 		case *ast.IfStmt:
 			if s.stops(stmt.Init) || s.stops(stmt.Cond) {
@@ -687,13 +689,25 @@ func (s *bodySyntax) eachReturn(f *function, list []ast.Stmt, on func(*ast.Retur
 				end = true
 			}
 		case *ast.ForStmt:
+			if s.stops(stmt.Init) || stmt.Cond != nil && s.stops(stmt.Cond) {
+				return false
+			}
 			s.eachReturn(f, stmt.Body.List, on)
 			end = stmt.Cond != nil
 		case *ast.RangeStmt:
+			if s.stops(stmt.X) {
+				return false
+			}
 			s.eachReturn(f, stmt.Body.List, on)
 		case *ast.SwitchStmt:
+			if s.stops(stmt.Init) || stmt.Tag != nil && s.stops(stmt.Tag) {
+				return false
+			}
 			end = clauses(stmt.Body, false)
 		case *ast.TypeSwitchStmt:
+			if s.stops(stmt.Init) || s.stops(stmt.Assign) {
+				return false
+			}
 			end = clauses(stmt.Body, false)
 		case *ast.SelectStmt:
 			end = clauses(stmt.Body, true)
@@ -717,7 +731,7 @@ func (s *bodySyntax) stops(n ast.Node) (yes bool) {
 		case *ast.FuncLit:
 			return false
 		case *ast.CallExpr:
-			switch fun := ast.Unparen(n.Fun).(type) {
+			switch fun := callee(n).(type) {
 			case *ast.Ident:
 				yes = yes || s.never[fun.Name]
 			case *ast.SelectorExpr:
@@ -729,18 +743,23 @@ func (s *bodySyntax) stops(n ast.Node) (yes bool) {
 	return yes
 }
 
+// callee is the function that c calls, without type arguments.
+func callee(c *ast.CallExpr) ast.Expr {
+	fun := ast.Unparen(c.Fun)
+	switch t := fun.(type) {
+	case *ast.IndexExpr:
+		return t.X
+	case *ast.IndexListExpr:
+		return t.X
+	}
+	return fun
+}
+
 // mayNotReturn reports whether a call may be to a function that never returns.
 // Those of other modules have no such fact, so only the standard library's,
 // this module's and a method of a type that is not known here are.
 func (s *bodySyntax) mayNotReturn(f *function, c *ast.CallExpr) bool {
-	fun := ast.Unparen(c.Fun)
-	switch t := fun.(type) {
-	case *ast.IndexExpr:
-		fun = t.X
-	case *ast.IndexListExpr:
-		fun = t.X
-	}
-	switch fun := fun.(type) {
+	switch fun := callee(c).(type) {
 	case *ast.Ident:
 		return fun.Name == "panic" || s.never[fun.Name] || s.dot[f.file]
 	case *ast.SelectorExpr:

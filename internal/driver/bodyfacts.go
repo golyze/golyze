@@ -172,11 +172,17 @@ func changedByTests(fset *token.FileSet, n *node, a *analysis.Analyzer) bool {
 	inTest := func(pos token.Pos) bool { return isTestFile(fset.File(pos).Name()) }
 	vars := map[types.Object]bool{}
 	for k := range n.facts[a].own.obj {
-		if !k.obj.Exported() || inTest(k.obj.Pos()) {
-			continue // importers cannot name it
+		if inTest(k.obj.Pos()) {
+			continue
 		}
-		if fn, ok := k.obj.(*types.Func); !ok {
-			vars[k.obj] = true
+		// One that importers cannot name counts too: an exported function that
+		// calls it is a wrapper then.
+		if v, ok := k.obj.(*types.Var); ok {
+			if v.IsField() || v.Parent() == v.Pkg().Scope() {
+				vars[v] = true
+			}
+		} else if fn, ok := k.obj.(*types.Func); !ok {
+			return true
 		} else if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 			return true
 		}
@@ -190,11 +196,13 @@ func assignsAny(f *ast.File, info *types.Info, vars map[types.Object]bool) (yes 
 	ast.Inspect(f, func(n ast.Node) bool {
 		if as, ok := n.(*ast.AssignStmt); ok {
 			for _, e := range as.Lhs {
-				switch e := e.(type) {
-				case *ast.Ident:
-					yes = yes || vars[info.ObjectOf(e)]
-				case *ast.SelectorExpr:
-					yes = yes || vars[info.ObjectOf(e.Sel)]
+				e = ast.Unparen(e)
+				if sel, ok := e.(*ast.SelectorExpr); ok {
+					e = sel.Sel
+				}
+				if id, ok := e.(*ast.Ident); ok {
+					v, ok := info.ObjectOf(id).(*types.Var)
+					yes = yes || ok && vars[v.Origin()]
 				}
 			}
 		}

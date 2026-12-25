@@ -221,7 +221,16 @@ func NeverAfterBelow(x bool) error { if x { return newErr() }; below.Stop(); ret
 func NeverAfterOwn(x bool) error { if x { return newErr() }; quit(); return nil }
 func NeverAfterValue(x bool) error { if x { return newErr() }; n := number(); _ = n; return nil }
 func NeverAfterCond(x bool) error { if x { return newErr() }; if number() > 1 { return nil }; return nil }
+func NeverInReturn(x bool) (error, int) { if x { return newErr(), 1 }; return nil, number() }
+func NeverInArgument(x bool) error { if x { return newErr() }; println(number()); return nil }
+func NeverInFor(x bool) error { if x { return newErr() }; for number() > 1 { }; return nil }
+func NeverInRange(x bool) error { if x { return newErr() }; for range number() { }; return nil }
+func NeverInIndex(x bool, m map[int]int) error { if x { return newErr() }; m[number()]++; return nil }
+func NeverInSend(x bool, c chan int) error { if x { return newErr() }; c <- number(); return nil }
+func NeverInGeneric(x bool) error { if x { return newErr() }; n := value[int](); _ = n; return nil }
+func NeverInTag(x bool) error { if x { return newErr() }; switch number() { }; return nil }
 func number() int { panic(1) }
+func value[T any]() T { panic(1) }
 func NeverFarFatal() error { return below.NewOrStop(true) }
 func MaybeAfterLoop(xs []int) error { for range xs { return newErr() }; return nil }
 func MaybeInLoop(xs []int) error { for range xs { return nil }; return newErr() }
