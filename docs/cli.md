@@ -16,6 +16,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | [`golyze rule sample <rule>`](#golyze-rule-sample) | Print the findings of a rule to read, to judge whether it is right |
+| [`golyze rule stats [<rule>]`](#golyze-rule-stats) | Print what is known about the usefulness of each rule, and name those that are often not useful |
 | [`golyze feedback <rule> <file>:<line>`](#golyze-feedback) | Record whether a finding was useful |
 | `golyze approve '<entry>' --reason "..."` | Approve one new suppression comment |
 | `golyze baseline record [paths]` | Record the violations that exist, so that `golyze run` reports only what exceeds them |
@@ -238,6 +239,42 @@ To request a [code owner's review](configuration.md#approving-new-suppressions) 
 .golyze/               @your-org/lint-owners
 **/.golyze/feedback/
 ```
+
+## `golyze rule stats`
+
+```console
+$ golyze rule stats
+rule                      level   findings  judged  not useful  suppressed  other reports
+errcheck/unchecked-error  error         12       4     too few           9              1
+local/require-for-errors  shadow      1025      30      0 (0%)           0              0
+local/verify-registry     shadow       390      30    23 (77%)           0              2
+
+local/verify-registry: 23 of 30 judged findings are not useful, above 10%. Narrow the rule or turn it off.
+local/require-for-errors: meets the 10% bar.
+
+On this machine, from golyze run --new:
+rule                      new  fixed*  line unchanged  removed  suppressed  open  runs until gone (median)
+errcheck/unchecked-error   14      10               1        1           2     0                         1
+* Its line changed, which can have another reason: in merged commits, 60 of 98 such changes were fixes.
+  A fix on another line is under "line unchanged".
+```
+
+It lints the module and lists the rules that have a finding, a suppression or a judgment that counts.
+
+| Column | Meaning |
+|---|---|
+| `level` | The highest level of the rule in a linted file |
+| `findings` | The findings in the code as it is, as [`golyze rule sample`](#golyze-rule-sample) takes them |
+| `judged` | The findings with a judgment that still [counts](#golyze-feedback) and that `golyze rule sample` had picked, also those fixed or suppressed since |
+| `not useful` | Those of `judged` with a judgment that they are not. `too few` below 30 judged, unless every finding of the rule is judged and all of the module compiles |
+| `suppressed` | The [suppression comments](configuration.md#suppressions) that cover a finding of the rule, at every level |
+| `other reports` | The findings that were only judged although `golyze rule sample` had not picked them. Findings reported on their own are mostly bad ones, so they change no share |
+
+- **A rule is named** when more than 10% of its judged findings are not useful, and meets the bar when less than 10% are. Only the judgments decide that.
+- **`golyze rule stats <rule>`** also prints the reasons given for `not useful`. They say how to narrow the rule.
+- **The second table** has [what `golyze run --new` noted](#outcomes-of-findings) on this machine about all checkouts of the module, with the findings still `open` in any of them. It is left out where nothing was noted, as in CI.
+- `--format json` prints the same numbers, and also how many findings ended as `rule-changed`.
+- `--config FILE` is that of `golyze run`. The exit code is 0 whatever the numbers are, and 2 for wrong usage or code that cannot be analyzed.
 
 ## `golyze run`
 

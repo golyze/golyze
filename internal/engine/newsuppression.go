@@ -25,6 +25,9 @@ type Suppression struct {
 	Place report.Place
 	// LeftOut: it is in a file that the build of the run leaves out.
 	LeftOut bool
+	// Covers: it hides a finding of the rule. A run cannot tell for a file that
+	// is LeftOut.
+	Covers bool
 }
 
 // On reports whether golyze/new-suppression looks at the suppression.
@@ -33,13 +36,14 @@ func (s Suppression) On() bool { return s.Level != config.Off.String() }
 // suppressionsOf lists the suppressions of the files that a run found, sorted.
 func suppressionsOf(l *config.Lookup, uses []ruleUse) []Suppression {
 	var out []Suppression
-	seen := map[token.Position]bool{}
+	seen := map[token.Position]int{}
 	for _, u := range uses {
-		if seen[u.Pos] { // variants of a package share files
+		if i, ok := seen[u.Pos]; ok { // variants of a package share files
+			out[i].Covers = out[i].Covers || u.Used
 			continue
 		}
-		seen[u.Pos] = true
-		s := Suppression{Pos: u.Pos, Rule: u.Rule, Reason: u.Reason, Level: config.Off.String(), Place: u.Place}
+		seen[u.Pos] = len(out)
+		s := Suppression{Pos: u.Pos, Rule: u.Rule, Reason: u.Reason, Level: config.Off.String(), Place: u.Place, Covers: u.Used}
 		if u.File {
 			s.Place.Decl = baseline.WholeFile(u.Pos.Filename)
 		}

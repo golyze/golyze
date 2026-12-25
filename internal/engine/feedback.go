@@ -196,3 +196,91 @@ func sameOptions(a, b map[string]any) bool {
 	}
 	return text(a) == text(b)
 }
+
+// Usefulness is what the judgments of a rule that still count say about it, by
+// the findings they are of.
+type Usefulness struct {
+	// Judged counts the findings that `golyze rule sample` had picked, and
+	// NotUseful those of them that are not useful.
+	Judged, NotUseful int
+	// Others counts the findings that were only judged when they were reported on
+	// their own. Those are mostly bad ones.
+	Others int
+	// All: every finding that the rule has now is one of Judged.
+	All bool
+}
+
+// Known reports whether there are enough judgments to give the share of findings
+// that are not useful.
+func (u Usefulness) Known() bool { return u.Judged >= SampleSize || u.All }
+
+// AboveBar reports whether more than 10% of the judged findings are not useful,
+// and BelowBar whether less than 10% are. Both are false at exactly 10%.
+func (u Usefulness) AboveBar() bool { return u.NotUseful*10 > u.Judged }
+
+// BelowBar is described at AboveBar.
+func (u Usefulness) BelowBar() bool { return u.NotUseful*10 < u.Judged }
+
+// Measure counts the judgments of one rule, all of which still count. current
+// has, for each finding that the rule has now, those that are of it, as
+// JudgmentsOf returns them, and gone has the others. A judgment of a finding
+// that was fixed or suppressed counts as before: otherwise fixing what is right
+// would leave a rule with what is wrong. A finding is not useful when one of its
+// judgments from the sample says so.
+func Measure(current [][]baseline.Judgment, gone []baseline.Judgment) Usefulness {
+	type finding struct{ sampled, notUseful bool }
+	// A judgment that lost its finding, as after its line moved among equal
+	// ones, can be of a finding that another judgment still has.
+	key := func(j baseline.Judgment) string {
+		e, err := baseline.ParseEntry(j.Entry)
+		if err != nil {
+			return j.Path
+		}
+		return fmt.Sprintf("%q %t %q %q %d %d", e.Dir, e.Test, e.Decl, j.Code, j.Nth, j.Of)
+	}
+	add := func(f *finding, j baseline.Judgment) {
+		f.sampled = f.sampled || j.Sampled
+		f.notUseful = f.notUseful || j.Sampled && !j.Useful
+	}
+	byKey := map[string]*finding{}
+	var all []*finding
+	out := Usefulness{All: len(current) > 0}
+	now := make([]*finding, len(current))
+	for i, judgments := range current {
+		if len(judgments) == 0 {
+			out.All = false
+			continue
+		}
+		now[i] = &finding{}
+		all = append(all, now[i])
+		for _, j := range judgments {
+			add(now[i], j)
+			byKey[key(j)] = now[i]
+		}
+	}
+	for _, j := range gone {
+		f := byKey[key(j)]
+		if f == nil {
+			f = &finding{}
+			byKey[key(j)], all = f, append(all, f)
+		}
+		add(f, j)
+	}
+	for _, f := range now {
+		if f != nil && !f.sampled {
+			out.All = false
+		}
+	}
+	for _, f := range all {
+		switch {
+		case !f.sampled:
+			out.Others++
+		case f.notUseful:
+			out.Judged++
+			out.NotUseful++
+		default:
+			out.Judged++
+		}
+	}
+	return out
+}

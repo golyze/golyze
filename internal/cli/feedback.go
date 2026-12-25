@@ -42,11 +42,13 @@ type judging struct {
 	dir, root, rule string
 	lookup          *config.Lookup
 	rules           *engine.RuleReader
+	res             *engine.Result
 	findings        []engine.Finding
 	files           map[string][]string
 }
 
-// judge lints the module in root for a rule. done is true with the exit code when
+// judge lints the module in root for a rule, or for every rule when rule is
+// empty, and then has no findings. done is true with the exit code when
 // there is nothing more to do, after a failure or as another golyze.
 func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging, code int, done bool) {
 	stderr := inv.stderr
@@ -54,10 +56,14 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 		printError(stderr, err)
 		return nil, 2, true
 	}
-	if linter, _, ok := strings.Cut(rule, "/"); !ok {
-		return fail(fmt.Errorf("%q is no rule ID", rule))
-	} else if report.AboutGolyze(linter, rule) {
-		return fail(fmt.Errorf("%s is about golyze's comments or configuration, and is not judged", rule))
+	var only []string
+	if rule != "" {
+		if linter, _, ok := strings.Cut(rule, "/"); !ok {
+			return fail(fmt.Errorf("%q is no rule ID", rule))
+		} else if report.AboutGolyze(linter, rule) {
+			return fail(fmt.Errorf("%s is about golyze's comments or configuration, and is not judged", rule))
+		}
+		only = []string{rule}
 	}
 	lookup, err := configs(cfgPath)
 	if err != nil {
@@ -68,7 +74,7 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	}
 	// Compare keeps every finding, also those at shadow, those that the baseline
 	// allows and those that share a line with another rule's.
-	o := engine.Options{Dir: root, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Golyzes: &golyzes{stderr: stderr}, Rules: []string{rule}}
+	o := engine.Options{Dir: root, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Golyzes: &golyzes{stderr: stderr}, Rules: only}
 	res, err := engine.Run(o)
 	if err != nil {
 		return fail(err)
@@ -79,20 +85,25 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 		}
 		return nil, 2, true
 	}
-	if level, linted := res.RuleLevels[rule]; level == config.Off {
+	if level, linted := res.RuleLevels[rule]; rule != "" && level == config.Off {
 		// As for golyze run, the engine reports one that cannot be read.
 		start, _ := lookup.In(root)
 		if err := knownRule(configsOf(lookup, start, res), rule, res, stderr); err != nil {
 			return fail(err)
 		}
-		if linted {
+		// golyze rule stats shows the judgments that still count, which can be of
+		// files that are gone.
+		if linted && command != "rule stats" {
 			return fail(fmt.Errorf("%s is off for every file, and golyze finds nothing for a rule that is off", rule))
 		}
 	}
 	if len(res.Untyped) > 0 {
 		fmt.Fprintln(stderr, "golyze: findings can be missing, since some packages do not compile; golyze run says why")
 	}
-	j = &judging{dir: dir, root: root, rule: rule, lookup: lookup, rules: res.RuleReader(), files: map[string][]string{}}
+	j = &judging{dir: dir, root: root, rule: rule, lookup: lookup, res: res, rules: res.RuleReader(), files: map[string][]string{}}
+	if rule == "" {
+		return j, 0, false
+	}
 	if j.findings, err = res.Findings(root, rule, j.lines); err != nil {
 		return fail(err)
 	}
@@ -118,11 +129,16 @@ func (j *judging) state(f engine.Finding) (engine.RuleState, error) {
 	// As the engine does: the configuration is that of the file as written, and the
 	// level in it that of the file that the position names, which a //line
 	// directive can change.
-	c, err := j.lookup.In(filepath.Dir(f.Issue.Written().Filename))
+	return j.stateOf(f.Issue.Written().Filename, f.Issue.Pos.Filename)
+}
+
+// stateOf is state for a file that has its configuration next to written.
+func (j *judging) stateOf(written, file string) (engine.RuleState, error) {
+	c, err := j.lookup.In(filepath.Dir(written))
 	if err != nil {
 		return engine.RuleState{}, err
 	}
-	return j.rules.StateOf(j.root, c, j.rule, f.Issue.Pos.Filename), nil
+	return j.rules.StateOf(j.root, c, j.rule, file), nil
 }
 
 // judged returns, for each finding, the judgments of it that still count.
@@ -131,7 +147,11 @@ func (j *judging) judged() ([][]baseline.Judgment, error) {
 	if err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(all, func(g baseline.Judgment) bool { return !g.About(j.rule) })
+	return j.judgedOf(slices.DeleteFunc(all, func(g baseline.Judgment) bool { return !g.About(j.rule) }))
+}
+
+// judgedOf is judged with the judgments of the rule.
+func (j *judging) judgedOf(all []baseline.Judgment) ([][]baseline.Judgment, error) {
 	out := engine.JudgmentsOf(j.findings, all)
 	for i, f := range j.findings {
 		if len(out[i]) == 0 {
@@ -142,6 +162,34 @@ func (j *judging) judged() ([][]baseline.Judgment, error) {
 			return nil, err
 		}
 		out[i] = slices.DeleteFunc(out[i], func(g baseline.Judgment) bool { return !state.Counts(g) })
+	}
+	return out, nil
+}
+
+// unmatched returns the judgments of all that still count and are of none of the
+// findings, as after one was fixed.
+func (j *judging) unmatched(all []baseline.Judgment) ([]baseline.Judgment, error) {
+	has := map[string]bool{}
+	for _, judgments := range engine.JudgmentsOf(j.findings, all) {
+		for _, g := range judgments {
+			has[g.Path] = true
+		}
+	}
+	var out []baseline.Judgment
+	for _, g := range all {
+		name, _ := g.Place()
+		// The files are of the repository, and its author chose the name.
+		if has[g.Path] || !filepath.IsLocal(filepath.FromSlash(name)) {
+			continue
+		}
+		file := filepath.Join(j.root, filepath.FromSlash(name))
+		state, err := j.stateOf(file, file)
+		if err != nil {
+			return nil, err
+		}
+		if state.Counts(g) {
+			out = append(out, g)
+		}
 	}
 	return out, nil
 }
