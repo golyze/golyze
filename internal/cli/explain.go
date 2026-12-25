@@ -200,6 +200,9 @@ func section(w io.Writer, lines string) {
 	}
 }
 
+// PrintError prints an error that ends golyze before Main has a command.
+func PrintError(w io.Writer, err error) { printError(w, err) }
+
 // printError prints an error of golyze. The text can hold names and values from
 // the repository, which must not look like a line of golyze's own.
 func printError(w io.Writer, err error) {

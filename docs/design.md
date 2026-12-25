@@ -572,6 +572,7 @@ examples:
   ```
 
 - The ID is `local/` plus `Analyzer.Name`, whether the analyzer is written in the repository or imported: `local/ctxfirst`, `local/nilaway`.
+- golyze refuses a module that `analysis.Validate` refuses, as `go vet` does, so a `Name` is a Go identifier, unlike the name of a pattern rule.
 - Options in `golyze.yaml` are passed as the analyzer's flags (`Analyzer.Flags`). Unknown keys are configuration errors.
 - Rules are tested with `analysistest` and `// want` comments, like any analyzer. A small Go package from golyze, `hint`, attaches a hint to a diagnostic. It is optional, because imported analyzers do not carry one. Whether a fix is safe is declared in `golyze.yaml` ([#81](https://github.com/golyze/golyze/issues/81)).
 - `hint` is a Go module of its own in golyze's repository, so a rule module that requires it does not take on golyze's dependencies.
