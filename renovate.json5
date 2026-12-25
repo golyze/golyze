@@ -39,6 +39,17 @@
       "depNameTemplate": "jdx/arbitre",
       "datasourceTemplate": "github-release-attachments",
     },
+    // The current Neovim of the job neovim and the digest of its Linux archive,
+    // likewise. The oldest one stays.
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yaml$/"],
+      "matchStrings": [
+        "# The current version\\.[^\\n]*\\n\\s*- nvim: (?<currentValue>\\S+)\\s+sha256: (?<currentDigest>[a-f0-9]{64})",
+      ],
+      "depNameTemplate": "neovim/neovim",
+      "datasourceTemplate": "github-release-attachments",
+    },
   ],
 
   // Every linter has a pull request of its own, and one that needs work stays

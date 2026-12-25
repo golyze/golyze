@@ -206,7 +206,7 @@ See [Custom rules](docs/custom-rules.md) for conditions on types, options, tests
 
 ## Documentation
 
-- [Rules](docs/rules.md), [Command line](docs/cli.md), [Configuration](docs/configuration.md), [Custom rules](docs/custom-rules.md) and [Benchmarks](docs/benchmarks.md)
+- [Rules](docs/rules.md), [Command line](docs/cli.md), [Configuration](docs/configuration.md), [Custom rules](docs/custom-rules.md), [Editors](docs/editors.md) and [Benchmarks](docs/benchmarks.md)
 - [Design](docs/design.md): goals, architecture and open questions
 - [Everything else](docs/README.md)
 

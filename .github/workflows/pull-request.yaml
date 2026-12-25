@@ -26,7 +26,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          # Only files that no build contains and only internal/doctest reads.
+          # Only files that no build contains and only internal/doctest reads,
+          # besides the job neovim of ci.yaml, which runs either way.
           # The Markdown in internal is compiled into golyze, and a Go or YAML
           # file in docs would be part of the module or of what `just lint` reads.
           DOCS: ^([^/]+|docs/.+|bench/README)\.md$|^docs/.+\.(svg|png)$

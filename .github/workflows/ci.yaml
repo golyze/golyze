@@ -91,6 +91,42 @@ jobs:
           PART: ${{ matrix.part }}
           SHARD: ${{ matrix.shard }}
 
+  # The configuration of docs/editors.md in the Neovim versions it is for. A
+  # change of that page alone can break it, so this runs for documentation too.
+  neovim:
+    name: neovim (${{ matrix.nvim }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest version that docs/editors.md names.
+          - nvim: v0.11.0
+            sha256: fe0a5bc79e64c5e4d9f844cd96157ebd3919ef1343b329e9ebc3f455924cc7d6
+          # The current version. Renovate updates both values together.
+          - nvim: v0.13.0
+            sha256: c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          cache: "true"
+      - name: Install Neovim
+        env:
+          NVIM_VERSION: ${{ matrix.nvim }}
+          NVIM_SHA256: ${{ matrix.sha256 }}
+        run: |
+          archive=nvim-linux-x86_64.tar.gz
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O "https://github.com/neovim/neovim/releases/download/$NVIM_VERSION/$archive"
+          echo "$NVIM_SHA256  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive"
+          echo "GOLYZE_TEST_NVIM=$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" >> "$GITHUB_ENV"
+      - run: just test-neovim -count=1 -vet=off -v
+
   # The other jobs build for Linux on amd64 only. A tag cannot be taken back,
   # so a platform that does not build has to fail before it.
   build:

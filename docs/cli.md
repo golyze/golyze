@@ -696,7 +696,7 @@ With any other file, such as `--output new.yaml`, the `golyze.yaml` of a directo
 golyze lsp
 ```
 
-A language server for editors, on stdin and stdout. It shows the findings of `golyze run` next to a language server for Go, such as gopls, with unsaved files as they are in the editor.
+A language server for editors, on stdin and stdout. It shows the findings of `golyze run` next to a language server for Go, such as gopls, with unsaved files as they are in the editor. [Editors](editors.md) has the configuration for Neovim.
 
 **Trust.** golyze checks a module only when it lies in a directory that the editor's settings for the server name in `initializationOptions`:
 
