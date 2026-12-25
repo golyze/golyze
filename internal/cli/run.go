@@ -25,6 +25,7 @@ import (
 var runCommand = command{
 	name:    "run",
 	usage:   "golyze run [flags] [paths, such as a.go, internal/db or internal/...]",
+	about:   "Lint. Without paths, ./...",
 	maxArgs: anyArgs,
 	setup:   setupRun,
 }

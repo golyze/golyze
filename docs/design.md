@@ -958,9 +958,10 @@ package foo
   - a space after `//`, no rule ID, an empty one (`a/b,,c/d`), or another word that starts with `//golyze:ignore`, such as `//golyze:ignore-next-line`. golangci-lint's documentation calls `// nolint` invalid, but its code still honors it (checked with golangci-lint 2.16).
   - an unknown rule ID, with the nearest valid ID as a suggestion, as in the configuration. The exception for Go rules that are not built applies too (see [Errors and upgrades](#errors-and-upgrades)).
   - the ID of something that cannot be suppressed (see [Checks on suppressions](#checks-on-suppressions))
-  - a comment on its own line with no code directly below it, `//golyze:ignore` above the `package` clause, and `//golyze:ignore-file` after it
+  - a comment on its own line with no code directly below it, `//golyze:ignore` above the `package` clause, and `//golyze:ignore-file` after it. A finding on a comment with no code below it, such as the last one of a block, therefore takes a `//golyze:ignore-file`, and the message says so
 - `golyze/invalid-suppression` is always an `error`, and naming it in `golyze.yaml` is a configuration error. It is a diagnostic (exit code 1), since exit code 2 would hide the other findings behind a mistake in one comment.
-- A space inside the list of rule IDs is no mistake: it makes the rest read as the reason. The rule after the space stays reported, so the slip shows.
+- A space after a comma in the list of rule IDs is a mistake too ([#423](https://github.com/golyze/golyze/issues/423)). It used to make the rest read as the reason: the rule after the space stayed reported next to a comment that names it, which an agent is likely to answer with a second comment.
+- So is a `//golyze:ignore` with rule IDs behind another comment at the end of a line of code ([#487](https://github.com/golyze/golyze/issues/487)). In a comment on a line of its own, it is taken for prose about golyze.
 
 #### Scope
 

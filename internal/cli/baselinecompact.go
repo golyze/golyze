@@ -17,6 +17,7 @@ import (
 var baselineCompactCommand = command{
 	name:  "baseline compact",
 	usage: "golyze baseline compact [--config FILE]",
+	about: "Lower the recorded numbers to what is left in the code",
 	setup: setupBaselineCompact,
 }
 

@@ -20,6 +20,7 @@ import (
 var ruleTestCommand = command{
 	name:    "rule test",
 	usage:   "golyze rule test [rule.yaml...]",
+	about:   "Run the examples in pattern rules",
 	maxArgs: anyArgs,
 	setup:   func(*flag.FlagSet) runFunc { return ruleTest },
 }

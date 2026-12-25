@@ -119,6 +119,39 @@ func TestCommandNames(t *testing.T) {
 	}
 }
 
+func TestHelp(t *testing.T) {
+	for _, line := range []string{"--help", "-h", "help"} {
+		code, stdout, stderr := run(strings.Fields(line)...)
+		if code != 0 || stderr != "" {
+			t.Errorf("golyze %s: exit %d, stderr %q", line, code, stderr)
+		}
+		for _, c := range commands {
+			if listed := strings.Contains(stdout, "\n  "+c.name+" "); listed == c.hidden {
+				t.Errorf("golyze %s lists %q: %v", line, c.name, listed)
+			}
+			if !c.hidden && c.about == "" {
+				t.Errorf("golyze %s says nothing about %q", line, c.name)
+			}
+		}
+	}
+	for _, line := range []string{"rule --help", "help rule"} {
+		code, stdout, _ := run(strings.Fields(line)...)
+		if code != 0 || !strings.Contains(stdout, "\n  rule try ") || strings.Contains(stdout, "\n  run ") {
+			t.Errorf("golyze %s: exit %d, stdout:\n%s", line, code, stdout)
+		}
+	}
+	for _, c := range commands {
+		for _, args := range [][]string{append(strings.Fields(c.name), "--help"), append([]string{"help"}, strings.Fields(c.name)...)} {
+			if code, stdout, stderr := run(args...); code != 0 || stderr != "" || !strings.HasPrefix(stdout, "usage: "+c.usage+"\n") {
+				t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+			}
+		}
+	}
+	if code, stdout, stderr := run("help", "frob"); code != 2 || stdout != "" || !strings.Contains(stderr, `unknown command "frob"`) {
+		t.Errorf("golyze help frob: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
 const goMod = "module example.com/m\n\ngo 1.25\n"
 
 // module makes a directory holding files the working directory. A test gets the

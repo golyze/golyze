@@ -17,6 +17,7 @@ import (
 var explainCommand = command{
 	name:    "explain",
 	usage:   "golyze explain [--config FILE] <rule or linter>",
+	about:   "Print what a rule checks, what to do instead, its options and its level",
 	minArgs: 1,
 	maxArgs: 1,
 	setup:   setupExplain,

@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,6 +15,8 @@ type command struct {
 	// name is the words that select the command, such as "rule try".
 	name  string
 	usage string
+	// about is the line about the command in the output of golyze --help.
+	about string
 	// hidden leaves the command out of the usage message.
 	hidden bool
 	// server: the command runs until its client ends it.
@@ -87,13 +90,45 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "usage: golyze <command>\n\ncommands: %s\n", strings.Join(names, ", "))
 		return 2
 	}
+	if args[0] == "help" {
+		// golyze help run is golyze run --help.
+		args = append(slices.Clone(args[1:]), "--help")
+	}
+	if isHelp(args[0]) {
+		printCommands(stdout, "")
+		return 0
+	}
 	if args[0] == "--version" {
 		args = append([]string{"version"}, args[1:]...)
 	}
 	if c, rest := find(args); c != nil {
 		return c.execute(rest, stdout, stderr)
 	}
+	if len(args) == 2 && isHelp(args[1]) && printCommands(stdout, args[0]) {
+		return 0
+	}
 	return unknown(args, stderr)
+}
+
+func isHelp(arg string) bool { return arg == "--help" || arg == "-help" || arg == "-h" }
+
+// printCommands lists the commands whose first word is group, or all of them. It
+// reports whether there is one.
+func printCommands(w io.Writer, group string) bool {
+	var lines []string
+	for _, c := range commands {
+		if first, rest, _ := strings.Cut(c.name, " "); !c.hidden && (group == "" || first == group && rest != "") {
+			lines = append(lines, fmt.Sprintf("  %-16s  %s", c.name, c.about))
+		}
+	}
+	if len(lines) == 0 {
+		return false
+	}
+	if group != "" {
+		group += " "
+	}
+	fmt.Fprintf(w, "usage: golyze %s<command> [flags] [arguments]\n\n%s\n\ngolyze %[1]s<command> --help prints the flags of a command.\n", group, strings.Join(lines, "\n"))
+	return true
 }
 
 // find returns the command that args name, and what follows its name.
@@ -118,12 +153,22 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage:", c.usage)
+		fmt.Fprintln(fs.Output(), "usage:", c.usage)
 		fs.PrintDefaults()
 	}
 	run := c.setup(fs)
+	// The flag package prints the usage by itself, before it says that it was asked to.
+	usage := fs.Usage
+	fs.Usage = func() {}
 	targets, err := parse(fs, args)
+	fs.Usage = usage
+	if errors.Is(err, flag.ErrHelp) {
+		fs.SetOutput(stdout)
+		fs.Usage()
+		return 0
+	}
 	if err != nil {
+		fs.Usage()
 		return 2
 	}
 	if len(targets) < c.minArgs || len(targets) > c.maxArgs {

@@ -24,6 +24,7 @@ import (
 var ruleSampleCommand = command{
 	name:    "rule sample",
 	usage:   "golyze rule sample <rule> [--config FILE]",
+	about:   "Print findings of a rule to judge",
 	minArgs: 1,
 	maxArgs: 1,
 	setup:   setupRuleSample,
@@ -32,6 +33,7 @@ var ruleSampleCommand = command{
 var feedbackCommand = command{
 	name:    "feedback",
 	usage:   "golyze feedback <rule> <file>:<line> --useful | --not-useful --reason \"...\" [--config FILE]",
+	about:   "Record whether a finding was useful",
 	minArgs: 2,
 	maxArgs: 2,
 	setup:   setupFeedback,

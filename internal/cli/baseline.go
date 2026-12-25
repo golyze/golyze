@@ -21,6 +21,7 @@ import (
 var baselineRecordCommand = command{
 	name:    "baseline record",
 	usage:   "golyze baseline record [--rules <rules>] [--config FILE] [paths, such as a.go, internal/db or internal/...]",
+	about:   "Record the violations that exist",
 	maxArgs: anyArgs,
 	setup:   setupBaselineRecord,
 }

@@ -261,6 +261,8 @@ func TestReference(t *testing.T) {
 
 	r.run("remote", "add", "upstream", "nowhere")
 	fails("", "fetch-depth: 0")
+	r.run("update-ref", "refs/remotes/upstream/trunk", base)
+	fails("", "run git remote set-head upstream --auto, or pass --new=upstream/<branch>")
 	r.run("update-ref", "refs/remotes/upstream/master", base)
 	r.run("commit", "-q", "--allow-empty", "-m", "mine")
 	is("", base, "upstream/master")

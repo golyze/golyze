@@ -17,6 +17,7 @@ import (
 var ruleASTCommand = command{
 	name:    "rule ast",
 	usage:   "golyze rule ast <file.go>[:line]",
+	about:   "Print the syntax tree of a file",
 	minArgs: 1,
 	maxArgs: 1,
 	setup:   func(*flag.FlagSet) runFunc { return ruleAST },

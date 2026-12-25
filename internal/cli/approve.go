@@ -16,6 +16,7 @@ import (
 var approveCommand = command{
 	name:    "approve",
 	usage:   "golyze approve '<entry>' --reason \"...\" [--config FILE]",
+	about:   "Approve a new suppression comment or a weaker configuration",
 	minArgs: 1,
 	maxArgs: 1,
 	setup:   setupApprove,

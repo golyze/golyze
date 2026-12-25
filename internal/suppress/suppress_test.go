@@ -333,12 +333,17 @@ func TestParse(t *testing.T) {
 		src  string
 		want string // rules at their columns, reason and problems
 	}{
-		"one rule":                {"package p\n\n//golyze:ignore a/b\nvar x int\n", `a/b@17 ""`},
-		"several rules, reason":   {"package p\n\n//golyze:ignore a/b,c/d,e/f why, see #1\nvar x int\n", `a/b@17 c/d@21 e/f@25 "why, see #1"`},
-		"spaces":                  {"package p\n\n//golyze:ignore  a/b \t why  \nvar x int\n", `a/b@18 "why"`},
-		"space after a comma":     {"package p\n\n//golyze:ignore a/b, c/d\nvar x int\n", `a/b@17 "c/d"`},
-		"file":                    {"//golyze:ignore-file a/b why\npackage p\n", `a/b@22 "why"`},
-		"file after a constraint": {"//go:build linux\n\n//golyze:ignore-file a/b\n\npackage p\n", `a/b@22 ""`},
+		"one rule":                       {"package p\n\n//golyze:ignore a/b\nvar x int\n", `a/b@17 ""`},
+		"several rules, reason":          {"package p\n\n//golyze:ignore a/b,c/d,e/f why, see #1\nvar x int\n", `a/b@17 c/d@21 e/f@25 "why, see #1"`},
+		"spaces":                         {"package p\n\n//golyze:ignore  a/b \t why  \nvar x int\n", `a/b@18 "why"`},
+		"space after a comma":            {"package p\n\n//golyze:ignore a/b, c/d\nvar x int\n", `a/b@17 "c/d" | a space ends the list of rule IDs, and this one ends with a comma (write a/b,c/d without a space, or remove the comma)`},
+		"comma before the reason":        {"package p\n\n//golyze:ignore a/b, why\nvar x int\n", `a/b@17 "why" | a space ends the list of rule IDs, and this one ends with a comma (write a/b,<linter>/<check> without a space, or remove the comma)`},
+		"behind another comment":         {"package p\n\nvar x int // note //golyze:ignore a/b why\n", `"" | this is part of the comment before it (put it on a line of its own above the code, or first in the comment)`},
+		"behind //nolint":                {"package p\n\nvar x int //nolint:b //golyze:ignore-file a/b\n", `"" | this is part of the comment before it (put it on a line of its own above the code, or first in the comment)`},
+		"mentioned at the end of a line": {"package p\n\nvar x int // see //golyze:ignore in the docs\n", ""},
+		"above a comment without code":   {"package p\n\n//golyze:ignore a/b\n// TODO\n\nvar x int\n", `a/b@17 "" | ` + above + "; only //golyze:ignore-file can suppress a finding on a comment that has no code below it"},
+		"file":                           {"//golyze:ignore-file a/b why\npackage p\n", `a/b@22 "why"`},
+		"file after a constraint":        {"//go:build linux\n\n//golyze:ignore-file a/b\n\npackage p\n", `a/b@22 ""`},
 
 		"space after the slashes": {"package p\n\n// golyze:ignore a/b\nvar x int\n", `"" | a space after // makes it an ordinary comment (write //golyze:ignore)`},
 		"no rule":                 {"package p\n\n//golyze:ignore\nvar x int\n", `"" | no rule ID (write //golyze:ignore <linter>/<check>)`},
