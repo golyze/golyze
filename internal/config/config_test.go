@@ -118,7 +118,7 @@ func TestGlob(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := MatchAny(gs, tc.path); got != tc.want {
+		if got := matchAny(gs, relPaths{spelled: tc.path}); got != tc.want {
 			t.Errorf("%s ~ %s = %v, want %v", tc.glob, tc.path, got, tc.want)
 		}
 	}

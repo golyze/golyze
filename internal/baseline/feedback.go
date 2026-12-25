@@ -15,7 +15,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/escape"
-	"github.com/golyze/golyze/internal/gone"
 )
 
 const feedbackDir = "feedback"
@@ -47,10 +46,6 @@ type Judgment struct {
 	// Path is the file that it was read from.
 	Path string `yaml:"-"`
 }
-
-// About reports whether the judgment is about a rule, which can have had another
-// ID in golyze.
-func (j Judgment) About(id string) bool { return j.Rule == id || gone.Became(j.Rule, id) }
 
 // Place takes At apart.
 func (j Judgment) Place() (file string, line int) {

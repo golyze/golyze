@@ -42,7 +42,6 @@ commands:
   goals     print golyze's status against the Goals (needs -run)
   latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
   diff      compare golyze's diagnostics with golangci-lint's
-  compat    compare golyze with golangci-lint on the fixtures in bench/compat
   versions  compare what golangci-lint finds with two versions of a linter's module, with every rule on
   aligned   check that golangci-lint at the pinned revision builds with golyze's versions of the linters
   typediff  compare golyze's type checking with the compiler's export data
@@ -70,7 +69,6 @@ func run(args []string) error {
 	threshold := fs.Float64("threshold", 3, "judge, slower: smallest change in percent that counts")
 	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings; findings: run every rule of these; versions: run these")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
-	own := fs.Bool("own", false, "diff: use each repository's own golangci-lint configuration")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
 	module := fs.String("module", "", "versions: the linter's module")
@@ -189,21 +187,12 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if *own {
-			return ownDiff(c, w, repos, ts[0], ts[1], os.Stdout)
-		}
 		if *linterNames != "" {
 			if config, golyze, err = linterConfigs(w, split(*linterNames)); err != nil {
 				return err
 			}
 		}
 		return diffRepos(c, w, repos, ts[0], ts[1], config, golyze, os.Stdout)
-	case "compat":
-		ts, err := linters(c, w, []string{golyzeHonoring, golangciAligned})
-		if err != nil {
-			return err
-		}
-		return compat(c, w, filepath.Join(corpusDir, "compat"), split(*names), ts[0], ts[1], os.Stdout)
 	case "findings":
 		o := findingsOpts{base: *baseBin, head: *headBin, linters: *linterNames, plan: *planDir, out: *runDir, timeout: *timeout}
 		if o.linters == "" || o.out == "" {

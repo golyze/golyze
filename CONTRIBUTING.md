@@ -59,14 +59,6 @@ The README and the pages in `docs` describe the golyze we are building toward, a
 go test ./internal/doctest -run TestRulesPage -update
 ```
 
-`internal/linters/testdata/names.txt` lists every linter, rule and option that golyze has ever had. A new one is added with:
-
-```sh
-go test ./internal/linters -run TestEverythingThatWas -update
-```
-
-When you rename or remove one, or an update of a linter does, its line stays, and the table in `internal/gone/gone.go` says what it is now or what to use instead. `golyze run` and `golyze migrate` tell users from there.
-
 `docs/third-party-licenses.md` is generated too, from the dependencies golyze links and the copies in `internal/third_party`. Its test also fails when the license of one of them is not known to allow distribution with GPL-3.0-only code, and says what to do. After you add or remove a dependency, write it again:
 
 ```sh
@@ -111,7 +103,7 @@ go test ./internal/upstream
 
 Add its record to `linters.yaml` or remove it. List a module under `modules` of the linter when golyze takes rules or options from it, and under `libraries` when the linter only uses it. Record under `golangci-lint` of the linter when golyze has its own version of code in golangci-lint, or follows a value that golangci-lint sets in place of the linter's default. The test cannot find every missing entry there, so compare golangci-lint's `pkg/golinters/<linter>`, the helpers it calls, and the defaults in `pkg/config/linters_settings.go`. A helper that several linters use goes under `files` of `golangci-lint` at the top of the file.
 
-The test also fails for a linter of golangci-lint that golyze lacks, at the revision that `bench/corpus.json` pins, so an update of that revision adds each new linter. Formatters do not count, and neither does a linter that `internal/gone` says what to use instead of.
+The test also fails for a linter of golangci-lint that golyze lacks, at the revision that `bench/corpus.json` pins, so an update of that revision adds each new linter. Formatters do not count, and neither does `nolintlint`, whose part golyze's rules about its own comments take.
 
 ### Record an option, flag or rule that golyze does not offer
 
@@ -151,7 +143,7 @@ The summary of the run lists the differences by rule, and says what is left to d
         gosec/G108: Also reports a regular import of net/http/pprof; intended upstream.
   ```
 
-  A changed message counts too, and is listed apart from new and lost findings: `golyze migrate golangci-lint` converts exclusions by the text of a message, so check that it still knows the new one.
+  A changed message counts too, and is listed apart from new and lost findings.
 - **golyze no longer has a rule**, because upstream removed it. Explain that in `findings.yaml` too: a configuration that names the rule stops working.
 - **A rule lost all of its findings.** A record does not settle this, because nothing shows that the rule still works. If it does, add a repository in which it finds something to the `updates` group.
 - **golyze failed on one side.** It crashed, or took longer than three minutes. The error is in the summary.
@@ -239,7 +231,7 @@ go run ./internal/upstream/copies -out /tmp/copies
 
 ### The daily check of golangci-lint
 
-People migrate to golyze from golangci-lint, so golyze has most of its linters, the names of their settings, and its defaults. It does not have to match golangci-lint in everything, but each difference is meant to be a decision. [A workflow](.github/workflows/upstream-golangci-lint.yaml) compares golangci-lint's `main` branch each day with the revision that golyze was last reviewed against, which `linters.yaml` and [`bench/corpus.json`](bench/corpus.json) pin. Settings show up there before a release has them. It keeps one issue open that lists, since that revision:
+golyze has most of the linters of golangci-lint, the names of their settings, and their defaults. It does not have to match golangci-lint in everything, but each difference is meant to be a decision. [A workflow](.github/workflows/upstream-golangci-lint.yaml) compares golangci-lint's `main` branch each day with the revision that golyze was last reviewed against, which `linters.yaml` and [`bench/corpus.json`](bench/corpus.json) pin. Settings show up there before a release has them. It keeps one issue open that lists, since that revision:
 
 - the linters that were added, removed, renamed or deprecated, or are on by default now or no longer
 - the settings that were added, removed or renamed, or have another type, default or set of values

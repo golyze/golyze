@@ -20,7 +20,6 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
-	gonerules "github.com/golyze/golyze/internal/gone"
 	"github.com/golyze/golyze/internal/outcomes"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -198,15 +197,11 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 	return out, nil
 }
 
-// judgedRules returns the ID that the rule of each judgment has now.
+// judgedRules returns the ID of the rule of each judgment.
 func judgedRules(judgments []baseline.Judgment) []string {
 	var out []string
 	for _, g := range judgments {
-		id := g.Rule
-		if f, ok := gonerules.Rule(id); ok && f.Now != "" {
-			id = f.Now
-		}
-		out = append(out, id)
+		out = append(out, g.Rule)
 	}
 	return out
 }
@@ -219,7 +214,7 @@ func (j *judging) judgedFor(id string, judgments []baseline.Judgment) (r judging
 	if r.findings, err = j.res.Findings(j.root, id, j.lines); err != nil {
 		return r, nil, nil, err
 	}
-	about := slices.DeleteFunc(slices.Clone(judgments), func(g baseline.Judgment) bool { return !g.About(id) })
+	about := slices.DeleteFunc(slices.Clone(judgments), func(g baseline.Judgment) bool { return g.Rule != id })
 	if current, err = r.judgedOf(about); err != nil {
 		return r, nil, nil, err
 	}

@@ -1,9 +1,0 @@
-== a.go
--//revive:disable:exported // C names
--
-+//
-+//golyze:ignore revive/exported C names
-+	//golyze:ignore revive/exported C names
--//revive:enable:exported
--
-removed a.go:14 //revive:enable:exported: nothing it ends is left

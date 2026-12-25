@@ -87,7 +87,7 @@ func gosecLinter() *Linter {
 	for _, def := range analyzers.Generate(false).Analyzers {
 		descriptions[def.ID] = def.Description
 	}
-	l := &Linter{Name: "gosec", Reporter: true, NamesCheck: true}
+	l := &Linter{Name: "gosec", Reporter: true}
 	for _, id := range slices.Sorted(maps.Keys(descriptions)) {
 		gosecScores[id] = &gosecScore{}
 		l.Checks = append(l.Checks, &Check{

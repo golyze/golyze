@@ -68,7 +68,7 @@ func commandLineProblems(page string, commands []cli.Command) []string {
 }
 
 // commandOf returns the command that a row is about, which is the longest whose
-// name it starts with: `golyze migrate golangci-lint` is not `golyze migrate`.
+// name it starts with, since the name of one command can start another's.
 func commandOf(row string, commands []cli.Command) string {
 	name := ""
 	for _, c := range commands {

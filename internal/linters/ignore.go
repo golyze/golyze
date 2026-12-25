@@ -5,23 +5,20 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"maps"
 	"slices"
 	"strings"
-	_ "unsafe" // for go:linkname
 
 	"github.com/sonatard/noctx"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/analysis/passes/shadow"
 	"golang.org/x/tools/go/ast/inspector"
-	"honnef.co/go/tools/knowledge"
 	"honnef.co/go/tools/staticcheck/sa1019"
 )
 
 // The options in this file have no counterpart in golangci-lint: they name
 // the code whose findings to leave out, where golangci-lint matches messages
-// with regular expressions. The migration turns such expressions into them.
+// with regular expressions.
 
 // ignoreOption adds to an upstream analyzer an option that lists what not to
 // report. ignored tells whether an entry of the list covers a diagnostic.
@@ -73,44 +70,12 @@ func NamesSymbol(entry, name string) bool {
 	return token.IsExported(symbol) || strings.HasPrefix(name, "(")
 }
 
-// StdDeprecations gives, for each deprecated symbol and package of the
-// standard library, SA1019's message about it up to the text of its doc
-// comment.
-func StdDeprecations() map[string]string {
-	out := map[string]string{}
-	version := func(v string) string { return "Go " + strings.TrimPrefix(v, "go") }
-	for name, d := range knowledge.StdlibDeprecations {
-		msg := name + " has been deprecated since " + version(d.DeprecatedSince)
-		switch d.AlternativeAvailableSince {
-		case knowledge.DeprecatedNeverUse:
-			msg += " because it shouldn't be used"
-		case d.DeprecatedSince, knowledge.DeprecatedUseNoLonger:
-		default:
-			msg += " and an alternative has been available since " + version(d.AlternativeAvailableSince)
-		}
-		out[name] = msg + ": "
-	}
-	return out
-}
-
 // ignoreFunctions leaves out calls by the function's full name, which noctx's
 // messages start with.
 var ignoreFunctions = ignoreOption("ignore-functions", noctx.Analyzer, func(list []string, _ *analysis.Pass, d analysis.Diagnostic) bool {
 	name, _, _ := strings.Cut(d.Message, " ")
 	return slices.Contains(list, name)
 })
-
-//go:linkname noctxMessages github.com/sonatard/noctx.ngFuncMessages
-var noctxMessages map[string]string
-
-// NoctxMessages gives noctx's message about each function it reports.
-func NoctxMessages() map[string]string {
-	out := map[string]string{}
-	for name, msg := range noctxMessages {
-		out[name] = name + " " + msg
-	}
-	return out
-}
 
 // ignoreNames leaves out the variables with these names.
 var ignoreNames = ignoreOption("ignore-names", shadow.Analyzer, func(list []string, pass *analysis.Pass, d analysis.Diagnostic) bool {
@@ -185,44 +150,4 @@ func ignoresConversion(what string) bool {
 	}
 	c, err := parseConversion(pair)
 	return err == nil && ignoredConversions[c]
-}
-
-// ConversionMessages gives G115's messages about each conversion that can
-// overflow, by its entry in ignore-conversions; one with a byte or a rune has
-// several.
-func ConversionMessages() map[string][]string {
-	names := map[types.BasicKind][]string{}
-	for _, name := range slices.Sorted(maps.Keys(intTypes)) {
-		names[intTypes[name]] = append(names[intTypes[name]], name)
-	}
-	out := map[string][]string{}
-	for from := range names {
-		for to := range names {
-			if !canOverflow(from, to) {
-				continue
-			}
-			entry := types.Typ[from].Name() + " -> " + types.Typ[to].Name()
-			for _, a := range names[from] {
-				for _, b := range names[to] {
-					out[entry] = append(out[entry], "G115: "+conversionMessage+a+" -> "+b)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// canOverflow is gosec's rule, which takes int, uint and uintptr for 64 bits
-// wide and leaves out conversions between them.
-func canOverflow(from, to types.BasicKind) bool {
-	word := func(k types.BasicKind) bool { return k == types.Int || k == types.Uint || k == types.Uintptr }
-	signed := func(k types.BasicKind) bool { return types.Typ[k].Info()&types.IsUnsigned == 0 }
-	size := func(k types.BasicKind) int64 { return types.SizesFor("gc", "amd64").Sizeof(types.Typ[k]) }
-	switch {
-	case word(from) && word(to):
-		return false
-	case signed(from) == signed(to):
-		return size(from) > size(to)
-	}
-	return signed(from) || size(from) >= size(to)
 }

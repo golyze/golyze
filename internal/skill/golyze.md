@@ -5,7 +5,7 @@ description: Lint Go code with golyze and fix what it reports. Use after editing
 
 # golyze
 
-This is about the code you change. To write a rule for the repository, run `golyze skill get golyze-rule`. To move from golangci-lint, run `golyze skill get golyze-migrate`.
+This is about the code you change. To write a rule for the repository, run `golyze skill get golyze-rule`.
 
 After you edit Go code, run this in its module, fix what it reports, and repeat until no finding is left:
 
@@ -19,7 +19,7 @@ It shows only what was added since the remote's default branch, also in files yo
 |---|---|
 | 0 | Nothing at the level `error`. Findings at `warning` can still be listed: fix them too |
 | 1 | Findings to fix, or code that does not compile |
-| 2 | golyze could not do it. This is not a pass, also when findings are listed. stderr says why. Fix a wrong command or configuration, and tell the user what you cannot fix, such as code that golyze could not analyze. When stderr names `golyze migrate`, golyze was upgraded: run that. What it rewrites belongs with your change. Tell the user what it rewrote and which rules were removed |
+| 2 | golyze could not do it. This is not a pass, also when findings are listed. stderr says why. Fix a wrong command or configuration, and tell the user what you cannot fix, such as code that golyze could not analyze. |
 
 ## Findings
 

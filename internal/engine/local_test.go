@@ -152,14 +152,13 @@ overrides:
 	}
 }
 
-// runFixture copies a fixture of bench/compat to a temporary directory and
+// runFixture copies a fixture of testdata to a temporary directory and
 // lints it with the given golyze.yaml, returning "file:line rule" per issue.
-// `go run ./bench compat` compares the same fixtures with golangci-lint; the
-// expectations below are its output.
+// expectations below are what golangci-lint reported on them.
 func runFixture(t *testing.T, name, golyze string) []string {
 	t.Helper()
 	dir := t.TempDir()
-	src := filepath.Join("..", "..", "bench", "compat", name)
+	src := filepath.Join("testdata", name)
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err

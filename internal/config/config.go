@@ -601,13 +601,6 @@ func globRegexp(p string) (*regexp.Regexp, error) {
 	return regexp.Compile(b.String())
 }
 
-// MatchAny applies globs in order to a slash-separated path relative to the
-// configuration's directory; a later negated match removes an earlier
-// positive one.
-func MatchAny(globs []Glob, rel string) bool {
-	return matchAny(globs, relPaths{spelled: rel})
-}
-
 func matchAny(globs []Glob, file relPaths) bool {
 	matched := false
 	for _, g := range globs {

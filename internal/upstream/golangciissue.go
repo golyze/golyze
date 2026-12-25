@@ -25,7 +25,7 @@ func (s *golangciState) issue() scheduled.Issue {
 
 	pinned := s.records.GolangciLint
 	if len(s.Changes) > 0 {
-		line("golangci-lint changed something that golyze has too, for the people who migrate from it. golyze does not have to match it: follow each change, or record why not.\n")
+		line("golangci-lint changed something that golyze has too. golyze does not have to match it: follow each change, or record why not.\n")
 	}
 	line("- golyze was last reviewed against golangci-lint %s, which `%s` and `bench/corpus.json` pin.", code(pinned.Version), LintersFile)
 	at := ""
@@ -47,7 +47,7 @@ func (s *golangciState) issue() scheduled.Issue {
 
 	if s.Broken != "" {
 		line("\n## The pinned revision no longer builds\n")
-		line("golyze has newer versions of some linters than the pinned golangci-lint, which does not build with them. `bench diff` and `bench compat` cannot compare golyze with it until the pin moves to a revision that does, whether or not anything is listed below.\n")
+		line("golyze has newer versions of some linters than the pinned golangci-lint, which does not build with them. `bench diff` cannot compare golyze with it until the pin moves to a revision that does, whether or not anything is listed below.\n")
 		line("%s", scheduled.CodeBlock("text", scheduled.Shorten(s.Broken, 2000)))
 	}
 	if len(s.Changes) > 0 {
@@ -112,7 +112,7 @@ func (s *golangciState) done(line func(string, ...any)) {
 	closes := "when the reviewed revision moves to one that builds"
 	if len(s.Changes) > 0 {
 		line("Each entry above is settled in one of two ways:\n")
-		line("- **golyze follows it**, in the linter, in its options and defaults, or in `golyze migrate golangci-lint`.")
+		line("- **golyze follows it**, in the linter or in its options and defaults.")
 		line("- **A record says why golyze does not follow it**, under the name of the entry in `%s`. It comes back when golangci-lint changes it again.\n", LintersFile)
 		line("%s\n", scheduled.CodeBlock("yaml", fmt.Sprintf("golangci-lint:\n  exceptions:\n    %s:\n      version: %s\n      reason: <why golyze does not follow it>", s.Changes[0].Item, version)))
 		if s.Broken == "" {

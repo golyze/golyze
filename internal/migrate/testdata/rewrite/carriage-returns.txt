@@ -1,5 +1,0 @@
-== a.go
--//nolint:errcheck // why
--	os.Remove("a")
-+	os.Remove("a") //golyze:ignore errcheck/unchecked-error why
-+	//golyze:ignore errcheck/unchecked-error why

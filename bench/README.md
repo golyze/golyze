@@ -9,7 +9,6 @@ go run ./bench admit  -group speed,diag       # check the admission rules
 go run ./bench shapes                         # check shape coverage
 go run ./bench measure -group speed-short     # time the tools; prints Markdown tables
 go run ./bench report -run .bench/results/measure-<timestamp>
-go run ./bench compat                         # compare golyze with golangci-lint on the fixtures
 ```
 
 Clones, caches, tool builds, and results go to `.bench/` (or `$GOLYZE_BENCH_DIR`), which is not version-controlled. `GOLYZE_BENCH_GOLANGCI_LINT` and `GOLYZE_BENCH_GUFF` point at prebuilt binaries instead of the ones `tools` builds.
@@ -36,18 +35,17 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 | `speed-short` | Speed, small enough to run on every change | Every change to the core |
 | `speed` | Speed, the full set that decisions rest on | Before a design decision or a target change |
 | `stretch` | Speed at kubernetes scale | By hand |
-| `diag` | Diagnostics compared with golangci-lint under each repository's own configuration, and what golyze finds on `main` before and after an update of a linter | By hand, with `go run ./bench diff -own`; every night by the Nightly findings workflow |
+| `diag` | What golyze finds on `main` before and after an update of a linter | Every night by the Nightly findings workflow |
 | `updates` | What golyze finds before and after an update of a linter | By the Linter updates check, or by hand with `go run ./bench findings` |
 
-Speed groups use the fixed rule set in [`golangci-default.yaml`](golangci-default.yaml) (golangci-lint's five default linters, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. The `diag` group uses each repository's own golangci-lint configuration, so it tests configurations people actually run.
+Speed groups use the fixed rule set in [`golangci-default.yaml`](golangci-default.yaml) (golangci-lint's five default linters, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for.
 
 ## Admission
 
 A repository stays in a group only while `admit` shows that:
 
 - `go list -deps -test` reports no package errors under the pinned toolchain and environment;
-- golangci-lint with the fixed rule set exits cleanly and reports no type errors, so the run is not a single type-check failure that measures nothing;
-- for `diag`, golangci-lint also runs cleanly with the repository's own configuration.
+- golangci-lint with the fixed rule set exits cleanly and reports no type errors, so the run is not a single type-check failure that measures nothing.
 
 A repository that fails moves to `excluded` in `corpus.json` with the reason `admit` reported.
 
@@ -108,13 +106,9 @@ Each sample records wall time, CPU time (user and system, including the `go list
 - With `-rules-base`, each different rule of a shape also runs once alone, without the default linters, with golyze and with golyze-base (`GOLYZE_BENCH_GOLYZE_BASE`), and the command fails when the two find something else. Alone, because golyze reports one issue per line and another rule's could hide the difference.
 - In the Bench tools workflow, `mode: rules` runs it, and the `base` input builds golyze-base.
 
-## Compatibility fixtures
-
-Each directory under [`compat`](compat) is a small module with its own golangci-lint configuration that reproduces a difference once found between golyze and golangci-lint, such as `generated: lax`, `//line` directives, or the copies go list makes for a PGO profile. `go run ./bench compat` runs both tools on every fixture the way `diff -own` runs a repository's own configuration, and fails unless they agree without the exclusions and with the migrated ones, with at least one issue. Fixtures stand in for the repositories where a difference was found, so those repositories are not used to tune golyze; golyze's own tests read the same fixtures.
-
 ## Versions of the linters
 
-The versions of the linters move with updates of `go.mod` in golyze, and with the pin in golangci-lint. A change between two versions of a linter would look like a bug in golyze. `diff`, `diff -own` and `compat` therefore build golangci-lint at the pinned revision with the versions in golyze's `go.mod`, before every comparison. For a linter that golyze copies, that is the upstream release the copy was made from, without golyze's changes.
+The versions of the linters move with updates of `go.mod` in golyze, and with the pin in golangci-lint. A change between two versions of a linter would look like a bug in golyze. `diff` therefore builds golangci-lint at the pinned revision with the versions in golyze's `go.mod`, before every comparison. For a linter that golyze copies, that is the upstream release the copy was made from, without golyze's changes.
 
 The commands that time golangci-lint, and `admit`, use the pinned one as it is. When the pinned golangci-lint does not build with golyze's versions, its pin has to move first; `go run ./bench aligned -out error.txt` checks that, as the [daily check of golangci-lint](../CONTRIBUTING.md#the-daily-check-of-golangci-lint) does. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLANGCI_LINT_ALIGNED`.
 
@@ -129,9 +123,9 @@ The [daily check of the copies](../CONTRIBUTING.md#the-daily-check-of-the-copies
 
 ## Comments of other tools
 
-golangci-lint honors comments such as `//nolint` and `#nosec`, and golyze does not. To compare what the analyzers find, `diff`, `diff -own` and `compat` build golyze with the tag `golyze_honor_foreign`. That golyze honors them as golangci-lint does and leaves out `golyze/foreign-suppression`, also when it is built again with a repository's Go rules. The tag is for these comparisons only: the commands that time golyze build it without, as it is released. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLYZE_HONORING`.
+golangci-lint honors comments such as `//nolint` and `#nosec`, and golyze does not. To compare what the analyzers find, `diff` builds golyze with the tag `golyze_honor_foreign`. That golyze honors them as golangci-lint does and leaves out `golyze/foreign-suppression`, also when it is built again with a repository's Go rules. The tag is for these comparisons only: the commands that time golyze build it without, as it is released. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLYZE_HONORING`.
 
-The condition that golyze agrees with golangci-lint holds with the comments honored, for `diff` with the default configuration and for the stages Analyzers and Migrated of `compat` and `diff -own`. The fixture [`suppression-comments`](compat/suppression-comments) has a comment for each linter that reads some.
+The condition that golyze agrees with golangci-lint holds with the comments honored, for `diff` with the default configuration.
 
 ## CI
 

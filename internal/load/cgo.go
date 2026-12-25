@@ -149,7 +149,7 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 // overlay: cgo compiles from it, and the go command must see that a file no
 // longer imports "C".
 func editedCgo(o Options, pkgs []*Package) (Options, error) {
-	overlay := maps.Clone(o.Overlay)
+	overlay := maps.Clone(o.overlay)
 	dirs := map[string]bool{}
 	for _, p := range pkgs {
 		dirs[p.Dir] = true
@@ -167,7 +167,7 @@ func editedCgo(o Options, pkgs []*Package) (Options, error) {
 		}
 		overlay[name] = b
 	}
-	o.Overlay = overlay
+	o.overlay = overlay
 	return o, nil
 }
 
@@ -230,7 +230,7 @@ func (c *compiled) relist(ctx context.Context, o Options, pkgs []*Package) error
 func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJob, spec *speculation) (*compiled, error) {
 	// The C compiler reads headers on disk; the go command takes an overlay.
 	overlaid := slices.ContainsFunc(jobs, func(j *cgoJob) bool {
-		return slices.ContainsFunc(j.p.OtherFiles, func(f string) bool { return o.Overlay[f] != nil })
+		return slices.ContainsFunc(j.p.OtherFiles, func(f string) bool { return o.overlay[f] != nil })
 	})
 	// The cgo tool's C compilers slowed go list down threefold on fyne
 	// when go list only had to read the build cache, so the tool runs one
@@ -510,13 +510,13 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 	if deps {
 		args = append(args, "-deps")
 	}
-	if len(o.Overlay) > 0 {
+	if len(o.overlay) > 0 {
 		dir, err := os.MkdirTemp("", "golyze-overlay-")
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
-		file, err := writeOverlay(dir, o.Overlay)
+		file, err := writeOverlay(dir, o.overlay)
 		if err != nil {
 			return nil, err
 		}
@@ -643,7 +643,7 @@ func newCgoJob(g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "%d\x00%s\x00%s\x00%s\x00%s\x00%q\x00", cgoOutput, g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags)
 	for _, f := range append(slices.Clone(p.cgo.files), p.OtherFiles...) {
-		b, overlaid := o.Overlay[f]
+		b, overlaid := o.overlay[f]
 		if !overlaid {
 			var err error
 			if b, err = os.ReadFile(f); err != nil {
@@ -733,7 +733,7 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 		fmt.Sprintf("-import_runtime_cgo=%t", slices.Contains(imports, "runtime/cgo")),
 		fmt.Sprintf("-import_syscall=%t", slices.Contains(imports, "syscall")))
 	overlaid := filepath.Join(tmp, "overlay")
-	if args, err = overlayCgo(args, o.Overlay, j, overlaid); err != nil {
+	if args, err = overlayCgo(args, o.overlay, j, overlaid); err != nil {
 		return "", err
 	}
 	cmd := exec.CommandContext(ctx, filepath.Join(tooldir, "cgo"), args...)

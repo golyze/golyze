@@ -15,7 +15,6 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/escape"
-	"github.com/golyze/golyze/internal/gone"
 )
 
 // Renames has the new ID of each rule that was renamed, by the old one. A record
@@ -34,9 +33,6 @@ type Renames map[string]string
 func (r *Record) unclear(paths []string, contents []content) error {
 	moved := r.renames.moved()
 	for _, id := range slices.Sorted(maps.Keys(moved)) {
-		if !isLocal(id) {
-			continue // a built-in rule is the same one everywhere
-		}
 		for _, file := range r.holders(id) {
 			if _, ok := r.renames[ScopedID(file, id)]; ok {
 				continue
@@ -178,116 +174,13 @@ func readRenames(doc Renames) error {
 		if !isRuleID(id) || scoped && !IsConfigName(file) {
 			return fmt.Errorf("%q is no rule ID to rename", key)
 		}
-		// Between the two kinds, the record of a built-in rule would be that of
-		// anything a repository calls so.
-		if to := doc[key]; !isRuleID(to) || to == id && !scoped || isLocal(to) != isLocal(id) {
+		// With a built-in rule on either side, what the baseline allows for one
+		// rule would be allowed for another.
+		if to := doc[key]; !isRuleID(to) || to == id && !scoped || !isLocal(id) || !isLocal(to) {
 			return fmt.Errorf("%q cannot be renamed to %q", key, to)
-		} else if !isLocal(id) && (scoped || !gone.Became(id, to)) {
-			// What the baseline allows for one rule would be allowed for another.
-			return fmt.Errorf("%q cannot be renamed to %q: golyze has no such change of its own rules, which this version knows of", key, to)
 		}
 	}
 	return nil
-}
-
-// Gone returns the new ID of each built-in rule that the record has under an old
-// one, and "" for a rule that was removed.
-func (r *Record) Gone() map[string]string { return r.gone }
-
-// findGone looks for them. The configurations are read with the new IDs without an
-// approval file: golyze/weakened-config passes over a rule that golyze does not have,
-// and somebody could turn off the renamed one before `golyze migrate` ran.
-func (r *Record) findGone() {
-	r.gone = map[string]string{}
-	add := func(id string) {
-		if f, ok := gone.Rule(id); ok {
-			r.gone[id] = f.Now
-		}
-	}
-	// A record can have tens of thousands of entries, of few rules.
-	rules := map[string]bool{}
-	for _, s := range r.sections() {
-		for e := range s.of {
-			rules[e.Rule] = true
-		}
-	}
-	for id := range rules {
-		add(id)
-	}
-	for _, all := range r.summaries {
-		for _, s := range all {
-			for id := range rulesOf(s) {
-				add(id)
-			}
-		}
-	}
-	for entry := range r.accepted {
-		_, key, _ := strings.Cut(entry, ":")
-		id, _, _ := strings.Cut(key, " ")
-		add(id)
-	}
-	r.renameConfigurations(r.Upgrades())
-}
-
-// Upgrades returns the renames that `golyze migrate` would write. Read with them alone,
-// an entry that the record has under both IDs counts twice.
-func (r *Record) Upgrades() Renames {
-	out := Renames{}
-	for id, now := range r.gone {
-		if now != "" {
-			out[id] = now
-		}
-	}
-	return out
-}
-
-// Upgrade reads the numbers from before a change with the new IDs too. What counts
-// twice is taken off when the record after the change does that, for the rule as a
-// whole. Otherwise a file with renames alone, written by hand, would be room that the
-// change allows, and so would `golyze baseline move` of one of the two numbers.
-//
-// What the change leaves under an old ID stays out, since a run does not count it for
-// the new one either, unless inComments tells that a comment had the ID before the
-// change: then the change can have taken the approval from the comment. A number below
-// zero there stays out too: with it, less would seem to have been approved, and a
-// comment that the change adds could pass for one from before.
-func (r *Record) Upgrade(after *Record, inComments func(id string) bool) {
-	rs := r.Upgrades()
-	for i, s := range r.sections() {
-		for e, n := range s.of {
-			if rs.For(e.Dir, e.Rule) == e.Rule {
-				continue
-			}
-			if after != nil && !inComments(e.Rule) {
-				n -= max(after.sections()[i].of[e], 0)
-			}
-			s.of[e] = max(n, 0)
-		}
-	}
-	twice := r.twice(rs)
-	r.Rename(rs)
-	for i, s := range twice.sections() {
-		if len(s.of) == 0 {
-			continue
-		}
-		var now map[Entry]int
-		if after != nil {
-			now = after.sections()[i].of
-		}
-		// By rule, what the record after the change allows beyond that before it.
-		of, more := r.sections()[i].of, map[string]int{}
-		for e, n := range now {
-			more[e.Rule] += n
-		}
-		for e, n := range of {
-			more[e.Rule] -= n + s.of[e]
-		}
-		for e, n := range s.of {
-			if more[e.Rule] <= 0 {
-				of[e] = max(of[e]+n, min(of[e], now[e]))
-			}
-		}
-	}
 }
 
 // twice returns what the renames would count two times, below zero: the numbers of

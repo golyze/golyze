@@ -1,4 +1,0 @@
-== a.go
--var x = T{A: 1}
-+var x = T{A: 1} //golyze:ignore exhaustruct/missing-struct-fields
-left a.go:5 //exhaustruct:ignore,optional: it also says "optional", which golyze's comments cannot

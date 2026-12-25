@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/golyze/golyze/internal/config"
-	"github.com/golyze/golyze/internal/gone"
 )
 
 func TestRenames(t *testing.T) {
@@ -139,6 +138,8 @@ func TestWrongRenames(t *testing.T) {
 		"\":local/a\": local/b":                            "no rule ID to rename",
 		"errcheck/unchecked-error: local/a":                "cannot be renamed",
 		"local/a: errcheck/unchecked-error":                "cannot be renamed",
+		"errcheck/first: errcheck/second":                  "cannot be renamed",
+		"\"golyze.yaml:vet/printf\": govet/printf":         "cannot be renamed",
 		"local/a: \"local/b in x\"":                        "cannot be renamed",
 		"local/a: local/b\n  local/b: local/a":             "to another ID and back",
 		"golyze.yaml:local/a: local/b\n  local/b: local/a": "to another ID and back",
@@ -154,68 +155,6 @@ func TestWrongRenames(t *testing.T) {
 		if _, err := Load(tree(t, map[string]string{name: "renames: {local/a: local/b}\n"})); err == nil {
 			t.Errorf("%s: no error for a section of an approval", name)
 		}
-	}
-}
-
-// The table of golyze says what the built-in rules became, and nothing else does.
-func TestRenamesOfBuiltInRules(t *testing.T) {
-	was := gone.All
-	t.Cleanup(func() { gone.All = was })
-	gone.All.Rules = map[string]gone.Fate{
-		"errcheck/first": {Now: "errcheck/now"}, "errcheck/second": {Now: "errcheck/now"},
-		"errcheck/former": {Instead: "x"}, "errcheck/later": {Instead: "x"},
-	}
-	for text, ok := range map[string]bool{
-		"vet/printf: govet/printf":                 true,
-		"errcheck/first: errcheck/second":          true, // which had the ID in between
-		"errcheck/former: errcheck/later":          true,
-		"errcheck/now: govet/printf":               false,
-		"errcheck/now: errcheck/first":             false,
-		"errcheck/first: govet/printf":             false,
-		"errcheck/former: errcheck/now":            false,
-		"errcheck/now: errcheck/former":            false,
-		"\"golyze.yaml:vet/printf\": govet/printf": false,
-	} {
-		if _, err := Load(tree(t, map[string]string{"approvals/1.yaml": "renames:\n  " + text + "\n"})); (err == nil) != ok {
-			t.Errorf("%s: error %v", text, err)
-		}
-	}
-	files := map[string]string{
-		"baseline/snapshot.yaml": "violations:\n  \".:A:errcheck/first\": 2\n  \".:A:errcheck/second\": 3\n  \".:B:errcheck/first\": 1\n  \".:A:errcheck/former\": 4\nsuppressions:\n  \".:A:errcheck/now\": 1\n  \".:A:errcheck/first\": 1\n",
-		"config/summary.yaml":    "config:\n  \"golyze.yaml:errcheck/first\": warning\nsummaries:\n  golyze.yaml:\n    rules: {errcheck/first: warning, errcheck/second: error, errcheck/former: error}\n",
-	}
-	root := tree(t, files)
-	check := func(what string, r *Record) {
-		t.Helper()
-		if want := (map[Entry]int{entryOf(t, ".:A:errcheck/now"): 3, entryOf(t, ".:B:errcheck/now"): 1, entryOf(t, ".:A:errcheck/former"): 4}); !maps.Equal(r.Violations, want) {
-			t.Errorf("%s: violations %v, want %v", what, r.Violations, want)
-		}
-		if want := (map[Entry]int{entryOf(t, ".:A:errcheck/now"): 1}); !maps.Equal(r.Suppressions, want) {
-			t.Errorf("%s: suppressions %v, want %v", what, r.Suppressions, want)
-		}
-		if got := r.summaries["golyze.yaml"][0].Rules; got["errcheck/now"] != config.Error || len(got) != 2 || r.LevelOf("golyze.yaml", "errcheck/now") != config.Warning {
-			t.Errorf("%s: the levels are %v, accepted %v", what, got, r.accepted)
-		}
-	}
-	r := loadRecord(t, root)
-	if want := map[string]string{"errcheck/first": "errcheck/now", "errcheck/second": "errcheck/now", "errcheck/former": ""}; !maps.Equal(r.Gone(), want) {
-		t.Errorf("gone are %v, want %v", r.Gone(), want)
-	}
-	path, data, err := r.ApproveRenames(Renames{"errcheck/first": "errcheck/now", "errcheck/second": "errcheck/now"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// So that git keeps one of two branches that both ran golyze migrate.
-	if again, _, err := loadRecord(t, root).ApproveRenames(Renames{"errcheck/first": "errcheck/now", "errcheck/second": "errcheck/now"}, nil); err != nil || again != path {
-		t.Errorf("the same renames get the files %s and %s, %v", path, again, err)
-	}
-	r.Upgrade(nil, nil)
-	check("upgraded", r)
-	files["approvals/"+filepath.Base(path)] = string(data)
-	r = loadRecord(t, tree(t, files))
-	check("approved", r)
-	if want := map[string]string{"errcheck/former": ""}; !maps.Equal(r.Gone(), want) {
-		t.Errorf("gone after the approval are %v, want %v", r.Gone(), want)
 	}
 }
 
@@ -266,20 +205,24 @@ func TestApproveRenames(t *testing.T) {
 
 // A compaction folded a rename in, and another branch brought an approval with the old
 // ID: it comes on top, but not on top of an approval for the same with the new one.
-func TestUpgradeAfterACompaction(t *testing.T) {
+func TestRenameAfterACompaction(t *testing.T) {
 	for _, tc := range []struct {
 		approvals map[string]string
+		renames   Renames
 		want      int
 	}{
-		{map[string]string{"approvals/1.yaml": "violations: {\".:A:vet/printf\": 2}\n"}, 3},
-		{map[string]string{"approvals/1.yaml": "violations: {\".:A:vet/printf\": 2}\n", "approvals/2.yaml": "violations: {\".:A:govet/printf\": 1}\n"}, 3},
-		{map[string]string{"approvals/1.yaml": "violations: {\".:A:vet/printf\": 2, \".:A:vetshadow/printf\": 3}\n"}, 4},
+		{map[string]string{"approvals/1.yaml": "violations: {\".:A:local/a\": 2}\n"}, Renames{"local/a": "local/b"}, 3},
+		{map[string]string{"approvals/1.yaml": "violations: {\".:A:local/a\": 2}\n", "approvals/2.yaml": "violations: {\".:A:local/b\": 1}\n"}, Renames{"local/a": "local/b"}, 3},
+		{map[string]string{"approvals/1.yaml": "violations: {\".:A:local/a\": 2, \".:A:local/c\": 3}\n"}, Renames{"local/a": "local/b", "local/c": "local/b"}, 4},
 	} {
-		files := map[string]string{"baseline/snapshot.yaml": "violations:\n  \".:A:govet/printf\": 1\n"}
+		files := map[string]string{"baseline/snapshot.yaml": "violations:\n  \".:A:local/b\": 1\n"}
 		maps.Copy(files, tc.approvals)
-		r := loadRecord(t, tree(t, files))
-		r.Upgrade(nil, nil)
-		if got := r.Violations[entryOf(t, ".:A:govet/printf")]; got != tc.want {
+		path, data, err := loadRecord(t, tree(t, files)).ApproveRenames(tc.renames, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["approvals/"+filepath.Base(path)] = string(data)
+		if got := loadRecord(t, tree(t, files)).Violations[entryOf(t, ".:A:local/b")]; got != tc.want {
 			t.Errorf("%v: %d, want %d", tc.approvals, got, tc.want)
 		}
 	}

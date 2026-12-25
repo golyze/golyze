@@ -169,7 +169,7 @@ func (j *judging) judged() ([][]baseline.Judgment, error) {
 	if err != nil {
 		return nil, err
 	}
-	return j.judgedOf(slices.DeleteFunc(all, func(g baseline.Judgment) bool { return !g.About(j.rule) }))
+	return j.judgedOf(slices.DeleteFunc(all, func(g baseline.Judgment) bool { return g.Rule != j.rule }))
 }
 
 // judgedOf is judged with the judgments of the rule.

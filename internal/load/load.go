@@ -279,9 +279,9 @@ type Options struct {
 	// scan for `import "C"`. It pays only when CgoDir lacks them, as on
 	// the first run with a cache; otherwise it takes cores for nothing.
 	EarlyCgo bool
-	// Overlay gives contents to compile cgo files from instead of those on
-	// disk. They must import what the files on disk do, which are listed.
-	Overlay map[string][]byte
+	// overlay gives contents to compile cgo files from instead of those on
+	// disk, as editedCgo fills it.
+	overlay map[string][]byte
 	// Edited maps Go files to the files whose text the listing takes for
 	// theirs. A file need not be on disk. The names in the graph stay the
 	// original ones.

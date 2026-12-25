@@ -210,11 +210,7 @@ func explainLinter(name string) (*Explanation, error) {
 		for _, l := range linters.All() {
 			names = append(names, l.Name)
 		}
-		hint := nearest(name, names)
-		if canonical := linters.Canonical(name); canonical != name {
-			hint = fmt.Sprintf(" (did you mean %s?)", canonical)
-		}
-		return nil, &ConfigError{fmt.Errorf("unknown rule or linter %q%s", name, hint)}
+		return nil, &ConfigError{fmt.Errorf("unknown rule or linter %q%s", name, nearest(name, names))}
 	}
 	out := &Explanation{}
 	for _, c := range checks {

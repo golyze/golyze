@@ -12,8 +12,6 @@ import (
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
-
-	"github.com/golyze/golyze/internal/gone"
 )
 
 // Check is one rule.
@@ -83,14 +81,11 @@ type Read struct {
 // Linter groups checks under one name, the name golangci-lint uses.
 type Linter struct {
 	Name    string
-	Aliases []string // older golangci-lint names, as in its configuration and //nolint
+	Aliases []string // golangci-lint's other names for it, which its //nolint comments can use
 	Checks  []*Check
 	// Message rewrites a diagnostic message, when the linter's output is
 	// built by a wrapper rather than reported by the analyzer.
 	Message func(c *Check, msg string) string
-	// NamesCheck says that the messages Message returns start with the
-	// check's name and a colon.
-	NamesCheck bool
 	// Declare lists the options of each check, by check name; nil means the
 	// linter takes none. It is the only list of them: Configure rejects any
 	// other option, and puts these back to their defaults for each run.
@@ -106,10 +101,6 @@ type Linter struct {
 	// analyzer can serve several checks, and what it reports for one can
 	// depend on the options of another.
 	Independent bool
-	// Migrate turns golangci-lint's settings for the linter into the
-	// checks they enable, each with its options. Nil means golangciMigrations,
-	// or without an entry there the default checks.
-	Migrate func(settings map[string]any) (map[string]map[string]any, error)
 	// Reporter marks linters that golangci-lint runs through an issues
 	// reporter; their issues come first in its output, which decides which
 	// issue survives when it keeps one per line.
@@ -273,8 +264,7 @@ func addRequired(set map[*analysis.Analyzer]bool, a *analysis.Analyzer) {
 	}
 }
 
-// Get returns a built-in linter by name. It takes no aliases: rule IDs and
-// presets with one are unknown.
+// Get returns a built-in linter by name.
 func Get(name string) *Linter {
 	if ls := Named(name); len(ls) > 0 {
 		return ls[0]
@@ -289,22 +279,9 @@ func Named(name string) []*Linter {
 	return registry[name]
 }
 
-// Canonical returns the name of the linter that has name as an alias, or
-// name itself. Only //nolint comments and golangci-lint's configuration use
-// aliases.
-func Canonical(name string) string {
-	mu.Lock()
-	defer mu.Unlock()
-	for _, ls := range registry {
-		if slices.Contains(ls[0].Aliases, name) {
-			return ls[0].Name
-		}
-	}
-	return name
-}
-
-// Aliases maps the older names that //nolint comments may use to the linters.
-func Aliases() map[string]string {
+// NolintAliases maps the other names that //nolint comments may use to the
+// linters. Rule IDs and presets take none.
+func NolintAliases() map[string]string {
 	out := map[string]string{}
 	for _, l := range All() {
 		for _, a := range l.Aliases {
@@ -314,25 +291,8 @@ func Aliases() map[string]string {
 	return out
 }
 
-// Gone tells what became of a rule that golyze had once.
-func Gone(id string) (gone.Fate, bool) {
-	f, ok := gone.Rule(id)
-	if !ok || f.Now == "" {
-		return f, ok
-	}
-	ln, cn, _ := strings.Cut(f.Now, "/")
-	if l := Get(ln); l == nil || findCheck(l, cn) == nil {
-		return gone.Fate{}, false
-	}
-	return f, true
-}
-
-// Lookup finds a check by rule ID, the first of several. Its error has a gone.Fate
-// for one that golyze had once.
+// Lookup finds a check by rule ID, the first of several.
 func Lookup(id string) (*Check, error) {
-	if f, ok := Gone(id); ok {
-		return nil, fmt.Errorf("unknown rule %q: %w", id, f)
-	}
 	ln, cn, ok := strings.Cut(id, "/")
 	if !ok {
 		return nil, fmt.Errorf("rule ID %q has no check part (want linter/check)", id)
@@ -368,16 +328,4 @@ func (c *Check) Text(msg string) string {
 		return msg
 	}
 	return c.Analyzer.Name + ": " + msg
-}
-
-// TextPrefix is what every message of the check starts with, such as
-// "SA1019: ", or "" when its messages do not name it.
-func (c *Check) TextPrefix() string {
-	switch {
-	case c.Linter.NamesCheck:
-		return c.Name + ": "
-	case c.Linter.Message != nil || c.Analyzer.Name == c.Linter.Name:
-		return ""
-	}
-	return c.Analyzer.Name + ": "
 }

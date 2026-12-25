@@ -65,7 +65,7 @@ func open(url string) { _, _ = http.Get(url) }
 
 const duplicated = "(n int) int {\n\tif n > 1 {\n\t\tn = n * 2\n\t}\n\tfor i := 0; i < n; i++ {\n\t\tn = n - i\n\t}\n\treturn n\n}\n"
 
-// A run with an overlay reports what one does with the same files on disk, and
+// A run with Edited reports what one does with the same files on disk, and
 // leaves nothing in the cache that a run without it would report.
 func TestOverlay(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -92,7 +92,7 @@ func TestOverlay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := Run(Options{Dir: dir, Config: cfg, CacheDir: cacheDir, Overlay: overlay})
+		res, err := Run(Options{Dir: dir, Config: cfg, CacheDir: cacheDir, Edited: overlay})
 		if err != nil {
 			t.Fatal(err)
 		}

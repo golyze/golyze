@@ -66,8 +66,7 @@ const foreignDoc = `Report a suppression comment of another tool, such as //noli
 golyze honors none of them, whatever the level of this rule: only
 //golyze:ignore and //golyze:ignore-file suppress findings. If the finding is to
 stay suppressed, replace the comment by the one that the message gives, with the
-reason after the rule IDs. Otherwise remove it. For a whole module,
-golyze migrate golangci-lint does this.
+reason after the rule IDs. Otherwise remove it.
 
 Comments that tell a linter what the code does or what to check, such as
 //exhaustive:enforce, keep their effect and are not reported.

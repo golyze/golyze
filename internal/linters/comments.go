@@ -297,16 +297,6 @@ func gosecRunConfig() gosec.Config {
 	return conf
 }
 
-// GosecHonors says whether the options of gosec let a comment of its own count
-// in a run that honors them.
-func GosecHonors(f suppress.Foreign) bool {
-	on := func(option gosec.GlobalOption) bool {
-		enabled, _ := gosecSettings.config.IsGlobalEnabled(option)
-		return enabled
-	}
-	return !on(gosec.Nosec) && (f.Justified || !on(gosec.NoSecRequireJustification)) && (len(f.Names) > 0 || !on(gosec.NoSecRequireRules))
-}
-
 // ForeignGosecTags are the tags of the comments that golyze/foreign-suppression
 // reports, by the options that the rules of gosec have in a file: #nosec always,
 // since they can turn it off or have another in its place.

@@ -349,7 +349,7 @@ func (r *Result) changed(rules []findings.Rule, limit int, p func(string, ...any
 			listing(p, c.Lost, limit, false)
 		}
 		if len(c.Messages) > 0 {
-			p("\nWith another message, which `golyze migrate golangci-lint` may convert exclusions by:\n")
+			p("\nWith another message:\n")
 			for _, m := range c.Messages[:min(len(c.Messages), limit)] {
 				p("- %s\n  - before: %s\n  - after: %s", where(m.Located), code(m.Text), code(m.After))
 			}

@@ -71,8 +71,6 @@ type suppressionsBefore struct {
 	tree     *changed.Tree
 	moduleAt func(string) (string, error)
 	renamed  *renamedRules
-	// records are those after the change, by module.
-	records map[string]*baseline.Record
 	// added reports whether the change added the comment of a suppression, and
 	// unread whether its file did not parse before, so that nothing is known of
 	// its comments.
@@ -112,7 +110,6 @@ func divideSuppressions(above []*suppressedNow, before suppressionsBefore) (news
 		if err != nil {
 			continue // as if all had been approved
 		}
-		record.Upgrade(before.records[s.module], before.renamed.inComments)
 		record.Rename(before.renamed.byModule[s.module])
 		for e, n := range counted[dir] {
 			if left := n - record.Suppressions[e]; left > 0 {

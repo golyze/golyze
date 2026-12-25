@@ -1,9 +1,0 @@
-version: "2"
-linters:
-  default: none
-  enable:
-    - staticcheck
-# golangci-lint applies the suggested fixes and drops the issues it fixed;
-# the comparison turns fixing off, so it lints the files as they are.
-issues:
-  fix: true

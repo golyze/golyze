@@ -1,4 +1,0 @@
-== a.go
--//lint:ignore SA4006,U1000 for later
-+//golyze:ignore unused/unused-object for later
-dropped a.go:3 //lint:ignore SA4006,U1000 for later: SA4006 has no effect in this comment

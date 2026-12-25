@@ -42,25 +42,15 @@ golangci-lint:
   module: github.com/golangci/golangci-lint/v2
   version: v2.16.1-0.20261222221013-a37ed4eea9f3
   files:
-    pkg/config/base_rule.go: Names the conditions of exclusion rules, which `golyze migrate` converts.
     pkg/config/config.go: Finds the Go version that turns copyloopvar and intrange off.
-    pkg/config/linters.go: Names the groups that `linters.default` takes, which `golyze migrate` converts.
-    pkg/config/linters_exclusions.go: Names the exclusions, which `golyze migrate` converts.
-    pkg/config/linters_settings.go: Names the settings of the linters, which `golyze migrate` converts, and their defaults.
+    pkg/config/linters_settings.go: Names the settings of the linters and their defaults.
     pkg/config/loader.go: Passes the Go version to the linters, and reads older names of settings.
-    pkg/config/placeholders.go: Expands ${config-path} and ${base-path}, which `golyze migrate` converts.
-    pkg/config/run.go: Names the options of a run, which `golyze migrate` converts.
-    pkg/fsutils/basepath.go: Finds the directory that paths are relative to, for `golyze migrate`.
     pkg/goanalysis/position.go: Places findings under //line directives, and skips files that are not Go's.
     pkg/goanalysis/runners.go: Makes findings of diagnostics and their related information, in the order that decides which one a line keeps.
     pkg/golinters/internal/util.go: Quotes code in messages, and lists a package's Go files.
     pkg/goutil/version.go: Shortens the Go version for gocritic and revive.
     pkg/lint/lintersdb/builder_linter.go: Says which linters are on by default, as in golyze:recommended.
-    pkg/lint/lintersdb/manager.go: Picks the linters that the default group, `enable` and `disable` turn on, as `golyze migrate` does.
-    pkg/result/processors/base_rule.go: Matches exclusion rules, which `golyze migrate` converts.
     pkg/result/processors/exclusion_generated_file_matcher.go: Tells generated files.
-    pkg/result/processors/exclusion_paths.go: Matches excluded paths, which `golyze migrate` converts.
-    pkg/result/processors/exclusion_presets.go: Holds the presets, which `golyze migrate` converts.
     pkg/result/processors/filename_unadjuster.go: Places findings in files that a //line directive renames.
     pkg/result/processors/invalid_issue.go: Drops findings outside Go files and go.mod.
     pkg/result/processors/nolint_filter.go: Reads //nolint comments.

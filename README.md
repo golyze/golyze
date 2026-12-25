@@ -23,7 +23,7 @@
 
 - **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file, and 16 to 76 times faster than golangci-lint in CI with empty caches ([benchmarks](docs/benchmarks.md)).
 - **Reports what your change added.** Old violations stay out of the way, so a rule can be turned on before the code is clean.
-- **The linters you already use.** Over 100 of golangci-lint's linters, with [every rule on one page](docs/rules.md), and a command that converts the ones you enabled and their settings. With the default linters, the results are the same on 19 open source repositories, apart from what `//nolint` comments hide.
+- **The linters you already use.** Over 100 of golangci-lint's linters, with [every rule on one page](docs/rules.md). With the default linters, the results are the same on 19 open source repositories, apart from what `//nolint` comments hide.
 - **Says what to do next.** One line per issue, with a hint on what to use instead when the rule has one.
 - **Built on `go/analysis`.** Your own analyzers and published ones run next to the built-in linters, with no golyze-specific API to learn.
 
@@ -39,7 +39,7 @@ The Go team is also working on [`go.vet` files](https://github.com/golang/go/iss
 
 ### golangci-lint
 
-golangci-lint brought Go's linters together, and golyze builds on that work. It runs the same linters, and it is meant to replace golangci-lint in your setup: `golyze migrate golangci-lint` carries over the configuration and rewrites `//nolint` comments, which golyze itself does not honor.
+golangci-lint brought Go's linters together, and golyze builds on that work. It runs the same linters, and it is meant to replace golangci-lint in your setup. It does not honor `//nolint` comments.
 
 What differs is how it runs. golangci-lint compiles every dependency to learn its types. golyze type-checks from source in one process, and after an edit it checks again only what the edit can affect. Linting lazygit in CI with empty caches takes 1.1 seconds instead of 36.8.
 
@@ -68,18 +68,13 @@ go install ./cmd/golyze
 
 ## Getting started
 
-In a Go module without golangci-lint, [`golyze init`](docs/cli.md#golyze-init) writes `golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there, so that only new ones are reported:
+In a Go module, [`golyze init`](docs/cli.md#golyze-init) writes `golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there, so that only new ones are reported:
 
 ```sh
 golyze init
 ```
 
-Coming from golangci-lint, see first what golyze reports with your configuration. `--dry-run` writes nothing. Without it, golyze writes `golyze.yaml`, turns `//nolint` comments into `//golyze:ignore` comments that name the exact rules, records the findings that remain in a [baseline](docs/configuration.md#old-violations), and leaves `.golangci.yml` as it is. Both list what could not be converted, such as some exclusions by message text, whose findings come back:
-
-```sh
-golyze migrate golangci-lint --dry-run
-golyze migrate golangci-lint
-```
+A module that uses golangci-lint is set up the same way. golyze leaves `.golangci.yml` as it is, so both can run side by side while rules move over.
 
 Then lint your module:
 
@@ -113,11 +108,11 @@ Add one line to `AGENTS.md` or `CLAUDE.md`:
 Before you finish, run `golyze run --new` and fix what it reports. `golyze skill get golyze` says how.
 ```
 
-With `--new`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it approves a suppression or weakens a rule. Two more skills have it [move the repository from golangci-lint](docs/configuration.md#moving-from-golangci-lint) and [turn conventions into rules](docs/custom-rules.md).
+With `--new`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it approves a suppression or weakens a rule. Another skill has it [turn conventions into rules](docs/custom-rules.md).
 
 ## Rules
 
-**[All rules](docs/rules.md)** are on one page, with what each reports. To see which of the linters you use now are missing, run `golyze migrate golangci-lint --dry-run`, which names them.
+**[All rules](docs/rules.md)** are on one page, with what each reports.
 
 - **On without a configuration:** about 150 rules that are rarely wrong in any Go repository, on mistakes and on Go's own idioms, mostly from staticcheck, govet and modernize, and a rule against `//nolint` and the other comments that golyze does not honor. [Presets](docs/configuration.md#presets) says how they are chosen. errcheck and unused are not among them.
 - **A whole linter:** add its preset, such as `golyze:gosec`, to `extends` in `golyze.yaml`.

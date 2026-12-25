@@ -9,8 +9,6 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/golyze/golyze/internal/gone"
 )
 
 // Summary is a configuration as the baseline records it: the level of each rule
@@ -102,9 +100,6 @@ func (s Summary) Renamed(to func(id string) string) Summary {
 		s.Presets = map[string][]string{}
 	}
 	for name, ids := range presets {
-		if f, ok := gone.Preset(name); ok && f.Now != "" {
-			name = f.Now
-		}
 		for _, id := range ids {
 			if !own[to(id)] {
 				s.addPresets(map[string][]string{name: {to(id)}})

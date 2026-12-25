@@ -3,13 +3,11 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
-	"testing/fstest"
 
 	"gopkg.in/yaml.v3"
 
@@ -308,40 +306,5 @@ func TestConfigSchemaRejectsWhatGolyzeDoes(t *testing.T) {
 		if golyze == nil || schema == nil {
 			t.Errorf("%q: golyze: %v, schema: %v, want both to reject it", content, golyze, schema)
 		}
-	}
-}
-
-// migrate writes what golangci-lint's configurations turn into: those of the
-// compatibility benchmark, and one that enables every linter.
-func TestConfigSchemaTakesMigrations(t *testing.T) {
-	valid := schematest.Compile(t, printedSchema(t))
-	configs, err := filepath.Glob("../../bench/compat/*/.golangci.y*ml")
-	if err != nil || len(configs) == 0 {
-		t.Fatal("found no golangci-lint configuration", err)
-	}
-	every := fstest.MapFS{
-		"go.mod":        {Data: []byte("module example.com/m\n\ngo 1.27\n")},
-		"m.go":          {Data: []byte("package m\n")},
-		".golangci.yml": {Data: []byte("version: \"2\"\nlinters:\n  default: all\n")},
-	}
-	repositories := map[string]fs.FS{"every-linter": every}
-	for _, path := range configs {
-		repositories[filepath.Base(filepath.Dir(path))] = os.DirFS(filepath.Dir(path))
-	}
-	for _, name := range slices.Sorted(maps.Keys(repositories)) {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := os.CopyFS(dir, repositories[name]); err != nil {
-				t.Fatal(err)
-			}
-			t.Chdir(dir)
-			code, stdout, stderr := run("migrate", "golangci-lint", "-o", "-")
-			if code != 0 {
-				t.Fatalf("exit %d: %s", code, stderr)
-			}
-			if err := valid(stdout); err != nil {
-				t.Errorf("%v\n%s", err, stdout)
-			}
-		})
 	}
 }

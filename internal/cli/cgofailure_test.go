@@ -304,24 +304,6 @@ func TestRunNewReportsCgoFailureInAnUnchangedTree(t *testing.T) {
 	}
 }
 
-// The check of a migration lints rewritten files that are not on disk. An error
-// in a C file must not keep it from that.
-func TestMigrateWithBrokenCFile(t *testing.T) {
-	cgoRunner(t)
-	t.Setenv("CGO_ENABLED", "1")
-	module(t, map[string]string{
-		"go.mod":        goMod,
-		".golangci.yml": "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n",
-		"p/p.go":        "package p\n\n// #include \"p.h\"\nimport \"C\"\n\nimport \"os\"\n\nfunc F() int {\n\tos.Remove(\"x\") //nolint:errcheck\n\tos.Remove(\"y\")\n\treturn int(C.f())\n}\n",
-		"p/p.h":         "int f(void);\n",
-		"p/p.c":         "int f(void) { return error; }\n",
-	})
-	_, stdout, stderr := run("migrate", "golangci-lint", "--dry-run")
-	if !strings.Contains(stdout, "p/p.go:10:11: ") || strings.Contains(stdout, "cgo: ") || strings.Contains(stdout, "because of the rewritten comments") || strings.Contains(stdout, "because a rewritten comment hides them") {
-		t.Errorf("stdout %s\nstderr %s", stdout, stderr)
-	}
-}
-
 // A run after what cgo lacked is installed reports the same as one on an empty
 // cache, although no file that golyze knows changed. Packages that need the
 // failing one say what is wrong. One that needs none of its C is linted, and has

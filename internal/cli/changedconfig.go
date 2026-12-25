@@ -438,7 +438,7 @@ func (m *olderModule) findings(paths, around []string) []engine.ConfigFinding {
 	if err := record.TakeAround(places); err != nil {
 		return nil
 	}
-	then := engine.Options{Dir: m.dir, Configs: config.NearestIn(m.tree.Outside, upgradedConfig, engine.Presets)}
+	then := engine.Options{Dir: m.dir, Configs: config.NearestIn(m.tree.Outside, engine.Presets)}
 	var were []string
 	for _, path := range paths {
 		if path = m.path(path); then.Configs.Exists(path) && !nestedIn(m.dir, filepath.Dir(path)) {

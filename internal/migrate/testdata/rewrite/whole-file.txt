@@ -1,3 +1,0 @@
-== a.go
--//nolint:errcheck // a script
-+//golyze:ignore-file errcheck/unchecked-error a script

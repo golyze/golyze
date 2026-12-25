@@ -1,5 +1,0 @@
-== a.go
--	x, y :=
--		make([]int, 3), //nozero
-+	x, y := //golyze:ignore makezero/non-zero-length-append
-+		make([]int, 3),

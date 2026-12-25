@@ -592,7 +592,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return c, nil
 	}
 	isAdded := c.isAdded(repo)
-	news, olds, err := divideSuppressions(unapproved, suppressionsBefore{before, tree, was, renamed, records.records, isAdded, func(s engine.Suppression) bool {
+	news, olds, err := divideSuppressions(unapproved, suppressionsBefore{before, tree, was, renamed, isAdded, func(s engine.Suppression) bool {
 		name, ok := repo.Rel(s.Pos.Filename)
 		return ok && unread[name]
 	}})
