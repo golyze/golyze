@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/golyze/golyze/internal/rulemod"
 )
 
 const newRulePath = ".golyze/rules/x.go"
@@ -133,8 +136,7 @@ func TestRuleNewUsageErrors(t *testing.T) {
 func TestRuleNewThenInit(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "a.go": "// Package m is m.\npackage m\n"})
 	code, stdout, stderr := run("rule", "new", "x")
-	_, rest, found := strings.Cut(stdout, "add to golyze.yaml:\n")
-	lines, _, _ := strings.Cut(rest, "With a golangci-lint")
+	_, lines, found := strings.Cut(stdout, "add to golyze.yaml:\n")
 	if code != 0 || !found {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -240,5 +242,38 @@ func TestRuleAdd(t *testing.T) {
 	}
 	if after, err := os.ReadFile(".golyze/rules/rules.go"); err != nil || string(after) != string(before) {
 		t.Errorf("rules.go changed: %v\n%s", err, after)
+	}
+}
+
+// Commands that run at the same time all add what they say they did.
+func TestRuleNewAtTheSameTime(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n"})
+	names := []string{"one", "two", "three"}
+	var wait sync.WaitGroup
+	for _, name := range names {
+		wait.Go(func() {
+			if code, _, stderr := run("rule", "new", name); code != 0 {
+				t.Errorf("%s: exit %d, stderr %q", name, code, stderr)
+			}
+		})
+	}
+	wait.Wait()
+	got, err := rulemod.Names([]string{filepath.Join(".golyze", "rules")})
+	slices.Sort(got)
+	if slices.Sort(names); err != nil || !slices.Equal(got, names) {
+		t.Errorf("the rules are %q, %v", got, err)
+	}
+}
+
+// What golyze prints for an analyzer whose name it cannot tell works in a
+// module without golyze.yaml too.
+func TestNextForAnUnknownName(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod})
+	p, err := findRulePlace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.next("local/<name>", ""); !strings.Contains(got, "run `golyze init`") {
+		t.Errorf("got %q", got)
 	}
 }

@@ -48,7 +48,7 @@ func ReadModuleInputs(o Options, env map[string]string) ModuleInputs {
 		in.above("go.work", gowork)
 	}
 	alternative := ""
-	for _, f := range splitGoFlags(env["GOFLAGS"]) {
+	for _, f := range SplitGoFlags(env["GOFLAGS"]) {
 		name, value, _ := strings.Cut(f, "=")
 		if strings.TrimLeft(name, "-") == "modfile" && value != "" {
 			if alternative = value; !filepath.IsAbs(value) {
@@ -86,9 +86,9 @@ func ReadModuleInputs(o Options, env map[string]string) ModuleInputs {
 	return in
 }
 
-// splitGoFlags splits GOFLAGS as the go command does: a flag that contains
+// SplitGoFlags splits GOFLAGS as the go command does: a flag that contains
 // spaces is in quotes as a whole, and nothing escapes a quote in it.
-func splitGoFlags(s string) []string {
+func SplitGoFlags(s string) []string {
 	const space = " \t\n\r"
 	var out []string
 	for {
@@ -117,7 +117,7 @@ func buildTags(configured []string, goflags string) []string {
 		return configured
 	}
 	var tags []string
-	for _, f := range splitGoFlags(goflags) {
+	for _, f := range SplitGoFlags(goflags) {
 		if name, value, _ := strings.Cut(f, "="); strings.TrimLeft(name, "-") == "tags" {
 			// As go does: a list with a space or a quote is not split at commas.
 			separators := ","

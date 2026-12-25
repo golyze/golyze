@@ -21,8 +21,12 @@ const analysisPath = "golang.org/x/tools/go/analysis"
 
 // offer is an exported way of a package to get an analyzer.
 type offer struct {
-	expr string // what stands in Analyzers, without the package: Analyzer, NewAnalyzer()
-	decl string // how the package declares it
+	// expr is what stands in Analyzers, without the package, such as Analyzer or
+	// NewAnalyzer(). It is empty when no single expression has the analyzer.
+	expr    string
+	fails   bool     // expr has an error as its second value
+	imports []string // what else expr needs
+	decl    string   // how the package declares it
 	// ready: expr needs nothing that a person has to decide.
 	ready    bool
 	variable bool
@@ -57,8 +61,16 @@ func offers(pkg *types.Package) []offer {
 			if sig.Results().Len() == 0 || !isAnalyzer(sig.Results().At(0).Type()) || sig.TypeParams().Len() > 0 {
 				continue
 			}
-			args, none := arguments(sig)
-			o.expr, o.ready = name+"("+args+")", none && sig.Results().Len() == 1
+			args, imports := arguments(sig, pkg)
+			o.expr, o.imports = name+"("+strings.Join(args, ", ")+")", imports
+			switch n := sig.Results().Len(); {
+			case n == 1:
+				o.ready = len(args) == 0
+			case n == 2 && types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type()):
+				o.fails = true
+			default:
+				o.expr = ""
+			}
 		default:
 			continue
 		}
@@ -97,32 +109,38 @@ func isNamed(t types.Type) bool {
 	return ok && n.Obj().Name() == "Analyzer" && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == analysisPath
 }
 
-// arguments writes zero values for the parameters of a function, to start from,
-// and reports whether it can be called without any.
-func arguments(sig *types.Signature) (string, bool) {
-	var out []string
+// arguments writes zero values for the parameters of a function of pkg, to
+// start from, with the other packages that they need. It leaves out those that
+// can be missing in a call.
+func arguments(sig *types.Signature, pkg *types.Package) (args, imports []string) {
 	n := sig.Params().Len()
 	if sig.Variadic() {
 		n--
 	}
-	for i := range n {
-		out = append(out, zero(sig.Params().At(i).Type()))
+	qualify := func(p *types.Package) string {
+		if p != pkg {
+			imports = append(imports, p.Path())
+		}
+		return p.Name()
 	}
-	return strings.Join(out, ", "), n == 0
+	for i := range n {
+		args = append(args, zero(sig.Params().At(i).Type(), qualify))
+	}
+	return args, imports
 }
 
-func zero(t types.Type) string {
-	name := func(t types.Type) string {
-		return types.TypeString(t, func(p *types.Package) string { return p.Name() })
-	}
+func zero(t types.Type, qualify types.Qualifier) string {
 	if p, ok := types.Unalias(t).(*types.Pointer); ok {
-		if _, ok := p.Elem().Underlying().(*types.Struct); ok {
-			return "&" + name(p.Elem()) + "{}"
+		if n, ok := types.Unalias(p.Elem()).(*types.Named); ok && n.Obj().Exported() {
+			if _, ok := n.Underlying().(*types.Struct); ok {
+				return "&" + types.TypeString(n, qualify) + "{}"
+			}
+			return "new(" + types.TypeString(n, qualify) + ")"
 		}
 	}
 	switch u := t.Underlying().(type) {
-	case *types.Struct:
-		return name(t) + "{}"
+	case *types.Struct, *types.Array:
+		return types.TypeString(t, qualify) + "{}"
 	case *types.Basic:
 		switch {
 		case u.Info()&types.IsString != 0:
@@ -229,7 +247,8 @@ type names struct {
 type seenObjects map[types.Object]bool
 
 // of returns the names that the analyzers of an expression in pkg can have, as
-// far as the source of the loaded packages shows.
+// far as the source of the loaded packages shows. An empty one stands for a name
+// that it does not show.
 func (n *names) of(pkg *packages.Package, e ast.Expr) []string {
 	var out []string
 	ast.Inspect(e, func(node ast.Node) bool {
@@ -255,6 +274,15 @@ func (n *names) of(pkg *packages.Package, e ast.Expr) []string {
 			}
 			// Requires names other analyzers.
 			return false
+		case *ast.AssignStmt:
+			// A copy that gets another name: neither can be told to be the one.
+			for _, left := range node.Lhs {
+				if sel, ok := left.(*ast.SelectorExpr); ok && sel.Sel.Name == "Name" {
+					if t := pkg.TypesInfo.TypeOf(sel.X); isAnalyzer(t) || isNamed(t) {
+						out = append(out, "")
+					}
+				}
+			}
 		case *ast.Ident:
 			out = append(out, n.object(pkg.TypesInfo.Uses[node])...)
 		}

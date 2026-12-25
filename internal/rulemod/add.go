@@ -6,7 +6,10 @@ import (
 	"go/ast"
 	"go/format"
 	"go/token"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -22,11 +25,13 @@ type Module struct {
 	// Tools is the version of golang.org/x/tools that a new module requires at
 	// least; empty for the newest.
 	Tools string
+	// Shown is how messages name Dir.
+	Shown string
 }
 
 // Added is a change that adds a published analyzer.
 type Added struct {
-	Files Files
+	Change *Change
 	// File has the list of analyzers, and Expr is the new element.
 	File, Expr string
 	Version    string
@@ -52,7 +57,7 @@ func Add(m Module, query string) (added *Added, err error) {
 		return nil, fmt.Errorf("%q is not the import path of a published package, such as github.com/kisielk/errcheck/errcheck", pkgPath)
 	}
 	if version == "none" {
-		return nil, fmt.Errorf("%q removes a module: run `go get %s` in %s", query, query, m.Dir)
+		return nil, fmt.Errorf("%q removes a module: run `go get %s` in %s", query, query, m.Shown)
 	}
 	src, err := readSource(m.Dir)
 	var list *listError
@@ -86,7 +91,7 @@ func Add(m Module, query string) (added *Added, err error) {
 	}
 	if src.imported(pkgPath, p.Name) != "" {
 		if src.lists(expr) {
-			return nil, fmt.Errorf("%s already has %s; run `go get %s` in %s to change its version", src.file, expr, query, m.Dir)
+			return nil, fmt.Errorf("%s already has %s; run `go get %s` in %s to change its version", src.file, expr, query, m.Shown)
 		}
 		pkgPath = ""
 	}
@@ -97,11 +102,11 @@ func Add(m Module, query string) (added *Added, err error) {
 	if err := d.put(src.file, content); err != nil {
 		return nil, err
 	}
-	files, err := d.finish()
+	change, err := d.finish(src)
 	if err != nil {
 		return nil, err
 	}
-	added = &Added{Files: files, File: src.file, Expr: expr}
+	added = &Added{Change: change, File: src.file, Expr: expr}
 	if p.Module != nil {
 		added.Version = p.Module.Version
 	}
@@ -124,10 +129,13 @@ func (s *source) nameOf(p *packages.Package) string {
 
 // finish completes the module, and checks that its package builds with the
 // change.
-func (d *draft) finish() (Files, error) {
-	files, err := d.tidy()
+func (d *draft) finish(src *source) (*Change, error) {
+	change, err := d.tidy()
 	if err != nil {
 		return nil, err
+	}
+	if src.exists {
+		change.before[src.file] = src.content
 	}
 	pkgs, err := d.load("readonly", ".")
 	if err != nil {
@@ -138,7 +146,7 @@ func (d *draft) finish() (Files, error) {
 			return nil, fmt.Errorf("the rule module does not build with it:\n%w", err)
 		}
 	}
-	return files, nil
+	return change, nil
 }
 
 // choose returns the analyzer that a package has for Analyzers, or an error
@@ -159,7 +167,11 @@ func choose(p *packages.Package, m Module, exists bool) (offer, error) {
 	}
 	ready := 0
 	var decls strings.Builder
+	var usable []offer
 	for _, o := range all {
+		if o.expr != "" {
+			usable = append(usable, o)
+		}
 		fmt.Fprintf(&decls, "\n  %s", o.decl)
 		if o.ready {
 			ready++
@@ -169,7 +181,10 @@ func choose(p *packages.Package, m Module, exists bool) (offer, error) {
 	if ready > 1 {
 		reason = fmt.Sprintf("%s has more than one analyzer:%s", p.PkgPath, decls.String())
 	}
-	return offer{}, &ByHandError{Reason: reason, Steps: byHand(p, all, m, exists)}
+	if len(usable) == 0 {
+		return offer{}, errors.New(reason)
+	}
+	return offer{}, &ByHandError{Reason: reason, Steps: byHand(p, usable, m, exists)}
 }
 
 // noAnalyzer names the packages of the same module that have one: the path
@@ -196,30 +211,50 @@ func noAnalyzer(p *packages.Package) error {
 
 // byHand says how to add one of the analyzers.
 func byHand(p *packages.Package, all []offer, m Module, exists bool) string {
-	var b strings.Builder
-	var elements strings.Builder
+	var b, elements strings.Builder
+	imports := map[string]bool{p.PkgPath: true, analysisPath: true}
+	must := ""
 	for _, o := range all {
-		fmt.Fprintf(&elements, "\t%s.%s,\n", p.Name, o.expr)
+		element := p.Name + "." + o.expr
+		if o.fails {
+			element = "must(" + element + ")"
+			must = "\nfunc must(a *analysis.Analyzer, err error) *analysis.Analyzer {\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\treturn a\n}\n"
+		}
+		fmt.Fprintf(&elements, "\t%s,\n", element)
+		for _, path := range o.imports {
+			imports[path] = true
+		}
 	}
 	query := p.PkgPath
 	if p.Module != nil && p.Module.Version != "" {
 		query += "@" + p.Module.Version
 	}
-	if exists {
-		fmt.Fprintf(&b, "in the package of the rules, import %q, and add to Analyzers what you want of\n%s", p.PkgPath, elements.String())
-	} else {
-		fmt.Fprintf(&b, "write .golyze/rules/rules.go, with what you want of these in Analyzers:\n")
-		file := fmt.Sprintf("package rules\n\nimport (\n%q\n%q\n)\n\nvar Analyzers = []*analysis.Analyzer{\n%s}\n", p.PkgPath, analysisPath, elements.String())
-		if formatted, err := format.Source([]byte(file)); err == nil {
-			file = string(formatted)
-		}
-		b.WriteString("\n" + file + "\n")
-	}
 	init := ""
-	if !exists {
+	if exists {
+		delete(imports, analysisPath)
+		var paths []string
+		for _, path := range slices.Sorted(maps.Keys(imports)) {
+			paths = append(paths, strconv.Quote(path))
+		}
+		fmt.Fprintf(&b, "import %s in the package in %s, and add to Analyzers what you want of\n%s", strings.Join(paths, " and "), m.Shown, elements.String())
+		if must != "" {
+			fmt.Fprintf(&b, "with this function for an error:\n%s\n", must)
+		}
+	} else {
+		var file strings.Builder
+		file.WriteString("package rules\n\nimport (\n")
+		for _, path := range slices.Sorted(maps.Keys(imports)) {
+			fmt.Fprintf(&file, "%q\n", path)
+		}
+		fmt.Fprintf(&file, ")\n\nvar Analyzers = []*analysis.Analyzer{\n%s}\n%s", elements.String(), must)
+		text := file.String()
+		if formatted, err := format.Source([]byte(text)); err == nil {
+			text = string(formatted)
+		}
+		fmt.Fprintf(&b, "write %s, with what you want of these in Analyzers:\n\n%s\n", filepath.Join(m.Shown, RulesFile), text)
 		init = "`go mod init " + m.Path + "`, "
 	}
-	fmt.Fprintf(&b, "Then run %s`go get %s` and `go mod tidy` in its directory.", init, query)
+	fmt.Fprintf(&b, "Then run %s`go get %s` and `go mod tidy` in %s.", init, query, m.Shown)
 	return b.String()
 }
 
@@ -233,7 +268,7 @@ func analyzerNames(pkgs loaded, p *packages.Package, o offer) []string {
 func Names(dirs []string) ([]string, error) {
 	var out []string
 	for _, dir := range dirs {
-		pkgs, err := loadPackages(dir, nil, nil, []string{"."})
+		pkgs, err := loadPackages(dir, []string{"-mod=readonly"}, nil, []string{"."})
 		if err != nil {
 			return nil, err
 		}
@@ -256,7 +291,7 @@ func Names(dirs []string) ([]string, error) {
 				return true
 			})
 			if len(imports) > 0 {
-				more, err := loadPackages(dir, nil, nil, imports)
+				more, err := loadPackages(dir, []string{"-mod=readonly"}, nil, imports)
 				if err != nil {
 					return nil, err
 				}
@@ -296,7 +331,7 @@ func listOf(p *packages.Package) ast.Expr {
 
 // Created is a change that adds a rule to write.
 type Created struct {
-	Files Files
+	Change *Change
 	// Rule and Test are the files to edit, and Data has the test's examples.
 	Rule, Test, Data string
 }
@@ -317,7 +352,7 @@ func New(m Module, name string) (created *Created, err error) {
 	}
 	t := newTemplate(src.pkg, name)
 	if src.file == t.File+".go" {
-		return nil, &ErrTaken{filepath.Join(m.Dir, src.file)}
+		return nil, fmt.Errorf("%q cannot name a rule: %s is the file with the list of rules", name, src.file)
 	}
 	if src.declared[t.Var] {
 		return nil, &ErrTaken{t.Var + " in the package " + src.pkg}
@@ -341,11 +376,11 @@ func New(m Module, name string) (created *Created, err error) {
 			return nil, err
 		}
 	}
-	all, err := d.finish()
+	change, err := d.finish(src)
 	if err != nil {
 		return nil, err
 	}
-	return &Created{Files: all, Rule: t.File + ".go", Test: t.File + "_test.go", Data: t.data()}, nil
+	return &Created{Change: change, Rule: t.File + ".go", Test: t.File + "_test.go", Data: t.data()}, nil
 }
 
 // camel is the name of a variable for a rule: no_time_now is NoTimeNow.

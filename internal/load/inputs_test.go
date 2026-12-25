@@ -113,7 +113,7 @@ func TestSplitGoFlags(t *testing.T) {
 		{"\"-modfile=/it's/o.mod\"-trimpath", []string{"-modfile=/it's/o.mod", "-trimpath"}},
 		{"-modfile='a b'", []string{"-modfile='a", "b'"}},
 	} {
-		if got := splitGoFlags(tc.flags); !slices.Equal(got, tc.want) {
+		if got := SplitGoFlags(tc.flags); !slices.Equal(got, tc.want) {
 			t.Errorf("%q: %q, want %q", tc.flags, got, tc.want)
 		}
 	}

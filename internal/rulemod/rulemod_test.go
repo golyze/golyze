@@ -2,7 +2,6 @@ package rulemod
 
 import (
 	"errors"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +28,9 @@ var published = map[string]string{
 	"both/both.go":     declare("both", "var Analyzer = New(1)\n\nfunc New(n int) *analysis.Analyzer { return ANALYZER }"),
 	"dir-name/x.go":    declare("other", "var Analyzer = ANALYZER"),
 	"config/config.go": declare("config", "type Config struct{}\n\nfunc New(c Config, p *Config, n int, s string) *analysis.Analyzer { return ANALYZER }"),
+	"fails/fails.go":   declare("fails", "import \"net/http\"\n\nfunc New(c http.Client, s *Settings, l *List) (*analysis.Analyzer, error) { return ANALYZER, nil }\n\ntype Settings struct{}\n\ntype List map[string]bool"),
+	"three/three.go":   declare("three", "func New() (*analysis.Analyzer, int, error) { return ANALYZER, 0, nil }"),
+	"copy/copy.go":     declare("copy", "var Analyzer = renamed()\n\nfunc renamed() *analysis.Analyzer {\n\ta := *base\n\ta.Name = \"real\"\n\treturn &a\n}\n\nvar base = ANALYZER"),
 	"many/many.go":     declare("many", "var A = ANALYZER\n\nvar B = ANALYZER"),
 	"hidden/hidden.go": declare("hidden", "import \"strings\"\n\nvar Analyzer = &analysis.Analyzer{Name: strings.ToLower(\"X\"), Doc: \"d\", Run: func(*analysis.Pass) (any, error) { return nil, nil }}"),
 	"none/none.go":     "package none\n\nfunc F() {}\n",
@@ -123,6 +125,10 @@ func TestAdd(t *testing.T) {
 			query: "example.com/lints/hidden",
 			want:  Added{File: "rules.go", Expr: "hidden.Analyzer", Version: "v1.1.0"},
 		},
+		"a name that a copy gets": {
+			query: "example.com/lints/copy",
+			want:  Added{File: "rules.go", Expr: "copy.Analyzer", Version: "v1.1.0"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "rules")
@@ -135,12 +141,12 @@ func TestAdd(t *testing.T) {
 				t.Errorf("got %s %s %s %q", got.File, got.Expr, got.Version, got.Name)
 			}
 			for _, want := range tc.in {
-				if !strings.Contains(string(got.Files[got.File]), want) {
-					t.Errorf("no %q in\n%s", want, got.Files[got.File])
+				if !strings.Contains(string(got.Change.Files[got.File]), want) {
+					t.Errorf("no %q in\n%s", want, got.Change.Files[got.File])
 				}
 			}
 			unchanged(t, dir, tc.files)
-			if err := Write(filepath.Dir(dir), dir, got.Files); err != nil {
+			if err := Write(filepath.Dir(dir), dir, got.Change); err != nil {
 				t.Fatal(err)
 			}
 			vet := exec.Command("go", "vet", ".")
@@ -176,8 +182,14 @@ func TestAddRefused(t *testing.T) {
 			files: module(declare("rules", "var Analyzers = []*analysis.Analyzer{}")),
 			query: "example.com/lints/config",
 			want:  []string{"no analyzer that works without arguments"},
-			steps: []string{"import \"example.com/lints/config\""},
+			steps: []string{"import \"example.com/lints/config\" in the package in there/rules,", "`go mod tidy` in there/rules."},
 		},
+		"an error beside the analyzer": {
+			query: "example.com/lints/fails",
+			want:  []string{"no analyzer that works without arguments"},
+			steps: []string{"\"net/http\"", "must(fails.New(http.Client{}, &fails.Settings{}, new(fails.List))),", "func must("},
+		},
+		"more results": {query: "example.com/lints/three", want: []string{"no analyzer that works without arguments", "func New() (*analysis.Analyzer, int, error)"}},
 		"several": {
 			query: "example.com/lints/many",
 			want:  []string{"more than one analyzer", "var A *analysis.Analyzer", "var B *analysis.Analyzer"},
@@ -208,7 +220,7 @@ func TestAddRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "rules")
 			write(t, dir, tc.files)
-			_, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"}, tc.query)
+			_, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "there/rules"}, tc.query)
 			if err == nil {
 				t.Fatal("no error")
 			}
@@ -228,6 +240,71 @@ func TestAddRefused(t *testing.T) {
 			}
 			unchanged(t, dir, tc.files)
 		})
+	}
+}
+
+// The printed steps work when followed to the letter.
+func TestStepsByHand(t *testing.T) {
+	proxy(t)
+	for _, query := range []string{"example.com/lints/config", "example.com/lints/fails", "example.com/lints/many"} {
+		dir := t.TempDir()
+		_, err := Add(Module{Dir: filepath.Join(dir, "no"), Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "rules"}, query)
+		byHand, ok := errors.AsType[*ByHandError](err)
+		if !ok {
+			t.Fatalf("%s: %v", query, err)
+		}
+		_, rest, _ := strings.Cut(byHand.Steps, ":\n\n")
+		file, then, _ := strings.Cut(rest, "\nThen run ")
+		write(t, dir, map[string]string{"rules.go": file})
+		for i, span := range strings.Split(then, "`") {
+			if i%2 == 1 {
+				goIn(t, dir, strings.Fields(span)[1:]...)
+			}
+		}
+		goIn(t, dir, "vet", ".")
+	}
+}
+
+func goIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// Flags of the user do not send what the go command writes to another file.
+func TestGoFlags(t *testing.T) {
+	proxy(t)
+	other := filepath.Join(t.TempDir(), "other.mod")
+	saved := filepath.Join(t.TempDir(), "env")
+	for _, flags := range []string{"-modcacherw -modfile=" + other, "-modcacherw -mod=mod", "-modcacherw -mod=vendor", "-modfile=" + other} {
+		// As go env -w stores them.
+		if err := os.WriteFile(saved, []byte("GOFLAGS="+flags+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("GOENV", saved)
+		t.Setenv("GOFLAGS", "")
+		dir := t.TempDir()
+		got, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"}, "example.com/lints/one")
+		if err != nil {
+			t.Fatalf("%s: %v", flags, err)
+		}
+		// Without go.sum, -mod=mod would complete the module.
+		delete(got.Change.Files, "go.sum")
+		if err := Write(dir, dir, got.Change); err != nil {
+			t.Fatal(err)
+		}
+		if names, err := Names([]string{dir}); err == nil {
+			t.Errorf("%s: the module is not complete, and has %q", flags, names)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "go.sum")); err == nil {
+			t.Errorf("%s: go.sum was written", flags)
+		}
+	}
+	if _, err := os.Stat(other); err == nil {
+		t.Error("the file of -modfile was written")
 	}
 }
 
@@ -254,7 +331,7 @@ func TestNew(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := Write(dir, dir, got.Files, got.Rule, got.Test, got.Data); err != nil {
+			if err := Write(dir, dir, got.Change); err != nil {
 				t.Fatal(err)
 			}
 			test := exec.Command("go", "test", "-v", ".")
@@ -265,13 +342,48 @@ func TestNew(t *testing.T) {
 			if names, err := Names([]string{dir}); err != nil || !slices.Equal(names, []string{name}) {
 				t.Errorf("the names are %q, %v", names, err)
 			}
-			for _, again := range []string{name, "rules", "analyzers"} {
+			if _, err := New(Module{Dir: dir}, "rules"); err == nil || !strings.Contains(err.Error(), "cannot name a rule") {
+				t.Errorf("rules: %v", err)
+			}
+			for _, again := range []string{name, "analyzers"} {
 				var taken *ErrTaken
 				if _, err := New(Module{Dir: dir}, again); !errors.As(err, &taken) {
 					t.Errorf("%s: %v", again, err)
 				}
 			}
 		})
+	}
+}
+
+// A rule goes into the package that has the list, in a workspace too.
+func TestNewBesideOthers(t *testing.T) {
+	top := t.TempDir()
+	dir := filepath.Join(top, "rules")
+	write(t, top, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.26\n", "go.work": "go 1.26\n\nuse .\n",
+		"rules/zz_gen.go": "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+	})
+	for _, name := range []string{"one", "two"} {
+		if name == "one" {
+			got, err := New(Module{Dir: filepath.Join(top, "new"), Path: "example.com/m/rules", Tools: "v0.54.0"}, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Write(top, dir, got.Change); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		got, err := New(Module{Dir: dir}, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Write(top, dir, got.Change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if names, err := Names([]string{dir}); err != nil || !slices.Equal(names, []string{"one", "two"}) {
+		t.Errorf("the names are %q, %v", names, err)
 	}
 }
 
@@ -292,6 +404,7 @@ func TestNewPath(t *testing.T) {
 
 func TestWrite(t *testing.T) {
 	files := Files{"a.go": []byte("new"), "sub/b.go": []byte("new")}
+	fresh := &Change{Files: files}
 	for name, tc := range map[string]struct {
 		link, to string
 		ok       bool
@@ -316,7 +429,7 @@ func TestWrite(t *testing.T) {
 			if err := os.Symlink(filepath.FromSlash(tc.to), link); err != nil {
 				t.Skip(err)
 			}
-			if err := Write(top, filepath.Join(top, ".golyze", "rules"), files, "a.go"); (err == nil) != tc.ok {
+			if err := Write(top, filepath.Join(top, ".golyze", "rules"), fresh); (err == nil) != tc.ok {
 				t.Errorf("err = %v", err)
 			}
 			if entries, _ := os.ReadDir(filepath.Join(dir, "out")); len(entries) > 0 {
@@ -329,17 +442,38 @@ func TestWrite(t *testing.T) {
 		before := map[string]string{"a.go": "old"}
 		write(t, dir, before)
 		var taken *ErrTaken
-		if err := Write(dir, dir, files, "a.go"); !errors.As(err, &taken) {
+		if err := Write(dir, dir, fresh); !errors.As(err, &taken) {
 			t.Errorf("err = %v", err)
 		}
 		unchanged(t, dir, before)
 	})
+	t.Run("a file that changed meanwhile", func(t *testing.T) {
+		for _, now := range []map[string]string{{"a.go": "edited"}, {}} {
+			dir := t.TempDir()
+			write(t, dir, now)
+			err := Write(dir, dir, &Change{Files: files, before: Files{"a.go": []byte("old")}})
+			if err == nil || !strings.Contains(err.Error(), "changed in the meantime") {
+				t.Errorf("err = %v", err)
+			}
+			unchanged(t, dir, now)
+		}
+	})
 	t.Run("a failure half way", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can write everywhere")
+		}
 		dir := t.TempDir()
-		before := map[string]string{"a.go": "old", "sub": "a file where the directory goes"}
+		before := map[string]string{"a.go": "old"}
 		write(t, dir, before)
-		if err := Write(dir, dir, maps.Clone(files)); err == nil {
+		sub := filepath.Join(dir, "sub")
+		if err := os.Mkdir(sub, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		if err := Write(dir, dir, &Change{Files: files, before: Files{"a.go": []byte("old")}}); err == nil {
 			t.Error("no error")
+		}
+		if err := os.Remove(sub); err != nil {
+			t.Error(err)
 		}
 		unchanged(t, dir, before)
 	})

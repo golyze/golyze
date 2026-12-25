@@ -20,20 +20,30 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 // RulesFile is where Analyzers goes in a module that has none.
 const RulesFile = "rules.go"
 
-// Files are the contents that a change gives the files of a rule module, by
-// their slash-separated names in it.
+// Files are contents of files in a rule module, by their slash-separated names
+// in it.
 type Files map[string][]byte
+
+// Change is what to write into a rule module.
+type Change struct {
+	Files Files
+	// before has those of Files that existed when the change was worked out.
+	before Files
+}
 
 // draft is a rule module with changes that are not in its directory yet.
 type draft struct {
 	dir     string // where the go command runs
 	tmp     string
 	exists  bool
+	before  Files // go.mod and go.sum
 	files   Files
 	overlay map[string]string // file in dir → its content in tmp, with exists
 }
@@ -73,6 +83,7 @@ func open(dir, path, tools string) (*draft, error) {
 		return nil, errors.Join(err, d.close())
 	}
 	d.exists = true
+	d.before = Files{"go.mod": mod}
 	// The go command looks files up in an overlay by the paths without links.
 	if d.dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return nil, errors.Join(err, d.close())
@@ -80,6 +91,9 @@ func open(dir, path, tools string) (*draft, error) {
 	sum, err := os.ReadFile(filepath.Join(dir, "go.sum"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, errors.Join(err, d.close())
+	}
+	if err == nil {
+		d.before["go.sum"] = sum
 	}
 	err = errors.Join(os.WriteFile(filepath.Join(tmp, "go.mod"), mod, 0o644), os.WriteFile(filepath.Join(tmp, "go.sum"), sum, 0o644))
 	if err != nil {
@@ -123,8 +137,8 @@ func (d *draft) put(name string, content []byte) error {
 	return os.WriteFile(to, content, 0o644)
 }
 
-// tidy completes go.mod and go.sum, and returns all files of the change.
-func (d *draft) tidy() (Files, error) {
+// tidy completes go.mod and go.sum, and returns the change with them.
+func (d *draft) tidy() (*Change, error) {
 	args := []string{"mod", "tidy"}
 	if d.exists {
 		overlay, err := json.Marshal(map[string]any{"Replace": d.overlay})
@@ -140,13 +154,13 @@ func (d *draft) tidy() (Files, error) {
 	if _, err := d.goCommand(args...); err != nil {
 		return nil, err
 	}
-	out := maps.Clone(d.files)
+	out := &Change{Files: maps.Clone(d.files), before: maps.Clone(d.before)}
 	for _, name := range []string{"go.mod", "go.sum"} {
 		b, err := os.ReadFile(filepath.Join(filepath.Dir(d.modFile()), name))
 		if err != nil {
 			return nil, err
 		}
-		out[name] = b
+		out.Files[name] = b
 	}
 	return out, nil
 }
@@ -179,8 +193,33 @@ func (d *draft) goCommand(args ...string) ([]byte, error) {
 }
 
 // goEnv leaves out a workspace of the repository, which does not list the rule
-// module, so that the go command would refuse to work in it.
-func goEnv() []string { return append(os.Environ(), "GOWORK=off") }
+// module, so that the go command would refuse to work in it. It also leaves out
+// the flags of GOFLAGS that make the go command write other files than those of
+// the draft.
+func goEnv() []string {
+	out, err := exec.Command("go", "env", "GOFLAGS").Output()
+	if err != nil {
+		out = nil
+	}
+	var flags []string
+	for _, f := range load.SplitGoFlags(string(out)) {
+		name, _, _ := strings.Cut(f, "=")
+		switch strings.TrimLeft(name, "-") {
+		case "mod", "modfile", "overlay":
+			continue
+		}
+		if strings.ContainsAny(f, " \t") {
+			quote := "'"
+			if strings.Contains(f, quote) {
+				quote = "\""
+			}
+			f = quote + f + quote
+		}
+		flags = append(flags, f)
+	}
+	// For an empty value, go would read the one that go env -w stored.
+	return append(os.Environ(), "GOWORK=off", "GOFLAGS= "+strings.Join(flags, " "))
+}
 
 // load reads packages of the module with their syntax and types. The mode is that
 // of -mod.

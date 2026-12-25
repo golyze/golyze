@@ -1,6 +1,7 @@
 package rulemod
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,10 +11,10 @@ import (
 	"slices"
 )
 
-// Write puts the files of a change into the module in dir, all of them or
-// none. It follows no symbolic link out of top, which dir is below. A file in
-// fresh must not exist.
-func Write(top, dir string, files Files, fresh ...string) (err error) {
+// Write puts a change into the module in dir, all of its files or none. It
+// follows no symbolic link out of top, which dir is below. It writes over no
+// file that is not as the change found it.
+func Write(top, dir string, c *Change) (err error) {
 	base, err := filepath.Rel(top, dir)
 	if err != nil {
 		return err
@@ -24,16 +25,18 @@ func Write(top, dir string, files Files, fresh ...string) (err error) {
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	path := func(name string) string { return filepath.Join(base, filepath.FromSlash(name)) }
-	before := Files{}
+	files, before := c.Files, c.before
 	for name := range files {
 		b, err := root.ReadFile(path(name))
+		old, existed := before[name]
+		there := filepath.Join(dir, filepath.FromSlash(name))
 		switch {
-		case err == nil && slices.Contains(fresh, name):
-			return &ErrTaken{filepath.Join(dir, filepath.FromSlash(name))}
-		case err == nil:
-			before[name] = b
-		case !errors.Is(err, fs.ErrNotExist):
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
 			return err
+		case err == nil && !existed:
+			return &ErrTaken{there}
+		case existed && (err != nil || !bytes.Equal(b, old)):
+			return fmt.Errorf("%s changed in the meantime, so nothing was written: run the command again", there)
 		}
 	}
 	var done []string

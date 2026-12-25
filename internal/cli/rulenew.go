@@ -11,8 +11,10 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/pattern"
@@ -55,6 +57,7 @@ func ruleNew(inv invocation) int {
 		}
 		return fail(fmt.Errorf("%q cannot name a rule: use lower-case letters, digits and _, and start with a letter", name))
 	}
+	defer lockRules()()
 	p, err := findRulePlace()
 	if err != nil {
 		return fail(err)
@@ -66,7 +69,7 @@ func ruleNew(inv invocation) int {
 	if err != nil {
 		return fail(err)
 	}
-	if err := p.write(made.Files, made.Rule, made.Test, made.Data); err != nil {
+	if err := p.write(made.Change); err != nil {
 		return fail(err)
 	}
 	at := func(name string) string { return printable(p.rel(filepath.Join(p.rules, filepath.FromSlash(name)))) }
@@ -86,6 +89,7 @@ func ruleAdd(inv invocation) int {
 		printError(inv.stderr, err)
 		return 2
 	}
+	defer lockRules()()
 	p, err := findRulePlace()
 	if err != nil {
 		return fail(err)
@@ -102,17 +106,40 @@ func ruleAdd(inv invocation) int {
 			return fail(err)
 		}
 	}
-	if err := p.write(added.Files); err != nil {
+	if err := p.write(added.Change); err != nil {
 		return fail(err)
 	}
 	list := printable(p.rel(filepath.Join(p.rules, added.File)))
 	fmt.Fprintf(inv.stdout, "added %s %s to %s\n", added.Expr, added.Version, list)
 	if added.Name == "" {
-		fmt.Fprintf(inv.stdout, "next: find its name with `golyze explain local`, and turn it on in golyze.yaml under rules, as local/<name>: shadow\n")
+		when := ""
+		if p.cfg.Path == "" {
+			when = ", once there is a golyze.yaml"
+		}
+		fmt.Fprintf(inv.stdout, "%s<name> is the analyzer's Name, which `golyze explain local` prints%s\n", p.next("local/<name>", ""), when)
 		return 0
 	}
 	fmt.Fprint(inv.stdout, p.next("local/"+added.Name, ""))
 	return 0
+}
+
+// lockRules makes commands that add rules at the same time take turns, as an
+// agent that runs several at once needs. Without the lock, rulemod.Write still
+// writes over nothing: the later command fails.
+func lockRules() (unlock func()) {
+	dir := cache.DefaultDir()
+	if dir == "" {
+		return func() {}
+	}
+	dir = filepath.Join(dir, "rules")
+	if os.MkdirAll(dir, 0o755) != nil {
+		return func() {}
+	}
+	f, err := cache.Lock(filepath.Join(dir, "lock"), time.Minute)
+	if err != nil {
+		return func() {}
+	}
+	return func() { _ = f.Close() }
 }
 
 // rulePlace is where a command adds a Go rule.
@@ -146,7 +173,7 @@ func (p *rulePlace) module() rulemod.Module {
 	if err != nil {
 		top = ""
 	}
-	return rulemod.Module{Dir: p.rules, Path: rulemod.NewPath(top, p.home), Tools: toolsVersion()}
+	return rulemod.Module{Dir: p.rules, Path: rulemod.NewPath(top, p.home), Tools: toolsVersion(), Shown: printable(p.rel(p.rules))}
 }
 
 // toolsVersion is the version of golang.org/x/tools in this golyze, which the
@@ -163,12 +190,12 @@ func toolsVersion() string {
 	return info.Deps[i].Version
 }
 
-func (p *rulePlace) write(files rulemod.Files, fresh ...string) error {
+func (p *rulePlace) write(c *rulemod.Change) error {
 	top, err := baseline.ModuleRoot(p.home)
 	if err != nil {
 		top = p.home
 	}
-	err = rulemod.Write(top, p.rules, files, fresh...)
+	err = rulemod.Write(top, p.rules, c)
 	if taken := (*rulemod.ErrTaken)(nil); errors.As(err, &taken) {
 		return fmt.Errorf("%s already exists", printable(p.rel(taken.What)))
 	}
@@ -256,8 +283,7 @@ func (p *rulePlace) next(id, todo string) string {
 		// Not indented: it goes below the one line that golyze init writes. init
 		// records what is there, which is the user's decision.
 		return then + "ask the user, and after they agree run `golyze init` and add to golyze.yaml:\n" +
-			"rules:\n  " + id + ": shadow\n" +
-			"With a golangci-lint configuration, golyze init names the command to run instead: add " + id + ": shadow under the rules that it writes.\n"
+			"rules:\n  " + id + ": shadow\n"
 	case p.cfg.Path == "":
 		// Without extends, the file would turn every other rule off.
 		return then + "create golyze.yaml here with:\n" +

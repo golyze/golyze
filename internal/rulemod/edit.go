@@ -33,6 +33,7 @@ type source struct {
 	declared map[string]bool
 
 	file    string // the file with Analyzers
+	exists  bool
 	content []byte
 	fset    *token.FileSet
 	syntax  *ast.File
@@ -70,11 +71,13 @@ func readSource(dir string) (*source, error) {
 		if err := s.read(RulesFile, []byte(emptyRules), false, &where); err != nil {
 			return nil, err
 		}
+		return s, nil
 	case where == "":
 		return nil, &listError{"no file of the package declares Analyzers"}
 	case s.list == nil:
 		return nil, &listError{where + ": Analyzers is not written as a list, []*analysis.Analyzer{...}"}
 	}
+	s.exists = true
 	return s, nil
 }
 
@@ -83,7 +86,9 @@ func (s *source) read(name string, content []byte, test bool, where *string) err
 	if err != nil {
 		return err
 	}
-	if !test {
+	// Another file can have another package, for go generate: that of the file
+	// with the list counts.
+	if !test && s.list == nil {
 		s.pkg = f.Name.Name
 	}
 	for _, imp := range f.Imports {
