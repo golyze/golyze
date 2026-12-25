@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/signal"
@@ -208,6 +209,10 @@ func (r *renamer) findRule(c *config.Config) error {
 	old, id := strings.TrimPrefix(r.old, local), strings.TrimPrefix(r.new, local)
 	var mods []string
 	for _, dir := range c.RuleDirs {
+		// Otherwise it would look as if it had no rules.
+		if _, err := os.ReadDir(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 		if load.IsModuleRoot(dir) {
 			mods = append(mods, dir)
 		}
