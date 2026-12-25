@@ -155,6 +155,9 @@ func Fall(x int) { switch x { case 1: fallthrough; default: panic(1) } }
 func Types(x any) { switch x.(type) { case int: panic(1); default: panic(2) } }
 func Selects(c chan int) { select { case <-c: panic(1); case c <- 1: panic(2) } }
 func Block() { { panic(1) } }
+func Setup() { setup() }
+func setup() { SetInside = func(f string, a ...any) { fmt.Printf(f, a...) } }
+func init() { SetInInit = func(f string, a ...any) { fmt.Printf(f, a...) } }
 func (T) Value() { panic(1) }
 func (t *T) Self() { t.Value() }
 
@@ -184,7 +187,7 @@ type Any = any
 
 var PrintVar = func(f string, a ...any) { fmt.Printf(f, a...) }
 
-var PrintSet func(f string, a ...any)
+var PrintSet, SetInside, SetInInit func(f string, a ...any)
 
 func SetsVar() { PrintSet = func(f string, a ...any) { fmt.Printf(f, a...) } }
 
@@ -211,6 +214,18 @@ func NeverPair() (int, error) { return 1, newErr() }
 func NeverNamed() (err error) { err = newErr(); return }
 func NeverConvert() error { return error(newErr()) }
 func NeverIndex(es []*myErr) error { return es[0] }
+func NeverAfterFatal(x bool) error { if x { return newErr() }; stdlog.Fatal(); return nil }
+func NeverAfterSwitch(x int) error { switch x { case 1: return newErr(); default: panic(1) }; return nil }
+func NeverAfterLoop() error { for { if hold.t == nil { return newErr() } }; return nil }
+func NeverAfterBelow(x bool) error { if x { return newErr() }; below.Stop(); return nil }
+func NeverAfterOwn(x bool) error { if x { return newErr() }; quit(); return nil }
+func NeverAfterValue(x bool) error { if x { return newErr() }; n := number(); _ = n; return nil }
+func NeverAfterCond(x bool) error { if x { return newErr() }; if number() > 1 { return nil }; return nil }
+func number() int { panic(1) }
+func NeverFarFatal() error { return below.NewOrStop(true) }
+func MaybeAfterLoop(xs []int) error { for range xs { return newErr() }; return nil }
+func MaybeInLoop(xs []int) error { for range xs { return nil }; return newErr() }
+func MaybeInSwitch(x int) error { switch x { case 1: return nil }; return newErr() }
 func Maybe(x bool) error { if x { return nil }; return newErr() }
 func (t T) NeverMethod() fmt.Stringer { var s *str; return s }
 func NeverAny() Any { var s *str; return s }
@@ -246,7 +261,7 @@ func TestTrimmedFacts(t *testing.T) {
 		"shapes/s.go":      bodyShapes,
 		"shapes/s_test.go": "package shapes\n\nvar forTests int\n",
 		"printer/p.go":     "package printer\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(f string, a ...any) }\n\ntype std struct{}\n\nfunc (std) Logf(f string, a ...any) { fmt.Printf(f, a...) }\n\nvar Std Logger = std{}\n\nfunc Use() { var l Logger = std{}; l.Logf(\"\") }\n",
-		"below/b.go":       "package below\n\nimport \"fmt\"\n\ntype T struct{}\n\nfunc New() *T { return new(T) }\nfunc (*T) Halt() { panic(1) }\nfunc Stop() { panic(1) }\nfunc Logf(f string, a ...any) { fmt.Printf(f, a...) }\nfunc Twice(x int) int { return x + x }\nfunc Err() error { return fmt.Errorf(\"x\") }\nfunc Pairs(kv ...string) { if len(kv)%2 != 0 { panic(1) } }\n",
+		"below/b.go":       "package below\n\nimport \"fmt\"\n\ntype T struct{}\n\nfunc New() *T { return new(T) }\nfunc (*T) Halt() { panic(1) }\nfunc Stop() { panic(1) }\nfunc Logf(f string, a ...any) { fmt.Printf(f, a...) }\nfunc Twice(x int) int { return x + x }\nfunc Err() error { return fmt.Errorf(\"x\") }\n\ntype E struct{}\n\nfunc (*E) Error() string { return \"\" }\n\nfunc NewOrStop(x bool) *E { if x { return &E{} }; Stop(); return nil }\nfunc Pairs(kv ...string) { if len(kv)%2 != 0 { panic(1) } }\n",
 		"dot/d.go":         "package dot\n\nfunc DotStop() { panic(1) }\n",
 		"cmd/main.go":      "package main\n\nimport (\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n\nfunc main() {}\n",
 	} {

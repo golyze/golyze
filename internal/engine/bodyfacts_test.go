@@ -52,7 +52,7 @@ func NeverNil() error { return newE() }
 func newE() *E { var e *E; return e }
 
 func Pairs(kv ...string) {
-	if len(kv)%2 != 0 {
+	if len(kv)%x.Pair != 0 {
 		panic("odd")
 	}
 }
@@ -74,6 +74,8 @@ func Map[T any](s []T, f func(T) T) []T {
 	"x/x.go": `package x
 
 import "os"
+
+const Pair = 2
 
 func Twice(n int) int { return 2 * n }
 
@@ -196,7 +198,9 @@ func TestModuleBodyFactsMatchUncached(t *testing.T) {
 			{"w/w.go", "fmt.Printf(format, args...)", "fmt.Print(len(format), len(args))", "govet/printf"},
 			{"x/x.go", "return 2 * n", "println(n); return n", "staticcheck/SA4017"},
 			{"w/w.go", "var e *E; return e", "return &E{}", "staticcheck/SA4023"},
-			{"w/w.go", "%2 != 0", "%3 == 7", "staticcheck/SA5012"},
+			{"w/w.go", "%x.Pair != 0", "%3 == 7", "staticcheck/SA5012"},
+			// Only the body of w.Pairs refers to it, no declaration of w.
+			{"x/x.go", "Pair = 2", "Pair = 3", "staticcheck/SA5012"},
 			{"x/x.go", "os.Exit(1)", "os.Getpid()", ""},
 		} {
 			src := maps.Clone(bodyTree)

@@ -555,6 +555,11 @@ func Run(g *load.Graph, o Options) *Result {
 		if o.Finished == nil || n.of != nil {
 			return
 		}
+		// What the entry refers to is known once all facts are taken: one of
+		// them can need the bodies checked apart after all.
+		for _, a := range n.takes() {
+			n.take(a)
+		}
 		f := Finished{Unit: n.unit, Diagnostics: n.diags, Skipped: n.skipped}
 		f.Kept, f.Pruned = n.checkedAgainst()
 		if n.unit.Types != nil && (o.Refers == nil || o.Refers(n.unit.Pkg)) {

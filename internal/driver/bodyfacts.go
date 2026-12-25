@@ -95,6 +95,9 @@ func (n *node) take(a *analysis.Analyzer) {
 		return
 	}
 	b.taken[a] = true
+	if n.unit.Mode == check.ModeFull && n.unit.Untyped() {
+		return // as when the analyzers run on n itself
+	}
 	src := n.source
 	if src.root && (src.unit.Untyped() || changedByTests(b.fset, src, a)) {
 		src = b.runAlone(a)

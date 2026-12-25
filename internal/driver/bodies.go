@@ -184,10 +184,8 @@ func (f *function) declares(name string) bool {
 	return f.local[name]
 }
 
-// trim drops the bodies that no fact can come from, and reports whether
-// anything is left that one can come from.
-func (s *bodySyntax) trim() bool {
-	var funcs []*function
+// functions lists the declared functions that have a body, once never is known.
+func (s *bodySyntax) functions() (funcs []*function) {
 	for _, f := range s.files {
 		for _, d := range f.Decls {
 			if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil {
@@ -195,7 +193,16 @@ func (s *bodySyntax) trim() bool {
 			}
 		}
 	}
-	s.findNever(funcs)
+	if s.never == nil {
+		s.findNever(funcs)
+	}
+	return funcs
+}
+
+// trim drops the bodies that no fact can come from, and reports whether
+// anything is left that one can come from.
+func (s *bodySyntax) trim() bool {
+	funcs := s.functions()
 	// A method of an interface is a printf wrapper when what implements it is,
 	// which any expression of the package can show.
 	all := s.printsThroughInterface()
@@ -211,9 +218,10 @@ func (s *bodySyntax) trim() bool {
 	for _, f := range funcs {
 		fd := f.decl
 		switch {
-		case all:
+		case all || assignsPrinter(fd.Body):
+			// The fact is about the variable or field, whatever function sets it.
 			take(fd)
-		case printsArguments(fd) || s.checksEven(f) || s.mayBePure(fd) || s.mayNotBeNil(f.file, fd) || !s.returns(f):
+		case printsArguments(fd) || s.checksEven(f) || s.mayBePure(fd) || s.mayNotBeNil(f) || !s.returns(f):
 			// Importers can name an exported one only.
 			candidates[fd.Name.Name] = append(candidates[fd.Name.Name], fd)
 			if fd.Name.IsExported() {
@@ -310,15 +318,14 @@ func forwards(body *ast.BlockStmt, name string) (yes bool) {
 	return yes
 }
 
-// printsArguments reports whether fd may be a printf wrapper, or gives a
-// variable or field a function that may be one.
+// printsArguments reports whether fd may be a printf wrapper.
 func printsArguments(fd *ast.FuncDecl) bool {
-	if name := printArguments(fd.Type); name != "" && forwards(fd.Body, name) {
-		return true
-	}
-	return assignsPrinter(fd.Body)
+	name := printArguments(fd.Type)
+	return name != "" && forwards(fd.Body, name)
 }
 
+// assignsPrinter reports whether in gives a variable or field a function that
+// may be a printf wrapper.
 func assignsPrinter(in ast.Node) (yes bool) {
 	check := func(values []ast.Expr) {
 		for _, v := range values {
@@ -472,7 +479,8 @@ func (s *bodySyntax) notBasic(t ast.Expr, depth int) bool {
 // results of fd. It asks for an interface that is never nil and whose value
 // may be: a result that some return gives a nil, or a pointer from memory that
 // may hold one, is none of those, and importers assume as much of it anyway.
-func (s *bodySyntax) mayNotBeNil(file *ast.File, fd *ast.FuncDecl) bool {
+func (s *bodySyntax) mayNotBeNil(f *function) bool {
+	fd := f.decl
 	if fd.Type.Results == nil {
 		return false
 	}
@@ -482,29 +490,23 @@ func (s *bodySyntax) mayNotBeNil(file *ast.File, fd *ast.FuncDecl) bool {
 			open, converts = append(open, s.mayBeNil(r.Type, 0)), append(converts, s.mayConvert(r.Type))
 		}
 	}
-	ast.Inspect(fd.Body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.ReturnStmt:
-			if len(n.Results) != len(open) {
-				return true
-			}
-			for i, r := range n.Results {
-				switch r := r.(type) {
-				case *ast.Ident:
-					open[i] = open[i] && r.Name != "nil"
-				case *ast.IndexExpr, *ast.StarExpr:
+	s.eachReturn(f, fd.Body.List, func(n *ast.ReturnStmt) {
+		if len(n.Results) != len(open) {
+			return
+		}
+		for i, r := range n.Results {
+			switch r := r.(type) {
+			case *ast.Ident:
+				open[i] = open[i] && r.Name != "nil"
+			case *ast.IndexExpr, *ast.StarExpr:
+				open[i] = open[i] && converts[i]
+			case *ast.SelectorExpr:
+				// A field, unless it is a name of another package.
+				if x, ok := r.X.(*ast.Ident); !ok || s.imports[f.file][x.Name] == nil {
 					open[i] = open[i] && converts[i]
-				case *ast.SelectorExpr:
-					// A field, unless it is a name of another package.
-					if x, ok := r.X.(*ast.Ident); !ok || s.imports[file][x.Name] == nil {
-						open[i] = open[i] && converts[i]
-					}
 				}
 			}
 		}
-		return true
 	})
 	return slices.Contains(open, true)
 }
@@ -512,11 +514,9 @@ func (s *bodySyntax) mayNotBeNil(file *ast.File, fd *ast.FuncDecl) bool {
 // mayNotBeNilAmong has the declared functions that mayNotBeNil holds for.
 func (s *bodySyntax) mayNotBeNilAmong(info *types.Info) map[types.Object]bool {
 	out := map[types.Object]bool{}
-	for _, f := range s.files {
-		for _, d := range f.Decls {
-			if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil && s.mayNotBeNil(f, fd) {
-				out[info.Defs[fd.Name]] = true
-			}
+	for _, f := range s.functions() {
+		if s.mayNotBeNil(f) {
+			out[info.Defs[f.decl.Name]] = true
 		}
 	}
 	return out
@@ -638,6 +638,95 @@ func (s *bodySyntax) reachClauses(f *function, body *ast.BlockStmt, every bool) 
 		ret, end = ret || r, end || e
 	}
 	return ret, end || !every
+}
+
+// eachReturn calls on for the returns in list that certainly are reached, as far
+// as an analyzer sees that does not judge conditions, and reports whether the
+// end of list certainly is. A return after a call that may never return is not
+// among them: go wants one after log.Fatal, and it says nothing about f.
+func (s *bodySyntax) eachReturn(f *function, list []ast.Stmt, on func(*ast.ReturnStmt)) (end bool) {
+	clauses := func(body *ast.BlockStmt, every bool) (end bool) {
+		for _, c := range body.List {
+			var list []ast.Stmt
+			switch c := c.(type) {
+			case *ast.CaseClause:
+				list, every = c.Body, every || c.List == nil
+			case *ast.CommClause:
+				list = c.Body
+			}
+			end = s.eachReturn(f, list, on) || end
+		}
+		return end || !every
+	}
+	for _, stmt := range list {
+		for l, ok := stmt.(*ast.LabeledStmt); ok; l, ok = stmt.(*ast.LabeledStmt) {
+			stmt = l.Stmt
+		}
+		end := true
+		switch stmt := stmt.(type) {
+		case *ast.ReturnStmt:
+			on(stmt)
+			end = false
+		case *ast.BranchStmt:
+			end = false
+		case *ast.ExprStmt:
+			c, ok := stmt.X.(*ast.CallExpr)
+			end = !ok || !s.mayNotReturn(f, c)
+		case *ast.BlockStmt:
+			end = s.eachReturn(f, stmt.List, on)
+		case *ast.AssignStmt, *ast.DeclStmt:
+			end = !s.stops(stmt)
+		case *ast.IfStmt:
+			if s.stops(stmt.Init) || s.stops(stmt.Cond) {
+				return false
+			}
+			end = s.eachReturn(f, stmt.Body.List, on)
+			if stmt.Else == nil {
+				end = true
+			} else if s.eachReturn(f, []ast.Stmt{stmt.Else}, on) {
+				end = true
+			}
+		case *ast.ForStmt:
+			s.eachReturn(f, stmt.Body.List, on)
+			end = stmt.Cond != nil
+		case *ast.RangeStmt:
+			s.eachReturn(f, stmt.Body.List, on)
+		case *ast.SwitchStmt:
+			end = clauses(stmt.Body, false)
+		case *ast.TypeSwitchStmt:
+			end = clauses(stmt.Body, false)
+		case *ast.SelectStmt:
+			end = clauses(stmt.Body, true)
+		}
+		if !end {
+			return false
+		}
+	}
+	return true
+}
+
+// stops reports whether n calls a function of the package that may never return
+// for its value. Calls to other packages are taken to return one: the opposite
+// would keep most bodies, for a function that hardly anyone writes.
+func (s *bodySyntax) stops(n ast.Node) (yes bool) {
+	if n == nil {
+		return false
+	}
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			switch fun := ast.Unparen(n.Fun).(type) {
+			case *ast.Ident:
+				yes = yes || s.never[fun.Name]
+			case *ast.SelectorExpr:
+				yes = yes || s.never[fun.Sel.Name]
+			}
+		}
+		return !yes
+	})
+	return yes
 }
 
 // mayNotReturn reports whether a call may be to a function that never returns.
