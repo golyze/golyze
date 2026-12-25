@@ -9,7 +9,6 @@ import (
 	"go/types"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -289,11 +288,7 @@ func PackagesCalled(short string) []string {
 	}
 	var out []string
 	for _, pkg := range stdsymbols.All() {
-		name := path.Base(pkg)
-		if isMajorVersion(name) {
-			name = path.Base(path.Dir(pkg))
-		}
-		if strings.HasSuffix(pkg, "/"+short) || pkg != short && name == short {
+		if strings.HasSuffix(pkg, "/"+short) || pkg != short && stdsymbols.PackageName(pkg) == short {
 			out = append(out, pkg)
 		}
 	}

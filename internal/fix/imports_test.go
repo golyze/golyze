@@ -84,6 +84,18 @@ func TestImports(t *testing.T) {
 			"package a\n\nimport ( //golyze:ignore r ok\n\t\"os\"\n)\n\nvar _, _ = errors.New, os.Args\n",
 			"package a\n\nimport ( //golyze:ignore r ok\n\t\"errors\"\n\t\"os\"\n)\n\nvar _, _ = errors.New, os.Args\n",
 		},
+		"a package that is a later major version": {
+			"package a\n\nvar _, _ = rand.IntN, rand.N[int]\n",
+			"package a\n\nimport \"math/rand/v2\"\n\nvar _, _ = rand.IntN, rand.N[int]\n",
+		},
+		"a later major version only for what no other package has": {
+			"package a\n\nvar _ = json.Marshal\n",
+			"package a\n\nimport \"encoding/json\"\n\nvar _ = json.Marshal\n",
+		},
+		"two packages that fit beside a later major version": {
+			"package a\n\nvar _ = rand.Int\n",
+			"package a\n\nvar _ = rand.Int\n",
+		},
 		"one for another": {
 			"package a\n\nimport \"fmt\"\n\nvar _ = errors.New\n",
 			"package a\n\nimport \"errors\"\n\nvar _ = errors.New\n",
