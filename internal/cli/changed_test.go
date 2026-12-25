@@ -289,6 +289,66 @@ func TestRunChangedWithASuppressionAtShadowFirst(t *testing.T) {
 	}
 }
 
+// A finding that the module has no record stands for the comments at its level
+// or below, and for no others of their entry.
+func TestRunChangedWithoutARecordAsksEachSuppression(t *testing.T) {
+	const removes = "\nimport \"os\"\n\nfunc F() { os.Remove(\"a\") } //golyze:ignore errcheck/unchecked-error // x\n"
+	const never = "//go:build never\n\npackage m\n"
+	for level, tc := range map[string]struct {
+		file string // whose golyze/new-suppression has the level
+		want []string
+		not  string
+	}{
+		"shadow":  {"a.go", []string{"b.go:5"}, "a.go:7:45"},
+		"warning": {"b.go", []string{"a.go:7:45"}, "b.go:5:45"},
+	} {
+		t.Run(level, func(t *testing.T) {
+			changedRepo(t)
+			put(t, map[string]string{"a.go": never + "\nfunc F() {}\n", "b.go": "package m\n\nfunc F() {}\n"})
+			git(t, "add", "-A")
+			git(t, "commit", "-q", "-m", "F")
+			// The change adds the configuration, so the missing record is new too.
+			put(t, map[string]string{
+				"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  golyze/new-suppression: error\n  golyze/missing-baseline: warning\noverrides:\n  - files: [" + tc.file + "]\n    rules:\n      golyze/new-suppression: " + level + "\n",
+				"a.go":        never + removes,
+				"b.go":        "package m\n" + removes,
+			})
+			code, stdout, stderr := run("run", "--new=HEAD")
+			for _, want := range tc.want {
+				if code != 1 || !strings.Contains(stdout, want) {
+					t.Errorf("want %s: exit %d, stdout %q, stderr %q", want, code, stdout, stderr)
+				}
+			}
+			if strings.Contains(stdout, tc.not) {
+				t.Errorf("want no %s: stdout %q", tc.not, stdout)
+			}
+		})
+	}
+}
+
+// The hint about a moved approval is offered when the first comment of the
+// entry is at shadow and another one is not.
+func TestRunChangedOffersAMoveWithASuppressionAtShadowFirst(t *testing.T) {
+	const never = "//go:build never\n\npackage m\n"
+	removes := func(decl string) string {
+		return "\nimport \"os\"\n\nfunc " + decl + "() { os.Remove(\"a\") } //golyze:ignore errcheck/unchecked-error // x\n"
+	}
+	changedRepo(t)
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  golyze/new-suppression: error\noverrides:\n  - files: [a.go]\n    rules:\n      golyze/new-suppression: shadow\n",
+		"a.go":        never + removes("F"),
+		"b.go":        "package m\n" + removes("F"),
+	})
+	succeed(t, "baseline", "record", "--rules", "golyze/new-suppression,golyze/weakened-config")
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "F")
+	put(t, map[string]string{"a.go": never + removes("G"), "b.go": "package m\n" + removes("G")})
+	code, stdout, stderr := run("run", "--new=HEAD")
+	if code != 1 || !strings.Contains(stdout, "golyze baseline move '.:F:errcheck/unchecked-error' '.:G:errcheck/unchecked-error'") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
 // carrySlowRule makes this process a golyze built with the Go rule
 // local/slow, which is slow where the package has a file named slow and
 // prints to standard output.
