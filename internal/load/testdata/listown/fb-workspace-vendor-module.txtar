@@ -1,0 +1,17 @@
+The vendor directory beside go.work is that of a module, so go does not use it.
+want: fallback: is not of the workspace
+gowork: on
+-- go.work --
+go 1.24
+
+use .
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- m.go --
+package m
+-- vendor/modules.txt --
+# example.com/vv v1.0.0
+## explicit; go 1.18
+example.com/vv/pkg

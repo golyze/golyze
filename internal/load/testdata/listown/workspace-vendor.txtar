@@ -1,0 +1,104 @@
+A workspace with a vendor directory (go work vendor): a package in a vendor
+directory, a module of the workspace, modules that a go.mod and go.work replace,
+and a module below another one (work_vendor_modules_txt_conditional).
+want: same
+gowork: on
+patterns: ./... ./staging/b/...
+-- go.work --
+go 1.24
+
+use (
+	.
+	./staging/b
+)
+
+replace example.com/w => ./local/w
+-- go.mod --
+module example.com/m
+
+go 1.24
+
+require (
+	example.com/b v0.0.0
+	example.com/r v1.0.0
+	example.com/vv v1.0.0
+	example.com/w v1.0.0
+)
+
+replace example.com/b => ./staging/b
+-- m.go --
+package m
+
+import (
+	_ "example.com/b/sub"
+	_ "example.com/vv/pkg"
+	_ "example.com/w"
+)
+-- m_test.go --
+package m_test
+
+import (
+	"testing"
+
+	_ "example.com/r"
+)
+
+func TestM(t *testing.T) {}
+-- staging/b/go.mod --
+module example.com/b
+
+go 1.23
+
+require (
+	example.com/r v1.0.0
+	example.com/vv v0.9.0
+)
+
+replace example.com/r => ../../local/r
+-- staging/b/sub/b.go --
+package sub
+
+import (
+	_ "example.com/r"
+	_ "example.com/vv/pkg"
+)
+-- local/r/go.mod --
+module example.com/r
+
+go 1.20
+-- local/r/r.go --
+package r
+-- local/w/go.mod --
+module example.com/w
+
+go 1.21
+-- local/w/w.go --
+package w
+-- vendor/modules.txt --
+## workspace
+# example.com/b v0.0.0 => ./staging/b
+## explicit; go 1.23
+# example.com/r v1.0.0 => ./local/r
+## explicit; go 1.20
+example.com/r
+# example.com/vv v0.9.0
+## explicit
+# example.com/vv v1.0.0
+## explicit; go 1.18
+example.com/vv/pkg
+example.com/vv/pkg/dep
+# example.com/w v1.0.0 => ./local/w
+## explicit; go 1.21
+example.com/w
+# example.com/r => ./local/r
+# example.com/w => ./local/w
+-- vendor/example.com/r/r.go --
+package r
+-- vendor/example.com/w/w.go --
+package w
+-- vendor/example.com/vv/pkg/p.go --
+package pkg
+
+import _ "example.com/vv/pkg/dep"
+-- vendor/example.com/vv/pkg/dep/d.go --
+package dep
