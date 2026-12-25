@@ -38,6 +38,13 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 				"../lib/l.go":   "package lib\n",
 			}
 		}},
+		{"replace of a version in two modules", "", func(top string) map[string]string {
+			replace := "\nreplace example.com/dep v0.0.0 => " + top + "/dep\n"
+			return map[string]string{
+				"go.mod": require + replace, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n)\n",
+				"a/b/go.mod": "module example.com/b\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n" + replace, "a/b/b.go": "package b\n",
+			}
+		}},
 		{"-modfile", "-modfile=local.mod", func(top string) map[string]string {
 			return map[string]string{"go.mod": require, "local.mod": require + "\nreplace example.com/dep => " + top + "/dep\n"}
 		}},
@@ -84,6 +91,22 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		commitAll(t)
 		put(t, map[string]string{"app/bad.go": "package app\n\nimport \"os\"\n\n// F has a comment now.\nfunc F() { os.Remove(\"x\") }\n"})
 		wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+	})
+	t.Run("replaces with a directory outside the repository", func(t *testing.T) {
+		changedRepo(t)
+		git(t, "rm", "-qrf", "app", "lib")
+		outside := filepath.ToSlash(filepath.Dir(workingDir(t)))
+		mod := func(name string) string {
+			return "module example.com/" + name + "\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep v0.0.0 => " + outside + "/dep\n"
+		}
+		put(t, map[string]string{
+			"golyze.yaml": dropsErrors, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n\t../c\n)\n",
+			"go.mod": mod("m"), "a/b/go.mod": mod("b"), "../c/go.mod": mod("c"), "a/b/b.go": "package b\n", "../c/c.go": "package c\n",
+			"../dep/go.mod": dep, "../dep/d.go": fails, "app/g.go": callsDep,
+		})
+		commitAll(t)
+		put(t, map[string]string{"app/g.go": callsDep + "\n// A comment.\n"})
+		wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
 	})
 	// The code before the change needs a generated file of a module that the
 	// current code no longer imports.

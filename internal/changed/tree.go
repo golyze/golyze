@@ -653,6 +653,9 @@ func (t *Tree) outside(run Run, work string) error {
 	if err := t.ownAll(in, run, work, nil, owned); err != nil {
 		return err
 	}
+	if err := t.shareReplaces(in); err != nil {
+		return err
+	}
 	return t.sealed(in)
 }
 
