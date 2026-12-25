@@ -912,6 +912,42 @@ func TestRunFixDoubleNegation(t *testing.T) {
 	wantFiles(t, map[string]string{"a.go": strings.NewReplacer("!!(t{} == t{})", "(t{} == t{})", "!!b, !(!b), !!!!b, a && !!(a || b)", "b, b, b, a && (a || b)").Replace(src)})
 }
 
+// The code keeps its indentation and the file its line ends, also when gofmt does
+// not format it afterwards.
+func TestRunFixBlankLines(t *testing.T) {
+	const (
+		src   = "package m\n\nfunc F(x int) int {\n\n\tif x > 0 {\n\t\tx++\n\t\treturn x\n\t}\n\treturn 0\n}\n\ntype T struct{}\n\ntype TT struct {\n\tT\n\tm int\n}\n"
+		fixed = "package m\n\nfunc F(x int) int {\n\tif x > 0 {\n\t\tx++\n\n\t\treturn x\n\t}\n\n\treturn 0\n}\n\ntype T struct{}\n\ntype TT struct {\n\tT\n\n\tm int\n}\n"
+		odd   = "\nvar  odd = TT{}.m\n"
+	)
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	for name, tc := range map[string]struct{ src, want string }{
+		"unformatted": {src + odd, fixed + odd}, "CRLF": {crlf(src), crlf(fixed)}, "unformatted with CRLF": {crlf(src + odd), crlf(fixed + odd)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			textModule(t, map[string]string{
+				"go.mod":      "module example.com/m\n\ngo 1.27\n",
+				"golyze.yaml": "extends:\n  - golyze:nlreturn/all\n  - golyze:whitespace/all\n  - golyze:wsl/all\n  - golyze:embeddedstructfieldcheck\n",
+				"a.go":        tc.src,
+			})
+			_, diff, _ := run("run", "--fix-suggestions", "--diff")
+			if code, stdout, stderr := run("run", "--fix-suggestions"); code != 0 || stderr != "" {
+				t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+			}
+			wantFiles(t, map[string]string{"a.go": tc.want})
+			if err := os.WriteFile("a.go", []byte(tc.src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			apply := exec.Command("git", "apply", "-p1")
+			apply.Stdin = strings.NewReader(diff)
+			if out, err := apply.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s\n%s", err, out, diff)
+			}
+			wantFiles(t, map[string]string{"a.go": tc.want})
+		})
+	}
+}
+
 // The options of whitespace that make its fix delete a comment make it a
 // suggestion.
 func TestRunFixUnsafeOptions(t *testing.T) {

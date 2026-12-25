@@ -35,27 +35,29 @@ type File struct {
 // after which a //golyze:ignore would cover other code is not applied.
 func Apply(read func(name string) ([]byte, error), fixes []*report.Fix) (files []File, applied []bool, err error) {
 	texts, comments, taken := map[string][]byte{}, map[string]*Text{}, map[string]edits{}
+	ends := map[string]*lines{}
 	applied = make([]bool, len(fixes))
 	for i, f := range fixes {
-		changes := false
 		for _, e := range f.Edits {
 			if _, ok := texts[e.File]; !ok {
 				if texts[e.File], err = read(e.File); err != nil {
 					return nil, nil, err
 				}
-				comments[e.File] = ParseText(texts[e.File])
+				comments[e.File], ends[e.File] = ParseText(texts[e.File]), newLines(texts[e.File])
 			}
 			if e.End > len(texts[e.File]) {
 				return nil, nil, fmt.Errorf("%s: the file changed while golyze ran", e.File)
 			}
-			changes = changes || string(texts[e.File][e.Start:e.End]) != e.Text
 		}
 		var es []report.Edit
+		covers := true
 		for name, in := range f.ByFile() {
 			kept, ok := comments[name].Keep(in)
-			es, changes = append(es, kept...), changes && ok
+			kept = ends[name].fit(kept)
+			es, covers = append(es, kept...), covers && ok && comments[name].coversSame(kept)
 		}
-		applied[i] = changes && take(taken, es)
+		changes := slices.ContainsFunc(es, func(e report.Edit) bool { return string(texts[e.File][e.Start:e.End]) != e.Text })
+		applied[i] = covers && changes && take(taken, es)
 	}
 	files = make([]File, len(taken))
 	var wg sync.WaitGroup
@@ -82,8 +84,17 @@ func Apply(read func(name string) ([]byte, error), fixes []*report.Fix) (files [
 
 // formatted returns after, formatted when gofmt accepts before: only code
 // that it accepts is kept so. Not when it would sort another import under a
-// //golyze:ignore.
+// //golyze:ignore. A file is accepted in spite of \r\n line ends, which it
+// keeps: a checkout on Windows can have them in every file.
 func formatted(before, after []byte) []byte {
+	lf, crlf := []byte("\n"), []byte("\r\n")
+	if n := bytes.Count(before, crlf); n > 0 && n == bytes.Count(before, lf) {
+		text := bytes.ReplaceAll(after, crlf, lf)
+		if f := formatted(bytes.ReplaceAll(before, crlf, lf), text); !bytes.Equal(f, text) {
+			return bytes.ReplaceAll(f, lf, crlf)
+		}
+		return after
+	}
 	if f, err := format.Source(before); err != nil || !bytes.Equal(f, before) {
 		return after
 	}
