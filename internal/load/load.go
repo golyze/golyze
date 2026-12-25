@@ -35,11 +35,13 @@ type Module struct {
 // variant-qualified import path ("p [p.test]"), which is the only unique key
 // once -test is given.
 type Package struct {
-	ID         string
-	PkgPath    string
-	Name       string
-	Dir        string
-	GoFiles    []string // absolute paths
+	ID      string
+	PkgPath string
+	Name    string
+	Dir     string
+	// GoFiles are absolute paths. The cgo step, which may run in the background,
+	// replaces them when RunsCgo: before Graph.WaitCgo, read Sources instead.
+	GoFiles    []string
 	Sources    []string // the Go files as written, even when GoFiles are cgo's output
 	OtherFiles []string // non-Go sources (assembly, C), for asmdecl and friends
 	Ignored    []string // files excluded by build constraints, for buildtag
@@ -820,7 +822,7 @@ func roots(g *Graph, tests bool) []*Package {
 	}
 	var out []*Package
 	for _, p := range g.Packages {
-		if !p.Target || p.IsTestMain() || len(p.GoFiles) == 0 {
+		if !p.Target || p.IsTestMain() || len(p.Sources) == 0 {
 			continue
 		}
 		if p.ForTest == "" && hasTestVariant[p.PkgPath] {

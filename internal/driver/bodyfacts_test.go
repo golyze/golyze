@@ -18,7 +18,7 @@ func TestReusableRoots(t *testing.T) {
 		if err := os.WriteFile(file, make([]byte, size), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return &load.Package{ID: id, PkgPath: path, ForTest: forTest, GoFiles: []string{file}, Imports: imports, Module: &load.Module{Main: true}}
+		return &load.Package{ID: id, PkgPath: path, ForTest: forTest, GoFiles: []string{file}, Sources: []string{file}, Imports: imports, Module: &load.Module{Main: true}}
 	}
 	// The tests of m/w import another module, which imports m/x, whose tests
 	// import m/w.
