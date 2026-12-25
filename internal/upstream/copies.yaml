@@ -123,6 +123,8 @@ copies:
         change: Takes the packages for TypeCheck from Config.Importer when it is set.
       lint/rule.go:
         change: Sets FailurePosition.File.
+      rule/empty_lines.go:
+        change: Finds the last line of a comment in a file with CRLF line ends too.
       rule/modifies_value_receiver.go:
         change: Skips methods without a body, on which it panicked.
       rule/package_comments.go:

@@ -2,10 +2,12 @@ package linters
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/gostaticanalysis/comment"
 	"github.com/gostaticanalysis/comment/passes/commentmap"
@@ -83,6 +85,89 @@ func withoutComments(pass *analysis.Pass, linter string) (*analysis.Pass, map[*a
 		p.ResultOf[commentmap.Analyzer] = comment.New(pass.Fset, files)
 	}
 	return &p, originals
+}
+
+// wholeComments is for an analyzer that asks go/ast where a comment ends. The
+// answer is too early in a file with CRLF line ends, since it is computed from
+// the length of the text, which has no \r. The parser could give every linter
+// the longer comments, but then those that read the text would find the \r.
+func wholeComments(a *analysis.Analyzer) {
+	run := a.Run
+	a.Run = func(pass *analysis.Pass) (any, error) {
+		p := *pass
+		p.Files = make([]*ast.File, len(pass.Files))
+		for i, f := range pass.Files {
+			p.Files[i] = withWholeComments(pass.Fset.File(f.FileStart), f)
+		}
+		return run(&p)
+	}
+}
+
+// withWholeComments returns the file with comments as long as they are in it,
+// copied if one was not. Only File.Comments has them, not the Doc and Comment
+// fields of the nodes.
+func withWholeComments(tf *token.File, f *ast.File) *ast.File {
+	groups := slices.Clone(f.Comments)
+	changed := false
+	for i, g := range groups {
+		for j, c := range g.List {
+			last := strings.LastIndexByte(c.Text, '\n')
+			if last < 0 || !strings.HasSuffix(c.Text, "*/") {
+				continue // on one line, or without an end
+			}
+			start := tf.LineStart(tf.PositionFor(c.Slash, false).Line + strings.Count(c.Text, "\n"))
+			missing := int(start-c.End()) + len(c.Text[last+1:])
+			if missing <= 0 {
+				continue
+			}
+			if groups[i] == g {
+				groups[i] = &ast.CommentGroup{List: slices.Clone(g.List)}
+				changed = true
+			}
+			groups[i].List[j] = &ast.Comment{Slash: c.Slash, Text: c.Text[:last] + strings.Repeat("\r", missing) + c.Text[last:]}
+		}
+	}
+	if !changed {
+		return f
+	}
+	whole := *f
+	whole.Comments = groups
+	return &whole
+}
+
+// spareComments makes an analyzer that removes blank lines offer no fix that
+// deletes a comment before code on the same line, as in "*/}". whitespace and
+// wsl overlook such a comment and take its lines for blank.
+//
+// Other comments are left to the fix: whitespace has options with which it
+// deletes them, and its fixes are not safe then.
+func spareComments(a *analysis.Analyzer) {
+	run := a.Run
+	a.Run = func(pass *analysis.Pass) (any, error) {
+		p := *pass
+		p.Report = func(d analysis.Diagnostic) {
+			for i, f := range d.SuggestedFixes {
+				if slices.ContainsFunc(f.TextEdits, func(e analysis.TextEdit) bool { return deletesComment(pass, e) }) {
+					d.SuggestedFixes[i].TextEdits = nil
+				}
+			}
+			pass.Report(d)
+		}
+		return run(&p)
+	}
+}
+
+// deletesComment reports whether an edit puts nothing but line ends in place of
+// a comment that ends on the line where the edit does.
+func deletesComment(pass *analysis.Pass, e analysis.TextEdit) bool {
+	i := slices.IndexFunc(pass.Files, func(f *ast.File) bool { return f.FileStart <= e.Pos && e.Pos <= f.FileEnd })
+	if i < 0 || strings.Trim(string(e.NewText), "\r\n") != "" {
+		return false
+	}
+	line := func(p token.Pos) int { return pass.Fset.PositionFor(p, false).Line }
+	return slices.ContainsFunc(pass.Files[i].Comments, func(g *ast.CommentGroup) bool {
+		return e.Pos <= g.Pos() && g.End() <= e.End && line(g.End()) == line(e.End)
+	})
 }
 
 // copyWith copies a file with other nodes in place of some, such as comment

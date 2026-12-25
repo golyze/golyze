@@ -983,6 +983,59 @@ func TestRunFixKeepsCommentOfOpeningLine(t *testing.T) {
 	}
 }
 
+// The \r of CRLF line ends are not in the text of a comment, whose length
+// go/ast takes for the end.
+func TestRunAfterLongCommentWithCRLF(t *testing.T) {
+	const (
+		comment = "\t/*\n\t\ta\n\t\tb\n\t\tc\n\t\td\n\t*/\n"
+		// Only H has a blank line, below its comment.
+		src = "package m\n\nfunc F() {\n" + comment + "\tprintln()\n}\n\nfunc G() {\n\tprintln()\n" + comment + "}\n\n" +
+			"func H() {\n\tprintln()\n" + comment + "\n}\n\n" +
+			"func I(n int) {\n\tswitch n {\n\tcase 1:\n\t\tprintln()\n\t" + comment + "\tcase 2:\n\t}\n}\n"
+		fixable = " can be fixed with --fix\n"
+	)
+	for rule, want := range map[string]string{
+		"whitespace/unnecessary-newline: error": "a.go:32:1: unnecessary trailing newline (whitespace/unnecessary-newline)\n1 finding" + fixable,
+		"wsl/whitespace: error": "a.go:21:1: block should not end with a whitespace (or comment) (wsl/whitespace)\n" +
+			"a.go:32:1: block should not end with a whitespace (or comment) (wsl/whitespace)\n2 findings" + fixable,
+		"wsl_v5/whitespace: { level: error, options: { case-max-lines: 1 } }": "a.go:31:1: unnecessary whitespace (trailing-whitespace) (wsl_v5/whitespace)\n" +
+			"a.go:43:4: missing whitespace below this line (case-trailing-newline) (wsl_v5/whitespace)\n2 findings" + fixable,
+		"revive/empty-lines: error": "a.go:23:10: empty-lines: extra empty line at the end of a block (revive/empty-lines)\n",
+	} {
+		for end, eol := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
+			name, _, _ := strings.Cut(rule, ":")
+			t.Run(name+" with "+end, func(t *testing.T) {
+				textModule(t, map[string]string{
+					"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  " + rule + "\n", "a.go": strings.ReplaceAll(src, "\n", eol),
+				})
+				wantFixRun(t, "", 1, want, "")
+			})
+		}
+	}
+}
+
+// whitespace and wsl take the lines of a comment for blank when it ends on the
+// line of the code below it.
+func TestRunFixKeepsCommentBeforeCode(t *testing.T) {
+	const comment = "/* a\n\tb\n\tc\n\td\n\t*/"
+	for linter, tc := range map[string]struct{ src, out string }{
+		"whitespace": {"func F() {\n\tprintln()\n\t" + comment + "}\n", "a.go:9:4: unnecessary trailing newline (whitespace/unnecessary-newline)\n"},
+		"wsl": {
+			"func F(n int) {\n\tswitch n {\n\tcase 1:\n\t" + comment + "println()\n\t}\n}\n",
+			"a.go:5:9: block should not start with a whitespace (wsl/whitespace)\n",
+		},
+	} {
+		for end, eol := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
+			t.Run(linter+" with "+end, func(t *testing.T) {
+				src := strings.ReplaceAll("package m\n\n"+tc.src, "\n", eol)
+				textModule(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "extends: [golyze:" + linter + "/all]\n", "a.go": src})
+				wantFixRun(t, "--fix", 1, tc.out, "")
+				wantFiles(t, map[string]string{"a.go": src})
+			})
+		}
+	}
+}
+
 // The options of whitespace that make its fix delete a comment make it a
 // suggestion.
 func TestRunFixUnsafeOptions(t *testing.T) {
