@@ -1,16 +1,16 @@
 name: Feature request
-description: A new rule, linter, option or command, or a change of how golyze behaves
+description: A new option or command, a built-in rule, or a change of how golyze behaves
 type: Feature
 body:
   - type: markdown
     attributes:
       value: |
-        Please look at the [roadmap](https://github.com/golyze/golyze#roadmap) and [search the open and closed issues](https://github.com/golyze/golyze/issues?q=is%3Aissue) first.
+        Please look at the [roadmap](https://github.com/golyze/golyze#roadmap) and [search the open and closed issues](https://github.com/golyze/golyze/issues?q=is%3Aissue) first. For an analyzer that golyze does not have, [`golyze rule add`](https://github.com/golyze/golyze/blob/main/docs/cli.md#golyze-rule-add) needs no change here.
   - type: textarea
     id: problem
     attributes:
       label: Problem
-      description: What you are trying to do, and what golyze does today. For a rule, show real code that it should report, and say what goes wrong when nobody notices.
+      description: What you are trying to do, and what golyze does today. For a built-in rule, say why adding its analyzer is not enough, show real code that it should report, and say what goes wrong when nobody notices.
     validations:
       required: true
   - type: textarea

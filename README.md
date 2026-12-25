@@ -5,7 +5,7 @@
 
 <h1 align="center">golyze</h1>
 
-<p align="center"><strong>A fast Go linter built for AI coding agents.</strong></p>
+<p align="center"><strong>Adopt Go analyzers step by step, in the loop of your coding agent.</strong></p>
 
 <p align="center"><a href="#why-golyze">Why golyze?</a> · <a href="#installation">Installation</a> · <a href="#getting-started">Getting started</a> · <a href="docs/rules.md">Rules</a> · <a href="docs/README.md">Documentation</a> · <a href="#roadmap">Roadmap</a></p>
 
@@ -19,33 +19,28 @@
 > [!IMPORTANT]
 > golyze is pre-release software. Anything marked *(planned)* does not work yet, and the [roadmap](#roadmap) lists it. Everything else works in a build from `main`.
 
+golyze is where a repository adopts analyzers step by step, next to `go vet` and inside the edit loop of a coding agent. You turn an analyzer on before the old code is clean, golyze reports only what a change adds, and the old violations shrink with the changes that touch them.
+
 ## Highlights
 
-- **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file, and 16 to 76 times faster than golangci-lint in CI with empty caches ([benchmarks](docs/benchmarks.md)).
-- **Reports what your change added.** Old violations stay out of the way, so a rule can be turned on before the code is clean.
-- **Few built-in rules, and any analyzer you add.** golyze has the rules of vet and staticcheck, with [every rule on one page](docs/rules.md). One command adds a published analyzer, such as errcheck.
+- **Reports what your change added.** Old violations stay out of the way, so a rule can start working before the code is clean.
+- **Any analyzer, next to a few built-in rules.** golyze has the rules of vet and staticcheck, with [every rule on one page](docs/rules.md). One command adds a published [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, and your own need no golyze-specific API.
+- **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file ([benchmarks](docs/benchmarks.md)).
 - **Says what to do next.** One line per issue, with a hint on what to use instead when the rule has one.
-- **Built on `go/analysis`.** Your own analyzers and published ones run next to the built-in linters, with no golyze-specific API to learn.
 
 ## Why golyze?
 
-Coding agents write Go in a loop: edit, check, fix. A linter helps most inside that loop, where a mistake costs one more edit instead of a review comment. Go already has good checks. golyze exists to make them work there.
+Coding agents write Go in a loop: edit, check, fix. A check helps most inside that loop, where a mistake costs one more edit instead of a review comment. An agent also acts on everything that a tool prints, so old findings next to new ones send it to code that nobody asked it to change.
 
-### go vet
+Go has good checks for code that is clean. golyze is for getting there:
 
-`go vet` comes with Go, and you should keep it. golyze runs vet's analyzers too, next to many others.
+| You have | Use |
+|---|---|
+| The checks that come with Go, and nothing to add | `go vet`, which you should keep in any case. `go test` runs a part of it |
+| Analyzers of your own whose findings are all fixed | A [`go.vet` file](https://github.com/golang/go/issues/82464), which the Go team is working on. It adds analyzers to `go test`, where every finding fails the test |
+| Analyzers that still find something in old code, or that you are trying out | golyze |
 
-The Go team is also working on [`go.vet` files](https://github.com/golang/go/issues/82464), which let a repository add its own analyzers to `go test`. Every finding there fails the test, so old violations have to be fixed first. golyze will read the same files and report only what a change adds *(planned)*, so a rule can start working before the code is clean.
-
-### golangci-lint
-
-golangci-lint brought Go's linters together, and golyze builds on that work. It is a wider collection: golyze has govet, staticcheck and a few more built in, and you add the analyzers you want with [`golyze rule add`](docs/cli.md#golyze-rule-add). golyze does not read golangci-lint's configuration or honor `//nolint` comments, and both can run side by side.
-
-What differs is how it runs. golangci-lint compiles every dependency to learn its types. golyze type-checks from source in one process, and after an edit it checks again only what the edit can affect. Linting lazygit in CI with empty caches takes 1.1 seconds instead of 36.8.
-
-### Coding agents
-
-An agent runs a linter far more often than a person does, and acts on everything it prints. So golyze answers in a fraction of a second, keeps each issue short and, with `--new`, leaves out the violations that were there before. It prints the same for an agent and a person, and its last line says how the run ended, so output that was cut shows.
+An analyzer that has nothing left to find can stay in golyze or move to a `go.vet` file. It is the same Go code in both.
 
 ## Installation
 
@@ -68,13 +63,13 @@ go install ./cmd/golyze
 
 ## Getting started
 
-In a Go module, [`golyze init`](docs/cli.md#golyze-init) writes `golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there, so that only new ones are reported:
+In a Go module, [`golyze init`](docs/cli.md#golyze-init) writes `golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there:
 
 ```sh
 golyze init
 ```
 
-A module that uses golangci-lint is set up the same way. golyze leaves `.golangci.yml` as it is, so both can run side by side while rules move over.
+It leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side.
 
 Then lint your module:
 
@@ -84,31 +79,70 @@ golyze run --new          # only what your change added
 golyze run --fix          # apply safe fixes; add --diff to only see them
 ```
 
-It prints a line per issue, a hint when the rule has one, and last how the run ended:
+It prints a line per issue, with a hint below when the rule has one, and last how the run ended:
 
 ```console
 $ golyze run
-token/token.go:11:9: error: Do not call time.Now. (local/no_time_now)
-	hint: Use clock.Now so tests can control time.
+token/token.go:11:7: error: do not call time.Now: take the time as an argument (local/no_time_now)
 token/token.go:16:14: error: printf: fmt.Printf format %d has arg id of wrong type string (govet/printf)
-golyze: fail: 2 errors in 1 package
+golyze: fail: 2 errors in 3 packages
 ```
 
-If the module has old violations, record them and commit the files. From then on, `golyze run` fails only on what exceeds this [baseline](docs/configuration.md#old-violations). The command refuses violations in code that you just wrote, so an agent can run it too:
+### Adopt an analyzer
 
-```sh
-golyze baseline update
+This takes [errcheck](https://github.com/kisielk/errcheck), which reports errors that nobody checks, from the first look to the end.
+
+**1. Add it.** golyze puts it into `.golyze/rules/`, a Go module of its own:
+
+```console
+$ golyze rule add github.com/kisielk/errcheck/errcheck
+added errcheck.Analyzer v1.30.0 to .golyze/rules/rules.go
+next: add local/errcheck: shadow under rules in golyze.yaml
 ```
+
+**2. Look at what it finds.** At `shadow`, a rule fails nothing. `golyze rule sample` prints its findings with their code, to judge whether they are worth fixing:
+
+```console
+$ golyze rule sample local/errcheck
+api/api.go:13:9: local/errcheck: unchecked error
+        w.Write([]byte("ok"))
+    }
+...
+4 of 4 findings, 0 judged
+```
+
+**3. Turn it on.** Set it to `error` in `golyze.yaml`, and record the old findings in the [baseline](docs/configuration.md#old-violations), one file for each rule:
+
+```console
+$ golyze baseline update
+local/errcheck: 4 more
+golyze: pass: the record matches the code
+$ golyze run
+golyze: pass: 0 findings in 2 packages; 4 in the baseline not shown
+```
+
+**4. Go on with your work.** From now on, new code has to follow the rule. A change that fixes an old finding lowers the record with the same command, which refuses to record what the change wrote:
+
+```console
+$ golyze baseline update
+store/store.go:24:14: error: unchecked error (local/errcheck)
+	not recorded, since this change wrote the code
+	next: fix the code, or add a //golyze:ignore comment with a reason
+local/errcheck: 1 fewer
+golyze: fail: 1 finding was not recorded
+```
+
+**5. Finish it.** `golyze baseline` lists what is left of each rule. When the file of a rule is gone, all of the code follows it.
 
 ### With a coding agent
 
-Add one line to `AGENTS.md` or `CLAUDE.md`:
+`golyze init` adds this line to `AGENTS.md`. Add it by hand to any other file that your agent reads:
 
 ```md
-Before you finish, run `golyze run --new` and fix what it reports. `golyze skill get golyze` says how.
+- After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.
 ```
 
-With `--new`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it approves a suppression or weakens a rule. Another skill has it [turn conventions into rules](docs/custom-rules.md).
+With `--new`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it adds a suppression or weakens a rule. Another skill has it [turn conventions into rules](docs/custom-rules.md).
 
 ## Rules
 
@@ -148,7 +182,7 @@ To accept a single finding, write a [`//golyze:ignore`](docs/configuration.md#su
 
 ## Custom rules
 
-A golyze rule is a [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, the same kind that `go vet`, gopls and golangci-lint run. Write one for your repository or import a published one, and list it in `.golyze/rules/`:
+A golyze rule is a [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, the same kind that `go vet` and gopls run. Write one for your repository or import a published one, and list it in `.golyze/rules/`:
 
 ```go
 // .golyze/rules/rules.go

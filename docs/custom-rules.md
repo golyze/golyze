@@ -10,7 +10,7 @@ A coding agent can find conventions in `AGENTS.md` that a rule could check, and 
 
 ## Analyzers
 
-An analyzer for golyze is a plain [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer. It needs no golyze package, so the same code also works in other drivers, such as `go vet -vettool` and a golangci-lint plugin.
+An analyzer for golyze is a plain [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer. It needs no golyze package, so the same code also works in other drivers, such as `go vet -vettool`.
 
 ### Write one
 

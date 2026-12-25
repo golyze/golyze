@@ -6,7 +6,7 @@ Status: Draft
 
 golyze is a linter for Go. It supports type-aware rules and custom rules, and it aims to run an order of magnitude faster than golangci-lint on a cold run (empty cache). It does package loading, type checking, analysis, and caching in one process. Custom rules written in Go run in the same process: golyze builds itself again with them (see [Go rules](#go-rules)).
 
-Its selling point is a design that assumes an AI agent calls it after every file edit. Speed is a precondition for that. The differentiators are output that shows the agent its next step, repository-specific rules that need no build, and an easy path into large existing repositories. For a repository's own rules, go/analysis analyzers included, golyze does three things:
+Its selling point is a design that assumes an AI agent calls it after every file edit. Speed is a precondition for that. The differentiators are output that shows the agent its next step, rules of the repository that golyze builds by itself, and an easy path into large existing repositories. For a repository's own rules, go/analysis analyzers included, golyze does three things:
 
 - It lets the repository enable them while their existing violations stay in the baseline.
 - It reports to an agent only what the agent's change added.
@@ -1094,7 +1094,7 @@ Two halves decide it: the comparison of `--new` finds the violations that the co
 
 ### Command line
 
-golyze is a set of subcommands, and `golyze run` lints. golyze is positioned as a replacement for golangci-lint, so its commands map onto golangci-lint v2's: `run` and `config`; `rule list` for `linters`; and `fmt` if formatters are added. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks). [Command line](cli.md) lists the commands. Of those for [measuring a rule](#measuring-a-rule), `golyze rule sample`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` exist.
+golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have the names that golangci-lint v2 gave them, since many people know those. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks). [Command line](cli.md) lists the commands. Of those for [measuring a rule](#measuring-a-rule), `golyze rule sample`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` exist.
 
 #### Command names
 
