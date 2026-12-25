@@ -27,6 +27,7 @@ import (
 	"golang.org/x/tools/go/ast/inspector"
 
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/third_party/xtools/stdsymbols"
 )
 
 // Tester applies rules to source text, such as their examples. It keeps the
@@ -44,6 +45,12 @@ type Tester struct {
 	// refused is why a package outside the standard library was not loaded,
 	// when its cgo flags are the reason, since run was called last.
 	refused error
+	// stdOnly: a type that a rule names is not looked for in other packages
+	// than those of the standard library. elsewhere: one would have been.
+	stdOnly, elsewhere bool
+	// missing are the types that the rule run last names and that do not
+	// exist, as far as they mattered.
+	missing []string
 	// built holds what go/build read, by import path and importing directory.
 	built map[[2]string]*build.Package
 }
@@ -161,6 +168,7 @@ type runFunc func(src string, opts map[string]any) (result, bool, error)
 type result struct {
 	text     string
 	findings []Finding
+	missing  []string // see Tester.missing
 }
 
 // Run applies the rule to one Go source file, checked alone as Snippet does.
@@ -186,7 +194,64 @@ func (t *Tester) run(r *Rule, src string, opts map[string]any) (result, error) {
 	if t.refused != nil {
 		return result{}, t.refused
 	}
-	return result{src, t.report(r, f, pkg, info, opts, readText(src))}, nil
+	found := t.report(r, f, pkg, info, opts, readText(src), unknown)
+	return result{src, found, t.missing}, nil
+}
+
+// Missing lists the types that the rule run last names and that do not exist,
+// as far as a condition on them decided about a match.
+func (t *Tester) Missing() []string { return t.missing }
+
+// testTypes is the Outside of a Tester. What it finds is of one type check with
+// the packages that an example imports.
+type testTypes struct{ *Tester }
+
+func (t testTypes) Find(pkg *types.Package, names []string) map[string]types.Type {
+	out := map[string]types.Type{}
+	for _, name := range names {
+		typ := lookupType(pkg, name)
+		if typ == nil && strings.Contains(name, ".") {
+			typ = t.imported(name)
+		}
+		if typ != nil {
+			out[name] = typ
+		}
+	}
+	return out
+}
+
+func (testTypes) Invalid(*types.Package, string, string) {}
+
+// imported finds a type for a source that does not import its package.
+func (t *Tester) imported(name string) types.Type {
+	importPath, typ, _ := strings.CutLast(name, ".")
+	if !isStd(importPath) {
+		var called []string
+		for _, p := range PackagesCalled(importPath) {
+			if stdsymbols.Exports(p)[typ] {
+				called = append(called, p)
+			}
+		}
+		switch {
+		case len(called) == 1:
+			importPath = called[0]
+		case len(called) > 1:
+			return nil
+		case t.stdOnly:
+			t.elsewhere = true
+			return nil
+		}
+	}
+	pkg, err := t.Import(importPath)
+	if err != nil || pkg == nil {
+		return nil
+	}
+	if obj, ok := pkg.Scope().Lookup(typ).(*types.TypeName); ok {
+		return obj.Type()
+	}
+	// Another Go than the installed one has it.
+	t.elsewhere = t.elsewhere || stdsymbols.Exports(importPath)[typ]
+	return nil
 }
 
 func readText(src string) func(string) ([]byte, error) {
@@ -218,7 +283,18 @@ func (t *Tester) runStd(r *Rule, src string, opts map[string]any) (result, bool,
 	if !ok {
 		return result{}, false, nil
 	}
-	return result{src, t.report(r, f, pkg, info, opts, readText(src))}, true, nil
+	t.stdOnly, t.elsewhere = true, false
+	defer func() { t.stdOnly = false }()
+	found := t.report(r, f, pkg, info, opts, readText(src), unknown)
+	res := result{src, found, t.missing}
+	if t.failed != nil {
+		return result{}, false, fmt.Errorf("cannot check the example: %w", t.failed)
+	}
+	// With the type, the rule can report it.
+	if len(found) == 0 && len(res.missing) > 0 && (t.elsewhere || len(t.report(r, f, pkg, info, opts, readText(src), no)) > 0) {
+		return result{}, false, nil
+	}
+	return res, true, nil
 }
 
 func withPackage(src string) string {
@@ -257,7 +333,7 @@ func (t *Tester) typeCheck(f *ast.File) (*types.Package, *types.Info, bool) {
 	return pkg, info, ok
 }
 
-func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.Info, opts map[string]any, read func(string) ([]byte, error)) []Finding {
+func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.Info, opts map[string]any, read func(string) ([]byte, error), missing truth) []Finding {
 	var out []Finding
 	var noFix error
 	ins := inspector.New([]*ast.File{f})
@@ -274,7 +350,9 @@ func (t *Tester) report(r *Rule, f *ast.File, pkg *types.Package, info *types.In
 			noFix = nil
 		},
 	}
-	r.run(pass, opts, func(err error) { noFix = err })
+	names := newTypeNames(pkg, testTypes{t})
+	r.run(&env{pass, opts, names, missing}, func(err error) { noFix = err })
+	t.missing = names.unresolved
 	return out
 }
 
@@ -495,7 +573,11 @@ func (t *Tester) examples(r *Rule, run runFunc) []error {
 		case err != nil:
 			errs = append(errs, fmt.Errorf("local/%s: invalid[%d]: %v", r.Name, i, err))
 		case ran && len(res.findings) == 0:
-			errs = append(errs, fmt.Errorf("local/%s: invalid[%d] is not reported:\n%s", r.Name, i, indent(ex.Code)))
+			why := ""
+			if len(res.missing) > 0 {
+				why = ", since golyze cannot find the type " + strings.Join(res.missing, " or ")
+			}
+			errs = append(errs, fmt.Errorf("local/%s: invalid[%d] is not reported%s:\n%s", r.Name, i, why, indent(ex.Code)))
 		case ran && ex.Fixed != "":
 			diff, err := checkFixed(ex, res, opts, run)
 			if err != nil {

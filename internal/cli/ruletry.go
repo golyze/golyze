@@ -62,6 +62,9 @@ func ruleTry(inv invocation) int {
 		}
 	}
 	path = printable(path)
+	for _, name := range t.Missing() {
+		fmt.Fprintf(stderr, "golyze: the rule reports nothing that depends on the type %s, which golyze cannot find from %s\n", printable(name), path)
+	}
 	if len(found) == 0 {
 		fmt.Fprintf(stdout, "local/%s matches nothing in %s\n", printable(r.Name), path)
 	}

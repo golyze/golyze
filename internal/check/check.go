@@ -240,7 +240,7 @@ func parseFiles(o Options, m Mode, names []string) ([]*ast.File, []error) {
 			continue
 		}
 		if m != ModeFull {
-			src = blankBodies(src)
+			src = BlankBodies(src)
 		}
 		add(parser.ParseFile(o.Fset, name, src, mode))
 	}

@@ -3,7 +3,7 @@ package check
 // blankBodiesBytes is blankBodiesScanner reading the bytes itself: it was
 // 2.7% of golyze's CPU time, most of it in go/scanner and the token.File it
 // made again after each body. It follows the scanner only as far as
-// blankBodies looks: brackets, semicolons (inserted ones included), and the
+// BlankBodies looks: brackets, semicolons (inserted ones included), and the
 // keywords func, struct and interface; other tokens may be read merged, as
 // they change nothing it looks at. It returns false for what it does not
 // read the scanner's way (a byte that is not ASCII outside strings and
@@ -63,7 +63,7 @@ const (
 )
 
 // findBody returns the offset just past the brace that opens the first
-// top-level function body from start on, or -1, reading as blankBodies'
+// top-level function body from start on, or -1, reading as BlankBodies'
 // scanner loop does from a fresh scanner at start.
 func findBody(src []byte, start int) (int, bool) {
 	depth := 0
@@ -175,7 +175,7 @@ func findBody(src []byte, start int) (int, bool) {
 		case c >= '0' && c <= '9' || c == '.' && i+1 < n && src[i+1] >= '0' && src[i+1] <= '9':
 			// Number literals, read greedily: a token merged into one is
 			// another number, identifier or operator, none of which
-			// blankBodies looks at.
+			// BlankBodies looks at.
 			for i < n {
 				d := src[i]
 				if d == '_' || d == '.' || d >= '0' && d <= '9' || d >= 'a' && d <= 'z' || d >= 'A' && d <= 'Z' {

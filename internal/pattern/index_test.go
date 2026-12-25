@@ -125,8 +125,8 @@ func TestIndexHidesNoMatch(t *testing.T) {
 			}})
 			return out
 		}
-		got := find(func(pass *analysis.Pass) { r.runAt(pass, r.starts(ins, index, opts), opts) })
-		all := find(func(pass *analysis.Pass) { r.runAt(pass, r.allStarts(ins), opts) })
+		got := find(func(pass *analysis.Pass) { r.runAt(r.env(pass, opts), r.starts(ins, index, opts)) })
+		all := find(func(pass *analysis.Pass) { r.runAt(r.env(pass, opts), r.allStarts(ins)) })
 		if !slices.Equal(got, all) || len(got) != tc.want {
 			t.Errorf("%s\nthrough the index %q\nwithout it        %q\nwant %d", tc.rule, got, all, tc.want)
 		}

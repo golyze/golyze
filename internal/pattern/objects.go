@@ -145,14 +145,14 @@ func (o *Objects) Check(name string) Verdict {
 	}
 	// net/http.Client.Do, or http.Client.Do: a method without parentheses.
 	if recv, typ, ok := strings.CutLast(importPath, "."); ok && !strings.Contains(typ, "/") {
-		for _, pkg := range append([]string{recv}, packagesCalled(recv)...) {
+		for _, pkg := range append([]string{recv}, PackagesCalled(recv)...) {
 			if _, has := stdsymbols.Exports(pkg)["("+typ+")."+member]; has {
 				return doubtf("a method is written with parentheses%s", didYouMean([]string{"(" + pkg + "." + typ + ")." + member}))
 			}
 		}
 	}
 	var like []string
-	for _, pkg := range packagesCalled(importPath) {
+	for _, pkg := range PackagesCalled(importPath) {
 		if stdsymbols.Exports(pkg)[member] {
 			like = append(like, pkg+"."+member)
 		}
@@ -264,7 +264,7 @@ func (o *Objects) method(written string) Verdict {
 		return Verdict{}
 	}
 	var like []string
-	for _, pkg := range packagesCalled(importPath) {
+	for _, pkg := range PackagesCalled(importPath) {
 		if _, has := stdsymbols.Exports(pkg)["("+typ+")."+method]; has {
 			like = append(like, "("+pkg+"."+typ+")."+method)
 		}
@@ -276,13 +276,13 @@ func (o *Objects) method(written string) Verdict {
 }
 
 func (o *Objects) absent(importPath string) Verdict {
-	return doubtf("no package %s is in the build%s", importPath, didYouMean(packagesCalled(importPath)))
+	return doubtf("no package %s is in the build%s", importPath, didYouMean(PackagesCalled(importPath)))
 }
 
-// packagesCalled lists the standard library packages that someone can mean by
+// PackagesCalled lists the standard library packages that someone can mean by
 // writing short for an import path: those whose path ends with it, and those
 // that have it as their name.
-func packagesCalled(short string) []string {
+func PackagesCalled(short string) []string {
 	// A module path starts with a domain.
 	if strings.Contains(short, ".") {
 		return nil

@@ -24,36 +24,49 @@ func (r *Rule) Analyzer(opts func() map[string]any) *analysis.Analyzer {
 		Requires: []*analysis.Analyzer{inspect.Analyzer, indexAnalyzer},
 	}
 	a.Run = func(pass *analysis.Pass) (any, error) {
-		r.run(pass, opts(), nil)
+		r.run(r.env(pass, opts()), nil)
 		return nil, nil
 	}
 	return a
 }
 
+// env is what the conditions of a rule are checked against.
+type env struct {
+	*analysis.Pass
+	opts  map[string]any
+	types *typeNames
+	// missing is what a condition on a type that does not exist comes to.
+	missing truth
+}
+
+func (r *Rule) env(pass *analysis.Pass, opts map[string]any) *env {
+	return &env{pass, opts, newTypeNames(pass.Pkg, r.Outside), unknown}
+}
+
 // run reports the matches of the rule. skipped is told why a match gets no fix
 // from a rule that has one; it can be nil.
-func (r *Rule) run(pass *analysis.Pass, opts map[string]any, skipped func(error)) {
+func (r *Rule) run(pass *env, skipped func(error)) {
 	ins := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 	index := pass.ResultOf[indexAnalyzer].(callIndex)
 	if r.fix != nil {
 		x := &replacer{pass: pass, fix: r.fix, skipped: skipped, sources: map[*token.File]*source{}}
-		for at := range r.starts(ins, index, opts) {
-			r.runAtWithFix(x, at, opts)
+		for at := range r.starts(ins, index, pass.opts) {
+			r.runAtWithFix(x, at)
 		}
 		return
 	}
-	r.runAt(pass, r.starts(ins, index, opts), opts)
+	r.runAt(pass, r.starts(ins, index, pass.opts))
 }
 
 // runAt reports the matches that start at one of the nodes of starts.
-func (r *Rule) runAt(pass *analysis.Pass, starts iter.Seq[inspector.Cursor], opts map[string]any) {
+func (r *Rule) runAt(pass *env, starts iter.Seq[inspector.Cursor]) {
 	for at := range starts {
 		matched := at.Node()
 		at := r.subject(at)
 		n := at.Node()
 		r.pattern.candidates(pass.Fset, matched, nil, false, func(b binding, stmts []ast.Stmt) bool {
 			m := &matcher{fset: pass.Fset, b: b}
-			if r.accepts(pass, m, at, stmts, opts) {
+			if r.accepts(pass, m, at, stmts) {
 				pass.Report(analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)})
 				return false
 			}
@@ -76,11 +89,11 @@ func (r *Rule) subject(at inspector.Cursor) inspector.Cursor {
 
 // accepts applies the conditions and the surrounding patterns to a match of
 // the rule's pattern.
-func (r *Rule) accepts(pass *analysis.Pass, m *matcher, at inspector.Cursor, stmts []ast.Stmt, opts map[string]any) bool {
+func (r *Rule) accepts(pass *env, m *matcher, at inspector.Cursor, stmts []ast.Stmt) bool {
 	n := at.Node()
 	for mv, c := range r.Where {
 		// A name of has alone is checked on what has matches.
-		if slices.Contains(r.pattern.vars, mv) && !c.holds(pass, m, m.b.get(mv), opts) {
+		if slices.Contains(r.pattern.vars, mv) && c.holds(pass, m, m.b.get(mv)) != yes {
 			return false
 		}
 	}
@@ -99,7 +112,7 @@ func (r *Rule) accepts(pass *analysis.Pass, m *matcher, at inspector.Cursor, stm
 		hm := &matcher{fset: pass.Fset, b: b}
 		for _, mv := range c.vars {
 			cond, ok := r.Where[mv]
-			if ok && !slices.Contains(r.pattern.vars, mv) && !cond.holds(pass, hm, b.get(mv), opts) {
+			if ok && !slices.Contains(r.pattern.vars, mv) && cond.holds(pass, hm, b.get(mv)) != yes {
 				return false
 			}
 		}
@@ -111,7 +124,7 @@ func (r *Rule) accepts(pass *analysis.Pass, m *matcher, at inspector.Cursor, stm
 	return !matchInside(pass.Fset, r.notHas, n, stmts, m.b, func(*compiled, binding) bool { return true })
 }
 
-func enclosedBy(pass *analysis.Pass, c *compiled, at inspector.Cursor) bool {
+func enclosedBy(pass *env, c *compiled, at inspector.Cursor) bool {
 	child := at
 	for a := range at.Enclosing() {
 		if a == at {
@@ -192,14 +205,31 @@ func (r *Rule) message(m *matcher, b binding) string {
 	})
 }
 
-func (c Cond) holds(pass *analysis.Pass, m *matcher, n ast.Node, opts map[string]any) bool {
-	return c.check(pass, m, n, opts) && (c.Not == nil || !c.Not.holds(pass, m, n, opts))
+// truth is whether a condition holds. It is unknown when a type that the
+// condition names does not exist, and then so is that of its not: a rule
+// reports nothing about a type that it does not have.
+type truth int
+
+const (
+	no truth = iota
+	unknown
+	yes
+)
+
+func (c Cond) holds(pass *env, m *matcher, n ast.Node) truth {
+	holds := c.check(pass, m, n)
+	if holds == no || c.Not == nil {
+		return holds
+	}
+	return min(holds, yes-c.Not.holds(pass, m, n))
 }
 
-func (c Cond) check(pass *analysis.Pass, m *matcher, n ast.Node, opts map[string]any) bool {
+// check applies the conditions beside not.
+func (c Cond) check(pass *env, m *matcher, n ast.Node) truth {
 	if n == nil {
-		return false
+		return no
 	}
+	holds := yes
 	expr, _ := n.(ast.Expr)
 	var t types.Type
 	if expr != nil {
@@ -207,35 +237,42 @@ func (c Cond) check(pass *analysis.Pass, m *matcher, n ast.Node, opts map[string
 	}
 	if c.Type != "" {
 		if t == nil || !typeIs(t, c.Type) {
-			return false
+			return no
 		}
 	}
 	if c.Implements != nil {
-		iface := c.Implements.resolve(pass.Pkg)
-		it, ok := iface.(*types.Interface)
-		if iface != nil {
-			it, ok = iface.Underlying().(*types.Interface)
+		if t == nil {
+			return no
 		}
-		if t == nil || !ok || !types.Implements(t, it) && !types.Implements(types.NewPointer(t), it) {
-			return false
+		if iface := pass.types.of(c.Implements); iface == nil {
+			holds = pass.missing
+		} else if it, ok := iface.Underlying().(*types.Interface); !ok || !types.Implements(t, it) && !types.Implements(types.NewPointer(t), it) {
+			return no
 		}
 	}
 	if c.Assignable != nil {
-		to := c.Assignable.resolve(pass.Pkg)
-		if t == nil || to == nil || !types.AssignableTo(t, to) {
-			return false
+		if t == nil {
+			return no
 		}
+		if to := pass.types.of(c.Assignable); to == nil {
+			holds = pass.missing
+		} else if !types.AssignableTo(t, to) {
+			return no
+		}
+	}
+	if holds == no {
+		return no
 	}
 	if c.Object != nil {
 		obj := objectOf(pass.TypesInfo, n)
-		if obj == nil || !slices.Contains(c.Object.names(opts), qualified(obj)) {
-			return false
+		if obj == nil || !slices.Contains(c.Object.names(pass.opts), qualified(obj)) {
+			return no
 		}
 	}
 	if c.textPattern != nil && !c.textPattern.MatchString(m.text(n)) {
-		return false
+		return no
 	}
-	return true
+	return holds
 }
 
 func (o *ObjCond) names(opts map[string]any) []string {
@@ -276,11 +313,15 @@ func (c Cond) findsByName() bool {
 // lookupType resolves a type name: a predeclared name, or pkg.Name for a
 // package the linted package imports, directly or not.
 func lookupType(pkg *types.Package, name string) types.Type {
+	if name == "unsafe.Pointer" { // which the source of unsafe declares otherwise
+		return types.Typ[types.UnsafePointer]
+	}
 	if !strings.Contains(name, ".") {
 		if obj := types.Universe.Lookup(name); obj != nil {
 			return obj.Type()
 		}
-		if obj := pkg.Scope().Lookup(name); obj != nil {
+		// Another package that the rule is on for can have a variable of the name.
+		if obj, ok := pkg.Scope().Lookup(name).(*types.TypeName); ok {
 			return obj.Type()
 		}
 		return nil

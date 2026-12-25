@@ -1,6 +1,7 @@
 package pattern
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -15,8 +16,9 @@ import (
 // typeExpr is a type that implements or assignable-to names: a name alone, or
 // a type written with names, as in *net/http.Request.
 type typeExpr struct {
-	name string
-	// expr is the type when it is not a name alone. It has placeholder(i) for
+	text string // as the rule has it
+	name string // or "" when it is not a name alone
+	// expr is the type otherwise. It has placeholder(i) for
 	// qualified[i], since a name with an import path is not a Go expression.
 	expr      ast.Expr
 	qualified []string
@@ -49,9 +51,9 @@ func parseType(text string) *typeExpr {
 		if token.IsKeyword(text[strings.LastIndex(text, ".")+1:]) {
 			return nil
 		}
-		return &typeExpr{name: text}
+		return &typeExpr{text: text, name: text}
 	}
-	t := &typeExpr{}
+	t := &typeExpr{text: text}
 	src := nameInType().ReplaceAllStringFunc(text, func(s string) string {
 		if s[0] == '"' || s[0] == '`' {
 			return s
@@ -68,7 +70,7 @@ func parseType(text string) *typeExpr {
 		return nil
 	}
 	// A type of predeclared names alone is the same in every package.
-	if len(t.qualified) == 0 && len(t.unqualified()) == 0 && t.resolve(types.NewPackage("p", "p")) == nil {
+	if len(t.qualified) == 0 && len(t.unqualified()) == 0 && t.resolve(newTypeNames(types.NewPackage("p", "p"), nil)) == nil {
 		return nil
 	}
 	return t
@@ -147,42 +149,94 @@ func (t *typeExpr) isQualified() bool {
 	return t != nil && (len(t.qualified) > 0 || strings.Contains(t.name, "."))
 }
 
-// unqualified lists the names of t that can be types of the linted package.
-// Those of fields and parameters are among them.
+// unqualified lists the names of t that are types of the linted package.
 func (t *typeExpr) unqualified() []string {
 	var out []string
-	ast.Inspect(t.expr, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && types.Universe.Lookup(id.Name) == nil && !strings.HasPrefix(id.Name, "golyze_type") {
-			out = append(out, id.Name)
-		}
-		return true
-	})
+	var walk func(e ast.Expr)
+	walk = func(e ast.Expr) {
+		ast.Inspect(e, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.Field: // its names are those of fields or parameters
+				walk(n.Type)
+				return false
+			case *ast.Ident:
+				if types.Universe.Lookup(n.Name) == nil && !strings.HasPrefix(n.Name, "golyze_type") {
+					out = append(out, n.Name)
+				}
+			}
+			return true
+		})
+	}
+	walk(t.expr)
 	return out
 }
 
+// names lists the names in t, without the predeclared ones.
+func (t *typeExpr) names() []string {
+	switch {
+	case t.expr != nil:
+		return append(slices.Clone(t.qualified), t.unqualified()...)
+	case types.Universe.Lookup(t.name) != nil:
+		return nil
+	}
+	return []string{t.name}
+}
+
 // resolve returns the type that t is in the linted package, or nil.
-func (t *typeExpr) resolve(pkg *types.Package) types.Type {
+func (t *typeExpr) resolve(names *typeNames) types.Type {
+	pkg := names.pkg
 	if t.expr == nil {
-		return lookupType(pkg, t.name)
+		if typ := lookupType(pkg, t.name); typ != nil {
+			return typ
+		}
+		return names.adopt(names.find([]string{t.name})[t.name])
+	}
+	found := map[string]types.Type{}
+	for _, name := range t.names() {
+		found[name] = lookupType(pkg, name)
+	}
+	outside := slices.ContainsFunc(t.qualified, func(name string) bool { return found[name] == nil })
+	if outside {
+		// All of them, since go/types compares a type argument with a
+		// constraint, for which both have to be of one type check.
+		found = names.find(t.names())
 	}
 	// The type is checked in a package that has the names, under the path of
 	// pkg, which is part of the identity of an unexported field or method.
 	in := types.NewPackage(pkg.Path(), pkg.Name())
 	for i, name := range t.qualified {
-		typ := lookupType(pkg, name)
-		if typ == nil {
+		if found[name] == nil {
 			return nil
 		}
-		in.Scope().Insert(types.NewTypeName(token.NoPos, in, placeholder(i), typ))
+		in.Scope().Insert(types.NewTypeName(token.NoPos, in, placeholder(i), found[name]))
 	}
 	for _, name := range t.unqualified() {
-		if obj, ok := pkg.Scope().Lookup(name).(*types.TypeName); ok {
-			in.Scope().Insert(types.NewTypeName(token.NoPos, in, name, obj.Type()))
+		if found[name] == nil {
+			return nil
 		}
+		in.Scope().Insert(types.NewTypeName(token.NoPos, in, name, found[name]))
 	}
 	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
 	if err := types.CheckExpr(token.NewFileSet(), in, token.NoPos, t.expr, info); err != nil {
+		if names.outside != nil {
+			names.outside.Invalid(pkg, t.text, t.reason(err))
+		}
 		return nil
 	}
+	if outside {
+		return names.adopt(info.Types[t.expr].Type)
+	}
 	return info.Types[t.expr].Type
+}
+
+// reason is what go/types says of t, in the words of the rule.
+func (t *typeExpr) reason(err error) string {
+	why := err.Error()
+	if te, ok := errors.AsType[types.Error](err); ok {
+		why = te.Msg
+	}
+	for i, name := range slices.Backward(t.qualified) { // 10 before 1
+		why = strings.ReplaceAll(why, placeholder(i), name)
+	}
+	return why
 }

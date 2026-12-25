@@ -6,7 +6,7 @@ import (
 	"go/token"
 )
 
-// blankBodies returns src with the contents of every top-level function
+// BlankBodies returns src with the contents of every top-level function
 // body replaced by spaces, newlines kept, so positions are unchanged. A
 // package whose bodies are never type-checked parses far less this way:
 // the parser still reads the blanks, but builds no statements for them.
@@ -15,14 +15,14 @@ import (
 // A body that starts with `return &` is kept, so the driver can still tell
 // new-like functions (`return &x`) that make it check the bodies after all.
 // src is not modified.
-func blankBodies(src []byte) []byte {
+func BlankBodies(src []byte) []byte {
 	if out, ok := blankBodiesBytes(src); ok {
 		return out
 	}
 	return blankBodiesScanner(src)
 }
 
-// blankBodiesScanner is blankBodies with go/scanner, for the files
+// blankBodiesScanner is BlankBodies with go/scanner, for the files
 // blankBodiesBytes leaves to it.
 func blankBodiesScanner(src []byte) []byte {
 	var out []byte
