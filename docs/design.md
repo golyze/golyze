@@ -901,6 +901,7 @@ builds:
 - Changes that `golyze run --new` lists as making golyze check less:
   - lowering a rule's level, or removing a rule
   - adding to `ignores`, or an `ignore` directive to `go.mod`
+  - lowering the `go` line of `go.mod` below what a rule needs ([#515](https://github.com/golyze/golyze/issues/515)). For the built-in rules, `internal/linters/needsgo.go` has that, since no linter tells it. A rule that only reports less with an older Go does not count
   - lowering a level in `overrides`
   - removing an `extends` entry
   - adding a configuration file

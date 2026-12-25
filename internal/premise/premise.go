@@ -286,6 +286,17 @@ type Failure struct {
 	Module string
 }
 
+// HoldsForGo reports whether a premise, or a part of one as Failure has it, only
+// asks for a `go` line that a version meets.
+func HoldsForGo(part, goVersion string) bool {
+	text, ok := strings.CutPrefix(part, "go ")
+	if !ok {
+		return false
+	}
+	r, err := parseRange(text, validGo)
+	return err == nil && r.holds(func(b string) int { return compareGo(goVersion, b) })
+}
+
 // Check returns what of the premise does not hold in the module of f, or nil.
 func (p *Premise) Check(f *modfile.File) *Failure {
 	if p.goLine != nil {
