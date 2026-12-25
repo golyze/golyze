@@ -102,7 +102,7 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 	defer stop.end()
 	o := f.options
 	fx := &fixer{
-		suggestions: f.flags.suggestions, baseline: f.hidden, stderr: stderr, start: f.start,
+		suggestions: f.flags.suggestions, baseline: f.hidden, dir: f.options.Dir, stderr: stderr, start: f.start,
 		disk: map[string][]byte{}, now: map[string][]byte{}, dropped: map[ruleIn]bool{},
 	}
 	if cmp != nil {

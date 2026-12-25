@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,20 +84,57 @@ func TestFixerRemovesSuppressionsFirst(t *testing.T) {
 	}
 }
 
-// Fixes that undo each other end up with the text there was, so nothing was
-// fixed.
+// Fixes that undo each other are left out, and what the others did stays.
 func TestFixerWithFixesThatUndoEachOther(t *testing.T) {
-	f, name, stderr := fakeFixer(t, "x", func(name, text string) *passResult {
-		is := swap(name, "forth", "y")
-		if text == "y" {
-			is = swap(name, "back", "x")
-		}
-		return &passResult{Issues: []report.Issue{is}, Fixes: map[int]*report.Fix{0: is.Fix()}}
-	})
-	if err := f.run([]report.Issue{swap(name, "forth", "y")}); err != nil {
-		t.Fatal(err)
-	}
-	if files, fixed := f.result(); len(files)+len(fixed) > 0 || !strings.Contains(stderr.String(), "run the command again") {
-		t.Errorf("files %v, fixed %v, stderr %s", files, fixed, stderr)
+	for _, tc := range []struct {
+		name, text string
+		// next leads from a line to the one after the fix of a finding in it.
+		next                map[string]string
+		after, fixed, notes string
+	}{
+		{"nothing else", "x", map[string]string{"x": "y", "y": "x"}, "x", "", "the fixes of x and y in a.go undo each other: change the code by hand at line 1"},
+		{"of one line", "1\nx\n3", map[string]string{"1": "2", "x": "y", "y": "x", "3": "4", "4": "5"}, "2\nx\n5", "1 3 4", "the fixes of x and y in a.go undo each other: change the code by hand at line 2"},
+		{"in a longer circle", "x", map[string]string{"x": "y", "y": "z", "z": "x"}, "x", "", "the fixes of x and y and z in a.go undo each other: change the code by hand at line 1"},
+		{"after another one", "1", map[string]string{"1": "x", "x": "y", "y": "x"}, "x", "1", "the fixes of x and y in a.go undo each other: change the code by hand at line 1"},
+		{"in circles of 2 and 3", "x\na", map[string]string{"x": "y", "y": "x", "a": "b", "b": "c", "c": "a"}, "x\na", "", "the fixes of a and b and c and x and y in a.go undo each other: change the code by hand at line 1, 2"},
+		{"only after the last pass", "1", map[string]string{"1": "2", "2": "3", "3": "4", "4": "5", "5": "6", "6": "7", "7": "8", "8": "9", "9": "x", "x": "y", "y": "x"}, "x", "1 2 3 4 5 6 7 8 9", "the fixes of x and y in a.go undo each other: change the code by hand at line 1"},
+		// Another run has something to do here.
+		{"while others go on", "1\nx", map[string]string{"1": "2", "2": "3", "3": "4", "4": "5", "5": "6", "6": "7", "7": "8", "8": "9", "9": "10", "10": "11", "11": "12", "x": "y", "y": "x"}, "11\nx", "1 10 2 3 4 5 6 7 8 9", "fixes are left after 10 passes; run the command again"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			find := func(name, text string) *passResult {
+				res := &passResult{Fixes: map[int]*report.Fix{}}
+				at := 0
+				for i, line := range strings.Split(text, "\n") {
+					if to, ok := tc.next[line]; ok {
+						is := report.Issue{Rule: line, Level: "error"}
+						is.Pos.Filename, is.Pos.Line = name, i+1
+						is.SetFix(&report.Fix{Safe: true, Edits: []report.Edit{{File: name, Start: at, End: at + len(line), Text: to}}})
+						res.Fixes[len(res.Issues)] = is.Fix()
+						res.Issues = append(res.Issues, is)
+					}
+					at += len(line) + 1
+				}
+				return res
+			}
+			f, name, stderr := fakeFixer(t, tc.text, find)
+			f.dir = filepath.Dir(name)
+			if err := f.run(find(name, tc.text).issues()); err != nil {
+				t.Fatal(err)
+			}
+			files, fixed := f.result()
+			after := tc.text
+			if len(files) > 0 {
+				after = string(files[0].After)
+			}
+			var rules []string
+			for _, is := range fixed {
+				rules = append(rules, is.Rule)
+			}
+			slices.Sort(rules)
+			if after != tc.after || strings.Join(rules, " ") != tc.fixed || stderr.String() != "golyze: "+tc.notes+"\n" {
+				t.Errorf("text %q, want %q\nfixed %v, want %s\nstderr %swant golyze: %s", after, tc.after, rules, tc.fixed, stderr, tc.notes)
+			}
+		})
 	}
 }

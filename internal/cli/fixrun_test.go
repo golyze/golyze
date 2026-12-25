@@ -211,6 +211,34 @@ func TestRunFixPasses(t *testing.T) {
 	}
 }
 
+// Two checks of wsl_v5 want the opposite of each other in F: a blank line above
+// go, and none before the check of err.
+func TestRunFixesThatUndoEachOther(t *testing.T) {
+	const f = "func next() (int, error) { return 0, nil }\n\nfunc F() {\n\ts, err := next()\n\tif err != nil {\n\t\treturn\n\t}\n\tgo func(v int) {\n\t\tif _, err := next(); err != nil {\n\t\t\tprintln(v)\n\t\t}\n\t}(s)\n}\n"
+	const text = "missing whitespace above this line (too many statements above go) (wsl_v5/whitespace)\n"
+	textModule(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "extends: [golyze:wsl_v5]\n",
+		"a/a.go":      "package a\n\n" + f,
+	})
+	stderr := "golyze: the fixes of wsl_v5/whitespace in a/a.go undo each other: change the code by hand at line 7\n"
+	for _, args := range []string{"--fix", "--fix --diff"} {
+		stdout := "a/a.go:7:2: " + text
+		if args != "--fix" {
+			stdout = ""
+		}
+		wantFixRun(t, args, 1, stdout, stderr)
+		wantFiles(t, map[string]string{"a/a.go": "package a\n\n" + f})
+	}
+
+	put(t, map[string]string{"a/a.go": "package a\n\nfunc G() {\n\tprintln()\n\ta := 1\n\t_ = a\n}\n\n" + f})
+	stderr = strings.Replace(stderr, "line 7", "line 14", 1)
+	const left = "a/a.go:14:2: " + text
+	wantFixRun(t, "--fix", 1, "a/a.go:5:2: fixed: missing whitespace above this line (invalid statement above assign) (wsl_v5/whitespace)\n"+left, stderr)
+	wantFiles(t, map[string]string{"a/a.go": "package a\n\nfunc G() {\n\tprintln()\n\n\ta := 1\n\t_ = a\n}\n\n" + f})
+	wantFixRun(t, "--fix", 1, left, stderr)
+}
+
 func TestRunFixSuppressions(t *testing.T) {
 	const f = "func F(x interface{}) {}"
 	textModule(t, map[string]string{
