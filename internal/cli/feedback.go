@@ -277,7 +277,7 @@ func (j *judging) writeSample(w io.Writer, judged [][]baseline.Judgment) error {
 			mark = " [judged: " + verdicts(judged[i]) + "]"
 		}
 		is := f.Issue
-		fmt.Fprintf(w, "%s:%d:%d: %s: %s%s\n", escape.Text(rel(is.Pos.Filename)), is.Pos.Line, is.Pos.Column, escape.Text(is.Rule), escape.Line(is.Text), mark)
+		fmt.Fprintf(w, "%s:%d:%d: %s: %s%s\n", escape.Text(rel(is.Pos.Filename)), is.Pos.Line, is.Pos.Column, escape.Text(is.Rule), escape.Line(report.RelativeText(is, rel)), mark)
 		written := is.Written()
 		src, err := j.lines(written.Filename)
 		if err != nil {

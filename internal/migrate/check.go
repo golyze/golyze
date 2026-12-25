@@ -463,7 +463,7 @@ func (c *checker) rel(file string) string {
 }
 
 func (c *checker) describe(is report.Issue) string {
-	return fmt.Sprintf("%s:%d: %s", c.rel(is.Pos.Filename), is.Pos.Line, strings.TrimSpace(is.Text))
+	return fmt.Sprintf("%s:%d: %s", c.rel(is.Pos.Filename), is.Pos.Line, strings.TrimSpace(report.RelativeText(is, c.rel)))
 }
 
 // reportsMore says whether a run reports what the one without exclusions does

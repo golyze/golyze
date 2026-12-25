@@ -34,5 +34,5 @@ func (is Issue) Message() string {
 // quote code of several lines.
 func (is Issue) parts(rel func(string) string) (at, rule, text string) {
 	at = fmt.Sprintf("%s:%d:%d", escape.Text(rel(is.Pos.Filename)), is.Pos.Line, is.Pos.Column)
-	return at, escape.Text(is.Rule), escape.Line(is.Text)
+	return at, escape.Text(is.Rule), escape.Line(RelativeText(is, rel))
 }
