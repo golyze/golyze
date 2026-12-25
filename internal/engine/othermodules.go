@@ -181,7 +181,9 @@ func (w walker) walk(start, root string) {
 		case !load.IsModuleRoot(p):
 			// Below start, which has another path in the module when a link leads there.
 			rel, err := filepath.Rel(start, p)
-			if root != "" && err == nil && module.CheckImportPath(filepath.ToSlash(rel)) != nil {
+			// The module path stands in front of rel in the import path, so a rel that
+			// starts with "-" is fine, which CheckImportPath rejects for a whole path.
+			if root != "" && err == nil && module.CheckImportPath("x/"+filepath.ToSlash(rel)) != nil {
 				w.unimportable(p)
 			}
 			return nil
