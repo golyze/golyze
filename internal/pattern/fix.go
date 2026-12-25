@@ -98,7 +98,7 @@ func parseFix(src string, p *compiled) (*template, error) {
 		return nil, errors.New("the code is empty")
 	}
 	var t *template
-	if _, ok := p.root.(ast.Decl); ok {
+	if declares(p.root) {
 		t, err = parseTemplate("package p\n", text, "\n", declaration)
 	} else if t, err = parseTemplate("package p; var _ = ", text, "\n", expression); err != nil {
 		t, err = parseTemplate("package p; func _() {\n", text, "\n}", body)
@@ -122,6 +122,16 @@ func parseFix(src string, p *compiled) (*template, error) {
 		}
 	}
 	return t, nil
+}
+
+// declares reports whether only a declaration can replace a match of root. A
+// var, const or type declaration can also be a statement of a function.
+func declares(root ast.Node) bool {
+	if d, ok := root.(*ast.GenDecl); ok {
+		return d.Tok == token.IMPORT
+	}
+	_, ok := root.(ast.Decl)
+	return ok
 }
 
 // placeholders puts an identifier in place of each metavariable of a fix.
