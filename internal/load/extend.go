@@ -10,7 +10,7 @@ func (g *Graph) Extend(o Options, paths []string) error {
 	if err := g.WaitCgo(); err != nil {
 		return err
 	}
-	o.Patterns, o.Tests, o.AsyncCgo, o.EarlyCgo = paths, false, false, false
+	o.Patterns, o.Tests, o.AsyncCgo, o.EarlyCgo, o.Dependencies = paths, false, false, false, true
 	more, err := Load(o)
 	if err != nil {
 		return err

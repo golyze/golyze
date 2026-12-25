@@ -28,11 +28,27 @@ type cgoInfo struct {
 	pkgConfig []string // from #cgo pkg-config
 }
 
+// chooseCgo sets RunsCgo. A package of the standard library that is only
+// imported has `import "C"` faked, which needs no C compiler: its API exposes
+// no C types. The fake leaves expressions in function bodies without a type, on
+// which rules crash, so a package to lint cannot have it. Nor can one of cmd,
+// where the API of the packages that test cgo has C types.
+func chooseCgo(g *Graph, o Options) {
+	linted := map[string]bool{}
+	for _, p := range g.Packages {
+		if p.Target && !o.Dependencies || strings.HasPrefix(p.PkgPath, "cmd/") {
+			linted[p.PkgPath] = true
+		}
+	}
+	for _, p := range g.Packages {
+		p.RunsCgo = p.Cgo && (!p.Standard || linted[p.PkgPath])
+	}
+}
+
 // compileCgo replaces the files of packages that use cgo with the files
 // cgo generates, so they type-check exactly: a faked `import "C"` gives C
 // constants no value, and code that uses them in a dependency's API breaks
-// (map keys built from them collide). The standard library keeps its files
-// and fakes `import "C"`, since its API exposes no C types.
+// (map keys built from them collide). Those without RunsCgo keep their files.
 //
 // The generated files are kept under Options.CgoDir by the hash of their
 // inputs. For packages not there, two ways produce them and the first to
@@ -51,7 +67,7 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	var pkgs []*Package
 	seen := map[string]bool{}
 	for _, p := range g.Packages {
-		if p.Cgo && !p.Standard && !seen[p.PkgPath] {
+		if p.RunsCgo && !seen[p.PkgPath] {
 			seen[p.PkgPath] = true
 			pkgs = append(pkgs, p)
 		}
@@ -122,7 +138,7 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	}
 	apply(g, done)
 	for _, p := range g.Packages {
-		if p.Cgo && !p.Standard && !p.Compiled {
+		if p.RunsCgo && !p.Compiled {
 			p.CgoErrors = cgoErrors(p, o.Dir, problems[p.PkgPath])
 		}
 	}
@@ -382,7 +398,7 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 func apply(g *Graph, files map[string][]string) {
 	for _, p := range g.Packages {
 		compiled, ok := files[p.PkgPath]
-		if !ok || !p.Cgo || p.Standard {
+		if !ok || !p.RunsCgo {
 			continue
 		}
 		var gofiles []string
@@ -400,8 +416,8 @@ func apply(g *Graph, files map[string][]string) {
 // addCgoImports adds the packages the files cgo writes import, which the
 // package's own Imports do not list.
 func addCgoImports(g *Graph, p *Package) {
-	for _, implicit := range []string{"runtime/cgo", "syscall"} {
-		if dep := g.ByID[implicit]; dep != nil && !slices.Contains(p.Imports, dep) {
+	for _, implicit := range cgoDeps(p.PkgPath) {
+		if dep := g.ByID[implicit]; dep != nil && implicit != "unsafe" && !slices.Contains(p.Imports, dep) {
 			p.Imports = append(p.Imports, dep)
 		}
 	}
@@ -712,6 +728,10 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 		return "", err
 	}
 	args = slices.Insert(args, 7, "-include", probe)
+	imports := cgoDeps(j.p.PkgPath)
+	args = slices.Insert(args, slices.Index(args, "--"),
+		fmt.Sprintf("-import_runtime_cgo=%t", slices.Contains(imports, "runtime/cgo")),
+		fmt.Sprintf("-import_syscall=%t", slices.Contains(imports, "syscall")))
 	overlaid := filepath.Join(tmp, "overlay")
 	if args, err = overlayCgo(args, o.Overlay, j, overlaid); err != nil {
 		return "", err
