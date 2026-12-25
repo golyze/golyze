@@ -173,11 +173,7 @@ func (r *Rule) message(m *matcher, b binding) string {
 }
 
 func (c Cond) holds(pass *analysis.Pass, m *matcher, n ast.Node, opts map[string]any) bool {
-	ok := c.check(pass, m, n, opts)
-	if c.Not != nil && c.Not.check(pass, m, n, opts) {
-		return false
-	}
-	return ok
+	return c.check(pass, m, n, opts) && (c.Not == nil || !c.Not.holds(pass, m, n, opts))
 }
 
 func (c Cond) check(pass *analysis.Pass, m *matcher, n ast.Node, opts map[string]any) bool {

@@ -194,6 +194,18 @@ func TestMatching(t *testing.T) {
 			src:  "func f(c, ok *http.Client, r *http.Request) { c.Do(r); ok.Do(r) }",
 			want: []string{"do"},
 		},
+		{
+			name: "not inside not narrows the outer not",
+			rule: "message: '{x}'\nhint: h\npattern: take($x)\nwhere:\n  x: { not: { type: int, not: { text: '^ok' } } }\n",
+			src:  "func take(any) {}\nfunc f(okInt, badInt int) { take(okInt); take(badInt) }",
+			want: []string{"okInt"},
+		},
+		{
+			name: "not not",
+			rule: "message: '{x}'\nhint: h\npattern: use($x)\nwhere:\n  x: { not: { not: { type: int } } }\n",
+			src:  "func use(any) {}\nfunc f(n int, s string) { use(n); use(s) }",
+			want: []string{"n"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := rule(t, tc.rule)
