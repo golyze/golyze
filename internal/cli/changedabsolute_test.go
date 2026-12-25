@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -99,10 +100,13 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		mod := func(name string) string {
 			return "module example.com/" + name + "\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep v0.0.0 => " + outside + "/dep\n"
 		}
+		// Only this one names the directory of the version that go selects.
+		newer := strings.Replace(mod("c"), "dep v0.0.0\n", "dep v0.1.0\n", 1) + "\nreplace example.com/dep v0.1.0 => " + outside + "/newer\n"
 		put(t, map[string]string{
 			"golyze.yaml": dropsErrors, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n\t../c\n)\n",
-			"go.mod": mod("m"), "a/b/go.mod": mod("b"), "../c/go.mod": mod("c"), "a/b/b.go": "package b\n", "../c/c.go": "package c\n",
-			"../dep/go.mod": dep, "../dep/d.go": fails, "app/g.go": callsDep,
+			"go.mod": mod("m"), "a/b/go.mod": mod("b"), "../c/go.mod": newer, "a/b/b.go": "package b\n", "../c/c.go": "package c\n",
+			"../dep/go.mod": dep, "../dep/d.go": "package dep\n",
+			"../newer/go.mod": dep, "../newer/d.go": fails, "app/g.go": callsDep,
 		})
 		commitAll(t)
 		put(t, map[string]string{"app/g.go": callsDep + "\n// A comment.\n"})

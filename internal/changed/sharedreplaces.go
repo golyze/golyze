@@ -37,9 +37,9 @@ func (t *Tree) shareReplaces(in *os.Root) error {
 	if err != nil {
 		return nil
 	}
-	has := map[module.Version]bool{}
+	has := map[string][]string{} // the versions that the user's text replaces
 	for _, r := range f.Replace {
-		has[r.Old] = true
+		has[r.Old.Path] = append(has[r.Old.Path], r.Old.Version)
 	}
 	var mods []map[module.Version]replacement
 	names := map[string]bool{}
@@ -47,8 +47,7 @@ func (t *Tree) shareReplaces(in *os.Root) error {
 		mod := t.replacements(filepath.Join(t.local(work, dir), "go.mod"))
 		mods = append(mods, mod)
 		for old := range mod {
-			// Without a version, that of the workspace file is for all of them.
-			names[old.Path] = !has[module.Version{Path: old.Path}]
+			names[old.Path] = true
 		}
 	}
 	added, err := modfile.ParseWork(work, nil, nil)
@@ -56,17 +55,14 @@ func (t *Tree) shareReplaces(in *os.Root) error {
 		return err
 	}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		if !names[name] {
-			continue
-		}
-		shared := sharedBy(mods, name)
-		// The one without a version goes first: AddReplace removes the others.
+		shared := sharedBy(mods, name, has[name])
 		for _, version := range slices.Sorted(maps.Keys(shared)) {
-			if has[module.Version{Path: name, Version: version}] {
-				continue
-			}
 			to := shared[version]
 			if to.Version == "" {
+				// That of a module outside the repository is not linked yet.
+				if err := t.linkDir(in, to.Path); err != nil {
+					return err
+				}
 				if to.Path, err = directoryPath(filepath.Dir(work), to.Path); err != nil {
 					return err
 				}
@@ -113,14 +109,21 @@ func (t *Tree) replacements(file string) map[module.Version]replacement {
 // sharedBy returns what the go command replaces each version of a module with,
 // when modules replace one with the same directory in different words. Otherwise
 // it returns nothing: go accepts the same words, and reports other directories.
-func sharedBy(mods []map[module.Version]replacement, name string) map[string]module.Version {
+// It leaves out has, the versions that the workspace file replaces already.
+func sharedBy(mods []map[module.Version]replacement, name string, has []string) map[string]module.Version {
+	if slices.Contains(has, "") {
+		return nil // for every version
+	}
 	out := map[string]module.Version{}
 	for _, mod := range mods {
 		for old := range mod {
-			if old.Path == name {
+			if old.Path == name && !slices.Contains(has, old.Version) {
 				out[old.Version] = module.Version{}
 			}
 		}
+	}
+	if len(has) > 0 {
+		delete(out, "") // go no longer compares these
 	}
 	reworded := false
 	for version := range out {
@@ -147,6 +150,11 @@ func sharedBy(mods []map[module.Version]replacement, name string) map[string]mod
 	}
 	if !reworded {
 		return nil
+	}
+	if len(out) > 1 {
+		// Not needed beside another, as above, and go refuses it for a module
+		// of the workspace.
+		delete(out, "")
 	}
 	return out
 }

@@ -20,12 +20,13 @@ func TestTreeSharesReplacesInGoWork(t *testing.T) {
 		{name: "outside the repository", top: "v1.0.0 => ROOT/../x", deep: "v1.0.0 => ROOT/../x", want: "replace x.example/x v1.0.0 => ../x\n"},
 		// go resolves these before it compares them.
 		{name: "every version", top: "=> ROOT/x", deep: "=> ROOT/x"},
-		{name: "a version and every version", top: "=> ROOT/x", deep: "v1.0.0 => ROOT/x", want: "replace (\n\tx.example/x => ./x\n\tx.example/x v1.0.0 => ./x\n)\n"},
+		{name: "a version and every version", top: "=> ROOT/x", deep: "v1.0.0 => ROOT/x", want: "replace x.example/x v1.0.0 => ./x\n"},
 		// go uses the last one here, and reports nothing.
-		{name: "every version at last", top: "v1.0.0 => ROOT/x", deep: "v1.0.0 => ROOT/x", last: "=> ROOT/y", want: "replace (\n\tx.example/x => ./y\n\tx.example/x v1.0.0 => ./y\n)\n"},
+		{name: "every version at last", top: "v1.0.0 => ROOT/x", deep: "v1.0.0 => ROOT/x", last: "=> ROOT/y", want: "replace x.example/x v1.0.0 => ./y\n"},
 		{name: "different directories", top: "v1.0.0 => ROOT/x", deep: "v1.0.0 => ROOT/y"},
 		{name: "another version", top: "v1.0.0 => ROOT/x", deep: "v1.1.0 => ROOT/x"},
 		{name: "in go.work", top: "v1.0.0 => ROOT/x", deep: "v1.0.0 => ROOT/x", work: "v1.0.0 => ./y"},
+		{name: "in go.work and every version", top: "=> ROOT/x", deep: "v1.0.0 => ROOT/x", work: "v1.0.0 => ./x"},
 		{name: "every version in go.work", top: "v1.0.0 => ROOT/x", deep: "v1.0.0 => ROOT/x", work: "=> ./y"},
 		{name: "another version in go.work", top: "v1.0.0 => ROOT/x", deep: "v1.0.0 => ROOT/x", work: "v1.1.0 => ./y", want: "replace x.example/x v1.0.0 => ./x\n"},
 	} {
