@@ -151,7 +151,13 @@ func govetLinter() *Linter {
 			// golangci-lint does not have sqlrowserr, so its enable-all is without.
 			on[c.Name] = all && c.Name != sqlrowserr.Analyzer.Name || (!none && c.Default)
 		}
-		for key, val := range map[string]bool{"enable": true, "disable": false} {
+		// The list applied last wins a name in both: enable, as golangci-lint
+		// reads them, except under enable-all, where it reads disable alone.
+		keys := []string{"disable", "enable"}
+		if all {
+			keys = []string{"enable", "disable"}
+		}
+		for _, key := range keys {
 			names, err := stringList(orEmpty(settings[key]))
 			if err != nil {
 				return nil, fmt.Errorf("govet: %s: %w", key, err)
@@ -160,7 +166,7 @@ func govetLinter() *Linter {
 				if findCheck(l, n) == nil {
 					return nil, fmt.Errorf("govet: unknown analyzer %q", n)
 				}
-				on[n] = val
+				on[n] = key == "enable"
 			}
 		}
 		per, _ := settings["settings"].(map[string]any)
