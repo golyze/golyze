@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path"
 	"path/filepath"
@@ -31,6 +32,7 @@ type source struct {
 	pkg string // its name
 	// declared are the names that the package declares or a file imports.
 	declared map[string]bool
+	must     bool // it declares mustFunc
 
 	file    string // the file with Analyzers
 	exists  bool
@@ -46,7 +48,7 @@ type listError struct{ reason string }
 func (e *listError) Error() string { return e.reason }
 
 // readSource reads the package in dir. One without Go files starts as
-// emptyRules.
+// emptyRules. With a listError, the source still has the names of the package.
 func readSource(dir string) (*source, error) {
 	s := &source{declared: map[string]bool{}, fset: token.NewFileSet()}
 	entries, err := os.ReadDir(dir)
@@ -73,9 +75,9 @@ func readSource(dir string) (*source, error) {
 		}
 		return s, nil
 	case where == "":
-		return nil, &listError{"no file of the package declares Analyzers"}
+		return s, &listError{"no file of the package declares Analyzers"}
 	case s.list == nil:
-		return nil, &listError{where + ": Analyzers is not written as a list, []*analysis.Analyzer{...}"}
+		return s, &listError{where + ": Analyzers is not written as a list, []*analysis.Analyzer{...}"}
 	}
 	s.exists = true
 	return s, nil
@@ -99,6 +101,7 @@ func (s *source) read(name string, content []byte, test bool, where *string) err
 		case *ast.FuncDecl:
 			if decl.Recv == nil {
 				s.declared[decl.Name.Name] = true
+				s.must = s.must || decl.Name.Name == "must" && !test && decl.Type.TypeParams == nil && types.ExprString(decl.Type) == mustType
 			}
 		case *ast.GenDecl:
 			for _, spec := range decl.Specs {

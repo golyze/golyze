@@ -182,7 +182,7 @@ func TestAddRefused(t *testing.T) {
 			files: module(declare("rules", "var Analyzers = []*analysis.Analyzer{}")),
 			query: "example.com/lints/config",
 			want:  []string{"no analyzer that works without arguments"},
-			steps: []string{"import \"example.com/lints/config\" in the package in there/rules,", "`go mod tidy` in there/rules."},
+			steps: []string{"in the package in there/rules, import \"example.com/lints/config\", and add", "`go mod tidy` in there/rules."},
 		},
 		"an error beside the analyzer": {
 			query: "example.com/lints/fails",
@@ -271,6 +271,33 @@ func goIn(t *testing.T, dir string, args ...string) {
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// The steps for a package whose name is taken use another, and a function that
+// is there is not declared again.
+func TestStepsBesideOthers(t *testing.T) {
+	proxy(t)
+	const must = "\nfunc must(a *analysis.Analyzer, err error) *analysis.Analyzer { return a }\n"
+	for _, tc := range []struct{ more, query, want, not string }{
+		{"var many = 1", "example.com/lints/many", "import many2 \"example.com/lints/many\", and", "\tmany."},
+		{"var fails = 1", "example.com/lints/fails", "must(fails2.New(http.Client{}, &fails2.Settings{}, new(fails2.List)))", ""},
+		{must, "example.com/lints/fails", "must(fails.New(", "func must"},
+		{"func must(err error) {}", "example.com/lints/fails", "func must2(", "must("},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{
+			"go.mod":   "module example.com/m/rules\n\ngo 1.26\n\nrequire golang.org/x/tools v0.54.0\n",
+			"rules.go": "package rules\n\nimport \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer{}\n\n" + tc.more + "\n",
+		})
+		_, err := Add(Module{Dir: dir, Shown: "rules"}, tc.query)
+		byHand, ok := errors.AsType[*ByHandError](err)
+		if !ok {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		if !strings.Contains(byHand.Steps, tc.want) || tc.not != "" && strings.Contains(byHand.Steps, tc.not) {
+			t.Errorf("beside %q:\n%s", tc.more, byHand.Steps)
+		}
 	}
 }
 

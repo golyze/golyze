@@ -21,15 +21,37 @@ const analysisPath = "golang.org/x/tools/go/analysis"
 
 // offer is an exported way of a package to get an analyzer.
 type offer struct {
-	// expr is what stands in Analyzers, without the package, such as Analyzer or
-	// NewAnalyzer(). It is empty when no single expression has the analyzer.
-	expr    string
-	fails   bool     // expr has an error as its second value
-	imports []string // what else expr needs
-	decl    string   // how the package declares it
-	// ready: expr needs nothing that a person has to decide.
-	ready    bool
-	variable bool
+	name string
+	sig  *types.Signature // nil for a variable
+	decl string           // how the package declares it
+	// ready: it stands in Analyzers without anything that a person has to decide.
+	ready bool
+	fails bool // it returns an error as its second value
+	// usable: one expression has the analyzer.
+	usable bool
+}
+
+// expr is what stands in Analyzers. A function gets zero values as arguments,
+// to start from, without those that can be missing. qualify names the packages
+// that the expression needs. It is empty for one that cannot be written.
+func (o offer) expr(pkg *types.Package, qualify types.Qualifier) string {
+	name := qualify(pkg) + "." + o.name
+	if o.sig == nil {
+		return name
+	}
+	n := o.sig.Params().Len()
+	if o.sig.Variadic() {
+		n--
+	}
+	var args []string
+	for i := range n {
+		arg := zero(o.sig.Params().At(i).Type(), qualify)
+		if arg == "" {
+			return ""
+		}
+		args = append(args, arg)
+	}
+	return name + "(" + strings.Join(args, ", ") + ")"
 }
 
 // offers lists the analyzers that a package offers, in the order of their
@@ -49,27 +71,30 @@ func offers(pkg *types.Package) []offer {
 		if !obj.Exported() {
 			continue
 		}
-		o := offer{expr: name, decl: types.ObjectString(obj, short)}
+		o := offer{name: name, usable: true, decl: types.ObjectString(obj, short)}
 		switch obj := obj.(type) {
 		case *types.Var:
 			if !isAnalyzer(obj.Type()) {
 				continue
 			}
-			o.ready, o.variable = true, true
+			o.ready = true
 		case *types.Func:
 			sig := obj.Signature()
 			if sig.Results().Len() == 0 || !isAnalyzer(sig.Results().At(0).Type()) || sig.TypeParams().Len() > 0 {
 				continue
 			}
-			args, imports := arguments(sig, pkg)
-			o.expr, o.imports = name+"("+strings.Join(args, ", ")+")", imports
+			o.sig = sig
+			required := sig.Params().Len()
+			if sig.Variadic() {
+				required--
+			}
 			switch n := sig.Results().Len(); {
 			case n == 1:
-				o.ready = len(args) == 0
+				o.ready = required == 0
 			case n == 2 && types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type()):
 				o.fails = true
 			default:
-				o.expr = ""
+				o.usable = false
 			}
 		default:
 			continue
@@ -85,7 +110,7 @@ func theOne(all []offer) (offer, bool) {
 	for _, variable := range []bool{true, false} {
 		var found []offer
 		for _, o := range all {
-			if o.ready && o.variable == variable {
+			if o.ready && (o.sig == nil) == variable {
 				found = append(found, o)
 			}
 		}
@@ -109,29 +134,11 @@ func isNamed(t types.Type) bool {
 	return ok && n.Obj().Name() == "Analyzer" && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == analysisPath
 }
 
-// arguments writes zero values for the parameters of a function of pkg, to
-// start from, with the other packages that they need. It leaves out those that
-// can be missing in a call.
-func arguments(sig *types.Signature, pkg *types.Package) (args, imports []string) {
-	n := sig.Params().Len()
-	if sig.Variadic() {
-		n--
-	}
-	qualify := func(p *types.Package) string {
-		if p != pkg {
-			imports = append(imports, p.Path())
-		}
-		return p.Name()
-	}
-	for i := range n {
-		args = append(args, zero(sig.Params().At(i).Type(), qualify))
-	}
-	return args, imports
-}
-
+// zero writes the zero value of t, or for a pointer to a type a new one of it.
+// It is empty when another module cannot write it.
 func zero(t types.Type, qualify types.Qualifier) string {
 	if p, ok := types.Unalias(t).(*types.Pointer); ok {
-		if n, ok := types.Unalias(p.Elem()).(*types.Named); ok && n.Obj().Exported() {
+		if n, ok := types.Unalias(p.Elem()).(*types.Named); ok && canName(n) {
 			if _, ok := n.Underlying().(*types.Struct); ok {
 				return "&" + types.TypeString(n, qualify) + "{}"
 			}
@@ -140,6 +147,9 @@ func zero(t types.Type, qualify types.Qualifier) string {
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Struct, *types.Array:
+		if n, ok := types.Unalias(t).(*types.Named); ok && !canName(n) {
+			return ""
+		}
 		return types.TypeString(t, qualify) + "{}"
 	case *types.Basic:
 		switch {
@@ -152,6 +162,11 @@ func zero(t types.Type, qualify types.Qualifier) string {
 		}
 	}
 	return "nil"
+}
+
+// canName reports whether another module can write the name of the type.
+func canName(n *types.Named) bool {
+	return n.Obj().Exported() && !slices.Contains(strings.Split(n.Obj().Pkg().Path(), "/"), "internal")
 }
 
 // packagesWithAnalyzers lists the packages of the module in dir that offer an

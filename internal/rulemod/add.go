@@ -6,7 +6,7 @@ import (
 	"go/ast"
 	"go/format"
 	"go/token"
-	"maps"
+	"go/types"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -80,15 +80,15 @@ func Add(m Module, query string) (added *Added, err error) {
 	if p == nil {
 		return nil, fmt.Errorf("the go command lists no package %s", pkgPath)
 	}
-	chosen, err := choose(p, m, d.exists)
+	chosen, err := choose(p, src, m)
 	if err != nil {
 		return nil, err
 	}
-	name := src.nameOf(p)
-	expr := name + "." + chosen.expr
 	if list != nil {
-		return nil, &ByHandError{Reason: list.Error(), Steps: byHand(p, []offer{chosen}, m, d.exists)}
+		return nil, &ByHandError{Reason: list.Error(), Steps: byHand(p, []offer{chosen}, src, m)}
 	}
+	name := src.nameOf(pkgPath, p.Name)
+	expr := chosen.expr(p.Types, func(*types.Package) string { return name })
 	if src.imported(pkgPath, p.Name) != "" {
 		if src.lists(expr) {
 			return nil, fmt.Errorf("%s already has %s; run `go get %s` in %s to change its version", src.file, expr, query, m.Shown)
@@ -116,15 +116,14 @@ func Add(m Module, query string) (added *Added, err error) {
 	return added, nil
 }
 
-// nameOf is the name for p in the file with Analyzers.
-func (s *source) nameOf(p *packages.Package) string {
-	if s == nil {
-		return p.Name
+// nameOf is the name for a package in the file with Analyzers.
+func (s *source) nameOf(pkgPath, pkgName string) string {
+	if s.syntax != nil {
+		if name := s.imported(pkgPath, pkgName); name != "" {
+			return name
+		}
 	}
-	if name := s.imported(p.PkgPath, p.Name); name != "" {
-		return name
-	}
-	return s.freeName(p.Name)
+	return s.freeName(pkgName)
 }
 
 // finish completes the module, and checks that its package builds with the
@@ -151,7 +150,7 @@ func (d *draft) finish(src *source) (*Change, error) {
 
 // choose returns the analyzer that a package has for Analyzers, or an error
 // with what the package has instead.
-func choose(p *packages.Package, m Module, exists bool) (offer, error) {
+func choose(p *packages.Package, src *source, m Module) (offer, error) {
 	if p.Name == "main" || p.Types == nil || len(p.GoFiles) == 0 {
 		return offer{}, noAnalyzer(p)
 	}
@@ -169,7 +168,7 @@ func choose(p *packages.Package, m Module, exists bool) (offer, error) {
 	var decls strings.Builder
 	var usable []offer
 	for _, o := range all {
-		if o.expr != "" {
+		if o.usable && o.expr(p.Types, (*types.Package).Name) != "" {
 			usable = append(usable, o)
 		}
 		fmt.Fprintf(&decls, "\n  %s", o.decl)
@@ -184,7 +183,7 @@ func choose(p *packages.Package, m Module, exists bool) (offer, error) {
 	if len(usable) == 0 {
 		return offer{}, errors.New(reason)
 	}
-	return offer{}, &ByHandError{Reason: reason, Steps: byHand(p, usable, m, exists)}
+	return offer{}, &ByHandError{Reason: reason, Steps: byHand(p, usable, src, m)}
 }
 
 // noAnalyzer names the packages of the same module that have one: the path
@@ -209,42 +208,68 @@ func noAnalyzer(p *packages.Package) error {
 	return fmt.Errorf("%s. These of the module %s have:\n  %s%s", reason, p.Module.Path, strings.Join(others, "\n  "), more)
 }
 
-// byHand says how to add one of the analyzers.
-func byHand(p *packages.Package, all []offer, m Module, exists bool) string {
+// mustFunc is what the steps by hand add for an analyzer that comes with an
+// error, and mustType its type.
+const (
+	mustType = "func(a *analysis.Analyzer, err error) *analysis.Analyzer"
+	mustFunc = "(a *analysis.Analyzer, err error) *analysis.Analyzer {\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\treturn a\n}\n"
+)
+
+// byHand says how to add one of the analyzers to the package src.
+func byHand(p *packages.Package, all []offer, src *source, m Module) string {
 	var b, elements strings.Builder
-	imports := map[string]bool{p.PkgPath: true, analysisPath: true}
-	must := ""
+	names := map[string]string{} // of the packages, by their paths
+	var specs []string
+	qualify := func(pkg *types.Package) string {
+		if name := names[pkg.Path()]; name != "" {
+			return name
+		}
+		name := src.nameOf(pkg.Path(), pkg.Name())
+		names[pkg.Path()] = name
+		if src.syntax == nil || src.imported(pkg.Path(), pkg.Name()) == "" {
+			src.declared[name] = true
+			spec := strconv.Quote(pkg.Path())
+			if name != pkg.Name() {
+				spec = name + " " + spec
+			}
+			specs = append(specs, spec)
+		}
+		return name
+	}
+	must, mustName := "", "must"
+	if !src.must {
+		mustName = src.freeName("must")
+	}
 	for _, o := range all {
-		element := p.Name + "." + o.expr
+		element := o.expr(p.Types, qualify)
 		if o.fails {
-			element = "must(" + element + ")"
-			must = "\nfunc must(a *analysis.Analyzer, err error) *analysis.Analyzer {\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\treturn a\n}\n"
+			element = mustName + "(" + element + ")"
+			if !src.must {
+				must = "\nfunc " + mustName + mustFunc
+			}
 		}
 		fmt.Fprintf(&elements, "\t%s,\n", element)
-		for _, path := range o.imports {
-			imports[path] = true
-		}
 	}
 	query := p.PkgPath
 	if p.Module != nil && p.Module.Version != "" {
 		query += "@" + p.Module.Version
 	}
 	init := ""
-	if exists {
-		delete(imports, analysisPath)
-		var paths []string
-		for _, path := range slices.Sorted(maps.Keys(imports)) {
-			paths = append(paths, strconv.Quote(path))
+	slices.Sort(specs)
+	if src.exists || src.syntax == nil {
+		fmt.Fprintf(&b, "in the package in %s, ", m.Shown)
+		if len(specs) > 0 {
+			fmt.Fprintf(&b, "import %s, and ", strings.Join(specs, " and "))
 		}
-		fmt.Fprintf(&b, "import %s in the package in %s, and add to Analyzers what you want of\n%s", strings.Join(paths, " and "), m.Shown, elements.String())
+		fmt.Fprintf(&b, "add to Analyzers what you want of\n%s", elements.String())
 		if must != "" {
 			fmt.Fprintf(&b, "with this function for an error:\n%s\n", must)
 		}
 	} else {
 		var file strings.Builder
 		file.WriteString("package rules\n\nimport (\n")
-		for _, path := range slices.Sorted(maps.Keys(imports)) {
-			fmt.Fprintf(&file, "%q\n", path)
+		for _, spec := range append(specs, strconv.Quote(analysisPath)) {
+			fmt.Fprintf(&file, "%s\n", spec)
 		}
 		fmt.Fprintf(&file, ")\n\nvar Analyzers = []*analysis.Analyzer{\n%s}\n%s", elements.String(), must)
 		text := file.String()
@@ -259,8 +284,7 @@ func byHand(p *packages.Package, all []offer, m Module, exists bool) string {
 }
 
 func analyzerNames(pkgs loaded, p *packages.Package, o offer) []string {
-	name, _, _ := strings.Cut(o.expr, "(")
-	return (&names{pkgs: pkgs, seen: seenObjects{}}).object(p.Types.Scope().Lookup(name))
+	return (&names{pkgs: pkgs, seen: seenObjects{}}).object(p.Types.Scope().Lookup(o.name))
 }
 
 // Names returns the names of the rules that the modules in dirs have, as far
