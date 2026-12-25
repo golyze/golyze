@@ -214,6 +214,7 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 	}
 	files := make([]*ast.File, 0, len(p.GoFiles))
 	var errs []error
+	var made []cgoFile
 	var last token.Pos
 	add := func(f *ast.File, err error) {
 		var list scanner.ErrorList
@@ -247,10 +248,13 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 			src = BlankBodies(src)
 		}
 		f, err := parser.ParseFile(o.Fset, name, src, mode)
-		if f != nil {
-			relativeNames(o.Fset, o.Fset.File(f.FileStart), src, p)
+		if f != nil && p.Compiled && !slices.Contains(p.Sources, name) {
+			made = append(made, cgoFile{o.Fset.File(f.FileStart), src})
 		}
 		add(f, err)
+	}
+	if len(made) > 0 {
+		sourceNames(o.Fset, made, p)
 	}
 	return files, errs
 }
