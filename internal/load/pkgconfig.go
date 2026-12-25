@@ -32,9 +32,29 @@ func (c PkgConfig) ask(ctx context.Context, env []string) (string, error) {
 	cmd := exec.CommandContext(ctx, c.Command, c.Args...)
 	cmd.Dir = c.Dir
 	cmd.Env = env
-	out, err := cmd.Output()
-	return string(out), err
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return "", &pkgConfigError{said: strings.TrimSpace(stdout.String() + stderr.String()), err: err}
+	}
+	return stdout.String(), nil
 }
+
+// pkgConfigError is a pkg-config that failed or did not run.
+type pkgConfigError struct {
+	said string // what it printed
+	err  error
+}
+
+// Error is what the go command says for the same, which rejection reads.
+func (e *pkgConfigError) Error() string {
+	if e.said == "" {
+		return e.err.Error()
+	}
+	return "# [pkg-config]\n" + e.said
+}
+
+func (e *pkgConfigError) Unwrap() error { return e.err }
 
 // SamePkgConfig reports whether pkg-config gives all the answers again.
 func SamePkgConfig(answers []PkgConfig) bool {
@@ -76,6 +96,9 @@ func (c *pkgConfigs) of(p *Package) (*PkgConfig, error) {
 			q := &PkgConfig{Command: c.command, Args: args, Dir: p.Dir}
 			var err error
 			q.Answer, err = q.ask(c.ctx, c.env)
+			if err != nil && c.ctx.Err() != nil {
+				err = c.ctx.Err() // no fault of the package
+			}
 			return q, err
 		})
 		c.asked[p.PkgPath] = ask

@@ -74,6 +74,33 @@ func fromCgo(problem string) bool {
 	return ok && strings.HasPrefix(problem, "# ") && !strings.HasPrefix(output, "# [")
 }
 
+// rejection is what a finding says when the go command, or golyze in its place, did
+// not get as far as cgo for p. text is what the go command said, or a
+// pkgConfigError.
+func rejection(p *Package, text string) string {
+	var lines []string
+	command := false // the output is that of pkg-config
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "# ["):
+			command = true
+		case line != "" && !strings.HasPrefix(line, "# "):
+			lines = append(lines, line)
+		}
+	}
+	said := strings.Join(lines, "; ")
+	switch {
+	case command:
+		return "pkg-config: " + said
+	case len(p.cgo.pkgConfig) > 0 && (strings.HasPrefix(said, "exit status ") || strings.HasPrefix(said, "exec: ")):
+		// pkg-config printed nothing or did not run, and the go command names no
+		// command then.
+		return "pkg-config " + strings.Join(p.cgo.pkgConfig, " ") + ": " + said
+	}
+	return said
+}
+
 // cgoErrors reads what cgo or the go command, run in dir, said when it wrote
 // nothing for p. A message about a header goes to the line of p that includes
 // it. The result has at least one error.

@@ -326,7 +326,7 @@ func TestCachedEnvironment(t *testing.T) {
 	}
 	// T is a number unless the compiler is told that it is a pointer.
 	cgo := func(directive string) cachetest.Files {
-		return cachetest.Files{"m/importer/i.go": "package importer\n\nimport _ \"example.com/m/cgo\"\n", "m/cgo/c.go": "package cgo\n\n// " + directive + "\n// #ifdef POINTER\n// typedef int *T;\n// #else\n// typedef int T;\n// #endif\nimport \"C\"\n\nvar V C.T = 1\n"}
+		return cachetest.Files{"m/importer/i.go": "package importer\n\nimport \"example.com/m/cgo\"\n\nvar V = cgo.V\n", "m/cgo/c.go": "package cgo\n\n// " + directive + "\n// #ifdef POINTER\n// typedef int *T;\n// #else\n// typedef int T;\n// #endif\nimport \"C\"\n\nvar V C.T = 1\n"}
 	}
 	module := cachetest.Module()
 	for _, tc := range []struct {

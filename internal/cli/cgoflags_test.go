@@ -61,7 +61,7 @@ func TestRunRefusesCgoFlagEachTime(t *testing.T) {
 	check := func(name string, fails bool) {
 		t.Helper()
 		code, stdout, stderr := run("run", "./...")
-		if refused := strings.Contains(stderr, "invalid flag in #cgo CFLAGS: "+harmlessFlag); refused != fails || (code == 0) == fails {
+		if refused := strings.Contains(stdout, "a/a.go:5:8: cgo: invalid flag in #cgo CFLAGS: "+harmlessFlag); refused != fails || code != map[bool]int{true: 1}[fails] {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", name, code, stdout, stderr)
 		}
 	}
