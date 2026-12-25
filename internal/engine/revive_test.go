@@ -399,3 +399,70 @@ func TestPackageNamingOnce(t *testing.T) {
 		})
 	}
 }
+
+// TestReviveLineDirective checks that revive's findings in code below a //line
+// directive are placed as those of other linters: in the file as written when
+// the directive names no Go file, and else where it says.
+func TestReviveLineDirective(t *testing.T) {
+	const branch = "\tif n > 0 {\n\t\treturn 1\n\t} else {\n\t\tn++\n\t}\n\treturn n\n}\n"
+	long := "// " + strings.Repeat("x", 100) + "\n"
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod": "module m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  revive/indent-error-flow: error\n  revive/package-comments: error\n" +
+			"  revive/line-length-limit: { level: error, options: { arguments: [100] } }\n" +
+			"  revive/file-length-limit: { level: error, options: { arguments: [{ max: 20 }] } }\n",
+		"scan/a.go": "//line g.rl:1\n// Package scan is a scanner.\npackage scan\n\n//line a.go:5\nfunc a(n int) int {\n//line g.rl:10\n" + branch,
+		// The package clause is not below a directive.
+		"middle/a.go": "// Package middle is a scanner.\npackage middle\n\nfunc a(n int) int {\n//line g.rl:10\n" + branch,
+		"twice/a.go":  "//line g.rl:1\n// Package twice is a scanner.\npackage twice\n\nfunc a(n int) int {\n" + branch,
+		"twice/b.go":  "//line g.rl:1\npackage twice\n\nfunc b(n int) int {\n" + branch,
+		// Only the names in them tell the two files apart.
+		"alike/a.go": "//line g.rl:1\n// Package alike is a scanner.\npackage alike\n\nfunc a(n int) int {\n" + branch,
+		"alike/b.go": "//line g.rl:1\n// Package alike is a scanner.\npackage alike\n\nfunc b(n int) int {\n" + branch,
+		// The rule takes the comment for a detached one, by the lines of g.rl.
+		"between/a.go": "// Package between is a scanner.\n//line g.rl:50\npackage between\n",
+		// b.go has other code on the lines that the directive names.
+		"names/a.go":    "// Package names is a scanner.\npackage names\n\nfunc a(n int) int {\n//line b.go:3\n" + branch,
+		"names/b.go":    "package names\n\nfunc b(n int) int {\n\tn++\n\treturn n\n}\n",
+		"gone/a.go":     "// Package gone is a scanner.\npackage gone\n\nfunc a(n int) int {\n//line gone.go:20\n" + branch,
+		"detached/a.go": "//line g.rl:7\n\n// Package detached is a scanner.\n\npackage detached\n",
+		"long/a.go":     "//line g.rl:1\n// Package long is a scanner.\npackage long\n\n" + long + "\n//line a.go:30\n" + long + "var _ = 1\n",
+		"lines/a.go":    "//line g.rl:1\n// Package lines is a scanner.\npackage lines\n" + strings.Repeat("\nvar _ = 1\n", 10),
+		"ignored/a.go":  "// Package ignored is a scanner.\npackage ignored\n\nfunc a(n int) int {\n//line g.rl:10\n" + strings.Replace(branch, "\t} else", "\t\t//golyze:ignore revive/indent-error-flow -- symmetric\n\t} else", 1),
+	})
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, is := range res.Issues {
+		rel, err := filepath.Rel(dir, is.Pos.Filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%s:%d:%d %s", filepath.ToSlash(rel), is.Pos.Line, is.Pos.Column, strings.TrimPrefix(is.Rule, "revive/")))
+	}
+	slices.Sort(got)
+	want := []string{
+		"alike/a.go:8:9 indent-error-flow",
+		"alike/b.go:8:9 indent-error-flow",
+		"detached/a.go:4:1 package-comments",
+		"gone/gone.go:22:0 indent-error-flow",
+		"lines/a.go:23:1 file-length-limit",
+		"long/a.go:30:0 line-length-limit",
+		"long/a.go:5:1 line-length-limit",
+		"middle/a.go:8:9 indent-error-flow",
+		"names/b.go:5:0 indent-error-flow",
+		"scan/a.go:10:9 indent-error-flow",
+		"twice/a.go:8:9 indent-error-flow",
+		"twice/b.go:7:9 indent-error-flow",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

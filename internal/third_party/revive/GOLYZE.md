@@ -6,7 +6,7 @@ A copy of the packages golyze uses from github.com/mgechev/revive
 The version, and the files that differ from upstream, are in
 [copies.yaml](../../upstream/copies.yaml).
 
-Three changes. `lint.Config.Importer` gives `Package.TypeCheck` the packages that
+Four changes. `lint.Config.Importer` gives `Package.TypeCheck` the packages that
 the linted one imports. Without it, revive has `go list -export` compile them,
 once more for each package that golyze lints. golyze sets one that returns the
 packages it has already type-checked, so the rules see the same types.
@@ -14,6 +14,9 @@ packages it has already type-checked, so the rules see the same types.
 `lint.Config.DisregardComments` reports what `//revive:disable` comments hide.
 The linter reads each file itself, comments included, so golyze cannot hide the
 comments from it by handing over changed syntax trees.
+
+`lint.FailurePosition.File` is the file that a failure is in. The names in `Start`
+and `End` follow `//line` directives, and several files can name the same one.
 
 `unused-receiver` and `modifies-value-receiver` skip a method without a body.
 Upstream panics on it, in a goroutine of its own, which ends the whole run.

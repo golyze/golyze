@@ -115,12 +115,18 @@ copies:
     files:
       lint/config.go:
         change: Adds Config.DisregardComments and Config.Importer.
+      lint/failure.go:
+        change: Adds FailurePosition.File.
       lint/file.go:
         change: Reports what //revive:disable comments hide for Config.DisregardComments.
       lint/package.go:
         change: Takes the packages for TypeCheck from Config.Importer when it is set.
+      lint/rule.go:
+        change: Sets FailurePosition.File.
       rule/modifies_value_receiver.go:
         change: Skips methods without a body, on which it panicked.
+      rule/package_comments.go:
+        change: Sets FailurePosition.File for a missing package comment.
       rule/unused_receiver.go:
         change: Skips methods without a body, on which it panicked.
     own:

@@ -68,6 +68,9 @@ type Severity string
 type FailurePosition struct {
 	Start token.Position `json:"Start"`
 	End   token.Position `json:"End"`
+	// File is the file that was read. A //line directive can put another name in
+	// Start and End.
+	File string `json:"-"`
 }
 
 // Failure defines a struct for a linting failure.

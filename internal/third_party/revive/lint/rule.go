@@ -27,5 +27,6 @@ func ToFailurePosition(start, end token.Pos, file *File) FailurePosition {
 	return FailurePosition{
 		Start: file.ToPosition(start),
 		End:   file.ToPosition(end),
+		File:  file.Pkg.fset.PositionFor(start, false).Filename,
 	}
 }

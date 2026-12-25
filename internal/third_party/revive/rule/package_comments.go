@@ -88,11 +88,8 @@ func (l *lintPackageComments) checkPackageComment() []lint.Failure {
 	if docFile != nil {
 		pkgFile := l.file.Pkg.Files()[fileSource]
 		return []lint.Failure{{
-			Category: lint.FailureCategoryComments,
-			Position: lint.FailurePosition{
-				Start: pkgFile.ToPosition(docFile.Pos()),
-				End:   pkgFile.ToPosition(docFile.Name.End()),
-			},
+			Category:   lint.FailureCategoryComments,
+			Position:   lint.ToFailurePosition(docFile.Pos(), docFile.Name.End(), pkgFile),
 			Confidence: 1,
 			Failure:    "should have a package comment",
 		}}

@@ -439,8 +439,49 @@ func (r *reviveInOrder) applyAll(pkg *lint.Package, arguments lint.Arguments) ma
 			// generated files, which revive leaves out, but not the files after it.
 			out[name] = r.Rule.Apply(f, arguments)
 		}
+		completePositions(f, r.Name(), out[name])
 	}
 	return out
+}
+
+// completePositions gives the file and an offset to the positions that a rule
+// wrote itself with only a line, for reviveLocator. It leaves alone one whose
+// line the file does not have, as when a //line directive stands between a
+// comment and the line that the rule counted from it.
+func completePositions(f *lint.File, rule string, failures []lint.Failure) {
+	// These two count the lines of the file, whatever its directives say.
+	counted := rule == "line-length-limit" || rule == "file-length-limit"
+	var lines *token.File
+	complete := func(p *token.Position) bool {
+		if p.Line <= 0 {
+			return false
+		}
+		if lines == nil {
+			lines = token.NewFileSet().AddFile(f.Name, -1, len(f.Content()))
+			lines.SetLinesForContent(f.Content())
+		}
+		at := func(line, column int) token.Position {
+			return f.ToPosition(f.AST.FileStart + token.Pos(lines.Offset(lines.LineStart(line))+max(column-1, 0)))
+		}
+		if counted {
+			*p = at(min(p.Line, lines.LineCount()), p.Column)
+			return true
+		}
+		for line := 1; line <= lines.LineCount(); line++ {
+			if start := at(line, 1); start.Filename == p.Filename && start.Line == p.Line {
+				*p = at(line, p.Column)
+				return true
+			}
+		}
+		return false
+	}
+	for i := range failures {
+		at := &failures[i].Position
+		if failures[i].Node == nil && at.File == "" && complete(&at.Start) {
+			at.File = f.Name
+			complete(&at.End)
+		}
+	}
 }
 
 // goFilePosition mirrors golangci-lint's choice of file name: the position
@@ -457,10 +498,25 @@ func goFilePosition(pass *analysis.Pass, p token.Pos) (token.Position, bool) {
 // disk, into positions in the files golyze parsed. The two differ for cgo
 // files, which golyze parses after cgo rewrote them: their lines map back
 // to the original file through //line directives, and byte offsets do not
-// match at all, so positions go by line.
+// match at all, so positions go by line there.
 type reviveLocator struct {
 	pass  *analysis.Pass
+	files map[string]*token.File       // by the name of the file parsed
 	lines map[string]map[int]token.Pos // file name -> original line -> position
+}
+
+// parsed finds the file of a name among those golyze parsed. It has none for a
+// file that cgo rewrote.
+func (l *reviveLocator) parsed(name string) *token.File {
+	if l.files == nil {
+		l.files = map[string]*token.File{}
+		for _, f := range l.pass.Files {
+			if tf := l.pass.Fset.File(f.Pos()); tf != nil {
+				l.files[tf.Name()] = tf
+			}
+		}
+	}
+	return l.files[name]
 }
 
 func (l *reviveLocator) fileLines(name string) map[int]token.Pos {
@@ -496,9 +552,13 @@ func (l *reviveLocator) fileLines(name string) map[int]token.Pos {
 	return m
 }
 
-func (l *reviveLocator) at(p token.Position) token.Pos {
+func (l *reviveLocator) at(file string, p token.Position) token.Pos {
 	if p.Filename == "" || p.Line <= 0 {
 		return token.NoPos
+	}
+	// A //line directive can give the position the name of any file.
+	if f := l.parsed(file); f != nil {
+		return f.Pos(p.Offset)
 	}
 	start, ok := l.fileLines(p.Filename)[p.Line]
 	if !ok {
@@ -508,8 +568,8 @@ func (l *reviveLocator) at(p token.Position) token.Pos {
 }
 
 func (l *reviveLocator) locate(fp lint.FailurePosition) (pos, end token.Pos) {
-	pos = l.at(fp.Start)
-	if e := l.at(fp.End); e.IsValid() && e >= pos {
+	pos = l.at(fp.File, fp.Start)
+	if e := l.at(fp.File, fp.End); e.IsValid() && e >= pos {
 		end = e
 	}
 	return pos, end
