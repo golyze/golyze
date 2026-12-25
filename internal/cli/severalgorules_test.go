@@ -312,7 +312,7 @@ func TestBaselineCompactWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		"a/uses/u.go": "package uses\n\nimport _ \"example.com/m/a/d\"\n\nfunc H() {}\n",
 		"top/t.go":    "package top\n\nimport _ \"example.com/m/a/d\"\n\nfunc I() {}\n",
 	})
-	want("compact", ".", "folded in 1 approval file; the baseline has 5 findings, 3 fewer than before\nkept 3 findings that this run could not check", "compact")
+	want("compact", ".", "folded in 1 added file; the baseline has 5 findings, 3 fewer than before\nkept 3 findings that this run could not check", "compact")
 	entries("compacted", ".", "  \".:main:local/call\": 1\n")
 	entries("compacted", "a", "  \"a:F:local/call\": 1\n")
 	entries("a type error", "a/d", "  \"a/d:G:local/call\": 1\n")
@@ -324,9 +324,9 @@ func TestBaselineCompactWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		"a/a.go":        "package a\n\nfunc F() {}\n", "a/d/d.go": "package d\n",
 	})
 	// G and I are gone, and H and F are still declared where the rule does not apply.
-	want("a rule that is not needed", "a", "folded in 0 approval files; the baseline has 3 findings, 2 fewer than before\nkept 2 findings that", "compact")
+	want("a rule that is not needed", "a", "folded in 0 added files; the baseline has 3 findings, 2 fewer than before\nkept 2 findings that", "compact")
 	put(t, map[string]string{"a/golyze.yaml": on})
-	want("a rule that is needed again", "a", "folded in 0 approval files; the baseline has 1 finding, 2 fewer than before\n", "compact")
+	want("a rule that is needed again", "a", "folded in 0 added files; the baseline has 1 finding, 2 fewer than before\n", "compact")
 	want("again", "a/d", "nothing to compact: the baseline has 1 finding\n", "compact")
 }
 

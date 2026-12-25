@@ -23,9 +23,7 @@ type renamedRules struct {
 	byConfig map[string]map[string]string
 }
 
-// renamedSince takes the renames from the approval files that the change added, and
-// from what it did to the files of the rules, which also tells of those that no
-// baseline has, or that a compaction folded in.
+// renamedSince takes the renames from what the change did to the files of the rules.
 func (b *changedBaseline) renamedSince(o engine.Options, repo *changed.Repo, ref changed.Reference, diff *changed.Diff) (*renamedRules, error) {
 	rules, err := repo.RenamedRules(ref, diff)
 	if err != nil {
@@ -34,16 +32,6 @@ func (b *changedBaseline) renamedSince(o engine.Options, repo *changed.Repo, ref
 	out := &renamedRules{o, rules, map[string]baseline.Renames{}, map[string]map[string]string{}}
 	for _, module := range b.linted() {
 		all := baseline.Renames{}
-		if r := b.records[module]; r != nil {
-			// With a rename from before the change, a comment with the old ID would
-			// not be read as one for the rule that has the ID now.
-			if all, err = r.RenamesIn(func(path string) bool {
-				name, ok := repo.Rel(path)
-				return !ok || !repo.Has(ref, name)
-			}); err != nil {
-				return nil, err
-			}
-		}
 		for _, path := range b.now.ModuleConfigs[module] {
 			more, err := out.seenBy(all, module, path)
 			if err != nil {

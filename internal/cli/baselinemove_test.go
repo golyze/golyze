@@ -117,7 +117,7 @@ func TestBaselineMoveInAWorkspace(t *testing.T) {
 }
 
 // withFormat adds a second rule about a format that does not fit.
-const withFormat = "extends: [golyze:recommended]\nrules:\n" + noGuards + "  staticcheck/SA5009: error\n"
+const withFormat = "extends: [golyze:recommended]\nrules:\n  staticcheck/SA5009: error\n"
 
 // One command moves every rule of a renamed function, and one with a rule that
 // rule alone.

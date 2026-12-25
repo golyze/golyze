@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"path/filepath"
 
@@ -56,7 +57,9 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 		}
 		dir := tree.Path(from)
 		old, err := baseline.Load(dir)
-		if err != nil {
+		if _, ok := errors.AsType[*baseline.OldError](err); ok {
+			old = &baseline.Record{} // as if there had been none
+		} else if err != nil {
 			continue // what the change allows cannot be told
 		}
 		old.Rename(renamed.byModule[module])
@@ -64,7 +67,7 @@ func (b *changedBaseline) divide(added, gone []report.Issue, before *findings, t
 			out, hidden := map[baseline.Entry]bool{}, map[string]int{}
 			for e, n := range addedTo[module] {
 				existing := max(was[dir][e], all[module][e]-n)
-				if n <= now.Allowed(e)-max(old.Allowed(e), existing) {
+				if n <= now.Violations[e]-max(old.Violations[e], existing) {
 					out[e] = true
 					hidden[e.Rule] += n
 				}

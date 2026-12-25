@@ -50,7 +50,7 @@ func (r *Record) Moves(above Counts) []Move {
 	}
 	of := func(e Entry) group { return group{e.Dir, e.Rule, e.Test} }
 	wanted := map[group][]Entry{}
-	for _, e := range entriesOf(above) {
+	for _, e := range sorted(above) {
 		if !plain(e.Dir) || !plain(e.Decl) {
 			continue
 		}
@@ -62,7 +62,7 @@ func (r *Record) Moves(above Counts) []Move {
 	var out []Move
 	sources := map[string]*Source{}
 	var costs []moveCost
-	for _, old := range entriesOf(r.Counts) {
+	for _, old := range sorted(r.Violations) {
 		if !r.movable(old) || len(wanted[of(old)]) == 0 || !plain(old.Decl) {
 			continue
 		}
@@ -73,14 +73,11 @@ func (r *Record) Moves(above Counts) []Move {
 			continue
 		}
 		for _, e := range wanted[of(old)] {
-			// The entry must have what e lacks.
-			helps := min(above.Violations[e], r.Violations[old]) > 0 || min(above.Suppressions[e], r.Suppressions[old]) > 0
-			if !helps || forFile(old) != forFile(e) || r.Fits(r.moving(e, old)) != nil {
+			if above[e] < 1 || r.Fits(r.moving(e, old)) != nil {
 				continue
 			}
-			off := func(a, b int) int { return max(a-b, b-a) }
-			number := off(above.Violations[e], r.Violations[old]) + off(above.Suppressions[e], r.Suppressions[old])
-			costs = append(costs, moveCost{Move{r.root, old, e}, number, -alike(old.Decl, e.Decl)})
+			off := above[e] - r.Violations[old]
+			costs = append(costs, moveCost{Move{r.root, old, e}, max(off, -off), -alike(old.Decl, e.Decl)})
 		}
 	}
 	slices.SortStableFunc(costs, func(a, b moveCost) int {
@@ -133,7 +130,7 @@ func (r *Record) entriesAt(from Entry) []Entry {
 		}
 		return nil
 	}
-	return slices.DeleteFunc(entriesOf(r.Counts), func(e Entry) bool { return declarationOf(e) != from || !r.movable(e) })
+	return slices.DeleteFunc(sorted(r.Violations), func(e Entry) bool { return declarationOf(e) != from || !r.movable(e) })
 }
 
 type moveCost struct {
@@ -156,79 +153,65 @@ func alike(a, b string) int {
 
 func (r *Record) dirOf(e Entry) string { return filepath.Join(r.root, filepath.FromSlash(e.Dir)) }
 
-// Move adds an approval file that takes the whole allowance of one entry to
+// Move adds a file that takes the whole allowance of one entry to
 // another, or of every entry of a declaration when neither has a rule, and
 // returns the file and the number. The old declaration must be gone, or the
 // total could grow by what is then recorded for it again.
-func (r *Record) Move(from, to Entry) (string, Total, error) {
+func (r *Record) Move(from, to Entry) (string, int, error) {
 	switch {
 	case from == to:
-		return "", Total{}, errors.New("both entries are the same")
+		return "", 0, errors.New("both entries are the same")
 	case (from.Rule == "") != (to.Rule == ""):
-		return "", Total{}, errors.New("only one of the entries has a rule: give both with one to move that rule, or both without to move every rule")
+		return "", 0, errors.New("only one of the entries has a rule: give both with one to move that rule, or both without to move every rule")
 	case from.Rule != to.Rule:
-		return "", Total{}, fmt.Errorf("the entries have different rules, %s and %s, and a move keeps the rule", from.Rule, to.Rule)
+		return "", 0, fmt.Errorf("the entries have different rules, %s and %s, and a move keeps the rule", from.Rule, to.Rule)
 	}
 	entries := r.entriesAt(from)
 	switch {
 	case len(entries) == 0:
-		return "", Total{}, fmt.Errorf("the baseline has nothing for %q", from)
-	case forFile(from) != forFile(to):
-		return "", Total{}, fmt.Errorf("only one of %s and %s is about the //golyze:ignore-file comments of a file, and a move cannot make a suppression cover more", from.Decl, to.Decl)
+		return "", 0, fmt.Errorf("the baseline has nothing for %q", from)
 	}
 	moving := r.moving(to, entries...)
 	if err := r.Fits(moving); err != nil {
-		return "", Total{}, err
+		return "", 0, err
 	}
 	if s := ReadSource(r.dirOf(from)); s.Has(from) {
 		for _, f := range s.Files {
 			if f.Broken && !slices.ContainsFunc(s.Files, func(f SourceFile) bool { return f.Has(from) }) {
-				return "", Total{}, fmt.Errorf("%s does not parse, so it can still have %s", escape.Text(f.Path), from.Decl)
+				return "", 0, fmt.Errorf("%s does not parse, so it can still have %s", escape.Text(f.Path), from.Decl)
 			}
 		}
-		return "", Total{}, fmt.Errorf("%s is still in %s, and only the number of a declaration that is gone can be moved", from.Decl, place(from))
+		return "", 0, fmt.Errorf("%s is still in %s, and only the number of a declaration that is gone can be moved", from.Decl, place(from))
 	}
 	if !ReadSource(r.dirOf(to)).Has(to) {
-		return "", Total{}, fmt.Errorf("there is no %s in %s", to.Decl, place(to))
+		return "", 0, fmt.Errorf("there is no %s in %s", to.Decl, place(to))
 	}
 	path, err := create(r.root, format("Moved with `golyze baseline move`; the total stays the same.\n# <package directory>:<declaration>:<rule>: how many more or fewer", moving))
-	var n Total
+	n := 0
 	for _, e := range entries {
-		n.Violations += max(r.Violations[e], 0)
-		n.Suppressions += max(r.Suppressions[e], 0)
+		n += r.Violations[e]
 	}
 	return path, n, err
 }
 
 // movable reports whether the record allows anything for an entry.
-func (r *Record) movable(e Entry) bool { return r.Violations[e] > 0 || r.Suppressions[e] > 0 }
+func (r *Record) movable(e Entry) bool { return r.Violations[e] > 0 }
 
 // moving is what a move of the entries to the declaration of to changes. Each
 // keeps its rule.
 func (r *Record) moving(to Entry, from ...Entry) Counts {
-	move := func(allowed map[Entry]int) map[Entry]int {
-		out := map[Entry]int{}
-		for _, f := range from {
-			if n := allowed[f]; n > 0 {
-				target := to
-				target.Rule = f.Rule
-				out[f], out[target] = out[f]-n, out[target]+n
-			}
+	out := Counts{}
+	for _, f := range from {
+		if n := r.Violations[f]; n > 0 {
+			target := to
+			target.Rule = f.Rule
+			out[f], out[target] = out[f]-n, out[target]+n
 		}
-		return out
 	}
-	return Counts{move(r.Violations), move(r.Suppressions)}
+	return out
 }
 
-// entriesOf returns the entries that have a number of either kind.
-func entriesOf(c Counts) []Entry {
-	all := maps.Clone(c.Violations)
-	if all == nil {
-		all = map[Entry]int{}
-	}
-	maps.Copy(all, c.Suppressions)
-	return slices.SortedFunc(maps.Keys(all), compare)
-}
+func sorted(c Counts) []Entry { return slices.SortedFunc(maps.Keys(c), compare) }
 
 // place names the package of an entry.
 func place(e Entry) string {

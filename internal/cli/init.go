@@ -69,12 +69,14 @@ func runInit(inv invocation) int {
 	if err != nil {
 		return fail(fmt.Errorf("%w; nothing was written", err))
 	}
-	kept, err := keptRecord(module, repo, nil, rel)
-	if err != nil {
+	kept := ""
+	if record, err := baseline.Load(module); err != nil {
 		return fail(fmt.Errorf("%w; nothing was written", err))
+	} else if !record.Empty() {
+		kept = "there is a record in " + rel(filepath.Join(module, ".golyze")) + " already"
 	}
 
-	var record initRecord
+	var above map[string]baseline.Counts
 	if kept == "" {
 		lookup := config.NearestWith(filepath.Join(module, config.FileName), []byte(initConfig), engine.Presets)
 		// The new golyze.yaml turns no Go rule on, so this golyze lints it. Those
@@ -83,27 +85,21 @@ func runInit(inv invocation) int {
 		found, err := findUnrecorded(o, stderr)
 		var none *engine.UsageError
 		switch {
-		// A module without Go code yet has its configuration to record, so that
-		// the first code is compared with it.
+		// A module without Go code yet has nothing to record.
 		case errors.As(err, &none) && none.Error() == "./... matches no packages":
-			found = unrecorded{&engine.Result{ModuleDirs: []string{module}, ModuleConfigs: map[string][]string{module: {filepath.Join(module, config.FileName)}}}}
+			found = unrecorded{&engine.Result{}}
 		case err != nil:
 			return fail(fmt.Errorf("%w\nnothing was written", err))
 		}
 		if found.writeUnrecordable(stderr, rel) != 0 {
 			return fail(errors.New("golyze could not check all of the code, so nothing was written; fix the errors and run golyze init again"))
 		}
-		if kept, err = keptRecord(module, repo, found.Packages[module], rel); err != nil {
+		if above, err = found.above(nil); err != nil {
 			return fail(fmt.Errorf("%w; nothing was written", err))
-		}
-		if kept == "" {
-			if record, kept, err = toRecord(found, o, module, rel); err != nil {
-				return fail(fmt.Errorf("%w; nothing was written", err))
-			}
 		}
 	}
 
-	recorded, err := plan.write(record)
+	recorded, err := plan.write(above)
 	if err != nil {
 		return fail(err)
 	}
@@ -117,7 +113,7 @@ func runInit(inv invocation) int {
 		fmt.Fprintf(stdout, "Recorded %s in %s, which golyze run leaves out from now on.\n", f, rel(f.path))
 	}
 	if kept != "" {
-		fmt.Fprintf(stdout, "Recorded nothing, because %s. golyze run reports what nobody approved: ask the user before you record it.\n", kept)
+		fmt.Fprintf(stdout, "Recorded nothing, because %s.\n", kept)
 	}
 	for _, note := range plan.notes {
 		fmt.Fprintln(stdout, note)
@@ -136,114 +132,6 @@ func repositoryRoot(module string) string {
 			return module
 		}
 	}
-}
-
-// keptRecord says why golyze init must not record in a module: a record says
-// something about it already, and only a person accepts what that one does not.
-// Recording there would accept a new module below a record, or a golyze.yaml
-// written anew beside one. dirs are those of the module's packages.
-func keptRecord(module, repo string, dirs []string, rel func(string) string) (string, error) {
-	record, err := baseline.Load(module)
-	if err == nil {
-		err = errors.Join(baseline.InPlace(module), record.LookAround(dirs))
-	}
-	switch {
-	case err != nil:
-		return "", err
-	case !record.Empty():
-		return "there is a record in " + rel(filepath.Join(module, ".golyze")) + " already", nil
-	case len(record.Around) > 0:
-		return fmt.Sprintf("the record of %s covers this module", rel(filepath.Join(record.Around[0].Dir(), ".golyze"))), nil
-	}
-	// LookAround passes over a record without the summary of a configuration, such
-	// as violations alone, and stops below the file system's root.
-	var others []string
-	within := func(dir, root string) bool {
-		at, err := filepath.Rel(root, dir)
-		return err == nil && filepath.IsLocal(at)
-	}
-	for dir := module; dir != repo && dir != filepath.Dir(dir); {
-		dir = filepath.Dir(dir)
-		others = append(others, dir)
-	}
-	for _, dir := range dirs {
-		for ; dir != module && within(dir, module); dir = filepath.Dir(dir) {
-			others = append(others, dir)
-		}
-	}
-	for _, dir := range others {
-		other, err := baseline.Load(dir)
-		if err != nil {
-			return "", err
-		}
-		if !other.Empty() {
-			return "there is a record in " + rel(filepath.Join(dir, ".golyze")), nil
-		}
-	}
-	return "", nil
-}
-
-// initRecord is what golyze baseline record would write, by the directory of
-// each record.
-type initRecord struct {
-	above   map[string]baseline.Counts
-	configs map[string]acceptedConfigs
-	rules   map[string]acceptedRules
-}
-
-func (r initRecord) dirs() []string {
-	var out []string
-	for dir := range r.above {
-		out = append(out, dir)
-	}
-	for dir := range r.configs {
-		out = append(out, dir)
-	}
-	for dir := range r.rules {
-		out = append(out, dir)
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
-// toRecord returns all that the run found: violations, suppressions,
-// configurations and rules. Rules that are not the module's own are a reason to
-// record nothing: a record that does not cover this module can cover them.
-func toRecord(found unrecorded, o engine.Options, module string, rel func(string) string) (initRecord, string, error) {
-	var r initRecord
-	var err error
-	if r.above, err = found.above(func(string, bool) bool { return true }); err != nil {
-		return r, "", err
-	}
-	if r.configs, err = found.configsToRecord(o); err != nil {
-		return r, "", err
-	}
-	if r.rules, err = found.rulesToRecord(o); err != nil {
-		return r, "", err
-	}
-	for _, dir := range r.dirs() {
-		if dir == module {
-			continue
-		}
-		// Through a link, or in another module, golyze init would write a record
-		// elsewhere, in a record that another module goes by.
-		real, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			return r, "", err
-		}
-		owner, err := baseline.ModuleRoot(real)
-		if err != nil || real != dir || owner != module {
-			return initRecord{}, "the rules in " + rel(filepath.Join(dir, ".golyze")) + " are not this module's own", nil
-		}
-		other, err := baseline.Load(dir)
-		if err != nil {
-			return r, "", err
-		}
-		if !other.Empty() {
-			return initRecord{}, fmt.Sprintf("there is a record in %s already", filepath.Join(dir, ".golyze")), nil
-		}
-	}
-	return r, "", nil
 }
 
 // initPlan is what golyze init writes besides the record.
@@ -280,32 +168,10 @@ func planInit(module, repo string, rel func(string) string) (*initPlan, error) {
 	if above != "" {
 		p.notes = append(p.notes, fmt.Sprintf("Until now %s applied to this module. The new golyze.yaml takes its place, and has none of its settings.", rel(above)))
 	}
-	p.planModules(module, rel)
 	if err := p.planSkills(repo, rel); err != nil {
 		return nil, err
 	}
 	return p, p.planAgents(filepath.Join(repo, "AGENTS.md"), rel)
-}
-
-// planModules names the modules below that golyze run will report: the run that
-// lints this module does not reach them.
-func (p *initPlan) planModules(module string, rel func(string) string) {
-	var unrecorded []string
-	// OtherModules stops at the first module on each way down.
-	for queue := []string{module}; len(queue) > 0; queue = queue[1:] {
-		for _, dir := range engine.OtherModules(queue[0], nil, queue[:1]) {
-			queue = append(queue, dir)
-			// golyze run there says what is wrong with a record that cannot be read.
-			if record, err := baseline.Load(dir); err == nil && len(record.Summarized()) == 0 {
-				unrecorded = append(unrecorded, printable(rel(dir)))
-			}
-		}
-	}
-	if len(unrecorded) == 0 {
-		return
-	}
-	slices.Sort(unrecorded)
-	p.notes = append(p.notes, fmt.Sprintf("golyze run reports golyze/missing-baseline when it lints a module below this one that has no record of its own: %s. Its next: line says what to do there.", strings.Join(unrecorded, ", ")))
 }
 
 func (p *initPlan) planSkills(repo string, rel func(string) string) error {
@@ -441,7 +307,7 @@ func follow(path string) (to, link string, err error) {
 
 // write writes the files and then the record, and takes all of it back when one
 // of them cannot be written. An interrupt does not stop it halfway.
-func (p *initPlan) write(record initRecord) (recorded []recordedIn, err error) {
+func (p *initPlan) write(above map[string]baseline.Counts) (recorded []recordedIn, err error) {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(interrupts)
@@ -520,10 +386,10 @@ func (p *initPlan) write(record initRecord) (recorded []recordedIn, err error) {
 			return nil, err
 		}
 	}
-	for _, dir := range record.dirs() {
+	for dir := range above {
 		missing(filepath.Join(dir, ".golyze", "approvals"))
 	}
-	recorded, err = approve(record.above, record.configs, record.rules)
+	recorded, err = addRecords(above)
 	for _, f := range recorded {
 		files = append(files, f.path)
 	}

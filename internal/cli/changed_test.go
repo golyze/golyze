@@ -239,7 +239,7 @@ func TestRunChangedWithOnlyShadowFindings(t *testing.T) {
 			put(t, before)
 			git(t, "commit", "-q", "-a", "-m", "broken")
 			put(t, map[string]string{"go.mod": goMod, "lib/lib.go": removes})
-			for _, rules := range []string{"  govet/unusedresult: shadow\n", "  golyze/weakened-config: shadow\n  golyze/missing-baseline: shadow\n"} {
+			for _, rules := range []string{"  govet/unusedresult: shadow\n"} {
 				for _, format := range []string{"text"} {
 					put(t, map[string]string{"golyze.yaml": "rules:\n  govet/printf: error\n"})
 					code, stdout, stderr := run("run", "--new=HEAD", "--format", format)
@@ -261,96 +261,6 @@ func TestRunChangedWithOnlyShadowFindings(t *testing.T) {
 				t.Errorf("json with an added finding: exit %d, stdout %s, stderr %s", code, stdout, stderr)
 			}
 		})
-	}
-}
-
-// The suppressions of one entry can have several levels, and the first one be
-// at shadow.
-func TestRunChangedWithASuppressionAtShadowFirst(t *testing.T) {
-	const removes = "\nimport \"errors\"\n\nfunc F() { errors.New(\"a\") } //golyze:ignore govet/unusedresult // x\n"
-	const never = "//go:build never\n\npackage m\n"
-	for name, tc := range map[string]struct{ shadow, a, b string }{
-		"the first is not in the build": {"a.go", never, "package m\n"},
-		"the last is not in the build":  {"b.go", "package m\n", never},
-	} {
-		t.Run(name, func(t *testing.T) {
-			changedRepo(t)
-			put(t, map[string]string{
-				"golyze.yaml": "rules:\n  govet/unusedresult: error\n  golyze/new-suppression: error\noverrides:\n  - files: [" + tc.shadow + "]\n    rules:\n      golyze/new-suppression: shadow\n",
-				"a.go":        tc.a + "\nfunc F() {}\n",
-				"b.go":        tc.b + "\nfunc F() {}\n",
-				"lib/lib.go":  "package lib\n\nfunc Load() {}\n", // another finding would do to compare
-			})
-			git(t, "add", "-A")
-			git(t, "commit", "-q", "-m", "F")
-			put(t, map[string]string{"a.go": tc.a + removes, "b.go": tc.b + removes})
-			for _, format := range []string{"text", "json"} {
-				code, stdout, stderr := run("run", "--new=HEAD", "--format", format)
-				if code != 1 || !strings.Contains(stdout, "golyze/new-suppression") {
-					t.Errorf("%s: exit %d, stdout %q, stderr %q", format, code, stdout, stderr)
-				}
-			}
-		})
-	}
-}
-
-// A finding that the module has no record stands for the comments at its level
-// or below, and for no others of their entry.
-func TestRunChangedWithoutARecordAsksEachSuppression(t *testing.T) {
-	const removes = "\nimport \"errors\"\n\nfunc F() { errors.New(\"a\") } //golyze:ignore govet/unusedresult // x\n"
-	const never = "//go:build never\n\npackage m\n"
-	for level, tc := range map[string]struct {
-		file string // whose golyze/new-suppression has the level
-		want []string
-		not  string
-	}{
-		"shadow":  {"a.go", []string{"b.go:5"}, "a.go:7:46"},
-		"warning": {"b.go", []string{"a.go:7:46"}, "b.go:5:46"},
-	} {
-		t.Run(level, func(t *testing.T) {
-			changedRepo(t)
-			put(t, map[string]string{"a.go": never + "\nfunc F() {}\n", "b.go": "package m\n\nfunc F() {}\n"})
-			git(t, "add", "-A")
-			git(t, "commit", "-q", "-m", "F")
-			// The change adds the configuration, so the missing record is new too.
-			put(t, map[string]string{
-				"golyze.yaml": "rules:\n  govet/unusedresult: error\n  golyze/new-suppression: error\n  golyze/missing-baseline: warning\noverrides:\n  - files: [" + tc.file + "]\n    rules:\n      golyze/new-suppression: " + level + "\n",
-				"a.go":        never + removes,
-				"b.go":        "package m\n" + removes,
-			})
-			code, stdout, stderr := run("run", "--new=HEAD")
-			for _, want := range tc.want {
-				if code != 1 || !strings.Contains(stdout, want) {
-					t.Errorf("want %s: exit %d, stdout %q, stderr %q", want, code, stdout, stderr)
-				}
-			}
-			if strings.Contains(stdout, tc.not) {
-				t.Errorf("want no %s: stdout %q", tc.not, stdout)
-			}
-		})
-	}
-}
-
-// The hint about a moved approval is offered when the first comment of the
-// entry is at shadow and another one is not.
-func TestRunChangedOffersAMoveWithASuppressionAtShadowFirst(t *testing.T) {
-	const never = "//go:build never\n\npackage m\n"
-	removes := func(decl string) string {
-		return "\nimport \"errors\"\n\nfunc " + decl + "() { errors.New(\"a\") } //golyze:ignore govet/unusedresult // x\n"
-	}
-	changedRepo(t)
-	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  govet/unusedresult: error\n  golyze/new-suppression: error\noverrides:\n  - files: [a.go]\n    rules:\n      golyze/new-suppression: shadow\n",
-		"a.go":        never + removes("F"),
-		"b.go":        "package m\n" + removes("F"),
-	})
-	succeed(t, "baseline", "record", "--rules", "golyze/new-suppression,golyze/weakened-config")
-	git(t, "add", "-A")
-	git(t, "commit", "-q", "-m", "F")
-	put(t, map[string]string{"a.go": never + removes("G"), "b.go": "package m\n" + removes("G")})
-	code, stdout, stderr := run("run", "--new=HEAD")
-	if code != 1 || !strings.Contains(stdout, "golyze baseline move '.:F:govet/unusedresult' '.:G:govet/unusedresult'") {
-		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
 
@@ -433,7 +343,7 @@ func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "ignored")
 	put(t, map[string]string{
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n" + noGuards + "  staticcheck/ST1003: error\noverrides:\n  - files: [\"app/**\"]\n    rules:\n      staticcheck/ST1003: off\n",
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n  staticcheck/ST1003: error\noverrides:\n  - files: [\"app/**\"]\n    rules:\n      staticcheck/ST1003: off\n",
 		"lib/new.go":  "package lib\n\nvar New_var = 1\n",
 		"app/new.go":  "package app\n\nvar New_var = 1\n",
 	})
@@ -943,7 +853,7 @@ func TestRunChangedAboveTheModulesOfAWorkspace(t *testing.T) {
 		"go.work":       "go 1.25\n\nuse (\n\t./a\n\t./b\n\t./.tools\n\t./none\n)\n",
 		".tools/go.mod": "module example.com/tools\n\ngo 1.25\n", ".tools/t.go": "package tools\n",
 		"none/go.mod": "module example.com/none\n\ngo 1.25\n", "none/n.go": "//go:build never\n\npackage none\n",
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\nrules:\n" + noGuards,
+		"golyze.yaml": "extends: [\"golyze:recommended\"]\n",
 		"a/go.mod":    "module example.com/a\n\ngo 1.25\n", "a/a.go": "package a" + badF,
 		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b" + badF + "\nfunc Moved() { errors.New(\"m\") }\n",
 	})

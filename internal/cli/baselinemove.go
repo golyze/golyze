@@ -49,21 +49,9 @@ func setupBaselineMove(*flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		fmt.Fprintf(inv.stdout, "moved %s to %s in %s\n", countOf(n), entries[1], relativeTo(dir)(path))
+		fmt.Fprintf(inv.stdout, "moved %s to %s in %s\n", count(n, "finding"), entries[1], relativeTo(dir)(path))
 		return 0
 	}
-}
-
-// countOf writes a number of violations and one of suppressions, without a zero
-// that says nothing.
-func countOf(n baseline.Total) string {
-	switch {
-	case n.Suppressions == 0:
-		return count(n.Violations, "finding")
-	case n.Violations == 0:
-		return count(n.Suppressions, "suppression")
-	}
-	return count(n.Violations, "finding") + " and " + count(n.Suppressions, "suppression")
 }
 
 // writeMoves names the command for each entry that a declaration that is gone

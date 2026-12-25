@@ -11,7 +11,7 @@ import (
 
 func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	changedRepo(t)
-	const kept = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult\n}\n\nfunc Load() {}\n"
+	const kept = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult why\n}\n\nfunc Load() {}\n"
 	put(t, map[string]string{"lib/lib.go": kept})
 	git(t, "commit", "-q", "-a", "-m", "old suppression")
 	wantChanged(t, 0, "0 new since HEAD (0 existing not shown)\n", "--new=HEAD")
@@ -19,7 +19,7 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	// A comment that moved with its code, also to another file, is not new.
 	put(t, map[string]string{
 		"lib/lib.go":   "package lib\n\nfunc Load() {}\n",
-		"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult\n}\n",
+		"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult why\n}\n",
 	})
 	wantChanged(t, 0, "0 new since HEAD (0 existing not shown)\n", "--new=HEAD")
 	const summary = "0 new since origin/main (0 existing not shown)\n"
@@ -29,10 +29,10 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 
 	// A comment that hides its finding leaves none to show. The one of another
 	// tool is a finding instead.
-	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult\n\t//golyze:ignore govet/unusedresult it is fine\n\terrors.New(\"b\")\n\terrors.New(\"c\") // #nosec G104\n\t//golyze:ignore\n}\n"})
+	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult why\n\t//golyze:ignore govet/unusedresult it is fine\n\terrors.New(\"b\")\n\terrors.New(\"c\") // #nosec G104\n\t//golyze:ignore\n}\n"})
 	code, stdout, stderr := run("run", "--new")
 	for _, want := range []string{
-		"new suppression: lib/moved.go:6: //golyze:ignore govet/unusedresult\n",
+		"new suppression: lib/moved.go:6: //golyze:ignore govet/unusedresult why\n",
 		"new suppression: lib/moved.go:7: //golyze:ignore govet/unusedresult it is fine\n",
 		"golyze does not honor #nosec; write //golyze:ignore <rule> <reason> (golyze/foreign-suppression)\n",
 	} {
@@ -44,36 +44,36 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	if code != 1 || strings.Count(stdout, "new suppression:") != 2 || !strings.Contains(stdout, "golyze/invalid-suppression") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult\n}\n"})
-	wantChanged(t, 0, "new suppression: lib/moved.go:6: //golyze:ignore govet/unusedresult\n"+summary)
+	put(t, map[string]string{"lib/moved.go": "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult why\n}\n"})
+	wantChanged(t, 0, "new suppression: lib/moved.go:6: //golyze:ignore govet/unusedresult why\n"+summary)
 	// Targets narrow the comments too.
 	wantChanged(t, 0, "0 new since origin/main (0 existing not shown)\n", "./app")
 	t.Chdir("lib")
-	wantChanged(t, 0, "new suppression: moved.go:6: //golyze:ignore govet/unusedresult\n"+summary)
+	wantChanged(t, 0, "new suppression: moved.go:6: //golyze:ignore govet/unusedresult why\n"+summary)
 }
 
 // A comment that stays in a file outside the targets does not stand for the
 // same one added inside them.
 func TestRunChangedListsASuppressionLikeOneElsewhere(t *testing.T) {
 	changedRepo(t)
-	const src = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult\n}\n"
+	const src = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult why\n}\n"
 	put(t, map[string]string{"lib/lib.go": src})
 	commitAll(t)
 	put(t, map[string]string{
 		"lib/lib.go": src + "\nfunc Load() {}\n",
 		"app/new.go": strings.Replace(src, "package lib", "package app", 1),
 	})
-	wantSinceHead(t, 0, "new suppression: app/new.go:6: //golyze:ignore govet/unusedresult\n0 new since HEAD (0 existing not shown)\n", "./app")
+	wantSinceHead(t, 0, "new suppression: app/new.go:6: //golyze:ignore govet/unusedresult why\n0 new since HEAD (0 existing not shown)\n", "./app")
 }
 
 // A comment above one statement that is moved above a function hides more.
 func TestRunChangedListsAWidenedSuppression(t *testing.T) {
 	changedRepo(t)
 	const head = "package lib\n\nimport \"errors\"\n\nfunc Load() {}\n\n"
-	put(t, map[string]string{"lib/lib.go": head + "func Old() {\n\t//golyze:ignore govet/unusedresult\n\terrors.New(\"a\")\n}\n"})
+	put(t, map[string]string{"lib/lib.go": head + "func Old() {\n\t//golyze:ignore govet/unusedresult why\n\terrors.New(\"a\")\n}\n"})
 	commitAll(t)
-	put(t, map[string]string{"lib/lib.go": head + "func Old() {\n\t_ = errors.New(\"a\")\n}\n\n//golyze:ignore govet/unusedresult\nfunc Big() {\n\t_ = errors.New(\"b\")\n}\n"})
-	wantSinceHead(t, 0, "new suppression: lib/lib.go:11: //golyze:ignore govet/unusedresult\n0 new since HEAD (0 existing not shown)\n")
+	put(t, map[string]string{"lib/lib.go": head + "func Old() {\n\t_ = errors.New(\"a\")\n}\n\n//golyze:ignore govet/unusedresult why\nfunc Big() {\n\t_ = errors.New(\"b\")\n}\n"})
+	wantSinceHead(t, 0, "new suppression: lib/lib.go:11: //golyze:ignore govet/unusedresult why\n0 new since HEAD (0 existing not shown)\n")
 }
 
 // A comment of another tool hides nothing, so an added one is no suppression but
@@ -187,10 +187,10 @@ func TestRunChangedNamesTheBrokenPackageOfANamedFile(t *testing.T) {
 // A comment that hides its whole file hides other code in another one.
 func TestRunChangedListsAMovedWholeFileSuppression(t *testing.T) {
 	changedRepo(t)
-	put(t, map[string]string{"lib/a.go": "//golyze:ignore-file govet/unusedresult\npackage lib\n", "lib/b.go": "package lib\n"})
+	put(t, map[string]string{"lib/a.go": "//golyze:ignore-file govet/unusedresult why\npackage lib\n", "lib/b.go": "package lib\n"})
 	commitAll(t)
-	put(t, map[string]string{"lib/a.go": "package lib\n", "lib/b.go": "//golyze:ignore-file govet/unusedresult\npackage lib\n"})
-	wantSinceHead(t, 0, "new suppression: lib/b.go:1: //golyze:ignore-file govet/unusedresult\n0 new since HEAD (1 existing not shown)\n")
+	put(t, map[string]string{"lib/a.go": "package lib\n", "lib/b.go": "//golyze:ignore-file govet/unusedresult why\npackage lib\n"})
+	wantSinceHead(t, 0, "new suppression: lib/b.go:1: //golyze:ignore-file govet/unusedresult why\n0 new since HEAD (1 existing not shown)\n")
 }
 
 func TestRunChangedNamesFilesOutsideTheBuild(t *testing.T) {
@@ -255,7 +255,7 @@ func TestRunChangedDoesNotCompareWhatDidNotTypeCheck(t *testing.T) {
 func TestRunChangedJSON(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{
-		"lib/lib.go":       strings.Replace(oldViolation, "func Load() {}", "func Load() {}\n\nfunc New() {\n\terrors.New(\"b\") //golyze:ignore govet/unusedresult\n}", 1),
+		"lib/lib.go":       strings.Replace(oldViolation, "func Load() {}", "func Load() {}\n\nfunc New() {\n\terrors.New(\"b\") //golyze:ignore govet/unusedresult why\n}", 1),
 		"lib/lib_plan9.go": "package lib\n",
 		"bad/b.go":         "package bad\n\nvar X int = \"s\"\n",
 	})
@@ -273,7 +273,7 @@ func TestRunChangedJSON(t *testing.T) {
 	if code != 1 || len(got.Issues) != 1 || got.Reference.Name != "origin/main" || len(got.Reference.Commit) != 40 || got.Existing != 1 {
 		t.Errorf("exit %d, %s", code, stdout)
 	}
-	if len(got.NewSuppressions) != 1 || got.NewSuppressions[0].Text != "//golyze:ignore govet/unusedresult" || got.NewSuppressions[0].Pos.Line != 12 {
+	if len(got.NewSuppressions) != 1 || got.NewSuppressions[0].Text != "//golyze:ignore govet/unusedresult why" || got.NewSuppressions[0].Pos.Line != 12 {
 		t.Errorf("suppressions: %+v", got.NewSuppressions)
 	}
 	if len(got.NotChecked) != 1 || !strings.HasSuffix(got.NotChecked[0].Filename, "lib_plan9.go") {

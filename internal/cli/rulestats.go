@@ -139,7 +139,7 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 	counted, suppressed := map[comment]bool{}, map[string]int{}
 	for _, s := range j.res.Suppressions {
 		c := comment{s.Pos.Filename, s.Rule, s.Pos.Line}
-		if at, _, ok := j.res.EntryOfSuppression(s); ok && at == module && s.Covers && !counted[c] {
+		if s.Covers && !counted[c] && j.res.ModuleOf(s) == module {
 			counted[c] = true
 			suppressed[s.Rule]++
 		}

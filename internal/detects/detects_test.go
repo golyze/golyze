@@ -26,7 +26,7 @@ examples:
 
 func TestPattern(t *testing.T) {
 	was := Pattern([]byte(rule))
-	if !Valid(was) {
+	if len(was) != digits {
 		t.Fatalf("%q is no hash", was)
 	}
 	for _, tc := range []struct {

@@ -1,6 +1,6 @@
 # Custom rules
 
-Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `golyze.yaml` lists it. Lowering its level there, or removing it, needs [an approval](configuration.md#approving-weaker-configuration) as for a built-in rule. So does [a change to what the rule detects](configuration.md#changes-to-your-own-rules) while it is at `warning` or `error`.
+Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `golyze.yaml` lists it. [`golyze run --new`](cli.md#only-what-a-change-added) lists a change that lowers its level or removes it, as for a built-in rule. It also lists a change to what the rule detects while it is at `warning` or `error`.
 
 | | Use it for | Needs a build |
 |---|---|---|
@@ -26,7 +26,7 @@ next: edit the rule and the examples, run `go test ./...` in .golyze/rules, then
 - The rule reports calls of `time.Now` and passes its test as it is, so a later failure comes from your edit.
 - The files go to `.golyze/rules/` next to the `golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which records what is there and is therefore the user's decision.
 - A name has lower-case letters, digits and `_`. One that is taken is an error, and nothing is written.
-- At `shadow`, the rule's findings fail no run, and changing it [needs no approval](configuration.md#changes-to-your-own-rules) while you refine it.
+- At `shadow`, the rule's findings fail no run, and `golyze run --new` does not list a change to it while you refine it.
 
 `.golyze/rules/` is a Go module of its own, which keeps the rules' dependencies out of your project. `golyze rule new` and [`golyze rule add`](#use-a-published-one) create it when there is none. In a repository with a `go.work` file, set `GOWORK=off` for the `go` commands that you run there.
 
@@ -399,7 +399,7 @@ examples:
 
 It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, and `--fix` does not. When it never changes what the code does, declare it with `fix-safety: safe` in the rule file, and `--fix` applies it too. The key [`fix`](configuration.md#fixes) in `golyze.yaml` wins over the rule file, in both directions.
 
-A rule that is new or at `shadow` can carry `fix-safety: safe` without an approval. The key and `fix` are part of [what the rule detects](configuration.md#changes-to-your-own-rules), so adding or changing either on a recorded rule at `warning` or `error` needs one. The key `fix` in `golyze.yaml` is [not compared](configuration.md#approving-weaker-configuration), so watch for `fix: safe` there in a review.
+The keys `fix-safety` and `fix` are part of what the rule detects, so `golyze run --new` [lists](cli.md#only-what-a-change-added) a change to either on a rule at `warning` or `error`. It does not compare the key `fix` in `golyze.yaml`, so watch for `fix: safe` there in a review.
 
 - **Metavariables** are those of `pattern`, and stand for the source text that they matched. `$_` and `$*_` have no name to use. In a string or a comment of the fix, `$x` is plain text.
 - **Parentheses** are added where the code needs them: with the pattern `double($x)` and the fix `$x + $x`, `double(a) * 3` becomes `(a + a) * 3`.
@@ -489,7 +489,7 @@ golyze rule stats local/no-time-now
 
 Raise it when [`golyze rule stats`](cli.md#golyze-rule-stats) says that the rule meets the 10% bar. When it names the rule, narrow it by the reasons that it prints, and judge the sample again. `too few` asks for more judgments.
 
-Judgments need no approval. A team that lists `.golyze/` in `CODEOWNERS` can leave them out, with a line that names no owner after it:
+Judgments need no review. A team that lists `.golyze/` in `CODEOWNERS` can leave them out, with a line that names no owner after it:
 
 ```text
 .golyze/               @your-org/lint-owners
@@ -518,7 +518,6 @@ rules:
 ```
 
 - **Leave it off a rule about correctness or security.** Without the mark no number lowers a rule.
-- **Adding it can need an approval.** `golyze rule demote` approves the lower level by itself, so `golyze/weakened-config` [reports](configuration.md#changes-to-your-own-rules) the mark on a recorded rule at `warning` or `error` until a person approves it. Until then the command does not lower the rule. A rule that is new or at `shadow` can carry the mark without an approval, and taking it away needs none. Once the baseline is [compacted](configuration.md#keep-the-baseline-small) without the mark, adding it again needs a new approval.
 - **It changes nothing else**: neither what the rule finds, so it ends no judgment, nor the level.
 - **golyze marks its built-in rules itself**, those about layout, naming, comments, the size of code, or the choice between forms that do the same. No mark means that a rule can also point at a bug, a vulnerability or a performance problem, or that this is in doubt. `golyze explain` shows the mark for all rules. The key is an error on a built-in rule, under `overrides`, and in `golyze.yaml` for a pattern rule.
 - Like a [premise](#premises), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it. The rule is lowered only when every configuration that has it at `error` has the mark.
@@ -531,7 +530,7 @@ The ID of a rule is in its file or its analyzer, in `golyze.yaml`, in suppressio
 golyze rule rename local/no-time-now local/use-clock
 ```
 
-For an analyzer, change its `Name` first, and nothing else in the same step: when the baseline has the Go rules, the command refuses with another change in them, which needs [an approval](configuration.md#changes-to-your-own-rules) first. Write the name after `Name:` as a string, not as a constant, so that golyze can compare the rules with what was approved.
+For an analyzer, change its `Name` first. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same.
 
 ## Sharing rules in a monorepo
 

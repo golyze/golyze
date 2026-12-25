@@ -291,7 +291,7 @@ func TestTrimmedFacts(t *testing.T) {
 		least           int
 		// same: no nilness that a rule does not read depends on a dropped body.
 		same bool
-	}{{"shapes", shapes, "./cmd", 60, true}, {"golyze", "../..", "./cmd/golyze", 20, false}} {
+	}{{"shapes", shapes, "./cmd", 60, true}, {"golyze", "../..", "./cmd/golyze", 10, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			full, _ := factsOf(t, tc.dir, "./...", false)

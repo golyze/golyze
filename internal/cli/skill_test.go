@@ -43,7 +43,6 @@ func TestSkillCommands(t *testing.T) {
 // filled has the commands that a skill names without the arguments they need.
 var filled = map[string][]string{
 	"golyze explain <rule>": {"explain", "govet/unusedresult"},
-	"golyze approve":        {"approve", "internal/db:Close:govet/unusedresult", "--reason", "r"},
 	"golyze baseline move":  {"baseline", "move", "internal/db:Old:govet/unusedresult", "internal/db:Close:govet/unusedresult"},
 	"golyze baseline move '<old directory>:<old name>' '<new directory>:<new name>'": {"baseline", "move", "internal/db:Old", "internal/db:Close"},
 	"golyze rule new":                 {"rule", "new", "no_sleep"},

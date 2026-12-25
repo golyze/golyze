@@ -100,20 +100,8 @@ func TestBaselineCompactWithAConfigurationThroughALink(t *testing.T) {
 		record(t, 0, "recorded 1 finding in FILE\n", "--config", "ci.yaml")
 		put(t, map[string]string{"api/a.go": "package p\n\nfunc F() {}\n"})
 		code, stdout, stderr := run("baseline", "compact", "--config", config)
-		if want := "folded in 1 approval file; the baseline has 0 findings, 1 fewer than before\n"; code != 0 || stdout != want {
+		if want := "folded in 1 added file; the baseline has 0 findings, 1 fewer than before\n"; code != 0 || stdout != want {
 			t.Errorf("golyze baseline compact: exit %d\n%s%swant\n%s", code, stdout, stderr, want)
-		}
-	})
-}
-
-func TestApproveWithAConfigurationThroughALink(t *testing.T) {
-	throughLink(t, func(t *testing.T, config string) {
-		suppressed := strings.Replace(dropsError, "(\"a\")", "(\"a\") //golyze:ignore govet/unusedresult -- x", 1)
-		put(t, map[string]string{"api/a.go": suppressed, "api/gen/g.go": suppressed})
-		for dir, want := range map[string]int{"api": 0, "api/gen": 2} {
-			if code, stdout, stderr := run("approve", dir+":F:govet/unusedresult", "--reason", "x", "--config", config); code != want {
-				t.Errorf("%s: exit %d, want %d\n%s%s", dir, code, want, stdout, stderr)
-			}
 		}
 	})
 }

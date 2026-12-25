@@ -296,7 +296,7 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 			gen := "package app\n\nfunc generated() {}\n"
 			put(t, map[string]string{
 				".gitignore":  "*.gen.go\n",
-				"golyze.yaml": callerRules + "  golyze/new-suppression: error\n",
+				"golyze.yaml": callerRules,
 				"app/app.go":  "package app\n" + code + "\nfunc Run() { generated() }\n",
 				"app/gen.go":  gen,
 			})
@@ -312,10 +312,9 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 				"app/app.go":     "package app\n\nfunc Run() { generated() }\n",
 				"other/moved.go": "package other\n" + code,
 			})
-			// lib/lib.go is in the module or not, and a suppression that is not
-			// approved is a finding.
+			// lib/lib.go is in the module or not, and the comment hides what moved.
 			want := compared
-			if tc.moved == "" && tc.before["lib/go.mod"] != "" {
+			if tc.moved != "" || tc.before["lib/go.mod"] != "" {
 				want = "0 new since HEAD (1 existing not shown)\n"
 			}
 			if tc.cache != "" {

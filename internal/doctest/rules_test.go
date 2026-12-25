@@ -40,7 +40,7 @@ const rulesIntro = `# Rules
 
 These are the rules built into golyze on ` + "`main`" + `. For the version you have installed, ` + "`golyze rule list`" + ` lists the rules, and [` + "`golyze explain <rule>`" + `](cli.md#golyze-explain) prints the options of one and its level.
 
-- **` + "`recommended`" + `:** the rule is in ` + "`golyze:recommended`" + `. Without a ` + "`golyze.yaml`" + `, the same rules apply, except those that need [a record](configuration.md#approving-new-suppressions).
+- **` + "`recommended`" + `:** the rule is in ` + "`golyze:recommended`" + `. Without a ` + "`golyze.yaml`" + `, the same rules apply.
 - **Fix:** the rule can offer a [fix](cli.md#fixes).
 
 `

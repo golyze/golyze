@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"syscall"
 
@@ -22,7 +21,7 @@ var baselineCompactCommand = command{
 }
 
 // setupBaselineCompact is `golyze baseline compact`: it lowers the numbers in
-// the baseline to those in the code, and folds the approval files into one
+// the baseline to those in the code, and folds the files that were added since into one
 // snapshot for each package.
 func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
@@ -46,7 +45,7 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, module, "baseline compact", inv.line, inv.stderr); failed {
 			return code
 		}
-		// Read before the code is linted, so that an approval that comes with new
+		// Read before the code is linted, so that a file that comes with new
 		// code in the meantime is not folded in.
 		record, err := baseline.Load(module)
 		if err != nil {
@@ -74,7 +73,7 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 		if i < 0 {
 			return fail(fmt.Errorf("go did not list the module in %s", module))
 		}
-		c, err := res.Compact(o, res.ModuleDirs[i], record)
+		c, err := res.Compact(res.ModuleDirs[i], record)
 		if err != nil {
 			return fail(err)
 		}
@@ -86,39 +85,15 @@ func setupBaselineCompact(fs *flag.FlagSet) runFunc {
 			if err := c.Write(); err != nil {
 				return fail(err)
 			}
-			fmt.Fprintf(inv.stdout, "folded in %s; the baseline has %s, %d fewer than before", count(c.Folded, "approval file"), count(c.After.Violations, "finding"), c.Before.Violations-c.After.Violations)
-			if c.Before.Suppressions > 0 {
-				fmt.Fprintf(inv.stdout, ", and %s, %d fewer", count(c.After.Suppressions, "suppression"), c.Before.Suppressions-c.After.Suppressions)
-			}
-			fmt.Fprintln(inv.stdout)
+			fmt.Fprintf(inv.stdout, "folded in %s; the baseline has %s, %d fewer than before\n", count(c.Folded, "added file"), count(c.After, "finding"), c.Before-c.After)
 		} else {
-			fmt.Fprintf(inv.stdout, "nothing to compact: the baseline has %s\n", allOf(c.After, c.Before))
+			fmt.Fprintf(inv.stdout, "nothing to compact: the baseline has %s\n", count(c.After, "finding"))
 		}
-		if c.Configured {
-			fmt.Fprintln(inv.stdout, "updated the summary of the configurations")
-		}
-		for _, w := range c.Weaker {
-			fmt.Fprintf(inv.stdout, "kept what the summary has for %s: the change is not approved\n", w.Entry)
-		}
-		for _, in := range c.RulesIn {
-			fmt.Fprintf(inv.stdout, "updated the summary of the rules in %s\n", relativeTo(dir)(filepath.Join(in, ".golyze")))
-		}
-		for _, p := range c.Rules {
-			fmt.Fprintf(inv.stdout, "kept what the summary has for %s: the change is not approved\n", p.Key)
-		}
-		if c.Unseen != (baseline.Total{}) {
-			fmt.Fprintf(inv.stdout, "kept %s that this run could not check: the rule is off or not needed, the package or one that it imports does not type-check, or the file is ignored or not in this build\n", countOf(c.Unseen))
+		if c.Unseen > 0 {
+			fmt.Fprintf(inv.stdout, "kept %s that this run could not check: the rule is off or not needed, the package or one that it imports does not type-check, or the file is ignored or not in this build\n", count(c.Unseen, "finding"))
 		}
 		return 0
 	}
-}
-
-// allOf writes both numbers when the baseline had suppressions, also a zero.
-func allOf(n, before baseline.Total) string {
-	if before.Suppressions == 0 {
-		return count(n.Violations, "finding")
-	}
-	return count(n.Violations, "finding") + " and " + count(n.Suppressions, "suppression")
 }
 
 func sameFile(a, b string) bool {

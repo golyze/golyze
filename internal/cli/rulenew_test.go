@@ -53,7 +53,7 @@ func TestRuleNewNextStep(t *testing.T) {
 		"below a module root without golyze.yaml": {
 			files: map[string]string{"go.mod": goMod, "a/a.go": "package a\n"},
 			in:    "a",
-			want:  []string{"create golyze.yaml here", "    - golyze:recommended\n", "    local/x: shadow\n", "golyze/missing-baseline"},
+			want:  []string{"create golyze.yaml here", "    - golyze:recommended\n", "    local/x: shadow\n"},
 		},
 		"with golyze.yaml": {
 			files: map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n"},

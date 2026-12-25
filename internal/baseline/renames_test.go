@@ -1,48 +1,54 @@
 package baseline
 
 import (
-	"errors"
 	"maps"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
-
-	"github.com/golyze/golyze/internal/config"
 )
 
-func TestRenames(t *testing.T) {
-	r := loadRecord(t, tree(t, map[string]string{
-		"baseline/snapshot.yaml":   "violations:\n  \".:A:local/a\": 2\n  \".:A:local/c\": 1\n",
-		"baseline/p/snapshot.yaml": "suppressions:\n  \"p:A:local/a\": 1\n",
-		"config/summary.yaml":      "config:\n  \"golyze.yaml:local/a in x\": warning\nsummaries:\n  golyze.yaml:\n    rules: {local/a: error}\n    overrides:\n      - files: [y]\n        rules: {local/a: shadow}\nrules:\n  \"local/a\": \"" + hashA + "\"\n  \"golyze.yaml:local/a premise\": \"" + hashB + "\"\n",
-		"approvals/1.yaml":         "renames:\n  \"golyze.yaml:local/b\": \"local/c\"\n  \"local/b\": \"local/c\"\n",
-		"approvals/2.yaml":         "renames:\n  \"golyze.yaml:local/a\": \"local/b\"\n  \"local/a\": \"local/b\"\n",
-		// Another branch renamed it too, and one had recorded more.
-		"approvals/3.yaml": "renames:\n  \"golyze.yaml:local/a\": \"local/b\"\n  \"local/a\": \"local/b\"\n",
-		"approvals/4.yaml": "violations:\n  \".:B:local/a\": 1\n  \".:A:local/b\": -1\n",
-	}))
-	if got, want := r.Violations, (map[Entry]int{entryOf(t, ".:A:local/c"): 2, entryOf(t, ".:B:local/c"): 1}); !maps.Equal(got, want) {
-		t.Errorf("violations %v, want %v", got, want)
+func TestRename(t *testing.T) {
+	r := loadRecord(t, tree(t, map[string]string{"baseline/snapshot.yaml": "violations:\n  \".:A:local/a\": 2\n  \".:A:local/c\": 1\n  \".:B:l/c\": 1\n"}))
+	r.Rename(Renames{"golyze.yaml:local/a": "local/b", "local/b": "local/c"})
+	if want := (Counts{entryOf(t, ".:A:local/c"): 3, entryOf(t, ".:B:l/c"): 1}); !maps.Equal(r.Violations, want) {
+		t.Errorf("violations %v, want %v", r.Violations, want)
 	}
-	if got := r.Suppressions[entryOf(t, "p:A:local/c")]; got != 1 || len(r.Suppressions) != 1 {
-		t.Errorf("suppressions %v", r.Suppressions)
+}
+
+func TestRenamesWithMore(t *testing.T) {
+	rs := Renames{"local/a": "local/b"}
+	for _, tc := range []struct {
+		more Renames
+		both bool
+	}{
+		{Renames{"local/x": "local/y"}, true},
+		{Renames{"golyze.yaml:local/b": "local/c"}, true},
+		{Renames{"local/a": "local/c"}, false},
+		{Renames{"golyze.yaml:local/b": "local/a"}, false},
+	} {
+		want := maps.Clone(rs)
+		if tc.both {
+			maps.Copy(want, tc.more)
+		}
+		if got := rs.With(tc.more); !maps.Equal(got, want) {
+			t.Errorf("with %v: %v, want %v", tc.more, got, want)
+		}
 	}
-	if got := r.LevelOf("golyze.yaml", "local/c"); got != config.Error || r.LevelOf("golyze.yaml", "local/a") != config.Off {
-		t.Errorf("the level is %v", got)
+}
+
+func TestRenameIn(t *testing.T) {
+	const text = "# local/a in a comment\nviolations:\n  \"p:F:local/a\": 1 # local/a\n  'q:F:local/a': 2\n  r:F:local/a: 3\n  \"p:F:local/ab\": 4\n"
+	const want = "# local/a in a comment\nviolations:\n  \"p:F:local/new\": 1 # local/a\n  'q:F:local/new': 2\n  r:F:local/a: 3\n  \"p:F:local/ab\": 4\n"
+	got, err := RenameIn([]byte(text), func(e Entry) string {
+		if e.Rule == "local/a" && e.Dir != "r" {
+			return "local/new"
+		}
+		return e.Rule
+	})
+	if err != nil || string(got) != want {
+		t.Errorf("%v:\n%s\nwant\n%s", err, got, want)
 	}
-	if got := r.summaries["golyze.yaml"][0].Overrides[0].Rules; !maps.Equal(got, map[string]config.Level{"local/c": config.Shadow}) {
-		t.Errorf("the override has %v", got)
-	}
-	if level, ok := r.acceptedFor("golyze.yaml")("local/c in x"); !ok || level != config.Warning {
-		t.Errorf("accepted %v", r.accepted)
-	}
-	if !r.AcceptsRule("local/c", hashA) || !r.AcceptsRule("golyze.yaml:local/c premise", hashB) || r.AcceptsRule("local/a", hashA) {
-		t.Errorf("the rules are %v", r.rules)
-	}
-	if got := r.Mentions("local/c"); !slices.Equal(got, []Mention{{}, {File: "golyze.yaml"}, {Dir: "."}, {Dir: "p"}}) {
-		t.Errorf("mentions %v", got)
+	got, err = RenameIn([]byte("violations: {\"p:F:local/a\": 1, \"q:F:local/a\": 1}\n"), func(Entry) string { return "local/new" })
+	if want := "violations: {\"p:F:local/new\": 1, \"q:F:local/new\": 1}\n"; err != nil || string(got) != want {
+		t.Errorf("%v: %s", err, got)
 	}
 }
 
@@ -59,171 +65,6 @@ func TestScopedRenames(t *testing.T) {
 	for file, want := range map[string]string{"golyze.yaml": "local/a", "sub/golyze.yaml": "local/c", "ci.yaml": "local/d", "gone.yaml": "local/a"} {
 		if got := rs.In(file, "local/a"); got != want {
 			t.Errorf("in %s it is %s, want %s", file, got, want)
-		}
-	}
-}
-
-// The key of a configuration that is gone cannot make room where the one that applies
-// has another rule.
-func TestRenamesOfAConfigurationThatIsGone(t *testing.T) {
-	for _, tc := range []struct{ gone, mid, want string }{
-		{"local/b", "local/b", "local/b"},
-		{"local/b", "local/a", ""},
-		{"local/a", "local/b", "local/a"},
-	} {
-		root := tree(t, map[string]string{
-			"baseline/mid/third/snapshot.yaml": "violations: {\"mid/third:A:local/a\": 1}\n",
-			"approvals/1.yaml":                 "renames: {\"mid/third/golyze.yaml:local/0\": local/1, \"mid/third/golyze.yaml:local/a\": " + tc.gone + ", \"mid/golyze.yaml:local/a\": " + tc.mid + ", local/a: local/b}\n",
-		})
-		if err := errors.Join(os.Mkdir(filepath.Join(root, "mid"), 0o755), os.WriteFile(filepath.Join(root, "mid", "golyze.yaml"), nil, 0o644)); err != nil {
-			t.Fatal(err)
-		}
-		if tc.want == "" {
-			if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "golyze.yaml is gone, and \"mid/third/golyze.yaml:local/a\" under `renames` in ") {
-				t.Errorf("%v: error %v", tc, err)
-			}
-			continue
-		}
-		if r := loadRecord(t, root); r.Allowed(entryOf(t, "mid/third:A:"+tc.want)) != 1 {
-			t.Errorf("%v: %v", tc, r.Violations)
-		}
-	}
-}
-
-// Each trace that a configuration has of the old ID asks for its key.
-func TestUnclearRenames(t *testing.T) {
-	for _, text := range []string{
-		"summaries: {sub/golyze.yaml: {rules: {local/a: error}}}\n",
-		"config: {\"sub/golyze.yaml:local/a\": warning}\n",
-		"config: {\"sub/golyze.yaml:local/a in x\": warning}\n",
-		"violations: {\"sub/deep:A:local/a\": 1}\n",
-		"suppressions: {\"sub:A:local/a\": 1}\n",
-	} {
-		root := tree(t, map[string]string{"approvals/1.yaml": text, "approvals/2.yaml": "renames: {\"golyze.yaml:local/a\": local/b, local/a: local/b}\n"})
-		if err := errors.Join(os.Mkdir(filepath.Join(root, "sub"), 0o755), os.WriteFile(filepath.Join(root, "sub", "golyze.yaml"), nil, 0o644)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "add \"sub/golyze.yaml:local/a\": \"local/b\" if") {
-			t.Errorf("%s: error %v", text, err)
-		}
-		if _, err := LoadLevels(root); err != nil {
-			t.Errorf("%s: for the levels, error %v", text, err)
-		}
-	}
-}
-
-// Only a configuration beside a rule says what its hash is for, golyze.yaml first.
-func TestRenamesOfARule(t *testing.T) {
-	for _, tc := range []struct {
-		rs   Renames
-		want string
-	}{
-		{Renames{"sub/golyze.yaml:local/a": "local/b", "local/a": "local/b"}, "local/a"},
-		{Renames{"ci.yaml:local/a": "local/b", "golyze.yaml:local/a": "local/a"}, "local/a"},
-		{Renames{"ci.yaml:local/a": "local/b"}, "local/b"},
-		{Renames{"golyze.yaml:local/a": "local/b", "golyze.yaml:local/b": "local/c"}, "local/c"},
-	} {
-		if got := tc.rs.part("local/a"); got != tc.want {
-			t.Errorf("%v: %s, want %s", tc.rs, got, tc.want)
-		}
-	}
-}
-
-func TestWrongRenames(t *testing.T) {
-	for text, want := range map[string]string{
-		"local/a: local/a":                                 "cannot be renamed",
-		"local/a: x":                                       "cannot be renamed",
-		"x: local/a":                                       "no rule ID to rename",
-		"\"/golyze.yaml:local/a\": local/b":                "no rule ID to rename",
-		"\":local/a\": local/b":                            "no rule ID to rename",
-		"errcheck/unchecked-error: local/a":                "cannot be renamed",
-		"local/a: errcheck/unchecked-error":                "cannot be renamed",
-		"errcheck/first: errcheck/second":                  "cannot be renamed",
-		"\"golyze.yaml:vet/printf\": govet/printf":         "cannot be renamed",
-		"local/a: \"local/b in x\"":                        "cannot be renamed",
-		"local/a: local/b\n  local/b: local/a":             "to another ID and back",
-		"golyze.yaml:local/a: local/b\n  local/b: local/a": "to another ID and back",
-	} {
-		if _, err := Load(tree(t, map[string]string{"approvals/1.yaml": "renames:\n  " + text + "\n"})); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "1.yaml") {
-			t.Errorf("%s: error %v, want one with %q", text, err, want)
-		}
-	}
-	if _, err := Load(tree(t, map[string]string{"approvals/1.yaml": "renames: {local/a: local/b}\n", "approvals/2.yaml": "renames: {local/a: local/c}\n"})); err == nil || !strings.Contains(err.Error(), `"local/a" is renamed to both "local/b" and "local/c"`) {
-		t.Errorf("two names: error %v", err)
-	}
-	for _, name := range []string{"baseline/snapshot.yaml", "config/summary.yaml"} {
-		if _, err := Load(tree(t, map[string]string{name: "renames: {local/a: local/b}\n"})); err == nil {
-			t.Errorf("%s: no error for a section of an approval", name)
-		}
-	}
-}
-
-func TestApproveRenames(t *testing.T) {
-	root := tree(t, map[string]string{"approvals/1.yaml": "renames: {\"golyze.yaml:local/a\": local/b, local/a: local/b}\n"})
-	for _, tc := range []struct {
-		renames Renames
-		want    string
-	}{
-		{Renames{"local/a": "local/b"}, ""},
-		{Renames{"local/b": "local/c"}, ""},
-		{Renames{"local/x": "local/y"}, ""},
-		{Renames{"local/b": "local/a"}, "local/a is the old name of local/b: run golyze baseline compact first"},
-		{Renames{"local/a": "local/c"}, "local/a is the old name of local/b"},
-		{Renames{"local/x": "local/a"}, "local/a is the old name of local/b"},
-		{Renames{"local/x": "errcheck/unchecked-error"}, "cannot be renamed"},
-		{nil, "nothing to rename"},
-	} {
-		path, data, err := loadRecord(t, root).ApproveRenames(tc.renames, nil)
-		if tc.want != "" {
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("%v: %q, error %v, want one with %q", tc.renames, data, err, tc.want)
-			}
-			continue
-		}
-		if err != nil || !strings.HasPrefix(path, root) {
-			t.Errorf("%v: %s, %v", tc.renames, path, err)
-		}
-		if doc, err := parse(data); err != nil || !maps.Equal(doc.Renames, tc.renames) {
-			t.Errorf("%v: the file has %v, %v", tc.renames, doc.Renames, err)
-		}
-	}
-	// Nothing new can count for the rule that had the ID.
-	if _, err := Approve(root, Counts{Violations: map[Entry]int{entryOf(t, ".:A:local/a"): 1}}, nil, nil); err == nil || !strings.Contains(err.Error(), "local/a is the old name of local/b") {
-		t.Errorf("error %v", err)
-	}
-	if _, err := Approve(root, Counts{}, nil, map[string]string{"local/a": hashA}); err == nil || !strings.Contains(err.Error(), "local/a is the old name of local/b") {
-		t.Errorf("error %v", err)
-	}
-	bare := tree(t, map[string]string{"approvals/1.yaml": "renames: {\"../golyze.yaml:local/a\": local/b, local/a: local/b}\n"})
-	if _, err := Approve(bare, Counts{}, nil, map[string]string{"local/a": hashA}); err == nil || !strings.Contains(err.Error(), "local/a is the old name of local/b") {
-		t.Errorf("no key beside the rule: error %v", err)
-	}
-	if _, err := Approve(root, Counts{Violations: map[Entry]int{entryOf(t, ".:A:local/b"): 1}}, nil, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-// A compaction folded a rename in, and another branch brought an approval with the old
-// ID: it comes on top, but not on top of an approval for the same with the new one.
-func TestRenameAfterACompaction(t *testing.T) {
-	for _, tc := range []struct {
-		approvals map[string]string
-		renames   Renames
-		want      int
-	}{
-		{map[string]string{"approvals/1.yaml": "violations: {\".:A:local/a\": 2}\n"}, Renames{"local/a": "local/b"}, 3},
-		{map[string]string{"approvals/1.yaml": "violations: {\".:A:local/a\": 2}\n", "approvals/2.yaml": "violations: {\".:A:local/b\": 1}\n"}, Renames{"local/a": "local/b"}, 3},
-		{map[string]string{"approvals/1.yaml": "violations: {\".:A:local/a\": 2, \".:A:local/c\": 3}\n"}, Renames{"local/a": "local/b", "local/c": "local/b"}, 4},
-	} {
-		files := map[string]string{"baseline/snapshot.yaml": "violations:\n  \".:A:local/b\": 1\n"}
-		maps.Copy(files, tc.approvals)
-		path, data, err := loadRecord(t, tree(t, files)).ApproveRenames(tc.renames, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files["approvals/"+filepath.Base(path)] = string(data)
-		if got := loadRecord(t, tree(t, files)).Violations[entryOf(t, ".:A:local/b")]; got != tc.want {
-			t.Errorf("%v: %d, want %d", tc.approvals, got, tc.want)
 		}
 	}
 }

@@ -15,21 +15,12 @@ import (
 
 // Compaction is what `golyze baseline compact` makes of a record.
 type Compaction struct {
-	// Before and After are what the record allows.
-	Before, After Total
+	// Before and After are the numbers that the record allows.
+	Before, After int
 	// Unseen is how much of After the run could not check.
-	Unseen Total
-	// Folded is the number of approval files that become part of snapshots.
+	Unseen int
+	// Folded is the number of added files that become part of snapshots.
 	Folded int
-	// Configured: the summary of the configurations changes. Weaker is what of
-	// them nobody accepted, so that it stays as it was there.
-	Configured bool
-	Weaker     []ConfigChange
-	// Rules are the parts of rules, by Dir and Key, that are not as somebody
-	// accepted them, so that their hashes stay. RulesIn are the directories
-	// whose record of their rules changes.
-	Rules   []RulePart
-	RulesIn []string
 
 	record  *Record
 	changes []change
@@ -41,17 +32,15 @@ type change struct {
 	old, new []byte
 }
 
-const snapshotComment = "The %s that the baseline allows. Only `golyze baseline compact` writes this file.\n# <package directory>:<declaration>:<rule>: how many"
+const snapshotComment = "The violations that the baseline allows. Only `golyze baseline compact` writes this file.\n# <package directory>:<declaration>:<rule>: how many"
 
-// readmeName is a file that stays beside the approval files. Without one, git
+// readmeName is a file that stays beside the added files. Without one, git
 // takes a compaction that folds in all of them for a renamed directory, and
-// reports a conflict for each approval that a branch adds to the old one.
+// reports a conflict for each file that a branch adds to the old one.
 const readmeName = "README.md"
 
-const readme = `Each file here allows more violations or suppressions than the baseline had before, a weaker configuration, a change
-to what a rule of this repository detects, or a new ID for a rule.
-` + "`golyze approve`" + `, ` + "`golyze baseline record`" + `, ` + "`golyze baseline move`" + ` and ` + "`golyze rule rename`" + ` add them, and
-` + "`golyze baseline compact`" + ` folds them into ` + "`.golyze/baseline`" + ` and ` + "`.golyze/config`" + `.
+const readme = `Each file here changes the violations that the baseline allows. ` + "`golyze baseline record`" + ` and
+` + "`golyze baseline move`" + ` add them, and ` + "`golyze baseline compact`" + ` folds them into ` + "`.golyze/baseline`" + `.
 
 Keep this file: without it, git can report conflicts when a pull request that adds a file here is merged after a
 compaction.
@@ -59,34 +48,20 @@ compaction.
 
 // Compact puts the record into one snapshot for each package. found has the
 // number of each entry in the code, and unseen tells of an entry that has fewer
-// than the record whether the run could not see all of its violations or, with
-// suppressions, of those. Such an entry keeps its number; the others are
-// lowered, and none is raised.
-//
-// The configurations are recorded as they are now, but for what is weaker without
-// an approval, and so is what the rules detect. A rule can be in another
-// directory, whose record gets that and nothing else.
+// than the record whether the run could not see all of its violations. Such an
+// entry keeps its number; the others are lowered, and none is raised.
 //
 // It fails when that would allow more of a rule in total. Two branches that
 // each moved one entry leave it below zero, which no snapshot can say.
-func (r *Record) Compact(found Counts, unseen func(e Entry, suppressions bool) bool, configs Configs, rules Rules) (*Compaction, error) {
+func (r *Record) Compact(found Counts, unseen func(Entry) bool) (*Compaction, error) {
 	c := &Compaction{Folded: len(r.Files) - r.snapshots, record: r}
-	packages := map[string]*Counts{}
-	in := func(dir string) *Counts {
-		if packages[dir] == nil {
-			packages[dir] = &Counts{map[Entry]int{}, map[Entry]int{}}
+	packages := map[string]Counts{}
+	if err := r.lower(c, found, unseen, func(e Entry, n int) {
+		if packages[e.Dir] == nil {
+			packages[e.Dir] = Counts{}
 		}
-		return packages[dir]
-	}
-	var err error
-	c.Before.Violations, c.After.Violations, c.Unseen.Violations, err = r.lower("violations", r.Violations, found.Violations,
-		func(e Entry) bool { return unseen(e, false) }, func(e Entry, n int) { in(e.Dir).Violations[e] = n })
-	if err != nil {
-		return nil, err
-	}
-	c.Before.Suppressions, c.After.Suppressions, c.Unseen.Suppressions, err = r.lower("suppressions", r.Suppressions, found.Suppressions,
-		func(e Entry) bool { return unseen(e, true) }, func(e Entry, n int) { in(e.Dir).Suppressions[e] = n })
-	if err != nil {
+		packages[e.Dir][e] = n
+	}); err != nil {
 		return nil, err
 	}
 	had := map[string][]byte{}
@@ -101,24 +76,7 @@ func (r *Record) Compact(found Counts, unseen func(e Entry, suppressions bool) b
 		want[path] = []byte(readme)
 	}
 	for dir, entries := range packages {
-		want[filepath.Join(r.root, dirName, baselineDir, filepath.FromSlash(dir), snapshotName)] = format(fmt.Sprintf(snapshotComment, entries.kinds()), *entries)
-	}
-	doc, used, left, err := r.tighten(configs)
-	if err != nil {
-		return nil, err
-	}
-	if doc.Rules, err = r.compactRules(c, used, rules); err != nil {
-		return nil, err
-	}
-	summary, err := formatSummary(doc)
-	if err != nil {
-		return nil, err
-	}
-	if c.Weaker = left; summary != nil {
-		want[r.summaryPath()] = summary
-	}
-	if c.Configured, err = r.differs(c, doc); err != nil {
-		return nil, err
+		want[filepath.Join(r.root, dirName, baselineDir, filepath.FromSlash(dir), snapshotName)] = format(snapshotComment, entries)
 	}
 	for _, path := range slices.Sorted(maps.Keys(had)) {
 		if want[path] == nil {
@@ -142,43 +100,42 @@ func exists(path string) bool {
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
-// lower gives keep the new number of each entry that has one left, and returns
-// the sums: of what the record had, of what is left, and of what of that is
-// unseen.
-func (r *Record) lower(what string, had, found map[Entry]int, unseen func(Entry) bool, keep func(Entry, int)) (before, after, unchecked int, err error) {
+// lower gives keep the new number of each entry that has one left, and counts them
+// in c.
+func (r *Record) lower(c *Compaction, found Counts, unseen func(Entry) bool, keep func(Entry, int)) error {
 	net := map[string]int{}
-	for e, n := range had {
+	for e, n := range r.Violations {
 		net[e.Rule] += n
 		if n < 1 {
 			continue
 		}
-		before += n
+		c.Before += n
 		if found[e] < n {
 			if unseen(e) {
-				unchecked += n - found[e]
+				c.Unseen += n - found[e]
 			} else {
 				n = found[e]
 			}
 		}
 		if n > 0 {
-			after += n
+			c.After += n
 			net[e.Rule] -= n
 			keep(e, n)
 		}
 	}
-	for _, e := range slices.SortedFunc(maps.Keys(had), compare) {
-		if had[e] < 0 && net[e.Rule] < 0 {
-			return 0, 0, 0, fmt.Errorf("%q is at %d, since more was moved away from it than it had, and folded in, that would allow more %s of the rule than now: correct the files in %s that move it, so that they take away no more than it had and add as many", e, had[e], what, escape.Text(filepath.Join(r.root, dirName, approvalsDir)))
+	for _, e := range slices.SortedFunc(maps.Keys(r.Violations), compare) {
+		if r.Violations[e] < 0 && net[e.Rule] < 0 {
+			return fmt.Errorf("%q is at %d, since more was moved away from it than it had, and folded in, that would allow more violations of the rule than now: correct the files in %s that move it, so that they take away no more than it had and add as many", e, r.Violations[e], escape.Text(filepath.Join(r.root, dirName, approvalsDir)))
 		}
 	}
-	return before, after, unchecked, nil
+	return nil
 }
 
 // Changes reports whether there is anything to write.
 func (c *Compaction) Changes() bool { return len(c.changes) > 0 }
 
 // Write changes the files, all of them or none. It fails when one is not as it
-// was read. An approval file that came since is left alone.
+// was read. A file that came since is left alone.
 func (c *Compaction) Write() (err error) {
 	defer func() {
 		if err != nil {
@@ -217,7 +174,7 @@ func (c *Compaction) Write() (err error) {
 	}()
 	// The removals are before the new snapshots: killed in between, golyze
 	// leaves a record that allows too little, which a run shows, and never one
-	// that counts an approval twice.
+	// that counts a file twice.
 	for _, ch := range c.changes {
 		if ch.new == nil {
 			err = os.Remove(ch.path)

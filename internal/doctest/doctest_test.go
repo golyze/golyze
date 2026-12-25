@@ -178,7 +178,7 @@ func checkBaseline(t *testing.T, e example) error {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, ".golyze", name), e.text)
 	r, err := baseline.Load(dir)
-	if err == nil && r.Empty() && len(r.Renames()) == 0 {
+	if err == nil && r.Empty() {
 		err = errors.New("golyze reads no file of this name")
 	}
 	return err

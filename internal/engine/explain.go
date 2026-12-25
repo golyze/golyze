@@ -20,7 +20,7 @@ var errorRules = map[string]string{
 
 const (
 	errorRuleDescription = "Fix the code: golyze cannot lint what does not compile. No comment suppresses it."
-	recommended          = "golyze:recommended"
+	recommended          = config.Recommended
 )
 
 // Explanation is what golyze knows about one rule, or the rules of one linter.

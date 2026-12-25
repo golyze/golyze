@@ -9,7 +9,7 @@ import (
 )
 
 func presets(name string) (map[string]Rule, error) {
-	if name == "golyze:recommended" || name == NoFile {
+	if name == Recommended {
 		return map[string]Rule{"a/x": {Level: Error}, "a/y": {Level: Error}}, nil
 	}
 	return nil, os.ErrNotExist
@@ -305,5 +305,32 @@ func TestSecondDocument(t *testing.T) {
 	p := write(t, dir, "trailing.yaml", "rules:\n  a/x: off\n---\n# more\n")
 	if _, err := Load(p, presets); err != nil {
 		t.Errorf("a marker with only comments after it: %v", err)
+	}
+}
+
+// An entry of the file for a rule replaces the limit that a preset has for it.
+func TestRuleNotInTests(t *testing.T) {
+	dir := t.TempDir()
+	presets := func(name string) (map[string]Rule, error) {
+		return map[string]Rule{"x/one": {Level: Error, Source: name, NotInTests: true}}, nil
+	}
+	write(t, dir, "base.yaml", "extends: [golyze:a]\n")
+	for data, inTests := range map[string]Level{
+		"extends: [golyze:a]":                             Off,
+		"extends: [./base.yaml]":                          Off,
+		"extends: [golyze:a]\nrules: {x/one: warning}":    Warning,
+		"extends: [./base.yaml]\nrules: {x/one: warning}": Warning,
+		"extends: [golyze:a]\noverrides: [{files: [a/*_test.go], rules: {x/one: warning}}]": Warning,
+	} {
+		c, err := Parse(filepath.Join(dir, "golyze.yaml"), []byte(data), presets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, _ := c.RuleFor("x/one", filepath.Join(dir, "a", "a_test.go")); r.Level != inTests {
+			t.Errorf("%s: %s in tests, want %s", data, r.Level, inTests)
+		}
+		if r, _ := c.RuleFor("x/one", filepath.Join(dir, "a", "a.go")); r.Level == Off {
+			t.Errorf("%s: off outside tests", data)
+		}
 	}
 }

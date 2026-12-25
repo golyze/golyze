@@ -97,7 +97,7 @@ func TestCommandNames(t *testing.T) {
 		line string
 		want string
 	}{
-		{"", "usage: golyze <command>\n\ncommands: run, init, explain, config, rule, approve, baseline, feedback, skill, lsp, version\n"},
+		{"", "usage: golyze <command>\n\ncommands: run, init, explain, config, rule, baseline, feedback, skill, lsp, version\n"},
 		{"rule", "usage: golyze rule list | golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go> | golyze rule ast <file.go>[:line] | golyze rule new <name> | golyze rule add <package>[@version] ... | golyze rule rename <old> <new> [--config FILE] | golyze rule sample <rule> [--config FILE] | golyze rule stats [<rule>] [--config FILE] [--format text|json] | golyze rule demote [--config FILE]\n"},
 		{"rules", "golyze: there is no \"rules\" command; use `golyze rule list` to list the rules\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},
@@ -237,66 +237,6 @@ func TestConfigShowGoMod(t *testing.T) {
 	}
 	if got := show("--config", "skip.yaml", "go.mod"); !strings.Contains(got, `not linted: ignores "go.mod" (skip.yaml:3)`) {
 		t.Errorf("ignored:\n%s", got)
-	}
-}
-
-// A run judges golyze/weakened-config and golyze/missing-baseline by the module:
-// no override or `ignores` turns them off for go.mod, and a record keeps their
-// level.
-func TestConfigShowGoModRulesOfTheModule(t *testing.T) {
-	const base = "rules:\n  golyze/missing-baseline: warning\n  golyze/weakened-config: error\n"
-	module(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.25\n",
-		"a.go":        "package m\n",
-		"golyze.yaml": base,
-		"over.yaml":   base + "overrides:\n  - files: [go.mod]\n    rules:\n      golyze/weakened-config: off\n      golyze/missing-baseline: off\n",
-		"skip.yaml":   base + "ignores: [go.mod]\n",
-	})
-	show := func(args ...string) string {
-		code, stdout, stderr := run(append([]string{"config", "show"}, args...)...)
-		if code != 0 {
-			t.Errorf("config show %v: exit %d\n%s%s", args, code, stdout, stderr)
-		}
-		return stdout
-	}
-	rules := func(path string) string {
-		return "golyze/missing-baseline  warning  " + path + ":2\ngolyze/weakened-config   error    " + path + ":3\n"
-	}
-	const both = "golyze/missing-baseline and golyze/weakened-config"
-	for path, note := range map[string]string{
-		"over.yaml": "a run reports on go.mod when it lints a package of the module, not when it names only files; this does not hold for " + both,
-		"skip.yaml": `ignores "go.mod" (skip.yaml:4) for every rule but ` + both,
-	} {
-		want := "configuration: " + path + "\n\nnote: " + note + "\n\n" + rules(path)
-		if got := show("--config", path, "go.mod"); got != want {
-			t.Errorf("%s:\n%s\nwant:\n%s", path, got, want)
-		}
-	}
-
-	record(t, 0, "recorded 1 configuration in FILE\n", "--rules", "golyze/weakened-config")
-	write := func(name, src string) {
-		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("golyze.yaml", "rules:\n  govet/printf: error\n")
-	const line = "golyze/weakened-config  error    .golyze\n"
-	if got := show("go.mod"); !strings.HasSuffix(got, line) {
-		t.Errorf("lowered:\n%s\nwant:\n%s", got, line)
-	}
-	if code, stdout, stderr := run("run"); code != 1 || !strings.Contains(stdout, "(golyze/weakened-config)") {
-		t.Errorf("run: exit %d\n%s%s", code, stdout, stderr)
-	}
-	// A module below is covered by the record.
-	write("sub/go.mod", "module example.com/sub\n\ngo 1.25\n")
-	write("sub/golyze.yaml", "rules:\n  golyze/missing-baseline: off\n")
-	const covered = "golyze/missing-baseline  warning  ../.golyze\n"
-	t.Chdir("sub")
-	if got := show("go.mod"); !strings.HasSuffix(got, covered) {
-		t.Errorf("covered:\n%s\nwant:\n%s", got, covered)
 	}
 }
 

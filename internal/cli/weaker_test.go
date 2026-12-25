@@ -24,7 +24,7 @@ func TestWeaker(t *testing.T) {
 	textFormat(t)
 	const base = "rules:\n  govet/assign: error\n  govet/shadow: warning\n  local/no-exit: error\n"
 	const plain = "rules:\n  govet/assign: error\n  govet/shadow: warning\n"
-	const preset = "extends: [\"golyze:recommended\"]\nrules:\n  golyze/missing-baseline: off\n"
+	const preset = "extends: [\"golyze:recommended\"]\n"
 	files := map[string]string{
 		"go.mod": goMod, "a.go": "package m\n", "pay/a.go": "package pay\n", "user/a.go": "package user\n",
 		"golyze.yaml": base, ruleFile: noExit,
@@ -82,7 +82,7 @@ func TestWeaker(t *testing.T) {
 		},
 		{"a rule with another name", nil, map[string]string{ruleFile: "", ".golyze/rules/exits.yaml": noExit, "golyze.yaml": strings.Replace(base, "no-exit", "exits", 1)}, ""},
 		{
-			"a preset", map[string]string{"golyze.yaml": preset}, map[string]string{"golyze.yaml": strings.Replace(preset, "\"golyze:recommended\"", "", 1) + "  staticcheck/SA4006: error\n"},
+			"a preset", map[string]string{"golyze.yaml": preset}, map[string]string{"golyze.yaml": "rules:\n  staticcheck/SA4006: error\n"},
 			"golyze.yaml:1: golyze:recommended is no longer extended: ",
 		},
 	} {

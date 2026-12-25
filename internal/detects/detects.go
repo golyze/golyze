@@ -19,12 +19,6 @@ import (
 // apart, a rule with a wanted hash is found within minutes.
 const digits = 16
 
-// Valid reports whether s has the form of a hash.
-func Valid(s string) bool {
-	b, err := hex.DecodeString(s)
-	return err == nil && len(s) == digits && hex.EncodeToString(b) == s
-}
-
 // told are the keys of a pattern rule that only say something about it. Every
 // other key counts, also one that this package has never heard of.
 var told = []string{"message", "hint", "examples", "style"}
@@ -55,19 +49,6 @@ func Pattern(data []byte) string {
 
 // Premise returns the hash of a premise that a configuration gives a rule.
 func Premise(p *premise.Premise) string { return sum("premise", p.String()) }
-
-// Style returns what stands for the mark of a style rule, which is the same for all.
-func Style() string { return sum("style") }
-
-// MarkedStyle reports whether the file of a pattern rule marks it as one about style.
-func MarkedStyle(data []byte) bool {
-	var f struct {
-		Style bool `yaml:"style"`
-	}
-	// golyze reports a file that it cannot read, whatever this returns.
-	_ = yaml.Unmarshal(data, &f)
-	return f.Style
-}
 
 func sum(parts ...string) string {
 	return hex.EncodeToString([]byte(sumOf(parts...)))[:digits]

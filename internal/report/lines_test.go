@@ -16,7 +16,7 @@ func TestOneLinePerIssue(t *testing.T) {
 		{Linter: "staticcheck", Rule: "staticcheck/SA4016", Level: "error", Text: "x &\n\t0 always equals 0", Pos: pos},
 		{Linter: "local", Rule: "local/r", Level: "warning", Text: "one\r\ntwo\x1b[2J", Hint: "do this:\n  f(\u202ex)\n", Pos: pos},
 		{Linter: "local", Rule: "local/a\nb", Level: "error", Text: "m", Pos: token.Position{Filename: "/m/a\nb.go", Line: 1, Column: 1}},
-		{Linter: "golyze", Rule: "golyze/new-suppression", Level: "error", Text: "m", Hint: "ask\nrun: x", Pos: pos},
+		{Linter: "golyze", Rule: "golyze/suppression-reason", Level: "error", Text: "m", Hint: "ask\nrun: x", Pos: pos},
 	}
 	for name, tc := range map[string]struct {
 		write func(*bytes.Buffer)
@@ -29,7 +29,7 @@ a.go:2:3: warning: one two\x1b[2J (local/r)
 	hint: do this:
 	        f(\u202ex)
 a\nb.go:1:1: error: m (local/a\nb)
-a.go:2:3: error: m (golyze/new-suppression)
+a.go:2:3: error: m (golyze/suppression-reason)
 	next: ask
 	      run: x
 `,
