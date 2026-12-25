@@ -48,8 +48,10 @@ func (r *Rule) run(pass *analysis.Pass, opts map[string]any, skipped func(error)
 // runAt reports the matches that start at one of the nodes of starts.
 func (r *Rule) runAt(pass *analysis.Pass, starts iter.Seq[inspector.Cursor], opts map[string]any) {
 	for at := range starts {
+		matched := at.Node()
+		at := r.subject(at)
 		n := at.Node()
-		r.pattern.candidates(pass.Fset, n, nil, false, func(b binding, stmts []ast.Stmt) bool {
+		r.pattern.candidates(pass.Fset, matched, nil, false, func(b binding, stmts []ast.Stmt) bool {
 			m := &matcher{fset: pass.Fset, b: b}
 			if r.accepts(pass, m, at, stmts, opts) {
 				pass.Report(analysis.Diagnostic{Pos: n.Pos(), End: n.End(), Message: r.message(m, b)})
@@ -60,6 +62,16 @@ func (r *Rule) runAt(pass *analysis.Pass, starts iter.Seq[inspector.Cursor], opt
 			return len(r.has)+len(r.notHas) > 0
 		})
 	}
+}
+
+// subject returns the node that a finding is about when the pattern matches at
+// at: for an import that is alone in its declaration, the declaration, which a
+// fix replaces.
+func (r *Rule) subject(at inspector.Cursor) inspector.Cursor {
+	if _, ok := r.pattern.root.(*ast.ImportSpec); ok && len(at.Parent().Node().(*ast.GenDecl).Specs) == 1 {
+		return at.Parent()
+	}
+	return at
 }
 
 // accepts applies the conditions and the surrounding patterns to a match of

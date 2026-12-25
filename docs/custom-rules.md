@@ -213,6 +213,8 @@ In a string, a rune literal or a comment of a pattern, `$` is plain text: `os.Ex
 
 A `var`, `const` or `type` declaration as a pattern matches in a function and at package level. It does not match a declaration inside a group of several, such as `var (a = 1; b = 2)`.
 
+A pattern of one import, such as `import "io/ioutil"`, matches it in a group too. The finding is then at its line in the group, and a `fix` replaces that line.
+
 Four keys take lists of patterns that look around the match:
 
 | Key | The finding is reported only when |

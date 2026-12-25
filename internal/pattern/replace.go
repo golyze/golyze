@@ -37,7 +37,9 @@ type source struct {
 // runAtWithFix is runAt for a rule that has a fix, and reports the same
 // findings.
 func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]any) {
-	pass, n := x.pass, at.Node()
+	pass, matched := x.pass, at.Node()
+	at = r.subject(at)
+	n := at.Node()
 	var edits []analysis.TextEdit
 	replace := func(b binding, stmts []ast.Stmt) {
 		if e, err := x.replace(b, at, stmts); err == nil {
@@ -47,7 +49,7 @@ func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]an
 		}
 	}
 	var found *analysis.Diagnostic
-	r.pattern.candidates(pass.Fset, n, nil, false, func(b binding, stmts []ast.Stmt) bool {
+	r.pattern.candidates(pass.Fset, matched, nil, false, func(b binding, stmts []ast.Stmt) bool {
 		m := &matcher{fset: pass.Fset, b: b}
 		if !r.accepts(pass, m, at, stmts, opts) {
 			return len(r.has)+len(r.notHas) > 0
@@ -208,6 +210,16 @@ func (s *source) between(start, end token.Pos) string {
 // code around it would take it apart otherwise, and its syntax.
 func (x *replacer) inPlace(text string, at inspector.Cursor, src *source, expr bool) (string, ast.Node, error) {
 	switch old := at.Node().(type) {
+	case *ast.ImportSpec: // in a group, where the keyword of the fix cannot stand
+		spec, isImport := strings.CutPrefix(text, "import")
+		// Not at its end: the line break after a comment there keeps what
+		// follows on the line out of the comment.
+		spec = strings.TrimLeft(spec, " \t\r\n")
+		f, err := parser.ParseFile(token.NewFileSet(), "", "package p\nimport (\n"+spec+"\n)", parser.SkipObjectResolution)
+		if !isImport || err != nil {
+			return "", nil, errors.New("the match is in a group of imports, and the fix is not one import that can stand there")
+		}
+		return spec, f, nil
 	case ast.Decl:
 		f, err := parser.ParseFile(token.NewFileSet(), "", "package p\n"+text, parser.SkipObjectResolution)
 		if err != nil {

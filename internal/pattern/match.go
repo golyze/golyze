@@ -89,6 +89,11 @@ func compile(src string) (*compiled, error) {
 		return nil, fmt.Errorf("a pattern holds one declaration")
 	}
 	c.root = f.Decls[0]
+	// A pattern of one import is matched as its spec: as a declaration, it
+	// would not be found in a group.
+	if d, ok := c.root.(*ast.GenDecl); ok && d.Tok == token.IMPORT && len(d.Specs) == 1 {
+		c.root = d.Specs[0]
+	}
 	return c, nil
 }
 
