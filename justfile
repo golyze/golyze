@@ -1,7 +1,7 @@
 default:
     @just --list
 
-# Run every check CI runs.
+# Run every check CI runs, but test-neovim, which needs a Neovim.
 check: format-check lint test lint-actions
 
 format:
@@ -49,7 +49,8 @@ test-others *args:
     cd hint && go test {{ args }} ./...
 
 # The tests that read README.md and docs. CI runs only these on a pull request
-# that changes nothing else, so a test that reads them belongs here.
+# that changes nothing else, so a test that reads them belongs here, except the
+# one of test-neovim, which has a job of its own.
 test-docs *args:
     go test {{ args }} ./internal/doctest
 
@@ -81,6 +82,12 @@ test-cli *args:
     failed=0
     for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
     exit "$failed"
+
+# The configuration of docs/editors.md in the Neovim that GOLYZE_TEST_NVIM
+# names. CI runs it with the versions in ci.yaml; `just test` skips it.
+test-neovim *args:
+    test -n "${GOLYZE_TEST_NVIM:-}"
+    go test {{ args }} -run '^TestNeovim' ./internal/cli
 
 build:
     go build ./...

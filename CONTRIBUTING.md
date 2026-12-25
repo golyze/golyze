@@ -31,6 +31,8 @@ nix develop --command just format   # format Go sources
 nix develop --command just test     # tests only
 ```
 
+`just test-neovim` tests the configuration of [docs/editors.md](docs/editors.md) in Neovim, and needs `GOLYZE_TEST_NVIM` set to a `nvim` binary.
+
 Without Nix, install just yourself, and [arbitre](https://github.com/jdx/arbitre), [shellcheck](https://github.com/koalaman/shellcheck) and [zizmor](https://github.com/zizmorcore/zizmor) if you change a workflow.
 
 To try a change on another module, install your build with `go install ./cmd/golyze`.
