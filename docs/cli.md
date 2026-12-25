@@ -273,6 +273,20 @@ golyze: the type check has been running on example.com/shop/token for 10s
 
 The type checker of Go does not end on some invalid code, such as `unsafe.Sizeof` of a generic type that contains itself with a growing type argument, and `go build` does not end on it either. Fix the code of the named package, then run golyze again.
 
+A run that takes longer than 10 seconds also says how far it is, after 10, 20 and 40 seconds and then every 30 seconds:
+
+```text
+golyze: 1204 of 5120 packages done after 20s, dependencies included
+```
+
+At its end it names up to three rules that cost most, and what turning each off would save:
+
+```text
+golyze: this run took 2m36s; about the CPU time that turning a rule off saves: local/wastedassign 2m18s, local/contextcheck 55s; golyze run --no-cache --timing shows what each rule costs
+```
+
+golyze starts to measure after 5 seconds, and only on 50 packages or more, so that short runs do not pay for it. The costs are therefore those of the later part of the run, without the goroutines that a rule starts. A rule that would save less than 5% is not named. [`--timing`](#what-each-rule-costs) measures the whole run. All of these lines go to stderr, whatever `--format` says, and can change.
+
 ### Targets
 
 A target is a path, with or without `./`. Several can be given together:

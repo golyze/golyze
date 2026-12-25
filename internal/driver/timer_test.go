@@ -2,6 +2,7 @@ package driver
 
 import (
 	"bytes"
+	"cmp"
 	"go/ast"
 	"go/token"
 	"os"
@@ -49,7 +50,7 @@ func timerRun(t *testing.T, roots []*load.Package, o Options) *Timer {
 			g.ByID[p.ID] = p
 		}
 	}
-	o.Fset, o.Roots, o.Timer = token.NewFileSet(), roots, &Timer{}
+	o.Fset, o.Roots, o.Timer = token.NewFileSet(), roots, cmp.Or(o.Timer, &Timer{})
 	if res := Run(g, o); len(res.Errors) > 0 {
 		t.Fatal(res.Errors)
 	}
@@ -260,5 +261,27 @@ func TestTimerCPU(t *testing.T) {
 	}
 	if err := timer.AddProfile([]byte("no profile")); err == nil {
 		t.Error("no error for what is no profile")
+	}
+}
+
+// TestTimerFrom checks that a timer that has not started counts nothing, and that
+// it counts all of a run that is under way when it starts.
+func TestTimerFrom(t *testing.T) {
+	const amount = 200 * time.Millisecond
+	waits := &analysis.Analyzer{Name: "waits", Run: func(*analysis.Pass) (any, error) {
+		time.Sleep(amount)
+		return nil, nil
+	}}
+	for _, c := range []struct {
+		from    time.Duration
+		elapsed bool
+		cpu     bool // the elapsed time stands for it
+	}{{time.Hour, false, false}, {amount / 2, true, true}, {-time.Second, true, false}} {
+		timer := &Timer{From: time.Now().Add(c.from)}
+		timerRun(t, []*load.Package{timerPackage(t, "p")}, Options{Analyzers: []*analysis.Analyzer{waits}, Timer: timer})
+		w := timer.Works()[0]
+		if (w.Elapsed >= amount) != c.elapsed || (w.CPU >= amount) != c.cpu {
+			t.Errorf("from %v: elapsed %v, CPU %v", c.from, w.Elapsed, w.CPU)
+		}
 	}
 }

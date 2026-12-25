@@ -64,7 +64,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		slices.Sort(only)
 		only = slices.Compact(only)
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Fresh: true, Golyzes: &golyzes{stderr: inv.stderr}}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		targets, err := engine.ResolveTargets(o)
 		if err != nil {
 			return fail(err)
