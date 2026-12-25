@@ -199,9 +199,9 @@ func (s *bodySyntax) functions() (funcs []*function) {
 	return funcs
 }
 
-// trim drops the bodies that no fact can come from, and reports whether
-// anything is left that one can come from.
-func (s *bodySyntax) trim() bool {
+// trim drops the bodies that no fact can come from, or with printf none of
+// printf's, and reports whether anything is left that one can come from.
+func (s *bodySyntax) trim(printf bool) bool {
 	funcs := s.functions()
 	// A method of an interface is a printf wrapper when what implements it is,
 	// which any expression of the package can show.
@@ -221,7 +221,7 @@ func (s *bodySyntax) trim() bool {
 		case all || assignsPrinter(fd.Body):
 			// The fact is about the variable or field, whatever function sets it.
 			take(fd)
-		case printsArguments(fd) || s.checksEven(f) || s.mayBePure(fd) || s.mayNotBeNil(f) || !s.returns(f):
+		case printsArguments(fd) || !printf && (s.checksEven(f) || s.mayBePure(fd) || s.mayNotBeNil(f) || !s.returns(f)):
 			// Importers can name an exported one only.
 			candidates[fd.Name.Name] = append(candidates[fd.Name.Name], fd)
 			if fd.Name.IsExported() {

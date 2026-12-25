@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"cmp"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -57,10 +58,13 @@ type bodyFacts struct {
 	syntax func() *bodySyntax
 	// alone makes and checks a unit for the bodies after all, and act runs an
 	// analyzer on it, for facts that the source, a root, does not have right.
-	alone func() *node
+	// printf: those are printf's only.
+	alone func(printf bool) *node
 	act   func(*node, *analysis.Analyzer)
 	own   *node
-	acted map[*analysis.Analyzer]bool
+	// untyped: the source does not compile, so none of its facts are used.
+	untyped bool
+	acted   map[*analysis.Analyzer]bool
 }
 
 // takeFrom makes source the one that n has the facts of plan from.
@@ -99,7 +103,7 @@ func (n *node) take(a *analysis.Analyzer) {
 		return // as when the analyzers run on n itself
 	}
 	src := n.source
-	if src.root && (src.unit.Untyped() || changedByTests(b.fset, src, a)) {
+	if b.untyped = src.root && src.unit.Untyped(); b.untyped || src.root && changedByTests(b.fset, src, a) {
 		src = b.runAlone(a)
 	}
 	e := src.facts[a]
@@ -139,7 +143,7 @@ func nameable(obj types.Object, path objectpath.Path) bool {
 // runAlone runs a and what it takes on a unit for the bodies of the package.
 func (b *bodyFacts) runAlone(a *analysis.Analyzer) *node {
 	if b.own == nil {
-		b.own = b.alone()
+		b.own = b.alone(!b.untyped)
 	}
 	var act func(a *analysis.Analyzer)
 	act = func(a *analysis.Analyzer) {
@@ -223,12 +227,13 @@ func newBodiesNode(n *node, plan *bodyPlan, newNode func(*load.Package, check.Mo
 	return m
 }
 
-// parseBodies parses the package and leaves the bodies that facts can come from.
-func (n *node) parseBodies(g *load.Graph, o check.Options) {
+// parseBodies parses the package and leaves the bodies that facts can come
+// from, or with printf only printf's.
+func (n *node) parseBodies(g *load.Graph, o check.Options, printf bool) {
 	o.Preparse = nil
 	check.Parse(o, n.unit)
 	n.syntax = newBodySyntax(g, n.unit.Pkg, n.unit.Files)
-	n.factless = !n.syntax.trim()
+	n.factless = !n.syntax.trim(printf)
 	if n.prunable && len(n.unit.ParseErrors) == 0 {
 		n.kept, n.pruned = keptImports(g, n.unit), true
 	}
@@ -314,57 +319,120 @@ func (n *node) checkedAgainst() (kept []*load.Package, pruned bool) {
 	return kept, true
 }
 
-// reusable finds the roots that have the facts of a dependency.
-type reusable struct {
-	byPath map[string]*load.Package
-	nodes  map[*load.Package]*node
-	// marking are the packages whose dependencies are being planned.
-	marking map[*load.Package]bool
-}
+// reusable has the roots that dependencies in the main module get their facts
+// from, by package path.
+type reusable map[string]*load.Package
 
-func newReusable(roots []*load.Package, nodes map[*load.Package]*node) *reusable {
-	r := &reusable{byPath: map[string]*load.Package{}, nodes: nodes, marking: map[*load.Package]bool{}}
+// newReusable picks them. The tests of two packages may import each other, and
+// each would wait for the other's facts, so a root that waits for its own is
+// left out. The largest go first: what is left out is checked again.
+func newReusable(roots, others []*load.Package, sources *load.Sources) reusable {
+	all := reusable{}
 	for _, p := range roots {
-		if p.ForTest == "" || p.ForTest == p.PkgPath && r.byPath[p.PkgPath] == nil {
-			r.byPath[p.PkgPath] = p
+		if p.ForTest == "" || p.ForTest == p.PkgPath && all[p.PkgPath] == nil {
+			all[p.PkgPath] = p
 		}
 	}
-	return r
+	picked, looped := reusable{}, []*load.Package{}
+	in := loops(append(slices.Clone(roots), others...), all)
+	for path, v := range all {
+		if in[v] {
+			looped = append(looped, v)
+		} else {
+			picked[path] = v
+		}
+	}
+	size := map[*load.Package]int{}
+	for _, v := range looped {
+		size[v] = sourceSize(v, sources)
+	}
+	slices.SortFunc(looped, func(a, b *load.Package) int {
+		return cmp.Or(cmp.Compare(size[b], size[a]), cmp.Compare(a.ID, b.ID))
+	})
+	for _, v := range looped {
+		picked[v.PkgPath] = v
+		if picked.waits(v, in) {
+			delete(picked, v.PkgPath)
+		}
+	}
+	return picked
 }
 
-// find returns the root that is the package p, or nil. One that depends on a
-// package whose planning waits for p's is left out: the tests of two packages
-// may import each other, and each would wait for the other's facts.
-func (r *reusable) find(p *load.Package) *load.Package {
-	v := r.byPath[p.PkgPath]
-	if v == nil {
-		return nil
+// of returns the root that p gets its facts from, or nil.
+func (r reusable) of(p *load.Package) *load.Package {
+	if v := r[p.PkgPath]; v != p {
+		return v
 	}
+	return nil
+}
+
+// after calls f for what p waits for: its imports, and the root it gets its
+// facts from.
+func (r reusable) after(p *load.Package, f func(*load.Package)) {
+	for _, d := range p.Imports {
+		if inMainModule(d) {
+			f(d)
+		}
+	}
+	if v := r.of(p); v != nil {
+		f(v)
+	}
+}
+
+// waits reports whether v waits for itself. All that it waits for on the way is
+// in the same loops.
+func (r reusable) waits(v *load.Package, in map[*load.Package]bool) (yes bool) {
 	seen := map[*load.Package]bool{}
-	var waits func(q *load.Package) bool
-	waits = func(q *load.Package) bool {
-		if r.marking[q] {
-			return true
-		}
-		if seen[q] || r.nodes[q] != nil || !inMainModule(q) {
-			return false
-		}
-		seen[q] = true
-		return slices.ContainsFunc(q.Imports, waits)
+	var visit func(q *load.Package)
+	visit = func(q *load.Package) {
+		r.after(q, func(d *load.Package) {
+			yes = yes || d == v
+			if !yes && in[d] && !seen[d] {
+				seen[d] = true
+				visit(d)
+			}
+		})
 	}
-	if waits(v) {
-		return nil
-	}
-	return v
+	visit(v)
+	return yes
 }
 
-func (r *reusable) while(p *load.Package, plan func()) {
-	was := r.marking[p]
-	r.marking[p] = true
-	plan()
-	if !was {
-		delete(r.marking, p)
+// loops has the packages that wait for themselves with r, as Tarjan's algorithm
+// finds them.
+func loops(from []*load.Package, r reusable) map[*load.Package]bool {
+	in := map[*load.Package]bool{}
+	index, low := map[*load.Package]int{}, map[*load.Package]int{}
+	done := map[*load.Package]bool{}
+	var stack []*load.Package
+	var visit func(p *load.Package)
+	visit = func(p *load.Package) {
+		index[p] = len(index) + 1
+		low[p] = index[p]
+		stack = append(stack, p)
+		r.after(p, func(d *load.Package) {
+			if index[d] == 0 {
+				visit(d)
+				low[p] = min(low[p], low[d])
+			} else if !done[d] {
+				low[p] = min(low[p], index[d])
+			}
+		})
+		if low[p] < index[p] {
+			return
+		}
+		i := slices.Index(stack, p)
+		for _, q := range stack[i:] {
+			done[q] = true
+			in[q] = len(stack)-i > 1
+		}
+		stack = stack[:i]
 	}
+	for _, p := range from {
+		if index[p] == 0 {
+			visit(p)
+		}
+	}
+	return in
 }
 
 // source returns the runs that the facts of a about n come from, or nil. When

@@ -398,7 +398,7 @@ func Run(g *load.Graph, o Options) *Result {
 	// Every package a root imports is needed for its types; with facts,
 	// the fact analyzers also run on all of them.
 	nodes := map[*load.Package]*node{}
-	reusable := newReusable(rootList, nodes)
+	reuse := newReusable(rootList, append(slices.Clone(o.Compute), o.Maybe...), g.Sources)
 	newNode := func(p *load.Package, mode check.Mode, run []*analysis.Analyzer) *node {
 		n := &node{
 			unit:      &check.Unit{Pkg: p, Mode: mode},
@@ -468,8 +468,8 @@ func Run(g *load.Graph, o Options) *Result {
 				if !inMainModule(p) || len(bodyPlan.facts) == 0 {
 					break
 				}
-				if v := reusable.find(p); v != nil {
-					reusable.while(p, func() { mark(v) })
+				if v := reuse.of(p); v != nil {
+					mark(v)
 					source = nodes[v]
 				} else if mode == check.ModeFull || p.Cgo {
 					mode, run = check.ModeFull, withFacts
@@ -495,11 +495,9 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 		}
 		nodes[p] = n
-		reusable.while(p, func() {
-			for _, dep := range p.Imports {
-				mark(dep)
-			}
-		})
+		for _, dep := range p.Imports {
+			mark(dep)
+		}
 		if apart {
 			source = newBodiesNode(n, bodyPlan, newNode)
 			nodes[source.unit.Pkg] = source
@@ -596,7 +594,7 @@ func Run(g *load.Graph, o Options) *Result {
 	parse := func(n *node) {
 		p := n.unit.Pkg
 		if n.of != nil {
-			n.parseBodies(g, copts)
+			n.parseBodies(g, copts, false)
 			return
 		}
 		if n.export != nil {
@@ -776,9 +774,9 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 		}
 		if n.source != nil {
-			n.bodies.alone = func() *node {
+			n.bodies.alone = func(printf bool) *node {
 				m := newBodiesNode(n, bodyPlan, newNode)
-				parse(m)
+				m.parseBodies(g, copts, printf)
 				if !m.factless {
 					typeCheck(m)
 				}
