@@ -316,15 +316,6 @@ func TestMigrateWithBrokenCFile(t *testing.T) {
 		"p/p.h":         "int f(void);\n",
 		"p/p.c":         "int f(void) { return error; }\n",
 	})
-	// The temporary directory can be a symbolic link, which cgo resolves.
-	dir, err := os.Getwd()
-	if err == nil {
-		dir, err = filepath.EvalSymlinks(dir)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(dir)
 	_, stdout, stderr := run("migrate", "golangci-lint", "--dry-run")
 	if !strings.Contains(stdout, "p/p.go:10:11: ") || strings.Contains(stdout, "cgo: ") || strings.Contains(stdout, "because of the rewritten comments") || strings.Contains(stdout, "because a rewritten comment hides them") {
 		t.Errorf("stdout %s\nstderr %s", stdout, stderr)

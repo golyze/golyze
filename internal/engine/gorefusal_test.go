@@ -78,10 +78,6 @@ func TestGoRefusal(t *testing.T) {
 				"lib/internal/x/x.go": "package x\n\nfunc X() {}\n",
 			})
 			writeTree(t, dir, tc.files)
-			real, err := filepath.EvalSymlinks(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
 			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
@@ -92,11 +88,7 @@ func TestGoRefusal(t *testing.T) {
 			}
 			var got []string
 			for _, is := range res.Issues {
-				// The files cgo writes name the originals with links resolved.
 				rel, _ := filepath.Rel(dir, is.Pos.Filename)
-				if strings.HasPrefix(rel, "..") {
-					rel, _ = filepath.Rel(real, is.Pos.Filename)
-				}
 				line := filepath.ToSlash(rel) + strings.TrimPrefix(is.Pos.String(), is.Pos.Filename) + " " + is.Rule
 				if is.Rule == typecheckRule {
 					line += " " + is.Text

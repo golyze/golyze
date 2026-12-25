@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,6 +142,49 @@ func TestPathsInMessages(t *testing.T) {
 			})
 			wantSameWithoutCache(t, tt.name, tt.want)
 		})
+	}
+}
+
+// The cgo tool resolves the links of the directory it runs in unless told its name,
+// which put the files that import "C" outside the directory of the run.
+func TestCgoFilesThroughALink(t *testing.T) {
+	src := func(imports string) string {
+		return "package p\n\n" + imports + "import \"errors\"\n\nfunc F() {\n\terrors.New(\"a\")\n}\n"
+	}
+	module(t, map[string]string{
+		"real/go.mod": goMod,
+		"real/p/c.go": src("import \"C\"\n"),
+		"real/p/p.go": strings.ReplaceAll(src(""), "F()", "G()"),
+	})
+	if err := os.Symlink("real", "link"); err != nil {
+		t.Skip(err)
+	}
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const cgo, plain = "p/c.go:7 govet/unusedresult\n", "p/p.go:6 govet/unusedresult\n"
+	for _, tt := range []struct{ name, config, want string }{
+		{"no globs", "rules:\n  govet/unusedresult: error\n", cgo + plain},
+		{"ignored", "rules:\n  govet/unusedresult: error\nignores: [\"p/c.go\"]\n", plain},
+		{"turned on", "rules:\n  govet/unusedresult: off\noverrides:\n  - files: [\"p/c.go\"]\n    rules:\n      govet/unusedresult: error\n", cgo},
+		{"turned off", "rules:\n  govet/unusedresult: error\noverrides:\n  - files: [\"p/c.go\"]\n    rules:\n      govet/unusedresult: off\n", plain},
+	} {
+		for _, from := range []string{"real", "link"} {
+			t.Run(tt.name+" in "+from, func(t *testing.T) {
+				dir := filepath.Join(top, from)
+				t.Chdir(dir)
+				put(t, map[string]string{"golyze.yaml": tt.config})
+				wantRun(t, tt.name, 1, tt.want, "./...")
+				_, stdout, stderr := run("run", "--format", "json", "./...")
+				for line := range strings.Lines(tt.want) {
+					name, _, _ := strings.Cut(line, ":")
+					if path, _ := json.Marshal(filepath.Join(dir, name)); !strings.Contains(stdout, string(path)) {
+						t.Errorf("want %s in\n%s%s", path, stdout, stderr)
+					}
+				}
+			})
+		}
 	}
 }
 

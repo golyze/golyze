@@ -597,6 +597,10 @@ func cgoJobs(g *Graph, o Options, root string, pkgs []*Package) ([]*cgoJob, erro
 	return jobs, errors.Join(errs...)
 }
 
+// cgoOutput is in the keys of the cgo cache. Raise it when the same inputs give
+// other files: a new build of golyze would go on reading the old ones.
+const cgoOutput = 2
+
 func newCgoJob(g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
 	flags := strings.Fields(g.GoEnv["CGO_CPPFLAGS"])
 	flags = append(flags, strings.Fields(g.GoEnv["CGO_CFLAGS"])...)
@@ -621,7 +625,7 @@ func newCgoJob(g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
 	// the package's C headers and sources, the flags and the compiler.
 	// Headers outside the package directory are not covered.
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%q\x00", g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags)
+	fmt.Fprintf(h, "%d\x00%s\x00%s\x00%s\x00%s\x00%q\x00", cgoOutput, g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags)
 	for _, f := range append(slices.Clone(p.cgo.files), p.OtherFiles...) {
 		b, overlaid := o.Overlay[f]
 		if !overlaid {
@@ -714,7 +718,10 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	}
 	cmd := exec.CommandContext(ctx, filepath.Join(tooldir, "cgo"), args...)
 	cmd.Dir = j.p.Dir
-	cmd.Env = append(slices.Clone(envOrCurrent(o.Env)), "CC="+g.GoEnv["CC"], "TERM=dumb")
+	// The tool names the files in its output below its working directory. The PWD
+	// of golyze is another one, so the tool would ask the system, which resolves
+	// symbolic links, and the package would have files in two directories.
+	cmd.Env = append(slices.Clone(envOrCurrent(o.Env)), "CC="+g.GoEnv["CC"], "TERM=dumb", "PWD="+j.p.Dir)
 	// The cgo tool runs the C compiler; cancelling only the tool leaves
 	// the compilers running through the rest of the run.
 	var stderr bytes.Buffer
