@@ -44,7 +44,7 @@ func lintWithGoRules(lookup *config.Lookup, dir, command string, args []string, 
 	if len(dirs) == 0 {
 		return 0, false
 	}
-	bin, err := findGolyze(dirs)
+	bin, err := findGolyze(dirs, stderr)
 	switch {
 	case err == nil:
 		return become(bin, command, args, stderr), true
@@ -58,7 +58,7 @@ func lintWithGoRules(lookup *config.Lookup, dir, command string, args []string, 
 // execWithGoRules is runWithGoRules once the rule directories are known. It
 // returns only when it fails.
 func execWithGoRules(dirs []string, command string, args []string, stderr io.Writer) int {
-	bin, err := findGolyze(dirs)
+	bin, err := findGolyze(dirs, stderr)
 	if err != nil {
 		printError(stderr, err)
 		return 2
@@ -77,8 +77,8 @@ func become(bin, command string, args []string, stderr io.Writer) int {
 
 // findGolyze returns the golyze with the Go rules in dirs, and builds it when
 // there is none.
-func findGolyze(dirs []string) (string, error) {
-	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Tags: buildTags}
+func findGolyze(dirs []string, stderr io.Writer) (string, error) {
+	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Tags: buildTags, Log: stderr}
 	if o.CacheDir == "" {
 		o.CacheDir = filepath.Join(os.TempDir(), "golyze")
 	}
@@ -86,9 +86,9 @@ func findGolyze(dirs []string) (string, error) {
 		exe, _ := os.Executable()
 		// As the golyze that built this one does it, for the same binaries.
 		info := worker.InfoOf(exe)
-		o.SourceDir, o.BuildID = info.SourceDir, info.BuildID
+		o.SourceDir, o.BuildID, o.Published = info.SourceDir, info.BuildID, info.Published
 	} else {
-		o.SourceDir, o.BuildID = engine.SourceDir(), engine.BinaryID()
+		o.SourceDir, o.BuildID, o.Published = engine.SourceDir(), engine.BinaryID(), worker.PublishedSource()
 	}
 	return worker.Hold(o)
 }
@@ -96,7 +96,7 @@ func findGolyze(dirs []string) (string, error) {
 // goRuleNames returns the names of the Go rules in dirs, which only a golyze
 // built with them knows. That they do not build is a ConfigError.
 func goRuleNames(dirs []string, stderr io.Writer) ([]string, error) {
-	bin, err := findGolyze(dirs)
+	bin, err := findGolyze(dirs, stderr)
 	if err != nil {
 		return nil, &engine.ConfigError{Err: err}
 	}
@@ -120,7 +120,7 @@ type golyzes struct {
 	group *golyzeGroup
 }
 
-func (g *golyzes) Find(dirs []string) (string, error) { return findGolyze(dirs) }
+func (g *golyzes) Find(dirs []string) (string, error) { return findGolyze(dirs, g.stderr) }
 
 // Run cannot replace the process, which has files of its own to lint. The
 // other golyze ends with it all the same (see findingsCommand).

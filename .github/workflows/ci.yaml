@@ -147,6 +147,25 @@ jobs:
         env:
           OS: ${{ matrix.os }}
 
+  # The job test covers Linux. Only macOS shows whether a release for it builds
+  # and runs a golyze with Go rules, and a tag cannot be taken back. A macOS
+  # runner can take a long time to get, so only the pull request of the release
+  # waits for one (see release/main.go for its branch).
+  release-go-rules:
+    if: ${{ !inputs.docs-only && github.head_ref == 'release/next' }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # release/build.sh needs GNU tar.
+      - run: PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" go test ./internal/worker -count=1 -vet=off -v -run '^TestReleasedGolyze$'
+
   lint-actions:
     if: ${{ !inputs.docs-only }}
     runs-on: ubuntu-24.04

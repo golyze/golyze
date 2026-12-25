@@ -18,11 +18,14 @@ import (
 	"errors"
 	"fmt"
 	"go/version"
+	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -43,35 +46,31 @@ var Kept = 10
 
 // Info is what a golyze built with Go rules knows of its build.
 type Info struct {
-	RuleDirs, Held     []string
-	SourceDir, BuildID string // to build golyze with other rules as this one was
+	RuleDirs, Held []string
+	// To build golyze with other rules as this one was.
+	SourceDir, BuildID string
+	Published          Published
 }
 
 // Options for a build.
 type Options struct {
 	CacheDir  string   // where binaries are kept
 	RuleDirs  []string // rule directories that hold a go.mod
-	SourceDir string   // golyze's module root
-	BuildID   string   // identifies the running golyze build
-	Tags      []string // the build tags of the running golyze
-	Env       []string // environment for the go command; nil is the current one
+	SourceDir string   // golyze's module root; empty to download the source of Published
+	Published Published
+	BuildID   string    // identifies the running golyze build
+	Tags      []string  // the build tags of the running golyze
+	Env       []string  // environment for the go command; nil is the current one
+	Log       io.Writer // where to say why the first build of a release takes long; nil for nowhere
 }
 
 // Build returns the path of the golyze binary with the rules in o.RuleDirs,
 // building it when the cache has none. Another run can remove the binary at any
 // time, when it stores one more than Kept; see Hold.
 func Build(o Options) (string, error) {
-	if o.SourceDir == "" {
-		//golyze:ignore staticcheck/ST1005 Go is the name of the language
-		return "", fmt.Errorf("Go rules need a golyze built from source with paths kept (not -trimpath); the prototype imports golyze from it")
-	}
 	h := sha256.New()
-	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00", o.BuildID, o.SourceDir, o.Tags)
-	source, err := readMod(o.SourceDir)
-	if err != nil {
-		return "", err
-	}
-	files := []*modfile.File{source}
+	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00%q\x00", o.BuildID, o.SourceDir, o.Published, o.Tags)
+	var files []*modfile.File
 	var mods []string
 	var rules []ruleModule
 	replaced := map[string]string{}
@@ -108,6 +107,17 @@ func Build(o Options) (string, error) {
 	if cache.UseDir(dir, binFile) {
 		return bin, nil
 	}
+	// Only now: a binary in the cache needs neither the source nor the network.
+	defer sayIfSlow(o)()
+	src, err := findSource(o, env)
+	if err != nil {
+		return "", err
+	}
+	golyze, err := readMod(src.dir)
+	if err != nil {
+		return "", err
+	}
+	files = append(files, golyze)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
 	}
@@ -154,7 +164,7 @@ func main() {
 	generated := map[string]string{
 		"main.go": main,
 		"go.mod":  "module golyze.local/worker\n\n" + goLine,
-		"go.work": goLine + "use (\n\t" + quote(real) + "\n\t" + quote(o.SourceDir) + "\n" + useLines(o.RuleDirs) + ")\n",
+		"go.work": goLine + "use (\n\t" + quote(real) + "\n\t" + quote(src.dir) + "\n" + useLines(o.RuleDirs) + ")\n" + replaceLines(src.replaced),
 	}
 	for name, content := range generated {
 		if err := os.WriteFile(filepath.Join(real, name), []byte(content), 0o644); err != nil {
@@ -176,7 +186,9 @@ func main() {
 		}
 		scanned <- reasons
 	}()
-	cmd := exec.Command("go", "build", "-o", binFile, ".")
+	// The main package has no profile of its own, which golyze's command is
+	// optimized with.
+	cmd := exec.Command("go", "build", "-pgo="+filepath.Join(src.dir, "cmd", "golyze", "default.pgo"), "-o", binFile, ".")
 	cmd.Dir = real
 	cmd.Env = env
 	var out bytes.Buffer
@@ -184,7 +196,7 @@ func main() {
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()))
 	}
-	info, err := json.Marshal(Info{RuleDirs: o.RuleDirs, Held: <-scanned, SourceDir: o.SourceDir, BuildID: o.BuildID})
+	info, err := json.Marshal(Info{RuleDirs: o.RuleDirs, Held: <-scanned, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published})
 	if err != nil {
 		return "", err
 	}
@@ -251,6 +263,16 @@ func useLines(dirs []string) string {
 	var b strings.Builder
 	for _, d := range dirs {
 		fmt.Fprintf(&b, "\t%s\n", quote(realDir(d)))
+	}
+	return b.String()
+}
+
+// replaceLines says where golyze's go.mod finds modules. Those of go.work win
+// over the replace directives of the modules in use.
+func replaceLines(dirs map[string]string) string {
+	var b strings.Builder
+	for _, mod := range slices.Sorted(maps.Keys(dirs)) {
+		fmt.Fprintf(&b, "\nreplace %s => %s\n", mod, quote(dirs[mod]))
 	}
 	return b.String()
 }

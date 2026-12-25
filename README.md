@@ -59,7 +59,7 @@ The `0.0.x` releases try out the release process, and `0.1.0` will be the first 
 
 By default, mise waits a day before it offers a new release. In a flake, use `github:golyze/golyze/nix` as the input and its `packages.<system>.default`.
 
-[Go rules](docs/custom-rules.md) do not work in the releases yet. For them, build golyze from source with Go 1.27 or later:
+To build golyze from source, use Go 1.27 or later:
 
 ```sh
 git clone https://github.com/golyze/golyze && cd golyze
