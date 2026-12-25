@@ -10,7 +10,8 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 |---|---|
 | `golyze run [paths]` | Lint. Without paths, `./...` |
 | `golyze rule list` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
-| `golyze rule new <name>` | Write a [pattern rule](custom-rules.md#pattern-rules) to start from |
+| `golyze rule new <name>` | Write a [rule in Go](custom-rules.md#write-one) to start from, with a test |
+| [`golyze rule add <package>[@version]`](#golyze-rule-add) | Add a published analyzer to the rules of the repository |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
 | `golyze rule try <rule.yaml> <file.go>` | Print where a pattern rule matches in one file, and the fixed code |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
@@ -140,6 +141,22 @@ In another module of the repository, `golyze init` writes a `golyze.yaml` and th
 - **A golangci-lint configuration** such as `.golangci.yml` changes nothing: golyze does not read it, and leaves it as it is.
 
 Exit code 2 means that it is not in a Go module, that a file is in the way or cannot be written, that golyze cannot read the configuration or the record, or that the code does not compile or could not be analyzed. Nothing is written then.
+
+## `golyze rule add`
+
+```sh
+golyze rule add github.com/kisielk/errcheck/errcheck
+golyze rule add github.com/gostaticanalysis/nilerr@v0.1.2
+```
+
+It takes the import path of a package with a [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer and adds that to [the Go module in `.golyze/rules/`](custom-rules.md#use-a-published-one), which it creates when there is none. It then prints the line that turns the rule on at `shadow`, and does not edit `golyze.yaml`.
+
+- **Version:** without one, it is the newest, as for `go get`. For an analyzer that is there already, golyze changes nothing and names the command that changes the version.
+- **Network:** it needs what `go get` needs, and uses the module cache of the `go` command.
+- **Code:** it runs none of the package's code.
+- **Exit code:** 0 when the analyzer was added. Otherwise 2, with nothing changed and the reason on stderr: the package offers no analyzer, more than one, or one that needs arguments, or the rules do not build with it.
+
+golyze has no list of linters to choose from. An unknown name in `golyze.yaml` says so and points here.
 
 ## `golyze rule rename`
 

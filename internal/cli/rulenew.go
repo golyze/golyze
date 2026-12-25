@@ -4,18 +4,22 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/pattern"
+	"github.com/golyze/golyze/internal/rulemod"
+	"golang.org/x/mod/semver"
 )
 
 var ruleNewCommand = command{
@@ -26,9 +30,19 @@ var ruleNewCommand = command{
 	setup:   func(*flag.FlagSet) runFunc { return ruleNew },
 }
 
-var newRuleName = regexp.MustCompile(`^[a-z0-9-]+$`)
+var ruleAddCommand = command{
+	name:    "rule add",
+	usage:   "golyze rule add <package>[@version]",
+	minArgs: 1,
+	maxArgs: 1,
+	setup:   func(*flag.FlagSet) runFunc { return ruleAdd },
+}
 
-// ruleNew writes a pattern rule to start from, and prints what to do with it.
+// ruleNamePattern is a Go identifier, as analysis.Validate asks of the name of
+// an analyzer, in lower case.
+var ruleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// ruleNew writes a Go rule to start from, and prints what to do with it.
 // golyze.yaml stays as it is.
 func ruleNew(inv invocation) int {
 	name := inv.args[0]
@@ -36,33 +50,169 @@ func ruleNew(inv invocation) int {
 		printError(inv.stderr, err)
 		return 2
 	}
-	if !newRuleName.MatchString(name) {
-		return fail(fmt.Errorf("%q cannot name a rule: use lower-case letters, digits and -", name))
+	if !ruleNamePattern.MatchString(name) {
+		instead := strings.ReplaceAll(strings.ToLower(name), "-", "_")
+		if instead != name && ruleNamePattern.MatchString(instead) {
+			return fail(fmt.Errorf("%q cannot name a rule: use lower-case letters, digits and _, as in %s", name, instead))
+		}
+		return fail(fmt.Errorf("%q cannot name a rule: use lower-case letters, digits and _, and start with a letter", name))
 	}
-	dir, err := os.Getwd()
+	defer lockRules()()
+	p, err := findRulePlace()
 	if err != nil {
 		return fail(err)
+	}
+	if err := p.nameTaken(name); err != nil {
+		return fail(err)
+	}
+	made, err := rulemod.New(p.module(), name)
+	if err != nil {
+		return fail(err)
+	}
+	if err := p.write(made.Change); err != nil {
+		return fail(err)
+	}
+	at := func(name string) string { return printable(p.rel(filepath.Join(p.rules, filepath.FromSlash(name)))) }
+	test := "go test ./..."
+	if inWorkspace(p.home) {
+		test = "GOWORK=off " + test // the workspace does not have the module
+	}
+	fmt.Fprintf(inv.stdout, "wrote %s, with a test in %s and its examples in %s\n%s", at(made.Rule), at(made.Test), at(made.Data),
+		p.next("local/"+name, fmt.Sprintf("edit the rule and the examples, run `%s` in %s", test, printable(p.rel(p.rules)))))
+	return 0
+}
+
+// ruleAdd adds a published analyzer to the Go rules, and prints what to do with
+// it. golyze.yaml stays as it is.
+func ruleAdd(inv invocation) int {
+	fail := func(err error) int {
+		printError(inv.stderr, err)
+		return 2
+	}
+	defer lockRules()()
+	p, err := findRulePlace()
+	if err != nil {
+		return fail(err)
+	}
+	added, err := rulemod.Add(p.module(), inv.args[0])
+	if byHand := (*rulemod.ByHandError)(nil); errors.As(err, &byHand) {
+		return fail(fmt.Errorf("%w\nnothing was changed; to add it by hand, %s", err, byHand.Steps))
+	}
+	if err != nil {
+		return fail(err)
+	}
+	if added.Name != "" {
+		if err := p.nameTaken(added.Name); err != nil {
+			return fail(err)
+		}
+	}
+	if err := p.write(added.Change); err != nil {
+		return fail(err)
+	}
+	list := printable(p.rel(filepath.Join(p.rules, added.File)))
+	fmt.Fprintf(inv.stdout, "added %s %s to %s\n", added.Expr, added.Version, list)
+	if added.Name == "" {
+		when := ""
+		if p.cfg.Path == "" {
+			when = ", once there is a golyze.yaml"
+		}
+		fmt.Fprintf(inv.stdout, "%s<name> is the analyzer's Name, which `golyze explain local` prints%s\n", p.next("local/<name>", ""), when)
+		return 0
+	}
+	fmt.Fprint(inv.stdout, p.next("local/"+added.Name, ""))
+	return 0
+}
+
+// lockRules makes commands that add rules at the same time take turns, as an
+// agent that runs several at once needs. Without the lock, rulemod.Write still
+// writes over nothing: the later command fails.
+func lockRules() (unlock func()) {
+	dir := cache.DefaultDir()
+	if dir == "" {
+		return func() {}
+	}
+	dir = filepath.Join(dir, "rules")
+	if os.MkdirAll(dir, 0o755) != nil {
+		return func() {}
+	}
+	f, err := cache.Lock(filepath.Join(dir, "lock"), time.Minute)
+	if err != nil {
+		return func() {}
+	}
+	return func() { _ = f.Close() }
+}
+
+// rulePlace is where a command adds a Go rule.
+type rulePlace struct {
+	dir   string // the working directory
+	home  string // has golyze.yaml, or is dir without one
+	rules string // the rule module, which need not exist
+	cfg   *config.Config
+	rel   func(string) string
+}
+
+func findRulePlace() (*rulePlace, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return nil, err
 	}
 	cfg, err := loadConfig("", dir)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
-	home := dir
+	p := &rulePlace{dir: dir, home: dir, cfg: cfg, rel: relativeTo(dir)}
 	if cfg.Path != "" {
-		home = cfg.Dir
+		p.home = cfg.Dir
 	}
-	path := filepath.Join(config.RuleDir(filepath.Join(home, config.FileName)), name+".yaml")
-	rel := relativeTo(dir)
-	if err := nameTaken(name, path, visibleRuleDirs(cfg, dir), rel, inv.stderr); err != nil {
-		return fail(err)
+	p.rules = config.RuleDir(filepath.Join(p.home, config.FileName))
+	return p, nil
+}
+
+func (p *rulePlace) module() rulemod.Module {
+	top, err := baseline.ModuleRoot(p.home)
+	if err != nil {
+		top = ""
 	}
-	if err := writeNewRule(home, path); errors.Is(err, errRuleExists) {
-		return fail(fmt.Errorf("%s already exists", rel(path)))
-	} else if err != nil {
-		return fail(fmt.Errorf("cannot write %s: %w", rel(path), err))
+	return rulemod.Module{Dir: p.rules, Path: rulemod.NewPath(top, p.home), Tools: toolsVersion(), Shown: printable(p.rel(p.rules))}
+}
+
+// toolsVersion is the version of golang.org/x/tools in this golyze, which the
+// rules are built with unless they ask for a newer one.
+func toolsVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
 	}
-	fmt.Fprintf(inv.stdout, "wrote %s\n%s", printable(rel(path)), nextForNewRule("local/"+name, home, cfg, rel))
-	return 0
+	i := slices.IndexFunc(info.Deps, func(m *debug.Module) bool { return m.Path == "golang.org/x/tools" })
+	if i < 0 || !semver.IsValid(info.Deps[i].Version) {
+		return ""
+	}
+	return info.Deps[i].Version
+}
+
+func (p *rulePlace) write(c *rulemod.Change) error {
+	top, err := baseline.ModuleRoot(p.home)
+	if err != nil {
+		top = p.home
+	}
+	err = rulemod.Write(top, p.rules, c)
+	if taken := (*rulemod.ErrTaken)(nil); errors.As(err, &taken) {
+		return fmt.Errorf("%s already exists", printable(p.rel(taken.What)))
+	}
+	if err != nil {
+		return fmt.Errorf("cannot write the rule: %w", err)
+	}
+	return nil
+}
+
+// inWorkspace reports whether the go command takes dir for a part of a
+// workspace.
+func inWorkspace(dir string) bool {
+	cmd := exec.Command("go", "env", "GOWORK")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	work := strings.TrimSpace(string(out))
+	return err == nil && work != "" && work != "off"
 }
 
 // visibleRuleDirs are the rule directories that golyze rule test reads in dir.
@@ -75,24 +225,17 @@ func visibleRuleDirs(cfg *config.Config, dir string) []string {
 	return []string{config.RuleDir(filepath.Join(dir, config.FileName))}
 }
 
-// errRuleExists tells a rule file that is there from a file that stands where
-// one of its directories goes, which the system reports the same way.
-var errRuleExists = errors.New("the rule file exists")
-
-// nameTaken returns an error when a rule in dirs has the name. It builds and
-// runs the Go rules there, which only the golyze built with them can name.
-func nameTaken(name, path string, dirs []string, rel func(string) string, stderr io.Writer) error {
+// nameTaken returns an error when a rule that the configuration sees has the
+// name. It reads the source of the Go rules, and does not run them.
+func (p *rulePlace) nameTaken(name string) error {
+	dirs := visibleRuleDirs(p.cfg, p.dir)
 	files, err := pattern.List(dirs)
 	if err != nil {
 		return err
 	}
 	for _, f := range files {
-		switch {
-		case filepath.Base(f) != name+".yaml":
-		case f == path:
-			return fmt.Errorf("%s already exists", rel(f))
-		default:
-			return fmt.Errorf("local/%s is already a rule: %s", name, rel(f))
+		if filepath.Base(f) == name+".yaml" {
+			return fmt.Errorf("local/%s is already a rule: %s", name, printable(p.rel(f)))
 		}
 	}
 	var mods []string
@@ -101,10 +244,7 @@ func nameTaken(name, path string, dirs []string, rel func(string) string, stderr
 			mods = append(mods, m)
 		}
 	}
-	if len(mods) == 0 {
-		return nil
-	}
-	names, err := goRuleNames(mods, stderr)
+	names, err := rulemod.Names(mods)
 	if err != nil {
 		return fmt.Errorf("cannot tell whether a Go rule is named %s: %w", name, err)
 	}
@@ -124,67 +264,35 @@ func hasGoFiles(dir string) bool {
 	})
 }
 
-// writeNewRule creates the rule file at path, which is below home. It never
-// writes over a file, and follows no symbolic link out of the module of home,
-// or out of home without one.
-func writeNewRule(home, path string) (err error) {
-	top, err := baseline.ModuleRoot(home)
-	if err != nil {
-		top = home
-	}
-	name, err := filepath.Rel(top, path)
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(top)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, root.Close()) }()
-	if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-		return err
-	}
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if errors.Is(err, fs.ErrExist) {
-		return errRuleExists
-	}
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(pattern.Template)
-	if err = errors.Join(err, f.Close()); err != nil {
-		err = errors.Join(err, root.Remove(name))
-	}
-	return err
-}
-
 func isModuleRoot(dir string) bool {
 	top, err := baseline.ModuleRoot(dir)
 	return err == nil && top == dir
 }
 
-// nextForNewRule says how to try the rule. It goes into golyze.yaml at shadow,
-// where its findings fail no run and it needs no approval.
-func nextForNewRule(id, home string, cfg *config.Config, rel func(string) string) string {
-	const edit = "next: edit the pattern and the examples, run `golyze rule test`"
+// next says how to try the rule, after what todo says. It goes into golyze.yaml
+// at shadow, where its findings fail no run and it needs no approval.
+func (p *rulePlace) next(id, todo string) string {
+	then, also := "next: ", "next: "
+	if todo != "" {
+		then, also = "next: "+todo+", then ", "next: "+todo+"; "
+	}
 	switch {
 	// golyze init writes golyze.yaml at the root of a module, next to the rule
 	// only when that is where the rule is.
-	case cfg.Path == "" && isModuleRoot(home):
+	case p.cfg.Path == "" && isModuleRoot(p.home):
 		// Not indented: it goes below the one line that golyze init writes. init
 		// records what is there, which is the user's decision.
-		return edit + ", then ask the user, and after they agree run `golyze init` and add to golyze.yaml:\n" +
-			"rules:\n  " + id + ": shadow\n" +
-			"With a golangci-lint configuration, golyze init names the command to run instead: add " + id + ": shadow under the rules that it writes.\n"
-	case cfg.Path == "":
+		return then + "ask the user, and after they agree run `golyze init` and add to golyze.yaml:\n" +
+			"rules:\n  " + id + ": shadow\n"
+	case p.cfg.Path == "":
 		// Without extends, the file would turn every other rule off.
-		return edit + ", then create golyze.yaml here with:\n" +
+		return then + "create golyze.yaml here with:\n" +
 			"  extends:\n    - golyze:recommended\n  rules:\n    " + id + ": shadow\n" +
 			"golyze:recommended also compares with a record, so golyze run can then report golyze/missing-baseline or golyze/weakened-config, which say what to do\n"
-	case slices.Contains(cfg.IDs(), id) && !slices.Contains(cfg.Enabled(), id):
-		return edit + fmt.Sprintf("; the configuration in %s turns %s off, so set it to shadow to try the rule\n", printable(rel(cfg.Path)), id)
-	case slices.Contains(cfg.IDs(), id):
-		return edit + fmt.Sprintf("; the configuration in %s already names %s\n", printable(rel(cfg.Path)), id)
+	case slices.Contains(p.cfg.IDs(), id) && !slices.Contains(p.cfg.Enabled(), id):
+		return also + fmt.Sprintf("the configuration in %s turns %s off, so set it to shadow to try the rule\n", printable(p.rel(p.cfg.Path)), id)
+	case slices.Contains(p.cfg.IDs(), id):
+		return also + fmt.Sprintf("the configuration in %s already names %s\n", printable(p.rel(p.cfg.Path)), id)
 	}
-	return edit + fmt.Sprintf(", then add %s: shadow under rules in %s\n", id, printable(rel(cfg.Path)))
+	return then + fmt.Sprintf("add %s: shadow under rules in %s\n", id, printable(p.rel(p.cfg.Path)))
 }
