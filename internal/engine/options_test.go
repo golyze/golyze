@@ -25,7 +25,6 @@ func testOptions() map[string]map[string]any {
 		"govet/shadow":         {"strict": true, "ignore-names": []any{"kept"}},
 		"govet/unusedresult":   {"funcs": []any{"example.com/dep.Close"}},
 		"local/go-rule":        {"names": "goRuleOther"},
-		"local/no-call":        {"functions": []any{"os.Getenv"}},
 		"staticcheck/SA1019":   {"ignore-symbols": []any{"strings.Title", "example.com/dep"}},
 		"staticcheck/ST1001":   {"dot-import-whitelist": []any{"math"}},
 		"staticcheck/ST1003":   {"initialisms": []any{"LONG"}},
@@ -42,7 +41,6 @@ func useOptionsModule(t *testing.T) func(cfg map[string]any) map[string][]string
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{".golyze/rules/no-call.yaml": noCallRule})
 	names := "goRuleFunc"
 	rule := &analysis.Analyzer{Name: "go-rule", Doc: "go-rule", Run: func(pass *analysis.Pass) (any, error) {
 		for name := range strings.SplitSeq(names, ",") {
@@ -165,23 +163,11 @@ func TestOptionsFollowFiles(t *testing.T) {
 	}
 }
 
-const noCallRule = `options:
-  functions: { type: "[]string", default: [time.Now] }
-message: "Do not call {f}."
-hint: Use the clock.
-pattern: $f($*_)
-where:
-  f: { object: { in: $options.functions } }
-`
-
 // TestLocalOptionDeclarations checks that the options of the repository's own
 // rules are declared like those of the built-in ones.
 func TestLocalOptionDeclarations(t *testing.T) {
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{
-		"golyze.yaml":                "rules:\n  local/no-call: error\n",
-		".golyze/rules/no-call.yaml": noCallRule,
-	})
+	writeTree(t, dir, map[string]string{"golyze.yaml": "rules:\n  local/go-rule: error\n"})
 	rule := &analysis.Analyzer{Name: "go-rule", Doc: "go-rule", Run: func(*analysis.Pass) (any, error) { return nil, nil }}
 	rule.Flags.Int("max", 3, "")
 	GoRules = []*analysis.Analyzer{rule}
@@ -204,7 +190,7 @@ func TestLocalOptionDeclarations(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if want := []string{"local/go-rule max int 3", "local/no-call functions []string [time.Now]"}; !slices.Equal(got, want) {
+	if want := []string{"local/go-rule max int 3"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

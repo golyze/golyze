@@ -6,9 +6,9 @@ rules:
   golyze/unused-suppression: error
 
   # In .golyze/rules. Each stands for a mistake made here more than once.
-  local/adjusted-position: error
-  local/module-root: error
-  local/raw-error: error
+  local/adjustedposition: error
+  local/moduleroot: error
+  local/rawerror: error
 
   # The rest of what golyze has, but for the rules most of whose findings here
   # were wrong or only a matter of taste.
@@ -97,17 +97,17 @@ overrides:
   # The other packages read what a run depends on, and record it.
   - files: ["internal/linters/**"]
     rules:
-      local/linter-input: error
+      local/linterinput: error
   # Tests have no //line directives but those they are about.
   - files: ["**/*_test.go"]
     rules:
-      local/adjusted-position: off
-      local/linter-input: off
+      local/adjustedposition: off
+      local/linterinput: off
   # Neither prints for golyze: bench is run by hand on repositories that
   # corpus.json pins, and release by CI, with the standard library only.
   - files: ["bench/**", "release/**"]
     rules:
-      local/raw-error: off
+      local/rawerror: off
 
 ignores:
   # Copies of upstream code, kept close to the originals.

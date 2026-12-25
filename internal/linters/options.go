@@ -14,9 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// OptionType is the type of an option's value in golyze.yaml. The names are
-// the ones pattern rules declare their options with, and those of the types
-// only built-in rules have.
+// OptionType is the type of an option's value in golyze.yaml.
 type OptionType string
 
 const (

@@ -114,9 +114,9 @@ func TestInit(t *testing.T) {
 		"go.mod": goMod,
 		"a.go":   old,
 		// A rule of its own, which a golyze.yaml below turns on.
-		"sub/golyze.yaml":               "extends: [golyze:recommended]\nrules:\n  local/no-now: error\n",
-		"sub/now.go":                    "package sub\n\nimport \"time\"\n\nfunc Now() time.Time { return time.Now() }\n",
-		"sub/.golyze/rules/no-now.yaml": "message: no time.Now\nhint: inject a clock\npattern: time.Now()\n",
+		"sub/golyze.yaml":  "extends: [golyze:recommended]\nrules:\n  local/nonow: error\n",
+		"sub/now.go":       "package sub\n\nimport \"time\"\n\nfunc Now() time.Time { return time.Now() }\n",
+		"sub/" + rulesFile: noCalls("nonow", "time.Now"),
 	})
 	wantInit(t, 0, "Wrote golyze.yaml.", "Wrote "+claudeSkill, "Wrote "+codexSkill, "Wrote AGENTS.md.",
 		"Recorded 4 findings in RECORD")

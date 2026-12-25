@@ -8,7 +8,6 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
-	"github.com/golyze/golyze/internal/pattern"
 )
 
 // errorRules describes the rules about errors in the linted code, which are
@@ -29,14 +28,7 @@ type Explanation struct {
 	Rules []ExplainedRule
 
 	ID, Summary, Description, URL, Hint string
-	// Written is the pattern of a pattern rule.
-	Written *pattern.Written
-	// FixSafe: golyze run --fix applies the fix of a pattern rule that has one.
-	FixSafe     bool
-	ruleFixSafe bool // what the rule file says
-	Invalid     []pattern.Example
-	Valid       []string
-	Options     []linters.Option
+	Options                             []linters.Option
 	// Settable: golyze.yaml can set the rule's level.
 	Settable bool
 	// Recommended is the level in golyze:recommended, which holds no rule of
@@ -53,7 +45,7 @@ type Explanation struct {
 	// the level there.
 	Premised
 	// Overrides lists the entries of overrides that set the rule, when one of
-	// them changes its level or whether its fix is safe.
+	// them changes its level.
 	Overrides []ExplainedOverride
 	DefinedIn string
 }
@@ -67,26 +59,20 @@ type ExplainedRule struct {
 
 // ExplainedOverride is one entry of overrides that sets the rule.
 type ExplainedOverride struct {
-	Level   config.Level
-	FixSafe bool // as for the rule
+	Level config.Level
 	// Place has the globs in Overrides.
 	Place Place
 }
 
 // ExplainGoRuleDirs returns the rule directories to build golyze with before
-// it can explain name: it names a rule of the repository that no pattern rule
-// defines, so it can only be a Go rule, enabled or not. There are none when
+// it can explain name: it names a rule of the repository, enabled or not. There are none when
 // this golyze has the rules.
 func ExplainGoRuleDirs(c *config.Config, name string) ([]string, error) {
 	if !unbuiltGoRules(c, GoRuleModules) || name != "local" && !strings.HasPrefix(name, "local/") {
 		return nil, nil
 	}
-	rules, err := pattern.Load(c.RuleDirs)
-	if err != nil {
+	if err := CheckRuleDirs(c.RuleDirs); err != nil {
 		return nil, &ConfigError{err}
-	}
-	if slices.ContainsFunc(rules, func(r *pattern.Rule) bool { return "local/"+r.Name == name }) {
-		return nil, nil
 	}
 	return goModules(c.RuleDirs), nil
 }
@@ -152,21 +138,14 @@ func Explain(dir string, c *config.Config, name string) (*Explanation, error) {
 	for i := range c.Overrides {
 		o := &c.Overrides[i]
 		if r, ok := o.Rules[name]; ok {
-			safe := out.fixSafe(r)
-			differs = differs || r.Level != rule.Level || r.Level > config.Shadow && safe != out.FixSafe
-			out.Overrides = append(out.Overrides, ExplainedOverride{Level: r.Level, FixSafe: safe, Place: placeOf(c, r, o)})
+			differs = differs || r.Level != rule.Level
+			out.Overrides = append(out.Overrides, ExplainedOverride{Level: r.Level, Place: placeOf(c, r, o)})
 		}
 	}
 	if !differs {
 		out.Overrides = nil
 	}
 	return out, nil
-}
-
-// fixSafe reports whether --fix applies the fix of the pattern rule with the
-// value r. It is false for a rule without one.
-func (x *Explanation) fixSafe(r config.Rule) bool {
-	return x.Written != nil && x.Written.Fix != "" && (r.Fix == config.FixSafe || r.Fix == "" && x.ruleFixSafe)
 }
 
 // explainLocal fills in what only a rule of the repository has.
@@ -176,22 +155,8 @@ func explainLocal(dir string, c *config.Config, chk *linters.Check, out *Explana
 		return err
 	}
 	out.DefinedIn = defined[chk.ID()]
-	rules, err := pattern.Load(c.RuleDirs)
-	if err != nil {
-		return err
-	}
-	for _, r := range rules {
-		if r.Name == chk.Name {
-			out.Written, out.Invalid, out.Valid = &r.Written, r.Invalid, r.Valid
-			out.ruleFixSafe, out.Style = r.FixSafe, r.Style
-			out.FixSafe = out.fixSafe(c.Rules[chk.ID()])
-			out.Premised = premisedIn(premiseOf(c, chk, r), dir)
-			return nil
-		}
-	}
-	// A Go rule.
 	out.Style = marked(c, chk.ID())
-	out.Premised = premisedIn(premiseOf(c, chk, nil), dir)
+	out.Premised = premisedIn(premiseOf(c, chk), dir)
 	out.Summary, out.Description, _ = strings.Cut(strings.TrimSpace(chk.Analyzer.Doc), "\n")
 	return nil
 }
@@ -220,8 +185,7 @@ func explainLinter(name string) (*Explanation, error) {
 	}
 	out := &Explanation{}
 	for _, c := range checks {
-		// A pattern rule's message can have more lines, each of which would
-		// pass for a rule in the list.
+		// Each further line would pass for a rule in the list.
 		doc, _, _ := strings.Cut(strings.TrimSpace(c.Doc), "\n")
 		out.Rules = append(out.Rules, ExplainedRule{ID: c.ID(), Doc: doc, Recommended: c.Recommended()})
 	}

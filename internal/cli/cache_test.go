@@ -123,10 +123,9 @@ func TestCacheRemoval(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	files := goRuleFiles(t, goRule("text 0"))
 	maps.Copy(files, map[string]string{
-		"golyze.yaml":                    "rules:\n  local/r: error\n  local/no-time-now: error\n",
-		".golyze/rules/no-time-now.yaml": examplesRule,
-		"tagged.go":                      "//go:build !never\n\npackage main\n",
-		"c/c.go":                         "package c\n\n// enum { A = 1, B = 2 };\nimport \"C\"\n\nvar M = map[int]string{C.A: \"a\", C.B: \"b\"}\n",
+		"golyze.yaml": "rules:\n  local/r: error\n",
+		"tagged.go":   "//go:build !never\n\npackage main\n",
+		"c/c.go":      "package c\n\n// enum { A = 1, B = 2 };\nimport \"C\"\n\nvar M = map[int]string{C.A: \"a\", C.B: \"b\"}\n",
 	})
 	module(t, files)
 	// As a user can write it. The go command and cgo run in other directories.
@@ -153,13 +152,13 @@ func TestCacheRemoval(t *testing.T) {
 	for _, e := range entries {
 		kinds = append(kinds, e.Name())
 	}
-	if want := []string{"cgo", "dirnames", "examples", "golyze-trim.txt", "headers", "listing", "pkg", "run", "worker"}; !slices.Equal(kinds, want) {
+	if want := []string{"cgo", "dirnames", "golyze-trim.txt", "headers", "listing", "pkg", "run", "worker"}; !slices.Equal(kinds, want) {
 		t.Errorf("one run stored %q, want each kind of entry, %q", kinds, want)
 	}
 
 	// The binaries used last stay, and are not built again.
 	for _, text := range []string{"text 1", "text 2", "text 3"} {
-		write(t, ".golyze/rules/rules.go", goRule(text))
+		put(t, map[string]string{".golyze/rules/rules.go": goRule(text)})
 		lint(text)
 	}
 	bins := binaries(t, cacheDir)
@@ -177,7 +176,7 @@ func TestCacheRemoval(t *testing.T) {
 		return at
 	}
 	before := built()
-	write(t, ".golyze/rules/rules.go", goRule("text 2"))
+	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 2")})
 	lint("text 2")
 	if !slices.Equal(binaries(t, cacheDir), bins) || !slices.Equal(built(), before) {
 		t.Error("going back to the text before built again")
@@ -190,7 +189,7 @@ func TestCacheRemoval(t *testing.T) {
 	if err != nil || len(results) == 0 {
 		t.Fatalf("no results: %v", err)
 	}
-	write(t, ".golyze/rules/rules.go", goRule("text 4"))
+	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 4")})
 	lint("text 4", "--no-cache")
 	if got, _ := filepath.Glob(filepath.Join(cacheDir, "pkg", "*", "*")); !slices.Equal(got, results) {
 		t.Errorf("--no-cache left %d results of %d", len(got), len(results))
@@ -220,7 +219,7 @@ func TestCacheRemoval(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(cacheDir, "cgo")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, "main.go", "package main\n\nimport \"example.com/m/c\"\n\nfunc main() { println(c.M[1]) }\n")
+	put(t, map[string]string{"main.go": "package main\n\nimport \"example.com/m/c\"\n\nfunc main() { println(c.M[1]) }\n"})
 	lint("text 4")
 }
 
@@ -239,10 +238,7 @@ func TestParallelRunsWithGoRules(t *testing.T) {
 			dir = "m0" // two runs build the same binary
 		} else {
 			for name, src := range files {
-				if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				write(t, filepath.Join(dir, name), src)
+				put(t, map[string]string{filepath.Join(dir, name): src})
 			}
 		}
 		wg.Go(func() {
@@ -266,7 +262,7 @@ func TestParallelRunsWithGoRules(t *testing.T) {
 	}
 	wg.Wait()
 	// While others start, their binaries stay.
-	write(t, "m0/.golyze/rules/rules.go", goRule("last"))
+	put(t, map[string]string{"m0/.golyze/rules/rules.go": goRule("last")})
 	golyze(t, "m0", "run", "--format", "text")
 	if n := len(binaries(t, cacheDir)); n > 2 {
 		t.Errorf("%d binaries are left, want at most 2", n)

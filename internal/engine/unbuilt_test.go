@@ -195,6 +195,7 @@ func TestUnsavedCgoPackage(t *testing.T) {
 // TestUnsavedCgoFileLinters checks the rules that place findings by the text or
 // the name of a file, which for a cgo file come from the output of cgo.
 func TestUnsavedCgoFileLinters(t *testing.T) {
+	useGoRules(t, callRule("call", "int"))
 	t.Setenv("CGO_ENABLED", "1")
 	text := overlaid["c.go"] + "\nfunc two(s string) { s = s }\n"
 	for name, onDisk := range map[string]string{"new": "", "edited": "package m\n\nimport \"C\"\n"} {
@@ -203,7 +204,7 @@ func TestUnsavedCgoFileLinters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			files := map[string]string{"go.mod": "module m\n\ngo 1.27\n", "golyze.yaml": overlaid["golyze.yaml"], ".golyze/rules/c-call.yaml": overlaid[".golyze/rules/c-call.yaml"], "a.go": "package m\n"}
+			files := map[string]string{"go.mod": "module m\n\ngo 1.27\n", "golyze.yaml": overlaid["golyze.yaml"], "a.go": "package m\n"}
 			if onDisk != "" {
 				files["c.go"] = onDisk
 			}

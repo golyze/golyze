@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/config"
@@ -226,7 +227,9 @@ func TestConfigSchemaRejectsWhatGolyzeDoes(t *testing.T) {
 	if err := os.MkdirAll(rules, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rules, "a.yaml"), []byte("message: m\nhint: h\npattern: time.Now()\n"), 0o644); err != nil {
+	engine.IsWorker, engine.GoRules = true, []*analysis.Analyzer{{Name: "a", Doc: "a", Run: func(*analysis.Pass) (any, error) { return nil, nil }}}
+	t.Cleanup(func() { engine.IsWorker, engine.GoRules = false, nil })
+	if err := os.WriteFile(filepath.Join(rules, "go.mod"), []byte("module example.com/rules\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rule := func(id, value string) string { return "rules:\n  " + id + ": " + value + "\n" }

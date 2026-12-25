@@ -48,13 +48,12 @@ var filled = map[string][]string{
 	"golyze rule new":                 {"rule", "new", "no_sleep"},
 	"golyze rule add":                 {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
 	"golyze rule add <package>":       {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
-	"golyze rule try":                 {"rule", "try", ".golyze/rules/no-time-now.yaml", "internal/db/db.go"},
 	"golyze rule new <name>":          {"rule", "new", "no_sleep"},
-	"golyze rule rename <old> <new>":  {"rule", "rename", "local/no-time-now", "local/use-clock"},
-	"golyze rule sample <rule>":       {"rule", "sample", "local/no-time-now"},
-	"golyze run --new --rules <rule>": {"run", "--new", "--rules", "local/no-time-now"},
-	`golyze feedback local/no-time-now internal/db/db.go:42 --useful`:                                            {"feedback", "local/no-time-now", "clock.go:5", "--useful"},
-	`golyze feedback local/no-time-now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"`: {"feedback", "local/no-time-now", "clock.go:5", "--not-useful", "--reason", "r"},
+	"golyze rule rename <old> <new>":  {"rule", "rename", "local/no_time_now", "local/use_clock"},
+	"golyze rule sample <rule>":       {"rule", "sample", "local/no_time_now"},
+	"golyze run --new --rules <rule>": {"run", "--new", "--rules", "local/no_time_now"},
+	`golyze feedback local/no_time_now internal/db/db.go:42 --useful`:                                            {"feedback", "local/no_time_now", "clock.go:5", "--useful"},
+	`golyze feedback local/no_time_now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"`: {"feedback", "local/no_time_now", "clock.go:5", "--not-useful", "--reason", "r"},
 }
 
 var (
@@ -130,6 +129,9 @@ func TestSkillsNameWorkingCommands(t *testing.T) {
 				if !ok {
 					args = strings.Fields(line[len(call[0]):])
 				}
+				if args[0] == "rule" && args[1] == "rename" {
+					nameAnalyzer(t, "no_time_now", "use_clock")
+				}
 				if code, stdout, stderr := run(args...); code != 0 && code != 1 {
 					t.Errorf("exit %d, stdout %q, stderr %q\nFix the skill in internal/skill, or add the arguments that the command needs to filled.", code, stdout, stderr)
 				}
@@ -143,13 +145,13 @@ func skillModule(t *testing.T) {
 	t.Helper()
 	changedRepo(t)
 	put(t, map[string]string{
-		"golyze.yaml":                    "extends: [golyze:recommended]\nrules:\n  local/no-time-now: shadow\n",
-		".golyze/rules/no-time-now.yaml": "message: no time.Now\nhint: inject a clock\npattern: time.Now()\nexamples:\n  invalid: [\"func f() { time.Now() }\"]\n  valid: [\"func f() {}\"]\n",
-		"x_windows.go":                   "package m\n",
-		"clock.go":                       "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",
-		"m.go":                           "package m\n",
-		"internal/db/db.go":              "package db\n\nimport \"errors\"\n\nfunc Close() {\n\terrors.New(\"x\") //golyze:ignore govet/unusedresult r\n}\n",
-		".golyze/approvals/one.yaml":     "violations:\n  \"internal/db:Old:govet/unusedresult\": 1\n",
+		"golyze.yaml":                "extends: [golyze:recommended]\nrules:\n  local/no_time_now: shadow\n",
+		rulesFile:                    noCalls("no_time_now", "time.Now"),
+		"x_windows.go":               "package m\n",
+		"clock.go":                   "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",
+		"m.go":                       "package m\n",
+		"internal/db/db.go":          "package db\n\nimport \"errors\"\n\nfunc Close() {\n\terrors.New(\"x\") //golyze:ignore govet/unusedresult r\n}\n",
+		".golyze/approvals/one.yaml": "violations:\n  \"internal/db:Old:govet/unusedresult\": 1\n",
 	})
 }
 

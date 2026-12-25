@@ -30,7 +30,7 @@ func TestRenamesThatAConfigurationSees(t *testing.T) {
 		for name := range strings.FieldsSeq(tc.names) {
 			text += "  local/" + name + ": error\n"
 		}
-		module(t, map[string]string{"golyze.yaml": text, ".golyze/rules/r.yaml": noExit})
+		module(t, map[string]string{"golyze.yaml": text, rulesFile: noExit})
 		dir, err := os.Getwd()
 		if err != nil {
 			t.Fatal(err)

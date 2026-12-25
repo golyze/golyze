@@ -14,6 +14,7 @@ import (
 // for every rule of a configuration with extends and overrides, and checks
 // the places it names.
 func TestShow(t *testing.T) {
+	useGoRules(t, callRule("now", "time.Now"))
 	dir := t.TempDir()
 	const body = `import (
 	"fmt"
@@ -64,10 +65,9 @@ ignores: [gen/**]
     options: { ignore-names: [x] }
   govet/printf: shadow
 `,
-		".golyze/rules/now.yaml": "message: no time.Now\nhint: use a clock\npattern: time.Now()\n",
-		"a.go":                   "package m\n\n" + fmt.Sprintf(body, "A"),
-		"a_test.go":              "package m\n\n" + fmt.Sprintf(body, "B"),
-		"gen/g.go":               "package gen\n",
+		"a.go":      "package m\n\n" + fmt.Sprintf(body, "A"),
+		"a_test.go": "package m\n\n" + fmt.Sprintf(body, "B"),
+		"gen/g.go":  "package gen\n",
 	})
 	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 	if err != nil {

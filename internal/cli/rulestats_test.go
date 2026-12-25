@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// printlns is a module in which local/no-println finds n calls.
+// printlns is a module in which local/noprintln finds n calls.
 func printlns(t *testing.T, n int) {
 	t.Helper()
 	var code strings.Builder
@@ -19,10 +19,10 @@ func printlns(t *testing.T, n int) {
 	}
 	code.WriteString("}\n")
 	module(t, map[string]string{
-		"go.mod":                        goMod,
-		"golyze.yaml":                   "rules:\n  local/no-println: shadow\n",
-		".golyze/rules/no-println.yaml": printlnRule,
-		"a.go":                          code.String(),
+		"go.mod":      goMod,
+		"golyze.yaml": "rules:\n  local/noprintln: shadow\n",
+		rulesFile:     printlnRule,
+		"a.go":        code.String(),
 	})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 }
@@ -33,12 +33,12 @@ var samplePlace = regexp.MustCompile(`(?m)^a\.go:\d+`)
 // useful.
 func judgeSample(t *testing.T, n, wrong int) {
 	t.Helper()
-	places := samplePlace.FindAllString(succeed(t, "rule", "sample", "local/no-println"), -1)
+	places := samplePlace.FindAllString(succeed(t, "rule", "sample", "local/noprintln"), -1)
 	for i, place := range places[:n] {
 		if i < wrong {
-			succeed(t, "feedback", "local/no-println", place, "--not-useful", "--reason", "meant")
+			succeed(t, "feedback", "local/noprintln", place, "--not-useful", "--reason", "meant")
 		} else {
-			succeed(t, "feedback", "local/no-println", place, "--useful")
+			succeed(t, "feedback", "local/noprintln", place, "--useful")
 		}
 	}
 }
@@ -60,14 +60,14 @@ func wantStats(t *testing.T, want string) {
 	}
 }
 
-const statsHeader = "rule              level   findings  judged  not useful  suppressed  other reports\n"
+const statsHeader = "rule             level   findings  judged  not useful  suppressed  other reports\n"
 
 func TestRuleStatsNamesARule(t *testing.T) {
-	const named = "\nlocal/no-println: 4 of 30 judged findings are not useful, above 10%. Narrow the rule or turn it off.\n"
+	const named = "\nlocal/noprintln: 4 of 30 judged findings are not useful, above 10%. Narrow the rule or turn it off.\n"
 	for wrong, want := range map[int]string{
-		3: statsHeader + "local/no-println  shadow        40      30     3 (10%)           0              0\n",
-		4: statsHeader + "local/no-println  shadow        40      30     4 (13%)           0              0\n" + named,
-		2: statsHeader + "local/no-println  shadow        40      30      2 (7%)           0              0\n\nlocal/no-println: meets the 10% bar.\n",
+		3: statsHeader + "local/noprintln  shadow        40      30     3 (10%)           0              0\n",
+		4: statsHeader + "local/noprintln  shadow        40      30     4 (13%)           0              0\n" + named,
+		2: statsHeader + "local/noprintln  shadow        40      30      2 (7%)           0              0\n\nlocal/noprintln: meets the 10% bar.\n",
 	} {
 		t.Run(fmt.Sprint(wrong), func(t *testing.T) {
 			printlns(t, 40)
@@ -80,11 +80,11 @@ func TestRuleStatsNamesARule(t *testing.T) {
 func TestRuleStatsTooFew(t *testing.T) {
 	printlns(t, 40)
 	judgeSample(t, 29, 29)
-	wantStats(t, statsHeader+"local/no-println  shadow        40      29     too few           0              0\n")
+	wantStats(t, statsHeader+"local/noprintln  shadow        40      29     too few           0              0\n")
 
 	printlns(t, 12)
 	judgeSample(t, 11, 11)
-	wantStats(t, statsHeader+"local/no-println  shadow        12      11     too few           0              0\n")
+	wantStats(t, statsHeader+"local/noprintln  shadow        12      11     too few           0              0\n")
 	printlns(t, 12)
 	judgeSample(t, 12, 1)
 	if got := stats(t).Rules[0]; got.TooFew || got.Judged != 12 || got.NotUseful != 1 || got.AboveBar || !got.MeetsBar {
@@ -102,7 +102,7 @@ func TestRuleStatsTooFew(t *testing.T) {
 func TestRuleStatsOtherReportsAndChanges(t *testing.T) {
 	printlns(t, 40)
 	judgeSample(t, 30, 4)
-	sample := succeed(t, "rule", "sample", "local/no-println")
+	sample := succeed(t, "rule", "sample", "local/noprintln")
 	var other string
 	for i := range 40 {
 		if place := fmt.Sprintf("a.go:%d", 4+i); !strings.Contains(sample, place+":") {
@@ -110,39 +110,29 @@ func TestRuleStatsOtherReportsAndChanges(t *testing.T) {
 			break
 		}
 	}
-	succeed(t, "feedback", "local/no-println", other, "--not-useful", "--reason", "seen in review")
-	got := stats(t, "local/no-println").Rules[0]
+	succeed(t, "feedback", "local/noprintln", other, "--not-useful", "--reason", "seen in review")
+	got := stats(t, "local/noprintln").Rules[0]
 	if got.Judged != 30 || got.NotUseful != 4 || got.OtherReports != 1 || len(got.Reasons) != 5 {
 		t.Errorf("with a report on its own: %+v", got)
 	}
-	if out := succeed(t, "rule", "stats", "local/no-println"); !strings.Contains(out, other+" (reported on its own): seen in review\n") {
+	if out := succeed(t, "rule", "stats", "local/noprintln"); !strings.Contains(out, other+" (reported on its own): seen in review\n") {
 		t.Errorf("the reasons:\n%s", out)
 	}
 	if got := stats(t).Rules[0]; got.Reasons != nil {
 		t.Errorf("reasons without a rule: %+v", got.Reasons)
 	}
 
-	options := "rules:\n  local/no-println:\n    level: shadow\n    options: {x: 1}\n"
-	rule := printlnRule + "options:\n  x:\n    type: int\n    default: 0\n"
-	before, err := os.ReadFile(".golyze/rules/no-println.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	put(t, map[string]string{".golyze/rules/no-println.yaml": rule, "golyze.yaml": options})
+	put(t, map[string]string{"b.go": "package m\n"})
+	change(t, rulesFile, "is for debugging", "is for tests")
 	if got := stats(t).Rules[0]; got.Judged != 0 || got.OtherReports != 0 {
-		t.Errorf("after the options changed: %+v", got)
-	}
-	put(t, map[string]string{".golyze/rules/no-println.yaml": string(before), "golyze.yaml": "rules:\n  local/no-println: shadow\n"})
-	change(t, ".golyze/rules/no-println.yaml", "pattern: println($*_)", "pattern: println($x)")
-	if got := stats(t).Rules[0]; got.Judged != 0 || got.OtherReports != 0 {
-		t.Errorf("after the pattern changed: %+v", got)
+		t.Errorf("after the rule changed: %+v", got)
 	}
 }
 
 func TestRuleStatsSuppressedAndLevel(t *testing.T) {
 	judgedModule(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/no-println: shadow\n  golyze/foreign-suppression: error\n  govet/unusedresult: warning\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/no-println: error\n",
-		"c/c.go":      "package c\n\nfunc G() {\n\tprintln() //golyze:ignore local/no-println -- meant\n\t//golyze:ignore local/no-println,govet/unusedresult -- nothing here\n\tprint()\n}\n",
+		"golyze.yaml": "rules:\n  local/noprintln: shadow\n  golyze/foreign-suppression: error\n  govet/unusedresult: warning\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/noprintln: error\n",
+		"c/c.go":      "package c\n\nfunc G() {\n\tprintln() //golyze:ignore local/noprintln -- meant\n\t//golyze:ignore local/noprintln,govet/unusedresult -- nothing here\n\tprint()\n}\n",
 		"a_test.go":   "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\") //golyze:ignore govet/unusedresult -- meant\n}\n",
 	})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
@@ -153,7 +143,7 @@ func TestRuleStatsSuppressedAndLevel(t *testing.T) {
 		got := stats(t)
 		want := []ruleNumbers{
 			{Rule: "govet/unusedresult", Level: "warning", Findings: 1, Suppressed: 1, TooFew: true},
-			{Rule: "local/no-println", Level: "error", Findings: 2, Suppressed: 1, TooFew: true},
+			{Rule: "local/noprintln", Level: "error", Findings: 2, Suppressed: 1, TooFew: true},
 		}
 		if fmt.Sprintf("%+v", got.Rules) != fmt.Sprintf("%+v", want) || got.Local != nil {
 			t.Errorf("golyze rule stats: %+v, want %+v", got, want)
@@ -187,7 +177,7 @@ func TestRuleStatsOfTheMachine(t *testing.T) {
 
 func TestRuleStatsCountsACommentOnce(t *testing.T) {
 	printlns(t, 1)
-	change(t, "a.go", "println(0)", "println(0) //golyze:ignore local/no-println,local/no-println -- meant")
+	change(t, "a.go", "println(0)", "println(0) //golyze:ignore local/noprintln,local/noprintln -- meant")
 	if got := stats(t).Rules; len(got) != 1 || got[0].Suppressed != 1 {
 		t.Errorf("golyze rule stats: %+v", got)
 	}
@@ -196,15 +186,15 @@ func TestRuleStatsCountsACommentOnce(t *testing.T) {
 func TestRuleStatsOfARuleThatIsOff(t *testing.T) {
 	printlns(t, 1)
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/no-println: off\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/no-println: error\n",
+		"golyze.yaml": "rules:\n  local/noprintln: off\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/noprintln: error\n",
 		"c/c.go":      "package c\n\nfunc G() {\n\tprintln()\n}\n",
 	})
-	succeed(t, "feedback", "local/no-println", "c/c.go:4", "--not-useful", "--reason", "meant")
+	succeed(t, "feedback", "local/noprintln", "c/c.go:4", "--not-useful", "--reason", "meant")
 	if err := os.RemoveAll("c"); err != nil {
 		t.Fatal(err)
 	}
-	if got := stats(t, "local/no-println").Rules; len(got) != 1 || got[0].Level != "off" || got[0].Judged != 1 || len(got[0].Reasons) != 1 {
-		t.Errorf("golyze rule stats local/no-println: %+v", got)
+	if got := stats(t, "local/noprintln").Rules; len(got) != 1 || got[0].Level != "off" || got[0].Judged != 1 || len(got[0].Reasons) != 1 {
+		t.Errorf("golyze rule stats local/noprintln: %+v", got)
 	}
 }
 
@@ -212,7 +202,7 @@ func TestRuleStatsLevelOfTheLintedFiles(t *testing.T) {
 	printlns(t, 1)
 	put(t, map[string]string{
 		// go.mod matches no override, and the build leaves out the other file.
-		"golyze.yaml": "rules:\n  local/no-println: error\noverrides:\n  - files: [\"**/*.go\"]\n    rules:\n      local/no-println: shadow\n  - files: [\"b.go\"]\n    rules:\n      local/no-println: warning\n",
+		"golyze.yaml": "rules:\n  local/noprintln: error\noverrides:\n  - files: [\"**/*.go\"]\n    rules:\n      local/noprintln: shadow\n  - files: [\"b.go\"]\n    rules:\n      local/noprintln: warning\n",
 		"b.go":        "//go:build never\n\npackage m\n",
 	})
 	if got := stats(t).Rules[0]; got.Level != "shadow" {

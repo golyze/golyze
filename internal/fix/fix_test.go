@@ -251,7 +251,7 @@ func TestApply(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "a.go")
 			write(t, file, tc.text)
-			files, applied, err := Apply(os.ReadFile, fixesIn(t, file, tc.text, tc.fixes))
+			files, applied, err := apply(os.ReadFile, fixesIn(t, file, tc.text, tc.fixes))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -275,7 +275,7 @@ func TestApplyToAShorterFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.go")
 	fixes := fixesIn(t, file, "one two", [][]change{{{"", "two", "2"}}})
 	write(t, file, "one")
-	if _, _, err := Apply(os.ReadFile, fixes); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
+	if _, _, err := apply(os.ReadFile, fixes); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -333,4 +333,16 @@ func write(t *testing.T, name, text string) {
 	if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// apply returns the files that change, and which of the fixes changed one.
+func apply(read func(name string) ([]byte, error), fixes []*report.Fix) (files []File, applied []bool, err error) {
+	p, err := Make(read, fixes)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, made := range p.Made {
+		applied = append(applied, made != nil)
+	}
+	return p.Files, applied, nil
 }

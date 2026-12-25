@@ -10,15 +10,9 @@ import (
 	"strings"
 )
 
-// Move gives a file another name in its directory. Text is what it holds.
-type Move struct {
-	From, To string
-	Text     []byte
-}
-
-// WriteAll writes files and moves others, all below top, or leaves everything as it
+// WriteAll writes files, all below top, or leaves everything as it
 // was. A File without Before is a new one. It goes through no symbolic link.
-func WriteAll(top string, files []File, moves []Move) (err error) {
+func WriteAll(top string, files []File) (err error) {
 	root, err := os.OpenRoot(top)
 	if err != nil {
 		return err
@@ -66,26 +60,6 @@ func WriteAll(top string, files []File, moves []Move) (err error) {
 		}
 		ready = append(ready, r)
 	}
-	type names struct {
-		from, to string
-		was      fs.FileInfo
-	}
-	var renames []names
-	for _, m := range moves {
-		from, err := below(m.From)
-		if err != nil {
-			return err
-		}
-		to, err := below(m.To)
-		if err != nil {
-			return err
-		}
-		was, err := unchanged(root, from, m.From, m.Text)
-		if err != nil {
-			return err
-		}
-		renames = append(renames, names{from, to, was})
-	}
 	for i, r := range ready {
 		if err := r.replace(); err != nil {
 			return err
@@ -107,21 +81,6 @@ func WriteAll(top string, files []File, moves []Move) (err error) {
 			back.temp = ""
 			return nil
 		})
-	}
-	for _, n := range renames {
-		if err := as(root, n.from, n.was); err != nil {
-			return err
-		}
-		// Where names differ only in case, the old file can be at the new one.
-		if fi, err := root.Lstat(n.to); err == nil && !os.SameFile(fi, n.was) {
-			return fmt.Errorf("%s exists already", filepath.Join(top, n.to))
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if err := root.Rename(n.from, n.to); err != nil {
-			return err
-		}
-		done = append(done, func() error { return root.Rename(n.to, n.from) })
 	}
 	return nil
 }

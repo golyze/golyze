@@ -24,8 +24,7 @@ func Module() Files {
 		return fmt.Sprintf("package %s\n\nimport %q\n\nfunc F() { var t %s.T; t.Close() }\n", pkg, path, path[strings.LastIndex(path, "/")+1:])
 	}
 	return Files{
-		"m/go.mod":                  "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
-		"m/.golyze/rules/impl.yaml": "message: \"{x} is an I.\"\nhint: Pass something else.\npattern: use($x)\nwhere:\n  x: { implements: example.com/m/b.I }\n",
+		"m/go.mod": "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
 
 		// a is what b shows of it to c, d and x.
 		"m/a/a.go":      "package a\n\ntype X struct {\n\tN int\n\tS string\n}\n\nfunc (X) Old() {}\n\ntype K int\n\nconst (\n\tA K = iota\n\tB\n)\n",
@@ -66,7 +65,6 @@ var Many = []string{
 	Deprecated,
 	"govet/copylocks: error",
 	"govet/shadow: error",
-	"local/impl: error",
 	"staticcheck/SA4006: error",
 	"unused/unused-object: error",
 }

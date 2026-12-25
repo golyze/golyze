@@ -21,7 +21,7 @@ For each candidate, tell the user:
 
 - what the rule reports, with the places in this repository;
 - what stays allowed, such as the package that wraps the banned function;
-- whether it is a published analyzer, a rule in Go or a pattern rule.
+- whether it is a published analyzer or one to write.
 
 A rule made from a single bug seldom finds another: propose one only for what comes up again.
 
@@ -30,10 +30,9 @@ Then stop, and change no file until the user answers.
 ## 2. Choose the kind
 
 - **A published analyzer**, when one exists for the convention: most linters for Go offer one.
-- **A rule in Go** can check anything: names, types, control flow, several files of a package.
-- **A pattern rule** is a YAML file for a banned call, type or shape of code, with conditions on types. It needs no build.
+- **A rule in Go** that you write can check anything: names, types, control flow, several files of a package.
 
-`golyze run` builds and runs the code of the first two. If `.golyze/rules/` already has rules at `warning` or `error`, ask before you change one of them.
+`golyze run` builds and runs the code of both. If `.golyze/rules/` already has rules at `warning` or `error`, ask before you change one of them.
 
 ## 3. Write or add it
 
@@ -67,52 +66,24 @@ The name has lower-case letters, digits and `_`, and the ID is `local/<name>`. T
 - Report each finding at a position in a Go file. One without a position, or in another file, is left out of `golyze run` at `shadow`, where only `golyze rule sample <rule>` and `golyze rule stats` name it on stderr, and fails the run at `warning` or `error`.
 - Keep nothing in package variables: golyze checks several packages at once and skips those whose results it has.
 
-### A pattern rule
-
-Write `.golyze/rules/<name>.yaml`. The file name is the ID, here `local/no-time-now`:
-
-```yaml
-# .golyze/rules/no-time-now.yaml
-message: Do not call time.Now.
-hint: Use clock.Now so tests can control time.
-pattern: time.Now()
-examples:
-  invalid: ["func f() { _ = time.Now() }"]
-  valid: ["func f() { _ = time.Unix(0, 0) }"]
-```
-
-```sh
-golyze rule test
-golyze rule try .golyze/rules/no-time-now.yaml internal/db/db.go
-```
-
-Edit it until `golyze rule test` passes and `golyze rule try` reports what it should in a file of the repository. It prints `file:line:column: message` for each match, or says that the rule matches nothing, and exits with 0 either way: read the output, not the exit code. Exit code 2 means that the rule or the file cannot be read.
-
-- The pattern is Go code. `$x` stands for one expression, statement or type, `$*args` for any number of arguments or statements, and `$_` and `$*_` for the same without a name. In a string, a rune literal or a comment of a pattern, `$` is plain text.
-- `time.Now()` matches only calls. `time.Now` also matches the function passed on as a value.
-- `"Timeout: $_"`, in quotes, matches a key and its value in a composite literal. `not-has` with it finds a literal that leaves the field out.
-- `hint` says what to write instead.
-- Under `invalid`, put each form that the rule has to find. Under `valid`, put what to write instead, and the most similar code that is fine.
-- When a pattern does not match, `golyze rule ast internal/db/db.go:6` shows how golyze sees that line, with the names for `object`. `object` takes import paths (`path/filepath.Glob`, not `filepath.Glob`), and methods as `(os.File).Close`, with the type that declares them. `implements` and `assignable-to` take import paths too (`net/http.Handler`), and `golyze run` says on stderr when it cannot find such a type.
-
 ## 4. Try it at shadow
 
 Add the rule to `golyze.yaml` at the level `shadow`, and turn it off where it does not apply:
 
 ```yaml
 rules:
-  local/no-time-now: shadow
+  local/no_time_now: shadow
 overrides:
   - files: ["clock/**"]
     rules:
-      local/no-time-now: off
+      local/no_time_now: off
 ```
 
-`golyze run` checks the rule but does not list what it finds. `golyze rule sample local/no-time-now` does, for the findings to read: 30 of them, or all when there are fewer. Read each in the code, judge whether it is worth fixing, and record that, with the line that the sample prints:
+`golyze run` checks the rule but does not list what it finds. `golyze rule sample local/no_time_now` does, for the findings to read: 30 of them, or all when there are fewer. Read each in the code, judge whether it is worth fixing, and record that, with the line that the sample prints:
 
 ```sh
-golyze feedback local/no-time-now internal/db/db.go:42 --useful
-golyze feedback local/no-time-now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"
+golyze feedback local/no_time_now internal/db/db.go:42 --useful
+golyze feedback local/no_time_now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"
 ```
 
 Judge every one that the sample lists and has not marked, since a choice of which to record would skew the share. Commit the files in `.golyze/feedback/` with the rule. When findings are not worth fixing, narrow the rule or add an override, and judge the sample again, since a changed rule ends the judgments from before.
@@ -121,11 +92,11 @@ At `shadow`, the rule hides no other finding, and all of its findings are in the
 
 ## 5. Report and ask
 
-Leave the rule at `shadow`. `golyze rule stats local/no-time-now` counts the judgments, prints why findings are not useful, and names the rule when more than 10% of the judged ones are not. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
+Leave the rule at `shadow`. `golyze rule stats local/no_time_now` counts the judgments, prints why findings are not useful, and names the rule when more than 10% of the judged ones are not. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
 
 - **The level.** Propose `error` or `warning` only when most findings are worth fixing. Otherwise propose to narrow or drop the rule.
-- **Whether it is only about style.** If so, propose `style: true`, in the file of a pattern rule or next to the level of a Go rule. `golyze rule demote` can then lower the rule when people keep judging it as not useful. Never propose it for a rule about correctness or security.
-- **The findings that exist.** Either you fix them, or, after the level is raised, the user has them recorded with `golyze baseline record --rules local/no-time-now`.
+- **Whether it is only about style.** If so, propose `style: true` next to its level. `golyze rule demote` can then lower the rule when people keep judging it as not useful. Never propose it for a rule about correctness or security.
+- **The findings that exist.** Either you fix them, or, after the level is raised, the user has them recorded with `golyze baseline record --rules local/no_time_now`.
 - **The text in `AGENTS.md`.** Once the rule is at `warning` or `error`, its message says the same at the right moment, so propose to remove the convention there.
 
 Do each only after the user agreed to it. From `warning` on, a change to what the rule finds, to its level or to its files is theirs to decide, as `golyze skill get golyze` says.

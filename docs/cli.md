@@ -14,9 +14,6 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze rule list` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
 | `golyze rule new <name>` | Write a [rule in Go](custom-rules.md#write-one) to start from, with a test |
 | [`golyze rule add <package>[@version] ...`](#golyze-rule-add) | Add published analyzers to the rules of the repository |
-| `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
-| `golyze rule try <rule.yaml> <file.go>` | Print where a pattern rule matches in one file, and the fixed code |
-| `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | [`golyze rule sample <rule>`](#golyze-rule-sample) | Print the findings of a rule to read, to judge whether it is right |
 | [`golyze rule stats [<rule>]`](#golyze-rule-stats) | Print what is known about the usefulness of each rule, and name those that are often not useful |
@@ -41,107 +38,27 @@ golyze explain staticcheck/SA4006   # one rule
 golyze explain staticcheck          # the rules of a linter, as golyze rule list lists them
 ```
 
-It takes any rule ID that can appear in a finding: built-in rules, the repository's pattern rules and Go rules, and golyze's own, such as `golyze/typecheck`. It prints, leaving out what a rule does not have:
+It takes any rule ID that can appear in a finding: built-in rules, the repository's own rules, and those of golyze itself, such as `golyze/typecheck`. It prints, leaving out what a rule does not have:
 
 - the description, and the URL of the rule's documentation;
-- for a rule of the repository, what to do instead, and for a pattern rule its pattern, fix, conditions and examples;
 - the options with their types and defaults;
-- the level in `golyze:recommended` and whether that leaves the rule out of test files, and the level in the current directory with the line that sets it, and the `overrides` that change it, or whether `--fix` applies the fix of a pattern rule, for some files;
+- the level in `golyze:recommended` and whether that leaves the rule out of test files, and the level in the current directory with the line that sets it, and the `overrides` that change it for some files;
 - the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the current directory's module has when it does not hold, as `config show` prints it;
 - whether the rule is about style, so that [`golyze rule demote`](#golyze-rule-demote) can lower it;
 - for a rule of the repository, where it is defined.
 
-`local`, or a `local/` name that no pattern rule defines, builds the Go rule modules and runs them first, also when no Go rule is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
+For `local`, or a name that starts with `local/`, it builds the modules of the rules and runs them first, also when none of the rules is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
 
 It describes the rule that the configuration of the current directory sees. When a [`golyze.yaml` below it](configuration.md#several-configurations) has a rule of its own with this ID, which a run from here applies to the files there, stderr names the command that explains that one:
 
 ```console
-$ golyze explain local/no-now
-golyze: unknown rule "local/no-now"
+$ golyze explain local/no_now
+golyze: unknown rule "local/no_now"
 golyze: configurations below have their own rule with this ID:
-  (cd 'svc' && golyze explain local/no-now)
+  (cd 'svc' && golyze explain local/no_now)
 ```
 
 The exit code stays the same. With `--config`, golyze does not look below.
-
-## `golyze rule try`
-
-```console
-$ golyze rule try .golyze/rules/r.yaml net/n.go
-net/n.go:6:2: No.
-```
-
-Each match has the file, line and column, as `golyze run` names them (a `//line` directive is not followed here), and the [fixed code](custom-rules.md#fixes) when the rule has a `fix`. When there is no match, it says so:
-
-```console
-$ golyze rule try .golyze/rules/r.yaml net/o.go
-local/r matches nothing in net/o.go
-```
-
-It exits with 0 with and without matches, since a match is what the author of a rule looks for. It exits with 2 when the rule or the file cannot be read.
-
-## `golyze rule ast`
-
-```sh
-golyze rule ast a.go      # the whole file
-golyze rule ast a.go:6    # the statement or declaration at line 6
-golyze rule ast -         # code from standard input
-```
-
-It prints what a pattern rule sees, for writing one:
-
-```console
-$ golyze rule ast a.go:6
-6:2   ExprStmt
-6:2     CallExpr              error
-6:2       SelectorExpr        func(name string) error   object: os.Remove
-6:2         Ident os
-6:5         Ident Remove      func(name string) error   object: os.Remove
-6:12      BasicLit "x"        string
-```
-
-Each line has the position, the syntax node and, for an expression, its type. A name that refers to a function, method, type, variable or constant also has the spelling that `object: { in: [...] }` takes, such as `(net/http.Client).Do`, unless a function declares it, as a local variable or a parameter.
-
-With a line, it prints the innermost statement or declaration that contains the line. A statement in the header of another one, such as the `err := f()` of an `if`, is printed with that one.
-
-The file is checked together with its package, so the names are those that `golyze run` matches. Code that does not type-check is printed without the types that are missing. A file that go does not build as part of a package, for example one excluded by a build constraint, is checked alone, and golyze says so on standard error. Code from standard input, or a file without a `package` clause, is checked alone, as the [examples of a rule](custom-rules.md#pattern-rules) are.
-
-The only setting of `golyze.yaml` that `rule ast` and `rule try` use is its build tags.
-
-A file that cannot be read or parsed, or a line with no statement or declaration, exits with code 2.
-
-## `golyze init`
-
-```console
-$ golyze init
-Wrote golyze.yaml.
-Wrote .claude/skills/golyze/SKILL.md.
-Wrote .agents/skills/golyze/SKILL.md.
-Added a line to AGENTS.md.
-Recorded 3 findings in .golyze/approvals/4afdbb5773c7.yaml, which golyze run leaves out from now on.
-```
-
-Run it in a Go module to set golyze up there. It asks nothing, so an agent can run it too, but it [records](configuration.md#old-violations) what is in the code, which is a decision to ask the user about.
-
-| File | Where | Content |
-|---|---|---|
-| `golyze.yaml` | The module's root | `extends: [golyze:recommended]` |
-| `.claude/skills/golyze/SKILL.md`, `.agents/skills/golyze/SKILL.md` | The repository's root | A short text that has the agent run [`golyze skill get golyze`](#golyze-skill). It is the same in every version of golyze |
-| `AGENTS.md` | The repository's root | One line for agents without skills. The file is created when there is none |
-
-The repository's root is that of the Git working tree, or the module's root without one.
-
-Then golyze lints the module and records the findings, as [`golyze baseline record`](#golyze-baseline-record) does, so that `golyze run` passes right after it. Commit the files with `.golyze/`.
-
-It records nothing when there is a record in the `.golyze/` of the module already. It then writes the other files without a lint, so also when the code does not compile, and `golyze run` reports what the record does not have.
-
-In another module of the repository, `golyze init` writes a `golyze.yaml` and the record, since the other files are there.
-
-- **It overwrites nothing.** When `golyze.yaml` or a skill file with other content exists, it writes nothing.
-- **It writes nothing through a symbolic link.** When `AGENTS.md` or a skill's directory is one, it leaves it and says what to add. A skill directory that links to the other one needs nothing.
-- **A golangci-lint configuration** such as `.golangci.yml` changes nothing: golyze does not read it, and leaves it as it is.
-
-Exit code 2 means that it is not in a Go module, that a file is in the way or cannot be written, that golyze cannot read the configuration or the record, or that the code does not compile or could not be analyzed. Nothing is written then.
 
 ## `golyze rule add`
 
@@ -162,9 +79,8 @@ golyze has no list of linters to choose from. An unknown name in `golyze.yaml` s
 ## `golyze rule rename`
 
 ```console
-$ golyze rule rename local/no-time-now local/use-clock
-renamed local/no-time-now to local/use-clock in 4 files
-.golyze/rules/no-time-now.yaml -> .golyze/rules/use-clock.yaml
+$ golyze rule rename local/no_time_now local/use_clock
+renamed local/no_time_now to local/use_clock in 3 files
 .golyze/baseline/internal/api/snapshot.yaml
 golyze.yaml
 internal/api/handler.go
@@ -172,7 +88,7 @@ internal/api/handler.go
 
 It gives a [rule of your own](custom-rules.md) another ID and changes nothing else, so `golyze run` finds the same as before:
 
-- **The rule:** the file of a pattern rule gets the new name. For a Go rule, change the `Name` of the analyzer first. golyze then builds the rules to read their names, and does the rest.
+- **The rule:** change the `Name` of its analyzer first. golyze then builds the rules to read their names, and does the rest.
 - **Configurations:** the `golyze.yaml` next to the rule and every file in the repository that extends it, whatever its name, `overrides` included. Comments and formatting stay.
 - **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
 - **Judgments:** those that [`golyze feedback`](#golyze-feedback) recorded go on counting under the new ID.
@@ -183,9 +99,9 @@ Another rule with the same ID, in a module that does not see this one, is left a
 It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when:
 
 - one of the IDs does not start with `local/`: built-in rules keep the names that golyze gives them;
-- a pattern rule has no file for the old ID, or the Go rules have no analyzer with the new `Name`, or still one with the old;
-- the rule is a Go rule and the new name is no Go identifier, such as `no-quit`, which its analyzer [cannot have](custom-rules.md#analyzers);
-- nothing names the old ID of a Go rule;
+- no analyzer has the new `Name`, or one still has the old;
+- the new name is no Go identifier, such as `no-quit`, which an analyzer [cannot have](custom-rules.md#analyzers);
+- nothing names the old ID;
 - the new ID is taken, by a rule, a configuration, a comment or a baseline of the repository, also of a rule that is gone;
 - a configuration cannot be read, or names the rule in a way that golyze cannot edit, such as a YAML alias;
 - the directory is in no git repository.
@@ -259,7 +175,7 @@ reason: the next line defers reg.Verify
 - **A person or an agent** can run it, also for a finding that [`golyze rule sample`](#golyze-rule-sample) did not pick: `sampled` tells the two apart.
 - **It needs no review**, since it changes neither the result of a run nor what the baseline allows. Nothing is sent anywhere.
 - **Each judgment is a new file** with a random name, so two pull requests never conflict.
-- **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the pattern or the source of its Go rules changes (not its `message`, `hint`, `examples` or `style`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps judgments.
+- **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the source of the rules changes (not its `style`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps judgments.
 - A place without a finding of the rule exits with code 2 and writes nothing.
 
 To request a [code owner's review](configuration.md#new-suppressions-and-weaker-configuration) for `.golyze/` without one for each judgment, follow its line in `CODEOWNERS` with one that names no owner:
@@ -544,7 +460,7 @@ $ golyze run --fix --diff
 golyze: pass: 0 findings in 1 package
 ```
 
-A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, or in the file of a pattern rule, and `golyze.yaml` can change it.
+A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, and `golyze.yaml` can change it.
 
 - **Which findings:** those at `warning` and `error` that the run would report. Findings that are suppressed, in generated files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline) or, with `--new`, those that existed before. A fix that also edits such a file, a file of another package or, when the targets are files, one that they do not name, is left out. So is one for a file of another module, vendored ones included, for a file that is a symbolic link or that one in another package leads to, and for a module that `go.work` names by a symbolic link, and any for a file that imports `"C"`.
 - **Left out:** a line on stderr names the rule, the first places and the reason when golyze leaves out a fix that the flags ask for.
@@ -683,8 +599,8 @@ local/errcheck              off      golyze.yaml:9 (overrides: **/*_test.go)
 govet/shadow                error    lint/base.yaml:2 (extends)
     ignore-names: [err]
 golyze/invalid-suppression  error    always on
-local/no-time-now           warning  golyze.yaml:5
-    defined in .golyze/rules/no-time-now.yaml
+local/no_time_now           warning  golyze.yaml:5
+    defined in .golyze/rules
 staticcheck/SA5007          error    golyze:recommended
 ```
 
@@ -770,7 +686,7 @@ Both commands work in any directory and without network access. An unknown name 
 - **`text`** (the default): a line for each issue, with the location, the level, the message and the rule, and the hint below it when the rule has one. The outcome is the last line.
 
   ```text
-  token/token.go:13:9: error: Do not call time.Now. (local/no-time-now)
+  token/token.go:13:9: error: Do not call time.Now. (local/no_time_now)
   	hint: Use clock.Now so tests can control time.
   golyze: fail: 1 error in 4 packages
   ```
@@ -778,7 +694,7 @@ Both commands work in any directory and without network access. An unknown name 
   For golyze's rules about its comments and configuration, the line below is `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
   A message of several lines is on one line, and each line of a hint is indented. Control characters are written as in Go, such as `\x1b`.
 - **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them, and the outcome in `Outcome`. A finding at `shadow` that golyze [cannot show](#golyze-rule-sample) is not among them.
-  An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7. `End` is left out when the rule gives none, and when golyze cannot place it: it is in another file because of a `//line` directive, a `//line` directive without a column leaves the column unknown or puts the end before the start, or, in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`. A finding of a [pattern rule](custom-rules.md) has its `End` there too, since it is placed in the file as written.
+  An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7. `End` is left out when the rule gives none, and when golyze cannot place it: it is in another file because of a `//line` directive, a `//line` directive without a column leaves the column unknown or puts the end before the start, or, in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`.
 
 Issues and the outcome go to stdout, and errors to stderr.
 
@@ -819,13 +735,13 @@ A wrong flag, such as one that golyze does not have, prints the usage and no out
 
 ## Exit codes
 
-All commands use the same codes. For `golyze run` (a match of [`golyze rule try`](#golyze-rule-try) is no fault, so it exits with 0):
+All commands use the same codes. For `golyze run`:
 
 | Code | Meaning |
 |---|---|
 | 0 | Done: no issue at the `error` level, apart from those in the [baseline](configuration.md#old-violations) |
 | 1 | A fault in what was checked: at least one issue at the `error` level, or code that does not parse or type-check |
-| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a pattern rule whose [example](custom-rules.md#pattern-rules) does not hold, or code that could not be analyzed, such as with a directory or Go file that go cannot read. That is one without permission, a link that leads nowhere, or a file with a malformed `//go:build` line, also when `ignores` names it |
+| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a [rule of the repository](custom-rules.md) that does not build, or code that could not be analyzed, such as with a directory or Go file that go cannot read. That is one without permission, a link that leads nowhere, or a file with a malformed `//go:build` line, also when `ignores` names it |
 
 A run that could analyze only part of the code exits with 2 even when it lists issues.
 

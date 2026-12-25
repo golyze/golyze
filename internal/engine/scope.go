@@ -21,7 +21,6 @@ import (
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/pattern"
 )
 
 // lookup returns how a run finds the configuration of a file.
@@ -216,7 +215,7 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 // configKey covers what of a configuration decides the issues of a package.
 func (s *scope) configKey(c *config.Config) cache.Key {
 	h := cache.NewHasher("config").String(c.Path)
-	for _, f := range configFiles(c) {
+	for _, f := range c.Files {
 		b, ok := c.Unsaved[f]
 		if !ok {
 			b, _ = os.ReadFile(f)
@@ -242,7 +241,7 @@ func (s *scope) compare(paths map[string][]string, g *load.Graph) error {
 			if err != nil {
 				return &ConfigError{err}
 			}
-			s.comparedFiles = append(s.comparedFiles, configFiles(c)...)
+			s.comparedFiles = append(s.comparedFiles, c.Files...)
 		}
 	}
 	for _, p := range g.Packages {
@@ -288,12 +287,6 @@ func (s *scope) views() []config.View {
 		}
 	}
 	return out
-}
-
-// configFiles lists the files that make up the configuration: golyze.yaml,
-// the files it extends, and the visible rule files.
-func configFiles(c *config.Config) []string {
-	return append(slices.Clone(c.Files), pattern.Files(c.RuleDirs)...)
 }
 
 // absent lists the paths that hold nothing and would change a configuration

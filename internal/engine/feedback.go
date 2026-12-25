@@ -15,7 +15,6 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
-	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -164,12 +163,6 @@ func (rr *RuleReader) StateOf(from string, c *config.Config, id, file string) Ru
 		}
 		dirs = append(dirs, dir)
 	}
-	for _, f := range pattern.Files(dirs) {
-		if "local/"+strings.TrimSuffix(filepath.Base(f), ".yaml") == id {
-			out.Detects = rr.patternRule(f)
-			return out
-		}
-	}
 	for _, m := range goModules(dirs) {
 		if slices.Contains(rr.homes[id], m) {
 			out.Detects = rr.goRules(m)
@@ -181,19 +174,9 @@ func (rr *RuleReader) StateOf(from string, c *config.Config, id, file string) Ru
 // IsStyle reports whether a rule is marked as one about style under a
 // configuration: golyze marks its own, and a repository those that it has.
 func IsStyle(c *config.Config, id string) (bool, error) {
-	name, local := strings.CutPrefix(id, "local/")
-	if !local {
+	if !strings.HasPrefix(id, "local/") {
 		chk, err := linters.Lookup(id)
 		return err == nil && chk.Style, err
-	}
-	for _, f := range pattern.Files(c.RuleDirs) {
-		if strings.TrimSuffix(filepath.Base(f), ".yaml") == name {
-			r, err := pattern.LoadFile(f)
-			if err != nil {
-				return false, &ConfigError{err}
-			}
-			return r.Style, nil
-		}
 	}
 	return marked(c, id), nil
 }

@@ -12,7 +12,7 @@ import (
 
 // command is one golyze command, declared in a file of its own.
 type command struct {
-	// name is the words that select the command, such as "rule try".
+	// name is the words that select the command, such as "rule new".
 	name  string
 	usage string
 	// about is the line about the command in the output of golyze --help.
@@ -51,9 +51,6 @@ var commands = []command{
 	configShowCommand,
 	configSchemaCommand,
 	ruleListCommand,
-	ruleTestCommand,
-	ruleTryCommand,
-	ruleASTCommand,
 	ruleNewCommand,
 	ruleAddCommand,
 	ruleRenameCommand,

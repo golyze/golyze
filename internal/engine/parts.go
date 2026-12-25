@@ -42,8 +42,6 @@ type Part struct {
 	// Listed and TypeErrors are those of a Result.
 	Listed     []Package
 	TypeErrors []TypeError
-	// TypeProblems are those of ruleTypes that only the check of a type shows.
-	TypeProblems []string
 }
 
 // partPackage is what a run found in a package, before the same.
@@ -237,8 +235,6 @@ type collected struct {
 
 	listed     []Package
 	typeErrors []TypeError
-	// typeProblems: see Part.TypeProblems.
-	typeProblems []string
 }
 
 // collect waits for the parts and gives add what they found in each package.
@@ -284,7 +280,6 @@ func collect(others []*part, add func(*load.Package, partPackage)) (*collected, 
 		}
 		all.listed = append(all.listed, p.found.Listed...)
 		all.typeErrors = append(all.typeErrors, p.found.TypeErrors...)
-		all.typeProblems = append(all.typeProblems, p.found.TypeProblems...)
 	}
 	if err := errors.Join(errs...); err != nil {
 		if mistakes {

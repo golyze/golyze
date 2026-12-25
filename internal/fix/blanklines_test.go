@@ -107,7 +107,7 @@ func TestApplyBlankLines(t *testing.T) {
 			}
 			file := filepath.Join(t.TempDir(), "a.go")
 			write(t, file, text)
-			files, applied, err := Apply(os.ReadFile, fixesIn(t, file, text, fixes))
+			files, applied, err := apply(os.ReadFile, fixesIn(t, file, text, fixes))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +144,7 @@ func TestApplyAfterCommentWithCRLF(t *testing.T) {
 		} {
 			file := filepath.Join(t.TempDir(), "a.go")
 			write(t, file, text+tail)
-			files, _, err := Apply(os.ReadFile, fixesIn(t, file, text+tail, [][]change{{c}}))
+			files, _, err := apply(os.ReadFile, fixesIn(t, file, text+tail, [][]change{{c}}))
 			if err != nil || len(files) != 1 || string(files[0].After) != want+tail {
 				t.Errorf("%q: got %q, %v, want %q", c, files, err, want+tail)
 			}
@@ -165,7 +165,7 @@ func TestApplyInCommentWithCRLF(t *testing.T) {
 			file, text := filepath.Join(t.TempDir(), "a.go"), crlf(tc.text)
 			write(t, file, text)
 			tc.fix.at, tc.fix.old = crlf(tc.fix.at), crlf(tc.fix.old)
-			files, applied, err := Apply(os.ReadFile, fixesIn(t, file, text, [][]change{{tc.fix}}))
+			files, applied, err := apply(os.ReadFile, fixesIn(t, file, text, [][]change{{tc.fix}}))
 			if err != nil || len(files) > 0 || applied[0] {
 				t.Errorf("got %q, %v, %v, want no change", files, applied, err)
 			}
@@ -178,7 +178,7 @@ func TestApplyFormatsWithCRLF(t *testing.T) {
 	text := crlf("package a\n\nfunc f() {\n\tvar a int\n\tvar b int\n}\n")
 	file := filepath.Join(t.TempDir(), "a.go")
 	write(t, file, text)
-	files, _, err := Apply(os.ReadFile, fixesIn(t, file, text, [][]change{{{"{\r\n\t", "var a int\r\n\tvar b int", "var (\na int\nb int\n)"}}}))
+	files, _, err := apply(os.ReadFile, fixesIn(t, file, text, [][]change{{{"{\r\n\t", "var a int\r\n\tvar b int", "var (\na int\nb int\n)"}}}))
 	want := crlf("package a\n\nfunc f() {\n\tvar (\n\t\ta int\n\t\tb int\n\t)\n}\n")
 	if err != nil || len(files) != 1 || string(files[0].After) != want {
 		t.Errorf("got %q, %v, want %q", files, err, want)

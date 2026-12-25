@@ -16,6 +16,9 @@ import (
 
 // printed is run with the output as golyze prints it.
 func printed(args ...string) (code int, stdout, stderr string) {
+	if os.Getenv(asGolyze) != "" {
+		return runAsGolyze(args)
+	}
 	var out, errs bytes.Buffer
 	code = Main(args, &out, &errs)
 	return code, out.String(), errs.String()

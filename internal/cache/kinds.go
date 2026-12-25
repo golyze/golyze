@@ -21,7 +21,6 @@ var (
 	Headers  = newKind("headers")  // what go list reads of the files besides imports
 	DirNames = newKind("dirnames") // the names in each directory
 	Package  = newKind("pkg")      // the results of a package
-	Examples = newKind("examples") // a pattern rule whose examples passed
 	Fixes    = newKind("fixes")    // the fixes of the issues of a run
 )
 

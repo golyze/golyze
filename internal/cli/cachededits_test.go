@@ -53,24 +53,6 @@ func TestCachedEdits(t *testing.T) {
 	})
 
 	const added = "package added\n\nimport \"strings\"\n\nfunc F() string { return strings.Title(\"x\") }\n"
-	// far does not import b, whose I the rule names.
-	const farSource = "package far\n\nfunc use(any) {}\n\ntype S struct{}\n\nfunc (S) M() int { return 0 }\n\nfunc F() { use(S{}) }\n"
-	far := replaced("m/b/b.go", "interface{ M() }", "interface{ M() a.R }")
-	far["m/far/far.go"], far["m/a/r.go"] = farSource, "package a\n\ntype R = int\n"
-	blank := maps.Clone(far)
-	blank["m/far/far.go"] = strings.Replace(farSource, "far\n", "far\n\nimport _ \"example.com/m/b\"\n", 1)
-	short := maps.Clone(far)
-	short["m/.golyze/rules/short.yaml"] = strings.Replace(module["m/.golyze/rules/impl.yaml"], "example.com/m/b.I", "b.I", 1)
-	farI := func(new string) cachetest.Files {
-		return cachetest.Files{"m/b/b.go": strings.Replace(far["m/b/b.go"], "type I interface{ M() a.R }", new, 1)}
-	}
-	// The type that the rule names changes with the header of its package.
-	cgo := cachetest.Files{
-		"m/far/far.go":              strings.Replace(farSource, "M() int { return 0 }", "M() (a [1]int) { return a }", 1),
-		"m/h/h.go":                  "package h\n\n// #include \"n.h\"\nimport \"C\"\n\ntype I interface{ M() [C.N]int }\n",
-		"m/h/n.h":                   "#define N 2\n",
-		"m/.golyze/rules/impl.yaml": strings.Replace(module["m/.golyze/rules/impl.yaml"], "example.com/m/b.I", "example.com/m/h.I", 1),
-	}
 	never := func(name string) cachetest.Files { return cachetest.Files{name: "//go:build never\n\n" + added} }
 	// go walks no module in testdata, unless a pattern starts there.
 	inside := replaced("m/go.mod", "../lib", "./testdata/lib")
@@ -133,16 +115,6 @@ func TestCachedEdits(t *testing.T) {
 
 		// What a package depends on in others.
 		{name: "comment added", rules: []string{deprecated}, edit: cachetest.Edit{Write: appended("m/a/a.go", "// The end.")}, same: true},
-		// c refers to b.S only, and the rule looks b.I up by name.
-		{name: "method added to an interface that a rule names", rules: []string{"local/impl: error"}, edit: cachetest.Edit{Write: replaced("m/b/b.go", "interface{ M() }", "interface{ M(); Q() }")}},
-		{name: "method added to an interface of a package that is not imported", rules: []string{"local/impl: error"}, files: far, edit: cachetest.Edit{Write: farI("type I interface{ M() a.R; Q() }")}},
-		{name: "method added to an interface of a package that is imported for its side effects", rules: []string{"local/impl: error"}, files: blank, edit: cachetest.Edit{Write: farI("type I interface{ M() a.R; Q() }")}},
-		{name: "function body edited beside an interface of a package that is not imported", rules: []string{"local/impl: error"}, files: far, edit: cachetest.Edit{Write: cachetest.Files{"m/b/b.go": strings.Replace(far["m/b/b.go"], "a.X{N: 1}", "a.X{N: 2}", 1)}}, same: true},
-		{name: "type changed that an interface of a package that is not imported refers to", rules: []string{"local/impl: error"}, files: far, edit: cachetest.Edit{Write: cachetest.Files{"m/a/r.go": "package a\n\ntype R = string\n"}}},
-		{name: "interface deleted from a package that is not imported", rules: []string{"local/impl: error"}, files: far, edit: cachetest.Edit{Write: farI("")}},
-		{name: "interface broken in a package that is not imported", rules: []string{"local/impl: error"}, files: far, edit: cachetest.Edit{Write: farI("type I interface{ M() a.Q }")}},
-		{name: "C header edited of a package that is not imported", rules: []string{"local/impl: error"}, files: cgo, edit: cachetest.Edit{Write: cachetest.Files{"m/h/n.h": "#define N 1\n"}}},
-		{name: "package added with the name of one that a rule names", rules: []string{"local/short: error"}, files: short, edit: cachetest.Edit{Write: cachetest.Files{"m/z/b/b.go": "package b\n\ntype I interface{ Z() }\n"}}},
 		// The rule does not run on a package with a broken import. Among many
 		// rules, others make golyze check d again anyway.
 		{name: "blank import broken", rules: []string{"staticcheck/SA4006: error"}, edit: cachetest.Edit{Write: appended("m/a/a.go", "func Broken(")}},
@@ -150,11 +122,6 @@ func TestCachedEdits(t *testing.T) {
 		{name: "method of an indirect import deprecated", rules: []string{deprecated}, edit: cachetest.Edit{Write: replaced("m/a/a.go", "func (X) Old()", "// Old is old.\n//\n// Deprecated: use another.\nfunc (X) Old()")}},
 		// b has a test, and c calls a method of a type of a.
 		{name: "indirect import deleted", rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"m/a/a.go"}}},
-		// Without that call, a stale c would show only after the next edit.
-		{name: "indirect import deleted, restored and broken", rules: []string{"local/impl: error"}, files: replaced("m/c/c.go", "func G() { b.New().F.Old() }\n", ""), earlier: cachetest.Edit{Remove: []string{"m/a/a.go"}}, edit: cachetest.Edit{Write: appended("m/a/a.go", "func Broken(")}},
-
-		// What only one rule reads.
-		{name: "pattern rule edited", rules: []string{"local/impl: error"}, edit: cachetest.Edit{Write: replaced("m/.golyze/rules/impl.yaml", "is an I", "is one")}},
 	} {
 		for _, config := range []struct{ name, text string }{
 			{"alone", cachetest.Config(tc.rules...)},
@@ -361,13 +328,6 @@ func TestCachedEnvironment(t *testing.T) {
 	cgo := func(directive string) cachetest.Files {
 		return cachetest.Files{"m/importer/i.go": "package importer\n\nimport _ \"example.com/m/cgo\"\n", "m/cgo/c.go": "package cgo\n\n// " + directive + "\n// #ifdef POINTER\n// typedef int *T;\n// #else\n// typedef int T;\n// #endif\nimport \"C\"\n\nvar V C.T = 1\n"}
 	}
-	// far has an I or not, by the length of an array in cgo, which it does not import.
-	far := cachetest.Files{
-		"m/golyze.yaml":            cachetest.Config("local/far: error"),
-		"m/.golyze/rules/far.yaml": "message: \"{x} is an I.\"\nhint: Pass something else.\npattern: use($x)\nwhere:\n  x: { implements: example.com/m/cgo.I }\n",
-		"m/cgo/c.go":               "package cgo\n\n// #cgo pkg-config: some\n// #ifdef POINTER\n// #define N 1\n// #else\n// #define N 2\n// #endif\nimport \"C\"\n\ntype I interface{ M() [C.N]int }\n",
-		"m/far/f.go":               "package far\n\nfunc use(any) {}\n\ntype S struct{}\n\nfunc (S) M() (a [1]int) { return a }\n\nfunc F() { use(S{}) }\n",
-	}
 	module := cachetest.Module()
 	for _, tc := range []struct {
 		name   string
@@ -383,7 +343,6 @@ func TestCachedEnvironment(t *testing.T) {
 		{name: "file that pkg-config reads", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG_PATH=DIR/number",
 			edit: cachetest.Edit{Write: cachetest.Files{"number/some": "-DPOINTER\n"}}},
 		{name: "pkg-config fails for an import", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG_PATH=DIR/number", after: "PKG_CONFIG_PATH=DIR/nowhere", args: "./importer"},
-		{name: "PKG_CONFIG_PATH for a type that a rule names", files: far, before: "PKG_CONFIG_PATH=DIR/number", after: "PKG_CONFIG_PATH=DIR/pointers"},
 		{name: "file that -modfile names", files: cachetest.Files{"other.mod": module["m/go.mod"]},
 			edit:   cachetest.Edit{Write: cachetest.Files{"other.mod": strings.Replace(module["m/go.mod"], "../lib", "../lib2", 1)}},
 			before: "GOFLAGS=-modfile=DIR/other.mod"},

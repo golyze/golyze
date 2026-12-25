@@ -6,12 +6,14 @@ import (
 	"testing"
 )
 
+const calledParam = "package m\n\nfunc F(x interface{}) { println(x) }\n"
+
 func TestRunNotNeeded(t *testing.T) {
 	const line = "local/r is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:3\n"
 	module(t, map[string]string{
-		"go.mod": "module example.com/m\n\ngo 1.24\n", "a.go": anyParam,
-		"golyze.yaml":          "rules:\n  modernize/any: warning\n  local/r: error\n",
-		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n",
+		"go.mod": "module example.com/m\n\ngo 1.24\n", "a.go": calledParam,
+		"golyze.yaml": "rules:\n  modernize/any: warning\n  local/r: { level: error, premise: { go: \"<1.22\" } }\n",
+		rulesFile:     noCalls("r", "println"),
 	})
 	_, plain, stderr := run("run", "--format", "text")
 	if stderr != line || strings.Contains(plain, "local/r") {
@@ -42,11 +44,10 @@ func TestRunNotNeeded(t *testing.T) {
 func TestRunChangedNotNeeded(t *testing.T) {
 	gomod := func(version string) string { return "module example.com/m\n\ngo " + version + "\n" }
 	module(t, map[string]string{
-		"go.mod": gomod("1.21"), "a.go": anyParam,
-		"b.go":                 "package m\n\nimport \"os\"\n\nfunc G() { os.Remove(\"x\") }\n",
-		"golyze.yaml":          "rules:\n  local/r: error\n  local/s: error\n",
-		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n",
-		".golyze/rules/s.yaml": "message: m\nhint: h\npattern: os.Remove($_)\n",
+		"go.mod": gomod("1.21"), "a.go": calledParam,
+		"b.go":        "package m\n\nimport \"os\"\n\nfunc G() { os.Remove(\"x\") }\n",
+		"golyze.yaml": "rules:\n  local/r: { level: error, premise: { go: \"<1.22\" } }\n  local/s: error\n",
+		rulesFile:     rulesOf(callsRule{Name: "r", Func: "println", Message: "no println"}, callsRule{Name: "s", Func: "os.Remove", Message: "no os.Remove"}),
 	})
 	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
@@ -75,10 +76,10 @@ func TestRunChangedNotNeeded(t *testing.T) {
 // A module that the change splits off has its own go line for both sides.
 func TestRunChangedNotNeededInANewModule(t *testing.T) {
 	module(t, map[string]string{
-		"go.mod": "module example.com/m\n\ngo 1.24\n", "sub/a.go": anyParam,
-		"go.work":              "go 1.24\n\nuse .\n",
-		"golyze.yaml":          "rules:\n  local/r: error\n",
-		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n",
+		"go.mod": "module example.com/m\n\ngo 1.24\n", "sub/a.go": calledParam,
+		"go.work":     "go 1.24\n\nuse .\n",
+		"golyze.yaml": "rules:\n  local/r: { level: error, premise: { go: \"<1.22\" } }\n",
+		rulesFile:     noCalls("r", "println"),
 	})
 	ownGit(t)
 	t.Setenv("GOWORK", "")

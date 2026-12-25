@@ -7,7 +7,7 @@ These pages describe the golyze we are building toward. Anything marked *(planne
 - [Command line](cli.md): commands, flags, exit codes and output formats
 - [Rules](rules.md): every built-in rule, what it reports, and which preset has it
 - [Configuration](configuration.md): `golyze.yaml` and suppression comments
-- [Custom rules](custom-rules.md): `go/analysis` analyzers and pattern rules of your own
+- [Custom rules](custom-rules.md): rules of your own, as `go/analysis` analyzers
 - [Editors](editors.md): the findings and their fixes in Neovim, with `golyze lsp`
 - [Benchmarks](benchmarks.md): how fast golyze is, and how that was measured
 

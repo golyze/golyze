@@ -9,7 +9,6 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/detects"
-	"github.com/golyze/golyze/internal/pattern"
 )
 
 // RuleReader reads what the repository's own rules detect, each part of it once.
@@ -69,17 +68,6 @@ func (rr *RuleReader) once(key string, hash func() string) string {
 	return h
 }
 
-// patternRule returns the hash of a pattern rule, or "" without the file.
-func (rr *RuleReader) patternRule(file string) string {
-	return rr.once(file, func() string {
-		f := detects.Read(file)
-		if f.Info == nil {
-			return ""
-		}
-		return detects.Pattern(f.Data)
-	})
-}
-
 // goRules returns the hash of the Go rules in a directory, or "" without any.
 func (rr *RuleReader) goRules(dir string) string {
 	if len(goModules([]string{dir})) == 0 {
@@ -133,24 +121,16 @@ func (rr *RuleReader) partsOf(from string, c *config.Config) []rulePart {
 	for _, dir := range c.RuleDirs {
 		dirs = append(dirs, abs(dir))
 	}
-	files := map[string]string{}
-	for _, file := range pattern.Files(dirs) {
-		files["local/"+strings.TrimSuffix(filepath.Base(file), ".yaml")] = file
-	}
 	mods := goModules(dirs)
 	var out []rulePart
 	for _, id := range requiredRules(c) {
-		if file, ok := files[id]; ok {
-			out = append(out, rulePart{Hash: rr.patternRule(file), Rule: id, File: file, Line: 1})
-		} else {
-			homes := slices.DeleteFunc(slices.Clone(mods), func(m string) bool { return !slices.Contains(rr.homes[id], m) })
-			guess := len(homes) == 0
-			if guess {
-				homes = mods
-			}
-			for _, m := range homes {
-				out = append(out, rulePart{Go: true, Hash: rr.goRules(m), Rule: id, File: filepath.Join(m, "go.mod"), Line: 1, Guess: guess})
-			}
+		homes := slices.DeleteFunc(slices.Clone(mods), func(m string) bool { return !slices.Contains(rr.homes[id], m) })
+		guess := len(homes) == 0
+		if guess {
+			homes = mods
+		}
+		for _, m := range homes {
+			out = append(out, rulePart{Go: true, Hash: rr.goRules(m), Rule: id, File: filepath.Join(m, "go.mod"), Line: 1, Guess: guess})
 		}
 		r := c.Rules[id]
 		file := abs(r.Source)

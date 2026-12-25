@@ -14,15 +14,12 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/pattern"
 )
 
 // localRules are the repository's rules that each configuration sees, by
 // name. Two configurations can see different rules under one ID.
 type localRules struct {
 	byConfig map[*config.Config]map[string]*linters.Check
-	// patterns are the rules behind the checks of pattern rules.
-	patterns map[*linters.Check]*pattern.Rule
 	// shared lists the built-in checks that have the analyzer of a Go rule,
 	// by the check of the Go rule. The two read options from the same
 	// variables.
@@ -35,58 +32,14 @@ type localRules struct {
 // looks like a clean result. built returns the directories of the Go rules this
 // golyze carries for a configuration.
 func registerLocal(configs []*config.Config, built func(*config.Config) []string) (*localRules, error) {
-	rules, patterns := map[*config.Config]map[string]*linters.Check{}, map[*linters.Check]*pattern.Rule{}
-	var dirs []string
-	byDir := map[string][]*linters.Check{}
-	byFile := map[string]*linters.Check{}
-	values := map[*linters.Check]map[string]any{}
+	rules := map[*config.Config]map[string]*linters.Check{}
 	for _, c := range configs {
-		visible, err := pattern.Load(c.RuleDirs)
-		if err != nil {
+		if err := CheckRuleDirs(c.RuleDirs); err != nil {
 			return nil, err
 		}
 		rules[c] = map[string]*linters.Check{}
-		for _, r := range visible {
-			chk := byFile[r.File]
-			if chk == nil {
-				def, err := r.Resolve(nil)
-				if err != nil {
-					return nil, err
-				}
-				chk = &linters.Check{
-					Name:        r.Name,
-					Analyzer:    r.Analyzer(func() map[string]any { return def }),
-					FindsByName: r.FindsByName(),
-					Doc:         r.Message,
-					Hint:        r.Hint,
-					Fixable:     r.Fixable(),
-					FixSafe:     r.FixSafe,
-					// A pattern rule sees syntax and types only.
-					IgnoresGoMod: true,
-				}
-				byFile[r.File], values[chk], patterns[chk] = chk, def, r
-				dir := filepath.Dir(r.File)
-				if byDir[dir] == nil {
-					dirs = append(dirs, dir)
-				}
-				byDir[dir] = append(byDir[dir], chk)
-			}
-			rules[c][r.Name] = chk
-		}
 	}
 	var all []*linters.Linter
-	for _, dir := range dirs {
-		checks := byDir[dir]
-		l := localLinter(checks)
-		l.Declare = func() map[string][]linters.Option {
-			out := map[string][]linters.Option{}
-			for _, chk := range checks {
-				out[chk.Name] = patternOptions(patterns[chk], values[chk])
-			}
-			return out
-		}
-		all = append(all, l)
-	}
 	var goChecks []*linters.Check
 	for _, a := range GoRules {
 		goChecks = append(goChecks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: len(GoRulesHeld) > 0, IgnoresGoMod: len(GoRulesHeld) == 0 && !GoRulesFollow.Files, Fixable: true})
@@ -97,11 +50,7 @@ func registerLocal(configs []*config.Config, built func(*config.Config) []string
 				continue
 			}
 			if other := rules[c][chk.Name]; other != nil {
-				first := goRuleHome(built(c), slices.Index(goChecks, other))
-				if r := patterns[other]; r != nil {
-					first = r.File
-				}
-				return nil, fmt.Errorf("rule local/%s is defined twice, in %s and in %s: give one of them another name", chk.Name, first, goRuleHome(built(c), i))
+				return nil, fmt.Errorf("rule local/%s is defined twice, in %s and in %s: give one of them another name", chk.Name, goRuleHome(built(c), slices.Index(goChecks, other)), goRuleHome(built(c), i))
 			}
 			rules[c][chk.Name] = chk
 		}
@@ -139,7 +88,7 @@ func registerLocal(configs []*config.Config, built func(*config.Config) []string
 	for chk := range shared {
 		chk.Options()
 	}
-	return &localRules{byConfig: rules, patterns: patterns, shared: shared}, nil
+	return &localRules{byConfig: rules, shared: shared}, nil
 }
 
 // sharedChecks finds the built-in checks that run the analyzer of a Go rule.
@@ -161,7 +110,7 @@ func sharedChecks(goChecks []*linters.Check) map[*linters.Check][]*linters.Check
 }
 
 func goRuleLinter(checks []*linters.Check) *linters.Linter {
-	l := localLinter(checks)
+	l := &linters.Linter{Name: "local", Checks: checks, Independent: true, Message: func(_ *linters.Check, msg string) string { return msg }}
 	l.Declare = func() map[string][]linters.Option {
 		out := map[string][]linters.Option{}
 		for _, chk := range checks {
@@ -170,10 +119,6 @@ func goRuleLinter(checks []*linters.Check) *linters.Linter {
 		return out
 	}
 	return l
-}
-
-func localLinter(checks []*linters.Check) *linters.Linter {
-	return &linters.Linter{Name: "local", Checks: checks, Independent: true, Message: func(_ *linters.Check, msg string) string { return msg }}
 }
 
 // seesGoRule reports whether GoRules[i], built from the directories built, is
@@ -259,27 +204,6 @@ func (r *localRules) elsewhere(c *config.Config, id string) string {
 // suggest names the rule ID nearest to id under a configuration.
 func (r *localRules) suggest(c *config.Config, id string) string {
 	return suggest(id, func(chk *linters.Check) bool { return chk.Linter.Name != "local" || r.byConfig[c][chk.Name] == chk })
-}
-
-// patternOptions declares the options of a pattern rule, whose analyzer reads
-// them from values.
-func patternOptions(r *pattern.Rule, values map[string]any) []linters.Option {
-	var out []linters.Option
-	for _, name := range slices.Sorted(maps.Keys(r.Options)) {
-		o := r.Options[name]
-		out = append(out, linters.Option{
-			Name: name, Type: linters.OptionType(o.Type), Default: o.Default,
-			Set: func(v any) error {
-				cv, err := o.Convert(v)
-				if err == nil {
-					values[name] = cv
-				}
-				return err
-			},
-			Reset: func() { values[name] = o.Default },
-		})
-	}
-	return out
 }
 
 // goRuleOptions declares the flags of a Go rule's analyzer as its options.

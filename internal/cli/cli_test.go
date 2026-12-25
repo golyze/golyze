@@ -46,6 +46,10 @@ func TestParse(t *testing.T) {
 
 // run calls Main and returns what it printed.
 func run(args ...string) (code int, stdout, stderr string) {
+	if os.Getenv(asGolyze) != "" {
+		code, stdout, stderr = runAsGolyze(args)
+		return code, summarized(stdout), summarized(stderr)
+	}
 	var out, errs bytes.Buffer
 	code = Main(args, &out, &errs)
 	return code, summarized(out.String()), summarized(errs.String())
@@ -72,18 +76,6 @@ func TestRunFlagAfterTarget(t *testing.T) {
 	}
 }
 
-func TestRuleTryFlagAfterFiles(t *testing.T) {
-	code, _, stderr := run("rule", "try", "rule.yaml", "f.go", "--no-such-flag")
-	if code != 2 || !strings.Contains(stderr, "-no-such-flag") {
-		t.Errorf("exit %d, stderr %q", code, stderr)
-	}
-	// After "--" the same words are arguments, one too many here.
-	code, _, stderr = run("rule", "try", "--", "rule.yaml", "f.go", "--no-such-flag")
-	if code != 2 || strings.Contains(stderr, "not defined") {
-		t.Errorf("after --: exit %d, stderr %q", code, stderr)
-	}
-}
-
 func TestIsServer(t *testing.T) {
 	for args, want := range map[string]bool{"lsp": true, "run": false, "internal-lsp-check": false, "": false, "nosuch": false} {
 		if got := IsServer(strings.Fields(args)); got != want {
@@ -98,7 +90,7 @@ func TestCommandNames(t *testing.T) {
 		want string
 	}{
 		{"", "usage: golyze <command>\n\ncommands: run, init, explain, config, rule, baseline, feedback, skill, lsp, version\n"},
-		{"rule", "usage: golyze rule list | golyze rule test [rule.yaml...] | golyze rule try <rule.yaml> <file.go> | golyze rule ast <file.go>[:line] | golyze rule new <name> | golyze rule add <package>[@version] ... | golyze rule rename <old> <new> [--config FILE] | golyze rule sample <rule> [--config FILE] | golyze rule stats [<rule>] [--config FILE] [--format text|json] | golyze rule demote [--config FILE]\n"},
+		{"rule", "usage: golyze rule list | golyze rule new <name> | golyze rule add <package>[@version] ... | golyze rule rename <old> <new> [--config FILE] | golyze rule sample <rule> [--config FILE] | golyze rule stats [<rule>] [--config FILE] [--format text|json] | golyze rule demote [--config FILE]\n"},
 		{"rules", "golyze: there is no \"rules\" command; use `golyze rule list` to list the rules\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},
 		{"config", "usage: golyze config show [--config FILE] <file.go|go.mod> | golyze config schema\n"},
@@ -136,7 +128,7 @@ func TestHelp(t *testing.T) {
 	}
 	for _, line := range []string{"rule --help", "help rule"} {
 		code, stdout, _ := run(strings.Fields(line)...)
-		if code != 0 || !strings.Contains(stdout, "\n  rule try ") || strings.Contains(stdout, "\n  run ") {
+		if code != 0 || !strings.Contains(stdout, "\n  rule new ") || strings.Contains(stdout, "\n  run ") {
 			t.Errorf("golyze %s: exit %d, stdout:\n%s", line, code, stdout)
 		}
 	}
@@ -162,14 +154,7 @@ func module(t *testing.T, files map[string]string) {
 	cacheDir := t.TempDir()
 	t.Setenv("GOLYZE_CACHE", cacheDir)
 	t.Cleanup(func() { checkRemoval(t, cacheDir) })
-	for name, src := range files {
-		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	put(t, files)
 }
 
 func TestRunTargetThatMatchesNothing(t *testing.T) {

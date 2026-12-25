@@ -10,7 +10,7 @@ measured on the corpus in [bench](../bench/README.md). Machine: Apple M-series
 All four parts of the prototype work: the package graph from `go list`
 with parallel type checking and an analysis driver; every golangci-lint
 linter except the formatters and gomodguard_v2 (added later), in-process, with golangci-lint's processors;
-local pattern rules and Go rules; and the per-package cache with early
+local Go rules, and pattern rules until 2026-12-26; and the per-package cache with early
 cutoff and facts. The differential tests, the type-check differential and
 the Goals measurements below are the judgment results. Three of the fifteen
 advisor consultations allowed were used.
@@ -550,9 +550,6 @@ Not worth doing now:
   have to build an edited rule.
 - Declarations by authors: a wrong one loses findings silently. They could
   add to the scan for the analyzers it rejects.
-- Steering authors to pattern rules: they need no build, but from about 10
-  rules on lazygit they were slower than Go rules on dev-cold before
-  candidate 2.
 - Doing nothing: every API edit in a repository with one Go rule costs about
   a cold run.
 

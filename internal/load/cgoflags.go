@@ -1,9 +1,6 @@
 package load
 
 import (
-	"fmt"
-	gobuild "go/build"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -188,36 +185,6 @@ func allowsPkgConfig(names []string) bool {
 func pkgConfigFlags(out string) ([]string, bool) {
 	flags := strings.Fields(out)
 	return flags, !strings.ContainsAny(out, "\"'`\\|&;<>()$") && allowsCgoFlags(flags)
-}
-
-// CheckCgo returns an error for a package that uses cgo with flags that the
-// go command may refuse. The source importer of go/importer gives the flags
-// that go/build reads to the C compiler without a check. It does not know
-// CGO_CFLAGS_ALLOW and the like either. A flag that only the user allows is
-// refused, and with CGO_CFLAGS_DISALLOW or CGO_CPPFLAGS_DISALLOW set, every package
-// that uses cgo is refused.
-func CheckCgo(p *gobuild.Package) error {
-	if p.Goroot || len(p.CgoFiles) == 0 {
-		return nil
-	}
-	// Asked of the go command, since go env -w sets them too.
-	disallowed, err := exec.Command("go", "env", "CGO_CFLAGS_DISALLOW", "CGO_CPPFLAGS_DISALLOW").Output()
-	if err != nil {
-		return fmt.Errorf("cgo %s: go env: %w", p.ImportPath, err)
-	}
-	ok := strings.TrimSpace(string(disallowed)) == "" && allowsCgoFlags(p.CgoCPPFLAGS) && allowsCgoFlags(p.CgoCFLAGS) && allowsPkgConfig(p.CgoPkgConfig) &&
-		!slices.ContainsFunc(p.CgoFiles, func(name string) bool { return !safeArg(name) })
-	if ok && len(p.CgoPkgConfig) > 0 {
-		out, err := exec.Command("pkg-config", append([]string{"--cflags", "--"}, p.CgoPkgConfig...)...).Output()
-		if err != nil {
-			return fmt.Errorf("cgo %s: pkg-config: %w", p.ImportPath, err)
-		}
-		_, ok = pkgConfigFlags(string(out))
-	}
-	if !ok {
-		return fmt.Errorf("cgo %s: a #cgo line has a flag that the go command may refuse (see https://go.dev/s/invalidflag)", p.ImportPath)
-	}
-	return nil
 }
 
 // safeArg is SafeArg of cmd/go/internal/load: an argument that no program

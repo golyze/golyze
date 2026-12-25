@@ -23,9 +23,8 @@ var overlaid = map[string]string{
   staticcheck/SA4017: error
   staticcheck/ST1005: error
   unused/unused-object: error
-  local/c-call: error
+  local/call: error
 `,
-	".golyze/rules/c-call.yaml": "{ message: '{x}', hint: h, pattern: int($x) }\n",
 	"a.go": `package m
 
 import (
@@ -51,6 +50,7 @@ func unused() {}
 // A run with Edited reports what one does with the same files on disk, and
 // leaves nothing in the cache that a run without it would report.
 func TestOverlay(t *testing.T) {
+	useGoRules(t, callRule("call", "int"))
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

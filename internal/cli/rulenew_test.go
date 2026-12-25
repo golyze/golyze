@@ -92,27 +92,26 @@ func TestRuleNewNextStep(t *testing.T) {
 }
 
 func TestRuleNewUsageErrors(t *testing.T) {
-	const rule = "message: m\nhint: h\npattern: f()\n"
 	const goRule = "package rules\n"
 	for name, tc := range map[string]struct {
 		files map[string]string
 		arg   string
 		want  string
 	}{
-		"upper case":              {arg: "No", want: "cannot name a rule"},
-		"a path":                  {arg: "../x", want: "cannot name a rule"},
-		"a hyphen":                {arg: "a-b", want: "as in a_b"},
-		"a digit first":           {arg: "1a", want: "start with a letter"},
-		"empty":                   {arg: "", want: "cannot name a rule"},
-		"existing pattern rule":   {arg: "x", files: map[string]string{".golyze/rules/x.yaml": rule}, want: "local/x is already a rule"},
-		"a file without a go.mod": {arg: "x", files: map[string]string{newRulePath: goRule}, want: "no file of the package declares Analyzers"},
+		"upper case":    {arg: "No", want: "cannot name a rule"},
+		"a path":        {arg: "../x", want: "cannot name a rule"},
+		"a hyphen":      {arg: "a-b", want: "as in a_b"},
+		"a digit first": {arg: "1a", want: "start with a letter"},
+		"empty":         {arg: "", want: "cannot name a rule"},
+		"a file of the rules that golyze had before": {arg: "x", files: map[string]string{".golyze/rules/x.yaml": "message: m\n"}, want: "golyze reads no YAML files"},
+		"a file without a go.mod":                    {arg: "x", files: map[string]string{newRulePath: goRule}, want: "no file of the package declares Analyzers"},
 		"extended": {
 			arg:  "x",
 			want: "local/x is already a rule",
 			files: map[string]string{
-				"golyze.yaml":                 "extends: [./shared/golyze.yaml]\n",
-				"shared/golyze.yaml":          "rules: {}\n",
-				"shared/.golyze/rules/x.yaml": rule,
+				"golyze.yaml":         "extends: [./shared/golyze.yaml]\n",
+				"shared/golyze.yaml":  "rules: {}\n",
+				"shared/" + rulesFile: noCalls("x", "f"),
 			},
 		},
 		"broken golyze.yaml": {arg: "x", files: map[string]string{"golyze.yaml": "nope: 1\n"}, want: "nope"},
@@ -191,7 +190,7 @@ func init() { panic("it ran") }
 
 var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(*analysis.Pass) (any, error) { return nil, nil }}}
 `))
-	if code, stdout, stderr := run("rule", "new", "r"); code != 2 || stdout != "" || !strings.Contains(stderr, "local/r is already a Go rule") {
+	if code, stdout, stderr := run("rule", "new", "r"); code != 2 || stdout != "" || !strings.Contains(stderr, "local/r is already a rule") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if code, _, stderr := run("rule", "new", "x"); code != 0 {
@@ -230,7 +229,7 @@ func TestRuleAdd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	put(t, map[string]string{".golyze/rules/lostcancel.yaml": "message: m\nhint: h\npattern: f()\n"})
+	put(t, map[string]string{"golyze.yaml": "extends: [./shared/golyze.yaml]\n", "shared/golyze.yaml": "rules: {}\n", "shared/" + rulesFile: noCalls("lostcancel", "f")})
 	for arg, want := range map[string]string{
 		nilness: "already has nilness.Analyzer",
 		"golang.org/x/tools/go/analysis/passes/lostcancel@" + version: "local/lostcancel is already a rule",

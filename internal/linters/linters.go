@@ -46,8 +46,6 @@ type Check struct {
 	// Style: the check is about style, so golyze rule demote can lower it. It is
 	// set for the built-in checks that styleRules lists.
 	Style bool
-	// FixSafe: the file of a pattern rule declares its fix safe.
-	FixSafe bool
 }
 
 // ID is the rule ID.

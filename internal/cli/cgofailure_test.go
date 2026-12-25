@@ -299,36 +299,6 @@ func TestCgoFailureNamesTheSameFileInEveryRun(t *testing.T) {
 	}
 }
 
-// These say what a rule sees, which cgo is only a part of. They fall back to the
-// file alone when its package does not load, and then know no types of it.
-func TestRuleCommandsWithCgoFailure(t *testing.T) {
-	cgoRunner(t)
-	t.Setenv("CGO_ENABLED", "1")
-	const code = "\n\nfunc F(u %s) string { return u.S }\n\nfunc G() { fmt.Println(1) }\n"
-	module(t, map[string]string{
-		"go.mod":               goMod,
-		"golyze.yaml":          "rules: {}\n",
-		"p/p.go":               "package p\n\n// #include <nosuch.h>\nimport \"C\"\n\ntype S struct {\n\tS string\n\tX C.int\n}\n",
-		"p/b.go":               "package p" + fmt.Sprintf(code, "S"),
-		"q/q.go":               "package q\n\nimport \"example.com/m/p\"" + fmt.Sprintf(code, "p.S") + "\nvar X = p.S{}.X\n",
-		".golyze/rules/x.yaml": "message: m\nhint: h\npattern: $x.S\nwhere:\n  x: { type: example.com/m/p.S }\n",
-	})
-	for _, tc := range []struct {
-		file            string
-		field, noImport int // the lines of F and G
-	}{{"p/b.go", 3, 5}, {"q/q.go", 5, 7}} {
-		for line, want := range map[int]string{tc.field: "object: example.com/m/p.S\n", tc.noImport: "object: fmt.Println\n"} {
-			arg := fmt.Sprintf("%s:%d", tc.file, line)
-			if code, stdout, stderr := run("rule", "ast", arg); code != 0 || stderr != "" || !strings.Contains(stdout, want) {
-				t.Errorf("rule ast %s: want %q, got exit %d, stdout\n%sstderr %q", arg, want, code, stdout, stderr)
-			}
-		}
-		if code, stdout, stderr := run("rule", "try", ".golyze/rules/x.yaml", tc.file); code != 0 || !strings.HasPrefix(stdout, tc.file+":") || stderr != "" {
-			t.Errorf("rule try on %s: want a match, got exit %d, stdout %q, stderr %q", tc.file, code, stdout, stderr)
-		}
-	}
-}
-
 // The line about an unchanged tree says that nothing new could be found, which a
 // cgo failure contradicts.
 func TestRunNewReportsCgoFailureInAnUnchangedTree(t *testing.T) {

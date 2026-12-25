@@ -24,7 +24,6 @@ import (
 	"github.com/golyze/golyze/internal/cli"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
-	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/schematest"
 )
 
@@ -120,9 +119,6 @@ func checkYAML(t *testing.T, e example) error {
 	if err := yaml.Unmarshal([]byte(e.text), &keys); err != nil {
 		return err
 	}
-	if _, ok := keys["pattern"]; ok {
-		return checkRule(t, e)
-	}
 	if _, ok := keys["jobs"]; ok {
 		return checkWorkflow(e)
 	}
@@ -184,36 +180,8 @@ func checkBaseline(t *testing.T, e example) error {
 	return err
 }
 
-// ruleFile is the comment that names a rule's file, which is also its ID.
-var ruleFile = regexp.MustCompile(`^# \.golyze/rules/([a-z0-9-]+\.yaml)\n`)
-
-func checkRule(t *testing.T, e example) error {
-	m := ruleFile.FindStringSubmatch(e.text)
-	if m == nil {
-		return errors.New("a pattern rule starts with the comment `# .golyze/rules/<name>.yaml`")
-	}
-	path := filepath.Join(t.TempDir(), m[1])
-	write(t, path, e.text)
-	r, err := pattern.LoadFile(path)
-	if err != nil {
-		return err
-	}
-	names := pattern.NewObjects(func() map[string]bool { return nil }, func(string) bool { return false })
-	for _, n := range r.Names() {
-		if v := names.Check(n.Name); v != (pattern.Verdict{}) {
-			return fmt.Errorf("line %d: %s%s", n.Line, v.Wrong, v.Doubt)
-		}
-	}
-	if len(r.Invalid)+len(r.Valid) == 0 {
-		return nil // golyze run accepts a rule without examples
-	}
-	return errors.Join(pattern.NewTester().Test(r)...)
-}
-
 // checkConfig loads the example from two directories down, where a relative
-// `extends` finds an empty golyze.yaml, with a stand-in for each local rule: a
-// Go rule for one whose value has `fix` or `style`, which the value of such a
-// pattern rule cannot have.
+// `extends` finds an empty golyze.yaml, with a stand-in for each local rule.
 func checkConfig(t *testing.T, e example) error {
 	top := t.TempDir()
 	write(t, filepath.Join(top, "golyze.yaml"), "")
@@ -224,25 +192,11 @@ func checkConfig(t *testing.T, e example) error {
 	if err != nil {
 		return err
 	}
-	inGo := map[string]bool{}
-	for id, r := range c.Rules {
-		inGo[id] = r.Fix != "" || r.Style != nil
-	}
-	for _, o := range c.Overrides {
-		for id, r := range o.Rules {
-			inGo[id] = inGo[id] || r.Fix != ""
-		}
-	}
 	defer func() { engine.GoRules, engine.IsWorker = nil, false }()
-	for id, goRule := range inGo {
-		if name, ok := strings.CutPrefix(id, "local/"); ok && goRule {
+	for _, id := range c.IDs() {
+		if name, ok := strings.CutPrefix(id, "local/"); ok {
 			engine.GoRules, engine.IsWorker = append(engine.GoRules, &analysis.Analyzer{Name: name, Doc: name}), true
-		} else if ok {
-			write(t, filepath.Join(dir, ".golyze", "rules", name+".yaml"), "message: m\nhint: h\npattern: time.Now()\n")
 		}
-	}
-	if c, err = config.Load(path, engine.Presets); err != nil {
-		return err
 	}
 	if _, err = engine.Checks(c); err != nil {
 		return err

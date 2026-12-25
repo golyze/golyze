@@ -70,7 +70,7 @@ func ResolveEmbed(dir string, patterns []string) ([]string, error) {
 					}
 					if d.IsDir() {
 						if p != match {
-							if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil { //golyze:ignore local/module-root -- go leaves out a directory with any go.mod when it embeds files
+							if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil { //golyze:ignore local/moduleroot -- go leaves out a directory with any go.mod when it embeds files
 								return filepath.SkipDir
 							}
 						}
@@ -120,7 +120,7 @@ func checkEmbedPath(dir, rel string) error {
 			return fmt.Errorf("cannot embed %s: in version control directory", rel)
 		}
 		if i < len(elems)-1 {
-			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(strings.Join(elems[:i+1], "/")), "go.mod")); err == nil { //golyze:ignore local/module-root -- go refuses any go.mod on the way to an embedded file
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(strings.Join(elems[:i+1], "/")), "go.mod")); err == nil { //golyze:ignore local/moduleroot -- go refuses any go.mod on the way to an embedded file
 				return fmt.Errorf("cannot embed %s: in different module", rel)
 			}
 		}
