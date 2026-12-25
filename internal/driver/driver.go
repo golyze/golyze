@@ -506,7 +506,7 @@ func Run(g *load.Graph, o Options) *Result {
 			order = append(order, source.unit.Pkg)
 		}
 		if source != nil {
-			n.takeFrom(source, bodyPlan, func() *bodySyntax {
+			n.takeFrom(source, bodyPlan, o.Fset, func() *bodySyntax {
 				return newBodySyntax(g, source.unit.Pkg, slices.DeleteFunc(slices.Clone(source.unit.Files), func(f *ast.File) bool {
 					return isTestFile(o.Fset.File(f.FileStart).Name())
 				}))

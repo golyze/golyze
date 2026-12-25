@@ -1,6 +1,8 @@
 package driver
 
 import (
+	"go/ast"
+	"go/token"
 	"go/types"
 	"maps"
 	"slices"
@@ -50,6 +52,7 @@ type bodyFacts struct {
 	mu    sync.Mutex
 	taken map[*analysis.Analyzer]bool
 	enc   objectpath.Encoder
+	fset  *token.FileSet
 	// syntax reads the declarations of a source that is a root, without its tests.
 	syntax func() *bodySyntax
 	// alone makes and checks a unit for the bodies after all, and act runs an
@@ -61,9 +64,9 @@ type bodyFacts struct {
 }
 
 // takeFrom makes source the one that n has the facts of plan from.
-func (n *node) takeFrom(source *node, plan *bodyPlan, syntax func() *bodySyntax) {
+func (n *node) takeFrom(source *node, plan *bodyPlan, fset *token.FileSet, syntax func() *bodySyntax) {
 	n.source = source
-	n.bodies = &bodyFacts{taken: map[*analysis.Analyzer]bool{}, acted: map[*analysis.Analyzer]bool{}, syntax: syntax}
+	n.bodies = &bodyFacts{taken: map[*analysis.Analyzer]bool{}, acted: map[*analysis.Analyzer]bool{}, syntax: syntax, fset: fset}
 	for _, a := range plan.facts {
 		if n.facts[a] == nil {
 			n.facts[a] = newExports()
@@ -93,7 +96,7 @@ func (n *node) take(a *analysis.Analyzer) {
 	}
 	b.taken[a] = true
 	src := n.source
-	if src.root && (src.unit.Untyped() || changedByTests(src, a)) {
+	if src.root && (src.unit.Untyped() || changedByTests(b.fset, src, a)) {
 		src = b.runAlone(a)
 	}
 	e := src.facts[a]
@@ -159,17 +162,42 @@ const (
 // a holds, which importers do not see. Only printf's facts can be: a method of
 // an interface is a wrapper when what is assigned to the interface is, and a
 // variable or field when a function assigned to it is.
-func changedByTests(n *node, a *analysis.Analyzer) bool {
+func changedByTests(fset *token.FileSet, n *node, a *analysis.Analyzer) bool {
 	if factType(a) != printfFact || !slices.ContainsFunc(n.unit.Pkg.GoFiles, isTestFile) {
 		return false
 	}
+	inTest := func(pos token.Pos) bool { return isTestFile(fset.File(pos).Name()) }
+	vars := map[types.Object]bool{}
 	for k := range n.facts[a].own.obj {
-		fn, ok := k.obj.(*types.Func)
-		if !ok || fn.Signature().Recv() != nil && types.IsInterface(fn.Signature().Recv().Type()) {
+		if !k.obj.Exported() || inTest(k.obj.Pos()) {
+			continue // importers cannot name it
+		}
+		if fn, ok := k.obj.(*types.Func); !ok {
+			vars[k.obj] = true
+		} else if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 			return true
 		}
 	}
-	return false
+	return len(vars) > 0 && slices.ContainsFunc(n.unit.Files, func(f *ast.File) bool {
+		return inTest(f.FileStart) && assignsAny(f, n.unit.Info, vars)
+	})
+}
+
+func assignsAny(f *ast.File, info *types.Info, vars map[types.Object]bool) (yes bool) {
+	ast.Inspect(f, func(n ast.Node) bool {
+		if as, ok := n.(*ast.AssignStmt); ok {
+			for _, e := range as.Lhs {
+				switch e := e.(type) {
+				case *ast.Ident:
+					yes = yes || vars[info.ObjectOf(e)]
+				case *ast.SelectorExpr:
+					yes = yes || vars[info.ObjectOf(e.Sel)]
+				}
+			}
+		}
+		return !yes
+	})
+	return yes
 }
 
 func isTestFile(name string) bool { return strings.HasSuffix(name, "_test.go") }

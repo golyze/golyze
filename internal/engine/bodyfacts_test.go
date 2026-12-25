@@ -226,7 +226,7 @@ func TestModuleBodyFactsMatchUncached(t *testing.T) {
 }
 
 // TestTestsAddNoBodyFacts has a test that alone makes a method of an interface
-// a wrapper of Printf. Importers do not see the test.
+// and a variable wrappers of Printf. Importers do not see the test.
 func TestTestsAddNoBodyFacts(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -234,9 +234,11 @@ func TestTestsAddNoBodyFacts(t *testing.T) {
 		"golyze.yaml": "rules:\n  govet/printf: error\n",
 		"w/w.go":      "package w\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(format string, args ...any) }\n\nfunc Errf(format string, args ...any) { fmt.Printf(format, args...) }\n",
 		"w/w_test.go": "package w\n\nimport \"fmt\"\n\ntype std struct{}\n\nfunc (std) Logf(format string, args ...any) { fmt.Printf(format, args...) }\n\nvar _ Logger = std{}\n",
-		"a/a.go":      "package a\n\nimport \"example.com/m/w\"\n\nfunc A(l w.Logger) {\n\tl.Logf(\"%d\", \"x\")\n\tw.Errf(\"%d\", \"x\")\n}\n",
+		"h/h.go":      "package h\n\nvar Hook func(format string, args ...any)\n",
+		"h/h_test.go": "package h\n\nimport \"fmt\"\n\nfunc init() { Hook = func(format string, args ...any) { fmt.Printf(format, args...) } }\n",
+		"a/a.go":      "package a\n\nimport (\n\t\"example.com/m/h\"\n\t\"example.com/m/w\"\n)\n\nfunc A(l w.Logger) {\n\tl.Logf(\"%d\", \"x\")\n\tw.Errf(\"%d\", \"x\")\n\th.Hook(\"%d\", \"x\")\n}\n",
 	})
-	want := []string{"7 govet/printf"}
+	want := []string{"10 govet/printf"}
 	for _, pattern := range []string{"./a", "./..."} {
 		if got, _ := findingsIn(t, dir, "", pattern); !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", pattern, got, want)
