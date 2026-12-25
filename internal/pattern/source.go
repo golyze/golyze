@@ -27,27 +27,19 @@ type Source struct {
 	t    *Tester
 	file *ast.File
 	pkg  *types.Package
-	info *types.Info
+	code *syntax // of file alone
 	// position gives a position in the file as its author has it.
 	position func(token.Pos) token.Position
 	// added is the number of declarations of file that are imports the
 	// author did not write, which come first.
 	added int
-	// text is what the parser read of the file. canFix: the file is the
-	// author's, and not what cgo made of it.
-	text   []byte
-	canFix bool
+	// text is what the parser read of the file.
+	text []byte
 }
 
 // Report returns the findings of the rule in the file.
 func (s *Source) Report(r *Rule, opts map[string]any) []Finding {
-	read := func(string) ([]byte, error) {
-		if !s.canFix {
-			return nil, errors.New("golyze fixes no file that imports \"C\"")
-		}
-		return s.text, nil
-	}
-	found := s.t.report(r, s.file, s.pkg, s.info, opts, read, unknown)
+	found := s.t.report(r, s.code, s.pkg, opts, readText(string(s.text)), unknown)
 	for i := range found {
 		found[i].Pos = s.position(found[i].pos)
 	}
@@ -102,32 +94,32 @@ func (t *Tester) Package(name string, tags []string, cgoDir string) (*Source, er
 			return nil, err
 		}
 	}
-	// Positions follow line directives only in cgo's output, which points
-	// back at its source with them: a file that go reads is the author's own.
-	compiled := l.unit.Pkg.Compiled && !slices.Contains(l.unit.Pkg.Sources, t.fset.PositionFor(l.file.Package, false).Filename)
-	specs := quoted(add)
-	src := &Source{t: t, file: l.file, pkg: l.unit.Types, info: l.unit.Info, added: len(specs), position: t.written(l.file, specs, compiled)}
-	// The file that cgo makes of one has another name.
-	if name := t.fset.File(l.file.Package).Name(); l.isWanted(name) {
-		if src.text, err = l.read(name, add); err != nil {
+	specs, read := quoted(add), func(name string) ([]byte, error) { return l.read(name, add) }
+	info := l.unit.Info
+	var cgo map[*token.File]bool
+	if cgoMade(t.fset, l.file) {
+		if l.file, err = asWritten(t.fset, name, l.file, info, info, read); err != nil {
 			return nil, err
 		}
-		src.canFix = true
+		cgo = map[*token.File]bool{t.fset.File(l.file.FileStart): true}
+	}
+	src := &Source{t: t, file: l.file, pkg: l.unit.Types, code: newSyntax([]*ast.File{l.file}, info, cgo), added: len(specs), position: t.written(l.file, specs)}
+	if src.text, err = read(name); err != nil {
+		return nil, err
 	}
 	return src, nil
 }
 
 // written gives positions of f as its author wrote it, without the imports
-// of specs on the line of its package clause. adjusted follows line
-// directives, which the files cgo generates point back at their source with.
-func (t *Tester) written(f *ast.File, specs []string, adjusted bool) func(token.Pos) token.Position {
+// of specs on the line of its package clause.
+func (t *Tester) written(f *ast.File, specs []string) func(token.Pos) token.Position {
 	width := 0
 	for _, s := range specs {
 		width += len(importText(s))
 	}
-	name := t.fset.PositionFor(f.Name.End(), adjusted)
+	name := t.fset.PositionFor(f.Name.End(), false)
 	return func(pos token.Pos) token.Position {
-		p := t.fset.PositionFor(pos, adjusted)
+		p := t.fset.PositionFor(pos, false)
 		if p.Line == name.Line && p.Column > name.Column {
 			p.Column -= width
 		}
@@ -205,7 +197,11 @@ func (l *fileLoad) check(add []string) error {
 	})
 	u := units[p]
 	for _, f := range u.Files {
-		if l.isWanted(l.t.fset.PositionFor(f.Package, p.Compiled).Filename) {
+		name := l.t.fset.PositionFor(f.Package, false).Filename
+		if cgoMade(l.t.fset, f) {
+			name = cgoSource(l.t.fset, f)
+		}
+		if l.isWanted(name) {
 			l.graph, l.unit, l.file = g, u, f
 			return nil
 		}
@@ -283,8 +279,8 @@ func (t *Tester) Snippet(src string) (*Source, error) {
 	if t.refused != nil {
 		return nil, t.refused
 	}
-	written := t.written(f, specs, false)
-	return &Source{t: t, file: f, pkg: pkg, info: info, added: len(specs), text: []byte(src), canFix: true, position: func(pos token.Pos) token.Position {
+	written := t.written(f, specs)
+	return &Source{t: t, file: f, pkg: pkg, code: newSyntax([]*ast.File{f}, info, nil), added: len(specs), text: []byte(src), position: func(pos token.Pos) token.Position {
 		p := written(pos)
 		p.Line -= header
 		return p

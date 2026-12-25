@@ -88,7 +88,7 @@ func TestIndexHidesNoMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	ins := inspector.New([]*ast.File{f})
-	index := newCallIndex(ins)
+	code := &syntax{info: info, inspector: ins, calls: newCallIndex(ins, info)}
 	for _, tc := range []struct {
 		rule string
 		want int
@@ -120,13 +120,13 @@ func TestIndexHidesNoMatch(t *testing.T) {
 		}
 		find := func(run func(pass *analysis.Pass)) []string {
 			var out []string
-			run(&analysis.Pass{Fset: fset, Files: []*ast.File{f}, Pkg: pkg, TypesInfo: info, Report: func(d analysis.Diagnostic) {
+			run(&analysis.Pass{Fset: fset, Pkg: pkg, Report: func(d analysis.Diagnostic) {
 				out = append(out, fmt.Sprint(fset.Position(d.Pos), fset.Position(d.End)))
 			}})
 			return out
 		}
-		got := find(func(pass *analysis.Pass) { r.runAt(r.env(pass, opts), r.starts(ins, index, opts)) })
-		all := find(func(pass *analysis.Pass) { r.runAt(r.env(pass, opts), r.allStarts(ins)) })
+		got := find(func(pass *analysis.Pass) { r.runAt(r.env(pass, code, opts), r.starts(ins, code.calls, opts)) })
+		all := find(func(pass *analysis.Pass) { r.runAt(r.env(pass, code, opts), r.allStarts(ins)) })
 		if !slices.Equal(got, all) || len(got) != tc.want {
 			t.Errorf("%s\nthrough the index %q\nwithout it        %q\nwant %d", tc.rule, got, all, tc.want)
 		}

@@ -24,9 +24,11 @@ var overlaid = map[string]string{
   godot/comment-period: error
   gomodguard/blocked-import: { level: error, options: { blocked: { modules: [{ example.com/dep: { reason: no } }] } } }
   lll/long-line: { level: error, options: { line-length: 60 } }
+  local/c-call: error
 `,
-	"dep/go.mod": "module example.com/dep\n\ngo 1.27\n",
-	"dep/dep.go": "package dep\n\nfunc F() {}\n",
+	".golyze/rules/c-call.yaml": "{ message: '{x}', hint: h, pattern: int($x) }\n",
+	"dep/go.mod":                "module example.com/dep\n\ngo 1.27\n",
+	"dep/dep.go":                "package dep\n\nfunc F() {}\n",
 	"a.go": `package m
 
 import (
@@ -124,7 +126,7 @@ func TestOverlay(t *testing.T) {
 			t.Errorf("with the overlay:\n%s\nwith the files on disk (cache %q):\n%s", strings.Join(with, "\n"), cacheDir, strings.Join(want, "\n"))
 		}
 	}
-	for _, linter := range []string{"bodyclose", "dupl", "errcheck", "exhaustruct_v5", "gocritic", "godot", "gomodguard", "lll"} {
+	for _, linter := range []string{"bodyclose", "dupl", "errcheck", "exhaustruct_v5", "gocritic", "godot", "gomodguard", "lll", "local"} {
 		if !slices.ContainsFunc(with, func(s string) bool { return strings.Contains(s, " "+linter+"/") }) {
 			t.Errorf("no finding of %s", linter)
 		}

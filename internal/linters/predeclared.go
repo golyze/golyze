@@ -18,7 +18,10 @@ func predeclaredLinter() *Linter {
 	l := &Linter{Name: "predeclared"}
 	l.Checks = []*Check{{Name: "shadows-predeclared", Analyzer: a, Default: true}}
 	l.Declare = sameOptions(l, func() []Option {
-		ignore := listFlagOption("ignore", &a.Flags, "ignore")
+		// Not listFlagOption, which refuses a number or a boolean alone: true is a
+		// predeclared identifier.
+		ignore := FlagOption("ignore", &a.Flags, "ignore")
+		ignore.Type, ignore.Default = StringsType, []string{}
 		setIgnore := ignore.Set
 		ignore.accepts = map[string]any{"anyOf": []any{
 			map[string]any{"type": []any{"string", "number", "boolean"}},
