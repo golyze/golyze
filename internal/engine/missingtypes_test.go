@@ -277,3 +277,193 @@ func TestMissingTypesBack(t *testing.T) {
 		})
 	}
 }
+
+// TestErrorsFromMissingTypes lints packages in which go/types reports an error
+// about correct code, because another package declares something with a type
+// that does not exist. The code in own is wrong all the same.
+func TestErrorsFromMissingTypes(t *testing.T) {
+	const decls = `package b
+
+import (
+	"unsafe"
+
+	"example.com/m/z"
+)
+
+type (
+	T struct {
+		z.NAME
+		OK int
+	}
+	Named interface {
+		z.I_NAME
+		Close() error
+	}
+	Number interface{ z.N_NAME }
+	Fn     func(z.NAME)
+	Row    struct{ A, B z.NAME }
+	Doer   struct{}
+	Taker  interface{ Do(z.NAME) }
+	Pair   struct{ T Taker }
+	Labels z.M_NAME
+	Config struct{ M z.NAME }
+)
+
+func (Doer) Do(z.NAME) {}
+
+func Take(Taker) {}
+
+func Get() *T { return nil }
+
+const (
+	Max         = z.C_NAME
+	Typed uint  = z.C_NAME
+	Size        = unsafe.Sizeof(Row{})
+	Len uintptr = unsafe.Sizeof(Row{})
+)
+
+var (
+	Bytes [Size]byte
+	Rest  [Len - 24]byte
+)
+`
+	correct := map[string]string{
+		"method":      "func F() { b.Get().Lock() }",
+		"value":       "func F(t b.T) func() { return t.Lock }",
+		"field":       "type U struct{ *b.T }\n\nfunc F(u U) int { return u.Y }",
+		"underlying":  "type U b.T\n\nfunc F(u U) int { return u.Y }",
+		"iface":       "func F(n b.Named) string { return n.Name() }",
+		"implements":  "type U struct{ b.Named }\n\nvar _ interface{ Name() string } = U{}",
+		"operator":    "func F[N b.Number](a, b N) N { return a + b }",
+		"function":    "func F(f func(z.Z)) b.Fn { return f }",
+		"unkeyed":     "type U struct{ f b.Fn }\n\nfunc F(f func(z.Z)) U { return U{f} }",
+		"conversion":  "type U struct{ A, B z.Z }\n\nfunc F(r b.Row) U { return U(r) }",
+		"signature":   "var _ interface{ Do(z.Z) } = b.Doer{}",
+		"argument":    "type U struct{}\n\nfunc (U) Do(z.Z) {}\n\nfunc F() { b.Take(U{}) }",
+		"element":     "type U struct{}\n\nfunc (U) Do(z.Z) {}\n\nvar P = b.Pair{U{}}",
+		"converted":   "type U struct{}\n\nfunc (U) Do(z.Z) {}\n\nvar V = b.Taker(U{})",
+		"key":         "func F() b.Labels {\n\tname := \"x\"\n\treturn b.Labels{name: 1, z.Key: 2}\n}",
+		"length":      "var A [b.Max]int",
+		"typedLength": "const N = b.Typed\n\nvar A [N]int",
+		"typedValue":  "func F() []int { return make([]int, b.Typed) }",
+		"size":        "var A [b.Size - 24]byte",
+		"typedSize":   "var A [b.Len - 24]byte",
+		"sizeOfArray": "var A [32]byte = b.Bytes",
+		"sizeInCase":  "func F(n uintptr) bool {\n\tswitch n {\n\tcase b.Size, 16:\n\t\treturn true\n\t}\n\treturn false\n}",
+		"indirect":    "var A [sized.Z - 24]byte",
+	}
+	files := map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  unused/unused-object: error\n",
+		"z/z.go":      "package z\n\ntype Z struct{ Y, X int }\n\nfunc (Z) Lock() {}\n\ntype I_Z interface{ Name() string }\n\ntype N_Z interface{ ~int | ~string }\n\nconst C_Z = 4\n\ntype M_Z map[string]int\n\nconst Key = \"k\"\n",
+		"sized/z.go":  "package sized\n\nimport (\n\t\"unsafe\"\n\n\t\"example.com/m/b\"\n)\n\nconst Z = unsafe.Sizeof(b.Row{})\n",
+		"own/r/r.go":  "package r\n\nimport \"unsafe\"\n\ntype A struct{ B [unsafe.Sizeof(B{})]int }\n\ntype B struct{ A A }\n",
+		"own/p.go": `package own
+
+import (
+	"strconv"
+
+	"example.com/m/b"
+)
+
+type U struct {
+	c *b.Config
+	s string
+}
+
+func Undefined(t *b.T) { t.Lock(undefined) }
+
+func Selector(t *b.T, u U) {
+	t.Lock()
+	u.Lock()
+}
+
+func Mismatch(t *b.T) string { return t.OK }
+
+func Result(t *b.T) int {
+	t.Lock()
+}
+
+func Package() int { return strconv.Itoa(1) }
+
+func Builtin() string { return len("x") }
+
+func Unused(t *b.T) { x := t.OK }
+
+func (u U) Convert(err error) { u.s = string(err) }
+`,
+	}
+	for name, src := range correct {
+		imports := "import \"example.com/m/b\"\n"
+		if strings.Contains(src, "z.") {
+			imports += "import \"example.com/m/z\"\n"
+		}
+		if name == "indirect" {
+			imports = "import \"example.com/m/sized\"\n"
+		}
+		files[name+"/p.go"] = fmt.Sprintf("package %s\n\n%s\n%s\n", name, imports, src)
+	}
+	own := []string{
+		"own/p.go:14 undefined: undefined",
+		"own/p.go:18 u.Lock undefined (type U has no field or method Lock)",
+		"own/p.go:21 cannot use t.OK (variable of type int) as string value in return statement",
+		"own/p.go:25 missing return",
+		"own/p.go:27 cannot use strconv.Itoa(1) (value of type string) as int value in return statement",
+		"own/p.go:29 cannot use len(\"x\") (constant 1 of type int) as string value in return statement",
+		"own/p.go:31 declared and not used: x",
+		"own/p.go:33 cannot convert err (variable of interface type error) to type string",
+		"own/r/r.go:5 invalid recursive type A",
+		"own/r/r.go:7 \tB refers to A",
+	}
+	slices.Sort(own)
+
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, files)
+	for i, name := range []string{"Z", "Missing", "Z", "Missing"} {
+		writeTree(t, dir, map[string]string{"b/b.go": strings.ReplaceAll(decls, "NAME", name)})
+		var skipped, errs []string
+		cachetest.Check(t, fmt.Sprintf("run %d", i), cacheDir, func(cacheDir string) ([]string, string) {
+			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir})
+			if err != nil || len(res.Errors) > 0 {
+				t.Fatal(err, res.Errors)
+			}
+			var all []string
+			skipped, errs = nil, nil
+			for _, is := range res.Issues {
+				rel, _ := filepath.Rel(dir, is.Pos.Filename)
+				line := fmt.Sprintf("%s:%d %s", rel, is.Pos.Line, is.Text)
+				all = append(all, line)
+				switch {
+				case strings.HasPrefix(is.Text, "this package was not analyzed, because "):
+					skipped = append(skipped, filepath.Dir(rel))
+				case is.Rule == typecheckRule && !strings.HasPrefix(is.Text, "undefined: z."):
+					errs = append(errs, line)
+				}
+			}
+			slices.Sort(all)
+			return all, ""
+		})
+		var want []string
+		if name == "Missing" {
+			want = append(slices.Collect(maps.Keys(correct)), "sized")
+			slices.Sort(want)
+		}
+		slices.Sort(skipped)
+		if !slices.Equal(skipped, want) {
+			t.Errorf("run %d: not analyzed: %q, want %q", i, skipped, want)
+		}
+		slices.Sort(errs)
+		if name == "Z" { // the types exist, and only own is wrong
+			errs = slices.DeleteFunc(errs, func(e string) bool { return strings.HasPrefix(e, "own/") })
+			if len(errs) > 0 {
+				t.Errorf("run %d: errors %q, want them only in own", i, errs)
+			}
+		} else if !slices.Equal(errs, own) {
+			t.Errorf("run %d: errors %q, want %q", i, errs, own)
+		}
+	}
+}
