@@ -62,3 +62,11 @@ func TestTreeSharesReplacesInGoWork(t *testing.T) {
 		})
 	}
 }
+
+func TestLowest(t *testing.T) {
+	for name, want := range map[string]string{"x.example/x": "v0.0.0", "x.example/x/v2": "v2.0.0", "gopkg.in/x.v1": "v1.0.0"} {
+		if got := lowest(name); got != want {
+			t.Errorf("lowest(%q) = %s, want %s", name, got, want)
+		}
+	}
+}

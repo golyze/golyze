@@ -112,6 +112,54 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		put(t, map[string]string{"app/g.go": callsDep + "\n// A comment.\n"})
 		wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
 	})
+	// The go.mod of a module outside the repository keeps its absolute path.
+	for _, tc := range []struct{ name, version, deep, uses, vendor, gowork string }{
+		{name: "a module that the workspace uses", uses: "\t../dep\n"},
+		{name: "vendor of a workspace", deep: " v0.1.0", vendor: "## workspace\n# example.com/dep v0.1.0 => DEP\n## explicit; go 1.27\nexample.com/dep\n# example.com/dep => DEP\n"},
+		{name: "vendor of a workspace that uses the module", uses: "\t../dep\n", vendor: "## workspace\n# example.com/dep v0.1.0 => DEP\n## explicit; go 1.27\n"},
+		// The words of ../c do not count here.
+		{name: "vendor of a module", version: " v0.1.0", deep: " v0.2.0", vendor: "# example.com/dep v0.1.0 => DEP\n## explicit; go 1.27\nexample.com/dep\n", gowork: "off"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changedRepo(t)
+			git(t, "rm", "-qrf", "app", "lib")
+			to := filepath.ToSlash(filepath.Dir(workingDir(t))) + "/dep"
+			mod := func(name, version string) string {
+				return "module example.com/" + name + "\n\ngo 1.27\n\nrequire example.com/dep v0.1.0\n\nreplace example.com/dep" + version + " => " + to + "\n"
+			}
+			put(t, map[string]string{
+				"golyze.yaml": dropsErrors, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n\t../c\n" + tc.uses + ")\n",
+				"go.mod": mod("m", tc.version), "a/b/go.mod": mod("b", tc.deep), "../c/go.mod": mod("c", ""), "a/b/b.go": "package b\n", "../c/c.go": "package c\n",
+				"../dep/go.mod": dep, "../dep/d.go": fails, "app/g.go": callsDep,
+			})
+			if tc.vendor != "" {
+				put(t, map[string]string{"vendor/modules.txt": strings.ReplaceAll(tc.vendor, "DEP", to)})
+			}
+			if tc.vendor != "" && tc.uses == "" {
+				put(t, map[string]string{"vendor/example.com/dep/d.go": fails})
+			}
+			commitAll(t)
+			t.Setenv("GOWORK", tc.gowork)
+			put(t, map[string]string{"app/g.go": callsDep + "\n// A comment.\n"})
+			// The second run finds the copy as the first one left it.
+			for range 2 {
+				wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+			}
+		})
+	}
+	t.Run("vendor of a workspace around the repository", func(t *testing.T) {
+		changedRepo(t)
+		top := filepath.ToSlash(workingDir(t))
+		put(t, map[string]string{
+			"golyze.yaml": dropsErrors, "../go.work": "go 1.27\n\nuse (\n\t.\n\t" + top + "\n)\n", "../go.mod": "module example.com/top\n\ngo 1.27\n",
+			"../vendor/modules.txt": "## workspace\n# example.com/dep => " + top + "/dep\n",
+		})
+		commitAll(t)
+		t.Setenv("GOFLAGS", "-mod=readonly")
+		put(t, map[string]string{"app/g.go": "package app\n"})
+		// golyze cannot write there, and the go command does not read it.
+		wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+	})
 	// The code before the change needs a generated file of a module that the
 	// current code no longer imports.
 	t.Run("a module that is no longer imported", func(t *testing.T) {

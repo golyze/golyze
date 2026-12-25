@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 )
 
 // local resolves a path in a module or workspace file of the tree. An absolute
@@ -66,16 +67,10 @@ func (t *Tree) relativeAll(in *os.Root) ([]string, error) {
 				mods = append(mods, filepath.Join(p.dir, "go.mod"))
 			}
 		}
-		if err := t.relativeVendor(in, filepath.Dir(work)); err != nil {
-			return nil, err
-		}
 	}
 	mod := t.up("go.mod")
 	if mod != "" {
 		mods = append(mods, mod)
-		if err := t.relativeVendor(in, filepath.Dir(mod)); err != nil {
-			return nil, err
-		}
 	}
 	from := map[string]string{} // where the paths of a file start, if not next to it
 	if name := modFlag(t.goFlags()); name != "" && mod != "" {
@@ -131,32 +126,71 @@ func (t *Tree) relative(in *os.Root, file, dir string) ([]dirPath, error) {
 	return paths, nil
 }
 
-// relativeVendor does for vendor/modules.txt what relative does for the files
-// that it has to agree with, since the go command compares their paths. dir is
-// the one that has the vendor directory.
-func (t *Tree) relativeVendor(in *os.Root, dir string) error {
+// vendoredReplaces starts the lines that relativeVendor adds to a
+// vendor/modules.txt.
+const vendoredReplaces = "\n// golyze: only the go.work of this copy replaces these.\n"
+
+// relativeVendors does for vendor/modules.txt what relative does for the files
+// that it has to agree with, since the go command compares their paths.
+func (t *Tree) relativeVendors(in *os.Root, replaces *workspaceReplaces) error {
+	work, mod := t.goWork(), t.up("go.mod")
+	if os.Getenv("GOWORK") == "off" {
+		work = "" // see Command
+	}
+	if work != "" {
+		if err := t.relativeVendor(in, filepath.Dir(work), replaces); err != nil {
+			return err
+		}
+	}
+	if mod != "" && (work == "" || filepath.Dir(mod) != filepath.Dir(work)) {
+		return t.relativeVendor(in, filepath.Dir(mod), nil)
+	}
+	return nil
+}
+
+// relativeVendor does it for the vendor directory in dir. For a directory that
+// the workspace replaces a module with, it writes the words that the go command
+// expects: the go.mod of a module outside the repository can keep an absolute
+// path. replaces is nil without a workspace.
+func (t *Tree) relativeVendor(in *os.Root, dir string, replaces *workspaceReplaces) error {
 	file := filepath.Join(dir, "vendor", "modules.txt")
+	if _, inRepo := t.name(file); !inRepo {
+		return nil // the user's, behind a link
+	}
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil
 	}
-	lines := bytes.SplitAfter(data, []byte("\n"))
+	// The tree can have the lines of the run before.
+	text, _, _ := bytes.Cut(data, []byte(vendoredReplaces))
+	lines := bytes.SplitAfter(text, []byte("\n"))
 	for i, line := range lines {
 		start, end, ok := strings.Cut(string(line), " => ")
 		name := strings.TrimRight(end, "\r\n")
-		if !ok || !strings.HasPrefix(start, "# ") || !filepath.IsAbs(filepath.FromSlash(name)) {
+		old, isModule := strings.CutPrefix(start, "# ")
+		if !ok || !isModule || !modfile.IsDirectoryPath(name) {
 			continue
 		}
-		to, err := directoryPath(dir, t.local(file, name))
-		if err != nil {
-			return err
+		at, to := t.local(filepath.Join(dir, "go.mod"), name), name
+		if filepath.IsAbs(filepath.FromSlash(name)) {
+			if to, err = directoryPath(dir, at); err != nil {
+				return err
+			}
+		}
+		path, version, _ := strings.Cut(old, " ")
+		if r := replaces.find(module.Version{Path: path, Version: version}); r.to == (module.Version{Path: at}) {
+			to = r.vendored
 		}
 		lines[i] = []byte(start + " => " + to + end[len(name):])
 	}
-	if text := bytes.Join(lines, nil); !bytes.Equal(text, data) {
-		return t.replace(in, file, text)
+	text = bytes.Join(lines, nil)
+	if added := replaces.addedLines(); added != "" {
+		text = slices.Concat(text, []byte(vendoredReplaces+added))
 	}
-	return nil
+	if bytes.Equal(text, data) {
+		return nil
+	}
+	return t.replace(in, file, text)
 }
 
 // replace writes a file of the tree, never through a symbolic link, which can
