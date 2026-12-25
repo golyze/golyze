@@ -229,7 +229,7 @@ func (w *dirStamper) walk(dir string, matches bool) {
 			if name == "vendor" || !load.SkippedDir(name) {
 				w.walk(filepath.Join(dir, name), matches && name != "vendor")
 			}
-		case strings.HasSuffix(name, ".go") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_"):
+		case strings.HasSuffix(name, ".go") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && !load.EndlessGoFile(dir, e):
 			goFiles = append(goFiles, filepath.Join(dir, name))
 		}
 	}
