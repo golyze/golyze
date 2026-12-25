@@ -206,7 +206,9 @@ func Report(pass *analysis.Pass, node Positioner, message string, opts ...Option
 	file := DisplayPosition(pass.Fset, node.Pos()).Filename
 	if cfg.FilterGenerated {
 		m := pass.ResultOf[generated.Analyzer].(map[string]generated.Generator)
-		if _, ok := m[file]; ok {
+		// golyze reports a finding in the output of cgo, which a //line directive
+		// of the author can leave as the file here, in the author's file.
+		if g, ok := m[file]; ok && g != generated.Cgo {
 			return
 		}
 	}

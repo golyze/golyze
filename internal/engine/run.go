@@ -733,12 +733,11 @@ func Run(o Options) (*Result, error) {
 			// Past the filters, so that no package that does not compile, or is
 			// skipped, passes without a word. They also drop the errors in a
 			// generated or ignored file.
-			reasons := missingTypeIssues(f.Unit, fset)
+			reasons := missingTypeIssues(f.Unit, st.suppressions.placer)
 			if !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule }) {
-				// cgo's output is no file to report: an error can stay there below
-				// a //line directive, and a golyze cache inside the module makes
-				// packages of it.
-				errs := slices.DeleteFunc(compileIssues(f.Unit, fset), func(is report.Issue) bool {
+				// cgo's output is no file to report, and a golyze cache inside the
+				// module makes packages of it.
+				errs := slices.DeleteFunc(compileIssues(f.Unit, st.suppressions.placer), func(is report.Issue) bool {
 					return !report.ShowsIn(is.Pos.Filename) || cgoWrote(f.Unit, fset, is.Pos.Filename)
 				})
 				if len(errs) > 0 {
@@ -1086,11 +1085,10 @@ func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 	return slices.Compact(files)
 }
 
-func missingTypeIssues(u *check.Unit, fset *token.FileSet) []report.Issue {
-	unadjust := unadjuster(u, fset)
+func missingTypeIssues(u *check.Unit, pl *placer) []report.Issue {
 	var out []report.Issue
 	for _, m := range u.MissingTypes {
-		out = append(out, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: m.Msg, Pos: diagPosition(fset, m.Pos, false, unadjust), CgoFailed: u.LostToCgo})
+		out = append(out, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: m.Msg, Pos: pl.reported(m.Pos), CgoFailed: u.LostToCgo})
 	}
 	return out
 }
@@ -1116,17 +1114,16 @@ const errorRank = -1
 
 // compileIssues are the syntax and type errors of u, and what else go refuses
 // it for.
-func compileIssues(u *check.Unit, fset *token.FileSet) []report.Issue {
-	unadjust := unadjuster(u, fset)
+func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 	var issues []report.Issue
 	for i, e := range u.ParseErrors {
 		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: syntaxText(e), Pos: syntaxPosition(e), Order: [2]int{errorRank, i}})
 	}
 	for i, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: errorPosition(u, e, unadjust), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
 	}
 	for i, e := range u.GoErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: errorPosition(u, e, unadjust), Order: [2]int{errorRank, len(u.TypeErrors) + i}})
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{errorRank, len(u.TypeErrors) + i}})
 	}
 	return issues
 }
@@ -1138,12 +1135,14 @@ func compileIssues(u *check.Unit, fset *token.FileSet) []report.Issue {
 // clean. At shadow it is an Unshown, also one for each rule.
 func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns, generated func(file string) bool) ([]report.Issue, []error, []Unshown) {
 	unshown, atShadow := map[string]string{}, map[string]string{}
-	issues := append(sup.findings(), compileIssues(u, fset)...)
-	unadjust := unadjuster(u, fset)
+	issues := append(sup.findings(), compileIssues(u, sup.placer)...)
 	for _, d := range diags {
 		// A built-in check and a Go rule can have the same analyzer.
 		for _, chk := range linters.ChecksOf(d.Analyzer) {
-			pos := diagPosition(fset, d.Pos, chk.Linter.PhysicalPos, unadjust)
+			pos := sup.reported(d.Pos)
+			if chk.Linter.PhysicalPos {
+				pos = fset.PositionFor(d.Pos, false)
+			}
 			if !again.applies(u.Pkg, chk, d, pos.Filename, fset.PositionFor(d.Pos, false).Filename) {
 				continue
 			}
@@ -1185,7 +1184,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 				continue
 			}
 			rank := chk.Rank()
-			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, End: endOf(u, fset, d.Pos, d.End, pos, chk.Linter.PhysicalPos, unadjust, sup.read), Source: sup.source(d.Pos), Order: [2]int{rank}}
+			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, End: endOf(sup.placer, d.Pos, d.End, pos, chk.Linter.PhysicalPos), Source: sup.written(d.Pos), Order: [2]int{rank}}
 			if about, ok := strings.CutPrefix(d.Category, linters.AboutPrefix); ok {
 				is.About = about
 			}
@@ -1194,8 +1193,8 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			// Related information becomes issues of its own, as golangci-lint
 			// prints it, so suppressions and the baseline can address it.
 			for i, rel := range d.Related {
-				rpos, source := unadjust(fset.PositionFor(rel.Pos, true)), sup.source(rel.Pos)
-				end := endOf(u, fset, rel.Pos, rel.End, rpos, false, unadjust, sup.read)
+				rpos, source := sup.assigned(rel.Pos), sup.written(rel.Pos)
+				end := endOf(sup.placer, rel.Pos, rel.End, rpos, false)
 				if rpos.Filename != pos.Filename {
 					rpos, source, end = pos, is.Source, is.End
 				}
@@ -1224,20 +1223,24 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 // endOf returns the end of a finding from from to to that is placed at pos, or
 // zero without one: none is given, or a //line directive puts it in another
 // file or before the start.
-func endOf(u *check.Unit, fset *token.FileSet, from, to token.Pos, pos token.Position, physical bool, unadjust func(token.Position) token.Position, read func(string) ([]byte, error)) report.End {
+func endOf(pl *placer, from, to token.Pos, pos token.Position, physical bool) report.End {
+	fset := pl.fset
 	if to <= from || fset.File(to) != fset.File(from) {
 		return report.End{}
 	}
-	// diagPosition takes a position in a file that is not Go as written, which
+	// placer.reported takes a position in a file that is not Go as written, which
 	// would hide that only the end is in one.
 	if !physical && fset.PositionFor(to, true).Filename != fset.PositionFor(from, true).Filename {
 		return report.End{}
 	}
-	end := diagPosition(fset, to, physical, unadjust)
+	end := pl.reported(to)
+	if physical {
+		end = fset.PositionFor(to, false)
+	}
 	if end.Filename != pos.Filename || pos.Column < 1 || end.Column < 1 || end.Line < pos.Line || end.Line == pos.Line && end.Column <= pos.Column {
 		return report.End{}
 	}
-	if f := fset.File(from); !slices.Contains(u.Pkg.Sources, f.Name()) && !asWritten(f, from, to, pos, end, read) {
+	if f := fset.File(from); !slices.Contains(pl.unit.Pkg.Sources, f.Name()) && !asWritten(f, from, to, pl.written(from), pl.written(to), pl.read) {
 		return report.End{}
 	}
 	return report.End{Line: end.Line, Column: end.Column}
@@ -1280,30 +1283,6 @@ func cgoWrote(u *check.Unit, fset *token.FileSet, name string) bool {
 	})
 }
 
-// errorPosition places a type error as diagPosition places a diagnostic. That
-// can be in cgo's output, which golyze shows nothing of; the error is then at
-// the same line of the file cgo read, since cgo keeps the lines.
-func errorPosition(u *check.Unit, e types.Error, unadjust func(token.Position) token.Position) token.Position {
-	pos := diagPosition(e.Fset, e.Pos, false, unadjust)
-	// A name in a directive of cgo can differ from that in Sources by symbolic
-	// links, so what says that pos is in cgo's output is that it is physical.
-	if !u.Pkg.Compiled || pos.Filename != e.Fset.PositionFor(e.Pos, false).Filename || slices.Contains(u.Pkg.Sources, pos.Filename) {
-		return pos
-	}
-	i := slices.IndexFunc(u.Files, func(f *ast.File) bool { return e.Fset.File(f.Pos()) == e.Fset.File(e.Pos) })
-	if i < 0 {
-		return pos
-	}
-	// The header cgo writes ends in a directive that names the file it read,
-	// by its path without symbolic links.
-	written, raw := e.Fset.PositionFor(u.Files[i].Package, true), e.Fset.PositionFor(u.Files[i].Package, false)
-	base := filepath.Base(written.Filename)
-	if j := slices.IndexFunc(u.Pkg.Sources, func(src string) bool { return filepath.Base(src) == base }); j >= 0 {
-		return token.Position{Filename: u.Pkg.Sources[j], Line: pos.Line - (raw.Line - written.Line), Column: pos.Column}
-	}
-	return pos
-}
-
 // syntaxText is the message of a syntax error without the position, which the
 // finding has. It keeps what go/scanner says about the errors after the first.
 func syntaxText(err error) string {
@@ -1313,7 +1292,7 @@ func syntaxText(err error) string {
 	return err.Error()
 }
 
-// syntaxPosition places a syntax error as diagPosition places a diagnostic.
+// syntaxPosition places a syntax error as placer.reported places a diagnostic.
 func syntaxPosition(err error) token.Position {
 	pos := errPos(err)
 	var parse *check.ParseError
@@ -1332,43 +1311,6 @@ func attachedHint(d analysis.Diagnostic) string {
 		}
 	}
 	return ""
-}
-
-// diagPosition places a diagnostic where golangci-lint does: at the
-// position a //line directive assigns, unless that names a file other than
-// a .go file, or the linter's wrapper reports the physical position.
-func diagPosition(fset *token.FileSet, p token.Pos, physical bool, unadjust func(token.Position) token.Position) token.Position {
-	pos := fset.PositionFor(p, true)
-	if physical || filepath.Ext(pos.Filename) != ".go" {
-		return fset.PositionFor(p, false)
-	}
-	return unadjust(pos)
-}
-
-// unadjuster maps positions back to the physical ones in the files whose
-// package clause a //line directive moves to another file name, as
-// golangci-lint's filename_unadjuster does: an issue under that name is
-// placed by its offset in the file. cgo's output is left out: its
-// directives point back at the source, and golangci-lint skips it, as its
-// copies in the build cache have no .go suffix.
-func unadjuster(u *check.Unit, fset *token.FileSet) func(token.Position) token.Position {
-	var m map[string]*token.File
-	for _, f := range u.Files {
-		adj := fset.PositionFor(f.Pos(), true).Filename
-		raw := fset.PositionFor(f.Pos(), false).Filename
-		if adj != "" && adj != raw && strings.HasSuffix(raw, ".go") && slices.Contains(u.Pkg.Sources, raw) {
-			if m == nil {
-				m = map[string]*token.File{}
-			}
-			m[adj] = fset.File(f.Pos())
-		}
-	}
-	return func(pos token.Position) token.Position {
-		if tf := m[pos.Filename]; tf != nil && pos.Offset <= tf.Size() {
-			return fset.PositionFor(tf.Pos(pos.Offset), false)
-		}
-		return pos
-	}
 }
 
 func logSpent(w io.Writer, dr *driver.Result) {

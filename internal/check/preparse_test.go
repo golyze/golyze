@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 func TestPreparse(t *testing.T) {
@@ -39,7 +41,7 @@ func TestPreparse(t *testing.T) {
 
 	t.Run("a unit below ModeFull leaves the files", func(t *testing.T) {
 		pp, o := start()
-		if files, errs := parseFiles(o, ModeDecl, []string{a}); len(files) != 1 || len(errs) != 0 {
+		if files, errs := parseFiles(o, ModeDecl, &load.Package{GoFiles: []string{a}}); len(files) != 1 || len(errs) != 0 {
 			t.Fatalf("got %d files and errors %v", len(files), errs)
 		}
 		if _, _, ok := pp.take(a); !ok {
@@ -49,7 +51,7 @@ func TestPreparse(t *testing.T) {
 
 	t.Run("one ModeFull unit takes each file", func(t *testing.T) {
 		pp, o := start()
-		files, errs := parseFiles(o, ModeFull, []string{a, c, bad})
+		files, errs := parseFiles(o, ModeFull, &load.Package{GoFiles: []string{a, c, bad}})
 		if len(files) != 3 || len(errs) != 1 {
 			t.Fatalf("got %d files and errors %v, want 3 files and one error", len(files), errs)
 		}
@@ -59,7 +61,7 @@ func TestPreparse(t *testing.T) {
 		if _, _, ok := pp.take(a); ok {
 			t.Error("a.go was taken twice")
 		}
-		again, _ := parseFiles(o, ModeFull, []string{a})
+		again, _ := parseFiles(o, ModeFull, &load.Package{GoFiles: []string{a}})
 		if len(again) != 1 || again[0] == files[0] {
 			t.Error("a second unit did not parse a.go itself")
 		}
@@ -70,7 +72,7 @@ func TestPreparse(t *testing.T) {
 		if _, _, ok := pp.take(b); ok {
 			t.Fatal("b.go was preparsed")
 		}
-		files, errs := parseFiles(o, ModeFull, []string{b})
+		files, errs := parseFiles(o, ModeFull, &load.Package{GoFiles: []string{b}})
 		if len(files) != 1 || len(errs) != 0 {
 			t.Errorf("got %d files and errors %v", len(files), errs)
 		}
@@ -81,7 +83,7 @@ func TestPreparse(t *testing.T) {
 		pp := StartPreparse(fset, &ctxt, 2, func(fn func(string, []fs.DirEntry)) {})
 		pp.Stop()
 		pp.workers.Wait()
-		files, errs := parseFiles(Options{Fset: fset, ReadFile: os.ReadFile, Preparse: pp}, ModeFull, []string{a})
+		files, errs := parseFiles(Options{Fset: fset, ReadFile: os.ReadFile, Preparse: pp}, ModeFull, &load.Package{GoFiles: []string{a}})
 		if len(files) != 1 || len(errs) != 0 {
 			t.Errorf("got %d files and errors %v", len(files), errs)
 		}
@@ -133,7 +135,7 @@ func TestPositionOrder(t *testing.T) {
 					t.Fatalf("%s was not preparsed", name)
 				}
 			}
-			files, errs := parseFiles(o, ModeFull, names)
+			files, errs := parseFiles(o, ModeFull, &load.Package{GoFiles: names})
 			if len(errs) != 0 {
 				t.Fatal(errs)
 			}
