@@ -82,7 +82,11 @@ var errRuleExists = errors.New("the rule file exists")
 // nameTaken returns an error when a rule in dirs has the name. It builds and
 // runs the Go rules there, which only the golyze built with them can name.
 func nameTaken(name, path string, dirs []string, rel func(string) string, stderr io.Writer) error {
-	for _, f := range pattern.Files(dirs) {
+	files, err := pattern.List(dirs)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
 		switch {
 		case filepath.Base(f) != name+".yaml":
 		case f == path:

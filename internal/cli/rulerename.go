@@ -189,8 +189,9 @@ func (r *renamer) start(path string) (*config.Config, error) {
 
 // hasPattern reports whether a directory has a pattern rule, by its exact name on a
 // file system that ignores case too.
-func hasPattern(dir, id string) bool {
-	return slices.Contains(pattern.Files([]string{dir}), filepath.Join(dir, strings.TrimPrefix(id, local)+".yaml"))
+func hasPattern(dir, id string) (bool, error) {
+	files, err := pattern.List([]string{dir})
+	return slices.Contains(files, filepath.Join(dir, strings.TrimPrefix(id, local)+".yaml")), err
 }
 
 // goNames returns the names of the Go rules in a directory.
@@ -211,8 +212,8 @@ func (r *renamer) goNames(dir string) ([]string, error) {
 
 // defines reports whether a directory of rules has one with an ID.
 func (r *renamer) defines(dir, id string) (bool, error) {
-	if hasPattern(dir, id) {
-		return true, nil
+	if has, err := hasPattern(dir, id); has || err != nil {
+		return has, err
 	}
 	names, err := r.goNames(dir)
 	return slices.Contains(names, strings.TrimPrefix(id, local)), err
@@ -223,7 +224,9 @@ func (r *renamer) findRule(c *config.Config) error {
 	old, id := strings.TrimPrefix(r.old, local), strings.TrimPrefix(r.new, local)
 	var mods []string
 	for _, dir := range c.RuleDirs {
-		if hasPattern(dir, r.old) {
+		if has, err := hasPattern(dir, r.old); err != nil {
+			return err
+		} else if has {
 			r.home = dir
 			break
 		}
@@ -350,7 +353,9 @@ func (r *renamer) newIsFree() error {
 					return fmt.Errorf("%s sees two rules with the ID %s, in %s and %s", r.rel(c.Path), r.old, r.rel(r.home), r.rel(dir))
 				}
 			}
-			if hasPattern(dir, r.new) {
+			if has, err := hasPattern(dir, r.new); err != nil {
+				return err
+			} else if has {
 				return fmt.Errorf("there is a rule %s already: %s", r.new, r.rel(filepath.Join(dir, strings.TrimPrefix(r.new, local)+".yaml")))
 			}
 			if here && r.goRule {

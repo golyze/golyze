@@ -31,6 +31,11 @@ func TestUnreadableRuleDirectory(t *testing.T) {
 		{name: "run with Go rules without search permission", rules: goRule, dir: ".golyze/rules", mode: 0o444},
 		{name: "rule test", rules: patternRule, dir: ".golyze/rules", args: []string{"rule", "test"}},
 		{name: "explain", rules: patternRule, dir: ".golyze/rules", args: []string{"explain", "local/r"}},
+		{name: "rule new", rules: patternRule, dir: ".golyze/rules", args: []string{"rule", "new", "r"}},
+		{name: "rule new without read permission", rules: patternRule, dir: ".golyze/rules", mode: 0o333, args: []string{"rule", "new", "r"}},
+		{name: "rule new with Go rules without search permission", rules: goRule, dir: ".golyze/rules", mode: 0o444, args: []string{"rule", "new", "r"}},
+		{name: "rule rename", rules: patternRule, dir: ".golyze/rules", args: []string{"rule", "rename", "local/r", "local/s"}},
+		{name: "rule rename without read permission", rules: patternRule, dir: ".golyze/rules", mode: 0o111, args: []string{"rule", "rename", "local/r", "local/s"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := map[string]string{
@@ -40,6 +45,7 @@ func TestUnreadableRuleDirectory(t *testing.T) {
 			}
 			maps.Copy(files, tc.rules)
 			module(t, files)
+			git(t, "init", "-q")
 			fi, err := os.Stat(tc.dir)
 			if err != nil {
 				t.Fatal(err)

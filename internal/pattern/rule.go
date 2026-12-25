@@ -164,13 +164,39 @@ func Load(dirs []string) ([]*Rule, error) {
 			seen[r.Name] = name
 			out = append(out, r)
 		}
-		// A directory that can be listed but not searched hides the go.mod of
-		// Go rules, which then look like no rules at all. After the files, so
-		// that the error names one where there is one.
-		if _, err := os.Stat(dir + string(filepath.Separator) + "."); err != nil && !absent(err) {
-			return nil, &fs.PathError{Op: "open", Path: dir, Err: errors.Unwrap(err)}
+		// After the files, so that the error names one where there is one.
+		if err := searchable(dir); err != nil {
+			return nil, err
 		}
 	}
+	return out, nil
+}
+
+// searchable returns why the files in dir cannot be opened. A directory that
+// can be listed but not searched hides the go.mod of Go rules, which then look
+// like no rules at all.
+func searchable(dir string) error {
+	if _, err := os.Stat(dir + string(filepath.Separator) + "."); err != nil && !absent(err) {
+		return &fs.PathError{Op: "open", Path: dir, Err: errors.Unwrap(err)}
+	}
+	return nil
+}
+
+// List is Files for a caller that does not load the rules: it says why a
+// directory cannot be read, which would otherwise look like one without rules.
+func List(dirs []string) ([]string, error) {
+	var out []string
+	for _, dir := range dirs {
+		files, err := ruleFiles(dir)
+		if err == nil {
+			err = searchable(dir)
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, files...)
+	}
+	sort.Strings(out)
 	return out, nil
 }
 
