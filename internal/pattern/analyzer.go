@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
+	"golang.org/x/tools/go/ast/edge"
 	"golang.org/x/tools/go/ast/inspector"
 )
 
@@ -99,8 +100,16 @@ func (r *Rule) accepts(pass *analysis.Pass, m *matcher, at inspector.Cursor, stm
 }
 
 func enclosedBy(pass *analysis.Pass, c *compiled, at inspector.Cursor) bool {
+	child := at
 	for a := range at.Enclosing() {
 		if a == at {
+			continue
+		}
+		from := child.ParentEdgeKind()
+		child = a
+		// The statements of a clause do not enclose its expressions or its
+		// communication, which run before them.
+		if c.root == nil && (from == edge.CaseClause_List || from == edge.CommClause_Comm) {
 			continue
 		}
 		if _, ok := c.matchAt(pass.Fset, a.Node(), nil); ok {
@@ -124,8 +133,9 @@ func matchInside(fset *token.FileSet, patterns []*compiled, n ast.Node, stmts []
 			return !found
 		})
 	}
-	// A sequence also matches in statements that are not an ast.BlockStmt: a
-	// case body, and the statements the match itself spans.
+	// The statements the match itself spans are not the whole list of a node,
+	// and neither is the body of a match that is a clause, which is not tried
+	// itself.
 	sequences := func(list []ast.Stmt) {
 		for _, c := range patterns {
 			if c.root == nil {
@@ -134,18 +144,16 @@ func matchInside(fset *token.FileSet, patterns []*compiled, n ast.Node, stmts []
 		}
 	}
 	visit := func(d ast.Node) bool {
-		switch clause := d.(type) {
+		switch d.(type) {
 		case nil, *ast.CommentGroup:
 			return false
-		case *ast.CaseClause:
-			sequences(clause.Body)
-		case *ast.CommClause:
-			sequences(clause.Body)
 		}
 		if d != n || stmts != nil {
 			for _, c := range patterns {
 				try(c, d)
 			}
+		} else if body, ok := clauseBody(d); ok {
+			sequences(body)
 		}
 		return !found
 	}

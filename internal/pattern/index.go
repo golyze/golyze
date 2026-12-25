@@ -16,7 +16,7 @@ import (
 // callIndex holds, under the last name of each function a package calls
 // (Now for time.Now, Lock for mu.Lock), where a pattern that names the
 // function can match: the call, a statement made of the call, and the block
-// that statement is directly in. The nodes of a name are in source order.
+// or clause that statement is directly in. The nodes of a name are in source order.
 //
 // All rules share the index, so that a rule costs the calls of its function
 // and not a walk that matches every call of the package.
@@ -44,9 +44,9 @@ func newCallIndex(ins *inspector.Inspector) callIndex {
 			index[name] = append(l, at)
 		}
 	}
-	for c := range ins.Root().Preorder((*ast.CallExpr)(nil), (*ast.DeferStmt)(nil), (*ast.GoStmt)(nil), (*ast.AssignStmt)(nil), (*ast.BlockStmt)(nil)) {
-		if block, ok := c.Node().(*ast.BlockStmt); ok {
-			for _, s := range block.List {
+	for c := range ins.Root().Preorder((*ast.CallExpr)(nil), (*ast.DeferStmt)(nil), (*ast.GoStmt)(nil), (*ast.AssignStmt)(nil), (*ast.BlockStmt)(nil), (*ast.CaseClause)(nil), (*ast.CommClause)(nil)) {
+		if list, ok := stmtList(c.Node()); ok {
+			for _, s := range list {
 				add(s, c)
 			}
 			continue
@@ -122,7 +122,7 @@ func (r *Rule) calledNames(p ast.Node, opts map[string]any) (names []string, ok 
 
 // starts returns the nodes where the rule's pattern can match, in source
 // order: the nodes the index has for the rarest of the functions the pattern
-// calls, or every node of the pattern's type when it names none.
+// calls, or every node of the pattern's types when it names none.
 func (r *Rule) starts(ins *inspector.Inspector, index callIndex, opts map[string]any) iter.Seq[inspector.Cursor] {
 	parts := []ast.Node{r.pattern.root}
 	if r.pattern.root == nil {
@@ -153,10 +153,7 @@ func (r *Rule) starts(ins *inspector.Inspector, index callIndex, opts map[string
 	return slices.Values(slices.Compact(rarest))
 }
 
-// allStarts returns every node of the type the rule's pattern starts at.
+// allStarts returns every node of the types the rule's pattern starts at.
 func (r *Rule) allStarts(ins *inspector.Inspector) iter.Seq[inspector.Cursor] {
-	if root := r.pattern.subscribe(); root != nil {
-		return ins.Root().Preorder(root)
-	}
-	return ins.Root().Preorder()
+	return ins.Root().Preorder(r.pattern.subscribe()...)
 }

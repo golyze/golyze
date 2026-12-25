@@ -111,6 +111,7 @@ func TestFix(t *testing.T) {
 		{"a word before a parenthesis that goes", "pattern: ($x)\nfix: $x\n", "func f() int { return(1) }", "func f() int { return 1 }"},
 		{"an operand of defer", plain, "func f() { defer from(1); go from(2) }", "func f() { defer to(1); go to(2) }"},
 		{"an else", "pattern: 'if $c { a() }'\nfix: 'if $c { b() }'\n", "func f() { if x { } else if y { a() } }", "func f() {\n\tif x {\n\t} else if y {\n\t\tb()\n\t}\n}"},
+		{"several statements in clause bodies", "pattern: |\n  $m.Lock()\n  $m.Unlock()\nfix: $m.Sync()\n", "func f(m T, k int, c chan int) {\n\tswitch k {\n\tcase 1:\n\t\ta()\n\t\tm.Lock()\n\t\tm.Unlock()\n\t}\n\tselect {\n\tcase <-c:\n\t\tm.Lock()\n\t\tm.Unlock()\n\tdefault:\n\t\tm.Lock()\n\t\tm.Unlock()\n\t}\n}", "func f(m T, k int, c chan int) {\n\tswitch k {\n\tcase 1:\n\t\ta()\n\t\tm.Sync()\n\t}\n\tselect {\n\tcase <-c:\n\t\tm.Sync()\n\tdefault:\n\t\tm.Sync()\n\t}\n}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, why := fixAll(t, rule(t, "message: m\nhint: h\n"+tc.rule), tc.src)
