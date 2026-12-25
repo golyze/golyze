@@ -694,8 +694,9 @@ func Run(o Options) (*Result, error) {
 			}
 			st.issues = proc.Filter(issues)
 			// Past the filters, so that no package is skipped without a word.
-			// They also drop what cgo says about a generated or ignored file.
-			hidden := len(p.CgoErrors) > 0 && !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule })
+			// They also drop what cgo, or an import cycle, says about a generated or
+			// ignored file.
+			hidden := len(p.CgoErrors)+len(p.Refused) > 0 && !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule })
 			reasons := f.Unit.MissingTypes
 			if hidden {
 				reasons = f.Unit.TypeErrors

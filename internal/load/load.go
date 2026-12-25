@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,9 @@ type Package struct {
 	// package it resolves to.
 	ImportMap map[string]string
 	Imports   []*Package
+	// Refused maps the import paths, as written in source, that Imports leaves
+	// out because of an import cycle to what is wrong.
+	Refused map[string]string
 	// SrcImports are the import paths as written in the package's files.
 	SrcImports []string
 
@@ -646,8 +650,8 @@ func build(all []*listed, tests bool) *Graph {
 	for _, p := range g.ByID {
 		p.toolchain = toolchain
 	}
-	// `go list -deps` prints dependencies before dependents, so this order
-	// is already topological.
+	// `go list -deps` prints dependencies before dependents, so without an
+	// import cycle this order is already topological.
 	for _, l := range all {
 		p := g.ByID[l.ImportPath]
 		seen := map[string]bool{}
@@ -662,6 +666,7 @@ func build(all []*listed, tests bool) *Graph {
 		}
 		g.Packages = append(g.Packages, p)
 	}
+	refuseCycles(g)
 	mergeCopies(g)
 	g.Roots = roots(g, tests)
 	return g
@@ -681,7 +686,11 @@ func mergeCopies(g *Graph) {
 	rep := map[string]*Package{}
 	for i, p := range g.Packages {
 		h := sha256.New()
-		for _, s := range [][]string{{p.PkgPath, p.Name, p.Dir, fmt.Sprint(p.Standard, p.Cgo)}, p.GoFiles, p.OtherFiles, p.Ignored, p.Embed, p.Errors} {
+		var refused []string
+		for _, path := range slices.Sorted(maps.Keys(p.Refused)) {
+			refused = append(refused, path, p.Refused[path])
+		}
+		for _, s := range [][]string{{p.PkgPath, p.Name, p.Dir, fmt.Sprint(p.Standard, p.Cgo)}, p.GoFiles, p.OtherFiles, p.Ignored, p.Embed, p.Errors, refused} {
 			for _, x := range s {
 				h.Write([]byte(x))
 				h.Write([]byte{0})
