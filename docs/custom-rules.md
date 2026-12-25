@@ -273,7 +273,13 @@ examples:
 
 `assignable-to` takes such types too: `net/http.Header`, `*net/http.Request`, `[]byte` or `map[string]error`. It also holds for `nil` where `T` is a pointer, slice, map, channel, function or interface. `implements` takes the name of an interface, or one written out, as `interface{ Close() error }`. For both, the code need not import the package of the type: see [Names](#names).
 
-An option's type is `string`, `int`, `bool` or `[]string`.
+An option's type is `string`, `int`, `bool` or `[]string`. Three conditions take one, as `$options.<name>` in place of the whole value:
+
+- `object: { in: $options.functions }` takes a `[]string`.
+- `type: $options.banned` takes a `string`. While it is empty, no expression has the type.
+- `text: $options.names` takes a `string`, which has to be a regular expression, also in `golyze.yaml`. An empty one matches any text.
+
+golyze refuses a rule with an option in `implements` or `assignable-to`, with one of another type, or with more than the option in the value, as in `text: ^$options.names`.
 
 #### Names
 
@@ -300,7 +306,7 @@ A wrong name makes a rule find nothing, so golyze checks the names. `golyze run`
 
 `golyze run` decides by the rule file, `golyze.yaml` and the golyze version alone, so that a rule that is right for you does not stop the run of a colleague with another Go or another directory. It therefore says nothing of `filepath.Glob`, which can be a package of yours: run `golyze rule test` after writing a rule. `golyze rule test` fails on a name only when it can tell: it takes a name that the installed Go declares anywhere, a field or a name of another platform too, and only notes one in a package that it cannot read in full, as of a Go newer than golyze's.
 
-Both check the names that a rule file has, the defaults of its options included, and those that `golyze.yaml` gives an option. `golyze rule test` with rule files as arguments does not read `golyze.yaml`, and `golyze run` checks only enabled rules. The names in `type` are not checked. Both commands fail on a rule whose `assignable-to` is not written as a type, such as `[]`, or whose `implements` cannot be an interface, such as `*net/http.Request`. `assignable-to` also refuses a struct with an embedded field.
+Both check the names that a rule file has, the defaults of its options included, and those that `golyze.yaml` gives an option. `golyze rule test` with rule files as arguments does not read `golyze.yaml`, and `golyze run` checks only enabled rules. The names in `type` are not checked, nor those that an option gives it. Both commands fail on a rule whose `assignable-to` is not written as a type, such as `[]`, or whose `implements` cannot be an interface, such as `*net/http.Request`. `assignable-to` also refuses a struct with an embedded field.
 
 `implements` and `assignable-to` name a type with the import path of its package too: `net/http.Handler`, `example.com/m/store.Store`. They hold for a value also when its package does not import that of the type, and golyze reads the package when nothing in the run does. The name of the package can stand for its import path, as in `http.Handler`, but the import path is safer, since what the name means can depend on the linted package:
 
