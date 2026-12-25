@@ -109,6 +109,9 @@ func listOwnWith(o Options, env map[string]string, c *ownContextCall) ([]*listed
 	if err := l.loadAll(matched); err != nil {
 		return nil, nil, err
 	}
+	if l.importCycle() {
+		return nil, nil, decline("import cycle")
+	}
 	all, err := l.output(matched)
 	return all, l.src, err
 }
@@ -774,6 +777,34 @@ func (l *ownLister) resolveImports(p *ownPkg) error {
 		return decline("%s: %v", p.path, err)
 	}
 	return nil
+}
+
+// importCycle reports whether packages import each other in a circle, tests
+// left out.
+func (l *ownLister) importCycle() bool {
+	const onPath, done = 1, 2
+	state := make(map[*ownPkg]int, len(l.pkgs))
+	var visit func(p *ownPkg) bool
+	visit = func(p *ownPkg) bool {
+		switch state[p] {
+		case onPath:
+			return true
+		case done:
+			return false
+		}
+		state[p] = onPath
+		if slices.ContainsFunc(p.imports, visit) || slices.ContainsFunc(p.deps, visit) {
+			return true
+		}
+		state[p] = done
+		return false
+	}
+	for _, p := range l.pkgs {
+		if visit(p) {
+			return true
+		}
+	}
+	return false
 }
 
 // cgoDeps are the packages go adds to a cgo package's dependencies.

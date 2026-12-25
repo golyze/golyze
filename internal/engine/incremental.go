@@ -486,6 +486,9 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 // name which imports the source refers to (keptImports), and the entry lists
 // no others as dependencies: one that lost its name with its last file, or got
 // another one, would not be compared once it has the name again.
+//
+// So is why an import is refused. An edit of another package can begin or end
+// an import cycle, and the entry does not list a refused import either.
 func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key, bool) {
 	h := cache.NewHasher("src").String(p.ID)
 	if !p.Standard {
@@ -495,7 +498,7 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 			if d := g.ByID[p.ImportMap[path]]; d != nil {
 				name = d.Name
 			}
-			h.String(path).String(name)
+			h.String(path).String(name).String(p.Refused[path])
 		}
 	}
 	lists := [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed}

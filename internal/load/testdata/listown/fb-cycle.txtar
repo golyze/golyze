@@ -1,0 +1,15 @@
+Two packages that import each other (list_import_cycle).
+want: fallback: import cycle
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- p/p.go --
+package p
+
+import _ "example.com/m/q"
+-- q/q.go --
+package q
+
+import _ "example.com/m/p"

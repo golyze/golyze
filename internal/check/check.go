@@ -247,6 +247,9 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			if path == "C" {
 				return nil, errors.New("go does not support cgo in tests")
 			}
+			if why := p.Refused[path]; why != "" {
+				return nil, errors.New(why)
+			}
 			id, ok := p.ImportMap[path]
 			if !ok {
 				id = path
@@ -281,22 +284,18 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		// Those of go/types are left out, except about imports. A constant from
 		// C has no value here, so valid code has errors, such as duplicate keys
 		// of a map.
-		all := u.TypeErrors
-		u.TypeErrors = nil
-		for _, e := range all {
-			if strings.HasPrefix(e.Msg, "could not import ") {
-				u.TypeErrors = append(u.TypeErrors, e)
-			} else {
-				u.Omitted = append(u.Omitted, e)
-			}
-		}
+		u.omitAllButImports()
 		if len(u.ParseErrors) == 0 {
 			u.TypeErrors = append(u.TypeErrors, cgoErrors(o.Fset, u)...)
 			u.LostToCgo = true
 		}
 	} else if !u.DepErrors && len(u.ParseErrors) == 0 && info != nil && (u.DepCgoErrors || u.DepTypeErrors && len(u.TypeErrors) == 0) {
 		if u.MissingTypes = missingTypes(o.Fset, u); len(u.MissingTypes) > 0 {
-			u.Omitted, u.TypeErrors = u.TypeErrors, nil
+			if len(p.Refused) > 0 { // an import cycle stays one whatever cgo does
+				u.omitAllButImports()
+			} else {
+				u.Omitted, u.TypeErrors = u.TypeErrors, nil
+			}
 		}
 	}
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
@@ -309,6 +308,20 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 					fd.Body = nil
 				}
 			}
+		}
+	}
+}
+
+// omitAllButImports moves the type errors that are not about an import to
+// u.Omitted.
+func (u *Unit) omitAllButImports() {
+	all := u.TypeErrors
+	u.TypeErrors = nil
+	for _, e := range all {
+		if strings.HasPrefix(e.Msg, "could not import ") {
+			u.TypeErrors = append(u.TypeErrors, e)
+		} else {
+			u.Omitted = append(u.Omitted, e)
 		}
 	}
 }
