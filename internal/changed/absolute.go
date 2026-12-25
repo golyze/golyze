@@ -143,15 +143,15 @@ func (t *Tree) relativeVendors(in *os.Root, replaces *workspaceReplaces) error {
 		}
 	}
 	if mod != "" && (work == "" || filepath.Dir(mod) != filepath.Dir(work)) {
-		return t.relativeVendor(in, filepath.Dir(mod), nil)
+		return t.relativeVendor(in, filepath.Dir(mod), t.moduleReplaces(mod))
 	}
 	return nil
 }
 
 // relativeVendor does it for the vendor directory in dir. For a directory that
-// the workspace replaces a module with, it writes the words that the go command
-// expects: the go.mod of a module outside the repository can keep an absolute
-// path. replaces is nil without a workspace.
+// replaces a module, it writes the words that the go command expects: the go.mod
+// of a module outside the repository can keep an absolute path. The file can
+// have the words of the run before, which GOWORK=off makes different ones.
 func (t *Tree) relativeVendor(in *os.Root, dir string, replaces *workspaceReplaces) error {
 	file := filepath.Join(dir, "vendor", "modules.txt")
 	if _, inRepo := t.name(file); !inRepo {

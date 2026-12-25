@@ -36,7 +36,8 @@ func (r replacements) find(old module.Version) (replacement, bool) {
 	return to, ok
 }
 
-// workspaceReplaces are the replacements of a workspace.
+// workspaceReplaces are the replacements of a workspace, or of the only module
+// without one.
 type workspaceReplaces struct {
 	work replacements   // of the go.work, which come first
 	mods []replacements // of the go.mod files, in the order of the go.work
@@ -72,6 +73,14 @@ func (w *workspaceReplaces) addedLines() string {
 		}
 	}
 	return out.String()
+}
+
+// moduleReplaces returns those that the go command uses for a go.mod of the
+// tree without a workspace, in which it expects the words of the file as they
+// are.
+func (t *Tree) moduleReplaces(mod string) *workspaceReplaces {
+	f := parseMod(cmp.Or(modFlag(t.goFlags()), mod))
+	return &workspaceReplaces{mods: []replacements{t.replacements(mod, f.Replace, "")}}
 }
 
 // shareReplaces adds to the workspace file of the tree what its modules replace
@@ -170,8 +179,8 @@ func parseMod(file string) *modfile.File {
 }
 
 // replacements returns those that a file of the tree has. workDir is where the
-// go command lets the paths of a go.mod start for vendor/modules.txt; it takes
-// those of a go.work, which has "", as they are.
+// go command lets the paths of a go.mod start for vendor/modules.txt. It is ""
+// for a go.work, and without a workspace: go then takes the paths as they are.
 func (t *Tree) replacements(file string, replaces []*modfile.Replace, workDir string) replacements {
 	out := replacements{}
 	for _, r := range replaces {
