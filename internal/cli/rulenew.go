@@ -17,7 +17,6 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
-	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/rulemod"
 	"golang.org/x/mod/semver"
 )
@@ -247,7 +246,7 @@ func inWorkspace(dir string) bool {
 	return err == nil && work != "" && work != "off"
 }
 
-// visibleRuleDirs are the rule directories that golyze rule test reads in dir.
+// visibleRuleDirs are the rule directories whose rules a new one in dir is next to.
 // Without a golyze.yaml, which golyze run needs to see any, they are the one
 // that golyze rule new writes to there.
 func visibleRuleDirs(cfg *config.Config, dir string) []string {
@@ -261,14 +260,8 @@ func visibleRuleDirs(cfg *config.Config, dir string) []string {
 // name. It reads the source of the Go rules, and does not run them.
 func (p *rulePlace) nameTaken(name string) error {
 	dirs := visibleRuleDirs(p.cfg, p.dir)
-	files, err := pattern.List(dirs)
-	if err != nil {
+	if err := engine.CheckRuleDirs(dirs); err != nil {
 		return err
-	}
-	for _, f := range files {
-		if filepath.Base(f) == name+".yaml" {
-			return fmt.Errorf("local/%s is already a rule: %s", name, printable(p.rel(f)))
-		}
 	}
 	var mods []string
 	for _, m := range engine.GoModules(dirs) {
@@ -284,7 +277,7 @@ func (p *rulePlace) nameTaken(name string) error {
 		p.goRules = append([]string{}, names...)
 	}
 	if slices.Contains(p.goRules, name) {
-		return fmt.Errorf("local/%s is already a Go rule", name)
+		return fmt.Errorf("local/%s is already a rule", name)
 	}
 	return nil
 }

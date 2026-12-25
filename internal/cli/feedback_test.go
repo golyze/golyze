@@ -13,25 +13,17 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 )
 
-const printlnRule = `message: println is for debugging
-pattern: println($*_)
-hint: use log
-examples:
-  invalid:
-    - println("x")
-  valid:
-    - print("x")
-`
+var printlnRule = rulesOf(callsRule{Name: "noprintln", Func: "println", Message: "println is for debugging", Hint: "use log"})
 
 func judgedModule(t *testing.T, extra map[string]string) {
 	t.Helper()
 	files := map[string]string{
-		"go.mod":                        goMod,
-		"golyze.yaml":                   "rules:\n  local/no-println: shadow\n  govet/unusedresult: error\n",
-		".golyze/rules/no-println.yaml": printlnRule,
-		"a.go":                          "package m\n\nimport \"errors\"\n\nfunc F() {\n\tprintln(\"a\")\n\terrors.New(\"x\")\n\tif true {\n\t\tprintln(\"a\")\n\t}\n}\n",
-		"a_test.go":                     "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\")\n}\n",
-		"b/b.go":                        "package b\n",
+		"go.mod":      goMod,
+		"golyze.yaml": "rules:\n  local/noprintln: shadow\n  govet/unusedresult: error\n",
+		rulesFile:     printlnRule,
+		"a.go":        "package m\n\nimport \"errors\"\n\nfunc F() {\n\tprintln(\"a\")\n\terrors.New(\"x\")\n\tif true {\n\t\tprintln(\"a\")\n\t}\n}\n",
+		"a_test.go":   "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\")\n}\n",
+		"b/b.go":      "package b\n",
 	}
 	maps.Copy(files, extra)
 	module(t, files)
@@ -79,52 +71,50 @@ func change(t *testing.T, name, old, new string) {
 
 func TestRuleSampleAndFeedback(t *testing.T) {
 	judgedModule(t, nil)
-	first := succeed(t, "rule", "sample", "local/no-println")
-	want := "a.go:6:2: local/no-println: println is for debugging\n    println(\"a\")\n    errors.New(\"x\")\n    if true {\n" +
-		"a.go:9:3: local/no-println: println is for debugging\n            println(\"a\")\n        }\n    }\n" +
+	first := succeed(t, "rule", "sample", "local/noprintln")
+	want := "a.go:6:2: local/noprintln: println is for debugging\n    println(\"a\")\n    errors.New(\"x\")\n    if true {\n" +
+		"a.go:9:3: local/noprintln: println is for debugging\n            println(\"a\")\n        }\n    }\n" +
 		"2 of 2 findings, 0 judged\nnext: for each finding, run\n" +
-		"      golyze feedback local/no-println <file>:<line> --useful\n" +
-		"      golyze feedback local/no-println <file>:<line> --not-useful --reason \"...\"\n"
+		"      golyze feedback local/noprintln <file>:<line> --useful\n" +
+		"      golyze feedback local/noprintln <file>:<line> --not-useful --reason \"...\"\n"
 	if first != want {
 		t.Errorf("golyze rule sample:\n%s\nwant:\n%s", first, want)
 	}
 	put(t, map[string]string{"b/b.go": "package b\n\nfunc G() {}\n"})
-	if again := succeed(t, "rule", "sample", "local/no-println"); again != first {
+	if again := succeed(t, "rule", "sample", "local/noprintln"); again != first {
 		t.Errorf("after an edit to another file:\n%s", again)
 	}
 	code, before, _ := printed("run")
 
-	out := succeed(t, "feedback", "local/no-println", "a.go:9", "--not-useful", "--reason", "it's meant: here")
+	out := succeed(t, "feedback", "local/noprintln", "a.go:9", "--not-useful", "--reason", "it's meant: here")
 	all := judgments(t)
 	if len(all) != 1 || out != "wrote "+all[0].Path+"\n" {
 		t.Fatalf("golyze feedback printed %q and wrote %v", out, all)
 	}
 	got := all[0]
-	if got.Detects == "" || got.Golyze != "" || got.Useful || !got.Sampled || got.Entry != ".:F:local/no-println" ||
+	if got.Detects == "" || got.Golyze != "" || got.Useful || !got.Sampled || got.Entry != ".:F:local/noprintln" ||
 		got.At != "a.go:9" || got.Code != `println("a")` || got.Reason != "it's meant: here" {
 		t.Errorf("the judgment is %+v", got)
 	}
-	marked := succeed(t, "rule", "sample", "local/no-println")
-	if !strings.Contains(marked, "a.go:9:3: local/no-println: println is for debugging [judged: not useful]\n") || !strings.Contains(marked, "\n2 of 2 findings, 1 judged\n") {
+	marked := succeed(t, "rule", "sample", "local/noprintln")
+	if !strings.Contains(marked, "a.go:9:3: local/noprintln: println is for debugging [judged: not useful]\n") || !strings.Contains(marked, "\n2 of 2 findings, 1 judged\n") {
 		t.Errorf("the finding is not marked:\n%s", marked)
 	}
 	// Lines that move take the judgment along.
 	change(t, "a.go", "func F() {\n", "func F() {\n\tprint()\n\n")
-	if out := succeed(t, "rule", "sample", "local/no-println"); !strings.Contains(out, "a.go:11:3: local/no-println: println is for debugging [judged: not useful]\n") {
+	if out := succeed(t, "rule", "sample", "local/noprintln"); !strings.Contains(out, "a.go:11:3: local/noprintln: println is for debugging [judged: not useful]\n") {
 		t.Errorf("after the lines moved:\n%s", out)
 	}
 	change(t, "a.go", "\tprint()\n\n", "")
 
-	succeed(t, "feedback", "local/no-println", "a.go:6:2", "--useful")
-	wantJudged(t, "local/no-println", "2 of 2 findings, 2 judged")
+	succeed(t, "feedback", "local/noprintln", "a.go:6:2", "--useful")
+	wantJudged(t, "local/noprintln", "2 of 2 findings, 2 judged")
 	if after, stdout, _ := printed("run"); after != code || stdout != before {
 		t.Errorf("golyze run with judgments: exit %d\n%s\nwithout: exit %d\n%s", after, stdout, code, before)
 	}
 
-	change(t, ".golyze/rules/no-println.yaml", "hint: use log", "hint: use slog")
-	wantJudged(t, "local/no-println", "2 of 2 findings, 2 judged")
-	change(t, ".golyze/rules/no-println.yaml", "pattern: println($*_)", "pattern: println($x)")
-	wantJudged(t, "local/no-println", "2 of 2 findings, 0 judged")
+	change(t, rulesFile, "use log", "use slog")
+	wantJudged(t, "local/noprintln", "2 of 2 findings, 0 judged")
 }
 
 func TestFeedbackOfABuiltInRule(t *testing.T) {
@@ -154,9 +144,9 @@ func TestRuleSamplePicks(t *testing.T) {
 	judgedModule(t, map[string]string{"c.go": src.String()})
 	picked := func() []string {
 		var out []string
-		lines := strings.Split(succeed(t, "rule", "sample", "local/no-println"), "\n")
+		lines := strings.Split(succeed(t, "rule", "sample", "local/noprintln"), "\n")
 		for i, l := range lines {
-			if strings.Contains(l, ": local/no-println: ") {
+			if strings.Contains(l, ": local/noprintln: ") {
 				out = append(out, lines[i+1])
 			}
 		}
@@ -164,7 +154,7 @@ func TestRuleSamplePicks(t *testing.T) {
 		return out
 	}
 	// The 42 findings, those the baseline would allow too.
-	wantJudged(t, "local/no-println", "30 of 42 findings, 0 judged")
+	wantJudged(t, "local/noprintln", "30 of 42 findings, 0 judged")
 	before := picked()
 	change(t, "c.go", "func G() {\n", "func G() {\n\t// moved\n\n")
 	if after := picked(); !slices.Equal(before, after) {
@@ -176,12 +166,12 @@ func TestRuleSamplePicks(t *testing.T) {
 // when one of them goes.
 func TestFeedbackOnEqualLines(t *testing.T) {
 	judgedModule(t, map[string]string{"c.go": "package m\n\nfunc G() {\n\tprintln(\"c\")\n\tprintln(\"c\")\n\tprintln(\"c\")\n}\n"})
-	succeed(t, "feedback", "local/no-println", "c.go:5", "--useful")
+	succeed(t, "feedback", "local/noprintln", "c.go:5", "--useful")
 	marked := func(want int) {
 		t.Helper()
-		out := succeed(t, "rule", "sample", "local/no-println")
+		out := succeed(t, "rule", "sample", "local/noprintln")
 		for _, line := range []int{4, 5, 6, 7, 8} {
-			at := fmt.Sprintf("c.go:%d:2: local/no-println: println is for debugging", line)
+			at := fmt.Sprintf("c.go:%d:2: local/noprintln: println is for debugging", line)
 			if strings.Contains(out, at+" [judged:") != (line == want) {
 				t.Errorf("want only line %d marked:\n%s", want, out)
 				return
@@ -202,23 +192,23 @@ func TestFeedbackOnEqualLines(t *testing.T) {
 // A //line directive can name a file that is not there.
 func TestFeedbackAtALineDirective(t *testing.T) {
 	judgedModule(t, map[string]string{"c.go": "package m\n\n//line gen.go:10\nfunc G() { println(\"g\") }\n"})
-	succeed(t, "feedback", "local/no-println", "gen.go:10", "--useful")
-	wantJudged(t, "local/no-println", "3 of 3 findings, 1 judged")
+	succeed(t, "feedback", "local/noprintln", "gen.go:10", "--useful")
+	wantJudged(t, "local/noprintln", "3 of 3 findings, 1 judged")
 }
 
 func TestFeedbackRefuses(t *testing.T) {
 	judgedModule(t, nil)
 	for args, want := range map[string]string{
-		"feedback local/no-println a.go:1 --useful":              "there is no finding of local/no-println at a.go:1",
-		"feedback govet/unusedresult a.go:6 --useful":            "there is no finding of govet/unusedresult at a.go:6",
-		"feedback local/no-println a.go:6":                       "--useful or --not-useful",
-		"feedback local/no-println a.go:6 --useful --not-useful": "--useful or --not-useful",
-		"feedback local/no-println a.go:6 --not-useful":          "--reason",
-		"feedback local/no-println a.go --useful":                "want <file>:<line>",
-		"feedback local/nope a.go:6 --useful":                    `unknown rule "local/nope"`,
-		"rule sample modernize/any":                              "modernize/any is off for every file",
-		"rule sample golyze/unused-suppression":                  "is not judged",
-		"rule sample nope":                                       "is no rule ID",
+		"feedback local/noprintln a.go:1 --useful":              "there is no finding of local/noprintln at a.go:1",
+		"feedback govet/unusedresult a.go:6 --useful":           "there is no finding of govet/unusedresult at a.go:6",
+		"feedback local/noprintln a.go:6":                       "--useful or --not-useful",
+		"feedback local/noprintln a.go:6 --useful --not-useful": "--useful or --not-useful",
+		"feedback local/noprintln a.go:6 --not-useful":          "--reason",
+		"feedback local/noprintln a.go --useful":                "want <file>:<line>",
+		"feedback local/nope a.go:6 --useful":                   `unknown rule "local/nope"`,
+		"rule sample modernize/any":                             "modernize/any is off for every file",
+		"rule sample golyze/unused-suppression":                 "is not judged",
+		"rule sample nope":                                      "is no rule ID",
 	} {
 		code, stdout, stderr := printed(strings.Fields(args)...)
 		if code != 2 || !strings.Contains(stderr, want) {
@@ -237,23 +227,23 @@ func TestJudgmentsOfTwoBranchesMerge(t *testing.T) {
 	commitAll(t)
 	for _, branch := range []string{"one", "two"} {
 		git(t, "switch", "-q", "-c", branch, "main")
-		succeed(t, "feedback", "local/no-println", "a.go:6", "--useful")
+		succeed(t, "feedback", "local/noprintln", "a.go:6", "--useful")
 		commitAll(t)
 	}
 	git(t, "merge", "-q", "--no-edit", "one")
 	if n := len(judgments(t)); n != 2 {
 		t.Errorf("%d judgments after the merge", n)
 	}
-	wantJudged(t, "local/no-println", "2 of 2 findings, 1 judged")
+	wantJudged(t, "local/noprintln", "2 of 2 findings, 1 judged")
 }
 
 func TestRuleRenameKeepsJudgments(t *testing.T) {
 	ownGit(t)
 	judgedModule(t, nil)
 	git(t, "init", "-q")
-	succeed(t, "feedback", "local/no-println", "a.go:6", "--useful")
-	succeed(t, "rule", "rename", "local/no-println", "local/no-debug")
-	wantJudged(t, "local/no-debug", "2 of 2 findings, 1 judged")
+	succeed(t, "feedback", "local/noprintln", "a.go:6", "--useful")
+	renamesTo(t, "noprintln", "nodebug")
+	wantJudged(t, "local/nodebug", "2 of 2 findings, 1 judged")
 }
 
 func TestFeedbackOfAGoRule(t *testing.T) {

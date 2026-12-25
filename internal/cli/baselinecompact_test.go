@@ -161,9 +161,9 @@ func TestBaselineCompactWithARuleOff(t *testing.T) {
 func TestBaselineCompactWithARuleNotNeeded(t *testing.T) {
 	gomod := func(version string) string { return "module example.com/m\n\ngo " + version + "\n" }
 	module(t, map[string]string{
-		"go.mod": gomod("1.21"), "a.go": anyParam,
-		"golyze.yaml":          "rules:\n  local/r: error\n",
-		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n",
+		"go.mod": gomod("1.21"), "a.go": calledParam,
+		"golyze.yaml": "rules:\n  local/r: { level: error, premise: { go: \"<1.22\" } }\n",
+		rulesFile:     noCalls("r", "println"),
 	})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	put(t, map[string]string{"go.mod": gomod("1.24")})

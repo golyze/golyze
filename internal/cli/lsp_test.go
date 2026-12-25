@@ -19,12 +19,11 @@ import (
 // another package, and one at shadow. The hint is of a rule of the repository.
 var lspFiles = map[string]string{
 	"go.mod":      "module example.com/m\n\ngo 1.27\n",
-	"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/unusedresult: error\n  staticcheck/S1002: warning\n  staticcheck/S1025: shadow\n  unused/unused-object: error\n  local/no-panic: error\n",
-	".golyze/rules/no-panic.yaml": "message: Do not panic.\nhint: |\n  Return an error,\n  or call log.Fatal.\npattern: panic($_)\nexamples:\n" +
-		"  invalid: ['func f() { panic(1) }']\n  valid: ['func f() { print(1) }']\n",
-	"a/a.go": "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n",
-	"b/b.go": "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Load()\n}\n",
-	"c/c.go": "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Load()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n",
+	"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/unusedresult: error\n  staticcheck/S1002: warning\n  staticcheck/S1025: shadow\n  unused/unused-object: error\n  local/nopanic: error\n",
+	rulesFile:     rulesOf(callsRule{Name: "nopanic", Func: "panic", Message: "Do not panic.", Hint: "Return an error,\nor call log.Fatal."}),
+	"a/a.go":      "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n",
+	"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Load()\n}\n",
+	"c/c.go":      "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Load()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n",
 	// Nothing is open here.
 	"d/d.go": "package d\n\nfunc unused() {}\n",
 }
@@ -591,8 +590,8 @@ func TestLSPChangesOnDisk(t *testing.T) {
 	e.wantRun(dir, nil)
 
 	for _, change := range []map[string]string{
-		{"golyze.yaml": "rules:\n  unused/unused-object: warning\n  local/no-panic: error\n"},
-		{".golyze/rules/no-panic.yaml": strings.Replace(lspFiles[".golyze/rules/no-panic.yaml"], "Do not", "Never", 1)},
+		{"golyze.yaml": "rules:\n  unused/unused-object: warning\n  local/nopanic: error\n"},
+		{rulesFile: strings.ReplaceAll(lspFiles[rulesFile], "Do not", "Never")},
 	} {
 		put(t, change)
 		for name := range change {

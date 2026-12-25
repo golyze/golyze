@@ -373,7 +373,7 @@ var Analyzers = []*analysis.Analyzer{
 	const rules = "rules:\n  local/r: error\n  local/txt: error\n"
 	lint := func(config string, code int, wants ...string) {
 		t.Helper()
-		write(t, "golyze.yaml", config)
+		put(t, map[string]string{"golyze.yaml": config})
 		cmd := exec.Command(bin, "run", "--format", "text")
 		out, _ := cmd.CombinedOutput()
 		if code == 0 && strings.Contains(string(out), "cannot show") {
@@ -401,7 +401,7 @@ var Analyzers = []*analysis.Analyzer{
 			`example.com/m: local/txt: cannot show a finding at notes.txt:1:1, which is not in a Go file (the rule has to report it in a Go file): "in a text file"`,
 			"in a Go file (local/txt)")
 	}
-	write(t, "other.go", "package main\n")
+	put(t, map[string]string{"other.go": "package main\n"})
 	lint(shadow+"overrides:\n  - files: [other.go]\n    rules:\n      local/r: error\n", 2, "local/r: cannot show a finding without a position")
 	lint(rules+"overrides:\n  - files: [other.go]\n    rules:\n      local/r: shadow\n      local/txt: shadow\n", 2, "local/r: cannot show a finding without a position")
 	if err := os.Remove("other.go"); err != nil {
@@ -487,7 +487,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 `)
 	// A flag that golyze does not pass to cgo itself, so that the go command
 	// does.
-	write(t, "main.go", "package main\n\n// #cgo CFLAGS: -ftrapping-math\nimport \"C\"\n\nfunc main() {}\n")
+	put(t, map[string]string{"main.go": "package main\n\n// #cgo CFLAGS: -ftrapping-math\nimport \"C\"\n\nfunc main() {}\n"})
 	t.Setenv("CGO_CFLAGS_ALLOW", "-ftrapping-math")
 	cmd := exec.Command(bin, "run", "--format", "text")
 	out, _ := cmd.CombinedOutput()

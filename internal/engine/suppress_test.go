@@ -2,6 +2,7 @@ package engine
 
 import (
 	"go/ast"
+	"go/types"
 	"maps"
 	"os"
 	"path/filepath"
@@ -27,6 +28,21 @@ func identRule(name, prefix string, when func(*analysis.Pass) bool) *analysis.An
 			ast.Inspect(f, func(n ast.Node) bool {
 				if id, ok := n.(*ast.Ident); ok && strings.HasPrefix(id.Name, prefix) {
 					pass.Reportf(id.Pos(), "%s", id.Name)
+				}
+				return true
+			})
+		}
+		return nil, nil
+	}}
+}
+
+// callRule reports the calls of a function, which it names as the source does.
+func callRule(name, function string) *analysis.Analyzer {
+	return &analysis.Analyzer{Name: name, Doc: name, Run: func(pass *analysis.Pass) (any, error) {
+		for _, f := range pass.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && types.ExprString(call.Fun) == function {
+					pass.Reportf(call.Pos(), "Do not call %s.", function)
 				}
 				return true
 			})
@@ -260,8 +276,6 @@ func TestSuppressionOfLocalRules(t *testing.T) {
 		}
 	}
 	check("no rules", unknown)
-	writeTree(t, dir, map[string]string{".golyze/rules/other.yaml": "message: m\nhint: h\npattern: time.Now()\n"})
-	check("another rule", unknown)
 	writeTree(t, dir, map[string]string{".golyze/rules/go.mod": "module r\n"})
 	check("Go rules that are not built", nil)
 	always := func(*analysis.Pass) bool { return true }

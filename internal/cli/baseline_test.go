@@ -186,8 +186,8 @@ func TestBaselineRecordArguments(t *testing.T) {
 	textFormat(t)
 	files := map[string]string{
 		"go.mod": goMod, "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: error\n",
-		".golyze/rules/f.yaml": "message: m\nhint: h\npattern: errors.New($_)\n",
-		"a.go":                 removeA, "p/p.go": strings.Replace(removeA, "package m", "package p", 1),
+		rulesFile: noCalls("f", "errors.New"),
+		"a.go":    removeA, "p/p.go": strings.Replace(removeA, "package m", "package p", 1),
 	}
 	module(t, files)
 	if code, stdout, stderr := run("baseline", "record", "--rules", "govet/unusedresults"); code != 2 || stdout != "" || !strings.Contains(stderr, "did you mean govet/unusedresult?") {

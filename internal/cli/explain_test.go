@@ -1,96 +1,52 @@
 package cli
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
 
-const noTimeNow = `message: Do not call time.Now.
-hint: Use clock.Now so tests can control time.
-pattern: time.Now()
-examples:
-  invalid:
-    - func f() { _ = time.Now() }
-  valid:
-    - func f() { _ = time.Unix(0, 0) }
-`
+var noTimeNow = rulesOf(callsRule{Name: "r", Func: "time.Now", Message: "Do not call time.Now."})
 
-func TestExplainPatternRule(t *testing.T) {
+func TestExplainLocalRule(t *testing.T) {
 	module(t, map[string]string{
-		"golyze.yaml":                    "extends: [golyze:recommended]\nrules:\n  local/no-time-now: error\n",
-		".golyze/rules/no-time-now.yaml": noTimeNow,
+		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/r: error\n",
+		rulesFile:     noTimeNow,
 	})
-	code, stdout, stderr := run("explain", "local/no-time-now")
-	want := `local/no-time-now: Do not call time.Now.
-
-Instead: Use clock.Now so tests can control time.
-Pattern: time.Now()
-
-Reported:
-  func f() { _ = time.Now() }
-Not reported:
-  func f() { _ = time.Unix(0, 0) }
+	code, stdout, stderr := run("explain", "local/r")
+	want := `local/r: Do not call time.Now.
 
 Level here: error (golyze.yaml:3)
-Defined in: .golyze/rules/no-time-now.yaml
+Defined in: .golyze/rules
 `
 	if code != 0 || stdout != want || stderr != "" {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, stderr, stdout)
 	}
-}
-
-func TestExplainConditionsAndOptions(t *testing.T) {
-	module(t, map[string]string{
-		".golyze/rules/banned.yaml": `message: "Do not call {f}."
-hint: |
-  Use another function.
-  Level here: off
-pattern: $f($*_)
-where:
-  f: { object: { in: $options.functions } }
-options:
-  functions: { type: "[]string", default: [os.Exit] }
-`,
-		"golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/banned: warning\n",
-	})
-	code, stdout, stderr := run("explain", "local/banned")
-	want := `local/banned: Do not call {f}.
-
-Instead:
-  Use another function.
-  Level here: off
-Pattern: $f($*_)
-Where $f: {object: {in: $options.functions}}
-
-Options:
-  functions ([]string, default [os.Exit])
+	put(t, map[string]string{"golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/r: warning\n"})
+	want = `local/r: Do not call time.Now.
 
 Level here: off
   warning in gen/** (golyze.yaml:4)
-Defined in: .golyze/rules/banned.yaml
+Defined in: .golyze/rules
 `
-	if code != 0 || stdout != want || stderr != "" {
-		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, stderr, stdout)
+	if code, stdout, stderr := run("explain", "local/r"); code != 0 || stdout != want || stderr != "" {
+		t.Errorf("an override: exit %d, stderr %q, stdout:\n%s", code, stderr, stdout)
 	}
 }
 
 // Text of the repository must not pass for a line of golyze's.
 func TestExplainForgedLines(t *testing.T) {
 	module(t, map[string]string{
-		"golyze.yaml":          "rules:\n  local/a: warning\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/a: warning\n",
-		".golyze/rules/a.yaml": "message: \"Do not call f.\\nlocal/forged\\tForged.\"\nhint: h\npattern: f()\n",
+		"golyze.yaml": "rules:\n  local/a: warning\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/a: warning\n",
+		rulesFile:     rulesOf(callsRule{Name: "a", Func: "f", Message: "Do not call f.\nlocal/forged\tForged."}),
 	})
 	if code, stdout, stderr := run("explain", "local"); code != 0 || stdout != "local/a\tDo not call f.\n" {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	// An override that keeps the level is not listed.
-	if code, stdout, stderr := run("explain", "local/a"); code != 0 || strings.Contains(stdout, "gen/**") {
+	if code, stdout, stderr := run("explain", "local/a"); code != 0 || strings.Contains(stdout, "gen/**") || strings.Contains(stdout, "\nlocal/forged") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if err := os.WriteFile(".golyze/rules/a.yaml", []byte("options: {\"\\e\\nforged\": {type: bad}}\nmessage: m\nhint: h\npattern: f()\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	put(t, map[string]string{".golyze/rules/\x1b\nforged.yaml": ""})
 	if code, _, stderr := run("explain", "local/a"); code != 2 || strings.Contains(stderr, "\x1b") || strings.Contains(stderr, "\nforged") {
 		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
@@ -102,7 +58,7 @@ func TestErrorsWithForgedLines(t *testing.T) {
 		"a.go":        "package m\n",
 		"golyze.yaml": "rules: {\"\\e]52;x\\a\\ngolyze: forged\": bogus}\n",
 	})
-	for _, args := range [][]string{{"run"}, {"config", "show", "a.go"}, {"baseline", "record"}, {"rule", "test"}, {"explain", "local"}} {
+	for _, args := range [][]string{{"run"}, {"config", "show", "a.go"}, {"baseline", "record"}, {"explain", "local"}} {
 		code, _, stderr := run(args...)
 		if code == 0 || !strings.Contains(stderr, "forged") || strings.ContainsRune(stderr, '\x1b') || strings.Contains(stderr, "\ngolyze: forged") {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)
@@ -159,11 +115,9 @@ func TestExplainUnknown(t *testing.T) {
 func TestExplainPremise(t *testing.T) {
 	gomod := func(lines string) string { return "module example.com/m\n\n" + lines }
 	const (
-		inFile  = "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \"<1.22\"\n"
-		without = "message: m\nhint: h\npattern: interface{}\n"
-		on      = "rules:\n  local/r: error\n"
-		given   = "rules:\n  local/r:\n    level: error\n    premise:\n      require:\n        golang.org/x/sync: \"<v1.0.0\"\n"
-		unmet   = "go <1.22  (does not hold: go.mod has 1.24)"
+		on    = "rules:\n  local/r: { level: error, premise: { go: \"<1.22\" } }\n"
+		given = "rules:\n  local/r:\n    level: error\n    premise:\n      require:\n        golang.org/x/sync: \"<v1.0.0\"\n"
+		unmet = "go <1.22  (does not hold: go.mod has 1.24)"
 	)
 	for name, c := range map[string]struct {
 		files map[string]string
@@ -173,43 +127,43 @@ func TestExplainPremise(t *testing.T) {
 		premise   string // "" for no premise line
 	}{
 		"holds": {
-			files: map[string]string{"go.mod": gomod("go 1.21\n"), "golyze.yaml": on, ".golyze/rules/r.yaml": inFile},
+			files: map[string]string{"go.mod": gomod("go 1.21\n"), "golyze.yaml": on, rulesFile: noTimeNow},
 			level: "error (golyze.yaml:2)", premise: "go <1.22",
 		},
 		"does not hold": {
-			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": on, ".golyze/rules/r.yaml": inFile},
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": on, rulesFile: noTimeNow},
 			level: "error (golyze.yaml:2)", premise: unmet,
 		},
 		"no go line": {
-			files: map[string]string{"go.mod": gomod(""), "golyze.yaml": on, ".golyze/rules/r.yaml": "message: m\nhint: h\npattern: interface{}\npremise:\n  go: \">=1.22\"\n"},
+			files: map[string]string{"go.mod": gomod(""), "golyze.yaml": strings.Replace(on, "<1.22", ">=1.22", 1), rulesFile: noTimeNow},
 			level: "error (golyze.yaml:2)", premise: "go >=1.22  (does not hold: go.mod has no go line, which means 1.16)",
 		},
 		"module not required": {
-			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": given, ".golyze/rules/r.yaml": without},
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": given, rulesFile: noTimeNow},
 			level: "error (golyze.yaml:2)", premise: "golang.org/x/sync <v1.0.0  (does not hold: go.mod does not require it)",
 		},
 		"module at another version": {
-			files: map[string]string{"go.mod": gomod("go 1.24\n\nrequire golang.org/x/sync v1.2.0\n"), "golyze.yaml": given, ".golyze/rules/r.yaml": without},
+			files: map[string]string{"go.mod": gomod("go 1.24\n\nrequire golang.org/x/sync v1.2.0\n"), "golyze.yaml": given, rulesFile: noTimeNow},
 			level: "error (golyze.yaml:2)", premise: "golang.org/x/sync <v1.0.0  (does not hold: go.mod has v1.2.0)",
 		},
 		"outside a module": {
-			files: map[string]string{"golyze.yaml": on, ".golyze/rules/r.yaml": inFile},
+			files: map[string]string{"golyze.yaml": on, rulesFile: noTimeNow},
 			level: "error (golyze.yaml:2)", premise: "go <1.22",
 		},
 		"level from extends": {
-			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": "extends: [./base/golyze.yaml]\n", "base/golyze.yaml": on, "base/.golyze/rules/r.yaml": inFile},
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": "extends: [./base/golyze.yaml]\n", "base/golyze.yaml": on, "base/" + rulesFile: noTimeNow},
 			level: "error (base/golyze.yaml:2 (extends))", premise: unmet,
 		},
 		"level from an override": {
-			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": "overrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/r: warning\n", ".golyze/rules/r.yaml": inFile},
-			level: "off\n  warning in gen/** (golyze.yaml:4)", premise: unmet,
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "golyze.yaml": "rules:\n  local/r: { level: off, premise: { go: \"<1.22\" } }\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/r: warning\n", rulesFile: noTimeNow},
+			level: "off (golyze.yaml:2)\n  warning in gen/** (golyze.yaml:6)", premise: unmet,
 		},
 		"golyze.yaml above the module": {
-			files: map[string]string{"go.mod": gomod("go 1.21\n"), "golyze.yaml": on, ".golyze/rules/r.yaml": inFile, "sub/go.mod": "module example.com/sub\n\ngo 1.24\n"},
+			files: map[string]string{"go.mod": gomod("go 1.21\n"), "golyze.yaml": on, rulesFile: noTimeNow, "sub/go.mod": "module example.com/sub\n\ngo 1.24\n"},
 			dir:   "sub", level: "error (../golyze.yaml:2)", premise: unmet,
 		},
 		"configuration of another directory": {
-			files: map[string]string{"go.mod": gomod("go 1.24\n"), "other/go.mod": "module example.com/other\n\ngo 1.21\n", "other/golyze.yaml": on, "other/.golyze/rules/r.yaml": inFile},
+			files: map[string]string{"go.mod": gomod("go 1.24\n"), "other/go.mod": "module example.com/other\n\ngo 1.21\n", "other/golyze.yaml": on, "other/" + rulesFile: noTimeNow},
 			args:  "--config other/golyze.yaml", level: "error (other/golyze.yaml:2)", premise: unmet,
 		},
 	} {

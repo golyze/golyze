@@ -11,7 +11,6 @@ import (
 
 func TestRuleIDs(t *testing.T) {
 	const module = ".golyze/rules/go.mod"
-	const pattern = ".golyze/rules/clock.yaml"
 	for name, tc := range map[string]struct {
 		yaml   string
 		files  map[string]string
@@ -25,8 +24,9 @@ func TestRuleIDs(t *testing.T) {
 		"old name and typo":      {yaml: "rules:\n  vetshadow/shadw: warning\n", want: `unknown linter "vetshadow" in rule ID "vetshadow/shadw"` + notBuiltIn},
 		"old preset":             {yaml: "extends: [golyze:gosimple]\n", want: `unknown preset "golyze:gosimple": golyze:recommended is the only one, and every other rule is turned on by its ID` + notBuiltIn},
 		"existing off":           {yaml: "rules:\n  govet/printf: off\n"},
-		"local off":              {yaml: "rules:\n  local/clock: off\n", files: map[string]string{pattern: "message: m\nhint: h\npattern: time.Now()\n"}},
-		"local unknown, pattern": {yaml: "rules:\n  local/nosuch: off\n", want: `unknown rule "local/nosuch"`},
+		"local off":              {yaml: "rules:\n  local/clock: off\n", files: map[string]string{module: "module r\n"}},
+		"rule in YAML":           {yaml: "rules: {}\n", files: map[string]string{".golyze/rules/clock.yaml": "x: y\n"}, want: "golyze reads no YAML files in .golyze/rules: write the rule in Go, which `golyze rule new <name>` starts, and delete the file"},
+		"local unknown":          {yaml: "rules:\n  local/nosuch: off\n", want: `unknown rule "local/nosuch"`},
 		"local unknown, module":  {yaml: "rules:\n  local/nosuch: off\n", files: map[string]string{module: "module r\n"}},
 		"local unknown, worker":  {yaml: "rules:\n  local/nosuch: off\n", files: map[string]string{module: "module r\n"}, worker: true, want: `unknown rule "local/nosuch"`},
 		"local enabled, unbuilt": {yaml: "rules:\n  local/nosuch: error\n", files: map[string]string{module: "module r\n"}, want: "which this golyze was not built with"},

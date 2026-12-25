@@ -16,25 +16,17 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/report"
 )
 
 // premiseOf returns the premise of a rule under a configuration, or nil. An
 // override does not change it, so only the entry under `rules` has one.
-// written is the file of a pattern rule, nil for another rule.
-func premiseOf(c *config.Config, chk *linters.Check, written *pattern.Rule) *premise.Premise {
+func premiseOf(c *config.Config, chk *linters.Check) *premise.Premise {
 	if chk.Linter.Name != "local" {
 		return nil
 	}
-	if p := c.Rules[chk.ID()].Premise; p != nil {
-		return p
-	}
-	if written != nil {
-		return written.Premise
-	}
-	return nil
+	return c.Rules[chk.ID()].Premise
 }
 
 // Premised is the premise of a rule as it is shown to a user.
@@ -68,9 +60,6 @@ func (f *fileOptions) checkPremise(c *config.Config, id string, chk *linters.Che
 	case chk.Linter.Name != "local":
 		return fmt.Errorf("%s: premise is only for the repository's own rules", id)
 	}
-	if r := f.local.patterns[chk]; r != nil && r.Premise != nil {
-		return fmt.Errorf("%s: premise is declared both here and in %s: keep one", id, r.File)
-	}
 	return nil
 }
 
@@ -81,9 +70,6 @@ func (f *fileOptions) checkStyle(c *config.Config, id string, chk *linters.Check
 		return nil
 	case chk.Linter.Name != "local":
 		return fmt.Errorf("%s: style is only for the repository's own rules", id)
-	}
-	if r := f.local.patterns[chk]; r != nil {
-		return fmt.Errorf("%s: style belongs in the file of a pattern rule, %s", id, r.File)
 	}
 	return nil
 }
@@ -158,7 +144,7 @@ type conditional struct {
 func (s *scope) conditionals(c *config.Config) []conditional {
 	var out []conditional
 	for _, chk := range s.enabled[c] {
-		if pr := premiseOf(c, chk, s.local.patterns[chk]); pr != nil {
+		if pr := premiseOf(c, chk); pr != nil {
 			out = append(out, conditional{chk.ID(), chk, pr})
 		}
 	}

@@ -116,11 +116,11 @@ func TestNeovimPinned(t *testing.T) {
 func TestNeovimFixes(t *testing.T) {
 	n := neovimSetup(t, `cmd = { "golyze", "lsp" }`, "source.fixAll.golyze")
 	put(t, map[string]string{
-		filepath.Join(n.project, "golyze.yaml"):                  "rules:\n  modernize/any: error\n  staticcheck/S1025: warning\n  local/undefined: error\n",
-		filepath.Join(n.project, ".golyze/rules/undefined.yaml"): fixFiles[".golyze/rules/undefined.yaml"],
-		filepath.Join(n.project, "a/a.go"):                       "package a\n",
-		filepath.Join(n.project, "b/b.go"):                       "package b\n",
-		filepath.Join(n.project, "c/c.go"):                       "package c\n",
+		filepath.Join(n.project, "golyze.yaml"): "rules:\n  modernize/any: error\n  staticcheck/S1025: warning\n  local/undefined: error\n",
+		filepath.Join(n.project, rulesFile):     fixFiles[rulesFile],
+		filepath.Join(n.project, "a/a.go"):      "package a\n",
+		filepath.Join(n.project, "b/b.go"):      "package b\n",
+		filepath.Join(n.project, "c/c.go"):      "package c\n",
 	})
 	var result struct {
 		Error             string

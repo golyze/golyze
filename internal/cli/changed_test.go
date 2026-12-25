@@ -14,10 +14,18 @@ import (
 
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/uncached"
+	"github.com/golyze/golyze/internal/worker"
 )
 
 // The test binary stands in for golyze when a comparison starts it.
 func TestMain(m *testing.M) {
+	if os.Getenv(asGolyze) != "" {
+		worker.KeepHeld()
+		if err := carryRules(); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(2)
+		}
+	}
 	if len(os.Args) > 1 && (os.Args[1] == passName || os.Args[1] == fixedName) {
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
@@ -27,7 +35,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	if os.Getenv("TEST_AS_GOLYZE") != "" {
+	if os.Getenv(asGolyze) != "" {
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	// No test may write among the user's files, where golyze run --new does.
@@ -102,7 +110,7 @@ func git(t *testing.T, args ...string) {
 
 func put(t *testing.T, files map[string]string) {
 	t.Helper()
-	for name, text := range files {
+	for name, text := range withRuleModules(t, files) {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			t.Fatal(err)
 		}

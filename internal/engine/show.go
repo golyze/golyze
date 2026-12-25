@@ -11,7 +11,6 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/pattern"
 )
 
 // Place is where a value of the configuration is written.
@@ -35,8 +34,8 @@ type ShownRule struct {
 	Fix string
 	// Premised is judged by the module of the file.
 	Premised
-	// DefinedIn is the file of a pattern rule or the directory of the Go
-	// rule module; empty for a built-in rule.
+	// DefinedIn is the directory of the Go rule module; empty for a built-in
+	// rule.
 	DefinedIn string
 	// Unchecked: the ID may name a Go rule, which only a build with the Go
 	// rules tells, and none is enabled.
@@ -114,7 +113,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 			}
 		}
 		if chk != nil {
-			s.Premised = premisedIn(premiseOf(c, chk, options.local.patterns[chk]), filepath.Dir(file))
+			s.Premised = premisedIn(premiseOf(c, chk), filepath.Dir(file))
 		}
 		out.Rules = append(out.Rules, s)
 	}
@@ -159,14 +158,10 @@ func listedPath(dir, file string) string {
 // definitions maps the ID of each rule that a configuration sees in the
 // repository to where it is defined. The names of Go rules are known only to a golyze built with them.
 func definitions(c *config.Config) (map[string]string, error) {
-	rules, err := pattern.Load(c.RuleDirs)
-	if err != nil {
+	if err := CheckRuleDirs(c.RuleDirs); err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
-	for _, r := range rules {
-		out["local/"+r.Name] = r.File
-	}
 	next := 0
 	for i, n := range GoRuleCounts {
 		for _, a := range GoRules[next : next+n] {

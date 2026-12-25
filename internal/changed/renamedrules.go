@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/golyze/golyze/internal/detects"
 	"github.com/golyze/golyze/internal/rename"
 )
 
@@ -23,97 +22,11 @@ type RenamedRule struct {
 
 const rulesDir = ".golyze/rules"
 
-// RenamedRules finds the rules of the repository that the change gave another name
-// and left as they were otherwise. A rule that changed too is not among them: only
-// the baseline can say that it is still the same one.
+// RenamedRules finds the rules of the repository whose analyzers the change gave
+// another Name, where it did nothing else to the module of the rules but the same in
+// comments. A rule that changed too is not among them: only the baseline can say
+// that it is still the same one.
 func (r *Repo) RenamedRules(ref Reference, d *Diff) ([]RenamedRule, error) {
-	patterns, err := r.renamedPatterns(ref)
-	if err != nil {
-		return nil, err
-	}
-	analyzers, err := r.renamedAnalyzers(ref, d)
-	return append(patterns, analyzers...), err
-}
-
-func (r *Repo) path(name string) string { return filepath.Join(r.Root, filepath.FromSlash(name)) }
-
-// there reports whether the working tree has a file by its exact name.
-func (r *Repo) there(name string) bool {
-	in, _ := os.ReadDir(r.path(path.Dir(name)))
-	return slices.ContainsFunc(in, func(e os.DirEntry) bool { return e.Name() == path.Base(name) })
-}
-
-// renamedPatterns pairs the pattern rules that are gone with those that are new.
-// Diff has only Go files.
-func (r *Repo) renamedPatterns(ref Reference) ([]RenamedRule, error) {
-	const files = ":(top,glob)**/" + rulesDir + "/*.yaml"
-	out, err := r.git(call{}, "diff-index", "--name-only", "-z", "--no-renames", "--no-relative", "--diff-filter=D", ref.Commit, "--", files)
-	if err != nil {
-		return nil, err
-	}
-	// Where names differ only in case, git takes the new file for the old one.
-	known, err := r.git(call{}, "ls-files", "-z", "--full-name", "--", files)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for name := range strings.SplitSeq(string(out)+string(known), "\x00") {
-		if name != "" && !slices.Contains(names, name) && !r.there(name) && r.Has(ref, name) {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return nil, nil
-	}
-	contents, err := r.contents(ref, names)
-	if err != nil {
-		return nil, err
-	}
-	type rule struct{ dir, hash string }
-	gone, added := map[rule][]string{}, map[rule][]string{}
-	add := func(to map[rule][]string, name string, data []byte) {
-		of := rule{path.Dir(name), detects.Pattern(data)}
-		to[of] = append(to[of], strings.TrimSuffix(path.Base(name), ".yaml"))
-	}
-	var dirs []string
-	for i, name := range names {
-		add(gone, name, contents[i])
-		if !slices.Contains(dirs, path.Dir(name)) {
-			dirs = append(dirs, path.Dir(name))
-		}
-	}
-	for _, dir := range dirs {
-		files, _ := filepath.Glob(filepath.Join(r.path(dir), "*.yaml"))
-		for _, file := range files {
-			name := dir + "/" + filepath.Base(file)
-			if data, err := os.ReadFile(file); err == nil && !r.Has(ref, name) {
-				add(added, name, data)
-			}
-		}
-	}
-	var found []RenamedRule
-	for of, was := range gone {
-		// Of two rules that detect the same, nothing tells which one is which.
-		if now := added[of]; len(was) == 1 && len(now) == 1 {
-			found = append(found, RenamedRule{r.path(of.dir), was[0], now[0]})
-		}
-	}
-	slices.SortFunc(found, func(a, b RenamedRule) int { return strings.Compare(a.Dir+"\x00"+a.Old, b.Dir+"\x00"+b.Old) })
-	return found, nil
-}
-
-// rulesOf returns the directory of rules that a file is in, or "".
-func rulesOf(name string) string {
-	dir, _, ok := strings.Cut("/"+name, "/"+rulesDir+"/")
-	if !ok {
-		return ""
-	}
-	return path.Join(strings.TrimPrefix(dir, "/"), rulesDir)
-}
-
-// renamedAnalyzers finds the modules of Go rules in which the change gave
-// analyzers another Name, and did nothing else but the same in comments.
-func (r *Repo) renamedAnalyzers(ref Reference, d *Diff) ([]RenamedRule, error) {
 	edited := map[string][]string{} // the files, by the directory of the rules
 	other := map[string]bool{}      // the directories with more than edited files
 	var names []string
@@ -183,6 +96,17 @@ func (r *Repo) renamedAnalyzers(ref Reference, d *Diff) ([]RenamedRule, error) {
 		}
 	}
 	return out, nil
+}
+
+func (r *Repo) path(name string) string { return filepath.Join(r.Root, filepath.FromSlash(name)) }
+
+// rulesOf returns the directory of rules that a file is in, or "".
+func rulesOf(name string) string {
+	dir, _, ok := strings.Cut("/"+name, "/"+rulesDir+"/")
+	if !ok {
+		return ""
+	}
+	return path.Join(strings.TrimPrefix(dir, "/"), rulesDir)
 }
 
 // lines returns a text with the line ends that git stores.

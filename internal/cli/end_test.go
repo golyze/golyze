@@ -31,11 +31,11 @@ func g() {
 }
 `
 	module(t, map[string]string{
-		"go.mod":                  goMod,
-		"golyze.yaml":             "rules:\n  local/call: error\n",
-		".golyze/rules/call.yaml": "message: A call.\nhint: h\npattern: $f($*args)\n",
-		"a.go":                    src,
-		"b/b.go":                  "package b\n",
+		"go.mod":      goMod,
+		"golyze.yaml": "rules:\n  local/call: error\n",
+		rulesFile:     noCalls("call", ""),
+		"a.go":        src,
+		"b/b.go":      "package b\n",
 	})
 	ends := func(args ...string) string {
 		t.Helper()

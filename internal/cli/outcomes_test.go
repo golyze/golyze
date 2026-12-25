@@ -147,19 +147,6 @@ func TestOutcomes(t *testing.T) {
 }
 
 // What a rule of the repository detects is part of it.
-func TestOutcomesOfAPatternRule(t *testing.T) {
-	const rule = "message: no\nhint: other\npattern: os.Open($_)\n"
-	state := shopRepo(t, map[string]string{
-		"list.go": listed, "golyze.yaml": "rules:\n  local/no-open: error\n", ".golyze/rules/no-open.yaml": rule,
-	})
-	runNew(t, 1)
-	edit(t, ".golyze/rules/no-open.yaml", "$_", `"x"`)
-	runNew(t, 0)
-	if got, want := numbers(t, state), `"new":1,"rule-changed":1,"runs-until-gone":[1]`; got != want {
-		t.Errorf("%s, want %s", got, want)
-	}
-}
-
 func TestOutcomesOfAGoRule(t *testing.T) {
 	bin := goRuleModule(t, `package rules
 

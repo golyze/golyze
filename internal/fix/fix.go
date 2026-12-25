@@ -26,24 +26,6 @@ type File struct {
 	Before, After []byte
 }
 
-// Apply applies fixes to the text of files, which read returns, each fix
-// wholly or not at all. It returns the files that change, by name, and which
-// of the fixes changed one. The others meet the edits of an earlier one, to be
-// found again in the changed code, or change nothing.
-//
-// Edits that two fixes share, such as an added import, are made once. A fix
-// after which a //golyze:ignore would cover other code is not applied.
-func Apply(read func(name string) ([]byte, error), fixes []*report.Fix) (files []File, applied []bool, err error) {
-	p, err := Make(read, fixes)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, made := range p.Made {
-		applied = append(applied, made != nil)
-	}
-	return p.Files, applied, nil
-}
-
 // Pass is fixes that were applied together.
 type Pass struct {
 	// Files are those that change, by name.
@@ -56,7 +38,13 @@ type Pass struct {
 	taken map[string]edits // all of them, by file
 }
 
-// Make is Apply for a caller that needs to know what was made of each fix.
+// Make applies fixes to the text of files, which read returns, each fix
+// wholly or not at all. A fix without edits in Made was not applied: it meets the
+// edits of an earlier one, to be found again in the changed code, or changes
+// nothing.
+//
+// Edits that two fixes share, such as an added import, are made once. A fix
+// after which a //golyze:ignore would cover other code is not applied.
 func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, error) {
 	var err error
 	texts, comments, taken := map[string][]byte{}, map[string]*Text{}, map[string]edits{}

@@ -11,7 +11,6 @@ import (
 	"go/types"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -27,7 +26,6 @@ import (
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/rulescan"
 	"github.com/golyze/golyze/internal/stdfacts"
@@ -73,9 +71,6 @@ type Options struct {
 	// Fresh lints also when nothing changed since the last run, so that the
 	// result has everything. Results of packages still come from the cache.
 	Fresh bool
-	// ExamplesHold tells that a run with this configuration has checked the
-	// examples of its pattern rules.
-	ExamplesHold bool
 	// Fixes asks for the fixes of the issues (see report.Issue.Fix), which a
 	// result without a change since the last run leaves out otherwise.
 	Fixes bool
@@ -374,7 +369,7 @@ func (f *fileOptions) resolve(c *config.Config, as use) ([]*linters.Check, error
 		case as == forGoMod:
 			continue
 		case chk == nil:
-			return nil, at(fmt.Errorf("no pattern rule defines %s, so it must be a Go rule, which this golyze was not built with", id))
+			return nil, at(fmt.Errorf("%s must be a Go rule, which this golyze was not built with", id))
 		}
 		checks = append(checks, chk)
 	}
@@ -465,9 +460,8 @@ var SourceDir = func() string { return "" }
 var PrepareHeap = func() {}
 
 // GoRuleDirs returns the rule directories holding a Go rule module, when the
-// configuration enables a local rule that no pattern rule defines and this
-// golyze does not carry Go rules yet: the run then needs a golyze built with
-// them.
+// configuration enables a local rule and this golyze does not carry Go rules yet: the
+// run then needs a golyze built with them.
 func GoRuleDirs(c *config.Config) []string {
 	if IsWorker {
 		return nil
@@ -475,21 +469,14 @@ func GoRuleDirs(c *config.Config) []string {
 	return goRuleDirs(c)
 }
 
-// goRuleDirs is GoRuleDirs whatever golyze this is. It goes by the names of the
-// pattern rules' files, and leaves a mistake in one to the run.
+// goRuleDirs is GoRuleDirs whatever golyze this is.
 func goRuleDirs(c *config.Config) []string {
 	mods := goModules(c.RuleDirs)
 	if len(mods) == 0 {
 		return nil
 	}
-	defined := map[string]bool{}
-	for _, file := range pattern.Files(c.RuleDirs) {
-		defined["local/"+strings.TrimSuffix(filepath.Base(file), ".yaml")] = true
-	}
-	for _, id := range c.Enabled() {
-		if strings.HasPrefix(id, "local/") && !defined[id] {
-			return mods
-		}
+	if slices.ContainsFunc(c.Enabled(), func(id string) bool { return strings.HasPrefix(id, "local/") }) {
+		return mods
 	}
 	return nil
 }

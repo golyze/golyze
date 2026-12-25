@@ -88,7 +88,7 @@ It prints a line per issue, a hint when the rule has one, and last how the run e
 
 ```console
 $ golyze run
-token/token.go:11:9: error: Do not call time.Now. (local/no-time-now)
+token/token.go:11:9: error: Do not call time.Now. (local/no_time_now)
 	hint: Use clock.Now so tests can control time.
 token/token.go:16:14: error: printf: fmt.Printf format %d has arg id of wrong type string (govet/printf)
 golyze: fail: 2 errors in 1 package
@@ -178,18 +178,7 @@ rules:
 - **Versions live in `go.mod`.** The directory is a Go module of its own, so Dependabot and Renovate can update it.
 - **No second pass.** golyze builds the analyzers in, and they share its type checking and cache.
 
-### Pattern rules
-
-For a simple ban, a few lines of YAML are enough:
-
-```yaml
-# .golyze/rules/no-time-now.yaml
-message: Do not call time.Now.
-hint: Use clock.Now so tests can control time.
-pattern: time.Now()
-```
-
-See [Custom rules](docs/custom-rules.md) for conditions on types, options, tests, and [premises](docs/custom-rules.md#premises), with which golyze tells you when a rule is no longer needed.
+See [Custom rules](docs/custom-rules.md) for writing one, its tests, hints and fixes, and [premises](docs/custom-rules.md#premises), with which golyze tells you when a rule is no longer needed.
 
 ## Roadmap
 

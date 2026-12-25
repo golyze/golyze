@@ -235,8 +235,6 @@ func TestFixKeyErrors(t *testing.T) {
 		"rules:\n  modernize/any: { level: error, fix: safe }\n":                                                "",
 		"rules:\n  staticcheck/SA4000: { level: error, fix: safe }\n":                                           "golyze.yaml:2: staticcheck/SA4000" + none,
 		"rules:\n  govet/nilness: { level: off, fix: safe }\n":                                                  "golyze.yaml:2: govet/nilness" + none,
-		"rules:\n  local/pat: { level: error, fix: suggestion }\n":                                              "golyze.yaml:2: local/pat" + none,
-		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/pat: { level: error, fix: safe }\n":           "golyze.yaml:4: local/pat" + none,
 		"rules:\n  golyze/unused-suppression: { level: warning, fix: suggestion }\n":                            "",
 		"rules:\n  golyze/suppression-reason: { level: warning, fix: safe }\n":                                  "golyze.yaml:2: golyze/suppression-reason" + none,
 		"rules:\n  local/old: { level: error, fix: always }\n":                                                  `golyze.yaml:2: rules: local/old: unknown fix "always" (want safe or suggestion)`,
@@ -244,7 +242,7 @@ func TestFixKeyErrors(t *testing.T) {
 		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/old: { level: error, fix: { edit: safe } }\n": `golyze.yaml:4: rules: local/old: unknown fix "" (want safe or suggestion)`,
 	} {
 		dir := t.TempDir()
-		writeTree(t, dir, map[string]string{"golyze.yaml": yaml, ".golyze/rules/pat.yaml": "message: m\nhint: h\npattern: time.Now()\n"})
+		writeTree(t, dir, map[string]string{"golyze.yaml": yaml})
 		c, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
 		if err == nil {
 			_, err = Checks(c)

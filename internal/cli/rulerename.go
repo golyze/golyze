@@ -22,7 +22,6 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/rename"
 )
 
@@ -55,14 +54,11 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 		if err := r.plan(*cfgPath); err != nil {
 			return fail(err)
 		}
-		files, err := writeEdits(r.top, r.edits, r.moves)
+		files, err := writeEdits(r.top, r.edits)
 		if err != nil {
 			return fail(fmt.Errorf("no rule was renamed: %w", err))
 		}
-		fmt.Fprintf(inv.stdout, "renamed %s to %s in %s\n", r.old, r.new, count(len(files)+len(r.moves), "file"))
-		for _, m := range r.moves {
-			fmt.Fprintf(inv.stdout, "%s -> %s\n", printable(r.rel(m.From)), printable(r.rel(m.To)))
-		}
+		fmt.Fprintf(inv.stdout, "renamed %s to %s in %s\n", r.old, r.new, count(len(files), "file"))
 		for _, f := range files {
 			fmt.Fprintln(inv.stdout, printable(r.rel(f.Name)))
 		}
@@ -70,16 +66,16 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 	}
 }
 
-// writeEdits writes all files below top and moves others, or changes nothing. It
+// writeEdits writes all files below top, or changes nothing. It
 // returns the files in their order.
-func writeEdits(top string, edits map[string]fix.File, moves []fix.Move) ([]fix.File, error) {
+func writeEdits(top string, edits map[string]fix.File) ([]fix.File, error) {
 	// An interrupt would leave half of it.
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(interrupts)
 	files := slices.Collect(maps.Values(edits))
 	slices.SortFunc(files, func(a, b fix.File) int { return strings.Compare(a.Name, b.Name) })
-	return files, fix.WriteAll(top, files, moves)
+	return files, fix.WriteAll(top, files)
 }
 
 // ruleName is what a new name can have: it is written without quotes into comments,
@@ -97,15 +93,13 @@ type renamer struct {
 	stderr   io.Writer
 	tree     *rename.Tree
 	lookup   *config.Lookup
-	// home is the .golyze/rules directory that has the rule, and goRule tells
-	// that it is an analyzer there, which has the new name already.
-	home   string
-	goRule bool
+	// home is the .golyze/rules directory that has the rule, whose analyzer has the
+	// new name already.
+	home string
 	// seeing are the configurations that see the rule, and others the rest.
 	seeing, others []*config.Config
 	names          map[string][]string // of the Go rules in a directory
 	edits          map[string]fix.File
-	moves          []fix.Move
 	// named tells that something besides the rule had the old ID.
 	named bool
 	// everywhere tells that the configuration came from --config, which applies to
@@ -120,7 +114,7 @@ func newRenamer(old, id, dir string, stderr io.Writer) (*renamer, error) {
 		}
 	}
 	switch name := strings.TrimPrefix(id, local); {
-	case !ruleName.MatchString(name) || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml"):
+	case !ruleName.MatchString(name):
 		return nil, fmt.Errorf("%s cannot be the new ID: after local/ it can have letters, digits, _, . and -", id)
 	case old == id:
 		return nil, errors.New("both IDs are the same")
@@ -187,13 +181,6 @@ func (r *renamer) start(path string) (*config.Config, error) {
 	return config.Load(config.RealPath(path), engine.Presets)
 }
 
-// hasPattern reports whether a directory has a pattern rule, by its exact name on a
-// file system that ignores case too.
-func hasPattern(dir, id string) (bool, error) {
-	files, err := pattern.List([]string{dir})
-	return slices.Contains(files, filepath.Join(dir, strings.TrimPrefix(id, local)+".yaml")), err
-}
-
 // goNames returns the names of the Go rules in a directory.
 func (r *renamer) goNames(dir string) ([]string, error) {
 	if !load.IsModuleRoot(dir) {
@@ -212,9 +199,6 @@ func (r *renamer) goNames(dir string) ([]string, error) {
 
 // defines reports whether a directory of rules has one with an ID.
 func (r *renamer) defines(dir, id string) (bool, error) {
-	if has, err := hasPattern(dir, id); has || err != nil {
-		return has, err
-	}
 	names, err := r.goNames(dir)
 	return slices.Contains(names, strings.TrimPrefix(id, local)), err
 }
@@ -224,55 +208,38 @@ func (r *renamer) findRule(c *config.Config) error {
 	old, id := strings.TrimPrefix(r.old, local), strings.TrimPrefix(r.new, local)
 	var mods []string
 	for _, dir := range c.RuleDirs {
-		if has, err := hasPattern(dir, r.old); err != nil {
-			return err
-		} else if has {
-			r.home = dir
-			break
-		}
 		if load.IsModuleRoot(dir) {
 			mods = append(mods, dir)
 		}
 	}
+	if len(mods) == 0 {
+		return fmt.Errorf("there is no rule %s here: no directory of rules has a Go module", r.old)
+	}
+	for _, dir := range mods {
+		names, err := r.goNames(dir)
+		if err != nil {
+			return err
+		}
+		if slices.Contains(names, old) {
+			if possible := engine.AnalyzerName(id); possible != id {
+				return fmt.Errorf("%s cannot be the Name of an analyzer, which has to be a Go identifier, such as %s", id, cmp.Or(possible, "noexit"))
+			}
+			return fmt.Errorf("an analyzer in %s still has the name %s: change its Name to %s first, and golyze does the rest", r.rel(dir), old, id)
+		}
+		if at := slices.Index(names, id); at >= 0 && slices.Contains(names[at+1:], id) {
+			return fmt.Errorf("two analyzers in %s have the name %s", r.rel(dir), id)
+		}
+		if r.home == "" && slices.Contains(names, id) {
+			r.home = dir
+		}
+	}
 	if r.home == "" {
-		if len(mods) == 0 {
-			return fmt.Errorf("there is no rule %s here: no directory of rules has the file %s.yaml", r.old, old)
-		}
-		for _, dir := range mods {
-			names, err := r.goNames(dir)
-			if err != nil {
-				return err
-			}
-			if slices.Contains(names, old) {
-				if possible := engine.AnalyzerName(id); possible != id {
-					return fmt.Errorf("%s is a Go rule, and %s cannot be the Name of its analyzer, which has to be a Go identifier, such as %s", r.old, id, cmp.Or(possible, "noexit"))
-				}
-				return fmt.Errorf("an analyzer in %s still has the name %s: change its Name to %s first, and golyze does the rest", r.rel(dir), old, id)
-			}
-			if at := slices.Index(names, id); at >= 0 && slices.Contains(names[at+1:], id) {
-				return fmt.Errorf("two analyzers in %s have the name %s", r.rel(dir), id)
-			}
-			if r.home == "" && slices.Contains(names, id) {
-				r.home, r.goRule = dir, true
-			}
-		}
-		if r.home == "" && engine.AnalyzerName(id) != id {
-			return fmt.Errorf("there is no file %s.yaml in the directories of rules here, and %s cannot be the name of a Go rule, which has to be a Go identifier", old, id)
-		}
-		if r.home == "" {
-			return fmt.Errorf("there is no file %s.yaml in the directories of rules here, and no analyzer with the name %s: for a Go rule, change the Name of the analyzer first", old, id)
-		}
+		return fmt.Errorf("no analyzer in the directories of rules here has the name %s: change the Name of the analyzer first", id)
 	}
 	if !rename.Within(r.top, r.home) {
 		return fmt.Errorf("the rule is in %s, outside this repository or in a copy of another one", r.home)
 	}
-	if r.goRule {
-		return nil
-	}
-	from := filepath.Join(r.home, old+".yaml")
-	text, err := os.ReadFile(from)
-	r.moves = []fix.Move{{From: from, To: filepath.Join(r.home, id+".yaml"), Text: text}}
-	return err
+	return nil
 }
 
 func (r *renamer) sees(c *config.Config) bool {
@@ -353,12 +320,7 @@ func (r *renamer) newIsFree() error {
 					return fmt.Errorf("%s sees two rules with the ID %s, in %s and %s", r.rel(c.Path), r.old, r.rel(r.home), r.rel(dir))
 				}
 			}
-			if has, err := hasPattern(dir, r.new); err != nil {
-				return err
-			} else if has {
-				return fmt.Errorf("there is a rule %s already: %s", r.new, r.rel(filepath.Join(dir, strings.TrimPrefix(r.new, local)+".yaml")))
-			}
-			if here && r.goRule {
+			if here {
 				continue
 			}
 			if has, err := r.defines(dir, r.new); err != nil {
@@ -519,11 +481,7 @@ func (r *renamer) editComments() error {
 func (r *renamer) editJudgments() error {
 	var before, after string
 	if load.IsModuleRoot(r.home) {
-		if r.goRule {
-			before = r.goRulesBefore()
-		} else {
-			before = detects.ReadGoModule(r.home).Hash
-		}
+		before = r.goRulesBefore()
 		after = detects.ReadGoModuleAs(r.home, func(path string, data []byte) []byte {
 			if f, ok := r.edits[real(path)]; ok {
 				return f.After
@@ -619,7 +577,7 @@ func (r *renamer) editRecords() error {
 			}
 		}
 	}
-	if !r.named && r.goRule {
+	if !r.named {
 		return fmt.Errorf("no configuration, comment or baseline here names %s, so there is nothing to rename", r.old)
 	}
 	return nil

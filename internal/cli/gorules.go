@@ -75,6 +75,9 @@ func become(bin, command string, args []string, stderr io.Writer) int {
 	return 2
 }
 
+// holdGolyze is what the tests replace, since a build takes long.
+var holdGolyze = worker.Hold
+
 // findGolyze returns the golyze with the Go rules in dirs, and builds it when
 // there is none.
 func findGolyze(dirs []string, stderr io.Writer) (string, error) {
@@ -90,7 +93,7 @@ func findGolyze(dirs []string, stderr io.Writer) (string, error) {
 	} else {
 		o.SourceDir, o.BuildID, o.Published = engine.SourceDir(), engine.BinaryID(), worker.PublishedSource()
 	}
-	return worker.Hold(o)
+	return holdGolyze(o)
 }
 
 // goRuleNames returns the names of the Go rules in dirs, which only a golyze

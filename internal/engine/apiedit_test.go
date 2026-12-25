@@ -181,15 +181,6 @@ func TestAPIEditSequences(t *testing.T) {
 		{"the dependency's package name changed", []map[string]string{
 			{"d/d.go": strings.Replace(d, "package d", "package dd", 1)},
 		}},
-		// The rule looks d.I up by name: the importer refers to d.S only.
-		{"a rule finds the dependency's interface by name", []map[string]string{
-			{
-				"golyze.yaml":             "extends: [golyze:recommended]\nrules:\n  local/impl:\n    level: error\n",
-				".golyze/rules/impl.yaml": "message: \"{x} implements I.\"\nhint: Pass something else.\npattern: use($x)\nwhere:\n  x: { implements: example.com/m/d.I }\n",
-				"rule/rule.go":            "package rule\n\nimport \"example.com/m/d\"\n\nfunc use(any) {}\n\nfunc F() { use(d.S{}) }\n",
-			},
-			{"d/d.go": strings.Replace(d, "type I interface{ M() }", "type I interface {\n\tM()\n\tQ()\n}", 1)},
-		}},
 		{"a blank-imported dependency stops parsing", []map[string]string{
 			{"blank/blank.go": "package blank\n\nimport _ \"example.com/m/d\"\n\nfunc F(s []int) { s = append(s, 1) }\n"},
 			{"d/d.go": d + "\nfunc Broken(\n"},

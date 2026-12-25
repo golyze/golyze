@@ -22,12 +22,12 @@ func weakerLines(t *testing.T, args ...string) string {
 
 func TestWeaker(t *testing.T) {
 	textFormat(t)
-	const base = "rules:\n  govet/assign: error\n  govet/shadow: warning\n  local/no-exit: error\n"
+	const base = "rules:\n  govet/assign: error\n  govet/shadow: warning\n  local/noexit: error\n"
 	const plain = "rules:\n  govet/assign: error\n  govet/shadow: warning\n"
 	const preset = "extends: [\"golyze:recommended\"]\n"
 	files := map[string]string{
 		"go.mod": goMod, "a.go": "package m\n", "pay/a.go": "package pay\n", "user/a.go": "package user\n",
-		"golyze.yaml": base, ruleFile: noExit,
+		"golyze.yaml": base, rulesFile: noExit,
 	}
 	for _, tc := range []struct {
 		name     string
@@ -72,16 +72,16 @@ func TestWeaker(t *testing.T) {
 		{"the first configuration", map[string]string{"golyze.yaml": ""}, map[string]string{"golyze.yaml": base}, ""},
 		{"a module below", nil, map[string]string{"user/go.mod": "module example.com/user\n\ngo 1.27\n"}, "user/go.mod:1: user is a module of its own: a run in this module does not check it\n"},
 		{"a module in testdata", nil, map[string]string{"testdata/x/go.mod": "module example.com/x\n\ngo 1.27\n"}, ""},
-		{"what a rule detects", nil, map[string]string{ruleFile: weakerExit}, ".golyze/rules/no-exit.yaml:1: local/no-exit detects something else than before\n"},
+		{"what a rule detects", nil, map[string]string{rulesFile: weakerExit}, ".golyze/rules/go.mod:1: local/*.go detects something else than before\n"},
 		{
 			"what a rule at shadow detects", map[string]string{"golyze.yaml": strings.Replace(base, "exit: error", "exit: shadow", 1)},
-			map[string]string{ruleFile: weakerExit}, "",
+			map[string]string{rulesFile: weakerExit}, "",
 		},
 		{
 			"a premise", nil, map[string]string{"golyze.yaml": strings.Replace(base, "exit: error", "exit: {level: error, premise: {go: \"<1.99\"}}", 1)},
-			"golyze.yaml:4: local/no-exit detects something else than before\n",
+			"golyze.yaml:4: local/noexit detects something else than before\n",
 		},
-		{"a rule with another name", nil, map[string]string{ruleFile: "", ".golyze/rules/exits.yaml": noExit, "golyze.yaml": strings.Replace(base, "no-exit", "exits", 1)}, ""},
+		{"a rule with another name", nil, map[string]string{rulesFile: strings.Replace(noExit, `"noexit"`, `"exits"`, 1), "golyze.yaml": strings.Replace(base, "noexit", "exits", 1)}, ""},
 		{
 			"a preset", map[string]string{"golyze.yaml": preset}, map[string]string{"golyze.yaml": "rules:\n  staticcheck/SA4006: error\n"},
 			"golyze.yaml:1: golyze:recommended is no longer extended: ",
@@ -155,8 +155,8 @@ func TestWeakerThanABrokenConfiguration(t *testing.T) {
 func TestWeakerGoLine(t *testing.T) {
 	textFormat(t)
 	mod := func(v string) string { return "module example.com/m\n\ngo " + v + "\n" }
-	const premised = "extends: [golyze:recommended]\nrules:\n  local/no-exit: { level: error, premise: { go: \">=1.25\" } }\n"
-	repository(t, map[string]string{"go.mod": mod("1.26"), "a.go": "package m\n", "golyze.yaml": premised, ruleFile: noExit})
+	const premised = "extends: [golyze:recommended]\nrules:\n  local/noexit: { level: error, premise: { go: \">=1.25\" } }\n"
+	repository(t, map[string]string{"go.mod": mod("1.26"), "a.go": "package m\n", "golyze.yaml": premised, rulesFile: noExit})
 	for _, tc := range []struct{ now, want string }{
 		{"1.26.3", ""},
 		{"1.27", ""},
@@ -171,11 +171,11 @@ func TestWeakerGoLine(t *testing.T) {
 			t.Errorf("%s: %s", tc.now, stderr)
 		}
 	}
-	if _, _, stderr := run("run"); !strings.Contains(stderr, "local/no-exit is no longer needed") {
+	if _, _, stderr := run("run"); !strings.Contains(stderr, "local/noexit is no longer needed") {
 		t.Errorf("without --new: %s", stderr)
 	}
 	commitAll(t)
-	if _, _, stderr := run("run", "--new=HEAD"); !strings.Contains(stderr, "local/no-exit is no longer needed") {
+	if _, _, stderr := run("run", "--new=HEAD"); !strings.Contains(stderr, "local/noexit is no longer needed") {
 		t.Errorf("not in the change: %s", stderr)
 	}
 

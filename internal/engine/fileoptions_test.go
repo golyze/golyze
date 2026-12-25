@@ -87,16 +87,15 @@ overrides:
 		// the options of that file.
 		"a line directive to a file of another package": {
 			yaml: `rules:
-  local/no-call: error
+  staticcheck/ST1003: { level: error, options: { initialisms: [ABC] } }
 overrides:
   - files: ["q/**"]
     rules:
-      local/no-call: { level: error, options: { functions: [os.Getenv] } }
+      staticcheck/ST1003: { level: error, options: { initialisms: [QQ] } }
 `,
 			files: map[string]string{
-				".golyze/rules/no-call.yaml": noCallRule,
-				"p/p.go":                     "package p\n\nimport \"time\"\n\n//line ../q/q.go:50\nvar _ = time.Now()\n",
-				"q/q.go":                     "package q\n\nimport \"time\"\n\nvar _ = time.Now()\n",
+				"p/p.go": "package p\n\n//line ../q/q.go:50\nvar aAbc int\n",
+				"q/q.go": abcFile("q", "q"),
 			},
 			want: "q/q.go",
 		},

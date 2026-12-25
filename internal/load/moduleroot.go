@@ -8,7 +8,7 @@ import (
 // IsModuleRoot reports whether dir is the root of a module: whether it has a
 // go.mod that is not a directory, which go does not take for one.
 func IsModuleRoot(dir string) bool {
-	fi, err := os.Stat(filepath.Join(dir, "go.mod")) //golyze:ignore local/module-root -- the function that the rule names
+	fi, err := os.Stat(filepath.Join(dir, "go.mod")) //golyze:ignore local/moduleroot -- the function that the rule names
 	return err == nil && !fi.IsDir()
 }
 

@@ -186,29 +186,26 @@ func TestMistakesInNestedConfigurations(t *testing.T) {
 	n.want("a mistake beside no Go file", "n.go:5 staticcheck/SA4017", "a/a.go:5 staticcheck/SA4017", "b/b.go:5 staticcheck/SA4017")
 }
 
-func TestNestedPatternRules(t *testing.T) {
-	rule := func(call, message string) string {
-		return "message: " + message + "\nhint: h\npattern: " + call + "($*_)\nexamples:\n  invalid: ['func f() { " + call + "(\"x\") }']\n"
-	}
+// A configuration takes rules from the files that it extends, and a rule that it
+// does not see belongs to another one.
+func TestNestedRulesOfSeveralModules(t *testing.T) {
 	src := func(pkg string) string {
 		return "package " + pkg + "\n\nimport \"os\"\n\nvar A = os.Getenv(\"X\")\n\nvar B, _ = os.LookupEnv(\"X\")\n\n//golyze:ignore local/call -- the test\nvar C = os.Getenv(\"X\")\n"
 	}
 	n := newNestedTree(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/call: error\n", ".golyze/rules/call.yaml": rule("os.Getenv", "root"),
-		"m.go": src("m"), "a/a.go": src("a"), "b/b.go": src("b"), "c/c.go": src("c"),
-		"a/golyze.yaml": "rules:\n  local/call: error\n  golyze/unused-suppression: error\n", "a/.golyze/rules/call.yaml": rule("os.LookupEnv", "nested"),
-		"b/golyze.yaml": "{}\n", "b/.golyze/rules/call.yaml": rule("os.Getenv", "not enabled"),
-		"c/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/more: error\n", "c/.golyze/rules/more.yaml": rule("os.LookupEnv", "more"),
+		"golyze.yaml": "rules:\n  local/call: error\n", ".golyze/rules/go.mod": "module r\n",
+		"m.go": src("m"), "b/b.go": "package b\n\nimport \"os\"\n\nvar A = os.Getenv(\"X\")\n", "c/c.go": src("c"), "b/golyze.yaml": "{}\n",
+		"c/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/more: error\n", "c/.golyze/rules/go.mod": "module r\n",
 	})
-	want := []string{"m.go:5 local/call", "a/a.go:7 local/call", "a/a.go:9 golyze/unused-suppression", "c/c.go:5 local/call", "c/c.go:7 local/more"}
-	n.want("each its own", want...)
+	useGoRules(t, callRule("call", "os.Getenv"), callRule("more", "os.LookupEnv"))
+	GoRuleModules, GoRuleCounts = []string{filepath.Join(n.dir, ".golyze", "rules"), filepath.Join(n.dir, "c", ".golyze", "rules")}, []int{1, 1}
+	t.Cleanup(func() { GoRuleModules, GoRuleCounts = nil, nil })
+	n.want("each its own", "m.go:5 local/call", "c/c.go:5 local/call", "c/c.go:7 local/more")
 	n.put(map[string]string{"b/golyze.yaml": "rules:\n  local/more: error\n"})
 	n.wantError(".", "b/golyze.yaml:2: unknown rule \"local/more\"; it belongs to "+filepath.Join(n.dir, "c/golyze.yaml"))
-	n.put(map[string]string{"b/golyze.yaml": "{}\n", "c/.golyze/rules/call.yaml": rule("os.Getenv", "twice")})
+	n.put(map[string]string{"b/golyze.yaml": "{}\n"})
+	GoRules[1].Name = "call"
 	n.wantError(".", "local/call is defined twice")
-	n.remove("c/.golyze/rules/call.yaml")
-	n.put(map[string]string{"a/.golyze/rules/call.yaml": strings.Replace(rule("os.LookupEnv", "nested"), "{ os.LookupEnv", "{ os.Getenv", 1)})
-	n.wantError(".", "a/.golyze/rules/call.yaml")
 }
 
 // Without Options.Golyzes, a configuration that turns on a Go rule of others
@@ -330,7 +327,10 @@ func TestNestedBuildsOfADirectoryThatGoModIgnores(t *testing.T) {
 
 // What is stored for a package tells nothing of the other configurations.
 func TestCommentThatNamesARuleOfAnotherConfiguration(t *testing.T) {
-	n := newNestedTree(t, map[string]string{"golyze.yaml": "{}\n", "a/a.go": "package a\n\n//golyze:ignore local/no-remove -- it is needed\nvar X = 1\n", "b/b.go": "package b\n"})
+	useGoRules(t, callRule("noremove", "os.Remove"))
+	t.Cleanup(func() { GoRuleModules, GoRuleCounts = nil, nil })
+	GoRuleCounts = []int{1} // of a module that no configuration sees yet
+	n := newNestedTree(t, map[string]string{"golyze.yaml": "{}\n", "a/a.go": "package a\n\n//golyze:ignore local/noremove -- it is needed\nvar X = 1\n", "b/b.go": "package b\n"})
 	text := func() string {
 		res, err := Run(Options{Dir: n.dir, Configs: config.Nearest(Presets), CacheDir: n.cache})
 		if err != nil || len(res.Issues) != 1 {
@@ -339,7 +339,8 @@ func TestCommentThatNamesARuleOfAnotherConfiguration(t *testing.T) {
 		return res.Issues[0].Text
 	}
 	before := text()
-	n.put(map[string]string{"b/golyze.yaml": "rules:\n  local/no-remove: error\n", "b/.golyze/rules/no-remove.yaml": "message: no\nhint: h\npattern: os.Remove($*_)\nexamples:\n  invalid: ['func f() { os.Remove(\"x\") }']\n"})
+	n.put(map[string]string{"b/golyze.yaml": "rules:\n  local/noremove: error\n", "b/.golyze/rules/go.mod": "module r\n"})
+	GoRuleModules, GoRuleCounts = []string{filepath.Join(n.dir, "b", ".golyze", "rules")}, []int{1}
 	if after := text(); after != before {
 		t.Errorf("%q, and %q after another configuration has the rule", before, after)
 	}

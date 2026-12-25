@@ -100,8 +100,6 @@ type manifest struct {
 	Views []config.View
 	// RuleLevels is that of the result.
 	RuleLevels map[string]config.Level
-	// TypeProblems are those of ruleTypes, which each run says again.
-	TypeProblems []string
 	// Unshown is that of the Result.
 	Unshown []Unshown
 	// SkippedUnread: the run passed over a file or a target that another one,
@@ -176,7 +174,6 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			warnTypes(o.Warn, prev.TypeProblems)
 			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, Packages: prev.Packages, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
 			if res.Checked == 0 {
 				res.Unlinted = t.nothing()
@@ -329,22 +326,6 @@ func Run(o Options) (*Result, error) {
 	if n := len(full.configs); n > 1 {
 		logf("%d configurations apply", n)
 	}
-	if !o.ExamplesHold && !o.Part {
-		// Before the examples, which fail because of a wrong name.
-		if err := full.checkNames(); err != nil {
-			return nil, &ConfigError{err}
-		}
-		if n, err := full.checkExamples(store); err != nil {
-			return nil, &ConfigError{err}
-		} else if n > 0 {
-			logf("checked the examples of %d pattern rules", n)
-		}
-	}
-	if !o.Part { // whose configurations are not all known yet
-		if err := listRuleTypes(full, g, lopts); err != nil {
-			return nil, err
-		}
-	}
 	readBaselines := startBaselines(o, g)
 	files := sync.OnceValue(func() *writable { return newWritable(g, ed) })
 	var notNeeded []report.NotNeeded
@@ -371,13 +352,6 @@ func Run(o Options) (*Result, error) {
 	configs, elsewhere, err := others.divide(full, g)
 	if err != nil {
 		return nil, err
-	}
-	typesFor, typesOf := full, everyRoot
-	if o.Part {
-		if err := listRuleTypes(configs, g, lopts); err != nil {
-			return nil, err
-		}
-		typesFor, typesOf = configs, g.Roots
 	}
 	if prev == nil || prev.Fixes != (cache.Key{}) {
 		// It takes milliseconds, for which the end of an edit run would wait.
@@ -421,8 +395,6 @@ func Run(o Options) (*Result, error) {
 	}
 	logf("standard library types: %v", stdTypes != nil)
 	sizes := types.SizesFor("gc", goarchOf(g))
-	named := newRuleTypes(o, typesFor, typesOf, ruleTypesFrom{g, ft, stdTypes, sizes})
-	named.serve(configs)
 	var bundle *stdfacts.Bundle
 	// The bundle has no facts of a repository's Go rule, whose name can be
 	// that of an analyzer it has. They are computed next to those it has.
@@ -510,9 +482,6 @@ func Run(o Options) (*Result, error) {
 			defer func() { <-sem }()
 			if honor != nil && !honor.matters(p, roots[p]) {
 				cfgKey = plainKey
-			}
-			if roots[p] {
-				cfgKey = named.key(p, cfgKey)
 			}
 			src, ok := sourceHash(p, g, ft, goModInKey)
 			// The entry of a package with shipped facts holds only the others.
@@ -756,7 +725,7 @@ func Run(o Options) (*Result, error) {
 			}
 			// What cgo needs can appear where no key looks, such as a header
 			// that a system package installs.
-			if g.LacksCgo(p) || named.brokenFor(p) {
+			if g.LacksCgo(p) {
 				return
 			}
 			if roots[p] {
@@ -863,10 +832,8 @@ func Run(o Options) (*Result, error) {
 	res.Errors = foldPanics(res.Errors, configs.checks)
 	untyped := ed.originals(untypedFiles(g, state))
 	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
-	typeProblems := named.problems
 	if o.Part {
 		res.Part = partOf(ed, configs, g.Roots, state, lacks, untyped, res)
-		res.Part.TypeProblems = typeProblems
 		res.Part.CgoFailed = cgoFailed
 		if o.Fresh {
 			res.Part.Seen = newSeen(configs, g, state)
@@ -890,16 +857,10 @@ func Run(o Options) (*Result, error) {
 		}
 		res.addPackages(found.listed, found.typeErrors)
 		cgoFailed = cgoFailed || found.cgoFailed
-		typeProblems = append(typeProblems, found.typeProblems...)
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
 		res.golyzes, saw = golyzesOf(elsewhere), found.seen
-	}
-	slices.Sort(typeProblems)
-	typeProblems = slices.Compact(typeProblems)
-	if !o.Part { // whose problems the run that it is a part of says
-		warnTypes(o.Warn, typeProblems)
 	}
 	// A run that honors the comments can share the cache entries of others.
 	if !o.HonorForeign {
@@ -981,7 +942,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1532,7 +1493,7 @@ func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
 		}
 	}
 	for _, c := range s.configs {
-		others = append(others, configFiles(c)...)
+		others = append(others, c.Files...)
 	}
 	others = slices.Concat(others, in.Files, s.comparedFiles, s.aside.configs, s.aside.files, s.premiseFiles)
 	slices.Sort(others)
@@ -1653,4 +1614,11 @@ func slowWarning(w io.Writer, checks []*linters.Check) func(*analysis.Analyzer, 
 		}
 		fmt.Fprintf(w, "golyze: %s has been running on %s for %s\n", name, p.ID, SlowAfter)
 	}
+}
+
+func stdTypesOf(g *load.Graph, tags []string) (*stdfacts.Types, error) {
+	if os.Getenv("GOLYZE_STDFACTS") == "off" {
+		return nil, nil
+	}
+	return stdfacts.LoadTypes(stdfacts.Key(g.Toolchain, g.GoEnv, tags))
 }

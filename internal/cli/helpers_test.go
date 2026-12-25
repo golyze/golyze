@@ -8,11 +8,12 @@ import (
 
 const (
 	guarded = "extends:\n  - golyze:recommended\n"
-	ownRule = guarded + "rules:\n  local/no-exit: error\n"
+	ownRule = guarded + "rules:\n  local/noexit: error\n"
+)
 
-	noExit     = "message: no exit\nhint: return an error\npattern: os.Exit($code)\n"
-	weakerExit = noExit + "not-inside: [\"func main() { $*_ }\"]\n"
-	ruleFile   = ".golyze/rules/no-exit.yaml"
+var (
+	noExit     = rulesOf(callsRule{Name: "noexit", Func: "os.Exit", Message: "no exit", Hint: "return an error"})
+	weakerExit = rulesOf(callsRule{Name: "noexit", Func: "os.Exit", Message: "no exit", Hint: "return an error", Except: "main"})
 )
 
 func removed(t *testing.T, names ...string) {

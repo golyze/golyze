@@ -4,13 +4,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
-	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 )
 
@@ -104,24 +101,6 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	}
 	field("URL", x.URL)
 	field("Instead", x.Hint)
-	if p := x.Written; p != nil {
-		field("Pattern", p.Pattern)
-		if p.Fix != "" {
-			field("Fix", p.Fix)
-			field("Applied by", "golyze run "+fixFlag(x.FixSafe))
-		}
-		for _, c := range []struct {
-			label    string
-			patterns []string
-		}{{"Inside", p.Inside}, {"Not inside", p.NotInside}, {"Has", p.Has}, {"Not has", p.NotHas}} {
-			for _, s := range c.patterns {
-				field(c.label, s)
-			}
-		}
-		for _, name := range slices.Sorted(maps.Keys(p.Where)) {
-			field("Where "+printable("$"+name), formatValue(p.Where[name]))
-		}
-	}
 	section(w, about.String())
 
 	var options strings.Builder
@@ -135,33 +114,6 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	if options.Len() > 0 {
 		section(w, "Options:\n"+options.String())
 	}
-
-	var reported []string
-	for _, e := range x.Invalid {
-		text := e.Code
-		if e.Fixed != "" {
-			text = strings.TrimRight(text, "\n") + "\nfixed to:\n  " + strings.ReplaceAll(strings.TrimRight(e.Fixed, "\n"), "\n", "\n  ")
-		}
-		reported = append(reported, text)
-	}
-	var examples strings.Builder
-	for _, e := range []struct {
-		label    string
-		examples []string
-	}{{"Reported", reported}, {"Not reported", x.Valid}} {
-		if len(e.examples) == 0 {
-			continue
-		}
-		fmt.Fprintf(&examples, "%s:\n", e.label)
-		for i, s := range e.examples {
-			// A blank line tells where an example of several lines ends.
-			if i > 0 && (strings.Contains(strings.TrimRight(s, "\n"), "\n") || strings.Contains(strings.TrimRight(e.examples[i-1], "\n"), "\n")) {
-				examples.WriteString("\n")
-			}
-			fmt.Fprintf(&examples, "  %s\n", printableLines(strings.TrimRight(s, "\n"), "  "))
-		}
-	}
-	section(w, examples.String())
 
 	var level strings.Builder
 	if x.Recommended != nil {
@@ -182,11 +134,7 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	for _, o := range x.Overrides {
 		globs := printable(strings.Join(o.Place.Overrides, ", "))
 		o.Place.Overrides = nil
-		fix := ""
-		if o.FixSafe != x.FixSafe && o.Level > config.Shadow {
-			fix = ", with its fix applied by golyze run " + fixFlag(o.FixSafe)
-		}
-		fmt.Fprintf(&level, "  %s in %s (%s)%s\n", o.Level, globs, formatPlace(o.Place, rel), fix)
+		fmt.Fprintf(&level, "  %s in %s (%s)\n", o.Level, globs, formatPlace(o.Place, rel))
 	}
 	if x.Style {
 		level.WriteString("About style: golyze rule demote can lower it from error to warning\n")
@@ -198,14 +146,6 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		fmt.Fprintf(&level, "Defined in: %s\n", rel(x.DefinedIn))
 	}
 	section(w, level.String())
-}
-
-// fixFlag is the first flag that applies a fix.
-func fixFlag(safe bool) string {
-	if safe {
-		return "--fix"
-	}
-	return "--fix-suggestions"
 }
 
 // section writes lines after a blank line, unless there are none.

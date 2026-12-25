@@ -13,65 +13,6 @@ import (
 	"github.com/golyze/golyze/internal/premise"
 )
 
-const rule = `message: no {name}
-hint: do not
-pattern: os.Exit($code)
-where:
-  code: {type: int, text: "1"}
-options:
-  names: {type: list, default: [a, b]}
-examples:
-  invalid: ["func f() { os.Exit(1) }"]
-`
-
-func TestPattern(t *testing.T) {
-	was := Pattern([]byte(rule))
-	if len(was) != digits {
-		t.Fatalf("%q is no hash", was)
-	}
-	for _, tc := range []struct {
-		name, now string
-		same      bool
-	}{
-		{"nothing", rule, true},
-		{"message, hint and examples", "message: x\npattern: os.Exit($code)\nwhere:\n  code: {type: int, text: \"1\"}\noptions:\n  names: {type: list, default: [a, b]}\n", true},
-		{"the mark of a style rule", rule + "style: true\n", true},
-		{"the order, the layout and a comment", "# why\noptions: {names: {default: [\"a\", 'b'], type: list}}\npattern: \"os.Exit($code)\"\nwhere: {code: {text: '1', type: int}}\n", true},
-		{"an anchor", "message: &m x\npattern: os.Exit($code)\nwhere: {code: &c {type: &t int, text: \"1\"}}\noptions: {names: {type: list, default: [a, b]}}\n", true},
-		{"the pattern", "pattern: os.Exit(1)\nwhere: {code: {type: int, text: \"1\"}}\noptions: {names: {type: list, default: [a, b]}}\n", false},
-		{"a condition", "pattern: os.Exit($code)\nwhere: {code: {type: int, text: \"2\"}}\noptions: {names: {type: list, default: [a, b]}}\n", false},
-		{"the kind of a value", "pattern: os.Exit($code)\nwhere: {code: {type: int, text: 1}}\noptions: {names: {type: list, default: [a, b]}}\n", false},
-		{"the order of a list", "pattern: os.Exit($code)\nwhere: {code: {type: int, text: \"1\"}}\noptions: {names: {type: list, default: [b, a]}}\n", false},
-		{"an option default", "pattern: os.Exit($code)\nwhere: {code: {type: int, text: \"1\"}}\noptions: {names: {type: list, default: [a]}}\n", false},
-		{"not-inside", rule + "not-inside: main\n", false},
-		{"a premise", rule + "premise: {go: \"<1.22\"}\n", false},
-		{"a fix", rule + "fix: panic($code)\n", false},
-		{"a fix that is declared safe", rule + "fix-safety: safe\n", false},
-		{"a key that golyze does not have yet", rule + "later: x\n", false},
-		{"a key that is no string", rule + "1: x\n", false},
-		{"a message below a key that counts", "pattern: os.Exit($code)\nwhere: {code: {type: int, text: \"1\"}, message: x}\noptions: {names: {type: list, default: [a, b]}}\n", false},
-		{"no YAML", "\t", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if now := Pattern([]byte(tc.now)); (now == was) != tc.same {
-				t.Errorf("%s was %s; want the same: %v", now, was, tc.same)
-			}
-		})
-	}
-}
-
-// An alias of what it is in, and many of one another, must come to an end.
-func TestPatternAliases(t *testing.T) {
-	Pattern([]byte("pattern: &a [*a]\n"))
-	deep := "a0: &a0 x\n"
-	for i := range 40 {
-		deep += string(rune('b'+i%20)) + string(rune('a'+i/20)) + ": &a" + itoa(i+1) + " [*a" + itoa(i) + ", *a" + itoa(i) + "]\n"
-	}
-	Pattern([]byte(deep))
-}
-
-func itoa(i int) string { return string(rune('0'+i/10)) + string(rune('0'+i%10)) }
-
 // A part that premise.Parse learns has to be in String, which the hash is of.
 func TestPremiseHasEveryKey(t *testing.T) {
 	values := map[string]string{"go": `{go: "<1.22"}`, "require": `{require: {example.com/a: ">=v1.2.3"}}`}
@@ -121,7 +62,7 @@ func rules() map[string]string {
 		"rules/rules_plan9.go":         "package rules\n",
 		"rules/tagged.go":              "//go:build never\n\npackage rules\n\nimport (\n\t_ \"embed\"\n\t_ \"example.com/help/tagged\"\n)\n\n//go:embed generated/*\nvar generated string\n",
 		"rules/rules_test.go":          "package rules\n",
-		"rules/no-exit.yaml":           rule,
+		"rules/no-exit.yaml":           "a: b\n",
 		"rules/README.md":              "x\n",
 		"rules/in/testdata/src/a.go":   "package a\n",
 		"rules/.hidden/a.go":           "package a\n",

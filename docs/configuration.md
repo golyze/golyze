@@ -70,7 +70,7 @@ rules:
 - `modernize`, except `importcomment`, `reflecttypeassert`, `slicesbackward` and `slicesclip`. These are the fixes that `go fix` applies by default, without the one of `slicesbackward`, which changes what a loop does when its body changes the slice;
 - `golyze/unused-suppression`, which removes the rule ID, and the whole comment when it is the last one.
 
-The fixes of other built-in rules and of [Go rules](custom-rules.md#analyzers) are suggestions, and so are those of [pattern rules](custom-rules.md#fix-what-a-rule-reports) whose file does not say `fix-safety: safe`. The key `fix` changes that for a rule:
+The fixes of other built-in rules and of [the repository's rules](custom-rules.md#offer-a-fix) are suggestions. The key `fix` changes that for a rule:
 
 ```yaml
 rules:
@@ -79,11 +79,11 @@ rules:
 ```
 
 - `fix` is part of the value, as the options are: an override that gives the rule another value without `fix` returns to the rule's default.
-- `fix` is an error on a rule that offers no fixes: a pattern rule without a fix, or a built-in rule whose analyzer returns none in golyze.
+- `fix` is an error on a built-in rule that offers no fixes, because its analyzer returns none in golyze.
 
 ### Premises
 
-A rule of your own can declare what it depends on. A pattern rule does so [in its file](custom-rules.md#premises), and a Go rule here, under `rules` only:
+A rule of your own can declare what it depends on. It does so under `rules` only:
 
 ```yaml
 rules:
@@ -202,7 +202,7 @@ rules:
 
 - **`go.mod`** has the `golyze.yaml` nearest to it, like any file, also when the run lints only a directory below.
 - **A mistake** in any configuration that applies to a linted file exits with code 2, names the file and shows no issues.
-- **Rules of the repository** run only on the files of the configurations that see and enable them. Two directories can each have a rule with the same `local/` ID. This holds for pattern rules and [Go rules](custom-rules.md#how-they-run).
+- **Rules of the repository** run only on the files of the configurations that see and enable them. Two directories can each have a rule with the same `local/` ID. See [how they run](custom-rules.md#how-they-run).
 - **The options that must be the same in every file**, listed under [Options per file](#options-per-file), must be the same in all configurations of a run that turn the rule on. The options of a Go rule can differ between configurations that see different rule modules.
 - **`builds`** must set the same tags in all configurations of a run. Otherwise golyze exits with code 2 and names two files that differ. Run golyze once for each.
 
