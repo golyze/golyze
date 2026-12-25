@@ -19,6 +19,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/lsp"
+	"github.com/golyze/golyze/internal/report"
 )
 
 var lspCommand = command{
@@ -28,33 +29,62 @@ var lspCommand = command{
 	setup: func(*flag.FlagSet) runFunc {
 		return func(inv invocation) int {
 			started := engine.BinaryID()
-			return lsp.Serve(lsp.Options{In: os.Stdin, Out: inv.stdout, Version: version(), Check: func(ctx context.Context, r lsp.Request) (*lsp.Result, error) {
+			lint := func(ctx context.Context, r lsp.Request, fixes bool) (*lspResult, error) {
 				// The new one could read the request in another way.
 				if engine.BinaryID() != started {
 					return nil, errors.New("golyze was updated or removed while the editor was running; restart the language server")
 				}
-				return checkForEditor(ctx, r)
-			}})
+				return checkForEditor(ctx, r, fixes)
+			}
+			return lsp.Serve(lsp.Options{
+				In: os.Stdin, Out: inv.stdout, Version: version(),
+				Check: func(ctx context.Context, r lsp.Request) (*lsp.Result, error) {
+					res, err := lint(ctx, r, false)
+					if err != nil {
+						return nil, err
+					}
+					return &res.Result, nil
+				},
+				Fix: func(ctx context.Context, r lsp.FixRequest) (*lsp.FixResult, error) {
+					return fixForEditor(r, func(edited map[string][]byte) (*passResult, error) {
+						pass := r.Request
+						pass.Edited = edited
+						res, err := lint(ctx, pass, true)
+						if err != nil {
+							return nil, err
+						}
+						return res.Pass, nil
+					})
+				},
+			})
 		}
 	},
 }
 
 // lspRequest is what golyze internal-lsp-check reads.
-type lspRequest struct{ passFiles }
+type lspRequest struct {
+	passFiles
+	// Fixes asks for Pass in place of the findings.
+	Fixes bool
+}
 
 // lspResult is what it prints. While it runs it also prints values that hold
 // only a Warning.
 type lspResult struct {
 	Warning string
 	lsp.Result
-	Err string
+	Pass *passResult
+	Err  string
 }
 
 func (r *lspResult) warning() string { return r.Warning }
 
 // checkForEditor lints a module in a golyze of its own, because linters and Go
 // rules keep what they found for the whole process, and can hang or crash it.
-func checkForEditor(ctx context.Context, r lsp.Request) (*lsp.Result, error) {
+func checkForEditor(ctx context.Context, r lsp.Request, fixes bool) (*lspResult, error) {
+	if err := r.Allowed(r.Edited); err != nil {
+		return nil, err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -73,7 +103,7 @@ func checkForEditor(ctx context.Context, r lsp.Request) (*lsp.Result, error) {
 	ownGroup(cmd)
 	defer endGroup(cmd)
 	log := &firstBytes{left: 8 << 10}
-	res, err := readResult[lspResult](cmd, lspRequest{passFiles{Edited: r.Edited, Temp: temp}}, log, r.Warn)
+	res, err := readResult[lspResult](cmd, lspRequest{passFiles{Edited: r.Edited, Temp: temp}, fixes}, log, r.Warn)
 	switch {
 	case err == nil && res.Err != "":
 		err = errors.New(res.Err)
@@ -81,7 +111,7 @@ func checkForEditor(ctx context.Context, r lsp.Request) (*lsp.Result, error) {
 	case err != nil:
 		return nil, &lsp.OutputError{Err: err, Output: printableLines(string(bytes.TrimSpace(log.b)), "  ")}
 	}
-	return &res.Result, nil
+	return res, nil
 }
 
 // firstBytes keeps the start of what a process prints: a Go rule can print
@@ -173,6 +203,17 @@ func (w *lspWarnings) Write(p []byte) (int, error) {
 	return len(p), w.out.Encode(lspResult{Warning: string(bytes.TrimSpace(p))})
 }
 
+func findingOf(is report.Issue) lsp.Finding {
+	f := lsp.Finding{File: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column, EndLine: is.End.Line, EndColumn: is.End.Column, Level: is.Level, Rule: is.Rule, Message: is.Message()}
+	if fx := is.Fix(); fx != nil {
+		f.Fix = config.FixSuggestion
+		if fx.Safe {
+			f.Fix = config.FixSafe
+		}
+	}
+	return f
+}
+
 func lintForEditor(req lspRequest, others *golyzeGroup, stderr, warn io.Writer) (*lspResult, error) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -184,10 +225,13 @@ func lintForEditor(req lspRequest, others *golyzeGroup, stderr, warn io.Writer) 
 	}
 	run, err := engine.Run(engine.Options{
 		Dir: dir, Configs: lookup, CacheDir: cache.DefaultDir(), Warn: warn, HonorForeign: honorForeign, Golyzes: &golyzes{stderr: stderr, group: others},
-		Baseline: true, Listed: true, Edited: req.Edited, LeaveOutUnbuilt: true, TempDir: req.Temp,
+		Baseline: true, Listed: true, Edited: req.Edited, LeaveOutUnbuilt: true, TempDir: req.Temp, Fixes: true,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if req.Fixes {
+		return &lspResult{Pass: newPassResult(run)}, nil
 	}
 	res := &lspResult{Result: lsp.Result{LeftOut: run.LeftOut}}
 	for _, is := range run.Issues {
@@ -195,7 +239,11 @@ func lintForEditor(req lspRequest, others *golyzeGroup, stderr, warn io.Writer) 
 		if is.Linter == "typecheck" || is.Level == config.Shadow.String() {
 			continue
 		}
-		res.Findings = append(res.Findings, lsp.Finding{File: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column, EndLine: is.End.Line, EndColumn: is.End.Column, Level: is.Level, Rule: is.Rule, Message: is.Message()})
+		f := findingOf(is)
+		if removesID(is) && req.Edited[f.File] != nil {
+			f.Fix = ""
+		}
+		res.Findings = append(res.Findings, f)
 	}
 	untyped, typed := map[string]bool{}, false
 	for _, p := range run.Listed {

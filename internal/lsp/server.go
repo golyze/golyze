@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -30,6 +31,9 @@ type Options struct {
 	// Check lints a module. It must end soon after its context does, with every
 	// process it started.
 	Check func(ctx context.Context, r Request) (*Result, error)
+	// Fix returns the text of files after fixes, and writes none. It ends as
+	// Check does.
+	Fix func(ctx context.Context, r FixRequest) (*FixResult, error)
 }
 
 // Request is one check of a module.
@@ -37,8 +41,29 @@ type Request struct {
 	Dir string // the root of the module, without symbolic links
 	// Edited has the text of the Go files that differ from the disk.
 	Edited map[string][]byte
+	// Allowed returns why no golyze may start in Dir any more with this text. It is
+	// asked right before each start: a request can start several, one after the
+	// other, and a directory can become a link meanwhile.
+	Allowed func(edited map[string][]byte) error
 	// Warn receives what the user should know before the check ends.
 	Warn func(text string)
+}
+
+// FixRequest asks for the fix of a finding, or for the safe fixes of a file.
+type FixRequest struct {
+	Request
+	File string
+	// Finding is the one to fix, in File, or nil for all that have a safe fix.
+	Finding *Finding
+}
+
+// FixResult is what fixes change.
+type FixResult struct {
+	Files []fix.File
+	// Refused is why the fix of the finding is not in Files.
+	Refused string
+	// Notes say which safe fixes were left out.
+	Notes string
 }
 
 // Result of a check.
@@ -76,6 +101,9 @@ type Finding struct {
 	// EndLine and EndColumn are the first byte after the finding, or zero when
 	// its rule gives none.
 	EndLine, EndColumn int
+
+	// Fix is config.FixSafe or config.FixSuggestion, or empty without a fix.
+	Fix string
 }
 
 // server is used by one goroutine, which runs what others send to events.
@@ -88,6 +116,8 @@ type server struct {
 	watches               bool
 	trusted               []string
 	writeErr              error
+	// actions are the kinds of code actions that the client can take.
+	actions []string
 
 	docs map[string]document // Go files, by path
 	// openRest are the other open files, such as go.mod.
@@ -103,6 +133,8 @@ type server struct {
 	waiting []*module
 	// told are the messages that are shown once.
 	told map[string]bool
+	// fixing are the requests whose fixes are being made, by ID.
+	fixing map[string]*fixing
 }
 
 // module is one that is checked.
@@ -115,6 +147,9 @@ type module struct {
 	// docs are what the last check that began knew of, and others the unsaved
 	// text of other modules that the last one that ended read.
 	docs, others map[string]document
+	// known are all documents at the start of the check that found what files
+	// holds.
+	known map[string]document
 	// reading are the files of other modules that the running check was given,
 	// of which it reads those of modules that it depends on.
 	reading map[string]document
@@ -135,7 +170,7 @@ type module struct {
 func Serve(o Options) int {
 	s := &server{
 		Options: o, events: make(chan func()), encoding: utf16Encoding,
-		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{},
+		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{}, fixing: map[string]*fixing{},
 	}
 	messages := make(chan *message)
 	go func() {
@@ -174,10 +209,10 @@ func Serve(o Options) int {
 	return 1
 }
 
-// stop ends all checks and waits for them.
+// stop ends all checks and fixes, and waits for them.
 func (s *server) stop() {
 	s.endChecks()
-	for slices.ContainsFunc(s.checked(), func(m *module) bool { return m.cancel != nil }) {
+	for len(s.fixing) > 0 || slices.ContainsFunc(s.checked(), func(m *module) bool { return m.cancel != nil }) {
 		(<-s.events)()
 	}
 }
@@ -188,6 +223,9 @@ func (s *server) endChecks() {
 		if m.cancel != nil {
 			m.cancel()
 		}
+	}
+	for _, f := range s.fixing {
+		f.cancel()
 	}
 }
 
@@ -207,18 +245,22 @@ func (s *server) handle(m *message) {
 		return
 	}
 	result, err := s.answer(m)
-	if len(m.ID) == 0 {
+	if len(m.ID) == 0 || result == later {
 		return // to a notification there is no answer
 	}
+	s.respond(m.ID, result, err)
+}
+
+func (s *server) respond(id json.RawMessage, result any, err error) {
 	if err != nil {
 		failure, ok := errors.AsType[*responseError](err)
 		if !ok {
 			failure = &responseError{invalidParams, err.Error()}
 		}
-		s.write(map[string]any{"id": m.ID, "error": failure})
+		s.write(map[string]any{"id": id, "error": failure})
 		return
 	}
-	s.write(map[string]any{"id": m.ID, "result": result})
+	s.write(map[string]any{"id": id, "result": result})
 }
 
 func (s *server) answer(m *message) (any, error) {
@@ -259,12 +301,27 @@ func (s *server) answer(m *message) (any, error) {
 		case "textDocument/didClose":
 			s.closed(path)
 		}
+		s.endOutdated()
 	case "workspace/didChangeWatchedFiles":
 		var p watchedFilesParams
 		if err := json.Unmarshal(m.Params, &p); err != nil {
 			return nil, err
 		}
 		s.changedOnDisk(p)
+	case "textDocument/codeAction":
+		return s.codeActions(m)
+	case "codeAction/resolve":
+		return s.resolve(m)
+	case "$/cancelRequest":
+		var p struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.Unmarshal(m.Params, &p); err != nil {
+			return nil, err
+		}
+		if f := s.fixing[string(p.ID)]; f != nil {
+			f.cancel()
+		}
 	default:
 		return nil, &responseError{methodNotFound, "golyze does not support " + m.Method}
 	}
@@ -287,12 +344,16 @@ func (s *server) initialize(params json.RawMessage) (any, error) {
 	if slices.Contains(p.Capabilities.General.PositionEncodings, utf8Encoding) {
 		s.encoding = utf8Encoding
 	}
+	capabilities := map[string]any{
+		"positionEncoding": s.encoding,
+		"textDocumentSync": map[string]any{"openClose": true, "change": syncFull, "save": true},
+	}
+	if s.actions = actionsFor(p); len(s.actions) > 0 {
+		capabilities["codeActionProvider"] = map[string]any{"codeActionKinds": s.actions, "resolveProvider": slices.Contains(s.actions, quickFix)}
+	}
 	return map[string]any{
-		"capabilities": map[string]any{
-			"positionEncoding": s.encoding,
-			"textDocumentSync": map[string]any{"openClose": true, "change": syncFull, "save": true},
-		},
-		"serverInfo": map[string]any{"name": "golyze", "version": s.Version},
+		"capabilities": capabilities,
+		"serverInfo":   map[string]any{"name": "golyze", "version": s.Version},
 	}, nil
 }
 
@@ -462,7 +523,7 @@ func (s *server) moduleOf(path string) *module {
 	if _, ok := trusts(s.trusted, dir); !ok {
 		if config.Nearest(nil).Path(filepath.Dir(path)) != "" {
 			s.once(func() {
-				s.show(severityWarning, fmt.Sprintf("golyze does not check %s, since that can run code of the repository. If you trust it, add %q to the list `trusted` in the initializationOptions of golyze.", dir, dir))
+				s.warn(fmt.Sprintf("golyze does not check %s, since that can run code of the repository. If you trust it, add %q to the list `trusted` in the initializationOptions of golyze.", dir, dir))
 			}, "trust", dir)
 		}
 		return nil
@@ -479,21 +540,26 @@ func (s *server) once(tell func(), about ...string) {
 	}
 }
 
+// uriFor names a file as the client does.
+func (s *server) uriFor(path string) string {
+	if uri, ok := s.uris[path]; ok {
+		return uri
+	}
+	return uriOf(path)
+}
+
 // publish sends the findings of a file.
 func (s *server) publish(path string, sh shown) {
-	uri, ok := s.uris[path]
-	if !ok {
-		uri = uriOf(path)
-	}
-	params := map[string]any{"uri": uri, "diagnostics": sh.diagnostics}
+	params := map[string]any{"uri": s.uriFor(path), "diagnostics": sh.diagnostics}
 	if sh.version != nil {
 		params["version"] = *sh.version
 	}
 	s.notify("textDocument/publishDiagnostics", params)
 }
 
-func (s *server) show(kind int, text string) {
-	s.notify("window/showMessage", map[string]any{"type": kind, "message": text})
+// warn shows a message to the user.
+func (s *server) warn(text string) {
+	s.notify("window/showMessage", map[string]any{"type": severityWarning, "message": text})
 }
 
 func (s *server) log(kind int, text string) {

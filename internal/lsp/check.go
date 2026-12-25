@@ -48,26 +48,13 @@ func (s *server) check(m *module) {
 }
 
 func (s *server) start(m *module) {
-	docs, others := map[string]document{}, map[string]document{}
-	for path, doc := range s.docs {
-		if within(m.dir, path) && load.ModuleRoot(filepath.Dir(path)) == m.dir {
-			docs[path] = doc
-		} else {
-			others[path] = doc
-		}
-	}
+	docs, others := s.documentsOf(m)
 	m.docs, m.reading = docs, others
 	encoding, run, trusted := s.encoding, s.Check, s.trusted
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	s.log(severityInfo, "golyze is checking "+m.dir)
-	warn := func(text string) {
-		s.events <- func() {
-			if ctx.Err() == nil {
-				s.once(func() { s.show(severityWarning, text) }, "warning", m.dir, text)
-			}
-		}
-	}
+	warn := s.warner(ctx, m)
 	go func() {
 		out := checkModule(ctx, run, trusted, Request{Dir: m.dir, Warn: warn}, docs, others, encoding)
 		s.events <- func() {
@@ -89,6 +76,30 @@ func (s *server) start(m *module) {
 			}
 		}
 	}()
+}
+
+// documentsOf returns the open files of a module, and those of all others.
+func (s *server) documentsOf(m *module) (docs, others map[string]document) {
+	docs, others = map[string]document{}, map[string]document{}
+	for path, doc := range s.docs {
+		if within(m.dir, path) && load.ModuleRoot(filepath.Dir(path)) == m.dir {
+			docs[path] = doc
+		} else {
+			others[path] = doc
+		}
+	}
+	return docs, others
+}
+
+// warner returns what shows a warning about a module once, until ctx ends.
+func (s *server) warner(ctx context.Context, m *module) func(string) {
+	return func(text string) {
+		s.events <- func() {
+			if ctx.Err() == nil {
+				s.once(func() { s.warn(text) }, "warning", m.dir, text)
+			}
+		}
+	}
 }
 
 // codeOf returns the module whose code a change of the file changes, or "".
@@ -232,26 +243,40 @@ func unsaved(root string, trusted []string, docs, others map[string]document) (e
 	return edited, read
 }
 
-func checkModule(ctx context.Context, run func(context.Context, Request) (*Result, error), trusted []string, r Request, docs, others map[string]document, encoding string) outcome {
-	start := time.Now()
-	out := outcome{}
+// allowed returns an error when the module in dir is no longer the one in real,
+// or a link leads to a file of edited, which then can lie elsewhere.
+func allowed(trusted []string, dir, real string, edited map[string][]byte) error {
+	if now, ok := trusts(trusted, dir); !ok || now != real {
+		return fmt.Errorf("%s changed while golyze ran, and leads elsewhere", dir)
+	}
+	for path := range edited {
+		root := load.ModuleRoot(filepath.Dir(path))
+		if now, ok := trusts(trusted, root); !ok || now != root || !below(root, filepath.Dir(path)) {
+			return fmt.Errorf("%s changed while golyze ran, and leads elsewhere", filepath.Dir(path))
+		}
+	}
+	return nil
+}
+
+// prepare fills in what a golyze that runs in a module gets: the directory
+// without symbolic links and the unsaved text. It returns why none may run there,
+// if so, what it reads of other modules, and the files below a link, which it
+// does not check.
+func (r *Request) prepare(trusted []string, docs, others map[string]document) (unchecked string, read map[string]document, linked []string) {
 	dir := r.Dir
 	// A link can lead elsewhere since the last check.
 	real, ok := trusts(trusted, dir)
 	r.Dir = real
 	switch {
 	case !load.IsModuleRoot(dir):
-		out.unchecked = "it has no go.mod any more"
-		return out
+		return "it has no go.mod any more", nil, nil
 	case !ok:
-		out.unchecked = "it is in none of the trusted directories any more"
-		return out
+		return "it is in none of the trusted directories any more", nil, nil
 	case !configured(r.Dir):
-		out.unchecked = "no Go file has a golyze.yaml in its directory or above"
-		return out
+		return "no Go file has a golyze.yaml in its directory or above", nil, nil
 	}
-	r.Edited, out.others = unsaved(real, trusted, docs, others)
-	var linked []string
+	r.Allowed = func(edited map[string][]byte) error { return allowed(trusted, dir, real, edited) }
+	r.Edited, read = unsaved(real, trusted, docs, others)
 	for path, doc := range docs {
 		switch to := moved(path, dir, real); {
 		case onDisk(path, doc.text):
@@ -261,6 +286,18 @@ func checkModule(ctx context.Context, run func(context.Context, Request) (*Resul
 			r.Edited[to] = doc.text
 		}
 	}
+	return "", read, linked
+}
+
+func checkModule(ctx context.Context, run func(context.Context, Request) (*Result, error), trusted []string, r Request, docs, others map[string]document, encoding string) outcome {
+	start := time.Now()
+	out := outcome{}
+	dir := r.Dir
+	var linked []string
+	if out.unchecked, out.others, linked = r.prepare(trusted, docs, others); out.unchecked != "" {
+		return out
+	}
+	real := r.Dir
 	if out.res, out.err = run(ctx, r); out.err == nil && ctx.Err() == nil {
 		for i := range out.res.Findings {
 			f := &out.res.Findings[i]
@@ -283,6 +320,10 @@ func checkModule(ctx context.Context, run func(context.Context, Request) (*Resul
 
 // finish shows the outcome of a check that was not ended.
 func (s *server) finish(m *module, out outcome) {
+	if out.err == nil {
+		m.known = maps.Clone(m.docs)
+		maps.Copy(m.known, m.reading)
+	}
 	m.others, m.reading = out.others, nil
 	var problems []string
 	switch {
@@ -290,11 +331,7 @@ func (s *server) finish(m *module, out outcome) {
 		s.log(severityInfo, fmt.Sprintf("golyze checks nothing in %s: %s", m.dir, out.unchecked))
 		s.update(m, nil)
 	case out.err != nil:
-		problem, details := out.err.Error(), out.err.Error()
-		if e, ok := errors.AsType[*OutputError](out.err); ok && e.Output != "" {
-			first, _, _ := strings.Cut(e.Output, "\n")
-			problem, details = problem+": "+first, details+": "+e.Output
-		}
+		problem, details := explained(out.err)
 		s.log(severityError, fmt.Sprintf("golyze could not check %s: %s", m.dir, details))
 		problems = append(problems, fmt.Sprintf("golyze could not check %s, so its findings stay as they were: %s", m.dir, problem))
 	default:
@@ -319,10 +356,20 @@ func (s *server) finish(m *module, out outcome) {
 	}
 	for _, p := range problems {
 		if !slices.Contains(m.problems, p) {
-			s.show(severityWarning, p)
+			s.warn(p)
 		}
 	}
 	m.problems = problems
+}
+
+// explained returns why there is no result, for the user and for the log.
+func explained(err error) (problem, details string) {
+	problem = err.Error()
+	if e, ok := errors.AsType[*OutputError](err); ok && e.Output != "" {
+		first, _, _ := strings.Cut(e.Output, "\n")
+		return problem + ": " + first, problem + ": " + e.Output
+	}
+	return problem, problem
 }
 
 func notAnalyzed(dir string, n int) string {

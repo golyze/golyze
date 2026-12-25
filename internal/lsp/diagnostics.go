@@ -67,12 +67,16 @@ func diagnosticOf(f Finding, line []byte, encoding string) diagnostic {
 	}
 	start := min(max(f.Column-1, 0), len(line))
 	at := max(f.Line-1, 0)
+	var offer Finding
+	if f.Fix != "" {
+		offer = f
+	}
 	return diagnostic{
 		Range: textRange{
 			Start: position{at, units(line[:start], encoding)},
 			End:   position{at, units(line[:rangeEnd(f, line, start)], encoding)},
 		},
-		Severity: severity, Code: f.Rule, Source: "golyze", Message: f.Message,
+		Severity: severity, Code: f.Rule, Source: "golyze", Message: f.Message, offer: offer,
 	}
 }
 

@@ -111,6 +111,43 @@ func TestNeovimPinned(t *testing.T) {
 	}
 }
 
+// Neovim applies the safe fixes on save with the block of the page for it, and a
+// quick fix that the user chooses.
+func TestNeovimFixes(t *testing.T) {
+	n := neovimSetup(t, `cmd = { "golyze", "lsp" }`, "source.fixAll.golyze")
+	put(t, map[string]string{
+		filepath.Join(n.project, "golyze.yaml"):                  "rules:\n  modernize/any: error\n  perfsprint/faster-alternative: warning\n  local/undefined: error\n",
+		filepath.Join(n.project, ".golyze/rules/undefined.yaml"): fixFiles[".golyze/rules/undefined.yaml"],
+		filepath.Join(n.project, "a/a.go"):                       "package a\n",
+		filepath.Join(n.project, "b/b.go"):                       "package b\n",
+		filepath.Join(n.project, "c/c.go"):                       "package c\n",
+	})
+	var result struct {
+		Error             string
+		Saved, Fixed, New string
+		Unsaved           bool
+		Messages          []string
+	}
+	n.run(t, "testdata/neovim-fixes.lua", &result)
+	if result.Error != "" {
+		t.Error(result.Error)
+	}
+	const text = "package a\n\nimport \"fmt\"\n\nfunc F(/* 日本語𝒳 */ x any, n int) string {\n\tprintln(n)\n\t/* é𝒳 */ return fmt.Sprintf(\"%d\", n)\n}\n"
+	if result.Saved != text || result.Unsaved {
+		t.Errorf("saved, with changes left %v:\n%s\nwant\n%s", result.Unsaved, result.Saved, text)
+	}
+	if want := strings.Replace(strings.Replace(text, `"fmt"`, `"strconv"`, 1), `fmt.Sprintf("%d", n)`, "strconv.Itoa(n)", 1); result.Fixed != want {
+		t.Errorf("fixed\n%s\nwant\n%s", result.Fixed, want)
+	}
+	// Later ones are about the new file, which is empty at first.
+	if want := "golyze did not apply the fix of local/undefined: example.com/m/a does not type-check with it: undefined: undefined"; len(result.Messages) == 0 || result.Messages[0] != want {
+		t.Errorf("messages %q, want %q first", result.Messages, want)
+	}
+	if result.New != "package a\n\nfunc G(x any) {}\n" {
+		t.Errorf("a new file was saved as\n%s", result.New)
+	}
+}
+
 type neovimRange struct {
 	File, Source, Code, Message          string
 	Severity, Line, Col, EndLine, EndCol int
@@ -123,8 +160,8 @@ func (r neovimRange) place() string {
 type neovim struct{ nvim, init, home, project, bin string }
 
 // neovimSetup makes the project that the page names, and an init.lua of the
-// block of the page that contains with.
-func neovimSetup(t *testing.T, with string) *neovim {
+// blocks of the page that contain these texts.
+func neovimSetup(t *testing.T, with ...string) *neovim {
 	t.Helper()
 	nvim := os.Getenv("GOLYZE_TEST_NVIM")
 	if nvim == "" {
@@ -135,13 +172,16 @@ func neovimSetup(t *testing.T, with string) *neovim {
 		t.Fatal(err)
 	}
 	var config string
-	for _, m := range regexp.MustCompile("(?ms)^```lua\n(.*?)^```$").FindAllStringSubmatch(string(page), -1) {
-		if strings.Contains(m[1], with) {
-			config = m[1]
+	for _, text := range with {
+		found := false
+		for _, m := range regexp.MustCompile("(?ms)^```lua\n(.*?)^```$").FindAllStringSubmatch(string(page), -1) {
+			if strings.Contains(m[1], text) {
+				config, found = config+m[1], true
+			}
 		}
-	}
-	if config == "" {
-		t.Fatalf("docs/editors.md has no Lua block with %q", with)
+		if !found {
+			t.Fatalf("docs/editors.md has no Lua block with %q", text)
+		}
 	}
 	// Go finds its caches from HOME, which changes.
 	out, err := exec.Command("go", "env", "GOCACHE", "GOMODCACHE", "GOPATH").Output()

@@ -183,13 +183,17 @@ func pass(req passRequest, stderr, warn io.Writer) (*passResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newPassResult(run), nil
+}
+
+func newPassResult(run *engine.Result) *passResult {
 	res := &passResult{Issues: run.Issues, Fixes: map[int]*report.Fix{}, Hidden: run.Hidden, Packages: run.Listed, TypeErrors: run.TypeErrors}
 	for i, is := range run.Issues {
 		if f := is.Fix(); f != nil {
 			res.Fixes[i] = f
 		}
 	}
-	return res, nil
+	return res
 }
 
 // interruptible removes temp when golyze is stopped by a signal, which waits

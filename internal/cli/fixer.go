@@ -39,10 +39,15 @@ type fixer struct {
 	baseline bool
 	hidden   []report.Issue
 
+	// only, when set, is the file whose findings are fixed, and unsaved has the
+	// text of files that differ from the disk, for golyze lsp.
+	only    string
+	unsaved map[string][]byte
+
 	stderr io.Writer
 	start  time.Time
 
-	disk map[string][]byte // the files read, as they are
+	disk map[string][]byte // the files read, as they are, or unsaved
 	now  map[string][]byte // the text of the files with fixes
 	// packages is what the last run found of each package, by ID, or nil
 	// before the first one that says it.
@@ -122,12 +127,18 @@ func (f *fixer) stillAdded(a *attempt) ([]report.Issue, error) {
 func (f *fixer) pick(issues []report.Issue) []report.Issue {
 	var out []report.Issue
 	for _, is := range issues {
-		if fx := is.Fix(); fx != nil && is.Level != "shadow" && (fx.Safe || f.suggestions) && !f.dropped[of(is)] && (is.Rule != linters.UnusedSuppression || len(f.now) == 0) {
+		if removesID(is) && (len(f.now) > 0 || f.unsaved[is.Pos.Filename] != nil) || f.only != "" && is.Pos.Filename != f.only {
+			continue
+		}
+		if fx := is.Fix(); fx != nil && is.Level != "shadow" && (fx.Safe || f.suggestions) && !f.dropped[of(is)] {
 			out = append(out, is)
 		}
 	}
 	return out
 }
+
+// removesID reports whether a fix removes a rule ID from a suppression comment.
+func removesID(is report.Issue) bool { return is.Rule == linters.UnusedSuppression }
 
 func (f *fixer) apply(issues []report.Issue) ([]fix.File, []report.Issue, error) {
 	// First, as there is no later pass for those that meet another fix.

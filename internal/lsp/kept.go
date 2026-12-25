@@ -12,6 +12,7 @@ import (
 // found on other lines. The check runs only some rules there, so on a line that
 // keeps a finding another rule would add one that golyze run does not show. Those
 // about golyze's comments and configuration are all shown, as golyze run does.
+// What is kept is of an older text, so its fixes are not offered.
 func keep(was, now shown) []diagnostic {
 	to := sameLines(was.base, now.base)
 	out := []diagnostic{}
@@ -23,10 +24,12 @@ func keep(was, now shown) []diagnostic {
 		}
 		d.Range.Start.Line, d.Range.End.Line = to[line], to[line]
 		kept[to[line]] = true
+		d.offer = Finding{}
 		out = append(out, d)
 	}
 	for _, d := range now.diagnostics {
-		if !kept[d.Range.Start.Line] || strings.HasPrefix(d.Code, "golyze/") && !slices.Contains(out, d) {
+		same := func(o diagnostic) bool { o.offer = d.offer; return o == d }
+		if !kept[d.Range.Start.Line] || strings.HasPrefix(d.Code, "golyze/") && !slices.ContainsFunc(out, same) {
 			out = append(out, d)
 		}
 	}
