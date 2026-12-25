@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	branch      = "release/next"
+	branch      = "release/next" // ci.yaml tests this branch on macOS too
 	versionFile = "VERSION"
 	workflowDir = ".github/workflows"
 )

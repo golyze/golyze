@@ -274,7 +274,7 @@ A workflow that writes issues on a schedule hands a report, which the package [`
 
 ## Releases
 
-Merging the release pull request is all it takes to release. The [Release](.github/workflows/release.yaml) workflow opens and updates that pull request, which changes only `VERSION`, after CI has run on `main`. The workflow acts as the `golyze-release` GitHub App, through [workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app), so no key is stored. After the merge:
+Merging the release pull request is all it takes to release. The [Release](.github/workflows/release.yaml) workflow opens and updates that pull request, which changes only `VERSION`, after CI has run on `main`. Its CI also runs [Go rules](docs/custom-rules.md#analyzers) in a release build on macOS, which other pull requests do not wait for. The workflow acts as the `golyze-release` GitHub App, through [workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app), so no key is stored. After the merge:
 
 1. The first commit on `main` that passes CI gets the tag. If CI fails, nothing is tagged; merge a fix, and leave `VERSION` as it is.
 2. The [Publish](.github/workflows/publish.yaml) workflow builds the archives, signs them with an attestation and publishes the release, which cannot be changed afterwards. If it fails, re-run its failed jobs; the next push to `main` starts it again too. To give up on a version, delete its draft release after the next version is tagged.
