@@ -143,9 +143,10 @@ func (x *replacer) replace(b binding, at inspector.Cursor, stmts []ast.Stmt) (an
 	if err != nil {
 		return analysis.TextEdit{}, err
 	}
+	expr := x.fix.expr && !f.statement
 	var code ast.Node
 	if len(stmts) == 0 {
-		text, code, err = x.inPlace(text, at, src)
+		text, code, err = x.inPlace(text, at, src, expr)
 	} else {
 		code, err = parseStatements(text)
 	}
@@ -154,7 +155,7 @@ func (x *replacer) replace(b binding, at inspector.Cursor, stmts []ast.Stmt) (an
 	}
 	// Outside a list of statements, what comes before and after has a say in what
 	// can stand there. A comment at the end hides what follows on its line.
-	if gofmtCanBreak(code) || !x.fix.expr && (len(stmts) == 0 && !inList(at) || strings.Contains(text, "//")) {
+	if gofmtCanBreak(code) || !expr && (len(stmts) == 0 && !inList(at) || strings.Contains(text, "//")) {
 		if err := src.staysFormatted(at, start, end, text); err != nil {
 			return analysis.TextEdit{}, err
 		}
@@ -201,7 +202,7 @@ func (s *source) between(start, end token.Pos) string {
 
 // inPlace returns code for the place of the node at, in parentheses where the
 // code around it would take it apart otherwise, and its syntax.
-func (x *replacer) inPlace(text string, at inspector.Cursor, src *source) (string, ast.Node, error) {
+func (x *replacer) inPlace(text string, at inspector.Cursor, src *source, expr bool) (string, ast.Node, error) {
 	switch old := at.Node().(type) {
 	case ast.Decl:
 		f, err := parser.ParseFile(token.NewFileSet(), "", "package p\n"+text, parser.SkipObjectResolution)
@@ -210,7 +211,7 @@ func (x *replacer) inPlace(text string, at inspector.Cursor, src *source) (strin
 		}
 		return text, f, nil
 	case ast.Expr:
-		if x.fix.expr {
+		if expr {
 			e, err := parser.ParseExpr(text)
 			if err != nil {
 				return "", nil, fmt.Errorf("the result is not Go code: %w", err)
@@ -381,7 +382,11 @@ func takesStatements(at inspector.Cursor, list []ast.Stmt) bool {
 		return false
 	}
 	switch list[0].(type) {
-	case *ast.BlockStmt: // a body, which has a type of its own
+	case *ast.BlockStmt: // a body, which has a type of its own, or a statement of a list
+		switch kind {
+		case edge.IfStmt_Init, edge.ForStmt_Init, edge.ForStmt_Post, edge.SwitchStmt_Init, edge.TypeSwitchStmt_Init:
+			return false
+		}
 		return true
 	case *ast.ExprStmt, *ast.SendStmt, *ast.IncDecStmt, *ast.AssignStmt:
 		return !inHeader(at) || !hasBareLiteral(list[0])
@@ -535,6 +540,9 @@ type filling struct {
 	start, end token.Pos
 	// kept are the parts of the match that the fix has.
 	kept []span
+	// statement: the fix is a metavariable alone, and it matched a statement
+	// that is no expression, so the fix is that statement.
+	statement bool
 }
 
 // fill returns the code of the fix, with the source text of what the
@@ -623,7 +631,18 @@ func (f *filling) text(h hole, spreads []ast.Node) (string, error) {
 		return "", nil
 	}
 	for _, n := range nodes {
-		if !takes(h.at, n) {
+		var fits bool
+		switch s, stmt := n.(ast.Stmt); {
+		case !stmt:
+			fits = takes(h.at, n)
+		case f.expr && h.start == f.template.start && h.end == f.template.end:
+			f.statement, fits = true, true
+		case h.at.ParentEdgeKind() == edge.ExprStmt_X:
+			fits = takesStatements(h.at.Parent(), []ast.Stmt{s})
+		default:
+			fits = takes(h.at, n)
+		}
+		if !fits {
 			return "", fmt.Errorf("%s cannot stand in the place of $%s", describe(n), h.name)
 		}
 	}

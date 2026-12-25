@@ -296,6 +296,36 @@ func TestMatching(t *testing.T) {
 			src:  "func take(any) {}\nfunc f(a []uint8, b []int8) { take(a); take(b) }",
 			want: []string{"b"},
 		},
+		{
+			name: "a metavariable as a statement is any statement",
+			rule: "message: '{s}'\nhint: h\npattern: 'if $_ { $s }'\n",
+			src:  "func g() {}\nfunc f(c bool, n int, ch chan int) { if c { g() }; if c { n++ }; if c { n = 2 }; if c { <-ch }; if c { n := 1; _ = n }; if c { for {} }; if c { return } }",
+			want: []string{"g()", "n++", "n = 2", "<-ch", "for {\n}", "return"},
+		},
+		{
+			name: "a clause is not a statement",
+			rule: "message: '{s}'\nhint: h\npattern: '{ $s }'\n",
+			src:  "func f(n int, c chan int) { switch n { case 1: n++; n++ }; select { case <-c: } }",
+			want: nil,
+		},
+		{
+			name: "a metavariable as the last statement of a sequence",
+			rule: "message: '{s}'\nhint: h\npattern: |\n  g()\n  $s\n",
+			src:  "func g() {}\nfunc f(n int) { g(); n = 2 }",
+			want: []string{"n = 2"},
+		},
+		{
+			name: "a statement metavariable used twice",
+			rule: "message: '{s}'\nhint: h\npattern: |\n  $s\n  $s\n",
+			src:  "func f(n int) { n++; n++ }\nfunc g(n int) { n++; n-- }",
+			want: []string{"n++"},
+		},
+		{
+			name: "a condition on a statement metavariable keeps to the expression of a call",
+			rule: "message: '{s}'\nhint: h\npattern: 'if $_ { $s }'\nwhere:\n  s: { type: int }\n",
+			src:  "func g() int { return 0 }\nfunc f(c bool, n int) { if c { g() }; if c { n++ } }",
+			want: []string{"g()"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := rule(t, tc.rule)
