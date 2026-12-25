@@ -15,6 +15,8 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 const modulePath = "github.com/golyze/golyze"
@@ -69,6 +71,9 @@ type source struct {
 // is that of a release.
 func findSource(o Options, env []string) (source, error) {
 	if o.SourceDir != "" {
+		if !load.IsModuleRoot(o.SourceDir) {
+			return source{}, fmt.Errorf("this golyze cannot run Go rules: it builds itself with them from the source that it was built from, which is no longer in %s; put it back there, or build or install golyze again", o.SourceDir)
+		}
 		return source{dir: o.SourceDir}, nil
 	}
 	if o.Published == (Published{}) {

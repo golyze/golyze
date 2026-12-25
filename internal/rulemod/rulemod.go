@@ -122,6 +122,52 @@ func (d *draft) init(path string) error {
 
 func (d *draft) close() error { return os.RemoveAll(d.tmp) }
 
+// save returns what restore brings back.
+func (d *draft) save() (Files, error) {
+	out := maps.Clone(d.files)
+	for _, name := range []string{"go.mod", "go.sum"} {
+		b, err := os.ReadFile(d.beside(name))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		out[name] = b
+	}
+	return out, nil
+}
+
+// restore undoes what was done since save, except for what the go command
+// downloaded.
+func (d *draft) restore(was Files) error {
+	for name := range d.files {
+		if _, ok := was[name]; ok {
+			continue
+		}
+		path := filepath.Join(d.dir, filepath.FromSlash(name))
+		delete(d.overlay, path)
+		if !d.exists {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+		}
+	}
+	d.files = Files{}
+	for name, b := range was {
+		var err error
+		if name == "go.mod" || name == "go.sum" {
+			err = os.WriteFile(d.beside(name), b, 0o644)
+		} else {
+			err = d.put(name, b)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// beside returns the path of a file next to go.mod.
+func (d *draft) beside(name string) string { return filepath.Join(filepath.Dir(d.modFile()), name) }
+
 // put gives a file of the module a content.
 func (d *draft) put(name string, content []byte) error {
 	d.files[name] = content
@@ -156,7 +202,7 @@ func (d *draft) tidy() (*Change, error) {
 	}
 	out := &Change{Files: maps.Clone(d.files), before: maps.Clone(d.before)}
 	for _, name := range []string{"go.mod", "go.sum"} {
-		b, err := os.ReadFile(filepath.Join(filepath.Dir(d.modFile()), name))
+		b, err := os.ReadFile(d.beside(name))
 		if err != nil {
 			return nil, err
 		}

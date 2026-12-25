@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"go/version"
 	"io"
 	"io/fs"
@@ -198,6 +200,11 @@ func main() {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
+		for i, dir := range o.RuleDirs {
+			if err := wrongPackage(dir, fmt.Sprintf("rules%d.Analyzers", i), out.String()); err != nil {
+				return "", err
+			}
+		}
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()))
 	}
 	<-scanned
@@ -216,6 +223,33 @@ func main() {
 	}
 	cache.Worker.KeepLast(o.CacheDir, key, Kept)
 	return bin, nil
+}
+
+// wrongPackage says what is wrong with the package of a rule module that did not
+// build, when that is nothing that its author can tell from what the go command said
+// about the main package here. list is how that one names the rules.
+func wrongPackage(dir, list, said string) error {
+	const want = "`var Analyzers = []*analysis.Analyzer{...}`"
+	files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+	files = slices.DeleteFunc(files, func(f string) bool { return strings.HasSuffix(f, "_test.go") })
+	if len(files) == 0 {
+		return fmt.Errorf("%s has no Go files: the package there has to declare the rules, as %s", dir, want)
+	}
+	mains := 0
+	for _, file := range files {
+		if f, _ := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly); f != nil && f.Name != nil && f.Name.Name == "main" {
+			mains++
+		}
+	}
+	switch {
+	case mains == len(files):
+		return fmt.Errorf("%s has package main, which nothing can import: give the package another name, such as rules, and declare the rules there, as %s", dir, want)
+	case strings.Contains(said, "undefined: "+list):
+		return fmt.Errorf("the package in %s does not declare Analyzers, which golyze takes the rules from: declare it there, as %s", dir, want)
+	case strings.Contains(said, list+" (") || strings.Contains(said, list+")"):
+		return fmt.Errorf("Analyzers in %s is no list of analyzers, which golyze takes the rules from: declare it as %s\n%s", dir, want, strings.TrimSpace(said)) //golyze:ignore staticcheck/ST1005 Analyzers is the name of a variable
+	}
+	return nil
 }
 
 func readMod(dir string) (*modfile.File, error) {

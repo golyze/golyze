@@ -758,7 +758,7 @@ func TestLSPWithGoRules(t *testing.T) {
 	// A rule that panics names its package, and the others keep their findings.
 	e.saves(path, src+"// panic\n")
 	e.settle()
-	if len(e.messages) != 1 || !strings.Contains(e.messages[0], "example.com/m: r: panic: no") || strings.Contains(e.messages[0], "goroutine") {
+	if len(e.messages) != 1 || !strings.Contains(e.messages[0], "example.com/m: local/r: panic: no") || strings.Contains(e.messages[0], "goroutine") {
 		t.Errorf("messages %q, want one that names the package and the rule", e.messages)
 	}
 	if got := e.shows(); len(got) != 1 {

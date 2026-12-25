@@ -977,7 +977,11 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		n.mu.Unlock()
 		if err != nil {
 			if n.root && !reported {
-				err = fmt.Errorf("%s: %s: %w", u.Pkg.ID, n.original(a).Name, err)
+				if p, ok := err.(*PanicError); ok {
+					p.Package, p.Analyzer = u.Pkg.ID, n.original(a)
+				} else {
+					err = fmt.Errorf("%s: %s: %w", u.Pkg.ID, n.original(a).Name, err)
+				}
 			} else {
 				err = nil
 			}
@@ -1018,12 +1022,23 @@ func (n *node) done(diags []Diagnostic) bool {
 	return true
 }
 
+// PanicError is a panic of an analyzer on a package.
+type PanicError struct {
+	Package      string
+	Analyzer     *analysis.Analyzer
+	Value, Stack string
+}
+
+func (e *PanicError) Error() string {
+	return fmt.Sprintf("%s: %s: panic: %s\n%s", e.Package, e.Analyzer.Name, e.Value, e.Stack)
+}
+
 func runAnalyzer(a *analysis.Analyzer, pass *analysis.Pass) (result any, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			buf := make([]byte, 8<<10)
 			buf = buf[:runtime.Stack(buf, false)]
-			err = fmt.Errorf("panic: %v\n%s", r, buf)
+			err = &PanicError{Value: fmt.Sprint(r), Stack: string(buf)}
 		}
 	}()
 	return a.Run(pass)

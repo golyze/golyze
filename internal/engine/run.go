@@ -860,6 +860,7 @@ func Run(o Options) (*Result, error) {
 	if o.Listed {
 		res.Listed, res.TypeErrors = packagesOf(g, roots, state)
 	}
+	res.Errors = foldPanics(res.Errors, configs.checks)
 	untyped := ed.originals(untypedFiles(g, state))
 	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
 	typeProblems := named.problems

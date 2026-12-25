@@ -126,7 +126,11 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 
 	var options strings.Builder
 	for _, o := range x.Options {
-		fmt.Fprintf(&options, "  %s (%s, default %s)\n", printable(o.Name), o.Type, formatValue(o.Default))
+		fmt.Fprintf(&options, "  %s (%s, default %s)", printable(o.Name), o.Type, formatValue(o.Default))
+		if o.Usage != "" {
+			fmt.Fprintf(&options, ": %s", printableLines(strings.TrimSpace(o.Usage), "    "))
+		}
+		options.WriteString("\n")
 	}
 	if options.Len() > 0 {
 		section(w, "Options:\n"+options.String())
