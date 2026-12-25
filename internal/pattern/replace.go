@@ -89,9 +89,10 @@ func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor) {
 }
 
 // nearest calls yield with the matches of a statement sequence to replace in a
-// list of statements, in order. Each ends at the first statement where it can, unlike those
-// of candidates: between two pairs of Lock and Unlock is code that the fix is
-// not about. When yield returns true, the next match starts after this one.
+// list of statements, or to look for what is inside, in the order of their
+// starts. Each ends at the first statement where it can, unlike those of
+// candidates: the code between two pairs of Lock and Unlock is in neither. When
+// yield returns true, the next match starts after this one.
 func (c *compiled) nearest(fset *token.FileSet, list []ast.Stmt, yield func(binding, []ast.Stmt) bool) {
 	pl, nl := reflect.ValueOf(c.list), reflect.ValueOf(list)
 	name, open := listName(c.list[0])

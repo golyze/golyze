@@ -570,6 +570,7 @@ examples:
   - A match gets no fix when the fix would delete a comment, or lose the `...` of an argument, which the pattern does not compare. The finding stays.
   - A pattern of several statements also matches in the body of a `case` or `select` clause. It gives one finding for a block or clause, and its fix replaces every match in it. One finding for each match would change what rules without a fix report.
   - Such a match ends at the first statement where it can, while the finding goes by the longest one, as `has` and `not-has` need. Replacing the longest one would take the code between two pairs of `Lock` and `Unlock` for a part of one.
+  - `inside` and `not-inside` go by the nearest end for the same reason, so what is before, between and after the pairs is not inside.
 
 #### Go rules
 

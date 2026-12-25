@@ -207,6 +207,30 @@ func TestMatching(t *testing.T) {
 			want: []string{"3"},
 		},
 		{
+			name: "inside a statement sequence is between its statements",
+			rule: "message: '{x}'\nhint: h\npattern: use($x)\ninside: [\"$m.Lock()\\n$*_\\n$m.Unlock()\"]\n",
+			src:  "func use(int) {}\nfunc f(a, b *sync.Mutex) { use(1); a.Lock(); use(2); a.Unlock(); use(3); a.Lock(); b.Lock(); a.Unlock(); if true { use(4) }; b.Unlock(); func() { use(5) }() }",
+			want: []string{"2", "4"},
+		},
+		{
+			name: "not-inside a statement sequence is before and after its statements",
+			rule: "message: '{x}'\nhint: h\npattern: use($x)\nnot-inside: [\"$m.Lock()\\n$*_\\n$m.Unlock()\"]\n",
+			src:  "func use(int) {}\nfunc f(a *sync.Mutex) { use(1); a.Lock(); use(2); a.Unlock(); use(3); a.Lock(); use(4); a.Unlock(); use(5) }",
+			want: []string{"1", "3", "5"},
+		},
+		{
+			name: "a statement sequence spans its first and last statement",
+			rule: "message: '{m}'\nhint: h\npattern: $m.Lock()\nnot-inside: [\"$m.Lock()\\ndefer $m.Unlock()\"]\n",
+			src:  "func f(a, b *sync.Mutex) { a.Lock(); defer a.Unlock(); b.Lock() }",
+			want: []string{"b"},
+		},
+		{
+			name: "a statement sequence with a list at an end spans up to there",
+			rule: "message: '{x}'\nhint: h\npattern: use($x)\ninside: [\"begin()\\n$*_\", \"$*_\\nend()\"]\n",
+			src:  "func use(int) {}\nfunc begin() {}\nfunc end() {}\nfunc f() { use(1); begin(); use(2); end(); use(3); end(); use(4) }",
+			want: []string{"2", "3"},
+		},
+		{
 			name: "has and not-has on a match in a clause body",
 			rule: "message: '{tx}'\nhint: h\npattern: |\n  $tx := begin()\n  $*_\nnot-has: ['$tx.Commit()']\n",
 			src:  "func f(k int) { switch k { case 1: a := begin(); a.Commit()\n case 2: b := begin(); work(b) } }",
