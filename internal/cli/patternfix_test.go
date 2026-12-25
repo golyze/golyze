@@ -277,6 +277,32 @@ func TestPatternRuleFixBesideOneThatIsLost(t *testing.T) {
 	wantFiles(t, map[string]string{"a.go": fmt.Sprintf(code, "[]func() int(nil)")})
 }
 
+// An import in a group is found at its line, and its fix leaves the others.
+func TestPatternRuleImportInAGroup(t *testing.T) {
+	const code = "package m\n\nimport (\n\t\"math/rand\" // why\n\t\"os\"\n)\n\nvar _, _ = rand.Int(), os.Args\n"
+	textModule(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n", "a.go": code,
+		"golyze.yaml":          "rules:\n  local/r: error\n",
+		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: import \"math/rand\"\nfix: import \"math/rand/v2\"\n",
+	})
+	wantFixRun(t, "", 1, "a.go:4:2: m (local/r)\n\thint: h\n", "")
+	wantFixRun(t, "--fix-suggestions", 0, "a.go:4:2: fixed: m (local/r)\n", "")
+	wantFiles(t, map[string]string{"a.go": strings.Replace(code, "math/rand", "math/rand/v2", 1)})
+}
+
+// The line break after the comment of a fix keeps the next import on the line,
+// so the code does not parse and the finding is left without a fix.
+func TestPatternRuleImportBeforeAnotherOnItsLine(t *testing.T) {
+	const code = "package m\n\nimport (\"math/rand\"; _ \"embed\"\n)\n\nvar _ = rand.Int()\n"
+	textModule(t, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n", "a.go": code,
+		"golyze.yaml":          "rules:\n  local/r: error\n",
+		".golyze/rules/r.yaml": "message: m\nhint: h\npattern: import \"math/rand\"\nfix: |\n  import \"math/rand/v2\" // v2\n",
+	})
+	wantFixRun(t, "--fix-suggestions", 1, "a.go:3:9: m (local/r)\n\thint: h\n", "")
+	wantFiles(t, map[string]string{"a.go": code})
+}
+
 func TestPatternRuleFixChanged(t *testing.T) {
 	changedRepo(t)
 	const old = "package lib\n\nimport \"log\"\n\nfunc Load() {}\n\nfunc Old() { log.Println(\"old\") }\n"

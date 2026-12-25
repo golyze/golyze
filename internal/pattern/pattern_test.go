@@ -345,6 +345,24 @@ func TestMatching(t *testing.T) {
 			want: []string{"a"},
 		},
 		{
+			name: "an import, alone and in a group",
+			rule: "message: 'ioutil'\nhint: h\npattern: import \"io/ioutil\"\n",
+			src:  "import \"io/ioutil\"\nimport (\n\t\"io/ioutil\"\n)\nimport (\n\t\"os\"\n\t\"io/ioutil\"\n\tx \"io/ioutil\"\n)\nvar _ = \"io/ioutil\"",
+			want: []string{"ioutil", "ioutil", "ioutil"},
+		},
+		{
+			name: "a named import in a group",
+			rule: "message: '{n}'\nhint: h\npattern: import $n \"io/ioutil\"\n",
+			src:  "import (\n\ta \"io/ioutil\"\n\t\"io/ioutil\"\n\tb \"io/ioutil\"\n)",
+			want: []string{"a", "b"},
+		},
+		{
+			name: "inside and not-inside an import",
+			rule: "message: '{s}'\nhint: h\npattern: $s\nwhere:\n  s: { text: '^\"' }\ninside: ['import \"os\"']\n",
+			src:  "import (\n\t\"os\"\n\t\"io\"\n)\nvar _ = \"os\"",
+			want: []string{"\"os\""},
+		},
+		{
 			name: "inside and not-inside a declaration at package level",
 			rule: "message: '{x}'\nhint: h\npattern: g($x)\nnot-inside: ['const $_ = g($_)']\ninside: ['var $_ = $_']\n",
 			src:  "func g(int) int { return 0 }\nvar a = g(1)\nconst b = g(2)\nfunc f() { g(3) }",

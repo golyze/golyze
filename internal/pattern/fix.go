@@ -130,8 +130,11 @@ func declares(root ast.Node) bool {
 	if d, ok := root.(*ast.GenDecl); ok {
 		return d.Tok == token.IMPORT
 	}
-	_, ok := root.(ast.Decl)
-	return ok
+	switch root.(type) {
+	case ast.Decl, *ast.ImportSpec:
+		return true
+	}
+	return false
 }
 
 // placeholders puts an identifier in place of each metavariable of a fix.
