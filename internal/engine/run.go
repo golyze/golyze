@@ -1659,20 +1659,25 @@ func procs(n int) int {
 	return runtime.GOMAXPROCS(0)
 }
 
-// SlowAfter is how long an analyzer runs on one package before the run says
-// so: far longer than one takes unless something is wrong. Only tests change it.
+// SlowAfter is how long an analyzer, or the type check, runs on one package
+// before the run says so: far longer than one takes unless something is wrong.
+// Only tests change it.
 var SlowAfter = 10 * time.Second
 
 // slowWarning names on w the rule of the run whose analyzer is slow on a
-// package, or the analyzer itself when it only serves rules.
+// package, or the analyzer itself when it only serves rules. A nil analyzer
+// is the type check.
 func slowWarning(w io.Writer, checks []*linters.Check) func(*analysis.Analyzer, *load.Package) {
 	if w == nil {
 		return nil
 	}
 	return func(a *analysis.Analyzer, p *load.Package) {
-		name := a.Name
-		if of := rulesOf(checks, a); len(of) > 0 {
-			name = of[0].ID()
+		name := "the type check"
+		if a != nil {
+			name = a.Name
+			if of := rulesOf(checks, a); len(of) > 0 {
+				name = of[0].ID()
+			}
 		}
 		fmt.Fprintf(w, "golyze: %s has been running on %s for %s\n", name, p.ID, SlowAfter)
 	}

@@ -67,9 +67,10 @@ type Options struct {
 	// Timer, when set, adds up what the analyzers cost, and has the run fill
 	// Result.Spent.
 	Timer *Timer
-	// Slow, when set, is called once for a run of an analyzer on a package
-	// that has not returned after SlowAfter, while it goes on. Calls come
-	// one at a time, and none is made after Run returns.
+	// Slow, when set, is called once for a run of an analyzer on a package,
+	// or for the type check of a package (the analyzer is nil then), that has
+	// not returned after SlowAfter, while it goes on. Calls come one at a
+	// time, and none is made after Run returns.
 	Slow      func(*analysis.Analyzer, *load.Package)
 	SlowAfter time.Duration
 	// Labels runs each analyzer under a pprof label with its name.
@@ -680,6 +681,13 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			u.Types = pkg
 		} else {
+			// go/types does not end on some invalid types, and only this says
+			// which package it is on.
+			checked := p
+			if n.of != nil {
+				checked = n.of.unit.Pkg
+			}
+			done := slow.watch(nil, checked)
 			check.TypeCheck(copts, u, func(id string) *types.Package {
 				dep := g.ByID[id]
 				if n.pruned && dep != nil && !slices.Contains(n.kept, dep) {
@@ -693,6 +701,7 @@ func Run(g *load.Graph, o Options) *Result {
 				}
 				return nil
 			})
+			done()
 			// Export data of its importers must refer to this package, not
 			// declare it again: the two would have different types.
 			if p.Standard && p.ForTest == "" && u.Types != nil {
