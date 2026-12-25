@@ -25,6 +25,28 @@ var notConverted = map[string]string{
 	"nolintlint.require-specific":     "A //golyze:ignore comment always names rules.",
 }
 
+// literalZeros are the numeric settings with a default other than 0 for which
+// golangci-lint takes 0 as written.
+var literalZeros = []string{
+	"dogsled.max-blank-identifiers",
+	"dupl.threshold",
+	"gocognit.min-complexity",
+	"goconst.max",
+	"goconst.min",
+	"goconst.min-len",
+	"goconst.min-occurrences",
+	"gocyclo.min-complexity",
+	"gosec.concurrency",
+	"interfacebloat.max",
+	"lll.line-length",
+	"lll.tab-width",
+	"maintidx.under",
+	"nakedret.max-func-lines",
+	"nestif.min-complexity",
+	"wsl_v5.branch-max-lines",
+	"wsl_v5.cuddle-max-statements",
+}
+
 // settingContexts are the other settings of a linter without which a setting, or
 // every setting below a name, changes nothing.
 var settingContexts = map[string]string{
@@ -94,6 +116,11 @@ func TestEverySettingIsConverted(t *testing.T) {
 			}
 		}
 	}
+	for _, name := range literalZeros {
+		if _, ok := golangci.Settings[name]; !ok {
+			t.Errorf("%s: golangci-lint has no such setting any more: remove it here", name)
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(golangci.Settings)) {
 		linter, path, _ := strings.Cut(name, ".")
 		if linter != "nolintlint" && linters.Get(linter) == nil {
@@ -109,6 +136,13 @@ func TestEverySettingIsConverted(t *testing.T) {
 				t.Errorf("%s: an empty list converts otherwise than no setting:\n%s", name, empty)
 			case empty == absent && kept:
 				t.Errorf("%s: an empty list converts as no setting: remove it from keptEmpty", name)
+			}
+		}
+		if s := golangci.Settings[name]; s.Default != "" && slices.Contains([]string{"int", "uint", "float64"}, s.Type) && !slices.Contains(literalZeros, name) {
+			with := parseSetting(t, contextOf(name))
+			absent, _, _ := convertSettings(t, linter, withSetting(with, steps, nil))
+			if zero, _, _ := convertSettings(t, linter, withSetting(with, steps, 0)); zero != absent {
+				t.Errorf("%s: 0 converts otherwise than no setting: leave it out if golangci-lint takes it for the default, or add it to literalZeros:\n%s", name, zero)
 			}
 		}
 		if s := golangci.Settings[name].Type; s == "list" || s == "map" {

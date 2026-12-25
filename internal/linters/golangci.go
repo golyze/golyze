@@ -27,6 +27,7 @@ var golangciMigrations = map[string]func(l *Linter, s map[string]any) (map[strin
 	"iface":       migrateIface,
 	"exhaustive":  migrateExhaustive,
 	"goconst":     migrateGoconst,
+	"varnamelen":  migrateVarnamelen,
 
 	"embeddedstructfieldcheck": switches(sameNames("forbid-mutex", "empty-line")),
 	"funcorder":                switches(sameNames("constructor", "struct-method", "function")),
@@ -305,6 +306,17 @@ func migrateExhaustive(l *Linter, s map[string]any) (map[string]map[string]any, 
 func migrateGoconst(l *Linter, s map[string]any) (map[string]map[string]any, error) {
 	if err := addToList(s, "ignore-strings", "ignore-string-values"); err != nil {
 		return nil, fmt.Errorf("goconst: %w", err)
+	}
+	return selection{}.pick(l), nil
+}
+
+// migrateVarnamelen leaves out the limits that golangci-lint does not pass on:
+// without a positive one, it keeps the analyzer's default.
+func migrateVarnamelen(l *Linter, s map[string]any) (map[string]map[string]any, error) {
+	for _, key := range []string{"max-distance", "min-name-length"} {
+		if n, err := intOpt(s[key]); err == nil && n <= 0 {
+			delete(s, key)
+		}
 	}
 	return selection{}.pick(l), nil
 }
