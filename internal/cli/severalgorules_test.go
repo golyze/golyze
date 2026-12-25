@@ -144,6 +144,19 @@ main.go:5:2: at the root (local/call)
 	want("without it again", ".", 1, undocumented+inA)
 	put(t, files)
 
+	put(t, map[string]string{"a/wrong.go": "package a\n\nvar X int = \"s\"\n", "off/wrong.go": "package off\n\nvar X int = \"s\"\n"})
+	for range 2 {
+		out, _ := exec.Command(bin, "run").CombinedOutput()
+		if !strings.HasSuffix(string(out), "; not analyzed because of errors: 2 packages (a, off)\n") {
+			t.Errorf("packages with errors, of which another golyze lints one:\n%s", out)
+		}
+	}
+	for _, f := range []string{"a/wrong.go", "off/wrong.go"} {
+		if err := os.Remove(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// The baseline counts whole packages, also when only a file is reported.
 	const twice = "a/twice.go"
 	put(t, map[string]string{twice: "package a\n\nfunc G() { print(1) }\n"})

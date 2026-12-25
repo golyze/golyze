@@ -359,6 +359,16 @@ A path wins over a package of the same name: with a directory `net`, `golyze run
 
 For a file, golyze loads the file's whole package and reports the issues of that file only, so names declared in its other files resolve. What the file breaks elsewhere, such as a caller in another package, is not reported. When the package does not type-check, golyze reports those errors even where they are in another of its files, since they keep the named file from being checked. A package can also use what another one declares with a type that does not exist, and have no error of its own, or only false ones that come from the missing type. golyze does not analyze it either, and reports that instead, at the first such use, with the package to fix. When the package has errors of its own too, golyze reports only those. A use in a generated file or a file in `ignores` is taken only when the package has no other, so that the package is not left out silently. Nothing is reported when `ignores` matches all of its files.
 
+Most rules cannot run on a package that does not compile, that imports one that did not parse, or that uses what another one declares with a type that does not exist. The last line names those packages, since more issues can appear in them once the errors are fixed, and the exit code does not change:
+
+```console
+$ golyze run
+a/b.go:4:9: error: cannot use "s" (untyped string constant) as int value in return statement (golyze/typecheck)
+golyze: fail: 1 error in 1 package; not analyzed because of errors: 1 package (a)
+```
+
+It says `tests of a` when the errors leave out only test files, such as those of the package `a_test`. A package whose files are all in `ignores` is not named. Of more than three, the line has the number and the first three, and the `json` format has all of them in [`NotAnalyzed`](#the-outcome).
+
 An import cycle is a `golyze/typecheck` issue at each import of the cycle in the targets, with the packages in order. When all of those packages are outside the targets, for example in a module that `replace` takes from a directory, the issue is at the import in a target that leads to them.
 
 What the go command refuses to build is a `golyze/typecheck` issue with the go command's message: an import that it cannot build, such as of a module that `go.mod` does not require, at each place that imports it, and in a target the import of a program or of an internal package, or a `//go:embed` pattern that matches no file. go names one of those last three in a package at a time.
@@ -785,6 +795,7 @@ The last line of `golyze run` says how it ended. When it is missing, the output 
 
 ```text
 golyze: fail: 48 errors, 31 warnings in 3 packages
+golyze: fail: 1 error in 1 package; not analyzed because of errors: 1 package (a)
 golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
 golyze: pass: nothing to lint: README.md is not a Go file
 golyze: fail: 1 error in 1 package; only modernize/any
@@ -793,7 +804,7 @@ golyze: error: the run did not finish
 
 - **`pass`, `fail` and `error`** stand for the [exit codes](#exit-codes) 0, 1 and 2.
 - **The counts** are of the issues at `error` and `warning` and of the linted package directories.
-- **What follows** says what is not listed or linted: `only ...` for the rules of [`--rules`](#only-some-rules), `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the [other modules](#targets), and `not all code could be analyzed` when golyze lints only a part.
+- **What follows** says what is not listed or linted: `only ...` for the rules of [`--rules`](#only-some-rules), `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the packages that were [not analyzed](#targets) because of errors, the [other modules](#targets), and `not all code could be analyzed` when golyze lints only a part.
 
 A wrong flag, such as one that golyze does not have, prints the usage and no outcome.
 
@@ -807,6 +818,7 @@ A wrong flag, such as one that golyze does not have, prints the usage and no out
 | `Errors`, `Warnings` | The number of issues at each level, also those that are not listed |
 | `Packages` | The number of linted package directories |
 | `NotShown` | The issues that `--max-diagnostics` left out |
+| `NotAnalyzed` | `Dir` of each package that errors in the code kept the rules from running on. `TestsOnly` is `true` when that is so only for its tests |
 | `OtherModules` | The directories of the modules that are not linted |
 | `NothingToLint` | `Filename` and `Reason` of each named file, when no package is linted |
 | `Incomplete` | `true` when not all that was asked for was done, so issues can be missing |

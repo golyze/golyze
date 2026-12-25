@@ -233,6 +233,30 @@ func checked(roots []*load.Package) int {
 	return len(dirs)
 }
 
+// unanalyzed returns those of the untyped files that the targets cover and no
+// configuration ignores.
+func (t *targets) unanalyzed(l *config.Lookup, untyped []string) []string {
+	if len(untyped) == 0 {
+		return nil
+	}
+	partial := map[string]bool{}
+	for p := range t.partial {
+		partial[p.Dir] = true
+	}
+	var out []string
+	for _, name := range untyped {
+		dir := filepath.Dir(name)
+		if partial[dir] && !t.isNamed(name) {
+			continue
+		}
+		if c, err := l.In(dir); err == nil && c.Ignored(name) {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
 // skipReason says why a run does not lint a file that was named, or "".
 func skipReason(dir string, l *config.Lookup, file string) (string, error) {
 	// go never builds names starting with "." or "_". A Go rule is golyze's

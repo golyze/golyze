@@ -2,6 +2,8 @@ package report
 
 import (
 	"fmt"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -33,6 +35,9 @@ type Outcome struct {
 	// OtherModules are the directories of the modules below the targets,
 	// which are not linted.
 	OtherModules []string `json:",omitempty"`
+	// NotAnalyzed are the packages that errors in the code kept the analyzers from
+	// running on.
+	NotAnalyzed []Unanalyzed `json:",omitempty"`
 	// NothingToLint says why each named file is not linted, when no package is.
 	NothingToLint []Unlinted `json:",omitempty"`
 	// Incomplete: not all that was asked for was done, and findings can be
@@ -42,6 +47,28 @@ type Outcome struct {
 
 // Unlinted is a named file that a run does not lint.
 type Unlinted struct{ Filename, Reason string }
+
+// Unanalyzed is a package that the analyzers did not run on, since it or one
+// that it imports has errors. With TestsOnly they ran on all but its tests.
+type Unanalyzed struct {
+	Dir       string
+	TestsOnly bool `json:",omitempty"`
+}
+
+// NotAnalyzed returns the packages of the files that the analyzers did not run on.
+func NotAnalyzed(files []string) []Unanalyzed {
+	testsOnly := map[string]bool{}
+	for _, f := range files {
+		dir := filepath.Dir(f)
+		only, seen := testsOnly[dir]
+		testsOnly[dir] = (only || !seen) && strings.HasSuffix(f, "_test.go")
+	}
+	var out []Unanalyzed
+	for _, dir := range slices.Sorted(maps.Keys(testsOnly)) {
+		out = append(out, Unanalyzed{dir, testsOnly[dir]})
+	}
+	return out
+}
 
 // listed is how many names a line has before it gives up on the rest.
 const listed = 3
@@ -103,15 +130,26 @@ func (o Outcome) Line(extra Extra, rel func(string) string) string {
 	case extra.InBaseline > 0:
 		clauses = append(clauses, fmt.Sprintf("%d in the baseline not shown", extra.InBaseline))
 	}
-	if n := len(o.OtherModules); n > 0 {
-		var dirs []string
-		for _, d := range o.OtherModules[:min(listed, n)] {
-			dirs = append(dirs, name(d))
+	first := func(n int, name func(i int) string) string {
+		var names []string
+		for i := range min(listed, n) {
+			names = append(names, name(i))
 		}
 		if n > listed {
-			dirs = append(dirs, "...")
+			names = append(names, "...")
 		}
-		clauses = append(clauses, fmt.Sprintf("not linted: %s (%s)", plural(n, "other module"), strings.Join(dirs, ", ")))
+		return strings.Join(names, ", ")
+	}
+	if n := len(o.NotAnalyzed); n > 0 {
+		clauses = append(clauses, fmt.Sprintf("not analyzed because of errors: %s (%s)", plural(n, "package"), first(n, func(i int) string {
+			if o.NotAnalyzed[i].TestsOnly {
+				return "tests of " + name(o.NotAnalyzed[i].Dir)
+			}
+			return name(o.NotAnalyzed[i].Dir)
+		})))
+	}
+	if n := len(o.OtherModules); n > 0 {
+		clauses = append(clauses, fmt.Sprintf("not linted: %s (%s)", plural(n, "other module"), first(n, func(i int) string { return name(o.OtherModules[i]) })))
 	}
 	return strings.Join(clauses, "; ")
 }

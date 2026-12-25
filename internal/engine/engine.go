@@ -146,6 +146,10 @@ type Result struct {
 	// OtherModules are the directories of the modules that the patterns reach
 	// into and no run lints.
 	OtherModules []string
+	// Unanalyzed are the files that no analyzer needing types ran on, since their
+	// package or one that it imports has errors, of those that the patterns cover
+	// and no configuration ignores.
+	Unanalyzed []string
 	// Excluded are the files that the build leaves out, of a comparison.
 	Excluded []string
 	// Errors are failures that stop analysis of some package: type errors
