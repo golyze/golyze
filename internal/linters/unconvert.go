@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"slices"
-	"strings"
 
 	"github.com/golangci/unconvert"
 	"golang.org/x/tools/go/analysis"
@@ -46,8 +45,7 @@ func unconvertLinter() *Linter {
 func unconvertPass(pass *analysis.Pass) *analysis.Pass {
 	written := *pass
 	written.Files = slices.DeleteFunc(slices.Clone(pass.Files), func(f *ast.File) bool {
-		name := pass.Fset.File(f.FileStart).Name()
-		return !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".cgo1.go")
+		return isCgoOutput(pass.Fset.File(f.FileStart).Name())
 	})
 	p := *pass
 	p.Fset = withoutLineDirectives(&written).Fset

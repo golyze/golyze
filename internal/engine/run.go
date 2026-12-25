@@ -1230,7 +1230,7 @@ func endOf(u *check.Unit, fset *token.FileSet, from, to token.Pos, pos token.Pos
 // pointer check it writes a function and does not say where the code after it
 // is.
 func asWritten(f *token.File, from, to token.Pos, pos, end token.Position, read func(string) ([]byte, error)) bool {
-	output, err := os.ReadFile(f.Name())
+	output, err := read(f.Name()) // f can also be the file that cgo read
 	if err != nil || f.Offset(to) > len(output) {
 		return false
 	}

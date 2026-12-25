@@ -3,6 +3,7 @@ package linters
 import (
 	"errors"
 	"fmt"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -161,6 +162,7 @@ type reviveRunner struct {
 	mu       sync.Mutex
 	have     map[string]bool
 	failures map[string][]lint.Failure
+	sources  map[string]*token.File // see cgoSources; not changed once set
 	err      error
 }
 
@@ -178,12 +180,12 @@ func reviveAnalyzer(name string) *analysis.Analyzer {
 		URL:  url,
 		Run: func(pass *analysis.Pass) (any, error) {
 			r, _ := reviveRuns.LoadOrStore(pass.Pkg, &reviveRunner{have: map[string]bool{}, failures: map[string][]lint.Failure{}})
-			failures, err := r.(*reviveRunner).get(pass, name)
+			failures, sources, err := r.(*reviveRunner).get(pass, name)
 			if err != nil {
 				return nil, err
 			}
 			min := reviveOpts[name].confidence
-			loc := &reviveLocator{pass: pass}
+			loc := &reviveLocator{pass: pass, sources: sources}
 			for _, f := range failures {
 				if f.Confidence < min {
 					continue
@@ -215,11 +217,14 @@ var reviveRuleAnalyzers = sync.OnceValue(func() []*analysis.Analyzer {
 	return out
 })
 
-func (r *reviveRunner) get(pass *analysis.Pass, name string) ([]lint.Failure, error) {
+func (r *reviveRunner) get(pass *analysis.Pass, name string) ([]lint.Failure, map[string]*token.File, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.sources == nil && r.err == nil {
+		r.sources, r.err = cgoSources(pass)
+	}
 	if r.err != nil {
-		return nil, r.err
+		return nil, nil, r.err
 	}
 	if !r.have[name] {
 		batch := []string{name}
@@ -239,10 +244,34 @@ func (r *reviveRunner) get(pass *analysis.Pass, name string) ([]lint.Failure, er
 		}
 		if err != nil {
 			r.err = err
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return r.failures[name], nil
+	return r.failures[name], r.sources, nil
+}
+
+// cgoSources adds the files that cgo rewrote to the pass's positions as they
+// were written, which is how revive reads them, and returns them by name. The
+// output of cgo has no position for all of their code: a call of a C function
+// can lose its line breaks there, and cgo does not say where the code after it
+// is.
+func cgoSources(pass *analysis.Pass) (map[string]*token.File, error) {
+	sources := map[string]*token.File{}
+	for _, f := range pass.Files {
+		p, ok := goFilePosition(pass, f.Pos())
+		output := pass.Fset.File(f.FileStart).Name()
+		if !ok || p.Filename == output || !isCgoOutput(output) || sources[p.Filename] != nil {
+			continue
+		}
+		src, err := pass.ReadFile(p.Filename)
+		if err != nil {
+			return nil, fmt.Errorf("revive: %w", err)
+		}
+		// Parsed for its //line directives. Revive reports a syntax error.
+		written, _ := parser.ParseFile(pass.Fset, p.Filename, src, parser.SkipObjectResolution)
+		sources[p.Filename] = pass.Fset.File(written.FileStart)
+	}
+	return sources, nil
 }
 
 // run lints the package with the named rules and files each failure under
@@ -494,21 +523,21 @@ func goFilePosition(pass *analysis.Pass, p token.Pos) (token.Position, bool) {
 }
 
 // reviveLocator turns failure positions, in the files revive parsed from
-// disk, into positions in the files golyze parsed. The two differ for cgo
-// files, which golyze parses after cgo rewrote them: their lines map back
-// to the original file through //line directives, and byte offsets do not
-// match at all, so positions go by line there.
+// disk, into positions of the pass. The files are the same, except when a
+// //line directive above the package clause names another Go file: revive read
+// that one, so positions go by line there.
 type reviveLocator struct {
-	pass  *analysis.Pass
-	files map[string]*token.File       // by the name of the file parsed
-	lines map[string]map[int]token.Pos // file name -> original line -> position
+	pass    *analysis.Pass
+	sources map[string]*token.File       // see cgoSources
+	files   map[string]*token.File       // by the name of the file parsed
+	lines   map[string]map[int]token.Pos // file name -> original line -> position
 }
 
-// parsed finds the file of a name among those golyze parsed. It has none for a
-// file that cgo rewrote.
+// parsed finds the file of a name that has the text revive read.
 func (l *reviveLocator) parsed(name string) *token.File {
 	if l.files == nil {
 		l.files = map[string]*token.File{}
+		maps.Copy(l.files, l.sources)
 		for _, f := range l.pass.Files {
 			if tf := l.pass.Fset.File(f.Pos()); tf != nil {
 				l.files[tf.Name()] = tf

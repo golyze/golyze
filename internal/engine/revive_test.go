@@ -470,3 +470,65 @@ func TestReviveLineDirective(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestReviveCgo checks that revive's findings in a file that imports "C" are
+// where they are in the file as written: cgo gives the code behind a call of a
+// C function another column, and joins the lines of some calls.
+func TestReviveCgo(t *testing.T) {
+	t.Setenv("CGO_ENABLED", "1")
+	const (
+		head = "/*\nstatic void take(void *a, void *b) {}\nstatic int one(int a) { return a; }\n*/\nimport \"C\"\n\nimport \"unsafe\"\n\n"
+		body = "func f(b []byte) {\n\t_ = C.one(C.one(1)); var userId = 2; _ = userId\n" +
+			"\tC.take(unsafe.Pointer(&b[0]),\n\t\tunsafe.Pointer(&b[0])); var httpApi = 1; _ = httpApi\n}\n"
+	)
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  revive/var-naming: error\n",
+		"plain/a.go":  "package plain\n\n" + head + body,
+		// The directives mean what they do in a file without cgo.
+		"ragel/a.go": "package ragel\n\n" + head + "//line g.rl:20\n" + body,
+		"names/a.go": "package names\n\n" + head + "//line a.go:20\n" + body,
+		"ignored/a.go": "package ignored\n\n" + head + "//line a.go:20\n" +
+			strings.Replace(body, "= httpApi", "= httpApi //golyze:ignore revive/var-naming -- test", 1),
+	})
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint := func(edited map[string][]byte) []string {
+		t.Helper()
+		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, Edited: edited})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, is := range res.Issues {
+			rel, err := filepath.Rel(dir, is.Pos.Filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, fmt.Sprintf("%s:%d:%d-%d:%d %s", filepath.ToSlash(rel), is.Pos.Line, is.Pos.Column, is.End.Line, is.End.Column, is.Text))
+		}
+		return got
+	}
+	const userID, httpAPI = " var-naming: var userId should be userID", " var-naming: var httpApi should be httpAPI"
+	want := []string{
+		"ignored/a.go:21:0-0:0" + userID,
+		"names/a.go:21:0-0:0" + userID,
+		"names/a.go:23:0-0:0" + httpAPI,
+		"plain/a.go:12:27-12:33" + userID,
+		"plain/a.go:14:31-14:38" + httpAPI,
+		"ragel/a.go:13:27-13:33" + userID,
+		"ragel/a.go:15:31-15:38" + httpAPI,
+	}
+	if got := lint(nil); !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// The text of an editor, two lines longer than the file on disk.
+	edited := map[string][]byte{filepath.Join(dir, "plain", "a.go"): []byte("// Package plain is edited.\n\npackage plain\n\n" + head + body)}
+	want[3], want[4] = "plain/a.go:14:27-14:33"+userID, "plain/a.go:16:31-16:38"+httpAPI
+	if got := lint(edited); !slices.Equal(got, want) {
+		t.Errorf("edited: got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
