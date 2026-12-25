@@ -21,7 +21,7 @@ For each candidate, tell the user:
 
 - what the rule reports, with the places in this repository;
 - what stays allowed, such as the package that wraps the banned function;
-- whether it is a pattern rule or one in Go.
+- whether it is a published analyzer, a rule in Go or a pattern rule.
 
 A rule made from a single bug seldom finds another: propose one only for what comes up again.
 
@@ -29,18 +29,64 @@ Then stop, and change no file until the user answers.
 
 ## 2. Choose the kind
 
-- **A pattern rule** is a YAML file for a banned call, type or shape of code, with conditions on types. Take it whenever it can tell right from wrong.
-- **A rule in Go** can check anything else, such as names, control flow or several files of a package. `golyze run` then builds and runs that code.
+- **A published analyzer**, when one exists for the convention: most linters for Go offer one.
+- **A rule in Go** can check anything: names, types, control flow, several files of a package.
+- **A pattern rule** is a YAML file for a banned call, type or shape of code, with conditions on types. It needs no build.
 
-## 3. Write a pattern rule
+`golyze run` builds and runs the code of the first two. If `.golyze/rules/` already has rules at `warning` or `error`, a change to it needs an approval, so ask first.
+
+## 3. Write or add it
+
+Each way ends with the line for `golyze.yaml`, which step 4 adds.
+
+### A published analyzer
+
+```sh
+golyze rule add <package>
+```
+
+`<package>` is an import path such as `github.com/kisielk/errcheck/errcheck`, with `@version` behind it for one that is not the newest. The command adds the analyzer to the Go module in `.golyze/rules/`, which it creates when needed. With exit code 2 it changed nothing, and stderr says why:
+
+- The package is not the one with the analyzer. Take one of the packages it lists.
+- The analyzer needs arguments, or there are several. Ask the user which settings they want where that changes what is reported, and write what the message shows.
+
+golyze has no list of linters. Look for the package in the documentation of the linter, and do not guess a path.
+
+### A rule in Go
 
 ```sh
 golyze rule new <name>
+```
+
+The name has lower-case letters, digits and `_`, and the ID is `local/<name>`. The command writes a rule that reports calls of `time.Now`, a test, and its examples in `testdata`, and prints where they are. Edit the examples first, then the rule, until the test passes:
+
+- In the examples, a comment `// want "part of the message"` marks each line to report. Put in each form that the rule has to find, and without a comment what to write instead and the most similar code that is fine.
+- Run `go test ./...` in `.golyze/rules/`, as the command prints it. With a `go.work` file in the repository it needs `GOWORK=off`.
+- Compare types and functions by what they are, as the example does with `typeutil.StaticCallee`, not by the text of the code: a file can import a package by another name.
+- Say in the message what to write instead.
+- Report each finding at a position in a Go file. One without a position, or in another file, is left out of `golyze run` at `shadow`, where only `golyze rule sample <rule>` and `golyze rule stats` name it on stderr, and fails the run at `warning` or `error`.
+- Keep nothing in package variables: golyze checks several packages at once and skips those whose results it has.
+
+### A pattern rule
+
+Write `.golyze/rules/<name>.yaml`. The file name is the ID, here `local/no-time-now`:
+
+```yaml
+# .golyze/rules/no-time-now.yaml
+message: Do not call time.Now.
+hint: Use clock.Now so tests can control time.
+pattern: time.Now()
+examples:
+  invalid: ["func f() { _ = time.Now() }"]
+  valid: ["func f() { _ = time.Unix(0, 0) }"]
+```
+
+```sh
 golyze rule test
 golyze rule try .golyze/rules/no-time-now.yaml internal/db/db.go
 ```
 
-`golyze rule new` writes `.golyze/rules/<name>.yaml`, whose comments name every key. Edit it until `golyze rule test` passes and `golyze rule try` reports what it should in a file of the repository. It prints `file:line:column: message` for each match, or says that the rule matches nothing, and exits with 0 either way: read the output, not the exit code. Exit code 2 means that the rule or the file cannot be read.
+Edit it until `golyze rule test` passes and `golyze rule try` reports what it should in a file of the repository. It prints `file:line:column: message` for each match, or says that the rule matches nothing, and exits with 0 either way: read the output, not the exit code. Exit code 2 means that the rule or the file cannot be read.
 
 - The pattern is Go code. `$x` stands for one expression, statement or type, `$*args` for any number of arguments or statements, and `$_` and `$*_` for the same without a name. In a string, a rune literal or a comment of a pattern, `$` is plain text.
 - `time.Now()` matches only calls. `time.Now` also matches the function passed on as a value.
@@ -48,8 +94,6 @@ golyze rule try .golyze/rules/no-time-now.yaml internal/db/db.go
 - `hint` says what to write instead.
 - Under `invalid`, put each form that the rule has to find. Under `valid`, put what to write instead, and the most similar code that is fine.
 - When a pattern does not match, `golyze rule ast internal/db/db.go:6` shows how golyze sees that line, with the names for `object`. `object` takes import paths (`path/filepath.Glob`, not `filepath.Glob`), and methods as `(os.File).Close`, with the type that declares them. `implements` and `assignable-to` take import paths too (`net/http.Handler`), and `golyze run` says on stderr when it cannot find such a type.
-
-**In Go**, these commands do not apply. `.golyze/rules/` is a Go module of its own, with a package that lists `go/analysis` analyzers in `var Analyzers = []*analysis.Analyzer{...}`. The ID of a rule is `local/` and the analyzer's `Name`, which must be a Go identifier, so without a hyphen. golyze also refuses an analyzer without a `Doc` or a `Run`. Report each finding at a position in a Go file: one without a position, or in another file, is left out of `golyze run` at `shadow`, where only `golyze rule sample <rule>` and `golyze rule stats` name it on stderr, and fails the run at `warning` or `error`. Test it with `analysistest`. If the module already has rules at `warning` or `error`, a change to it needs an approval, so ask first.
 
 ## 4. Try it at shadow
 

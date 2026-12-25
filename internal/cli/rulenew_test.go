@@ -1,21 +1,19 @@
 package cli
 
 import (
-	"errors"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-
-	"github.com/golyze/golyze/internal/pattern"
 )
 
-const newRulePath = ".golyze/rules/x.yaml"
+const newRulePath = ".golyze/rules/x.go"
 
-// A new rule passes its examples before any edit, with golyze.yaml or without.
-func TestRuleNewThenRuleTest(t *testing.T) {
+// A new rule passes its test before any edit, with golyze.yaml or without.
+func TestRuleNewThenGoTest(t *testing.T) {
 	for name, files := range map[string]map[string]string{
 		"without golyze.yaml": {"go.mod": goMod},
 		"with golyze.yaml":    {"go.mod": goMod, "golyze.yaml": "rules: {}\n"},
@@ -27,12 +25,13 @@ func TestRuleNewThenRuleTest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			module(t, files)
 			code, stdout, stderr := run("rule", "new", "x")
-			if code != 0 || !strings.HasPrefix(stdout, "wrote "+filepath.FromSlash(newRulePath)+"\nnext: ") {
+			if code != 0 || !strings.HasPrefix(stdout, "wrote "+filepath.FromSlash(newRulePath)+", with a test in ") || !strings.Contains(stdout, "\nnext: edit the rule") {
 				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 			}
-			code, stdout, stderr = run("rule", "test")
-			if code != 0 || stdout != "ok   local/x (1 invalid, 1 valid)\n" {
-				t.Errorf("rule test: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			test := exec.Command("go", "test", "-v", "./...")
+			test.Dir = ".golyze/rules"
+			if out, err := test.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: TestX") {
+				t.Errorf("go test: %v\n%s", err, out)
 			}
 		})
 	}
@@ -60,7 +59,7 @@ func TestRuleNewNextStep(t *testing.T) {
 		"golyze.yaml above": {
 			files: map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n", "a/a.go": "package a\n"},
 			in:    "a",
-			want:  []string{"wrote ../.golyze/rules/x.yaml\n", "under rules in ../golyze.yaml\n"},
+			want:  []string{"wrote ../.golyze/rules/x.go, ", "under rules in ../golyze.yaml\n"},
 		},
 		"turned off": {
 			files: map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  local/x: off\n"},
@@ -91,17 +90,19 @@ func TestRuleNewNextStep(t *testing.T) {
 
 func TestRuleNewUsageErrors(t *testing.T) {
 	const rule = "message: m\nhint: h\npattern: f()\n"
+	const goRule = "package rules\n"
 	for name, tc := range map[string]struct {
 		files map[string]string
 		arg   string
 		want  string
 	}{
-		"upper case":                   {arg: "No", want: "cannot name a rule"},
-		"a path":                       {arg: "../x", want: "cannot name a rule"},
-		"underscore":                   {arg: "a_b", want: "cannot name a rule"},
-		"empty":                        {arg: "", want: "cannot name a rule"},
-		"existing":                     {arg: "x", files: map[string]string{newRulePath: rule}, want: "already exists"},
-		"existing without golyze.yaml": {arg: "x", files: map[string]string{"golyze.yaml": "", newRulePath: rule}, want: "already exists"},
+		"upper case":              {arg: "No", want: "cannot name a rule"},
+		"a path":                  {arg: "../x", want: "cannot name a rule"},
+		"a hyphen":                {arg: "a-b", want: "as in a_b"},
+		"a digit first":           {arg: "1a", want: "start with a letter"},
+		"empty":                   {arg: "", want: "cannot name a rule"},
+		"existing pattern rule":   {arg: "x", files: map[string]string{".golyze/rules/x.yaml": rule}, want: "local/x is already a rule"},
+		"a file without a go.mod": {arg: "x", files: map[string]string{newRulePath: goRule}, want: "no file of the package declares Analyzers"},
 		"extended": {
 			arg:  "x",
 			want: "local/x is already a rule",
@@ -147,8 +148,9 @@ func TestRuleNewThenInit(t *testing.T) {
 	if err := os.WriteFile("golyze.yaml", append(b, lines...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr = run("run"); code != 0 {
-		t.Errorf("run: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	// golyze run would replace the process of the test.
+	if cfg, err := loadConfig("", "."); err != nil || !slices.Contains(cfg.Enabled(), "local/x") {
+		t.Errorf("the configuration does not enable the rule: %v", err)
 	}
 }
 
@@ -172,90 +174,71 @@ func TestRuleNewTwice(t *testing.T) {
 func TestRuleNewOverAFile(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, ".golyze/rules": ""})
 	code, _, stderr := run("rule", "new", "x")
-	if code != 2 || !strings.Contains(stderr, "cannot write") {
+	if code != 2 || !strings.Contains(stderr, "not a directory") {
 		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
 }
 
-// writeNewRule is what keeps a file that appears after the checks.
-func TestWriteNewRule(t *testing.T) {
-	for name, tc := range map[string]struct {
-		link, to string
-		ok       bool
-	}{
-		"a directory outside the module": {link: ".golyze", to: "../out"},
-		"rules outside the module":       {link: ".golyze/rules", to: "../../out"},
-		"a link to nowhere outside":      {link: newRulePath, to: "../../../out/x.yaml"},
-		"a directory inside the module":  {link: ".golyze", to: "in", ok: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			t.Chdir(dir)
-			for _, d := range []string{"m/in", "out"} {
-				if err := os.MkdirAll(d, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			home := filepath.Join(dir, "m")
-			link := filepath.Join(home, filepath.FromSlash(tc.link))
-			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.FromSlash(tc.to), link); err != nil {
-				t.Skip(err)
-			}
-			err := writeNewRule(home, filepath.Join(home, filepath.FromSlash(newRulePath)))
-			if (err == nil) != tc.ok {
-				t.Errorf("err = %v", err)
-			}
-			if entries, _ := os.ReadDir("out"); len(entries) > 0 {
-				t.Errorf("wrote outside the module: %v", entries)
-			}
-		})
-	}
-	t.Run("an existing file", func(t *testing.T) {
-		home := t.TempDir()
-		path := filepath.Join(home, filepath.FromSlash(newRulePath))
-		if err := writeNewRule(home, path); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("edited\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := writeNewRule(home, path); !errors.Is(err, errRuleExists) {
-			t.Errorf("err = %v", err)
-		}
-		if got, _ := os.ReadFile(path); string(got) == string(pattern.Template) {
-			t.Error("the file was overwritten")
-		}
-	})
-}
-
+// The names of Go rules come from their source, so nothing is built or run.
 func TestRuleNewWithGoRules(t *testing.T) {
-	bin := goRuleModule(t, `package rules
+	module(t, goRuleFiles(t, `package rules
 
 import "golang.org/x/tools/go/analysis"
 
+func init() { panic("it ran") }
+
 var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(*analysis.Pass) (any, error) { return nil, nil }}}
-`)
-	if out, code := exitOf(t, bin, "rule", "new", "r"); code != 2 || !strings.Contains(out, "local/r is already a Go rule") {
-		t.Errorf("exit %d: %s", code, out)
+`))
+	if code, stdout, stderr := run("rule", "new", "r"); code != 2 || stdout != "" || !strings.Contains(stderr, "local/r is already a Go rule") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if _, err := os.Stat(".golyze/rules/r.yaml"); err == nil {
-		t.Error("the file was written")
+	if code, _, stderr := run("rule", "new", "x"); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
 	}
-	if out, code := exitOf(t, bin, "rule", "new", "x"); code != 0 {
-		t.Fatalf("exit %d: %s", code, out)
-	}
-	if out, code := exitOf(t, bin, "rule", "test"); code != 0 {
-		t.Errorf("rule test: exit %d: %s", code, out)
+	if b, err := os.ReadFile(".golyze/rules/rules.go"); err != nil || !strings.Contains(string(b), "X}") {
+		t.Errorf("rules.go has no X: %v\n%s", err, b)
 	}
 }
 
-// exitOf runs bin and returns what it printed and its exit code.
-func exitOf(t *testing.T, bin string, args ...string) (string, int) {
-	t.Helper()
-	cmd := exec.Command(bin, args...)
-	out, _ := cmd.CombinedOutput()
-	return string(out), cmd.ProcessState.ExitCode()
+// In a workspace, the go command refuses a module that is not listed there.
+func TestRuleNewInAWorkspace(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n", "go.work": "go 1.27\n\nuse .\n"})
+	if code, stdout, stderr := run("rule", "new", "x"); code != 0 || !strings.Contains(stdout, "run `GOWORK=off go test ./...` in .golyze/rules") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// The module of golang.org/x/tools is one that golyze is built with.
+func TestRuleAdd(t *testing.T) {
+	version := toolsVersion()
+	if version == "" {
+		t.Fatal("the version of golang.org/x/tools is not known")
+	}
+	nilness := "golang.org/x/tools/go/analysis/passes/nilness@" + version
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n"})
+	code, stdout, stderr := run("rule", "add", nilness)
+	want := "added nilness.Analyzer " + version + " to .golyze/rules/rules.go\nnext: add local/nilness: shadow under rules in golyze.yaml\n"
+	if code != 0 || filepath.ToSlash(stdout) != want || stderr != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if b, err := os.ReadFile("golyze.yaml"); err != nil || string(b) != "rules: {}\n" {
+		t.Errorf("golyze.yaml is %q, %v", b, err)
+	}
+	before, err := os.ReadFile(".golyze/rules/rules.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{".golyze/rules/lostcancel.yaml": "message: m\nhint: h\npattern: f()\n"})
+	for arg, want := range map[string]string{
+		nilness: "already has nilness.Analyzer",
+		"golang.org/x/tools/go/analysis/passes/lostcancel@" + version: "local/lostcancel is already a rule",
+		"golang.org/x/tools/go/analysis/analysistest@" + version:      "no exported go/analysis analyzer",
+	} {
+		if code, stdout, stderr := run("rule", "add", arg); code != 2 || stdout != "" || !strings.Contains(stderr, want) {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", arg, code, stdout, stderr)
+		}
+	}
+	if after, err := os.ReadFile(".golyze/rules/rules.go"); err != nil || string(after) != string(before) {
+		t.Errorf("rules.go changed: %v\n%s", err, after)
+	}
 }

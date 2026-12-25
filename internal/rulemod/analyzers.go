@@ -1,0 +1,302 @@
+package rulemod
+
+import (
+	"go/ast"
+	"go/constant"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/golyze/golyze/internal/load"
+)
+
+const analysisPath = "golang.org/x/tools/go/analysis"
+
+// offer is an exported way of a package to get an analyzer.
+type offer struct {
+	expr string // what stands in Analyzers, without the package: Analyzer, NewAnalyzer()
+	decl string // how the package declares it
+	// ready: expr needs nothing that a person has to decide.
+	ready    bool
+	variable bool
+}
+
+// offers lists the analyzers that a package offers, in the order of their
+// names.
+func offers(pkg *types.Package) []offer {
+	qualify := types.RelativeTo(pkg)
+	short := func(p *types.Package) string {
+		if qualify(p) == "" {
+			return ""
+		}
+		return p.Name()
+	}
+	var out []offer
+	scope := pkg.Scope()
+	for _, name := range scope.Names() {
+		obj := scope.Lookup(name)
+		if !obj.Exported() {
+			continue
+		}
+		o := offer{expr: name, decl: types.ObjectString(obj, short)}
+		switch obj := obj.(type) {
+		case *types.Var:
+			if !isAnalyzer(obj.Type()) {
+				continue
+			}
+			o.ready, o.variable = true, true
+		case *types.Func:
+			sig := obj.Signature()
+			if sig.Results().Len() == 0 || !isAnalyzer(sig.Results().At(0).Type()) || sig.TypeParams().Len() > 0 {
+				continue
+			}
+			args, none := arguments(sig)
+			o.expr, o.ready = name+"("+args+")", none && sig.Results().Len() == 1
+		default:
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// theOne returns the analyzer that stands for the package: its only variable,
+// or without one its only function that needs no arguments.
+func theOne(all []offer) (offer, bool) {
+	for _, variable := range []bool{true, false} {
+		var found []offer
+		for _, o := range all {
+			if o.ready && o.variable == variable {
+				found = append(found, o)
+			}
+		}
+		if len(found) > 0 {
+			return found[0], len(found) == 1
+		}
+	}
+	return offer{}, false
+}
+
+func isAnalyzer(t types.Type) bool {
+	p, ok := types.Unalias(t).(*types.Pointer)
+	if !ok {
+		return false
+	}
+	return isNamed(p.Elem())
+}
+
+func isNamed(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Name() == "Analyzer" && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == analysisPath
+}
+
+// arguments writes zero values for the parameters of a function, to start from,
+// and reports whether it can be called without any.
+func arguments(sig *types.Signature) (string, bool) {
+	var out []string
+	n := sig.Params().Len()
+	if sig.Variadic() {
+		n--
+	}
+	for i := range n {
+		out = append(out, zero(sig.Params().At(i).Type()))
+	}
+	return strings.Join(out, ", "), n == 0
+}
+
+func zero(t types.Type) string {
+	name := func(t types.Type) string {
+		return types.TypeString(t, func(p *types.Package) string { return p.Name() })
+	}
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		if _, ok := p.Elem().Underlying().(*types.Struct); ok {
+			return "&" + name(p.Elem()) + "{}"
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		return name(t) + "{}"
+	case *types.Basic:
+		switch {
+		case u.Info()&types.IsString != 0:
+			return `""`
+		case u.Info()&types.IsBoolean != 0:
+			return "false"
+		case u.Info()&types.IsNumeric != 0:
+			return "0"
+		}
+	}
+	return "nil"
+}
+
+// packagesWithAnalyzers lists the packages of the module in dir that offer an
+// analyzer, by their source alone: most of them are not needed, and loading
+// them could need modules that nothing else does.
+func packagesWithAnalyzers(module, dir string) []string {
+	var out []string
+	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if e.IsDir() {
+			name := e.Name()
+			if p == dir {
+				return nil
+			}
+			if load.IsModuleRoot(p) || name == "testdata" || name == "internal" || name == "vendor" || name[0] == '.' || name[0] == '_' {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, filepath.Dir(p))
+		if err != nil {
+			return nil
+		}
+		path := path.Join(module, filepath.ToSlash(rel))
+		if !slices.Contains(out, path) && declaresAnalyzer(p) {
+			out = append(out, path)
+		}
+		return nil
+	})
+	slices.Sort(out)
+	return out
+}
+
+// declaresAnalyzer reports whether a file seems to declare an exported
+// analyzer.
+func declaresAnalyzer(file string) bool {
+	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+	if err != nil || f.Name.Name == "main" {
+		return false
+	}
+	is := func(e ast.Expr) bool {
+		sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
+		return ok && sel.Sel.Name == "Analyzer" && isIdent(sel.X, "analysis")
+	}
+	pointer := func(e ast.Expr) bool {
+		star, ok := e.(*ast.StarExpr)
+		return ok && is(star.X)
+	}
+	for _, decl := range f.Decls {
+		switch decl := decl.(type) {
+		case *ast.FuncDecl:
+			if decl.Recv == nil && decl.Name.IsExported() && decl.Type.Results != nil && pointer(decl.Type.Results.List[0].Type) {
+				return true
+			}
+		case *ast.GenDecl:
+			for _, spec := range decl.Specs {
+				v, ok := spec.(*ast.ValueSpec)
+				if !ok || decl.Tok != token.VAR || !v.Names[0].IsExported() {
+					continue
+				}
+				if pointer(v.Type) {
+					return true
+				}
+				for _, value := range v.Values {
+					if u, ok := value.(*ast.UnaryExpr); ok {
+						if lit, ok := u.X.(*ast.CompositeLit); ok && is(lit.Type) {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isIdent(e ast.Expr, name string) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == name
+}
+
+// names finds the Name of analyzers in their source.
+type names struct {
+	pkgs loaded
+	seen seenObjects
+}
+
+type seenObjects map[types.Object]bool
+
+// of returns the names that the analyzers of an expression in pkg can have, as
+// far as the source of the loaded packages shows.
+func (n *names) of(pkg *packages.Package, e ast.Expr) []string {
+	var out []string
+	ast.Inspect(e, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.CompositeLit:
+			t := pkg.TypesInfo.TypeOf(node)
+			if !isAnalyzer(t) && !isNamed(t) {
+				return true
+			}
+			for i, el := range node.Elts {
+				value := el
+				if kv, ok := el.(*ast.KeyValueExpr); ok {
+					if !isIdent(kv.Key, "Name") {
+						continue
+					}
+					value = kv.Value
+				} else if i > 0 { // Name is the first field
+					break
+				}
+				if v := pkg.TypesInfo.Types[value].Value; v != nil && v.Kind() == constant.String {
+					out = append(out, constant.StringVal(v))
+				}
+			}
+			// Requires names other analyzers.
+			return false
+		case *ast.Ident:
+			out = append(out, n.object(pkg.TypesInfo.Uses[node])...)
+		}
+		return true
+	})
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// object follows a variable of a package to its initial value, and a function
+// to its body. Methods are left out: more than one can have the name.
+func (n *names) object(obj types.Object) []string {
+	if obj == nil || obj.Pkg() == nil || obj.Parent() != obj.Pkg().Scope() || n.seen[obj] {
+		return nil
+	}
+	n.seen[obj] = true
+	pkg := n.pkgs[obj.Pkg().Path()]
+	if pkg == nil {
+		return nil
+	}
+	// What another package imported comes from export data, so a declaration
+	// is found by its name.
+	for _, f := range pkg.Syntax {
+		for _, decl := range f.Decls {
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				if decl.Name.Name == obj.Name() && decl.Body != nil && decl.Recv == nil {
+					return n.of(pkg, &ast.FuncLit{Type: decl.Type, Body: decl.Body})
+				}
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					v, ok := spec.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					i := slices.IndexFunc(v.Names, func(id *ast.Ident) bool { return id.Name == obj.Name() })
+					if i >= 0 && len(v.Values) == len(v.Names) {
+						return n.of(pkg, v.Values[i])
+					}
+				}
+			}
+		}
+	}
+	return nil
+}

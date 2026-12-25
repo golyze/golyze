@@ -273,11 +273,15 @@ func Presets(name string) (map[string]config.Rule, error) {
 	ln, all := strings.CutSuffix(rest, "/all")
 	l := linters.Get(ln)
 	if l == nil {
-		return nil, fmt.Errorf("unknown preset %q", name)
+		return nil, fmt.Errorf("unknown preset %q%s", name, notBuiltIn)
 	}
 	add(l, all)
 	return out, nil
 }
+
+// notBuiltIn ends the error for a linter or a rule in golyze.yaml that golyze
+// does not have. It is the same for every name: golyze keeps no list of linters.
+const notBuiltIn = ": golyze does not have it built in; `golyze rule add <package>` adds a published go/analysis analyzer, whose rule is local/<its name>"
 
 // Checks resolves the enabled rules of a configuration and applies their
 // options to the linters. An unknown rule ID is an error at every level.
@@ -359,7 +363,11 @@ func (f *fileOptions) resolve(c *config.Config, as use) ([]*linters.Check, error
 		}
 		chk, err := f.find(c, id)
 		if err != nil {
-			return nil, at(fmt.Errorf("%w%s", err, f.local.elsewhere(c, id)))
+			more := f.local.elsewhere(c, id)
+			if !strings.HasPrefix(id, "local/") {
+				more = notBuiltIn
+			}
+			return nil, at(fmt.Errorf("%w%s", err, more))
 		}
 		if as == forOthers && (chk == nil || isGoRule(chk)) {
 			continue

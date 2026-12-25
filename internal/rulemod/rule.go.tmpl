@@ -1,0 +1,34 @@
+package {{.Package}}
+
+import (
+	"go/ast"
+
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/types/typeutil"
+)
+
+// {{.Var}} is the rule local/{{.Name}}. As it is, it reports calls of time.Now:
+// change it to what the rule is for, with the examples of its test.
+var {{.Var}} = &analysis.Analyzer{
+	Name: "{{.Name}}",
+	Doc:  "report calls of time.Now",
+	Run:  {{.Func}},
+}
+
+func {{.Func}}(pass *analysis.Pass) (any, error) {
+	for _, file := range pass.Files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			// The function by its full name, whatever the file imports it as.
+			// A method is (*net/http.Client).Do.
+			if fn := typeutil.StaticCallee(pass.TypesInfo, call); fn != nil && fn.FullName() == "time.Now" {
+				pass.Reportf(call.Pos(), "do not call time.Now: take the time as an argument")
+			}
+			return true
+		})
+	}
+	return nil, nil
+}

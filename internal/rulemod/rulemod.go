@@ -1,0 +1,261 @@
+// Package rulemod changes a module of Go rules: the one in .golyze/rules, whose
+// package has the analyzers in a variable named Analyzers.
+//
+// It reads the source of analyzers and never runs it. Every change is worked
+// out beside the module first, so that one that fails leaves no trace.
+package rulemod
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/version"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/mod/modfile"
+	"golang.org/x/tools/go/packages"
+)
+
+// RulesFile is where Analyzers goes in a module that has none.
+const RulesFile = "rules.go"
+
+// Files are the contents that a change gives the files of a rule module, by
+// their slash-separated names in it.
+type Files map[string][]byte
+
+// draft is a rule module with changes that are not in its directory yet.
+type draft struct {
+	dir     string // where the go command runs
+	tmp     string
+	exists  bool
+	files   Files
+	overlay map[string]string // file in dir → its content in tmp, with exists
+}
+
+// open starts a change of the module in dir. When it has no go.mod, the new
+// module gets the path, and requires the version of golang.org/x/tools.
+func open(dir, path, tools string) (*draft, error) {
+	tmp, err := os.MkdirTemp("", "golyze-rules-")
+	if err != nil {
+		return nil, err
+	}
+	// The go command compares its directory with paths that have no links.
+	if tmp, err = filepath.EvalSymlinks(tmp); err != nil {
+		return nil, err
+	}
+	d := &draft{dir: dir, tmp: tmp, files: Files{}, overlay: map[string]string{}}
+	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if errors.Is(err, os.ErrNotExist) {
+		if goFiles, _ := filepath.Glob(filepath.Join(dir, "*.go")); len(goFiles) > 0 {
+			return nil, errors.Join(fmt.Errorf("%s has Go files but no go.mod: run `go mod init %s` there", dir, path), d.close())
+		}
+		d.dir = filepath.Join(tmp, "rules")
+		if err := os.Mkdir(d.dir, 0o755); err != nil {
+			return nil, errors.Join(err, d.close())
+		}
+		if err := d.init(path); err != nil {
+			return nil, errors.Join(err, d.close())
+		}
+		if tools != "" {
+			if _, err := d.goCommand("mod", "edit", "-require=golang.org/x/tools@"+tools); err != nil {
+				return nil, errors.Join(err, d.close())
+			}
+		}
+		return d, nil
+	}
+	if err != nil {
+		return nil, errors.Join(err, d.close())
+	}
+	d.exists = true
+	// The go command looks files up in an overlay by the paths without links.
+	if d.dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return nil, errors.Join(err, d.close())
+	}
+	sum, err := os.ReadFile(filepath.Join(dir, "go.sum"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.Join(err, d.close())
+	}
+	err = errors.Join(os.WriteFile(filepath.Join(tmp, "go.mod"), mod, 0o644), os.WriteFile(filepath.Join(tmp, "go.sum"), sum, 0o644))
+	if err != nil {
+		return nil, errors.Join(err, d.close())
+	}
+	return d, nil
+}
+
+// init writes the go.mod of a new module. Its go line has no patch release, which
+// would make everyone with an older one download it.
+func (d *draft) init(path string) error {
+	out, err := d.goCommand("env", "GOVERSION")
+	if err != nil {
+		return err
+	}
+	if _, err := d.goCommand("mod", "init", path); err != nil {
+		return err
+	}
+	lang := version.Lang(strings.TrimSpace(string(out)))
+	if lang == "" { // a development version of Go
+		return nil
+	}
+	_, err = d.goCommand("mod", "edit", "-go="+strings.TrimPrefix(lang, "go"))
+	return err
+}
+
+func (d *draft) close() error { return os.RemoveAll(d.tmp) }
+
+// put gives a file of the module a content.
+func (d *draft) put(name string, content []byte) error {
+	d.files[name] = content
+	path := filepath.Join(d.dir, filepath.FromSlash(name))
+	if !d.exists {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(path, content, 0o644)
+	}
+	to := filepath.Join(d.tmp, fmt.Sprintf("file%d", len(d.overlay)))
+	d.overlay[path] = to
+	return os.WriteFile(to, content, 0o644)
+}
+
+// tidy completes go.mod and go.sum, and returns all files of the change.
+func (d *draft) tidy() (Files, error) {
+	args := []string{"mod", "tidy"}
+	if d.exists {
+		overlay, err := json.Marshal(map[string]any{"Replace": d.overlay})
+		if err != nil {
+			return nil, err
+		}
+		path := filepath.Join(d.tmp, "overlay.json")
+		if err := os.WriteFile(path, overlay, 0o644); err != nil {
+			return nil, err
+		}
+		args = append(args, "-modfile="+d.modFile(), "-overlay="+path)
+	}
+	if _, err := d.goCommand(args...); err != nil {
+		return nil, err
+	}
+	out := maps.Clone(d.files)
+	for _, name := range []string{"go.mod", "go.sum"} {
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(d.modFile()), name))
+		if err != nil {
+			return nil, err
+		}
+		out[name] = b
+	}
+	return out, nil
+}
+
+func (d *draft) modFile() string {
+	if d.exists {
+		return filepath.Join(d.tmp, "go.mod")
+	}
+	return filepath.Join(d.dir, "go.mod")
+}
+
+// get requires the module of a package, as go get does.
+func (d *draft) get(query string) error {
+	_, err := d.goCommand("get", "-modfile="+d.modFile(), "--", query)
+	return err
+}
+
+func (d *draft) goCommand(args ...string) ([]byte, error) {
+	cmd := exec.Command("go", args...)
+	cmd.Dir = d.dir
+	cmd.Env = goEnv()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		// Its flags name temporary files.
+		shown := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return strings.HasPrefix(a, "-") })
+		return nil, fmt.Errorf("go %s: %w\n%s", strings.Join(shown, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}
+
+// goEnv leaves out a workspace of the repository, which does not list the rule
+// module, so that the go command would refuse to work in it.
+func goEnv() []string { return append(os.Environ(), "GOWORK=off") }
+
+// load reads packages of the module with their syntax and types. The mode is that
+// of -mod.
+func (d *draft) load(mode string, patterns ...string) (loaded, error) {
+	overlay := map[string][]byte{}
+	if d.exists {
+		for name, content := range d.files {
+			overlay[filepath.Join(d.dir, filepath.FromSlash(name))] = content
+		}
+	}
+	return loadPackages(d.dir, []string{"-mod=" + mode, "-modfile=" + d.modFile()}, overlay, patterns)
+}
+
+// loaded are packages by import path.
+type loaded map[string]*packages.Package
+
+func loadPackages(dir string, flags []string, overlay map[string][]byte, patterns []string) (loaded, error) {
+	pkgs, err := packages.Load(&packages.Config{
+		Mode:       packages.LoadSyntax | packages.NeedModule,
+		Dir:        dir,
+		Env:        goEnv(),
+		BuildFlags: flags,
+		Overlay:    overlay,
+	}, patterns...)
+	if err != nil {
+		return nil, err
+	}
+	out := loaded{}
+	for _, p := range pkgs {
+		out[p.PkgPath] = p
+	}
+	return out, nil
+}
+
+// brokenError is why a package does not build.
+func brokenError(p *packages.Package) error {
+	const limit = 5
+	var errs []error
+	for _, e := range p.Errors {
+		if len(errs) == limit {
+			errs = append(errs, fmt.Errorf("and %d more", len(p.Errors)-limit))
+			break
+		}
+		errs = append(errs, e)
+	}
+	return errors.Join(errs...)
+}
+
+// modulePath returns the path in the go.mod of dir, or "".
+func modulePath(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	return modfile.ModulePath(b)
+}
+
+// NewPath is the path for a new rule module below home, which is in the module
+// at top, or in none when top is empty. A run with the rule modules of several
+// directories needs their paths to differ.
+func NewPath(top, home string) string {
+	base := "golyze.local"
+	if top != "" {
+		if p := modulePath(top); p != "" {
+			base = p
+		}
+		if rel, err := filepath.Rel(top, home); err == nil && rel != "." && filepath.IsLocal(rel) {
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			// An import path has no element that starts with a dot.
+			for i, p := range parts {
+				parts[i] = strings.TrimLeft(p, ".")
+			}
+			parts = slices.DeleteFunc(parts, func(p string) bool { return p == "" })
+			base += "/" + strings.Join(parts, "/")
+		}
+	}
+	return base + "/rules"
+}
