@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -205,10 +206,11 @@ type writable struct {
 	names   map[string]string // file without symbolic links → its first name
 	shared  map[string]bool   // file without symbolic links that has more names
 	known   map[string]bool
+	edited  *edited
 }
 
 func newWritable(g *load.Graph, ed *edited) *writable {
-	w := &writable{modules: map[string]string{}, dirs: map[string]string{}, names: map[string]string{}, shared: map[string]bool{}, known: map[string]bool{}}
+	w := &writable{modules: map[string]string{}, dirs: map[string]string{}, names: map[string]string{}, shared: map[string]bool{}, known: map[string]bool{}, edited: ed}
 	seen := map[string]bool{}
 	if g.GoEnv["GOOS"] == "" {
 		// The go command did not say where the module cache and go.work are.
@@ -342,7 +344,9 @@ func (w *writable) check(name string) bool {
 	if !ok || w.shared[w.real(name)] {
 		return false
 	}
-	if fi, err := os.Lstat(name); err != nil || !fi.Mode().IsRegular() {
+	// An editor can have a new file that was never saved.
+	fi, err := os.Lstat(name)
+	if created := errors.Is(err, fs.ErrNotExist) && w.edited.files[name] != ""; !created && (err != nil || !fi.Mode().IsRegular()) {
 		return false
 	}
 	rel, err := filepath.Rel(module, filepath.Dir(name))

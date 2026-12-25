@@ -75,7 +75,7 @@ Without a clear yes, leave them off, and say so in your report.
 
 - **CI:** install golyze and run `golyze run`, or `golyze run --new` where only new findings counted, which needs the whole history (`fetch-depth: 0`).
 - **Hooks, Makefile and scripts:** `golyze run --new` in a hook, `golyze run` elsewhere.
-- **Editors:** remove the settings that start golangci-lint. `golyze lsp` is a language server that shows the findings of golyze. It checks only the directories that its `initializationOptions` name in `trusted`, and which ones to trust is for the user to decide. For Neovim, https://github.com/golyze/golyze/blob/main/docs/editors.md has the configuration.
+- **Editors:** remove the settings that start golangci-lint. `golyze lsp` is a language server that shows the findings of golyze and offers their fixes. It checks only the directories that its `initializationOptions` name in `trusted`, and which ones to trust is for the user to decide. For Neovim, https://github.com/golyze/golyze/blob/main/docs/editors.md has the configuration.
 - **Formatters** that golangci-lint ran: call them directly.
 - **The configuration of golangci-lint:** remove it last, when nothing runs golangci-lint any more.
 

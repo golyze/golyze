@@ -120,8 +120,13 @@ func startEditor(t *testing.T, bin string, utf8 bool, trusted ...string) *editor
 	}
 	e.request("initialize", map[string]any{
 		"capabilities": map[string]any{
-			"general":   map[string]any{"positionEncodings": encodings},
-			"workspace": map[string]any{"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true}},
+			"general": map[string]any{"positionEncodings": encodings},
+			"workspace": map[string]any{
+				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
+			},
+			"textDocument": map[string]any{"codeAction": map[string]any{
+				"codeActionLiteralSupport": map[string]any{}, "dataSupport": true, "resolveSupport": map[string]any{"properties": []string{"edit"}},
+			}},
 		},
 		"initializationOptions": map[string]any{"trusted": trusted},
 	})
@@ -292,21 +297,7 @@ func (e *editor) wantRun(dir string, unsaved map[string]string) {
 
 func (e *editor) runsOn(dir string, unsaved map[string]string, in ...string) []string {
 	e.t.Helper()
-	parent, err := filepath.EvalSymlinks(e.t.TempDir())
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	saved := filepath.Join(parent, "saved")
-	if err := os.CopyFS(saved, os.DirFS(dir)); err != nil {
-		e.t.Fatal(err)
-	}
-	for path, text := range unsaved {
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		put(e.t, map[string]string{filepath.Join(saved, rel): text})
-	}
+	saved := savedCopy(e.t, dir, unsaved)
 	cmd := exec.Command(e.cmd.Path, "run", "--no-cache", "--format", "json")
 	cmd.Dir = filepath.Join(append([]string{saved}, in...)...)
 	cmd.Env = append(cmd.Environ(), "TEST_AS_GOLYZE=1")
@@ -355,6 +346,27 @@ func (e *editor) runsOn(dir string, unsaved map[string]string, in ...string) []s
 	}
 	slices.Sort(out)
 	return out
+}
+
+// savedCopy is a copy of a module where the text of the unsaved files is saved.
+func savedCopy(t *testing.T, dir string, unsaved map[string]string) string {
+	t.Helper()
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := filepath.Join(parent, "saved")
+	if err := os.CopyFS(saved, os.DirFS(dir)); err != nil {
+		t.Fatal(err)
+	}
+	for path, text := range unsaved {
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, map[string]string{filepath.Join(saved, rel): text})
+	}
+	return saved
 }
 
 // workingDir is the directory of the module that a test is in, without symbolic

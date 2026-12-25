@@ -31,6 +31,8 @@ const (
 	methodNotFound       = -32601
 	invalidParams        = -32602
 	serverNotInitialized = -32002
+	contentModified      = -32801
+	requestCancelled     = -32800
 )
 
 // readMessage reads the next message of the client.

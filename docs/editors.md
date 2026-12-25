@@ -1,6 +1,6 @@
 # Editors
 
-`golyze lsp` is a language server that shows the findings of `golyze run` in an editor, next to a language server for Go, such as gopls. [`golyze lsp`](cli.md#golyze-lsp) says what it checks, when, and what it leaves out.
+`golyze lsp` is a language server that shows the findings of `golyze run` in an editor and offers their fixes, next to a language server for Go, such as gopls. [`golyze lsp`](cli.md#golyze-lsp) says what it checks, when, and what it leaves out.
 
 ## Neovim
 
@@ -28,6 +28,34 @@ Checking a module can run code of its repository: its [Go rules](custom-rules.md
 To trust one repository and only that one, name its root directory. Everything below a named directory is trusted too, so never name the directory that you clone everything into, such as `~/src`. The Go rules of a `golyze.yaml` above a trusted directory run too, when it applies there. To trust another repository, add its directory to the list, and restart Neovim.
 
 In a module that is not trusted, golyze starts no process. When a `golyze.yaml` applies there, it says once how to trust the module.
+
+### Apply fixes
+
+A finding with a [fix](cli.md#fixes) has a code action: put the cursor on the underlined text and press `gra`, or call `vim.lsp.buf.code_action()`. golyze applies the fix together with the imports that it needs. "(suggestion)" at the end means that the fix may change what the code does, so look at the result. If the package would not compile with a fix, golyze leaves the text as it is and says why. No single fix is offered between an edit and the next check, so save the file first.
+
+golyze changes nothing on its own. To apply the safe fixes of a file each time you save it, add this to your `init.lua`:
+
+```lua
+vim.api.nvim_create_autocmd("BufWritePre", {
+  pattern = "*.go",
+  callback = function(args)
+    for _, client in ipairs(vim.lsp.get_clients({ bufnr = args.buf, name = "golyze" })) do
+      local start = { line = 0, character = 0 }
+      -- Saving waits for golyze, which checks the text first, for 5 seconds at most.
+      local response = client:request_sync("textDocument/codeAction", {
+        textDocument = { uri = vim.uri_from_bufnr(args.buf) },
+        range = { start = start, ["end"] = start },
+        context = { diagnostics = {}, only = { "source.fixAll.golyze" } },
+      }, 5000, args.buf)
+      for _, action in ipairs(response and response.result or {}) do
+        vim.lsp.util.apply_workspace_edit(action.edit, client.offset_encoding)
+      end
+    end
+  end,
+})
+```
+
+When golyze takes longer, or cannot check the module, the file is saved without the fixes.
 
 ### Use the golyze that the project pins
 
@@ -107,3 +135,19 @@ gopls leaves out what you turn off in every repository, also in one that golyze 
 ### Files that change outside the editor
 
 On Linux, Neovim does not tell a language server about files that change outside the editor, for example through git or a coding agent. golyze checks a module again when you open or save one of its Go files. After such a change, run `:checktime`, which reloads the open files that changed, and then `:edit` in a Go file, which has golyze check the module again, also when no open file changed.
+
+## VS Code *(planned)*
+
+VS Code starts a language server only from an extension, and the one for golyze is not made yet ([#300](https://github.com/golyze/golyze/issues/300)). What `golyze lsp` offers works with the settings that VS Code has for every extension. To apply the safe fixes of a file each time you save it, put this in your `settings.json`:
+
+```json
+{
+  "[go]": {
+    "editor.codeActionsOnSave": {
+      "source.fixAll.golyze": "explicit"
+    }
+  }
+}
+```
+
+`"explicit"` leaves out the saves that VS Code makes on its own, with `files.autoSave`. The fix of one finding is in the Quick Fix menu on it.

@@ -736,7 +736,7 @@ With any other file, such as `--output new.yaml`, the `golyze.yaml` of a directo
 golyze lsp
 ```
 
-A language server for editors, on stdin and stdout. It shows the findings of `golyze run` next to a language server for Go, such as gopls, with unsaved files as they are in the editor. [Editors](editors.md) has the configuration for Neovim.
+A language server for editors, on stdin and stdout. It shows the findings of `golyze run` next to a language server for Go, such as gopls, with unsaved files as they are in the editor. It also offers their [fixes](#fixes). [Editors](editors.md) has the configuration for Neovim.
 
 **Trust.** golyze checks a module only when it lies in a directory that the editor's settings for the server name in `initializationOptions`:
 
@@ -744,7 +744,7 @@ A language server for editors, on stdin and stdout. It shows the findings of `go
 { "trusted": ["/home/me/src/my-project"] }
 ```
 
-The paths are absolute, and a symbolic link counts as the directory that it leads to. Checking a module can run code: the [Go rules](custom-rules.md#analyzers) of the repository, also those of a `golyze.yaml` above the trusted directory, and the C compiler for packages that use cgo. So name the repositories that you trust, and not the directory that you clone everything into. In a module that is not trusted, golyze starts no process, and says once how to trust it when a `golyze.yaml` applies.
+The paths are absolute, and a symbolic link counts as the directory that it leads to. Checking a module, and making a fix in it, can run code: the [Go rules](custom-rules.md#analyzers) of the repository, also those of a `golyze.yaml` above the trusted directory, and the C compiler for packages that use cgo. So name the repositories that you trust, and not the directory that you clone everything into. In a module that is not trusted, golyze starts no process, and says once how to trust it when a `golyze.yaml` applies.
 
 **When it checks.** When a file is opened or saved, and when a `.go` file, `go.mod`, `go.work`, `golyze.yaml` or a file below `.golyze` changes on disk, if the editor reports that. It checks the whole module that the file is in, as `golyze run` does in the root of the module. A new check ends the one that runs. A module where no Go file has a `golyze.yaml` in its directory or above is not checked.
 
@@ -756,6 +756,13 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 - `golyze/typecheck` and `golyze/syntax`, which the language server for Go shows.
 
 **While code does not compile.** golyze cannot analyze a package that does not compile, nor those that import it. The editor keeps their last findings, moved with their lines, until golyze can analyze them again, and says how many packages that are. A finding goes away when its line is changed or removed. One that was fixed elsewhere stays until then.
+
+**Fixes.** golyze offers code actions, and changes nothing on its own:
+
+- **Quick fix** (`quickfix`): the fix of one finding, as `golyze run` makes it, with the imports that it needs. A safe one is marked as preferred. The title of any other ends in "(suggestion)", and it may change what the code does. golyze lints the module with the fix once you choose it. If a package would not compile any more, the text stays as it is and the editor shows why.
+- **All safe fixes of a file** (`source.fixAll.golyze`): what `golyze run --fix` changes for the findings of the file. golyze first checks the text that the editor has, so an editor can ask for it before each save. [Editors](editors.md) shows how to turn that on.
+
+There is no quick fix after an edit until the next check, also after an edit in another module of the workspace that the check reads. The same goes for the findings that stay while code does not compile. In a file with unsaved changes, golyze does not remove unused rule IDs from `//golyze:ignore` comments, because a few rules look at the path of a file and find nothing in unsaved text. An editor has to support code action literals, and for quick fixes also `codeAction/resolve` for the edit.
 
 **When something is wrong.** If golyze cannot check a module, for example because of a mistake in `golyze.yaml`, the findings stay as they were and the editor shows the reason once. It also shows which rule failed in which package. The log of the language server has the details, and every check with its time.
 
