@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -122,5 +125,66 @@ func TestRuleTryAndASTShowCgoFilesAsWritten(t *testing.T) {
 `
 	if code, stdout, stderr := run("rule", "ast", "a.go:17"); code != 0 || stdout != want || stderr != "" {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, stderr, stdout, want)
+	}
+}
+
+// With -trimpath, the go command keeps one output of cgo for equal packages in two
+// checkouts, and it names the files of the first.
+func TestCgoOutputOfAnotherCheckout(t *testing.T) {
+	cgoRunner(t)
+	t.Setenv("CGO_ENABLED", "1")
+	t.Setenv("GOFLAGS", "-trimpath")
+	// golyze leaves the packages to the go command then.
+	t.Setenv("CGO_CFLAGS_DISALLOW", "-none-of-them")
+	const src = `package m
+
+// #include <stdlib.h>
+import "C"
+
+import "errors"
+
+func F() {
+	C.free(nil)
+	println("x")
+}
+
+//line gen/g.go:20:1
+func H() {
+	C.free(nil)
+	errors.New("a")
+}
+
+//line gram.y:7
+func I() { errors.New("a") }
+`
+	const other = "package m\n\nimport \"C\"\n"
+	want := "a.go:10 local/no-println\n\thint: Use the logger.\na.go:20 govet/unusedresult\ngen/g.go:22 govet/unusedresult\n"
+	for name, change := range map[string]func() error{
+		"same":    func() error { return nil },
+		"changed": func() error { return os.WriteFile("a/a.go", []byte(other), 0o644) },
+		"gone":    func() error { return os.RemoveAll("a") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{}
+			for _, dir := range []string{"a/", "b/"} {
+				files[dir+"go.mod"] = goMod
+				// No earlier run of the test has built this text.
+				files[dir+"a.go"] = src + "\n// " + rand.Text() + "\n"
+				files[dir+"golyze.yaml"] = "rules:\n  local/no-println: error\n  govet/unusedresult: error\n"
+				files[dir+".golyze/rules/no-println.yaml"] = "message: Do not call println.\nhint: Use the logger.\npattern: println($*args)\n"
+			}
+			files["b/a.go"] = files["a/a.go"]
+			module(t, files)
+			build := exec.Command("go", "list", "-compiled")
+			build.Dir = "a"
+			if out, err := build.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			if err := change(); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir("b")
+			wantRun(t, name, 1, want, "--no-cache")
+		})
 	}
 }

@@ -54,8 +54,8 @@ var syntaxAnalyzer = &analysis.Analyzer{
 				if name == "" {
 					continue
 				}
-				// Built with -trimpath, the output in the go command's cache can
-				// name a file of another checkout, which may be gone by now.
+				// The go command also runs cgo on what SWIG writes, and deletes
+				// that afterwards.
 				if written, err := asWritten(pass.Fset, name, f, pass.TypesInfo, info, pass.ReadFile); err == nil {
 					f = written
 				}
