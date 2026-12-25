@@ -50,6 +50,22 @@ func TestChangedRules(t *testing.T) {
 			map[string]string{quietFile: quiet + "fix: print($x)\nfix-safety: safe\n"}, nil,
 		},
 		{"a new rule with a fix that is declared safe", nil, map[string]string{".golyze/rules/new.yaml": quiet + "fix: print($x)\nfix-safety: safe\n", "golyze.yaml": ownRule + "  local/new: error\n"}, nil},
+		{"the mark of a style rule", nil, map[string]string{ruleFile: noExit + "style: true\n"}, []string{ruleFile + ":1 local/no-exit style"}},
+		{
+			"the mark of a style rule at warning", map[string]string{"golyze.yaml": ownRule + "  local/quiet: warning\n"},
+			map[string]string{quietFile: quiet + "style: true\n"}, []string{quietFile + ":1 local/quiet style"},
+		},
+		{"no mark any more", map[string]string{ruleFile: noExit + "style: true\n"}, map[string]string{ruleFile: noExit}, nil},
+		{"a mark that says no", nil, map[string]string{ruleFile: noExit + "style: false\n"}, nil},
+		{"a new rule with the mark", nil, map[string]string{".golyze/rules/new.yaml": quiet + "style: true\n", "golyze.yaml": ownRule + "  local/new: error\n"}, nil},
+		{
+			"the mark at shadow", map[string]string{"golyze.yaml": ownRule + "  local/quiet: shadow\n"},
+			map[string]string{quietFile: quiet + "style: true\n"}, nil,
+		},
+		{
+			"a rule that is raised with the mark", map[string]string{"golyze.yaml": ownRule + "  local/quiet: shadow\n"},
+			map[string]string{quietFile: quiet + "style: true\n", "golyze.yaml": ownRule + "  local/quiet: error\n"}, nil,
+		},
 		{"a premise in golyze.yaml", nil, map[string]string{"golyze.yaml": withPremise}, []string{"golyze.yaml:4 golyze.yaml:local/no-exit premise"}},
 		{
 			"another premise in golyze.yaml", map[string]string{"golyze.yaml": withPremise},
@@ -374,6 +390,87 @@ func TestChangedGoRules(t *testing.T) {
 	// A file that this build leaves out counts, and a cached answer knows of it.
 	put(t, map[string]string{".golyze/rules/other.go": "//go:build never\n\npackage rules\n"})
 	golyze(1, "the source of the Go rules here changed", "run")
+}
+
+// The mark of a Go rule is next to its level.
+func TestMarkedGoRule(t *testing.T) {
+	bin := goRuleModule(t, callRule("println", "no println"))
+	golyze := func(want int, text string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(bin, args...)
+		raw, err := cmd.CombinedOutput()
+		if code := cmd.ProcessState.ExitCode(); code != want || !strings.Contains(string(raw), text) {
+			t.Fatalf("golyze %q: exit %d, want %d with %q, %v:\n%s", args, code, want, text, err, raw)
+		}
+	}
+	const config = "rules:\n  golyze/weakened-config: error\n  local/call: "
+	const marked = config + "{ level: error, style: true }\n"
+	const finding = "golyze.yaml:3:1: error: local/call is marked as a style rule, so that golyze rule demote can lower it without asking, which is not approved (golyze/weakened-config)"
+	put(t, map[string]string{"golyze.yaml": config + "shadow\n"})
+	golyze(0, "", "baseline", "record", "--rules", "golyze/weakened-config")
+	put(t, map[string]string{"golyze.yaml": marked})
+	golyze(0, "", "run")
+
+	put(t, map[string]string{"golyze.yaml": config + "error\n"})
+	golyze(0, "", "baseline", "compact")
+	put(t, map[string]string{"golyze.yaml": marked})
+	golyze(1, finding, "run")
+	golyze(0, "", "approve", "golyze.yaml:local/call style", "--reason", "x")
+	golyze(0, "", "run")
+	golyze(0, "", "baseline", "compact")
+	golyze(0, "", "run")
+	put(t, map[string]string{"golyze.yaml": config + "error\n"})
+	golyze(0, "", "run")
+	golyze(0, "", "baseline", "compact")
+	put(t, map[string]string{"golyze.yaml": marked})
+	golyze(1, finding, "run")
+
+	// The entry goes with its mark, and another file still sets the rule.
+	golyze(0, "", "approve", "golyze.yaml:local/call style", "--reason", "x")
+	put(t, map[string]string{"lint/base.yaml": "rules:\n  local/call: error\n", "golyze.yaml": "extends: [./lint/base.yaml]\nrules:\n  golyze/weakened-config: error\n"})
+	golyze(0, "", "baseline", "compact")
+	put(t, map[string]string{"golyze.yaml": "extends: [./lint/base.yaml]\n" + marked})
+	golyze(1, strings.Replace(finding, ":3:1:", ":4:1:", 1), "run")
+
+	golyze(0, "", "approve", "golyze.yaml:local/call style", "--reason", "x")
+	put(t, map[string]string{"golyze.yaml": "rules:\n  golyze/weakened-config: error\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/call: error\n"})
+	golyze(0, "", "baseline", "compact")
+	put(t, map[string]string{"golyze.yaml": marked})
+	golyze(1, finding, "run")
+
+	// The mark is in a file of another directory, whose record has its approval.
+	const below = "lint/base.yaml:2:1: error: local/call is marked as a style rule"
+	put(t, map[string]string{"lint/base.yaml": "rules:\n  local/call: { level: error, style: true }\n", "golyze.yaml": "extends: [./lint/base.yaml]\nrules:\n  golyze/weakened-config: error\n"})
+	golyze(1, below, "run")
+	t.Chdir("lint")
+	golyze(0, "", "approve", "base.yaml:local/call style", "--reason", "x")
+	t.Chdir("..")
+	golyze(0, "", "run")
+	put(t, map[string]string{"lint/base.yaml": "rules:\n  local/call: error\n"})
+	golyze(0, "", "baseline", "compact")
+	put(t, map[string]string{"lint/base.yaml": "rules:\n  local/call: { level: error, style: true }\n"})
+	golyze(1, below, "run")
+}
+
+// A mark that a person took away does not come back without an approval.
+func TestMarkComesBack(t *testing.T) {
+	textFormat(t)
+	marked := noExit + "style: true\n"
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: marked, "a.go": cleanA})
+	succeed(t, "baseline", "record", "--rules", recordGuard)
+	wantFindings(t, "recorded", 0, "")
+	removed(t, ruleFile)
+	put(t, map[string]string{"golyze.yaml": guarded})
+	succeed(t, "approve", "golyze.yaml:local/no-exit", "--reason", "x")
+	succeed(t, "baseline", "compact")
+	put(t, map[string]string{"golyze.yaml": ownRule, ruleFile: marked})
+	wantFindings(t, "the whole rule is back", 0, "")
+	succeed(t, "baseline", "compact")
+	put(t, map[string]string{ruleFile: noExit})
+	succeed(t, "baseline", "compact")
+	wantFindings(t, "the mark is gone", 0, "")
+	put(t, map[string]string{ruleFile: marked})
+	wantFindings(t, "the mark is back", 1, ruleFile+":1 golyze/weakened-config\n")
 }
 
 // Writing a rule asks for no approval.

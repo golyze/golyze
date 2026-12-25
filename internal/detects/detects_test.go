@@ -35,6 +35,7 @@ func TestPattern(t *testing.T) {
 	}{
 		{"nothing", rule, true},
 		{"message, hint and examples", "message: x\npattern: os.Exit($code)\nwhere:\n  code: {type: int, text: \"1\"}\noptions:\n  names: {type: list, default: [a, b]}\n", true},
+		{"the mark of a style rule", rule + "style: true\n", true},
 		{"the order, the layout and a comment", "# why\noptions: {names: {default: [\"a\", 'b'], type: list}}\npattern: \"os.Exit($code)\"\nwhere: {code: {text: '1', type: int}}\n", true},
 		{"an anchor", "message: &m x\npattern: os.Exit($code)\nwhere: {code: &c {type: &t int, text: \"1\"}}\noptions: {names: {type: list, default: [a, b]}}\n", true},
 		{"the pattern", "pattern: os.Exit(1)\nwhere: {code: {type: int, text: \"1\"}}\noptions: {names: {type: list, default: [a, b]}}\n", false},

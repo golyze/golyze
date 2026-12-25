@@ -1,6 +1,7 @@
 // Package rename gives rules other IDs where a repository names them: in
-// golyze.yaml, in //golyze:ignore comments and in the source of a Go rule. It
-// changes the bytes of an ID and nothing else.
+// golyze.yaml, in //golyze:ignore comments and in the source of a Go rule, and a
+// lower level in golyze.yaml. It changes the bytes of an ID or a level and nothing
+// else.
 package rename
 
 import (

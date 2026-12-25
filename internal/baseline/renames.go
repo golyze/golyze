@@ -470,8 +470,9 @@ func (rs Renames) beside(id string) string { return follow(id, rs.told) }
 // would only be unclear afterwards.
 func (rs Renames) recorded(key string) string {
 	if k, ok := ParseRuleKey(key); ok && k.Name != "" && k.File == "" {
-		if _, told := rs.told(key); !told {
-			return cmp.Or(rs.moved()[key], key)
+		id := localRule + k.Name
+		if _, told := rs.told(id); !told {
+			return k.of(cmp.Or(rs.moved()[id], id))
 		}
 	}
 	return rs.part(key)
@@ -519,9 +520,9 @@ func (rs Renames) part(key string) string {
 	case !ok || k.Name == "":
 		return key
 	case k.File != "":
-		return PremiseKey(k.File, rs.In(k.File, localRule+k.Name))
+		return k.of(rs.In(k.File, localRule+k.Name))
 	}
-	return rs.beside(key)
+	return k.of(rs.beside(localRule + k.Name))
 }
 
 // Of returns a change with the new ID of its rule.
@@ -734,12 +735,8 @@ func (r *Record) ApproveRenames(rs Renames, rules map[string]string) (path strin
 // OfPart returns the part of a rule that a configuration turns on with the new ID.
 func (rs Renames) OfPart(file string, p RulePart) RulePart {
 	now := rs.In(file, p.Rule)
-	switch k, ok := ParseRuleKey(p.Key); {
-	case !ok || k.Name == "":
-	case k.File != "":
-		p.Key = PremiseKey(k.File, now)
-	default:
-		p.Key = now
+	if k, ok := ParseRuleKey(p.Key); ok && k.Name != "" {
+		p.Key = k.of(now)
 	}
 	p.Rule = now
 	return p

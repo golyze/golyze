@@ -52,6 +52,8 @@ type Rule struct {
 	notHas  []*compiled
 	// Premise is what the rule depends on, or nil.
 	Premise *premise.Premise
+	// Style: the rule is about style, so golyze rule demote can lower it.
+	Style bool
 	// Examples must match, and be fixed as they say (Invalid), or not match
 	// (Valid).
 	Invalid []Example
@@ -112,6 +114,7 @@ type file struct {
 		Valid   []string  `yaml:"valid"`
 	} `yaml:"examples"`
 	Premise yaml.Node `yaml:"premise"`
+	Style   bool      `yaml:"style"`
 }
 
 type condFile struct {
@@ -193,6 +196,7 @@ func LoadFile(path string) (*Rule, error) {
 		Content: data,
 		Message: f.Message,
 		Hint:    f.Hint,
+		Style:   f.Style,
 		Options: map[string]Option{},
 		Where:   map[string]Cond{},
 		Invalid: f.Examples.Invalid,

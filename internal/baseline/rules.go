@@ -18,15 +18,16 @@ import (
 )
 
 // RulePart is a part of what a repository's own rule detects: the file of a
-// pattern rule, the module that Go rules are in, or a premise that a
-// configuration file gives a rule. While the rule is at warning or error, the
+// pattern rule, the module that Go rules are in, a premise that a configuration
+// file gives a rule, or the mark of a style rule, with which golyze rule demote
+// can approve a lower level by itself. While the rule is at warning or error, the
 // record beside the part has to accept it. One that no record has is new, and
 // passes, unless the record of the configuration already has the rule at one of
 // these levels.
 type RulePart struct {
 	// Dir is the directory whose .golyze has the record of the part.
 	Dir string
-	// Key names the part there: local/<name>, GoRules, or a PremiseKey.
+	// Key names the part there: local/<name>, GoRules, a PremiseKey or a StyleKey.
 	Key  string
 	Hash string // see package detects
 	// Rule is the ID of the rule.
@@ -46,17 +47,40 @@ const GoRules = localRule + "*.go"
 const (
 	localRule = "local/"
 	premiseOf = " premise"
+	styleOf   = " style"
 )
 
 // PremiseKey is the key of the premise that a configuration file has for a rule.
 func PremiseKey(file, rule string) string { return file + ":" + rule + premiseOf }
 
+// StyleKey is the key of the mark of a style rule: that of a pattern rule is in its
+// own file, for which file is "", and that of a Go rule in a configuration file.
+func StyleKey(file, rule string) string {
+	if file != "" {
+		rule = file + ":" + rule
+	}
+	return rule + styleOf
+}
+
 // RuleKey is a key of a RulePart, taken apart.
 type RuleKey struct {
 	// Name is that of the rule, without "local/", and "" for GoRules.
 	Name string
-	// File is the configuration file of a premise.
+	// File is the configuration file of a premise, or of the mark of a Go rule.
 	File string
+	// Style: it is the mark of a style rule.
+	Style bool
+}
+
+// of returns the same key for another rule.
+func (k RuleKey) of(id string) string {
+	switch {
+	case k.Style:
+		return StyleKey(k.File, id)
+	case k.File != "":
+		return PremiseKey(k.File, id)
+	}
+	return id
 }
 
 // ParseRuleKey reads the key of a part, and is false for anything else that an
@@ -66,7 +90,12 @@ func ParseRuleKey(key string) (RuleKey, bool) {
 		return RuleKey{}, true
 	}
 	var out RuleKey
-	if premise, ok := strings.CutSuffix(key, premiseOf); ok {
+	key, out.Style = strings.CutSuffix(key, styleOf)
+	premise, ok := strings.CutSuffix(key, premiseOf)
+	if ok && out.Style {
+		return out, false
+	}
+	if ok || out.Style && strings.Contains(key, ":") {
 		if out.File, key, ok = strings.Cut(premise, ":"); !ok || !IsConfigName(out.File) || strings.Contains(out.File, "/") {
 			return out, false
 		}
@@ -255,8 +284,13 @@ func ApproveRules(root string, rules map[string]string, at, reason string) (stri
 type Rules struct {
 	// Parts lists those of the rules that a configuration has at warning or error.
 	Parts func(c *config.Config) []RulePart
+	// Beside lists the directories of the files that a configuration is made of.
+	Beside func(c *config.Config) []string
 	// Now returns the hash of a part as it is, and "" when it is gone.
 	Now func(dir, key string) (string, error)
+	// Unmarked reports whether a key is that of the mark of a style rule that is
+	// there without it.
+	Unmarked func(dir, key string) (bool, error)
 }
 
 // compactRules returns what the summary file accepts of the rules in the
@@ -291,6 +325,20 @@ func (r *Record) compactRules(c *Compaction, configs map[string]*config.Config, 
 			}
 		}
 	}
+	// No part leads to the record beside an extended file whose mark is gone.
+	for _, file := range slices.Sorted(maps.Keys(configs)) {
+		for _, dir := range in.Beside(configs[file]) {
+			of, err := Load(dir)
+			if err != nil {
+				return nil, err
+			}
+			if slices.ContainsFunc(slices.Collect(maps.Keys(of.rules)), func(key string) bool { k, _ := ParseRuleKey(key); return k.Style }) {
+				if _, err := records.In(dir); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 	settled := func(of *Record) (map[string]hashes, error) {
 		out := map[string]hashes{}
 		for at, p := range added {
@@ -302,6 +350,15 @@ func (r *Record) compactRules(c *Compaction, configs map[string]*config.Config, 
 			now, err := in.Now(of.root, key)
 			if err != nil {
 				return nil, err
+			}
+			if k, _ := ParseRuleKey(key); k.Style && now == "" {
+				// All marks have one hash, so one that a person took away would come
+				// back without an approval.
+				if unmarked, err := in.Unmarked(of.root, key); err != nil {
+					return nil, err
+				} else if unmarked {
+					continue
+				}
 			}
 			// Dropping those of a rule that is gone would make it new when it comes
 			// back, also for modules that this compaction does not see.

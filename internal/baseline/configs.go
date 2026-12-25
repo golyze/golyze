@@ -260,6 +260,29 @@ func ApproveConfig(root string, c ConfigChange, rules map[string]string, at, rea
 	return create(root, data)
 }
 
+// Lowering returns the path and the text of a new file for the module in root that
+// accepts lower levels of a rule, as `golyze rule demote` wrote them.
+func Lowering(root string, changes []ConfigChange, at, reason string) (string, []byte, error) {
+	doc := document{Config: map[string]string{}}
+	for _, c := range changes {
+		doc.Config[c.Entry] = c.To.String()
+	}
+	more, err := formatConfigurations(doc)
+	if err != nil {
+		return "", nil, err
+	}
+	data := append([]byte("# A lower level that `golyze rule demote` wrote. Who merges it approves it.\n"), more...)
+	data = fmt.Appendf(data, "at: %s\nreason: %s\n", strconv.Quote(at), strconv.Quote(reason))
+	read, err := parse(data)
+	if err != nil {
+		return "", nil, printable(err)
+	}
+	if err := errors.Join(InPlace(root), renamedAway(root, read)); err != nil {
+		return "", nil, printable(err)
+	}
+	return newPath(root, approvalsDir), data, nil
+}
+
 // formatConfigurations writes the sections about configurations and rules.
 func formatConfigurations(doc document) ([]byte, error) {
 	var b bytes.Buffer

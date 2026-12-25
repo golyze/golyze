@@ -33,3 +33,5 @@ examples:
 # premise: what the rule depends on
 #   go: a range of the go line of go.mod, such as "<1.22"
 #   require: modules that go.mod has to require, each with a range of versions
+# style: true for a rule about style, so that `golyze rule demote` can lower it
+#   from error to warning when its findings are often judged not useful

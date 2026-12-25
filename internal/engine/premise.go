@@ -74,6 +74,20 @@ func (f *fileOptions) checkPremise(c *config.Config, id string, chk *linters.Che
 	return nil
 }
 
+// checkStyle rejects the mark of a style rule where golyze.yaml cannot give it.
+func (f *fileOptions) checkStyle(c *config.Config, id string, chk *linters.Check) error {
+	switch {
+	case c.Rules[id].Style == nil || chk == nil:
+		return nil
+	case chk.Linter.Name != "local":
+		return fmt.Errorf("%s: style is only for the repository's own rules", id)
+	}
+	if r := f.local.patterns[chk]; r != nil {
+		return fmt.Errorf("%s: style belongs in the file of a pattern rule, %s", id, r.File)
+	}
+	return nil
+}
+
 // moduleFile reads the go.mod in dir. Nil, which keeps every premise, is for
 // one that cannot be read: go list has accepted it or reported it.
 func moduleFile(dir string) *modfile.File {

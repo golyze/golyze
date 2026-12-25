@@ -101,8 +101,10 @@ It does not compare options.
 
 It also reports a change to what a rule in .golyze/rules detects while a
 configuration has the rule at warning or error: every key of a pattern rule but
-message, hint and examples, the Go files of the Go rules but tests, and a premise
-in golyze.yaml. A new rule needs no approval, and one at shadow changes freely.
+message, hint, examples and style, the Go files of the Go rules but tests, and a
+premise in golyze.yaml. The mark style: true counts too when it is added, because
+golyze rule demote can then lower the rule without asking. A new rule needs no
+approval, and one at shadow changes freely.
 
 Undo the change and fix the code instead. If it has to stay, ask the user, and
 after they agree run the golyze approve command that the message gives. It adds

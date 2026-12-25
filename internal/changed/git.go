@@ -48,13 +48,18 @@ func refErrorf(format string, args ...any) error {
 
 // Open finds the repository dir is in.
 func Open(dir string) (*Repo, error) {
+	return open(dir, "--new needs git: %v", "--new compares with a git revision, and git finds no working tree here: %v")
+}
+
+// open is Open with what to say without git and outside of a repository.
+func open(dir, noGit, noTree string) (*Repo, error) {
 	if _, err := exec.LookPath("git"); err != nil {
-		return nil, refErrorf("--new needs git: %v", err)
+		return nil, refErrorf(noGit, err)
 	}
 	r := &Repo{Root: dir}
 	out, err := r.git(call{}, "rev-parse", "--show-toplevel", "--absolute-git-dir")
 	if err != nil {
-		return nil, refErrorf("--new compares with a git revision, and git finds no working tree here: %v", err)
+		return nil, refErrorf(noTree, err)
 	}
 	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	if len(lines) != 2 {

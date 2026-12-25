@@ -251,3 +251,15 @@ func TestPremiseMistakes(t *testing.T) {
 	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"1.22.x\"}}\n"})
 	n.wantError(".", "golyze.yaml:2: rules: local/r: premise: go: cannot read")
 }
+
+func TestStyleMistakes(t *testing.T) {
+	const inConfig = "rules:\n  local/r:\n    level: error\n    style: false\n"
+	n := newNestedTree(t, map[string]string{
+		"m.go": "package m\n", "golyze.yaml": inConfig, ".golyze/rules/r.yaml": noRemove + "style: true\n",
+	})
+	n.wantError(".", "golyze.yaml:2: local/r: style belongs in the file of a pattern rule, "+filepath.Join(n.dir, ".golyze/rules/r.yaml"))
+	n.put(map[string]string{"golyze.yaml": "rules:\n  modernize/any: {level: error, style: true}\n"})
+	n.wantError(".", "modernize/any: style is only for the repository's own rules")
+	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: error\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: {level: error, style: true}\n"})
+	n.wantError(".", "golyze.yaml:6: rules: local/r: style is allowed under rules only")
+}

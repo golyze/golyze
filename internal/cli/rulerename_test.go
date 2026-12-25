@@ -583,6 +583,8 @@ func TestRenameIsNoWayAroundTheGuards(t *testing.T) {
 		{"nothing else", nil, nil, ""},
 		{"what it detects, before", map[string]string{ruleFile: weakerExit}, nil, newRuleFile + ":1 " + weaker},
 		{"what it detects, after", nil, map[string]string{newRuleFile: weakerExit}, newRuleFile + ":1 " + weaker},
+		{"the mark of a style rule, before", map[string]string{ruleFile: noExit + "style: true\n"}, nil, newRuleFile + ":1 " + weaker},
+		{"the mark of a style rule, after", nil, map[string]string{newRuleFile: noExit + "style: true\n"}, newRuleFile + ":1 " + weaker},
 		{"off, before", map[string]string{"golyze.yaml": strings.Replace(on, "no-exit: error", "no-exit: off", 1)}, nil, "golyze.yaml:4 " + weaker},
 		{"off, after", nil, map[string]string{"golyze.yaml": strings.Replace(renamed, "no-quit: error", "no-quit: off", 1)}, "golyze.yaml:4 " + weaker},
 		{"not there any more", nil, map[string]string{"golyze.yaml": strings.Replace(renamed, "  local/no-quit: error\n", "", 1)}, "golyze.yaml:1 " + weaker},
@@ -615,6 +617,20 @@ func TestRenameIsNoWayAroundTheGuards(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRenameKeepsTheMarkOfAStyleRule(t *testing.T) {
+	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, ruleFile: noExit + "style: true\n", "a.go": "package m\n"})
+	succeed(t, "baseline", "record", "--rules", recordGuard)
+	commitAll(t)
+	renames(t)
+	if got := onlyFindings(t, "run"); got != "" {
+		t.Errorf("renamed:\n%s", got)
+	}
+	succeed(t, "baseline", "compact")
+	if got := onlyFindings(t, "run"); got != "" {
+		t.Errorf("renamed and compacted:\n%s", got)
 	}
 }
 

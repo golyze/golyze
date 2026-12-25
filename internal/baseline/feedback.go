@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -127,13 +129,35 @@ func ReadJudgment(path string) (Judgment, error) {
 	return j, err
 }
 
+// FeedbackDir is the directory of the judgments of the module in root.
+func FeedbackDir(root string) string { return filepath.Join(root, dirName, feedbackDir) }
+
+func isJudgment(name string) bool {
+	return filepath.Ext(name) == extension && !strings.HasPrefix(name, ".")
+}
+
+// JudgmentsIn reads the judgments of a directory whose files are given by name.
+func JudgmentsIn(files map[string][]byte) ([]Judgment, error) {
+	var out []Judgment
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if !isJudgment(name) {
+			continue
+		}
+		j, err := parseJudgment(files[name])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", escape.Text(name), err)
+		}
+		j.Path = name
+		out = append(out, j)
+	}
+	return out, nil
+}
+
 // Judgments reads those of the module in root, in the order of their file names.
 func Judgments(root string) ([]Judgment, error) {
 	r := &Record{root: root}
 	var files []string
-	if err := r.list(filepath.Join(root, dirName, feedbackDir), false, func(name string) bool {
-		return filepath.Ext(name) == extension && !strings.HasPrefix(name, ".")
-	}, &files); err != nil {
+	if err := r.list(FeedbackDir(root), false, isJudgment, &files); err != nil {
 		return nil, printable(err)
 	}
 	if len(files) > 0 {

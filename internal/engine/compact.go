@@ -201,8 +201,23 @@ func (r *Result) Compact(o Options, dir string, record *baseline.Record) (*basel
 		}
 		return r.sight.misses(e, sources[e.Dir])
 	}, baseline.Configs{Read: configReader(o, dir), Known: knownRule}, baseline.Rules{
-		Parts: func(c *config.Config) []baseline.RulePart { return rules.partsOf(o.Dir, c) }, Now: rules.now,
+		Parts: func(c *config.Config) []baseline.RulePart { return rules.partsOf(o.Dir, c) }, Beside: func(c *config.Config) []string { return besideFiles(o.Dir, c) }, Now: rules.now, Unmarked: rules.unmarked,
 	})
+}
+
+// besideFiles lists the directories of the files that a configuration is made of, whose
+// relative paths start at from.
+func besideFiles(from string, c *config.Config) []string {
+	var out []string
+	for _, path := range c.Files {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(from, path)
+		}
+		if dir := filepath.Dir(path); !slices.Contains(out, dir) {
+			out = append(out, dir)
+		}
+	}
+	return out
 }
 
 // hasGoneRule reports whether a comment in a file waits for golyze migrate. Until

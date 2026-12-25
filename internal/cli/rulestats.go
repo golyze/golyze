@@ -147,23 +147,15 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	if j.rule != "" {
-		ids = []string{j.rule}
-	} else {
+	ids := []string{j.rule}
+	if j.rule == "" {
+		ids = judgedRules(judgments)
 		for _, is := range j.res.Issues {
 			if is.Linter != "typecheck" {
 				ids = append(ids, is.Rule)
 			}
 		}
 		for id := range suppressed {
-			ids = append(ids, id)
-		}
-		for _, g := range judgments {
-			id := g.Rule
-			if f, ok := gonerules.Rule(id); ok && f.Now != "" {
-				id = f.Now
-			}
 			ids = append(ids, id)
 		}
 		slices.Sort(ids)
@@ -176,17 +168,7 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 	}
 	out := []ruleNumbers{}
 	for _, id := range ids {
-		r := *j
-		r.rule = id
-		if r.findings, err = j.res.Findings(j.root, id, j.lines); err != nil {
-			return nil, err
-		}
-		about := slices.DeleteFunc(slices.Clone(judgments), func(g baseline.Judgment) bool { return !g.About(id) })
-		current, err := r.judgedOf(about)
-		if err != nil {
-			return nil, err
-		}
-		others, err := r.unmatched(about)
+		r, current, others, err := j.judgedFor(id, judgments)
 		if err != nil {
 			return nil, err
 		}
@@ -211,6 +193,35 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+// judgedRules returns the ID that the rule of each judgment has now.
+func judgedRules(judgments []baseline.Judgment) []string {
+	var out []string
+	for _, g := range judgments {
+		id := g.Rule
+		if f, ok := gonerules.Rule(id); ok && f.Now != "" {
+			id = f.Now
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+// judgedFor returns j for one rule with its findings, and those of the judgments
+// that still count: for each finding, and the others.
+func (j *judging) judgedFor(id string, judgments []baseline.Judgment) (r judging, current [][]baseline.Judgment, others []baseline.Judgment, err error) {
+	r = *j
+	r.rule = id
+	if r.findings, err = j.res.Findings(j.root, id, j.lines); err != nil {
+		return r, nil, nil, err
+	}
+	about := slices.DeleteFunc(slices.Clone(judgments), func(g baseline.Judgment) bool { return !g.About(id) })
+	if current, err = r.judgedOf(about); err != nil {
+		return r, nil, nil, err
+	}
+	others, err = r.unmatched(about)
+	return r, current, others, err
 }
 
 // level is the highest that the rule has in a linted file of the module.

@@ -61,6 +61,9 @@ type Check struct {
 	// Fixable: the check can offer fixes with its findings, so golyze.yaml can
 	// say whether they are safe. Registration sets it for the built-in checks.
 	Fixable bool
+	// Style: the check is about style, so golyze rule demote can lower it. It is
+	// set for the built-in checks that styleRules lists.
+	Style bool
 	// FixSafe: the file of a pattern rule declares its fix safe.
 	FixSafe bool
 }
@@ -173,6 +176,7 @@ func add(l *Linter) {
 	registry[l.Name] = append(registry[l.Name], l)
 	for _, c := range l.Checks {
 		c.Linter = l
+		c.Style = slices.Contains(styleRules[l.Name], c.Name)
 		c.Fixable = c.Fixable || slices.Contains(fixable[l.Name], c.Name)
 		if c.Doc == "" && c.Analyzer != nil {
 			c.Doc = firstLine(c.Analyzer.Doc)

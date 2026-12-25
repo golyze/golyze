@@ -79,6 +79,7 @@ At `shadow`, the rule hides no other finding, and all of its findings are in the
 Leave the rule at `shadow`. `golyze rule stats local/no-time-now` counts the judgments, prints why findings are not useful, and names the rule when more than 10% of the judged ones are not. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
 
 - **The level.** Propose `error` or `warning` only when most findings are worth fixing. Otherwise propose to narrow or drop the rule.
+- **Whether it is only about style.** If so, propose `style: true`, in the file of a pattern rule or next to the level of a Go rule. `golyze rule demote` can then lower the rule when people keep judging it as not useful. Never propose it for a rule about correctness or security. Add it while the rule is at `shadow`: on a recorded rule at `warning` or `error`, golyze reports the mark until the user approves it.
 - **The findings that exist.** Either you fix them, or, after the level is raised, the user has them recorded with `golyze baseline record --rules local/no-time-now`.
 - **The text in `AGENTS.md`.** Once the rule is at `warning` or `error`, its message says the same at the right moment, so propose to remove the convention there.
 
