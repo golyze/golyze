@@ -254,10 +254,34 @@ func goRuleOptions(a *analysis.Analyzer) []linters.Option {
 	var out []linters.Option
 	a.Flags.VisitAll(func(f *flag.Flag) {
 		o := linters.FlagOption(f.Name, &a.Flags, f.Name)
-		o.Set = func(v any) error { return a.Flags.Set(f.Name, fmt.Sprint(v)) }
+		o.Set = func(v any) error {
+			text, err := goRuleFlagText(v)
+			if err != nil {
+				return err
+			}
+			return a.Flags.Set(f.Name, text)
+		}
 		// The analyzer may read its flags once and keep what it made of them.
 		o.Uniform = true
 		out = append(out, o)
 	})
 	return out
+}
+
+// goRuleFlagText is the text of an option value for a flag of a Go rule. Only
+// the rule knows how its flag reads a list, so golyze does not join one with
+// commas, as it does for the built-in rules.
+func goRuleFlagText(v any) (string, error) {
+	var got string
+	switch v.(type) {
+	case nil:
+		got = "null"
+	case []any:
+		got = "a list"
+	case map[string]any, map[any]any:
+		got = "a map"
+	default:
+		return fmt.Sprint(v), nil
+	}
+	return "", fmt.Errorf("want a string, a number or a boolean, not %s", got)
 }

@@ -254,6 +254,7 @@ func TestOverrideOptionErrors(t *testing.T) {
 	rule := &analysis.Analyzer{Name: "go-rule", Doc: "go-rule", Run: func(*analysis.Pass) (any, error) { return nil, nil }}
 	rule.Flags.Init("go-rule", flag.ContinueOnError)
 	rule.Flags.Int("max", 3, "")
+	rule.Flags.String("names", "", "")
 	GoRules = []*analysis.Analyzer{rule}
 	t.Cleanup(func() { GoRules = nil })
 	for name, tc := range map[string]struct {
@@ -265,7 +266,13 @@ func TestOverrideOptionErrors(t *testing.T) {
 		"unknown option, no rules": {id: "gocyclo/high-complexity", override: "{ level: error, options: { no-such-option: 2 } }", want: `:5: gocyclo/high-complexity: unknown option "no-such-option" (have min-complexity)`},
 		"unknown option, off":      {id: "gocyclo/high-complexity", rule: "error", override: "{ level: off, options: { no-such-option: 2 } }", want: `:5: gocyclo/high-complexity: unknown option "no-such-option" (have min-complexity)`},
 		"wrong type":               {id: "gocyclo/high-complexity", rule: "error", override: "{ level: error, options: { min-complexity: x } }", want: `:5: gocyclo/high-complexity: option "min-complexity": want an integer`},
-		"Go rule, unknown option":  {id: "local/go-rule", rule: "error", override: "{ level: error, options: { min: 2 } }", want: `:5: local/go-rule: unknown option "min" (have max)`},
+		"Go rule, unknown option":  {id: "local/go-rule", rule: "error", override: "{ level: error, options: { min: 2 } }", want: `:5: local/go-rule: unknown option "min" (have max, names)`},
+
+		"Go rule, list":            {id: "local/go-rule", override: "{ level: error, options: { names: [a, b] } }", want: `:5: local/go-rule: option "names": want a string, a number or a boolean, not a list`},
+		"Go rule, map":             {id: "local/go-rule", override: "{ level: error, options: { names: { a: b } } }", want: `:5: local/go-rule: option "names": want a string, a number or a boolean, not a map`},
+		"Go rule, map by number":   {id: "local/go-rule", override: "{ level: error, options: { names: { 1: b } } }", want: `:5: local/go-rule: option "names": want a string, a number or a boolean, not a map`},
+		"Go rule, null":            {id: "local/go-rule", override: "{ level: error, options: { names: null } }", want: `:5: local/go-rule: option "names": want a string, a number or a boolean, not null`},
+		"Go rule, null for an int": {id: "local/go-rule", override: "{ level: error, options: { max: null } }", want: `:5: local/go-rule: option "max": want a string, a number or a boolean, not null`},
 
 		"Go rule":                       {id: "local/go-rule", rule: "error", override: "{ level: error, options: { max: 2 } }", want: `local/go-rule: the option "max" cannot differ between files`},
 		"Go rule, level only":           {id: "local/go-rule", rule: "{ level: error, options: { max: 2 } }", override: "warning", want: `local/go-rule: the option "max" cannot differ between files`},
