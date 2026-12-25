@@ -183,6 +183,36 @@ func TestMatching(t *testing.T) {
 			want: []string{"t", "v"},
 		},
 		{
+			name: "a statement sequence in the bodies of clauses",
+			rule: "message: '{m}'\nhint: h\npattern: |\n  $m.Lock()\n  $m.Unlock()\n",
+			src:  "func f(a, b, c, d, e *sync.Mutex, k any, ch chan int) {\n switch { case true: a.Lock(); a.Unlock() }\n switch k.(type) { case int: b.Lock(); b.Unlock()\n default: c.Lock(); c.Unlock() }\n select { case <-ch: d.Lock(); d.Unlock()\n default: e.Lock(); e.Unlock() } }",
+			want: []string{"a", "b", "c", "d", "e"},
+		},
+		{
+			name: "a statement sequence does not span two clauses",
+			rule: "message: 'm'\nhint: h\npattern: |\n  a()\n  $*_\n  b()\n",
+			src:  "func a() {}\nfunc b() {}\nfunc f(k int) { switch k { case 1: a()\n case 2: b() } }",
+			want: nil,
+		},
+		{
+			name: "inside a statement sequence of a clause body",
+			rule: "message: '{x}'\nhint: h\npattern: use($x)\ninside: [\"begin()\\n$*_\"]\n",
+			src:  "func begin() {}\nfunc use(int) {}\nfunc f(k int) { switch k { case 1: begin(); use(1)\n case 2: use(2) } }",
+			want: []string{"1"},
+		},
+		{
+			name: "a statement sequence of a clause body does not enclose its expressions and communication",
+			rule: "message: '{x}'\nhint: h\npattern: use($x)\ninside: [\"begin()\\n$*_\"]\n",
+			src:  "func begin() {}\nfunc use(int) int { return 0 }\nfunc f(k int, c chan int) { switch k { case use(1): begin() }\n select { case c <- use(2): begin()\n case <-c: begin(); use(3) } }",
+			want: []string{"3"},
+		},
+		{
+			name: "has and not-has on a match in a clause body",
+			rule: "message: '{tx}'\nhint: h\npattern: |\n  $tx := begin()\n  $*_\nnot-has: ['$tx.Commit()']\n",
+			src:  "func f(k int) { switch k { case 1: a := begin(); a.Commit()\n case 2: b := begin(); work(b) } }",
+			want: []string{"b"},
+		},
+		{
 			name: "struct tags are part of a shared field",
 			rule: "message: 'same'\nhint: h\npattern: 'f(struct{ $*s }{}, struct{ $*s }{})'\n",
 			src:  "func f(any, any) {}\nfunc g() { f(struct{ X int `a` }{}, struct{ X int `b` }{}); f(struct{ Y int `a` }{}, struct{ Y int `a` }{}) }",

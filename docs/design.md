@@ -530,7 +530,7 @@ Write the pattern as a snippet of Go code, and combine it with relational operat
 
 `subscribe` is determined from the kind of the pattern's root node, so pattern rules can run in the same traversal as built-in rules.
 
-The prototype has no shared traversal. Its pattern rules share an index instead, built once per package: the calls, the statements made of one call, and the blocks holding such a statement, by the last name of the function called.
+The prototype has no shared traversal. Its pattern rules share an index instead, built once per package: the calls, the statements made of one call, and the blocks and `case` and `select` clauses holding such a statement, by the last name of the function called.
 
 - A rule that names a function, in the pattern or in the `object` condition on its callee, looks only at the nodes the index has under that name. For a pattern of several statements it takes the rarest of the functions named.
 - A rule that names none tries every node of its root's kind.
@@ -559,7 +559,7 @@ examples:
   - The fix is text, with the source text of what the metavariables matched. Printing a syntax tree instead would lose comments and layout.
   - golyze adds the parentheses that keep the operands inside the fix and around it together. The author of a rule sees neither the operands nor the place.
   - A match gets no fix when the fix would delete a comment, or lose the `...` of an argument, which the pattern does not compare. The finding stays.
-  - A pattern of several statements gives one finding for a block, and its fix replaces every match in the block. One finding for each match would change what rules without a fix report.
+  - A pattern of several statements also matches in the body of a `case` or `select` clause. It gives one finding for a block or clause, and its fix replaces every match in it. One finding for each match would change what rules without a fix report.
   - Such a match ends at the first statement where it can, while the finding goes by the longest one, as `has` and `not-has` need. Replacing the longest one would take the code between two pairs of `Lock` and `Unlock` for a part of one.
 
 #### Go rules

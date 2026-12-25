@@ -63,7 +63,8 @@ func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]an
 	}
 	if r.pattern.root == nil {
 		any := false
-		r.pattern.nearest(pass.Fset, n.(*ast.BlockStmt), func(b binding, stmts []ast.Stmt) bool {
+		list, _ := stmtList(n)
+		r.pattern.nearest(pass.Fset, list, func(b binding, stmts []ast.Stmt) bool {
 			ok := r.accepts(pass, &matcher{fset: pass.Fset, b: b}, at, stmts, opts)
 			if ok {
 				any = true
@@ -82,18 +83,18 @@ func (r *Rule) runAtWithFix(x *replacer, at inspector.Cursor, opts map[string]an
 }
 
 // nearest calls yield with the matches of a statement sequence to replace in a
-// block, in order. Each ends at the first statement where it can, unlike those
+// list of statements, in order. Each ends at the first statement where it can, unlike those
 // of candidates: between two pairs of Lock and Unlock is code that the fix is
 // not about. When yield returns true, the next match starts after this one.
-func (c *compiled) nearest(fset *token.FileSet, block *ast.BlockStmt, yield func(binding, []ast.Stmt) bool) {
-	pl, nl := reflect.ValueOf(c.list), reflect.ValueOf(block.List)
+func (c *compiled) nearest(fset *token.FileSet, list []ast.Stmt, yield func(binding, []ast.Stmt) bool) {
+	pl, nl := reflect.ValueOf(c.list), reflect.ValueOf(list)
 	name, open := listName(c.list[0])
 	_, openEnd := listName(c.list[len(c.list)-1])
-	nodes := make(listMatch, len(block.List))
-	for i, s := range block.List {
+	nodes := make(listMatch, len(list))
+	for i, s := range list {
 		nodes[i] = s
 	}
-	for first := 0; first < len(block.List); first++ {
+	for first := 0; first < len(list); first++ {
 		m := &matcher{fset: fset, marks: c.marks, nearest: pl.Pointer(), nodes: nodes[first:]}
 		// The first statement binds the same for every end.
 		matched := 0
@@ -105,22 +106,22 @@ func (c *compiled) nearest(fset *token.FileSet, block *ast.BlockStmt, yield func
 		}
 		head, end := len(m.b), first+1
 		if openEnd {
-			end = len(block.List)
+			end = len(list)
 		}
-		for ; end <= len(block.List); end++ {
+		for ; end <= len(list); end++ {
 			m.b = m.b[:head]
 			if m.slice(pl, nl.Slice(first, end), matched, matched) {
 				break
 			}
 		}
 		switch {
-		case end > len(block.List):
+		case end > len(list):
 			// After a leading $*x, a later start only cuts statements off, which
 			// matters when the same statements have to be somewhere else too.
 			if open && len(c.uses()[name]) == 1 {
 				return
 			}
-		case yield(m.b, block.List[first:end]) || open:
+		case yield(m.b, list[first:end]) || open:
 			first = end - 1
 		}
 	}

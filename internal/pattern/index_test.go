@@ -60,6 +60,15 @@ func calls(c, d embedded) {
 		c.Lock()
 		c.Unlock()
 	}
+	var ch chan int
+	select {
+	case <-ch:
+		d.Lock()
+		d.Unlock()
+	default:
+		t := clock.Now()
+		_ = t
+	}
 	Now := func() {}
 	Now()
 }
@@ -84,25 +93,25 @@ func TestIndexHidesNoMatch(t *testing.T) {
 		rule string
 		want int
 	}{
-		{"pattern: clock.Now()", 4},
-		{"pattern: $f()\nwhere:\n  f: { object: { in: [time.Now] } }", 5},
-		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: [strings.TrimSpace, time.Now, strings.Contains, time.Now] } }", 7},
+		{"pattern: clock.Now()", 5},
+		{"pattern: $f()\nwhere:\n  f: { object: { in: [time.Now] } }", 6},
+		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: [strings.TrimSpace, time.Now, strings.Contains, time.Now] } }", 8},
 		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: [p.conv, p.pair] } }", 3},
-		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: ['(sync.Mutex).Lock'] } }", 5},
-		{"pattern: $f($*_)\nwhere:\n  f: { not: { object: { in: [time.Now] } } }", 20},
-		{"pattern: $_.$m()\nwhere:\n  m: { object: { in: ['(sync.Mutex).Unlock'] } }", 5},
+		{"pattern: $f($*_)\nwhere:\n  f: { object: { in: ['(sync.Mutex).Lock'] } }", 6},
+		{"pattern: $f($*_)\nwhere:\n  f: { not: { object: { in: [time.Now] } } }", 22},
+		{"pattern: $_.$m()\nwhere:\n  m: { object: { in: ['(sync.Mutex).Unlock'] } }", 6},
 		{"pattern: $_[$_]($*_)", 1},
 		{"pattern: $_()()", 1},
 		{"pattern: \"[]byte($_)\"", 1},
 		{"pattern: defer $_.Unlock()", 1},
 		{"pattern: go $_.Lock()", 1},
-		{"pattern: $x := clock.Now()", 1},
+		{"pattern: $x := clock.Now()", 2},
 		{"pattern: $x, $y := clock.Now(), $_", 1},
-		{"pattern: \"$x.Lock()\\n$*_\\n$x.Unlock()\"", 1},
+		{"pattern: \"$x.Lock()\\n$*_\\n$x.Unlock()\"", 3},
 		{"pattern: \"$x.Lock()\\n$*_\\ndefer $x.Unlock()\"", 1},
 		{"pattern: \"$x.Lock()\\n$x.Lock()\"", 0},
 		{"pattern: \"$t := clock.Now()\\n$*_\\nNow()\"", 1},
-		{"pattern: \"$*_\\n$f()\\n$*_\"\nwhere:\n  f: { object: { in: ['(sync.Mutex).Unlock'] } }", 2},
+		{"pattern: \"$*_\\n$f()\\n$*_\"\nwhere:\n  f: { object: { in: ['(sync.Mutex).Unlock'] } }", 4},
 	} {
 		r := rule(t, "message: m\nhint: h\n"+tc.rule+"\n")
 		opts, err := r.Resolve(nil)

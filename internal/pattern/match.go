@@ -25,7 +25,7 @@ var metavar = regexp.MustCompile(`\$(\*?)([A-Za-z_][A-Za-z0-9_]*)`)
 type compiled struct {
 	src  string
 	root ast.Node   // a single node to match
-	list []ast.Stmt // or a statement sequence to find in a block
+	list []ast.Stmt // or a statement sequence to find in a list of statements
 	vars []string
 	// marks is that of the matchers.
 	marks bool
@@ -420,7 +420,7 @@ func (c *compiled) matchAt(fset *token.FileSet, n ast.Node, bound binding) (b bi
 // bound must match the same source text as they did there.
 //
 // A node matches at most once. A statement sequence gives the longest match
-// from each statement of a block, with the statements it spans, as a shorter
+// from each statement of a block or of a case or select clause, with the statements it spans, as a shorter
 // one would hide what not-has looks for. With every, it gives the shorter
 // matches too, for has, which asks whether any match will do.
 func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, every bool, yield func(binding, []ast.Stmt) bool) {
@@ -435,18 +435,18 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 		}
 		return
 	}
-	block, ok := n.(*ast.BlockStmt)
+	stmts, ok := stmtList(n)
 	if !ok {
 		return
 	}
 	m := &matcher{fset: fset, b: slices.Clone(bound)}
 	pl := reflect.ValueOf(c.list)
-	nl := reflect.ValueOf(block.List)
+	nl := reflect.ValueOf(stmts)
 	// After a leading $*x, a later start would only cut statements off the match.
 	_, open := listName(c.list[0])
 	last := c.list[len(c.list)-1]
 	_, openEnd := listName(last)
-	for first := range block.List {
+	for first := range stmts {
 		// The first statement binds the same for every end.
 		m.b = m.b[:len(bound)]
 		matched := 0
@@ -457,13 +457,13 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 			matched = 1
 		}
 		head := len(m.b)
-		for end := len(block.List); end > first; end-- {
-			if !openEnd && reflect.TypeOf(last) != reflect.TypeOf(block.List[end-1]) {
+		for end := len(stmts); end > first; end-- {
+			if !openEnd && reflect.TypeOf(last) != reflect.TypeOf(stmts[end-1]) {
 				continue
 			}
 			m.b = m.b[:head]
 			if m.slice(pl, nl.Slice(first, end), matched, matched) {
-				if !yield(m.b, block.List[first:end]) {
+				if !yield(m.b, stmts[first:end]) {
 					return
 				}
 				if every {
@@ -478,13 +478,34 @@ func (c *compiled) candidates(fset *token.FileSet, n ast.Node, bound binding, ev
 	}
 }
 
-// subscribe returns a value of the node type the pattern starts at.
-func (c *compiled) subscribe() ast.Node {
+// stmtList returns the statements of a node that has a list of them.
+func stmtList(n ast.Node) ([]ast.Stmt, bool) {
+	if block, ok := n.(*ast.BlockStmt); ok {
+		return block.List, true
+	}
+	return clauseBody(n)
+}
+
+// clauseBody returns the statements of a case or select clause, which are in
+// no ast.BlockStmt.
+func clauseBody(n ast.Node) ([]ast.Stmt, bool) {
+	switch n := n.(type) {
+	case *ast.CaseClause:
+		return n.Body, true
+	case *ast.CommClause:
+		return n.Body, true
+	}
+	return nil, false
+}
+
+// subscribe returns a value of each node type the pattern starts at, and none
+// when it starts at any node.
+func (c *compiled) subscribe() []ast.Node {
 	if c.root != nil {
 		if _, isVar := varName(c.root); isVar {
-			return nil // any node
+			return nil
 		}
-		return c.root
+		return []ast.Node{c.root}
 	}
-	return (*ast.BlockStmt)(nil)
+	return []ast.Node{(*ast.BlockStmt)(nil), (*ast.CaseClause)(nil), (*ast.CommClause)(nil)}
 }
