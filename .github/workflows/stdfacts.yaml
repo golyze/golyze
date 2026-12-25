@@ -1,9 +1,15 @@
 name: Standard library facts
 
 # Generates the standard library bundles golyze embeds, on each platform CI
-# measures, for a person to commit: `just stdfacts` can only describe the
-# platform it runs on, because cgo packages need that platform's C compiler.
+# measures, and proposes the ones that differ from main in a pull request.
+# `just stdfacts` can only describe the platform it runs on, because cgo
+# packages need that platform's C compiler. A run by hand on another branch
+# only generates them, for a person to commit.
 on:
+  # The App trusts this file on main for the next two events only, so renaming
+  # the file or changing the events needs a change of the App's policies.
+  schedule:
+    - cron: "11 3 * * *"
   workflow_dispatch:
   pull_request:
     paths:
@@ -12,12 +18,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   generate:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        include:
+          - { runner: ubuntu-24.04, target: linux-amd64 }
+          - { runner: macos-15, target: darwin-arm64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -26,11 +38,113 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - run: just stdfacts
-      # A committed bundle that differs from a fresh one means the
-      # generation is not reproducible, which this job exists to catch.
+      # A committed bundle that differs from a fresh one is out of date, or the
+      # generation is not reproducible. The types hold the paths of the Go
+      # release's files, so a bundle made outside of CI differs too.
       - run: git status --porcelain internal/stdfacts/data && git diff --stat internal/stdfacts/data
+      # Only the files of this platform: those of the other one are the
+      # committed ones, which can be out of date.
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: stdfacts-${{ runner.os }}-${{ runner.arch }}
-          path: internal/stdfacts/data/
+          name: stdfacts-${{ matrix.target }}
+          path: internal/stdfacts/data/go*-${{ matrix.target }}-*
           if-no-files-found: error
+
+  # Apart from the jobs that run golyze, so that none of them can write. It is
+  # skipped when one of them failed or got no runner, so a pull request always
+  # has the files of both platforms.
+  propose:
+    needs: generate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    env:
+      BRANCH: stdfacts/update
+      DATA: internal/stdfacts/data
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: stdfacts-*
+          path: ${{ runner.temp }}/stdfacts
+      - id: compare
+        name: Compare the bundles with main and the open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for target in linux-amd64 darwin-arm64; do
+            cp "$RUNNER_TEMP/stdfacts/stdfacts-$target"/go*-"$target"-* "$DATA/"
+          done
+          git add "$DATA"
+          # Not `gh pr list --head`: it takes no owner, and the branch of a fork
+          # can have the same name.
+          open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq '.[0].number // empty')
+          if git diff --cached --quiet; then
+            echo "The bundles on main are up to date."
+            if [ -n "$open" ]; then action=close; else action=; fi
+          else
+            git diff --cached --stat
+            action=push
+            # The open pull request stays as it is when it has these files, and
+            # main has not changed them since.
+            if [ -n "$open" ] && git fetch --depth 2 origin "refs/heads/$BRANCH" &&
+              git diff --cached --quiet FETCH_HEAD -- "$DATA" &&
+              git diff --quiet HEAD FETCH_HEAD^ -- "$DATA"; then
+              echo "#$open has them already."
+              action=
+            fi
+          fi
+          { echo "action=$action"; echo "open=$open"; } >> "$GITHUB_OUTPUT"
+      # GitHub Actions may not open pull requests here, and the checks of one
+      # that GITHUB_TOKEN opened would wait for an approval. arbitre 3.1.0 still
+      # requires private-key, which the action made optional in v3.5.0.
+      # arbitre ignore=missing-action-input
+      - id: app
+        if: steps.compare.outputs.action
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Close the pull request that main has caught up with
+        if: steps.compare.outputs.action == 'close'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OPEN: ${{ steps.compare.outputs.open }}
+        run: gh pr close "$OPEN" --comment "The bundles on \`main\` are up to date."
+      - name: Open or update the pull request
+        if: steps.compare.outputs.action == 'push'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+          OPEN: ${{ steps.compare.outputs.open }}
+          # A `fix`, because findings can change, which calls for a release.
+          TITLE: "fix(stdfacts): update the standard library bundles"
+        run: |
+          id=$(gh api "users/$BOT" --jq .id)
+          git config user.name "$BOT"
+          git config user.email "$id+$BOT@users.noreply.github.com"
+          gh auth setup-git
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "The facts and types of the standard library that golyze ships differ from the ones that \`main\` generates at $GITHUB_SHA. An analyzer computes other facts, or \`go.mod\` or \`bench/corpus.json\` names another Go release. With old facts, golyze can report other findings; without a bundle for a release, its runs are slower."
+            echo
+            echo '```'
+            git diff --cached --stat
+            echo '```'
+            echo
+            echo "Made by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) of \`stdfacts.yaml\`, which updates the pull request and replaces any other commit on its branch."
+          } > "$body"
+          git commit --quiet --message "$TITLE"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          if [ -n "$OPEN" ]; then
+            gh pr edit "$OPEN" --title "$TITLE" --body-file "$body"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$body"
+          fi

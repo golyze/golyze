@@ -255,6 +255,12 @@ go run ./internal/upstream/golangci -to v2.16.0 -out /tmp/golangci
 
 A workflow that writes issues on a schedule hands a report, which the package [`internal/scheduled`](internal/scheduled) describes, to [`scheduled-issues.yaml`](.github/workflows/scheduled-issues.yaml). That workflow has the only job with `issues: write`: do not give the permission to a job that builds or runs code from other projects. CI of pull requests then warns by itself when the last successful scheduled run is more than 3 days old.
 
+### Update the standard library bundles
+
+golyze ships the facts and types of the standard library in [`internal/stdfacts/data`](internal/stdfacts/data). [A workflow](.github/workflows/stdfacts.yaml) generates them from `main` every day on Linux and macOS. When they differ from the committed ones, it opens or updates one pull request from the branch `stdfacts/update`, as the `golyze-release` App. Merge it after its checks pass. It opens nothing when a platform is missing, for example without a macOS runner; the next run tries again, and `gh workflow run stdfacts.yaml` does so at once.
+
+A pull request that adds an analyzer with facts, changes the options of one or moves the Go release in `bench/corpus.json` has to update them itself, or `TestStdFactsCoverCorpusGo` fails. Run the workflow on its branch, and copy the files of both artifacts into the directory. Do not commit what `just stdfacts` writes on your machine: the types hold the paths of the Go release's files, and the workflow would replace them.
+
 ## Pull requests
 
 - By opening a pull request, you provide your contribution under [GPL-3.0-only](LICENSE), the license of golyze.
