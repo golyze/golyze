@@ -166,23 +166,36 @@ func newSight(lookup *config.Lookup, by *seen, uses []ruleUse) *sight {
 	return out
 }
 
-// Compact makes a smaller record of the module in dir, one of ModuleDirs, from
-// a run of all its packages with these options, Compare and Fresh.
-func (r *Result) Compact(dir string, record *baseline.Record) (*baseline.Compaction, error) {
-	// What is only recorded at the moment is still in the code.
-	issues := slices.Clone(r.Issues)
+// stillThere returns the findings with those at shadow as errors: what is only
+// recorded at the moment is still in the code.
+func stillThere(issues []report.Issue) []report.Issue {
+	issues = slices.Clone(issues)
 	for i := range issues {
 		if issues[i].Level == config.Shadow.String() {
 			issues[i].Level = config.Error.String()
 		}
 	}
+	return issues
+}
+
+// StillThere counts the findings that Entries counts, and those at shadow.
+func (r *Result) StillThere() map[string]baseline.Counts {
+	return countEntries(stillThere(r.Issues), r.modules())
+}
+
+// Missing tells of the entries of the module in dir, one of ModuleDirs, whether the
+// run could have left out findings of them that are in the code. The run needs
+// Options.Fresh.
+func (r *Result) Missing(dir string) func(baseline.Entry) bool { return r.sight.missing(dir) }
+
+func (s *sight) missing(dir string) func(baseline.Entry) bool {
 	sources := map[string]*baseline.Source{}
-	return record.Compact(countEntries(issues, r.modules())[dir], func(e baseline.Entry) bool {
+	return func(e baseline.Entry) bool {
 		if sources[e.Dir] == nil {
 			sources[e.Dir] = baseline.ReadSource(filepath.Join(dir, filepath.FromSlash(e.Dir)))
 		}
-		return r.sight.misses(e, sources[e.Dir])
-	})
+		return s.misses(e, sources[e.Dir])
+	}
 }
 
 // misses reports whether the run could have left out findings of an entry that

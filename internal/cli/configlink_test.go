@@ -85,24 +85,21 @@ func TestConfigShowWithAConfigurationThroughALink(t *testing.T) {
 	})
 }
 
-func TestBaselineRecordWithAConfigurationThroughALink(t *testing.T) {
+func TestBaselineWithAConfigurationThroughALink(t *testing.T) {
 	throughLink(t, func(t *testing.T, config string) {
 		entries := record(t, 0, "recorded 1 finding in FILE\n", "--config", config)
-		if want := "  \"api:F:govet/unusedresult\": 1\n"; entries != want {
+		if want := "api:F:govet/unusedresult 1\n"; entries != want {
 			t.Errorf("recorded\n%swant\n%s", entries, want)
 		}
 		wantRun(t, "recorded", 0, "0 findings (1 in the baseline not shown)\n", "--config", config)
 	})
 }
 
-func TestBaselineCompactWithAConfigurationThroughALink(t *testing.T) {
+func TestBaselineUpdateWithAConfigurationThroughALink(t *testing.T) {
 	throughLink(t, func(t *testing.T, config string) {
 		record(t, 0, "recorded 1 finding in FILE\n", "--config", "ci.yaml")
 		put(t, map[string]string{"api/a.go": "package p\n\nfunc F() {}\n"})
-		code, stdout, stderr := run("baseline", "compact", "--config", config)
-		if want := "folded in 1 added file; the baseline has 0 findings, 1 fewer than before\n"; code != 0 || stdout != want {
-			t.Errorf("golyze baseline compact: exit %d\n%s%swant\n%s", code, stdout, stderr, want)
-		}
+		updated(t, "govet/unusedresult: no recorded violations left\n", "--config", config)
 	})
 }
 

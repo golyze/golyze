@@ -24,6 +24,9 @@ func summarized(stdout string) string {
 	stdout = findingLevel.ReplaceAllString(stdout, "$1")
 	return outcomeLine.ReplaceAllStringFunc(stdout, func(line string) string {
 		clauses := strings.Split(outcomeLine.FindStringSubmatch(line)[1], "; ")
+		if strings.HasPrefix(clauses[0], "the record ") || strings.HasPrefix(clauses[0], "errors in the code ") || strings.HasSuffix(clauses[0], " recorded") {
+			return line // of golyze baseline update
+		}
 		n := 0
 		for _, m := range countedWhat.FindAllStringSubmatch(clauses[0], -1) {
 			i, _ := strconv.Atoi(m[1])

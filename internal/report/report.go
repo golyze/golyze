@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/suppress"
 )
 
@@ -46,6 +47,9 @@ type Issue struct {
 	// CgoFailed: the package was not analyzed because cgo failed on it or on one
 	// that it needs. No comparison with older code may leave the issue out.
 	CgoFailed bool
+	// Note has the lines that the text format prints below the finding, of a run
+	// that has more to say about it than its rule.
+	Note string
 
 	fix *Fix // see SetFix
 }
@@ -413,10 +417,18 @@ type Changes struct {
 	// Existing is the number of issues that were there before.
 	Existing int
 	// Weaker is what makes golyze check less, left out when nothing does.
-	Weaker          []Weaker `json:",omitempty"`
+	Weaker []Weaker `json:",omitempty"`
+	// Recorded are the rules of which the baseline has more than before.
+	Recorded        []Recorded `json:",omitempty"`
 	NewSuppressions []Suppression
 	NotChecked      []NotChecked
 	NotCompared     []NotCompared
+}
+
+// Recorded is how many more findings of a rule the baseline has than before.
+type Recorded struct {
+	Rule  string
+	Count int
 }
 
 // Weaker is a change of the configuration, or of a rule, that makes golyze check
@@ -467,6 +479,7 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 		Level      string
 		Text       string
 		Hint       string `json:",omitempty"`
+		Note       string `json:",omitempty"`
 		Pos        Position
 		End        End `json:",omitzero"`
 	}
@@ -478,7 +491,7 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 		out := make([]issue, 0, len(issues))
 		for _, is := range issues {
 			out = append(out, issue{
-				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: RelativeText(is, rel), Hint: is.Hint,
+				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: RelativeText(is, rel), Hint: is.Hint, Note: is.Note,
 				Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column}, End: is.End,
 			})
 		}
@@ -506,6 +519,9 @@ func WriteText(w io.Writer, issues []Issue, rel func(string) string) {
 		fmt.Fprintf(w, "%s: %s: %s (%s)\n", at, is.Level, text, rule)
 		if is.Hint != "" {
 			fmt.Fprint(w, is.hintLines())
+		}
+		if is.Note != "" {
+			fmt.Fprintf(w, "\t%s\n", strings.Join(escape.Lines(is.Note), "\n\t"))
 		}
 	}
 }

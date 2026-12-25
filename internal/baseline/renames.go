@@ -1,14 +1,10 @@
 package baseline
 
 import (
-	"bytes"
-	"fmt"
 	"maps"
 	"path"
 	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/config"
 )
@@ -143,37 +139,4 @@ func (r *Record) Rename(rs Renames) {
 		e.Rule = rs.For(e.Dir, e.Rule)
 		r.Violations[e] += n
 	}
-}
-
-// RenameIn returns a file of a record with another ID in the entries that to gives
-// one for. All else in it stays as it is.
-func RenameIn(data []byte, to func(Entry) string) ([]byte, error) {
-	var doc struct {
-		Violations yaml.Node `yaml:"violations"`
-	}
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, printable(err)
-	}
-	lines := bytes.SplitAfter(data, []byte("\n"))
-	keys := doc.Violations.Content
-	// From the end, so that a new ID moves none that is still to come.
-	for i := len(keys) - len(keys)%2 - 2; i >= 0; i -= 2 {
-		key := keys[i]
-		e, err := ParseEntry(key.Value)
-		if err != nil {
-			return nil, err
-		}
-		now := to(e)
-		if now == e.Rule {
-			continue
-		}
-		line, from := lines[key.Line-1], key.Column-1
-		at := bytes.Index(line[min(from, len(line)):], []byte(":"+e.Rule))
-		if at < 0 {
-			return nil, fmt.Errorf("line %d: golyze cannot change %q here", key.Line, e)
-		}
-		at += from + 1
-		lines[key.Line-1] = slices.Concat(line[:at], []byte(now), line[at+len(e.Rule):])
-	}
-	return bytes.Join(lines, nil), nil
 }

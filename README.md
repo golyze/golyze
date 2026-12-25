@@ -94,10 +94,10 @@ token/token.go:16:14: error: printf: fmt.Printf format %d has arg id of wrong ty
 golyze: fail: 2 errors in 1 package
 ```
 
-If the module has old violations, record them once and commit the file. From then on, `golyze run` fails only on what exceeds this [baseline](docs/configuration.md#old-violations):
+If the module has old violations, record them and commit the files. From then on, `golyze run` fails only on what exceeds this [baseline](docs/configuration.md#old-violations). The command refuses violations in code that you just wrote, so an agent can run it too:
 
 ```sh
-golyze baseline record
+golyze baseline update
 ```
 
 ### With a coding agent

@@ -1,0 +1,113 @@
+package baseline
+
+import (
+	"cmp"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/golyze/golyze/internal/escape"
+)
+
+// UpdateCommand makes the record match the code.
+const UpdateCommand = "golyze baseline update"
+
+// Renamed is a declaration that is gone, whose recorded violations of a rule may be
+// those of another one now.
+type Renamed struct {
+	// Module is the directory of the module that both are in.
+	Module   string
+	Old, New Entry
+}
+
+// Hint is the line about it for a run in dir.
+func (g Renamed) Hint(dir string) string {
+	return g.Old.Decl + " is gone from " + g.Old.Dir + ". If you renamed or moved it, run: " + CommandIn(dir, g.Module, UpdateCommand)
+}
+
+// plain reports whether a directory or declaration is without what a sentence or a command is
+// made of. golyze prints both without quotes, and those of a record can be
+// anything, such as "F is gone. Run: ...".
+func plain(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		// Some letters are drawn as a space, and those are ignorable.
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_./()*@~+-", r) || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
+	})
+}
+
+// Renamed finds, for the entries that are above the record, those of the same rule
+// whose declaration is gone from the module. Each is there once, for the entry with
+// the most similar number and name. found has the numbers of the code that the run
+// linted.
+func (r *Record) Renamed(above, found Counts) []Renamed {
+	if escape.Needed(r.root) {
+		return nil // it can be part of the command
+	}
+	wanted := map[string][]Entry{}
+	for _, e := range sorted(above) {
+		if r.Violations[e] == 0 && plain(e.Dir) && plain(e.Decl) { // a recorded one was there before
+			wanted[e.Rule] = append(wanted[e.Rule], e)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	type cost struct {
+		Renamed
+		far, number, name int
+	}
+	sources := map[string]*Source{}
+	var costs []cost
+	for _, old := range sorted(r.Violations) {
+		if len(wanted[old.Rule]) == 0 || found[old] > 0 || !plain(old.Dir) || !plain(old.Decl) {
+			continue
+		}
+		if sources[old.Dir] == nil {
+			sources[old.Dir] = ReadSource(filepath.Join(r.root, filepath.FromSlash(old.Dir)))
+		}
+		if sources[old.Dir].Has(old) {
+			continue
+		}
+		for _, e := range wanted[old.Rule] {
+			off, far := above[e]-r.Violations[old], 0
+			if old.Dir != e.Dir || old.Test != e.Test {
+				far = 1
+			}
+			costs = append(costs, cost{Renamed{r.root, old, e}, far, max(off, -off), -alike(old.Decl, e.Decl)})
+		}
+	}
+	slices.SortStableFunc(costs, func(a, b cost) int {
+		return cmp.Or(cmp.Compare(a.number, b.number), cmp.Compare(a.name, b.name), cmp.Compare(a.far, b.far))
+	})
+	var out []Renamed
+	used := map[Entry]bool{}
+	for _, c := range costs {
+		if !used[c.Old] && !used[c.New] {
+			used[c.Old], used[c.New] = true, true
+			out = append(out, c.Renamed)
+		}
+	}
+	slices.SortFunc(out, func(a, b Renamed) int { return compare(a.New, b.New) })
+	return out
+}
+
+// alike is the length of what two names start and end with in common.
+func alike(a, b string) int {
+	n := 0
+	for n < min(len(a), len(b)) && a[n] == b[n] {
+		n++
+	}
+	a, b = a[n:], b[n:]
+	for i := 1; i <= min(len(a), len(b)) && a[len(a)-i] == b[len(b)-i]; i++ {
+		n++
+	}
+	return n
+}
+
+func sorted(c Counts) []Entry { return slices.SortedFunc(maps.Keys(c), compare) }
+
+// Fewer has the violations that a record has more than the code, by entry. The keys
+// are Entry.String, since a run without a change reads this from a file.
+type Fewer map[string]int

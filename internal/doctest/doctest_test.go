@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -123,7 +122,7 @@ func checkYAML(t *testing.T, e example) error {
 		return checkWorkflow(e)
 	}
 	// A golyze.yaml has rules as well.
-	if strings.HasPrefix(e.text, "# .golyze/approvals/") || slices.ContainsFunc([]string{"violations", "suppressions", "summaries", "config"}, func(section string) bool { return keys[section] != nil }) {
+	if strings.HasPrefix(e.text, "# .golyze/baseline/") {
 		return checkBaseline(t, e)
 	}
 	if _, ok := keys["useful"]; ok {

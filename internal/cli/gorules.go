@@ -135,7 +135,7 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	if o.Timing {
 		args = append(args, "-timing")
 	}
-	if o.Fresh {
+	if o.Fresh || o.Fewer {
 		args = append(args, "-fresh")
 	}
 	if g.group != nil {

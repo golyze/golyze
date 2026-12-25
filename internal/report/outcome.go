@@ -129,11 +129,7 @@ func (o Outcome) Line(extra Extra, rel func(string) string) string {
 	}
 	switch c := extra.Changes; {
 	case c != nil:
-		recorded := ""
-		if extra.InBaseline > 0 {
-			recorded = fmt.Sprintf(" and %d newly in the baseline", extra.InBaseline)
-		}
-		clauses = append(clauses, fmt.Sprintf("new since %s (%d existing%s not shown)", escape.Text(c.Reference.Name), c.Existing, recorded))
+		clauses = append(clauses, fmt.Sprintf("new since %s (%d existing not shown)", escape.Text(c.Reference.Name), c.Existing))
 	case extra.InBaseline > 0:
 		clauses = append(clauses, fmt.Sprintf("%d in the baseline not shown", extra.InBaseline))
 	}

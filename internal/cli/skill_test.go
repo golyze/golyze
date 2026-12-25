@@ -42,9 +42,7 @@ func TestSkillCommands(t *testing.T) {
 
 // filled has the commands that a skill names without the arguments they need.
 var filled = map[string][]string{
-	"golyze explain <rule>": {"explain", "govet/unusedresult"},
-	"golyze baseline move":  {"baseline", "move", "internal/db:Old:govet/unusedresult", "internal/db:Close:govet/unusedresult"},
-	"golyze baseline move '<old directory>:<old name>' '<new directory>:<new name>'": {"baseline", "move", "internal/db:Old", "internal/db:Close"},
+	"golyze explain <rule>":           {"explain", "govet/unusedresult"},
 	"golyze rule new":                 {"rule", "new", "no_sleep"},
 	"golyze rule add":                 {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
 	"golyze rule add <package>":       {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
@@ -145,13 +143,13 @@ func skillModule(t *testing.T) {
 	t.Helper()
 	changedRepo(t)
 	put(t, map[string]string{
-		"golyze.yaml":                "extends: [golyze:recommended]\nrules:\n  local/no_time_now: shadow\n",
-		rulesFile:                    noCalls("no_time_now", "time.Now"),
-		"x_windows.go":               "package m\n",
-		"clock.go":                   "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",
-		"m.go":                       "package m\n",
-		"internal/db/db.go":          "package db\n\nimport \"errors\"\n\nfunc Close() {\n\terrors.New(\"x\") //golyze:ignore govet/unusedresult r\n}\n",
-		".golyze/approvals/one.yaml": "violations:\n  \"internal/db:Old:govet/unusedresult\": 1\n",
+		"golyze.yaml":       "extends: [golyze:recommended]\nrules:\n  local/no_time_now: shadow\n",
+		rulesFile:           noCalls("no_time_now", "time.Now"),
+		"x_windows.go":      "package m\n",
+		"clock.go":          "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",
+		"m.go":              "package m\n",
+		"internal/db/db.go": "package db\n\nimport \"errors\"\n\nfunc Close() {\n\terrors.New(\"x\") //golyze:ignore govet/unusedresult r\n}\n",
+		".golyze/baseline/govet/unusedresult.yaml": "\"internal/db:Old\": 1\n",
 	})
 }
 

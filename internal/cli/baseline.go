@@ -7,7 +7,9 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
@@ -17,27 +19,35 @@ import (
 	"github.com/golyze/golyze/internal/report"
 )
 
-var baselineRecordCommand = command{
-	name:    "baseline record",
-	usage:   "golyze baseline record [--rules <rules>] [--config FILE] [paths, such as a.go, internal/db or internal/...]",
-	about:   "Record the violations that exist",
+var baselineCommand = command{
+	name:    "baseline",
+	usage:   "golyze baseline [--rules <rules>] [--config FILE] [paths, such as a.go, internal/db or internal/...]",
+	about:   "List the recorded violations that are left",
 	maxArgs: anyArgs,
-	setup:   setupBaselineRecord,
+	setup:   setupBaseline,
 }
 
-// setupBaselineRecord is `golyze baseline record`: it allows, in one new file
-// for each module, the findings that golyze run would report.
-func setupBaselineRecord(fs *flag.FlagSet) runFunc {
+// setupBaseline is `golyze baseline`: it lists how many recorded violations are left
+// of each rule or, of one rule, in each directory.
+func setupBaseline(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
 	var only []string
-	rulesFlag(fs, &only, "record only these `rules`, separated by commas")
+	rulesFlag(fs, &only, "list only these `rules`, separated by commas, and of a single one its directories")
 	return func(inv invocation) int {
-		stdout, stderr := inv.stdout, inv.stderr
 		fail := func(err error) int {
-			printError(stderr, err)
+			printError(inv.stderr, err)
 			return 2
 		}
 		dir, err := os.Getwd()
+		if err != nil {
+			return fail(err)
+		}
+		for _, arg := range inv.args {
+			if _, err := os.Stat(arg); err != nil && !strings.ContainsAny(arg, "./") {
+				return fail(fmt.Errorf("unknown baseline command %q, and there is no such path: golyze baseline lists the recorded violations, and %s makes the record match the code", arg, baseline.UpdateCommand))
+			}
+		}
+		module, err := baseline.ModuleRoot(dir)
 		if err != nil {
 			return fail(err)
 		}
@@ -45,37 +55,149 @@ func setupBaselineRecord(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		// As for golyze run, the engine reports one that cannot be read.
-		cfg, _ := lookup.In(dir)
-		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "baseline record", inv.line, stderr); failed {
+		if code, failed := lintWithGoRules(lookup, module, "baseline", inv.line, inv.stderr); failed {
 			return code
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: stderr}
-		found, err := findUnrecorded(o, stderr)
+		record, err := baseline.Load(module)
 		if err != nil {
 			return fail(err)
 		}
+		slices.Sort(only)
+		only = slices.Compact(only)
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Fresh: true, Golyzes: &golyzes{stderr: inv.stderr}}
+		targets, err := engine.ResolveTargets(o)
+		if err != nil {
+			return fail(err)
+		}
+		// Without a pattern that matches nothing, all of the module: the numbers are
+		// those of whole packages, and those that go cannot load are missing.
+		o.Patterns = append([]string{below(dir, module)}, targets.Patterns()...)
+		o.Rules = slices.Sorted(maps.Keys(record.Violations.Totals()))
+		res, err := engine.Run(o)
+		if err != nil {
+			return fail(err)
+		}
+		at := slices.IndexFunc(res.ModuleDirs, func(d string) bool { return sameFile(d, module) })
+		if at < 0 {
+			return fail(fmt.Errorf("go did not list the module in %s", module))
+		}
+		cfg, _ := lookup.In(dir)
 		for _, id := range only {
-			err := knownRule(configsOf(lookup, cfg, found.Result), id, found.Result, stderr)
-			if err != nil {
+			if _, recorded := record.Violations.Totals()[id]; recorded {
+				continue
+			}
+			if err := knownRule(configsOf(lookup, cfg, res), id, res, inv.stderr); err != nil {
 				return fail(err)
 			}
 		}
-		above, err := found.above(only)
+		left := baselineLeft{res: res, module: res.ModuleDirs[at], record: record}
+		if len(inv.args) > 0 {
+			left.targets = targets
+		}
+		counts, err := left.counts()
 		if err != nil {
 			return fail(err)
 		}
-		files, err := addRecords(above)
-		for _, f := range files {
-			fmt.Fprintf(stdout, "recorded %s in %s\n", f, relativeTo(dir)(f.path))
+		maps.DeleteFunc(counts, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
+		if len(only) == 1 {
+			from := module
+			if len(inv.args) == 1 {
+				from = engine.FirstDir(dir, inv.args)
+			}
+			writeNumbers(inv.stdout, byDirectory(module, from, counts), nil)
+		} else {
+			writeNumbers(inv.stdout, counts.Totals(), left.isOff)
 		}
-		if err != nil {
-			return fail(err)
+		return unrecorded{res}.writeUnrecordable(inv.stderr, relativeTo(dir))
+	}
+}
+
+// baselineLeft finds what is left of a record.
+type baselineLeft struct {
+	res     *engine.Result
+	module  string
+	record  *baseline.Record
+	targets *engine.Targets // nil for all
+}
+
+// isOff reports whether no linted file has a rule on.
+func (l *baselineLeft) isOff(rule string) bool { return l.res.RuleLevels[rule] == config.Off }
+
+// counts returns the number of the record or of the code, whichever is smaller, for
+// each entry. What the run could not see, and a rule that is off, has that of the record.
+func (l *baselineLeft) counts() (baseline.Counts, error) {
+	there, missing := l.res.StillThere()[l.module], l.res.Missing(l.module)
+	covered := there
+	if l.targets != nil {
+		in := engine.Result{ModuleDirs: l.res.ModuleDirs}
+		for _, is := range l.res.Issues {
+			ok, err := l.targets.Covers(is)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				in.Issues = append(in.Issues, is)
+			}
 		}
-		if len(files) == 0 {
-			fmt.Fprintln(stdout, "nothing to record: no finding at the error or warning level is outside the baseline")
+		covered = in.StillThere()[l.module]
+	}
+	out := baseline.Counts{}
+	for e, n := range l.record.Violations {
+		if there[e] < n && (l.isOff(e.Rule) || missing(e)) {
+			ok := true
+			if l.targets != nil {
+				var err error
+				if ok, err = l.targets.CoversPackage(filepath.Join(l.module, filepath.FromSlash(e.Dir))); err != nil {
+					return nil, err
+				}
+			}
+			if !ok {
+				n = 0
+			}
+		} else {
+			n = min(n, covered[e])
 		}
-		return found.writeUnrecordable(stderr, relativeTo(dir))
+		if n > 0 {
+			out[e] = n
+		}
+	}
+	return out, nil
+}
+
+// byDirectory adds up the entries in each directory directly below one, whose own
+// files are in ".".
+func byDirectory(module, from string, counts baseline.Counts) map[string]int {
+	out := map[string]int{}
+	for e, n := range counts {
+		dir := filepath.Join(module, filepath.FromSlash(e.Dir))
+		rel, err := filepath.Rel(from, dir)
+		if err != nil || !filepath.IsLocal(rel) {
+			rel = filepath.FromSlash(e.Dir)
+		}
+		first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+		out[first] += n
+	}
+	return out
+}
+
+// writeNumbers lists the numbers, the largest first.
+func writeNumbers(w io.Writer, numbers map[string]int, off func(string) bool) {
+	if len(numbers) == 0 {
+		fmt.Fprintln(w, "no recorded violations")
+		return
+	}
+	names, wide, digits := slices.SortedFunc(maps.Keys(numbers), func(a, b string) int {
+		return cmp.Or(numbers[b]-numbers[a], cmp.Compare(a, b))
+	}), 0, 0
+	for _, name := range names {
+		wide, digits = max(wide, len(name)), max(digits, len(strconv.Itoa(numbers[name])))
+	}
+	for _, name := range names {
+		note := ""
+		if off != nil && off(name) {
+			note = " (off)"
+		}
+		fmt.Fprintf(w, "%-*s  %*d%s\n", wide, printable(name), digits, numbers[name], note)
 	}
 }
 
@@ -101,44 +223,35 @@ func findUnrecorded(o engine.Options, stderr io.Writer) (unrecorded, error) {
 	return unrecorded{res}, err
 }
 
-// above returns what the code has beyond the baseline of each module, of the rules
-// in only, or of all when it is nil.
-func (u unrecorded) above(only []string) (map[string]baseline.Counts, error) {
-	entries, out := u.Entries(), map[string]baseline.Counts{}
+// firstRecord is the record of all violations in the code of a module without one.
+type firstRecord struct {
+	module string
+	number int
+	update *baseline.Update
+}
+
+// first returns a record for each module with violations.
+func (u unrecorded) first() ([]firstRecord, error) {
+	entries := u.Entries()
+	var out []firstRecord
 	for _, module := range u.ModuleDirs {
 		r, err := baseline.Load(module)
 		if err != nil {
 			return nil, err
 		}
+		// Another module of the workspace can have one.
+		now := maps.Clone(r.Violations)
 		more := r.Above(entries[module])
-		maps.DeleteFunc(more, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
-		if err := r.Fits(more); err != nil {
+		for e, n := range more {
+			now[e] += n
+		}
+		update, err := r.With(now)
+		if err != nil {
 			return nil, err
 		}
 		if len(more) > 0 {
-			out[module] = more
+			out = append(out, firstRecord{module, more.Total(), update})
 		}
-	}
-	return out, nil
-}
-
-// recordedIn is a new file of a record, and the number of findings in it.
-type recordedIn struct {
-	path     string
-	findings int
-}
-
-func (r recordedIn) String() string { return count(r.findings, "finding") }
-
-// addRecords writes one file for each module, and returns those it wrote.
-func addRecords(above map[string]baseline.Counts) ([]recordedIn, error) {
-	var out []recordedIn
-	for _, module := range slices.Sorted(maps.Keys(above)) {
-		path, err := baseline.Add(module, above[module])
-		if err != nil {
-			return out, err
-		}
-		out = append(out, recordedIn{path, above[module].Total()})
 	}
 	return out, nil
 }
@@ -178,6 +291,11 @@ func configsOf(lookup *config.Lookup, start *config.Config, res *engine.Result) 
 	return out
 }
 
+// unknownRule is the error of knownRule for a rule that does not exist.
+type unknownRule struct{ error }
+
+func (e unknownRule) Unwrap() error { return e.error }
+
 // knownRule returns an error when neither a finding nor one of the
 // configurations tells of a rule. It builds golyze with Go rules that the run
 // did without only when nothing else knows the ID.
@@ -191,7 +309,9 @@ func knownRule(cfgs []*config.Config, id string, res *engine.Result, stderr io.W
 		if err == nil {
 			return nil
 		}
-		unknown = cmp.Or(unknown, err)
+		if unknown == nil {
+			unknown = unknownRule{err}
+		}
 	}
 	name, local := strings.CutPrefix(id, "local/")
 	asked := map[string]bool{}

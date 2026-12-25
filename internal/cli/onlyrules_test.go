@@ -117,7 +117,7 @@ func TestRunOnlyRulesFixesInLaterPasses(t *testing.T) {
 
 func TestRunOnlyRulesBaseline(t *testing.T) {
 	onlyRulesModule(t)
-	if code, stdout, stderr := printed("baseline", "record"); code != 0 {
+	if code, stdout, stderr := update(t); code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; only modernize/any; 1 in the baseline not shown", "--rules", "modernize/any")

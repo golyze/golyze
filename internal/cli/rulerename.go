@@ -55,16 +55,48 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 		if err := r.plan(*cfgPath); err != nil {
 			return fail(err)
 		}
-		files, err := writeEdits(r.top, r.edits)
+		files, err := r.write()
 		if err != nil {
 			return fail(fmt.Errorf("no rule was renamed: %w", err))
 		}
 		fmt.Fprintf(inv.stdout, "renamed %s to %s in %s\n", r.old, r.new, count(len(files), "file"))
 		for _, f := range files {
-			fmt.Fprintln(inv.stdout, printable(r.rel(f.Name)))
+			fmt.Fprintln(inv.stdout, printable(r.rel(f)))
 		}
 		return 0
 	}
+}
+
+// write writes all files, or changes nothing. It returns their names in order.
+func (r *renamer) write() ([]string, error) {
+	// An interrupt would leave half of it.
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(interrupts)
+	var names []string
+	for i, u := range r.records {
+		if err := u.Write(); err != nil {
+			return nil, errors.Join(err, undo(r.records[:i]))
+		}
+		names = append(names, u.Paths()...)
+	}
+	files, err := writeEdits(r.top, r.edits)
+	if err != nil {
+		return nil, errors.Join(err, undo(r.records))
+	}
+	for _, f := range files {
+		names = append(names, f.Name)
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+func undo(records []*baseline.Update) error {
+	var errs []error
+	for _, u := range records {
+		errs = append(errs, u.Undo())
+	}
+	return errors.Join(errs...)
 }
 
 // writeEdits writes all files below top, or changes nothing. It
@@ -101,6 +133,7 @@ type renamer struct {
 	seeing, others []*config.Config
 	names          map[string][]string // of the Go rules in a directory
 	edits          map[string]fix.File
+	records        []*baseline.Update
 	// named tells that something besides the rule had the old ID.
 	named bool
 	// everywhere tells that the configuration came from --config, which applies to
@@ -565,22 +598,18 @@ func (r *renamer) editRecords() error {
 			continue
 		}
 		r.named = true
-		for _, f := range record.Files {
-			text, err := baseline.RenameIn(f.Data, func(e baseline.Entry) string {
-				if e.Rule == r.old && mine[e.Dir] {
-					return r.new
-				}
-				return e.Rule
-			})
-			if err != nil {
-				return fmt.Errorf("%s: %w", r.rel(f.Path), err)
+		now := baseline.Counts{}
+		for e, n := range record.Violations {
+			if e.Rule == r.old && mine[e.Dir] {
+				e.Rule = r.new
 			}
-			if !bytes.Equal(text, f.Data) {
-				if err := r.edit(f.Path, f.Data, text); err != nil {
-					return err
-				}
-			}
+			now[e] += n
 		}
+		update, err := record.With(now)
+		if err != nil {
+			return err
+		}
+		r.records = append(r.records, update)
 	}
 	if !r.named {
 		return fmt.Errorf("no configuration, comment or baseline here names %s, so there is nothing to rename", r.old)

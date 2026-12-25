@@ -27,7 +27,9 @@ func demotable(t *testing.T, config string, n, wrong int, extra map[string]strin
 	judgeMore(t, n, wrong)
 	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
-	succeed(t, "baseline", "record")
+	if code, stdout, stderr := update(t); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
 	commitAll(t)
 }
 
@@ -248,7 +250,9 @@ func demotableBuiltIn(t *testing.T, config, code string, rules ...string) {
 	}
 	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
-	succeed(t, "baseline", "record")
+	if code, stdout, stderr := update(t); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
 	commitAll(t)
 }
 

@@ -145,27 +145,24 @@ main.go:5:2: at the root (local/call)
 	// The baseline counts whole packages, also when only a file is reported.
 	const twice = "a/twice.go"
 	put(t, map[string]string{twice: "package a\n\nfunc G() { print(1) }\n"})
-	record := exec.Command(bin, "baseline", "record")
-	if out, err := record.CombinedOutput(); err != nil || !strings.HasPrefix(string(out), "recorded 5 findings") {
-		t.Errorf("baseline record: %v\n%s", err, out)
-	}
-	for _, args := range [][]string{{"local/call", "./off"}, {"local/more"}, {"local/call", "./a"}, {"local/more", "./b", "./off"}} {
-		record := exec.Command(bin, append([]string{"baseline", "record", "--rules"}, args...)...)
-		if out, err := record.CombinedOutput(); err != nil || !strings.HasPrefix(string(out), "nothing to record") {
-			t.Errorf("baseline record --rules %q: %v\n%s", args, err, out)
+	updateWith(t, bin, "local/call: 4 more\nlocal/more: 1 more\n"+matches)
+	for _, tc := range [][]string{{"no recorded violations\n", "local/call", "./off"}, {"b  1\n", "local/more"}, {".  2\n", "local/call", "./a"}, {"b  1\n", "local/more", "./b", "./off"}} {
+		out, err := exec.Command(bin, append([]string{"baseline", "--rules"}, tc[1:]...)...).CombinedOutput()
+		if err != nil || string(out) != tc[0] {
+			t.Errorf("baseline --rules %q: %v\n%s", tc[1:], err, out)
 		}
 	}
 	for _, args := range [][]string{{"local/cal"}, {"local/cal"}, {"local/call,local/cal", "./b"}, {"local/cal", "./a"}, {"local/cal", "./off"}} {
-		record := exec.Command(bin, append([]string{"baseline", "record", "--rules"}, args...)...)
+		record := exec.Command(bin, append([]string{"baseline", "--rules"}, args...)...)
 		if out, err := record.CombinedOutput(); record.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), `unknown rule "local/cal"`) {
-			t.Errorf("baseline record --rules %q: %v\n%s", args, err, out)
+			t.Errorf("baseline --rules %q: %v\n%s", args, err, out)
 		}
 	}
 	want("everything in the baseline", ".", 0, "0 findings (5 in the baseline not shown)\n", "--format", "text")
 	want("a file in the baseline", "off", 0, "0 findings (1 in the baseline not shown)\n", "--format", "text", "../a/a.go")
 	put(t, map[string]string{twice: "package a\n\nfunc G() {\n\tprint(1)\n\tprint(2)\n}\n"})
 	want("above the baseline", ".", 1, "a/twice.go:4:2: in a (local/call)\na/twice.go:5:2: in a (local/call)\n2 findings (4 in the baseline not shown)\n", "--format", "text")
-	for _, f := range []string{twice, ".golyze/baseline", ".golyze/approvals"} {
+	for _, f := range []string{twice, ".golyze/baseline"} {
 		if err := os.RemoveAll(f); err != nil {
 			t.Fatal(err)
 		}
@@ -272,9 +269,9 @@ main.go:5:2: at the root (local/call)
 	}
 }
 
-// golyze baseline compact lowers what another golyze of the run linted, and
+// golyze baseline update lowers what another golyze of the run linted, and
 // keeps what that one could not check.
-func TestBaselineCompactWithGoRulesOfSeveralConfigurations(t *testing.T) {
+func TestBaselineUpdateWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "at the root"))
 	const on = "rules:\n  local/call: error\n"
 	files := map[string]string{
@@ -286,24 +283,14 @@ func TestBaselineCompactWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	}
 	maps.Copy(files, rulesIn(t, "a", callRule("print", "in a")))
 	put(t, files)
-	want := func(what, dir, want string, args ...string) {
+	want := func(what, printed, record string) {
 		t.Helper()
-		cmd := exec.Command(bin, append([]string{"baseline"}, args...)...)
-		cmd.Dir = dir
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		if out, err := cmd.Output(); err != nil || !strings.HasPrefix(string(out), want) {
-			t.Errorf("%s: %v\n%swant\n%s%s", what, err, out, want, &stderr)
+		updateWith(t, bin, printed)
+		if got := written(loadRecord(t).Violations); got != record {
+			t.Errorf("%s:\n%swant\n%s", what, got, record)
 		}
 	}
-	entries := func(what, dir, want string) {
-		t.Helper()
-		got, err := os.ReadFile(filepath.Join(".golyze", "baseline", dir, "snapshot.yaml"))
-		if _, of, _ := strings.Cut(string(got), "violations:\n"); err != nil || of != want {
-			t.Errorf("%s: %v\n%swant\n%s", what, err, got, want)
-		}
-	}
-	want("record", ".", "recorded 8 findings", "record")
+	want("the first", "local/call: 8 more\n"+matches, ".:main:local/call 2\na/d:G:local/call 1\na/uses:H:local/call 1\na:F:local/call 3\ntop:I:local/call 1\n")
 	put(t, map[string]string{
 		"main.go": "package main\n\nfunc main() { println(1) }\n", "a/a.go": "package a\n\nfunc F() { print(1) }\n",
 		// G is gone from a package that does not type-check, and H and I are in
@@ -312,27 +299,23 @@ func TestBaselineCompactWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		"a/uses/u.go": "package uses\n\nimport _ \"example.com/m/a/d\"\n\nfunc H() {}\n",
 		"top/t.go":    "package top\n\nimport _ \"example.com/m/a/d\"\n\nfunc I() {}\n",
 	})
-	want("compact", ".", "folded in 1 added file; the baseline has 5 findings, 3 fewer than before\nkept 3 findings that this run could not check", "compact")
-	entries("compacted", ".", "  \".:main:local/call\": 1\n")
-	entries("compacted", "a", "  \"a:F:local/call\": 1\n")
-	entries("a type error", "a/d", "  \"a/d:G:local/call\": 1\n")
-	entries("a type error in an import", "a/uses", "  \"a/uses:H:local/call\": 1\n")
-	entries("a type error in an import that another golyze linted", "top", "  \"top:I:local/call\": 1\n")
+	// What a type error hides is kept, also in the packages that import the one with it.
+	want("type errors", "local/call: 3 fewer\n"+hiding, ".:main:local/call 1\na/d:G:local/call 1\na/uses:H:local/call 1\na:F:local/call 1\ntop:I:local/call 1\n")
 
 	put(t, map[string]string{
 		"a/golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n",
 		"a/a.go":        "package a\n\nfunc F() {}\n", "a/d/d.go": "package d\n",
 	})
 	// G and I are gone, and H and F are still declared where the rule does not apply.
-	want("a rule that is not needed", "a", "folded in 0 added files; the baseline has 3 findings, 2 fewer than before\nkept 2 findings that", "compact")
+	want("a rule that is not needed", "local/call: 2 fewer\n"+matches, ".:main:local/call 1\na/uses:H:local/call 1\na:F:local/call 1\n")
 	put(t, map[string]string{"a/golyze.yaml": on})
-	want("a rule that is needed again", "a", "folded in 0 added files; the baseline has 1 finding, 2 fewer than before\n", "compact")
-	want("again", "a/d", "nothing to compact: the baseline has 1 finding\n", "compact")
+	want("a rule that is needed again", "local/call: 2 fewer\n"+matches, ".:main:local/call 1\n")
+	want("again", matches, ".:main:local/call 1\n")
 }
 
 // To look up a rule runs the code of the configurations of the run, and of no
 // other that it only depends on.
-func TestRecordLooksUpGoRulesThatAreOff(t *testing.T) {
+func TestRunLooksUpGoRulesThatAreOff(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "at the root"))
 	mod, err := os.ReadFile("go.mod")
 	if err != nil {
@@ -361,14 +344,14 @@ func TestRecordLooksUpGoRulesThatAreOff(t *testing.T) {
 	}{
 		{"local/typo . ./off", 2, `unknown rule "local/typo"`},
 		{"local/typo . ./off", 2, `unknown rule "local/typo"`}, // without changes
-		{"local/quiet ./broken ./off", 0, "nothing to record"},
+		{"local/quiet ./broken ./off", 2, "local/quiet is off for every linted file"},
 		{"local/typo ./broken ./off", 2, "undefined: nosuch"},
 		{"local/typo ./exits", 2, "exit status 7"},
 	} {
-		record := exec.Command(bin, append([]string{"baseline", "record", "--rules"}, strings.Fields(tc.args)...)...)
+		record := exec.Command(bin, append([]string{"run", "--rules"}, strings.Fields(tc.args)...)...)
 		record.Env = append(record.Environ(), "RAN="+ran)
 		if out, _ := record.CombinedOutput(); record.ProcessState.ExitCode() != tc.code || !strings.Contains(string(out), tc.out) {
-			t.Errorf("baseline record --rules %s: exit %d, want %d with %q\n%s", tc.args, record.ProcessState.ExitCode(), tc.code, tc.out, out)
+			t.Errorf("run --rules %s: exit %d, want %d with %q\n%s", tc.args, record.ProcessState.ExitCode(), tc.code, tc.out, out)
 		}
 	}
 	if _, err := os.Stat(ran); err == nil {

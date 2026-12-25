@@ -10,8 +10,8 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -25,38 +25,37 @@ import (
 
 const (
 	// dirName holds everything golyze commits, at the module root.
-	dirName      = ".golyze"
-	baselineDir  = "baseline"
-	approvalsDir = "approvals"
-	// snapshotName has an extension so that it is no package's directory.
-	snapshotName = "snapshot.yaml"
-	extension    = ".yaml"
+	dirName     = ".golyze"
+	baselineDir = "baseline"
+	extension   = ".yaml"
 	// most is for a number in a file, so that no sum overflows, after which a
-	// negative number would allow anything, and for the sums.
+	// negative number would allow anything.
 	most = 1_000_000
 )
 
-// document is a snapshot or a file in approvalsDir. A key it does not know is an
-// error: a file that is passed over would look like none.
-type document struct {
-	// Violations maps entries to their number: in a snapshot all that are
-	// allowed, in the other files those that it adds or, below zero, takes away.
-	Violations map[string]int `yaml:"violations"`
-}
+// oldDirs are where an older golyze put what this one does not read.
+var oldDirs = []string{"approvals", "config"}
 
-// What the files of an older golyze can have besides: a directory, and the
-// sections of a file.
-const oldConfigDir = "config"
-
-var oldSections = []string{"suppressions", "summaries", "config", "rules", "renames", "at", "reason"}
+// oldSections are the keys that a file of an older golyze can have at its top.
+var oldSections = []string{"violations", "suppressions", "summaries", "config", "rules", "renames", "at", "reason"}
 
 // OldError tells of a record that an older golyze wrote, in a form that is not read
 // any more.
 type OldError struct{ root, what string }
 
 func (e *OldError) Error() string {
-	in := func(name string) string { return escape.Text(filepath.Join(e.root, dirName, name)) }
-	return fmt.Sprintf("%s, which golyze no longer reads: delete %s, %s and %s, and record the violations again with golyze baseline record", e.what, in(approvalsDir), in(baselineDir), in(oldConfigDir))
+	var dirs []string
+	for _, name := range append([]string{baselineDir}, oldDirs...) {
+		if path := filepath.Join(e.root, dirName, name); exists(path) {
+			dirs = append(dirs, escape.Text(path))
+		}
+	}
+	return fmt.Sprintf("%s is from an older version of golyze: delete %s, and run golyze baseline update", e.what, strings.Join(dirs, " and "))
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // Counts are the numbers of violations, by entry.
@@ -82,16 +81,13 @@ type Record struct {
 	Violations Counts
 
 	root string
-	// snapshots is how many of Files `golyze baseline compact` writes, before
-	// the others.
-	snapshots int
 }
 
-// File is a file of a record as it was read.
+// File is the file of a rule as it was read.
 type File struct {
-	Path string
-	Info fs.FileInfo // from before it was read
-	Data []byte
+	Path, Rule string
+	Info       fs.FileInfo // from before it was read
+	Data       []byte
 }
 
 // Dir is a directory of a record, as it was before its entries were read.
@@ -104,17 +100,18 @@ type Dir struct {
 // empty record. An OldError tells that the record is in a form of before.
 func Load(root string) (*Record, error) {
 	r := &Record{root: root, Violations: Counts{}}
-	snapshots, approvals, old := filepath.Join(root, dirName, baselineDir), filepath.Join(root, dirName, approvalsDir), filepath.Join(root, dirName, oldConfigDir)
-	if _, err := os.Lstat(old); err == nil {
-		return nil, &OldError{root, escape.Text(old) + " is from an older version of golyze"}
+	for _, name := range oldDirs {
+		var files []string
+		dir := filepath.Join(root, dirName, name)
+		if err := r.list(dir, false, func(string) bool { return true }, &files); err != nil {
+			return nil, printable(err)
+		}
+		if len(files) > 0 {
+			return nil, &OldError{root, escape.Text(dir)}
+		}
 	}
-	r.Absent = append(r.Absent, old)
 	var files []string
-	if err := r.list(snapshots, true, func(name string) bool { return name == snapshotName }, &files); err != nil {
-		return nil, printable(err)
-	}
-	r.snapshots = len(files)
-	if err := r.list(approvals, false, func(name string) bool {
+	if err := r.list(Path(root), true, func(name string) bool {
 		return filepath.Ext(name) == extension && !strings.HasPrefix(name, ".")
 	}, &files); err != nil {
 		return nil, printable(err)
@@ -124,47 +121,78 @@ func Load(root string) (*Record, error) {
 			return nil, printable(err)
 		}
 	}
-	// Each package has a snapshot, so a large module has hundreds.
 	r.Files = make([]File, len(files))
-	contents, errs := make([]Counts, len(files)), make([]error, len(files))
+	errs := make([]error, len(files))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, path := range files {
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			var err error
-			if r.Files[i], contents[i], err = read(path); err == nil && i < r.snapshots {
-				err = checkSnapshot(filepath.Dir(path), snapshots, contents[i])
-			}
-			if section, ok := errors.AsType[oldSection](err); ok {
-				errs[i] = &OldError{root, fmt.Sprintf("%s has %q, from an older version of golyze", escape.Text(path), string(section))}
-			} else if err != nil {
-				errs[i] = fmt.Errorf("%s: %w", escape.Text(path), err)
-			}
+			r.Files[i], errs[i] = read(path)
 		})
 	}
 	wg.Wait()
-	for _, err := range errs {
-		if old, ok := errors.AsType[*OldError](err); ok {
-			return nil, old // the same for every file
-		}
-	}
-	for _, in := range contents {
-		for e, n := range in {
-			r.Violations[e] += n
-		}
-	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	for _, e := range slices.SortedFunc(maps.Keys(r.Violations), compare) {
-		// golyze would write it into one file, and could not read that.
-		if n := r.Violations[e]; n < -most || n > most {
-			errs = append(errs, fmt.Errorf("%s: together, the files have the number %d for %q, and at most %d is allowed", escape.Text(filepath.Join(root, dirName)), n, e, most))
+	return r, r.parse()
+}
+
+// At returns the record that a module in root had with these files, by their names
+// from Path, with slashes.
+func At(root string, files map[string][]byte) (*Record, error) {
+	r := &Record{root: root, Violations: Counts{}}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if path.Ext(name) == extension {
+			r.Files = append(r.Files, File{Path: filepath.Join(Path(root), filepath.FromSlash(name)), Data: files[name]})
 		}
 	}
-	return r, errors.Join(errs...)
+	return r, r.parse()
+}
+
+// Path returns the directory with the record of the module in root.
+func Path(root string) string { return filepath.Join(root, dirName, baselineDir) }
+
+// parse reads the entries out of Files.
+func (r *Record) parse() error {
+	var errs []error
+	for i := range r.Files {
+		f := &r.Files[i]
+		entries, err := parse(f.Data)
+		if _, ok := errors.AsType[oldSection](err); ok {
+			return &OldError{r.root, escape.Text(f.Path)}
+		}
+		if err == nil {
+			f.Rule, err = r.ruleOf(f.Path)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", escape.Text(f.Path), err))
+			continue
+		}
+		for e, n := range entries {
+			e.Rule = f.Rule
+			r.Violations[e] = n
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ruleOf returns the rule that a file is about.
+func (r *Record) ruleOf(file string) (string, error) {
+	rel, err := filepath.Rel(Path(r.root), file)
+	if err != nil {
+		return "", err
+	}
+	id := strings.TrimSuffix(filepath.ToSlash(rel), extension)
+	if linter, check, _ := strings.Cut(id, "/"); linter == "" || check == "" {
+		return "", errors.New("the name is no rule ID, such as govet/printf.yaml")
+	}
+	return id, nil
+}
+
+func (r *Record) fileOf(rule string) string {
+	return filepath.Join(Path(r.root), filepath.FromSlash(rule)+extension)
 }
 
 // InPlace returns an error when golyze would write the record of the module in
@@ -222,53 +250,15 @@ func (r *Record) list(dir string, below bool, want func(name string) bool, files
 	return nil
 }
 
-func read(path string) (f File, violations Counts, err error) {
+func read(path string) (f File, err error) {
 	f.Path = path
-	if f.Info, err = os.Stat(path); err != nil {
-		return f, nil, errors.Unwrap(err)
+	if f.Info, err = os.Stat(path); err == nil {
+		f.Data, err = os.ReadFile(path)
 	}
-	if f.Data, err = os.ReadFile(path); err != nil {
-		return f, nil, errors.Unwrap(err)
-	}
-	doc, err := parse(f.Data)
 	if err != nil {
-		return f, nil, err
+		return f, fmt.Errorf("%s: %w", escape.Text(path), errors.Unwrap(err))
 	}
-	violations, err = readEntries(doc.Violations)
-	return f, violations, err
-}
-
-func readEntries(numbers map[string]int) (Counts, error) {
-	entries := make(Counts, len(numbers))
-	for _, key := range slices.Sorted(maps.Keys(numbers)) {
-		e, err := ParseEntry(key)
-		if err != nil {
-			return nil, err
-		}
-		n := numbers[key]
-		if n < -most || n > most {
-			return nil, fmt.Errorf("%q has the number %d, and at most %d is allowed", e, n, most)
-		}
-		entries[e] = n
-	}
-	return entries, nil
-}
-
-// checkSnapshot reports what `golyze baseline compact` never writes.
-func checkSnapshot(dir, snapshots string, entries Counts) error {
-	pkg, err := filepath.Rel(snapshots, dir)
-	if err != nil {
-		return err
-	}
-	for _, e := range slices.SortedFunc(maps.Keys(entries), compare) {
-		if e.Dir != filepath.ToSlash(pkg) {
-			return fmt.Errorf("%q is not of the package %s", e, filepath.ToSlash(pkg))
-		}
-		if entries[e] < 1 {
-			return fmt.Errorf("%q has the number %d, and an entry has at least 1", e, entries[e])
-		}
-	}
-	return nil
+	return f, nil
 }
 
 // oldSection is one of oldSections in a file.
@@ -276,56 +266,64 @@ type oldSection string
 
 func (s oldSection) Error() string { return string(s) }
 
-// unknownField is what yaml says of a key that is not in document.
-var unknownField = regexp.MustCompile(`(?s)^(line \d+: field )(.*) not found in type baseline\.document$`)
-
-func parse(data []byte) (document, error) {
-	var doc document
+// parse reads the file of a rule. Its entries have no rule.
+func parse(data []byte) (Counts, error) {
+	if bytes.HasPrefix(data, []byte("<<<<<<< ")) || bytes.Contains(data, []byte("\n<<<<<<< ")) {
+		return nil, errors.New("the file has the conflict of a merge: take the side of the default branch, and run golyze baseline update")
+	}
+	var doc yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
 	err := dec.Decode(&doc)
 	if errors.Is(err, io.EOF) {
-		return doc, errors.New("the file is empty")
-	}
-	// The decoder puts what is in the file into its errors, and joins them by lines.
-	if te, ok := errors.AsType[*yaml.TypeError](err); ok {
-		for i, s := range te.Errors {
-			if m := unknownField.FindStringSubmatch(s); m != nil {
-				if slices.Contains(oldSections, m[2]) {
-					return doc, oldSection(m[2])
-				}
-				s = m[1] + strconv.Quote(m[2]) + " is unknown to this version of golyze"
-			}
-			te.Errors[i] = escape.Text(s)
-		}
-		return doc, te
+		return nil, errors.New("the file is empty")
 	}
 	if err != nil {
-		return doc, printable(err)
+		return nil, printable(err)
 	}
-	if err := dec.Decode(new(document)); !errors.Is(err, io.EOF) {
-		return doc, errors.New("more than one YAML document")
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("more than one YAML document")
 	}
-	return doc, nil
+	if top := doc.Content[0]; top.Kind == yaml.MappingNode {
+		for i := 0; i < len(top.Content); i += 2 {
+			if key := top.Content[i].Value; slices.Contains(oldSections, key) {
+				return nil, oldSection(key)
+			}
+		}
+	}
+	var numbers map[string]int
+	if err := doc.Decode(&numbers); err != nil {
+		// The decoder puts what is in the file into its errors, and joins them by lines.
+		if te, ok := errors.AsType[*yaml.TypeError](err); ok {
+			for i, s := range te.Errors {
+				te.Errors[i] = escape.Text(s)
+			}
+			return nil, te
+		}
+		return nil, printable(err)
+	}
+	entries := make(Counts, len(numbers))
+	for _, key := range slices.Sorted(maps.Keys(numbers)) {
+		e, err := parseKey(key)
+		if err != nil {
+			return nil, err
+		}
+		n := numbers[key]
+		if n < 1 || n > most {
+			return nil, fmt.Errorf("%q has the number %d, and it must be from 1 to %d", e, n, most)
+		}
+		entries[e] = n
+	}
+	return entries, nil
 }
 
 // Empty reports whether the record allows nothing.
 func (r *Record) Empty() bool { return len(r.Violations) == 0 }
 
-// Grown is how many more violations of each rule the record allows in total
-// than old did. A move adds nothing to it, whatever becomes of the old entry.
-// What an entry lost is not taken off as far as gone has as many violations of
-// it that the code no longer has: those left no room.
-func (r *Record) Grown(old *Record, gone Counts) map[string]int {
+// Totals returns the number of violations of each rule.
+func (c Counts) Totals() map[string]int {
 	out := map[string]int{}
-	for e, n := range r.Violations {
+	for e, n := range c {
 		out[e.Rule] += n
-	}
-	for e, n := range old.Violations {
-		out[e.Rule] -= n
-		if lost := n - r.Violations[e]; lost > 0 {
-			out[e.Rule] += min(lost, gone[e])
-		}
 	}
 	return out
 }
@@ -342,64 +340,18 @@ func (r *Record) Above(found Counts) Counts {
 	return out
 }
 
-// Fits returns an error when a file with these changes, or the record with it,
-// would have an entry or a number that Load refuses.
-func (r *Record) Fits(changes Counts) error {
-	for _, e := range slices.SortedFunc(maps.Keys(changes), compare) {
-		if _, err := ParseEntry(e.String()); err != nil {
-			return err
-		}
-		if n := changes[e]; n < -most || n > most {
-			return fmt.Errorf("%q would have the number %d in the new file, and at most %d is allowed", e, n, most)
-		}
-		if n := r.Violations[e] + changes[e]; n < -most || n > most {
-			return fmt.Errorf("%q would have the number %d, and at most %d is allowed", e, n, most)
-		}
-	}
-	return nil
-}
-
-// Add adds a file to the module in root that allows more violations, and returns
-// its path.
-func Add(root string, more Counts) (string, error) {
-	return create(root, format("Violations that `golyze baseline record` found in the code.\n# <package directory>:<declaration>:<rule>: how many more", more))
-}
-
-// format writes a document that parse reads, one entry a line.
-func format(comment string, violations Counts) []byte {
+// format writes the file of a rule, one entry a line.
+func format(violations Counts) []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "# %s\nviolations:\n", comment)
 	for _, e := range slices.SortedFunc(maps.Keys(violations), compare) {
-		fmt.Fprintf(&b, "  %s: %d\n", strconv.Quote(e.String()), violations[e])
+		n := violations[e]
+		e.Rule = ""
+		fmt.Fprintf(&b, "%s: %d\n", strconv.Quote(e.String()), n)
 	}
 	return b.Bytes()
 }
 
-// newPath is that of a new file under sub. Its name is random, so that two branches
-// that each add one never conflict. No check sees the names on other branches: of
-// 10,000 names with 48 bits, two are the same with a probability of 1 in 5 million.
-func newPath(root, sub string) string {
-	id := make([]byte, 6)
-	_, _ = rand.Read(id) // never fails
-	return filepath.Join(root, dirName, sub, hex.EncodeToString(id)+extension)
-}
-
-// create writes a new file that is added to the snapshots.
-func create(root string, data []byte) (string, error) {
-	path, err := "", InPlace(root)
-	if err == nil {
-		_, err = parse(data)
-	}
-	if err == nil {
-		path, err = createIn(root, approvalsDir, data)
-	}
-	if err != nil {
-		return "", printable(err)
-	}
-	return path, nil
-}
-
-// createIn writes a new file under a directory of the .golyze of root.
+// createIn writes a new file with a random name under a directory of the .golyze of root.
 func createIn(root, sub string, data []byte) (string, error) {
 	if err := InPlace(root); err != nil {
 		return "", err
@@ -412,7 +364,12 @@ func createIn(root, sub string, data []byte) (string, error) {
 		return "", err
 	}
 	for {
-		path := newPath(root, sub)
+		// The name is random, so that two branches that each add a file never conflict.
+		// No check sees the names on other branches: of 10,000 names with 48 bits, two
+		// are the same with a probability of 1 in 5 million.
+		id := make([]byte, 6)
+		_, _ = rand.Read(id) // never fails
+		path := filepath.Join(dir, hex.EncodeToString(id)+extension)
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if errors.Is(err, fs.ErrExist) {
 			continue

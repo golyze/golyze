@@ -49,6 +49,9 @@ func read(t *testing.T, name string) string {
 	return string(data)
 }
 
+// recordFile is a file of the record in a list of files.
+var recordFile = regexp.MustCompile(`\.golyze[/\\]baseline\S*\.yaml`)
+
 // renames is renamesTo from local/noexit to local/noquit.
 func renames(t *testing.T, args ...string) []string {
 	t.Helper()
@@ -61,7 +64,7 @@ func renamesTo(t *testing.T, old, id string, args ...string) []string {
 	t.Helper()
 	nameAnalyzer(t, old, id)
 	code, stdout, stderr := run(append([]string{"rule", "rename", "local/" + old, "local/" + id}, args...)...)
-	first, rest, _ := strings.Cut(approval.ReplaceAllString(stdout, "FILE"), "\n")
+	first, rest, _ := strings.Cut(recordFile.ReplaceAllString(stdout, "FILE"), "\n")
 	if code != 0 || !strings.HasPrefix(first, "renamed local/"+old+" to local/"+id+" in ") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -151,15 +154,13 @@ func TestRename(t *testing.T) {
 		t.Errorf("with --config: %s, want %s", got, withCI)
 	}
 
-	if code, stdout, stderr := run("baseline", "compact"); code != 0 || !strings.HasPrefix(stdout, "folded in 1 added file; the baseline has 2 findings, 0 fewer than before\n") {
-		t.Errorf("compact: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
+	updated(t, "")
 	for name, text := range outsideGit(t) {
 		if strings.HasPrefix(name, ".golyze") && oldKey.MatchString(text) {
-			t.Errorf("%s still has the old ID after a compaction:\n%s", name, text)
+			t.Errorf("%s still has the old ID after the update:\n%s", name, text)
 		}
 	}
-	wantFindings(t, "compacted", 0, found)
+	wantFindings(t, "updated", 0, found)
 	nothingNew(t)
 }
 
@@ -211,8 +212,8 @@ func TestRenameRefuses(t *testing.T) {
 		{"a comment has it", map[string]string{"b.go": "package m\n\n//golyze:ignore local/noquit x\nvar B = 1\n"}, nil, "b.go:3 has local/noquit already"},
 		{"an alias", map[string]string{"golyze.yaml": "ignores: [&id local/noexit]\nrules:\n  *id : error\n"}, nil, "golyze.yaml: line 3 names local/noexit by an alias"},
 		{"an escape", map[string]string{"golyze.yaml": "rules:\n  \"local\\x2Fnoexit\": error\n"}, nil, "golyze.yaml: line 2 writes local/noexit in a way that golyze cannot edit"},
-		{"the baseline has it", map[string]string{".golyze/approvals/1.yaml": "violations:\n  \".:A:local/noquit\": 1\n"}, nil, "the baseline in .golyze has local/noquit already"},
-		{"a baseline that cannot be read", map[string]string{".golyze/approvals/1.yaml": "x: 1\n"}, nil, "unknown to this version of golyze"},
+		{"the baseline has it", map[string]string{".golyze/baseline/local/noquit.yaml": "\".:A\": 1\n"}, nil, "the baseline in .golyze has local/noquit already"},
+		{"a baseline that cannot be read", map[string]string{".golyze/baseline/govet/unusedresult.yaml": "x: 1\n"}, nil, "unusedresult.yaml: "},
 		{"a broken configuration", map[string]string{"sub/golyze.yaml": "rule: {local/noexit: error}\n", "sub/a.go": exits}, nil, "sub/golyze.yaml"},
 		{
 			"a file for two rules", map[string]string{
@@ -285,9 +286,7 @@ func TestRenameRefuses(t *testing.T) {
 func TestRenameWithConfig(t *testing.T) {
 	repository(t, map[string]string{"go.mod": goMod, "lint/golyze.yaml": ownRule, "lint/" + rulesFile: noExit, "a.go": exits})
 	const with, found = "lint/golyze.yaml", "0 findings (1 in the baseline not shown)\n"
-	if code, stdout, stderr := run("baseline", "record", "--config", with, "--rules", "local/noexit"); code != 0 {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
+	recordSome(t, "--config", with, "--rules", "local/noexit")
 	if got := firstLines(t, "run", "--config", with); got != found {
 		t.Fatalf("recorded: %s", got)
 	}
@@ -316,9 +315,7 @@ func TestChangedWithARename(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": on, rulesFile: noExit, "a.go": exits})
-			if code, stdout, stderr := run("baseline", "record", "--rules", "local/noexit"); code != 0 {
-				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-			}
+			recordSome(t, "--rules", "local/noexit")
 			commitAll(t)
 			put(t, tc.before)
 			commitAll(t)
@@ -365,9 +362,7 @@ func renameShared(t *testing.T, shared string) {
 		for _, m := range []string{"a", "b", "c"} {
 			t.Chdir(filepath.Join(top, m))
 			if what == "" {
-				if code, stdout, stderr := run("baseline", "record", "--rules", "local/noexit"); code != 0 {
-					t.Fatalf("%s: exit %d, stdout %q, stderr %q", m, code, stdout, stderr)
-				}
+				recordSome(t, "--rules", "local/noexit")
 			}
 			wantFindings(t, what+" in "+m, 0, found)
 			if what != "" {
@@ -402,11 +397,9 @@ func renameShared(t *testing.T, shared string) {
 	each("renamed")
 	for _, m := range []string{"a", "b"} {
 		t.Chdir(filepath.Join(top, m))
-		if code, stdout, stderr := run("baseline", "compact"); code != 0 || strings.Contains(stdout, "kept") {
-			t.Errorf("compact in %s: exit %d, stdout %q, stderr %q", m, code, stdout, stderr)
-		}
+		updated(t, "")
 	}
-	each("compacted")
+	each("updated")
 }
 
 // One module, and so one baseline, can have several rules with the ID.
@@ -419,9 +412,7 @@ func TestRenameOneOfTwoRules(t *testing.T) {
 				"go.mod": goMod, "golyze.yaml": ownRule, rulesFile: noExit, "a.go": exits, "in/a.go": in("in"),
 				"sub/golyze.yaml": sub, "sub/" + rulesFile: noExit, "sub/a.go": in("sub"), "sub/in/a.go": in("in"),
 			})
-			if code, stdout, stderr := run("baseline", "record", "--rules", "local/noexit"); code != 0 {
-				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-			}
+			recordSome(t, "--rules", "local/noexit")
 			const found = "0 findings (4 in the baseline not shown)\n"
 			wantFindings(t, "recorded", 0, found)
 			commitAll(t)
@@ -439,10 +430,8 @@ func TestRenameOneOfTwoRules(t *testing.T) {
 			}
 			wantFindings(t, "renamed", 0, found)
 			nothingNew(t)
-			if code, stdout, stderr := run("baseline", "compact"); code != 0 || strings.Contains(stdout, "kept") {
-				t.Errorf("compact: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-			}
-			wantFindings(t, "compacted", 0, found)
+			updated(t, "")
+			wantFindings(t, "updated", 0, found)
 			nothingNew(t)
 		})
 	}
@@ -453,9 +442,7 @@ func TestRenameBesideAnotherRule(t *testing.T) {
 	sub := strings.Replace(exits, "package m", "package sub", 1)
 	t.Run("not recorded", func(t *testing.T) {
 		repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  local/noexit: error\n", rulesFile: noExit, "a.go": exits, "sub/golyze.yaml": "rules:\n  local/noexit: error\n", "sub/" + rulesFile: noExit, "sub/a.go": sub})
-		if code, stdout, stderr := run("baseline", "record", "--rules", "local/noexit", "."); code != 0 {
-			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-		}
+		recordSome(t, "--rules", "local/noexit", ".")
 		commitAll(t)
 		git(t, "switch", "-q", "-c", "theirs")
 		record(t, 0, "recorded 1 finding in FILE\n", "--rules", "local/noexit", "./sub")
@@ -469,15 +456,14 @@ func TestRenameBesideAnotherRule(t *testing.T) {
 		}
 		commitAll(t)
 		git(t, "merge", "-q", "-m", "both", "theirs")
-		if got := onlyFindings(t, "run", "./sub"); got != "" {
+		// git takes what they recorded into the file that has another name now.
+		if got := updated(t, "local/noexit: 1 more\n"); got != ".:A:local/noquit 1\nsub:A:local/noexit 1\nsub:A:local/noquit 1\n" {
 			t.Errorf("merged:\n%s", got)
 		}
 	})
 	t.Run("a configuration that is gone", func(t *testing.T) {
 		repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, rulesFile: noExit, "a.go": exits, "sub/golyze.yaml": "extends: [../golyze.yaml]\n", "sub/a.go": sub})
-		if code, stdout, stderr := run("baseline", "record", "--rules", "local/noexit"); code != 0 {
-			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-		}
+		recordSome(t, "--rules", "local/noexit")
 		commitAll(t)
 		removed(t, "sub/golyze.yaml")
 		want := onlyFindings(t, "run")
@@ -534,43 +520,37 @@ func TestRenameAndANewRuleWithTheOldID(t *testing.T) {
 	notRenamed(t, "still has the name noexit", "local/noexit", "local/noquit")
 }
 
-func TestMoveAndRecordAfterARename(t *testing.T) {
+func TestBaselineUpdateAfterARename(t *testing.T) {
 	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": ownRule, rulesFile: noExit, "a.go": exits})
 	record(t, 0, "recorded 1 finding in FILE\n", "--rules", "local/noexit")
 	renames(t)
 	put(t, map[string]string{"a.go": strings.Replace(read(t, "a.go"), "func A()", "func E()", 1)})
-	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "golyze baseline move '.:A:local/noquit' '.:E:local/noquit'") {
+	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, gone("A", ".")) {
 		t.Errorf("exit %d, stdout %q", code, stdout)
 	}
-	if code, stdout, stderr := run("baseline", "move", ".:A:local/noquit", ".:E:local/noquit"); code != 0 {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	if got := updated(t, "local/noquit: 1 more, 1 fewer\n"); got != ".:E:local/noquit 1\n" {
+		t.Errorf("the record is\n%s", got)
 	}
 	const found = "0 findings (1 in the baseline not shown)\n"
 	wantFindings(t, "moved", 0, found)
 	put(t, map[string]string{"b.go": "package m\n\nimport \"os\"\n\nfunc F() { os.Exit(1) }\n"})
 	record(t, 0, "recorded 1 finding in FILE\n", "--rules", "local/noquit")
-	if code, stdout, stderr := run("baseline", "compact"); code != 0 {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
-	wantFindings(t, "compacted", 0, "0 findings (2 in the baseline not shown)\n")
+	updated(t, "")
+	wantFindings(t, "updated", 0, "0 findings (2 in the baseline not shown)\n")
 }
 
-// In one change, one of two rules with the ID is renamed and compacted, then the other.
+// In one change, one of two rules with the ID is renamed, then the other.
 func TestChangedWithTwoRenames(t *testing.T) {
 	printing := noCalls("noexit", "println")
 	repository(t, map[string]string{
 		"go.mod": goMod, "golyze.yaml": ownRule, rulesFile: noExit, "a.go": exits,
 		"sub/golyze.yaml": ownRule, "sub/" + rulesFile: printing, "sub/a.go": "package sub\n\nfunc A() { println(1) }\n",
 	})
-	if code, stdout, stderr := run("baseline", "record", "--rules", "local/noexit"); code != 0 {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
+	recordSome(t, "--rules", "local/noexit")
 	put(t, map[string]string{"b.go": "package m\n\nimport \"os\"\n\nfunc E() {\n\tos.Exit(1) //golyze:ignore local/noexit x\n}\n"})
 	commitAll(t)
 	renames(t)
-	if code, stdout, stderr := run("baseline", "compact"); code != 0 {
-		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
+	updated(t, "")
 	t.Chdir("sub")
 	renamesTo(t, "noexit", "noprint")
 	t.Chdir("..")
@@ -616,7 +596,7 @@ func TestRenameWithoutABaseline(t *testing.T) {
 			if got := firstLines(t, "run"); got != strings.ReplaceAll(was, "noexit", "noquit") {
 				t.Errorf("golyze run:\n%swant\n%s", got, was)
 			}
-			if _, err := os.Stat(".golyze/approvals"); err == nil {
+			if _, err := os.Stat(".golyze/baseline"); err == nil {
 				t.Error("there is a baseline now")
 			}
 			nothingNew(t)
@@ -663,7 +643,7 @@ func TestRenameGoRule(t *testing.T) {
 	})
 	git(t, "init", "-q", "-b", "main")
 	git(t, "config", "maintenance.auto", "false")
-	golyze(0, "recorded 1 finding in", "baseline", "record", "--rules", "local/noexit")
+	put(t, map[string]string{".golyze/baseline/local/noexit.yaml": "\".:main\": 1\n"})
 	golyze(0, "0 findings (1 in the baseline not shown)", "run")
 	commitAll(t)
 
@@ -683,7 +663,7 @@ func TestRenameGoRule(t *testing.T) {
 	if out := golyze(0, "0 new since HEAD", "run", "--new=HEAD"); strings.Contains(out, "new suppression") {
 		t.Errorf("--new: %s", out)
 	}
-	golyze(0, "folded in 1 added file", "baseline", "compact")
+	golyze(0, matches, "baseline", "update")
 	golyze(0, "0 findings (1 in the baseline not shown)", "run")
 	if out := golyze(0, "0 new since HEAD", "run", "--new=HEAD"); strings.Contains(out, "new suppression") {
 		t.Errorf("--new, compacted: %s", out)

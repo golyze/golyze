@@ -58,7 +58,7 @@ func TestErrorsWithForgedLines(t *testing.T) {
 		"a.go":        "package m\n",
 		"golyze.yaml": "rules: {\"\\e]52;x\\a\\ngolyze: forged\": bogus}\n",
 	})
-	for _, args := range [][]string{{"run"}, {"config", "show", "a.go"}, {"baseline", "record"}, {"explain", "local"}} {
+	for _, args := range [][]string{{"run"}, {"config", "show", "a.go"}, {"baseline"}, {"baseline", "update"}, {"explain", "local"}} {
 		code, _, stderr := run(args...)
 		if code == 0 || !strings.Contains(stderr, "forged") || strings.ContainsRune(stderr, '\x1b') || strings.Contains(stderr, "\ngolyze: forged") {
 			t.Errorf("%q: exit %d, stderr %q", args, code, stderr)

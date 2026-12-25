@@ -37,6 +37,7 @@ These lines are no findings:
 
 - `not checked: x_windows.go`: this build leaves the file out. Run `GOOS=windows golyze run x_windows.go`, or set `GOFLAGS=-tags=<tag>` for a tag other than `ignore`.
 - `not compared: internal/db`: new findings there can be missing. `golyze run internal/db` lists all of them, also old ones: fix only yours.
+- `recorded:` lists the rules of which your change recorded more old findings. Tell the user.
 - `weaker:` lists what you changed that makes golyze check less, such as a lower level or a glob in `ignores`. Undo it unless the user agreed to it.
 - `new suppression:` lists a comment that you added.
 
@@ -64,7 +65,7 @@ Fix the code whenever you can. Otherwise propose one of these to the user:
 Ask, and wait for the answer, before you:
 
 - add a suppression comment;
-- run `golyze baseline record`, or edit its files in `.golyze/` by hand;
+- edit the files in `.golyze/` by hand;
 - run `golyze rule demote`, which lowers rules from `error` to `warning`;
 - run `golyze init`, which records the findings that are there;
 - change a rule that is `warning` or `error`: its level, its options, its `style` mark, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
@@ -72,6 +73,18 @@ Ask, and wait for the answer, before you:
 
 Never turn off a rule whose name starts with `golyze/` to get past a finding. Only the user can choose that. If you cannot ask, leave the finding and report it.
 
-If the repository has `.golyze/` and you renamed a function, also run `golyze run`. It can print a `golyze baseline move` command, which keeps old findings recorded: you can run it without asking. It prints one command without rules only when it has a destination for everything the baseline has for the function, and else one for each rule: run those as printed, rather than leaving the rules out yourself. For a function that you moved to another package, run `golyze baseline move '<old directory>:<old name>' '<new directory>:<new name>'`, with directories from the module root.
+## The record of old findings
+
+`.golyze/baseline/` has the findings that were there before, which `golyze run` does not show. `golyze baseline` lists how many are left. Make the record match the code with this command, which you can run without asking:
+
+```sh
+golyze baseline update
+```
+
+Run it after you fixed, renamed or moved code with recorded findings, when golyze names the command, and when the user wants a rule turned on. Commit the files that it changes with the code.
+
+- It refuses findings in code that you wrote: `not recorded, since this change wrote the code`. Fix those.
+- Your change can cause findings in code that you did not edit, such as callers of a function that you deprecated. Fix them when you can. When you leave them and the command records them, tell the user which.
+- When a merge or rebase conflicts in `.golyze/baseline/`, take the side of the default branch and run the command again.
 
 When the user wants another name for a rule of `.golyze/rules`, run `golyze rule rename <old> <new>` with both IDs, such as `local/no_time_now`, instead of editing the files. Change only the `Name` of its analyzer first.

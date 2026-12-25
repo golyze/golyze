@@ -2,7 +2,6 @@ package changed
 
 import (
 	"bytes"
-	"cmp"
 	"fmt"
 	"os"
 	"path"
@@ -15,30 +14,34 @@ import (
 )
 
 // Match divides the findings on the working tree into those the change since
-// the reference added and those that were there before, and returns the findings
-// at the reference that are gone. Every finding at the
+// the reference added and those that were there before. Every finding at the
 // reference stands for one on the working tree, tried in this order:
 //
 //  1. the same rule and message in the same declaration of the package, on the
 //     line that the diff maps it to first, then on one with the same text;
 //  2. the same rule on the line that the diff maps it to, the same message
 //     first;
-//  3. the same rule and message in the same file, renames followed, a line
-//     with the same text first;
-//  4. the same rule, message and text of the line anywhere, for code that
+//  3. the same rule, message and text of the line in the same file, renames
+//     followed;
+//  4. the same rule and message in the same declaration;
+//  5. the same rule, message and text of the line anywhere, for code that
 //     moved.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
-// one that the change moved. The declaration comes first because the baseline
-// counts by it: of two lines with the same text, the one that a change records
-// has to be the added one. A golyze/foreign-suppression is known by its
+// one that the change moved. In another declaration, the text of the line has to be
+// the same: otherwise one violation that was fixed would make up for another one that
+// was added. That also holds for a declaration that was renamed or moved, whose old
+// name is taken for the new one in messages and lines. The declaration comes first
+// because the baseline counts by it: of two lines with the same text, the one that a
+// change records has to be the added one. A golyze/foreign-suppression is known by its
 // comment, as in NewSuppressions: its message follows the findings under it.
 //
 // text returns a file of the reference as its lines are to be compared: with the new
 // IDs of the rules that a comment on the line of a finding names.
-func Match(diff *Diff, tree *Tree, now, before []report.Issue, text func(name string, data []byte) []byte) (added, existing, gone []report.Issue) {
+func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, text func(name string, data []byte) []byte) (added, existing []report.Issue) {
 	texts := lineTexts{}
-	olds, oldIssues := make([]*finding, 0, len(before)), make([]report.Issue, 0, len(before))
+	message := func(text string) string { return withoutNumbers(string(edits.text([]byte(text)))) }
+	olds := make([]*finding, 0, len(before))
 	for _, is := range before {
 		file := is.Pos.Filename
 		name, ok := tree.name(file)
@@ -48,19 +51,21 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue, text func(name st
 		if ok && diff.hidden(tree.repo, name) {
 			continue
 		}
-		oldIssues = append(oldIssues, is)
-		olds = append(olds, &finding{rule: is.Rule, message: withoutNumbers(is.Text), decl: declIn(name, is.Place), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
+		olds = append(olds, &finding{rule: is.Rule, message: message(is.Text), decl: declIn(name, is.Place), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
 		if ok {
-			olds[len(olds)-1].edited = func(data []byte) []byte { return text(name, data) }
+			olds[len(olds)-1].edited = func(data []byte) []byte { return edits.text(text(name, data)) }
 		}
 		texts.foreign(olds[len(olds)-1], is)
 	}
 	news, resolved := make([]*finding, 0, len(now)), tree.resolver()
 	for _, is := range now {
-		f := &finding{rule: is.Rule, message: withoutNumbers(resolved(is.Text)), path: is.Pos.Filename, pathLine: is.Pos.Line}
+		f := &finding{rule: is.Rule, message: message(resolved(is.Text)), path: is.Pos.Filename, pathLine: is.Pos.Line, edited: edits.text}
 		if name, ok := tree.repo.Rel(is.Pos.Filename); ok {
 			f.file, f.line = diff.Old(name), diff.OldLine(name, is.Pos.Line)
-			f.decl = declIn(cmp.Or(f.file, name), is.Place)
+			if is.Place.Decl != "" {
+				was, moved := edits.before(name, is.Place)
+				f.decl, f.moved = was.String(), moved
+			}
 		} else {
 			f.file, f.line = filepath.ToSlash(is.Pos.Filename), is.Pos.Line
 		}
@@ -75,12 +80,7 @@ func Match(diff *Diff, tree *Tree, now, before []report.Issue, text func(name st
 			added = append(added, now[i])
 		}
 	}
-	for i, f := range olds {
-		if !f.matched {
-			gone = append(gone, oldIssues[i])
-		}
-	}
-	return added, existing, gone
+	return added, existing
 }
 
 // declIn names the declaration of a finding in a file, or is empty.
@@ -88,8 +88,10 @@ func declIn(file string, p report.Place) string {
 	if p.Decl == "" {
 		return ""
 	}
-	return fmt.Sprintf("%s %t %s", path.Dir(file), p.ExternalTest, p.Decl)
+	return place{path.Dir(file), p.ExternalTest, p.Decl}.String()
 }
+
+func (p place) String() string { return fmt.Sprintf("%s %t %s", p.dir, p.test, p.decl) }
 
 // name returns what the working tree calls a file or directory of the tree,
 // relative to its top. It reports false for one outside the repository, with
@@ -103,37 +105,40 @@ func (t *Tree) name(file string) (string, bool) {
 
 // pair marks what each old finding or comment stands for among the new ones.
 func pair(news, olds []*finding, texts lineTexts) {
-	type place struct {
+	type key struct {
 		rule, message, decl, file, text string
 		line                            int
 	}
-	for _, key := range []func(f *finding) (place, bool){
-		func(f *finding) (place, bool) {
-			return place{rule: f.rule, message: f.message, decl: f.decl, file: f.file, line: f.line}, f.decl != "" && f.line > 0
+	for _, of := range []func(f *finding) (key, bool){
+		func(f *finding) (key, bool) {
+			return key{rule: f.rule, message: f.message, decl: f.decl, file: f.file, line: f.line}, f.decl != "" && f.line > 0
 		},
-		func(f *finding) (place, bool) {
-			return place{rule: f.rule, message: f.message, decl: f.decl, text: texts.of(f)}, f.decl != ""
+		func(f *finding) (key, bool) {
+			return key{rule: f.rule, message: f.message, decl: f.decl, text: texts.of(f)}, f.decl != ""
 		},
-		func(f *finding) (place, bool) {
-			return place{rule: f.rule, message: f.message, file: f.file, line: f.line}, f.line > 0
+		func(f *finding) (key, bool) {
+			return key{rule: f.rule, message: f.message, file: f.file, line: f.line}, f.line > 0
 		},
-		func(f *finding) (place, bool) {
-			return place{rule: f.rule, file: f.file, line: f.line}, f.line > 0
+		func(f *finding) (key, bool) {
+			return key{rule: f.rule, file: f.file, line: f.line}, f.line > 0
 		},
-		func(f *finding) (place, bool) {
-			return place{rule: f.rule, message: f.message, file: f.file, text: texts.of(f)}, f.file != ""
+		func(f *finding) (key, bool) {
+			return key{rule: f.rule, message: f.message, file: f.file, text: texts.of(f)}, f.file != ""
 		},
-		func(f *finding) (place, bool) {
-			return place{rule: f.rule, message: f.message, file: f.file}, f.file != "" && !f.alone
+		func(f *finding) (key, bool) {
+			if f.decl != "" {
+				return key{rule: f.rule, message: f.message, decl: f.decl}, !f.alone && !f.moved
+			}
+			return key{rule: f.rule, message: f.message, file: f.file}, f.file != "" && !f.alone // a comment
 		},
-		func(f *finding) (place, bool) {
+		func(f *finding) (key, bool) {
 			text := texts.of(f)
-			return place{rule: f.rule, message: f.message, text: text}, text != "" && !f.wholeFile
+			return key{rule: f.rule, message: f.message, text: text}, text != "" && !f.wholeFile
 		},
 	} {
-		left := map[place][]*finding{}
+		left := map[key][]*finding{}
 		for _, f := range olds {
-			if k, ok := key(f); ok && !f.matched {
+			if k, ok := of(f); ok && !f.matched {
 				left[k] = append(left[k], f)
 			}
 		}
@@ -141,7 +146,7 @@ func pair(news, olds []*finding, texts lineTexts) {
 			if f.matched {
 				continue
 			}
-			if k, ok := key(f); ok && len(left[k]) > 0 {
+			if k, ok := of(f); ok && len(left[k]) > 0 {
 				f.matched, left[k][0].matched = true, true
 				left[k] = left[k][1:]
 			}
@@ -159,6 +164,7 @@ type finding struct {
 	pathLine      int
 	edited        func(data []byte) []byte // what path is read as, if not nil
 	matched       bool
+	moved         bool // decl was renamed or moved
 	// Of a suppression comment: see commentAt.
 	alone, wholeFile bool
 }

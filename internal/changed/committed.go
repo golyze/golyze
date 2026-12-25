@@ -3,8 +3,8 @@ package changed
 import (
 	"bytes"
 	"fmt"
-	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -33,7 +33,25 @@ func Committed(module, dir string) (map[string][]byte, error) {
 	if head == "" {
 		return nil, nil // no commit yet
 	}
-	list, err := r.git(call{}, "ls-tree", "-z", "--full-tree", head, "--", in+"/")
+	return r.filesIn(head, in)
+}
+
+// FilesAt returns the files that a directory of the repository, given by its absolute
+// name, and those below it had at ref, by their names from there.
+func (r *Repo) FilesAt(ref Reference, dir string) (map[string][]byte, error) {
+	in, ok := r.Rel(dir)
+	if !ok {
+		in, ok = relTo(r.Root, dir) // it can be gone
+	}
+	if !ok {
+		return nil, nil
+	}
+	return r.filesIn(ref.Commit, in, "-r")
+}
+
+// filesIn returns the files that a commit has in a directory, or with -r also below.
+func (r *Repo) filesIn(commit, in string, flags ...string) (map[string][]byte, error) {
+	list, err := r.git(call{}, slices.Concat([]string{"ls-tree", "-z", "--full-tree"}, flags, []string{commit, "--", in + "/"})...)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +64,7 @@ func Committed(module, dir string) (map[string][]byte, error) {
 		if !ok || len(fields) != 3 || !strings.HasPrefix(fields[0], "100") {
 			continue
 		}
-		names = append(names, path.Base(name))
+		names = append(names, strings.TrimPrefix(name, in+"/"))
 		ask.WriteString(fields[2] + "\n")
 	}
 	if len(names) == 0 {
