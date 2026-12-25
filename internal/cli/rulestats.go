@@ -1,0 +1,397 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/mod/modfile"
+
+	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
+	gonerules "github.com/golyze/golyze/internal/gone"
+	"github.com/golyze/golyze/internal/outcomes"
+	"github.com/golyze/golyze/internal/report"
+)
+
+var ruleStatsCommand = command{
+	name:    "rule stats",
+	usage:   "golyze rule stats [<rule>] [--config FILE] [--format text|json]",
+	maxArgs: 1,
+	setup:   setupRuleStats,
+}
+
+// ruleStats are the numbers of golyze rule stats, as its json format has them.
+type ruleStats struct {
+	Rules []ruleNumbers
+	// Local is what golyze run --new noted on the machine, and nil when it noted
+	// nothing.
+	Local []localNumbers `json:",omitempty"`
+}
+
+// ruleNumbers is what a run and the committed judgments say about a rule.
+type ruleNumbers struct {
+	Rule string
+	// Level is the highest of the rule in the linted files.
+	Level                       string
+	Findings, Judged, NotUseful int
+	Suppressed, OtherReports    int
+	// TooFew: the judgments are not enough for the share.
+	TooFew bool
+	// AboveBar and MeetsBar say what more or less than 10% not useful means.
+	AboveBar, MeetsBar bool
+	// Reasons are those of the findings that are not useful, with a rule named
+	// on the command line.
+	Reasons []notUsefulReason `json:",omitempty"`
+}
+
+type notUsefulReason struct {
+	At, Reason string
+	// Sampled: the judgment is of a finding that golyze rule sample had picked.
+	Sampled bool
+}
+
+type localNumbers struct {
+	Rule                                                        string
+	New, Fixed, LineUnchanged, Removed, Suppressed, RuleChanged int
+	Open                                                        int
+	// RunsUntilGone is the median, and nil while no finding is gone.
+	RunsUntilGone *float64
+}
+
+// setupRuleStats is `golyze rule stats`: it prints what is known about the
+// usefulness of each rule. It fails no run for any number.
+func setupRuleStats(fs *flag.FlagSet) runFunc {
+	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
+	format := fs.String("format", "text", "output format: text, json")
+	return func(inv invocation) int {
+		fail := func(err error) int {
+			printError(inv.stderr, err)
+			return 2
+		}
+		if *format != "text" && *format != "json" {
+			return fail(fmt.Errorf("unknown format %q", *format))
+		}
+		dir, err := os.Getwd()
+		if err != nil {
+			return fail(err)
+		}
+		root, err := moduleRootOf(dir)
+		if err != nil {
+			return fail(err)
+		}
+		var rule string
+		if len(inv.args) > 0 {
+			if rule = inv.args[0]; rule == "" {
+				return fail(errors.New(`"" is no rule ID`))
+			}
+		}
+		j, code, done := judge(inv, "rule stats", *cfgPath, dir, root, rule)
+		if done {
+			return code
+		}
+		stats := ruleStats{}
+		if stats.Rules, err = j.measure(); err != nil {
+			return fail(err)
+		}
+		// The log is no part of the repository, and a broken one stops nothing.
+		if stats.Local, err = localStats(root, rule, time.Now()); err != nil {
+			fmt.Fprintf(inv.stderr, "golyze: the numbers of this machine are left out: %s\n", escape.Line(err.Error()))
+		}
+		if *format == "json" {
+			enc := json.NewEncoder(inv.stdout)
+			if err := enc.Encode(stats); err != nil {
+				return fail(err)
+			}
+			return 0
+		}
+		stats.write(inv.stdout)
+		return 0
+	}
+}
+
+// measure returns the numbers of the rule of j, or of every rule that has a
+// finding, a suppression or a judgment that counts.
+func (j *judging) measure() ([]ruleNumbers, error) {
+	var module string
+	for _, dir := range j.res.ModuleDirs {
+		if real(dir) == real(j.root) {
+			module = dir
+		}
+	}
+	suppressed := map[string]int{}
+	for _, s := range j.res.Suppressions {
+		if at, _, ok := j.res.EntryOfSuppression(s); ok && at == module && s.Covers {
+			suppressed[s.Rule]++
+		}
+	}
+	judgments, err := baseline.Judgments(j.root)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	if j.rule != "" {
+		ids = []string{j.rule}
+	} else {
+		for _, is := range j.res.Issues {
+			if is.Linter != "typecheck" && !report.AboutGolyze(is.Linter, is.Rule) {
+				ids = append(ids, is.Rule)
+			}
+		}
+		for id := range suppressed {
+			ids = append(ids, id)
+		}
+		for _, g := range judgments {
+			id := g.Rule
+			if f, ok := gonerules.Rule(id); ok && f.Now != "" {
+				id = f.Now
+			}
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+	}
+	out := []ruleNumbers{}
+	for _, id := range ids {
+		r := *j
+		r.rule = id
+		if r.findings, err = j.res.Findings(j.root, id, j.lines); err != nil {
+			return nil, err
+		}
+		about := slices.DeleteFunc(slices.Clone(judgments), func(g baseline.Judgment) bool { return !g.About(id) })
+		current, err := r.judgedOf(about)
+		if err != nil {
+			return nil, err
+		}
+		others, err := r.unmatched(about)
+		if err != nil {
+			return nil, err
+		}
+		u := engine.Measure(current, others)
+		// Findings can be missing where a package does not compile.
+		if u.All && len(j.res.Untyped) > 0 {
+			u.All = false
+		}
+		n := ruleNumbers{Rule: id, Findings: len(r.findings), Judged: u.Judged, NotUseful: u.NotUseful, Suppressed: suppressed[id], OtherReports: u.Others, TooFew: !u.Known()}
+		if j.rule == "" && n.Findings == 0 && n.Suppressed == 0 && n.Judged == 0 && n.OtherReports == 0 {
+			continue
+		}
+		n.AboveBar, n.MeetsBar = u.Known() && u.AboveBar(), u.Known() && u.BelowBar()
+		level, err := r.level()
+		if err != nil {
+			return nil, err
+		}
+		n.Level = level.String()
+		if j.rule != "" {
+			n.Reasons = reasons(append(slices.Concat(current...), others...))
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// level is the highest that the rule has in a linted file of the module.
+func (j *judging) level() (config.Level, error) {
+	dirs := map[string]bool{}
+	for module, in := range j.res.Packages {
+		if real(module) == real(j.root) {
+			for _, dir := range in {
+				dirs[dir] = true
+			}
+		}
+	}
+	files := []string{filepath.Join(j.root, "go.mod")}
+	for _, f := range j.res.Files {
+		if strings.HasSuffix(f, ".go") && dirs[filepath.Dir(f)] {
+			files = append(files, f)
+		}
+	}
+	out := config.Off
+	for _, f := range files {
+		c, err := j.lookup.In(filepath.Dir(f))
+		if err != nil {
+			return out, err
+		}
+		if !c.Ignored(f) {
+			out = max(out, c.LevelFor(j.rule, f))
+		}
+	}
+	return out, nil
+}
+
+func reasons(judgments []baseline.Judgment) []notUsefulReason {
+	var out []notUsefulReason
+	for _, g := range judgments {
+		if !g.Useful {
+			out = append(out, notUsefulReason{At: g.At, Reason: g.Reason, Sampled: g.Sampled})
+		}
+	}
+	slices.SortFunc(out, func(a, b notUsefulReason) int {
+		return strings.Compare(a.At+"\x00"+a.Reason, b.At+"\x00"+b.Reason)
+	})
+	return out
+}
+
+// localStats reads what golyze run --new noted about the module in root.
+func localStats(root, rule string, now time.Time) ([]localNumbers, error) {
+	state := outcomes.DefaultDir()
+	if state == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return nil, err
+	}
+	module, err := outcomes.In(state, modfile.ModulePath(data))
+	if err != nil {
+		return nil, nil // golyze run --new notes nothing for such a path
+	}
+	totals, open, err := module.Read(now)
+	if err != nil {
+		return nil, err
+	}
+	rules := map[string]*localNumbers{}
+	of := func(id string) *localNumbers {
+		if rules[id] == nil {
+			rules[id] = &localNumbers{Rule: id}
+		}
+		return rules[id]
+	}
+	for id, t := range totals {
+		if t == nil {
+			continue
+		}
+		n := of(id)
+		n.New, n.Fixed, n.LineUnchanged, n.Removed, n.Suppressed, n.RuleChanged = t.New, t.Fixed, t.LineUnchanged, t.Removed, t.Suppressed, t.RuleChanged
+		n.RunsUntilGone = median(t.RunsUntilGone)
+	}
+	for _, o := range open {
+		if e, err := baseline.ParseEntry(o.Entry); err == nil {
+			of(e.Rule).Open++
+		}
+	}
+	var out []localNumbers
+	for id, n := range rules {
+		if rule == "" || id == rule {
+			out = append(out, *n)
+		}
+	}
+	slices.SortFunc(out, func(a, b localNumbers) int { return strings.Compare(a.Rule, b.Rule) })
+	return out, nil
+}
+
+func median(values []int) *float64 {
+	if len(values) == 0 {
+		return nil
+	}
+	sorted := slices.Sorted(slices.Values(values))
+	out := float64(sorted[(len(sorted)-1)/2]+sorted[len(sorted)/2]) / 2
+	return &out
+}
+
+// share is how many of the judged findings are not useful. Rounding never makes
+// it read as the bar that it is above or below.
+func share(n ruleNumbers) string {
+	if n.TooFew {
+		return "too few"
+	}
+	percent := 0.0
+	if n.Judged > 0 {
+		percent = float64(n.NotUseful) * 100 / float64(n.Judged)
+	}
+	text := strconv.FormatFloat(percent, 'f', 0, 64)
+	if text == "10" && n.NotUseful*10 != n.Judged {
+		text = strconv.FormatFloat(percent, 'f', 1, 64)
+	}
+	return fmt.Sprintf("%d (%s%%)", n.NotUseful, text)
+}
+
+func (s ruleStats) write(w io.Writer) {
+	if len(s.Rules) == 0 {
+		fmt.Fprintln(w, "no rule has a finding, a suppression or a judgment")
+	} else {
+		rows := [][]string{{"rule", "level", "findings", "judged", "not useful", "suppressed", "other reports"}}
+		for _, n := range s.Rules {
+			rows = append(rows, []string{escape.Text(n.Rule), n.Level, strconv.Itoa(n.Findings), strconv.Itoa(n.Judged), share(n), strconv.Itoa(n.Suppressed), strconv.Itoa(n.OtherReports)})
+		}
+		writeTable(w, rows, 2)
+	}
+	var verdicts []string
+	for _, n := range s.Rules {
+		if n.AboveBar {
+			verdicts = append(verdicts, fmt.Sprintf("%s: %d of %d judged findings are not useful, above 10%%. Narrow the rule or turn it off.", escape.Text(n.Rule), n.NotUseful, n.Judged))
+		}
+	}
+	for _, n := range s.Rules {
+		if n.MeetsBar {
+			verdicts = append(verdicts, escape.Text(n.Rule)+": meets the 10% bar.")
+		}
+	}
+	if len(verdicts) > 0 {
+		fmt.Fprintf(w, "\n%s\n", strings.Join(verdicts, "\n"))
+	}
+	for _, n := range s.Rules {
+		if len(n.Reasons) == 0 {
+			continue
+		}
+		fmt.Fprintln(w, "\nWhy findings are not useful:")
+		for _, r := range n.Reasons {
+			own := ""
+			if !r.Sampled {
+				own = " (reported on its own)"
+			}
+			fmt.Fprintf(w, "  %s%s: %s\n", escape.Text(r.At), own, escape.Line(r.Reason))
+		}
+	}
+	if len(s.Local) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nOn this machine, from golyze run --new:")
+	rows := [][]string{{"rule", "new", "fixed*", "line unchanged", "removed", "suppressed", "open", "runs until gone (median)"}}
+	for _, n := range s.Local {
+		runs := "-"
+		if n.RunsUntilGone != nil {
+			runs = strconv.FormatFloat(*n.RunsUntilGone, 'f', -1, 64)
+		}
+		rows = append(rows, []string{escape.Text(n.Rule), strconv.Itoa(n.New), strconv.Itoa(n.Fixed), strconv.Itoa(n.LineUnchanged), strconv.Itoa(n.Removed), strconv.Itoa(n.Suppressed), strconv.Itoa(n.Open), runs})
+	}
+	writeTable(w, rows, 1)
+	fmt.Fprintln(w, "* Its line changed, which can have another reason: in merged commits, 60 of 98 such changes were fixes.\n  A fix on another line is under \"line unchanged\".")
+}
+
+// writeTable writes rows as columns two spaces apart. The first left columns are
+// aligned to the left, and the numbers in the others to the right.
+func writeTable(w io.Writer, rows [][]string, left int) {
+	widths := make([]int, len(rows[0]))
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+		}
+	}
+	for _, row := range rows {
+		var line strings.Builder
+		for i, cell := range row {
+			if i > 0 {
+				line.WriteString("  ")
+			}
+			pad := strings.Repeat(" ", widths[i]-utf8.RuneCountInString(cell))
+			if i < left {
+				line.WriteString(cell + pad)
+			} else {
+				line.WriteString(pad + cell)
+			}
+		}
+		fmt.Fprintln(w, strings.TrimRight(line.String(), " "))
+	}
+}

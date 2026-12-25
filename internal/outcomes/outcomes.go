@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
+	"syscall"
 	"time"
 
 	"golang.org/x/mod/module"
@@ -108,6 +110,34 @@ func Day(t time.Time) string { return t.UTC().Format(time.DateOnly) }
 func (o Open) Expired(now time.Time) bool {
 	seen, err := time.Parse(time.DateOnly, o.Seen)
 	return err != nil || now.Sub(seen) > maxAge+24*time.Hour // Seen has no time of day
+}
+
+// Read returns the totals of each rule and the findings that are open in any
+// checkout, without the expired ones. Both are empty when nothing was noted.
+func (m Module) Read(now time.Time) (map[string]*Totals, []Open, error) {
+	// Updates replace whole files, so a reader needs no lock, which would make
+	// the directory.
+	var totals map[string]*Totals
+	absent := func(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) }
+	if err := (&file{name: filepath.Join(m.dir, totalsFile)}).read(&totals); err != nil && !absent(err) {
+		return nil, nil, err
+	}
+	entries, err := os.ReadDir(m.dir)
+	if err != nil && !absent(err) {
+		return nil, nil, err
+	}
+	var open []Open
+	for _, e := range entries {
+		if !openName.MatchString(e.Name()) || !e.Type().IsRegular() {
+			continue
+		}
+		var some []Open
+		if err := (&file{name: filepath.Join(m.dir, e.Name())}).read(&some); err != nil {
+			return nil, nil, err
+		}
+		open = append(open, slices.DeleteFunc(some, func(o Open) bool { return o.Expired(now) })...)
+	}
+	return totals, open, nil
 }
 
 // openName matches the names that open gives.

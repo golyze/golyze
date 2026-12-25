@@ -154,7 +154,7 @@ A rule that looks beyond the package it checks, for example by reading a file or
 Building needs the source tree that golyze was built from, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` when it records what remains, if a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so do `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample` and `golyze feedback` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. `golyze rule sample` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. Pattern rules run no code.
+> With analyzers enabled, `golyze run`, `golyze baseline record`, `golyze baseline compact` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. So does `golyze migrate golangci-lint` when it records what remains, if a `golyze.yaml` in a directory below enables one. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, so does `golyze rule new` where the rule modules have Go files, and so do `golyze run --rules`, `golyze baseline record --rules`, `golyze rule sample`, `golyze rule stats` and `golyze feedback` with a `local/` ID that is neither a pattern rule nor an analyzer enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, whatever the name of its file, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule stats` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. Pattern rules run no code.
 
 ## Pattern rules
 
@@ -396,6 +396,14 @@ golyze feedback local/no-time-now internal/db/db.go:97 --not-useful --reason "a 
 ```
 
 [`golyze rule sample`](cli.md#golyze-rule-sample) picks 30 findings from the existing code, the same ones each time, and [`golyze feedback`](cli.md#golyze-feedback) writes each judgment to a file of its own under `.golyze/feedback/`, to commit. The reasons of the wrong ones say how to narrow the rule. A change to what the rule detects ends the judgments from before it.
+
+Before you raise the rule to `error`, see what the judgments say:
+
+```sh
+golyze rule stats local/no-time-now
+```
+
+Raise it when [`golyze rule stats`](cli.md#golyze-rule-stats) says that the rule meets the 10% bar. When it names the rule, narrow it by the reasons that it prints, and judge the sample again. `too few` asks for more judgments.
 
 Judgments need no approval. A team that lists `.golyze/` in `CODEOWNERS` can leave them out, with a line that names no owner after it:
 

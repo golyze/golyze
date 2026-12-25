@@ -76,7 +76,7 @@ At `shadow`, the rule hides no other finding, and all of its findings are in the
 
 ## 5. Report and ask
 
-Leave the rule at `shadow`. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
+Leave the rule at `shadow`. `golyze rule stats local/no-time-now` counts the judgments, prints why findings are not useful, and names the rule when more than 10% of the judged ones are not. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
 
 - **The level.** Propose `error` or `warning` only when most findings are worth fixing. Otherwise propose to narrow or drop the rule.
 - **The findings that exist.** Either you fix them, or, after the level is raised, the user has them recorded with `golyze baseline record --rules local/no-time-now`.

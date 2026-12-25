@@ -58,7 +58,9 @@ type ruleUse struct {
 	// Unused: golyze/unused-suppression is on, the rule ran on the file, and
 	// the comment covered none of its findings.
 	Unused bool
-	Place  report.Place
+	// Used: the comment covered a finding of the rule, at any level.
+	Used  bool
+	Place report.Place
 	// File: the comment is for the whole file. Reason is that of the comment.
 	File   bool
 	Reason string
@@ -238,7 +240,7 @@ func (s *suppressions) uses(decls *declFinder) []ruleUse {
 				chk, _ := s.find(s.config, r.ID)
 				unused := judged && !c.used[i] && s.config.LevelFor(r.ID, name) > config.Shadow && !s.retired[u.Pkg][chk]
 				if listed || c.used[i] {
-					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, File: c.WholeFile, Reason: c.Reason}
+					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, Used: c.used[i], File: c.WholeFile, Reason: c.Reason}
 					use.Place = decls.at(r.Pos)
 					out = append(out, use)
 				}
