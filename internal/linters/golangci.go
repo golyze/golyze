@@ -30,7 +30,7 @@ var golangciMigrations = map[string]func(l *Linter, s map[string]any) (map[strin
 
 	"embeddedstructfieldcheck": switches(sameNames("forbid-mutex", "empty-line")),
 	"funcorder":                switches(sameNames("constructor", "struct-method", "function")),
-	"unqueryvet":               switches(map[string]string{"check-n1": "n1-queries", "check-sql-injection": "sql-injection", "check-tx-leaks": "tx-leaks"}),
+	"unqueryvet":               migrateUnqueryvet,
 }
 
 // selection is golangci-lint's usual enable-all/disable-all/enable/disable
@@ -140,6 +140,11 @@ func switches(checks map[string]string) func(*Linter, map[string]any) (map[strin
 		}
 		return sel.pick(l), nil
 	}
+}
+
+func migrateUnqueryvet(l *Linter, s map[string]any) (map[string]map[string]any, error) {
+	delete(s, "custom-rules") // the report of the migration says why
+	return switches(map[string]string{"check-n1": "n1-queries", "check-sql-injection": "sql-injection", "check-tx-leaks": "tx-leaks"})(l, s)
 }
 
 // sameNames is for the settings of switches that are named like their checks.

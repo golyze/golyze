@@ -93,6 +93,8 @@ copies:
         change: Makes the bindings on first use, and finds fields and symbols with less work.
       simple/s1011/s1011.go:
         change: Follows the result type of the purity analyzer.
+      staticcheck/sa1016/sa1016.go:
+        change: Offers no fix that leaves the call without signals, and SIGTERM only for Notify.
       staticcheck/sa1019/sa1019.go:
         change: Follows the result type of the deprecated analyzer.
       staticcheck/sa4017/sa4017.go:
@@ -113,6 +115,10 @@ copies:
         change: Reports what //revive:disable comments hide for Config.DisregardComments.
       lint/package.go:
         change: Takes the packages for TypeCheck from Config.Importer when it is set.
+      rule/modifies_value_receiver.go:
+        change: Skips methods without a body, on which it panicked.
+      rule/unused_receiver.go:
+        change: Skips methods without a body, on which it panicked.
     own:
       GOLYZE.md: About the copy.
     outside:
@@ -253,6 +259,8 @@ copies:
       match/match.go: The tests that run before a pattern match.
       staticcheck.go: Imports the copied checks.
       staticcheck_test.go: Runs upstream's test data through the copies.
+      testdata/sa1016/signals.go: Test data, in place of upstream's for SA1016.
+      testdata/sa1016/signals.go.golden: Its fixes.
       typeset_test.go: Compares the type sets of honnef's copy with NormalTerms.
 
   unused:

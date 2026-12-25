@@ -53,6 +53,13 @@ func run(pass *analysis.Pass) (any, error) {
 
 	for node := range code.Matches(pass, query) {
 		call := node.(*ast.CallExpr)
+		// Without any signals, the functions act on all of them. Notify's first
+		// argument is the channel.
+		signals := len(call.Args)
+		isNotify := code.IsCallTo(pass, call, "os/signal.Notify")
+		if isNotify {
+			signals--
+		}
 		hasSigterm := false
 		for _, arg := range call.Args {
 			if conv, ok := arg.(*ast.CallExpr); ok && isSignal(pass, conv.Fun, "os.Signal") {
@@ -72,7 +79,8 @@ func run(pass *analysis.Pass) (any, error) {
 
 			if isSignal(pass, arg, "os.Kill") || isSignal(pass, arg, "syscall.SIGKILL") {
 				var fixes []analysis.SuggestedFix
-				if !hasSigterm {
+				// Ignore and Reset would change what SIGTERM does.
+				if isNotify && !hasSigterm {
 					nargs := make([]ast.Expr, len(call.Args))
 					for j, a := range call.Args {
 						if i == j {
@@ -85,29 +93,35 @@ func run(pass *analysis.Pass) (any, error) {
 					ncall.Args = nargs
 					fixes = append(fixes, edit.Fix(fmt.Sprintf("Use syscall.SIGTERM instead of %s", report.Render(pass, arg)), edit.ReplaceWithNode(pass.Fset, call, &ncall)))
 				}
-				nargs := make([]ast.Expr, 0, len(call.Args))
-				for j, a := range call.Args {
-					if i == j {
-						continue
+				if signals > 1 {
+					nargs := make([]ast.Expr, 0, len(call.Args))
+					for j, a := range call.Args {
+						if i == j {
+							continue
+						}
+						nargs = append(nargs, a)
 					}
-					nargs = append(nargs, a)
+					ncall := *call
+					ncall.Args = nargs
+					fixes = append(fixes, edit.Fix(fmt.Sprintf("Remove %s from list of arguments", report.Render(pass, arg)), edit.ReplaceWithNode(pass.Fset, call, &ncall)))
 				}
-				ncall := *call
-				ncall.Args = nargs
-				fixes = append(fixes, edit.Fix(fmt.Sprintf("Remove %s from list of arguments", report.Render(pass, arg)), edit.ReplaceWithNode(pass.Fset, call, &ncall)))
 				report.Report(pass, arg, fmt.Sprintf("%s cannot be trapped (did you mean syscall.SIGTERM?)", report.Render(pass, arg)), report.Fixes(fixes...))
 			}
 			if isSignal(pass, arg, "syscall.SIGSTOP") {
-				nargs := make([]ast.Expr, 0, len(call.Args)-1)
-				for j, a := range call.Args {
-					if i == j {
-						continue
+				var fixes []analysis.SuggestedFix
+				if signals > 1 {
+					nargs := make([]ast.Expr, 0, len(call.Args)-1)
+					for j, a := range call.Args {
+						if i == j {
+							continue
+						}
+						nargs = append(nargs, a)
 					}
-					nargs = append(nargs, a)
+					ncall := *call
+					ncall.Args = nargs
+					fixes = append(fixes, edit.Fix("Remove syscall.SIGSTOP from list of arguments", edit.ReplaceWithNode(pass.Fset, call, &ncall)))
 				}
-				ncall := *call
-				ncall.Args = nargs
-				report.Report(pass, arg, "syscall.SIGSTOP cannot be trapped", report.Fixes(edit.Fix("Remove syscall.SIGSTOP from list of arguments", edit.ReplaceWithNode(pass.Fset, call, &ncall))))
+				report.Report(pass, arg, "syscall.SIGSTOP cannot be trapped", report.Fixes(fixes...))
 			}
 		}
 	}

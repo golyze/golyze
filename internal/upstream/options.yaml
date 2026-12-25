@@ -43,7 +43,7 @@
 # only goes down, when one is judged or its linter is removed: something new
 # upstream needs a decision.
 
-max-unreviewed: 13
+max-unreviewed: 12
 
 modules:
   codeberg.org/polyfloyd/go-errorlint:
@@ -104,12 +104,6 @@ modules:
       flag n1: n1-queries
       flag sqli: sql-injection
       flag tx-leak: tx-leaks
-      option CustomRule.Action: custom-rules
-      option CustomRule.ID: custom-rules
-      option CustomRule.Message: custom-rules
-      option CustomRule.Pattern: custom-rules
-      option CustomRule.Patterns: custom-rules
-      option CustomRule.When: custom-rules
       option SQLBuildersConfig.Bun: sql-builders
       option SQLBuildersConfig.Ent: sql-builders
       option SQLBuildersConfig.GORM: sql-builders
@@ -126,13 +120,11 @@ modules:
       option UnqueryvetSettings.CheckStringBuilder: check-string-builder
       option UnqueryvetSettings.CheckStringConcat: check-string-concat
       option UnqueryvetSettings.CheckSubqueries: check-subqueries
-      option UnqueryvetSettings.CustomRules: custom-rules
       option UnqueryvetSettings.IgnoredFunctions: ignored-functions
       option UnqueryvetSettings.N1DetectionEnabled: n1-queries
       option UnqueryvetSettings.SQLBuilders: sql-builders
       option UnqueryvetSettings.SQLInjectionDetectionEnabled: sql-injection
       option UnqueryvetSettings.TxLeakDetectionEnabled: tx-leaks
-      rule unqueryvet-dsl: custom-rules
     not-offered:
       - reason: About the output of the command.
         items: [flag no-color, flag quiet, flag stats, flag verbose, flag version]
@@ -140,13 +132,13 @@ modules:
         items: [flag fix]
       - reason: golyze.yaml sets the level of a rule, and turns rules off by file.
         items:
-          - option CustomRule.Severity
           - option UnqueryvetSettings.Ignore
           - option UnqueryvetSettings.IgnoredFiles
           - option UnqueryvetSettings.Rules
           - option UnqueryvetSettings.Severity
+      - reason: Only unqueryvet's language server applies custom rules, not the analyzer.
+        items: [option CustomRule.*, option UnqueryvetSettings.CustomRules, rule unqueryvet-dsl]
     unreviewed:
-      - option CustomRule.Fix
       - option SQLBuildersConfig.Goqu
       - option SQLBuildersConfig.Reform
       - option SQLBuildersConfig.Rel

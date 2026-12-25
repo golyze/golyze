@@ -43,6 +43,11 @@ var All = Names{
 	Rules: map[string]Fate{
 		"nolintlint/directive": {Instead: noNolint},
 	},
+	Options: map[string]map[string]Fate{
+		"unqueryvet/select-star": {
+			"custom-rules": {Instead: "unqueryvet's analyzer never applied it, so write a pattern rule instead"},
+		},
+	},
 }
 
 const noNolint = "use golyze/unused-suppression and golyze/suppression-reason for the comments of golyze"

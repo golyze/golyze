@@ -2,6 +2,7 @@ package staticcheck
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,6 +47,14 @@ func TestUpstream(t *testing.T) {
 					// data, which the go command cannot hash in a copy;
 					// upstream's matcher fails there the same way.
 					_ = os.RemoveAll(filepath.Join(tmp, "testdata", "go1.0"))
+				}
+				if name == "SA1016" {
+					// golyze's copy leaves out some of upstream's fixes, which act on
+					// signals that the call does not name.
+					dir := filepath.Join(tmp, "testdata", "go1.0", "CheckUntrappableSignal")
+					if err := errors.Join(os.RemoveAll(dir), os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "sa1016")))); err != nil {
+						t.Fatal(err)
+					}
 				}
 				t.Chdir(tmp)
 				testutil.Run(t, a)

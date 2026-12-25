@@ -62,12 +62,13 @@ var fixable = map[string][]string{
 // safeFixes lists, by linter, the checks whose fixes change nothing a program
 // does, error texts included, and delete no comments but suppressions of
 // nothing. Those of modernize are the ones `go fix` applies by default, which
-// the Go team requires to be safe.
+// the Go team requires to be safe, but for slicesbackward: its loop reads an
+// element before the body, which can change the slice.
 var safeFixes = map[string][]string{
 	"golyze": {"unused-suppression"},
 	"modernize": {
 		"any", "atomictypes", "embedlit", "errorsastype", "forvar", "mapsloop", "minmax", "newexpr",
-		"plusbuild", "rangeint", "reflecttypefor", "slicesbackward", "slicescontains", "slicessort",
+		"plusbuild", "rangeint", "reflecttypefor", "slicescontains", "slicessort",
 		"stditerators", "stringsbuilder", "stringscut", "stringscutprefix", "stringsseq", "testingcontext",
 		"unsafefuncs", "waitgroupgo",
 	},

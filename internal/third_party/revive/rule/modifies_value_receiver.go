@@ -24,6 +24,10 @@ func (r *ModifiesValRecRule) Apply(file *lint.File, _ lint.Arguments) []lint.Fai
 			continue // skip, not a method
 		}
 
+		if funcDecl.Body == nil {
+			continue // the method is implemented elsewhere, such as in assembly
+		}
+
 		receiver := funcDecl.Recv.List[0]
 		if r.mustSkip(receiver, file.Pkg) {
 			continue

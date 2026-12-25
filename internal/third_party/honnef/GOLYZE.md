@@ -40,6 +40,12 @@ neither an interface, a type parameter, a union nor invalid without
 initializers out of the package's init function; golyze sets it for those of
 generated files.
 
+SA1016 offers no fix that would leave `signal.Notify`, `Ignore` or `Reset`
+without signals, since they then act on every signal, and offers `SIGTERM`
+in place of `SIGKILL` only for `Notify`. Its findings are the same.
+`internal/third_party/staticcheck/testdata/sa1016` has the expected fixes, which
+replace those of the upstream test data.
+
 Update the copy by taking the upstream packages again (the list is
 `go list -deps -test ./...` filtered to the module) and reapplying these
 changes.

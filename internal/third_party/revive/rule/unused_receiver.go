@@ -79,6 +79,10 @@ func (r *UnusedReceiverRule) Apply(file *lint.File, _ lint.Arguments) []lint.Fai
 			continue
 		}
 
+		if funcDecl.Body == nil {
+			continue // the method is implemented elsewhere, such as in assembly
+		}
+
 		// inspect the func body looking for references to the receiver id
 		selectReceiverUses := func(n ast.Node) bool {
 			ident, isAnID := n.(*ast.Ident)

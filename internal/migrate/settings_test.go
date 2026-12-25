@@ -119,7 +119,7 @@ func TestEverySettingIsConverted(t *testing.T) {
 			}
 		}
 		_, listed := notConverted[name]
-		if reason, ok := migrate.LeftOut[name]; ok {
+		if reason, ok := leftOutFor(name); ok {
 			listed = true
 			if len(dropped) != 1 || !strings.HasSuffix(dropped[0], reason) {
 				t.Errorf("%s: got the report %q, want the reason that it is left out", name, dropped)
@@ -155,6 +155,17 @@ func TestEverySettingIsConverted(t *testing.T) {
 func below(setting, name string) bool {
 	rest, ok := strings.CutPrefix(setting, name)
 	return ok && strings.ContainsAny(rest[:1], ".[")
+}
+
+// leftOutFor returns the reason of migrate.LeftOut for the setting, or for one
+// that it is below.
+func leftOutFor(name string) (string, bool) {
+	for left, reason := range migrate.LeftOut {
+		if left == name || below(name, left) {
+			return reason, true
+		}
+	}
+	return "", false
 }
 
 func contextOf(name string) string {
