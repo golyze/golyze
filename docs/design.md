@@ -312,7 +312,7 @@ Package resolution (own lister; go list -deps -test -json for what it does not c
 
 golyze lists packages in process, and runs `go list -deps -test -json` (without `-export`) only for inputs it does not reproduce exactly. The own lister produces the same records `go list -e -deps -test -json` would: the same packages, IDs, files, imports, import maps, modules and errors. It covers:
 
-- the module graph of one main module with a pruned graph (go 1.17 or later), of `vendor/modules.txt`, or of a workspace, with `replace` in go.mod and go.work;
+- the module graph of one main module with a pruned graph (go 1.17 or later), of a workspace, or of the `vendor/modules.txt` of either, with `replace` in go.mod and go.work;
 - the `./...` walk: nested modules, `testdata`, `_` and `.` directories, vendor, and go.mod `ignore` directives;
 - file selection through go/build's `Context`, given the go command's tool and release tags, so build constraints, file-name suffixes and `go1.N` tags match;
 - embed patterns, cgo's implicit imports, and the test variants and recompiled copies of `-test`.

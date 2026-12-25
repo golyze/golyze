@@ -22,7 +22,7 @@ type moduleSet struct {
 	workspace bool
 	modcache  string
 	toolchain string // go env GOVERSION
-	vendor    bool
+	vendorDir string // in vendor mode, the directory that has every other package
 	// selected is the version go uses of each module that is not a main
 	// module: for one main module, the version its go.mod requires (go
 	// checks the rest of the graph agrees, see spotCheck); for a
@@ -83,16 +83,15 @@ func loadModuleSet(env map[string]string, modFlag string) (*moduleSet, error) {
 			return nil, decline("go.mod excludes a required version of %s", x.Mod.Path)
 		}
 	}
-	switch modFlag {
-	case "vendor":
-		ms.vendor = true
-	case "":
-		if fi, err := os.Stat(filepath.Join(m.Dir, "vendor")); err == nil && fi.IsDir() && version.Compare("go"+m.GoVersion, "go1.14") >= 0 {
-			ms.vendor = true
+	if dir := filepath.Join(m.Dir, "vendor"); modFlag == "vendor" || modFlag == "" && isDir(dir) {
+		v, err := readVendor(dir, ms.toolchain)
+		if err != nil {
+			return nil, err
 		}
-	}
-	if ms.vendor {
-		if err := ms.readVendor(f); err != nil {
+		if v.workspace {
+			return nil, decline("vendor/modules.txt of a workspace")
+		}
+		if err := ms.useVendor(v, dir, "", []*modfile.File{f}, nil); err != nil {
 			return nil, err
 		}
 		return ms, nil
@@ -170,11 +169,16 @@ func (ms *moduleSet) loadWorkspace(gowork, modFlag string) error {
 		return decline("go.work needs go %s", wf.Go.Version)
 	}
 	wdir := filepath.Dir(gowork)
-	if modFlag == "vendor" {
-		return decline("workspace vendor mode")
-	}
-	if fi, err := os.Stat(filepath.Join(wdir, "vendor")); err == nil && fi.IsDir() {
-		return decline("workspace vendor directory")
+	var vendor *vendorList
+	vendorDir := filepath.Join(wdir, "vendor")
+	if modFlag == "vendor" || modFlag == "" && isDir(vendorDir) {
+		if vendor, err = readVendor(vendorDir, ms.toolchain); err != nil {
+			return err
+		}
+		if !vendor.workspace {
+			// go ignores it, and fails with -mod=vendor.
+			return decline("vendor/modules.txt is not of the workspace")
+		}
 	}
 	for _, r := range wf.Replace {
 		k := r.Old.Path + "@" + r.Old.Version
@@ -216,6 +220,9 @@ func (ms *moduleSet) loadWorkspace(gowork, modFlag string) error {
 	}
 	if len(ms.mains) == 0 {
 		return decline("go.work uses no modules")
+	}
+	if vendor != nil {
+		return ms.useVendor(vendor, vendorDir, wdir, files, wf.Replace)
 	}
 	if err := ms.readSums(gowork + ".sum"); err != nil {
 		return err
@@ -477,9 +484,9 @@ func (ms *moduleSet) locate(imp string) (string, *Module, error) {
 			cands = append(cands, cand{dir, &mod})
 		}
 	}
-	if ms.vendor {
+	if ms.vendorDir != "" {
 		if m := ms.vendored[imp]; m != nil {
-			cands = append(cands, cand{filepath.Join(ms.mains[0].Dir, "vendor", filepath.FromSlash(imp)), m})
+			cands = append(cands, cand{filepath.Join(ms.vendorDir, filepath.FromSlash(imp)), m})
 		}
 	} else {
 		for prefix := imp; ; {
@@ -508,7 +515,7 @@ func (ms *moduleSet) locate(imp string) (string, *Module, error) {
 		return "", nil, decline("no module provides %s", imp)
 	case 1:
 		c := cands[0]
-		if !ms.vendor && !c.m.Main {
+		if ms.vendorDir == "" && !c.m.Main {
 			if err := ms.checkProvider(c.m); err != nil {
 				return "", nil, err
 			}
@@ -634,79 +641,6 @@ func (ms *moduleSet) spotCheck(m *Module) error {
 	for _, r := range f.Require {
 		if v, ok := ms.selected[r.Mod.Path]; ok && semver.Compare(v, r.Mod.Version) < 0 {
 			return decline("%s requires %s %s, newer than go.mod's %s", m.Path, r.Mod.Path, r.Mod.Version, v)
-		}
-	}
-	return nil
-}
-
-// readVendor reads vendor/modules.txt and declines when it disagrees with
-// go.mod, which go treats as fatal.
-func (ms *moduleSet) readVendor(f *modfile.File) error {
-	data, err := os.ReadFile(filepath.Join(ms.mains[0].Dir, "vendor", "modules.txt"))
-	if err != nil {
-		return decline("reading vendor/modules.txt: %v", err)
-	}
-	ms.vendored = map[string]*Module{}
-	explicit := map[string]string{}
-	vendorReplace := map[string]string{}
-	var cur *Module
-	for line := range strings.SplitSeq(string(data), "\n") {
-		switch {
-		case strings.HasPrefix(line, "# "):
-			fs := strings.Fields(line[2:])
-			cur = nil
-			if len(fs) == 0 {
-				continue
-			}
-			m := &Module{Path: fs[0]}
-			rest := fs[1:]
-			if len(rest) > 0 && rest[0] != "=>" {
-				m.Version, rest = rest[0], rest[1:]
-			}
-			if len(rest) > 0 && rest[0] == "=>" {
-				vendorReplace[m.Path+"@"+m.Version] = strings.Join(rest[1:], " ")
-			}
-			cur = m
-		case strings.HasPrefix(line, "## "):
-			if cur == nil {
-				if strings.Contains(line, "workspace") {
-					return decline("vendor/modules.txt of a workspace")
-				}
-				continue
-			}
-			for a := range strings.SplitSeq(line[3:], ";") {
-				a = strings.TrimSpace(a)
-				switch {
-				case a == "explicit":
-					explicit[cur.Path] = cur.Version
-				case strings.HasPrefix(a, "go "):
-					cur.GoVersion = strings.TrimPrefix(a, "go ")
-				}
-			}
-		case line == "" || strings.HasPrefix(line, "#"):
-		default:
-			if cur == nil {
-				return decline("vendor/modules.txt: package line outside a module")
-			}
-			ms.vendored[line] = cur
-		}
-	}
-	for _, r := range f.Require {
-		if explicit[r.Mod.Path] != r.Mod.Version {
-			return decline("vendor/modules.txt is inconsistent with go.mod for %s", r.Mod.Path)
-		}
-	}
-	if len(explicit) != len(ms.selected) {
-		return decline("vendor/modules.txt lists explicit modules go.mod does not require")
-	}
-	for _, r := range f.Replace {
-		k := r.Old.Path + "@" + r.Old.Version
-		want := r.New.Path
-		if r.New.Version != "" {
-			want += " " + r.New.Version
-		}
-		if got, ok := vendorReplace[k]; ok && got != want {
-			return decline("vendor/modules.txt replaces %s differently", k)
 		}
 	}
 	return nil
