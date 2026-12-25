@@ -471,6 +471,9 @@ type Extra struct {
 	NotNeeded []NotNeeded
 	// Outcome is how the run ended.
 	Outcome Outcome
+	// Rel spells the files that messages name; nil leaves them. The places of
+	// issues stay as they are.
+	Rel func(string) string
 }
 
 // WriteJSON writes issues in the shape of golangci-lint's JSON report, so
@@ -485,11 +488,15 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 		Pos        Position
 		End        End `json:",omitzero"`
 	}
+	rel := extra.Rel
+	if rel == nil {
+		rel = func(p string) string { return p }
+	}
 	list := func(issues []Issue) []issue {
 		out := make([]issue, 0, len(issues))
 		for _, is := range issues {
 			out = append(out, issue{
-				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: is.Text, Hint: is.Hint,
+				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: RelativeText(is, rel), Hint: is.Hint,
 				Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column}, End: is.End,
 			})
 		}

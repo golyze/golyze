@@ -274,7 +274,7 @@ func (r migrationReport) commentCount() string {
 
 func (r migrationReport) finding(is report.Issue) string {
 	pos := r.pos(is.Pos)
-	return fmt.Sprintf("%s:%d:%d: %s (%s)", r.rel(pos.Filename), pos.Line, pos.Column, is.Text, is.Rule)
+	return fmt.Sprintf("%s:%d:%d: %s (%s)", r.rel(pos.Filename), pos.Line, pos.Column, report.RelativeText(is, r.rel), is.Rule)
 }
 
 // pos is where a position in the files before the migration is now.

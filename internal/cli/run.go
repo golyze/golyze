@@ -246,7 +246,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		case out.Errors > 0 || *denyWarnings && out.Warnings > 0:
 			code, out.Result = 1, report.Fail
 		}
-		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded}
+		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded, Rel: rel}
 		if cmp != nil {
 			extra.Changes = cmp.changes()
 			res.OtherModules = cmp.otherModules
