@@ -60,6 +60,27 @@ func TestAllowsPkgConfig(t *testing.T) {
 	}
 }
 
+func TestPkgConfigArgs(t *testing.T) {
+	for _, tc := range []struct {
+		names string
+		want  string // empty: only the go command can ask
+	}{
+		{"x", "--cflags -- x"},
+		{"x --static y", "--cflags --static -- x y"},
+		{"--define-variable=prefix=/usr -- x", "--cflags --define-variable=prefix=/usr -- x"},
+		{"--define-variable=prefix=$x x", ""},
+		{"--log-file=x x", ""},
+		{"--static=x x", ""},
+		{"-static x", ""},
+		{"./x.pc", ""},
+	} {
+		got, ok := pkgConfigArgs(strings.Fields(tc.names))
+		if ok != (tc.want != "") || ok && strings.Join(got, " ") != tc.want {
+			t.Errorf("%q: %q, %v, want %q", tc.names, got, ok, tc.want)
+		}
+	}
+}
+
 // TestCgoFlagsMatchGo fails when the installed Go refuses a flag that the
 // lists here allow. A flag that only Go allows costs time and nothing else.
 func TestCgoFlagsMatchGo(t *testing.T) {
@@ -106,6 +127,7 @@ func TestCgoFlagsMatchGo(t *testing.T) {
 	subset("cgoFlags", cgoFlags, upstream["validCompilerFlags"])
 	subset("cgoFlagsWithArg", cgoFlagsWithArg, upstream["validCompilerFlagsWithNextArg"])
 	subset("cgoLanguage", []string{cgoLanguage.String()}, upstream["validCompilerXLang"])
+	subset("pkgConfigOptions", pkgConfigOptions, upstream["validPkgConfigFlags"])
 	subset("cgoFlagsRefused", upstream["invalidCompilerFlags"], cgoFlagsRefused)
 }
 

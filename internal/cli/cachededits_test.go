@@ -391,7 +391,14 @@ func TestCachedEnvironment(t *testing.T) {
 	}
 	// T is a number unless the compiler is told that it is a pointer.
 	cgo := func(directive string) cachetest.Files {
-		return cachetest.Files{"m/cgo/c.go": "package cgo\n\n// " + directive + "\n// #ifdef POINTER\n// typedef int *T;\n// #else\n// typedef int T;\n// #endif\nimport \"C\"\n\nvar V C.T = 1\n"}
+		return cachetest.Files{"m/importer/i.go": "package importer\n\nimport _ \"example.com/m/cgo\"\n", "m/cgo/c.go": "package cgo\n\n// " + directive + "\n// #ifdef POINTER\n// typedef int *T;\n// #else\n// typedef int T;\n// #endif\nimport \"C\"\n\nvar V C.T = 1\n"}
+	}
+	// far has an I or not, by the length of an array in cgo, which it does not import.
+	far := cachetest.Files{
+		"m/golyze.yaml":            cachetest.Config("local/far: error"),
+		"m/.golyze/rules/far.yaml": "message: \"{x} is an I.\"\nhint: Pass something else.\npattern: use($x)\nwhere:\n  x: { implements: example.com/m/cgo.I }\n",
+		"m/cgo/c.go":               "package cgo\n\n// #cgo pkg-config: some\n// #ifdef POINTER\n// #define N 1\n// #else\n// #define N 2\n// #endif\nimport \"C\"\n\ntype I interface{ M() [C.N]int }\n",
+		"m/far/f.go":               "package far\n\nfunc use(any) {}\n\ntype S struct{}\n\nfunc (S) M() (a [1]int) { return a }\n\nfunc F() { use(S{}) }\n",
 	}
 	module := cachetest.Module()
 	for _, tc := range []struct {
@@ -400,9 +407,15 @@ func TestCachedEnvironment(t *testing.T) {
 		edit   cachetest.Edit
 		before string // DIR is the directory of the files
 		after  string // default: before
+		args   string // default: ./...
 	}{
 		{name: "CC", files: cgo("// See below."), before: "CC=" + cc, after: "CC=DIR/cc"},
 		{name: "PKG_CONFIG", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG=DIR/no-flags", after: "PKG_CONFIG=DIR/pointer"},
+		{name: "PKG_CONFIG_PATH", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG_PATH=DIR/number", after: "PKG_CONFIG_PATH=DIR/pointers"},
+		{name: "file that pkg-config reads", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG_PATH=DIR/number",
+			edit: cachetest.Edit{Write: cachetest.Files{"number/some": "-DPOINTER\n"}}},
+		{name: "pkg-config fails for an import", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG_PATH=DIR/number", after: "PKG_CONFIG_PATH=DIR/nowhere", args: "./importer"},
+		{name: "PKG_CONFIG_PATH for a type that a rule names", files: far, before: "PKG_CONFIG_PATH=DIR/number", after: "PKG_CONFIG_PATH=DIR/pointers"},
 		{name: "file that -modfile names", files: cachetest.Files{"other.mod": module["m/go.mod"]},
 			edit:   cachetest.Edit{Write: cachetest.Files{"other.mod": strings.Replace(module["m/go.mod"], "../lib", "../lib2", 1)}},
 			before: "GOFLAGS=-modfile=DIR/other.mod"},
@@ -413,24 +426,27 @@ func TestCachedEnvironment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir, cache := t.TempDir(), t.TempDir()
-			for _, files := range []cachetest.Files{module, tc.files, {
+			for _, files := range []cachetest.Files{module, {
 				"m/golyze.yaml": cachetest.Config("errcheck/unchecked-error: error"),
 				"cc":            "#!/bin/sh\nexec " + cc + " -DPOINTER \"$@\"\n",
 				"no-flags":      "#!/bin/sh\n",
 				"pointer":       "#!/bin/sh\ncase $1 in --cflags) echo -DPOINTER ;; esac\n",
-			}} {
+				"from-path":     "#!/bin/sh\ncase $1 in --cflags) cat \"$PKG_CONFIG_PATH/some\" ;; esac\n",
+				"number/some":   "\n",
+				"pointers/some": "-DPOINTER\n",
+			}, tc.files} {
 				if err := files.Write(dir); err != nil {
 					t.Fatal(err)
 				}
 			}
-			for _, name := range []string{"cc", "no-flags", "pointer"} {
+			for _, name := range []string{"cc", "no-flags", "pointer", "from-path"} {
 				if err := os.Chmod(filepath.Join(dir, name), 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
 			with := func(env string) cachetest.Runner {
 				env = strings.ReplaceAll(env, "DIR", dir)
-				return cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cachetest.Main), Env: []string{keptEnv + "=2", "CGO_ENABLED=1", env}, Args: []string{"./..."}, Limit: time.Minute}.Run
+				return cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cachetest.Main), Env: []string{keptEnv + "=2", "CGO_ENABLED=1", "PKG_CONFIG=" + filepath.Join(dir, "from-path"), env}, Args: []string{cmp.Or(tc.args, "./...")}, Limit: time.Minute}.Run
 			}
 			base, _ := with(tc.before)(cache)
 			if _, err := tc.edit.Apply(dir); err != nil {

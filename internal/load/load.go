@@ -109,9 +109,10 @@ type Graph struct {
 	// Sources holds the files the own lister read; nil after go list.
 	Sources *Sources
 
-	listed []*listed
-	cgo    chan struct{} // closed when the cgo packages have their files
-	cgoErr error
+	listed     []*listed
+	pkgConfigs *pkgConfigs
+	cgo        chan struct{} // closed when the cgo packages have their files
+	cgoErr     error
 	// lacksCgo holds the packages with CgoErrors and all that import one of
 	// them, directly or not.
 	lacksCgo map[*Package]bool
@@ -164,6 +165,7 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 	g.cgo = make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	g.stopCgo = cancel
+	g.pkgConfigs = newPkgConfigs(ctx, o.Env, g.GoEnv["PKG_CONFIG"])
 	compile := func() {
 		defer close(g.cgo)
 		if g.cgoErr = compileCgo(ctx, g, o, spec); g.cgoErr != nil {

@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"cmp"
+	"crypto/rand"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -432,6 +433,11 @@ func (t *ruleTypes) source(p *load.Package) cache.Key {
 		seen[p] = true
 		for _, d := range p.Imports {
 			visit(d)
+		}
+		if c, err := t.g.PkgConfig(p); err != nil {
+			h.String(rand.Text()) // so that no run finds what is kept under the key
+		} else if c != nil {
+			h.String(c.Answer)
 		}
 		if immutable(p, t.g.GoEnv["GOMODCACHE"]) {
 			k, _ := sourceHash(p, t.g, t.files, false)
