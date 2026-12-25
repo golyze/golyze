@@ -68,6 +68,13 @@ func TestCachedEdits(t *testing.T) {
 	farI := func(new string) cachetest.Files {
 		return cachetest.Files{"m/b/b.go": strings.Replace(far["m/b/b.go"], "type I interface{ M() a.R }", new, 1)}
 	}
+	// The type that the rule names changes with the header of its package.
+	cgo := cachetest.Files{
+		"m/far/far.go":              strings.Replace(farSource, "M() int { return 0 }", "M() (a [1]int) { return a }", 1),
+		"m/h/h.go":                  "package h\n\n// #include \"n.h\"\nimport \"C\"\n\ntype I interface{ M() [C.N]int }\n",
+		"m/h/n.h":                   "#define N 2\n",
+		"m/.golyze/rules/impl.yaml": strings.Replace(module["m/.golyze/rules/impl.yaml"], "example.com/m/b.I", "example.com/m/h.I", 1),
+	}
 	never := func(name string) cachetest.Files { return cachetest.Files{name: "//go:build never\n\n" + added} }
 	// go walks no module in testdata, unless a pattern starts there.
 	inside := replaced("m/go.mod", "../lib", "./testdata/lib")
@@ -158,6 +165,7 @@ func TestCachedEdits(t *testing.T) {
 		{name: "type changed that an interface of a package that is not imported refers to", rules: []string{"local/impl: error"}, files: far, edit: cachetest.Edit{Write: cachetest.Files{"m/a/r.go": "package a\n\ntype R = string\n"}}},
 		{name: "interface deleted from a package that is not imported", rules: []string{"local/impl: error"}, files: far, edit: cachetest.Edit{Write: farI("")}},
 		{name: "interface broken in a package that is not imported", rules: []string{"local/impl: error"}, files: far, edit: cachetest.Edit{Write: farI("type I interface{ M() a.Q }")}},
+		{name: "C header edited of a package that is not imported", rules: []string{"local/impl: error"}, files: cgo, edit: cachetest.Edit{Write: cachetest.Files{"m/h/n.h": "#define N 1\n"}}},
 		{name: "package added with the name of one that a rule names", rules: []string{"local/short: error"}, files: short, edit: cachetest.Edit{Write: cachetest.Files{"m/z/b/b.go": "package b\n\ntype I interface{ Z() }\n"}}},
 		{name: "Is method added to another type of an imported package", rules: []string{"golyze/new-pointer-comparison: error"}, files: cachetest.Files{"m/op/op.go": "package op\n\ntype Op struct{ N int }\n\nfunc (*Op) Error() string { return \"\" }\n\ntype other struct{}\n", "m/use/use.go": "package use\n\nimport (\n\t\"errors\"\n\n\t\"example.com/m/op\"\n)\n\nfunc F(err error) bool { return errors.Is(err, &op.Op{}) }\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/op/op.go": "package op\n\ntype Op struct{ N int }\n\nfunc (*Op) Error() string { return \"\" }\n\ntype other struct{}\n\nfunc (other) Is(error) bool { return true }\n"}}},
 		{name: "Is method added to the package of an aliased type", rules: []string{"golyze/new-pointer-comparison: error"}, files: cachetest.Files{"m/op/op.go": "package op\n\ntype Op struct{ N int }\n\nfunc (*Op) Error() string { return \"\" }\n\ntype other struct{}\n\nvar _ = other{}\n", "m/mid/mid.go": "package mid\n\nimport \"example.com/m/op\"\n\ntype Op = op.Op\n", "m/use/use.go": "package use\n\nimport (\n\t\"errors\"\n\n\t\"example.com/m/mid\"\n)\n\nfunc F(err error) bool { return errors.Is(err, &mid.Op{}) }\n"}, edit: cachetest.Edit{Write: cachetest.Files{"m/op/op.go": "package op\n\ntype Op struct{ N int }\n\nfunc (*Op) Error() string { return \"\" }\n\ntype other struct{}\n\nvar _ = other{}\n\nfunc (other) Is(error) bool { return true }\n"}}, same: true},
