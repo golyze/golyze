@@ -11,7 +11,8 @@ import (
 
 // TestBuildForAnotherSystem builds the rules in a run that is about another
 // system, and changes a module they take from a directory: the binary must
-// run here, and be built again. The second build has a build tag.
+// run here, and be built again. The second build has a build tag. The rules are
+// behind a symbolic link, from which the path of that module does not lead to it.
 func TestBuildForAnotherSystem(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds golyze")
@@ -40,9 +41,9 @@ func TestBuildForAnotherSystem(t *testing.T) {
 	write("main.go", "package main\n\nfunc main() {}\n")
 	write("tools/lib/go.mod", "module example.com/lib\n\ngo 1.27\n")
 	write("tools/lib/lib.go", "package lib\n\nconst Text = \"first text\"\n")
-	write(".golyze/rules/go.mod", "module example.com/m/rules\n\ngo 1.27\n\nrequire (\n\texample.com/lib v0.0.0\n\tgolang.org/x/tools v0.54.0\n)\n\nreplace example.com/lib => ../../tools/lib\n")
-	write(".golyze/rules/go.sum", string(sum))
-	write(".golyze/rules/rules.go", `package rules
+	write("tools/rules/go.mod", "module example.com/m/rules\n\ngo 1.27\n\nrequire (\n\texample.com/lib v0.0.0\n\tgolang.org/x/tools v0.54.0\n)\n\nreplace example.com/lib => ../lib\n")
+	write("tools/rules/go.sum", string(sum))
+	write("tools/rules/rules.go", `package rules
 
 import (
 	"golang.org/x/tools/go/analysis"
@@ -55,6 +56,12 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	return nil, nil
 }}}
 `)
+	if err := os.Mkdir(filepath.Join(mod, ".golyze"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../tools/rules", filepath.Join(mod, ".golyze", "rules")); err != nil {
+		t.Skip(err)
+	}
 	goos := "linux"
 	if runtime.GOOS == goos {
 		goos = "darwin"
