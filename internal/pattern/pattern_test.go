@@ -788,3 +788,19 @@ func TestCandidateThatDoesNotLoad(t *testing.T) {
 		t.Errorf("nothing fits: %q, %v", got, tester.failed)
 	}
 }
+
+func TestLoadRefusesASecondDocument(t *testing.T) {
+	const one = "message: m\nhint: h\npattern: f()\n"
+	for text, want := range map[string]string{
+		one + "---\n" + one: ":5: a second YAML document",
+		one + "---\n":       "",
+	} {
+		p := filepath.Join(t.TempDir(), "r.yaml")
+		if err := writeFile(p, text); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadFile(p); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want %q", text, err, want)
+		}
+	}
+}

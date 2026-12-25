@@ -563,6 +563,7 @@ examples:
 ```
 
 - One rule per YAML file. The ID comes from the file name: `no-banned-call.yaml` is `local/no-banned-call`. `message` and `hint` are required.
+- A rule file and `golyze.yaml` each hold one YAML document. A second one is an error, so that nothing below a `---` is left out without a word. A `---` with nothing but comments after it is not one.
 - A rule declares its options with a type and a default. `golyze.yaml` sets them like the options of built-in rules, and unknown keys and wrong types are configuration errors.
   - Options are referenced only in `where` conditions and in the message, never spliced into the pattern text. The pattern alone then decides which nodes the rule subscribes to, and a value in `golyze.yaml` cannot turn the pattern into invalid Go. The conditions `object`, `type` and `text` take one. golyze refuses one in `implements` or `assignable-to`, whose types it finds before the options of each file are known.
   - A rule has one set of options per file, as built-in rules do. Banning two lists with different messages takes two rules.

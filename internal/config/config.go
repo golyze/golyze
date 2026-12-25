@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/premise"
+	"github.com/golyze/golyze/internal/yamldoc"
 )
 
 // Level of a rule.
@@ -240,8 +241,18 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 	var f file
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
+	switch err := dec.Decode(&f); {
+	case errors.Is(err, io.EOF):
+	case err != nil:
 		return nil, explain(path, data, err)
+	default:
+		line, err := yamldoc.Second(dec)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v", path, err)
+		}
+		if line != 0 {
+			return nil, fmt.Errorf("%s:%d: a second YAML document: a configuration file holds one", path, line)
+		}
 	}
 	lines, err := readLines(data)
 	if err != nil {
