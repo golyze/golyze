@@ -115,24 +115,20 @@ func (l *lintPackageComments) Visit(_ ast.Node) ast.Visitor {
 		lastCG = cg
 	}
 	if lastCG != nil && strings.HasPrefix(lastCG.Text(), prefix) {
-		endLine := commentGroupEndLine(l.file, lastCG)
-		pkgPos := l.file.ToPosition(l.fileAst.Package)
-		if endLine+1 < pkgPos.Line {
+		// The lines of the file, not those of its //line directives, which can
+		// count the comment and "package" in different files.
+		lines := token.NewFileSet().AddFile(l.file.Name, -1, len(l.file.Content()))
+		lines.SetLinesForContent(l.file.Content())
+		line := func(p token.Pos) int { return lines.Line(lines.Pos(l.file.ToPosition(p).Offset)) }
+		endLine := commentGroupEndLine(line, lastCG)
+		if endLine+1 < line(l.fileAst.Package) {
 			// There isn't a great place to anchor this error;
 			// the start of the blank lines between the doc and the package statement
 			// is at least pointing at the location of the problem.
-			pos := token.Position{
-				Filename: pkgPos.Filename,
-				// Offset not set; it is non-trivial, and doesn't appear to be needed.
-				Line:   endLine + 1,
-				Column: 1,
-			}
+			pos := l.fileAst.FileStart + token.Pos(lines.Offset(lines.LineStart(endLine+1)))
 			l.onFailure(lint.Failure{
-				Category: lint.FailureCategoryComments,
-				Position: lint.FailurePosition{
-					Start: pos,
-					End:   pos,
-				},
+				Category:   lint.FailureCategoryComments,
+				Position:   lint.ToFailurePosition(pos, pos, l.file),
 				Confidence: 0.9,
 				Failure:    "package comment is detached; there should be no blank lines between it and the package statement",
 			})
@@ -165,9 +161,9 @@ func (l *lintPackageComments) Visit(_ ast.Node) ast.Visitor {
 // It does not rely on [ast.CommentGroup.End] because that position is derived from the
 // comment text, from which the scanner strips carriage returns. On CRLF sources End()
 // therefore points before the actual end of a block comment (see https://go.dev/issue/41197).
-func commentGroupEndLine(file *lint.File, cg *ast.CommentGroup) int {
+func commentGroupEndLine(line func(token.Pos) int, cg *ast.CommentGroup) int {
 	lastComment := cg.List[len(cg.List)-1]
-	return file.ToPosition(lastComment.Slash).Line + strings.Count(lastComment.Text, "\n")
+	return line(lastComment.Slash) + strings.Count(lastComment.Text, "\n")
 }
 
 func isEmptyDoc(commentGroup *ast.CommentGroup) bool {

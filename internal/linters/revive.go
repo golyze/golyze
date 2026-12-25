@@ -446,8 +446,7 @@ func (r *reviveInOrder) applyAll(pkg *lint.Package, arguments lint.Arguments) ma
 
 // completePositions gives the file and an offset to the positions that a rule
 // wrote itself with only a line, for reviveLocator. It leaves alone one whose
-// line the file does not have, as when a //line directive stands between a
-// comment and the line that the rule counted from it.
+// line the file does not have.
 func completePositions(f *lint.File, rule string, failures []lint.Failure) {
 	// These two count the lines of the file, whatever its directives say.
 	counted := rule == "line-length-limit" || rule == "file-length-limit"
