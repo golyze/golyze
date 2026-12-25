@@ -331,7 +331,7 @@ func (rr *RuleReader) NewRules(o Options, module string, record *baseline.Record
 func (rr *RuleReader) stamp(m *manifest) {
 	for _, f := range rr.files {
 		if f.Info == nil {
-			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: f.Path, Size: -1})
+			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: f.Path, Size: noFile})
 			continue
 		}
 		m.RecordFiles = append(m.RecordFiles, stampOf(f.Path, f.Info, f.Data))
@@ -356,7 +356,7 @@ func (m *manifest) stampRecord(r *baseline.Record, stamped func(dir string) bool
 	for _, path := range r.Absent {
 		// Its directory's stamp shows one that appears.
 		if !stamped(filepath.Dir(path)) {
-			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: -1})
+			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: noFile})
 		}
 	}
 }

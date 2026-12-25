@@ -320,3 +320,54 @@ func TestGoModEdit(t *testing.T) {
 		})
 	}
 }
+
+// TestLinkTargetAppears generates the file that a symbolic link in a package
+// leads to: the directory of the link does not change then. Until that, a run
+// without a change is served from the cache.
+func TestLinkTargetAppears(t *testing.T) {
+	const unchecked = "import \"os\"\n\nfunc Gen() { os.Remove(\"x\") }\n"
+	for _, tc := range []struct {
+		name, link, to, text string
+		files                map[string]string
+	}{
+		{name: "source", link: "m/a/gen.go", to: "../../gen/x.go", text: "package a\n\n" + unchecked},
+		{name: "in a directory that is missing too", link: "m/a/gen.go", to: "../../gen/late/x.go", text: "package a\n\n" + unchecked},
+		{name: "test", link: "m/a/gen_test.go", to: "../../gen/x.go", text: "package a\n\n" + unchecked},
+		{name: "left out by its name", link: "m/a/gen_plan9.go", to: "../../gen/x.go", text: "//go:build linux ||\n\npackage a\n"},
+		{name: "in a replaced module", link: "r/gen.go", to: "../gen/x.go", text: "package r\n\nfunc E() error { return nil }\n", files: map[string]string{
+			"m/go.mod": "module example.com/m\n\ngo 1.27\n\nrequire example.com/r v0.0.0\n\nreplace example.com/r => ../r\n",
+			"m/b/b.go": "package b\n\nimport \"example.com/r\"\n\nfunc B() { r.E() }\n",
+			"r/go.mod": "module example.com/r\n\ngo 1.27\n",
+			"r/r.go":   "package r\n",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, cacheDir := t.TempDir(), t.TempDir()
+			writeTree(t, root, map[string]string{
+				"m/go.mod":      "module example.com/m\n\ngo 1.27\n",
+				"m/golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  govet/buildtag: error\n",
+				"m/a/a.go":      "package a\n",
+				"gen/other.txt": "",
+			})
+			writeTree(t, root, tc.files)
+			if err := os.Symlink(filepath.FromSlash(tc.to), filepath.Join(root, filepath.FromSlash(tc.link))); err != nil {
+				t.Fatal(err)
+			}
+			run := func(cacheDir string) ([]string, string) { return lintTree(t, filepath.Join(root, "m"), cacheDir) }
+			before, _ := run(cacheDir)
+			if _, log := run(cacheDir); !strings.Contains(log, "no change since the last run") {
+				t.Errorf("linted again without a change:\n%s", log)
+			}
+			target := filepath.Join(filepath.Dir(tc.link), tc.to)
+			writeTree(t, root, map[string]string{target: tc.text})
+			after, _ := cachetest.Check(t, "target added", cacheDir, run)
+			if slices.Equal(before, after) {
+				t.Errorf("the target changes nothing: %q", after)
+			}
+			if err := os.Remove(filepath.Join(root, target)); err != nil {
+				t.Fatal(err)
+			}
+			cachetest.Check(t, "target deleted", cacheDir, run)
+		})
+	}
+}

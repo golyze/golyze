@@ -385,7 +385,7 @@ func Run(o Options) (*Result, error) {
 		var dirs stampedDirs
 		if manifests {
 			dirs = inputs().stampDirs(full.configs)
-			ft.hashAll(dirs.leftOut)
+			ft.hashAll(slices.Concat(dirs.leftOut, dirs.invalid))
 			dirStamps <- dirs
 		}
 		if !ed.none() && !o.LeaveOutUnbuilt {
@@ -1524,7 +1524,7 @@ func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
 	for _, st := range files {
 		fi, err := os.Stat(st.Path)
 		if err != nil {
-			if st.Size == -1 && errors.Is(err, fs.ErrNotExist) && !config.Exists(st.Path) {
+			if st.holdsWithout(err) {
 				continue
 			}
 			return false
@@ -1583,8 +1583,11 @@ func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
 // directories stampDirs found.
 func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDirs) {
 	sources, others := dependedOn(in, s)
-	for _, name := range sources {
-		ft.hash(name)
+	notRead := map[string]bool{}
+	for _, name := range slices.Concat(sources, dirs.invalid) {
+		if _, ok := ft.hash(name); !ok {
+			notRead[name] = true
+		}
 	}
 	absent := map[string]bool{}
 	for _, name := range slices.Concat(others, dirs.leftOut) {
@@ -1603,8 +1606,11 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 		case err == nil && fi.IsDir(): // go takes no directory for a go.mod or go.work
 			m.Dirs = append(m.Dirs, newDirStamp(name, fi))
 		default:
-			m.Files = append(m.Files, fileStamp{Path: name, Size: -1})
+			m.Files = append(m.Files, fileStamp{Path: name, Size: noFile})
 		}
+	}
+	for name := range notRead {
+		m.Files = append(m.Files, fileStamp{Path: name, Size: unreadFile})
 	}
 	m.Files = append(m.Files, ft.stamps()...)
 	m.headers = ft.headers()
