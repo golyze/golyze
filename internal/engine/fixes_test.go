@@ -227,9 +227,9 @@ func TestFixKeyErrors(t *testing.T) {
 		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/pat: { level: error, fix: safe }\n":           "golyze.yaml:4: local/pat" + none,
 		"rules:\n  golyze/unused-suppression: { level: warning, fix: suggestion }\n":                            "",
 		"rules:\n  golyze/suppression-reason: { level: warning, fix: safe }\n":                                  "golyze.yaml:2: golyze/suppression-reason" + none,
-		"rules:\n  local/old: { level: error, fix: always }\n":                                                  `golyze.yaml: rules: local/old: unknown fix "always" (want safe or suggestion)`,
-		"rules:\n  local/old: { level: error, fix: }\n":                                                         `golyze.yaml: rules: local/old: unknown fix "" (want safe or suggestion)`,
-		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/old: { level: error, fix: { edit: safe } }\n": `golyze.yaml: rules: local/old: unknown fix "" (want safe or suggestion)`,
+		"rules:\n  local/old: { level: error, fix: always }\n":                                                  `golyze.yaml:2: rules: local/old: unknown fix "always" (want safe or suggestion)`,
+		"rules:\n  local/old: { level: error, fix: }\n":                                                         `golyze.yaml:2: rules: local/old: unknown fix "" (want safe or suggestion)`,
+		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/old: { level: error, fix: { edit: safe } }\n": `golyze.yaml:4: rules: local/old: unknown fix "" (want safe or suggestion)`,
 	} {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"golyze.yaml": yaml, ".golyze/rules/pat.yaml": "message: m\nhint: h\npattern: time.Now()\n"})

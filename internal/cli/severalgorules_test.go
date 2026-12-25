@@ -219,7 +219,7 @@ main.go:5:2: at the root (local/call)
 		put(t, files)
 		put(t, map[string]string{filepath.Join(tc.config, "golyze.yaml"): premise})
 		for range 2 {
-			if stderr := want("a premise in "+tc.config+", from "+tc.dir, tc.dir, 1, tc.stdout, "example.com/m/..."); stderr != tc.stderr {
+			if stderr := want("a premise in "+tc.config+", from "+tc.dir, tc.dir, 1, tc.stdout, "example.com/m/..."); stderr = withoutNoRule(stderr); stderr != tc.stderr {
 				t.Errorf("a premise in %s, from %s: stderr %q, want %q", tc.config, tc.dir, stderr, tc.stderr)
 			}
 		}
@@ -236,7 +236,7 @@ main.go:5:2: at the root (local/call)
 		t.Fatal(err)
 	}
 	put(t, map[string]string{"go.mod": strings.Replace(string(mod), "go 1.27", "go 1.21", 1), "a/golyze.yaml": premise})
-	if stderr := want("premises that hold", ".", 1, all); stderr != "" {
+	if stderr := want("premises that hold", ".", 1, all); withoutNoRule(stderr) != "" {
 		t.Errorf("premises that hold: %s", stderr)
 	}
 	put(t, map[string]string{"go.mod": string(mod)})

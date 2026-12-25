@@ -177,7 +177,7 @@ func Run(o Options) (*Result, error) {
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
 			warnTypes(o.Warn, prev.TypeProblems)
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
+			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Moves: prev.Moves, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, Packages: prev.Packages, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
 			if res.Checked == 0 {
 				res.Unlinted = t.nothing()
 			}
@@ -190,7 +190,7 @@ func Run(o Options) (*Result, error) {
 			}
 			if o.Compare {
 				res.Untyped, res.Configs, res.Suppressions = prev.Untyped, prev.Configs, prev.Suppressions
-				res.Packages, res.Excluded, res.Unshown = prev.Packages, prev.Excluded, prev.Unshown
+				res.Excluded, res.Unshown = prev.Excluded, prev.Unshown
 				for _, st := range prev.Files {
 					res.Files = append(res.Files, st.Path)
 				}
@@ -976,12 +976,12 @@ func Run(o Options) (*Result, error) {
 	if linted == 0 {
 		res.Unlinted = t.nothing()
 	}
+	res.Packages = modulePackages(g)
 	if o.Compare {
 		sources, others := dependedOn(inputs(), full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressed
 		res.Unshown = distinctUnshown(res.Unshown)
-		res.Packages = modulePackages(g)
 		for _, p := range g.Packages {
 			if p.Target {
 				res.Excluded = append(res.Excluded, p.Ignored...)

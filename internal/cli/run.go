@@ -295,6 +295,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			writeMoves(notes, res.Moves, dir)
 		}
 		writeNotNeeded(stderr, res.NotNeeded, rel)
+		writeUnusedConfigs(stderr, lookup, res, rel)
 		if cmp == nil && !isJSON && !fixes.diff {
 			fmt.Fprint(stdout, fixes.more(res.Issues, res.Safe))
 		}
@@ -368,6 +369,30 @@ func addModuleLevels(lookup *config.Lookup, rules []string, res *engine.Result) 
 	}
 	res.RuleLevels = levels
 	return nil
+}
+
+// writeUnusedConfigs says which configuration files have no effect that their
+// author may take a passing run for: one that is not read because of its name,
+// and one that turns no rule on.
+func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, rel func(string) string) {
+	var dirs []string
+	for _, in := range res.Packages {
+		dirs = append(dirs, in...)
+	}
+	for _, path := range lookup.Misnamed(dirs) {
+		fmt.Fprintf(w, "golyze: %s is not read: rename it to %s\n", printable(rel(path)), config.FileName)
+	}
+	var paths []string
+	for _, in := range res.ModuleConfigs {
+		paths = append(paths, in...)
+	}
+	slices.Sort(paths)
+	for _, path := range slices.Compact(paths) {
+		// The run has read it, so there is no error left to report.
+		if c, err := lookup.File(path); err == nil && path != "" && len(c.Enabled()) == 0 {
+			fmt.Fprintf(w, "golyze: %s turns on no rule: for the default ones, add extends: [golyze:recommended]\n", printable(rel(path)))
+		}
+	}
 }
 
 // checkRules returns why each rule of --rules that cannot report anything

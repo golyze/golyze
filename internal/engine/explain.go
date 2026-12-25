@@ -210,7 +210,13 @@ func explainLinter(name string) (*Explanation, error) {
 		for _, l := range linters.All() {
 			names = append(names, l.Name)
 		}
-		return nil, &ConfigError{fmt.Errorf("unknown rule or linter %q%s", name, nearest(name, names))}
+		var ids []string
+		for _, l := range linters.All() {
+			for _, c := range l.Checks {
+				ids = append(ids, c.ID())
+			}
+		}
+		return nil, &ConfigError{fmt.Errorf("unknown rule or linter %q%s", name, cmp.Or(byCheck(name, ids), nearest(name, names)))}
 	}
 	out := &Explanation{}
 	for _, c := range checks {

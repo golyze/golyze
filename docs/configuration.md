@@ -25,6 +25,8 @@ builds:
   default: { tags: [integration] }
 ```
 
+The name has to be `golyze.yaml`: `golyze run` says so about a `golyze.yml` or `.golyze.yaml` that it does not read. A file that turns on no rule, such as one with only `ignores`, replaces the default rules by none, and `golyze run` says that too.
+
 Unknown keys, rule IDs and options are errors, and golyze suggests the nearest rule ID, so a typo does not leave a rule off without notice. An unknown rule ID is an error at every level, `off` included, under `rules`, under `overrides` and in extended files. The options of a rule that is on in no file are not checked.
 
 There is one exception. golyze learns the names of [Go rules](custom-rules.md#analyzers) by building them, and does not build them only to check a name. When a Go rule module is visible and no Go rule is enabled, an unknown `local/` ID set to `off` passes.
@@ -126,7 +128,7 @@ A few of its rules, marked "not in tests", are off in `**/*_test.go`. An entry f
 
 `extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The exceptions are [`premise`](#premises) and [`style`](custom-rules.md#style-rules): only the entry under `rules` has them, and an override does not change them.
 
-`extends` takes `golyze:recommended` and other `golyze.yaml` files by relative path:
+`extends` takes `golyze:recommended` and other `golyze.yaml` files by relative path, which starts with `./` or `../`:
 
 ```yaml
 extends:
@@ -148,7 +150,7 @@ To see what applies to one file, and the file and line that set each value, run 
 
 - **`overrides`** changes the level and the options of rules in the files its globs match. See [Options per file](#options-per-file).
 - **`ignores`** drops the issues in the files its globs match. They are still type-checked. One finding is an exception, see below.
-- **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob for files below that directory matches them also when `--config` and the working directory reach the repository through different symbolic links. A glob that starts with `!` takes files out again.
+- **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob for files below that directory matches them also when `--config` and the working directory reach the repository through different symbolic links. A glob that names a directory, such as `internal/gen`, `internal/gen/` or `**/gen`, matches the files below it, and `./` in front changes nothing. A glob that starts with `!` takes files out again, so it cannot be the first of a list: for every file but some, start with `"**"`. One that starts with `/` is an error.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
 - **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#targets). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.

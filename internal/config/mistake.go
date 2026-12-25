@@ -150,6 +150,9 @@ func (w *walk) object(n *yaml.Node, t reflect.Type, where string) error {
 		}
 		written[name] = true
 		if types[name] == nil {
+			if t == reflect.TypeFor[ruleValue]() {
+				return w.at(key, where, "unknown key %q (want %s; the options of a rule go under options)", name, oneOf(names))
+			}
 			return w.at(key, where, "unknown key %q (want %s)", name, oneOf(names))
 		}
 		return w.check(value, types[name], where+name+": ")

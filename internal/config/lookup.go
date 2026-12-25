@@ -345,6 +345,33 @@ func (l *Lookup) File(path string) (*Config, error) {
 	return read()
 }
 
+// notRead are the names that a configuration file is given by mistake.
+var notRead = []string{"golyze.yml", ".golyze.yaml", ".golyze.yml"}
+
+// Misnamed lists, sorted, the files in these directories and above them that
+// look like a configuration file and that no lookup reads because of their name.
+func (l *Lookup) Misnamed(dirs []string) []string {
+	if l.every != nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		for !seen[dir] {
+			seen[dir] = true
+			for _, name := range notRead {
+				path := filepath.Join(dir, name)
+				if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+					out = append(out, path)
+				}
+			}
+			dir = filepath.Dir(dir)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Absent lists where a golyze.yaml would change which one the files in dirs,
 // or the go.mod in modules, have, were it added.
 func (l *Lookup) Absent(dirs, modules []string) []string {

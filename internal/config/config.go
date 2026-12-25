@@ -3,10 +3,12 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,6 +47,9 @@ func parseLevel(s string) (Level, error) {
 		return Warning, nil
 	case "error":
 		return Error, nil
+	}
+	if s == "" {
+		return Off, errors.New("level is missing (want off, shadow, warning or error)")
 	}
 	if s == "warn" {
 		return Off, fmt.Errorf("unknown level %q (did you mean warning?)", s)
@@ -256,13 +261,17 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 	dir := filepath.Dir(path)
 	globsIn := newGlobDir(dir)
 	c := &Config{Path: path, Dir: dir, Rules: map[string]Rule{}, Files: []string{path}}
-	for _, e := range f.Extends {
+	for i, e := range f.Extends {
+		at := path
+		if i < len(lines.extends) {
+			at = fmt.Sprintf("%s:%d", path, lines.extends[i])
+		}
 		var base *Config
 		switch {
 		case strings.HasPrefix(e, "golyze:"):
 			rules, err := from.presets(e)
 			if err != nil {
-				return nil, fmt.Errorf("%s: extends: %v", path, err)
+				return nil, fmt.Errorf("%s: extends: %v", at, err)
 			}
 			base = &Config{Rules: rules, presets: []preset{{e, rules}}}
 		case strings.HasPrefix(e, "./") || strings.HasPrefix(e, "../") || filepath.IsAbs(e):
@@ -274,7 +283,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 				return nil, err
 			}
 		default:
-			return nil, fmt.Errorf("%s: extends %q: shared configurations from modules are not supported by the prototype", path, e)
+			return nil, fmt.Errorf("%s: extends %q: %s", at, e, wrongExtends(e, dir, from))
 		}
 		for id, r := range base.Rules {
 			// Of two files of extends that set a rule, the first applies again
@@ -310,7 +319,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		if len(o.Files) == 0 {
 			return nil, fmt.Errorf("%s: overrides[%d]: files is required", path, i)
 		}
-		globs, err := compileGlobs(o.Files, path, nil)
+		globs, err := readGlobs(o.Files, path, nil)
 		if err != nil {
 			return nil, fmt.Errorf("%s: overrides[%d]: %v", path, i, err)
 		}
@@ -325,7 +334,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		c.Overrides = append(c.Overrides, Override{Files: globs, Rules: rules, dir: globsIn})
 	}
 	if f.Ignores != nil {
-		if c.Ignores, err = compileGlobs(f.Ignores, path, lines.ignores); err != nil {
+		if c.Ignores, err = readGlobs(f.Ignores, path, lines.ignores); err != nil {
 			return nil, fmt.Errorf("%s: ignores: %v", path, err)
 		}
 		c.ignoresDir = globsIn
@@ -346,19 +355,43 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 	return c, nil
 }
 
+// wrongExtends says what to write for an entry of extends that is neither a
+// preset nor a path. dir is the directory of the file it is in.
+func wrongExtends(entry, dir string, from source) string {
+	if _, err := from.readFile(filepath.Join(dir, entry)); err == nil {
+		return fmt.Sprintf("a path starts with ./ or ../: write ./%s", filepath.ToSlash(filepath.Clean(entry)))
+	}
+	preset := "golyze:" + entry
+	if _, err := from.presets(preset); err == nil {
+		return fmt.Sprintf("did you mean %s?", preset)
+	}
+	if first, _, _ := strings.Cut(entry, "/"); strings.Contains(first, ".") && strings.Contains(entry, "/") {
+		return "shared configurations from modules are not supported yet"
+	}
+	return "want golyze:recommended, or the path of a configuration file that starts with ./ or ../"
+}
+
 // RuleDir is where the rules next to a configuration file are.
 func RuleDir(path string) string { return filepath.Join(filepath.Dir(path), ".golyze", "rules") }
 
 func convertRules(in map[string]ruleValue, path string, lines map[string]int, override bool) (map[string]Rule, error) {
 	out := make(map[string]Rule, len(in))
-	for id, v := range in {
+	// In the order of the file, so that the first of several mistakes is reported.
+	for _, id := range slices.SortedFunc(maps.Keys(in), func(a, b string) int {
+		return cmp.Or(cmp.Compare(lines[a], lines[b]), strings.Compare(a, b))
+	}) {
+		v := in[id]
+		at := path
+		if line := lines[id]; line > 0 {
+			at = fmt.Sprintf("%s:%d", path, line)
+		}
 		lvl, err := parseLevel(v.Level)
 		if err != nil {
-			return nil, fmt.Errorf("%s: rules: %s: %v", path, id, err)
+			return nil, fmt.Errorf("%s: rules: %s: %v", at, id, err)
 		}
 		fix := resolve(&v.Fix)
 		if !fix.IsZero() && fix.Value != FixSafe && fix.Value != FixSuggestion {
-			return nil, fmt.Errorf("%s: rules: %s: unknown fix %q (want %s or %s)", path, id, fix.Value, FixSafe, FixSuggestion)
+			return nil, fmt.Errorf("%s: rules: %s: unknown fix %q (want %s or %s)", at, id, fix.Value, FixSafe, FixSuggestion)
 		}
 		pr, err := premise.Parse(&v.Premise)
 		if err == nil && pr != nil && override {
@@ -539,6 +572,15 @@ func CompileGlobs(patterns []string) ([]Glob, error) {
 	return compileGlobs(patterns, "", nil)
 }
 
+// readGlobs is compileGlobs for a list in a configuration file, where one that
+// starts by taking files out is a mistake: nothing is in yet.
+func readGlobs(patterns []string, source string, lines []int) ([]Glob, error) {
+	if len(patterns) > 0 && strings.HasPrefix(patterns[0], "!") {
+		return nil, fmt.Errorf(`%sthe list starts with %q, which takes files out before any is in; for every file but these, put "**" first`, lineOf(lines, 0), patterns[0])
+	}
+	return compileGlobs(patterns, source, lines)
+}
+
 func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error) {
 	out := make([]Glob, 0, len(patterns))
 	for i, p := range patterns {
@@ -548,6 +590,9 @@ func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error)
 		}
 		if strings.HasPrefix(p, "!") {
 			g.Negate, p = true, p[1:]
+		}
+		if strings.HasPrefix(p, "/") {
+			return nil, fmt.Errorf("%sthe glob %q starts with /, but globs are relative to the directory of the configuration file", lineOf(lines, i), patterns[i])
 		}
 		re, err := globRegexp(p)
 		if err != nil {
@@ -559,9 +604,31 @@ func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error)
 	return out, nil
 }
 
+// lineOf starts an error about the i-th glob of a list, when its line is known.
+func lineOf(lines []int, i int) string {
+	if i >= len(lines) {
+		return ""
+	}
+	return fmt.Sprintf("line %d: ", lines[i])
+}
+
 // globRegexp supports *, ** and ?, matched against slash-separated paths
-// relative to the directory of the file they are written in.
+// relative to the directory of the file they are written in. A glob that ends
+// in a name without wildcards also matches the files below a directory of that
+// name, since no linted file has the name of a directory.
 func globRegexp(p string) (*regexp.Regexp, error) {
+	for strings.HasPrefix(p, "./") {
+		p = strings.TrimLeft(p[2:], "/")
+		if p == "" {
+			p = "."
+		}
+	}
+	if p == "." {
+		p = "**"
+	}
+	slash := strings.HasSuffix(p, "/")
+	p = strings.TrimRight(p, "/")
+	last := p[strings.LastIndex(p, "/")+1:]
 	var b strings.Builder
 	b.WriteString("^")
 	for i := 0; i < len(p); i++ {
@@ -585,6 +652,12 @@ func globRegexp(p string) (*regexp.Regexp, error) {
 			// ASCII as a character of its own.
 			b.WriteString(regexp.QuoteMeta(p[i : i+1]))
 		}
+	}
+	switch {
+	case slash:
+		b.WriteString("/.*")
+	case last != "" && !strings.ContainsAny(last, "*?"):
+		b.WriteString("(?:/.*)?")
 	}
 	b.WriteString("$")
 	return regexp.Compile(b.String())
