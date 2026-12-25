@@ -50,6 +50,7 @@ var filled = map[string][]string{
 	"golyze rule try":                 {"rule", "try", ".golyze/rules/no-time-now.yaml", "internal/db/db.go"},
 	"golyze rule new <name>":          {"rule", "new", "no-sleep"},
 	"golyze rule rename <old> <new>":  {"rule", "rename", "local/no-time-now", "local/use-clock"},
+	"golyze rule sample <rule>":       {"rule", "sample", "local/no-time-now"},
 	"golyze run --new --rules <rule>": {"run", "--new", "--rules", "local/no-time-now"},
 	`golyze feedback local/no-time-now internal/db/db.go:42 --useful`:                                            {"feedback", "local/no-time-now", "clock.go:5", "--useful"},
 	`golyze feedback local/no-time-now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"`: {"feedback", "local/no-time-now", "clock.go:5", "--not-useful", "--reason", "r"},
