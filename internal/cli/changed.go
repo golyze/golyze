@@ -601,17 +601,23 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	none := func(s *suppressedNow) bool {
 		ok, err := coversSuppressions(s)
-		return err != nil || !ok || withoutRecord(weaker, s.module, s.found[0].Level)
+		return err != nil || !ok
 	}
 	news, olds = slices.DeleteFunc(news, none), slices.DeleteFunc(olds, none)
+	// A finding that a module has no record stands for the comments at its level
+	// or below, and for no others of their entry.
+	stoodFor := func(module, level string) bool { return withoutRecord(weaker, module, level) }
+	left := func(s *suppressedNow, only func(engine.Suppression) bool) []report.Issue {
+		return slices.DeleteFunc(s.issues(o, only), func(is report.Issue) bool { return stoodFor(s.module, is.Level) })
+	}
 	for _, s := range news {
-		c.added = append(c.added, s.issues(o, isAdded)...)
+		c.added = append(c.added, left(s, isAdded)...)
 	}
 	for _, s := range olds {
-		c.existing = append(c.existing, s.issues(o, func(engine.Suppression) bool { return true })...)
+		c.existing = append(c.existing, left(s, func(engine.Suppression) bool { return true })...)
 	}
 	report.Sort(c.added)
-	c.moves = records.moves(news)
+	c.moves = records.moves(news, stoodFor)
 	return c, nil
 }
 

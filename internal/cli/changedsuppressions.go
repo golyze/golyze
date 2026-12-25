@@ -173,11 +173,13 @@ func (c *comparison) isAdded(repo *changed.Repo) func(engine.Suppression) bool {
 }
 
 // moves are the entries that the reported ones may have been.
-func (b *changedBaseline) moves(news []*suppressedNow) []baseline.Move {
+func (b *changedBaseline) moves(news []*suppressedNow, stoodFor func(module, level string) bool) []baseline.Move {
 	above := map[string]map[baseline.Entry]int{}
 	for _, s := range news {
-		if s.found[0].Level == config.Shadow.String() {
-			continue // it is not shown
+		if !slices.ContainsFunc(s.found, func(f engine.Suppression) bool {
+			return f.Level != config.Shadow.String() && !stoodFor(s.module, f.Level)
+		}) {
+			continue // none of its comments is shown
 		}
 		if above[s.module] == nil {
 			above[s.module] = map[baseline.Entry]int{}
