@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -115,5 +116,37 @@ func TestTrusts(t *testing.T) {
 				t.Errorf("%s with %s trusted: got %v, want %v", dir, trusted, got, want)
 			}
 		}
+	}
+}
+
+func TestSameLines(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before, after string
+		want          []int
+	}{
+		"same":            {"a\nb", "a\nb", []int{0, 1}},
+		"added above":     {"a\nb", "x\na\nb", []int{1, 2}},
+		"changed":         {"a\nb\nc", "a\nx\nc", []int{0, -1, 2}},
+		"removed":         {"a\nb\nc", "a\nc", []int{0, -1, 1}},
+		"between edits":   {"p\n}\nf()\n}\nq", "P\n}\nf()\n}\nQ\n}", []int{-1, 1, 2, 3, -1}},
+		"mark and CR":     {"\ufeffa\r\nb\r\n", "a\nb\n", []int{0, 1, 2}},
+		"all of it gone":  {"a\nb", "c", []int{-1, -1}},
+		"moved below one": {"a\nb\nc", "b\nc\na", []int{-1, 0, 1}},
+	} {
+		if got := sameLines([]byte(tc.before), []byte(tc.after)); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestKeep(t *testing.T) {
+	on := func(line int, code string) diagnostic {
+		return diagnostic{Range: textRange{position{line, 0}, position{line, 1}}, Code: code}
+	}
+	was := shown{base: []byte("a\nb\nc"), diagnostics: []diagnostic{on(0, "r/a"), on(1, "r/b"), on(2, "golyze/c")}}
+	now := shown{base: []byte("new\na\nB\nc"), diagnostics: []diagnostic{on(0, "r/new"), on(1, "r/other"), on(1, "golyze/d"), on(2, "r/e"), on(3, "golyze/c")}}
+	want := []diagnostic{on(0, "r/new"), on(1, "r/a"), on(1, "golyze/d"), on(2, "r/e"), on(3, "golyze/c")}
+	if got := keep(was, now); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

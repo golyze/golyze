@@ -91,8 +91,9 @@ type Options struct {
 	// TempDir is where a run with Edited writes them, or empty for the
 	// default directory for temporary files.
 	TempDir string
-	// Listed asks for Result.Listed and Result.TypeErrors, which a run
-	// that finds no change does not know, so it never stops there.
+	// Listed asks for Result.Listed, Result.TypeErrors, Result.Hidden and
+	// Result.Untyped, which a run that finds no change does not know, so it
+	// never stops there.
 	Listed bool
 	// Rules leaves out the findings of every other rule, before one per line is
 	// kept, and asks for Result.RuleLevels and Result.Configs. All rules still
@@ -143,8 +144,8 @@ type Result struct {
 	// the standard library, set only with Options.Compare. Some may not
 	// exist.
 	Files []string
-	// Untyped are the files, of a run with Compare, of the packages that did
-	// not parse or type-check, where findings can be missing.
+	// Untyped are the files, of a run with Compare or Options.Listed, of the
+	// packages that did not parse or type-check, where findings can be missing.
 	Untyped []string
 	// Configs are the golyze.yaml files, of a run with Compare, that apply to a
 	// file it linted or to the go.mod of its module.

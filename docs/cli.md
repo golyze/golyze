@@ -709,7 +709,9 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 **What it shows.** `error` findings as errors and `warning` findings as warnings, with the hint below the message. It leaves out:
 
 - findings that a comment or the [baseline](configuration.md#old-violations) hides, and those at `shadow`;
-- `golyze/typecheck` and `golyze/syntax`, which the language server for Go shows. As in `golyze run`, a package that does not compile has no other findings, nor have those that import it. The editor says how many packages that are.
+- `golyze/typecheck` and `golyze/syntax`, which the language server for Go shows.
+
+**While code does not compile.** golyze cannot analyze a package that does not compile, nor those that import it. The editor keeps their last findings, moved with their lines, until golyze can analyze them again, and says how many packages that are. A finding goes away when its line is changed or removed. One that was fixed elsewhere stays until then.
 
 **When something is wrong.** If golyze cannot check a module, for example because of a mistake in `golyze.yaml`, the findings stay as they were and the editor shows the reason once. It also shows which rule failed in which package. The log of the language server has the details, and every check with its time.
 
