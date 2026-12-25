@@ -18,12 +18,14 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 
@@ -147,7 +149,11 @@ func Load(dirs []string) ([]*Rule, error) {
 	var out []*Rule
 	seen := map[string]string{}
 	for _, dir := range dirs {
-		for _, name := range ruleFiles(dir) {
+		files, err := ruleFiles(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range files {
 			r, err := LoadFile(name)
 			if err != nil {
 				return nil, err
@@ -158,32 +164,47 @@ func Load(dirs []string) ([]*Rule, error) {
 			seen[r.Name] = name
 			out = append(out, r)
 		}
+		// A directory that can be listed but not searched hides the go.mod of
+		// Go rules, which then look like no rules at all. After the files, so
+		// that the error names one where there is one.
+		if _, err := os.Stat(dir + string(filepath.Separator) + "."); err != nil && !absent(err) {
+			return nil, &fs.PathError{Op: "open", Path: dir, Err: errors.Unwrap(err)}
+		}
 	}
 	return out, nil
+}
+
+// absent reports whether err says that there is no rule directory.
+func absent(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
 // Files lists the rule files in dirs, for cache keys.
 func Files(dirs []string) []string {
 	var out []string
 	for _, dir := range dirs {
-		out = append(out, ruleFiles(dir)...)
+		// Load reports a directory that cannot be read.
+		files, _ := ruleFiles(dir)
+		out = append(out, files...)
 	}
 	sort.Strings(out)
 	return out
 }
 
-// ruleFiles lists the rule files in dir, sorted by name, and none when dir
-// cannot be read. Not with filepath.Glob, which reads a [ in the path of dir as
+// ruleFiles lists the rule files in dir, sorted by name. Not with filepath.Glob, which reads a [ in the path of dir as
 // a pattern and then finds nothing.
-func ruleFiles(dir string) []string {
-	entries, _ := os.ReadDir(dir)
+func ruleFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !absent(err) {
+		return nil, err
+	}
 	var out []string
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), ".yaml") {
 			out = append(out, filepath.Join(dir, e.Name()))
 		}
 	}
-	return out
+	return out, nil
 }
 
 // LoadFile reads one rule.
