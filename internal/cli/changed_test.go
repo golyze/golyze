@@ -641,7 +641,8 @@ func TestRunChangedMissingTypeBack(t *testing.T) {
 	wantSinceHead(t, 0, none, "./b", "./use")
 }
 
-// A syntax error's message holds the path, as the user spells it.
+// The directory is named through a link, and git and the tree of the reference
+// name it without one.
 func TestRunChangedThroughASymbolicLink(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{"bad/b.go": "package bad\n\nvar X = = 1\n"})

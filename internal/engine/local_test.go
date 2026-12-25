@@ -261,6 +261,44 @@ func TestResolvePaths(t *testing.T) {
 	}
 }
 
+// TestSyntaxErrorMessage checks that the message of a syntax error leaves the
+// position to the finding, also with cgo, below a //line directive, and from
+// the cache.
+func TestSyntaxErrorMessage(t *testing.T) {
+	dir := config.RealDir(t.TempDir())
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules: {}\n",
+		"many/a.go":   "package many\n\nfunc {\n\nvar = 1\n",
+		"cgo/a.go":    "package cgo\n\nimport \"C\"\n\nfunc F() {\n",
+		"line/a.go":   "package line\n\n//line gram.y:100\nfunc F() {\n",
+	})
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheDir := t.TempDir()
+	want := []string{
+		"expected 'IDENT', found '{' (and 1 more errors)",
+		"expected '}', found 'EOF'",
+		"expected '}', found 'EOF'",
+	}
+	for _, run := range []string{"first", "cached"} {
+		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, is := range res.Issues {
+			got = append(got, is.Text)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s run: messages %q, want %q", run, got, want)
+		}
+	}
+}
+
 // TestCompileErrorsBelowLineDirective checks that type and syntax errors are
 // reported when a //line directive names a file other than Go, as goyacc's
 // do: at the position in the file as written, also from the cache. They are

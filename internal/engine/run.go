@@ -1113,7 +1113,7 @@ func compileIssues(u *check.Unit, fset *token.FileSet) []report.Issue {
 	unadjust := unadjuster(u, fset)
 	var issues []report.Issue
 	for i, e := range u.ParseErrors {
-		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: e.Error(), Pos: syntaxPosition(e), Order: [2]int{errorRank, i}})
+		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: syntaxText(e), Pos: syntaxPosition(e), Order: [2]int{errorRank, i}})
 	}
 	for i, e := range u.TypeErrors {
 		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: errorPosition(u, e, unadjust), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
@@ -1283,6 +1283,15 @@ func errorPosition(u *check.Unit, e types.Error, unadjust func(token.Position) t
 		return token.Position{Filename: u.Pkg.Sources[j], Line: pos.Line - (raw.Line - written.Line), Column: pos.Column}
 	}
 	return pos
+}
+
+// syntaxText is the message of a syntax error without the position, which the
+// finding has. It keeps what go/scanner says about the errors after the first.
+func syntaxText(err error) string {
+	if pos := errPos(err); pos.IsValid() {
+		return strings.TrimPrefix(err.Error(), pos.String()+": ")
+	}
+	return err.Error()
 }
 
 // syntaxPosition places a syntax error as diagPosition places a diagnostic.
