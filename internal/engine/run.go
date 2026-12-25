@@ -100,6 +100,8 @@ type manifest struct {
 	RuleLevels map[string]config.Level
 	// TypeProblems are those of ruleTypes, which each run says again.
 	TypeProblems []string
+	// Unshown is that of the Result.
+	Unshown []Unshown
 	// SkippedUnread: the run passed over a file that another one, with the same
 	// key, may fail for.
 	SkippedUnread bool
@@ -192,7 +194,7 @@ func Run(o Options) (*Result, error) {
 			}
 			if o.Compare {
 				res.Untyped, res.Configs, res.Suppressions = prev.Untyped, prev.Configs, prev.Suppressions
-				res.Packages, res.Excluded = prev.Packages, prev.Excluded
+				res.Packages, res.Excluded, res.Unshown = prev.Packages, prev.Excluded, prev.Unshown
 				for _, st := range prev.Files {
 					res.Files = append(res.Files, st.Path)
 				}
@@ -597,6 +599,7 @@ func Run(o Options) (*Result, error) {
 				st.decided = true
 				st.api, st.digest, st.facts = st.entry.API, st.entry.FactsDigest, st.entry.Facts
 				st.issues, st.named, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Named, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
+				st.atShadow = st.entry.Unshown
 				if st.rewrite && store != nil {
 					e := *st.entry
 					e.Deps = depRefs(p, state)
@@ -719,7 +722,7 @@ func Run(o Options) (*Result, error) {
 			decls := newDeclFinder(f.Unit, fset)
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
 			var issues []report.Issue
-			issues, st.unshown = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
+			issues, st.unshown, st.atShadow = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
 			issues, st.named = nameFindings(issues, p, proc.IsGenerated)
 			// A //nolint in the file that a //line directive names is not in what
 			// honoring.matters looks at.
@@ -779,7 +782,7 @@ func Run(o Options) (*Result, error) {
 			if slices.ContainsFunc(p.Sources, func(name string) bool { return o.Overlay[name] != nil }) {
 				return
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Named: st.named, Uses: st.uses, Foreign: st.foreign, Untyped: st.untyped}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Named: st.named, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped}
 			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
@@ -861,6 +864,9 @@ func Run(o Options) (*Result, error) {
 		here := t.report(p, found)
 		all, uses, foreign = append(all, here.Issues...), append(uses, here.Uses...), append(foreign, here.Foreign...)
 		whole, wholeUses, wholeForeign = append(whole, found.Issues...), append(wholeUses, found.Uses...), append(wholeForeign, found.Foreign...)
+		if o.Compare {
+			res.Unshown = append(res.Unshown, found.Unshown...)
+		}
 	}
 	if o.Listed {
 		res.Listed, res.TypeErrors = packagesOf(g, roots, state)
@@ -989,6 +995,7 @@ func Run(o Options) (*Result, error) {
 		sources, others := dependedOn(inputs(), full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressed
+		res.Unshown = distinctUnshown(res.Unshown)
 		res.Packages = modulePackages(g)
 		for _, p := range g.Packages {
 			if p.Target {
@@ -1006,7 +1013,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, Moves: res.Moves, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, Suppressions: res.Suppressions, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, OtherModules: res.OtherModules, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, TypeProblems: typeProblems, Unshown: res.Unshown}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1128,9 +1135,9 @@ func compileIssues(u *check.Unit, fset *token.FileSet) []report.Issue {
 // at their configured levels, with the findings about its suppression
 // comments. A Go rule's diagnostic at warning or error that golyze cannot show
 // is an error instead, one for each rule: dropped, it would make the code look
-// clean.
-func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns, generated func(file string) bool) ([]report.Issue, []error) {
-	unshown := map[string]string{}
+// clean. At shadow it is an Unshown, also one for each rule.
+func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns, generated func(file string) bool) ([]report.Issue, []error, []Unshown) {
+	unshown, atShadow := map[string]string{}, map[string]string{}
 	issues := append(sup.findings(), compileIssues(u, fset)...)
 	unadjust := unadjuster(u, fset)
 	for _, d := range diags {
@@ -1154,13 +1161,21 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 				if pos.Filename == "" {
 					files, at = u.Pkg.Sources, "without a position"
 				}
-				if slices.ContainsFunc(files, func(name string) bool {
-					return !c.Ignored(name) && c.LevelFor(chk.ID(), name) >= config.Warning && !generated(name)
-				}) {
+				level := config.Off
+				for _, name := range files {
+					if !c.Ignored(name) && !generated(name) {
+						level = max(level, c.LevelFor(chk.ID(), name))
+					}
+				}
+				if level > config.Off {
+					texts := unshown
+					if level < config.Warning {
+						texts = atShadow
+					}
 					text := fmt.Sprintf("%s: %s: cannot show a finding %s (the rule has to report it in a Go file): %q", u.Pkg.PkgPath, chk.ID(), at, d.Message)
 					// The least, since an analyzer can report in the order of a map.
-					if old, ok := unshown[chk.ID()]; !ok || text < old {
-						unshown[chk.ID()] = text
+					if old, ok := texts[chk.ID()]; !ok || text < old {
+						texts[chk.ID()] = text
 					}
 				}
 				continue
@@ -1199,7 +1214,11 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 	for _, id := range slices.Sorted(maps.Keys(unshown)) {
 		errs = append(errs, errors.New(unshown[id]))
 	}
-	return kept, errs
+	var left []Unshown
+	for _, id := range slices.Sorted(maps.Keys(atShadow)) {
+		left = append(left, Unshown{Rule: id, Package: u.Pkg.PkgPath, Text: atShadow[id]})
+	}
+	return kept, errs, left
 }
 
 // endOf returns the end of a finding from from to to that is placed at pos, or

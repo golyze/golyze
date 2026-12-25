@@ -411,6 +411,61 @@ var Analyzers = []*analysis.Analyzer{
 	lint(rules+"overrides:\n  - files: [main.go, \"*.txt\"]\n    rules:\n      local/r: off\n      local/txt: off\n", 0)
 }
 
+// golyze run says nothing of such a finding at shadow, so the commands that
+// judge a rule do, and go on with the others.
+func TestJudgingAGoRuleWithFindingsThatCannotBeShown(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{
+	{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+		pass.Report(analysis.Diagnostic{Message: "about the package"})
+		if pass.Pkg.Name() == "main" {
+			pass.Reportf(pass.Files[0].Name.Pos(), "in a Go file")
+		}
+		return nil, nil
+	}},
+	{Name: "ok", Doc: "ok", Run: func(pass *analysis.Pass) (any, error) {
+		pass.Reportf(pass.Files[0].Name.Pos(), "fine")
+		return nil, nil
+	}},
+}
+`)
+	put(t, map[string]string{"golyze.yaml": "rules:\n  local/r: shadow\n  local/ok: shadow\n", "a/a.go": "package a\n"})
+	t.Setenv("GOLYZE_STATE", t.TempDir())
+	run := func(args ...string) (stdout, stderr string) {
+		t.Helper()
+		var out, errs bytes.Buffer
+		cmd := exec.Command(bin, args...)
+		cmd.Stdout, cmd.Stderr = &out, &errs
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("golyze %s: %v\n%s%s", strings.Join(args, " "), err, &out, &errs)
+		}
+		return out.String(), errs.String()
+	}
+	const says = `golyze: example.com/m: local/r: cannot show a finding without a position (the rule has to report it in a Go file): "about the package", and the same in 1 other package; golyze run leaves it out at shadow, and fails at warning and error` + "\n"
+	if _, errs := run("run"); errs != "" {
+		t.Errorf("golyze run says:\n%s", errs)
+	}
+	run("feedback", "local/r", "main.go:1", "--useful")
+	// Packages come from the cache, then the whole result, then all but one
+	// package from the cache.
+	for i, change := range []map[string]string{nil, nil, {"a/a.go": "package a\n\nvar A int\n"}} {
+		put(t, change)
+		if out, errs := run("rule", "sample", "local/r"); errs != says || !strings.Contains(out, "in a Go file") || !strings.Contains(out, "1 of 1 finding, 1 judged\n") {
+			t.Errorf("golyze rule sample, run %d:\n%s\n%s", i, out, errs)
+		}
+	}
+	if out, errs := run("rule", "sample", "local/ok"); errs != "" || !strings.Contains(out, "2 of 2 findings") {
+		t.Errorf("the sample of another rule:\n%s\n%s", out, errs)
+	}
+	// All that can be shown is judged useful, which says nothing of the rest.
+	if out, errs := run("rule", "stats"); errs != says || !strings.Contains(out, "local/r   shadow         1       1     too few") || strings.Contains(out, "meets the 10% bar") {
+		t.Errorf("golyze rule stats:\n%s\n%s", out, errs)
+	}
+}
+
 // cgo's copies in the build cache have no .go suffix. A finding there is in
 // generated code, and does not fail the run.
 func TestGoRuleFindingInCgoOutput(t *testing.T) {

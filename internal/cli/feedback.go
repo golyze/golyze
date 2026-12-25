@@ -110,6 +110,28 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	return j, 0, false
 }
 
+// sayUnshown names, for the rule of j or for every rule, what golyze run leaves
+// out at shadow without a message: without it, a rule that reports nothing else
+// looks like one that finds nothing.
+func (j *judging) sayUnshown(w io.Writer) {
+	packages := map[string]int{}
+	for _, u := range j.res.Unshown {
+		packages[u.Rule]++
+	}
+	for _, u := range j.res.Unshown {
+		n := packages[u.Rule]
+		if n == 0 || j.rule != "" && u.Rule != j.rule {
+			continue
+		}
+		packages[u.Rule] = 0
+		others := ""
+		if n > 1 {
+			others = fmt.Sprintf(", and the same in %s", count(n-1, "other package"))
+		}
+		fmt.Fprintf(w, "golyze: %s%s; golyze run leaves it out at shadow, and fails at warning and error\n", escape.Line(u.Text), others)
+	}
+}
+
 // lines returns the lines of a file.
 func (j *judging) lines(file string) ([]string, error) {
 	if out, ok := j.files[file]; ok {
@@ -215,6 +237,7 @@ func setupRuleSample(fs *flag.FlagSet) runFunc {
 		if done {
 			return code
 		}
+		j.sayUnshown(inv.stderr)
 		judged, err := j.judged()
 		if err != nil {
 			return fail(err)
