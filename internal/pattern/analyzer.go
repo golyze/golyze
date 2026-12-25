@@ -37,7 +37,14 @@ type env struct {
 	types *typeNames
 	// missing is what a condition on a type that does not exist comes to.
 	missing truth
-	texts   map[string]*regexp.Regexp // of the options in text, compiled when used
+	texts   map[string]*regexp.Regexp        // of the options in text, compiled when used
+	spanned map[sequenceIn]map[ast.Stmt]bool // what spannedIn returned
+}
+
+// sequenceIn is a statement sequence and the node with the list it is matched in.
+type sequenceIn struct {
+	c  *compiled
+	in ast.Node
 }
 
 func (r *Rule) env(pass *analysis.Pass, opts map[string]any) *env {
@@ -149,24 +156,59 @@ func (r *Rule) accepts(pass *env, m *matcher, at inspector.Cursor, stmts []ast.S
 	return !matchInside(pass.Fset, r.notHas, n, stmts, m.b, func(*compiled, binding) bool { return true })
 }
 
+// enclosedBy reports whether a node above at matches c. For a statement
+// sequence, at has to be in one of the statements that a match spans, not only
+// in the same list.
 func enclosedBy(pass *env, c *compiled, at inspector.Cursor) bool {
 	child := at
 	for a := range at.Enclosing() {
 		if a == at {
 			continue
 		}
-		from := child.ParentEdgeKind()
+		from := child
 		child = a
-		// The statements of a clause do not enclose its expressions or its
-		// communication, which run before them.
-		if c.root == nil && (from == edge.CaseClause_List || from == edge.CommClause_Comm) {
+		if c.root != nil {
+			if _, ok := c.matchAt(pass.Fset, a.Node(), nil); ok {
+				return true
+			}
 			continue
 		}
-		if _, ok := c.matchAt(pass.Fset, a.Node(), nil); ok {
-			return true
+		switch from.ParentEdgeKind() {
+		case edge.BlockStmt_List, edge.CaseClause_Body, edge.CommClause_Body:
+			if pass.spannedIn(c, a.Node())[from.Node().(ast.Stmt)] {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// spannedIn returns the statements of n that the matches of a statement
+// sequence span. Like a fix, it goes by the nearest matches: the longest one
+// would take in the code between two pairs of Lock and Unlock.
+func (e *env) spannedIn(c *compiled, n ast.Node) map[ast.Stmt]bool {
+	key := sequenceIn{c, n}
+	if spanned, ok := e.spanned[key]; ok {
+		return spanned
+	}
+	spanned := map[ast.Stmt]bool{}
+	list, _ := stmtList(n)
+	c.nearest(e.Fset, list, func(_ binding, stmts []ast.Stmt) bool {
+		// The matches come in the order of their starts, so one that has a
+		// statement of this match has those before it too.
+		for _, s := range slices.Backward(stmts) {
+			if spanned[s] {
+				break
+			}
+			spanned[s] = true
+		}
+		return false // a match that starts inside this one can end after it
+	})
+	if e.spanned == nil {
+		e.spanned = map[sequenceIn]map[ast.Stmt]bool{}
+	}
+	e.spanned[key] = spanned
+	return spanned
 }
 
 // matchInside reports whether one of patterns has a match that accept takes
