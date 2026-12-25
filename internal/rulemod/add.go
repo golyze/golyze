@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"go/token"
 	"go/types"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -29,9 +30,9 @@ type Module struct {
 	Shown string
 }
 
-// Added is a change that adds a published analyzer.
+// Added is a published analyzer that a change adds.
 type Added struct {
-	Change *Change
+	Query string
 	// File has the list of analyzers, and Expr is the new element.
 	File, Expr string
 	Version    string
@@ -48,82 +49,202 @@ type ByHandError struct {
 
 func (e *ByHandError) Error() string { return e.Reason }
 
-// Add adds the analyzer of a published package, written as in go get, with
-// a version or without. It downloads the package and does not run it.
-func Add(m Module, query string) (added *Added, err error) {
-	pkgPath, version, _ := strings.Cut(query, "@")
-	host, _, _ := strings.Cut(pkgPath, "/")
-	if err := module.CheckImportPath(pkgPath); err != nil || !strings.Contains(host, ".") {
-		return nil, fmt.Errorf("%q is not the import path of a published package, such as github.com/kisielk/errcheck/errcheck", pkgPath)
-	}
-	if version == "none" {
-		return nil, fmt.Errorf("%q removes a module: run `go get %s` in %s", query, query, m.Shown)
-	}
+// Refused says why a package of an Add was left out.
+type Refused struct {
+	Query string
+	Err   error
+}
+
+// Add adds the analyzers of published packages, each written as in go get, with
+// a version or without. It downloads the packages and does not run them. It adds
+// all that it can, and the change is nil when it can add none. taken returns an
+// error for a name that a rule elsewhere has.
+func Add(m Module, queries []string, taken func(name string) error) (change *Change, added []Added, refused []Refused, err error) {
 	src, err := readSource(m.Dir)
 	var list *listError
 	if err != nil && !errors.As(err, &list) {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	d, err := open(m.Dir, m.Path, m.Tools)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	defer func() { err = errors.Join(err, d.close()) }()
-	if err := d.get(query); err != nil {
-		return nil, err
-	}
-	pkgs, err := d.load("mod", pkgPath)
+	start, err := d.save()
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
+	}
+	a := &adder{m: m, d: d, src: src, list: list, taken: taken}
+	for _, q := range queries {
+		if err := a.add(q, nil); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	if len(a.added) == 0 {
+		return nil, nil, a.refused, nil
+	}
+	change, err = d.finish(src)
+	if err == nil {
+		return change, a.added, a.refused, nil
+	}
+	// Something does not build. One at a time, golyze can tell what.
+	refused = a.refused
+	if err := d.restore(start); err != nil {
+		return nil, nil, nil, err
+	}
+	again := a.added
+	a.src, a.added, a.refused = src, nil, nil
+	for _, one := range again {
+		if err := a.add(one.Query, func() error {
+			c, err := d.finish(src)
+			if err == nil {
+				change = c
+			}
+			return err
+		}); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	if len(a.added) == 0 {
+		change = nil
+	}
+	return change, a.added, append(refused, a.refused...), nil
+}
+
+// adder adds one package after another to a draft.
+type adder struct {
+	m     Module
+	d     *draft
+	src   *source // with what was added so far
+	list  *listError
+	taken func(string) error
+
+	added   []Added
+	refused []Refused
+}
+
+// add adds a package, or takes back what it did and says why. check has the last
+// word. The error is one of the draft itself.
+func (a *adder) add(query string, check func() error) error {
+	before, err := a.d.save()
+	if err != nil {
+		return err
+	}
+	one, src, err := a.try(query)
+	if err == nil && check != nil {
+		err = check()
+	}
+	if err != nil {
+		a.refused = append(a.refused, Refused{query, err})
+		return a.d.restore(before)
+	}
+	a.src, a.added = src, append(a.added, one)
+	return nil
+}
+
+func (a *adder) try(query string) (Added, *source, error) {
+	none := func(err error) (Added, *source, error) { return Added{}, nil, err }
+	pkgPath, version, _ := strings.Cut(query, "@")
+	host, _, _ := strings.Cut(pkgPath, "/")
+	if err := module.CheckImportPath(pkgPath); err != nil || !strings.Contains(host, ".") {
+		return none(fmt.Errorf("%q is not the import path of a published package, such as github.com/kisielk/errcheck/errcheck", pkgPath))
+	}
+	if version == "none" {
+		return none(fmt.Errorf("%q removes a module: run `go get %s` in %s", query, query, a.m.Shown))
+	}
+	if err := a.d.get(query); err != nil {
+		return none(err)
+	}
+	pkgs, err := a.d.load("mod", pkgPath)
+	if err != nil {
+		return none(err)
 	}
 	p := pkgs[pkgPath]
 	if p == nil {
-		return nil, fmt.Errorf("the go command lists no package %s", pkgPath)
+		return none(fmt.Errorf("the go command lists no package %s", pkgPath))
 	}
-	chosen, err := choose(p, src, m)
+	chosen, err := choose(p, a.src, a.m)
 	if err != nil {
-		return nil, err
+		return none(err)
 	}
-	if list != nil {
-		return nil, &ByHandError{Reason: list.Error(), Steps: byHand(p, []offer{chosen}, src, m)}
+	if a.list != nil {
+		return none(&ByHandError{Reason: a.list.Error(), Steps: byHand(p, []offer{chosen}, a.src, a.m)})
 	}
-	name := src.nameOf(pkgPath, p.Name)
-	expr := chosen.expr(p.Types, func(*types.Package) string { return name })
-	if src.imported(pkgPath, p.Name) != "" {
-		if src.lists(expr) {
-			return nil, fmt.Errorf("%s already has %s; run `go get %s` in %s to change its version", src.file, expr, query, m.Shown)
+	one := Added{Query: query, File: a.src.file}
+	name := a.src.nameOf(pkgPath, p.Name, moduleOf(p))
+	one.Expr = chosen.expr(p.Types, func(*types.Package) string { return name })
+	if a.src.imported(pkgPath, p.Name) != "" {
+		if a.src.lists(one.Expr) {
+			return none(fmt.Errorf("%s already has %s; run `go get %s` in %s to change its version", a.src.file, one.Expr, query, a.m.Shown))
 		}
 		pkgPath = ""
 	}
-	content, err := src.add(expr, pkgPath, name)
-	if err != nil {
-		return nil, err
-	}
-	if err := d.put(src.file, content); err != nil {
-		return nil, err
-	}
-	change, err := d.finish(src)
-	if err != nil {
-		return nil, err
-	}
-	added = &Added{Change: change, File: src.file, Expr: expr}
-	if p.Module != nil {
-		added.Version = p.Module.Version
-	}
 	if found := analyzerNames(pkgs, p, chosen); len(found) == 1 {
-		added.Name = found[0]
+		one.Name = found[0]
+		if slices.ContainsFunc(a.added, func(other Added) bool { return other.Name == one.Name }) {
+			return none(fmt.Errorf("local/%s is already a rule: another of these packages has it", one.Name))
+		}
+		if a.taken != nil {
+			if err := a.taken(one.Name); err != nil {
+				return none(err)
+			}
+		}
 	}
-	return added, nil
+	if p.Module != nil {
+		one.Version = p.Module.Version
+	}
+	content, err := a.src.add(one.Expr, pkgPath, name)
+	if err != nil {
+		return none(err)
+	}
+	src, err := a.src.with(content)
+	if err != nil {
+		return none(err)
+	}
+	return one, src, a.d.put(src.file, content)
 }
 
-// nameOf is the name for a package in the file with Analyzers.
-func (s *source) nameOf(pkgPath, pkgName string) string {
+func moduleOf(p *packages.Package) string {
+	if p.Module == nil {
+		return ""
+	}
+	return p.Module.Path
+}
+
+// nameOf is the name for a package of a module in the file with Analyzers. Many
+// linters have their analyzer in a package named analyzer, which tells no one
+// which linter it is: such a package, and one whose name is taken, is named after
+// its module.
+func (s *source) nameOf(pkgPath, pkgName, mod string) string {
 	if s.syntax != nil {
 		if name := s.imported(pkgPath, pkgName); name != "" {
 			return name
 		}
 	}
+	saysNothing := slices.Contains([]string{"analyzer", "analyzers", "analysis", "checker", "checkers", "lint", "linter", "linters", "passes", "pkg", "rules"}, pkgName)
+	if name := moduleName(mod); name != "" && (saysNothing || s.declared[pkgName]) {
+		return s.freeName(name)
+	}
 	return s.freeName(pkgName)
+}
+
+// moduleName makes a name for an import of the last part of a module's path, or
+// returns "" when that gives none.
+func moduleName(mod string) string {
+	prefix, _, ok := module.SplitPathVersion(mod)
+	if !ok {
+		return ""
+	}
+	name := strings.Map(func(r rune) rune {
+		if r = unicode.ToLower(r); r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, path.Base(prefix))
+	if !token.IsIdentifier(name) || types.Universe.Lookup(name) != nil {
+		return ""
+	}
+	return name
 }
 
 // finish completes the module, and checks that its package builds with the
@@ -224,7 +345,11 @@ func byHand(p *packages.Package, all []offer, src *source, m Module) string {
 		if name := names[pkg.Path()]; name != "" {
 			return name
 		}
-		name := src.nameOf(pkg.Path(), pkg.Name())
+		mod := ""
+		if pkg.Path() == p.PkgPath {
+			mod = moduleOf(p)
+		}
+		name := src.nameOf(pkg.Path(), pkg.Name(), mod)
 		names[pkg.Path()] = name
 		if src.syntax == nil || src.imported(pkg.Path(), pkg.Name()) == "" {
 			src.declared[name] = true

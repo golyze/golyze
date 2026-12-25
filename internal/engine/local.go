@@ -13,6 +13,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pattern"
 )
 
@@ -95,8 +96,12 @@ func registerLocal(configs []*config.Config, built func(*config.Config) []string
 			if !seesGoRule(c, built(c), i) {
 				continue
 			}
-			if rules[c][chk.Name] != nil {
-				return nil, fmt.Errorf("rule local/%s is defined twice (a pattern rule or another Go rule has the name)", chk.Name)
+			if other := rules[c][chk.Name]; other != nil {
+				first := goRuleHome(built(c), slices.Index(goChecks, other))
+				if r := patterns[other]; r != nil {
+					first = r.File
+				}
+				return nil, fmt.Errorf("rule local/%s is defined twice, in %s and in %s: give one of them another name", chk.Name, first, goRuleHome(built(c), i))
 			}
 			rules[c][chk.Name] = chk
 		}
@@ -186,6 +191,18 @@ func seesGoRule(c *config.Config, built []string, i int) bool {
 	return false
 }
 
+// goRuleHome returns the directory that GoRules[i] is from, of the directories that
+// this golyze was built with.
+func goRuleHome(built []string, i int) string {
+	for m, n := range GoRuleCounts {
+		if i < n && m < len(built) {
+			return built[m]
+		}
+		i -= n
+	}
+	return "this golyze"
+}
+
 // lookup finds the check that a rule ID means under a configuration. Nil with
 // no error is a local ID that may name a Go rule this golyze was not built
 // with: the names are known only by building the rules.
@@ -204,7 +221,23 @@ func (r *localRules) lookup(c *config.Config, id string, unbuilt bool) (*linters
 	case unbuilt:
 		return nil, nil
 	}
+	if dir := withoutGoMod(c.RuleDirs); dir != "" {
+		return nil, fmt.Errorf("unknown rule %q: the Go files in %s are not used, since it has no go.mod; run `go mod init <path>` and `go mod tidy` there", id, dir)
+	}
 	return nil, fmt.Errorf("unknown rule %q%s", id, r.suggest(c, id))
+}
+
+// withoutGoMod returns the first of the rule directories that has Go files and no
+// go.mod, or "".
+func withoutGoMod(dirs []string) string {
+	i := slices.IndexFunc(dirs, func(dir string) bool {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+		return len(files) > 0 && !load.IsModuleRoot(dir)
+	})
+	if i < 0 {
+		return ""
+	}
+	return dirs[i]
 }
 
 // elsewhere says which other configuration has a local rule that is unknown
@@ -261,6 +294,7 @@ func goRuleOptions(a *analysis.Analyzer) []linters.Option {
 			}
 			return a.Flags.Set(f.Name, text)
 		}
+		o.Usage = f.Usage
 		// The analyzer may read its flags once and keep what it made of them.
 		o.Uniform = true
 		out = append(out, o)

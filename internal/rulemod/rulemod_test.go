@@ -1,7 +1,9 @@
 package rulemod
 
 import (
+	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +25,7 @@ func declare(pkg, decls string) string {
 var published = map[string]string{
 	"go.mod":           "module example.com/lints\n\ngo 1.26\n\nrequire golang.org/x/tools v0.54.0\n",
 	"main.go":          "package main\n\nfunc main() {}\n",
+	"analyzer/a.go":    declare("analyzer", "var Analyzer = &analysis.Analyzer{Name: \"second_rule\", Doc: \"d\", Run: func(*analysis.Pass) (any, error) { return nil, nil }}"),
 	"one/one.go":       declare("one", "var Analyzer = ANALYZER"),
 	"made/made.go":     declare("made", "func NewAnalyzer(only ...string) *analysis.Analyzer { return build() }\n\nfunc build() *analysis.Analyzer {\n\ta := ANALYZER\n\treturn a\n}"),
 	"both/both.go":     declare("both", "var Analyzer = New(1)\n\nfunc New(n int) *analysis.Analyzer { return ANALYZER }"),
@@ -82,6 +85,112 @@ func write(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
+// addOne adds one package, and returns why not as the error.
+func addOne(m Module, query string) (*Change, Added, error) {
+	change, added, refused, err := Add(m, []string{query}, nil)
+	switch {
+	case err != nil:
+		return nil, Added{}, err
+	case len(refused) > 0:
+		return nil, Added{}, refused[0].Err
+	}
+	return change, added[0], nil
+}
+
+// What can be added is, whatever else was asked for.
+func TestAddSeveral(t *testing.T) {
+	proxy(t)
+	dir := filepath.Join(t.TempDir(), "rules")
+	write(t, dir, map[string]string{"go.mod": "module example.com/m/rules\n\ngo 1.26\n\nrequire golang.org/x/tools v0.54.0\n"})
+	change, added, refused, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"},
+		[]string{"example.com/lints/one@v1.0.0", "example.com/lints/many", "example.com/lints/analyzer", "example.com/lints/one", "example.com/lints/made", "example.com/lints/both"},
+		func(name string) error {
+			if name == "made_rule" {
+				return errors.New("the name is taken")
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, not []string
+	for _, a := range added {
+		got = append(got, a.Expr)
+	}
+	for _, r := range refused {
+		not = append(not, r.Query)
+	}
+	if want := "one.Analyzer lints.Analyzer both.Analyzer"; strings.Join(got, " ") != want {
+		t.Errorf("added %q, want %s", got, want)
+	}
+	if want := "example.com/lints/many example.com/lints/one example.com/lints/made"; strings.Join(not, " ") != want {
+		t.Errorf("refused %q, want %s: %v", not, want, refused)
+	}
+	if err := Write(filepath.Dir(dir), dir, change); err != nil {
+		t.Fatal(err)
+	}
+	vet := exec.Command("go", "vet", ".")
+	vet.Dir = dir
+	if out, err := vet.CombinedOutput(); err != nil {
+		t.Errorf("the module does not build: %v\n%s", err, out)
+	}
+}
+
+// One that does not build with the module keeps no other out.
+func TestAddSeveralWithABrokenOne(t *testing.T) {
+	proxy(t)
+	dir := filepath.Join(t.TempDir(), "rules")
+	files := map[string]string{
+		"go.mod":   "module example.com/m/rules\n\ngo 1.26\n\nrequire golang.org/x/tools v0.54.0\n",
+		"rules.go": declare("rules", "var Analyzers = []*analysis.Analyzer{Own}\n\nvar Own = ANALYZER"),
+	}
+	write(t, dir, files)
+	src, err := readSource(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := open(dir, "example.com/m/rules", "v0.54.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+	a := &adder{m: Module{Dir: dir}, d: d, src: src}
+	if err := a.add("example.com/lints/one", nil); err != nil {
+		t.Fatal(err)
+	}
+	before, err := d.save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.add("example.com/lints/made", func() error { return errors.New("no") }); err != nil {
+		t.Fatal(err)
+	}
+	after, err := d.save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.EqualFunc(before, after, bytes.Equal) || len(a.added) != 1 || len(a.refused) != 1 {
+		t.Errorf("the draft is not as it was: %d added, %v refused\n%s", len(a.added), a.refused, after["rules.go"])
+	}
+}
+
+func TestModuleName(t *testing.T) {
+	for mod, want := range map[string]string{
+		"github.com/bkielbasa/cyclop":       "cyclop",
+		"github.com/AdminBenni/iota-mixing": "iotamixing",
+		"github.com/x/Lint/v3":              "lint",
+		"gopkg.in/check.v1":                 "check",
+		"example.com/9":                     "",
+		"example.com/go":                    "",
+		"example.com/string":                "",
+		"":                                  "",
+	} {
+		if got := moduleName(mod); got != want {
+			t.Errorf("moduleName(%q) = %q, want %q", mod, got, want)
+		}
+	}
+}
+
 func TestAdd(t *testing.T) {
 	proxy(t)
 	existing := map[string]string{
@@ -105,8 +214,8 @@ func TestAdd(t *testing.T) {
 		},
 		"beside another rule, with its name taken": {
 			files: existing, query: "example.com/lints/one",
-			want: Added{File: "rules.go", Expr: "one2.Analyzer", Version: "v1.1.0", Name: "one_rule"},
-			in:   []string{"one2 \"example.com/lints/one\"\n", "{Own, one2.Analyzer}"},
+			want: Added{File: "rules.go", Expr: "lints.Analyzer", Version: "v1.1.0", Name: "one_rule"},
+			in:   []string{"lints \"example.com/lints/one\"\n", "{Own, lints.Analyzer}"},
 		},
 		"a function that needs no argument": {
 			query: "example.com/lints/made",
@@ -133,7 +242,7 @@ func TestAdd(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "rules")
 			write(t, dir, tc.files)
-			got, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"}, tc.query)
+			change, got, err := addOne(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"}, tc.query)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,12 +250,12 @@ func TestAdd(t *testing.T) {
 				t.Errorf("got %s %s %s %q", got.File, got.Expr, got.Version, got.Name)
 			}
 			for _, want := range tc.in {
-				if !strings.Contains(string(got.Change.Files[got.File]), want) {
-					t.Errorf("no %q in\n%s", want, got.Change.Files[got.File])
+				if !strings.Contains(string(change.Files[got.File]), want) {
+					t.Errorf("no %q in\n%s", want, change.Files[got.File])
 				}
 			}
 			unchanged(t, dir, tc.files)
-			if err := Write(filepath.Dir(dir), dir, got.Change); err != nil {
+			if err := Write(filepath.Dir(dir), dir, change); err != nil {
 				t.Fatal(err)
 			}
 			vet := exec.Command("go", "vet", ".")
@@ -154,7 +263,7 @@ func TestAdd(t *testing.T) {
 			if out, err := vet.CombinedOutput(); err != nil {
 				t.Errorf("the module does not build: %v\n%s", err, out)
 			}
-			if _, err := Add(Module{Dir: dir}, tc.query); err == nil || !strings.Contains(err.Error(), "already has "+tc.want.Expr) {
+			if _, _, err := addOne(Module{Dir: dir}, tc.query); err == nil || !strings.Contains(err.Error(), "already has "+tc.want.Expr) {
 				t.Errorf("a second time: %v", err)
 			}
 		})
@@ -220,7 +329,7 @@ func TestAddRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "rules")
 			write(t, dir, tc.files)
-			_, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "there/rules"}, tc.query)
+			_, _, err := addOne(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "there/rules"}, tc.query)
 			if err == nil {
 				t.Fatal("no error")
 			}
@@ -248,7 +357,7 @@ func TestStepsByHand(t *testing.T) {
 	proxy(t)
 	for _, query := range []string{"example.com/lints/config", "example.com/lints/fails", "example.com/lints/many"} {
 		dir := t.TempDir()
-		_, err := Add(Module{Dir: filepath.Join(dir, "no"), Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "rules"}, query)
+		_, _, err := addOne(Module{Dir: filepath.Join(dir, "no"), Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "rules"}, query)
 		byHand, ok := errors.AsType[*ByHandError](err)
 		if !ok {
 			t.Fatalf("%s: %v", query, err)
@@ -280,8 +389,8 @@ func TestStepsBesideOthers(t *testing.T) {
 	proxy(t)
 	const must = "\nfunc must(a *analysis.Analyzer, err error) *analysis.Analyzer { return a }\n"
 	for _, tc := range []struct{ more, query, want, not string }{
-		{"var many = 1", "example.com/lints/many", "import many2 \"example.com/lints/many\", and", "\tmany."},
-		{"var fails = 1", "example.com/lints/fails", "must(fails2.New(http.Client{}, &fails2.Settings{}, new(fails2.List)))", ""},
+		{"var many = 1", "example.com/lints/many", "import lints \"example.com/lints/many\", and", "\tmany."},
+		{"var fails = 1", "example.com/lints/fails", "must(lints.New(http.Client{}, &lints.Settings{}, new(lints.List)))", ""},
 		{must, "example.com/lints/fails", "must(fails.New(", "func must"},
 		{"func must(err error) {}", "example.com/lints/fails", "func must2(", "must("},
 	} {
@@ -290,7 +399,7 @@ func TestStepsBesideOthers(t *testing.T) {
 			"go.mod":   "module example.com/m/rules\n\ngo 1.26\n\nrequire golang.org/x/tools v0.54.0\n",
 			"rules.go": "package rules\n\nimport \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer{}\n\n" + tc.more + "\n",
 		})
-		_, err := Add(Module{Dir: dir, Shown: "rules"}, tc.query)
+		_, _, err := addOne(Module{Dir: dir, Shown: "rules"}, tc.query)
 		byHand, ok := errors.AsType[*ByHandError](err)
 		if !ok {
 			t.Fatalf("%s: %v", tc.query, err)
@@ -314,13 +423,13 @@ func TestGoFlags(t *testing.T) {
 		t.Setenv("GOENV", saved)
 		t.Setenv("GOFLAGS", "")
 		dir := t.TempDir()
-		got, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"}, "example.com/lints/one")
+		change, _, err := addOne(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"}, "example.com/lints/one")
 		if err != nil {
 			t.Fatalf("%s: %v", flags, err)
 		}
 		// Without go.sum, -mod=mod would complete the module.
-		delete(got.Change.Files, "go.sum")
-		if err := Write(dir, dir, got.Change); err != nil {
+		delete(change.Files, "go.sum")
+		if err := Write(dir, dir, change); err != nil {
 			t.Fatal(err)
 		}
 		if names, err := Names([]string{dir}); err == nil {

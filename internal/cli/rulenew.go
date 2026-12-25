@@ -33,10 +33,10 @@ var ruleNewCommand = command{
 
 var ruleAddCommand = command{
 	name:    "rule add",
-	usage:   "golyze rule add <package>[@version]",
-	about:   "Add a published analyzer to the rules of the repository",
+	usage:   "golyze rule add <package>[@version] ...",
+	about:   "Add published analyzers to the rules of the repository",
 	minArgs: 1,
-	maxArgs: 1,
+	maxArgs: anyArgs,
 	setup:   func(*flag.FlagSet) runFunc { return ruleAdd },
 }
 
@@ -80,12 +80,12 @@ func ruleNew(inv invocation) int {
 		test = "GOWORK=off " + test // the workspace does not have the module
 	}
 	fmt.Fprintf(inv.stdout, "wrote %s, with a test in %s and its examples in %s\n%s", at(made.Rule), at(made.Test), at(made.Data),
-		p.next("local/"+name, fmt.Sprintf("edit the rule and the examples, run `%s` in %s", test, printable(p.rel(p.rules)))))
+		p.next([]string{"local/" + name}, fmt.Sprintf("edit the rule and the examples, run `%s` in %s", test, printable(p.rel(p.rules)))))
 	return 0
 }
 
-// ruleAdd adds a published analyzer to the Go rules, and prints what to do with
-// it. golyze.yaml stays as it is.
+// ruleAdd adds published analyzers to the Go rules, and prints what to do with
+// them. golyze.yaml stays as it is.
 func ruleAdd(inv invocation) int {
 	fail := func(err error) int {
 		printError(inv.stderr, err)
@@ -96,32 +96,60 @@ func ruleAdd(inv invocation) int {
 	if err != nil {
 		return fail(err)
 	}
-	added, err := rulemod.Add(p.module(), inv.args[0])
-	if byHand := (*rulemod.ByHandError)(nil); errors.As(err, &byHand) {
-		return fail(fmt.Errorf("%w\nnothing was changed; to add it by hand, %s", err, byHand.Steps))
-	}
+	change, added, refused, err := rulemod.Add(p.module(), inv.args, p.nameTaken)
 	if err != nil {
 		return fail(err)
 	}
-	if added.Name != "" {
-		if err := p.nameTaken(added.Name); err != nil {
-			return fail(err)
+	for _, r := range refused {
+		err := r.Err
+		if byHand := (*rulemod.ByHandError)(nil); errors.As(err, &byHand) {
+			nothing := "nothing was changed"
+			if len(inv.args) > 1 {
+				nothing = "it was not added"
+			}
+			err = fmt.Errorf("%w\n%s; to add it by hand, %s", err, nothing, byHand.Steps)
 		}
+		if len(inv.args) > 1 {
+			err = fmt.Errorf("%s: %w", r.Query, err)
+		}
+		printError(inv.stderr, err)
 	}
-	if err := p.write(added.Change); err != nil {
+	if len(added) == 0 {
+		return 2
+	}
+	if err := p.write(change); err != nil {
 		return fail(err)
 	}
-	list := printable(p.rel(filepath.Join(p.rules, added.File)))
-	fmt.Fprintf(inv.stdout, "added %s %s to %s\n", added.Expr, added.Version, list)
-	if added.Name == "" {
+	list := printable(p.rel(filepath.Join(p.rules, added[0].File)))
+	var ids, unnamed []string
+	for _, a := range added {
+		fmt.Fprintf(inv.stdout, "added %s %s to %s\n", a.Expr, a.Version, list)
+		if a.Name == "" {
+			unnamed = append(unnamed, a.Expr)
+		} else {
+			ids = append(ids, "local/"+a.Name)
+		}
+	}
+	if len(added) == 1 && len(unnamed) == 1 {
+		ids = []string{"local/<name>"}
+	}
+	if len(ids) > 0 {
+		fmt.Fprint(inv.stdout, p.next(ids, ""))
+	}
+	if len(unnamed) > 0 {
 		when := ""
 		if p.cfg.Path == "" {
 			when = ", once there is a golyze.yaml"
 		}
-		fmt.Fprintf(inv.stdout, "%s<name> is the analyzer's Name, which `golyze explain local` prints%s\n", p.next("local/<name>", ""), when)
-		return 0
+		if len(added) == 1 {
+			fmt.Fprintf(inv.stdout, "<name> is the analyzer's Name, which `golyze explain local` prints%s\n", when)
+		} else {
+			fmt.Fprintf(inv.stdout, "`golyze explain local` prints the names of %s%s\n", strings.Join(unnamed, ", "), when)
+		}
 	}
-	fmt.Fprint(inv.stdout, p.next("local/"+added.Name, ""))
+	if len(refused) > 0 {
+		return 2
+	}
 	return 0
 }
 
@@ -151,6 +179,8 @@ type rulePlace struct {
 	rules string // the rule module, which need not exist
 	cfg   *config.Config
 	rel   func(string) string
+	// goRules are the names of the Go rules there are, once nameTaken needed them.
+	goRules []string
 }
 
 func findRulePlace() (*rulePlace, error) {
@@ -246,11 +276,14 @@ func (p *rulePlace) nameTaken(name string) error {
 			mods = append(mods, m)
 		}
 	}
-	names, err := rulemod.Names(mods)
-	if err != nil {
-		return fmt.Errorf("cannot tell whether a Go rule is named %s: %w", name, err)
+	if p.goRules == nil {
+		names, err := rulemod.Names(mods)
+		if err != nil {
+			return fmt.Errorf("cannot tell whether a Go rule is named %s: %w", name, err)
+		}
+		p.goRules = append([]string{}, names...)
 	}
-	if slices.Contains(names, name) {
+	if slices.Contains(p.goRules, name) {
 		return fmt.Errorf("local/%s is already a Go rule", name)
 	}
 	return nil
@@ -271,9 +304,16 @@ func isModuleRoot(dir string) bool {
 	return err == nil && top == dir
 }
 
-// next says how to try the rule, after what todo says. It goes into golyze.yaml
-// at shadow, where its findings fail no run and it needs no approval.
-func (p *rulePlace) next(id, todo string) string {
+// next says how to try rules, after what todo says. They go into golyze.yaml
+// at shadow, where their findings fail no run and they need no approval.
+func (p *rulePlace) next(ids []string, todo string) string {
+	lines := func(ids []string, indent string) string {
+		var b strings.Builder
+		for _, id := range ids {
+			fmt.Fprintf(&b, "%s%s: shadow\n", indent, id)
+		}
+		return b.String()
+	}
 	then, also := "next: ", "next: "
 	if todo != "" {
 		then, also = "next: "+todo+", then ", "next: "+todo+"; "
@@ -285,16 +325,32 @@ func (p *rulePlace) next(id, todo string) string {
 		// Not indented: it goes below the one line that golyze init writes. init
 		// records what is there, which is the user's decision.
 		return then + "ask the user, and after they agree run `golyze init` and add to golyze.yaml:\n" +
-			"rules:\n  " + id + ": shadow\n"
+			"rules:\n" + lines(ids, "  ")
 	case p.cfg.Path == "":
 		// Without extends, the file would turn every other rule off.
 		return then + "create golyze.yaml here with:\n" +
-			"  extends:\n    - golyze:recommended\n  rules:\n    " + id + ": shadow\n" +
+			"  extends:\n    - golyze:recommended\n  rules:\n" + lines(ids, "    ") +
 			"golyze:recommended also compares with a record, so golyze run can then report golyze/missing-baseline or golyze/weakened-config, which say what to do\n"
-	case slices.Contains(p.cfg.IDs(), id) && !slices.Contains(p.cfg.Enabled(), id):
-		return also + fmt.Sprintf("the configuration in %s turns %s off, so set it to shadow to try the rule\n", printable(p.rel(p.cfg.Path)), id)
-	case slices.Contains(p.cfg.IDs(), id):
-		return also + fmt.Sprintf("the configuration in %s already names %s\n", printable(p.rel(p.cfg.Path)), id)
 	}
-	return then + fmt.Sprintf("add %s: shadow under rules in %s\n", id, printable(p.rel(p.cfg.Path)))
+	where := printable(p.rel(p.cfg.Path))
+	var missing []string
+	var out strings.Builder
+	for _, id := range ids {
+		switch {
+		case !slices.Contains(p.cfg.IDs(), id):
+			missing = append(missing, id)
+		case slices.Contains(p.cfg.Enabled(), id):
+			fmt.Fprintf(&out, "%sthe configuration in %s already names %s\n", also, where, id)
+		default:
+			fmt.Fprintf(&out, "%sthe configuration in %s turns %s off, so set it to shadow to try the rule\n", also, where, id)
+		}
+	}
+	switch len(missing) {
+	case 0:
+	case 1:
+		fmt.Fprintf(&out, "%sadd %s: shadow under rules in %s\n", then, missing[0], where)
+	default:
+		fmt.Fprintf(&out, "%sadd under rules in %s:\n%s", then, where, lines(missing, "  "))
+	}
+	return out.String()
 }

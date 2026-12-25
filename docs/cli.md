@@ -13,7 +13,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze run [paths]` | Lint. Without paths, `./...` |
 | `golyze rule list` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
 | `golyze rule new <name>` | Write a [rule in Go](custom-rules.md#write-one) to start from, with a test |
-| [`golyze rule add <package>[@version]`](#golyze-rule-add) | Add a published analyzer to the rules of the repository |
+| [`golyze rule add <package>[@version] ...`](#golyze-rule-add) | Add published analyzers to the rules of the repository |
 | `golyze rule test [rule.yaml...]` | Run the examples in pattern rules, and compare what their fixes make of them |
 | `golyze rule try <rule.yaml> <file.go>` | Print where a pattern rule matches in one file, and the fixed code |
 | `golyze rule ast <file.go>[:line]` | Print the syntax tree with types and object names |
@@ -151,12 +151,12 @@ golyze rule add github.com/kisielk/errcheck/errcheck
 golyze rule add github.com/gostaticanalysis/nilerr@v0.1.2
 ```
 
-It takes the import path of a package with a [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer and adds that to [the Go module in `.golyze/rules/`](custom-rules.md#use-a-published-one), which it creates when there is none. It then prints the line that turns the rule on at `shadow`, and does not edit `golyze.yaml`.
+It takes the import paths of packages with a [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer and adds those to [the Go module in `.golyze/rules/`](custom-rules.md#use-a-published-one), which it creates when there is none. It then prints the lines that turn the rules on at `shadow`, as one block to paste, and does not edit `golyze.yaml`.
 
-- **Version:** without one, it is the newest, as for `go get`. For an analyzer that is there already, golyze changes nothing and names the command that changes the version.
+- **Version:** without one, it is the newest, as for `go get`. For an analyzer that is there already, golyze adds nothing and names the command that changes the version.
 - **Network:** it needs what `go get` needs, and uses the module cache of the `go` command.
 - **Code:** it runs none of the package's code.
-- **Exit code:** 0 when the analyzer was added. Otherwise 2, with nothing changed and the reason on stderr: the package offers no analyzer, more than one, or one that needs arguments, or the rules do not build with it.
+- **Exit code:** 0 when all analyzers were added. Otherwise 2: golyze adds those that it can and gives the reason for each of the others on stderr. The package offers no analyzer, more than one, or one that needs arguments, or the rules do not build with it.
 
 golyze has no list of linters to choose from. An unknown name in `golyze.yaml` says so and points here.
 
@@ -396,12 +396,14 @@ When the C compiler or cgo fails on a package, for example because a C header is
 
 An error in a `.c` file, a library that is missing, a `pkg-config --libs` that fails and a refused flag for the linker or the C++ compiler are not reported, because the Go code can be checked without them. It cannot when only the go command may run cgo on the package, which is the case with `CGO_CFLAGS_DISALLOW` or `CGO_CPPFLAGS_DISALLOW`, and with a flag that `CGO_CFLAGS_ALLOW` or `CGO_CPPFLAGS_ALLOW` permits. The go command also builds the C code, so such an error is then one of the package, and a refused flag or a failure of pkg-config ends the run.
 
-A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file is not linted, and the run exits 0, so a hook can pass every file it edited. When nothing is left to lint, the [last line](#output-formats) says why:
+A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file is not linted, and the run exits 0, so a hook can pass every file it edited. A named file in `testdata`, or in another directory that `./...` skips, is linted together with its directory, so leave fixtures out in the hook when they are not to compile. When nothing is left to lint, the [last line](#output-formats) says why:
 
 ```console
 $ golyze run README.md
 golyze: pass: nothing to lint: README.md is not a Go file
 ```
+
+`golyze run` checks one build, or those in [`builds`](configuration.md#builds). A file that none of them includes, for example after a `//go:build` line was added to it, is not linted, and only `golyze run --new` says so for a file that the change touches.
 
 A module below the current one is not linted either. After a target with `...`, such as the default `./...`, the last line names the modules that the target would cover without their `go.mod`, and the exit code does not change:
 

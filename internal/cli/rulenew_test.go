@@ -243,6 +243,14 @@ func TestRuleAdd(t *testing.T) {
 	if after, err := os.ReadFile(".golyze/rules/rules.go"); err != nil || string(after) != string(before) {
 		t.Errorf("rules.go changed: %v\n%s", err, after)
 	}
+
+	passes := "golang.org/x/tools/go/analysis/passes/"
+	code, stdout, stderr = run("rule", "add", passes+"shadow@"+version, passes+"lostcancel@"+version, passes+"unusedwrite@"+version)
+	want = "added shadow.Analyzer " + version + " to .golyze/rules/rules.go\nadded unusedwrite.Analyzer " + version + " to .golyze/rules/rules.go\n" +
+		"next: add under rules in golyze.yaml:\n  local/shadow: shadow\n  local/unusedwrite: shadow\n"
+	if refused := passes + "lostcancel@" + version + ": local/lostcancel is already a rule"; code != 2 || filepath.ToSlash(stdout) != want || !strings.Contains(stderr, refused) {
+		t.Errorf("several: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
 }
 
 // Commands that run at the same time all add what they say they did.
@@ -273,7 +281,7 @@ func TestNextForAnUnknownName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.next("local/<name>", ""); !strings.Contains(got, "run `golyze init`") {
+	if got := p.next([]string{"local/<name>"}, ""); !strings.Contains(got, "run `golyze init`") {
 		t.Errorf("got %q", got)
 	}
 }

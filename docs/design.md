@@ -696,8 +696,9 @@ The approval of a changed rule goes away with [#679](https://github.com/golyze/g
 
 #### Examples
 
-- `golyze rule new <name>` writes a Go rule that passes its test to `.golyze/rules/` next to the `golyze.yaml` in effect, and `golyze rule add <package>` adds a published analyzer there. Both create the module when there is none, print the line that turns the rule on at `shadow`, and do not edit `golyze.yaml`. Without one, `golyze rule test` reads the rules of the current directory.
-- `rule add` takes a package that offers exactly one analyzer: one exported variable, or without one a single function that needs no arguments. For any other it changes nothing and says what to write, since a choice of settings is the user's. It works the change out beside the module and writes it only when the module builds with it.
+- `golyze rule new <name>` writes a Go rule that passes its test to `.golyze/rules/` next to the `golyze.yaml` in effect, and `golyze rule add <package> ...` adds published analyzers there. Both create the module when there is none, print the lines that turn the rules on at `shadow`, and do not edit `golyze.yaml`. Without one, `golyze rule test` reads the rules of the current directory.
+- `rule add` takes packages that offer exactly one analyzer: one exported variable, or without one a single function that needs no arguments. For any other it says what to write, since a choice of settings is the user's. It works the change out beside the module and writes it only when the module builds with it. Of several packages it adds all that it can: when the module does not build with them together, it adds them one at a time to tell which one is in the way.
+- Many linters have their analyzer in a package named `analyzer`, so `rule add` imports one whose name says nothing, or is taken, under the last part of its module's path. A number behind the name would tell no one which linter it is.
 - `rule add` and `rule new` learn the names of analyzers from their source and run none. Rejected: asking a golyze built with the rules, which is exact, but would run code that was just downloaded before anyone turned the rule on. A name that the source does not show is left to `golyze explain local`.
 - An unknown linter, rule or preset in `golyze.yaml` is an error that names `golyze rule add`. golyze keeps no list of which package has which linter: it would go stale with every release.
 - `golyze explain` and `golyze rule test` go by the configuration of the current directory. When a `golyze.yaml` below has other rules, they name the command to run there ([#492](https://github.com/golyze/golyze/issues/492)). Rejected: describing or testing those rules from above. Two directories can have different rules with one ID, and the level and the premise are of one directory.
@@ -1049,6 +1050,7 @@ This section describes what is built. [#679](https://github.com/golyze/golyze/is
   - What the rule does not cover:
     - A `.golyze/` that is itself edited or removed. The diff and CODEOWNERS show both, and `--new` reports one that is removed.
     - A rule that a person approved at a lower level.
+    - A file that a build constraint takes out of every build of the run. `--new` names it when the change touches it.
     - What lies above the record. In a workspace, go can take the `ignore` directives of a `go.mod` further up for the directories of the module.
     - Files that move to where `./...` never looks, such as `testdata` or a directory that starts with `_`. A `golyze.yaml` that moves with them is reported as gone.
     - For `--new`, a new `go.mod` or `golyze.yaml` that git ignores, and a `go.mod` that is a symbolic link of which only the target changes. A plain run in a new module reports it.

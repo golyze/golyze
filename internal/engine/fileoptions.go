@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -70,12 +72,12 @@ func (f *fileOptions) configureLinters(configs []*config.Config) error {
 		}
 		entries, on := f.entries(configs, chk)
 		if len(on[0].Options) > 0 {
-			f.first[l][chk.Name] = on[0].Options
+			f.first[l][chk.Name] = optionsOf(chk, on[0].Rule)
 		}
 		check := func() error {
 			for _, e := range entries {
 				if withOptions(e) {
-					if err := l.Configure(checkOptions{chk.Name: e.Options}); err != nil {
+					if err := l.Configure(checkOptions{chk.Name: optionsOf(chk, e.Rule)}); err != nil {
 						return fmt.Errorf("%s: %w", e.place(), err)
 					}
 				}
@@ -165,6 +167,26 @@ func (f *fileOptions) sharesFlags(l *linters.Linter) bool {
 	return false
 }
 
+// configDir stands, in an option of a Go rule, for the directory of the file that
+// the option is written in.
+const configDir = "${configDir}"
+
+// optionsOf returns the options of an entry as the rule gets them. golyze does not
+// know which flags of a Go rule take a path, so the entry says so.
+func optionsOf(chk *linters.Check, r config.Rule) map[string]any {
+	names := func(v any) bool { text, ok := v.(string); return ok && strings.Contains(text, configDir) }
+	if !slices.Contains(GoRules, chk.Analyzer) || chk.Linter.Name != "local" || !slices.ContainsFunc(slices.Collect(maps.Values(r.Options)), names) {
+		return r.Options
+	}
+	out := maps.Clone(r.Options)
+	for name, v := range out {
+		if names(v) {
+			out[name] = strings.ReplaceAll(v.(string), configDir, filepath.Dir(r.Source))
+		}
+	}
+	return out
+}
+
 // entry is an entry of a rule, in a file or preset that a configuration
 // extends or is.
 type entry struct {
@@ -234,7 +256,7 @@ func sameUniform(chk *linters.Check, entries []entry) error {
 		}
 		value := func(r entry) string {
 			set := map[string]any{}
-			if v, ok := r.Options[o.Name]; ok {
+			if v, ok := optionsOf(chk, r.Rule)[o.Name]; ok {
 				set[o.Name] = v
 			}
 			return chk.Linter.Signature(checkOptions{chk.Name: set}, chk.Name)
@@ -279,7 +301,7 @@ func (f *fileOptions) in(l *linters.Linter, at place) checkOptions {
 			continue
 		}
 		if r, _, ok := at.config.OptionsIn(chk.ID(), at.overrides); ok && len(r.Options) > 0 {
-			out[chk.Name] = r.Options
+			out[chk.Name] = optionsOf(chk, r)
 		}
 	}
 	return out

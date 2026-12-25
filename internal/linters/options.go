@@ -36,6 +36,8 @@ type Option struct {
 	// Default is the value without the option: a bool, int, float64, string,
 	// []string, []any or map[string]any, as Type says.
 	Default any
+	// Usage says what the option of a Go rule does: the text of its flag.
+	Usage string
 	// Uniform: the option must have the same value in every file, because
 	// the facts that other packages read depend on it, or because nobody can
 	// tell what the analyzer keeps of it.

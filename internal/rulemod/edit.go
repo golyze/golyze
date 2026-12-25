@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -81,6 +82,12 @@ func readSource(dir string) (*source, error) {
 	}
 	s.exists = true
 	return s, nil
+}
+
+// with returns the source with another content of the file with Analyzers.
+func (s *source) with(content []byte) (*source, error) {
+	out := &source{declared: maps.Clone(s.declared), must: s.must, exists: s.exists, fset: token.NewFileSet()}
+	return out, out.read(s.file, content, false, new(string))
 }
 
 func (s *source) read(name string, content []byte, test bool, where *string) error {

@@ -85,8 +85,10 @@ golyze: fail: 1 error in 4 packages
 ```
 
 - **Positions:** report every finding at a position in a `.go` file or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated files. golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it.
-- **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer.
-- **Options:** `options` in `golyze.yaml` set the analyzer's flags. Each takes a string, a number or a boolean. For several values, write one string in the form that the flag reads, such as `names: "Run,Stop"`. A list, a map or `null` is an error. An unknown option is one too, and so are [different options in some files](configuration.md#options-per-file).
+- **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer. In a repository with a `go.work` file, run them with `GOWORK=off go test ./...`.
+- **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
+- **Options:** `options` in `golyze.yaml` set the analyzer's flags. Each takes a string, a number or a boolean. For several values, write one string in the form that the flag reads, such as `names: "Run,Stop"`. A list, a map or `null` is an error. An unknown option is one too, and so are [different options in some files](configuration.md#options-per-file). `golyze explain local/<name>` lists the options with the usage text of their flags.
+- **Paths in options:** golyze can start in any directory of the module, so write the path of a file next to `golyze.yaml` as `file: "${configDir}/banned.txt"`. `${configDir}` stands for the directory of the file that the option is written in, also when another one extends that. golyze does not notice when the content of such a file changes: a run with `--no-cache` reads it again.
 - **Facts:** golyze encodes an analyzer's facts with `encoding/gob`, as `go vet` does. A package that imports another reads only what the encoding keeps of its facts: an unexported field is empty there, unless the type has a `GobEncode` method that writes it. A fact that cannot be encoded fails the run, with the analyzer's name.
 - **No state between packages:** do not collect anything in package variables. golyze runs an analyzer on several packages at once, and skips packages whose results are in the cache. Pass what another package needs as a fact.
 
@@ -133,9 +135,12 @@ added errcheck.Analyzer v1.30.0 to .golyze/rules/rules.go
 next: add local/errcheck: shadow under rules in golyze.yaml
 ```
 
+It takes several packages at once, and then prints the lines for `golyze.yaml` as one block.
+
 - It downloads the package and reads its source, and does not run it. `golyze run` does, once the rule is on.
-- The package has to offer exactly one analyzer: a variable, as most have, or a function that needs no arguments. For any other, golyze changes nothing, prints what the package offers and says what to write.
+- The package has to offer exactly one analyzer: a variable, as most have, or a function that needs no arguments. For any other, golyze does not add it, prints what the package offers and says what to write.
 - Many projects have their analyzer in a package below the one that they are known by. golyze then names the packages of the module that have one.
+- A package whose name is taken or says nothing, such as `analyzer`, is imported under the name of its module, such as `cyclop` for `github.com/bkielbasa/cyclop/pkg/analyzer`.
 - The author chose the analyzer's `Name`, so the ID can differ from the last part of the path.
 
 `go.mod` pins the version, so Dependabot and Renovate can update it. An analyzer that needs settings from code goes into the list by hand, next to your own:
@@ -156,11 +161,44 @@ var Analyzers = []*analysis.Analyzer{
 }
 ```
 
+An analyzer can have settings in the flags of another one that it requires, which `options` do not reach. Set those in an `init` function of the rules. For [NilAway](https://github.com/uber-go/nilaway), this leaves the colors out of the messages and names the packages to check:
+
+```go
+package rules
+
+import (
+	"go.uber.org/nilaway"
+	"go.uber.org/nilaway/config"
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{nilaway.Analyzer}
+
+func init() {
+	for name, value := range map[string]string{"pretty-print": "false", "include-pkgs": "example.com/shop"} {
+		if err := config.Analyzer.Flags.Set(name, value); err != nil {
+			panic(err)
+		}
+	}
+}
+```
+
 ### How they run
 
 golyze builds itself once more with your analyzers in it, and again when a rule, a dependency or golyze changes. It keeps [the last ten binaries](cli.md#cache). The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
 When the `golyze.yaml` files of a run see different rule modules, golyze builds itself once for each set of modules and runs these builds together. A rule that does not build stops only the runs that lint a file it applies to.
+
+**The rules can change built-in rules.** golyze and your analyzers share one version of each module, the newest that either requires. So a dependency of the rules, or an update of one, can raise a module that golyze links, such as that of a built-in linter, and change what built-in rules report. To check, compare the versions that golyze has with those of the rules:
+
+```sh
+go version -m "$(command -v golyze)"
+cd .golyze/rules && go list -m all
+```
+
+A module that has a newer version in the second list is raised.
+
+When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. To go on without the rule, set it to `off` in `golyze.yaml`.
 
 When a rule has not returned from a package after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
 
