@@ -76,6 +76,8 @@ type Read struct {
 	Path string // a relative one is in the working directory
 	// Presence: only whether something is at Path counts.
 	Presence bool
+	// Glob: Path is a pattern of filepath.Glob, and the files it matches count.
+	Glob bool
 }
 
 // Linter groups checks under one name, the name golangci-lint uses.

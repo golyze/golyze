@@ -95,7 +95,7 @@ func reviveLinter() *Linter {
 	}
 	findCheck(l, revivePackageNaming).NamesPackage = true
 	findCheck(l, "package-directory-mismatch").Reads = func(dir string, _ map[string]any) []Read {
-		return []Read{{filepath.Join(dir, ".git"), true}, {filepath.Join(dir, "go.mod"), true}}
+		return []Read{{Path: filepath.Join(dir, ".git"), Presence: true}, {Path: filepath.Join(dir, "go.mod"), Presence: true}}
 	}
 	l.Declare = func() map[string][]Option {
 		out := map[string][]Option{}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/golyze/golyze/internal/cache"
@@ -27,7 +28,9 @@ type linterFile struct {
 	once sync.Once
 	// ok: it could be read, or for a Presence, something is there.
 	ok bool
-	st fileStamp
+	st fileStamp // for a Glob, only the hash of what matches
+	// dirs are those that a Glob looks in.
+	dirs []dirStamp
 }
 
 func newLinterReads(s *scope) *linterReads {
@@ -69,7 +72,7 @@ func (r *linterReads) key(p *load.Package, root cache.Key) cache.Key {
 	h := cache.NewHasher("reads").Key(root)
 	for _, read := range reads {
 		f := r.look(read)
-		h.String(read.Path).Int(boolInt(read.Presence)).Int(boolInt(f.ok)).Key(f.st.Hash)
+		h.String(read.Path).Int(boolInt(read.Presence)).Int(boolInt(read.Glob)).Int(boolInt(f.ok)).Key(f.st.Hash)
 	}
 	return h.Sum()
 }
@@ -83,7 +86,11 @@ func (r *linterReads) look(read linters.Read) *linterFile {
 	}
 	r.mu.Unlock()
 	f.once.Do(func() {
-		if read.Presence {
+		switch {
+		case read.Glob:
+			f.st.Hash, f.dirs = r.glob(read.Path)
+			return
+		case read.Presence:
 			_, err := os.Lstat(read.Path)
 			f.ok = err == nil
 			return
@@ -97,6 +104,37 @@ func (r *linterReads) look(read linters.Read) *linterFile {
 		}
 	})
 	return f
+}
+
+// glob hashes the files that match a pattern, each of which it looks at, and
+// stamps the directories where another one can appear.
+func (r *linterReads) glob(pattern string) (cache.Key, []dirStamp) {
+	var dirs []dirStamp
+	// Before the files are listed: one created later changes a stamp.
+	for dir := filepath.Dir(pattern); ; dir = filepath.Dir(dir) {
+		literal := !strings.ContainsAny(dir, `*?[\`)
+		found := []string{dir}
+		if !literal {
+			found, _ = filepath.Glob(dir)
+		}
+		for _, d := range found {
+			if fi, err := os.Stat(d); err != nil {
+				r.look(linters.Read{Path: d}) // stamp notes what is missing
+			} else if fi.IsDir() {
+				dirs = append(dirs, newDirStamp(d, fi))
+			}
+		}
+		if literal || dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	files, _ := filepath.Glob(pattern) // the linter tells of a bad pattern
+	h := cache.NewHasher("glob")
+	for _, path := range files {
+		f := r.look(linters.Read{Path: path})
+		h.String(path).Int(boolInt(f.ok)).Key(f.st.Hash)
+	}
+	return h.Sum(), dirs
 }
 
 // stamp notes the files in the manifest, apart from what the listing depends
@@ -138,6 +176,8 @@ func (r *linterReads) stamp(m *manifest, dirs stampedDirs) {
 	}
 	for read, f := range r.files {
 		switch {
+		case read.Glob: // the files that match are in r.files
+			m.RecordDirs = append(m.RecordDirs, f.dirs...)
 		case read.Presence:
 			parent(read.Path)
 		case f.ok:
