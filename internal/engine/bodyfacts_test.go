@@ -1,0 +1,275 @@
+package engine
+
+import (
+	"fmt"
+	"go/ast"
+	"go/types"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/ctrlflow"
+	"golang.org/x/tools/go/types/typeutil"
+
+	"github.com/golyze/golyze/internal/cachetest"
+	"github.com/golyze/golyze/internal/config"
+)
+
+// bodyTree has a package w whose functions have facts that come from their
+// bodies, and a package a that is wrong by each of them.
+var bodyTree = map[string]string{
+	"go.mod": "module example.com/m\n\ngo 1.27\n",
+	"golyze.yaml": `rules:
+  govet/printf: error
+  staticcheck/SA4017: error
+  staticcheck/SA4023: error
+  staticcheck/SA5012: error
+  govet/lostcancel: error
+`,
+	"w/w.go": `package w
+
+import (
+	"fmt"
+
+	"example.com/m/x"
+)
+
+type E struct{}
+
+func (*E) Error() string { return "" }
+
+func Logf(format string, args ...any) { logf(format, args...) }
+
+func logf(format string, args ...any) { fmt.Printf(format, args...) }
+
+func Double(n int) int { return x.Twice(n) }
+
+func NeverNil() error { return newE() }
+
+func newE() *E { var e *E; return e }
+
+func Pairs(kv ...string) {
+	if len(kv)%2 != 0 {
+		panic("odd")
+	}
+}
+
+func Stop() { x.Quit() }
+
+// Set is only here to be left out: nothing can be known about it.
+func Set(m map[string]int, k string) { m[k] = 1 }
+
+func init() { Set(map[string]int{}, "") }
+
+func Map[T any](s []T, f func(T) T) []T {
+	for i := range s {
+		s[i] = f(s[i])
+	}
+	return s
+}
+`,
+	"x/x.go": `package x
+
+import "os"
+
+func Twice(n int) int { return 2 * n }
+
+func Quit() { os.Exit(1) }
+`,
+	"a/a.go": `package a
+
+import (
+	"context"
+
+	"example.com/m/w"
+)
+
+func Print() { w.Logf("%d", "x") }
+
+func Pure() { w.Double(2) }
+
+func Nil() bool { return w.NeverNil() == nil }
+
+func Odd() { w.Pairs("a") }
+
+func Exits(ctx context.Context, x bool) {
+	_, cancel := context.WithCancel(ctx)
+	if x {
+		w.Stop()
+		return
+	}
+	cancel()
+}
+
+func Returns(ctx context.Context, x bool) {
+	_, cancel := context.WithCancel(ctx)
+	if x {
+		w.Set(nil, "")
+		return
+	}
+	cancel()
+}
+`,
+}
+
+// bodyFindings are those in a/a.go. Exits has none: w.Stop never returns.
+var bodyFindings = []string{"9 govet/printf", "11 staticcheck/SA4017", "13 staticcheck/SA4023", "15 staticcheck/SA5012", "27 govet/lostcancel", "30 govet/lostcancel"}
+
+// findingsIn lints patterns and returns the findings in a/a.go.
+func findingsIn(t *testing.T, dir, cacheDir string, patterns ...string) ([]string, string) {
+	t.Helper()
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	res, err := Run(Options{Dir: dir, Patterns: patterns, Config: cfg, CacheDir: cacheDir, Log: &log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, is := range res.Issues {
+		if filepath.Base(is.Pos.Filename) == "a.go" {
+			out = append(out, fmt.Sprintf("%d %s", is.Pos.Line, is.Rule))
+		}
+	}
+	return out, log.String()
+}
+
+// TestModuleBodyFacts lints a package alone, by its file, and with the rest of
+// the module: the findings that need a fact from a function body of another
+// package of the module are the same, whatever tests that one has.
+func TestModuleBodyFacts(t *testing.T) {
+	for name, more := range map[string]map[string]string{
+		"no tests":        nil,
+		"tests in w":      {"w/w_test.go": "package w\n\nimport \"testing\"\n\nfunc TestW(t *testing.T) { Set(map[string]int{}, \"\") }\n"},
+		"tests outside w": {"w/w_test.go": "package w_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/a\"\n\t\"example.com/m/w\"\n)\n\nfunc TestW(t *testing.T) { a.Print(); w.Stop() }\n"},
+		// go recompiles w for the tests of x, and a for those of w.
+		"tests outside x": {
+			"x/x_test.go":  "package x_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/w\"\n)\n\nfunc TestX(t *testing.T) { w.Stop() }\n",
+			"x/in_test.go": "package x\n\nvar forTests int\n",
+		},
+		// Each would wait for the facts of the other.
+		"tests of two packages that import each other": {
+			"w/w_test.go": "package w\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/y\"\n)\n\nfunc TestW(t *testing.T) { y.Y() }\n",
+			"y/y.go":      "package y\n\nfunc Y() {}\n",
+			"y/y_test.go": "package y\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/w\"\n)\n\nfunc TestY(t *testing.T) { w.Stop() }\n",
+		},
+		"a test of w that does not compile": {"w/w_test.go": "package w\n\nimport \"testing\"\n\nfunc TestW(t *testing.T) { undefined() }\n"},
+		"a rule that needs every body": {
+			"golyze.yaml": bodyTree["golyze.yaml"] + "  contextcheck/non-inherited-context: error\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTree(t, dir, bodyTree)
+			writeTree(t, dir, more)
+			for _, pattern := range []string{"./a", "a/a.go", "./..."} {
+				if got, _ := findingsIn(t, dir, "", pattern); !slices.Equal(got, bodyFindings) {
+					t.Errorf("%s: got %q, want %q", pattern, got, bodyFindings)
+				}
+			}
+		})
+	}
+}
+
+// TestModuleBodyFactsMatchUncached edits only function bodies, in a package
+// that a imports and in one that it does not, and alternates between a and the
+// whole module. Each run through the cache must report as one without.
+func TestModuleBodyFactsMatchUncached(t *testing.T) {
+	const wTest = "package w\n\nimport \"testing\"\n\nfunc TestW(t *testing.T) { Stop() }\n"
+	for _, tests := range []bool{false, true} {
+		dir, cacheDir := t.TempDir(), t.TempDir()
+		writeTree(t, dir, bodyTree)
+		if tests {
+			writeTree(t, dir, map[string]string{"w/w_test.go": wTest})
+		}
+		for i, step := range []struct {
+			file, old, new string
+			// finds is what a has no more, or once more.
+			finds string
+		}{
+			{},
+			{"w/w.go", "fmt.Printf(format, args...)", "fmt.Print(len(format), len(args))", "govet/printf"},
+			{"x/x.go", "return 2 * n", "println(n); return n", "staticcheck/SA4017"},
+			{"w/w.go", "var e *E; return e", "return &E{}", "staticcheck/SA4023"},
+			{"w/w.go", "%2 != 0", "%3 == 7", "staticcheck/SA5012"},
+			{"x/x.go", "os.Exit(1)", "os.Getpid()", ""},
+		} {
+			src := maps.Clone(bodyTree)
+			if step.file != "" {
+				src[step.file] = strings.Replace(src[step.file], step.old, step.new, 1)
+				if src[step.file] == bodyTree[step.file] {
+					t.Fatalf("step %d changes nothing", i)
+				}
+			}
+			for _, edit := range []map[string]string{src, bodyTree} {
+				writeTree(t, dir, edit)
+				want := slices.Clone(bodyFindings)
+				if step.finds != "" && edit[step.file] != bodyTree[step.file] {
+					want = slices.DeleteFunc(want, func(s string) bool { return strings.HasSuffix(s, step.finds) })
+				} else if edit[step.file] != bodyTree[step.file] {
+					want = slices.Insert(want, 4, "18 govet/lostcancel", "21 govet/lostcancel")
+				}
+				for _, pattern := range []string{"./a", "./..."} {
+					got, _ := cachetest.Check(t, pattern, cacheDir, func(cacheDir string) ([]string, string) { return findingsIn(t, dir, cacheDir, pattern) })
+					if !slices.Equal(got, want) {
+						t.Errorf("tests %t, step %d, %s: got %q, want %q", tests, i, pattern, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestTestsAddNoBodyFacts has a test that alone makes a method of an interface
+// a wrapper of Printf. Importers do not see the test.
+func TestTestsAddNoBodyFacts(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  govet/printf: error\n",
+		"w/w.go":      "package w\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(format string, args ...any) }\n\nfunc Errf(format string, args ...any) { fmt.Printf(format, args...) }\n",
+		"w/w_test.go": "package w\n\nimport \"fmt\"\n\ntype std struct{}\n\nfunc (std) Logf(format string, args ...any) { fmt.Printf(format, args...) }\n\nvar _ Logger = std{}\n",
+		"a/a.go":      "package a\n\nimport \"example.com/m/w\"\n\nfunc A(l w.Logger) {\n\tl.Logf(\"%d\", \"x\")\n\tw.Errf(\"%d\", \"x\")\n}\n",
+	})
+	want := []string{"7 govet/printf"}
+	for _, pattern := range []string{"./a", "./..."} {
+		if got, _ := findingsIn(t, dir, "", pattern); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", pattern, got, want)
+		}
+	}
+}
+
+// TestGoRuleWithModuleBodyFacts has a Go rule that reports the calls after which
+// ctrlflow sees the end of the function.
+func TestGoRuleWithModuleBodyFacts(t *testing.T) {
+	useGoRules(t, &analysis.Analyzer{
+		Name: "ends", Doc: "ends", Requires: []*analysis.Analyzer{ctrlflow.Analyzer},
+		Run: func(pass *analysis.Pass) (any, error) {
+			flow := pass.ResultOf[ctrlflow.Analyzer].(*ctrlflow.CFGs)
+			for _, f := range pass.Files {
+				ast.Inspect(f, func(n ast.Node) bool {
+					if c, ok := n.(*ast.CallExpr); ok {
+						if fn, ok := typeutil.Callee(pass.TypesInfo, c).(*types.Func); ok && flow.NoReturn(fn) {
+							pass.Reportf(c.Pos(), "%s never returns", fn.Name())
+						}
+					}
+					return true
+				})
+			}
+			return nil, nil
+		},
+	})
+	dir := t.TempDir()
+	writeTree(t, dir, bodyTree)
+	writeTree(t, dir, map[string]string{"golyze.yaml": "rules:\n  local/ends: error\n"})
+	for _, pattern := range []string{"./a", "./..."} {
+		if got, _ := findingsIn(t, dir, "", pattern); !slices.Equal(got, []string{"20 local/ends"}) {
+			t.Errorf("%s: got %q", pattern, got)
+		}
+	}
+}

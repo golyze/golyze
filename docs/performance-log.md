@@ -216,8 +216,8 @@ counts identical on all 19. fyne went from 1.03s to 610ms, sys from
   worker, or would replace them with ports whose output differs from
   golangci-lint's. The measurements gave no reason to change the language,
   and the core stays in Go (decided on 2026-12-22).
-- **Facts from dependency bodies are not computed** (design.md, "Facts and
-  dependency packages"): printf wrappers, functions that never return and
+- **Facts from bodies in other modules are not computed** (design.md, "Facts
+  and dependency packages"): printf wrappers, functions that never return and
   staticcheck's IR facts of other modules are not seen. On the corpus this
   changed no diagnostic of any linter; in principle it can lose an issue
   or add one.

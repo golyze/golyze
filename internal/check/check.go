@@ -57,6 +57,10 @@ type Unit struct {
 	// Omitted are errors of go/types that are not in TypeErrors, because cgo
 	// failed on the package or on one that it needs, and they can be false.
 	Omitted []types.Error
+	// Trimmed: function bodies were dropped after parsing. The soft errors of
+	// go/types, which code without them has, are not recorded then: imports
+	// that nothing uses, and an init or a generic function without a body.
+	Trimmed bool
 	// LostToCgo is set when cgo failed on the package, or on one that it needs,
 	// and TypeErrors or MissingTypes say so.
 	LostToCgo bool
@@ -257,7 +261,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		FakeImportC:      p.Standard || p.Cgo && !p.Compiled,
 		IgnoreFuncBodies: u.Mode != ModeFull,
 		Error: func(err error) {
-			if te, ok := err.(types.Error); ok {
+			if te, ok := err.(types.Error); ok && (!u.Trimmed || !te.Soft) {
 				u.TypeErrors = append(u.TypeErrors, te)
 			}
 		},

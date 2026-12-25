@@ -80,6 +80,7 @@ type pkgState struct {
 	types        *types.Package
 	used         []types.Object
 	dot          []string
+	reused       bool // see driver.Finished.Reused
 	imports      []*types.Package
 	foreignTypes []*types.TypeName // the types of other packages its API names, until settled
 	// rewrite: the entry was found valid through its refSet, so it is

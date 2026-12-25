@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/golyze/golyze/internal/cache"
-	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -96,8 +96,8 @@ func (c *refCutoff) records(p *load.Package) bool {
 // finish takes what a computed package's check gives the cutoff, as soon as
 // the package is done: the parts of its API hash that need nothing from
 // other packages, and its references. settle does the rest.
-func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
-	st := c.state[p]
+func (c *refCutoff) finish(p *load.Package, f driver.Finished) {
+	st, u := c.state[p], f.Unit
 	if k, ok := c.frozen.key(p); ok {
 		st.api = k
 		return
@@ -115,18 +115,21 @@ func (c *refCutoff) finish(p *load.Package, u *check.Unit) {
 	for _, tn := range st.foreignTypes {
 		c.objects.prepare(tn)
 	}
-	st.used, st.dot, st.imports = u.Refers, u.DotImports, u.Types.Imports()
+	st.used, st.dot, st.imports, st.reused = f.Refers, f.DotImports, u.Types.Imports(), f.Reused
 }
 
 // settle completes the API hash of a computed package once its
 // dependencies are settled, since the types it names of theirs are hashed
 // with their facts, and keeps its types when an importer may ask for them.
-func (c *refCutoff) settle(p *load.Package, u *check.Unit) {
-	st := c.state[p]
+func (c *refCutoff) settle(p *load.Package, f driver.Finished) {
+	st, u := c.state[p], f.Unit
 	if !st.checked || !c.records(p) {
 		return
 	}
 	c.place(u.Types, p)
+	if f.Bodies != nil {
+		c.place(f.Bodies, p)
+	}
 	st.api = deepAPI(st.api, st.foreignTypes, c.objects)
 	st.foreignTypes = nil
 	if st.broken {
@@ -197,6 +200,9 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 	for _, path := range st.dot {
 		d := idx[path]
 		if d == nil {
+			if st.reused {
+				continue
+			}
 			return nil
 		}
 		pr.rs.Dot = append(pr.rs.Dot, d.ID)
@@ -204,12 +210,18 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 	byDep := map[string][]types.Object{}
 	depAPI := map[string]cache.Key{}
 	for _, obj := range st.used {
+		if obj == nil {
+			return nil
+		}
 		path := obj.Pkg().Path()
 		if path == "unsafe" || path == "C" { // no package to list, and fixed
 			continue
 		}
 		d := idx[path]
 		if d == nil {
+			if st.reused {
+				continue
+			}
 			return nil
 		}
 		if !d.Standard {

@@ -154,6 +154,16 @@ type Finished struct {
 	// Skipped: a package of Options.Maybe that no other package of the run
 	// refers to; it was not computed.
 	Skipped bool
+	// Refers and DotImports are those of Unit, with those of the bodies that the
+	// facts come from when they were checked apart. An object is nil when it is
+	// not known in the packages that this one depends on.
+	Refers     []types.Object
+	DotImports []string
+	// Reused: the bodies are those of a root with the package's tests, which can
+	// refer to packages that this one does not depend on.
+	Reused bool
+	// Bodies is the package as its bodies were checked, apart from Unit.
+	Bodies *types.Package
 }
 
 // Result of a run.
@@ -233,6 +243,16 @@ type node struct {
 	// factless: a dependency planned at ModeDecl was found to hold none of
 	// depPlan.markers, so it is checked at ModeAPI and its analyzers skipped.
 	factless bool
+
+	// source, on a dependency in the main module, has the facts that come from
+	// its function bodies: a root that is the same package, or a unit for the
+	// bodies alone, whose of is this node. See bodyfacts.go.
+	source, of *node
+	bodies     *bodyFacts
+	// syntax and open are of a unit for bodies: its declarations, until it is
+	// checked, and then the functions whose nilness facts something reads.
+	syntax *bodySyntax
+	open   map[types.Object]bool
 
 	parse, check *task
 	actions      map[*analysis.Analyzer]*task
@@ -328,6 +348,7 @@ func Run(g *load.Graph, o Options) *Result {
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(exact, withFacts)
+	bodyPlan := planBodies(exact, withFacts)
 	copies := views(all, o)
 	copyOf := map[*analysis.Analyzer]*analysis.Analyzer{}
 	local := map[*analysis.Analyzer]bool{}
@@ -377,35 +398,8 @@ func Run(g *load.Graph, o Options) *Result {
 	// Every package a root imports is needed for its types; with facts,
 	// the fact analyzers also run on all of them.
 	nodes := map[*load.Package]*node{}
-	var order []*load.Package
-	var mark func(p *load.Package)
-	mark = func(p *load.Package) {
-		if nodes[p] != nil || p.IsTestMain() {
-			return
-		}
-		mode := check.ModeAPI
-		run := []*analysis.Analyzer(nil)
-		var given, shipped []byte
-		var hasGiven, hasShipped bool
-		if roots[p] {
-			mode, run = check.ModeFull, append(slices.Clip(runOn(p)), copied.run[p]...)
-		} else if len(withFacts) > 0 {
-			if o.Facts != nil {
-				given, hasGiven = o.Facts(p)
-			}
-			if p.Standard && o.StdFacts != nil {
-				shipped, hasShipped = o.StdFacts(p)
-			}
-			switch {
-			case hasGiven:
-			case !p.Standard:
-				mode, run = deps.mode, deps.run
-			case !hasShipped:
-				mode, run = check.ModeFull, withFacts
-			case len(unknown) > 0:
-				mode, run = check.ModeFull, unknown
-			}
-		}
+	reusable := newReusable(rootList, nodes)
+	newNode := func(p *load.Package, mode check.Mode, run []*analysis.Analyzer) *node {
 		n := &node{
 			unit:      &check.Unit{Pkg: p, Mode: mode},
 			root:      roots[p],
@@ -423,23 +417,13 @@ func Run(g *load.Graph, o Options) *Result {
 		if mode == check.ModeDecl {
 			n.bodyOnly = deps.bodyOnly
 		}
-		if roots[p] && len(copies) > 0 {
+		if n.root && len(copies) > 0 {
 			n.views, n.copyOf, n.local = copies, copyOf, local
 		}
-		if p.Standard && !roots[p] && o.StdTypes != nil && len(run) == 0 {
-			n.export = o.StdTypes(p)
-		}
-		facts := run
-		if hasGiven || hasShipped {
-			facts = withFacts
-			n.given, n.shipped = given, shipped
-		}
-		for _, a := range facts {
+		for _, a := range run {
 			if len(a.FactTypes) > 0 {
 				n.facts[a] = newExports()
 			}
-		}
-		for _, a := range run {
 			for _, r := range a.Requires {
 				n.consumers[n.requirement(a, r)]++
 			}
@@ -454,9 +438,79 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 			n.works, n.plan = plan.of(n, sel), plan
 		}
+		return n
+	}
+	var order []*load.Package
+	var mark func(p *load.Package)
+	mark = func(p *load.Package) {
+		if nodes[p] != nil || p.IsTestMain() {
+			return
+		}
+		mode := check.ModeAPI
+		run := []*analysis.Analyzer(nil)
+		var given, shipped []byte
+		var hasGiven, hasShipped bool
+		var source *node
+		apart := false
+		if roots[p] {
+			mode, run = check.ModeFull, append(slices.Clip(runOn(p)), copied.run[p]...)
+		} else if len(withFacts) > 0 {
+			if o.Facts != nil {
+				given, hasGiven = o.Facts(p)
+			}
+			if p.Standard && o.StdFacts != nil {
+				shipped, hasShipped = o.StdFacts(p)
+			}
+			switch {
+			case hasGiven:
+			case !p.Standard:
+				mode, run = deps.mode, deps.run
+				if !inMainModule(p) || len(bodyPlan.facts) == 0 {
+					break
+				}
+				if v := reusable.find(p); v != nil {
+					reusable.while(p, func() { mark(v) })
+					source = nodes[v]
+				} else if mode == check.ModeFull || p.Cgo {
+					mode, run = check.ModeFull, withFacts
+				} else {
+					apart = true
+				}
+			case !hasShipped:
+				mode, run = check.ModeFull, withFacts
+			case len(unknown) > 0:
+				mode, run = check.ModeFull, unknown
+			}
+		}
+		n := newNode(p, mode, run)
+		if p.Standard && !roots[p] && o.StdTypes != nil && len(run) == 0 {
+			n.export = o.StdTypes(p)
+		}
+		if hasGiven || hasShipped {
+			n.given, n.shipped = given, shipped
+			for _, a := range withFacts {
+				if len(a.FactTypes) > 0 && n.facts[a] == nil {
+					n.facts[a] = newExports()
+				}
+			}
+		}
 		nodes[p] = n
-		for _, dep := range p.Imports {
-			mark(dep)
+		reusable.while(p, func() {
+			for _, dep := range p.Imports {
+				mark(dep)
+			}
+		})
+		if apart {
+			source = newBodiesNode(n, bodyPlan, newNode)
+			nodes[source.unit.Pkg] = source
+			order = append(order, source.unit.Pkg)
+		}
+		if source != nil {
+			n.takeFrom(source, bodyPlan, func() *bodySyntax {
+				return newBodySyntax(g, source.unit.Pkg, slices.DeleteFunc(slices.Clone(source.unit.Files), func(f *ast.File) bool {
+					return isTestFile(o.Fset.File(f.FileStart).Name())
+				}))
+			})
 		}
 		order = append(order, p)
 	}
@@ -473,7 +527,7 @@ func Run(g *load.Graph, o Options) *Result {
 	importers := planPrune(order, nodes, sources, o.Prune)
 
 	var byTypes sync.Map // *types.Package -> *node, filled as packages are checked
-	height := heights(order, nodes)
+	height := heights(order, nodes, g.Sources)
 	var resMu sync.Mutex
 	// unshared: some facts could not be encoded, reported once the run is over.
 	unshared := false
@@ -498,12 +552,21 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 	}
 	finish := func(n *node) {
-		if o.Finished == nil {
+		if o.Finished == nil || n.of != nil {
 			return
 		}
-		f := Finished{Unit: n.unit, Diagnostics: n.diags, Pruned: n.pruned, Kept: n.kept, Skipped: n.skipped}
+		f := Finished{Unit: n.unit, Diagnostics: n.diags, Skipped: n.skipped}
+		f.Kept, f.Pruned = n.checkedAgainst()
+		if n.unit.Types != nil && (o.Refers == nil || o.Refers(n.unit.Pkg)) {
+			f.Refers, f.DotImports = n.references(nodes)
+		}
+		if n.source != nil {
+			if f.Reused = n.source.root; !f.Reused {
+				f.Bodies = n.source.unit.Types
+			}
+		}
 		var err error
-		if len(n.run) > 0 && n.unit.Types != nil {
+		if len(n.run)+len(n.takes()) > 0 && n.unit.Types != nil {
 			f.Facts, f.FactsDigest, err = encodeFacts(n)
 		}
 		resMu.Lock()
@@ -525,130 +588,143 @@ func Run(g *load.Graph, o Options) *Result {
 	behind := newFactRuns(nodes)
 	slow := &slowRuns{after: o.SlowAfter, report: o.Slow}
 	t0 := time.Now()
+	parse := func(n *node) {
+		p := n.unit.Pkg
+		if n.of != nil {
+			n.parseBodies(g, copts)
+			return
+		}
+		if n.export != nil {
+			return
+		}
+		if p.Cgo && !p.Standard {
+			// Without cgo's files the package is checked as written,
+			// with import "C" faked; the caller reports the error.
+			_ = g.WaitCgo()
+		}
+		copts := copts
+		if !n.root {
+			// A package whose test variant is a root has the same files,
+			// and the two would race for them.
+			copts.Preparse = nil
+		}
+		popts := copts
+		if n.unit.Mode == check.ModeDecl && deps.markers != nil {
+			srcs, read := readSources(p.GoFiles, g.Sources.ReadFile)
+			if deps.factless(srcs) {
+				n.unit.Mode, n.factless = check.ModeAPI, true
+			}
+			popts.ReadFile = read
+		}
+		check.Parse(popts, n.unit)
+		if n.unit.Mode == check.ModeDecl && deps.needsBodies(n.unit) {
+			// Parsed again: below ModeFull the bodies were blanked.
+			n.unit.Mode = check.ModeFull
+			n.unit.ParseErrors = nil
+			check.Parse(copts, n.unit)
+		}
+		if n.prunable && n.unit.Mode != check.ModeFull && len(n.unit.ParseErrors) == 0 {
+			n.kept, n.pruned = keptImports(g, n.unit), true
+		}
+		if n.views != nil {
+			if kept := keptFiles(n.unit.Files, o.Skip); len(kept) < len(n.unit.Files) {
+				n.files = kept
+			}
+		}
+	}
+	typeCheck := func(n *node) {
+		p, u := n.unit.Pkg, n.unit
+		for _, dep := range n.imports() {
+			if dn := nodes[dep]; dn != nil {
+				u.Import(dn.unit)
+			}
+		}
+		if n.export != nil {
+			// Export data of one package also declares what it uses of
+			// the packages it imports, so all reads share one map and
+			// one lock; dependencies are read first, as they finish
+			// first.
+			stdMu.Lock()
+			// Copies of a package with the same path (PGO's) share the
+			// package read first: reading it again would set the imports
+			// of a package others may be using.
+			pkg := stdImports[p.PkgPath]
+			var err error
+			if pkg == nil || !pkg.Complete() {
+				pkg, err = gcexportdata.Read(bytes.NewReader(n.export), o.Fset, stdImports, p.PkgPath)
+				if pkg != nil {
+					// Export data lists as imports only the packages its
+					// API refers to; analyzers that walk Imports (musttag)
+					// expect what the source imports, as a checked package
+					// has.
+					var imps []*types.Package
+					for _, dep := range p.Imports {
+						if dep.PkgPath == "unsafe" {
+							imps = append(imps, types.Unsafe)
+						} else if dn := nodes[dep]; dn != nil && dn.unit.Types != nil {
+							imps = append(imps, dn.unit.Types)
+						}
+					}
+					pkg.SetImports(imps)
+				}
+			}
+			stdMu.Unlock()
+			n.export, n.fromExport = nil, true
+			if err != nil {
+				resMu.Lock()
+				res.Errors = append(res.Errors, fmt.Errorf("%s: reading standard library types: %w", p.ID, err))
+				resMu.Unlock()
+			}
+			u.Types = pkg
+		} else {
+			check.TypeCheck(copts, u, func(id string) *types.Package {
+				dep := g.ByID[id]
+				if n.pruned && dep != nil && !slices.Contains(n.kept, dep) {
+					// Nothing the checked source declares refers to it.
+					pkg := types.NewPackage(dep.PkgPath, dep.Name)
+					pkg.MarkComplete()
+					return pkg
+				}
+				if dn := nodes[dep]; dn != nil {
+					return dn.unit.Types
+				}
+				return nil
+			})
+		}
+		if u.Types != nil {
+			if err := n.decodeFacts(owners); err != nil {
+				resMu.Lock()
+				res.Errors = append(res.Errors, err)
+				resMu.Unlock()
+			}
+			byTypes.Store(u.Types, n)
+			if n.of != nil {
+				n.open, n.syntax = n.syntax.mayNotBeNilAmong(u.Info), nil
+			}
+		}
+	}
 	for _, p := range order {
 		n := nodes[p]
-		res.Units[p] = n.unit
+		if n.of == nil {
+			res.Units[p] = n.unit
+		}
 		h := height[p]
 		n.parse = &task{priority: 3*h + 1, run: timed(p, "parse", func() {
 			if !n.needed(importers[p], nodes) {
 				n.skipped = true
 				return
 			}
-			if n.export != nil {
-				return
-			}
-			if p.Cgo && !p.Standard {
-				// Without cgo's files the package is checked as written,
-				// with import "C" faked; the caller reports the error.
-				_ = g.WaitCgo()
-			}
-			copts := copts
-			if !n.root {
-				// A package whose test variant is a root has the same files,
-				// and the two would race for them.
-				copts.Preparse = nil
-			}
-			popts := copts
-			if n.unit.Mode == check.ModeDecl && deps.markers != nil {
-				srcs, read := readSources(p.GoFiles, g.Sources.ReadFile)
-				if deps.factless(srcs) {
-					n.unit.Mode, n.factless = check.ModeAPI, true
-				}
-				popts.ReadFile = read
-			}
-			check.Parse(popts, n.unit)
-			if n.unit.Mode == check.ModeDecl && deps.needsBodies(n.unit) {
-				// Parsed again: below ModeFull the bodies were blanked.
-				n.unit.Mode = check.ModeFull
-				n.unit.ParseErrors = nil
-				check.Parse(copts, n.unit)
-			}
-			if n.prunable && n.unit.Mode != check.ModeFull && len(n.unit.ParseErrors) == 0 {
-				n.kept, n.pruned = keptImports(g, n.unit), true
-			}
-			if n.views != nil {
-				if kept := keptFiles(n.unit.Files, o.Skip); len(kept) < len(n.unit.Files) {
-					n.files = kept
-				}
-			}
+			parse(n)
 		})}
 		n.check = &task{priority: 3*h + 2, run: timed(p, "check", func() {
-			if n.skipped {
-				if len(n.run) == 0 {
-					finish(n)
-				}
-				return
+			// A unit for bodies of which none is left has nothing to check.
+			if !n.skipped && (n.of == nil || !n.factless) {
+				typeCheck(n)
+				resMu.Lock()
+				res.CheckDone = max(res.CheckDone, time.Since(t0))
+				resMu.Unlock()
 			}
-			u := n.unit
-			for _, dep := range n.imports() {
-				if dn := nodes[dep]; dn != nil {
-					u.Import(dn.unit)
-				}
-			}
-			if n.export != nil {
-				// Export data of one package also declares what it uses of
-				// the packages it imports, so all reads share one map and
-				// one lock; dependencies are read first, as they finish
-				// first.
-				stdMu.Lock()
-				// Copies of a package with the same path (PGO's) share the
-				// package read first: reading it again would set the imports
-				// of a package others may be using.
-				pkg := stdImports[p.PkgPath]
-				var err error
-				if pkg == nil || !pkg.Complete() {
-					pkg, err = gcexportdata.Read(bytes.NewReader(n.export), o.Fset, stdImports, p.PkgPath)
-					if pkg != nil {
-						// Export data lists as imports only the packages its
-						// API refers to; analyzers that walk Imports (musttag)
-						// expect what the source imports, as a checked package
-						// has.
-						var imps []*types.Package
-						for _, dep := range p.Imports {
-							if dep.PkgPath == "unsafe" {
-								imps = append(imps, types.Unsafe)
-							} else if dn := nodes[dep]; dn != nil && dn.unit.Types != nil {
-								imps = append(imps, dn.unit.Types)
-							}
-						}
-						pkg.SetImports(imps)
-					}
-				}
-				stdMu.Unlock()
-				n.export, n.fromExport = nil, true
-				if err != nil {
-					resMu.Lock()
-					res.Errors = append(res.Errors, fmt.Errorf("%s: reading standard library types: %w", p.ID, err))
-					resMu.Unlock()
-				}
-				u.Types = pkg
-			} else {
-				check.TypeCheck(copts, u, func(id string) *types.Package {
-					dep := g.ByID[id]
-					if n.pruned && dep != nil && !slices.Contains(n.kept, dep) {
-						// Nothing the checked source declares refers to it.
-						pkg := types.NewPackage(dep.PkgPath, dep.Name)
-						pkg.MarkComplete()
-						return pkg
-					}
-					if dn := nodes[dep]; dn != nil {
-						return dn.unit.Types
-					}
-					return nil
-				})
-			}
-			if u.Types != nil {
-				if err := n.decodeFacts(owners); err != nil {
-					resMu.Lock()
-					res.Errors = append(res.Errors, err)
-					resMu.Unlock()
-				}
-				byTypes.Store(u.Types, n)
-			}
-			resMu.Lock()
-			res.CheckDone = max(res.CheckDone, time.Since(t0))
-			resMu.Unlock()
-			if len(n.run) == 0 {
+			if len(n.run) == 0 && n.source == nil {
 				finish(n)
 			}
 		})}
@@ -670,7 +746,7 @@ func Run(g *load.Graph, o Options) *Result {
 					res.Errors = append(res.Errors, err)
 				}
 				resMu.Unlock()
-				if n.done(diags) {
+				if n.done(diags) && n.source == nil {
 					finish(n)
 				}
 			})
@@ -694,6 +770,28 @@ func Run(g *load.Graph, o Options) *Result {
 				actionTasks[i] = append(actionTasks[i], t)
 			}
 		}
+		if n.source != nil {
+			n.bodies.alone = func() *node {
+				m := newBodiesNode(n, bodyPlan, newNode)
+				parse(m)
+				if !m.factless {
+					typeCheck(m)
+				}
+				return m
+			}
+			n.bodies.act = func(m *node, a *analysis.Analyzer) { _, _ = runAction(o, m, a, &byTypes, enabled, slow) }
+			if o.Finished != nil {
+				t := &task{priority: 3 * h, run: func() { finish(n) }}
+				t.after(n.check, n.source.check)
+				for _, own := range n.actions {
+					t.after(own)
+				}
+				for _, a := range n.takes() {
+					t.after(behind.source(n, a)...)
+				}
+				tasks = append(tasks, t)
+			}
+		}
 	}
 	for _, p := range order {
 		for _, d := range importers[p] {
@@ -709,7 +807,7 @@ func Run(g *load.Graph, o Options) *Result {
 		// meets them, so map order would change the bytes between runs.
 		for _, p := range order {
 			n := nodes[p]
-			if len(n.run) == 0 || n.unit.Types == nil {
+			if len(n.run)+len(n.takes()) == 0 || n.unit.Types == nil || n.of != nil {
 				continue
 			}
 			data, digest, err := encodeFacts(n)
@@ -724,11 +822,26 @@ func Run(g *load.Graph, o Options) *Result {
 	return res
 }
 
-// heights gives each package the length of the longest import chain from
-// a root down to it, so the scheduler starts deep packages first.
-func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Package]int {
+// heights gives each package an estimate of the work that waits for it, its own
+// included: the length of the longest import chain from a root down to it, and
+// the size of the roots on the way. The scheduler starts what has the most
+// behind it first. By the length alone, a root that nothing imports came last,
+// and the check of one with megabytes of tables was then left to run by itself.
+//
+// What imports a package waits for the source of its facts too. All analyzers
+// of a source count as that urgent, not only those with facts: its SSA form
+// stays in memory until the last analyzer that reads it is done.
+func heights(order []*load.Package, nodes map[*load.Package]*node, sources *load.Sources) map[*load.Package]int {
 	h := map[*load.Package]int{}
 	for _, p := range slices.Backward(order) {
+		n := nodes[p]
+		if n.root {
+			h[p] += sourceSize(p, sources) / heightBytes
+		}
+		if n.source != nil {
+			q := n.source.unit.Pkg
+			h[q] = max(h[q], h[p])
+		}
 		for _, dep := range p.Imports {
 			if nodes[dep] != nil {
 				h[dep] = max(h[dep], h[p]+1)
@@ -736,6 +849,24 @@ func heights(order []*load.Package, nodes map[*load.Package]*node) map[*load.Pac
 		}
 	}
 	return h
+}
+
+// heightBytes is how much source of a root counts as one more import.
+const heightBytes = 128 << 10
+
+func sourceSize(p *load.Package, sources *load.Sources) int {
+	size := 0
+	for _, name := range p.GoFiles {
+		_, info, _ := sources.Stamped(name)
+		if info == nil {
+			var err error
+			if info, err = os.Stat(name); err != nil {
+				continue
+			}
+		}
+		size += int(info.Size())
+	}
+	return size
 }
 
 func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool, slow *slowRuns) (diags []Diagnostic, err error) {
@@ -787,7 +918,11 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 			pass.Files = n.files
 		}
 		var result any
-		done := slow.watch(self, u.Pkg)
+		watched := u.Pkg
+		if n.of != nil {
+			watched = n.of.unit.Pkg
+		}
+		done := slow.watch(self, watched)
 		if alias {
 			result = aliased
 		} else {
@@ -987,6 +1122,9 @@ func (n *node) readFacts(reader *node, a *analysis.Analyzer) factSet {
 	case n == reader:
 		return e.own
 	}
+	if n.source != nil {
+		n.take(a)
+	}
 	return *e.shared
 }
 
@@ -1030,6 +1168,10 @@ func (r *factRuns) prereqs(p *load.Package, a *analysis.Analyzer) []*task {
 		}
 		if t := dn.actions[a]; t != nil {
 			add(t)
+			continue
+		}
+		if ts := r.source(dn, a); ts != nil {
+			add(ts...)
 			continue
 		}
 		k := factKey{dep, a}
