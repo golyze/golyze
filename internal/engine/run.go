@@ -462,8 +462,14 @@ func Run(o Options) (*Result, error) {
 		}
 		logf("standard library facts %q: %v", key, bundle != nil)
 	}
+	roots := map[*load.Package]bool{}
+	for _, r := range g.Roots {
+		roots[r] = true
+	}
 	shippedFacts := func(p *load.Package) ([]byte, bool) {
-		if bundle == nil || !p.Standard || p.ForTest != "" || p.RunsCgo {
+		// With these facts a package is done without being looked at, so one
+		// to lint must not have them.
+		if bundle == nil || !p.Standard || roots[p] || p.ForTest != "" || p.RunsCgo {
 			return nil, false
 		}
 		facts, ok := bundle.Packages[p.PkgPath]
@@ -475,10 +481,6 @@ func Run(o Options) (*Result, error) {
 	// entry is used if they kept their API and facts.
 	factsKey, rootKey := configs.keys(o)
 	buildKey := buildKey(g, lopts.Tags)
-	roots := map[*load.Package]bool{}
-	for _, r := range g.Roots {
-		roots[r] = true
-	}
 	order := needed(g)
 	again := newReruns(configs, g.Roots)
 	reruns, rerunRequired := again.driver()
