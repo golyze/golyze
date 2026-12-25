@@ -195,7 +195,7 @@ func lintForEditor(req lspRequest, others *golyzeGroup, stderr, warn io.Writer) 
 		if is.Linter == "typecheck" || is.Level == config.Shadow.String() {
 			continue
 		}
-		res.Findings = append(res.Findings, lsp.Finding{File: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column, Level: is.Level, Rule: is.Rule, Message: is.Message()})
+		res.Findings = append(res.Findings, lsp.Finding{File: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column, EndLine: is.End.Line, EndColumn: is.End.Column, Level: is.Level, Rule: is.Rule, Message: is.Message()})
 	}
 	untyped, typed := map[string]bool{}, false
 	for _, p := range run.Listed {

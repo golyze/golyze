@@ -1219,6 +1219,9 @@ func (c *Comments) onDisk(issues []report.Issue) []report.Issue {
 				p.Line = lineIn(m.toOld, p.Line)
 			}
 		}
+		if m, ok := c.lines[out[i].Pos.Filename]; ok && out[i].End.Line > 0 {
+			out[i].End.Line = lineIn(m.toOld, out[i].End.Line)
+		}
 	}
 	return out
 }

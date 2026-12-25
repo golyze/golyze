@@ -1111,7 +1111,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 				continue
 			}
 			rank := chk.Rank()
-			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, Source: sup.source(d.Pos), Order: [2]int{rank}}
+			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, End: endOf(u, fset, d.Pos, d.End, pos, chk.Linter.PhysicalPos, unadjust, sup.read), Source: sup.source(d.Pos), Order: [2]int{rank}}
 			if about, ok := strings.CutPrefix(d.Category, linters.AboutPrefix); ok {
 				is.About = about
 			}
@@ -1121,11 +1121,12 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			// prints it, so suppressions and the baseline can address it.
 			for i, rel := range d.Related {
 				rpos, source := unadjust(fset.PositionFor(rel.Pos, true)), sup.source(rel.Pos)
+				end := endOf(u, fset, rel.Pos, rel.End, rpos, false, unadjust, sup.read)
 				if rpos.Filename != pos.Filename {
-					rpos, source = pos, is.Source
+					rpos, source, end = pos, is.Source, is.End
 				}
 				issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
-					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, Source: source, Order: [2]int{rank, i + 1}})
+					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, End: end, Source: source, Order: [2]int{rank, i + 1}})
 			}
 		}
 	}
@@ -1140,6 +1141,57 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		errs = append(errs, errors.New(unshown[id]))
 	}
 	return kept, errs
+}
+
+// endOf returns the end of a finding from from to to that is placed at pos, or
+// zero without one: none is given, or a //line directive puts it in another
+// file or before the start.
+func endOf(u *check.Unit, fset *token.FileSet, from, to token.Pos, pos token.Position, physical bool, unadjust func(token.Position) token.Position, read func(string) ([]byte, error)) report.End {
+	if to <= from || fset.File(to) != fset.File(from) {
+		return report.End{}
+	}
+	// diagPosition takes a position in a file that is not Go as written, which
+	// would hide that only the end is in one.
+	if !physical && fset.PositionFor(to, true).Filename != fset.PositionFor(from, true).Filename {
+		return report.End{}
+	}
+	end := diagPosition(fset, to, physical, unadjust)
+	if end.Filename != pos.Filename || pos.Column < 1 || end.Column < 1 || end.Line < pos.Line || end.Line == pos.Line && end.Column <= pos.Column {
+		return report.End{}
+	}
+	if f := fset.File(from); !slices.Contains(u.Pkg.Sources, f.Name()) && !asWritten(f, from, to, pos, end, read) {
+		return report.End{}
+	}
+	return report.End{Line: end.Line, Column: end.Column}
+}
+
+// asWritten says whether the code from from to to in f, cgo's output, is the
+// text from pos to end of the file that cgo read. It is not where cgo rewrote
+// some of it, and the columns after that can be wrong: around a call with a
+// pointer check it writes a function and does not say where the code after it
+// is.
+func asWritten(f *token.File, from, to token.Pos, pos, end token.Position, read func(string) ([]byte, error)) bool {
+	output, err := os.ReadFile(f.Name())
+	if err != nil || f.Offset(to) > len(output) {
+		return false
+	}
+	source, err := read(pos.Filename)
+	if err != nil {
+		return false
+	}
+	offset := func(p token.Position) int {
+		at := 0
+		for range p.Line - 1 {
+			next := bytes.IndexByte(source[at:], '\n')
+			if next < 0 {
+				return len(source) + 1
+			}
+			at += next + 1
+		}
+		return at + p.Column - 1
+	}
+	start, stop := offset(pos), offset(end)
+	return start <= stop && stop <= len(source) && bytes.Equal(source[start:stop], output[f.Offset(from):f.Offset(to)])
 }
 
 // attachedHint returns the hint a Go rule gave d with golyze's hint package,

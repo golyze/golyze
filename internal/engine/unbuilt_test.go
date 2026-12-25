@@ -224,7 +224,7 @@ func TestUnsavedCgoFileLinters(t *testing.T) {
 				}
 				var out []string
 				for _, is := range res.Issues {
-					out = append(out, fmt.Sprintf("%s:%d:%d %s %s", filepath.Base(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Rule, is.Text))
+					out = append(out, fmt.Sprintf("%s:%d:%d-%v %s %s", filepath.Base(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.End, is.Rule, is.Text))
 				}
 				slices.Sort(out)
 				return out

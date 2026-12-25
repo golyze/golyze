@@ -70,7 +70,7 @@ func diagnosticOf(f Finding, line []byte, encoding string) diagnostic {
 	return diagnostic{
 		Range: textRange{
 			Start: position{at, units(line[:start], encoding)},
-			End:   position{at, units(line[:wordEnd(line, start)], encoding)},
+			End:   position{at, units(line[:rangeEnd(f, line, start)], encoding)},
 		},
 		Severity: severity, Code: f.Rule, Source: "golyze", Message: f.Message,
 	}
@@ -94,9 +94,26 @@ func splitLines(text []byte, findings []Finding) map[int][]byte {
 	return wanted
 }
 
+// rangeEnd returns where the range that starts at start ends on its line: a
+// finding over several lines ends there with the line, so that one about a loop
+// does not underline its body.
+func rangeEnd(f Finding, line []byte, start int) int {
+	end := 0
+	switch {
+	case f.EndLine > f.Line:
+		end = len(line)
+	case f.EndLine == f.Line:
+		end = min(f.EndColumn-1, len(line))
+	}
+	if end > start {
+		return end
+	}
+	return wordEnd(line, start)
+}
+
 // wordEnd returns the end of the name or number at start, or of the one
-// character there. A finding has no end, and editors show an empty range each
-// in another way.
+// character there, for a finding without an end: editors show an empty range
+// each in another way.
 func wordEnd(line []byte, start int) int {
 	end := start
 	for end < len(line) {
