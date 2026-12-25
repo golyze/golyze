@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -945,6 +946,40 @@ func TestRunFixBlankLines(t *testing.T) {
 			}
 			wantFiles(t, map[string]string{"a.go": tc.want})
 		})
+	}
+}
+
+// wsl_v5 takes the rest of a comment that starts on the line of a brace or a
+// colon for blank lines.
+func TestRunFixKeepsCommentOfOpeningLine(t *testing.T) {
+	const (
+		head    = "package m\n\nfunc x() {}\n\n"
+		message = "unnecessary whitespace (leading-whitespace) (wsl_v5/whitespace)\n"
+	)
+	for name, tc := range map[string]struct{ src, want, out string }{
+		"no blank line":              {src: "func F() { /* a\n\tb */\n\tx()\n}\n\nfunc G() {\n\t/* c */\n}\n"},
+		"blank lines in the comment": {src: "func F() { /* a\n\n\n\tb\n\n\n*/\n\tx()\n}\n"},
+		"two comments":               {src: "func F() { /* a\n\tb */ /* c\n\td */\n\t// e\n\tx()\n}\n"},
+		"case":                       {src: "func F(n int) {\n\tswitch n {\n\tcase 1: /* a\n\t\tb */\n\t\tx()\n\t}\n}\n"},
+		"line directive":             {src: "//line b.go:90\nfunc F() { /* a\n\tb */\n\tx()\n}\n"},
+		"closing line":               {src: "func F() {\n\tx() /* a\n\tb\n\tc */}\n"},
+		"blank line below": {
+			"func F() { /* a\n\tb */\n\n\tx()\n}\n", "func F() { /* a\n\tb */\n\tx()\n}\n", "a.go:7:1: fixed: " + message,
+		},
+		"blank line between comments": {
+			"func F() { /* a\n\tb */\n\n\t// c\n\tx()\n}\n", "func F() { /* a\n\tb */\n\t// c\n\tx()\n}\n", "a.go:7:1: fixed: " + message,
+		},
+	} {
+		for end, eol := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
+			t.Run(name+" with "+end, func(t *testing.T) {
+				text := func(s string) string { return strings.ReplaceAll(head+s, "\n", eol) }
+				textModule(t, map[string]string{
+					"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "extends:\n  - golyze:wsl_v5/all\n", "a.go": text(tc.src),
+				})
+				wantFixRun(t, "--fix", 0, tc.out, "")
+				wantFiles(t, map[string]string{"a.go": text(cmp.Or(tc.want, tc.src))})
+			})
+		}
 	}
 }
 

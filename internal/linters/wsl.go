@@ -1,6 +1,9 @@
 package linters
 
 import (
+	"go/ast"
+	"go/token"
+	"slices"
 	"strings"
 
 	wslv4 "github.com/bombsimon/wsl/v4"
@@ -64,6 +67,7 @@ func wslV5Linter() *Linter {
 	// golangci-lint renames the analyzer so its messages carry no prefix.
 	a.Name = "wsl_v5"
 	skipCgoFiles(a)
+	keepComments(a)
 	l := &Linter{Name: "wsl_v5"}
 	l.Checks = []*Check{{Name: "whitespace", Analyzer: a, Default: true, Doc: "Add or remove empty lines."}}
 	preset := "default"
@@ -104,4 +108,79 @@ func skipCgoFiles(a *analysis.Analyzer) {
 		}
 		return run(&p)
 	}
+}
+
+// keepComments makes wsl_v5 remove only what follows the comments in the lines
+// that it takes for blank. It overlooks that a comment on the line of a brace
+// or a colon can go on below, and its fix would delete the rest with the */.
+func keepComments(a *analysis.Analyzer) {
+	run := a.Run
+	a.Run = func(pass *analysis.Pass) (any, error) {
+		reported := map[token.Pos]bool{}
+		var moved []analysis.Diagnostic
+		p := *pass
+		p.Report = func(d analysis.Diagnostic) {
+			was := d.Pos
+			if !afterComments(pass, &d) {
+				return
+			}
+			if d.Pos != was {
+				moved = append(moved, d)
+				return
+			}
+			reported[d.Pos] = true
+			pass.Report(d)
+		}
+		res, err := run(&p)
+		// wsl_v5 can have a finding of its own for the lines after the comment.
+		for _, d := range moved {
+			if !reported[d.Pos] {
+				pass.Report(d)
+			}
+		}
+		return res, err
+	}
+}
+
+// afterComments moves the start of each edit that removes lines to the line
+// after the last comment in them, and the finding along. It reports whether the
+// finding still has an edit.
+func afterComments(pass *analysis.Pass, d *analysis.Diagnostic) bool {
+	i := slices.IndexFunc(pass.Files, func(f *ast.File) bool { return f.FileStart <= d.Pos && d.Pos <= f.FileEnd })
+	if i < 0 {
+		return true
+	}
+	comments, file := pass.Files[i].Comments, pass.Fset.File(d.Pos)
+	line := func(p token.Pos) int { return file.PositionFor(p, false).Line }
+	left := false
+	for i := range d.SuggestedFixes {
+		var edits []analysis.TextEdit
+		for _, e := range d.SuggestedFixes[i].TextEdits {
+			if len(e.NewText) == 0 {
+				first := line(e.Pos)
+				for _, group := range comments {
+					for _, c := range group.List {
+						if c.Pos() < e.End {
+							// c.End() is short in a file with CRLF line ends.
+							first = max(first, line(c.Pos())+strings.Count(c.Text, "\n")+1)
+						}
+					}
+				}
+				if first >= line(e.End) {
+					continue
+				}
+				if first > line(e.Pos) {
+					start := file.LineStart(first)
+					if d.Pos == e.Pos {
+						d.Pos = start
+					}
+					e.Pos = start
+				}
+			}
+			edits = append(edits, e)
+		}
+		d.SuggestedFixes[i].TextEdits = edits
+		left = left || len(edits) > 0
+	}
+	return left
 }
