@@ -21,10 +21,22 @@ type outcome struct {
 	err       error
 	res       *Result
 	files     map[string]shown
+	others    map[string]document
 }
 
-// check checks a module once the check that runs, which it ends, is over.
+// check checks a module once the check that runs, which it ends, is over. It
+// ends the checks of modules that depend on it and are checked because another
+// one changed, which start again later.
 func (s *server) check(m *module) {
+	s.waiting = slices.DeleteFunc(s.waiting, func(w *module) bool { return w == m })
+	m.changed, m.preempted, m.dependent = nil, false, false
+	real, err := filepath.EvalSymlinks(m.dir)
+	for _, other := range s.modules {
+		if err == nil && other != m && other.dependent && other.cancel != nil && other.deps[real] {
+			other.preempted = true
+			other.cancel()
+		}
+	}
 	switch {
 	case s.stopping:
 	case m.cancel != nil:
@@ -36,11 +48,15 @@ func (s *server) check(m *module) {
 }
 
 func (s *server) start(m *module) {
-	docs := maps.Clone(s.docs)
-	maps.DeleteFunc(docs, func(path string, _ document) bool {
-		return !within(m.dir, path) || load.ModuleRoot(filepath.Dir(path)) != m.dir
-	})
-	m.docs = docs
+	docs, others := map[string]document{}, map[string]document{}
+	for path, doc := range s.docs {
+		if within(m.dir, path) && load.ModuleRoot(filepath.Dir(path)) == m.dir {
+			docs[path] = doc
+		} else {
+			others[path] = doc
+		}
+	}
+	m.docs, m.reading = docs, others
 	encoding, run, trusted := s.encoding, s.Check, s.trusted
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
@@ -53,7 +69,7 @@ func (s *server) start(m *module) {
 		}
 	}
 	go func() {
-		out := checkModule(ctx, run, trusted, Request{Dir: m.dir, Warn: warn}, docs, encoding)
+		out := checkModule(ctx, run, trusted, Request{Dir: m.dir, Warn: warn}, docs, others, encoding)
 		s.events <- func() {
 			cancel()
 			m.cancel = nil
@@ -62,14 +78,161 @@ func (s *server) start(m *module) {
 			case m.again:
 				m.again = false
 				s.start(m)
+			case m.preempted:
+				m.preempted, m.dependent = false, false
+				for dir := range m.checking {
+					s.wait(m, dir)
+				}
 			default:
+				m.dependent = false
 				s.finish(m, out)
 			}
 		}
 	}()
 }
 
-func checkModule(ctx context.Context, run func(context.Context, Request) (*Result, error), trusted []string, r Request, docs map[string]document, encoding string) outcome {
+// codeOf returns the module whose code a change of the file changes, or "".
+func codeOf(path string) string {
+	// A check writes there itself.
+	if !isGo(path) && filepath.Base(path) != "go.mod" || strings.Contains(path, "/"+TempPrefix) {
+		return ""
+	}
+	root := load.ModuleRoot(filepath.Dir(path))
+	// No package is in a hidden directory.
+	if rel, err := filepath.Rel(root, path); err != nil || strings.Contains("/"+rel, "/.") {
+		return ""
+	}
+	return root
+}
+
+// moduleChanged notes that the code of a module changed, for the other modules
+// that have open files or findings, or are checked right now.
+func (s *server) moduleChanged(root string) {
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return
+	}
+	for _, dir := range slices.Sorted(maps.Keys(s.modules)) {
+		m := s.modules[dir]
+		has := m.cancel != nil || s.hasOpen(m)
+		for _, sh := range m.files {
+			has = has || len(sh.diagnostics) > 0
+		}
+		if at, err := filepath.EvalSymlinks(dir); err == nil && at != real && has {
+			s.wait(m, real)
+		}
+	}
+}
+
+func (s *server) wait(m *module, changed string) {
+	if m.changed == nil {
+		m.changed = map[string]bool{}
+		s.waiting = append(s.waiting, m)
+	}
+	m.changed[changed] = true
+}
+
+func (s *server) hasOpen(m *module) bool {
+	return slices.ContainsFunc(slices.AppendSeq(slices.Collect(maps.Keys(s.docs)), maps.Keys(s.openRest)), func(path string) bool {
+		return load.ModuleRoot(filepath.Dir(path)) == m.dir
+	})
+}
+
+// next starts to check the first waiting module that depends on one that
+// changed, once the checks of the modules that it depends on are done: one at a
+// time, so that they take little from a saved one. It waits for no other check,
+// which can hang. A module without an open file is not checked, and loses its
+// findings, which can be wrong now.
+func (s *server) next() {
+	if s.stopping || slices.ContainsFunc(s.checked(), func(m *module) bool { return m.dependent && m.cancel != nil }) {
+		return
+	}
+	running := map[string]bool{}
+	for _, m := range s.modules {
+		if dir, err := filepath.EvalSymlinks(m.dir); err == nil && m.cancel != nil {
+			running[dir] = true
+		}
+	}
+	scanned := map[string][]string{}
+	for i := 0; i < len(s.waiting); {
+		m := s.waiting[i]
+		if m.cancel != nil {
+			i++ // its own check has to end first
+			continue
+		}
+		// While all that changed are checked, there is nothing to decide, and
+		// what it depends on is read only after that.
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(m.changed)), func(dir string) bool { return !running[dir] }) {
+			i++
+			continue
+		}
+		var deps map[string]bool
+		if real, err := filepath.EvalSymlinks(m.dir); err == nil {
+			deps = dependencies(real, realTexts(s.docs), scanned)
+		}
+		changed := m.changed
+		stale := slices.ContainsFunc(slices.Collect(maps.Keys(changed)), func(dir string) bool { return deps[dir] })
+		if stale && slices.ContainsFunc(slices.Collect(maps.Keys(running)), func(dir string) bool { return deps[dir] }) {
+			i++
+			continue
+		}
+		s.waiting = slices.Delete(s.waiting, i, i+1)
+		m.changed = nil
+		if !stale {
+			continue
+		}
+		if !s.hasOpen(m) {
+			s.log(severityInfo, "golyze removed the findings of "+m.dir+", which has no open file and depends on a module that changed")
+			s.update(m, nil)
+			m.docs, m.others, m.problems = nil, nil, nil
+			continue
+		}
+		m.dependent, m.checking, m.deps = true, changed, deps
+		s.start(m)
+		return
+	}
+}
+
+// realTexts returns the text of the open files by paths whose module root has no
+// symbolic links.
+func realTexts(docs ...map[string]document) map[string][]byte {
+	out := map[string][]byte{}
+	for _, m := range docs {
+		for path, doc := range m {
+			dir := load.ModuleRoot(filepath.Dir(path))
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				out[moved(path, dir, real)] = doc.text
+			}
+		}
+	}
+	return out
+}
+
+// unsaved returns the text of the open files of other modules that the module in
+// root depends on, by the paths that a check in root has for them.
+func unsaved(root string, trusted []string, docs, others map[string]document) (edited map[string][]byte, read map[string]document) {
+	edited, read = map[string][]byte{}, map[string]document{}
+	var deps map[string]bool
+	for path, doc := range others {
+		if onDisk(path, doc.text) {
+			continue
+		}
+		dir := load.ModuleRoot(filepath.Dir(path))
+		real, ok := trusts(trusted, dir)
+		if !ok {
+			continue
+		}
+		if deps == nil {
+			deps = dependencies(root, realTexts(others, docs), map[string][]string{})
+		}
+		if to := moved(path, dir, real); deps[real] && below(real, filepath.Dir(to)) {
+			edited[to], read[path] = doc.text, doc
+		}
+	}
+	return edited, read
+}
+
+func checkModule(ctx context.Context, run func(context.Context, Request) (*Result, error), trusted []string, r Request, docs, others map[string]document, encoding string) outcome {
 	start := time.Now()
 	out := outcome{}
 	dir := r.Dir
@@ -87,7 +250,7 @@ func checkModule(ctx context.Context, run func(context.Context, Request) (*Resul
 		out.unchecked = "no Go file has a golyze.yaml in its directory or above"
 		return out
 	}
-	r.Edited = map[string][]byte{}
+	r.Edited, out.others = unsaved(real, trusted, docs, others)
 	var linked []string
 	for path, doc := range docs {
 		switch to := moved(path, dir, real); {
@@ -103,6 +266,8 @@ func checkModule(ctx context.Context, run func(context.Context, Request) (*Resul
 			f := &out.res.Findings[i]
 			f.File = moved(f.File, real, dir)
 		}
+		// Those of other modules are there for their packages only.
+		out.res.LeftOut = slices.DeleteFunc(out.res.LeftOut, func(path string) bool { return load.ModuleRoot(filepath.Dir(path)) != real })
 		for i, path := range out.res.LeftOut {
 			out.res.LeftOut[i] = moved(path, real, dir)
 		}
@@ -118,6 +283,7 @@ func checkModule(ctx context.Context, run func(context.Context, Request) (*Resul
 
 // finish shows the outcome of a check that was not ended.
 func (s *server) finish(m *module, out outcome) {
+	m.others, m.reading = out.others, nil
 	var problems []string
 	switch {
 	case out.unchecked != "":

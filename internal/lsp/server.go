@@ -86,12 +86,17 @@ type server struct {
 	writeErr              error
 
 	docs map[string]document // Go files, by path
+	// openRest are the other open files, such as go.mod.
+	openRest map[string]bool
 	// uris has how the client spells the files it has named.
 	uris map[string]string
 	// saved has the contents of the files that the editor has just saved, and
 	// that the check after it reads.
 	saved   map[string][sha256.Size]byte
 	modules map[string]*module
+	// waiting are the modules to check again because one that they can depend
+	// on changed, in the order in which they are.
+	waiting []*module
 	// told are the messages that are shown once.
 	told map[string]bool
 }
@@ -103,8 +108,19 @@ type module struct {
 	// another one after it.
 	cancel context.CancelFunc
 	again  bool
-	// docs are what the last check that began knew of.
-	docs map[string]document
+	// docs are what the last check that began knew of, and others the unsaved
+	// text of other modules that the last one that ended read.
+	docs, others map[string]document
+	// reading are the files of other modules that the running check was given,
+	// of which it reads those of modules that it depends on.
+	reading map[string]document
+	// changed are the modules that have changed since a check of this one, by
+	// paths without symbolic links. dependent is set while it is checked for
+	// them, with the modules that it depends on in deps, and preempted when a
+	// check of one of those ended it.
+	changed, checking    map[string]bool
+	deps                 map[string]bool
+	dependent, preempted bool
 	// files is what the editor has.
 	files map[string]shown
 	// problems are the messages about the last check.
@@ -115,7 +131,7 @@ type module struct {
 func Serve(o Options) int {
 	s := &server{
 		Options: o, events: make(chan func()), encoding: utf16Encoding,
-		docs: map[string]document{}, uris: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{},
+		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{},
 	}
 	messages := make(chan *message)
 	go func() {
@@ -148,6 +164,7 @@ func Serve(o Options) int {
 		case event := <-s.events:
 			event()
 		}
+		s.next()
 	}
 	s.stop()
 	return 1
@@ -294,6 +311,8 @@ func (s *server) watch() {
 func (s *server) opened(path string, doc document) {
 	if isGo(path) {
 		s.docs[path] = doc
+	} else {
+		s.openRest[path] = true
 	}
 	m := s.moduleOf(path)
 	if m == nil {
@@ -316,14 +335,38 @@ func (s *server) opened(path string, doc document) {
 // check read another one: an editor can load a file that changed on disk after
 // it reported the change.
 func (s *server) changed(path string) {
+	// Undone, what a module that depends on this one read is gone.
+	// Only the text of a trusted module is given to others.
+	if text := s.docs[path].text; s.modules[load.ModuleRoot(filepath.Dir(path))] != nil && onDisk(path, text) && s.wasRead(path) {
+		s.moduleChanged(load.ModuleRoot(filepath.Dir(path)))
+	}
 	m := s.modules[load.ModuleRoot(filepath.Dir(path))]
 	if m == nil {
 		return
 	}
 	text := s.docs[path].text
 	if last, ok := m.docs[path]; ok && !bytes.Equal(last.text, text) && onDisk(path, text) {
+		s.moduleChanged(m.dir)
 		s.check(m)
 	}
+}
+
+// wasRead reports whether a check of another module read text of an open file
+// that the disk does not have.
+func (s *server) wasRead(path string) bool {
+	for _, m := range s.modules {
+		if last, ok := m.others[path]; ok && !onDisk(path, last.text) {
+			return true
+		}
+		if last, ok := m.reading[path]; ok && m.cancel != nil && !onDisk(path, last.text) {
+			dir, err := filepath.EvalSymlinks(m.dir)
+			of, ofErr := filepath.EvalSymlinks(load.ModuleRoot(filepath.Dir(path)))
+			if err == nil && ofErr == nil && dependencies(dir, realTexts(s.docs), map[string][]string{})[of] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // adopt finds the modules of the open files after a change of a go.mod.
@@ -342,6 +385,9 @@ func (s *server) savedFile(path string) {
 	}
 	own := s.moduleOf(path)
 	s.adopt(path)
+	if root := codeOf(path); root != "" {
+		s.moduleChanged(root)
+	}
 	concerns := changes(path)
 	for _, m := range s.modules {
 		if m == own || concerns(m.dir) {
@@ -351,11 +397,16 @@ func (s *server) savedFile(path string) {
 }
 
 func (s *server) closed(path string) {
+	delete(s.openRest, path)
 	doc, open := s.docs[path]
 	delete(s.docs, path)
 	m := s.modules[load.ModuleRoot(filepath.Dir(path))]
 	if !open || m == nil {
 		return
+	}
+	// Modules that depend on this one can have read text that is gone now.
+	if s.wasRead(path) {
+		s.moduleChanged(m.dir)
 	}
 	// The findings can be about a text that is gone now, also when the editor
 	// went back to the one on disk after the check.
@@ -382,6 +433,9 @@ func (s *server) changedOnDisk(p watchedFilesParams) {
 			delete(s.saved, path)
 		}
 		s.adopt(path)
+		if root := codeOf(path); root != "" {
+			s.moduleChanged(root)
+		}
 		changed = append(changed, changes(path))
 	}
 	for _, m := range s.modules {

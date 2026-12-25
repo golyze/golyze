@@ -205,12 +205,13 @@ func (e *editor) receive() editorMessage {
 // settle waits until the server has read all that was sent, and no check runs.
 func (e *editor) settle() {
 	e.t.Helper()
-	e.request("golyze/none", nil)
-	for len(e.running) > 0 {
-		e.receive()
+	// What a check changes comes after its line in the log, and so does the
+	// start of one that follows it.
+	for e.request("golyze/none", nil); len(e.running) > 0; e.request("golyze/none", nil) {
+		for len(e.running) > 0 {
+			e.receive()
+		}
 	}
-	// What a check changes comes after its line in the log.
-	e.request("golyze/none", nil)
 }
 
 func uri(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
@@ -289,7 +290,7 @@ func (e *editor) wantRun(dir string, unsaved map[string]string) {
 	}
 }
 
-func (e *editor) runsOn(dir string, unsaved map[string]string) []string {
+func (e *editor) runsOn(dir string, unsaved map[string]string, in ...string) []string {
 	e.t.Helper()
 	parent, err := filepath.EvalSymlinks(e.t.TempDir())
 	if err != nil {
@@ -307,7 +308,7 @@ func (e *editor) runsOn(dir string, unsaved map[string]string) []string {
 		put(e.t, map[string]string{filepath.Join(saved, rel): text})
 	}
 	cmd := exec.Command(e.cmd.Path, "run", "--no-cache", "--format", "json")
-	cmd.Dir = saved
+	cmd.Dir = filepath.Join(append([]string{saved}, in...)...)
 	cmd.Env = append(cmd.Environ(), "TEST_AS_GOLYZE=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

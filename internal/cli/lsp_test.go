@@ -869,3 +869,200 @@ func wantGone(t *testing.T, pid int) {
 		}
 	}
 }
+
+var workspaceFiles = map[string]string{
+	"go.work":     "go 1.27\n\nuse (\n\t./one\n\t./two\n\t./three\n\t./four\n)\n",
+	"golyze.yaml": "rules:\n  errcheck/unchecked-error: error\n  unused/unused-object: error\n",
+	"one/go.mod":  "module example.com/one\n\ngo 1.27\n",
+	"one/a.go":    "package one\n\nfunc A() error { return nil }\n",
+	"one/b.go":    "package one\n",
+	"two/go.mod":  "module example.com/two\n\ngo 1.27\n",
+	"two/a.go":    "package two\n\nimport \"example.com/one\"\n\nfunc G() {\n\tone.A()\n}\n",
+	// It does not depend on one.
+	"three/go.mod": "module example.com/three\n\ngo 1.27\n",
+	"three/a.go":   "package three\n\nfunc unused() {}\n",
+	// It depends on one by way of two.
+	"four/go.mod": "module example.com/four\n\ngo 1.27\n",
+	"four/a.go":   "package four\n\nimport \"example.com/two\"\n\nfunc H() { two.G() }\n\nfunc unused() {}\n",
+}
+
+// checked returns the modules that were checked since the line of the log, in
+// order, by the names of their directories.
+func (e *editor) checkedSince(line int) []string {
+	var out []string
+	for _, l := range e.logged[line:] {
+		if dir, ok := strings.CutPrefix(l, "golyze is checking "); ok {
+			out = append(out, filepath.Base(dir))
+		}
+	}
+	return out
+}
+
+// wantRuns compares with golyze run in each of the modules below dir.
+func (e *editor) wantRuns(dir string, unsaved map[string]string, modules ...string) {
+	e.t.Helper()
+	var want []string
+	for _, m := range modules {
+		want = append(want, e.runsOn(dir, unsaved, m)...)
+	}
+	slices.Sort(want)
+	if got := e.shows(); !slices.Equal(got, want) {
+		e.t.Errorf("the editor shows\n%s\nand golyze run\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestLSPWorkspace(t *testing.T) {
+	module(t, workspaceFiles)
+	dir := workingDir(t)
+	at := func(name string) string { return filepath.Join(dir, name) }
+	all := []string{"one", "two", "three", "four"}
+	e := startEditor(t, "", false, dir)
+	for _, name := range []string{"one/a.go", "two/a.go", "three/a.go", "four/a.go"} {
+		e.opens(at(name), workspaceFiles[name])
+		e.settle()
+	}
+	e.wantRuns(dir, nil, all...)
+
+	// The finding in two goes and comes back with a change of one.
+	for _, text := range []string{"package one\n\nfunc A() {}\n", workspaceFiles["one/a.go"]} {
+		line := len(e.logged)
+		e.saves(at("one/a.go"), text)
+		e.settle()
+		e.wantRuns(dir, nil, all...)
+		// The write and the save can each start a check of one. The others
+		// start when it is done.
+		got := e.checkedSince(line)
+		done := slices.IndexFunc(e.logged[line:], func(l string) bool { return strings.HasPrefix(l, "golyze checked "+at("one")+" ") })
+		early := e.checkedSince(line)[:len(got)-len(e.checkedSince(line+done))]
+		if got = slices.Compact(got); len(got) != 3 || got[0] != "one" || slices.Contains(got, "three") || done < 0 || !slices.Equal(slices.Compact(early), []string{"one"}) {
+			t.Errorf("logged %q, want one first, then two and four", e.logged[line:])
+		}
+	}
+
+	// The same after a change on disk.
+	put(t, map[string]string{"one/a.go": "package one\n\nfunc A() {}\n"})
+	e.edits(at("one/a.go"), "package one\n\nfunc A() {}\n")
+	e.sees(at("one/a.go"))
+	e.settle()
+	e.wantRuns(dir, nil, all...)
+
+	// Unsaved text of one counts for two, when another file is saved, and no
+	// longer when it is closed.
+	e.edits(at("one/a.go"), workspaceFiles["one/a.go"])
+	e.saves(at("one/b.go"), "package one\n")
+	e.settle()
+	unsaved := map[string]string{at("one/a.go"): workspaceFiles["one/a.go"]}
+	e.wantRuns(dir, unsaved, all...)
+	e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(at("one/a.go"))})
+	e.settle()
+	e.wantRuns(dir, nil, all...)
+
+	// Undone after two has read it.
+	e.opens(at("one/a.go"), workspaceFiles["one/a.go"])
+	e.settle()
+	e.edits(at("one/a.go"), "package one\n\nfunc A() {}\n")
+	e.saves(at("one/b.go"), "package one\n")
+	e.settle()
+	e.wantRuns(dir, map[string]string{at("one/a.go"): "package one\n\nfunc A() {}\n"}, all...)
+	e.edits(at("one/a.go"), workspaceFiles["one/a.go"])
+	e.settle()
+	e.wantRuns(dir, nil, all...)
+
+	// With only its go.mod open, two is still checked.
+	e.opens(at("two/go.mod"), workspaceFiles["two/go.mod"])
+	e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(at("two/a.go"))})
+	e.settle()
+	for _, text := range []string{"package one\n\nfunc A() {}\n", workspaceFiles["one/a.go"]} {
+		e.saves(at("one/a.go"), text)
+		e.settle()
+		e.wantRuns(dir, nil, all...)
+	}
+
+	// Without an open file, four loses its finding and is not checked.
+	e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(at("four/a.go"))})
+	e.settle()
+	e.wantRuns(dir, nil, all...)
+	line := len(e.logged)
+	e.saves(at("one/a.go"), workspaceFiles["one/a.go"])
+	e.settle()
+	if got := slices.Compact(e.checkedSince(line)); !slices.Equal(got, []string{"one", "two"}) {
+		t.Errorf("checked %q", got)
+	}
+	e.wantRuns(dir, nil, "one", "two", "three")
+	if len(e.messages) > 0 {
+		t.Errorf("messages %q", e.messages)
+	}
+
+	// While one does not compile, two keeps its finding, also when the check of
+	// another module has nothing to show.
+	kept := e.shows()
+	e.saves(at("one/a.go"), "package one\n\nfunc broken( {\n")
+	e.settle()
+	e.saves(at("three/a.go"), workspaceFiles["three/a.go"])
+	e.settle()
+	if got := e.shows(); !slices.Equal(got, kept) {
+		t.Errorf("shows %q, want %q", got, kept)
+	}
+	e.quit()
+}
+
+// A module of the workspace that depends on the saved one, but is not trusted.
+func TestLSPWorkspaceTrust(t *testing.T) {
+	module(t, workspaceFiles)
+	dir := workingDir(t)
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A go command that notes where it ran.
+	put(t, map[string]string{"bin/go": "#!/bin/sh\npwd -P >>" + dir + "/ran\nexec " + goTool + " \"$@\"\n"})
+	if err := os.Chmod("bin/go", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+	at := func(name string) string { return filepath.Join(dir, name) }
+	e := startEditor(t, "", false, at("one"))
+	e.opens(at("two/a.go"), workspaceFiles["two/a.go"])
+	e.opens(at("one/a.go"), workspaceFiles["one/a.go"])
+	e.settle()
+	e.saves(at("one/a.go"), "package one\n\nfunc A() {}\n")
+	e.settle()
+	if got := slices.Compact(e.checkedSince(0)); !slices.Equal(got, []string{"one"}) || len(e.files[at("two/a.go")]) > 0 {
+		t.Errorf("checked %q, shows %q", got, e.shows())
+	}
+	b, err := os.ReadFile("ran")
+	if err != nil || !strings.Contains(string(b), at("one")+"\n") || strings.Contains(string(b), at("two")) {
+		t.Errorf("the go command ran in %q: %v", b, err)
+	}
+}
+
+// A check of another module that hangs does not stop the others.
+func TestLSPWorkspaceWithAHangingCheck(t *testing.T) {
+	files := maps.Clone(workspaceFiles)
+	files["golyze.yaml"] = "rules:\n  errcheck/unchecked-error: error\n"
+	files["three/a.go"] = "package three\n\n// int x;\nimport \"C\"\n"
+	module(t, files)
+	dir := workingDir(t)
+	at := func(name string) string { return filepath.Join(dir, name) }
+	put(t, map[string]string{"cc.sh": hangingCC(dir, "")})
+	if err := os.Chmod("cc.sh", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CC", at("cc.sh"))
+	t.Setenv("CGO_ENABLED", "1")
+	t.Setenv("TMPDIR", t.TempDir())
+	e := startEditor(t, "", false, dir)
+	e.opens(at("three/a.go"), files["three/a.go"])
+	e.opens(at("two/a.go"), files["two/a.go"])
+	for e.request("golyze/none", nil); len(e.shows()) == 0; {
+		e.receive()
+	}
+	e.saves(at("one/a.go"), "package one\n\nfunc A() {}\n")
+	for len(e.shows()) > 0 {
+		e.receive()
+	}
+	if b, _ := os.ReadFile("pids"); len(b) == 0 {
+		t.Error("no check hangs, so this test shows nothing")
+	}
+	e.quit()
+}
