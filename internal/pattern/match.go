@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/printer"
+	"go/scanner"
 	"go/token"
 	"reflect"
 	"regexp"
@@ -35,20 +36,25 @@ type compiled struct {
 func compile(src string) (*compiled, error) {
 	c := &compiled{src: src}
 	anon := 0
-	text := metavar.ReplaceAllStringFunc(src, func(m string) string {
-		sub := metavar.FindStringSubmatch(m)
-		name := sub[2]
+	text, err := replaceMetavars(src, func(_ string, m []string) (string, error) {
+		if m == nil {
+			return "", nil // the parser reports the $
+		}
+		name := m[2]
 		if name == "_" {
 			anon++
 			name = fmt.Sprintf("_%d", anon)
 		} else if !slices.Contains(c.vars, name) {
 			c.vars = append(c.vars, name)
 		}
-		if sub[1] == "*" {
-			return listPrefix + name
+		if m[1] == "*" {
+			return listPrefix + name, nil
 		}
-		return varPrefix + name
+		return varPrefix + name, nil
 	})
+	if err != nil {
+		return nil, err
+	}
 	if e, err := parser.ParseExpr(text); err == nil {
 		c.root = e
 		return c, nil
@@ -79,6 +85,43 @@ func compile(src string) (*compiled, error) {
 	}
 	c.root = f.Decls[0]
 	return c, nil
+}
+
+// replaceMetavars puts what replace returns in place of each metavariable of
+// src, but not in string and rune literals and comments, where a $ is plain
+// text. replace is called for each $ of the code, with the code before it and
+// the match of metavar at it, which is nil when the $ starts none: that $ stays.
+func replaceMetavars(src string, replace func(before string, m []string) (string, error)) (string, error) {
+	var out strings.Builder
+	var s scanner.Scanner
+	file := token.NewFileSet().AddFile("", -1, len(src))
+	s.Init(file, []byte(src), nil, 0)
+	done := 0
+	for {
+		pos, tok, lit := s.Scan()
+		if tok == token.EOF {
+			break
+		}
+		at := file.Offset(pos)
+		if tok != token.ILLEGAL || lit != "$" || at < done {
+			continue
+		}
+		m := metavar.FindStringSubmatch(src[at:])
+		if m != nil && !strings.HasPrefix(src[at:], m[0]) {
+			m = nil
+		}
+		with, err := replace(src[:at], m)
+		if err != nil {
+			return "", err
+		}
+		if m == nil {
+			continue
+		}
+		out.WriteString(src[done:at] + with)
+		done = at + len(m[0])
+	}
+	out.WriteString(src[done:])
+	return out.String(), nil
 }
 
 // binding is what metavariables matched, in the order they did. The matcher

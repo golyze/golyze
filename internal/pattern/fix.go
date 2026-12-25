@@ -124,43 +124,24 @@ func parseFix(src string, p *compiled) (*template, error) {
 	return t, nil
 }
 
-// placeholders puts an identifier in place of each metavariable, but not in
-// string literals and comments, which the fix writes as they are.
+// placeholders puts an identifier in place of each metavariable of a fix.
 func placeholders(src string) (string, error) {
-	var out strings.Builder
-	var s scanner.Scanner
-	file := token.NewFileSet().AddFile("", -1, len(src))
-	s.Init(file, []byte(src), nil, 0)
-	done := 0
-	for {
-		pos, tok, lit := s.Scan()
-		if tok == token.EOF {
-			break
-		}
-		at := file.Offset(pos)
-		if tok != token.ILLEGAL || lit != "$" || at < done {
-			continue
-		}
-		m := metavar.FindStringSubmatchIndex(src[at:])
-		if m == nil || m[0] != 0 {
+	return replaceMetavars(src, func(before string, m []string) (string, error) {
+		if m == nil {
 			return "", errors.New("a $ without a name")
 		}
-		if r, _ := utf8.DecodeLastRuneInString(src[:at]); r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return "", fmt.Errorf("%s follows a name without a space; a metavariable cannot be a part of one", src[at:at+m[1]])
+		if r, _ := utf8.DecodeLastRuneInString(before); r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return "", fmt.Errorf("%s follows a name without a space; a metavariable cannot be a part of one", m[0])
 		}
-		star, name := src[at+m[2]:at+m[3]], src[at+m[4]:at+m[5]]
+		star, name := m[1], m[2]
 		if strings.HasPrefix(name, "_") {
 			return "", fmt.Errorf("$%s%s is not bound to what it matched; give it a name that starts with a letter", star, name)
 		}
-		prefix := varPrefix
 		if star != "" {
-			prefix = listPrefix
+			return listPrefix + name, nil
 		}
-		out.WriteString(src[done:at] + prefix + name)
-		done = at + m[1]
-	}
-	out.WriteString(src[done:])
-	return out.String(), nil
+		return varPrefix + name, nil
+	})
 }
 
 // expression, body and declaration return the code of a file that
