@@ -21,6 +21,11 @@ func TestLower(t *testing.T) {
 		{"another level", "rules:\n  a/b: warning\n", 2, ""},
 		{"an anchor", "rules:\n  a/b: &l error\n  a/c: *l\n", 2, ""},
 		{"options that another rule has too", "rules:\n  a/b: &v\n    level: error\n  a/c: *v\n", 2, ""},
+		{"an alias in a mapping", "rules:\n  a/c: &l error\n  a/b: {level: *l}\n", 3, ""},
+		{"an anchor in a mapping", "rules:\n  a/b: {level: &l error}\n  a/c: {level: *l}\n", 2, ""},
+		{"a mapping that an override merges", "rules:\n  a/b: &v {level: error}\noverrides:\n  - files: [x]\n    rules:\n      a/b: {<<: *v, options: {max: 1}}\n", 2, ""},
+		{"a merged level", "rules:\n  a/c: &v {level: error}\n  a/b: {<<: *v}\n", 3, ""},
+		{"options from an alias", "rules:\n  a/c: {level: error, options: &o {max: 1}}\n  a/b: {level: error, options: *o}\n", 3, "rules:\n  a/c: {level: error, options: &o {max: 1}}\n  a/b: {level: warning, options: *o}\n"},
 		{"a tag", "rules:\n  a/b: !!str error\n", 2, ""},
 	} {
 		got, err := Lower([]byte(tc.in), "a/b", tc.line)

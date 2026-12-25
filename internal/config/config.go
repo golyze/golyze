@@ -106,23 +106,16 @@ type ruleValue struct {
 	Style   *bool     `yaml:"style"`
 }
 
-func (r *ruleValue) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode {
-		r.Level = n.Value
+// UnmarshalYAML reads a level that stands for the whole value, or a mapping.
+//
+// It takes a function and not the node: Node.Decode accepts unknown keys, and a
+// copy of the node for a strict decoder has no anchors from the rest of the file.
+func (r *ruleValue) UnmarshalYAML(unmarshal func(any) error) error {
+	if unmarshal(&r.Level) == nil {
 		return nil
 	}
 	type plain ruleValue
-	var p plain
-	if err := decodeStrict(n, &p); err != nil {
-		return err
-	}
-	// decodeStrict writes the value out again, which loses the lines that a
-	// mistake in the premise is reported at.
-	if e, ok := mapping(n)["premise"]; ok {
-		p.Premise = *e.value
-	}
-	*r = ruleValue(p)
-	return nil
+	return unmarshal((*plain)(r))
 }
 
 type file struct {
@@ -358,7 +351,8 @@ func convertRules(in map[string]ruleValue, path string, lines map[string]int, ov
 		if err != nil {
 			return nil, fmt.Errorf("%s: rules: %s: %v", path, id, err)
 		}
-		if fix := v.Fix; !fix.IsZero() && fix.Value != FixSafe && fix.Value != FixSuggestion {
+		fix := resolve(&v.Fix)
+		if !fix.IsZero() && fix.Value != FixSafe && fix.Value != FixSuggestion {
 			return nil, fmt.Errorf("%s: rules: %s: unknown fix %q (want %s or %s)", path, id, fix.Value, FixSafe, FixSuggestion)
 		}
 		pr, err := premise.Parse(&v.Premise)
@@ -371,19 +365,9 @@ func convertRules(in map[string]ruleValue, path string, lines map[string]int, ov
 		if v.Style != nil && override {
 			return nil, fmt.Errorf("%s:%d: rules: %s: style is allowed under rules only, not in overrides", path, lines[id], id)
 		}
-		out[id] = Rule{Level: lvl, Options: v.Options, Fix: v.Fix.Value, Premise: pr, Style: v.Style, Source: path, Line: lines[id]}
+		out[id] = Rule{Level: lvl, Options: v.Options, Fix: fix.Value, Premise: pr, Style: v.Style, Source: path, Line: lines[id]}
 	}
 	return out, nil
-}
-
-func decodeStrict(n *yaml.Node, v any) error {
-	data, err := yaml.Marshal(n)
-	if err != nil {
-		return err
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	return dec.Decode(v)
 }
 
 // LevelFor returns the level of a rule in a file, overrides applied.

@@ -54,6 +54,8 @@ func TestMistakes(t *testing.T) {
 			{"rules:\n  ? [a]\n  : error", ":2: rules: want a string as the key"},
 			{"rules:\n  a/x: [error]", ":2: rules: a/x: want a level or a mapping"},
 			{"rules:\n  a/x:\n    level: error\n    line-length: 1", `:4: rules: a/x: unknown key "line-length" (want level, options, fix, premise or style)`},
+			{"rules:\n  a/x:\n    <<: {level: error, max: 1}", `:3: rules: a/x: unknown key "max" (want level, options, fix, premise or style)`},
+			{"ignores:\n  - &k max\nrules:\n  a/x: {level: error, *k : 1}", `:4: rules: a/x: unknown key "max" (want level, options, fix, premise or style)`},
 		},
 		"rules.*.level": {
 			{"rules:\n  a/x:\n    level: error\n    level: off", `:4: rules: a/x: key "level" is written twice`},
@@ -66,7 +68,7 @@ func TestMistakes(t *testing.T) {
 			{"rules:\n  a/x:\n    options:\n      o: [{? [a] : b}]", ":4: rules: a/x: options: o: want a string as the key"},
 		},
 		// These two are read after decoding.
-		"rules.*.fix":     {{"rules:\n  a/x: {level: error, fix: [a]}", `: rules: a/x: unknown fix "" (want safe or suggestion)`}},
+		"rules.*.fix":     {{"rules:\n  a/x: {level: error, fix: [a]}", `: rules: a/x: unknown fix "" (want safe or suggestion)`}, {"rules:\n  a/x: {level: &l error, fix: *l}", `: rules: a/x: unknown fix "error" (want safe or suggestion)`}},
 		"rules.*.style":   {{"rules:\n  a/x: {level: error, style: [a]}", ":2: rules: a/x: style: want true or false"}, {"rules:\n  a/x: {style: true, level: [a]}", ":2: rules: a/x: level: want a string"}},
 		"rules.*.premise": {{"rules:\n  a/x: {level: error, premise: [a]}", ":2: rules: a/x: premise: want a mapping"}},
 		"overrides": {
@@ -132,6 +134,8 @@ func TestMistakesWithAliases(t *testing.T) {
 	}
 	for _, body := range []string{
 		"rules:\n  a/x:\n    options: &o {self: *o}\n",
+		"rules:\n  a/x: &v {<<: *v, level: error}\n",
+		"rules:\n  a/x: {level: error, premise: &p {go: *p}}\n",
 		bomb,
 	} {
 		if _, err := Load(write(t, t.TempDir(), "golyze.yaml", body), presets); err == nil {

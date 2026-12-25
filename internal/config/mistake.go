@@ -92,7 +92,7 @@ func (w *walk) check(n *yaml.Node, t reflect.Type, where string) error {
 // whose keys have to be strings, and checks the mappings merged in with "<<".
 func (w *walk) entries(n *yaml.Node, t reflect.Type, where string, entry func(key, value *yaml.Node) error) error {
 	// Keys are the same key when the decoder says so. Its message about one
-	// has, inside a rule's value, a line of a copy of that value.
+	// does not say which rule or option the key is in.
 	type key struct {
 		kind  yaml.Kind
 		value string

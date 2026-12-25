@@ -179,6 +179,12 @@ func TestRuleDemoteCannot(t *testing.T) {
 		wantText(t, "output", demote(t), why+"golyze.yaml:2 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
 		wantText(t, "status", status(t), "")
 	})
+	t.Run("alias in a mapping", func(t *testing.T) {
+		config := "rules:\n  errcheck/unchecked-error: &l error\n  local/no-println: { level: *l }\n"
+		demotable(t, styleRule, config, 31, 9, nil)
+		wantText(t, "output", demote(t), why+"golyze.yaml:3 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
+		wantText(t, "status", status(t), "")
+	})
 	t.Run("a symbolic link", func(t *testing.T) {
 		const base = "rules:\n  local/no-println: error\n"
 		demotable(t, styleRule, "extends: [./lint/base.yaml]\n", 31, 9, map[string]string{"lint/base.yaml": base, "lint/real.yaml": base})
