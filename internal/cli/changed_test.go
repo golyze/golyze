@@ -120,7 +120,12 @@ var message = regexp.MustCompile(`(?m)(:\d+):\d+: .* \(([a-z/-]+)\)$`)
 // tests leave it out of what they compare.
 var nothingNote = regexp.MustCompile(`(?m)^nothing to compare: .*\n`)
 
-func withoutNote(stdout string) string { return nothingNote.ReplaceAllString(stdout, "") }
+// weakerLine is what TestWeaker is about.
+var weakerLine = regexp.MustCompile(`(?m)^weaker: .*\n`)
+
+func withoutNote(stdout string) string {
+	return weakerLine.ReplaceAllString(nothingNote.ReplaceAllString(stdout, ""), "")
+}
 
 // wantChanged runs golyze run --new and compares its output, with
 // findings shortened to file:line rule.

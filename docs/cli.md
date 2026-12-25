@@ -476,6 +476,7 @@ $ golyze run --rules modernize/any --fix-suggestions
 $ golyze run --new
 internal/ghrepo/list.go:18:15: error: unchecked error (local/errcheck)
 cmd/list.go:42:9: error: unchecked error (local/errcheck)
+weaker: golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**
 new suppression: internal/api/client.go:77: //golyze:ignore local/errcheck
 not checked: internal/db/db_integration_test.go (excluded by its build constraints)
 not compared: pkg/a (does not type-check at origin/main)
@@ -494,7 +495,7 @@ golyze lints the whole module before and after the change, so it also reports an
 - **Submodules** are not compared: both sides use the files that are checked out.
 - **On your machine,** golyze notes [how the findings ended](#outcomes-of-findings) that it showed.
 
-Before the last line, golyze says what the issues alone do not show. None of these lines changes the exit code, and targets narrow all but the first as they narrow the issues.
+Before the last line, golyze says what the issues alone do not show. None of these lines changes the exit code, and targets narrow all but the first two as they narrow the issues.
 
 - **`nothing to compare:`** no file differs from the revision, so the run could not have found anything new, whatever the last commits added. That is so after a push to the default branch, where the merge base is the commit itself: to check those commits, name an earlier one with `--new=REV`. The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change.
 
@@ -503,11 +504,20 @@ Before the last line, golyze says what the issues alone do not show. None of the
   golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
   ```
 
+- **`weaker:`** something that makes golyze check less than before the change, so that the reviewer sees it. Targets and `--rules` do not narrow this list. It has a line for each of these:
+  - a rule with a lower level, in `rules` or in an override: `golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**`;
+  - an entry that is gone from `extends`, with the number of rules that it leaves lower: `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning`;
+  - a glob in `ignores`, or an `ignore` directive in `go.mod`: `user/** is ignored`;
+  - a `golyze.yaml` below another one that is new, and one that is gone: `pay has a configuration of its own: golyze.yaml does not apply there`;
+  - a nested `go.mod` that is new: `tools is a module of its own: a run in this module does not check it`;
+  - a rule of your own, at `warning` or `error`, that [detects something else](custom-rules.md), or whose premise changed: `local/no-exit detects something else than before`.
+
+  golyze compares the files as git has them before the change with those of the working tree. An equivalent rewrite, a rule of your own that was only renamed, and what an upgrade of golyze changed in a preset are not listed. Options, `builds` and fixes are not compared. The first `golyze.yaml` of a module lists nothing. When golyze cannot read the configuration from before the change, it says so on stderr and lists nothing. What `golyze/weakened-config` or `golyze/missing-baseline` reports as an issue is not listed again.
 - **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. The line fails nothing. Where [`golyze/new-suppression`](configuration.md#approving-new-suppressions) is on, a comment that is not approved is also an issue, and that one fails the run. One that nobody had approved before the change is an old issue, also after a rename. [`golyze/weakened-config`](configuration.md#approving-weaker-configuration) and `golyze/missing-baseline` are new issues when the `golyze.yaml` and `.golyze/` from before the change did not give them.
 - **`not checked:`** a Go file that the change added or edited and that the build leaves out, by its build constraints or its name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check it. Generated files and files in `ignores` are not listed.
 - **`not compared:`** a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are, and so are added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare that is not at `shadow`. Any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
 
-In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `InBaseline` (that of the issues that the change recorded in the [baseline](configuration.md#old-violations)), `NewSuppressions`, `NotChecked` and `NotCompared`. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail. They are left out, `NotCompared` lists their directories, and stderr says why. The `nothing to compare:` line goes to stderr.
+In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `InBaseline` (that of the issues that the change recorded in the [baseline](configuration.md#old-violations)), `NewSuppressions`, `NotChecked` and `NotCompared`. `Weaker` is there when something got weaker, a list of objects with `Pos`, `Text` (what follows the position) and `Rule` when it is about one rule. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail. They are left out, `NotCompared` lists their directories, and stderr says why. The `nothing to compare:` line goes to stderr.
 
 ### Fixes
 
