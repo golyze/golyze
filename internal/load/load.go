@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/token"
 	"io"
 	"maps"
 	"os"
@@ -47,9 +48,12 @@ type Package struct {
 	Standard   bool
 	ForTest    string
 	Errors     []string
-	Target     bool // matched by the patterns, not only a dependency
-	Cgo        bool // has files that import "C"
-	Compiled   bool // GoFiles are cgo's output
+	// ErrorAt is where go puts Errors[0] when that is in GoFiles; without
+	// one, its Filename is empty.
+	ErrorAt  token.Position
+	Target   bool // matched by the patterns, not only a dependency
+	Cgo      bool // has files that import "C"
+	Compiled bool // GoFiles are cgo's output
 	// CgoErrors say why GoFiles are not cgo's output for a package outside the
 	// standard library that uses cgo. They are known once WaitCgo returns.
 	CgoErrors []CgoError
@@ -211,6 +215,7 @@ func Reload(b []byte, o Options) (*Graph, error) {
 		return nil, fmt.Errorf("listing made with tests=%v", l.Tests)
 	}
 	g := build(l.Packages, l.Tests)
+	g.placeErrors(o)
 	g.GoEnv = l.GoEnv
 	return g, g.startCgo(o, nil)
 }
@@ -243,7 +248,7 @@ type listed struct {
 	CgoCPPFLAGS       []string
 	CgoPkgConfig      []string
 	ForTest           string
-	Error             *struct{ Err string }
+	Error             *struct{ Pos, Err string }
 	DepsErrors        []*struct{ Err string }
 }
 
@@ -366,6 +371,7 @@ func Load(o Options) (*Graph, error) {
 		return nil, err
 	}
 	g := build(all, o.Tests)
+	g.placeErrors(o)
 	g.Unmatched = unmatched(stderr.String())
 	g.GoEnv = <-goEnv
 	g.ListCPU = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
@@ -670,6 +676,47 @@ func build(all []*listed, tests bool) *Graph {
 	mergeCopies(g)
 	g.Roots = roots(g, tests)
 	return g
+}
+
+// placeErrors sets ErrorAt. go writes a position relative to its working
+// directory.
+func (g *Graph) placeErrors(o Options) {
+	cwd, err := goCwd(o)
+	if err != nil {
+		return
+	}
+	for _, l := range g.listed {
+		if l.Error == nil {
+			continue
+		}
+		rest, column, ok := cutNumber(l.Error.Pos)
+		name, line, ok2 := cutNumber(rest)
+		if !ok || !ok2 {
+			continue
+		}
+		if !filepath.IsAbs(name) {
+			name = filepath.Join(cwd, name)
+		}
+		fi, err := os.Stat(name)
+		p := g.ByID[l.ImportPath]
+		i := slices.IndexFunc(p.GoFiles, func(f string) bool {
+			if f == name {
+				return true
+			}
+			other, otherErr := os.Stat(f)
+			return err == nil && otherErr == nil && os.SameFile(fi, other)
+		})
+		if i >= 0 {
+			p.ErrorAt = token.Position{Filename: p.GoFiles[i], Line: line, Column: column}
+		}
+	}
+}
+
+// cutNumber cuts the number after the last colon off s.
+func cutNumber(s string) (rest string, n int, ok bool) {
+	rest, number, ok := strings.CutLast(s, ":")
+	n, err := strconv.Atoi(number)
+	return rest, n, ok && err == nil
 }
 
 // mergeCopies makes one package of the variants go list splits off without

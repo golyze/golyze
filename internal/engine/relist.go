@@ -193,7 +193,8 @@ func readHeaders(store *cache.Store, k cache.Key) map[string]listingText {
 // its package name and the //go:embed lines the previous run recorded in
 // headers, has no build constraint line or the text before its package
 // clause recorded there, and the imports of each such package are the
-// listed ones. The files a package embeds are stamped like its sources. texts
+// listed ones. A package that go has an error for at a position is listed again:
+// the edit can move it. The files a package embeds are stamped like its sources. texts
 // maps files to those that hold their text (see edited).
 func sameListing(g *load.Graph, edited []string, headers map[string]listingText, texts map[string]string) bool {
 	byFile := map[string][]*load.Package{}
@@ -239,7 +240,7 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText,
 			return false
 		}
 		for _, p := range pkgs {
-			if p.Cgo || p.Name != name {
+			if p.Cgo || p.Name != name || p.ErrorAt.Filename != "" {
 				return false
 			}
 			var all []string
