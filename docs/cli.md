@@ -122,7 +122,7 @@ Then golyze lints the module and records the findings, the suppression comments,
 
 It records nothing when a record says something about the module already: one in its `.golyze/`, one of a directory above it in the repository, or one below it in a directory of its packages or on the way to one, such as one left where a `go.mod` was removed. A record above the repository counts too when it holds a configuration. So it is in a module nested in one that has a record. It records nothing either when it would have to record rules of another module or of no module, rules behind a symbolic link, or rules that have a record beside them already. Rules that a record accepts as they are need no new one and do not stop it. It then writes the other files, and `golyze run` reports what nobody approved. With such a record in its `.golyze/` or above it, `golyze init` does not lint, so it writes them also when the code does not compile.
 
-In another module of the repository, `golyze init` writes a `golyze.yaml` and the record, since the other files are there.
+In another module of the repository, `golyze init` writes a `golyze.yaml` and the record, since the other files are there. It names the modules below the current one that have no record of their own, since `golyze run` reports [`golyze/missing-baseline`](configuration.md#approving-weaker-configuration) when it lints one.
 
 - **It overwrites nothing.** When `golyze.yaml` or a skill file with other content exists, it writes nothing.
 - **It writes nothing through a symbolic link.** When `AGENTS.md` or a skill's directory is one, it leaves it and says what to add. A skill directory that links to the other one needs nothing.

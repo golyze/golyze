@@ -255,6 +255,21 @@ func TestInitRecordsNothingBesideARecord(t *testing.T) {
 			}
 		})
 	}
+	t.Run("modules below", func(t *testing.T) {
+		initRepo(t, map[string]string{
+			"go.mod": goMod, "a.go": "package m\n",
+			"sub/go.mod": goMod, "sub/a.go": code,
+			"sub/deep/go.mod": goMod,
+			"own/go.mod":      goMod, "own/.golyze/config/summary.yaml": "summaries:\n  golyze.yaml:\n    rules:\n      golyze/missing-baseline: error\n",
+			"testdata/x/go.mod": goMod,
+		})
+		out := wantInit(t, 0, "a module below this one that has no record of its own: sub, sub/deep. Its next:")
+		t.Chdir("sub")
+		code, stdout, _ := run("run")
+		if code != 1 || !strings.Contains(stdout, "if the change added a go.mod that made this a module, undo that; otherwise ask the user") {
+			t.Errorf("golyze run in sub after %s: exit %d, %s", out, code, stdout)
+		}
+	})
 	t.Run("a go.mod that is gone below", func(t *testing.T) {
 		initRepo(t, map[string]string{"go.mod": goMod, "sub/a.go": code})
 		put(t, map[string]string{"sub/.golyze/config/summary.yaml": "summaries:\n  golyze.yaml:\n    rules:\n      golyze/missing-baseline: error\n"})
