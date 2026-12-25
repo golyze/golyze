@@ -3,6 +3,7 @@ package engine
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"go/token"
 	"go/types"
 	"slices"
 	"sort"
@@ -212,6 +213,9 @@ type objectHasher struct {
 	// when hash is called on an object that reaches the package. Nil
 	// leaves facts out.
 	facts func(*types.Package) cache.Key
+	// place describes the declaration of an object for a Go rule that asks
+	// where it is (see declarations). Nil leaves it out.
+	place func([]byte, token.Pos) []byte
 	descs sync.Map // types.Object → objDesc
 	deep  sync.Map // types.Object → cache.Key
 	// prepared holds the objects whose description, and that of all they
@@ -401,7 +405,7 @@ func (oh *objectHasher) describe(obj types.Object) objDesc {
 	}
 	var d objDesc
 	e := encoders.Get().(*typeEncoder)
-	e.reset(func(tn *types.TypeName) {
+	e.reset(oh.place, func(tn *types.TypeName) {
 		p := tn.Pkg()
 		if k, ok := oh.frozen(p.Path()); ok {
 			e.buf = append(e.buf, k[:]...)
@@ -429,12 +433,21 @@ var encoders = sync.Pool{New: func() any { return new(typeEncoder) }}
 // hashing.
 type typeEncoder struct {
 	buf   []byte
+	place func([]byte, token.Pos) []byte // see objectHasher.place
 	note  func(*types.TypeName)
 	local []*types.Named // local defined types being written, which can recur
 }
 
-func (e *typeEncoder) reset(note func(*types.TypeName)) {
-	e.buf, e.note, e.local = e.buf[:0], note, e.local[:0]
+func (e *typeEncoder) reset(place func([]byte, token.Pos) []byte, note func(*types.TypeName)) {
+	e.buf, e.place, e.note, e.local = e.buf[:0], place, note, e.local[:0]
+}
+
+// name writes the name of an object, and where it is declared.
+func (e *typeEncoder) name(obj types.Object) {
+	e.str(obj.Name())
+	if e.place != nil {
+		e.buf = e.place(e.buf, obj.Pos())
+	}
 }
 
 func (e *typeEncoder) tag(b byte) { e.buf = append(e.buf, b) }
@@ -448,7 +461,7 @@ func (e *typeEncoder) str(s string) {
 
 // object writes a package-level object, or a method, with its name.
 func (e *typeEncoder) object(obj types.Object) {
-	e.str(obj.Name())
+	e.name(obj)
 	switch obj := obj.(type) {
 	case *types.Func:
 		e.tag('f')
@@ -492,7 +505,7 @@ func (e *typeEncoder) object(obj types.Object) {
 func (e *typeEncoder) typeParams(tps *types.TypeParamList) {
 	e.num(tps.Len())
 	for tparam := range tps.TypeParams() {
-		e.str(tparam.Obj().Name())
+		e.name(tparam.Obj())
 		e.typ(tparam.Constraint())
 	}
 }
@@ -512,8 +525,17 @@ func (e *typeEncoder) signature(sig *types.Signature) {
 // and a rule can go by them.
 func (e *typeEncoder) tuple(t *types.Tuple) {
 	e.num(t.Len())
-	for v := range t.Variables() {
-		e.str(v.Name())
+	for i := range t.Len() {
+		v := t.At(i)
+		if i == 0 {
+			e.name(v)
+		} else {
+			// Its distance from the one before places it as well, for less.
+			e.str(v.Name())
+			if e.place != nil {
+				e.num(int(v.Pos() - t.At(i-1).Pos()))
+			}
+		}
 		e.typ(v.Type())
 	}
 }
@@ -599,7 +621,7 @@ func (e *typeEncoder) typ(t types.Type) {
 		e.num(t.NumFields())
 		for i := range t.NumFields() {
 			f := t.Field(i)
-			e.str(f.Name())
+			e.name(f)
 			if f.Embedded() {
 				e.tag(1)
 			} else {
@@ -612,7 +634,7 @@ func (e *typeEncoder) typ(t types.Type) {
 		e.tag(12)
 		e.num(t.NumExplicitMethods())
 		for m := range t.ExplicitMethods() {
-			e.str(m.Name())
+			e.name(m)
 			e.signature(m.Signature())
 		}
 		e.num(t.NumEmbeddeds())

@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"bytes"
+	"cmp"
 	"crypto/rand"
 	"go/types"
 	"maps"
@@ -10,8 +12,11 @@ import (
 	"sync"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/rulescan"
 )
 
 // refCutoff keeps a package's entry when the API of a dependency changed
@@ -30,7 +35,10 @@ type refCutoff struct {
 	// are built when first needed, as a run with no change needs none.
 	hasCachedImporter func() map[*load.Package]bool
 	byPath            map[*load.Package]map[string]*load.Package
-	logf              func(string, ...any)
+	// byID finds what the Shown of an entry names.
+	byID     func() map[string]*load.Package
+	declared *declarations
+	logf     func(string, ...any)
 	// placed maps the packages of the type checks to those of the graph,
 	// for the facts their objects are hashed with (place).
 	placed sync.Map // *types.Package → *load.Package
@@ -40,16 +48,31 @@ type refCutoff struct {
 	// wide: a Go rule may look at anything a package an importer reaches
 	// declares or imports, so its API stands for all of that.
 	wide bool
+	// follows is what the Go rules can find beyond the references of a package,
+	// when their source shows it. Empty when wide, which covers all of it.
+	follows rulescan.Follows
+	// names holds the names of follows in one string.
+	names string
 }
 
-func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, off, wide bool, logf func(string, ...any)) *refCutoff {
+// far reports whether a Go rule may go to packages that the source of the
+// analyzed one does not refer to, so that all of them have to be there.
+func (c *refCutoff) far() bool {
+	return c.wide || c.follows.Imports || c.follows.Facts || len(c.follows.Names) > 0
+}
+
+func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, off, wide bool, follows rulescan.Follows, declared *declarations, logf func(string, ...any)) *refCutoff {
 	c := &refCutoff{
-		off:    off,
-		wide:   wide,
-		state:  state,
-		frozen: newFrozenAPIs(order, state, modcache),
-		byPath: map[*load.Package]map[string]*load.Package{},
-		logf:   logf,
+		off:     off,
+		wide:    wide,
+		follows: follows,
+		names:   strings.Join(follows.Names, "\n"),
+		state:   state,
+		frozen:  newFrozenAPIs(order, state, modcache),
+		byPath:  map[*load.Package]map[string]*load.Package{},
+		logf:    logf,
+
+		declared: declared,
 	}
 	c.hasCachedImporter = sync.OnceValue(func() map[*load.Package]bool {
 		m := map[*load.Package]bool{}
@@ -59,6 +82,13 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 					m[d] = true
 				}
 			}
+		}
+		return m
+	})
+	c.byID = sync.OnceValue(func() map[string]*load.Package {
+		m := map[string]*load.Package{}
+		for _, p := range order {
+			m[p.ID] = p
 		}
 		return m
 	})
@@ -73,6 +103,10 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 	})
 	c.objects = newObjectHasher(func(p *types.Package) bool { return std()[p.Path()] })
 	c.objects.fixed = c.frozen.module
+	if follows.Positions {
+		declared.comments = follows.Files
+		c.objects.place = declared.at
+	}
 	c.objects.facts = func(p *types.Package) cache.Key {
 		if d, ok := c.placed.Load(p); ok {
 			return c.state[d.(*load.Package)].digest
@@ -115,6 +149,22 @@ func (c *refCutoff) finish(p *load.Package, f driver.Finished) {
 	for _, tn := range st.foreignTypes {
 		c.objects.prepare(tn)
 	}
+	if c.names != "" {
+		scope := u.Types.Scope()
+		for _, name := range scope.Names() {
+			if strings.Contains(c.names, name) {
+				obj := scope.Lookup(name)
+				c.objects.prepare(obj)
+				st.findable = append(st.findable, obj)
+			}
+		}
+	}
+	if c.follows.Facts {
+		for _, obj := range f.FactObjects {
+			c.objects.prepare(obj)
+		}
+		st.withFacts = f.FactObjects
+	}
 	st.used, st.dot, st.imports, st.reused = f.Refers, f.DotImports, u.Types.Imports(), f.Reused
 }
 
@@ -138,6 +188,7 @@ func (c *refCutoff) settle(p *load.Package, f driver.Finished) {
 	if c.wide {
 		c.widen(p)
 	}
+	c.look(p)
 	// An importer with an entry asks for the types of a dependency whose
 	// API changed.
 	if (st.entry == nil || st.entry.API != st.api) && c.hasCachedImporter()[p] {
@@ -161,6 +212,61 @@ func (c *refCutoff) place(t *types.Package, p *load.Package) {
 	}
 }
 
+// look sets what stands for all that a Go rule can find in p, and in the
+// packages it imports, beyond the references of an importer: the objects with a
+// name that the rules look up, the imports and the facts. Nothing about a
+// frozen package can change without its API hash.
+func (c *refCutoff) look(p *load.Package) {
+	st := c.state[p]
+	if c.wide || !c.far() {
+		return
+	}
+	h := cache.NewHasher("beyond")
+	for _, obj := range st.findable {
+		h.String(obj.Name()).Key(c.objects.hash(obj))
+	}
+	st.findable = nil
+	if c.follows.Imports {
+		h.String(p.PkgPath).String(p.Name)
+		if p.Module != nil {
+			h.String(p.Module.GoVersion)
+		}
+		for _, path := range slices.Sorted(slices.Values(p.SrcImports)) {
+			h.String(path)
+		}
+	}
+	if c.follows.Facts {
+		h.Key(st.digest)
+		// Listing the facts gives their objects too. Two of them can have the
+		// same name, so the hashes give the order.
+		keys := make([]cache.Key, len(st.withFacts))
+		for i, obj := range st.withFacts {
+			keys[i] = c.objects.hash(obj)
+		}
+		slices.SortFunc(keys, func(a, b cache.Key) int { return bytes.Compare(a[:], b[:]) })
+		for _, k := range keys {
+			h.Key(k)
+		}
+		st.withFacts = nil
+	}
+	for _, d := range slices.SortedFunc(slices.Values(st.depList(p)), func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) }) {
+		h.String(d.ID).String(string(c.state[d].beyond))
+		if k, ok := c.frozen.key(d); ok {
+			h.Key(k)
+		}
+	}
+	k := h.Sum()
+	st.setBeyond(k[:])
+}
+
+// setBeyond sets beyond, once the digest is final.
+func (st *pkgState) setBeyond(b []byte) {
+	st.beyond = b
+	if b != nil {
+		st.withBeyond = cache.NewHasher("facts").Key(st.digest).String(string(b)).Sum()
+	}
+}
+
 // widen adds to the API of a computed package what it imports, and the APIs
 // and facts of its dependencies, when a Go rule may follow them.
 func (c *refCutoff) widen(p *load.Package) {
@@ -174,12 +280,87 @@ func (c *refCutoff) widen(p *load.Package) {
 	c.state[p].api = h.Sum()
 }
 
+// importersOf marks and returns the packages that a wave of misses leaves no
+// entry for: those that import, directly or not, one whose dependencies
+// changed. The API of that one stands for theirs (widen), so it changes for
+// certain. To find that out wave by wave, each wave would check again what the
+// packages of the one before import.
+func (c *refCutoff) importersOf(misses, order []*load.Package) []*load.Package {
+	changed := map[*load.Package]bool{}
+	for _, p := range misses {
+		if e := c.state[p].entry; e != nil && c.records(p) {
+			changed[p] = !valid(e, depRefs(p, c.state))
+		}
+	}
+	var out []*load.Package
+	for _, p := range order {
+		st := c.state[p]
+		if st.decided || st.miss || !slices.ContainsFunc(st.depList(p), func(d *load.Package) bool { return changed[d] }) {
+			continue
+		}
+		st.miss, changed[p] = true, c.records(p)
+		out = append(out, p)
+	}
+	return out
+}
+
 // pendingRefs is a package's references, grouped by dependency, with the
 // hashes left to fill off the wave's lock.
 type pendingRefs struct {
 	rs   *refSet
 	objs [][]types.Object
 	pkgs []*types.Package
+}
+
+// pathsOf returns the packages that p can refer to, by path.
+func (c *refCutoff) pathsOf(p *load.Package) map[string]*load.Package {
+	idx := c.byPath[p]
+	if idx == nil {
+		idx = pkgsByPath(p)
+		c.byPath[p] = idx
+	}
+	return idx
+}
+
+// shown returns the declarations in dependencies of p that a finding of a Go
+// rule may show the line of: p refers to them, and the number is in a finding.
+func (c *refCutoff) shown(p *load.Package, u *check.Unit, issues []report.Issue, unshown []Unshown) []shownDeclaration {
+	if !c.follows.Positions {
+		return nil
+	}
+	lines := linesShown(issues, unshown)
+	if len(lines) == 0 {
+		return nil
+	}
+	found, seen := map[shownDeclaration]bool{}, map[types.Object]bool{}
+	for _, obj := range u.Info.Uses {
+		if obj.Pkg() == nil || obj.Pkg() == u.Types || seen[obj] {
+			continue
+		}
+		seen[obj] = true
+		d := c.pathsOf(p)[obj.Pkg().Path()]
+		if d == nil || !c.records(d) {
+			continue
+		}
+		if s, ok := c.declared.shown(obj, lines); ok {
+			s.Pkg = d.ID
+			found[s] = true
+		}
+	}
+	return slices.SortedFunc(maps.Keys(found), func(a, b shownDeclaration) int {
+		return cmp.Or(strings.Compare(a.Pkg, b.Pkg), strings.Compare(a.File, b.File), a.Line-b.Line)
+	})
+}
+
+// stillShown reports whether the declarations that e shows the lines of have
+// not moved.
+func (c *refCutoff) stillShown(e *pkgEntry) bool {
+	for _, s := range e.Shown {
+		if d := c.byID()[s.Pkg]; d == nil || !c.declared.still(d.Dir, s) {
+			return false
+		}
+	}
+	return true
 }
 
 // refsOf groups what a package computed in this run refers to by
@@ -191,11 +372,7 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 	if c.off || !st.checked || st.broken || st.typeErrors {
 		return nil
 	}
-	idx := c.byPath[p]
-	if idx == nil {
-		idx = pkgsByPath(p)
-		c.byPath[p] = idx
-	}
+	idx := c.pathsOf(p)
 	pr := &pendingRefs{rs: &refSet{}}
 	for _, path := range st.dot {
 		d := idx[path]

@@ -565,7 +565,7 @@ func Run(o Options) (*Result, error) {
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
 	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: o.HonorForeign, UniqByLine: true, Fset: fset, ReadFile: o.read, Aliases: linters.NolintAliases()}
-	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), logf)
+	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: o.read}, logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
 	}
@@ -591,9 +591,10 @@ func Run(o Options) (*Result, error) {
 				}
 			}
 			switch {
-			case ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p)):
+			case ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p)) && cut.stillShown(st.entry):
 				st.decided = true
 				st.api, st.digest, st.facts = st.entry.API, st.entry.FactsDigest, st.entry.Facts
+				st.setBeyond(st.entry.Beyond)
 				st.issues, st.named, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Named, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
 				st.atShadow = st.entry.Unshown
 				if st.rewrite && store != nil {
@@ -634,6 +635,9 @@ func Run(o Options) (*Result, error) {
 		}
 		if len(misses) == 0 {
 			break
+		}
+		if cut.wide {
+			misses = append(misses, cut.importersOf(misses, order)...)
 		}
 		// A waiting package that a computed one imports is computed with
 		// it: its types and facts are needed now.
@@ -772,7 +776,8 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Facts: st.facts, Issues: st.issues, Named: st.named, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Named: st.named, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped}
+			e.Shown = cut.shown(p, f.Unit, st.issues, st.atShadow)
 			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
@@ -789,15 +794,15 @@ func Run(o Options) (*Result, error) {
 			Slow: slowWarning(o.Warn, checks), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: w.done,
 			Reruns: reruns, RerunRequired: rerunRequired,
-			// A Go rule that may look any name up must not find a package empty.
-			Prune:  !cut.wide,
+			// A Go rule that looks a name up must not find a package empty.
+			Prune:  !cut.far(),
 			Refers: cut.records,
 			// The processor drops every diagnostic in these files.
 			Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
 			// Export data leaves out what importers cannot reach, and a rule that
-			// lists all facts would miss those about it.
+			// looks past the references would miss it.
 			StdTypes: func(p *load.Package) []byte {
-				if stdTypes == nil || p.ForTest != "" || p.RunsCgo || unknown && cut.wide {
+				if stdTypes == nil || p.ForTest != "" || p.RunsCgo || unknown && cut.far() {
 					return nil
 				}
 				return stdTypes.Package(p.PkgPath)

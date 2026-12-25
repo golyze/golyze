@@ -36,12 +36,16 @@ type pkgEntry struct {
 	Deps        []depRef
 	API         cache.Key
 	FactsDigest cache.Key
-	Facts       []byte
-	Issues      []report.Issue
-	Named       map[string]string // see nameFindings
-	Uses        []ruleUse
-	Foreign     []foreignComment
-	Unshown     []Unshown
+	Beyond      []byte // see pkgState.beyond
+	// Shown are the declarations of dependencies that are on a line whose
+	// number is in a finding. The entry holds while they stay there.
+	Shown   []shownDeclaration
+	Facts   []byte
+	Issues  []report.Issue
+	Named   map[string]string // see nameFindings
+	Uses    []ruleUse
+	Foreign []foreignComment
+	Unshown []Unshown
 	// Fixes holds the fixes of Issues (see encodeFixes), which writeEntry and
 	// readEntry fill and attach.
 	Fixes []byte
@@ -51,8 +55,9 @@ type pkgEntry struct {
 }
 
 type depRef struct {
-	ID          string
-	API         cache.Key
+	ID  string
+	API cache.Key
+	// FactsDigest covers pkgState.beyond too when there is one.
 	FactsDigest cache.Key
 }
 
@@ -64,6 +69,11 @@ type pkgState struct {
 	miss    bool      // computed in this run
 	api     cache.Key
 	digest  cache.Key
+	// beyond stands for what a Go rule can find in the package and in all it
+	// imports without a reference to it (see refCutoff.look).
+	// Nil when none does. withBeyond is the digest together with it.
+	beyond     []byte
+	withBeyond cache.Key
 	// For a package computed in this run: whether it was type-checked, its
 	// types when an importer may compare against them, and what its
 	// checked source refers to in its dependencies.
@@ -84,6 +94,8 @@ type pkgState struct {
 	reused       bool // see driver.Finished.Reused
 	imports      []*types.Package
 	foreignTypes []*types.TypeName // the types of other packages its API names, until settled
+	findable     []types.Object    // what a Go rule looks up by name, until settled
+	withFacts    []types.Object    // see driver.Finished.FactObjects, until settled
 	// rewrite: the entry was found valid through its refSet, so it is
 	// written again with the dependencies' new API hashes.
 	rewrite  bool
@@ -158,7 +170,7 @@ func apiHash(pkg *types.Package, oh *objectHasher, all bool) (cache.Key, []*type
 	seen := map[*types.TypeName]bool{}
 	e := encoders.Get().(*typeEncoder)
 	defer encoders.Put(e)
-	e.reset(func(tn *types.TypeName) {
+	e.reset(oh.place, func(tn *types.TypeName) {
 		p := tn.Pkg()
 		if k, ok := oh.frozen(p.Path()); ok && p != pkg {
 			e.buf = append(e.buf, k[:]...)
@@ -655,6 +667,9 @@ func depRefs(p *load.Package, state map[*load.Package]*pkgState) []depRef {
 	for i, d := range ds {
 		st := state[d]
 		out[i] = depRef{d.ID, st.api, st.digest}
+		if st.beyond != nil {
+			out[i].FactsDigest = st.withBeyond
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out

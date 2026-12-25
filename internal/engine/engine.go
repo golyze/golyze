@@ -29,6 +29,7 @@ import (
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pattern"
 	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/rulescan"
 	"github.com/golyze/golyze/internal/stdfacts"
 )
 
@@ -430,6 +431,19 @@ var GoRulesHeld []string
 // applies to it.
 func goRuleHeld(checks []*linters.Check) bool {
 	return len(GoRulesHeld) > 0 && slices.ContainsFunc(checks, isGoRule)
+}
+
+// GoRulesFollow is what the findings of GoRules can depend on besides, when
+// GoRulesHeld is empty.
+var GoRulesFollow rulescan.Follows
+
+// goRuleFollows returns GoRulesFollow when a Go rule is among checks and
+// GoRulesHeld does not apply, which covers more.
+func goRuleFollows(checks []*linters.Check) rulescan.Follows {
+	if len(GoRulesHeld) > 0 || !slices.ContainsFunc(checks, isGoRule) {
+		return rulescan.Follows{}
+	}
+	return GoRulesFollow
 }
 
 // isGoRule reports whether c is a Go rule. A built-in check can have the same

@@ -46,7 +46,10 @@ var Kept = 10
 
 // Info is what a golyze built with Go rules knows of its build.
 type Info struct {
-	RuleDirs, Held []string
+	RuleDirs []string
+	// Held and Follows are what rulescan.Scan says of the rules.
+	Held    []string
+	Follows rulescan.Follows
 	// To build golyze with other rules as this one was.
 	SourceDir, BuildID string
 	Published          Published
@@ -178,13 +181,14 @@ func main() {
 		flags += " -tags=" + strings.Join(o.Tags, ",")
 	}
 	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS="+flags)
-	scanned := make(chan []string, 1)
+	info := Info{RuleDirs: o.RuleDirs, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published}
+	scanned := make(chan bool)
 	go func() {
-		reasons, err := rulescan.Scan(load.Options{Dir: real, Patterns: mods, Env: env})
-		if err != nil {
-			reasons = []string{fmt.Sprintf("the source could not be checked: %v", err)}
+		defer close(scanned)
+		var err error
+		if info.Follows, info.Held, err = rulescan.Scan(load.Options{Dir: real, Patterns: mods, Env: env}); err != nil {
+			info.Held = []string{fmt.Sprintf("the source could not be checked: %v", err)}
 		}
-		scanned <- reasons
 	}()
 	// The main package has no profile of its own, which golyze's command is
 	// optimized with.
@@ -196,11 +200,12 @@ func main() {
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()))
 	}
-	info, err := json.Marshal(Info{RuleDirs: o.RuleDirs, Held: <-scanned, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published})
+	<-scanned
+	encoded, err := json.Marshal(info)
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(real, infoFile), info, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(real, infoFile), encoded, 0o644); err != nil {
 		return "", err
 	}
 	if err := os.Rename(tmp, dir); err != nil && !cache.UseDir(dir, binFile) {

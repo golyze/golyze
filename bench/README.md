@@ -84,7 +84,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 
 ## Published analyzers
 
-[`published`](published) is a configuration with 11 published analyzers as Go rules on top of the default linters, as a repository that adopts them has it. What decides how fast an edit is differs between them: some use facts, some build SSA, and some look further than the source of the package they check. The scenarios `published-*` run it.
+[`published`](published) is a configuration with 11 published analyzers as Go rules on top of the default linters, as a repository that adopts them has it. What decides how fast an edit is differs between them: some use facts, some build SSA, and some look further than the source of the package they check. The scenarios `published-*` run it. The time after an edit there has a target in [docs/design.md](../docs/design.md#goals).
 
 - golyze builds itself again with such rules, and `go run ./bench published` keeps the result in a directory. Without `GOLYZE_BENCH_GOLYZE_PUBLISHED` and `GOLYZE_BENCH_GOLYZE_BASE_PUBLISHED`, which name such directories, a measurement makes them first. The scenarios start the built golyze directly, which leaves out one process start.
 - golyze and golyze-base are built with the same analyzers, those of the checkout that runs the harness.
