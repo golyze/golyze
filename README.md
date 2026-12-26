@@ -220,7 +220,6 @@ See [Custom rules](docs/custom-rules.md) for writing one, its tests, hints and f
 |---|---|
 | `0.1.0`, the first release for general use | Planned |
 | Analyzers enabled in `go.vet` files | Later |
-| [Shared configurations](https://github.com/golyze/golyze/issues/84) | Later |
 
 ## Documentation
 
