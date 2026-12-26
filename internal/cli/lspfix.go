@@ -68,7 +68,7 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 // brokenBy says what does not type-check after a fix.
 func brokenBy(a *attempt) string {
 	why := escape.Text(a.broken[0].Path) + " does not type-check with it"
-	e := a.firstError()
+	e := a.firstError(func(string) bool { return true })
 	if e == nil {
 		return why
 	}

@@ -171,7 +171,7 @@ func (f *fixer) dropWriters(a *attempt) (bool, error) {
 		fmt.Fprintf(f.stderr, "golyze: the fix of %s is left out at %s: the code does not type-check with it", escape.Text(is.Rule), f.at(is))
 		e := errs[is]
 		if strings.HasPrefix(e.Message, "\t") {
-			e = a.firstError()
+			e = a.errorNear(of(is).dir, byID(a.res.Packages))
 		}
 		f.writeError(a, e)
 	}
@@ -790,7 +790,7 @@ func (f *fixer) drop(u ruleIn, packages map[string]engine.Package, a *attempt) {
 		}
 	}
 	fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s are left out: the code does not type-check with them", escape.Text(u.rule), escape.Text(name))
-	f.writeError(a, a.firstError())
+	f.writeError(a, a.errorNear(u.dir, packages))
 }
 
 // writeError ends a line with a type error of the code with some fixes, if any.
@@ -806,12 +806,31 @@ func (f *fixer) writeError(a *attempt, e *engine.TypeError) {
 	fmt.Fprintln(f.stderr)
 }
 
-// firstError returns the first type error in the packages that broke, or nil
-// when none of them has an edited file.
-func (a *attempt) firstError() *engine.TypeError {
+// errorNear returns the first type error to name for the fixes of the packages
+// in dir: one in them, or else in a package that they import or that imports
+// them. It is nil without one, as another package's error says nothing of them.
+func (a *attempt) errorNear(dir string, packages map[string]engine.Package) *engine.TypeError {
+	if e := a.firstError(func(d string) bool { return d == dir }); e != nil {
+		return e
+	}
+	near := map[string]bool{}
+	for _, p := range packages {
+		below := dirsBelow(p, packages)
+		if p.Dir == dir {
+			maps.Copy(near, below)
+		} else if below[dir] {
+			near[p.Dir] = true
+		}
+	}
+	return a.firstError(func(d string) bool { return near[d] })
+}
+
+// firstError returns the first type error in the packages that broke and whose
+// directory is in, or nil when none of them has an edited file.
+func (a *attempt) firstError(in func(dir string) bool) *engine.TypeError {
 	var first *engine.TypeError
 	for i, e := range a.res.TypeErrors {
-		if !a.breaks(e) || strings.HasPrefix(e.Message, "\t") { // it goes on from another one
+		if !a.breaks(e) || !in(filepath.Dir(e.File)) || strings.HasPrefix(e.Message, "\t") { // it goes on from another one
 			continue
 		}
 		if first == nil || cmp.Or(strings.Compare(e.File, first.File), e.Offset-first.Offset) < 0 {
