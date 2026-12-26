@@ -158,6 +158,36 @@ func TestRunNewWithAGoLineThatBreaksAPackage(t *testing.T) {
 	wantRaised(t, 1, "p/p.go:7:24: printf: fmt.Printf format %d has arg \"x\" of wrong type string (govet/printf)\n1 new since HEAD (0 existing not shown)\n")
 }
 
+// A directory can hold a package and a test of which only one type-checks.
+func TestRunNewWithAGoLineThatBreaksAPackageOrItsTest(t *testing.T) {
+	version := laterToolchain(t)
+	const gated = "//go:build !go1.26\n\npackage m\n\nconst name = \"m\"\n"
+	test := func(pkg, value string) string {
+		return "package " + pkg + "\n\nimport \"testing\"\n\nfunc TestM(t *testing.T) { t.Log(" + value + ") }\n"
+	}
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"the package, next to a broken test": {
+			map[string]string{"m.go": "package m\n\nfunc F() string { return name }\n", "old.go": gated, "m_test.go": test("m_test", "missing")},
+			"m.go:3:26: undefined: name (golyze/typecheck)\nnot compared: . (does not type-check at HEAD)\n1 new since HEAD (1 existing not shown)\n",
+		},
+		"the test alone": {
+			map[string]string{"m.go": "package m\n\nfunc F(x interface{}) {}\n", "old_test.go": gated, "m_test.go": test("m", "name")},
+			"m_test.go:5:34: undefined: name (golyze/typecheck)\n1 new since HEAD (0 existing not shown)\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repository(t, tc.files)
+			put(t, map[string]string{"go.mod": withGo("1.25"), "golyze.yaml": "rules:\n  govet/printf: error\n"})
+			commitAll(t)
+			put(t, map[string]string{"go.mod": withGo(version)})
+			wantRaised(t, 1, tc.want)
+		})
+	}
+}
+
 // go takes a later toolchain for the later line, and its standard library can have
 // deprecated something since.
 func TestRunNewWithAGoLineThatTakesALaterToolchain(t *testing.T) {

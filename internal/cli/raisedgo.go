@@ -61,6 +61,30 @@ func (r *raisedGo) later() map[string]string {
 	return out
 }
 
+// withoutRaiseWhereItBreaks returns f, but what the old lines give for the files that
+// do not type-check with the raised ones. If they did before the change, that they do
+// not now is new. By file, since a directory can also hold a test package that was
+// broken before.
+func (f *findings) withoutRaiseWhereItBreaks() *findings {
+	if len(f.Untyped) == 0 {
+		return f
+	}
+	broken := map[string]bool{}
+	for _, name := range f.Untyped {
+		broken[name] = true
+	}
+	out := *f
+	out.Untyped = slices.DeleteFunc(slices.Clone(f.OldGo.Untyped), func(name string) bool { return !broken[name] })
+	out.Issues = slices.DeleteFunc(slices.Clone(f.Issues), func(is report.Issue) bool { return broken[is.Pos.Filename] })
+	for _, is := range f.OldGo.Issues {
+		if broken[is.Pos.Filename] {
+			out.Issues = append(out.Issues, is)
+		}
+	}
+	report.Sort(out.Issues)
+	return &out
+}
+
 // shows describes the findings that only the raised lines show.
 func (r *raisedGo) shows(found []report.Issue) []report.RaisedGo {
 	var out []report.RaisedGo

@@ -534,9 +534,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	c.before = before.Errors
 	if before.OldGo != nil {
-		// A package that only the raise breaks did type-check before the change, so
-		// that it does not now is new.
-		before = withoutBroken(before.OldGo, before)
+		before = before.withoutRaiseWhereItBreaks()
 	}
 	typesOnly := func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) }
 	before.Issues = slices.DeleteFunc(before.Issues, typesOnly)
@@ -892,7 +890,8 @@ type findings struct {
 // because linters, and the go command that they run, look at the working
 // directory, and some keep what they found for the whole process. After a raised
 // `go` line, it does so twice: with the later lines, as the code is judged now, and
-// with its own, for the number of the findings that only the raise shows.
+// with its own, for the number of the findings that only the raise shows and for the
+// packages that it breaks.
 func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, ref changed.Reference, run changed.Run, moved move, raised *raisedGo, warn func(string)) (*findings, *changed.Tree, error) {
 	run.Was = moved.before(run.Dir)
 	if o.CacheDir != "" {
