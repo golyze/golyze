@@ -386,6 +386,48 @@ func TestOutcomeOfNewWithTags(t *testing.T) {
 	wantOutcome(t, 0, "golyze: pass: nothing to lint: x.go is excluded by its build constraints; new since HEAD (0 existing not shown)", "--new=HEAD", "x.go")
 	t.Setenv("GOFLAGS", "-tags=special")
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)", "--new=HEAD", "x.go")
+	// Also where builds names other tags.
+	put(t, map[string]string{"golyze.yaml": "builds: {default: {tags: [other]}}\n"})
+	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)", "--new=HEAD", "x.go")
+}
+
+// The tags of GOFLAGS replace those of builds, of every configuration of a run.
+func TestOutcomeWithBuildsAndTagsInGOFLAGS(t *testing.T) {
+	const builds = "rules: {govet/assign: error}\nbuilds: {default: {tags: [%s]}}\n"
+	const assign = "//go:build %s\n\npackage %s\n\nfunc F%s(x int) {\n\tx = x\n}\n"
+	module(t, map[string]string{
+		"go.mod":        goMod,
+		"a/a.go":        "package a\n",
+		"a/e2e.go":      fmt.Sprintf(assign, "e2e", "a", "A"),
+		"a/golyze.yaml": fmt.Sprintf(builds, "one"),
+		"b/b.go":        "package b\n",
+		"b/two.go":      fmt.Sprintf(assign, "two", "b", "B"),
+		"b/golyze.yaml": fmt.Sprintf(builds, "two"),
+	})
+	t.Setenv("GOFLAGS", "")
+	wantOutcome(t, 0, "golyze: pass: nothing to lint: a/e2e.go is excluded by its build constraints", "a/e2e.go")
+	wantOutcome(t, 1, "golyze: fail: 1 error in 1 package", "b")
+	for _, goflags := range []string{"-tags=e2e", "-mod=mod --tags=e2e"} {
+		t.Setenv("GOFLAGS", goflags)
+		wantOutcome(t, 1, "golyze: fail: 1 error in 1 package", "a/e2e.go")
+		wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages", "./...")
+	}
+	// An empty list is the build without tags.
+	t.Setenv("GOFLAGS", "-tags=")
+	wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages", "./...")
+	// go env -w sets GOFLAGS too, and a golyze that stays running sees it.
+	t.Setenv("GOFLAGS", "")
+	saved := filepath.Join(t.TempDir(), "env")
+	t.Setenv("GOENV", saved)
+	for _, tc := range []struct{ flags, shown string }{
+		{"-tags=e2e", "govet/assign"},
+		{"", "not linted: the build leaves it out"},
+	} {
+		put(t, map[string]string{saved: "GOFLAGS=" + tc.flags + "\n"})
+		if code, stdout, stderr := printed("config", "show", "a/e2e.go"); code != 0 || !strings.Contains(stdout, tc.shown) {
+			t.Errorf("config show with GOFLAGS=%s saved: exit %d, want %q\n%s%s", tc.flags, code, tc.shown, stdout, stderr)
+		}
+	}
 }
 
 // A target without "./" is a path too.

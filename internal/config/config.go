@@ -15,10 +15,12 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 
 	"gopkg.in/yaml.v3"
 
+	goload "github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/yamldoc"
 )
@@ -153,7 +155,8 @@ type Config struct {
 	Rules     map[string]Rule
 	Overrides []Override
 	Ignores   []Glob
-	Tags      []string
+	// tags returns those of builds, which BuildTags reads; nil without them.
+	tags func() []string
 	// ignoresDir is Override.dir of Ignores.
 	ignoresDir *globDir
 	// OldIDs is set by Lookup.WithOldIDs. A rule that was removed has "".
@@ -168,6 +171,15 @@ type Config struct {
 	// Unsaved holds, by path, the content of those of Files that did not come
 	// from disk. A file there can hold something else or not exist.
 	Unsaved map[string][]byte
+}
+
+// BuildTags returns the tags that builds sets for a run, and none when GOFLAGS
+// has -tags: go then reads those, as for a configuration without builds.
+func (c *Config) BuildTags() []string {
+	if c.tags == nil {
+		return nil
+	}
+	return c.tags()
 }
 
 // Presets maps a preset name to rule IDs; it is filled in by the caller,
@@ -291,8 +303,8 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		if base.Ignores != nil {
 			c.Ignores, c.ignoresDir = base.Ignores, base.ignoresDir
 		}
-		if base.Tags != nil {
-			c.Tags = base.Tags
+		if base.tags != nil {
+			c.tags = base.tags
 		}
 		for _, dir := range base.RuleDirs { // that of a file beside another one is the same
 			if !slices.Contains(c.RuleDirs, dir) {
@@ -340,7 +352,16 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		return nil, fmt.Errorf("%s: builds: the prototype supports one build", path)
 	}
 	for _, b := range f.Builds {
-		c.Tags = b.Tags
+		c.tags = nil
+		if tags := b.Tags; tags != nil {
+			// Asked only of the runs that reach the build, as it can start go.
+			c.tags = sync.OnceValue(func() []string {
+				if goload.GoFlagsSetTags() {
+					return nil
+				}
+				return tags
+			})
+		}
 	}
 	rd := RuleDir(path)
 	// A directory that cannot be looked at stays, for loading its rules to say
