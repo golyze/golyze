@@ -81,6 +81,15 @@ nix develop --command just site-check   # build it, and check its links and anch
 
 Without Nix, install Node.js 24 and [lychee](https://github.com/lycheeverse/lychee).
 
+The Site workflow uploads a preview of a pull request that changes the site, and the pull request links to it as a deployment. A pull request from a fork gets none; its built site is the artifact `site` of the workflow run. A merge into `main` publishes the site.
+
+When a bad version is out, a maintainer brings the one before it back, and reverts the cause on `main`, because the next deployment publishes `main` again:
+
+```sh
+npx --prefix site wrangler login
+npx --prefix site wrangler rollback --name golyze-docs
+```
+
 ## The cache
 
 With the cache of earlier runs, golyze has to report the same as with an empty cache. `TestCachedEdits` in `internal/cli` makes a table of edits to a small module, and compares the two after each edit and again after taking it back. When a cached run was wrong, add its edit to the table. A case that needs a rule written in Go belongs in a test of its own, in `internal/worker` or `internal/cli`, because golyze builds a binary for it.

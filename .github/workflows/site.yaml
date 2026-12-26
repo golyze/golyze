@@ -1,7 +1,8 @@
 name: Site
 
-# Builds the documentation site from docs. It runs only for changes that can
-# affect the site, so pull-request.yaml does not call it, and its gate waits.
+# Builds the documentation site from docs, uploads a preview of a pull request
+# and publishes main. It runs only for changes that can affect the site, so
+# pull-request.yaml does not call it, and its gate waits.
 on:
   pull_request:
     paths: &paths
@@ -64,3 +65,75 @@ jobs:
           name: site
           path: site/.vitepress/dist
           if-no-files-found: error
+
+  # The jobs below hold a token and publish what `build` handed over. Each token
+  # can change a single Worker.
+  preview:
+    name: site preview
+    needs: build
+    # A pull request from a fork gets no secrets.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    environment:
+      name: docs-preview
+      url: ${{ steps.upload.outputs.url }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: site
+          path: site/.vitepress/dist
+      - id: upload
+        # Cloudflare being down must not hold back a merge.
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          site/container.sh "export WRANGLER_OUTPUT_FILE_PATH=/tmp/result && npx --no-install wrangler versions upload --config wrangler.preview.jsonc --preview-alias pr-$PR >&2 && cat /tmp/result" > "$RUNNER_TEMP/result"
+          url=$(jq -r 'select(.type == "version-upload").preview_alias_url' "$RUNNER_TEMP/result")
+          [[ $url =~ ^https://[a-z0-9.-]+$ ]]
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - if: steps.upload.outcome != 'success'
+        run: echo "::warning::The preview was not uploaded. The step before says why."
+
+  deploy:
+    name: site deploy
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    environment:
+      name: docs-production
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      # Running an old run again must not bring its pages back.
+      - id: newest
+        run: |
+          git fetch --depth 1 origin main
+          if git diff --quiet HEAD FETCH_HEAD -- docs site; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main has newer pages, which a run of their own deploys."
+          fi
+      - uses: actions/download-artifact@v8.0.2
+        if: steps.newest.outputs.deploy
+        with:
+          name: site
+          path: site/.vitepress/dist
+      - if: steps.newest.outputs.deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: site/container.sh 'npx --no-install wrangler deploy --config wrangler.jsonc >&2'
