@@ -17,21 +17,17 @@ import (
 	"github.com/golyze/golyze/internal/report"
 )
 
-// OtherModules returns the directories of the modules that a run of args in dir
+// unlintedDirs returns the directories of the modules that a run of args in dir
 // does not lint, though a `...` target among them would cover their directory
-// without its go.mod. mains are the directories of the modules that go lints.
-func OtherModules(dir string, args, mains []string) []string {
-	return unlintedDirs(dir, args, mains, func(string) bool { return false }).OtherModules
-}
-
-// unlintedDirs returns what OtherModules does, and the directories that such a
-// target covers and go cannot import a package from. It leaves out those of
-// which lints says that they have no file to lint.
-func unlintedDirs(dir string, args, mains []string, lints func(dir string) bool) report.NotLinted {
+// without its go.mod, and the directories that such a target covers and go cannot
+// import a package from. mains are the directories of the modules that go lints,
+// and modcache is the module cache of go. It leaves out those of which lints says
+// that they have no file to lint.
+func unlintedDirs(dir, modcache string, args, mains []string, lints func(dir string) bool) report.NotLinted {
 	if len(args) == 0 {
 		args = []string{"./..."}
 	}
-	w := walker{main: map[string]bool{}, left: caches()}
+	w := walker{main: map[string]bool{}, left: caches(modcache)}
 	for _, m := range mains {
 		w.main[real(m)] = true
 	}
@@ -110,11 +106,11 @@ func real(p string) string {
 	return p
 }
 
-// caches are the directories of golyze's cache and of go's. One in a module has
-// modules of its own, those of golyze's Go rules or of go.
-func caches() map[string]bool {
+// caches are the directories of golyze's cache and of go's modules. One in a
+// module has modules of its own, those of golyze's Go rules or of go.
+func caches(modcache string) map[string]bool {
 	out := map[string]bool{}
-	for _, s := range []string{cache.DefaultDir(), os.Getenv("GOMODCACHE")} {
+	for _, s := range []string{cache.DefaultDir(), modcache} {
 		if s != "" {
 			out[real(s)] = true
 		}
@@ -126,7 +122,8 @@ func caches() map[string]bool {
 // starts in dir finds those of Go files. It goes into other modules too: go
 // lints those of a workspace when a target names them.
 func ConfigsBelow(dir string) []string {
-	here, left := real(dir), caches()
+	// By go env, which knows the default below GOPATH and what go env -w set.
+	here, left := real(dir), caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
 	var out []string
 	var walk func(start, root string)
 	walk = func(start, root string) {

@@ -340,7 +340,7 @@ $ golyze run
 golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
 ```
 
-It names none in `testdata`, `vendor`, a directory that starts with `.` or `_`, or one that an `ignore` directive leaves out. Of more than three, it has the number and the first three. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The message says what to type instead where golyze can tell.
+It names none in `testdata`, `vendor`, a directory that starts with `.` or `_`, one that an `ignore` directive leaves out, or the module cache of the `go` command. Of more than three, it has the number and the first three. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The message says what to type instead where golyze can tell.
 
 go cannot import a package from a directory whose name cannot be in an import path, such as one with a space, `[` or a letter outside of ASCII, and golyze cannot lint it. After a target with `...`, the last line names these directories too, apart from those without a file to lint, and the exit code does not change:
 
