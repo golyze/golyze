@@ -77,12 +77,12 @@ func TestStoppedWhileWriting(t *testing.T) {
 			}
 			c.setup(t)
 			// None of the commands writes a judgment here.
-			kept := judgments(t)
+			kept := judgmentFiles(t)
 			cmd := exec.Command(os.Args[0], c.args...)
 			cmd.Env = append(os.Environ(), asGolyze+"=1", signalWhenHeldEnv+"="+strconv.Itoa(int(sig)))
 			out, err := cmd.CombinedOutput()
 			// A command that no longer holds signals back would get none.
-			if got := committed(t); err != nil || !maps.Equal(got, want) || !maps.Equal(judgments(t), kept) || !strings.Contains(string(out), signalSent) {
+			if got := committed(t); err != nil || !maps.Equal(got, want) || !maps.Equal(judgmentFiles(t), kept) || !strings.Contains(string(out), signalSent) {
 				t.Errorf("golyze %q, %v: %v\n%s\nfiles %q\nwant %q", c.args, sig, err, out, got, want)
 			}
 		}
@@ -100,7 +100,7 @@ func committed(t *testing.T) map[string]string {
 	return out
 }
 
-func judgments(t *testing.T) map[string]string {
+func judgmentFiles(t *testing.T) map[string]string {
 	t.Helper()
 	out := files(t, ".")
 	maps.DeleteFunc(out, func(name, _ string) bool { return !strings.HasPrefix(name, ".golyze/feedback/") })
