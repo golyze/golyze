@@ -10,7 +10,7 @@ The core is written in Go (see "Alternatives considered" in the design doc for w
 
 - `cmd/golyze`, `golyzemain` and `internal/...`: the core, in the Go module `github.com/golyze/golyze` at the repository root. A run with the repository's Go rules builds golyze again with them through `golyzemain` (see `internal/worker`).
 - `bench`: the benchmark corpus and the harness that measures golyze on it and compares it with go vet and staticcheck (see [bench/README.md](bench/README.md)).
-- `site`: the configuration of the documentation site, built from `docs` with VitePress.
+- `site`: the configuration of the documentation site, built from `docs` and sections of `README.md` with VitePress.
 - `release`: the command and the build script that the release workflows run (see "Releases" in [CONTRIBUTING.md](CONTRIBUTING.md)). It uses the standard library only.
 
 To see what each package of `internal` holds, run `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/... | grep -v third_party`. golyze does not link `internal/upstream` and `internal/scheduled`, which serve the checks of upstream projects, `internal/crashcheck`, which `just crash-check` runs, nor the test packages `internal/cachetest`, `internal/doctest`, `internal/renovatetest`, `internal/schematest` and `internal/uncached`.
