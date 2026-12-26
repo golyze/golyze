@@ -358,3 +358,69 @@ func TestBaselineUpdateOfModulesWritesAllOrNothing(t *testing.T) {
 		t.Errorf("mode %v, %v", fi.Mode(), err)
 	}
 }
+
+// Without findings from before, golyze cannot tell what the change wrote in a
+// package that did not type-check then, but in a declaration that it edited.
+func TestBaselineUpdateOfAPackageNotTypeCheckedBefore(t *testing.T) {
+	const (
+		old    = "package a\n\nimport \"errors\"\n\nfunc F() { errors.New(\"a\") }\n"
+		broken = "package a\n\nvar _ int = F\n"
+		fixed  = "package a\n"
+	)
+	// base makes a module of which a does not type-check at HEAD.
+	base := func(t *testing.T, files map[string]string) {
+		t.Helper()
+		ownGit(t)
+		all := map[string]string{"go.mod": goMod, "a/a.go": old, "a/a_test.go": broken}
+		maps.Copy(all, files)
+		module(t, all)
+		git(t, "init", "-q")
+		commitAll(t)
+	}
+	records := func(t *testing.T, want string) {
+		t.Helper()
+		if code, stdout, stderr := run("baseline", "update", "--base=HEAD"); code != 0 || stdout != want+matches {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	}
+	t.Run("a new declaration", func(t *testing.T) {
+		base(t, map[string]string{"a/a.go": "package a\n\nfunc F() {}\n", "b/b.go": strings.Replace(removeA, "package m", "package b", 1)})
+		put(t, map[string]string{"a/a_test.go": fixed, "a/a.go": "package a\n\nimport \"errors\"\n\nfunc F() {}\n\nfunc Added() { errors.New(\"a\") }\n"})
+		before := tree(t)
+		code, stdout, stderr := run("baseline", "update", "--base=HEAD")
+		const want = "1 finding is not in the record, and golyze cannot tell whether a change wrote the code, so nothing was written: a does not type-check at HEAD"
+		if code != 2 || stdout != "" || !strings.Contains(stderr, want) {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+		if !maps.Equal(before, tree(t)) {
+			t.Error("files were written")
+		}
+		// With nothing to record there, the rest is written.
+		put(t, map[string]string{"a/a.go": "package a\n\nfunc F() {}\n"})
+		records(t, lowered+"2 more\n")
+	})
+	t.Run("a rule turned on", func(t *testing.T) {
+		base(t, nil)
+		put(t, map[string]string{"a/a_test.go": fixed})
+		records(t, lowered+"1 more\n")
+	})
+	t.Run("a renamed function", func(t *testing.T) {
+		base(t, map[string]string{".golyze/baseline/govet/unusedresult.yaml": "\"a:F\": 1\n"})
+		put(t, map[string]string{"a/a_test.go": fixed, "a/a.go": strings.Replace(old, "F()", "Renamed()", 1)})
+		records(t, lowered+"1 moved\n")
+	})
+	t.Run("regenerated code", func(t *testing.T) {
+		base(t, map[string]string{".gitignore": "gen.go\n", "a/a_test.go": fixed, "a/gen.go": "package a\n\nfunc gen() {}\n", "a/use.go": "package a\n\nfunc use() { gen() }\n\nvar _ = use\n"})
+		put(t, map[string]string{"a/gen.go": "package a\n\nfunc gen(int) {}\n", "a/use.go": "package a\n\nfunc use() { gen(1) }\n\nvar _ = use\n"})
+		records(t, lowered+"1 more\n")
+	})
+	t.Run("a new violation beside regenerated code", func(t *testing.T) {
+		base(t, map[string]string{".gitignore": "gen.go\n", "a/a_test.go": fixed, "a/gen.go": "package a\n\nfunc gen() {}\n", "a/use.go": "package a\n\nfunc use() { gen() }\n\nvar _ = use\n"})
+		put(t, map[string]string{"a/gen.go": "package a\n\nfunc gen(int) {}\n", "a/use.go": "package a\n\nimport \"errors\"\n\nfunc use() { gen(1); errors.New(\"b\") }\n\nvar _ = use\n"})
+		before := tree(t)
+		code, stdout, stderr := run("baseline", "update", "--base=HEAD")
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "a does not type-check at HEAD") || !maps.Equal(before, tree(t)) {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	})
+}

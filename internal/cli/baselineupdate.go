@@ -91,7 +91,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if err := u.findModules(records, len(inv.args) == 0); err != nil {
 			return fail(err)
 		}
-		if err := u.allowed(); err != nil {
+		if err := u.allowed(relativeTo(dir)); err != nil {
 			return fail(err)
 		}
 		var updates []*baseline.Update
@@ -315,13 +315,23 @@ func (u *moduleUpdate) exists(rule string) bool {
 
 // allowed returns an error when there is something to record of which golyze cannot
 // tell whether the change wrote it.
-func (u *recordUpdate) allowed() error {
-	if u.noBase == nil {
-		return nil
-	}
+func (u *recordUpdate) allowed(rel func(string) string) error {
 	n := 0
+	var dirs []string // of the packages that were not compared
 	for _, m := range u.modules {
-		n += m.record.Above(m.want).Total()
+		above := m.record.Above(m.want)
+		if u.noBase != nil {
+			n += above.Total()
+			continue
+		}
+		for _, is := range u.change.untold {
+			module, e, ok := u.now.EntryOf(is)
+			if ok && module == m.dir && above[e] > 0 && u.change.edits.Wrote(is) {
+				n += above[e]
+				delete(above, e)
+				dirs = append(dirs, escape.Text(rel(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))))
+			}
+		}
 	}
 	if n == 0 {
 		return nil
@@ -330,7 +340,17 @@ func (u *recordUpdate) allowed() error {
 	if n == 1 {
 		are = "is"
 	}
-	return fmt.Errorf("%s %s not in the record, and golyze cannot tell whether a change wrote the code, so nothing was written: %w", count(n, "finding"), are, u.noBase)
+	why := u.noBase
+	if why == nil {
+		slices.Sort(dirs)
+		dirs = slices.Compact(dirs)
+		do := "does"
+		if len(dirs) > 1 {
+			do = "do"
+		}
+		why = fmt.Errorf("%s %s not type-check at %s; to record there, pass those packages as targets and a --base where they type-check", strings.Join(dirs, ", "), do, u.change.reference.Name)
+	}
+	return fmt.Errorf("%s %s not in the record, and golyze cannot tell whether a change wrote the code, so nothing was written: %w", count(n, "finding"), are, why)
 }
 
 // write prints what became of the records, and returns the exit code.
