@@ -127,7 +127,7 @@ It takes several packages at once, and then prints the lines for `golyze.yaml` a
 
 - It downloads the package and reads its source, and does not run it. `golyze run` does, once the rule is on.
 - The package has to offer exactly one analyzer: a variable, as most have, or a function that needs no arguments. For any other, golyze does not add it, prints what the package offers and says what to write.
-- Many projects have their analyzer in a package below the one that they are known by. golyze then names the packages of the module that have one.
+- Many projects have their analyzer in a package below the one that they are known by. golyze then names the packages of the module that have one, those below the path that you gave first.
 - A package whose name is taken or says nothing, such as `analyzer`, is imported under the name of its module, such as `cyclop` for `github.com/bkielbasa/cyclop/pkg/analyzer`.
 - The author chose the analyzer's `Name`, so the ID can differ from the last part of the path.
 
@@ -190,7 +190,7 @@ A module that has a newer version in the second list is raised.
 
 **One module is golyze's own copy.** golyze links `honnef.co/go/tools`, the module of staticcheck, from a [copy that it changed](../internal/third_party/honnef/GOLYZE.md), so your analyzers get that copy in the version that golyze has, whatever version their `go.mod` requires. Its packages export what those of upstream do. It differs in this:
 
-- It has only the packages that golyze uses. A rule that imports another one, such as `analysis/dfa/sparse`, `go/gcsizes` or `lintcmd`, does not build, and golyze says that the module is its own copy.
+- It has only the packages that golyze uses. A rule that imports another one, such as `analysis/dfa/sparse`, `go/gcsizes` or `lintcmd`, does not build, and golyze says that the module is its own copy. `golyze rule add` does not add a package that needs one.
 - The analyzers `purity` and `nilness` in `analysis/facts` know nothing about the functions of other modules, except for the standard library, unless your analyzer exports facts of its own. golyze leaves out [facts that need function bodies](design.md#facts-and-dependency-packages) there.
 
 When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. To go on without the rule, set it to `off` in `golyze.yaml`.

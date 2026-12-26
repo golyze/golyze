@@ -182,6 +182,12 @@ func (a *adder) try(query string) (Added, *source, error) {
 	if p.Module == nil {
 		p.Module = a.d.module(pkgPath)
 	}
+	// A package without an analyzer gets the list of those that have one.
+	if p.Types != nil && len(offers(p.Types)) > 0 {
+		if err := a.d.inCopy(pkgPath); err != nil {
+			return none(err)
+		}
+	}
 	chosen, err := choose(p)
 	if err != nil {
 		return none(err)
@@ -336,7 +342,15 @@ func noAnalyzer(p *packages.Package) error {
 	if p.Module == nil || p.Module.Dir == "" {
 		return errors.New(reason)
 	}
-	others := packagesWithAnalyzers(p.Module.Path, p.Module.Dir)
+	others := slices.DeleteFunc(packagesWithAnalyzers(p.Module.Path, p.Module.Dir), copyLacks)
+	// The list is cut short, and those below the path are the likely ones.
+	apart := func(path string) int {
+		if strings.HasPrefix(path, p.PkgPath+"/") {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(others, func(a, b string) int { return apart(a) - apart(b) })
 	if len(others) == 0 {
 		return fmt.Errorf("%s, and neither has another package of %s", reason, p.Module.Path)
 	}
