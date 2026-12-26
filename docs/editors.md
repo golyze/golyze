@@ -86,18 +86,74 @@ This golyze starts only for the files of that project, and also runs the `go` th
 
 Do not use `mise exec` without `-C`, or a command that looks for the version from the directory of the opened file: any repository that you open could then choose the program that Neovim runs.
 
-### Findings that gopls shows too
+### Files that change outside the editor
+
+On Linux, Neovim does not tell a language server about files that change outside the editor, for example through git or a coding agent. golyze checks a module again when you open or save one of its Go files. After such a change, run `:checktime`, which reloads the open files that changed, and then `:edit` in a Go file, which has golyze check the module again, also when no open file changed.
+
+## VS Code
+
+[golyze for VS Code](https://github.com/golyze/golyze-vscode) is the extension that starts `golyze lsp`. It runs the golyze that you have installed, and shows the findings in the editor and in the Problems panel with the source `golyze`.
+
+### Install the extension
+
+Install [golyze](https://marketplace.visualstudio.com/items?itemName=golyze.golyze) from the Marketplace, in the Extensions view or with this command:
+
+```sh
+code --install-extension golyze.golyze
+```
+
+The README of the extension says what it [requires](https://github.com/golyze/golyze-vscode#requirements), how to [install it from a file](https://github.com/golyze/golyze-vscode#from-a-file) and what its [settings](https://github.com/golyze/golyze-vscode#settings) are.
+
+### Open a module and trust it
+
+Open the root of the module, the directory with its `go.mod`, or a directory above it. golyze checks only modules whose root is in a folder that you have opened. When you open a folder below a `go.mod` that a `golyze.yaml` applies to, the extension offers to open the root. Open the modules of one `go.work` as one folder, the directory of the `go.work`: when they are [separate folders](https://github.com/golyze/golyze-vscode#several-folders), a finding that depends on a change in another module is updated only after you save that change.
+
+The extension starts golyze only in a [trusted workspace](https://code.visualstudio.com/docs/editor/workspace-trust). Trusting the workspace lets golyze run code of the repository: its [Go rules](custom-rules.md#analyzers), also those of a `golyze.yaml` above the folder that applies there, and the C compiler for packages that use cgo. The settings in the repository can also name the program to run as golyze, with `golyze.path`. So trust only a repository whose code you would run.
+
+### Save with the fixes
+
+A finding with a [fix](cli.md#fixes) has it in the Quick Fix menu. "(suggestion)" at the end means that the fix may change what the code does, so look at the result. No single fix is offered between an edit and the next check, so save the file first.
+
+golyze changes nothing on its own. To apply the safe fixes of a file each time you save it, put this in your `settings.json`:
+
+```json
+{
+  "[go]": {
+    "editor.codeActionsOnSave": {
+      "source.fixAll.golyze": "explicit"
+    }
+  }
+}
+```
+
+`"explicit"` leaves out the saves that VS Code makes on its own, with `files.autoSave`. When golyze cannot check the module, the file is saved without the fixes. A save in the first seconds after a window opens can miss them too. Save the file again.
+
+### A golyze that the project pins
+
+The extension starts golyze in the folder that you open, but it takes the program from the `PATH` of VS Code, which need not have the version of that folder. For a project that pins golyze with [mise](https://mise.jdx.dev), set the shim of mise as `golyze.path` in your user settings:
+
+```json
+{
+  "golyze.path": "~/.local/share/mise/shims/golyze"
+}
+```
+
+The shim runs the golyze that mise picks for the folder, with the `go` that mise picks there. A remote window, such as over SSH or in a container, does not use this value from your user settings, so set it in the settings of the remote there (see [Settings](https://github.com/golyze/golyze-vscode#settings)). If mise says that the configuration of the project is not trusted, run `mise trust` in it, and then the command "golyze: Restart Language Server".
+
+## Findings that gopls shows too
 
 gopls runs the analyzers of `go vet`, a part of Staticcheck and the modernizers, and reports unused declarations. golyze has rules for the same, so you see some findings twice, such as those of `govet/printf` and `unused/unused-object`. gopls does not read `golyze.yaml`, so it can also report a check on a line where golyze reports another rule or nothing.
 
 The source of a diagnostic of gopls, such as `printf` or `S1003`, is the name that turns it off:
 
-| golyze rules | Turn off in the settings of gopls |
+| golyze rules | Setting of gopls |
 |---|---|
-| `staticcheck/<code>` | `staticcheck = false` |
-| `govet/<name>` | `analyses = { <name> = false }` |
-| `modernize/<name>` | `analyses = { <name> = false }` |
-| `unused/unused-object` | `analyses = { unusedfunc = false }` |
+| `staticcheck/<code>` | `staticcheck`: `false` |
+| `govet/<name>` | `analyses`: `<name>` set to `false` |
+| `modernize/<name>` | `analyses`: `<name>` set to `false` |
+| `unused/unused-object` | `analyses`: `unusedfunc` set to `false` |
+
+### In Neovim
 
 This turns off the analyzers of `go vet` and the modernizers that `golyze:recommended` has too:
 
@@ -123,31 +179,42 @@ vim.lsp.config("gopls", {
 })
 ```
 
-In test files `golyze:recommended` has `atomictypes` off, so with this list neither gopls nor golyze shows it there.
+### In VS Code
 
-The rest depends on your `golyze.yaml`, because `golyze:recommended` does not have all that gopls shows:
-
-- **`unused/unused-object`:** if it is on, add `"unusedfunc"` to the list.
-- **Staticcheck:** add the codes that you see twice, such as `"S1003"`, to the list. `staticcheck = false` next to `analyses` turns all of them off at once, also those that your `golyze.yaml` does not enable, such as `SA4000` with `golyze:recommended` alone.
-
-gopls leaves out what you turn off in every repository, also in one that golyze does not check. It keeps showing type and syntax errors, which golyze leaves to it.
-
-### Files that change outside the editor
-
-On Linux, Neovim does not tell a language server about files that change outside the editor, for example through git or a coding agent. golyze checks a module again when you open or save one of its Go files. After such a change, run `:checktime`, which reloads the open files that changed, and then `:edit` in a Go file, which has golyze check the module again, also when no open file changed.
-
-## VS Code *(planned)*
-
-VS Code starts a language server only from an extension, and the one for golyze is not made yet ([#300](https://github.com/golyze/golyze/issues/300)). What `golyze lsp` offers works with the settings that VS Code has for every extension. To apply the safe fixes of a file each time you save it, put this in your `settings.json`:
+This turns off the same analyzers for gopls, which the [Go extension](https://marketplace.visualstudio.com/items?itemName=golang.Go) runs. Put it in your `settings.json`, or in the `.vscode/settings.json` of one repository:
 
 ```json
 {
-  "[go]": {
-    "editor.codeActionsOnSave": {
-      "source.fixAll.golyze": "explicit"
+  "gopls": {
+    "analyses": {
+      // govet
+      "appends": false, "asmdecl": false, "assign": false, "atomic": false,
+      "bools": false, "buildtag": false, "cgocall": false, "defers": false,
+      "directive": false, "errorsas": false, "framepointer": false,
+      "httpresponse": false, "ifaceassert": false, "loopclosure": false,
+      "nilfunc": false, "printf": false, "shift": false, "sigchanyzer": false,
+      "slog": false, "stdversion": false,
+      "stringintconv": false, "structtag": false, "testinggoroutine": false,
+      "tests": false, "timeformat": false, "unmarshal": false,
+      "unsafeptr": false, "unusedresult": false, "waitgroup": false,
+      // modernize
+      "atomictypes": false, "errorsastype": false, "forvar": false,
+      "mapsloop": false, "minmax": false, "plusbuild": false,
+      "slicescontains": false, "slicessort": false, "stditerators": false,
+      "stringscutprefix": false, "testingcontext": false,
+      "waitgroupgo": false
     }
   }
 }
 ```
 
-`"explicit"` leaves out the saves that VS Code makes on its own, with `files.autoSave`. The fix of one finding is in the Quick Fix menu on it.
+### What depends on your golyze.yaml
+
+In test files `golyze:recommended` has `atomictypes` off, so with this list neither gopls nor golyze shows it there.
+
+What else to turn off depends on your `golyze.yaml`, because `golyze:recommended` does not have all that gopls shows:
+
+- **`unused/unused-object`:** if it is on, add `"unusedfunc"` to your list.
+- **Staticcheck:** add the codes that you see twice, such as `"S1003"`, to your list. `staticcheck` set to `false`, next to `analyses`, turns all of them off at once, also those that your `golyze.yaml` does not enable, such as `SA4000` with `golyze:recommended` alone.
+
+What you turn off in your own settings, gopls leaves out in every repository, also in one that golyze does not check. It keeps showing type and syntax errors, which golyze leaves to it.
