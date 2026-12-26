@@ -240,6 +240,89 @@ func TestGoRuleFollows(t *testing.T) {
 	}
 }
 
+// TestGoRuleStandardLibraryPlaces edits a package whose API has methods, fields
+// and parameters that the standard library declares, with a Go rule that has
+// facts and shows where the methods called are declared. The first run checks the
+// standard library from its source, and the next ones take its shipped types,
+// which name files that this machine does not have. No importer may be checked
+// again for that, but one whose method is now another has to be.
+func TestGoRuleStandardLibraryPlaces(t *testing.T) {
+	const a = "package a\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"strings\"\n)\n\ntype T context.Context\n\ntype R strings.Reader\n\ntype S fmt.Stringer\n\nvar Map = strings.Map\n"
+	// expvar.Var has the only method of fmt.Stringer.
+	swapped := strings.NewReplacer("\"fmt\"", "\"expvar\"", "fmt.Stringer", "expvar.Var").Replace(a)
+	files := map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  local/facts: error\n",
+		"a/a.go":      a,
+		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.T }\n\ntype R struct{ F a.R }\n\nvar Map = a.Map\n\nfunc F(s a.S) string { return s.String() }\n",
+		"c/c.go":      "package c\n\nimport \"example.com/m/b\"\n\nvar V b.T\n\nvar R b.R\n\nvar Map = b.Map\n",
+		// The edits then have no more of the standard library to check.
+		"d/d.go": "package d\n\nimport _ \"expvar\"\n",
+	}
+	rule := sayRule(func(pass *analysis.Pass) string {
+		pass.ExportPackageFact(&codedFact{"seen"})
+		var found []string
+		for _, obj := range pass.TypesInfo.Uses {
+			if fn, ok := obj.(*types.Func); ok && fn.Signature().Recv() != nil {
+				found = append(found, fn.Name()+" in "+filepath.Base(pass.Fset.Position(fn.Pos()).Filename))
+			}
+		}
+		slices.Sort(found)
+		return strings.Join(found, ", ")
+	})
+	rule.FactTypes = []analysis.Fact{new(codedFact)}
+	for _, tc := range []struct {
+		name    string
+		follows rulescan.Follows
+	}{{"positions", rulescan.Follows{Positions: true}}, {"positions and files", rulescan.Follows{Positions: true, Files: true}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(func() { GoRules, GoRulesFollow, IsWorker = nil, rulescan.Follows{}, false })
+			GoRules, GoRulesFollow, IsWorker = []*analysis.Analyzer{rule}, tc.follows, true
+			dir, cacheDir := t.TempDir(), t.TempDir()
+			writeTree(t, dir, files)
+			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := func(cacheDir string) ([]string, string) {
+				t.Helper()
+				var log strings.Builder
+				res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Log: &log})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var lines []string
+				for _, is := range res.Issues {
+					lines = append(lines, is.Text)
+				}
+				slices.Sort(lines)
+				return lines, log.String()
+			}
+			if _, log := run(cacheDir); computed(log) <= 4 || !strings.Contains(log, "standard library types: true") {
+				t.Fatalf("the first run did not check the standard library, or golyze ships no types for this toolchain:\n%s", log)
+			}
+			for _, step := range []struct {
+				name, text string
+				computed   int
+				want       string
+			}{
+				{"first edit", a + "\n", 1, "b: String in print.go"},
+				{"undone", a, 0, "b: String in print.go"},
+				{"another type", swapped, 2, "b: String in expvar.go"},
+			} {
+				writeTree(t, dir, map[string]string{"a/a.go": step.text})
+				found, log := cachetest.Check(t, step.name, cacheDir, run)
+				if !slices.Contains(found, step.want) {
+					t.Errorf("%s: no finding %q in %q", step.name, step.want, found)
+				}
+				if n := computed(log); step.computed != n {
+					t.Errorf("%s: computed %d packages, want %d:\n%s", step.name, n, step.computed, log)
+				}
+			}
+		})
+	}
+}
+
 // TestGoRuleHeldWaves edits a package at the bottom of a chain of imports with
 // a Go rule that does not pass the scan. All importers have to be checked, and
 // to find that out one import at a time would check each of them on its own.

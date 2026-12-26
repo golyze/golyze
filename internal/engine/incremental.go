@@ -209,7 +209,7 @@ func apiHash(pkg *types.Package, oh *objectHasher, all bool) (cache.Key, []*type
 	seen := map[*types.TypeName]bool{}
 	e := encoders.Get().(*typeEncoder)
 	defer encoders.Put(e)
-	e.reset(oh.place, func(tn *types.TypeName) {
+	e.reset(oh, func(tn *types.TypeName) {
 		p := tn.Pkg()
 		if k, ok := oh.frozen(p.Path()); ok && p != pkg {
 			e.buf = append(e.buf, k[:]...)

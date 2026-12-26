@@ -41,12 +41,16 @@ type declaringFile struct {
 	marks      []atomic.Pointer[string] // by line, what commentsAt returns
 }
 
-func (d *declarations) fileOf(f *token.File) *declaringFile {
+// fileOf reads no file of the standard library: the types that golyze ships
+// name files of the machine that built them, so only a run that checks the
+// source would find the comments. They change only with the toolchain, which is
+// in the key of every entry (buildKey).
+func (d *declarations) fileOf(f *token.File, std bool) *declaringFile {
 	if df, ok := d.placed.Load(f); ok {
 		return df.(*declaringFile)
 	}
-	df := &declaringFile{base: filepath.Base(f.Name()), directives: true}
-	if d.comments {
+	df := &declaringFile{base: filepath.Base(f.Name()), directives: !std}
+	if d.comments && !std {
 		df.marks = make([]atomic.Pointer[string], f.LineCount()+1)
 		df.directives = slices.ContainsFunc(d.lines(f.Name()), directive)
 	}
@@ -59,13 +63,14 @@ func directive(line []byte) bool {
 	return bytes.HasPrefix(line, []byte("//line ")) || bytes.Contains(line, []byte("/*line "))
 }
 
-// at appends to b what describes the declaration at pos.
-func (d *declarations) at(b []byte, pos token.Pos) []byte {
+// at appends to b what describes the declaration at pos, which std says is in
+// the standard library.
+func (d *declarations) at(b []byte, pos token.Pos, std bool) []byte {
 	f := d.fset.File(pos)
 	if f == nil {
 		return append(b, '-')
 	}
-	df, at := d.fileOf(f), f.PositionFor(pos, false)
+	df, at := d.fileOf(f, std), f.PositionFor(pos, false)
 	b = append(b, df.base...)
 	b = strconv.AppendInt(append(b, ':'), int64(at.Column), 10)
 	if df.directives {

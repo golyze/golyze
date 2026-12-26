@@ -25,7 +25,7 @@ func TestDeclarationsAt(t *testing.T) {
 		d := &declarations{fset: fset, comments: comments, read: func(string) ([]byte, error) { return []byte(src), nil }}
 		for _, decl := range f.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "A" {
-				return string(d.at(nil, fn.Name.Pos()))
+				return string(d.at(nil, fn.Name.Pos(), false))
 			}
 		}
 		t.Fatal("no A")
