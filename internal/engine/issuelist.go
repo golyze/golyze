@@ -42,7 +42,7 @@ func (l issueList) GobEncode() ([]byte, error) {
 		for _, n := range issueNumbers(&l[i]) {
 			issues = binary.AppendVarint(issues, int64(*n))
 		}
-		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1)
+		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1|boolInt(l[i].WholeFile)<<2)
 	}
 	out := binary.AppendVarint(nil, int64(len(l)))
 	out = binary.AppendVarint(out, int64(len(texts)))
@@ -86,7 +86,7 @@ func (l *issueList) GobDecode(data []byte) error {
 			*n = next()
 		}
 		flags := next()
-		out[i].Place.ExternalTest, out[i].CgoFailed = flags&1 != 0, flags&2 != 0
+		out[i].Place.ExternalTest, out[i].CgoFailed, out[i].WholeFile = flags&1 != 0, flags&2 != 0, flags&4 != 0
 	}
 	if broken {
 		return errIssueList

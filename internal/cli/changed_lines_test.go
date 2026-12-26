@@ -286,3 +286,53 @@ func TestRunChangedJSON(t *testing.T) {
 		t.Errorf("without --new: %s", stdout)
 	}
 }
+
+// A comment of another tool that does not cover its file moves with the code
+// below it, also over empty lines. Without code there, another file's comment
+// is not taken for it.
+func TestRunChangedForeignSuppressionThatMoved(t *testing.T) {
+	const comment = "//nolint:errcheck"
+	for name, test := range map[string]struct {
+		before, after map[string]string
+		code          int
+		want          string
+	}{
+		"with its function": {
+			before: map[string]string{"a/a.go": "package a\n\n" + comment + "\n\nfunc F() {}\n", "a/b.go": "package a\n"},
+			after:  map[string]string{"a/a.go": "package a\n", "a/b.go": "package a\n\n" + comment + "\n\nfunc F() {}\n"},
+			want:   "0 new since HEAD (2 existing not shown)\n",
+		},
+		"removed, and one added above another function": {
+			before: map[string]string{"a/a.go": "package a\n\n" + comment + "\n\nfunc F() {}\n", "a/b.go": "package a\n"},
+			after:  map[string]string{"a/a.go": "package a\n", "a/b.go": "package a\n\n" + comment + "\n\nfunc G() int { return 1 }\n"},
+			code:   1,
+			want:   "a/b.go:3 golyze/foreign-suppression\n1 new since HEAD (1 existing not shown)\n",
+		},
+		"at the end of a file": {
+			before: map[string]string{"a/a.go": "package a\n\n" + comment + "\n", "a/b.go": "package a\n"},
+			after:  map[string]string{"a/a.go": "package a\n", "a/b.go": "package a\n\n" + comment + "\n"},
+			code:   1,
+			want:   "a/b.go:3 golyze/foreign-suppression\n1 new since HEAD (1 existing not shown)\n",
+		},
+		"at the end of a block": {
+			before: map[string]string{"a/a.go": "package a\n\nfunc F() {\n\t" + comment + "\n}\n", "a/b.go": "package a\n\nfunc G() {\n}\n"},
+			after:  map[string]string{"a/a.go": "package a\n\nfunc F() {\n}\n", "a/b.go": "package a\n\nfunc G() {\n\t" + comment + "\n}\n"},
+			code:   1,
+			want:   "a/b.go:4 golyze/foreign-suppression\n1 new since HEAD (1 existing not shown)\n",
+		},
+		"above the package clause": {
+			before: map[string]string{"a/a.go": comment + "\n\npackage a\n", "a/b.go": "package a\n"},
+			after:  map[string]string{"a/a.go": "package a\n", "a/b.go": comment + "\n\npackage a\n"},
+			code:   1,
+			want:   "a/b.go:1 golyze/foreign-suppression\n1 new since HEAD (1 existing not shown)\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changedRepo(t)
+			put(t, test.before)
+			commitAll(t)
+			put(t, test.after)
+			wantSinceHead(t, test.code, test.want)
+		})
+	}
+}
