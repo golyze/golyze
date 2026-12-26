@@ -6,7 +6,6 @@ package changed
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -170,9 +169,9 @@ type noRemote struct{ *ReferenceError }
 func (e noRemote) Unwrap() []error { return []error{e.ReferenceError, ErrNoRemote} }
 
 // Reference returns the commit rev names, or without rev the merge base with
-// the remote's default branch. While a merge is not committed yet, it is the merge
-// base of the commit that is merged, so that what the default branch brings is no
-// part of the change.
+// the remote's default branch. While a merge is not committed yet, it is the one
+// that the merge commit will have, so that what either side has from the default
+// branch is no part of the change.
 func (r *Repo) Reference(rev string) (Reference, error) {
 	const fetch = "fetch the history first (in GitHub Actions, set fetch-depth: 0 for actions/checkout)"
 	if rev != "" {
@@ -193,12 +192,54 @@ func (r *Repo) Reference(rev string) (Reference, error) {
 	if name == "" {
 		return Reference{}, refErrorf("%s cannot find the default branch of the remote %q in this clone: %s, or pass %[1]s=REV", r.flag, remote, fetch)
 	}
-	head := cmp.Or(r.commit("MERGE_HEAD"), "HEAD")
-	base := r.ask("merge-base", head, "refs/remotes/"+name)
+	merged, err := r.merging()
+	if err != nil {
+		return Reference{}, err
+	}
+	// git takes the arguments after the first as merged with each other.
+	base := r.ask(append([]string{"merge-base", "refs/remotes/" + name, "HEAD"}, merged...)...)
 	if base == "" {
 		return Reference{}, refErrorf("%s finds no merge base of HEAD and %s in this clone: %s, or pass %[1]s=REV", r.flag, name, fetch)
 	}
 	return Reference{Commit: base, Name: name}, nil
+}
+
+// merging returns the commits of a merge that is not committed yet. git has one
+// MERGE_HEAD per working tree, and rev-parse reads only its first line, which
+// leaves out the rest of an octopus merge.
+func (r *Repo) merging() ([]string, error) {
+	file, err := r.gitPath("MERGE_HEAD")
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for line := range strings.FieldsSeq(string(data)) {
+		// A merged tag is named by its own object.
+		if c := r.commit(line); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// gitPath returns where git keeps name for this working tree.
+func (r *Repo) gitPath(name string) (string, error) {
+	out, err := r.git(call{}, "rev-parse", "--git-path", name)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.FromSlash(strings.TrimSuffix(string(out), "\n"))
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(r.Root, path)
+	}
+	return path, nil
 }
 
 // remote returns origin, or the only remote, or the one the current branch
@@ -328,9 +369,9 @@ func (r *Repo) ownIndex() (call, func(), error) {
 }
 
 func (r *Repo) copyIndex(to string) error {
-	from := r.ask("rev-parse", "--git-path", "index")
-	if !filepath.IsAbs(from) {
-		from = filepath.Join(r.Root, from)
+	from, err := r.gitPath("index")
+	if err != nil {
+		return err
 	}
 	fi, err := os.Stat(from)
 	if errors.Is(err, fs.ErrNotExist) {
