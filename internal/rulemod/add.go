@@ -163,6 +163,10 @@ func (a *adder) try(query string) (Added, *source, error) {
 	if p == nil {
 		return none(fmt.Errorf("the go command lists no package %s", pkgPath))
 	}
+	// The go command names no module for a path without Go files.
+	if p.Module == nil {
+		p.Module = a.d.module(pkgPath)
+	}
 	chosen, err := choose(p, a.src, a.m)
 	if err != nil {
 		return none(err)

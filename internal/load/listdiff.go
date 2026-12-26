@@ -37,7 +37,12 @@ func (d *ListingDiff) Same() bool {
 // returns how they differ.
 func CompareListings(o Options) (*ListingDiff, error) {
 	env, _ := readGoEnv(o)
-	cmd := exec.Command("go", goListArgs(o)...)
+	listOptions := o
+	var err error
+	if listOptions.Patterns, err = expandSkipped(o); err != nil {
+		return nil, err
+	}
+	cmd := exec.Command("go", goListArgs(listOptions)...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	var stdout, stderr bytes.Buffer

@@ -84,12 +84,13 @@ golyze: fail: 1 error in 4 packages
 ```
 
 - **Positions:** report every finding at a position in a `.go` file or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated files. golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it.
+- **Declarations in other packages:** do not decide by the line on which another package declares something. A change that only moves the declaration to another line does not make golyze check the importer again, so its cached findings stay; `golyze run --no-cache` shows the current ones. A line number in a message does follow the declaration, when the source of the checked package names what is declared. It does not if `golyze run -v` says that the `Go rules may look up what the source does not refer to`: then a move to another column or file can leave old findings too.
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer. In a repository with a `go.work` file, run them with `GOWORK=off go test ./...`.
 - **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`, nor a suggested fix without edits. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
 - **Options:** `options` in `golyze.yaml` set the analyzer's flags. Each takes a string, a number or a boolean. For several values, write one string in the form that the flag reads, such as `names: "Run,Stop"`. A list, a map or `null` is an error. An unknown option is one too, and so are [different options in some files](configuration.md#options-per-file). `golyze explain local/<name>` lists the options with the usage text of their flags.
 - **Paths in options:** golyze can start in any directory of the module, so write the path of a file next to `golyze.yaml` as `file: "${configDir}/banned.txt"`. `${configDir}` stands for the directory of the file that the option is written in, also when another one extends that. golyze does not notice when the content of such a file changes: a run with `--no-cache` reads it again.
 - **Facts:** golyze encodes an analyzer's facts with `encoding/gob`, as `go vet` does. A package that imports another reads only what the encoding keeps of its facts: an unexported field is empty there, unless the type has a `GobEncode` method that writes it. A fact that cannot be encoded fails the run, with the analyzer's name.
-- **No state between packages:** do not collect anything in package variables. golyze runs an analyzer on several packages at once, and skips packages whose results are in the cache. Pass what another package needs as a fact.
+- **No state between packages:** do not collect anything in package variables. golyze skips packages whose results are in the cache, and does not clear the variables between two packages as `go vet` does, which starts a process for each. Pass what another package needs as a fact. A rule that writes to a package variable while it checks a package also [takes longer](#rules-that-keep-state).
 
 ### Write the message
 
@@ -185,6 +186,11 @@ cd .golyze/rules && go list -m all
 
 A module that has a newer version in the second list is raised.
 
+**One module is golyze's own copy.** golyze links `honnef.co/go/tools`, the module of staticcheck, from a [copy that it changed](../internal/third_party/honnef/GOLYZE.md), so your analyzers get that copy in the version that golyze has, whatever version their `go.mod` requires. Its packages export what those of upstream do. It differs in this:
+
+- It has only the packages that golyze uses. A rule that imports another one, such as `analysis/dfa/sparse`, `go/gcsizes` or `lintcmd`, does not build, and golyze says that the module is its own copy.
+- The analyzers `purity` and `nilness` in `analysis/facts` know nothing about the functions of other modules, except for the standard library, unless your analyzer exports facts of its own. golyze leaves out [facts that need function bodies](design.md#facts-and-dependency-packages) there.
+
 When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. To go on without the rule, set it to `off` in `golyze.yaml`.
 
 When a rule has not returned from a package after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
@@ -195,12 +201,26 @@ golyze: local/clock has been running on example.com/shop/token for 10s
 
 `golyze run --new` also runs the rules on the code before the change. A rule that is slow only there is named with the revision, as in `golyze: at origin/main: local/clock has been running …`.
 
-A rule that looks beyond the package it checks, for example by reading a file or listing what an import declares, makes golyze check more packages again after an edit. `golyze run -v` names the line that causes it.
+The findings of a rule in a package may depend only on the package, what its imports declare, its facts and its options. golyze does not follow what else a rule reads: cached findings can stay after a change of an environment variable or of another file, such as a list of banned names. The `go.mod` of the package's module is the exception: a rule that reads it sees its edits. `golyze run --no-cache` shows the current findings, as it reads no results from the cache. For a list that golyze should follow, write it in `options`.
+
+A rule that looks past what the package refers to, for example by listing what an import declares, makes golyze check more packages again after an edit. When golyze cannot tell what a rule looks up, `golyze run -v` names the line that causes it.
 
 The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. With empty caches, the first run took 50 seconds on a GitHub Linux runner, 45 of them to compile. With the Go caches of an earlier run it took 2 seconds, so keep those in CI too. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
 > [!WARNING]
 > With analyzers enabled, `golyze run`, `golyze baseline`, `golyze baseline update` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so do `golyze run --rules`, `golyze baseline --rules`, `golyze rule sample`, `golyze rule stats` and `golyze feedback` with a `local/` ID of an analyzer that is not enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. `golyze rule new` and `golyze rule add` run none of it.
+
+### Rules that keep state
+
+golyze runs a rule on several packages at once. Some published analyzers write to a package variable, or to something else that all their runs share, because `go vet` starts a process for each package. golyze finds them in the source when it builds the rules, and runs each of them on one package at a time. The other rules go on beside them. `golyze run -v` names the rule and the line:
+
+```text
+local/decorder runs on one package at a time: …/decorder@v0.4.2/analyzer.go:86: writes to the package variable decNumConf, and in 2 more places
+```
+
+This costs time only when the rule itself is slow: `golyze run --timing` shows how long it takes. To avoid it in a rule of your own, keep the variable in the `Run` function. A variable that `sync.Once` sets, or that is only used while holding the same `sync.Mutex`, does not count.
+
+golyze does not find writes through `reflect`, `unsafe` or C. If a run ends with `fatal error: concurrent map writes`, the first lines of the stack name the analyzer.
 
 ## Premises
 

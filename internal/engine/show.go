@@ -209,7 +209,7 @@ func notLinted(dir string, c *config.Config, file string) (string, error) {
 	if reason, err := skipReason(dir, config.Every(c), file); err != nil || reason != "" {
 		return reason, err
 	}
-	excluded, problem, err := load.FileStatus(load.Options{Dir: dir, Patterns: []string{dirPattern(dir, filepath.Dir(file))}, Tags: c.Tags}, filepath.Base(file))
+	excluded, problem, err := load.FileStatus(load.Options{Dir: dir, Patterns: []string{dirPattern(dir, filepath.Dir(file))}, Tags: c.BuildTags()}, filepath.Base(file))
 	switch {
 	case err != nil:
 		return "", err

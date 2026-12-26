@@ -49,6 +49,7 @@ func RuleModules(analyzers ...int) {
 	info := worker.InfoOf(exe)
 	engine.IsWorker, engine.GoRuleCounts = true, analyzers
 	engine.GoRulesHeld, engine.GoRulesFollow, engine.GoRuleModules = info.Held, info.Follows, info.RuleDirs
+	engine.GoRulesStateful = engine.StatefulRules(info.Stateful, info.Modules, analyzers)
 }
 
 // validateRules refuses what go vet refuses, before anything reads the

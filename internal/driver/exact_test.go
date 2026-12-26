@@ -87,7 +87,7 @@ func TestExactCopiesShare(t *testing.T) {
 func TestExactCopies(t *testing.T) {
 	rule := &analysis.Analyzer{Name: "rule", FactTypes: []analysis.Fact{new(exactFact)}, Requires: []*analysis.Analyzer{buildssa.Analyzer}}
 	over := &analysis.Analyzer{Name: "over", Requires: []*analysis.Analyzer{rule, buildssa.Analyzer}}
-	other := &analysis.Analyzer{Name: "other", Requires: []*analysis.Analyzer{buildssa.Analyzer, purity.Analyzer}}
+	other := &analysis.Analyzer{Name: "other", Requires: []*analysis.Analyzer{buildssa.Analyzer, purity.Lazy}}
 	x := newExactCopies([]*analysis.Analyzer{over, other})
 	if got := x.requirement(over, buildssa.Analyzer); got != x.requirement(rule, buildssa.Analyzer) || got == buildssa.Analyzer {
 		t.Error("a rule and the one it requires must take the same SSA form, which is not the original's")
@@ -105,7 +105,7 @@ func TestExactCopies(t *testing.T) {
 	if plan.mode != check.ModeFull || !slices.Contains(plan.run, rule) {
 		t.Errorf("the rule does not run on every body: %v", names(plan.run))
 	}
-	for _, a := range []*analysis.Analyzer{ctrlflow.Analyzer, buildssa.Analyzer, purity.Analyzer} {
+	for _, a := range []*analysis.Analyzer{ctrlflow.Analyzer, buildssa.Analyzer, purity.Lazy} {
 		if slices.Contains(plan.run, a) {
 			t.Errorf("%s runs on dependencies: %v", a.Name, names(plan.run))
 		}

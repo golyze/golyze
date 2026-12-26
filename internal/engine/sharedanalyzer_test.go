@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/findcall"
-	"golang.org/x/tools/go/analysis/passes/nilness"
+	"golang.org/x/tools/go/analysis/passes/nilfunc"
 	"golang.org/x/tools/go/analysis/passes/unusedresult"
 
 	"github.com/golyze/golyze/internal/config"
@@ -19,7 +19,7 @@ import (
 // run as Go rules: each rule keeps its own level and options.
 func TestGoRuleSharingAnAnalyzer(t *testing.T) {
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
-	GoRules, IsWorker = []*analysis.Analyzer{nilness.Analyzer, unusedresult.Analyzer, findcall.Analyzer}, true
+	GoRules, IsWorker = []*analysis.Analyzer{nilfunc.Analyzer, unusedresult.Analyzer, findcall.Analyzer}, true
 	code := `package p
 
 import (
@@ -29,36 +29,34 @@ import (
 
 func probe() {}
 
-func F(x *int) {
-	if x == nil {
-		_ = *x
-	}
+func F() {
+	_ = probe == nil
 	probe()
 	fmt.Sprintf("a")
 	strings.ToUpper("a")
 }
 `
 	const (
-		nilLine, probeLine, sprintfLine, upperLine = 12, 14, 15, 16
+		nilLine, probeLine, sprintfLine, upperLine = 11, 12, 13, 14
 	)
 	at := func(file string, line int, rule, level string) string {
 		return fmt.Sprintf("%s:%d %s %s", file, line, rule, level)
 	}
 	builtins := func(level string, lines ...int) (out []string) {
-		rules := map[int]string{nilLine: "govet/nilness", probeLine: "govet/findcall", sprintfLine: "govet/unusedresult", upperLine: "govet/unusedresult"}
+		rules := map[int]string{nilLine: "govet/nilfunc", probeLine: "govet/findcall", sprintfLine: "govet/unusedresult", upperLine: "govet/unusedresult"}
 		for _, l := range lines {
 			out = append(out, at("p/p.go", l, rules[l], level))
 		}
 		return out
 	}
 	goRules := func(level string, lines ...int) (out []string) {
-		rules := map[int]string{nilLine: "local/nilness", probeLine: "local/findcall", sprintfLine: "local/unusedresult", upperLine: "local/unusedresult"}
+		rules := map[int]string{nilLine: "local/nilfunc", probeLine: "local/findcall", sprintfLine: "local/unusedresult", upperLine: "local/unusedresult"}
 		for _, l := range lines {
 			out = append(out, at("p/p.go", l, rules[l], level))
 		}
 		return out
 	}
-	const errorRules = "rules:\n  govet/nilness: error\n  govet/unusedresult: error\n  govet/findcall: error\n"
+	const errorRules = "rules:\n  govet/nilfunc: error\n  govet/unusedresult: error\n  govet/findcall: error\n"
 	const builtinOptions = `rules:
   govet/unusedresult: {level: error, options: {funcs: strings.ToUpper}}
   govet/findcall: {level: error, options: {name: probe}}
@@ -72,7 +70,7 @@ func F(x *int) {
 	}{
 		{
 			name:   "Go rules at shadow",
-			config: errorRules + "  local/nilness: shadow\n  local/unusedresult: shadow\n  local/findcall: shadow\n",
+			config: errorRules + "  local/nilfunc: shadow\n  local/unusedresult: shadow\n  local/findcall: shadow\n",
 			want: slices.Concat(
 				builtins("error", nilLine, sprintfLine),
 				goRules("shadow", nilLine, sprintfLine)),
@@ -101,14 +99,14 @@ func F(x *int) {
 			name: "options per file of a built-in rule",
 			config: errorRules + "  local/unusedresult: {level: warning, options: {funcs: strings.ToUpper}}\n" +
 				"overrides:\n  - files: [\"q/**\"]\n    rules:\n      govet/unusedresult: {level: error, options: {funcs: strings.ToUpper}}\n" +
-				"      govet/findcall: {level: error, options: {name: probe}}\n      local/nilness: shadow\n",
+				"      govet/findcall: {level: error, options: {name: probe}}\n      local/nilfunc: shadow\n",
 			want: slices.Concat(
 				builtins("error", nilLine, sprintfLine),
 				goRules("warning", upperLine),
 				[]string{
-					at("q/q.go", nilLine, "govet/nilness", "error"), at("q/q.go", nilLine, "local/nilness", "shadow"),
+					at("q/q.go", nilLine, "govet/nilfunc", "error"), at("q/q.go", nilLine, "local/nilfunc", "shadow"),
 					at("q/q.go", probeLine, "govet/findcall", "error"),
-					// Both report line 16 there, and the error is kept.
+					// Both report line 14 there, and the error is kept.
 					at("q/q.go", upperLine, "govet/unusedresult", "error"),
 				}),
 		},

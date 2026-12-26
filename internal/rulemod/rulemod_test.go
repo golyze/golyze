@@ -41,27 +41,39 @@ var published = map[string]string{
 	"internal/in/i.go": declare("in", "var Analyzer = ANALYZER"),
 }
 
-// proxy serves published in the versions v1.0.0 and v1.1.0 beside what the go
-// command has.
+// rootless has no package at its root, and its analyzer is what an unexported
+// function of another file returns.
+var rootless = map[string]string{
+	"go.mod":      "module example.com/rootless\n\ngo 1.26\n\nrequire golang.org/x/tools v0.54.0\n",
+	"made/var.go": "package made\n\nvar Analyzer = newAnalyzer()\n",
+	"made/new.go": declare("made", "func newAnalyzer() *analysis.Analyzer { return ANALYZER }"),
+	"other/x.go":  "package other\n\nvar Analyzer = newThing()\n\nfunc newThing() int { return 0 }\n",
+}
+
+// proxy serves published and rootless in the versions v1.0.0 and v1.1.0 beside
+// what the go command has.
 func proxy(t *testing.T) {
 	t.Helper()
-	src, out := t.TempDir(), t.TempDir()
-	write(t, src, published)
-	at := filepath.Join(out, "example.com", "lints", "@v")
-	if err := os.MkdirAll(at, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range []string{"v1.0.0", "v1.1.0"} {
-		f, err := os.Create(filepath.Join(at, v+".zip"))
-		if err != nil {
+	out := t.TempDir()
+	for name, files := range map[string]map[string]string{"lints": published, "rootless": rootless} {
+		src, path := t.TempDir(), "example.com/"+name
+		write(t, src, files)
+		at := filepath.Join(out, "example.com", name, "@v")
+		if err := os.MkdirAll(at, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := errors.Join(zip.CreateFromDir(f, module.Version{Path: "example.com/lints", Version: v}, src), f.Close()); err != nil {
-			t.Fatal(err)
+		for _, v := range []string{"v1.0.0", "v1.1.0"} {
+			f, err := os.Create(filepath.Join(at, v+".zip"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(zip.CreateFromDir(f, module.Version{Path: path, Version: v}, src), f.Close()); err != nil {
+				t.Fatal(err)
+			}
+			write(t, at, map[string]string{v + ".mod": files["go.mod"], v + ".info": `{"Version":"` + v + `","Time":"2026-01-01T00:00:00Z"}`})
 		}
-		write(t, at, map[string]string{v + ".mod": published["go.mod"], v + ".info": `{"Version":"` + v + `","Time":"2026-01-01T00:00:00Z"}`})
+		write(t, at, map[string]string{"list": "v1.0.0\nv1.1.0\n"})
 	}
-	write(t, at, map[string]string{"list": "v1.0.0\nv1.1.0\n"})
 	before, err := exec.Command("go", "env", "GOPROXY", "GOMODCACHE").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -306,9 +318,18 @@ func TestAddRefused(t *testing.T) {
 		},
 		"a program": {
 			query: "example.com/lints",
-			want:  []string{"is a program", "example.com/lints/both\n", "example.com/lints/one"},
+			want:  []string{"is a program", "example.com/lints/both\n", "example.com/lints/copy\n"},
 		},
-		"no analyzer":  {query: "example.com/lints/none", want: []string{"no exported go/analysis analyzer", "example.com/lints/one"}},
+		"no analyzer": {query: "example.com/lints/none", want: []string{"no exported go/analysis analyzer", "example.com/lints/made\n"}},
+		"no package at the root": {
+			query: "example.com/rootless",
+			want:  []string{"example.com/rootless has no exported go/analysis analyzer. These of the module example.com/rootless have:\n  example.com/rootless/made"},
+		},
+		"no package at the root, with a module": {
+			files: module(declare("rules", "var Analyzers = []*analysis.Analyzer{}")),
+			query: "example.com/rootless@v1.0.0",
+			want:  []string{"example.com/rootless has no exported go/analysis analyzer. These of the module example.com/rootless have:\n  example.com/rootless/made"},
+		},
 		"no package":   {query: "example.com/lints/nothing", want: []string{"go get example.com/lints/nothing"}},
 		"broken":       {query: "example.com/lints/broken", want: []string{"does not build", "broken.go"}},
 		"no path":      {query: "errcheck", want: []string{"is not the import path"}},

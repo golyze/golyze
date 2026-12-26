@@ -191,7 +191,7 @@ A repository that could not be compared is listed in an issue of its own, and ke
 ### Record a copy
 
 1. Put the files in a directory of their own in `internal/third_party`, with the upstream license. Copy whole packages at their upstream paths, and wire them in with a `replace` in `go.mod`, or copy only the files you need.
-2. For a copy with a `replace`, add the module to the list of copies in [`renovate.json5`](renovate.json5), so that Renovate does not raise its version in `go.mod` alone. `go test ./internal/renovatetest` compares the two.
+2. For a copy with a `replace`, add the module to the list of copies in [`renovate.json5`](renovate.json5), so that Renovate does not raise its version in `go.mod` alone. `go test ./internal/renovatetest` compares the two. The Go rules of a repository are built with such a copy, so its packages have to export what those of upstream do. `go test ./internal/upstream` names what is missing.
 3. Add the directory to `copies.yaml`, with the upstream `module` and the `version` you copied.
 4. Under `files`, list each file that you changed, with the change in a sentence. List a file that has another path upstream or holds parts of upstream files with the paths in `from`.
 5. Under `own`, list the files that are not from upstream, such as tests you wrote.

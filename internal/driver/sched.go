@@ -13,6 +13,8 @@ type task struct {
 	next     []*task
 	priority int
 	index    int // in the ready heap
+	// group, unless it is 0: no other task with the same one runs meanwhile.
+	group int
 }
 
 func (t *task) after(prereqs ...*task) {
@@ -41,13 +43,24 @@ func (q *readyQueue) Pop() any {
 	return t
 }
 
+// also has t run f after what it runs already.
+func (t *task) also(f func()) {
+	first := t.run
+	t.run = func() {
+		first()
+		f()
+	}
+}
+
 // execute runs every task with at most procs at a time, each after its
-// prerequisites.
+// prerequisites and none beside another one of its group.
 func execute(tasks []*task, procs int) {
 	var mu sync.Mutex
 	cond := sync.NewCond(&mu)
 	q := &readyQueue{}
 	remaining := len(tasks)
+	busy := map[int]bool{}          // groups
+	parked := map[int]*readyQueue{} // ready tasks of busy groups
 	for _, t := range tasks {
 		if t.waiting == 0 {
 			heap.Push(q, t)
@@ -66,10 +79,26 @@ func execute(tasks []*task, procs int) {
 					return
 				}
 				t := heap.Pop(q).(*task)
+				if t.group != 0 {
+					if busy[t.group] {
+						if parked[t.group] == nil {
+							parked[t.group] = &readyQueue{}
+						}
+						heap.Push(parked[t.group], t)
+						continue
+					}
+					busy[t.group] = true
+				}
 				mu.Unlock()
 				t.run()
 				mu.Lock()
 				remaining--
+				if t.group != 0 {
+					busy[t.group] = false
+					if p := parked[t.group]; p != nil && p.Len() > 0 {
+						heap.Push(q, heap.Pop(p))
+					}
+				}
 				for _, n := range t.next {
 					n.waiting--
 					if n.waiting == 0 {

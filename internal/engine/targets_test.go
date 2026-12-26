@@ -63,6 +63,10 @@ func TestTargets(t *testing.T) {
 		{args: "skip.go gen.go linux_only.go notes.txt _draft.go excl/e.go .golyze/rules/r.go"},
 		{args: "skip.go sub/s.go", want: []string{"sub/s.go:3 local/bad"}},
 		{args: "testdata/t/t.go", want: []string{"testdata/t/t.go:3 local/bad"}},
+		// go list matches nothing for these, so it is given their directories.
+		{args: "./testdata/...", want: []string{"testdata/t/t.go:3 local/bad"}},
+		{args: "./_nosuch/...", usage: "./_nosuch/... matches no packages: there is no such path"},
+		{args: "a.go ./testdata/...", want: []string{"a.go:3 local/bad", "testdata/t/t.go:3 local/bad"}},
 		// The type error is why a.go was not fully checked.
 		{args: "brk/a.go", want: []string{"brk/b.go:3 golyze/typecheck"}},
 		{args: "xt/x_test.go", want: []string{"xt/a.go:3 golyze/syntax"}},

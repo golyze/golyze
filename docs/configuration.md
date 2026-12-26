@@ -145,7 +145,7 @@ To see what applies to one file, and the file and line that set each value, run 
 - **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob for files below that directory matches them also when `--config` and the working directory reach the repository through different symbolic links. A glob that names a directory, such as `internal/gen`, `internal/gen/` or `**/gen`, matches the files below it, and `./` in front changes nothing. A glob that starts with `!` takes files out again, so it cannot be the first of a list: for every file but some, start with `"**"`. One that starts with `/` is an error.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
 - **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#targets). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
-- **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*.
+- **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*. A `-tags` in `GOFLAGS` replaces these tags for the run: `GOFLAGS=-tags=e2e golyze run` lints the build with `e2e` alone, and `GOFLAGS=-tags=` the build without tags. This also holds for a `-tags` set with `go env -w`.
 
 ### Options per file
 
@@ -196,7 +196,7 @@ rules:
 - **A mistake** in any configuration that applies to a linted file exits with code 2, names the file and shows no issues.
 - **Rules of the repository** run only on the files of the configurations that see and enable them. Two directories can each have a rule with the same `local/` ID. See [how they run](custom-rules.md#how-they-run).
 - **The options that must be the same in every file**, listed under [Options per file](#options-per-file), must be the same in all configurations of a run that turn the rule on. The options of a Go rule can differ between configurations that see different rule modules.
-- **`builds`** must set the same tags in all configurations of a run. Otherwise golyze exits with code 2 and names two files that differ. Run golyze once for each.
+- **`builds`** must set the same tags in all configurations of a run. Otherwise golyze exits with code 2 and names two files that differ. Run golyze once for each. A `-tags` in `GOFLAGS` replaces the tags of them all, and golyze does not compare them.
 
 ## Editor completion
 

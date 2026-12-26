@@ -20,7 +20,7 @@ var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 	Analyzer: &analysis.Analyzer{
 		Name:     "SA4018",
 		Run:      run,
-		Requires: []*analysis.Analyzer{inspect.Analyzer, generated.Analyzer, purity.Analyzer},
+		Requires: []*analysis.Analyzer{inspect.Analyzer, generated.Analyzer, purity.Lazy},
 	},
 	Doc: &lint.RawDocumentation{
 		Title:    `Self-assignment of variables`,
@@ -33,7 +33,7 @@ var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 var Analyzer = SCAnalyzer.Analyzer
 
 func run(pass *analysis.Pass) (any, error) {
-	pure := pass.ResultOf[purity.Analyzer].(*purity.Result)
+	pure := pass.ResultOf[purity.Lazy].(*purity.LazyResult)
 
 	fn := func(node ast.Node) {
 		assign := node.(*ast.AssignStmt)
@@ -45,7 +45,7 @@ func run(pass *analysis.Pass) (any, error) {
 			if reflect.TypeOf(lhs) != reflect.TypeOf(rhs) {
 				continue
 			}
-			if code.MayHaveSideEffects(pass, lhs, pure) || code.MayHaveSideEffects(pass, rhs, pure) {
+			if code.MayHaveSideEffectsFunc(pass, lhs, pure.Pure) || code.MayHaveSideEffectsFunc(pass, rhs, pure.Pure) {
 				continue
 			}
 
