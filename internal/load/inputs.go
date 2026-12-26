@@ -2,9 +2,11 @@ package load
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/modfile"
 )
@@ -110,6 +112,52 @@ func SplitGoFlags(s string) []string {
 	}
 }
 
+// GoFlagsSetTags reports whether GOFLAGS, of the environment or of go env -w,
+// has -tags.
+func GoFlagsSetTags() bool {
+	return slices.ContainsFunc(SplitGoFlags(goFlags()), func(f string) bool {
+		_, ok := tagsFlag(f)
+		return ok
+	})
+}
+
+// asked keeps the last answer of go env, and the settings file it was for. A
+// run asks for each configuration with builds, and each start of go costs.
+var asked struct {
+	sync.Mutex
+	from, flags string
+}
+
+// goFlags returns GOFLAGS as go has it.
+func goFlags() string {
+	if flags := os.Getenv("GOFLAGS"); flags != "" {
+		return flags
+	}
+	// The file of go env -w, by which a golyze that stays running sees a change.
+	file := os.Getenv("GOENV")
+	if dir, err := os.UserConfigDir(); file == "" && err == nil {
+		file = filepath.Join(dir, "go", "env")
+	}
+	data, _ := os.ReadFile(file)
+	from := file + "\x00" + string(data)
+	asked.Lock()
+	defer asked.Unlock()
+	if asked.from != from {
+		// A failure is not kept. go most likely fails the listing as well.
+		out, err := exec.Command("go", "env", "GOFLAGS").Output()
+		if err != nil {
+			return ""
+		}
+		asked.from, asked.flags = from, strings.TrimSpace(string(out))
+	}
+	return asked.flags
+}
+
+func tagsFlag(f string) (value string, ok bool) {
+	name, value, _ := strings.Cut(f, "=")
+	return value, strings.TrimLeft(name, "-") == "tags"
+}
+
 // buildTags returns the tags of a build: those of the configuration, or else
 // those of GOFLAGS, which go reads when its command line has no -tags.
 func buildTags(configured []string, goflags string) []string {
@@ -118,7 +166,7 @@ func buildTags(configured []string, goflags string) []string {
 	}
 	var tags []string
 	for _, f := range SplitGoFlags(goflags) {
-		if name, value, _ := strings.Cut(f, "="); strings.TrimLeft(name, "-") == "tags" {
+		if value, ok := tagsFlag(f); ok {
 			// As go does: a list with a space or a quote is not split at commas.
 			separators := ","
 			if strings.ContainsAny(value, " '") {

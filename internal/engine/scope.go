@@ -343,7 +343,7 @@ func FirstDir(dir string, targets []string) string {
 // one, or of the configuration where the first target is.
 func guessBuilds(dir string, lookup *config.Lookup, t *targets, prev *manifest) builds {
 	if c := lookup.Every(); c != nil {
-		return builds{tags: c.Tags, tests: !c.IgnoresTests(), by: c}
+		return builds{tags: c.BuildTags(), tests: !c.IgnoresTests(), by: c}
 	}
 	if prev != nil {
 		return builds{tags: prev.Tags, tests: prev.Tests}
@@ -353,7 +353,7 @@ func guessBuilds(dir string, lookup *config.Lookup, t *targets, prev *manifest) 
 		// It fails the run only if it applies to a file of it.
 		return builds{tests: true}
 	}
-	return builds{tags: c.Tags, tests: !c.IgnoresTests()}
+	return builds{tags: c.BuildTags(), tests: !c.IgnoresTests()}
 }
 
 // wanted returns the builds that the configurations of the listed packages
@@ -374,7 +374,7 @@ func (b builds) wanted(o load.Options, lookup *config.Lookup, g *load.Graph) (bu
 		}
 	}
 	slices.SortFunc(configs, func(a, c *config.Config) int { return cmp.Compare(a.Path, c.Path) })
-	if !slices.ContainsFunc(configs, func(c *config.Config) bool { return sameTags(c.Tags, b.tags) }) {
+	if !slices.ContainsFunc(configs, func(c *config.Config) bool { return sameTags(c.BuildTags(), b.tags) }) {
 		// The tags may leave out every file of the configuration that sets
 		// others.
 		others, _ := leftOut(o, lookup, moduleAbove(o.Dir))
@@ -386,8 +386,8 @@ func (b builds) wanted(o load.Options, lookup *config.Lookup, g *load.Graph) (bu
 	out := b
 	for i, c := range configs {
 		if i == 0 {
-			out.by, out.tags = c, c.Tags
-		} else if !sameTags(c.Tags, out.tags) {
+			out.by, out.tags = c, c.BuildTags()
+		} else if !sameTags(c.BuildTags(), out.tags) {
 			return b, differentBuilds(out.by, c)
 		}
 		out.tests = out.tests || !c.IgnoresTests()
@@ -405,8 +405,8 @@ func sameTags(a, b []string) bool {
 func differentBuilds(a, b *config.Config) error {
 	name := func(c *config.Config) string {
 		tags := "sets no build tags"
-		if len(c.Tags) > 0 {
-			tags = "sets the build tags " + strings.Join(c.Tags, ",")
+		if len(c.BuildTags()) > 0 {
+			tags = "sets the build tags " + strings.Join(c.BuildTags(), ",")
 		}
 		return fmt.Sprintf("%s %s", cmp.Or(c.Path, "the default configuration, of the files without a "+config.FileName+","), tags)
 	}
@@ -479,7 +479,7 @@ func leftOut(o load.Options, lookup *config.Lookup, modules map[string]string) (
 			return
 		}
 		c, err := lookup.In(dir)
-		if err == nil && sameTags(c.Tags, o.Tags) {
+		if err == nil && sameTags(c.BuildTags(), o.Tags) {
 			mu.Lock()
 			defer mu.Unlock()
 			for _, f := range c.Files {
@@ -508,7 +508,7 @@ func leftOut(o load.Options, lookup *config.Lookup, modules map[string]string) (
 			files = append(files, filepath.Join(dir, name))
 		}
 		o := o
-		o.Tags = c.Tags
+		o.Tags = c.BuildTags()
 		ctxt, ok := load.BuildContext(o)
 		if !ok || slices.Contains(out, c) {
 			return
@@ -554,7 +554,7 @@ func (s *scope) checkLeftOut(o load.Options, seen []string, listed bool) error {
 	others, of := leftOut(o, s.lookup, modules)
 	for _, c := range others {
 		for _, p := range s.configs {
-			if sameTags(p.Tags, o.Tags) {
+			if sameTags(p.BuildTags(), o.Tags) {
 				return differentBuilds(p, c)
 			}
 		}

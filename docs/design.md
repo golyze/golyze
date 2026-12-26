@@ -849,6 +849,7 @@ builds:
   - A single load cannot cover every file: pairs such as `wireinject` and `!wireinject` define the same names.
   - Packages whose files do not depend on the conditions should be able to share cache entries across builds (not yet measured).
   - golyze implements one build. For another, run it again with `GOFLAGS=-tags=...` or `GOOS=...`.
+  - A `-tags` in `GOFLAGS`, set in the environment or with `go env -w`, replaces the `tags` of every `builds` for the run, so configurations with different tags do not clash in it. `-tags=` gives the build without tags. The go command lets its command line win over `GOFLAGS`, but golyze takes `builds` as the build of a repository and `GOFLAGS` as that of one run: otherwise the way to lint another build does nothing where `builds` is set, and a named file that only that build has passes unchecked ([#491](https://github.com/golyze/golyze/issues/491)).
   - `golyze run --new` names each changed file that the build leaves out, such as one behind `//go:build integration` ([#59](https://github.com/golyze/golyze/issues/59)). `golyze run` does not: rclone has 124 such files, most of them for another OS, and would list them every time.
 - Not in the configuration: the Go version (read from `go.mod`), output format, concurrency, issue limits, and diff-only modes. These are CLI flags (see [Command line](#command-line)), because agents, humans, and CI want different output from the same repository.
 
