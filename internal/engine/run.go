@@ -237,6 +237,9 @@ func Run(o Options) (*Result, error) {
 		}
 		lopts.Tags, lopts.Tests = build.tags, build.tests
 	}
+	if err := moduleNeedsNewer(g); err != nil {
+		return nil, err
+	}
 	if lookup.Every() == nil && lopts.Tests {
 		g.DropTests(func(dir string) bool {
 			c, err := lookup.In(dir)
@@ -480,6 +483,7 @@ func Run(o Options) (*Result, error) {
 		defer func() { res.Times.took = time.Since(t0) }()
 	}
 	var all []report.Issue
+	var cannot unreadable
 	var writes sync.WaitGroup
 	// Deferred, because a run that fails must not write to the cache after it
 	// returned either.
@@ -645,6 +649,7 @@ func Run(o Options) (*Result, error) {
 		}
 		w := newWave(misses, wroots)
 		w.finish = func(p *load.Package, f driver.Finished) {
+			cannot.add(f.Unit, g.Toolchain, fset)
 			st := state[p]
 			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
@@ -698,8 +703,10 @@ func Run(o Options) (*Result, error) {
 			sup := st.suppressions
 			st.suppressions = nil // holds the package's syntax
 			cut.settle(p, f)
-			// No later run has an edited file at the same place.
-			if store == nil || placed[p] || !f.Clean || len(st.unshown) > 0 || f.Unit.Types == nil || st.key == (cache.Key{}) {
+			// No later run has an edited file at the same place. An entry of a
+			// package that golyze could not read, or that imports one, would
+			// spare the next run the check that fails.
+			if cannot.err() != nil || store == nil || placed[p] || !f.Clean || len(st.unshown) > 0 || f.Unit.Types == nil || st.key == (cache.Key{}) {
 				return
 			}
 			// What cgo needs can appear where no key looks, such as a header
@@ -774,6 +781,9 @@ func Run(o Options) (*Result, error) {
 			if again.err != nil {
 				return nil, &ConfigError{again.err}
 			}
+		}
+		if err := cannot.err(); err != nil {
+			return nil, err
 		}
 		skipped := 0
 		for _, p := range misses {
