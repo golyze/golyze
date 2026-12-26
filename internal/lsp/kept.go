@@ -59,9 +59,68 @@ func movedTo(sh shown, doc document) shown {
 		placed := sh
 		sh.diagnostics, sh.placed = follow(placed, doc.text), &placed
 		sh.text, sh.base = sha256.Sum256(doc.text), doc.text
+		sh.edited, sh.lines = nil, nil
 	}
 	sh.version = doc.version
 	return sh
+}
+
+// followEdit follows the underlines of an editor from the text of the last edit
+// to the next one. It reports whether one is left on a line of its own: its line
+// was removed, and not just rewritten, which keeps the number of lines between
+// those that stayed. That of the whole text can stay when a line moves. Among
+// equal lines next to each other, any removed one can be the underlined one.
+func followEdit(sh shown, text []byte) (lines []int, left bool) {
+	before, at := sh.edited, sh.lines
+	if before == nil {
+		before = sh.base
+		for _, d := range sh.diagnostics {
+			at = append(at, d.Range.Start.Line)
+		}
+	}
+	to := sameLines(before, text)
+	old := bytes.Split(before, []byte("\n"))
+	count := bytes.Count(text, []byte("\n")) + 1
+	for _, line := range at {
+		switch {
+		case line >= len(to):
+		case to[line] >= 0:
+			left = left || removedBeside(old, to, line)
+			line = to[line]
+		default:
+			first, end := line, line
+			for first >= 0 && to[first] < 0 {
+				first--
+			}
+			for end < len(to) && to[end] < 0 {
+				end++
+			}
+			from, until := -1, count
+			if first >= 0 {
+				from = to[first]
+			}
+			if end < len(to) {
+				until = to[end]
+			}
+			left = left || until-from != end-first
+			line = from + line - first
+		}
+		lines = append(lines, line)
+	}
+	return lines, left
+}
+
+// removedBeside reports whether a line was removed from those equal to a line
+// that are next to it.
+func removedBeside(lines [][]byte, to []int, line int) bool {
+	for _, step := range []int{-1, 1} {
+		for i := line + step; i >= 0 && i < len(to) && bytes.Equal(lines[i], lines[line]); i += step {
+			if to[i] < 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // moves reports whether a diagnostic of now is not among those of was.

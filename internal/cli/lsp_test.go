@@ -1184,6 +1184,36 @@ func TestLSPEditDuringACheck(t *testing.T) {
 		t.Errorf("an edit that moves no finding sent them %d times", got-sent)
 	}
 
+	// Removing the line of a finding takes its underline away, also when the
+	// edit adds a line elsewhere and so keeps the number of lines, and after
+	// edits that sent nothing.
+	const other = "func Other(b bool) bool { return b == true }\n"
+	removed := strings.Replace(moved, other, "", 1)
+	added := strings.Replace(moved, other, other+"var N = 1\n", 1)
+	rewritten := strings.Replace(added, "func Other", "func Else", 1)
+	for name, edits := range map[string][]string{
+		"removed":            {removed},
+		"removed and added":  {removed + "var Y = 2\n"},
+		"added, removed":     {added, strings.Replace(added, other, "", 1)},
+		"rewritten, removed": {added, rewritten, strings.Replace(added, other, "", 1)},
+		// Which of the empty lines went cannot be told from the texts.
+		"emptied, removed": {strings.Replace(moved, other, "\n", 1), removed},
+	} {
+		e.edits(path, moved)
+		e.settle()
+		sent := e.sent[path]
+		for i, edited := range edits {
+			if i == len(edits)-1 && e.sent[path] != sent {
+				t.Errorf("%s: the edits before the last one sent the findings %d times", name, e.sent[path]-sent)
+			}
+			e.edits(path, edited)
+			e.settle()
+		}
+		if got, want := lines(), []int{6}; !slices.Equal(got, want) {
+			t.Errorf("%s: findings on lines %v, want %v", name, got, want)
+		}
+	}
+
 	// Without the edits, the findings are those of the file on disk again.
 	e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(path)})
 	e.settle()
