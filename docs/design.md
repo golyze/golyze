@@ -393,7 +393,7 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - A no-change rerun returns the previous result without even calling `go list`, after checking that the following inputs are unchanged from the previous run.
   - The modification time and size of every source file in the previous `go list` result (including local `replace` targets, `go.work` `use` targets, and `vendor/`). To avoid missing an edit within the same timestamp tick, also compare the content hash of recently modified files.
   - The other inputs of the package listing (see [Inputs of the listing](#inputs-of-the-listing)).
-  - Environment variables (`GOFLAGS`, `GOOS`, `GOARCH`, `CGO_ENABLED`, `GOEXPERIMENT`, `CC`, `PKG_CONFIG`, and others), the `go env -w` settings file (`GOENV`), the GOROOT path, and the Go toolchain version.
+  - Environment variables (`GOFLAGS`, `GOOS`, `GOARCH`, `CGO_ENABLED`, `GOEXPERIMENT`, `CC`, `PKG_CONFIG`, and others), what the `go env -w` settings file holds (the one `GOENV` or the home directory names), the GOPATH under the home directory when none is set (the module cache is there by default), the GOROOT path, and the Go toolchain version.
   - What `pkg-config --cflags` answers for the packages with a `#cgo pkg-config` line.
   - golyze's configuration and rule files.
   - The files that a linter reads by itself.

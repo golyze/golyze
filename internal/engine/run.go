@@ -1390,6 +1390,10 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, kv := range relevantEnv() {
 		h.String(kv)
 	}
+	// By what they hold, so that another home directory with the same settings
+	// shares the result.
+	goEnv, gopath := load.UserSettings(o.Dir)
+	h.String(goEnv).String(gopath)
 	return h.Sum()
 }
 
@@ -1563,9 +1567,6 @@ func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
 	others = slices.Concat(others, in.Files, s.comparedFiles, s.aside.configs, s.aside.files, s.premiseFiles)
 	slices.Sort(others)
 	others = slices.Compact(others)
-	if env := g.GoEnv["GOENV"]; env != "" && env != "off" {
-		others = append(others, env)
-	}
 	return sources, others
 }
 
