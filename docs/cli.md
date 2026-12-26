@@ -647,7 +647,7 @@ The files are those that git tracks or would add, and submodules are left out. T
 
 **`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
 
-**`go.mod:3: go went from ... to ..., which shows`** has the number of these issues by rule, without those that are in the baseline already:
+**`go.mod:3: go went from ... to ..., which shows`** has the number of these issues by rule, without those that are in the baseline already. It counts every issue, as the baseline does, also when golyze shows only one of several on a line:
 
 ```text
 go.mod:3: go went from 1.21 to 1.27, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too

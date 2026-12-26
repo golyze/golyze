@@ -54,14 +54,21 @@ func (b *changedBaseline) divide(added []report.Issue, edits *changed.Edits) (le
 	return left, recorded
 }
 
-// unrecorded leaves out the findings that golyze run does not show, since the
-// baseline has them.
-func (b *changedBaseline) unrecorded(found []report.Issue) []report.Issue {
-	all := b.now.Entries()
-	return slices.DeleteFunc(found, func(is report.Issue) bool {
+// unrecorded returns those of the old findings in some for which the baseline has no
+// room. What the change added is not counted against it, since a new finding does not
+// make a recorded one unrecorded.
+func (b *changedBaseline) unrecorded(some, old []report.Issue) []report.Issue {
+	above := (&engine.Result{Kept: engine.Kept{Issues: old, ModuleDirs: b.now.ModuleDirs}}).Entries()
+	for module, record := range b.records {
+		above[module] = record.Above(above[module])
+	}
+	return slices.DeleteFunc(some, func(is report.Issue) bool {
 		module, e, ok := b.now.EntryOf(is)
-		record := b.records[module]
-		return ok && record != nil && all[module][e] <= record.Violations[e]
+		if !ok || above[module][e] == 0 {
+			return true
+		}
+		above[module][e]--
+		return false
 	})
 }
 

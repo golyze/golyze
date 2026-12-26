@@ -547,7 +547,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		// Of the old findings alone, so that a new one cannot take the place of one.
 		only, _ := changed.Match(diff, c.edits, tree, existing, slices.DeleteFunc(before.OldGo.Issues, typesOnly), c.unchecked, text)
 		only = slices.DeleteFunc(only, func(is report.Issue) bool { return !covered[is] })
-		c.raisedGo = raised.shows(records.unrecorded(only))
+		c.raisedGo = raised.shows(records.unrecorded(only, existing))
 		for i := range c.raisedGo {
 			c.raisedGo[i].Pos.Filename = spell(c.raisedGo[i].Pos.Filename)
 		}
