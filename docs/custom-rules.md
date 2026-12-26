@@ -324,19 +324,45 @@ With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` run
    enable ./... example.com/shop/rules.Analyzers[errcheck]
    ```
 
-2. Make the module of the rules a dependency of your project:
+2. Let `go test` find the module of the rules, in one of two ways:
+
+   **With a workspace file**, which leaves `go.mod` as it is. Use it for a module that others import, and wherever the callers of `go test` can set `GOWORK`:
+
+   ```text
+   // .golyze/go.work
+   go 1.27
+
+   use (
+   	..
+   	./rules
+   )
+   ```
+
+   The `go` line is at least that of both modules. Each `go test` then names the file:
+
+   ```sh
+   export GOWORK=$PWD/.golyze/go.work
+   ```
+
+   When `go` writes a `.golyze/go.work.sum` next to it, commit that too. A repository that has a `go.work` file already needs neither: run `go work use ./.golyze/rules` there. With a `vendor` directory, set `GOFLAGS=-mod=readonly` too.
+
+   **With a `replace` in `go.mod`**, for a program that nobody imports. `go test` then needs no `GOWORK`:
 
    ```sh
    go mod edit -replace example.com/shop/rules=./.golyze/rules
    go mod tidy
    ```
 
+   > [!WARNING]
+   > Do not do this in a module that others import. The `go` line of your module, and with it that of each importer, rises to that of the rules, and `go list -m all` fails for them, because a `replace` counts only in the main module and nothing serves the module of the rules.
+
 3. Run `go test ./...`. When it passes, take the rule out of `golyze.yaml`, or keep it in both: golyze then still reports it in editors and in `golyze run`.
 
 What changes with the move:
 
-- **`go mod tidy` needs the experiment, for everyone.** Without it, the command removes the requirement again, and the next `go test` with the experiment fails.
-- **`go.mod` changes.** It gets the dependencies of the rules, and its `go` line rises to that of `.golyze/rules/go.mod` when that is newer.
+- **With a workspace file, `go test` with the experiment needs `GOWORK`, for everyone.** Without it, `go test` does not find the rules and fails. `go mod tidy` with the experiment fails too, with or without `GOWORK`, so run it without the experiment.
+- **With a `replace`, `go mod tidy` needs the experiment, for everyone.** Without it, the command removes the requirement again, and the next `go test` with the experiment fails.
+- **With a `replace`, `go.mod` changes.** It gets the dependencies of the rules, and its `go` line rises to that of `.golyze/rules/go.mod` when that is newer.
 - **Findings that golyze left out come back:** those in generated Go files, those under a `//golyze:ignore` comment, and those in files that `ignores` or `overrides` exclude. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
 - **`options` do not apply.** Set the flags of the analyzer in an `init` function of the rules, as [above](#use-a-published-one) for NilAway.
 - **Only `go test` runs it,** on the packages that you name. `go vet` and gopls do not.
@@ -351,5 +377,84 @@ extends:
 ```
 
 Two rules with the same ID are an error, so a module cannot replace a shared rule by accident.
+
+## Share rules and levels between repositories
+
+`extends` reads no configuration from a Go module. A module of the team can hold both parts: each repository imports the rules, and copies the configuration.
+
+**The shared module**, such as `github.com/acme/golyze`, has the analyzers and a configuration file:
+
+```go
+// acme.go
+package golyze
+
+import (
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/acme/golyze/noprint"
+)
+
+var Analyzers = []*analysis.Analyzer{noprint.Analyzer}
+```
+
+```yaml
+# golyze.yaml
+extends:
+  - golyze:recommended
+rules:
+  local/noprint: error
+ignores:
+  - "third_party/**"
+```
+
+**Each repository** takes the list, in a module of its own below `.golyze/rules/`:
+
+```go
+// .golyze/rules/rules.go
+package rules
+
+import "github.com/acme/golyze"
+
+var Analyzers = golyze.Analyzers
+```
+
+```sh
+cd .golyze/rules
+go mod init example.com/shop/rules # only when there is no go.mod yet
+go get github.com/acme/golyze@v1.0.0
+go mod tidy
+```
+
+It copies the configuration to its root, commits it, and extends it. The globs in the file are relative to where the copy is. `go list` gives no directory for a module that is not downloaded, so `go mod download` comes first:
+
+```sh
+# at the root of the repository
+set -e
+(cd .golyze/rules && go mod download)
+cp "$(cd .golyze/rules && go list -m -f '{{.Dir}}' github.com/acme/golyze)/golyze.yaml" golyze.base.yaml
+chmod u+w golyze.base.yaml
+```
+
+```yaml
+# golyze.yaml
+extends:
+  - ./golyze.base.yaml
+rules:
+  local/noprint: warning # this repository differs here
+```
+
+**To update**, run `go get github.com/acme/golyze@v1.1.0` and `go mod tidy` in `.golyze/rules`, copy the file again with the commands above, and run `golyze run --new` before the commit (`--new=HEAD` in a repository without a remote). It lists what the new version turns off. A bot such as Renovate raises the version, but does not copy the file.
+
+**In CI**, the same commands and a comparison find a forgotten copy. Without `set -e`, a copy that failed would pass:
+
+```sh
+set -e
+(cd .golyze/rules && go mod download)
+cp "$(cd .golyze/rules && go list -m -f '{{.Dir}}' github.com/acme/golyze)/golyze.yaml" golyze.base.yaml
+git diff --exit-code golyze.base.yaml
+```
+
+- **The code of the shared module runs in `golyze run`**, with the environment of the user or the CI job. A repository that needs only the levels can copy the file without the module.
+- **A run needs access to the module** when the Go module cache has no copy of it, also when it is private.
 
 See [Custom rules in the design doc](design.md#custom-rules) for the reasoning and the open questions.

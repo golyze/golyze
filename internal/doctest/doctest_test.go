@@ -180,13 +180,15 @@ func checkBaseline(t *testing.T, e example) error {
 }
 
 // checkConfig loads the example from two directories down, where a relative
-// `extends` finds an empty golyze.yaml, with a stand-in for each local rule.
+// `extends` finds an empty golyze.yaml, with an empty golyze.base.yaml next to
+// it and a stand-in for each local rule.
 func checkConfig(t *testing.T, e example) error {
 	top := t.TempDir()
 	write(t, filepath.Join(top, "golyze.yaml"), "")
 	dir := filepath.Join(top, "services", "billing")
 	path := filepath.Join(dir, "golyze.yaml")
 	write(t, path, e.text)
+	write(t, filepath.Join(dir, "golyze.base.yaml"), "")
 	c, err := config.Load(path, engine.Presets)
 	if err != nil {
 		return err
@@ -237,6 +239,8 @@ var readersPackage = map[string]bool{
 	"example.com/shop/rules/ctxfirst": true,
 	"go.uber.org/nilaway":             true,
 	"github.com/kkHAIKE/contextcheck": true,
+	"github.com/acme/golyze":          true,
+	"github.com/acme/golyze/noprint":  true,
 }
 
 func write(t *testing.T, path, content string) {

@@ -14,8 +14,7 @@ func TestCheckOptions(t *testing.T) {
 			Options: map[string]Options{m: {
 				LeaveOut:   map[string]string{"tools": "Generates code."},
 				OfferedAs:  map[Item]string{"flag l": "max-lines"},
-				NotOffered: []Decision{{Reason: "Prints the version.", Items: []Item{"flag V"}}, {Reason: "About output.", Items: []Item{"flag out*"}}},
-				Unreviewed: []Item{"flag strict"},
+				NotOffered: []Decision{{Reason: "Prints the version.", Items: []Item{"flag V"}}, {Reason: "About output.", Items: []Item{"flag out*"}}, {Reason: "Too strict.", Items: []Item{"flag strict"}}},
 				NotFound:   map[string]string{"words": "A parameter of Run."},
 			}},
 		}
@@ -86,7 +85,7 @@ func TestCheckOptions(t *testing.T) {
 			want: []string{
 				"the module has no flag V: remove it from not-offered",
 				"the module has no flag out*: remove it from not-offered",
-				"the module has no flag strict: remove it from unreviewed",
+				"the module has no flag strict: remove it from not-offered",
 				"golyze's min-len stands for nothing that was found in example.com/up",
 			},
 		},
@@ -110,12 +109,12 @@ func TestCheckOptions(t *testing.T) {
 				l.Rules[0].Options = append(l.Rules[0].Options, "strict")
 				l.Rules[1].Options = []string{"strict"}
 			},
-			want: []string{"golyze has flag strict, as strict: remove it from unreviewed"},
+			want: []string{"golyze has flag strict, as strict: remove it from not-offered"},
 		},
 		{
 			name: "recorded twice",
-			edit: change(func(o *Options) { o.Unreviewed = append(o.Unreviewed, "flag V") }),
-			want: []string{"flag V is in not-offered and in unreviewed: remove one"},
+			edit: change(func(o *Options) { o.OfferedAs["flag V"] = "max-lines" }),
+			want: []string{"flag V is in offered-as and in not-offered: remove one"},
 		},
 		{
 			name: "no reasons",
@@ -149,7 +148,7 @@ func TestCheckOptions(t *testing.T) {
 		{
 			name: "record of another module",
 			edit: func(r *Records, _ *Code, _ map[Item]string) {
-				r.Options["example.com/gone"] = Options{Unreviewed: []Item{"flag x"}}
+				r.Options["example.com/gone"] = Options{NotOffered: []Decision{{Reason: "Gone.", Items: []Item{"flag x"}}}}
 			},
 			want: []string{"no linter in internal/upstream/linters.yaml names the module example.com/gone: remove it"},
 		},
@@ -162,13 +161,6 @@ func TestCheckOptions(t *testing.T) {
 	}
 
 	r := recorded()
-	r.MaxUnreviewed = 1
-	want(t, r.CheckUnreviewed())
-	r.MaxUnreviewed = 0
-	want(t, r.CheckUnreviewed(), "has 1 items under unreviewed, and 0 are allowed")
-	r.MaxUnreviewed = 2
-	want(t, r.CheckUnreviewed(), "lower max-unreviewed there from 2 to 1")
-
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"tools/gen.go": "package tools\n"})
 	sources := map[string]Source{m: {Dir: dir}}

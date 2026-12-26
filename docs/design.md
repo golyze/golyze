@@ -643,6 +643,9 @@ golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers 
   - `go test` and golyze reported the same 180 positions. After the violations were rewritten by a script and the rule was taken out of `golyze.yaml`, `go test` passed, and failed again on a violation added on purpose.
   - A `go mod tidy` without the experiment, of Go 1.27 or of 1.28 RC 1, removes the requirement on the rules, and the next `go test` with the experiment fails. The documentation therefore tells most repositories to wait.
   - A `go.vet` file that names a published analyzer directly got `golang.org/x/tools` v0.51.0, whose `Analyzer` type `go test` refuses. It needs v0.54.0, which `.golyze/rules/` had already.
+- A `go.work` file in `.golyze` that names the project and the rules, with `GOWORK` pointing to it, works without a change of `go.mod` (tried on uuid, cobra, chi, gin, fzf, bubbletea and cli/cli with Go 1.28 RC 1, 2026-12-26). In etcd and kubernetes, `go work use ./.golyze/rules` in their own `go.work` was enough, in kubernetes with `GOFLAGS=-mod=readonly`.
+  - The `replace` in `go.mod` reaches importers. In a copy of uuid served as a version, it raised the `go` line of the importer from 1.24 to 1.27, and `go list -m all` failed there, because nothing serves the module of the rules. So the documentation has the workspace file for modules that others import.
+  - Its price is `GOWORK` in every call. `go mod tidy` with the experiment fails when `go.mod` does not require the rules.
 - Some of what the files leave out is meant to stay so: `disable` works on whole packages on purpose, and analyzers that only advise do not belong in a `go.vet` file. Options are an open question for the Go team.
 - `//nolint` has no effect on the findings of `go test`, and `go vet` does not run these analyzers.
 

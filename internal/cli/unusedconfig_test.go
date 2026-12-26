@@ -48,7 +48,7 @@ func TestConfigurationMistakesSayWhatToWrite(t *testing.T) {
 		"preset's name":      {"extends:\n  - recommended\n", `golyze.yaml:2: extends "recommended": did you mean golyze:recommended?`},
 		"linter":             {"extends: [errcheck]\n", `golyze.yaml:1: extends "errcheck": want golyze:recommended, or the path of a configuration file that starts with ./ or ../`},
 		"file without ./":    {"extends: [lint/base.yaml]\n", `golyze.yaml:1: extends "lint/base.yaml": a path starts with ./ or ../: write ./lint/base.yaml`},
-		"module":             {"extends: [example.com/lint@v1.0.0]\n", `extends "example.com/lint@v1.0.0": shared configurations from modules are not supported yet`},
+		"module":             {"extends: [example.com/lint@v1.0.0]\n", `extends "example.com/lint@v1.0.0": extends takes no modules: copy the configuration into the repository and write its path, such as ./golyze.base.yaml`},
 		"absolute glob":      {"ignores:\n  - /a/a.go\n", `golyze.yaml: ignores: line 2: the glob "/a/a.go" starts with /, but globs are relative to the directory of the configuration file`},
 		"only negated globs": {"overrides:\n  - files: [\"!**/*_test.go\"]\n    rules: {staticcheck/S1002: error}\n", `for every file but these, put "**" first`},
 		"ignores but a glob": {"ignores: [\"!a/**\"]\n", `ignores: line 1: the list starts with "!a/**"`},

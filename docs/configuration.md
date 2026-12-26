@@ -136,6 +136,8 @@ extends:
   - ../../golyze.yaml
 ```
 
+It takes no Go module. Several repositories [share rules and levels](custom-rules.md#share-rules-and-levels-between-repositories) through a copy of the file.
+
 To see what applies to one file, and the file and line that set each value, run [`golyze config show <file>`](cli.md#golyze-config-show).
 
 ## Files
