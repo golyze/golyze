@@ -188,17 +188,8 @@ func imports(root string, edited map[string][]byte) []string {
 			}
 		}
 	}
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return fs.SkipDir
-		}
-		switch name := d.Name(); {
-		case path == root:
-		case d.IsDir():
-			if name[0] == '.' || name[0] == '_' || name == "testdata" || name == "vendor" || load.IsModuleRoot(path) {
-				return fs.SkipDir
-			}
-		case strings.HasSuffix(name, ".go") && name[0] != '.' && name[0] != '_':
+	_ = load.WalkListed(root, root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && isGo(path) && !strings.ContainsAny(d.Name()[:1], "._") {
 			if src, err := readFile(path); err == nil {
 				read(path, src)
 			}

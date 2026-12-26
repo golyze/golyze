@@ -98,20 +98,8 @@ func configured(root string) bool {
 // eachConfigured calls yield with the golyze.yaml of each Go file of the module in
 // root that has one, until it returns false.
 func eachConfigured(root string, lookup *config.Lookup, yield func(path string) bool) {
-	// With the slash, a root that is a symbolic link is walked too.
-	top := root + string(filepath.Separator)
-	_ = filepath.WalkDir(top, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return fs.SkipDir
-		}
-		switch name := d.Name(); {
-		case path == top:
-		case d.IsDir():
-			// ./... has none of these either.
-			if name[0] == '.' || name[0] == '_' || name == "testdata" || name == "vendor" || load.IsModuleRoot(path) {
-				return fs.SkipDir
-			}
-		case strings.HasSuffix(name, ".go"):
+	_ = load.WalkListed(root, root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && isGo(path) {
 			if file := lookup.Path(filepath.Dir(path)); file != "" && !yield(file) {
 				return fs.SkipAll
 			}

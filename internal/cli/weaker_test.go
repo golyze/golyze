@@ -60,6 +60,26 @@ func TestWeaker(t *testing.T) {
 		},
 		{"a configuration below", nil, map[string]string{"pay/golyze.yaml": plain}, "pay/golyze.yaml:1: pay has a configuration of its own: golyze.yaml does not apply there\n"},
 		{"a configuration that is gone", map[string]string{"pay/golyze.yaml": plain}, map[string]string{"pay/golyze.yaml": ""}, "pay/golyze.yaml:1: this configuration is gone\n"},
+		{
+			"a configuration that is gone where go looks at nothing", map[string]string{"go.mod": goMod + "\nignore ./gen\n", "gen/golyze.yaml": plain, "gen/g.go": "package gen\n"},
+			map[string]string{"gen/golyze.yaml": ""}, "",
+		},
+		{
+			"a configuration that is gone over only what go looks at nothing of", map[string]string{"go.mod": goMod + "\nignore ./pay/gen\n", "pay/golyze.yaml": plain, "pay/gen/g.go": "package gen\n"},
+			map[string]string{"pay/golyze.yaml": "", "pay/a.go": ""}, "",
+		},
+		{
+			"a directory that go.mod no longer ignores", map[string]string{"go.mod": goMod + "\nignore ./gen\n", "gen/golyze.yaml": plain, "gen/g.go": "package gen\n"},
+			map[string]string{"go.mod": goMod}, "",
+		},
+		{
+			"a level where go looks at nothing", map[string]string{"go.mod": goMod + "\nignore ./gen\n", "gen/golyze.yaml": plain, "gen/g.go": "package gen\n"},
+			map[string]string{"gen/golyze.yaml": strings.Replace(plain, "assign: error", "assign: off", 1)}, "",
+		},
+		{
+			"a configuration that is gone above another module", map[string]string{"pay/golyze.yaml": plain, "pay/sub/go.mod": "module example.com/sub\n\ngo 1.27\n", "pay/sub/s.go": "package sub\n"},
+			map[string]string{"pay/golyze.yaml": "", "pay/a.go": ""}, "pay/golyze.yaml:1: this configuration is gone\n",
+		},
 		{"a directory that is gone", map[string]string{"pay/golyze.yaml": plain}, map[string]string{"pay/golyze.yaml": "", "pay/a.go": ""}, ""},
 		{
 			"a directory that moved", map[string]string{"pay/golyze.yaml": plain},
@@ -72,6 +92,7 @@ func TestWeaker(t *testing.T) {
 		{"the first configuration", map[string]string{"golyze.yaml": ""}, map[string]string{"golyze.yaml": base}, ""},
 		{"a module below", nil, map[string]string{"user/go.mod": "module example.com/user\n\ngo 1.27\n"}, "user/go.mod:1: user is a module of its own: a run in this module does not check it\n"},
 		{"a module in testdata", nil, map[string]string{"testdata/x/go.mod": "module example.com/x\n\ngo 1.27\n"}, ""},
+		{"a module where go.mod ignores", map[string]string{"go.mod": goMod + "\nignore ./gen\n"}, map[string]string{"gen/x/go.mod": "module example.com/x\n\ngo 1.27\n"}, ""},
 		{"what a rule detects", nil, map[string]string{rulesFile: weakerExit}, ".golyze/rules/go.mod:1: local/*.go detects something else than before\n"},
 		{
 			"what a rule at shadow detects", map[string]string{"golyze.yaml": strings.Replace(base, "exit: error", "exit: shadow", 1)},
@@ -136,6 +157,18 @@ func TestWeakerInJSON(t *testing.T) {
 	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/assign: error\n  govet/nilfunc: error\n"})
 	if _, stdout, _ := run("run", "--new=HEAD", "--format", "json"); strings.Contains(stdout, "Weaker") {
 		t.Errorf("without anything: %s", stdout)
+	}
+}
+
+// A configuration above the module applies to what the run checks there.
+func TestWeakerAboveTheModule(t *testing.T) {
+	repository(t, map[string]string{"sub/go.mod": goMod, "sub/a.go": "package m\n", "golyze.yaml": "rules:\n  govet/assign: error\n"})
+	if err := os.Remove("golyze.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("sub")
+	if got, want := weakerLines(t), "../golyze.yaml:1: this configuration is gone\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
