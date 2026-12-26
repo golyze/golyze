@@ -1032,10 +1032,10 @@ var Analyzers = []*analysis.Analyzer{{Name: "is", Doc: "is", Run: is}}
 // The finding is about the comment that its fix deletes.
 func TestRunFixDeletesTheCommentItIsAbout(t *testing.T) {
 	const code = "\npackage m\n"
-	for name, head := range map[string]string{"one": "// +build linux\n", "two": "// +build linux\n// +build amd64\n"} {
+	for name, head := range map[string]string{"one": "// +build !never\n", "two": "// +build !never\n// +build !no\n"} {
 		textModule(t, map[string]string{
 			"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  modernize/plusbuild: error\n",
-			"a.go": "//go:build linux && amd64\n" + head + code,
+			"a.go": "//go:build !never && !no\n" + head + code,
 		})
 		code, stdout, stderr := run("run", "--fix")
 		if code != 0 || !strings.Contains(stdout, ": fixed: ") || stderr != "" {
