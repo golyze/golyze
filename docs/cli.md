@@ -834,11 +834,20 @@ All commands use the same codes. For `golyze run`:
 |---|---|
 | 0 | Done: no issue at the `error` level, apart from those in the [baseline](configuration.md#old-violations) |
 | 1 | A fault in what was checked: at least one issue at the `error` level, or code that does not parse or type-check |
-| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a [rule of the repository](custom-rules.md) that does not build, or code that could not be analyzed, such as with a directory or Go file that go cannot read. That is one without permission, a link that leads nowhere, or a file with a malformed `//go:build` line, also when `ignores` names it |
+| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a [rule of the repository](custom-rules.md) that does not build, or code that could not be analyzed, such as with a directory or Go file that go cannot read. That is one without permission, a link that leads nowhere, or a file with a malformed `//go:build` line, also when `ignores` names it. It also means [code that needs a newer Go](#code-that-needs-a-newer-go) than golyze was built with |
 
 A run that could analyze only part of the code exits with 2 even when it lists issues.
 
 With `golyze run --deny-warnings`, an issue at the `warning` level also exits with 1, so CI can fail on warnings without a second configuration. The output is the same, and `warning` issues keep their level. Issues at the `shadow` level still do not count, and the other exit codes stay the same.
+
+### Code that needs a newer Go
+
+golyze parses and type-checks code with the Go that it was built with, which cannot read all of a later release. `golyze run` then exits with 2, reports no findings, and names what it cannot do, when:
+
+- the `go` line of a module of the run, or the build constraint of one of its files, asks for a later release than golyze was built with;
+- the installed Go is of a later release, and a package of its standard library that the run needs does not parse or type-check. Much of a newer standard library can still be read, so a module with the `toolchain` line of a newer release is linted as long as nothing it imports is out of reach.
+
+Install a golyze built with that Go, or build golyze with it. For the standard library, you can also run golyze with the Go it has, such as with `GOTOOLCHAIN=go1.27.5`. With [Go rules](custom-rules.md#analyzers), golyze builds them with the installed `go`, so the message says to install that release and to delete the earlier build.
 
 ## Cache
 
