@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/baseline"
 )
 
 const lowered = "govet/unusedresult: "
@@ -230,7 +232,7 @@ func TestBaselineUpdateThatFails(t *testing.T) {
 	fails("a conflict", "take the side of the default branch")
 	put(t, map[string]string{file: "\".:A\": 3\n", "golyze.yaml": "rules: { no/such: error }\n"})
 	fails("configuration", "no/such")
-	fails("with a target", "usage: golyze baseline update", "./...")
+	fails("a target that is not there", "matches no packages", "./nosuch/...")
 	fails("without a revision", "it needs a revision", "--base=")
 	fails("without a repository", "git finds no working tree here", "--base=HEAD")
 	t.Chdir(t.TempDir())
@@ -275,4 +277,47 @@ func TestBaselineUpdateWithoutHistory(t *testing.T) {
 	if code, stdout, stderr := run("baseline", "update", "--base=HEAD"); code != 0 || stdout != lowered+"3 more\n"+matches {
 		t.Errorf("with --base: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
+}
+
+// With targets, one command updates several modules of a workspace, and only what
+// the targets have.
+func TestBaselineUpdateOfTargets(t *testing.T) {
+	textFormat(t)
+	in := func(pkg string) string { return strings.Replace(removeA, "package m", "package "+pkg, 1) }
+	module(t, map[string]string{
+		"go.work":    "go 1.27\n\nuse (\n\t./one\n\t./two\n\t./three\n)\n",
+		"one/go.mod": "module example.com/one\n\ngo 1.27\n", "one/a.go": in("one"), "one/p/p.go": in("p"),
+		"two/go.mod": "module example.com/two\n\ngo 1.27\n", "two/a.go": in("two"),
+		"three/go.mod": "module example.com/three\n\ngo 1.27\n", "three/a.go": in("three"),
+	})
+	numbers := func() string {
+		var out []string
+		for _, m := range []string{"one", "two", "three"} {
+			r, err := baseline.Load(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for line := range strings.SplitSeq(strings.TrimSuffix(written(r.Violations), "\n"), "\n") {
+				if line != "" {
+					out = append(out, m+" "+line)
+				}
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	step := func(what, stdout, want string, args ...string) {
+		t.Helper()
+		if code, got, stderr := update(t, args...); code != 0 || got != stdout+matches {
+			t.Errorf("%s: exit %d, stdout %q, want %q, stderr %q", what, code, got, stdout+matches, stderr)
+		}
+		if got := numbers(); got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", what, got, want)
+		}
+	}
+	const oneP, one, two = "one p:A:govet/unusedresult 2", "one .:A:govet/unusedresult 2", "two .:A:govet/unusedresult 2"
+	step("one package", lowered+"2 more\n", oneP, "./one/p")
+	step("two modules", lowered+"2 more in one\n"+lowered+"2 more in two\n", one+"\n"+oneP+"\n"+two, "./one/...", "./two/...")
+
+	put(t, map[string]string{"one/a.go": "package one\n", "one/p/p.go": "package p\n", "two/a.go": "package two\n"})
+	step("fixed elsewhere too", "govet/unusedresult: 2 fewer\n", one+"\n"+two, "./one/p")
 }

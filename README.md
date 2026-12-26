@@ -76,7 +76,7 @@ In a Go module, [`golyze init`](docs/cli.md#golyze-init) writes `golyze.yaml` an
 golyze init
 ```
 
-It leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side.
+It leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](docs/configuration.md#comments-of-other-tools) of `golyze/foreign-suppression`, or each new `//nolint` fails `golyze run`.
 
 Then lint your module:
 

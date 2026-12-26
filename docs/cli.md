@@ -20,7 +20,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | [`golyze rule demote`](#golyze-rule-demote) | Lower style rules that are often judged not useful from `error` to `warning` |
 | [`golyze feedback <rule> <file>:<line>`](#golyze-feedback) | Record whether a finding was useful |
 | [`golyze baseline [paths]`](#golyze-baseline) | List the recorded violations that are left |
-| [`golyze baseline update`](#golyze-baseline-update) | Make the [record of existing violations](configuration.md#old-violations) match the code |
+| [`golyze baseline update [paths]`](#golyze-baseline-update) | Make the [record of existing violations](configuration.md#old-violations) match the code |
 | `golyze version` | Print the version |
 | `golyze explain <rule or linter>` | What a rule checks, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
@@ -544,6 +544,31 @@ Only packages that golyze analyzes have times. Results from the [cache](#cache) 
 
 A table has the 8 rows with the most `cpu` and the 2 others with the most `elapsed`; `-v` prints them all. With `--new`, the times are those of the run on the working tree, not of the one on the state before the change; with `--fix`, those of the run before the fixes. The output is for people and can change.
 
+## `golyze init`
+
+```console
+$ golyze init
+Wrote golyze.yaml.
+Wrote .claude/skills/golyze/SKILL.md.
+Wrote .agents/skills/golyze/SKILL.md.
+Added a line to AGENTS.md.
+Recorded 9 findings in .golyze/baseline, which golyze run leaves out from now on.
+```
+
+It sets golyze up in the module that the current directory is in. The `golyze.yaml` has `golyze:recommended` alone, the skills and the line in `AGENTS.md` have agents run golyze, and the [record](configuration.md#old-violations) has what the code already breaks. The skills and `AGENTS.md` are at the root of the Git working tree. It overwrites nothing, writes nothing through a symbolic link, and writes all of it or, when something fails, nothing.
+
+After that, it says what is left to do:
+
+- **Comments for other linters.** When some of the recorded findings are `//nolint` and the like, it says how many. A repository that keeps the other linter lists its comments in the option [`allow`](configuration.md#comments-of-other-tools) of `golyze/foreign-suppression`.
+- **Files that git ignores**, with the pattern and its place. Without `golyze.yaml` or `.golyze/` in the repository, other machines run without them.
+- **Other modules** below this one that the new `golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too.
+
+| Flag | Meaning |
+|---|---|
+| `--own-config` | Also write a `golyze.yaml` in a module that one in a directory above applies to. The module then has none of the settings of that one. Without the flag, golyze writes nothing there and exits with 2 |
+
+It exits with 2 and writes nothing when there is a `golyze.yaml` already, and when the code of the module does not compile.
+
 ## `golyze baseline`
 
 ```console
@@ -576,13 +601,15 @@ errcheck/unchecked-error: no recorded violations left
 golyze: fail: 1 finding was not recorded
 ```
 
-It makes the [record of existing violations](configuration.md#old-violations) match the code of the module that the current directory is in. Commit the files in `.golyze/baseline/` that it changes. It compares with the code before the change, which it finds as [`golyze run --new`](#only-what-a-change-added) does:
+It makes the [record of existing violations](configuration.md#old-violations) match the code of the module that the current directory is in or, with [targets](#targets), of what they name. Commit the files in `.golyze/baseline/` that it changes. It compares with the code before the change, which it finds as [`golyze run --new`](#only-what-a-change-added) does:
 
 - **It records** the issues at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved.
 - **It lowers** the numbers of the declarations that the change edited, removed or moved. When no Go or assembly file differs from the code before, it lowers those of the whole module. The file of a rule without violations goes, and so does one of a rule that does not exist.
 - **It refuses** a violation in new code, also when it would fit in the recorded number. It writes the rest, lists what it refused and exits with 1.
 
 A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote.
+
+**With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, it updates the record of each module that they reach, and leaves the numbers of other packages as they are. A file stands for its package.
 
 | Flag | Meaning |
 |---|---|

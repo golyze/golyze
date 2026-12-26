@@ -24,10 +24,11 @@ import (
 )
 
 var baselineUpdateCommand = command{
-	name:  "baseline update",
-	usage: "golyze baseline update [--base=REV] [--config FILE]",
-	about: "Make the record of existing violations match the code",
-	setup: setupBaselineUpdate,
+	name:    "baseline update",
+	usage:   "golyze baseline update [--base=REV] [--config FILE] [paths, such as internal/... or, in a workspace, ./api/... ./server/...]",
+	about:   "Make the record of existing violations match the code",
+	maxArgs: anyArgs,
+	setup:   setupBaselineUpdate,
 }
 
 // setupBaselineUpdate is `golyze baseline update`: it records the violations that the
@@ -51,25 +52,35 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		module, err := baseline.ModuleRoot(dir)
-		if err != nil {
-			return fail(err)
+		// Without targets, all of the module wherever golyze runs in it.
+		start := dir
+		if len(inv.args) == 0 {
+			if start, err = baseline.ModuleRoot(dir); err != nil {
+				return fail(err)
+			}
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {
 			return fail(err)
 		}
-		if code, failed := lintWithGoRules(lookup, module, "baseline update", inv.line, inv.stderr); failed {
+		if code, failed := lintWithGoRules(lookup, engine.FirstDir(start, inv.args), "baseline update", inv.line, inv.stderr); failed {
 			return code
 		}
 		u := &recordUpdate{lookup: lookup, stderr: inv.stderr}
-		// Read before the code is linted, so that a file that changes in the
-		// meantime is noticed.
-		if u.record, err = baseline.Load(module); err != nil {
+		o := engine.Options{Dir: start, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
+		if u.targets, err = engine.ResolveTargets(o); err != nil {
 			return fail(err)
 		}
-		o := engine.Options{Dir: module, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
-		if err := u.lint(o, since); err != nil {
+		// Read before the code is linted, so that a file that changes in the
+		// meantime is noticed.
+		named := targetModules(start, u.targets)
+		records := map[string]*baseline.Record{}
+		for _, module := range named {
+			if records[module], err = baseline.Load(module); err != nil {
+				return fail(err)
+			}
+		}
+		if err := u.lint(o, since, named); err != nil {
 			return fail(err)
 		}
 		if len(u.now.Errors) > 0 {
@@ -79,52 +90,100 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(inv.stderr, "golyze: the record is as it was, because findings can be missing")
 			return 2
 		}
-		i := slices.IndexFunc(u.now.ModuleDirs, func(d string) bool { return sameFile(d, module) })
-		if i < 0 {
-			return fail(fmt.Errorf("go did not list the module in %s", module))
+		if err := u.findModules(records, len(inv.args) == 0); err != nil {
+			return fail(err)
 		}
-		u.module = u.now.ModuleDirs[i]
-		u.numbers()
 		if err := u.allowed(); err != nil {
 			return fail(err)
 		}
-		update, err := u.record.With(u.want)
-		if err != nil {
-			return fail(err)
+		var updates []*baseline.Update
+		for _, m := range u.modules {
+			update, err := m.record.With(m.want)
+			if err != nil {
+				return fail(err)
+			}
+			updates = append(updates, update)
 		}
 		// An interrupt would leave half of it.
 		interrupts := make(chan os.Signal, 1)
 		signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 		defer signal.Stop(interrupts)
-		if err := update.Write(); err != nil {
+		if err := writeUpdates(updates); err != nil {
 			return fail(err)
 		}
 		return u.write(inv.stdout, relativeTo(dir))
 	}
 }
 
-// recordUpdate finds the numbers that a record should have.
+// targetModules returns the directories of the modules that targets name by path, for
+// a command in dir.
+func targetModules(dir string, targets *engine.Targets) []string {
+	patterns := targets.Patterns()
+	if len(patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	var out []string
+	for _, p := range patterns {
+		from, _ := splitPattern(dir, p)
+		if module, err := baseline.ModuleRoot(from); err == nil && !slices.Contains(out, module) {
+			out = append(out, module)
+		}
+	}
+	return out
+}
+
+// writeUpdates writes the records of all modules or of none.
+func writeUpdates(updates []*baseline.Update) error {
+	for i, update := range updates {
+		if err := update.Write(); err != nil {
+			for _, done := range updates[:i] {
+				err = errors.Join(err, done.Undo())
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// recordUpdate finds the numbers that the records of some modules should have.
 type recordUpdate struct {
-	lookup *config.Lookup
-	stderr io.Writer
-	record *baseline.Record
-	module string
-	now    *engine.Result
+	lookup  *config.Lookup
+	stderr  io.Writer
+	targets *engine.Targets
+	modules []*moduleUpdate
+	now     *engine.Result
 	// change is what the change did, and nil without the code before it, of which
 	// noBase then says why.
 	change *comparison
 	noBase error
+}
 
+// moduleUpdate is what becomes of the record of one module.
+type moduleUpdate struct {
+	*recordUpdate
+	dir     string
+	record  *baseline.Record
 	want    baseline.Counts
 	refused []report.Issue
 }
 
-// lint lints the module and, if there is one, the state before the change.
-func (u *recordUpdate) lint(o engine.Options, since newFlag) error {
+// lint lints the modules, those of the targets included, and, if there is one, the
+// state before the change.
+func (u *recordUpdate) lint(o engine.Options, since newFlag, modules []string) error {
 	c, err := runChanged(o, since, false)
 	if _, ok := errors.AsType[*changed.ReferenceError](err); ok && since.rev == "" {
 		u.noBase = err
 		o.Compare = true
+		// The numbers are those of whole packages.
+		o.Patterns = nil
+		for _, m := range modules {
+			o.Patterns = append(o.Patterns, below(o.Dir, m))
+		}
+		for _, p := range u.targets.Patterns() {
+			if !slices.Contains(o.Patterns, p) {
+				o.Patterns = append(o.Patterns, p)
+			}
+		}
 		u.now, err = engine.Run(o)
 		return err
 	}
@@ -138,22 +197,74 @@ func (u *recordUpdate) lint(o engine.Options, since newFlag) error {
 	return nil
 }
 
+// findModules finds the modules to update and their numbers. records are those that
+// were read already, and all of them are updated with every.
+func (u *recordUpdate) findModules(records map[string]*baseline.Record, every bool) error {
+	for _, dir := range u.now.ModuleDirs {
+		var record *baseline.Record
+		for named, r := range records {
+			if sameFile(named, dir) {
+				record = r
+			}
+		}
+		if record == nil {
+			// An import path can name a module of the workspace too.
+			in := false
+			for _, p := range u.now.Packages[dir] {
+				ok, err := u.targets.CoversPackage(p)
+				if err != nil {
+					return err
+				}
+				in = in || ok
+			}
+			if !in || every {
+				continue
+			}
+			var err error
+			if record, err = baseline.Load(dir); err != nil {
+				return err
+			}
+		}
+		m := &moduleUpdate{recordUpdate: u, dir: dir, record: record}
+		if err := m.numbers(); err != nil {
+			return err
+		}
+		u.modules = append(u.modules, m)
+	}
+	if len(u.modules) == 0 {
+		return fmt.Errorf("go did not list the module in %s", strings.Join(slices.Sorted(maps.Keys(records)), ", "))
+	}
+	return nil
+}
+
+// covers reports whether the targets have the package of an entry.
+func (u *moduleUpdate) covers(e baseline.Entry) (bool, error) {
+	// By the name of a file, since the package may be gone.
+	return u.targets.CoversFile(filepath.Join(u.dir, filepath.FromSlash(e.Dir), "_.go"))
+}
+
 // numbers finds what to record, and what not.
-func (u *recordUpdate) numbers() {
+func (u *moduleUpdate) numbers() error {
 	if u.change != nil {
 		for _, is := range u.change.wrote {
-			if module, _, ok := u.now.EntryOf(is); ok && module == u.module {
+			module, e, ok := u.now.EntryOf(is)
+			if !ok || module != u.dir {
+				continue
+			}
+			if ok, err := u.covers(e); err != nil {
+				return err
+			} else if ok {
 				u.refused = append(u.refused, is)
 			}
 		}
 	}
-	refused := (&engine.Result{Issues: u.refused, ModuleDirs: u.now.ModuleDirs}).Entries()[u.module]
-	found, there := u.now.Entries()[u.module], u.now.StillThere()[u.module]
+	refused := (&engine.Result{Issues: u.refused, ModuleDirs: u.now.ModuleDirs}).Entries()[u.dir]
+	found, there := u.now.Entries()[u.dir], u.now.StillThere()[u.dir]
 	u.want = maps.Clone(u.record.Violations)
 	for e, n := range found {
 		u.want[e] = max(u.want[e], n-refused[e])
 	}
-	totals, missing := there.Totals(), u.now.Missing(u.module)
+	totals, missing := there.Totals(), u.now.Missing(u.dir)
 	whole := u.change == nil || u.change.diff.Empty()
 	unknown := map[string]bool{}
 	for rule := range u.record.Violations.Totals() {
@@ -164,20 +275,38 @@ func (u *recordUpdate) numbers() {
 		switch {
 		case unknown[e.Rule]:
 			delete(u.want, e)
-		case left >= n, !whole && totals[e.Rule] > 0 && !u.change.edits.Touched(u.module, e), missing(e):
+		case left >= n, !whole && totals[e.Rule] > 0 && !u.change.edits.Touched(u.dir, e), missing(e):
 		case left == 0:
 			delete(u.want, e)
 		default:
 			u.want[e] = left
 		}
 	}
+	// What the targets leave out stays as it is.
+	for e := range maps.Keys(maps.Clone(u.want)) {
+		if ok, err := u.covers(e); err != nil {
+			return err
+		} else if !ok {
+			u.want[e] = u.record.Violations[e]
+		}
+	}
+	for e, n := range u.record.Violations {
+		if _, kept := u.want[e]; !kept {
+			if ok, err := u.covers(e); err != nil {
+				return err
+			} else if !ok {
+				u.want[e] = n
+			}
+		}
+	}
 	maps.DeleteFunc(u.want, func(_ baseline.Entry, n int) bool { return n == 0 })
+	return nil
 }
 
 // exists reports whether there is a rule, on or off. One of which golyze cannot tell
 // exists.
-func (u *recordUpdate) exists(rule string) bool {
-	start, _ := u.lookup.In(u.module)
+func (u *moduleUpdate) exists(rule string) bool {
+	start, _ := u.lookup.In(u.dir)
 	_, unknown := errors.AsType[unknownRule](knownRule(configsOf(u.lookup, start, u.now), rule, u.now, u.stderr))
 	return !unknown
 }
@@ -188,7 +317,10 @@ func (u *recordUpdate) allowed() error {
 	if u.noBase == nil {
 		return nil
 	}
-	n := u.record.Above(u.want).Total()
+	n := 0
+	for _, m := range u.modules {
+		n += m.record.Above(m.want).Total()
+	}
 	if n == 0 {
 		return nil
 	}
@@ -199,9 +331,12 @@ func (u *recordUpdate) allowed() error {
 	return fmt.Errorf("%s %s not in the record, and golyze cannot tell whether a change wrote the code, so nothing was written: %w", count(n, "finding"), are, u.noBase)
 }
 
-// write prints what became of the record, and returns the exit code.
+// write prints what became of the records, and returns the exit code.
 func (u *recordUpdate) write(w io.Writer, rel func(string) string) int {
-	refused := slices.Clone(u.refused)
+	var refused []report.Issue
+	for _, m := range u.modules {
+		refused = append(refused, m.refused...)
+	}
 	for i := range refused {
 		next := "fix the code, or add a //golyze:ignore comment with a reason"
 		if report.AboutGolyze(refused[i].Linter, refused[i].Rule) && refused[i].Rule != linters.ForeignSuppression {
@@ -210,6 +345,33 @@ func (u *recordUpdate) write(w io.Writer, rel func(string) string) int {
 		refused[i].Note = "not recorded, since this change wrote the code\nnext: " + next
 	}
 	report.WriteText(w, refused, rel)
+	for _, m := range u.modules {
+		in := ""
+		if len(u.modules) > 1 {
+			in = " in " + escape.Text(rel(m.dir))
+		}
+		m.writeRules(w, in)
+	}
+	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
+	switch n := len(refused); {
+	case n == 1:
+		fmt.Fprintln(w, "golyze: fail: 1 finding was not recorded")
+	case n > 1:
+		fmt.Fprintf(w, "golyze: fail: %d findings were not recorded\n", n)
+	case code != 0:
+		fmt.Fprintln(w, "golyze: fail: errors in the code hide other findings")
+	default:
+		fmt.Fprintln(w, "golyze: pass: the record matches the code")
+	}
+	if len(refused) > 0 {
+		return max(code, 1)
+	}
+	return code
+}
+
+// writeRules prints how the numbers of each rule changed. in names the module when
+// there are several.
+func (u *moduleUpdate) writeRules(w io.Writer, in string) {
 	before, after := u.record.Violations.Totals(), u.want.Totals()
 	more, fewer, moved := u.differences()
 	rules := maps.Clone(before)
@@ -229,29 +391,14 @@ func (u *recordUpdate) write(w io.Writer, rel func(string) string) int {
 			parts = []string{"no recorded violations left"}
 		}
 		if len(parts) > 0 {
-			fmt.Fprintf(w, "%s: %s\n", escape.Text(rule), strings.Join(parts, ", "))
+			fmt.Fprintf(w, "%s: %s%s\n", escape.Text(rule), strings.Join(parts, ", "), in)
 		}
 	}
-	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
-	switch n := len(u.refused); {
-	case n == 1:
-		fmt.Fprintln(w, "golyze: fail: 1 finding was not recorded")
-	case n > 1:
-		fmt.Fprintf(w, "golyze: fail: %d findings were not recorded\n", n)
-	case code != 0:
-		fmt.Fprintln(w, "golyze: fail: errors in the code hide other findings")
-	default:
-		fmt.Fprintln(w, "golyze: pass: the record matches the code")
-	}
-	if len(u.refused) > 0 {
-		return max(code, 1)
-	}
-	return code
 }
 
 // differences returns, by rule, how many violations the record has more and fewer
 // than before, without those of declarations that were renamed or moved.
-func (u *recordUpdate) differences() (more, fewer, moved map[string]int) {
+func (u *moduleUpdate) differences() (more, fewer, moved map[string]int) {
 	more, fewer, moved = map[string]int{}, map[string]int{}, map[string]int{}
 	left := baseline.Counts{}
 	for e, n := range u.record.Violations {
@@ -261,7 +408,7 @@ func (u *recordUpdate) differences() (more, fewer, moved map[string]int) {
 	}
 	for e, n := range u.record.Above(u.want) {
 		if u.change != nil {
-			if old, ok := u.change.edits.MovedFrom(u.module, e); ok {
+			if old, ok := u.change.edits.MovedFrom(u.dir, e); ok {
 				same := min(n, left[old])
 				moved[e.Rule] += same
 				left[old] -= same
