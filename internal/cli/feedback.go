@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -77,6 +78,11 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	// Compare keeps every finding, also those at shadow, those that the baseline
 	// allows and those that share a line with another rule's.
 	o := engine.Options{Dir: root, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), Compare: true, Golyzes: &golyzes{stderr: stderr}, Rules: only, Sole: only != nil, Held: command == "rule held"}
+	if o.Held {
+		// The run keeps only the findings of these rules, and HeldBack has to know
+		// which comments suppress nothing.
+		o.Rules = append(o.Rules, linters.InvalidSuppression)
+	}
 	res, err := engine.Run(o)
 	if err != nil {
 		return fail(err)
