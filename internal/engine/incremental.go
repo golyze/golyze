@@ -40,7 +40,8 @@ type pkgEntry struct {
 	FactsDigest cache.Key
 	Beyond      []byte // see pkgState.beyond
 	// Shown are the declarations of dependencies that are on a line whose
-	// number is in a finding. The entry holds while they stay there.
+	// number is in a finding. The entry holds while their files are the same up
+	// to those lines.
 	Shown   []shownDeclaration
 	Facts   []byte
 	Issues  []report.Issue

@@ -500,7 +500,7 @@ func (s *scan) accessor(info *types.Info, sel *ast.SelectorExpr, stack []ast.Nod
 // it is.
 func (s *scan) position(info *types.Info, sel *ast.SelectorExpr, stack []ast.Node) {
 	fn, ok := info.Uses[sel.Sel].(*types.Func)
-	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "go/token" {
+	if !ok || fn.Pkg() == nil {
 		return
 	}
 	switch fn.Name() {
@@ -508,7 +508,16 @@ func (s *scan) position(info *types.Info, sel *ast.SelectorExpr, stack []ast.Nod
 	default:
 		return
 	}
-	if r := fn.Signature().Recv(); r == nil || typeName(r.Type()) != "FileSet" {
+	r := fn.Signature().Recv()
+	if r == nil {
+		return
+	}
+	if types.IsInterface(r.Type()) {
+		// A FileSet can be behind an interface that takes a position.
+		if !takesPos(fn.Signature()) {
+			return
+		}
+	} else if fn.Pkg().Path() != "go/token" || typeName(r.Type()) != "FileSet" {
 		return
 	}
 	if len(stack) > 0 {
@@ -517,6 +526,17 @@ func (s *scan) position(info *types.Info, sel *ast.SelectorExpr, stack []ast.Nod
 		}
 	}
 	s.follows.Positions = true
+}
+
+// takesPos reports whether the first parameter of sig is a token.Pos, or a type
+// parameter, which can stand for one.
+func takesPos(sig *types.Signature) bool {
+	if sig.Params().Len() == 0 {
+		return false
+	}
+	t := sig.Params().At(0).Type()
+	_, param := types.Unalias(t).(*types.TypeParam)
+	return param || isType(t, "go/token", "Pos")
 }
 
 // ownSyntax reports whether e is a position taken from a go/ast node, as

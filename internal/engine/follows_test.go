@@ -165,6 +165,7 @@ func TestGoRuleFollows(t *testing.T) {
 		{name: "package name", rule: sayRule(func(pass *analysis.Pass) string { return fmt.Sprint(reached(pass.Pkg)) }), follows: rulescan.Follows{Imports: true}, before: strings.Replace(a, "package a", "package z", 1), edit: a, computed: 4, want: []string{"c: ", "package a (\"example.com/m/a\")"}},
 		{name: "line shown", rule: position, follows: rulescan.Follows{Positions: true}, edit: strings.Replace(a, "func A", "// A is.\nfunc A", 1), computed: 3, want: []string{"b: A at 6, T at 10", "d: M at 12, V at 7"}},
 		{name: "line shown, not moved", rule: position, follows: rulescan.Follows{Positions: true}, edit: a + "\n// The end.\n", computed: 1, want: []string{"b: A at 5, T at 9"}},
+		{name: "line shown, taken by an identical one", rule: position, follows: rulescan.Follows{Positions: true}, edit: strings.Replace(a, "\ntype T", "/*\ntype T struct{ F int }\n*/\ntype T", 1), computed: 3, want: []string{"b: A at 5, T at 11"}},
 		{name: "line not shown", rule: marked, follows: read, edit: strings.Replace(a, "type marker", "type other int\n\ntype marker", 1), computed: 1, want: []string{"b: "}},
 		{name: "comment added", rule: marked, follows: read, edit: strings.Replace(a, "func A", "//marked\nfunc A", 1), computed: 2, want: []string{"b: A"}},
 		{name: "comment of a method", rule: marked, follows: read, edit: strings.Replace(a, "func (T) M", "//marked\nfunc (T) M", 1), computed: 3, want: []string{"b: ", "d: M"}},
