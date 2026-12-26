@@ -91,8 +91,7 @@ func TestCompareItems(t *testing.T) {
 		Linters: map[string]Linter{"alpha": {Modules: []string{m}}},
 		Options: map[string]Options{m: {
 			OfferedAs:  map[Item]string{"flag l": "max-lines"},
-			NotOffered: []Decision{{Reason: "Prints the version.", Items: []Item{"flag V"}}},
-			Unreviewed: []Item{"flag old*"},
+			NotOffered: []Decision{{Reason: "Prints the version.", Items: []Item{"flag V"}}, {Reason: "Old.", Items: []Item{"flag old*"}}},
 			NotFound:   map[string]string{"words": "A parameter of Run."},
 		}},
 	}
@@ -120,7 +119,7 @@ func TestCompareItems(t *testing.T) {
 	want(t, d.Unverified, "golyze's words has no counterpart that can be read: A parameter of Run.")
 
 	d = r.CompareItems(code, m, base, head("flag older", "flag extra", "flag (example.com/other)"))
-	want(t, d.Problems, "flag (example.com/other)", "example.com/up has flag extra (new.go)", "the new flag older, and internal/upstream/options.yaml has it under unreviewed")
+	want(t, d.Problems, "flag (example.com/other)", "example.com/up has flag extra (new.go)")
 	want(t, d.Unverified, "words", "flag (example.com/other) (new.go) stands for names that cannot be read")
 
 	// A second analyzer with flags puts the names of the analyzers before them.

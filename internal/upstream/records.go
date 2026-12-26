@@ -32,9 +32,7 @@ type Records struct {
 	Libraries map[string]string
 	Linters   map[string]Linter  // by golyze's name
 	Options   map[string]Options // by the path of a module that Linters names
-	// MaxUnreviewed is the number of items under unreviewed of all Options.
-	MaxUnreviewed int
-	Copies        map[string]Copy // by the directory's name in CopiesDir
+	Copies    map[string]Copy    // by the directory's name in CopiesDir
 }
 
 // Module is an upstream at a version.
@@ -60,7 +58,6 @@ type Options struct {
 	// OfferedAs maps an item of the module to golyze's name for it.
 	OfferedAs  map[Item]string `yaml:"offered-as"`
 	NotOffered []Decision      `yaml:"not-offered"`
-	Unreviewed []Item          `yaml:"unreviewed"`
 	// NotFound are golyze's options and rules that no item stands for, with
 	// where they are upstream.
 	NotFound map[string]string `yaml:"not-found"`
@@ -131,8 +128,7 @@ func Load(root string) (*Records, error) {
 		return nil, err
 	}
 	var options struct {
-		MaxUnreviewed int                `yaml:"max-unreviewed"`
-		Modules       map[string]Options `yaml:"modules"`
+		Modules map[string]Options `yaml:"modules"`
 	}
 	if err := read(filepath.Join(root, OptionsFile), &options); err != nil {
 		return nil, err
@@ -141,11 +137,10 @@ func Load(root string) (*Records, error) {
 		return nil, err
 	}
 	return &Records{
-		Libraries:     linters.Libraries,
-		Linters:       linters.Linters,
-		Options:       options.Modules,
-		MaxUnreviewed: options.MaxUnreviewed,
-		Copies:        copies.Copies,
+		Libraries: linters.Libraries,
+		Linters:   linters.Linters,
+		Options:   options.Modules,
+		Copies:    copies.Copies,
 	}, nil
 }
 
