@@ -151,3 +151,5 @@ VS Code starts a language server only from an extension, and the one for golyze 
 ```
 
 `"explicit"` leaves out the saves that VS Code makes on its own, with `files.autoSave`. The fix of one finding is in the Quick Fix menu on it.
+
+See [x](cli.md#no-such-anchor).
