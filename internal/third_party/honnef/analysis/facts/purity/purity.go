@@ -6,7 +6,6 @@ package purity
 import (
 	"go/types"
 	"reflect"
-	"sync"
 
 	"honnef.co/go/tools/go/ir"
 	"honnef.co/go/tools/go/ir/irutil"
@@ -20,33 +19,14 @@ type IsPure struct{}
 func (*IsPure) AFact()           {}
 func (d *IsPure) String() string { return "is pure" }
 
-// Result holds the purity facts the pass sees. It collects them on first
-// use: only checks of root packages ask, and collecting every fact of every
-// dependency for each package was most of the analyzer's time (golyze).
-type Result struct {
-	once sync.Once
-	all  func() []analysis.ObjectFact
-	pure map[*types.Func]bool
-}
-
-// Pure reports whether fn is pure.
-func (r *Result) Pure(fn *types.Func) bool {
-	r.once.Do(func() {
-		r.pure = map[*types.Func]bool{}
-		for _, fact := range r.all() {
-			r.pure[fact.Object.(*types.Func)] = true
-		}
-	})
-	return r.pure[fn]
-}
+type Result map[*types.Func]*IsPure
 
 var Analyzer = &analysis.Analyzer{
 	Name:       "fact_purity",
 	Doc:        "Mark pure functions",
-	Run:        purity,
-	Requires:   []*analysis.Analyzer{buildir.Analyzer},
-	FactTypes:  []analysis.Fact{(*IsPure)(nil)},
-	ResultType: reflect.TypeFor[*Result](),
+	Run:        result,
+	Requires:   []*analysis.Analyzer{Lazy},
+	ResultType: reflect.TypeFor[Result](),
 }
 
 var pureStdlib = map[string]struct{}{
@@ -275,5 +255,13 @@ func purity(pass *analysis.Pass) (any, error) {
 		check(fn)
 	}
 
-	return &Result{all: pass.AllObjectFacts}, nil
+	return &LazyResult{facts: pass.AllObjectFacts}, nil
+}
+
+func result(pass *analysis.Pass) (any, error) {
+	out := Result{}
+	for _, fact := range pass.ResultOf[Lazy].(*LazyResult).facts() {
+		out[fact.Object.(*types.Func)] = fact.Fact.(*IsPure)
+	}
+	return out, nil
 }

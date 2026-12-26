@@ -37,13 +37,13 @@ copies:
     version: v0.8.2
     files:
       analysis/code/code.go:
-        change: Follows the result type of the purity analyzer.
+        change: MayHaveSideEffects also takes a function that says what is pure.
       analysis/facts/deprecated/deprecated.go:
-        change: Collects the facts on first use.
+        change: Analyzer takes the facts from Lazy.
       analysis/facts/nilness/nilness.go:
         change: Collects the facts on first use.
       analysis/facts/purity/purity.go:
-        change: Collects the facts on first use.
+        change: Analyzer takes the facts from Lazy.
       analysis/report/report.go:
         change: Does not count the output of cgo as generated when it leaves out generated files.
       go/ir/builder.go:
@@ -57,21 +57,23 @@ copies:
       pattern/match.go:
         change: Makes the bindings on first use, and finds fields and symbols with less work.
       simple/s1011/s1011.go:
-        change: Follows the result type of the purity analyzer.
+        change: Uses purity.Lazy.
       staticcheck/sa1016/sa1016.go:
         change: Offers no fix that leaves the call without signals, and SIGTERM only for Notify.
       staticcheck/sa1019/sa1019.go:
-        change: Follows the result type of the deprecated analyzer.
+        change: Uses deprecated.Lazy.
       staticcheck/sa4013/sa4013.go:
         change: >-
           Offers the removal of the double negation first, and keeps the parentheses of the
           operand, and for an operand with a composite literal those around the inner negation.
       staticcheck/sa4017/sa4017.go:
-        change: Follows the result type of the purity analyzer.
+        change: Uses purity.Lazy.
       staticcheck/sa4018/sa4018.go:
-        change: Follows the result type of the purity analyzer.
+        change: Uses purity.Lazy.
     own:
       GOLYZE.md: About the copy.
+      analysis/facts/deprecated/lazy.go: The deprecation facts, collected on first use.
+      analysis/facts/purity/lazy.go: The purity facts, collected on first use.
       golyze/typeindex/typeindex.go: Exposes the type index that the checks share.
 
   staticcheck:

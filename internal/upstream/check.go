@@ -186,14 +186,24 @@ func (r *Records) Modules() []Module {
 	})
 }
 
-// CheckGoMod compares the versions in go.mod with the copies that replace
-// modules.
-func (r *Records) CheckGoMod(root string) ([]string, error) {
+func readGoMod(root string) (*modfile.File, error) {
 	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return nil, err
 	}
-	mod, err := modfile.Parse("go.mod", data, nil)
+	return modfile.Parse("go.mod", data, nil)
+}
+
+// copyAt returns the name of the copy that rep puts in place of a module. ok is
+// false when that is something else.
+func copyAt(rep *modfile.Replace) (name string, ok bool) {
+	return strings.CutPrefix(path.Clean(rep.New.Path), CopiesDir+"/")
+}
+
+// CheckGoMod compares the versions in go.mod with the copies that replace
+// modules.
+func (r *Records) CheckGoMod(root string) ([]string, error) {
+	mod, err := readGoMod(root)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +214,7 @@ func (r *Records) CheckGoMod(root string) ([]string, error) {
 	var p problems
 	for _, rep := range mod.Replace {
 		from := rep.Old.Path
-		name, ok := strings.CutPrefix(path.Clean(rep.New.Path), CopiesDir+"/")
+		name, ok := copyAt(rep)
 		c, recorded := r.Copies[name]
 		switch {
 		case !ok:

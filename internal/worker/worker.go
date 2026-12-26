@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/semver"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/load"
@@ -211,7 +212,7 @@ func main() {
 				return "", err
 			}
 		}
-		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()))
+		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()), ownCopy(golyze, files, out.String()))
 	}
 	<-scanned
 	encoded, err := json.Marshal(info)
@@ -256,6 +257,35 @@ func wrongPackage(dir, list, said string) error {
 		return fmt.Errorf("Analyzers in %s is no list of analyzers, which golyze takes the rules from: declare it as %s\n%s", dir, want, strings.TrimSpace(said)) //golyze:ignore staticcheck/ST1005 Analyzers is the name of a variable
 	}
 	return nil
+}
+
+// ownCopy says that golyze has a copy of a module in place of the one that the
+// rules require, when that can be why they did not build: they import a package
+// that the copy leaves out, or require a later version.
+func ownCopy(golyze *modfile.File, rules []*modfile.File, said string) string {
+	versions := func(f *modfile.File, m string) (out []string) {
+		for _, r := range f.Require {
+			if r.Mod.Path == m {
+				out = append(out, r.Mod.Version)
+			}
+		}
+		return out
+	}
+	var b strings.Builder
+	for _, r := range golyze.Replace {
+		m := r.Old.Path
+		has := versions(golyze, m)
+		if !modfile.IsDirectoryPath(r.New.Path) || len(has) == 0 {
+			continue
+		}
+		later := slices.ContainsFunc(rules, func(f *modfile.File) bool {
+			return slices.ContainsFunc(versions(f, m), func(v string) bool { return semver.Compare(v, has[0]) > 0 })
+		})
+		if later || strings.Contains(said, "package "+m+"/") {
+			fmt.Fprintf(&b, "\ngolyze builds Go rules with its own copy of %s %s, whatever version they require, and leaves out the packages that it does not use itself", m, has[0])
+		}
+	}
+	return b.String()
 }
 
 func readMod(dir string) (*modfile.File, error) {

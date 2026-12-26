@@ -29,7 +29,7 @@ import (
 	"github.com/golyze/golyze/internal/third_party/xtools/printf"
 )
 
-var bodyAnalyzers = []*analysis.Analyzer{printf.Analyzer, ctrlflow.Analyzer, purity.Analyzer, nilness.Analysis, sa5012.Analyzer}
+var bodyAnalyzers = []*analysis.Analyzer{printf.Analyzer, ctrlflow.Analyzer, purity.Lazy, nilness.Analysis, sa5012.Analyzer}
 
 // registerAll registers the facts of every analyzer golyze has, which the
 // facts of the standard library are.

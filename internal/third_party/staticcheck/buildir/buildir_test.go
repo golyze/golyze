@@ -19,7 +19,7 @@ import (
 // the same nilness and purity facts with and without their bodies left
 // out, and which bodies are left out.
 func TestGeneratedFacts(t *testing.T) {
-	for _, a := range []*analysis.Analyzer{nilness.Analysis, purity.Analyzer} {
+	for _, a := range []*analysis.Analyzer{nilness.Analysis, purity.Lazy} {
 		t.Run(a.Name, func(t *testing.T) {
 			skipped := facts(t, a, true)
 			built := facts(t, a, false)

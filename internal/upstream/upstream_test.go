@@ -102,6 +102,10 @@ func TestUpstreamCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	report(t, problems)
+	if problems, err = r.CheckAPI(root, sources); err != nil {
+		t.Fatal(err)
+	}
+	report(t, problems)
 
 	var corpus struct {
 		Tools map[string]struct{ Rev string }
@@ -440,6 +444,74 @@ func TestCheckGoMod(t *testing.T) {
 				"go.mod": "module example.com/golyze\n\nrequire example.com/up " + tt.version + "\n\nreplace " + tt.replace + "\n",
 			})
 			problems, err := r.CheckGoMod(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want(t, problems, tt.want...)
+		})
+	}
+}
+
+func TestCheckAPI(t *testing.T) {
+	const original = `package facts
+
+import "golang.org/x/tools/go/analysis"
+
+type Result struct {
+	Objects map[string]bool // by name
+	hidden  int
+}
+
+func (r Result) Has(name string) bool { return r.Objects[name] }
+
+const (
+	A = iota
+	B
+)
+
+var Analyzer = &analysis.Analyzer{
+	Name:       "facts",
+	Run:        run,
+	FactTypes:  []analysis.Fact{nil},
+	ResultType: reflect.TypeFor[Result](),
+}
+
+func run(pass *analysis.Pass) (any, error) { return Result{}, nil }
+`
+	edit := func(old, new string) string {
+		if !strings.Contains(original, old) {
+			t.Fatalf("no %q to change", old)
+		}
+		return strings.Replace(original, old, new, 1)
+	}
+	for _, tt := range []struct {
+		name, copy string
+		want       []string
+	}{
+		{name: "identical", copy: original},
+		{name: "another way to the result", copy: edit("Run:        run,\n\tFactTypes:  []analysis.Fact{nil},", "Requires: []*analysis.Analyzer{Lazy},\n\tRun:        result,")},
+		{name: "more exported", copy: edit("hidden ", "Shown ") + "\nfunc More() {}\n"},
+		{name: "a field missing", copy: edit("Objects map[string]bool", "objects map[string]bool"), want: []string{"does not export what example.com/up v1.2.0 does, so a Go rule that uses it does not build in golyze: declare as upstream\n\tfield Result.Objects map[string]bool"}},
+		{name: "another result", copy: edit("TypeFor[Result]", "TypeFor[*Result]"), want: []string{"ResultType:\treflect.TypeFor[Result]()"}},
+		{name: "another type", copy: edit("name string) bool", "name int) bool"), want: []string{"func (r Result) Has(name string) bool"}},
+		{name: "a function missing", copy: edit("Has(", "has("), want: []string{"Has(name string) bool"}},
+		{name: "a constant missing", copy: edit("\tB\n", ""), want: []string{"after A: B"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := Module{Module: "example.com/up", Version: "v1.2.0"}
+			repo, src := t.TempDir(), t.TempDir()
+			writeFiles(t, repo, map[string]string{
+				"go.mod":                             "module example.com/golyze\n\nreplace example.com/up => ./internal/third_party/up\n",
+				"internal/third_party/up/a/a.go":     tt.copy,
+				"internal/third_party/up/own/own.go": "package own\n\nfunc Own() {}\n",
+			})
+			writeFiles(t, src, map[string]string{
+				"a/a.go":      original,
+				"a/a_test.go": "package facts\n\nfunc Test() {}\n",
+				"left/out.go": "package left\n\nfunc Out() {}\n",
+			})
+			r := &Records{Copies: map[string]Copy{"up": {Module: m}}}
+			problems, err := r.CheckAPI(repo, map[Module]Source{m: {Dir: src}})
 			if err != nil {
 				t.Fatal(err)
 			}

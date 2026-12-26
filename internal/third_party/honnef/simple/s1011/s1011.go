@@ -21,7 +21,7 @@ var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 	Analyzer: &analysis.Analyzer{
 		Name:     "S1011",
 		Run:      run,
-		Requires: append([]*analysis.Analyzer{generated.Analyzer, purity.Analyzer}, code.RequiredAnalyzers...),
+		Requires: append([]*analysis.Analyzer{generated.Analyzer, purity.Lazy}, code.RequiredAnalyzers...),
 	},
 	Doc: &lint.RawDocumentation{
 		Title: `Use a single \'append\' to concatenate two slices`,
@@ -74,14 +74,14 @@ var checkLoopAppendQ = pattern.MustParse(`
 		(AssignStmt [lhs] "=" [(CallExpr (Builtin "append") [lhs val])])]))`)
 
 func run(pass *analysis.Pass) (any, error) {
-	pure := pass.ResultOf[purity.Analyzer].(*purity.Result)
+	pure := pass.ResultOf[purity.Lazy].(*purity.LazyResult)
 
 	for node, m := range code.Matches(pass, checkLoopAppendQ) {
 		if val, ok := m.State["val"].(types.Object); ok && code.RefersTo(pass, m.State["lhs"].(ast.Expr), val) {
 			continue
 		}
 
-		if m.State["idx"] != nil && code.MayHaveSideEffects(pass, m.State["x"].(ast.Expr), pure) {
+		if m.State["idx"] != nil && code.MayHaveSideEffectsFunc(pass, m.State["x"].(ast.Expr), pure.Pure) {
 			// When using an index-based loop, x gets evaluated repeatedly and thus should be pure.
 			// This doesn't matter for value-based loops, because x only gets evaluated once.
 			continue
@@ -92,7 +92,7 @@ func run(pass *analysis.Pass) (any, error) {
 			continue
 		}
 
-		if code.MayHaveSideEffects(pass, m.State["lhs"].(ast.Expr), pure) {
+		if code.MayHaveSideEffectsFunc(pass, m.State["lhs"].(ast.Expr), pure.Pure) {
 			// The lhs may be dynamic and return different values on each iteration. For example:
 			//
 			// 	func bar() map[int][]int { /* return one of several maps */ }
