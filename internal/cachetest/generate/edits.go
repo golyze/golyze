@@ -88,7 +88,11 @@ var (
 )
 
 func editsOfFile(name, content string) []cachetest.Edit {
-	edits := []cachetest.Edit{{Name: "delete " + name, Remove: []string{name}}}
+	renamed := path.Join(path.Dir(name), "renamed_"+path.Base(name))
+	edits := []cachetest.Edit{
+		{Name: "delete " + name, Remove: []string{name}},
+		{Name: "rename " + name, Remove: []string{name}, Write: cachetest.Files{renamed: content}},
+	}
 	change := func(what, to string) {
 		if to != content {
 			edits = append(edits, cachetest.Edit{Name: what + " " + name, Write: cachetest.Files{name: to}})
