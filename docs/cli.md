@@ -844,6 +844,8 @@ golyze removes old entries by itself:
 - **Results, binaries, cgo's output and the copies that `--new` makes** go when no run has used them for five days. `golyze run` looks for them once a day, at its end. It spends about a hundredth of a second on that, or a tenth of the time of a run that took more than 0.3 seconds, so a large cache takes several runs. With `--no-cache` it does not look.
 - **Binaries with Go rules**, of about 60 MB each, also go when a new one is stored and there are more than ten. The ten used last stay, and those that a run is using.
 
+- **The compiled packages of a release**, about 340 MB, which [`GOLYZE_RULE_BUILD=prebuilt`](custom-rules.md#build-from-compiled-packages) unpacks into `objects`, go when no build has used them for five days. Leave the directory out of a cache that CI saves if its size matters more than the download.
+
 A run without changes only uses the result of the last run. After five days of such runs, the next edit can therefore take as long as a first run.
 
 Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.

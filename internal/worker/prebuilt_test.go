@@ -1,0 +1,322 @@
+package worker
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// oldGo is a release of the same minor version as golyze's Go, for a user who has
+// not updated yet.
+const oldGo = "go1.27.0"
+
+// ruleModuleCase is a module of Go rules that can come out differently when golyze is
+// built from the packages of a release.
+type ruleModuleCase struct {
+	name    string
+	imports string // of the package a, whose rule reports what the expression is
+	expr    string
+	decl    string
+	files   map[string]string
+	gomod   string // added to go.mod
+	want    string // in the output of both builds
+	fails   bool   // the rules do not build
+}
+
+func prebuiltCases(goroot, fork string) []ruleModuleCase {
+	return []ruleModuleCase{
+		{
+			name: "file next to the source", imports: `"os"; "path/filepath"; "runtime"`, expr: "read()",
+			decl:  `func read() string { _, f, _, _ := runtime.Caller(0); b, err := os.ReadFile(filepath.Join(filepath.Dir(f), "list.txt")); if err != nil { return "no list" }; return string(b) }`,
+			files: map[string]string{"a/list.txt": "the list"}, want: "the list (local/a)",
+		},
+		{name: "GOROOT", imports: `"go/build"; "runtime"`, expr: `runtime.GOROOT() + " " + build.Default.GOROOT`, want: goroot + " " + goroot},
+		{
+			name: "source importer", imports: `"go/importer"; "go/token"`, expr: "load()",
+			decl: `func load() string { p, err := importer.ForCompiler(token.NewFileSet(), "source", nil).Import("sort"); if err != nil { return err.Error() }; return "loaded " + p.Path() }`,
+			want: "loaded sort",
+		},
+		{
+			name: "cgo with a stub", imports: `"example.com/m/rules/c"`, expr: "c.Which",
+			files: map[string]string{
+				"c/cgo.go":  "package c\n\n// #define N 1\nimport \"C\"\n\nvar Which = map[bool]string{true: \"with cgo\"}[C.N == 1]\n",
+				"c/stub.go": "//go:build !cgo\n\npackage c\n\nvar Which = \"without cgo\"\n",
+			},
+		},
+		{
+			name: "build tag cgo", imports: `"example.com/m/rules/c"`, expr: "c.Which",
+			files: map[string]string{
+				"c/on.go":  "//go:build cgo\n\npackage c\n\nconst Which = \"tag on\"\n",
+				"c/off.go": "//go:build !cgo\n\npackage c\n\nconst Which = \"tag off\"\n",
+			},
+		},
+		{
+			name: "embedded file", imports: `_ "embed"`, expr: "list", decl: "//go:embed d/list.txt\nvar list string",
+			files: map[string]string{"a/d/list.txt": "an embedded list"}, want: "an embedded list",
+		},
+		{
+			name: "assembly", imports: `"example.com/m/rules/s"`, expr: `map[int64]string{3: "added"}[s.Add(1, 2)]`,
+			files: map[string]string{
+				"s/s.go":       "package s\n\nfunc Add(a, b int64) int64\n",
+				"s/s_amd64.s":  "#include \"textflag.h\"\n\nTEXT ·Add(SB), NOSPLIT, $0-24\n\tMOVQ a+0(FP), AX\n\tADDQ b+8(FP), AX\n\tMOVQ AX, ret+16(FP)\n\tRET\n",
+				"s/s_arm64.s":  "#include \"textflag.h\"\n\nTEXT ·Add(SB), NOSPLIT, $0-24\n\tMOVD a+0(FP), R0\n\tMOVD b+8(FP), R1\n\tADD R1, R0\n\tMOVD R0, ret+16(FP)\n\tRET\n",
+				"s/generic.go": "//go:build !amd64 && !arm64\n\npackage s\n",
+			}, want: "added (local/a)",
+		},
+		{
+			name: "replaced module of golyze", imports: `"go/ast"; "golang.org/x/tools/go/ast/astutil"`,
+			expr:  `map[bool]string{true: "the fork", false: "the original"}[astutil.UsesImport(&ast.File{Name: ast.NewIdent("p")}, "patched")]`,
+			gomod: "\nreplace golang.org/x/tools => " + quote(fork) + "\n", want: "the fork (local/a)",
+		},
+		{
+			name: "import cycle", imports: `"example.com/m/rules/b"`, expr: "b.S",
+			files: map[string]string{"b/b.go": "package b\n\nimport _ \"example.com/m/rules/a\"\n\nconst S = \"s\"\n"},
+			want:  "import cycle not allowed", fails: true,
+		},
+		{name: "compile error", imports: `_ "os"`, expr: "missing", want: "undefined: missing", fails: true},
+	}
+}
+
+func (c ruleModuleCase) write(t *testing.T, tools, sum string) string {
+	t.Helper()
+	// The names in the output have no symbolic links.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod":                 "module example.com/m\n\ngo 1.26\n",
+		"golyze.yaml":            "rules:\n  local/a: error\n",
+		"main.go":                "package main\n\nfunc main() {}\n",
+		".golyze/rules/go.mod":   "module example.com/m/rules\n\ngo 1.26\n\nrequire golang.org/x/tools " + tools + "\n" + c.gomod,
+		".golyze/rules/go.sum":   sum,
+		".golyze/rules/rules.go": "package rules\n\nimport (\n\t\"golang.org/x/tools/go/analysis\"\n\n\t\"example.com/m/rules/a\"\n)\n\nvar Analyzers = []*analysis.Analyzer{a.Analyzer}\n",
+		".golyze/rules/a/a.go": fmt.Sprintf(`package a
+
+import (%s; "golang.org/x/tools/go/analysis")
+
+%s
+
+var Analyzer = &analysis.Analyzer{Name: "a", Doc: "a", Run: func(pass *analysis.Pass) (any, error) {
+	pass.Reportf(pass.Files[0].Name.Pos(), "%%s", %s)
+	return nil, nil
+}}
+`, c.imports, c.decl, c.expr),
+	}
+	for name, content := range c.files {
+		files[".golyze/rules/"+name] = content
+	}
+	for name, content := range files {
+		file := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// testPrebuilt compares what rules report from the golyze of a release that is
+// compiled as a whole with what they report from one that starts from the packages
+// of the release in dist.
+func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
+	mf, err := readMod(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := required(t, mf, "golang.org/x/tools")
+	sum, err := os.ReadFile(filepath.Join(src, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloads := t.TempDir()
+	archive := filepath.Join(downloads, version, ArchiveName(runtime.GOOS, runtime.GOARCH))
+	if err := os.Mkdir(filepath.Dir(archive), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(dist, filepath.Base(archive)), archive); err != nil {
+		t.Fatal(err)
+	}
+	fork := filepath.Join(t.TempDir(), "tools")
+	if err := os.CopyFS(fork, os.DirFS(strings.TrimSpace(command(t, src, nil, "go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/tools")))); err != nil {
+		t.Fatal(err)
+	}
+	patched := filepath.Join(fork, "go", "ast", "astutil", "imports.go")
+	source, err := os.ReadFile(patched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := regexp.MustCompile(`(?m)^func UsesImport\(.*\{$`)
+	if !first.Match(source) {
+		t.Fatal("astutil.UsesImport is not where the test patches it")
+	}
+	if err := os.WriteFile(patched, first.ReplaceAll(source, []byte("$0\n\tif path == \"patched\" {\n\t\treturn true\n\t}\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	goroot := strings.TrimSpace(command(t, src, nil, "go", "env", "GOROOT"))
+
+	run := func(t *testing.T, dir, cacheDir string, more ...string) (out string, code int, info Info) {
+		t.Helper()
+		cmd := exec.Command(bin, "run", "-format", "text")
+		cmd.Dir = dir
+		cmd.Env = append(append(slices.Clip(env), "GOLYZE_CACHE="+cacheDir, urlEnv+"=file://"+filepath.ToSlash(downloads)), more...)
+		b, err := cmd.CombinedOutput()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatal(err)
+		}
+		// Not this one, which depends on the time.
+		out = regexp.MustCompile(`(?m)^golyze: building .*\n`).ReplaceAllString(string(b), "")
+		infos, _ := filepath.Glob(filepath.Join(cacheDir, "worker", "*", infoFile))
+		if len(infos) == 1 {
+			data, err := os.ReadFile(infos[0])
+			if err == nil {
+				err = json.Unmarshal(data, &info)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		return out, cmd.ProcessState.ExitCode(), info
+	}
+	// The archive is unpacked once. Each case has a cache of its own otherwise.
+	objects := t.TempDir()
+	cacheDir := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(objects, "objects"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(objects, "objects"), filepath.Join(dir, "objects")); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	const inFull = "golyze: compiled all of golyze "
+
+	for _, c := range prebuiltCases(goroot, fork) {
+		t.Run(c.name, func(t *testing.T) {
+			dir := c.write(t, tools, string(sum))
+			full, fullCode, info := run(t, dir, cacheDir(t))
+			if info.Compiled != nil {
+				t.Errorf("the default is a build from the packages of the release: %q", info.Compiled)
+			}
+			wantCode := 1
+			if c.fails {
+				wantCode = 2
+			}
+			if fullCode != wantCode || !strings.Contains(full, c.want) {
+				t.Fatalf("exit code %d, want %d and %q:\n%s", fullCode, wantCode, c.want, full)
+			}
+			got, code, info := run(t, dir, cacheDir(t), buildEnv+"=prebuilt")
+			if got != full || code != fullCode {
+				t.Errorf("exit code %d:\n%s\nthe full build: %d\n%s", code, got, fullCode, full)
+			}
+			if c.fails {
+				return
+			}
+			if len(info.Compiled) == 0 {
+				t.Errorf("golyze was compiled as a whole")
+			}
+			if c.gomod != "" || strings.Contains(c.name, "cgo") {
+				return // more than the rules is compiled
+			}
+			for _, path := range info.Compiled {
+				if path != "golyze.local/worker" && !strings.HasPrefix(path, "example.com/") {
+					t.Errorf("%s was compiled: the archive does not have it, or release/build.sh has other flags than PrebuiltFlags", path)
+				}
+			}
+		})
+	}
+
+	versionRule := ruleModuleCase{imports: `"runtime"`, expr: "runtime.Version()"}
+	t.Run("older Go", func(t *testing.T) {
+		if runtime.Version() == oldGo {
+			t.Skip("golyze is built with it")
+		}
+		old := strings.TrimSpace(command(t, os.TempDir(), append(os.Environ(), "GOTOOLCHAIN="+oldGo, "GOWORK=off"), "go", "env", "GOROOT"))
+		user := []string{buildEnv + "=prebuilt", "GOTOOLCHAIN=local", "GOROOT=", "PATH=" + filepath.Join(old, "bin") + string(filepath.ListSeparator) + os.Getenv("PATH")}
+		out, code, _ := run(t, versionRule.write(t, tools, string(sum)), cacheDir(t), user...)
+		// The documentation says so.
+		if want := runtime.Version() + " (local/a)"; code != 1 || !strings.Contains(out, want) || strings.Contains(out, inFull) {
+			t.Errorf("exit code %d, want %q:\n%s", code, want, out)
+		}
+		out, code, _ = run(t, prebuiltCases(old, fork)[1].write(t, tools, string(sum)), cacheDir(t), user...)
+		if want := old + " " + old + " (local/a)"; code != 1 || !strings.Contains(out, want) {
+			t.Errorf("exit code %d, want %q:\n%s", code, want, out)
+		}
+	})
+	t.Run("damaged archive", func(t *testing.T) {
+		data, err := os.ReadFile(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data[len(data)/2] ^= 1
+		if err := errors.Join(os.Remove(archive), os.WriteFile(archive, data, 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		out, code, info := run(t, versionRule.write(t, tools, string(sum)), t.TempDir(), buildEnv+"=prebuilt")
+		if code != 1 || info.Compiled != nil || !strings.HasPrefix(out, inFull) || !strings.Contains(out, "has the checksum") || !strings.Contains(out, "(local/a)") {
+			t.Errorf("exit code %d, compiled %q:\n%s", code, info.Compiled, out)
+		}
+	})
+}
+
+// TestNoPrebuilt has what keeps golyze from building from the packages of a
+// release. Build then compiles everything.
+func TestNoPrebuilt(t *testing.T) {
+	sum := strings.Repeat("0", 64)
+	release := Options{Published: Published{Version: "v0.0.1"}, Release: Release{Go: runtime.Version(), Sum: sum}}
+	t.Setenv(urlEnv, "file://"+filepath.ToSlash(t.TempDir()))
+	for _, tt := range []struct {
+		name    string
+		options func(*Options)
+		need    string
+		want    string
+	}{
+		{"golyze from source", func(o *Options) { o.Release.Sum = "" }, "1.26", "not from the archive of a release"},
+		{"later Go of the user", func(o *Options) { o.Release.Go = "go1.20.1" }, "1.19", "are for go1.20.1, and you have " + runtime.Version()},
+		{"later Go of the rules", func(*Options) {}, "1.99.1", "the rules need go 1.99.1"},
+		{"Go that cannot be downloaded", func(o *Options) {
+			o.Release.Go = strings.Join(strings.SplitN(runtime.Version(), ".", 3)[:2], ".") + ".999"
+		}, "1.26", ".999, which built this release, cannot be used"},
+		{"no archive", func(*Options) {}, "1.26", "no such file"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := release
+			o.CacheDir = t.TempDir()
+			tt.options(&o)
+			p, err := findPrebuilt(o, tt.need, append(os.Environ(), "GOPROXY=off"))
+			if err == nil {
+				p.close()
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got %v, want an error with %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestPrebuiltWanted(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "full": false, "prebuilt": true} {
+		t.Setenv(buildEnv, value)
+		if got, err := PrebuiltWanted(); err != nil || got != want {
+			t.Errorf("%q: got %v, %v", value, got, err)
+		}
+	}
+	t.Setenv(buildEnv, "fast")
+	if _, err := PrebuiltWanted(); err == nil || !strings.Contains(err.Error(), buildEnv+` is "fast": set it to full or prebuilt`) {
+		t.Errorf("got %v", err)
+	}
+}

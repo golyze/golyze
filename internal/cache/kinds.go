@@ -35,10 +35,11 @@ type DirKind struct {
 var (
 	Cgo     = DirKind{"cgo", 32}     // the output of cgo for a package
 	Worker  = DirKind{"worker", 32}  // a golyze with Go rules
+	Objects = DirKind{"objects", 32} // the compiled packages of a release
 	Changed = DirKind{"changed", 16} // a copy of a repository, for --new
 )
 
-var dirKinds = []DirKind{Cgo, Worker, Changed}
+var dirKinds = []DirKind{Cgo, Worker, Objects, Changed}
 
 // In returns the directory of the kind's entries in the cache dir.
 func (k DirKind) In(dir string) string { return filepath.Join(dir, k.name) }
