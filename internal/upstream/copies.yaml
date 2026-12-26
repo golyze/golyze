@@ -281,7 +281,7 @@ copies:
         change: Imports the copy of typeparams.
       stdversion/stdversion.go:
         from: [go/analysis/passes/stdversion/stdversion.go]
-        change: Takes the symbols that are too new from memo.go.
+        change: Takes the symbols that are too new from memo.go, and the message from newer.go.
       stdversion/toonew.go:
         from: [internal/typesinternal/toonew.go]
         change: Unexports the function, and calls PackageSymbols.
@@ -296,4 +296,5 @@ copies:
       printf/printf_test.go: Runs upstream's test data through the copy.
       stdsymbols/stdsymbols.go: Finds the packages that export some names, for the imports that fixes add and names a package from its path.
       stdversion/memo.go: Keeps the symbols that are too new for the run.
+      stdversion/newer.go: Lists the too new symbols that a package uses, for the fixes that golyze leaves out.
       stdversion/stdversion_test.go: Runs upstream's test data through the copy.
