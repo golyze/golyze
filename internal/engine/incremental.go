@@ -51,6 +51,8 @@ type pkgEntry struct {
 	// Untyped: see pkgState.untyped.
 	Untyped bool
 	Refs    []byte // an encoded refSet
+	// Headers are load.Package.Headers, without which the entry does not hold.
+	Headers []load.Header
 }
 
 type depRef struct {

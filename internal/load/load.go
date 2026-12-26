@@ -61,6 +61,12 @@ type Package struct {
 	// CgoErrors say why GoFiles are not cgo's output for a package with RunsCgo.
 	// They are known once WaitCgo returns.
 	CgoErrors []CgoError
+	// Headers are what the C compiler read for the files of cgo's, when the
+	// load keeps them. With HeadersUnknown they can differ from the headers as
+	// they are, so no result of the package can be kept. Both are known once
+	// WaitCgo returns.
+	Headers        []Header
+	HeadersUnknown bool
 
 	// ImportMap maps an import path as written in source to the ID of the
 	// package it resolves to.
@@ -121,6 +127,8 @@ type Graph struct {
 	lacksCgo map[*Package]bool
 	// stopCgo gives up on the files.
 	stopCgo context.CancelFunc
+	// tempCgo holds the files of cgo's of a load without Options.CgoDir.
+	tempCgo string
 }
 
 // WaitCgo waits until the packages that use cgo have the files cgo
@@ -154,11 +162,16 @@ func (g *Graph) LacksCgo(p *Package) bool {
 }
 
 // StopCgo ends what still produces the files WaitCgo waits for, with the
-// processes it started. A run that computes no package has not waited.
+// processes it started. A run that computes no package has not waited. It also
+// removes those files when the load had no directory to keep them in, so call
+// it once they are read.
 func (g *Graph) StopCgo() {
 	if g.cgo != nil {
 		g.stopCgo()
 		<-g.cgo
+	}
+	if g.tempCgo != "" {
+		_ = os.RemoveAll(g.tempCgo)
 	}
 }
 
@@ -184,6 +197,9 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 	}
 	if !o.AsyncCgo {
 		compile()
+		if g.cgoErr != nil {
+			g.StopCgo() // a caller drops a graph that failed
+		}
 		return g.cgoErr
 	}
 	// The imports change the graph's order, which the caller reads at
@@ -271,8 +287,8 @@ type Options struct {
 	Tests    bool
 	Tags     []string
 	Env      []string // nil means the current environment
-	// CgoDir keeps cgo's output between runs; empty uses a directory in
-	// the system's temporary directory.
+	// CgoDir keeps cgo's output between runs; empty keeps none (see
+	// Graph.StopCgo).
 	CgoDir string
 	// AsyncCgo returns before the cgo packages have their files; see
 	// Graph.WaitCgo.

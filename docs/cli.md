@@ -759,6 +759,8 @@ With `golyze run --deny-warnings`, an issue at the `warning` level also exits wi
 
 Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs. A relative path starts at the current directory. Saving the cache helps the most with rules written in Go: the binary that golyze builds with them is kept there too, also with `--no-cache`.
 
+golyze checks a package that uses cgo again when a header that the C compiler read for it changes or is gone, also one outside the package directory. While go's build cache still has cgo's output from before a change that cgo now fails on, such as a removed header, golyze takes it, as `go vet` does; `go clean -cache` ends that. A change of a header of the compiler, the C library or an SDK can go unnoticed, also after `go clean -cache`, and so can one of a header under `/usr/include` that a named one includes, such as `pcap/pcap.h` through `<pcap.h>`; `--no-cache` reads the headers as they are. As with the go command, a header that is added where the compiler now finds it before the one it read is not noticed; `--no-cache` reads no stored output.
+
 golyze removes old entries by itself:
 
 - **Results, binaries, cgo's output and the copies that `--new` makes** go when no run has used them for five days. `golyze run` looks for them once a day, at its end. It spends about a hundredth of a second on that, or a tenth of the time of a run that took more than 0.3 seconds, so a large cache takes several runs. With `--no-cache` it does not look.
