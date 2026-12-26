@@ -1,6 +1,7 @@
 package config
 
 import (
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -243,19 +244,6 @@ func Exists(path string) bool {
 	return err == nil
 }
 
-// Among returns a lookup that takes only these files to exist, without asking
-// the file system.
-func (l *Lookup) Among(paths []string) *Lookup {
-	if l.every != nil {
-		return l
-	}
-	exists := map[string]bool{}
-	for _, p := range paths {
-		exists[p] = true
-	}
-	return &Lookup{loader: l.loader, place: l.place, placeKey: l.placeKey, exists: func(path string) bool { return exists[path] }, nearest: map[string]string{}}
-}
-
 // Every returns the configuration that applies to every file, or nil when
 // each file has its nearest one.
 func (l *Lookup) Every() *Config { return l.every }
@@ -313,12 +301,32 @@ func (l *Lookup) path(dir string) string {
 	}
 	if path = filepath.Join(dir, FileName); !l.exists(path) {
 		path = ""
-		if parent := filepath.Dir(dir); parent != dir {
-			path = l.path(parent)
+		for _, parent := range above(dir) {
+			if path = l.path(parent); path != "" {
+				break
+			}
 		}
 	}
 	l.nearest[dir] = path
 	return path
+}
+
+// above returns the directories that hold dir, the one to ask first in front: the one
+// its path names and, for a symbolic link, the one around what it leads to. By the
+// path alone, a module that is entered through a link would lose the golyze.yaml above
+// it, and pass. By the target alone, a package that is a link out of its module would
+// lose that of the module.
+func above(dir string) []string {
+	parent := filepath.Dir(dir)
+	if parent == dir {
+		return nil
+	}
+	if fi, err := os.Lstat(dir); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		if real := filepath.Dir(RealDir(dir)); real != parent {
+			return []string{parent, real}
+		}
+	}
+	return []string{parent}
 }
 
 // In returns the configuration of the files in dir. The same file gives the
@@ -356,17 +364,24 @@ func (l *Lookup) Misnamed(dirs []string) []string {
 	}
 	var out []string
 	seen := map[string]bool{}
-	for _, dir := range dirs {
-		for !seen[dir] {
-			seen[dir] = true
-			for _, name := range notRead {
-				path := filepath.Join(dir, name)
-				if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
-					out = append(out, path)
-				}
-			}
-			dir = filepath.Dir(dir)
+	var climb func(dir string)
+	climb = func(dir string) {
+		if seen[dir] {
+			return
 		}
+		seen[dir] = true
+		for _, name := range notRead {
+			path := filepath.Join(dir, name)
+			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+				out = append(out, path)
+			}
+		}
+		for _, parent := range above(dir) {
+			climb(parent)
+		}
+	}
+	for _, dir := range dirs {
+		climb(dir)
 	}
 	slices.Sort(out)
 	return out
@@ -379,25 +394,25 @@ func (l *Lookup) Absent(dirs, modules []string) []string {
 		return nil
 	}
 	out := map[string]bool{}
-	above := func(dir string) {
-		for {
-			path := filepath.Join(dir, FileName)
-			if out[path] || l.pathOf(dir) == path {
+	var add func(dir string)
+	add = func(dir string) {
+		path := filepath.Join(dir, FileName)
+		if out[path] || l.pathOf(dir) == path {
+			return
+		}
+		out[path] = true
+		for _, parent := range above(dir) {
+			add(parent)
+			if l.pathOf(parent) != "" {
 				return
 			}
-			out[path] = true
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				return
-			}
-			dir = parent
 		}
 	}
 	for _, dir := range dirs {
-		above(l.placed(dir, false))
+		add(l.placed(dir, false))
 	}
 	for _, dir := range modules {
-		above(l.placed(dir, true))
+		add(l.placed(dir, true))
 	}
 	return slices.Sorted(maps.Keys(out))
 }
