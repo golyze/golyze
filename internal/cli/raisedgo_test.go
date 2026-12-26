@@ -126,21 +126,47 @@ func TestRunNewWithRaisedGoLinesOfModulesThatMoved(t *testing.T) {
 	wantRaised(t, 0, "b/go.mod:3: go went from 1.21 to 1.23"+shows+"c/go.mod:3: go went from 1.21 to 1.24"+shows+"0 new since HEAD (2 existing not shown)\n", "./b/...", "./c/...")
 }
 
-// go takes a later toolchain for the later line, and its standard library can have
-// deprecated something since.
-func TestRunNewWithAGoLineThatTakesALaterToolchain(t *testing.T) {
+// laterToolchain makes go one of Go 1.25 that takes that of the test for the go line
+// with the version it returns.
+func laterToolchain(t *testing.T) string {
+	t.Helper()
 	const old = "go1.25.0"
 	if out, err := exec.Command("env", "GOTOOLCHAIN="+old, "GOWORK=off", "go", "env", "GOVERSION").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
+	t.Setenv("GOROOT", "")
+	t.Setenv("GOTOOLCHAIN", old+"+auto")
+	return strings.TrimPrefix(strings.Fields(runtime.Version())[0], "go")
+}
+
+// A package that does not type-check with the later toolchain did before the change.
+func TestRunNewWithAGoLineThatBreaksAPackage(t *testing.T) {
+	version := laterToolchain(t)
+	const p = "package p\n\nimport \"fmt\"\n\nfunc F() { fmt.Println(name) }\n"
+	repository(t, map[string]string{
+		"go.mod": withGo("1.25"), "golyze.yaml": "rules:\n  govet/printf: error\n",
+		"m.go": copies, "p/p.go": p, "p/old.go": "//go:build !go1.26\n\npackage p\n\nconst name = \"p\"\n",
+	})
+	raise := map[string]string{"go.mod": withGo(version)}
+	put(t, raise)
+	wantRaised(t, 1, "p/p.go:5:24: undefined: name (golyze/typecheck)\n1 new since HEAD (0 existing not shown)\n")
+
+	// The change also makes it type-check again.
+	put(t, map[string]string{"p/new.go": "//go:build go1.26\n\npackage p\n\nconst name = \"p\"\n"})
+	wantRaised(t, 0, "0 new since HEAD (0 existing not shown)\n")
+	put(t, map[string]string{"p/p.go": p + "\nfunc G() { fmt.Printf(\"%d\", \"x\") }\n"})
+	wantRaised(t, 1, "p/p.go:7:24: printf: fmt.Printf format %d has arg \"x\" of wrong type string (govet/printf)\n1 new since HEAD (0 existing not shown)\n")
+}
+
+// go takes a later toolchain for the later line, and its standard library can have
+// deprecated something since.
+func TestRunNewWithAGoLineThatTakesALaterToolchain(t *testing.T) {
+	version := laterToolchain(t)
 	repository(t, map[string]string{
 		"go.mod": withGo("1.25"), "golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
 		"m.go": "package m\n\nimport \"net/http/httputil\"\n\nfunc F(p *httputil.ReverseProxy) { p.Director = nil }\n",
 	})
-	version := strings.TrimPrefix(strings.Fields(runtime.Version())[0], "go")
 	put(t, map[string]string{"go.mod": withGo(version)})
-	t.Setenv("GOROOT", "")
-	t.Setenv("GOTOOLCHAIN", old+"+auto")
 	wantRaised(t, 0, "go.mod:3: go went from 1.25 to "+version+", which shows 1 finding in code from before this change (staticcheck/SA1019 1); golyze run fails on it until golyze baseline update records it\n"+
 		"0 new since HEAD (1 existing not shown)\n")
 }

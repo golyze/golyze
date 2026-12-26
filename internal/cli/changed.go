@@ -533,6 +533,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, fmt.Errorf("cannot lint the code at %s: %w", c.reference.Name, err)
 	}
 	c.before = before.Errors
+	if before.OldGo != nil {
+		// A package that only the raise breaks did type-check before the change, so
+		// that it does not now is new.
+		before = withoutBroken(before.OldGo, before)
+	}
 	typesOnly := func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) }
 	before.Issues = slices.DeleteFunc(before.Issues, typesOnly)
 	onePerLine := func(issues []report.Issue) []report.Issue {
