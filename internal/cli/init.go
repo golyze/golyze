@@ -64,7 +64,7 @@ func runInit(inv invocation) int {
 		return fail(fmt.Errorf("there is no go.mod in %s or above it: run golyze init in a Go module", dir))
 	}
 	repo := repositoryRoot(module)
-	rel := relativeTo(real)
+	rel := shownFrom(real)
 	plan, err := planInit(module, repo, rel)
 	if err != nil {
 		return fail(fmt.Errorf("%w; nothing was written", err))

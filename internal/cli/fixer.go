@@ -15,6 +15,7 @@ import (
 
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
@@ -151,7 +152,7 @@ func (f *fixer) settle(back int, next step) {
 	for i, s := range steps[back+1:] {
 		for _, is := range s.fixed {
 			name := is.Pos.Filename
-			rules[name] = append(rules[name], printable(is.Rule))
+			rules[name] = append(rules[name], escape.Text(is.Rule))
 			if back+1+i == at+1 { // found in the code that is left
 				lines[name] = append(lines[name], is.Pos.Line)
 			}
@@ -159,7 +160,7 @@ func (f *fixer) settle(back int, next step) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(rules)) {
 		slices.Sort(rules[name])
-		fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s undo each other", strings.Join(slices.Compact(rules[name]), " and "), printable(relativeTo(f.dir)(name)))
+		fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s undo each other", strings.Join(slices.Compact(rules[name]), " and "), escape.Text(relativeTo(f.dir)(name)))
 		slices.Sort(lines[name])
 		var at []string
 		for _, line := range slices.Compact(lines[name]) {
@@ -633,14 +634,14 @@ func (f *fixer) drop(u ruleIn, packages map[string]engine.Package, a *attempt) {
 			name = p.Path
 		}
 	}
-	fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s are left out: the code does not type-check with them", printable(u.rule), printable(name))
+	fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s are left out: the code does not type-check with them", escape.Text(u.rule), escape.Text(name))
 	if e := a.firstError(); e != nil {
 		text, ok := a.edited[e.File]
 		if !ok {
 			text, _ = f.read(e.File)
 		}
 		line := 1 + bytes.Count(text[:min(e.Offset, len(text))], []byte("\n"))
-		fmt.Fprintf(f.stderr, " (%s:%d with the fixes: %s)", printable(relativeTo(f.dir)(e.File)), line, printable(e.Message))
+		fmt.Fprintf(f.stderr, " (%s:%d with the fixes: %s)", escape.Text(relativeTo(f.dir)(e.File)), line, escape.Text(e.Message))
 	}
 	fmt.Fprintln(f.stderr)
 }
@@ -668,7 +669,7 @@ const maxPlaces = 3
 // that the applied ones delete.
 func (f *fixer) writeNotes(fixed []report.Issue) {
 	at := func(is report.Issue) string {
-		return fmt.Sprintf("%s:%d", printable(relativeTo(f.dir)(is.Pos.Filename)), is.Pos.Line)
+		return fmt.Sprintf("%s:%d", escape.Text(relativeTo(f.dir)(is.Pos.Filename)), is.Pos.Line)
 	}
 	type leftOut struct{ rule, why string }
 	places := map[leftOut][]string{}
@@ -692,12 +693,12 @@ func (f *fixer) writeNotes(fixed []report.Issue) {
 		if n := len(in) - maxPlaces; n > 0 {
 			in, more = in[:maxPlaces], fmt.Sprintf(" and %d more", n)
 		}
-		fmt.Fprintf(f.stderr, "golyze: the "+what+" left out at %s%s: %s\n", printable(key.rule), strings.Join(in, ", "), more, key.why)
+		fmt.Fprintf(f.stderr, "golyze: the "+what+" left out at %s%s: %s\n", escape.Text(key.rule), strings.Join(in, ", "), more, key.why)
 	}
 	for _, is := range fixed {
 		for _, text := range f.lost[is] {
 			text, _, _ = strings.Cut(text, "\n")
-			fmt.Fprintf(f.stderr, "golyze: %s: the fix of %s deletes the comment %s\n", at(is), printable(is.Rule), printable(text))
+			fmt.Fprintf(f.stderr, "golyze: %s: the fix of %s deletes the comment %s\n", at(is), escape.Text(is.Rule), escape.Text(text))
 		}
 	}
 }

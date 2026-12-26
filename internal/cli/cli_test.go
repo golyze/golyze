@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 func TestParse(t *testing.T) {
@@ -242,15 +243,15 @@ func TestConfigShowGoMod(t *testing.T) {
 	}
 }
 
-// A file of the repository is quoted even without a line.
+// A file of the repository is escaped even without a line.
 func TestFormatPlace(t *testing.T) {
-	quote := printable
+	quote := escape.Text
 	for _, tc := range []struct {
 		place engine.Place
 		want  string
 	}{
 		{engine.Place{Source: "golyze:recommended"}, "golyze:recommended"},
-		{engine.Place{Source: "a\nb", Extended: true}, `"a\nb" (extends)`},
+		{engine.Place{Source: "a\nb", Extended: true}, `a\nb (extends)`},
 		{engine.Place{Source: "a.yaml", Line: 2}, "a.yaml:2"},
 	} {
 		if got := formatPlace(tc.place, quote); got != tc.want {

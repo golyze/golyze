@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/golyze/golyze/internal/escape"
 )
 
 // Update is what the files of a record become with other numbers: all of them, or
@@ -38,7 +40,7 @@ func (r *Record) With(violations Counts) (*Update, error) {
 			return nil, err
 		}
 		if n > most {
-			return nil, fmt.Errorf("%q has %d violations, and golyze records at most %d", e, n, most)
+			return nil, fmt.Errorf(`"%s" has %d violations, and golyze records at most %d`, escape.Text(e.String()), n, most)
 		}
 		if rules[e.Rule] == nil {
 			rules[e.Rule] = Counts{}

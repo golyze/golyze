@@ -186,7 +186,7 @@ func placeOf(c *config.Config, r config.Rule, o *config.Override) Place {
 
 // globPlace names a glob of ignores and where it is written, seen from dir.
 func globPlace(dir string, g config.Glob) string {
-	return fmt.Sprintf("%q (%s:%d)", g.Pattern, RelativeTo(dir)(g.Source), g.Line)
+	return fmt.Sprintf(`"%s" (%s:%d)`, g.Pattern, RelativeTo(dir)(g.Source), g.Line)
 }
 
 // notLinted says why a run that names file reports nothing on it, or "".

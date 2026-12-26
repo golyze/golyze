@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/lsp"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -66,10 +67,10 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 
 // brokenBy says what does not type-check after a fix.
 func brokenBy(a *attempt) string {
-	why := printable(a.broken[0].Path) + " does not type-check with it"
+	why := escape.Text(a.broken[0].Path) + " does not type-check with it"
 	e := a.firstError()
 	if e == nil {
 		return why
 	}
-	return fmt.Sprintf("%s: %s", why, printable(e.Message))
+	return fmt.Sprintf("%s: %s", why, escape.Text(e.Message))
 }

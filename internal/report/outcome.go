@@ -98,7 +98,7 @@ func (o Outcome) Line(extra Extra, rel func(string) string) string {
 	case o.Packages == 0 && len(counts) == 0 && len(o.NothingToLint) > 0:
 		var why []string
 		for _, u := range o.NothingToLint[:min(listed, len(o.NothingToLint))] {
-			why = append(why, name(u.Filename)+" "+escape.Line(u.Reason))
+			why = append(why, name(u.Filename)+" "+escape.Text(u.Reason))
 		}
 		if n := len(o.NothingToLint) - listed; n > 0 {
 			why = append(why, fmt.Sprintf("and %d more", n))

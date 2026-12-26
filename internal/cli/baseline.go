@@ -16,6 +16,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -44,7 +45,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		for _, arg := range inv.args {
 			if _, err := os.Stat(arg); err != nil && !strings.ContainsAny(arg, "./") {
-				return fail(fmt.Errorf("unknown baseline command %q, and there is no such path: golyze baseline lists the recorded violations, and %s makes the record match the code", arg, baseline.UpdateCommand))
+				return fail(fmt.Errorf(`unknown baseline command "%s", and there is no such path: golyze baseline lists the recorded violations, and %s makes the record match the code`, escape.Text(arg), baseline.UpdateCommand))
 			}
 		}
 		module, err := baseline.ModuleRoot(dir)
@@ -197,7 +198,7 @@ func writeNumbers(w io.Writer, numbers map[string]int, off func(string) bool) {
 		if off != nil && off(name) {
 			note = " (off)"
 		}
-		fmt.Fprintf(w, "%-*s  %*d%s\n", wide, printable(name), digits, numbers[name], note)
+		fmt.Fprintf(w, "%-*s  %*d%s\n", wide, escape.Text(name), digits, numbers[name], note)
 	}
 }
 

@@ -451,5 +451,5 @@ func placeArg(arg string) (file string, line int, err error) {
 			return strings.Join(parts[:n-1], ":"), line, nil
 		}
 	}
-	return "", 0, fmt.Errorf("%q is no place (want <file>:<line>)", arg)
+	return "", 0, fmt.Errorf(`"%s" is no place (want <file>:<line>)`, escape.Text(arg))
 }

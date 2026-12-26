@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/rulemod"
 	"golang.org/x/mod/semver"
 )
@@ -73,13 +74,13 @@ func ruleNew(inv invocation) int {
 	if err := p.write(made.Change); err != nil {
 		return fail(err)
 	}
-	at := func(name string) string { return printable(p.rel(filepath.Join(p.rules, filepath.FromSlash(name)))) }
+	at := func(name string) string { return escape.Text(p.rel(filepath.Join(p.rules, filepath.FromSlash(name)))) }
 	test := "go test ./..."
 	if inWorkspace(p.home) {
 		test = "GOWORK=off " + test // the workspace does not have the module
 	}
 	fmt.Fprintf(inv.stdout, "wrote %s, with a test in %s and its examples in %s\n%s", at(made.Rule), at(made.Test), at(made.Data),
-		p.next([]string{"local/" + name}, fmt.Sprintf("edit the rule and the examples, run `%s` in %s", test, printable(p.rel(p.rules)))))
+		p.next([]string{"local/" + name}, fmt.Sprintf("edit the rule and the examples, run `%s` in %s", test, escape.Text(p.rel(p.rules)))))
 	return 0
 }
 
@@ -119,7 +120,7 @@ func ruleAdd(inv invocation) int {
 	if err := p.write(change); err != nil {
 		return fail(err)
 	}
-	list := printable(p.rel(filepath.Join(p.rules, added[0].File)))
+	list := escape.Text(p.rel(filepath.Join(p.rules, added[0].File)))
 	var ids, unnamed []string
 	for _, a := range added {
 		fmt.Fprintf(inv.stdout, "added %s %s to %s\n", a.Expr, a.Version, list)
@@ -204,7 +205,7 @@ func (p *rulePlace) module() rulemod.Module {
 	if err != nil {
 		top = ""
 	}
-	return rulemod.Module{Dir: p.rules, Path: rulemod.NewPath(top, p.home), Tools: toolsVersion(), Shown: printable(p.rel(p.rules))}
+	return rulemod.Module{Dir: p.rules, Path: rulemod.NewPath(top, p.home), Tools: toolsVersion(), Shown: escape.Text(p.rel(p.rules))}
 }
 
 // toolsVersion is the version of golang.org/x/tools in this golyze, which the
@@ -228,7 +229,7 @@ func (p *rulePlace) write(c *rulemod.Change) error {
 	}
 	err = rulemod.Write(top, p.rules, c)
 	if taken := (*rulemod.ErrTaken)(nil); errors.As(err, &taken) {
-		return fmt.Errorf("%s already exists", printable(p.rel(taken.What)))
+		return fmt.Errorf("%s already exists", escape.Text(p.rel(taken.What)))
 	}
 	if err != nil {
 		return fmt.Errorf("cannot write the rule: %w", err)
@@ -324,7 +325,7 @@ func (p *rulePlace) next(ids []string, todo string) string {
 		return then + "create golyze.yaml here with:\n" +
 			"  extends:\n    - golyze:recommended\n  rules:\n" + lines(ids, "    ")
 	}
-	where := printable(p.rel(p.cfg.Path))
+	where := escape.Text(p.rel(p.cfg.Path))
 	var missing []string
 	var out strings.Builder
 	for _, id := range ids {

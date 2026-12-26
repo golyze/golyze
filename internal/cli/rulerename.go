@@ -21,6 +21,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/detects"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/rename"
@@ -61,7 +62,7 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 		}
 		fmt.Fprintf(inv.stdout, "renamed %s to %s in %s\n", r.old, r.new, count(len(files), "file"))
 		for _, f := range files {
-			fmt.Fprintln(inv.stdout, printable(r.rel(f)))
+			fmt.Fprintln(inv.stdout, escape.Text(r.rel(f)))
 		}
 		return 0
 	}
