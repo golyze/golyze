@@ -313,7 +313,7 @@ func TestNestedBuildsOfFilesLeftOut(t *testing.T) {
 	}
 	n := newNestedTree(t, files)
 	n.put(map[string]string{"e2e/golyze.yaml": tagged})
-	for _, pattern := range []string{"example.com/m/...", "example.com/...", "example.com/m...", "all", "work", "./..."} {
+	for _, pattern := range []string{"example.com/m/...", "example.com/...", "example.com/m...", "work", "./..."} {
 		if _, _, err := n.run(".", n.cache, ".", pattern); err == nil || !strings.Contains(err.Error(), "different builds") {
 			t.Errorf("%s: %v", pattern, err)
 		}

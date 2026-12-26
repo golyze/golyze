@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 // installation that use cgo. With `import "C"` faked, they crash on
 // expressions without a type.
 func TestStandardTargetsWithCgo(t *testing.T) {
+	src := goSource(t)
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "m.go": "package m\n"})
 	for _, tc := range []struct {
@@ -33,7 +35,11 @@ func TestStandardTargetsWithCgo(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				res, err := Run(Options{Dir: dir, Patterns: tc.patterns, Config: cfg, CacheDir: t.TempDir()})
+				var patterns []string
+				for _, p := range tc.patterns { // by path, since golyze refuses the import paths
+					patterns = append(patterns, filepath.Join(src, p))
+				}
+				res, err := Run(Options{Dir: dir, Patterns: patterns, Config: cfg, CacheDir: t.TempDir()})
 				if err != nil {
 					t.Fatal(err)
 				}
