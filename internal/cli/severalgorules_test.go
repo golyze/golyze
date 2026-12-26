@@ -146,7 +146,7 @@ main.go:5:2: at the root (local/call)
 	const twice = "a/twice.go"
 	put(t, map[string]string{twice: "package a\n\nfunc G() { print(1) }\n"})
 	updateWith(t, bin, "local/call: 4 more\nlocal/more: 1 more\n"+matches)
-	for _, tc := range [][]string{{"no recorded violations\n", "local/call", "./off"}, {"b  1\n", "local/more"}, {".  2\n", "local/call", "./a"}, {"b  1\n", "local/more", "./b", "./off"}} {
+	for _, tc := range [][]string{{"no recorded violations\n", "local/call", "./off"}, {"b/...  1\n", "local/more"}, {"a  2\n", "local/call", "./a"}, {"b/...  1\n", "local/more", "./b", "./off"}} {
 		out, err := exec.Command(bin, append([]string{"baseline", "--rules"}, tc[1:]...)...).CombinedOutput()
 		if err != nil || string(out) != tc[0] {
 			t.Errorf("baseline --rules %q: %v\n%s", tc[1:], err, out)
