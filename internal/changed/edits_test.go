@@ -1,6 +1,10 @@
 package changed
 
-import "testing"
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
 
 func TestAlikeWithCallsOfTheSameName(t *testing.T) {
 	for name, tc := range map[string]struct{ before, after string }{
@@ -30,5 +34,28 @@ func TestAlikeWithCallsOfTheSameName(t *testing.T) {
 				t.Errorf("got %d renames, want 1", len(got))
 			}
 		})
+	}
+}
+
+// Once every name is hidden, many declarations of one shape have the same
+// lines, which then find no pair.
+func TestAlikeAmongManyOfOneShape(t *testing.T) {
+	decls := func(typ, name, first string) []*unit {
+		src := "package a\n"
+		for i := range 60 {
+			last := "x"
+			if i == 0 {
+				last = first
+			}
+			src += fmt.Sprintf("func (s *%[1]s) %[2]s%[3]d() {\n\ts.load%[3]d()\n\ts.check%[3]d()\n\tlog(%[4]q)\n}\n"+
+				"func (s *%[1]s) load%[3]d() {}\nfunc (s *%[1]s) check%[3]d() {}\n", typ, name, i, last)
+		}
+		return unitsOf("a.go", "a.go", []byte(src))
+	}
+	got := alike(decls("Server", "Handle", "x"), decls("API", "Serve", "y"))
+	if !slices.ContainsFunc(got, func(r renaming) bool {
+		return r.was.at.decl == "(*Server).Handle0" && r.now.at.decl == "(*API).Serve0"
+	}) {
+		t.Error("(*Server).Handle0 has no pair")
 	}
 }
