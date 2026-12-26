@@ -28,7 +28,6 @@ func repository(t *testing.T, files map[string]string) {
 	textFormat(t)
 	module(t, files)
 	git(t, "init", "-q", "-b", "main")
-	git(t, "config", "maintenance.auto", "false")
 	commitAll(t)
 }
 
@@ -661,7 +660,6 @@ func TestRenameGoRule(t *testing.T) {
 		".golyze/rules/lax.go":  "package rules\n\nimport \"golang.org/x/tools/go/analysis\"\n\nfunc init() {\n\tAnalyzers = append(Analyzers, &analysis.Analyzer{Name: \"lax\", Doc: \"lax\", Run: func(*analysis.Pass) (any, error) { return nil, nil }})\n}\n",
 	})
 	git(t, "init", "-q", "-b", "main")
-	git(t, "config", "maintenance.auto", "false")
 	put(t, map[string]string{".golyze/baseline/local/noexit.yaml": "\".:main\": 1\n"})
 	golyze(0, "0 findings (1 in the baseline not shown)", "run")
 	commitAll(t)
