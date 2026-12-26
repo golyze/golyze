@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/gob"
 	"errors"
 	"fmt"
@@ -366,6 +367,23 @@ func Run(o Options) (*Result, error) {
 	// that of an analyzer it has. They are computed next to those it has.
 	var known []*analysis.Analyzer
 	unknown := false
+	// unshipped: an analyzer that golyze knows has no facts in the bundle, so
+	// the standard library is computed for it as for an unknown one.
+	unshipped := false
+	// bundled reports whether the bundle has the facts of a. A published
+	// analyzer that golyze knows by its fact type is not in it, and dropping the
+	// bundle for one would run every built-in facts analyzer on the standard
+	// library too.
+	bundled := func(a *analysis.Analyzer) bool {
+		if len(a.FactTypes) == 0 {
+			return true
+		}
+		if bundle == nil || !driver.KnownFacts(a) {
+			return false
+		}
+		_, ok := bundle.Flags[a.Name]
+		return ok
+	}
 	for _, a := range factAnalyzers {
 		if !driver.KnownFacts(a) {
 			unknown = true
@@ -386,6 +404,11 @@ func Run(o Options) (*Result, error) {
 		key := stdfacts.Key(g.Toolchain, g.GoEnv, lopts.Tags)
 		if bundle, err = stdfacts.Load(key, driver.FactAnalyzers(known)); err != nil {
 			return nil, err
+		}
+		if bundle != nil && !slices.ContainsFunc(known, bundled) {
+			bundle = nil
+		} else if bundle != nil && slices.ContainsFunc(known, func(a *analysis.Analyzer) bool { return !bundled(a) }) {
+			unshipped = true
 		}
 		logf("standard library facts %q: %v", key, bundle != nil)
 	}
@@ -423,7 +446,7 @@ func Run(o Options) (*Result, error) {
 		st := &pkgState{}
 		state[p] = st
 		_, shipped := shippedFacts(p)
-		if shipped && !unknown {
+		if shipped && !unknown && !unshipped {
 			// The bundle is fixed per toolchain, so its key stands for
 			// both the API and the facts.
 			st.decided, st.bundled = true, true
@@ -765,7 +788,7 @@ func Run(o Options) (*Result, error) {
 				}
 				return stdTypes.Package(p.PkgPath)
 			},
-			StdFacts: shippedFacts,
+			StdFacts: shippedFacts, Shipped: bundled,
 			Facts: func(p *load.Package) ([]byte, bool) {
 				if st := state[p]; st != nil && st.decided && !st.skipped {
 					return st.facts, true
@@ -1237,21 +1260,68 @@ func BinaryID() string {
 	if err != nil {
 		return ""
 	}
-	return binaryIDOf(exe)
+	return binaryIDOf(exe) + NotInBinary
 }
 
-// binaryIDOf resolves links because an upgrade with Nix changes nothing else:
-// every file in its store has the same modification time, and two builds can
-// have the same size. macOS reports the link as the path of the executable.
+// NotInBinary stands for the rules of a golyze whose executable does not hold
+// them: the stand-in of the tests for a build with Go rules, which is one file
+// for every set of rules. The ID of the executable alone would be one for all.
+var NotInBinary string
+
+// binaryIDOf is the ID that the Go linker wrote into the executable, which
+// follows from its content: a golyze that a CI job installs again is the same
+// build, although its file is new. Without one, it is the path, the size and
+// the modification time. Links are resolved because an upgrade with Nix, which
+// builds without the ID, changes nothing else: every file in its store has the
+// same modification time, and two builds can have the same size. macOS reports
+// the link as the path of the executable.
 func binaryIDOf(exe string) string {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
+	}
+	// Only an ID in the form of the go command, which ends in a hash of the
+	// content: one that a build sets with the linker's -buildid says nothing
+	// about the build, and two builds with the same one would share a cache.
+	if id := goBuildID(exe); strings.Count(id, "/") == 3 && !slices.Contains(strings.Split(id, "/"), "") {
+		return "go build ID " + id
 	}
 	fi, err := os.Stat(exe)
 	if err != nil {
 		return exe
 	}
 	return fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
+}
+
+// goBuildID returns the build ID of a Go executable, or "" when the start of
+// the file has none. The linker writes it into an ELF note, and at the start
+// of the text of other formats; the go command finds both in the first 32 KiB
+// in most executables, and that is as far as this looks.
+func goBuildID(exe string) string {
+	f, err := os.Open(exe)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, 32<<10)
+	n, _ := io.ReadFull(f, buf)
+	buf = buf[:n]
+	// An ELF note: the sizes of the name and of the ID, the type 4, and the name.
+	const elfName = "\x04\x00\x00\x00Go\x00\x00"
+	if i := bytes.Index(buf, []byte(elfName)); i >= 8 && bytes.HasPrefix(buf, []byte("\x7fELF")) {
+		size := int(binary.LittleEndian.Uint32(buf[i-4:]))
+		if id := buf[i+len(elfName):]; binary.LittleEndian.Uint32(buf[i-8:]) == 4 && size > 0 && size <= len(id) {
+			return string(id[:size])
+		}
+		return ""
+	}
+	const prefix, suffix = "\xff Go build ID: \"", "\"\n \xff"
+	if i := bytes.Index(buf, []byte(prefix)); i >= 0 {
+		id := buf[i+len(prefix):]
+		if j := bytes.Index(id, []byte(suffix)); j > 0 {
+			return string(id[:j])
+		}
+	}
+	return ""
 }
 
 // relevantEnv lists the environment that can change what go list reports

@@ -116,8 +116,11 @@ func (x *exactCopies) tier(a *analysis.Analyzer) depTier {
 
 // unknown lists the analyzers of all whose facts golyze does not ship, with
 // everything they take.
-func (x *exactCopies) unknown(all []*analysis.Analyzer) []*analysis.Analyzer {
-	return x.closure(slices.DeleteFunc(slices.Clone(all), KnownFacts))
+func (x *exactCopies) unknown(all []*analysis.Analyzer, shipped func(*analysis.Analyzer) bool) []*analysis.Analyzer {
+	if shipped == nil {
+		shipped = KnownFacts
+	}
+	return x.closure(slices.DeleteFunc(slices.Clone(all), shipped))
 }
 
 // like is the analyzer that has to run on n before a, because a may take its

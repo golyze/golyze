@@ -597,6 +597,236 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-26: the first run with Go rules on an empty cache
+
+What a CI job without caches waits for when the repository has Go rules, and
+what shortens it. Measured in a Linux container with 4 CPUs and Go 1.27.5, not
+on the runners, so only the ratios carry over. The rules are the 11 analyzers
+of `bench/published`; "empty" means that the Go build cache and golyze's cache
+are both empty, and the module cache is filled.
+
+Where the time goes, lazygit, main at 981d938:
+
+| Part | Wall time |
+|---|---|
+| Whole run, everything empty | 30.5s (2 CPUs: 47.6s) |
+| of it, `go build` of golyze with the rules | 25.9s, 82s of CPU time |
+| of it, the lint | 3.1s |
+| The same run without the rules | 1.1s |
+
+The build is 43% standard library (238 packages, 38s of CPU time), 17%
+golyze's own packages, 19% staticcheck, 13% golang.org/x/tools, 6% the rules'
+dependencies and 1.5% the link. An empty module cache adds 1.5 seconds. With
+100 generated rules without facts in place of the published analyzers the
+build takes as long (24.5s), and the lint 1.55s instead of 1.14s.
+
+Adopted:
+
+- **The build takes no profile.** `-pgo` applies to every package, so the
+  standard library that the user's own builds left in the Go build cache was
+  compiled again. After `go build ./... && go vet ./...` in lazygit the build
+  takes 14.7s instead of 23.3s. With an empty Go build cache it saves 1s.
+  Cold, lazygit lints in 3.25s without the profile and 3.33s with it, text in
+  5.58s and 5.43s (medians of 5), and a run without a change takes the same.
+- **SA1008 no longer imports net/http**, for a function that net/textproto has.
+  It was the only importer, and brought 67 packages: 25.9s to 23.2s for the
+  build, and 2.3 MB less in every golyze.
+- **The shipped facts of the standard library stay with a published analyzer
+  that is not built in.** `stdfacts.Load` gave no bundle when it lacked an
+  analyzer that golyze knows by its fact type (exhaustive, contextcheck), so
+  printf, ctrlflow, purity, nilness and SA5012 ran on the whole standard
+  library too. Only the analyzers without shipped facts run there now.
+- **Such an analyzer with facts from declarations has the standard library
+  checked without bodies.** Without contextcheck, a cold run with the other
+  ten analyzers takes 0.67s instead of 1.15s on zap, 0.63s instead of 1.04s on
+  cobra and 2.13s instead of 2.43s on lazygit.
+
+- **A golyze that is installed again is the same build.** `engine.BinaryID`
+  was the path, size and modification time of the executable. After `touch`
+  of an unchanged golyze, a run with every cache in place built the rules
+  again and linted every package (cobra: 2.0s instead of 0.04s), as it would
+  in a CI job that restores golyze's cache and installs golyze anew. It is now
+  the build ID that the go command gives the executable, which ends in a hash
+  of its content, and the old form for an executable without one or with one
+  that the build set itself. A job that restores golyze's cache, installs
+  golyze anew, checks the repository out afresh and has an empty Go build
+  cache takes 0.22s on zap with the 11 analyzers; before, 28.1s unless the
+  installed file kept its modification time.
+
+The findings are the same before and after on the nine repositories of
+`speed-short`, and `bench cachecheck -published` finds cached runs equal to
+fresh ones there.
+
+`bench measure` with main as `golyze-base`, medians of 6 interleaved samples,
+main → this change:
+
+| Repository | published-dev-cold | published-warm | published-edit-append | published-edit-api |
+|---|---|---|---|---|
+| cobra | 992 → 854ms | 24 → 25ms | 458 → 356ms | 456 → 492ms |
+| go-sqlite3 | 879 → 717ms | 25 → 24ms | 284 → 269ms | 310 → 336ms |
+| lazygit | 3150 → 2657ms | 41 → 45ms | 272 → 271ms | 278 → 272ms |
+| lo | 1768 → 1474ms | 26 → 28ms | 55 → 55ms | 60 → 61ms |
+| protobuf-go | 2638 → 2362ms | 29 → 30ms | 132 → 130ms | 126 → 130ms |
+| sys | 1018 → 785ms | 27 → 27ms | 79 → 80ms | 73 → 78ms |
+| text | 5153 → 5031ms | 26 → 25ms | 163 → 177ms | 160 → 163ms |
+| wireguard-go | 1196 → 967ms | 21 → 21ms | 114 → 112ms | 433 → 436ms |
+| zap | 1338 → 1013ms | 21 → 21ms | 157 → 159ms | 248 → 257ms |
+| Geometric mean of the ratios | 0.84 | 1.02 | 0.98 | 1.04 |
+
+Scenarios whose golyze is the same on both sides moved by up to 4% in the
+geometric mean in this container (dev-cold 1.01, edit-append 0.96), so the
+last three columns show no change that it can tell from noise. Peak memory
+of the cold run went from 2.5 to 1.9 GB on zap and from 1.3 to 0.9 GB on
+cobra, and stayed at the 3 GB limit on lazygit, text and protobuf-go. A whole
+run with everything empty took 25.6s instead of 30.5s on lazygit and 23.8s
+instead of 29.3s on zap, and 19.0s instead of 31.0s on lazygit after the
+user's `go build` and `go vet`.
+
+An earlier form of the change to the shipped facts made every edit 40% slower
+with the analyzers (lo: 48 to 93ms): it turned on the flag for rules of
+unknown source, which also keeps the standard library's types from the export
+data. The flag for facts that are not shipped is now a separate one.
+
+Measured and not adopted:
+
+| Candidate | Result | Why not |
+|---|---|---|
+| `-gcflags=all=-N -l` for the build | build 18.2s instead of 25.9s | the lint of lazygit takes 6.5s instead of 3.1s; `-l` alone 4.9s |
+| `-gcflags=all=-dwarf=false`, `-ldflags=-s -w` | build 23.4s instead of 25.9s | `-gcflags=all=` compiles the standard library again where the user's builds left it (18.8s instead of 13.7s) |
+| `-trimpath` alone | no faster | the same loss (21.6s instead of 13.7s); see the seed below |
+| `CGO_ENABLED=0`, `GOGC=400` for the compiler, `-p 8` | within 0.5s | |
+| `GOGC=off` with `GOMEMLIMIT=12GiB` for the lint | 0 to 5% of wall time | twice the memory (lazygit 3.0 to 5.5 GB, text 3.1 to 8.6 GB) |
+
+Open, each with what was measured. The first was measured without knowing
+that `GOLYZE_RULE_BUILD=prebuilt` was being built at the same time
+([#843](https://github.com/golyze/golyze/issues/843)); the numbers agree with
+those in the design, and a review against the users' environments and Go's
+releases adds what follows. It shelved the third as it is:
+
+- The seed serves only a job without any cache, the first job after a change
+  of the rules or of golyze, and a first run on a developer's machine, since a
+  job that restores golyze's cache builds nothing. The go command does not
+  check the content of a cache entry that it reads (a changed entry ended up
+  in the binary), so the seed needs a directory of its own and a sum inside
+  golyze, as `prebuilt` has. A seed of go1.27.5 gives a build by go1.27.4
+  nothing (23.6s instead of 3.2s on zap), and neither does one for Go from
+  Nix, whose `time` package differs (18.5s of compiling the standard library
+  again), so the build has to run the Go that made the seed, as `prebuilt`
+  does through `GOTOOLCHAIN`.
+- Facts on demand need the cache entry of a package of the standard library
+  to say whose facts it holds, and the eager form for a pass that lists all
+  facts. They gain only where no fact is read: on 2 CPUs cobra takes 1.36s
+  instead of 1.21s and lazygit the same.
+
+
+- **A seed for the Go build cache.** A Go build cache made with `-trimpath`
+  serves the build at other paths and for other rule modules. A prototype
+  has a script make it per platform with the flags of the build in
+  `internal/worker` (`CGO_ENABLED=0 -trimpath -pgo=off`, and a rule module
+  without rules), and the build use it, with a golyze whose source is at
+  another path and the 11 analyzers. The findings are the same.
+
+  | Everything empty, lazygit | 4 CPUs | 2 CPUs |
+  |---|---|---|
+  | The whole run without the seed | 25.2s | 43.9s |
+  | The whole run with the seed unpacked | 4.5s | 7.7s |
+  | Unpacking it before (gzip, 91 MB, 314 MB unpacked) | 2.1s | 2.1s |
+
+  zap takes 3.0s with it on 4 CPUs, and 4.2s instead of 40.1s on 2. The seed
+  works as a Go build cache of its own and unpacked into the user's, where a
+  later build after an edit of a rule finds it too. Making one takes 35s, for
+  darwin/arm64 on Linux as well, though whether a Mac finds the entries of
+  that one was not tried. Fetching 83 MB took 1.8s here. Limits: it serves
+  one Go release, and with `-trimpath` a build that misses it also misses the
+  standard library of the user's own builds (21.6s instead of 14.7s), so the
+  flag belongs only to a build that has the seed of its Go release; `GOAMD64`
+  and `GOEXPERIMENT` other than the defaults miss it; a rule module that
+  requires a later golang.org/x/tools than golyze compiles everything but the
+  standard library again. Open, and a product decision: where a run gets it
+  from (a file of the release that golyze fetches and checks against a sum,
+  or a step of a setup action), for which Go releases it is made, as the
+  bundles of the standard library's facts are each night, and 91 MB per
+  platform and Go release.
+- **A build of the rules without the built-in linters, for the first run.**
+  A program with only the 11 analyzers and the driver of golang.org/x/tools
+  builds in 9.9s with an empty Go build cache and in 2.8s after the user's
+  `go build` and `go vet`, where golyze with the rules takes 23s and 14.7s. By
+  the action graph, golyze without the built-in linters and with the rules is
+  49.6s of CPU time instead of 75s. The design rejects a process of its own
+  for Go rules because dev-cold gets slower and types are checked twice; in a
+  CI job without caches the build is most of the wait.
+- **The rules as a vet tool, for the first run.** Of the build's 76.7s of CPU
+  time, 27.7s are the standard library, 15.8s golyze, 13.8s honnef.co/go/tools
+  (201 packages, 191 of them under 0.1s), 10.0s golang.org/x/tools, 4.3s
+  golyze's copies and 5.1s the rules with what they import. What another
+  import could still be dropped for is `net`, `html/template` and
+  `runtime/pprof`, 3 to 4s of it. A program of the rule module alone with
+  `unitchecker.Main` builds in 2.9s after the user's `go build` and `go vet`,
+  and `go vet -vettool` with it takes 6.5s on lazygit and 0.38s again: 9.4s
+  where golyze takes 19.0s. It reports the same number of findings, 1212.
+  golyze would have to take them from `go vet -json` into its own levels,
+  suppressions and baseline, and run its built-in linters itself. The review
+  shelved it as a path for the first run: it is a second driver (rules that
+  hold state, test variants and the user's `GOFLAGS` behave as under `go
+  vet`), and it leaves neither a cache nor a binary for the second run. The
+  numbers belong to the design of the `go.vet` files. A golyze with the rules
+  and without the built-in linters keeps the driver, and the run with several
+  combinations already puts findings of child processes together. By the
+  action graph it compiles 273 of 584 packages, 25.7s of the 49.0s outside
+  the standard library: about 7.7s instead of 14.7s after the user's build,
+  and about 16s instead of 23s with an empty cache, before the types are
+  checked a second time. It was not built. That is near the 8s that the
+  review asked of it, for a second binary whose cache serves no later run.
+- **The build waits for a chain, not for CPUs.** The longest chain of
+  compilations up to the link is 10.7s of the 14.7s build with the standard
+  library in the cache (`golang.org/x/tools/internal/stdlib`, honnef's `go/ir`
+  2.1s, `internal/linters`, `internal/engine` 2.2s, `internal/cli` 1.7s, the
+  main package, the link) and 21.4s of 23 to 25s with an empty cache, where
+  `runtime` and `go/types` come first. Without the built-in linters it is
+  still 9.3s and 19.5s, since `internal/load`, `config`, `fix`, `baseline`,
+  `engine` and `cli` follow one another, so that build saves less than the
+  second check of the types costs. A program with only `internal/driver`,
+  `internal/load`, `internal/cache` and the 11 analyzers (211 packages)
+  builds in 5.2s after the user's build and in 11.5s with an empty cache.
+  That is what a process of its own for Go rules would wait for, if the
+  released golyze kept the configuration, the suppressions, the baseline and
+  the built-in linters and asked that process for the findings and facts of
+  the rules: about 8s instead of 19.0s for the first run on lazygit, and about
+  14.5s instead of 25.6s with everything empty, by adding the 3s of the lint.
+  Only the build was measured; nothing runs in that program. The review
+  shelved it as well: it would check the types twice in every run with Go
+  rules, after an edit too, where the targets are, to save a wait that a
+  saved cache already removes. It asks for a prototype that keeps an edit
+  within 0.3s and passes `cachecheck` over both caches, and for evidence that
+  first runs without a cache are common.
+- **Facts of the standard library on demand.** contextcheck has every package
+  of the standard library checked in full and built to SSA: 2.7s of zap's 3.0s
+  of CPU time, 3.4s of lazygit's 10s. It reads the facts of 0 packages there
+  in zap and protobuf-go, 30 in cobra and text, and 106 in lazygit. Three
+  prototypes compute them when a pass first asks for a fact about a package,
+  with the same findings on six repositories (time of the lint, 4 CPUs):
+
+  | | zap | protobuf-go | text | lazygit | cobra | wireguard-go |
+  |---|---|---|---|---|---|---|
+  | All of them before the passes, as now | 1.11s | 2.29s | 4.71s | 2.80s | 0.85s | 1.02s |
+  | The package asked for, in a run of its own | 0.65s | 1.75s | 4.3s | 3.6s | 1.5s | 1.2s |
+  | All of them in the background, stopped at the end | 0.95s | 2.6s | 5.4s | 3.8s | 0.9 to 1.4s | 1.1s |
+  | The package asked for and all it imports, in one run | 0.54s | 1.64s | 4.07s | 2.92s | 0.98s | 1.21s |
+
+  One package at a time is a chain on one CPU: cobra's passes ask for
+  `testing`, whose pass asks for `runtime`, and so on for 0.64s, and the 30
+  packages are the heavy ones, so the CPU time is that of all of them. The
+  run in the background competes with the packages of the repository. The
+  last form is the one to build: half the time and 0.7 instead of 1.8 GB
+  where no fact is read, on two CPUs 0.83s instead of 1.8s on zap, and 0.1 to
+  0.2s more where one is, because the work starts after the types of the
+  first package are checked. A Go rule of unknown source with facts would gain
+  the same. What the prototype leaves out: the cache entry of a package of the
+  standard library has to say which analyzers' facts it holds, as a run after
+  an edit takes the entry and would give contextcheck no facts; and the
+  driver runs one such request at a time. Without contextcheck and exhaustive
+  the published analyzers take 0.36s on zap and 1.68s on lazygit.
+
 ### 2026-12-24: golyze lsp shows findings about as fast as golyze run
 
 `golyze lsp` starts a golyze for each check ([design.md](design.md#editors)). The

@@ -216,14 +216,16 @@ func main() {
 		}
 		info.Follows, info.Held, info.Stateful, info.Opening = res.Follows, res.Held, res.Stateful, res.Opening
 	}()
-	// The main package has no profile of its own, which golyze's command is
-	// optimized with. A cache inside the user's repository would otherwise have
-	// the go command ask git for a revision that says nothing about golyze, and
-	// git refuses a checkout of another user.
+	// A cache inside the user's repository would otherwise have the go command
+	// ask git for a revision that says nothing about golyze, and git refuses a
+	// checkout of another user.
 	var out bytes.Buffer
+	// The profile that golyze's command is optimized with, which the release
+	// compiled its packages with.
+	profile := "-pgo=" + filepath.Join(src.dir, "cmd", "golyze", "default.pgo")
 	build := func(env []string, flags ...string) error {
 		out.Reset()
-		args := slices.Concat([]string{"build", "-buildvcs=false", "-pgo=" + filepath.Join(src.dir, "cmd", "golyze", "default.pgo")}, flags, []string{"-o", binFile, "."})
+		args := slices.Concat([]string{"build", "-buildvcs=false"}, flags, []string{"-o", binFile, "."})
 		cmd := exec.Command("go", args...)
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = real, env, &out, &out
 		return cmd.Run()
@@ -231,7 +233,7 @@ func main() {
 	if pre != nil {
 		flags, flagEnv, err := pre.flags(real, mods, golyze, env)
 		if err == nil {
-			if err = build(flagEnv, flags...); err != nil {
+			if err = build(flagEnv, append(flags, profile)...); err != nil {
 				err = fmt.Errorf("%w\n%s", err, strings.TrimSpace(out.String()))
 			}
 		}
@@ -244,8 +246,11 @@ func main() {
 		}
 	}
 	if pre == nil || inFull != nil {
-		// When it is the rules that do not build, this says so.
-		err = build(fullEnv)
+		// When it is the rules that do not build, this says so. Without the
+		// profile: the go command applies one to every package, so this build
+		// would compile the standard library again instead of taking what the
+		// Go build cache has from the user's own builds.
+		err = build(fullEnv, "-pgo=off")
 		if err == nil && inFull != nil && o.InFull != nil {
 			o.InFull(inFull)
 		}

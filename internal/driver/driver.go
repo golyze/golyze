@@ -80,9 +80,13 @@ type Options struct {
 	// function bodies and runs no analyzers.
 	Facts func(p *load.Package) ([]byte, bool)
 	// StdFacts returns the facts golyze ships about a standard library
-	// package, those of every analyzer it knows (KnownFacts). Only the others
+	// package, those of the analyzers that Shipped holds for. Only the others
 	// run on such a package, and only theirs are in Facts and Finished.
 	StdFacts func(p *load.Package) ([]byte, bool)
+	// Shipped reports whether StdFacts has the facts of an analyzer. Nil means
+	// KnownFacts, which also holds for a published analyzer that golyze knows
+	// by its fact type but does not build in.
+	Shipped func(a *analysis.Analyzer) bool
 	// FactsOnly runs only analyzers with facts, and what they require, on
 	// the roots too.
 	FactsOnly bool
@@ -338,7 +342,7 @@ func Run(g *load.Graph, o Options) *Result {
 	if o.FactsOnly {
 		all = withFacts
 	}
-	unknown := exact.unknown(withFacts)
+	unknown := exact.unknown(withFacts, o.Shipped)
 	alone := aloneGroups(o.Alone, exact, all)
 	registerFacts(withFacts)
 	owners := map[factOwner]*analysis.Analyzer{}
@@ -363,6 +367,15 @@ func Run(g *load.Graph, o Options) *Result {
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(exact, withFacts)
+	// A standard library package with shipped facts runs only the analyzers
+	// whose facts are not shipped. When all of those take their facts from
+	// declarations, its function bodies are not checked for them either.
+	stdMode, stdRun := check.ModeFull, unknown
+	if declOnly(exact, unknown) {
+		if p := planDeps(exact, unknown); p.mode == check.ModeDecl {
+			stdMode, stdRun = p.mode, p.run
+		}
+	}
 	bodyPlan := planBodies(exact, withFacts)
 	copies := views(all, o)
 	copyOf := map[*analysis.Analyzer]*analysis.Analyzer{}
@@ -495,7 +508,7 @@ func Run(g *load.Graph, o Options) *Result {
 			case !hasShipped:
 				mode, run = check.ModeFull, withFacts
 			case len(unknown) > 0:
-				mode, run = check.ModeFull, unknown
+				mode, run = stdMode, stdRun
 			}
 		}
 		n := newNode(p, mode, run)

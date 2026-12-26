@@ -158,11 +158,14 @@ func carryRules() error {
 		return nil
 	}
 	engine.IsWorker, engine.GoRuleModules = true, info.RuleDirs
+	held := sha256.New()
+	defer func() { engine.NotInBinary = " with " + hex.EncodeToString(held.Sum(nil)) }()
 	for _, dir := range info.RuleDirs {
 		src, err := os.ReadFile(filepath.Join(dir, "rules.go"))
 		if err != nil {
 			return err
 		}
+		fmt.Fprintf(held, "%s\x00%s\x00", dir, src)
 		found := callsRuleLine.FindAllStringSubmatch(string(src), -1)
 		engine.GoRuleCounts = append(engine.GoRuleCounts, len(found))
 		for _, m := range found {
