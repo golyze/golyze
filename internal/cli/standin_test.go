@@ -30,11 +30,11 @@ const asGolyze = "TEST_AS_GOLYZE"
 
 // callsRule is a Go rule about the calls of a function.
 type callsRule struct {
-	Name          string `json:"-"`
-	Func          string // "" for every one
-	Message, Hint string
-	Except        string // a function where the calls are fine
-	Fix           string // what to call instead
+	Name    string `json:"-"`
+	Func    string // "" for every one
+	Message string
+	Except  string // a function where the calls are fine
+	Fix     string // what to call instead
 }
 
 const rulesFile = ".golyze/rules/rules.go"
@@ -190,10 +190,6 @@ func (r callsRule) run(pass *analysis.Pass) (any, error) {
 				d := analysis.Diagnostic{Pos: call.Pos(), End: call.End(), Message: r.Message}
 				if r.Fix != "" {
 					d.SuggestedFixes = []analysis.SuggestedFix{{Message: "call " + r.Fix, TextEdits: []analysis.TextEdit{{Pos: call.Fun.Pos(), End: call.Fun.End(), NewText: []byte(r.Fix)}}}}
-				}
-				if r.Hint != "" {
-					// As the package hint, a module of its own, attaches it.
-					d.SuggestedFixes = append(d.SuggestedFixes, analysis.SuggestedFix{Message: "hint: " + r.Hint})
 				}
 				pass.Report(d)
 				return true

@@ -16,11 +16,11 @@ import (
 )
 
 // The rules of the tests: some about one package, one that needs the types of
-// another package, and one at shadow. The hint is of a rule of the repository.
+// another package, one of the repository, and one at shadow.
 var lspFiles = map[string]string{
 	"go.mod":      "module example.com/m\n\ngo 1.27\n",
 	"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/unusedresult: error\n  staticcheck/S1002: warning\n  staticcheck/S1025: shadow\n  unused/unused-object: error\n  local/nopanic: error\n",
-	rulesFile:     rulesOf(callsRule{Name: "nopanic", Func: "panic", Message: "Do not panic.", Hint: "Return an error,\nor call log.Fatal."}),
+	rulesFile:     rulesOf(callsRule{Name: "nopanic", Func: "panic", Message: "Do not panic; return an error, or call log.Fatal."}),
 	"a/a.go":      "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n",
 	"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Load()\n}\n",
 	"c/c.go":      "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Load()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n",
@@ -1056,4 +1056,114 @@ func TestLSPWorkspaceWithAHangingCheck(t *testing.T) {
 		t.Error("no check hangs, so this test shows nothing")
 	}
 	e.quit()
+}
+
+// An editor that ignores the version of a result shows it where the server puts
+// it: the server puts it on the lines of the text that it has heard of last,
+// whether the edit arrives before the check ends or after.
+func TestLSPEditDuringACheck(t *testing.T) {
+	const text = "package a\n\nfunc Same(b bool) bool { return b == true }\n\nfunc Other(b bool) bool { return b == true }\n"
+	module(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
+		"a.go":        text,
+	})
+	dir := workingDir(t)
+	path := filepath.Join(dir, "a.go")
+	e := startEditor(t, "", false, dir)
+	e.opens(path, text)
+	e.settle()
+	lines := func() []int {
+		var out []int
+		for _, f := range e.files[path] {
+			out = append(out, f.Range.Start.Line+1)
+		}
+		return out
+	}
+
+	saved := text + "\nvar X = 1\n"
+	e.edits(path, saved)
+	e.request("golyze/none", nil) // the server has read the edit
+	put(t, map[string]string{path: saved})
+	e.notify("textDocument/didSave", map[string]any{"textDocument": e.document(path)})
+	e.request("golyze/none", nil) // and the save, so the check has begun
+	now := strings.Replace(saved, "func Same", "// One.\n// Two.\nfunc Same", 1)
+	now = strings.Replace(now, "func Other(b bool)", "func Another(b bool)", 1)
+	e.edits(path, now)
+	e.settle()
+	// The one on the changed line waits for the next check.
+	if got, want := lines(), []int{5}; !slices.Equal(got, want) {
+		t.Errorf("findings on lines %v, want %v", got, want)
+	}
+
+	// An undone edit brings it back.
+	now = strings.Replace(now, "func Another(b bool)", "func Other(b bool)", 1)
+	e.edits(path, now)
+	e.settle()
+	if got, want := lines(), []int{5, 7}; !slices.Equal(got, want) {
+		t.Errorf("after the undo, findings on lines %v, want %v", got, want)
+	}
+
+	// An edit that arrives after the result moves it too.
+	moved := "// Zero.\n" + now
+	e.edits(path, moved)
+	e.settle()
+	if got, want := lines(), []int{6, 8}; !slices.Equal(got, want) {
+		t.Errorf("after an edit above, findings on lines %v, want %v", got, want)
+	}
+
+	// Typing on the line of a finding leaves its underline to the editor.
+	sent := e.sent[path]
+	e.edits(path, strings.Replace(moved, "func Same(b bool)", "func Self(b bool)", 1))
+	e.settle()
+	if got := e.sent[path]; got != sent {
+		t.Errorf("an edit that moves no finding sent them %d times", got-sent)
+	}
+
+	// Without the edits, the findings are those of the file on disk again.
+	e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(path)})
+	e.settle()
+	if got, want := lines(), []int{3, 5}; !slices.Equal(got, want) {
+		t.Errorf("after closing, findings on lines %v, want %v", got, want)
+	}
+	e.quit()
+}
+
+// Editors leave out the byte order mark, so a position on the first line does not
+// count it, whether the check read the file on disk or unsaved text.
+func TestLSPByteOrderMark(t *testing.T) {
+	const text = "package a; func Same(b bool) bool { return b == true }\n"
+	const other = "package b; func Same(b bool) bool { return b == true }\n"
+	for name, utf8 := range map[string]bool{"utf-16": false, "utf-8": true} {
+		t.Run(name, func(t *testing.T) {
+			module(t, map[string]string{
+				"go.mod":      "module example.com/m\n\ngo 1.27\n",
+				"golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
+				"a/a.go":      "\ufeff" + text,
+				"b/b.go":      "\ufeff" + other,
+			})
+			dir := workingDir(t)
+			open, closed := filepath.Join(dir, "a/a.go"), filepath.Join(dir, "b/b.go")
+			e := startEditor(t, "", utf8, dir)
+			want := func(path, text string) {
+				t.Helper()
+				e.settle()
+				start := strings.Index(text, "b == true")
+				got := e.files[path]
+				if len(got) != 1 || got[0].Range.Start.Character != start || got[0].Range.End.Character != start+len("b == true") {
+					t.Errorf("%s: got %+v, want one finding on characters %d to %d", path, got, start, start+len("b == true"))
+				}
+			}
+			e.opens(open, text)
+			want(open, text)
+			want(closed, other)
+
+			// The check reads unsaved text as the editor has it.
+			unsaved := strings.Replace(text, "func Same", "func Other", 1)
+			e.edits(open, unsaved)
+			e.saves(closed, other)
+			want(open, unsaved)
+			e.quit()
+		})
+	}
 }

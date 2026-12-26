@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"os"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/golyze/golyze/internal/config"
 )
+
+// byteOrderMark can start a file. Editors leave it out of the text, and count no
+// character for it.
+var byteOrderMark = []byte("\ufeff")
 
 // document is a Go file that is open in the editor.
 type document struct {
@@ -26,6 +31,9 @@ type shown struct {
 	base        []byte // never changed in place
 	diagnostics []diagnostic
 	version     *int
+	// placed is what a check placed, when the diagnostics are moved from there to
+	// a later text: an edit that is undone brings back what an earlier one left out.
+	placed *shown
 }
 
 // place turns findings into diagnostics by file, with an entry for each open
@@ -51,7 +59,17 @@ func place(findings []Finding, others []string, docs map[string]document, encodi
 			text, _ = os.ReadFile(path)
 		}
 		sh := shown{text: sha256.Sum256(text), base: text, version: doc.version, diagnostics: make([]diagnostic, 0, len(findings))}
-		lines := splitLines(text, findings)
+		// The columns of the first line count the mark of the text that the check
+		// read, which for an open file without changes is the one on disk.
+		read := text
+		if open && onDisk(path, text) {
+			read, _ = os.ReadFile(path)
+		}
+		marked := bytes.TrimPrefix(text, byteOrderMark)
+		if bytes.HasPrefix(read, byteOrderMark) {
+			marked = slices.Concat(byteOrderMark, marked)
+		}
+		lines := splitLines(marked, findings)
 		for _, f := range findings {
 			sh.diagnostics = append(sh.diagnostics, diagnosticOf(f, lines[f.Line], encoding))
 		}
@@ -65,7 +83,9 @@ func diagnosticOf(f Finding, line []byte, encoding string) diagnostic {
 	if f.Level == config.Error.String() {
 		severity = severityError
 	}
-	start := min(max(f.Column-1, 0), len(line))
+	// The line has the mark when the columns count it.
+	mark := len(line) - len(bytes.TrimPrefix(line, byteOrderMark))
+	start := min(max(f.Column-1, mark), len(line))
 	at := max(f.Line-1, 0)
 	var offer Finding
 	if f.Fix != "" {
@@ -73,8 +93,8 @@ func diagnosticOf(f Finding, line []byte, encoding string) diagnostic {
 	}
 	return diagnostic{
 		Range: textRange{
-			Start: position{at, units(line[:start], encoding)},
-			End:   position{at, units(line[:rangeEnd(f, line, start)], encoding)},
+			Start: position{at, units(line[mark:start], encoding)},
+			End:   position{at, units(line[mark:rangeEnd(f, line, start)], encoding)},
 		},
 		Severity: severity, Code: f.Rule, Source: "golyze", Message: f.Message, offer: offer,
 	}
@@ -150,9 +170,9 @@ func units(text []byte, encoding string) int {
 	return n
 }
 
-// onDisk reports whether a file holds this text. Editors leave out the byte
-// order mark.
+// onDisk reports whether a file holds this text, with or without the byte order
+// mark.
 func onDisk(path string, text []byte) bool {
 	b, err := os.ReadFile(path)
-	return err == nil && bytes.Equal(bytes.TrimPrefix(b, []byte("\ufeff")), bytes.TrimPrefix(text, []byte("\ufeff")))
+	return err == nil && bytes.Equal(bytes.TrimPrefix(b, byteOrderMark), bytes.TrimPrefix(text, byteOrderMark))
 }

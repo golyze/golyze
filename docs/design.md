@@ -4,7 +4,7 @@ Status: Draft
 
 ## Overview
 
-golyze is a linter for Go. It supports type-aware rules and custom rules, and it aims to answer within 0.3 seconds after an edit. It does package loading, type checking, analysis, and caching in one process. Custom rules written in Go run in the same process: golyze builds itself again with them (see [Go rules](#go-rules)).
+golyze is a Go linter for AI coding agents, with which a repository adopts analyzers gradually and then moves them into `go test`. It supports type-aware rules and custom rules, and it aims to answer within 0.3 seconds after an edit. It does package loading, type checking, analysis, and caching in one process. Custom rules written in Go run in the same process: golyze builds itself again with them (see [Go rules](#go-rules)).
 
 Its selling point is a design that assumes an AI agent calls it after every file edit. Speed is a precondition for that. The differentiators are output that shows the agent its next step, rules of the repository that golyze builds by itself, and an easy path into large existing repositories. For a repository's own rules, go/analysis analyzers included, golyze does three things:
 
@@ -14,7 +14,12 @@ Its selling point is a design that assumes an AI agent calls it after every file
 
 See [Repository rules next to go.vet files](#repository-rules-next-to-govet-files-2026-12-22).
 
-golyze is where a repository adopts analyzers step by step, next to `go vet` ([#625](https://github.com/golyze/golyze/issues/625)). Two things follow from that:
+golyze is where a repository adopts analyzers step by step ([#625](https://github.com/golyze/golyze/issues/625)). It is built around the [`go.vet` files](#govet-files) with which `go test` is to run a repository's own analyzers, and has two roles there:
+
+- **The way to a `go.vet` file.** An analyzer works from the first day, with its old violations in the baseline, and can move to the file once nothing is left.
+- **What the files leave out**, such as accepting a single finding, options, and rules that only advise.
+
+Two things follow from that:
 
 - **Few built-in rules.** The core holds govet, staticcheck, and rules that met [the bar for the core](#what-the-core-holds). A repository adds any other analyzer as a [Go rule](#go-rules), next to the ones it writes.
 - **No replacement for golangci-lint.** golyze does not read its configuration, and its list of linters does not decide what golyze has.
@@ -228,7 +233,9 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 
 #### Output that shows the next step
 
-- Make "why this is wrong" and "what to use instead" (`hint`) required fields of a rule. Output not only the forbidden form but also the helper to use instead and the premise to respect.
+- The message of a rule says what is wrong and what to use instead. The reason and the exceptions are in its `Doc`, which `golyze explain` prints. Every rule has this form, whether built in, imported or of the repository.
+  - Coding agents fixed findings in six small tasks with the advice in different places, 28 runs each: all runs passed with it in the message and with it in a field of its own, 15 without it, and 15 with it only in `golyze explain`, which no agent ran unless the output named it.
+  - Rejected: a field of its own for the advice (`hint`), which golyze had until December 2026. It helped no more than the message, a Go rule needed a package of golyze for it, and other drivers did not print it. Known limit: nothing makes the author of a rule write the advice.
 - Give each fix a safety level (the same distinction as rustc's `MachineApplicable` / `MaybeIncorrect` / `HasPlaceholders`), and let agents apply only the safe fixes automatically.
 - Also report what was fixed automatically. If the agent cannot see a violation that an autofix removed, problems arise when it writes an import and its use in separate edits: the lint between the two edits can remove the import.
 - Print only the failures, briefly, to agents and people alike. Say at the end how many there are. Make detailed explanations available later through `golyze explain <rule>`.
@@ -571,10 +578,7 @@ A repository writes its rules in Go only ([#631](https://github.com/golyze/golyz
 - The ID is `local/` plus `Analyzer.Name`, whether the analyzer is written in the repository or imported: `local/ctxfirst`, `local/nilaway`.
 - golyze refuses a module that `analysis.Validate` refuses, as `go vet` does, so a `Name` is a Go identifier. For another name, the error says which one to take and which `golyze rule rename` to run. Rejected: a warning for some time before names such as `no-exit` are refused. No release before the check could run Go rules, so only a golyze built from source was affected, and `analysistest` fails for such a rule anyway. Releases run Go rules now, so the same change would break more repositories today. Known limit: when the baseline has the Go rules and two names have to change, `golyze rule rename` refuses both, and only a build from before the check can rename them one by one. Reconsider with a warning for one release if a repository in use turns out to have such names.
 - Options in `golyze.yaml` are passed as the analyzer's flags (`Analyzer.Flags`). Unknown keys are configuration errors, and so is a list, a map or `null` as a value: only the analyzer knows how its flag reads several values. Rejected: setting the flag once for each element of a list, which leaves a plain string flag with the last one.
-- Rules are tested with `analysistest` and `// want` comments, like any analyzer. A small Go package from golyze, `hint`, attaches a hint to a diagnostic. It is optional, because imported analyzers do not carry one. Whether a fix is safe is declared in `golyze.yaml` ([#81](https://github.com/golyze/golyze/issues/81)).
-- `hint` is a Go module of its own in golyze's repository, so a rule module that requires it does not take on golyze's dependencies.
-  - The hint travels in the diagnostic, as a suggested fix without edits whose message starts with `hint: `. Other drivers report the same message. Related information would not do: golangci-lint reports each piece as an issue of its own, and `singlechecker` prints it on a line of its own.
-  - golyze reads this form and does not import the package. A rule module therefore keeps the version of the package that its `go.sum` pins, and golyze must keep reading the form for as long as rules use it.
+- Rules are tested with `analysistest` and `// want` comments, like any analyzer. Whether a fix is safe is declared in `golyze.yaml` ([#81](https://github.com/golyze/golyze/issues/81)).
 - golyze builds itself again with the rule modules (self-rebuild), once per combination of rule modules in effect, and caches the binary. The rules then run in the same process, scheduler and cache as built-in rules. The key includes golyze's own build and, for every module in the combination, its `go.mod`, `go.sum` and Go sources, the files its packages embed, and the packages it imports from modules that a `replace` directive takes from a directory. The rule directory and a package of it that is imported can be symbolic links. Only the packages it uses count, so a rule module can import a package of the repository it checks without a build after every edit. The binary is built for the machine golyze runs on, also when `GOOS` or `GOARCH` name another. golangci-lint's module plugins returned stale results when the key missed a plugin's version or the source in its subdirectories (golangci-lint issues #6826 and #6950).
   - The prototype generates a main package that calls `golyzemain.Main` with the modules' `Analyzers`, and builds it in a workspace with golyze's module and the rule modules. The modules are combined with minimal version selection, as `go.work` does. When the combination fails to build, golyze prints the build output and exits with code 2.
   - One binary per combination, not one per repository: a rule that fails to build stops only the configurations that use it. One binary would also refuse two modules with the same path, or two that import the same analyzer, and the modules would raise each other's dependency versions.
@@ -618,11 +622,17 @@ A repository writes its rules in Go only ([#631](https://github.com/golyze/golyz
 
 golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers they enable, but not for now. Go 1.28 RC 1 has them behind `GOEXPERIMENT=vetfiles`. The time to start is when Go has them without the experiment, and repositories that use them ask for it.
 
-- A repository can already share its analyzers: a `go.vet` file can name one from `.golyze/rules/` when the project's `go.mod` requires that module and replaces it with the directory (checked with Go 1.28 RC 1).
+- A repository can already share its analyzers: a `go.vet` file can name one from `.golyze/rules/` when the project's `go.mod` requires that module and replaces it with the directory (checked with Go 1.28 RC 1). [Custom rules](custom-rules.md#move-a-rule-to-a-govet-file) has the steps.
+- The documentation shows a `go.vet` file as a place where a finished rule can go, and leaves the choice to the repository. No command recommends the move.
+- Moving a rule was tried on bbolt with errcheck and Go 1.28 RC 1 (2026-12-26):
+  - `go test` and golyze reported the same 180 positions. After the violations were rewritten by a script and the rule was taken out of `golyze.yaml`, `go test` passed, and failed again on a violation added on purpose.
+  - A `go mod tidy` without the experiment, of Go 1.27 or of 1.28 RC 1, removes the requirement on the rules, and the next `go test` with the experiment fails. The documentation therefore tells most repositories to wait.
+  - A `go.vet` file that names a published analyzer directly got `golang.org/x/tools` v0.51.0, whose `Analyzer` type `go test` refuses. It needs v0.54.0, which `.golyze/rules/` had already.
+- Some of what the files leave out is meant to stay so: `disable` works on whole packages on purpose, and analyzers that only advise do not belong in a `go.vet` file. Options are an open question for the Go team.
 - `//nolint` has no effect on the findings of `go test`, and `go vet` does not run these analyzers.
 
 - A go.vet file has no baseline, so a rule enabled there fails `go test` until every old violation is fixed. golyze would report only what a change adds, so the rule can start working before that.
-- Once golyze reads the files, a repository lists its analyzers once, in the standard place, and golyze stays an addition to `go vet` rather than a replacement for it.
+- Once golyze reads the files, a repository lists its analyzers once, in the standard place, and golyze stays an addition to what Go runs rather than a replacement for it.
 - Open: how a rule enabled in both a go.vet file and `golyze.yaml` gets its level.
 
 #### Changing a rule
@@ -859,11 +869,11 @@ builds:
 
 #### golangci-lint and old names
 
-- golyze does not convert a golangci-lint configuration. `golyze init` treats a repository that has one like any other, and `golyze run` does not read it. golyze is to be where a repository adopts analyzers step by step next to `go vet` ([#625](https://github.com/golyze/golyze/issues/625)), so it does not keep a converter up with golangci-lint's settings ([#627](https://github.com/golyze/golyze/issues/627)).
+- golyze does not convert a golangci-lint configuration. `golyze init` treats a repository that has one like any other, and `golyze run` does not read it. golyze is to be where a repository adopts analyzers step by step ([#625](https://github.com/golyze/golyze/issues/625)), so it does not keep a converter up with golangci-lint's settings ([#627](https://github.com/golyze/golyze/issues/627)).
 - golyze keeps no table of old names, and no command rewrites them. It is pre-release, so nothing keeps a compatible form or a transition period.
 - golangci-lint's other names for linters, such as `vet` and `gosimple`, are read in `//nolint` comments only, for the message of `golyze/foreign-suppression`.
 
-golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching. `staticcheck/SA1019` and `govet/shadow` have an option that lists the code to leave out instead, by symbol and by variable.
+golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules, so a regular expression written against golangci-lint's messages would silently stop matching. `staticcheck/SA1019` and `govet/shadow` have an option that lists the code to leave out instead, by symbol and by variable.
 
 ### Suppressions
 
@@ -1178,14 +1188,14 @@ golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have 
 - `--diff` prints the changes instead of writing them. It combines with either. Stdout holds the diff and then the outcome, which `git apply` and `patch` accept, also from a pipe, so the other lines that `--new` adds go to stderr. The exit code is that of a run without the flags. Until [#316](https://github.com/golyze/golyze/issues/316), stdout held only the diff, and a run that had nothing to change but did not pass printed nothing.
 - Applied fixes are reported one per line, separately from the remaining diagnostics. Otherwise an agent that writes an import and its use in separate edits does not see that the lint between the two edits removed the import.
 - The exit code reflects the remaining diagnostics: 0 when everything was fixed, as in Ruff.
-- Fixes with placeholders (rustc's `HasPlaceholders`) are never applied. They are shown as hints.
+- Fixes with placeholders (rustc's `HasPlaceholders`) are never applied.
 
 #### Output
 
 - `--format text|json`. There is one text form, for people and agents alike, and golyze does not detect agents ([#316](https://github.com/golyze/golyze/issues/316)).
   - `--format agent` was the default when golyze found an agent's environment variables. The same finding then had another word order and another limit than for the person next to the agent, and tests found no reliable difference for agents between the forms.
 - golyze does not switch formats in CI. Oxlint switches to GitHub annotations under `GITHUB_ACTIONS`, but the same command should print the same output locally and in CI. For annotations on a pull request, a workflow can register a problem matcher, which reads the `text` format.
-- `text` prints each diagnostic as a line with the location, level, message and rule ID, and the `hint` on the lines below. The level is there for a reader and a problem matcher to tell an error from a warning. Messages can quote code of several lines, so line breaks become spaces and other control characters are escaped. Only `json` has the text as the rule gave it. Applied fixes get their own lines. There are no source excerpts.
+- `text` prints each diagnostic as a line with the location, level, message and rule ID. The level is there for a reader and a problem matcher to tell an error from a warning. Messages can quote code of several lines, so line breaks become spaces and other control characters are escaped. Only `json` has the text as the rule gave it. Applied fixes get their own lines. There are no source excerpts.
 - The last line of `golyze run` is its outcome, such as `golyze: fail: 48 errors, 31 warnings in 3 packages` ([#316](https://github.com/golyze/golyze/issues/316)). `json` has it in `Outcome`, with the same numbers.
   - A clean run and a run of warnings gave no sign that golyze finished, and a run that failed on a finding without a fix printed nothing under `--diff`. Output without the line was cut or lost.
   - `pass`, `fail` and `error` stand for the exit codes 0, 1 and 2. A run that stops early still ends with the line. A usage error of the flags themselves is no run and has none.
@@ -1270,6 +1280,7 @@ golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have 
   - The removal of an unused rule ID is left out of unsaved text, as from the later passes of `--fix`: the comment can be needed.
   - The edits replace only what differs, so that the cursor stays where it is, and carry the version of the document. A request that is cancelled, or whose text changes, ends its processes.
 - **Findings are sent again** when the text changed, also when they did not. Editors move underlines along with an edit, and Neovim drops them with `:edit`.
+- **Findings follow the edits** ([#668](https://github.com/golyze/golyze/issues/668)). A result can reach an editor after an edit that the check did not read: the file was edited while the check ran, or the editor, which sends edits after a pause (150ms in Neovim), had not sent it yet. Neovim ignores the version of a result and puts its underlines back on the old lines. So the server moves a result along the lines that stayed, as it does for a package that does not compile, before it shows it, and sends it again when an edit that arrives later moves a finding. It drops those on changed or removed lines, keeps the result as the check placed it, so that an undone edit brings them back, and sends nothing for an edit that moves none. Rejected: checking again, since a check can take longer than the pause between two edits, and only reads unsaved text to be overtaken again; and withholding the result, since someone who keeps typing would never see one.
 - **The end is that of the rule** ([#304](https://github.com/golyze/golyze/issues/304)), in `analysis.Diagnostic`. The server underlines to it, but no further than the first line, so that a finding about a loop does not underline its body. Without one, which is so for most findings of `golyze:recommended` in cobra and lazygit (`staticcheck/ST1006`), it underlines the name or number at the start, or one character, since editors show an empty range each in another way. An end that a `//line` directive puts in another file, or before the start, or whose column is unknown, is dropped. So is one of code that cgo rewrote, whose columns in cgo's output are not those of the file: around a call with a pointer check it writes a function and does not say where the code after it is. An end counts there only when the code of the finding in cgo's output is the same text as in the file. It decides nothing else: not which finding is kept for a line, and not which findings of package variants are the same. errcheck reports only the position of a call's `(`, so golyze looks up the end of the call there. The range of `errcheck/unchecked-error` therefore starts at the parenthesis, such as at `()` in `file.Close()`: the column is golangci-lint's, and `text` output must not change. Rejected: starting the underline of the editor at the start of the call, since its position would differ from that of `golyze run --format json`; and moving the position, which changes the column in `text` output.
 
 #### Other behavior

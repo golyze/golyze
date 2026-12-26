@@ -2,7 +2,6 @@ package engine
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/gob"
 	"errors"
 	"fmt"
@@ -1161,7 +1160,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 				continue
 			}
 			rank := chk.Rank()
-			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Hint: cmp.Or(attachedHint(d.Diagnostic), chk.Hint), Pos: pos, End: endOf(sup.placer, d.Pos, d.End, pos, chk.Linter.PhysicalPos), Source: sup.written(d.Pos), Order: [2]int{rank}}
+			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: endOf(sup.placer, d.Pos, d.End, pos, chk.Linter.PhysicalPos), Source: sup.written(d.Pos), Order: [2]int{rank}}
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
 			issues = append(issues, is)
 			// Related information becomes issues of its own, as golangci-lint
@@ -1274,17 +1273,6 @@ func syntaxPosition(err error) token.Position {
 		return parse.Written
 	}
 	return pos
-}
-
-// attachedHint returns the hint a Go rule gave d with golyze's hint package,
-// which has the reasons for this form (../../hint/hint.go).
-func attachedHint(d analysis.Diagnostic) string {
-	for _, f := range d.SuggestedFixes {
-		if text, ok := strings.CutPrefix(f.Message, "hint: "); ok && len(f.TextEdits) == 0 {
-			return text
-		}
-	}
-	return ""
 }
 
 func logSpent(w io.Writer, dr *driver.Result) {

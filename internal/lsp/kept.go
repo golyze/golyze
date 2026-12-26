@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
 	"slices"
 	"strings"
 )
@@ -12,20 +13,11 @@ import (
 // found on other lines. The check runs only some rules there, so on a line that
 // keeps a finding another rule would add one that golyze run does not show. Those
 // about golyze's comments and configuration are all shown, as golyze run does.
-// What is kept is of an older text, so its fixes are not offered.
 func keep(was, now shown) []diagnostic {
-	to := sameLines(was.base, now.base)
-	out := []diagnostic{}
+	out := follow(was, now.base)
 	kept := map[int]bool{}
-	for _, d := range was.diagnostics {
-		line := d.Range.Start.Line
-		if line >= len(to) || to[line] < 0 {
-			continue
-		}
-		d.Range.Start.Line, d.Range.End.Line = to[line], to[line]
-		kept[to[line]] = true
-		d.offer = Finding{}
-		out = append(out, d)
+	for _, d := range out {
+		kept[d.Range.Start.Line] = true
 	}
 	for _, d := range now.diagnostics {
 		same := func(o diagnostic) bool { o.offer = d.offer; return o == d }
@@ -39,6 +31,46 @@ func keep(was, now shown) []diagnostic {
 	return out
 }
 
+// follow returns the diagnostics of a text on the lines that they are about in
+// another one, without those whose line was changed or removed. They are of an
+// older text, so their fixes are not offered.
+func follow(sh shown, text []byte) []diagnostic {
+	to := sameLines(sh.base, text)
+	out := []diagnostic{}
+	for _, d := range sh.diagnostics {
+		line := d.Range.Start.Line
+		if line >= len(to) || to[line] < 0 {
+			continue
+		}
+		d.Range.Start.Line, d.Range.End.Line = to[line], to[line]
+		d.offer = Finding{}
+		out = append(out, d)
+	}
+	return out
+}
+
+// movedTo returns what a check placed in a file, on the lines of the text that
+// the document has now.
+func movedTo(sh shown, doc document) shown {
+	if sh.placed != nil {
+		sh = *sh.placed
+	}
+	if !bytes.Equal(sh.base, doc.text) {
+		placed := sh
+		sh.diagnostics, sh.placed = follow(placed, doc.text), &placed
+		sh.text, sh.base = sha256.Sum256(doc.text), doc.text
+	}
+	sh.version = doc.version
+	return sh
+}
+
+// moves reports whether a diagnostic of now is not among those of was.
+func moves(was, now []diagnostic) bool {
+	return slices.ContainsFunc(now, func(d diagnostic) bool {
+		return !slices.ContainsFunc(was, func(o diagnostic) bool { o.offer = d.offer; return o == d })
+	})
+}
+
 // sameLines returns, for each line of before, counted from 0, the line of after
 // that it still is, or -1 when it was changed or removed. The lines that stay are
 // a longest common subsequence: a diff with anchors, as internal/changed uses,
@@ -47,8 +79,7 @@ func sameLines(before, after []byte) []int {
 	ids := map[string]int{}
 	number := func(text []byte) []int {
 		var out []int
-		// An editor leaves out the byte order mark that the disk has.
-		for line := range bytes.SplitSeq(bytes.TrimPrefix(text, []byte("\ufeff")), []byte("\n")) {
+		for line := range bytes.SplitSeq(bytes.TrimPrefix(text, byteOrderMark), []byte("\n")) {
 			s := string(bytes.TrimSuffix(line, []byte("\r")))
 			id, ok := ids[s]
 			if !ok {

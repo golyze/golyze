@@ -22,7 +22,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | [`golyze baseline [paths]`](#golyze-baseline) | List the recorded violations that are left |
 | [`golyze baseline update`](#golyze-baseline-update) | Make the [record of existing violations](configuration.md#old-violations) match the code |
 | `golyze version` | Print the version |
-| `golyze explain <rule or linter>` | What a rule checks, what to do instead, its options and its level |
+| `golyze explain <rule or linter>` | What a rule checks, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze config schema` | Print a JSON Schema of `golyze.yaml` for editors |
 | [`golyze init`](#golyze-init) | Set golyze up in a module: `golyze.yaml`, the instructions for agents, and the record of what is there |
@@ -492,7 +492,7 @@ A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configu
 - **Comments:** a fix can delete a comment along with the code that it replaces. A line on stderr gives each one, so that you can write it again.
 - **Renamed declarations:** the baseline counts by declaration. When a fix renames one, the findings that the baseline had for it are not fixed in that run, but are reported from then on, and the next `--fix` fixes them. [`golyze baseline update`](#golyze-baseline-update) keeps them in the baseline.
 - **Suppressions:** a fix never makes a `//golyze:ignore` cover other code. An import that it adds gets a declaration of its own where the comment would cover it. A fix that cannot keep to this, such as one that removes the code below a comment and leaves the comment, is left out. So is one that rewrites code under a comment and removes code elsewhere in the file, which it could move under the comment. The findings stay reported, and golyze does not count such a fix as one that `--fix` can apply.
-- **Hints** are no fixes, and golyze never applies them.
+- **Advice:** a suggested fix without edits is no fix, and golyze does not print it.
 - **Repeated:** the same edit from two fixes, such as an added import, is made once. Of fixes that overlap or touch otherwise, one is applied. golyze then lints the new code and applies what it finds there, ten times at most. When fixes are left after that, a line on stderr says to run the command again. When fixes undo each other, as two checks that contradict each other do, golyze stops instead: a line on stderr names their rules, the file and the lines to change by hand, and another run changes nothing there. Each time reads the configuration too, so `--config` has to name a file and not a pipe.
 - **Imports:** golyze removes an import that the fixes left unused, and adds one of the standard library that they need.
 - **The code still compiles:** when fixes break a package that type-checked before, or a package of the run that imports it, golyze drops the fixes of the rule at fault there and applies those of the others. A line on stderr names the rule, the package and the first error that the code has with the fixes, and the findings are reported as usual. Packages that the run leaves out, because the targets do not name them or the build tags exclude them, are not checked.
@@ -652,7 +652,7 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 
 **Workspaces.** When a `.go` file or `go.mod` of a module in a `go.work` workspace changes, golyze then checks the modules that have an open file and depend on that module, directly or not: by a requirement in `go.mod` or by an import. They are checked one at a time, after the module of the changed file, each trusted as above. A module that depends on it and has no open file is not checked, and its findings are removed.
 
-**What it shows.** `error` findings as errors and `warning` findings as warnings, with the hint below the message. It underlines from the start of a finding to its [end](#output-formats), and no further than the first line, so that a finding about a loop does not underline its body. Without an end, it underlines the name or number at the start. It leaves out:
+**What it shows.** `error` findings as errors and `warning` findings as warnings, with the message. It underlines from the start of a finding to its [end](#output-formats), and no further than the first line, so that a finding about a loop does not underline its body. Without an end, it underlines the name or number at the start. It leaves out:
 
 - findings that a comment or the [baseline](configuration.md#old-violations) hides, and those at `shadow`;
 - `golyze/typecheck` and `golyze/syntax`, which the language server for Go shows.
@@ -663,6 +663,8 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 
 - **Quick fix** (`quickfix`): the fix of one finding, as `golyze run` makes it, with the imports that it needs. A safe one is marked as preferred. The title of any other ends in "(suggestion)", and it may change what the code does. golyze lints the module with the fix once you choose it. If a package would not compile any more, the text stays as it is and the editor shows why.
 - **All safe fixes of a file** (`source.fixAll.golyze`): what `golyze run --fix` changes for the findings of the file. golyze first checks the text that the editor has, so an editor can ask for it before each save. [Editors](editors.md) shows how to turn that on.
+
+Findings stay on their lines while a file is edited, also when it is edited while golyze checks it. A result for an older text, and an edit that moves a finding, send them again on the lines of the current text, without those on lines that were changed or removed, which come back with the next check.
 
 There is no quick fix after an edit until the next check, also after an edit in another module of the workspace that the check reads. The same goes for the findings that stay while code does not compile. In a file with unsaved changes, golyze does not remove unused rule IDs from `//golyze:ignore` comments, because a few rules look at the path of a file and find nothing in unsaved text. An editor has to support code action literals, and for quick fixes also `codeAction/resolve` for the edit.
 
@@ -690,17 +692,16 @@ Both commands work in any directory and without network access. An unknown name 
 
 `golyze run` prints the same for people and coding agents. `--format` takes:
 
-- **`text`** (the default): a line for each issue, with the location, the level, the message and the rule, and the hint below it when the rule has one. The outcome is the last line.
+- **`text`** (the default): a line for each issue, with the location, the level, the message and the rule. The outcome is the last line.
 
   ```text
-  token/token.go:13:9: error: Do not call time.Now. (local/no_time_now)
-  	hint: Use clock.Now so tests can control time.
+  token/token.go:13:9: error: do not call time.Now; use clock.Now so tests can control time (local/no_time_now)
   golyze: fail: 1 error in 4 packages
   ```
 
-  For golyze's rules about its comments and configuration, the line below is `next:` instead of a hint. The command to run, if there is one, stands at the end, so it can be pasted.
-  A message of several lines is on one line, and each line of a hint is indented. Control characters are written as in Go, such as `\x1b`.
-- **`json`**: every issue, including those of rules at the `shadow` level, with messages and hints as the rules give them, and the outcome in `Outcome`. A finding at `shadow` that golyze [cannot show](#golyze-rule-sample) is not among them.
+  When the run has more to say about an issue, such as why `golyze baseline update` did not record it, that follows on indented lines. The command to run, if there is one, stands at the end, so it can be pasted.
+  A message of several lines is on one line. Control characters are written as in Go, such as `\x1b`.
+- **`json`**: every issue, including those of rules at the `shadow` level, with messages as the rules give them, and the outcome in `Outcome`. A finding at `shadow` that golyze [cannot show](#golyze-rule-sample) is not among them.
   An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7. `End` is left out when the rule gives none, and when golyze cannot place it: it is in another file because of a `//line` directive, a `//line` directive without a column leaves the column unknown or puts the end before the start, or, in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`.
 
 Issues and the outcome go to stdout, and errors to stderr.

@@ -20,8 +20,7 @@ var AdjustedPosition = &analysis.Analyzer{
 			}
 		}
 		return calls(
-			"Position follows //line directives without saying so. Use PositionFor, with false for the place in the file that golyze reads.",
-			"Pass true when the place that a //line directive names is wanted.",
+			"Position follows //line directives without saying so. Use PositionFor, with false for the place in the file that golyze reads. Pass true when the place that a //line directive names is wanted.",
 			func(pass *analysis.Pass, call *ast.CallExpr) bool {
 				return callee(pass, call) == "(*go/token.FileSet).Position" && !offsets[call]
 			},

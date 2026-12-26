@@ -131,7 +131,6 @@ func TestLinesShown(t *testing.T) {
 	} {
 		for name, got := range map[string]map[int]bool{
 			"text":    linesShown([]report.Issue{{Linter: "local", Text: text}}, nil),
-			"hint":    linesShown([]report.Issue{{Linter: "local", Text: "x", Hint: text}}, nil),
 			"unshown": linesShown(nil, []Unshown{{Rule: "local/x", Text: text}}),
 		} {
 			if got := slices.Sorted(maps.Keys(got)); !slices.Equal(got, want) {

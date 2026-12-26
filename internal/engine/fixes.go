@@ -36,7 +36,7 @@ func checkFixable(c *config.Config, chk *linters.Check) error {
 
 // fixOf returns the fix that a diagnostic offers for a finding in file, or
 // nil. The first of several counts, as for the tools of go/analysis. One
-// without edits is advice or a hint, and no fix. One that golyze does not apply
+// without edits is advice, and no fix. One that golyze does not apply
 // says why.
 func fixOf(c *config.Config, u *check.Unit, fset *token.FileSet, chk *linters.Check, d analysis.Diagnostic, file string) *report.Fix {
 	i := slices.IndexFunc(d.SuggestedFixes, func(f analysis.SuggestedFix) bool { return len(f.TextEdits) > 0 })

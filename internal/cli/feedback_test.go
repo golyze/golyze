@@ -13,7 +13,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 )
 
-var printlnRule = rulesOf(callsRule{Name: "noprintln", Func: "println", Message: "println is for debugging", Hint: "use log"})
+var printlnRule = rulesOf(callsRule{Name: "noprintln", Func: "println", Message: "println is for debugging"})
 
 func judgedModule(t *testing.T, extra map[string]string) {
 	t.Helper()
@@ -113,7 +113,7 @@ func TestRuleSampleAndFeedback(t *testing.T) {
 		t.Errorf("golyze run with judgments: exit %d\n%s\nwithout: exit %d\n%s", after, stdout, code, before)
 	}
 
-	change(t, rulesFile, "use log", "use slog")
+	change(t, rulesFile, "for debugging", "for tests")
 	wantJudged(t, "local/noprintln", "2 of 2 findings, 0 judged")
 }
 

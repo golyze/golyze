@@ -85,33 +85,21 @@ golyze: fail: 1 error in 4 packages
 
 - **Positions:** report every finding at a position in a `.go` file or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated files. golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it.
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer. In a repository with a `go.work` file, run them with `GOWORK=off go test ./...`.
-- **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
+- **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`, nor a suggested fix without edits. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
 - **Options:** `options` in `golyze.yaml` set the analyzer's flags. Each takes a string, a number or a boolean. For several values, write one string in the form that the flag reads, such as `names: "Run,Stop"`. A list, a map or `null` is an error. An unknown option is one too, and so are [different options in some files](configuration.md#options-per-file). `golyze explain local/<name>` lists the options with the usage text of their flags.
 - **Paths in options:** golyze can start in any directory of the module, so write the path of a file next to `golyze.yaml` as `file: "${configDir}/banned.txt"`. `${configDir}` stands for the directory of the file that the option is written in, also when another one extends that. golyze does not notice when the content of such a file changes: a run with `--no-cache` reads it again.
 - **Facts:** golyze encodes an analyzer's facts with `encoding/gob`, as `go vet` does. A package that imports another reads only what the encoding keeps of its facts: an unexported field is empty there, unless the type has a `GobEncode` method that writes it. A fact that cannot be encoded fails the run, with the analyzer's name.
 - **No state between packages:** do not collect anything in package variables. golyze runs an analyzer on several packages at once, and skips packages whose results are in the cache. Pass what another package needs as a fact.
 
-### Attach a hint
+### Write the message
 
-A hint says what to do instead. An analyzer can attach one to each diagnostic with golyze's `hint` package:
-
-```sh
-cd .golyze/rules && go get github.com/golyze/golyze/hint
-```
+Say in the message what is wrong and what to do instead. It is all that golyze and other drivers print of a finding:
 
 ```go
-pass.Report(hint.Attach(analysis.Diagnostic{
-	Pos:     call.Pos(),
-	Message: "do not call time.Now",
-}, "use clock.Now so tests can control time"))
+pass.Reportf(call.Pos(), "do not call time.Now; use clock.Now so tests can control time")
 ```
 
-```text
-token/token.go:13:9: error: do not call time.Now (local/clock)
-	hint: use clock.Now so tests can control time
-```
-
-The package is optional, and depends only on `golang.org/x/tools/go/analysis`. The analyzer still works in other drivers, which report the same message. They see the hint as a suggested fix without edits, and most do not print it.
+The reason and the exceptions go to the analyzer's `Doc`, which [`golyze explain local/<name>`](cli.md#golyze-explain) prints. Leave nothing there that the fix needs, since a coding agent rarely runs that command by itself.
 
 ### Offer a fix
 
@@ -305,6 +293,33 @@ golyze rule rename local/no_time_now local/use_clock
 ```
 
 Change the `Name` of the analyzer first. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same.
+
+## Move a rule to a go.vet file
+
+With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1.
+
+1. Name the rule in a `go.vet` file at the root of the module. `Analyzers` is the list in `.golyze/rules/`, and the name in brackets is the rule's ID without `local/`:
+
+   ```text
+   enable ./... example.com/shop/rules.Analyzers[errcheck]
+   ```
+
+2. Make the module of the rules a dependency of your project:
+
+   ```sh
+   go mod edit -replace example.com/shop/rules=./.golyze/rules
+   go mod tidy
+   ```
+
+3. Run `go test ./...`. When it passes, take the rule out of `golyze.yaml`, or keep it in both: golyze then still reports it in editors and in `golyze run`.
+
+What changes with the move:
+
+- **`go mod tidy` needs the experiment, for everyone.** Without it, the command removes the requirement again, and the next `go test` with the experiment fails.
+- **`go.mod` changes.** It gets the dependencies of the rules, and its `go` line rises to that of `.golyze/rules/go.mod` when that is newer.
+- **Findings that golyze left out come back:** those in generated files, those under a `//golyze:ignore` comment, and those in files that `ignores` or `overrides` exclude. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
+- **`options` do not apply.** Set the flags of the analyzer in an `init` function of the rules, as [above](#use-a-published-one) for NilAway.
+- **Only `go test` runs it,** on the packages that you name. `go vet` and gopls do not.
 
 ## Sharing rules in a monorepo
 

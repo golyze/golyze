@@ -27,8 +27,8 @@ type Explanation struct {
 	// Rules lists the rules of a linter; the other fields are then empty.
 	Rules []ExplainedRule
 
-	ID, Summary, Description, URL, Hint string
-	Options                             []linters.Option
+	ID, Summary, Description, URL string
+	Options                       []linters.Option
 	// Settable: golyze.yaml can set the rule's level.
 	Settable bool
 	// Recommended is the level in golyze:recommended, which holds no rule of
@@ -106,7 +106,7 @@ func Explain(dir string, c *config.Config, name string) (*Explanation, error) {
 		return nil, &ConfigError{fmt.Errorf("%s%s", err, suggest(name, func(*linters.Check) bool { return true }, syntaxRule, typecheckRule))}
 	}
 	out.Summary, out.Description, _ = strings.Cut(strings.TrimSpace(chk.Doc), "\n")
-	out.URL, out.Hint, out.Options = chk.Analyzer.URL, chk.Hint, slices.Clone(chk.Options())
+	out.URL, out.Options = chk.Analyzer.URL, slices.Clone(chk.Options())
 	slices.SortFunc(out.Options, func(a, b linters.Option) int { return cmp.Compare(a.Name, b.Name) })
 	if chk.Linter.Name == "local" {
 		if err := explainLocal(dir, c, chk, out); err != nil {

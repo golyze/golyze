@@ -8,8 +8,6 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/types/typeutil"
-
-	"github.com/golyze/golyze/hint"
 )
 
 // Analyzers are the rules. The ID of each is local/ and the analyzer's Name.
@@ -21,12 +19,12 @@ var Analyzers = []*analysis.Analyzer{
 }
 
 // calls returns the Run of a rule that reports the calls that bad picks out.
-func calls(message, instead string, bad func(pass *analysis.Pass, call *ast.CallExpr) bool) func(*analysis.Pass) (any, error) {
+func calls(message string, bad func(pass *analysis.Pass, call *ast.CallExpr) bool) func(*analysis.Pass) (any, error) {
 	return func(pass *analysis.Pass) (any, error) {
 		for _, file := range pass.Files {
 			ast.Inspect(file, func(n ast.Node) bool {
 				if call, ok := n.(*ast.CallExpr); ok && bad(pass, call) {
-					pass.Report(hint.Attach(analysis.Diagnostic{Pos: call.Pos(), End: call.End(), Message: message}, instead))
+					pass.Report(analysis.Diagnostic{Pos: call.Pos(), End: call.End(), Message: message})
 				}
 				return true
 			})

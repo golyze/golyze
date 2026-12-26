@@ -28,7 +28,6 @@ type Issue struct {
 	Linter string
 	Level  string
 	Text   string
-	Hint   string
 	Pos    token.Position
 	// End is the first byte after the finding, in the file of Pos. It is zero
 	// when the rule gives none.
@@ -222,7 +221,7 @@ func wins(a, b Issue) bool {
 		return config.AtLeast(a.Level, b.Level)
 	}
 	return cmp.Or(slices.Compare(a.Order[:], b.Order[:]), cmp.Compare(a.Pos.Column, b.Pos.Column),
-		cmp.Compare(a.Text, b.Text), cmp.Compare(a.Hint, b.Hint)) < 0
+		cmp.Compare(a.Text, b.Text)) < 0
 }
 
 // OnlyRules returns the issues of the named rules, or all of them when none is
@@ -478,7 +477,6 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 		Rule       string
 		Level      string
 		Text       string
-		Hint       string `json:",omitempty"`
 		Note       string `json:",omitempty"`
 		Pos        Position
 		End        End `json:",omitzero"`
@@ -491,7 +489,7 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 		out := make([]issue, 0, len(issues))
 		for _, is := range issues {
 			out = append(out, issue{
-				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: RelativeText(is, rel), Hint: is.Hint, Note: is.Note,
+				FromLinter: is.Linter, Rule: is.Rule, Level: is.Level, Text: RelativeText(is, rel), Note: is.Note,
 				Pos: Position{is.Pos.Filename, is.Pos.Line, is.Pos.Column}, End: is.End,
 			})
 		}
@@ -512,14 +510,11 @@ func WriteJSON(w io.Writer, issues []Issue, extra Extra) error {
 	return json.NewEncoder(w).Encode(out)
 }
 
-// WriteText writes one line per issue, with its hint on lines of their own.
+// WriteText writes one line per issue, with its note on lines of their own.
 func WriteText(w io.Writer, issues []Issue, rel func(string) string) {
 	for _, is := range issues {
 		at, rule, text := is.parts(rel)
 		fmt.Fprintf(w, "%s: %s: %s (%s)\n", at, is.Level, text, rule)
-		if is.Hint != "" {
-			fmt.Fprint(w, is.hintLines())
-		}
 		if is.Note != "" {
 			fmt.Fprintf(w, "\t%s\n", strings.Join(escape.Lines(is.Note), "\n\t"))
 		}

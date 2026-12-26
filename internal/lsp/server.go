@@ -409,10 +409,27 @@ func (s *server) changed(path string) {
 	if m == nil {
 		return
 	}
+	s.moveShown(m, path)
 	text := s.docs[path].text
 	if last, ok := m.docs[path]; ok && !bytes.Equal(last.text, text) && onDisk(path, text) {
 		s.moduleChanged(m.dir)
 		s.check(m)
+	}
+}
+
+// moveShown sends the findings of an edited file again when the edit moves one.
+// An editor moves its underlines along with an edit, but it can get a result
+// that was placed before the edit after it made it: the check ran meanwhile, or
+// the editor had not sent the edit yet. An edit that only changes or removes the
+// line of a finding sends nothing, so its underline stays while the line is typed.
+func (s *server) moveShown(m *module, path string) {
+	sh, ok := m.files[path]
+	if !ok || len(sh.diagnostics) == 0 && sh.placed == nil {
+		return
+	}
+	if now := movedTo(sh, s.docs[path]); moves(sh.diagnostics, now.diagnostics) {
+		s.publish(path, now)
+		m.files[path] = now
 	}
 }
 
@@ -474,10 +491,12 @@ func (s *server) closed(path string) {
 		s.moduleChanged(m.dir)
 	}
 	// The findings can be about a text that is gone now, also when the editor
-	// went back to the one on disk after the check.
-	if last, ok := m.docs[path]; !ok || !onDisk(path, last.text) {
+	// went back to the one on disk after the check. They can also be placed in a
+	// text that was edited while the check ran.
+	sh, shows := m.files[path]
+	if last, ok := m.docs[path]; !ok || !onDisk(path, last.text) || shows && sh.base != nil && !onDisk(path, sh.base) {
 		s.check(m)
-	} else if sh := m.files[path]; len(sh.diagnostics) > 0 && sh.text != sha256.Sum256(doc.text) {
+	} else if len(sh.diagnostics) > 0 && sh.text != sha256.Sum256(doc.text) {
 		// The editor moved them along with edits that are gone.
 		sh.version = nil
 		s.publish(path, sh)

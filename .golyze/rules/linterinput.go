@@ -34,8 +34,7 @@ var LinterInput = &analysis.Analyzer{
 	Name: "linterinput",
 	Doc:  "report what a linter reads without the cache of golyze seeing it",
 	Run: calls(
-		"The cache does not see what a linter reads by itself, so a change to it leaves an old result.",
-		"Take it from the pass.",
+		"The cache does not see what a linter reads by itself, so a change to it leaves an old result. Take it from the pass.",
 		func(pass *analysis.Pass, call *ast.CallExpr) bool { return inputs[callee(pass, call)] },
 	),
 }

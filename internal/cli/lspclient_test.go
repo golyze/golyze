@@ -306,8 +306,8 @@ func (e *editor) runsOn(dir string, unsaved map[string]string, in ...string) []s
 	b, _ := cmd.Output()
 	var report struct {
 		Issues []struct {
-			Rule, Level, Text, Hint string
-			Pos                     struct {
+			Rule, Level, Text string
+			Pos               struct {
 				Filename     string
 				Line, Column int
 			}
@@ -337,9 +337,6 @@ func (e *editor) runsOn(dir string, unsaved map[string]string, in ...string) []s
 		// JSON keeps the space that SA1019 ends its message with; the editor has it
 		// on one line.
 		text := strings.TrimSpace(is.Text)
-		if is.Hint != "" {
-			text += "\nhint: " + strings.ReplaceAll(strings.TrimSpace(is.Hint), "\n", "\n      ")
-		}
 		rel, err := filepath.Rel(saved, at)
 		if err != nil {
 			e.t.Fatal(err)
