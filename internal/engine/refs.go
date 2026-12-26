@@ -214,11 +214,9 @@ type objectHasher struct {
 	// leaves facts out.
 	facts func(*types.Package) cache.Key
 	// place describes the declaration of an object for a Go rule that asks
-	// where it is (see declarations). Nil leaves it out. It is not asked about
-	// the standard library, whose shipped types name files of the machine that
-	// built them: a run from source would hash other comments. The toolchain in
-	// the key of every entry (buildKey) covers a change there.
-	place func([]byte, token.Pos) []byte
+	// where it is (see declarations), and is told whether that is in the
+	// standard library. Nil leaves it out.
+	place func(b []byte, pos token.Pos, std bool) []byte
 	descs sync.Map // types.Object → objDesc
 	deep  sync.Map // types.Object → cache.Key
 	// prepared holds the objects whose description, and that of all they
@@ -445,16 +443,11 @@ func (e *typeEncoder) reset(oh *objectHasher, note func(*types.TypeName)) {
 	e.buf, e.oh, e.note, e.local = e.buf[:0], oh, note, e.local[:0]
 }
 
-// places reports whether to write where obj is declared.
-func (e *typeEncoder) places(obj types.Object) bool {
-	return e.oh.place != nil && (obj.Pkg() == nil || !e.oh.isStd(obj.Pkg()))
-}
-
 // name writes the name of an object, and where it is declared.
 func (e *typeEncoder) name(obj types.Object) {
 	e.str(obj.Name())
-	if e.places(obj) {
-		e.buf = e.oh.place(e.buf, obj.Pos())
+	if e.oh.place != nil {
+		e.buf = e.oh.place(e.buf, obj.Pos(), obj.Pkg() != nil && e.oh.isStd(obj.Pkg()))
 	}
 }
 
@@ -540,7 +533,7 @@ func (e *typeEncoder) tuple(t *types.Tuple) {
 		} else {
 			// Its distance from the one before places it as well, for less.
 			e.str(v.Name())
-			if e.places(v) {
+			if e.oh.place != nil {
 				e.num(int(v.Pos() - t.At(i-1).Pos()))
 			}
 		}
