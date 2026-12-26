@@ -47,6 +47,9 @@ type Added struct {
 type ByHandError struct {
 	Reason string
 	Steps  string
+
+	pkg    *packages.Package
+	offers []offer
 }
 
 func (e *ByHandError) Error() string { return e.Reason }
@@ -82,6 +85,11 @@ func Add(m Module, queries []string, taken func(name string) error) (change *Cha
 		return nil, nil, nil, err
 	}
 	a := &adder{m: m, d: d, src: src, list: list, taken: taken}
+	defer func() {
+		if err == nil {
+			err = stepsByHand(refused, a.src, stepsIn{module: m, hasMod: d.exists, added: len(added) > 0})
+		}
+	}()
 	for _, q := range queries {
 		if err := a.add(q, nil); err != nil {
 			return nil, nil, nil, err
@@ -174,12 +182,12 @@ func (a *adder) try(query string) (Added, *source, error) {
 	if p.Module == nil {
 		p.Module = a.d.module(pkgPath)
 	}
-	chosen, err := choose(p, a.src, a.m)
+	chosen, err := choose(p)
 	if err != nil {
 		return none(err)
 	}
 	if a.list != nil {
-		return none(&ByHandError{Reason: a.list.Error(), Steps: byHand(p, []offer{chosen}, a.src, a.m)})
+		return none(&ByHandError{Reason: a.list.Error(), pkg: p, offers: []offer{chosen}})
 	}
 	one := Added{Query: query, File: a.src.file}
 	name := a.src.nameOf(pkgPath, p.Name, moduleOf(p))
@@ -282,7 +290,7 @@ func (d *draft) finish(src *source) (*Change, error) {
 
 // choose returns the analyzer that a package has for Analyzers, or an error
 // with what the package has instead.
-func choose(p *packages.Package, src *source, m Module) (offer, error) {
+func choose(p *packages.Package) (offer, error) {
 	if p.Name == "main" || p.Types == nil || len(p.GoFiles) == 0 {
 		return offer{}, noAnalyzer(p)
 	}
@@ -315,7 +323,7 @@ func choose(p *packages.Package, src *source, m Module) (offer, error) {
 	if len(usable) == 0 {
 		return offer{}, errors.New(reason)
 	}
-	return offer{}, &ByHandError{Reason: reason, Steps: byHand(p, usable, src, m)}
+	return offer{}, &ByHandError{Reason: reason, pkg: p, offers: usable}
 }
 
 // noAnalyzer names the packages of the same module that have one: the path
@@ -347,8 +355,44 @@ const (
 	mustFunc = "(a *analysis.Analyzer, err error) *analysis.Analyzer {\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\treturn a\n}\n"
 )
 
-// byHand says how to add one of the analyzers to the package src.
-func byHand(p *packages.Package, all []offer, src *source, m Module) string {
+// stepsIn is where the steps by hand are followed.
+type stepsIn struct {
+	module Module
+	hasMod bool // the module has a go.mod
+	added  bool // the change adds other analyzers, so it writes the module
+}
+
+// stepsByHand fills in the steps of what was refused. It waits for every package,
+// since one refused before another was added goes into the file that the other
+// one makes. In a module that nothing makes, the first steps make the file, and
+// the later ones add to it.
+func stepsByHand(refused []Refused, src *source, in stepsIn) error {
+	if in.added {
+		src.exists, in.hasMod = true, true
+	}
+	for _, r := range refused {
+		e, ok := errors.AsType[*ByHandError](r.Err)
+		if !ok {
+			continue
+		}
+		var file []byte
+		e.Steps, file = byHand(e.pkg, e.offers, src, in)
+		if file == nil {
+			continue
+		}
+		next, err := src.with(file)
+		if err != nil {
+			return err
+		}
+		next.exists, in.hasMod, src = true, true, next
+	}
+	return nil
+}
+
+// byHand says how to add one of the analyzers to the package src, and returns
+// the file when the steps write one.
+func byHand(p *packages.Package, all []offer, src *source, in stepsIn) (steps string, written []byte) {
+	m := in.module
 	var b, elements strings.Builder
 	names := map[string]string{} // of the packages, by their paths
 	var specs []string
@@ -412,11 +456,14 @@ func byHand(p *packages.Package, all []offer, src *source, m Module) string {
 		if formatted, err := format.Source([]byte(text)); err == nil {
 			text = string(formatted)
 		}
+		written = []byte(text)
 		fmt.Fprintf(&b, "write %s, with what you want of these in Analyzers:\n\n%s\n", filepath.Join(m.Shown, RulesFile), text)
-		init = "`go mod init " + m.Path + "`, "
+		if !in.hasMod {
+			init = "`go mod init " + m.Path + "`, "
+		}
 	}
 	fmt.Fprintf(&b, "Then run %s`go get %s` and `go mod tidy` in %s.", init, query, m.Shown)
-	return b.String()
+	return b.String(), written
 }
 
 func analyzerNames(pkgs loaded, p *packages.Package, o offer) []string {

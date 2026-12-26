@@ -440,6 +440,66 @@ func TestStepsBesideOthers(t *testing.T) {
 	}
 }
 
+// The module that the same change makes is added to, not written again, whether
+// the package was refused before or after the one that was added.
+func TestStepsBesideAdded(t *testing.T) {
+	proxy(t)
+	for _, queries := range [][]string{
+		{"example.com/lints/one", "example.com/lints/config"},
+		{"example.com/lints/config", "example.com/lints/one"},
+	} {
+		dir := filepath.Join(t.TempDir(), "rules")
+		change, _, refused, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "there/rules"}, queries, nil)
+		if err != nil || change == nil || len(refused) != 1 {
+			t.Fatalf("%v: %v, refused %v", queries, err, refused)
+		}
+		byHand, ok := errors.AsType[*ByHandError](refused[0].Err)
+		if !ok {
+			t.Fatalf("%v: %v", queries, refused[0].Err)
+		}
+		const want = "in the package in there/rules, import \"example.com/lints/config\", and add to Analyzers"
+		if !strings.HasPrefix(byHand.Steps, want) || strings.Contains(byHand.Steps, "go mod init") {
+			t.Errorf("%v:\n%s", queries, byHand.Steps)
+		}
+	}
+}
+
+// Without an analyzer to add, only the first steps write the file.
+func TestStepsForSeveral(t *testing.T) {
+	proxy(t)
+	dir := t.TempDir()
+	queries := []string{"example.com/lints/config", "example.com/lints/fails", "example.com/lints/many"}
+	change, _, refused, err := Add(Module{Dir: filepath.Join(dir, "no"), Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "rules"}, queries, nil)
+	if err != nil || change != nil || len(refused) != len(queries) {
+		t.Fatalf("%v, refused %v", err, refused)
+	}
+	for i, r := range refused {
+		byHand, ok := errors.AsType[*ByHandError](r.Err)
+		if !ok {
+			t.Fatalf("%s: %v", r.Query, r.Err)
+		}
+		writes := strings.HasPrefix(byHand.Steps, "write ")
+		if writes != (i == 0) || strings.Contains(byHand.Steps, "go mod init") != (i == 0) {
+			t.Errorf("%s:\n%s", r.Query, byHand.Steps)
+		}
+	}
+}
+
+// A module that only has a go.mod is not initialized again.
+func TestStepsWithGoModOnly(t *testing.T) {
+	proxy(t)
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"go.mod": "module example.com/m/rules\n\ngo 1.26\n"})
+	_, _, err := addOne(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "rules"}, "example.com/lints/config")
+	byHand, ok := errors.AsType[*ByHandError](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(byHand.Steps, "write ") || strings.Contains(byHand.Steps, "go mod init") {
+		t.Errorf("%s", byHand.Steps)
+	}
+}
+
 // Flags of the user do not send what the go command writes to another file.
 func TestGoFlags(t *testing.T) {
 	proxy(t)
