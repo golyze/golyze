@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: &paths
       - docs/**
-      - "*.md" # docs links to them
+      - "**/*.md" # docs links to them
       - site/**
       - justfile
       - .github/actions/setup/**
@@ -23,8 +23,7 @@ concurrency:
 
 jobs:
   # Packages from npm run here, on the code of the pull request. The job
-  # therefore holds no credential, and writes no cache, because the release
-  # reads the caches of main.
+  # therefore holds no credential, and runs them in a container.
   build:
     name: site
     runs-on: ubuntu-24.04
@@ -36,10 +35,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: site/.node-version
-          package-manager-cache: false
       # Renovate updates both values together (see renovate.json5).
       - name: Install lychee
         env:
@@ -53,7 +48,17 @@ jobs:
           mkdir lychee
           tar -xzf "$archive" -C lychee --strip-components 1
           sudo install -m 755 lychee/lychee /usr/local/bin/lychee
-      - run: just site-check
+      - name: Build the site
+        run: |
+          site/container.sh 'npm run build >&2 && npm run check-plain >&2 && tar -C .vitepress/dist -c .' > "$RUNNER_TEMP/site.tar"
+          mkdir site/.vitepress/dist
+          tar -xf "$RUNNER_TEMP/site.tar" -C site/.vitepress/dist
+          # The upload would follow a link to a file of the runner.
+          if [ -n "$(find site/.vitepress/dist ! -type f ! -type d)" ]; then
+            echo "::error::The site contains something other than files."
+            exit 1
+          fi
+      - run: just site-links
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: site

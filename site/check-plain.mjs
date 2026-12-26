@@ -1,5 +1,5 @@
-// Builds a page that tries to run code, with the configuration of the site. A
-// pull request that changes only Markdown must not be able to do that.
+// Builds pages that try to run code, with the configuration of the site. Each
+// has to be refused, or to come out as text.
 import assert from 'node:assert/strict'
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -7,56 +7,59 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build } from 'vitepress'
 
-const root = await mkdtemp(join(tmpdir(), 'golyze-site-'))
-const marker = join(root, 'ran-at-build')
-const page = `# Heading {{ 191+1146 }}
+const temp = await mkdtemp(join(tmpdir(), 'golyze-site-'))
+const marker = join(temp, 'ran-at-build')
+const write = `process.getBuiltinModule('fs').writeFileSync('${marker}', '')`
+// An attribute that Vue evaluates while it renders the page, and one that the
+// browser runs.
+const active = `:title="''.constructor.constructor(\`${write.replaceAll("'", '&quot;')}\`)()" onclick="alert(1)"`
 
-<!-- {{ 191+1146 }} -->
-
-Text {{ 191+1146 }}, code \`{{ 191+1146 }}\` and [a link {{ 191+1146 }}](cli.md "{{ 191+1146 }}"){:title="191+1146" onclick="run()"}.
-
-- Item {{ 191+1146 }}
-
-| {{ 191+1146 }} |
-|---|
-| {{ 191+1146 }} |
-
-::: tip {{ 191+1146 }}
-{{ 191+1146 }}
-:::
-
-\`\`\`js [{{ 191+1146 }}]
-{{ 191+1146 }}
-\`\`\`
-
-<<< ../secret.txt
-
-<Component :value="191+1146" />
-
-<script setup>
-if (import.meta.env.SSR) {
-  const { writeFileSync } = await import(/* @vite-ignore */ 'node:' + 'fs')
-  writeFileSync(${JSON.stringify(marker)}, '')
+const text = {
+  expression: '{{ 191+1146 }} and `{{ 191+1146 }}`\n\n| {{ 191+1146 }} |\n|---|\n\n::: tip {{ 191+1146 }}\nx\n:::',
+  html: `<b ${active}>x</b>\n\n<Component :value="191+1146" />`,
+  attributes: `[link](cli.md){${active}}`,
+  script: `<script setup>\nif (import.meta.env.SSR) ${write}\n</script>`,
+  snippet: '<<< ../secret.txt',
+  comment: '<!-- {{ 191+1146 }} -->',
 }
-</script>
-`
+const refused = {
+  'front matter': '---\nhead: [[script, {}, "alert(1)"]]\n---',
+  'front matter in JavaScript': `---js\n{ x: ${write} }\n---`,
+  include: '<!--@include: ../secret.txt-->',
+  'alert title': `> [!TIP] <b ${active}>x</b>\n> x`,
+  'code group title': `::: code-group\n~~~js [<b ${active}>x</b>]\nx\n~~~\n:::`,
+  'code language': `~~~=js"><b\t${active.replaceAll(' ', '\t')}>x</b>\nx\n~~~`,
+  'code of Vue': `\`\`\`js-vue\n{{ <b ${active}>x</b> }}\n\`\`\``,
+  'image with a query': `![x](./cli.md?x)\n\n<script>\n${write}\nexport default {}\n</script>`,
+}
 
-try {
+async function render(name, page) {
+  const root = join(temp, name.replaceAll(' ', '-'))
   const site = join(root, 'site')
-  await mkdir(join(root, 'docs'))
+  await mkdir(join(site, '.vitepress'), { recursive: true })
+  await cp(join(import.meta.dirname, '../docs'), join(root, 'docs'), { recursive: true })
   await cp(join(import.meta.dirname, '.vitepress/config.mjs'), join(site, '.vitepress/config.mjs'))
+  await cp(join(import.meta.dirname, 'plain.mjs'), join(site, 'plain.mjs'))
   await symlink(join(import.meta.dirname, 'node_modules'), join(site, 'node_modules'))
   await writeFile(join(root, 'secret.txt'), 'content of another file')
-  await writeFile(join(root, 'docs/cli.md'), '# Command line\n')
-  await writeFile(join(root, 'docs/README.md'), page)
+  await writeFile(join(root, 'docs/cli.md'), page)
   await build(site)
-  const html = await readFile(join(site, '.vitepress/dist/index.html'), 'utf8')
-  assert(!existsSync(marker), 'a script in a page ran during the build')
-  assert(!html.includes('1337'), 'an expression in a page was evaluated')
-  assert(!/<[^>]*\sonclick=/.test(html), 'a page set an attribute')
-  assert(!html.includes('content of another file'), 'a page included another file')
-  assert(html.includes('Text {{ 191+1146 }}'), 'the text of the page is missing')
+  return readFile(join(site, '.vitepress/dist/cli.html'), 'utf8')
+}
+
+try {
+  for (const [name, page] of Object.entries(text)) {
+    const html = await render(name, page)
+    assert(!html.includes('1337'), `${name}: an expression was evaluated`)
+    assert(!/<[^>]*\sonclick=/.test(html), `${name}: a page set an attribute`)
+    assert(!html.includes('content of another file'), `${name}: a page included another file`)
+    assert(!existsSync(marker), `${name}: a page ran code during the build`)
+  }
+  for (const [name, page] of Object.entries(refused)) {
+    await assert.rejects(render(name, page), /the site does not allow/, `${name}: was not refused`)
+    assert(!existsSync(marker), `${name}: a page ran code during the build`)
+  }
 } finally {
-  await rm(root, { recursive: true, force: true })
+  await rm(temp, { recursive: true, force: true })
 }
 console.log('A page cannot run code.')
