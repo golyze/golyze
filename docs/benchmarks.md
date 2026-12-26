@@ -1,10 +1,10 @@
 # Benchmarks
 
-How long golyze takes on 19 open source Go repositories, from 9 to about 2,800 packages with dependencies and tests. All of them ran in [one workflow run](https://github.com/golyze/golyze/actions/runs/51877311728) on 2026-12-26.
+How long golyze takes on 19 open source Go repositories, from 9 to about 2,800 packages with dependencies and tests. They ran in [one workflow run](https://github.com/golyze/golyze/actions/runs/51877311728) on 2026-12-26. tailscale was measured again in [a second one](https://github.com/golyze/golyze/actions/runs/51945023384) after [a fix](https://github.com/golyze/golyze/issues/800) that made most of its edits faster with the published analyzers. That runner had a slower CPU than tailscale's first one: an AMD EPYC 7763 instead of a 9V45.
 
-- **After an edit to one file:** 0.04 to 0.25 seconds.
-- **After the same edits, with 11 published analyzers added:** 0.16 seconds in the median repository after a comment, and 0.21 after a new exported function. The slowest took 14.8.
-- **With nothing changed:** 0.01 to 0.06 seconds, with or without them.
+- **After an edit to one file:** 0.04 to 0.35 seconds.
+- **After the same edits, with 11 published analyzers added:** 0.16 seconds in the median repository after a comment, and 0.21 after a new exported function. The slowest took 22.3.
+- **With nothing changed:** 0.01 to 0.07 seconds, with or without them.
 
 ## What the columns run
 
@@ -25,7 +25,7 @@ A comment at the end of the file:
 
 | Repository | golyze | golyze with published analyzers | go vet | staticcheck |
 |---|---|---|---|---|
-| tailscale | 0.20 | 14.2 | 1.58 | 18.9 |
+| tailscale | 0.32 | 0.42 | 2.38 | 28.8 |
 | prometheus | 0.15 | 0.21 | 0.76 | 7.55 |
 | containerd | 0.13 | 0.16 | 0.58 | 4.86 |
 | golangci-lint | 0.15 | 0.22 | 0.66 | 2.90 |
@@ -50,7 +50,7 @@ A new exported function at the end of the file, which changes what other package
 
 | Repository | golyze | golyze with published analyzers | go vet | staticcheck |
 |---|---|---|---|---|
-| tailscale | 0.23 | 14.8 | 106.5 | 247.0 |
+| tailscale | 0.35 | 22.3 | 152.5 | 353.4 |
 | prometheus | 0.17 | 0.21 | 12.8 | 34.2 |
 | containerd | 0.14 | 0.17 | 6.49 | 13.6 |
 | golangci-lint | 0.17 | 1.87 | 6.54 | 12.5 |
@@ -71,11 +71,11 @@ A new exported function at the end of the file, which changes what other package
 | go-sqlite3 | 0.20 | 0.28 | 29.7 | 31.0 |
 | **median** | 0.14 | 0.21 | 6.05 | 11.6 |
 
-- On tailscale, the times after a new exported function are the median of 14 runs for go vet and staticcheck and 19 for golyze. The disk of the runner was full after that, and their later runs failed.
+- On tailscale, the times after an edit and with nothing changed are the median of 10 runs. After 14 new exported functions, what go vet and staticcheck have the compiler write fills the disk of the runner.
 - go vet and staticcheck read what the compiler writes about each package, so their time includes compiling the edited package and those that depend on it. golyze reads the source.
 - The file edited in go-sqlite3 is in a package with SQLite's C code. The go command compiles that again after each edit, and go vet and staticcheck wait for it.
 - A line inserted in the middle of the file takes as long as a comment at its end, with one exception: with the published analyzers, fyne takes 1.17 seconds.
-- The target of golyze is [0.3 seconds](design.md#goals). The rules of go vet and staticcheck meet it in every repository here. The published analyzers miss it in some, mostly after a new exported function. tailscale is far above it after every edit, for a reason that is not known yet.
+- The target of golyze is [0.3 seconds](design.md#goals). The rules of go vet and staticcheck meet it in every repository here but tailscale, which met it with 0.20 and 0.23 seconds on the faster CPU of the first run. The published analyzers miss it in some, mostly after a new exported function. tailscale is far above it then: the edited package imports `context`, so contextcheck tells the packages that import it about each of its functions, and a new one has all of them checked again.
 
 golyze's own time also depends on the edit. [The performance log](performance-log.md#where-users-wait) has the times for 234 commits, replayed as edits.
 
@@ -85,7 +85,7 @@ Seconds, median of 20 runs:
 
 | Repository | golyze | golyze with published analyzers | go vet | staticcheck |
 |---|---|---|---|---|
-| tailscale | 0.03 | 0.06 | 1.44 | 1.77 |
+| tailscale | 0.04 | 0.07 | 2.18 | 2.61 |
 | prometheus | 0.02 | 0.03 | 0.77 | 0.91 |
 | containerd | 0.03 | 0.03 | 0.59 | 0.72 |
 | golangci-lint | 0.02 | 0.02 | 0.49 | 0.53 |
@@ -112,7 +112,7 @@ Nothing is cached except the compiled dependencies, as on a machine that has bui
 
 | Repository | golyze | go vet | staticcheck |
 |---|---|---|---|
-| tailscale | 4.57 | 39.3 | 52.4 |
+| tailscale | 6.88 | 59.9 | 79.8 |
 | prometheus | 3.47 | 22.6 | 33.7 |
 | containerd | 1.73 | 12.1 | 16.4 |
 | golangci-lint | 0.67 | 11.3 | 11.5 |
@@ -140,6 +140,6 @@ The first run after an analyzer is added or changed takes longer, because golyze
 - **Machine:** GitHub's hosted `ubuntu-24.04` runners with 4 CPUs. Each repository ran on one runner with the tools taking turns. CPU models differ between runners, so compare tools within a row, not times between rows.
 - **Code:** All packages of each repository, tests included.
 - **Findings:** For the rules they share, golyze reports what go vet and staticcheck report. [A nightly comparison](../bench/README.md#comparison-with-go-vet-and-staticcheck) checks that, and [the known differences](../bench/differences.yaml) have their reasons.
-- **Versions:** golyze [`d6936d5`](https://github.com/golyze/golyze/commit/d6936d5), the go vet of Go 1.27.5, staticcheck v0.8.2. `CGO_ENABLED=0` except where a repository needs cgo.
+- **Versions:** golyze [`d6936d5`](https://github.com/golyze/golyze/commit/d6936d5), and [`bfb17f9`](https://github.com/golyze/golyze/commit/bfb17f9) for tailscale, the go vet of Go 1.27.5, staticcheck v0.8.2. `CGO_ENABLED=0` except where a repository needs cgo.
 
 To run it yourself, see the [benchmark corpus and harness](../bench/README.md). The history of measurements is in the [performance log](performance-log.md).

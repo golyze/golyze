@@ -662,6 +662,37 @@ What kept whole modules from getting slower:
   counted. Without the size, text was 4 to 8% slower.
 - Dropping, before the type check, the bodies that cannot give a fact.
 
+### 2026-12-26: the first edit after a full run checks no importer again
+
+With a Go rule that uses facts, the first run type-checks the standard library
+from source, and later runs read the types that golyze ships, whose positions
+name files of the machine that built them. With a rule that also reads files, the
+comments at a declaration count for the API of a package. Those of the standard
+library were found only in the first run, so the first edit changed the API of
+each package that has a method of a standard library interface in it (#800).
+
+tailscale with the 11 analyzers of `bench/published`, `CGO_ENABLED=0` and
+`GOMAXPROCS=4` on macOS with other work running, one run each. The edits are in
+`types/logger/logger.go`, in this order after a full run:
+
+| Edit | before | after |
+|---|---|---|
+| a comment | 7.4s, 407 packages checked | 0.24s, 4 packages |
+| another comment | 0.13s, 4 packages | 0.17s, 4 packages |
+| both undone | 8.5s, 403 packages | 0.15s, none |
+
+- **The findings** are the same in all of them, 11,729.
+- **On a Linux runner** with 4 cores (AMD EPYC 7763), a comment takes 0.42s and an
+  inserted line 0.43s, medians of 10
+  ([run](https://github.com/golyze/golyze/actions/runs/51945023384)). Before the
+  fix, a comment took 14.2s, on a faster EPYC 9V45.
+- **An exported function added** still has 407 packages checked. The package
+  imports `context`, and contextcheck then exports a fact that lists each
+  function, so the importers have to be checked, as those of wireguard-go and
+  cobra are.
+- **The benchmark** restores the file before each sample, so it measured only
+  the slow case.
+
 ### 2026-12-26: an edit stays fast with published analyzers
 
 With a Go rule that the scan did not pass, each change of an API checked every
