@@ -2,8 +2,10 @@ package cli
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
@@ -101,10 +103,19 @@ func (r *renamedRules) idsFor(module, path string) (map[string]string, error) {
 }
 
 // text returns a file, by its name at the reference, with the new IDs.
-func (r *renamedRules) text(repo *changed.Repo, diff *changed.Diff) func(name string, data []byte) []byte {
+func (r *renamedRules) text(repo *changed.Repo, ref changed.Reference, diff *changed.Diff) func(name string, data []byte) []byte {
 	known := map[string]map[string]string{}
+	places := sync.OnceValues(func() (*changed.Places, error) { return repo.PlacesNow(ref, diff) })
 	return func(name string, data []byte) []byte {
-		dir := filepath.Dir(filepath.Join(repo.Root, filepath.FromSlash(diff.Now(name))))
+		now := filepath.Join(repo.Root, filepath.FromSlash(diff.Now(name)))
+		dir := filepath.Dir(now)
+		// A moved file that git takes for a removed one and a new one, as when a new ID
+		// changes most of a short file, has the configuration of where it went.
+		if _, err := os.Lstat(now); err != nil && len(r.rules) > 0 {
+			if p, err := places(); err == nil {
+				dir = movedTo(p, dir)
+			}
+		}
 		path := r.options.Configs.Path(dir)
 		if path == "" {
 			return data
@@ -126,4 +137,20 @@ func (r *renamedRules) text(repo *changed.Repo, diff *changed.Diff) func(name st
 		}
 		return rename.Comments(data, ids)
 	}
+}
+
+// movedTo returns where the change took a directory, with its package or its module.
+func movedTo(places *changed.Places, dir string) string {
+	if to := places.Packages[dir]; to != "" {
+		return to
+	}
+	for above := dir; above != filepath.Dir(above); above = filepath.Dir(above) {
+		if to := places.Modules[above]; to != "" {
+			rel, err := filepath.Rel(above, dir)
+			if err == nil {
+				return filepath.Join(to, rel)
+			}
+		}
+	}
+	return dir
 }

@@ -446,7 +446,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	for i := range c.weaker {
 		c.weaker[i].Pos.Filename = spell(c.weaker[i].Pos.Filename)
 	}
-	text := renamed.text(repo, diff)
+	text := renamed.text(repo, c.reference, diff)
 	if c.recorded, err = records.grown(repo, c.reference, weaker.moduleBefore, renamed, c.moduleDirs, o.Rules); err != nil {
 		return nil, err
 	}
