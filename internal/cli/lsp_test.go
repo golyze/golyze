@@ -1057,3 +1057,74 @@ func TestLSPWorkspaceWithAHangingCheck(t *testing.T) {
 	}
 	e.quit()
 }
+
+// An editor that ignores the version of a result shows it where the server puts
+// it: the server puts it on the lines of the text that it has heard of last,
+// whether the edit arrives before the check ends or after.
+func TestLSPEditDuringACheck(t *testing.T) {
+	const text = "package a\n\nfunc Same(b bool) bool { return b == true }\n\nfunc Other(b bool) bool { return b == true }\n"
+	module(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
+		"a.go":        text,
+	})
+	dir := workingDir(t)
+	path := filepath.Join(dir, "a.go")
+	e := startEditor(t, "", false, dir)
+	e.opens(path, text)
+	e.settle()
+	lines := func() []int {
+		var out []int
+		for _, f := range e.files[path] {
+			out = append(out, f.Range.Start.Line+1)
+		}
+		return out
+	}
+
+	saved := text + "\nvar X = 1\n"
+	e.edits(path, saved)
+	e.request("golyze/none", nil) // the server has read the edit
+	put(t, map[string]string{path: saved})
+	e.notify("textDocument/didSave", map[string]any{"textDocument": e.document(path)})
+	e.request("golyze/none", nil) // and the save, so the check has begun
+	now := strings.Replace(saved, "func Same", "// One.\n// Two.\nfunc Same", 1)
+	now = strings.Replace(now, "func Other(b bool)", "func Another(b bool)", 1)
+	e.edits(path, now)
+	e.settle()
+	// The one on the changed line waits for the next check.
+	if got, want := lines(), []int{5}; !slices.Equal(got, want) {
+		t.Errorf("findings on lines %v, want %v", got, want)
+	}
+
+	// An undone edit brings it back.
+	now = strings.Replace(now, "func Another(b bool)", "func Other(b bool)", 1)
+	e.edits(path, now)
+	e.settle()
+	if got, want := lines(), []int{5, 7}; !slices.Equal(got, want) {
+		t.Errorf("after the undo, findings on lines %v, want %v", got, want)
+	}
+
+	// An edit that arrives after the result moves it too.
+	moved := "// Zero.\n" + now
+	e.edits(path, moved)
+	e.settle()
+	if got, want := lines(), []int{6, 8}; !slices.Equal(got, want) {
+		t.Errorf("after an edit above, findings on lines %v, want %v", got, want)
+	}
+
+	// Typing on the line of a finding leaves its underline to the editor.
+	sent := e.sent[path]
+	e.edits(path, strings.Replace(moved, "func Same(b bool)", "func Self(b bool)", 1))
+	e.settle()
+	if got := e.sent[path]; got != sent {
+		t.Errorf("an edit that moves no finding sent them %d times", got-sent)
+	}
+
+	// Without the edits, the findings are those of the file on disk again.
+	e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(path)})
+	e.settle()
+	if got, want := lines(), []int{3, 5}; !slices.Equal(got, want) {
+		t.Errorf("after closing, findings on lines %v, want %v", got, want)
+	}
+	e.quit()
+}

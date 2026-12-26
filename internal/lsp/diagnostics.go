@@ -26,6 +26,9 @@ type shown struct {
 	base        []byte // never changed in place
 	diagnostics []diagnostic
 	version     *int
+	// placed is what a check placed, when the diagnostics are moved from there to
+	// a later text: an edit that is undone brings back what an earlier one left out.
+	placed *shown
 }
 
 // place turns findings into diagnostics by file, with an entry for each open
