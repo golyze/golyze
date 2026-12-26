@@ -11,6 +11,17 @@ import (
 	"time"
 )
 
+// The signals that the test binary ignored when it started. signal.Notify, which
+// a command that a test runs in this process calls, has signal.Ignored report
+// false from then on, while the processes it starts still ignore the signal.
+var ignoredAtStart = map[os.Signal]bool{
+	os.Interrupt:    signal.Ignored(os.Interrupt),
+	syscall.SIGTERM: signal.Ignored(syscall.SIGTERM),
+	syscall.SIGHUP:  signal.Ignored(syscall.SIGHUP),
+	syscall.SIGQUIT: signal.Ignored(syscall.SIGQUIT),
+	os.Kill:         signal.Ignored(os.Kill),
+}
+
 // A golyze that is stopped while it applies fixes leaves the files as they
 // were, no process, and nothing in the directory for temporary files.
 func TestStoppedDuringFixes(t *testing.T) {
@@ -64,6 +75,12 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		signal os.Signal
 		code   int
 	}{{os.Interrupt, 130}, {syscall.SIGTERM, 143}, {syscall.SIGHUP, 129}, {syscall.SIGQUIT, 2}, {os.Kill, -1}} {
+		// golyze leaves it ignored as well, as SIGHUP below nohup, and would
+		// not stop.
+		if ignoredAtStart[tc.signal] {
+			t.Logf("%v: ignored, not sent", tc.signal)
+			continue
+		}
 		temp := t.TempDir()
 		t.Setenv("TMPDIR", temp)
 		_ = os.Remove("pid")
@@ -126,8 +143,18 @@ func TestRunFixWithoutAReader(t *testing.T) {
 
 // nohup has a process ignore SIGHUP.
 func TestInterruptibleIgnoresWhatWasIgnored(t *testing.T) {
+	// In a process of its own: signal.Reset does not undo signal.Ignore, and a
+	// golyze that a later test starts would ignore SIGHUP too.
+	const own = "TEST_IGNORE_SIGHUP"
+	if os.Getenv(own) == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), own+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+		return
+	}
 	signal.Ignore(syscall.SIGHUP)
-	defer signal.Reset(syscall.SIGHUP)
 	temp := t.TempDir()
 	stop := newInterruptible(temp)
 	defer stop.end()
