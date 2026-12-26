@@ -61,10 +61,6 @@ type Options struct {
 	Labels bool
 	// CacheDir holds results between runs; empty runs without a cache.
 	CacheDir string
-	// HonorForeign lets the suppression comments of golangci-lint and its
-	// linters hide findings, for a comparison with golangci-lint, and reports
-	// none of the comments.
-	HonorForeign bool
 	// Compare makes a result that can be compared with another run's: every
 	// finding, since the one shown for a line can hide others, and Files.
 	Compare bool

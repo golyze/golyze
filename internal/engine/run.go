@@ -31,7 +31,6 @@ import (
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/stdfacts"
-	"github.com/golyze/golyze/internal/suppress"
 )
 
 // manifest is what a no-change rerun compares and returns: every file and
@@ -137,7 +136,6 @@ func Run(o Options) (*Result, error) {
 	}
 	far := startProgress(o, t0)
 	defer far.stop()
-	linters.HonorComments(o.HonorForeign)
 	ed, err := newEdited(o.TempDir, o.Edited)
 	if err != nil {
 		return nil, err
@@ -449,10 +447,6 @@ func Run(o Options) (*Result, error) {
 	order := needed(g)
 	again := newReruns(configs, g.Roots)
 	reruns, rerunRequired := again.driver()
-	var honor *honoring
-	if o.HonorForeign {
-		honor = newHonoring(o, configs)
-	}
 	if len(reruns) > 0 {
 		logf("options differ between files: checks run with up to %d sets of options", len(reruns)+1)
 	}
@@ -477,16 +471,9 @@ func Run(o Options) (*Result, error) {
 		if roots[p] {
 			cfgKey = rootKey(p)
 		}
-		var plainKey cache.Key
-		if honor != nil {
-			plainKey = honor.plainKey(p, roots[p])
-		}
 		lookups.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if honor != nil && !honor.matters(p, roots[p]) {
-				cfgKey = plainKey
-			}
 			src, ok := sourceHash(p, g, ft, goModInKey)
 			// The entry of a package with shipped facts holds only the others.
 			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Int(boolInt(shipped)).Sum()
@@ -541,7 +528,7 @@ func Run(o Options) (*Result, error) {
 	// longer than the same writes a few at a time (APFS serializes changes
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
-	proc := &report.Processor{Generated: report.GeneratedStrict, Nolint: o.HonorForeign, UniqByLine: true, Fset: fset, ReadFile: o.read, Aliases: linters.NolintAliases()}
+	proc := &report.Processor{Generated: report.GeneratedStrict, UniqByLine: true, Fset: fset, ReadFile: o.read}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: o.read}, logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
@@ -717,11 +704,6 @@ func Run(o Options) (*Result, error) {
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
 			var issues []report.Issue
 			issues, st.unshown, st.atShadow = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
-			// A //nolint in the file that a //line directive names is not in what
-			// honoring.matters looks at.
-			if o.HonorForeign && slices.ContainsFunc(issues, func(is report.Issue) bool { return !slices.Contains(p.Sources, is.Pos.Filename) }) {
-				st.suppressions.elsewhere = true
-			}
 			st.issues = proc.Filter(issues)
 			// Past the filters, so that no package that does not compile, or is
 			// skipped, passes without a word. They also drop the errors in a
@@ -898,15 +880,8 @@ func Run(o Options) (*Result, error) {
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
 		res.golyzes, saw = golyzesOf(elsewhere), found.seen
 	}
-	// A run that honors the comments can share the cache entries of others.
-	if !o.HonorForeign {
-		all = append(all, foreignSuppressions(lookup, foreign, all)...)
-		whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
-	} else {
-		// Its rule reports nothing then. The entries say what is so without that.
-		aboutForeign := func(u ruleUse) bool { return u.Rule == linters.ForeignSuppression }
-		uses, wholeUses = slices.DeleteFunc(uses, aboutForeign), slices.DeleteFunc(wholeUses, aboutForeign)
-	}
+	all = append(all, foreignSuppressions(lookup, foreign, all)...)
+	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
 	// After an error some analyzers may not have run.
 	if len(res.Errors) == 0 && !o.Part {
 		all = append(all, unusedSuppressions(lookup, uses, o.read)...)
@@ -1369,7 +1344,7 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, p := range t.whole {
 		h.String(p)
 	}
-	h.Int(boolInt(o.HonorForeign)).Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part))
 	h.String(o.lookup().Key())
 	h.Int(int64(len(o.Rules)))
 	for _, id := range o.Rules {
@@ -1391,40 +1366,6 @@ func runKey(o Options, t *targets) cache.Key {
 		h.String(kv)
 	}
 	return h.Sum()
-}
-
-// honoring tells which packages Options.HonorForeign matters to. The others
-// share their results with a run that honors no comment of another tool.
-type honoring struct {
-	o Options
-	// factsKey and rootKey are those of scope.keys when none is honored.
-	factsKey cache.Key
-	rootKey  func(*load.Package) cache.Key
-}
-
-func newHonoring(o Options, configs *scope) *honoring {
-	h := &honoring{o: o}
-	o.HonorForeign = false
-	h.factsKey, h.rootKey = configs.keys(o)
-	return h
-}
-
-func (h *honoring) plainKey(p *load.Package, root bool) cache.Key {
-	if root {
-		return h.rootKey(p)
-	}
-	return h.factsKey
-}
-
-func (h *honoring) matters(p *load.Package, root bool) bool {
-	// No linter puts what its comments say into facts.
-	if p.Standard || !root {
-		return false
-	}
-	return slices.ContainsFunc(p.Sources, func(name string) bool {
-		src, err := h.o.read(name)
-		return err != nil || suppress.MayHoldForeign(src)
-	})
 }
 
 func buildKey(g *load.Graph, tags []string) cache.Key {

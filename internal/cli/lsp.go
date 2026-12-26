@@ -225,7 +225,7 @@ func lintForEditor(req lspRequest, others *golyzeGroup, stderr, warn io.Writer) 
 		return nil, err
 	}
 	run, err := engine.Run(engine.Options{
-		Dir: dir, Configs: lookup, CacheDir: cache.DefaultDir(), Warn: warn, HonorForeign: honorForeign, Golyzes: &golyzes{stderr: stderr, group: others},
+		Dir: dir, Configs: lookup, CacheDir: cache.DefaultDir(), Warn: warn, Golyzes: &golyzes{stderr: stderr, group: others},
 		Baseline: true, Listed: true, Edited: req.Edited, LeaveOutUnbuilt: true, SkipUnread: true, TempDir: req.Temp, Fixes: true,
 	})
 	if err != nil {

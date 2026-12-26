@@ -81,7 +81,7 @@ var holdGolyze = worker.Hold
 // findGolyze returns the golyze with the Go rules in dirs, and builds it when
 // there is none.
 func findGolyze(dirs []string, stderr io.Writer) (string, error) {
-	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Tags: buildTags, Log: stderr}
+	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Log: stderr}
 	if o.CacheDir == "" {
 		o.CacheDir = filepath.Join(os.TempDir(), "golyze")
 	}

@@ -67,7 +67,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if u.record, err = baseline.Load(module); err != nil {
 			return fail(err)
 		}
-		o := engine.Options{Dir: module, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
+		o := engine.Options{Dir: module, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		if err := u.lint(o, since); err != nil {
 			return fail(err)
 		}

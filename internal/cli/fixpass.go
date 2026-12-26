@@ -175,7 +175,7 @@ func pass(req passRequest, stderr, warn io.Writer) (*passResult, error) {
 	o := engine.Options{
 		Dir: dir, Patterns: req.Patterns, Config: lookup.Every(), Configs: lookup, Procs: req.Procs, CacheDir: req.CacheDir, Warn: warn,
 		Compare: req.Compare, Baseline: req.Baseline, Rules: req.Rules, Fixes: true, Listed: true, Edited: req.Edited, SkipUnread: true, TempDir: req.Temp,
-		HonorForeign: honorForeign, Golyzes: &golyzes{stderr: stderr},
+		Golyzes: &golyzes{stderr: stderr},
 	}
 	if req.Verbose {
 		o.Log = stderr

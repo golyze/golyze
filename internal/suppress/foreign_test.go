@@ -75,9 +75,6 @@ func TestParseForeign(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(tc.want) > 0 && !MayHoldForeign([]byte(tc.comments)) {
-			t.Errorf("%q: MayHoldForeign finds nothing", tc.comments)
-		}
 		var got []string
 		for _, c := range ParseForeign(f) {
 			s := c.Reader

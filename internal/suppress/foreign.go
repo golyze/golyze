@@ -91,12 +91,6 @@ func Readers() []string {
 // gosecTag is the tag gosec looks for by default.
 const gosecTag = "#nosec"
 
-var foreignWords = regexp.MustCompile(`nolint|#nosec|gosec:disable|lint:(file-)?ignore|nozero|ginkgo-linter:|(exhaustive|exhaustruct|gocognit|gocyclo|godoclint|iface|revive):`)
-
-// MayHoldForeign reports whether a file can hold a comment that ParseForeign
-// finds.
-func MayHoldForeign(src []byte) bool { return foreignWords.Match(src) }
-
 // ParseForeign returns the suppression comments of other tools in a file
 // parsed with its comments, by position and then by reader. It goes by their
 // text: one that stands where its reader does not look, such as a
@@ -219,14 +213,8 @@ func listOf(s, sep string) []string {
 
 var nolintRe = regexp.MustCompile(`^nolint( |:|$)`)
 
-// ParseNolint reads the text of a //nolint comment as golangci-lint does, which
-// takes what stands before a second // as the list of linters. No linters means
-// all of them.
-func ParseNolint(text string) (linters []string, ok bool) {
-	f, ok := readNolint(text)
-	return f.Names, ok
-}
-
+// readNolint takes what stands before a second // as the list of linters, as
+// golangci-lint does. No linters means all of them.
 func readNolint(text string) (Foreign, bool) {
 	text = strings.TrimLeft(text, "/ ")
 	if !nolintRe.MatchString(text) {

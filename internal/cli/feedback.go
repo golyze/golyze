@@ -76,7 +76,7 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	}
 	// Compare keeps every finding, also those at shadow, those that the baseline
 	// allows and those that share a line with another rule's.
-	o := engine.Options{Dir: root, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Golyzes: &golyzes{stderr: stderr}, Rules: only}
+	o := engine.Options{Dir: root, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), Compare: true, Golyzes: &golyzes{stderr: stderr}, Rules: only}
 	res, err := engine.Run(o)
 	if err != nil {
 		return fail(err)

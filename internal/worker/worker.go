@@ -69,7 +69,6 @@ type Options struct {
 	SourceDir string   // golyze's module root; empty to download the source of Published
 	Published Published
 	BuildID   string    // identifies the running golyze build
-	Tags      []string  // the build tags of the running golyze
 	Env       []string  // environment for the go command; nil is the current one
 	Log       io.Writer // where to say why the first build of a release takes long; nil for nowhere
 }
@@ -79,7 +78,7 @@ type Options struct {
 // time, when it stores one more than Kept; see Hold.
 func Build(o Options) (string, error) {
 	h := sha256.New()
-	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00%q\x00", o.BuildID, o.SourceDir, o.Published, o.Tags)
+	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00", o.BuildID, o.SourceDir, o.Published)
 	var files []*modfile.File
 	var mods []string
 	var rules []ruleModule
@@ -184,9 +183,6 @@ func main() {
 	// The worker module requires nothing itself: the workspace provides
 	// golyze and the rule modules, whose own go.sum files pin the rest.
 	flags := "-mod=readonly"
-	if len(o.Tags) > 0 {
-		flags += " -tags=" + strings.Join(o.Tags, ",")
-	}
 	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS="+flags)
 	info := Info{RuleDirs: o.RuleDirs, Modules: mods, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published}
 	scanned := make(chan bool)

@@ -64,7 +64,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		slices.Sort(only)
 		only = slices.Compact(only)
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), HonorForeign: honorForeign, Compare: true, Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Compare: true, Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		targets, err := engine.ResolveTargets(o)
 		if err != nil {
 			return fail(err)
@@ -218,7 +218,7 @@ func rulesFlag(fs *flag.FlagSet, rules *[]string, usage string) {
 type unrecorded struct{ *engine.Result }
 
 func findUnrecorded(o engine.Options, stderr io.Writer) (unrecorded, error) {
-	o.CacheDir, o.HonorForeign, o.Compare, o.Golyzes = cache.DefaultDir(), honorForeign, true, &golyzes{stderr: stderr}
+	o.CacheDir, o.Compare, o.Golyzes = cache.DefaultDir(), true, &golyzes{stderr: stderr}
 	res, err := engine.Run(o)
 	return unrecorded{res}, err
 }
