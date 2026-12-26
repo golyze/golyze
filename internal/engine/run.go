@@ -363,6 +363,20 @@ func Run(o Options) (*Result, error) {
 	// that of an analyzer it has. They are computed next to those it has.
 	var known []*analysis.Analyzer
 	unknown := false
+	// bundled reports whether the bundle has the facts of a. A published
+	// analyzer that golyze knows by its fact type is not in it, and dropping the
+	// bundle for one would run every built-in facts analyzer on the standard
+	// library too.
+	bundled := func(a *analysis.Analyzer) bool {
+		if len(a.FactTypes) == 0 {
+			return true
+		}
+		if bundle == nil || !driver.KnownFacts(a) {
+			return false
+		}
+		_, ok := bundle.Flags[a.Name]
+		return ok
+	}
 	for _, a := range factAnalyzers {
 		if !driver.KnownFacts(a) {
 			unknown = true
@@ -383,6 +397,11 @@ func Run(o Options) (*Result, error) {
 		key := stdfacts.Key(g.Toolchain, g.GoEnv, lopts.Tags)
 		if bundle, err = stdfacts.Load(key, driver.FactAnalyzers(known)); err != nil {
 			return nil, err
+		}
+		if bundle != nil && !slices.ContainsFunc(known, bundled) {
+			bundle = nil
+		} else if bundle != nil && slices.ContainsFunc(known, func(a *analysis.Analyzer) bool { return !bundled(a) }) {
+			unknown = true
 		}
 		logf("standard library facts %q: %v", key, bundle != nil)
 	}
@@ -758,7 +777,7 @@ func Run(o Options) (*Result, error) {
 				}
 				return stdTypes.Package(p.PkgPath)
 			},
-			StdFacts: shippedFacts,
+			StdFacts: shippedFacts, Shipped: bundled,
 			Facts: func(p *load.Package) ([]byte, bool) {
 				if st := state[p]; st != nil && st.decided && !st.skipped {
 					return st.facts, true

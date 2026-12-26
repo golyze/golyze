@@ -69,7 +69,9 @@ func Flags(analyzers []*analysis.Analyzer) map[string]string {
 }
 
 // Load returns the bundle for key, or nil when golyze has none or it was
-// computed with other flags for one of analyzers.
+// computed with other flags for one of analyzers. An analyzer that the bundle
+// lacks, such as a published one that is not built in, does not rule it out:
+// Flags of the bundle says whose facts it has.
 func Load(key string, analyzers []*analysis.Analyzer) (*Bundle, error) {
 	if key == "" {
 		return nil, nil
@@ -95,7 +97,7 @@ func Load(key string, analyzers []*analysis.Analyzer) (*Bundle, error) {
 		b.Packages[p.Path] = p.Facts
 	}
 	for name, flags := range Flags(analyzers) {
-		if got, ok := b.Flags[name]; !ok || got != flags {
+		if got, ok := b.Flags[name]; ok && got != flags {
 			return nil, nil
 		}
 	}

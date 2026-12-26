@@ -80,9 +80,13 @@ type Options struct {
 	// function bodies and runs no analyzers.
 	Facts func(p *load.Package) ([]byte, bool)
 	// StdFacts returns the facts golyze ships about a standard library
-	// package, those of every analyzer it knows (KnownFacts). Only the others
+	// package, those of the analyzers that Shipped holds for. Only the others
 	// run on such a package, and only theirs are in Facts and Finished.
 	StdFacts func(p *load.Package) ([]byte, bool)
+	// Shipped reports whether StdFacts has the facts of an analyzer. Nil means
+	// KnownFacts, which also holds for a published analyzer that golyze knows
+	// by its fact type but does not build in.
+	Shipped func(a *analysis.Analyzer) bool
 	// FactsOnly runs only analyzers with facts, and what they require, on
 	// the roots too.
 	FactsOnly bool
@@ -338,7 +342,7 @@ func Run(g *load.Graph, o Options) *Result {
 	if o.FactsOnly {
 		all = withFacts
 	}
-	unknown := exact.unknown(withFacts)
+	unknown := exact.unknown(withFacts, o.Shipped)
 	alone := aloneGroups(o.Alone, exact, all)
 	registerFacts(withFacts)
 	owners := map[factOwner]*analysis.Analyzer{}

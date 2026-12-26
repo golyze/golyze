@@ -196,11 +196,13 @@ func main() {
 		}
 		info.Follows, info.Held, info.Stateful, info.Opening = res.Follows, res.Held, res.Stateful, res.Opening
 	}()
-	// The main package has no profile of its own, which golyze's command is
-	// optimized with. A cache inside the user's repository would otherwise have
-	// the go command ask git for a revision that says nothing about golyze, and
-	// git refuses a checkout of another user.
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-pgo="+filepath.Join(src.dir, "cmd", "golyze", "default.pgo"), "-o", binFile, ".")
+	// Without the profile that golyze's command is optimized with: the go
+	// command applies one to every package, so the build would compile the
+	// standard library again instead of taking what the Go build cache has from
+	// the user's own builds. A cache inside the user's repository would otherwise
+	// have the go command ask git for a revision that says nothing about golyze,
+	// and git refuses a checkout of another user.
+	cmd := exec.Command("go", "build", "-buildvcs=false", "-pgo=off", "-o", binFile, ".")
 	cmd.Dir = real
 	cmd.Env = env
 	var out bytes.Buffer

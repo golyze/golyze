@@ -62,6 +62,10 @@ copies:
         change: Makes the bindings on first use, and finds fields and symbols with less work.
       simple/s1011/s1011.go:
         change: Uses purity.Lazy.
+      staticcheck/sa1008/sa1008.go:
+        change: >-
+          Takes the canonical key from net/textproto, so that golyze, and each build of it with
+          Go rules, does not compile net/http.
       staticcheck/sa1016/sa1016.go:
         change: Offers no fix that leaves the call without signals, and SIGTERM only for Notify.
       staticcheck/sa1019/sa1019.go:
