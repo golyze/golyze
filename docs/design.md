@@ -4,7 +4,7 @@ Status: Draft
 
 ## Overview
 
-golyze is a linter for Go. It supports type-aware rules and custom rules, and it aims to run an order of magnitude faster than golangci-lint on a cold run (empty cache). It does package loading, type checking, analysis, and caching in one process. Custom rules written in Go run in the same process: golyze builds itself again with them (see [Go rules](#go-rules)).
+golyze is a Go linter for AI coding agents, with which a repository adopts analyzers gradually and then moves them into `go test`. It supports type-aware rules and custom rules, and it aims to run an order of magnitude faster than golangci-lint on a cold run (empty cache). It does package loading, type checking, analysis, and caching in one process. Custom rules written in Go run in the same process: golyze builds itself again with them (see [Go rules](#go-rules)).
 
 Its selling point is a design that assumes an AI agent calls it after every file edit. Speed is a precondition for that. The differentiators are output that shows the agent its next step, rules of the repository that golyze builds by itself, and an easy path into large existing repositories. For a repository's own rules, go/analysis analyzers included, golyze does three things:
 

@@ -1,5 +1,5 @@
 {
-  description = "golyze, a Go linter to adopt analyzers step by step";
+  description = "golyze - Go linter for AI agents: adopt analyzers gradually, then move them into go test";
 
   # Not nixos-unstable, which dropped x86_64-darwin. Only the tools that unpack
   # the archive come from here, and golyze keeps no reference to them.
@@ -34,7 +34,7 @@
               [ "$("$out/bin/golyze" version)" = "golyze v${release.version}" ]
             '';
             meta = {
-              description = "Go linter to adopt analyzers step by step";
+              description = "Go linter for AI agents: adopt analyzers gradually, then move them into go test";
               homepage = "https://github.com/golyze/golyze";
               license = pkgs.lib.licenses.mit;
               mainProgram = "golyze";

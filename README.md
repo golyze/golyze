@@ -5,7 +5,7 @@
 
 <h1 align="center">golyze</h1>
 
-<p align="center"><strong>Adopt Go analyzers step by step, on the way into go test and beyond it.</strong></p>
+<p align="center"><strong>Go linter for AI agents: adopt analyzers gradually, then move them into go test</strong></p>
 
 <p align="center"><a href="#why-golyze">Why golyze?</a> · <a href="#installation">Installation</a> · <a href="#getting-started">Getting started</a> · <a href="docs/rules.md">Rules</a> · <a href="docs/README.md">Documentation</a> · <a href="#roadmap">Roadmap</a></p>
 

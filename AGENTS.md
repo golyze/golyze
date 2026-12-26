@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project
 
-golyze is a Go linter with which a repository adopts analyzers step by step. It gets them ready for the `go.vet` files that `go test` is to read (golang/go#82464), and covers what those files leave out, inside the edit loop of a coding agent. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior or proposing to add, drop, postpone or redesign something, and quote what it already decided in the proposal. Update it when a decision changes the design.
+golyze is a Go linter for AI coding agents. A repository adopts analyzers while old violations remain, then moves them into `go test` through Go's experimental `go.vet` files (golang/go#82464). An agent sees only what a change adds, and golyze keeps covering what those files leave out. It is at the prototype stage. [docs/design.md](docs/design.md) is the source of truth for goals, architecture, and open questions; read the relevant section before changing behavior or proposing to add, drop, postpone or redesign something, and quote what it already decided in the proposal. Update it when a decision changes the design.
 
 The core is written in Go (see "Alternatives considered" in the design doc for why not Rust). The repository holds:
 
