@@ -1027,6 +1027,38 @@ func TestRunFixWithABaseline(t *testing.T) {
 	wantFiles(t, want)
 }
 
+// --recorded fixes what the baseline hides, and leaves the record as it is.
+func TestRunFixRecorded(t *testing.T) {
+	const config = "rules:\n  modernize/any: error\n  govet/unusedresult: error\n"
+	textModule(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": config, "a.go": anyParam, "c.go": removeA, "p/p.go": strings.Replace(anyParam, "package m", "package p", 1),
+	})
+	record(t, 0, "recorded 4 findings in FILE\n")
+	refused := func(want string, args ...string) {
+		t.Helper()
+		if code, _, stderr := run(append([]string{"run", "--recorded"}, args...)...); code != 2 || !strings.Contains(stderr, want) {
+			t.Errorf("%q: exit %d, stderr %q, want %q", args, code, stderr, want)
+		}
+	}
+	refused("--recorded needs --fix")
+	refused("use one of them", "--fix", "--new")
+	if code, stdout, stderr := run("run", "--fix", "--recorded", "--diff"); code != 0 || strings.Count(stdout, "\n+++ ") != 2 {
+		t.Errorf("--diff: exit %d\n%s%s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := run("run", "--fix", "--recorded", "."); code != 0 || !strings.HasPrefix(stdout, "a.go:3:10: fixed: "+anyText+" (modernize/any)\nto take what was fixed out of the record, run: golyze baseline update '.'\n") || strings.Contains(stdout, "p/p.go") {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	wantFiles(t, map[string]string{"a.go": anyFixed, "c.go": removeA, "p/p.go": strings.Replace(anyParam, "package m", "package p", 1)})
+	if code, stdout, _ := update(t, "."); code != 0 || stdout != "modernize/any: 1 fewer\n"+matches {
+		t.Errorf("update: exit %d, %q", code, stdout)
+	}
+	// Nothing is left to fix, and the rest stays hidden.
+	if code, stdout, stderr := run("run", "--fix", "--recorded", "--rules", "govet/unusedresult"); code != 0 || strings.Contains(stdout, "fixed") {
+		t.Errorf("without a fix: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
 // The baseline counts by declaration. A fix that renames one does not make what
 // is recorded for it something to fix, while others in the file still are.
 func TestRunFixRenamesInABaseline(t *testing.T) {

@@ -139,7 +139,16 @@ local/errcheck: 1 fewer
 golyze: fail: 1 finding was not recorded
 ```
 
-**5. Finish it.** `golyze baseline` lists what is left of each rule. When the file of a rule is gone, all of the code follows it.
+**5. Finish it.** `golyze baseline` lists what is left of each rule, and with `--findings` where. When the analyzer offers fixes, `--recorded` applies them to old findings too:
+
+```sh
+golyze baseline --rules local/errcheck                 # how many in which directory
+golyze baseline --rules local/errcheck --findings api/... # each with its line
+golyze run --rules local/errcheck --fix-suggestions --recorded api/...
+golyze baseline update
+```
+
+When the file of a rule is gone, all of the code follows it.
 
 **6. Move it to `go test`, or keep it.** A rule with nothing left can stay in golyze or move to a `go.vet` file. Its Go code stays the same:
 

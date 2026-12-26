@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
@@ -77,7 +78,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			fmt.Fprintf(stderr, "golyze: unknown format %q\n", *format)
 			return 2
 		}
-		if err := fixes.check(*cfgPath); err != nil {
+		if err := fixes.check(*cfgPath, since.set); err != nil {
 			printError(stderr, err)
 			return 2
 		}
@@ -170,7 +171,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, Fewer: cmp.now.Fewer, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unanalyzed: cmp.unanalyzed, Unlinted: cmp.unlinted, RuleLevels: cmp.ruleLevels, Configs: cmp.configs, ModuleConfigs: cmp.moduleConfigs, Packages: cmp.modulePackages}
 			}
 		} else {
-			o.Baseline = true
+			o.Baseline, o.Listed = true, fixes.recorded && after == nil
 			res, err = engine.Run(o)
 		}
 		if err != nil {
@@ -195,9 +196,12 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		var files []fix.File
 		if fixes.on() && after == nil {
-			f := &fixing{flags: fixes, config: *cfgPath, options: o, hidden: res.InBaseline > 0, start: start, warn: warn}
-			var found []report.Issue
-			if files, found, err = f.apply(res.Issues, cmp, stderr); err != nil {
+			f := &fixing{flags: fixes, config: *cfgPath, options: o, hidden: res.InBaseline > 0 && !fixes.recorded, start: start, warn: warn}
+			var found, recorded []report.Issue
+			if fixes.recorded {
+				recorded = res.Hidden
+			}
+			if files, found, err = f.apply(slices.Concat(res.Issues, recorded), cmp, stderr); err != nil {
 				printError(stderr, err)
 				return 2
 			}
@@ -307,6 +311,13 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			if err := noteOutcomes(o, *cfgPath, cmp, shown, start); err != nil && *verbose {
 				printError(stderr, fmt.Errorf("the outcomes of findings are not noted: %w", err))
 			}
+		}
+		if fixes.recorded && fixed != nil && len(*fixed) > 0 && !fixes.diff && !isJSON {
+			command := baseline.UpdateCommand
+			for _, arg := range inv.args {
+				command += " " + baseline.ShellQuote(arg)
+			}
+			fmt.Fprintf(stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(command))
 		}
 		if len(res.Fewer) > 0 && !fixing && !out.Incomplete {
 			edits := editsBefore(cmp, dir)

@@ -21,19 +21,28 @@ import (
 // fixFlags say which fixes a run applies.
 type fixFlags struct {
 	safe, suggestions, diff bool
+	// recorded also fixes what the baseline has.
+	recorded bool
 }
 
 func (f *fixFlags) declare(fs *flag.FlagSet) {
 	fs.BoolVar(&f.safe, "fix", false, "apply the safe fixes, and report the findings that are left")
 	fs.BoolVar(&f.suggestions, "fix-suggestions", false, "apply the safe fixes and the suggestions, which need a look afterwards")
 	fs.BoolVar(&f.diff, "diff", false, "with --fix or --fix-suggestions, print a diff instead of the findings; no file is written")
+	fs.BoolVar(&f.recorded, "recorded", false, "with --fix or --fix-suggestions, also fix the findings that the baseline has")
 }
 
 func (f *fixFlags) on() bool { return f.safe || f.suggestions }
 
 // check returns an error for flags that do not go together. config is the value
 // of --config, which each pass reads again in a process of its own.
-func (f *fixFlags) check(config string) error {
+func (f *fixFlags) check(config string, since bool) error {
+	if f.recorded && !f.on() {
+		return errors.New("--recorded needs --fix or --fix-suggestions; golyze baseline --findings lists what is recorded")
+	}
+	if f.recorded && since {
+		return errors.New("--recorded fixes what was there before, and --new only what was added since: use one of them")
+	}
 	if f.diff && !f.on() {
 		return errors.New("--diff needs --fix or --fix-suggestions")
 	}
@@ -111,7 +120,7 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 	fx.lint = func(edited map[string][]byte) (*passResult, error) {
 		return lintPass(passRequest{
 			passFiles: passFiles{Edited: edited, Temp: temp}, Patterns: o.Patterns, Config: f.config, CacheDir: o.CacheDir, Procs: o.Procs, Verbose: o.Log != nil,
-			Compare: o.Compare, Baseline: o.Baseline, Rules: o.Rules,
+			Compare: o.Compare, Baseline: o.Baseline && !f.flags.recorded, Rules: o.Rules,
 		}, stderr, f.warn)
 	}
 	if err := fx.run(issues); err != nil {
