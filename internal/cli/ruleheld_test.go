@@ -88,3 +88,27 @@ golyze holds back 6 findings of local/call
 		t.Errorf("a rule that is off: %v\n%s", err, out)
 	}
 }
+
+// The only Go rule of the configuration is off, and golyze is built with it all
+// the same, to list what it holds back and where it opens files.
+func TestRuleHeldGoRuleThatIsOff(t *testing.T) {
+	rules := strings.Replace(callRule("print", "no print"), `"go/ast"`, "\"go/ast\"\n\t\"os\"", 1)
+	rules = strings.Replace(rules, "return nil, nil", "_ = os.Getenv(\"HOME\")\n\treturn nil, nil", 1)
+	bin := goRuleModule(t, rules)
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  local/call: off\n",
+		"main.go":     "package main\n\nfunc main() {\n\tprint(1)\n}\n",
+	})
+	const want = `main.go:4:2: no print
+    off: golyze.yaml:2
+
+golyze holds back 1 finding of local/call
+opens files or reads the environment by itself, for which go test fails a package with a go.vet file: .golyze/rules/rules.go:21: uses os.Getenv
+`
+	for _, args := range [][]string{nil, {"--config", "golyze.yaml"}} {
+		out, err := exec.Command(bin, append([]string{"rule", "held", "local/call"}, args...)...).CombinedOutput()
+		if err != nil || string(out) != want {
+			t.Errorf("%q: %v:\n%s\nwant:\n%s", args, err, out, want)
+		}
+	}
+}
