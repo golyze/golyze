@@ -363,6 +363,9 @@ func Run(o Options) (*Result, error) {
 	// that of an analyzer it has. They are computed next to those it has.
 	var known []*analysis.Analyzer
 	unknown := false
+	// unshipped: an analyzer that golyze knows has no facts in the bundle, so
+	// the standard library is computed for it as for an unknown one.
+	unshipped := false
 	// bundled reports whether the bundle has the facts of a. A published
 	// analyzer that golyze knows by its fact type is not in it, and dropping the
 	// bundle for one would run every built-in facts analyzer on the standard
@@ -401,7 +404,7 @@ func Run(o Options) (*Result, error) {
 		if bundle != nil && !slices.ContainsFunc(known, bundled) {
 			bundle = nil
 		} else if bundle != nil && slices.ContainsFunc(known, func(a *analysis.Analyzer) bool { return !bundled(a) }) {
-			unknown = true
+			unshipped = true
 		}
 		logf("standard library facts %q: %v", key, bundle != nil)
 	}
@@ -439,7 +442,7 @@ func Run(o Options) (*Result, error) {
 		st := &pkgState{}
 		state[p] = st
 		_, shipped := shippedFacts(p)
-		if shipped && !unknown {
+		if shipped && !unknown && !unshipped {
 			// The bundle is fixed per toolchain, so its key stands for
 			// both the API and the facts.
 			st.decided, st.bundled = true, true
