@@ -111,6 +111,9 @@ type (
 func tree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for name, text := range files {
 		path := filepath.Join(root, dirName, name)
 		if strings.HasSuffix(name, "/") {
@@ -171,12 +174,11 @@ func TestUpdate(t *testing.T) {
 	const kept = "# by hand\n'a:F': 1\n"
 	root := tree(t, map[string]string{"baseline/l/c.yaml": "\"b:G\": 1\n", "baseline/l/kept.yaml": kept, "baseline/x/gone.yaml": "\"a:F\": 1\n", "baseline/l/none.yaml": "{}\n"})
 	want := Counts{entryOf(t, "a:F:l/kept"): 1, entryOf(t, "a [test]:F:l/c"): 1, entryOf(t, "a:G:l/c"): 2, entryOf(t, "a:F:l/c"): 3, entryOf(t, ".:H:new/one"): 1, entryOf(t, "a:Z:l/c"): 0}
-	before := filesIn(t, root)
 	u, err := loadRecord(t, root).With(want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := u.Write(); err != nil {
+	if err := Write(u); err != nil {
 		t.Fatal(err)
 	}
 	after := map[string]string{"baseline/l/c.yaml": "\"a:F\": 3\n\"a:G\": 2\n\"a [test]:F\": 1\n", "baseline/l/kept.yaml": kept, "baseline/new/one.yaml": "\".:H\": 1\n"}
@@ -194,13 +196,6 @@ func TestUpdate(t *testing.T) {
 	if u, err := r.With(want); err != nil || u.Changes() {
 		t.Errorf("the same numbers: %v, %v", u, err)
 	}
-	if err := u.Undo(); err != nil {
-		t.Fatal(err)
-	}
-	if got := filesIn(t, root); !maps.Equal(got, before) {
-		t.Errorf("undone %q, want %q", got, before)
-	}
-
 	for want, c := range map[string]Counts{
 		"at most 1000000":        {entryOf(t, "a:F:l/c"): most + 1},
 		"no entry":               {{Dir: "a", Decl: "F"}: 1},
@@ -224,14 +219,14 @@ func TestUpdateWritesAllOrNothing(t *testing.T) {
 	}{
 		"a file that changed": {func(root string) error {
 			return os.WriteFile(filepath.Join(Path(root), "l", "c.yaml"), []byte("\"a:F\": 2\n"), 0o644)
-		}, "changed while golyze was working"},
+		}, "changed while golyze ran"},
 		"a file that is new": {func(root string) error {
 			return os.WriteFile(filepath.Join(Path(root), "l", "new.yaml"), []byte(old), 0o644)
-		}, "changed while golyze was working"},
+		}, "exists already"},
 		"a file that is gone": {func(root string) error { return os.Remove(filepath.Join(Path(root), "l", "b.yaml")) }, "b.yaml"},
 		"a directory in the way": {func(root string) error {
-			return os.MkdirAll(filepath.Join(Path(root), "l", ".new.yaml.new", "x"), 0o755)
-		}, ".new.yaml.new"},
+			return os.MkdirAll(filepath.Join(Path(root), "l", "new.yaml", "x"), 0o755)
+		}, "exists already"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := tree(t, three)
@@ -243,7 +238,7 @@ func TestUpdateWritesAllOrNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := filesIn(t, root)
-			if err := u.Write(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if err := Write(u); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("%v, want %q", err, tc.want)
 			}
 			if got := filesIn(t, root); !maps.Equal(got, before) {
@@ -251,13 +246,18 @@ func TestUpdateWritesAllOrNothing(t *testing.T) {
 			}
 		})
 	}
-	// What an interrupted run left is in no way.
-	root := tree(t, map[string]string{"baseline/l/a.yaml": old, "baseline/l/.a.yaml.new": "half"})
+	// git can check the files out so that nobody can write them.
+	root := tree(t, map[string]string{"baseline/l/a.yaml": old, "baseline/l/b.yaml": old})
+	for _, name := range []string{"a.yaml", "b.yaml"} {
+		if err := os.Chmod(filepath.Join(Path(root), "l", name), 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
 	u, err := loadRecord(t, root).With(Counts{entryOf(t, "a:F:l/a"): 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := u.Write(); err != nil {
+	if err := Write(u); err != nil {
 		t.Error(err)
 	}
 	if got, want := filesIn(t, root), map[string]string{"baseline/l/a.yaml": "\"a:F\": 2\n"}; !maps.Equal(got, want) {
@@ -346,7 +346,7 @@ func TestErrorsEscapeThePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(file, "\"a:F\": 3\n")
-	check("changed", u.Write())
+	check("changed", Write(u))
 
 	put(file, "")
 	_, err = Load(root)

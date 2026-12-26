@@ -20,10 +20,15 @@ import (
 	"github.com/golyze/golyze/internal/report"
 )
 
-// File is a file that fixes change.
+// File is a file to change. Without Before it is a new one.
 type File struct {
 	Name          string
 	Before, After []byte
+	// Remove takes the file away. No After does not: a fix can leave a file
+	// without text, which is then empty.
+	Remove bool
+	// ReadOnly has it changed also when nobody can write it.
+	ReadOnly bool
 }
 
 // Pass is fixes that were applied together.

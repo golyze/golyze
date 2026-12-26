@@ -68,40 +68,30 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 
 // write writes all files, or changes nothing. It returns their names in order.
 func (r *renamer) write() ([]string, error) {
-	defer holdSignals()()
+	var files []fix.File
 	var names []string
-	for i, u := range r.records {
-		if err := u.Write(); err != nil {
-			return nil, errors.Join(err, undo(r.records[:i]))
-		}
+	for _, u := range r.records {
+		files = append(files, u.Files()...)
 		names = append(names, u.Paths()...)
 	}
-	files, err := writeEdits(r.top, r.edits)
-	if err != nil {
-		return nil, errors.Join(err, undo(r.records))
-	}
-	for _, f := range files {
+	for _, f := range sortedEdits(r.edits) {
+		files = append(files, f)
 		names = append(names, f.Name)
+	}
+	defer holdSignals()()
+	if err := fix.WriteAll(fix.Batch{Top: r.top, Files: files}); err != nil {
+		return nil, err
+	}
+	for _, u := range r.records {
+		u.Clean()
 	}
 	slices.Sort(names)
 	return names, nil
 }
 
-func undo(records []*baseline.Update) error {
-	var errs []error
-	for _, u := range records {
-		errs = append(errs, u.Undo())
-	}
-	return errors.Join(errs...)
-}
-
-// writeEdits writes all files below top, or changes nothing. It
-// returns the files in their order.
-func writeEdits(top string, edits map[string]fix.File) ([]fix.File, error) {
-	defer holdSignals()()
-	files := slices.Collect(maps.Values(edits))
-	slices.SortFunc(files, func(a, b fix.File) int { return strings.Compare(a.Name, b.Name) })
-	return files, fix.WriteAll(top, files)
+// sortedEdits returns the files by name.
+func sortedEdits(edits map[string]fix.File) []fix.File {
+	return slices.SortedFunc(maps.Values(edits), func(a, b fix.File) int { return strings.Compare(a.Name, b.Name) })
 }
 
 // ruleName is what a new name can have: it is written without quotes into comments,

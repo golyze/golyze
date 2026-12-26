@@ -603,6 +603,22 @@ func TestWrite(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a file that is a link stays one", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{"real.go": "old"})
+		if err := os.Symlink("real.go", filepath.Join(dir, "a.go")); err != nil {
+			t.Skip(err)
+		}
+		if err := Write(dir, dir, &Change{Files: Files{"a.go": []byte("new")}, before: Files{"a.go": []byte("old")}}); err != nil {
+			t.Fatal(err)
+		}
+		if to, err := os.Readlink(filepath.Join(dir, "a.go")); err != nil || to != "real.go" {
+			t.Errorf("a.go leads to %q, %v", to, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, "real.go")); err != nil || string(got) != "new" {
+			t.Errorf("real.go is %q, %v", got, err)
+		}
+	})
 	t.Run("a file that is there", func(t *testing.T) {
 		dir := t.TempDir()
 		before := map[string]string{"a.go": "old"}
@@ -618,7 +634,7 @@ func TestWrite(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, now)
 			err := Write(dir, dir, &Change{Files: files, before: Files{"a.go": []byte("old")}})
-			if err == nil || !strings.Contains(err.Error(), "changed in the meantime") {
+			if err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
 				t.Errorf("err = %v", err)
 			}
 			unchanged(t, dir, now)

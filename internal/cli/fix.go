@@ -134,7 +134,11 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 	}
 	stop.hold.Lock()
 	defer stop.hold.Unlock()
-	return files, fixed, fix.Write(files)
+	err = fix.WriteAll(fix.Batch{Files: files, InnerLinks: true})
+	if _, left := errors.AsType[*fix.LeftError](err); err != nil && !left {
+		err = fmt.Errorf("no file was changed: %w", err)
+	}
+	return files, fixed, err
 }
 
 // writeDiff prints what changed in the files, with their paths relative to

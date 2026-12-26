@@ -103,7 +103,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			updates = append(updates, update)
 		}
 		defer holdSignals()()
-		if err := writeUpdates(updates); err != nil {
+		if err := baseline.Write(updates...); err != nil {
 			return fail(err)
 		}
 		return u.write(inv.stdout, relativeTo(dir))
@@ -145,19 +145,6 @@ func targetModules(dir string, targets *engine.Targets) []string {
 		}
 	}
 	return out
-}
-
-// writeUpdates writes the records of all modules or of none.
-func writeUpdates(updates []*baseline.Update) error {
-	for i, update := range updates {
-		if err := update.Write(); err != nil {
-			for _, done := range updates[:i] {
-				err = errors.Join(err, done.Undo())
-			}
-			return err
-		}
-	}
-	return nil
 }
 
 // recordUpdate finds the numbers that the records of some modules should have.
