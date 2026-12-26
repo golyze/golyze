@@ -322,13 +322,14 @@ func outside(rel string) bool {
 	return rel == ".." || strings.HasPrefix(rel, "../")
 }
 
-// unmatched returns a usage error when a pattern matched no package.
+// unmatched returns a usage error when a pattern matched no package, or one of the
+// standard library.
 func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 	patterns := t.patterns
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
-	var msgs, unmatched []string
+	msgs, unmatched := t.standard(o, g)
 	for _, p := range g.Unmatched {
 		msgs = append(msgs, t.noPackages(o, g, p, ""))
 		unmatched = append(unmatched, p)

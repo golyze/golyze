@@ -156,6 +156,9 @@ func Run(o Options) (*Result, error) {
 	PrepareHeap()
 	build := guessBuilds(o.Dir, lookup, t, prev)
 	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Edited: ed.files, TempDir: ed.root}
+	if err := t.refusedSets(lopts); err != nil {
+		return nil, err
+	}
 	if store != nil {
 		lopts.CgoDir = cache.Cgo.In(o.CacheDir)
 		// After a run of the same configuration, the cgo cache most likely

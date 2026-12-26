@@ -325,6 +325,13 @@ A target is a path, with or without `./`. Several can be given together:
 
 A path wins over a package of the same name: with a directory `net`, `golyze run net/...` lints that directory and not the packages of the standard library, and in the module `app` with a directory `app`, `app/...` is the directory. When that directory has no packages, the error says which path to use for the import path. A target that starts with `...` names no directory, so it is matched against import paths, as the go command does.
 
+The standard library is no target. `net/http`, `std`, or a wildcard such as `crypto/...` without such a path is an error with exit code 2, and so are `all` and `...`, for which you can use `./...`. To lint it on purpose, for example to try a rule on it, run golyze in its source tree:
+
+```sh
+cd "$(go env GOROOT)/src"
+golyze run --config ~/shop/golyze.yaml --rules local/errcheck net/http
+```
+
 For a file, golyze loads the file's whole package and reports the issues of that file only, so names declared in its other files resolve. What the file breaks elsewhere, such as a caller in another package, is not reported. When the package does not type-check, golyze reports those errors even where they are in another of its files, since they keep the named file from being checked. A package can also use what another one declares with a type that does not exist, and have no error of its own, or only false ones that come from the missing type. golyze does not analyze it either, and reports that instead, at the first such use, with the package to fix. When the package has errors of its own too, golyze reports only those. A use in a generated file or a file in `ignores` is taken only when the package has no other, so that the package is not left out silently. Nothing is reported when `ignores` matches all of its files.
 
 Most rules cannot run on a package that does not compile, that imports one that did not parse, or that uses what another one declares with a type that does not exist. The last line names those packages, since more issues can appear in them once the errors are fixed, and the exit code does not change:

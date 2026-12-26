@@ -320,7 +320,7 @@ func TestOutcomeNamesAnImportedModule(t *testing.T) {
 		"x_plan9.go": "package m\n",
 	})
 	const one = "golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)"
-	for _, pattern := range []string{"./...", "...", "example.com/m/..."} {
+	for _, pattern := range []string{"./...", "example.com/m/..."} {
 		wantOutcome(t, 0, one, pattern)
 	}
 	// go matches the import paths of the workspace, in every module of it.
@@ -349,8 +349,7 @@ func TestOutcomeOfFixAndNew(t *testing.T) {
 	}
 }
 
-// A pattern of import paths can match in several modules of a workspace, and a
-// bare "..." stays in the current directory.
+// A pattern of import paths can match in several modules of a workspace.
 func TestOutcomeOfImportPatterns(t *testing.T) {
 	module(t, map[string]string{
 		"go.mod":      goMod,
@@ -373,8 +372,6 @@ func TestOutcomeOfImportPatterns(t *testing.T) {
 			t.Fatalf("%s", stdout)
 		}
 	}
-	t.Chdir("p")
-	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package", "...")
 }
 
 // --new counts a named file that only the tags of GOFLAGS put in the build.
