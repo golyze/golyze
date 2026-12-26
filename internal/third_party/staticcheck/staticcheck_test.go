@@ -56,6 +56,13 @@ func TestUpstream(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				if name == "QF1011" || name == "ST1023" {
+					// Upstream's data has no generic instantiation that only the
+					// declared type completes.
+					if err := os.CopyFS(filepath.Join(tmp, "testdata"), os.DirFS(filepath.Join("testdata", "redundanttype"))); err != nil {
+						t.Fatal(err)
+					}
+				}
 				t.Chdir(tmp)
 				testutil.Run(t, a)
 			})

@@ -151,7 +151,9 @@ func RedundantTypeInDeclarationChecker(verb string, flagHelpfulTypes bool) *anal
 					// Check if the type is truly redundant, i.e. if the type on the lhs doesn't match the default type of the untyped constant.
 					tv, err := eval(v)
 					if err != nil {
-						panic(err)
+						// The expression alone does not type-check, as h[int] when the
+						// declared type gives the other type argument, so the type is needed.
+						continue specLoop
 					}
 					if b, ok := types.Unalias(tv.Type).(*types.Basic); ok && (b.Info()&types.IsUntyped) != 0 {
 						if Tlhs != types.Default(b) {

@@ -52,6 +52,10 @@ copies:
         change: Adds Package.SkipInit.
       go/types/typeutil/typeparams.go:
         change: NewTypeSet and CoreType answer without NormalTerms for a type that is its own only term.
+      internal/sharedcheck/lint.go:
+        change: >-
+          Leaves a declaration whose expression does not type-check on its own, where upstream
+          panics.
       internal/xtools-internal/typesinternal/typeindex/typeindex.go:
         change: An index can forward to the one of golang.org/x/tools.
       pattern/match.go:
@@ -205,6 +209,8 @@ copies:
       buildir/testdata/src/gen/gen.go: Test data.
       buildir/testdata/src/gen/use.go: Test data.
       match/match.go: The tests that run before a pattern match.
+      testdata/redundanttype/go1.21/GenericInstance/generic.go: Test data for QF1011 and ST1023, beside upstream's.
+      testdata/redundanttype/go1.21/GenericInstance/generic.go.golden: Its fixes.
       staticcheck.go: Imports the copied checks.
       staticcheck_test.go: Runs upstream's test data through the copies.
       testdata/sa1016/signals.go: Test data, in place of upstream's for SA1016.

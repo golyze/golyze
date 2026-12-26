@@ -57,6 +57,11 @@ in place of `SIGKILL` only for `Notify`. Its findings are the same.
 `internal/third_party/staticcheck/testdata/sa1016` has the expected fixes, which
 replace those of the upstream test data.
 
+The redundant type checks, QF1011 and ST1023, report nothing for a declaration
+whose expression does not type-check on its own, such as `h[int]` when the
+declared type gives the other type argument. Upstream panics there.
+`internal/third_party/staticcheck/testdata/redundanttype` holds the example.
+
 SA4013 offers "Remove double negation" before "Turn into single negation",
 which changes the value, since golyze applies the first fix. The removal
 keeps the parentheses of the operand. Its findings are the same.
