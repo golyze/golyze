@@ -346,9 +346,11 @@ func (s *server) finish(m *module, out outcome) {
 			s.log(severityError, "golyze: "+strings.Join(out.res.Failures, "\n"))
 			problems = append(problems, failed(out.res.Failures))
 		}
+		// Before what stays of earlier findings is added, which follows the text too.
+		s.followEdits(out.files)
 		for _, path := range out.res.Untyped {
 			if was, now := m.files[path], out.files[path]; len(was.diagnostics) > 0 {
-				now.diagnostics = keep(was, now)
+				now.diagnostics, now.placed = keep(was, now), nil
 				out.files[path] = now
 			}
 		}
@@ -360,6 +362,16 @@ func (s *server) finish(m *module, out outcome) {
 		}
 	}
 	m.problems = problems
+}
+
+// followEdits moves what a check found in an open file to the text that the file
+// has now, which can have been edited since the check read it.
+func (s *server) followEdits(files map[string]shown) {
+	for path, sh := range files {
+		if doc, open := s.docs[path]; open {
+			files[path] = movedTo(sh, doc)
+		}
+	}
 }
 
 // explained returns why there is no result, for the user and for the log.
