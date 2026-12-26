@@ -155,6 +155,11 @@ func RedundantTypeInDeclarationChecker(verb string, flagHelpfulTypes bool) *anal
 						// declared type gives the other type argument, so the type is needed.
 						continue specLoop
 					}
+					if sig, ok := tv.Type.(*types.Signature); ok && sig.TypeParams().Len() > 0 {
+						// A generic function type-checks on its own without type
+						// arguments, which only the declared type then gives it.
+						continue specLoop
+					}
 					if b, ok := types.Unalias(tv.Type).(*types.Basic); ok && (b.Info()&types.IsUntyped) != 0 {
 						if Tlhs != types.Default(b) {
 							// The rhs is untyped and its default type differs from the explicit type on the lhs
