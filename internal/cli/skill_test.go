@@ -44,8 +44,9 @@ func TestSkillCommands(t *testing.T) {
 var filled = map[string][]string{
 	"golyze baseline --rules <rule>":                                  {"baseline", "--rules", "govet/unusedresult"},
 	"golyze baseline --rules <rule> --findings <path>":                {"baseline", "--rules", "govet/unusedresult", "--findings", "./..."},
+	"golyze run ./pkg":                                                {"run", "./..."},
 	"golyze run --rules <rule> --fix-suggestions --recorded <path>":   {"run", "--rules", "govet/unusedresult", "--fix-suggestions", "--recorded", "./..."},
-	"golyze baseline update --base <that commit> ./pkg":               {"baseline", "update", "--base", "HEAD", "./..."},
+	"golyze baseline update --base <commit> ./pkg":                    {"baseline", "update", "--base", "HEAD", "./..."},
 	"golyze explain <rule>":                                           {"explain", "govet/unusedresult"},
 	"golyze rule new":                                                 {"rule", "new", "no_sleep"},
 	"golyze rule add":                                                 {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
