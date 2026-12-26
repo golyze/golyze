@@ -196,6 +196,43 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	}
 }
 
+// A CI cache can be inside the repository, and git refuses a checkout that
+// another user owns. golyze is built there with the rules, and the revision of
+// that repository says nothing about it.
+func TestGoRulesInCheckoutThatGitRefuses(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+	pass.Reportf(pass.Files[0].Name.Pos(), "found")
+	return nil, nil
+}}}
+`)
+	if err := os.Mkdir(".git", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	git := "#!/bin/sh\necho 'fatal: detected dubious ownership in repository' >&2\nexit 128\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(git), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GOLYZE_CACHE", filepath.Join(".cache", "golyze"))
+	out, err := exec.Command(bin, "run", "--format", "text").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "found (local/r)") {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	built, err := filepath.Glob(filepath.Join(".cache", "golyze", "*", "*", "golyze"))
+	if err != nil || len(built) != 1 {
+		t.Fatalf("golyze with the Go rules: %q, %v", built, err)
+	}
+	// The version of the user's repository is not golyze's.
+	if out, err := exec.Command(built[0], "version").CombinedOutput(); err != nil || string(out) != "golyze (devel)\n" {
+		t.Errorf("version: %v:\n%s", err, out)
+	}
+}
+
 // A Go rule is built to be explained, also when it is off.
 func TestExplainGoRule(t *testing.T) {
 	bin := goRuleModule(t, `package rules
