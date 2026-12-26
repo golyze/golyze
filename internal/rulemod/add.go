@@ -36,6 +36,8 @@ type Added struct {
 	// File has the list of analyzers, and Expr is the new element.
 	File, Expr string
 	Version    string
+	// module is the path of the module that has the package.
+	module string
 	// Name of the analyzer, or empty when its source does not show it.
 	Name string
 }
@@ -60,6 +62,11 @@ type Refused struct {
 // all that it can, and the change is nil when it can add none. taken returns an
 // error for a name that a rule elsewhere has.
 func Add(m Module, queries []string, taken func(name string) error) (change *Change, added []Added, refused []Refused, err error) {
+	defer func() {
+		if err == nil && change != nil {
+			change.Moved, err = settle(change, added)
+		}
+	}()
 	src, err := readSource(m.Dir)
 	var list *listError
 	if err != nil && !errors.As(err, &list) {
@@ -195,7 +202,7 @@ func (a *adder) try(query string) (Added, *source, error) {
 		}
 	}
 	if p.Module != nil {
-		one.Version = p.Module.Version
+		one.Version, one.module = p.Module.Version, p.Module.Path
 	}
 	content, err := a.src.add(one.Expr, pkgPath, name)
 	if err != nil {

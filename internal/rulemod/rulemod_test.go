@@ -52,27 +52,11 @@ var rootless = map[string]string{
 
 // proxy serves published and rootless in the versions v1.0.0 and v1.1.0 beside
 // what the go command has.
-func proxy(t *testing.T) {
+func proxy(t *testing.T) string {
 	t.Helper()
 	out := t.TempDir()
 	for name, files := range map[string]map[string]string{"lints": published, "rootless": rootless} {
-		src, path := t.TempDir(), "example.com/"+name
-		write(t, src, files)
-		at := filepath.Join(out, "example.com", name, "@v")
-		if err := os.MkdirAll(at, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for _, v := range []string{"v1.0.0", "v1.1.0"} {
-			f, err := os.Create(filepath.Join(at, v+".zip"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := errors.Join(zip.CreateFromDir(f, module.Version{Path: path, Version: v}, src), f.Close()); err != nil {
-				t.Fatal(err)
-			}
-			write(t, at, map[string]string{v + ".mod": files["go.mod"], v + ".info": `{"Version":"` + v + `","Time":"2026-01-01T00:00:00Z"}`})
-		}
-		write(t, at, map[string]string{"list": "v1.0.0\nv1.1.0\n"})
+		publish(t, out, name, map[string]map[string]string{"v1.0.0": files, "v1.1.0": files})
 	}
 	before, err := exec.Command("go", "env", "GOPROXY", "GOMODCACHE").Output()
 	if err != nil {
@@ -85,6 +69,31 @@ func proxy(t *testing.T) {
 	t.Setenv("GOMODCACHE", t.TempDir())
 	t.Setenv("GOFLAGS", "-modcacherw")
 	t.Setenv("GOSUMDB", "off")
+	return out
+}
+
+// publish puts the versions v1.0.0 and v1.1.0 of example.com/name, with the
+// files of each, into the proxy at out.
+func publish(t *testing.T, out, name string, versions map[string]map[string]string) {
+	t.Helper()
+	path := "example.com/" + name
+	at := filepath.Join(out, "example.com", name, "@v")
+	if err := os.MkdirAll(at, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for v, files := range versions {
+		src := t.TempDir()
+		write(t, src, files)
+		f, err := os.Create(filepath.Join(at, v+".zip"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(zip.CreateFromDir(f, module.Version{Path: path, Version: v}, src), f.Close()); err != nil {
+			t.Fatal(err)
+		}
+		write(t, at, map[string]string{v + ".mod": files["go.mod"], v + ".info": `{"Version":"` + v + `","Time":"2026-01-01T00:00:00Z"}`})
+	}
+	write(t, at, map[string]string{"list": "v1.0.0\nv1.1.0\n"})
 }
 
 func write(t *testing.T, dir string, files map[string]string) {
