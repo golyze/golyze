@@ -94,7 +94,7 @@ It gives a [rule of your own](custom-rules.md) another ID and changes nothing el
 - **The rule:** change the `Name` of its analyzer first. golyze then builds the rules to read their names, and does the rest.
 - **Configurations:** the `golyze.yaml` next to the rule and every file in the repository that extends it, whatever its name, `overrides` included. Comments and formatting stay.
 - **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
-- **Judgments:** those that [`golyze feedback`](#golyze-feedback) recorded go on counting under the new ID.
+- **Judgments:** those that [`golyze feedback`](#golyze-feedback) recorded go on counting under the new ID when the `Name` is all that changed in the rules. Any other edit of their source, also of a comment, [ends judgments](#golyze-feedback). golyze renames those of the rule too, and names on stderr the files of those that do not count.
 - **Baselines:** the file of the rule gets the new name. What another branch recorded under the old ID is reported after the merge, and [`golyze baseline update`](#golyze-baseline-update) repairs it.
 
 Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `golyze.yaml` with another such rule applies to. What the baseline has for the other files counts for that other rule, so `golyze run --config FILE` reports it again.
@@ -178,7 +178,7 @@ reason: the next line defers reg.Verify
 - **A person or an agent** can run it, also for a finding that [`golyze rule sample`](#golyze-rule-sample) did not pick: `sampled` tells the two apart.
 - **It needs no review**, since it changes neither the result of a run nor what the baseline allows. Nothing is sent anywhere.
 - **Each judgment is a new file** with a random name, so two pull requests never conflict.
-- **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the source of the rules changes (not its `style`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps judgments.
+- **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the source of the rules changes (not its `style`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps the judgments when only the `Name` changes.
 - A place without a finding of the rule exits with code 2 and writes nothing.
 
 To request a [code owner's review](configuration.md#new-suppressions-and-weaker-configuration) for `.golyze/` without one for each judgment, follow its line in `CODEOWNERS` with one that names no owner:

@@ -7,7 +7,7 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// {{.Var}} is the rule local/{{.Name}}. As it is, it reports calls of time.Now:
+// {{.Var}} is a rule of this repository. As it is, it reports calls of time.Now:
 // change it to what the rule is for, with the examples of its test.
 var {{.Var}} = &analysis.Analyzer{
 	Name: "{{.Name}}",

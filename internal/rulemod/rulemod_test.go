@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -564,6 +565,15 @@ func TestNew(t *testing.T) {
 			test.Dir = dir
 			if out, err := test.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: Test"+camel(name)) {
 				t.Errorf("%v\n%s", err, out)
+			}
+			// A rename replaces the Name. Another mention of it would be left behind,
+			// and changing it would end the judgments of the rule.
+			src, err := os.ReadFile(filepath.Join(dir, strings.ReplaceAll(name, "_", "")+".go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(string(src), "local/") != 0 || strings.Count(string(src), strconv.Quote(name)) != 1 {
+				t.Errorf("the rule repeats its ID:\n%s", src)
 			}
 			if names, err := Names([]string{dir}); err != nil || !slices.Equal(names, []string{name}) {
 				t.Errorf("the names are %q, %v", names, err)
