@@ -353,14 +353,14 @@ func GoRuleNames() []string {
 // HasGoRule reports whether id is a Go rule of a golyze of the run.
 func (r *Result) HasGoRule(id string) bool {
 	name, local := strings.CutPrefix(id, "local/")
-	return local && (slices.Contains(GoRuleNames(), name) || slices.ContainsFunc(r.golyzes, func(g golyzeWith) bool { return slices.Contains(g.Rules, name) }))
+	return local && (slices.Contains(GoRuleNames(), name) || slices.ContainsFunc(r.Golyzes, func(g golyzeWith) bool { return slices.Contains(g.Rules, name) }))
 }
 
 // OtherGoRuleDirs returns the directories of the Go rules that c sees, if no
 // golyze of the run has all of them.
 func (r *Result) OtherGoRuleDirs(c *config.Config) []string {
 	built := slices.Clone(GoRuleModules)
-	for _, g := range r.golyzes {
+	for _, g := range r.Golyzes {
 		built = append(built, g.Dirs...)
 	}
 	mods := GoModules(c.RuleDirs)

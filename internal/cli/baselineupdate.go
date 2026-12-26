@@ -7,11 +7,9 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
@@ -104,10 +102,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			}
 			updates = append(updates, update)
 		}
-		// An interrupt would leave half of it.
-		interrupts := make(chan os.Signal, 1)
-		signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
-		defer signal.Stop(interrupts)
+		defer holdSignals()()
 		if err := writeUpdates(updates); err != nil {
 			return fail(err)
 		}
@@ -278,7 +273,7 @@ func (u *moduleUpdate) numbers() error {
 			}
 		}
 	}
-	refused := (&engine.Result{Issues: u.refused, ModuleDirs: u.now.ModuleDirs}).Entries()[u.dir]
+	refused := (&engine.Result{Kept: engine.Kept{Issues: u.refused, ModuleDirs: u.now.ModuleDirs}}).Entries()[u.dir]
 	found, there := u.now.Entries()[u.dir], u.now.StillThere()[u.dir]
 	u.want = maps.Clone(u.record.Violations)
 	for e, n := range found {

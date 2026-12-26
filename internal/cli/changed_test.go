@@ -36,6 +36,7 @@ func TestMain(m *testing.M) {
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if os.Getenv(asGolyze) != "" {
+		signalWhenHeld()
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	// No test may write among the user's files, where golyze run --new does.

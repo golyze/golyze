@@ -23,7 +23,7 @@ type RuleReader struct {
 func NewRuleReader() *RuleReader { return &RuleReader{hashes: map[string]string{}} }
 
 // RuleReader returns one that knows the Go rules that the golyzes of the run have.
-func (r *Result) RuleReader() *RuleReader { return readerFor(r.golyzes) }
+func (r *Result) RuleReader() *RuleReader { return readerFor(r.Golyzes) }
 
 func readerFor(others []golyzeWith) *RuleReader {
 	out := NewRuleReader()

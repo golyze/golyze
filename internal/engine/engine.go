@@ -67,7 +67,7 @@ type Options struct {
 	// Baseline leaves out the findings within the committed record of each
 	// module.
 	Baseline bool
-	// Fewer asks for Result.Fewer. The run must cover whole modules.
+	// Fewer asks for Result.OfBaseline.Fewer. The run must cover whole modules.
 	Fewer bool
 	// Fresh lints also when nothing changed since the last run, so that the
 	// result has everything. Results of packages still come from the cache.
@@ -91,13 +91,12 @@ type Options struct {
 	// TempDir is where a run with Edited writes them, or empty for the
 	// default directory for temporary files.
 	TempDir string
-	// Listed asks for Result.Listed, Result.TypeErrors, Result.Hidden and
-	// Result.Untyped, which a run that finds no change does not know, so it
-	// never stops there.
+	// Listed asks for Result.Listed, Result.TypeErrors and Result.Hidden, which
+	// a run that finds no change does not know, so it never stops there.
 	Listed bool
 	// Rules leaves out the findings of every other rule, before one per line is
-	// kept, and asks for Result.RuleLevels and Result.Configs. All rules still
-	// run, so that a comment of another one is not taken for unused. With
+	// kept, and asks for Result.RuleLevels. All rules still run, so that a
+	// comment of another one is not taken for unused. With
 	// Compare, the findings are all there, for the comparison.
 	Rules []string
 	// Sole: a run that has to compute many packages runs Rules only. One that
@@ -131,27 +130,19 @@ func distinctUnshown(found []Unshown) []Unshown {
 	return slices.CompactFunc(found, func(a, b Unshown) bool { return a.Rule == b.Rule && a.Package == b.Package })
 }
 
-// Result of one run.
-type Result struct {
-	// Times is what the rules cost, with Options.Timing; nil when nothing
-	// changed since the last run.
-	Times  *Times
-	Issues []report.Issue
+// Kept is what a run finds that one without a change since returns too: the
+// manifest holds it as it is.
+type Kept struct {
+	Issues issueList
 	// RuleLevels has the highest level of each of Options.Rules in the files
 	// that are reported on.
 	RuleLevels map[string]config.Level
 	// InBaseline is the number of findings that Options.Baseline left out,
 	// counted before one per line is kept.
 	InBaseline int
-	// Renamed are the entries of the baseline that the ones above it may have been.
-	Renamed []Renamed
-	// Fewer are the entries of the baseline, by the directory of the module, that the
-	// code has fewer findings of, and how many: only what the run could see.
-	Fewer map[string]baseline.Fewer
-	// Checked is the number of package directories that the run lints, and
-	// Unlinted says why each named file is not linted when that is none.
-	Checked  int
-	Unlinted []report.Unlinted
+	OfBaseline OfBaseline
+	// Checked is the number of package directories that the run lints.
+	Checked int
 	// NotLinted has the directories that the patterns reach into and no run lints.
 	NotLinted report.NotLinted
 	// Unanalyzed are the files that no analyzer needing types ran on, since their
@@ -160,24 +151,11 @@ type Result struct {
 	Unanalyzed []string
 	// Excluded are the files that the build leaves out, of a comparison.
 	Excluded []string
-	// Errors are failures that stop analysis of some package: type errors
-	// in linted code are reported as issues instead.
-	Errors []error
-	// All are the issues before one per line is kept. A package that is
-	// checked with and without its tests can repeat them. All and Build are
-	// empty when nothing changed since the last run, which cannot happen with
-	// an unsaved configuration.
-	All   []report.Issue
-	Build Build
-	// Files are the files the run depended on outside the module cache and
-	// the standard library, set only with Options.Compare. Some may not
-	// exist.
-	Files []string
-	// Untyped are the files, of a run with Compare or Options.Listed, of the
-	// packages that did not parse or type-check, where findings can be missing.
+	// Untyped are the files of the packages that did not parse or type-check,
+	// where findings can be missing.
 	Untyped []string
-	// Configs are the golyze.yaml files, of a run with Compare, that apply to a
-	// file it linted or to the go.mod of its module.
+	// Configs are the golyze.yaml files that apply to a file that the run linted or
+	// to the go.mod of its module.
 	Configs []string
 	// Suppressions are the //golyze:ignore comments, of a run with Compare.
 	Suppressions []Suppression
@@ -197,13 +175,30 @@ type Result struct {
 	Tags []string
 	// GoBuild tells the build of the run, with its tags, from others.
 	GoBuild string
-	Part    *Part
-	// golyzes are the others that linted a part.
-	golyzes []golyzeWith
-	sight   *sight // with Options.Fresh
-	// Safe is the number of issues that have a safe fix, set also when
-	// nothing changed since the last run.
+	// Golyzes are the others that linted a part.
+	Golyzes []golyzeWith
+	// Safe is the number of issues that have a safe fix, set also when the issues
+	// come without their fixes.
 	Safe int
+}
+
+// Result of one run. Only Kept, Errors, Files and Unlinted are there when
+// nothing changed since the last run (see manifest.result).
+type Result struct {
+	Kept
+	// Times is what the rules cost, with Options.Timing.
+	Times *Times
+	// Unlinted says why each named file is not linted when Checked is none.
+	Unlinted []report.Unlinted
+	// Errors are failures that stop analysis of some package: type errors
+	// in linted code are reported as issues instead.
+	Errors []error
+	// Files are the files the run depended on outside the module cache and
+	// the standard library, set only with Options.Compare. Some may not
+	// exist.
+	Files []string
+	Part  *Part
+	sight *sight // with Options.Fresh
 	// Listed are the packages of the main modules, set only with
 	// Options.Listed, as are TypeErrors, those in packages with an edited
 	// file, and Hidden, the findings that the baseline allows.
@@ -213,6 +208,23 @@ type Result struct {
 	// LeftOut are the Edited files that Options.LeaveOutUnbuilt left out,
 	// sorted.
 	LeftOut []string
+}
+
+// result is what a run of o without a change since the one of m returns.
+func (m *manifest) result(o Options, t *targets) *Result {
+	res := &Result{Kept: m.Kept}
+	if res.Checked == 0 {
+		res.Unlinted = t.nothing()
+	}
+	for _, e := range m.Errors {
+		res.Errors = append(res.Errors, errors.New(e))
+	}
+	if o.Compare {
+		for _, st := range m.Files {
+			res.Files = append(res.Files, st.Path)
+		}
+	}
+	return res
 }
 
 // Renamed is a baseline.Renamed with the index in Result.Issues of the first finding
@@ -243,12 +255,6 @@ type TypeError struct {
 }
 
 func contentHash(src []byte) cache.Key { return cache.NewHasher("file").Bytes(src).Sum() }
-
-// Build is what a run linted.
-type Build struct {
-	GOOS, GOARCH string
-	Modules      []string // the paths of the main modules
-}
 
 // ConfigError is a problem in the configuration (exit code 2).
 type ConfigError struct{ Err error }

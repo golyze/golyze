@@ -137,7 +137,7 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 	covered := there
 	l.covered = l.res.Issues
 	if l.targets != nil {
-		in := engine.Result{ModuleDirs: l.res.ModuleDirs}
+		in := engine.Result{Kept: engine.Kept{ModuleDirs: l.res.ModuleDirs}}
 		for _, is := range l.res.Issues {
 			ok, err := l.targets.Covers(is)
 			if err != nil {

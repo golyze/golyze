@@ -51,42 +51,18 @@ type manifest struct {
 	// Fixes is the cache key of the fixes of Issues, or zero when none has one,
 	// apart from Issues for the same reason. Only a run that shows them reads it.
 	Fixes cache.Key
-	// Safe is the number of Issues with a safe fix, which a run that does not
-	// read Fixes shows.
-	Safe    int
-	Files   []fileStamp
-	Dirs    []dirStamp
-	Issues  issueList
-	Errors  []string
-	Untyped []string
-	// ModuleDirs, ModuleConfigs and Packages are those of the Result.
-	ModuleDirs    []string
-	ModuleConfigs map[string][]string
-	Packages      map[string][]string
-	// NotNeeded is that of the result.
-	NotNeeded []report.NotNeeded
-	// Tags, GoBuild and Tests are the builds of the run, which the next run of edited
-	// files need not find again, and Configs the golyze.yaml files that apply to it.
-	Tags    []string
-	GoBuild string
-	Tests   bool
-	Configs []string
-	// InBaseline and OfBaseline are those of the Result. What the baselines were read from is
-	// apart from Files and Dirs, since the listing stays valid when it changes.
-	InBaseline  int
-	OfBaseline  ofBaseline
+	// Kept is that of the Result, and Errors has the texts of its errors.
+	Kept
+	Errors []string
+	Files  []fileStamp
+	Dirs   []dirStamp
+	// Tests is that of the build of the run: with Tags and Configs, what the
+	// next run of edited files need not find again.
+	Tests bool
+	// What the baselines were read from is apart from Files and Dirs, since the
+	// listing stays valid when it changes.
 	RecordFiles []fileStamp
 	RecordDirs  []dirStamp
-	// Suppressions are those of the Result.
-	Suppressions []Suppression
-	// Checked is that of the Result.
-	Checked   int
-	NotLinted report.NotLinted
-	Excluded  []string
-	// Unanalyzed is that of the Result.
-	Unanalyzed []string
-	// Golyzes are the others that linted a part.
-	Golyzes []golyzeWith
 	// CgoFailed: cgo failed on a package of the run, or only the go command can
 	// ask pkg-config for its flags. It can work for the next one, or differ,
 	// without a change of what the manifest lists, so that run lints again.
@@ -97,10 +73,6 @@ type manifest struct {
 	PkgConfig []load.PkgConfig
 	// Views are those of the scope.
 	Views []config.View
-	// RuleLevels is that of the result.
-	RuleLevels map[string]config.Level
-	// Unshown is that of the Result.
-	Unshown []Unshown
 	// SkippedUnread: the run passed over a file or a target that another one,
 	// with the same key, may fail for.
 	SkippedUnread bool
@@ -177,25 +149,7 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Renamed: prev.OfBaseline.Renamed, Fewer: prev.OfBaseline.Fewer, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, Packages: prev.Packages, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
-			if res.Checked == 0 {
-				res.Unlinted = t.nothing()
-			}
-			for _, e := range prev.Errors {
-				res.Errors = append(res.Errors, errors.New(e))
-			}
-			res.Tags, res.GoBuild = prev.Tags, prev.GoBuild
-			if o.Rules != nil {
-				res.RuleLevels, res.Configs = prev.RuleLevels, prev.Configs
-			}
-			if o.Compare {
-				res.Untyped, res.Configs, res.Suppressions = prev.Untyped, prev.Configs, prev.Suppressions
-				res.Excluded, res.Unshown = prev.Excluded, prev.Unshown
-				for _, st := range prev.Files {
-					res.Files = append(res.Files, st.Path)
-				}
-			}
-			return res, nil
+			return prev.result(o, t), nil
 		}
 	}
 	manifests = manifests && ed.none()
@@ -506,7 +460,7 @@ func Run(o Options) (*Result, error) {
 	logf("looked up %d packages", len(order))
 	skipUnreferenced(g, order, state)
 
-	res := &Result{NotNeeded: notNeeded, LeftOut: leftOutEdits}
+	res := &Result{Kept: Kept{NotNeeded: notNeeded}, LeftOut: leftOutEdits}
 	var timer *driver.Timer
 	if o.Timing {
 		res.Times = &Times{timed: map[string]bool{}, all: map[string]bool{}}
@@ -891,7 +845,7 @@ func Run(o Options) (*Result, error) {
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
-		res.golyzes, saw = golyzesOf(elsewhere), found.seen
+		res.Golyzes, saw = golyzesOf(elsewhere), found.seen
 	}
 	sortErrors(res.Errors)
 	all = append(all, foreignSuppressions(lookup, foreign, all)...)
@@ -903,7 +857,6 @@ func Run(o Options) (*Result, error) {
 	}
 	keepWritable(files, all)
 	keepCovering(o.read, commentedFiles(wholeUses, whole), all)
-	res.All = all
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
 	records, err := readBaselines()
@@ -925,7 +878,7 @@ func Run(o Options) (*Result, error) {
 	}
 	res.InBaseline = len(report.Distinct(hidden))
 	if o.Listed {
-		res.Hidden, res.Untyped = hidden, untyped
+		res.Hidden = hidden
 	}
 	see := func() *sight {
 		all := newSeen(configs, g, state)
@@ -939,17 +892,16 @@ func Run(o Options) (*Result, error) {
 		res.sight = see()
 	}
 	if o.Fewer && !o.Part && len(res.Errors) == 0 {
-		res.Fewer = records.fewer(whole, see)
+		res.OfBaseline.Fewer = records.fewer(whole, see)
 	}
-	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	res.Tags, res.GoBuild = lopts.Tags, goBuild(g, lopts.Tags)
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	res.Checked, res.Unanalyzed = linted, t.unanalyzed(lookup, untyped)
+	res.Untyped, res.Configs = untyped, full.paths()
 	if o.Rules != nil && !o.Part {
 		if res.RuleLevels, err = ruleLevels(o, t, full, everyRoot, lopts.Tags); err != nil {
 			return nil, err
 		}
-		res.Configs = full.paths()
 	}
 	if notLinted != nil {
 		res.NotLinted = <-notLinted
@@ -961,7 +913,7 @@ func Run(o Options) (*Result, error) {
 	if o.Compare {
 		sources, others := dependedOn(inputs(), full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
-		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressionsOf(uses)
+		res.Suppressions = suppressionsOf(uses)
 		res.Unshown = distinctUnshown(res.Unshown)
 		if o.Sole { // whether the others ran is up to the cache
 			res.Suppressions = slices.DeleteFunc(res.Suppressions, func(s Suppression) bool { return !slices.Contains(o.Rules, s.Rule) })
@@ -975,7 +927,7 @@ func Run(o Options) (*Result, error) {
 		res.Files = ed.originals(res.Files)
 	} else {
 		res.Issues = proc.Finish(all)
-		res.Renamed = records.at(renamed, res.Issues)
+		res.OfBaseline.Renamed = records.at(renamed, res.Issues)
 		for i := range res.Issues {
 			// A run with no change need not decode it.
 			res.Issues[i].Place = report.Place{}
@@ -984,7 +936,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), Golyzes: res.golyzes, InBaseline: res.InBaseline, OfBaseline: ofBaseline{res.Renamed, res.Fewer}, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Kept: res.Kept, Tests: lopts.Tests, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, SkippedUnread: skippedUnread}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1526,17 +1478,6 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
 	m.dirNames = dirs.names
 	m.Views = s.views()
-}
-
-// mainModules lists the paths of the main modules, sorted.
-func mainModules(g *load.Graph) []string {
-	paths := map[string]bool{}
-	for _, p := range g.Packages {
-		if p.Module != nil && p.Module.Main {
-			paths[p.Module.Path] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(paths))
 }
 
 func mainModuleDirs(g *load.Graph) map[string]bool {

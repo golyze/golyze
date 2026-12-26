@@ -16,7 +16,7 @@ var noRuleNote = regexp.MustCompile(`(?m)^golyze: \S+ turns on no rule: .*\n`)
 func withoutNoRule(out string) string { return noRuleNote.ReplaceAllString(out, "") }
 
 func TestRunSaysWhichConfigurationsHaveNoEffect(t *testing.T) {
-	module(t, map[string]string{
+	repository(t, map[string]string{
 		"go.mod":         "module example.com/m\n\ngo 1.27\n",
 		"golyze.yml":     "rules: {staticcheck/S1002: error}\n",
 		"a/.golyze.yaml": "rules: {staticcheck/S1002: error}\n",
@@ -28,9 +28,11 @@ func TestRunSaysWhichConfigurationsHaveNoEffect(t *testing.T) {
 		"golyze: golyze.yml is not read: rename it to golyze.yaml\n" +
 		"golyze: b/golyze.yaml turns on no rule: for the default ones, add extends: [golyze:recommended]\n"
 	// The second run has the result from the cache.
-	for range 2 {
-		if code, _, stderr := run("run"); code != 0 || stderr != want {
-			t.Errorf("exit %d, stderr:\n%swant:\n%s", code, stderr, want)
+	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
+		for range 2 {
+			if code, _, stderr := run(args...); code != 0 || stderr != want {
+				t.Errorf("%v: exit %d, stderr:\n%swant:\n%s", args, code, stderr, want)
+			}
 		}
 	}
 	if err := os.Rename("golyze.yml", "golyze.yaml"); err != nil {
