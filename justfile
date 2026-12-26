@@ -98,6 +98,21 @@ test-neovim *args:
 build:
     go build ./...
 
+# Build the documentation site and check its links and anchors. VitePress fails
+# on a link to a missing page, and lychee finds the missing anchors.
+site-check: site-install
+    npm --prefix site run build
+    npm --prefix site run check-plain
+    lychee --offline --include-fragments --no-progress --root-dir "$PWD/site/.vitepress/dist" site/.vitepress/dist/*.html
+
+# Serve the documentation site and reload it on a change of docs.
+site-dev: site-install
+    npm --prefix site run dev
+
+# The install scripts of packages are code that no part of the site needs.
+site-install:
+    npm --prefix site ci --ignore-scripts
+
 # Regenerate the standard library facts golyze embeds, for both CGO_ENABLED
 # values. Rebuild golyze afterwards.
 # Covers the Go release golyze is built with, the one the bench corpus pins,

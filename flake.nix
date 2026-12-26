@@ -21,6 +21,9 @@
             # skips them when it is missing.
             shellcheck-minimal
             zizmor
+            # The documentation site (`just site-check`).
+            nodejs_24
+            lychee
           ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ]
           # The bench's fyne runs cgo over go-gl, GLFW and its own Wayland
           # code, which need the OpenGL, X11 and Wayland headers through
