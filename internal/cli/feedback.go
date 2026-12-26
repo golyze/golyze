@@ -72,7 +72,13 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	if err != nil {
 		return fail(err)
 	}
-	if code, failed := lintWithGoRules(lookup, root, command, inv.line, stderr); failed {
+	toBuild := lookup
+	if command == "rule held" {
+		// The run turns the rule on everywhere, so a Go rule that is off needs
+		// its golyze all the same.
+		toBuild = lookup.Everywhere(rule)
+	}
+	if code, failed := lintWithGoRules(toBuild, root, command, inv.line, stderr); failed {
 		return nil, code, true
 	}
 	// Compare keeps every finding, also those at shadow, those that the baseline
