@@ -34,6 +34,8 @@ type weakerChange struct {
 	then *changed.Configs
 	was  *config.Lookup
 	out  []report.Weaker
+	// globs become lines of out after every configuration is compared.
+	globs []engine.WeakerGlob
 	// goBefore has the version that a lowered `go` line had, by go.mod.
 	goBefore map[string]string
 	// modBefore has whether git had a go.mod in a directory at ref.
@@ -71,6 +73,7 @@ func (w *weakerChange) find() (out []report.Weaker, err error) {
 	if err := w.newModules(added); err != nil {
 		return nil, err
 	}
+	w.out = append(w.out, engine.WeakerGlobs(w.globs)...)
 	slices.SortStableFunc(w.out, func(a, b report.Weaker) int {
 		return cmp.Or(cmp.Compare(a.Pos.Filename, b.Pos.Filename), a.Pos.Line-b.Pos.Line)
 	})
@@ -398,8 +401,9 @@ func (w *weakerChange) compare(module, was, before, now string) error {
 		},
 	}
 	rules := w.b.now.RuleReader()
-	found, err := engine.WeakerConfig(w.o, pair, rules.At(w.then.Path), rules)
+	found, globs, err := engine.WeakerConfig(w.o, pair, rules.At(w.then.Path), rules)
 	w.out = append(w.out, found...)
+	w.globs = append(w.globs, globs...)
 	return err
 }
 
