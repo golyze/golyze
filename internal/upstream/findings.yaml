@@ -16,6 +16,13 @@
 # others stay as a history.
 
 modules:
+  golang.org/x/tools:
+    # Changes of golyze itself, since 0f41143.
+    v0.54.0:
+      govet/asmdecl: "golyze shows findings in assembly files (#808), where it dropped them before. The rule reports nowhere else."
+      govet/buildtag: "golyze shows findings in assembly files (#808), where it dropped them before."
+      govet/directive: "golyze shows findings in assembly files (#808), where it dropped them before."
+      govet/framepointer: "golyze shows findings in assembly files (#808), where it dropped them before. The rule reports nowhere else, and go vet reports the same lines of arrow-go."
   honnef.co/go/tools:
     # Changes of golyze itself, since 0f41143.
     v0.8.2:
