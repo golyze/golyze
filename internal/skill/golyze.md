@@ -38,7 +38,7 @@ These lines are no findings:
 - `not checked: x_windows.go`: this build leaves the file out. Run `GOOS=windows golyze run x_windows.go`, or set `GOFLAGS=-tags=<tag>` for a tag other than `ignore`.
 - `not compared: internal/db`: new findings there can be missing. `golyze run internal/db` lists all of them, also old ones: fix only yours.
 - `recorded:` lists the rules of which your change recorded more old findings. Tell the user.
-- `weaker:` lists what you changed that makes golyze check less, such as a lower level or a glob in `ignores`. Undo it unless the user agreed to it.
+- `weaker:` lists what you changed that makes golyze check less, such as a lower level or a glob in `ignores`. Undo it unless the user agreed to it. For `the code of the Go rules changed`, check that no older rule in `.golyze/rules` detects less, and undo only what makes one detect less. The line also appears when a rule was only added.
 - `new suppression:` lists a comment that you added.
 
 ## When a finding cannot be fixed
