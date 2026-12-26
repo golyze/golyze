@@ -880,6 +880,7 @@ func Run(o Options) (*Result, error) {
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
 		res.golyzes, saw = golyzesOf(elsewhere), found.seen
 	}
+	sortErrors(res.Errors)
 	all = append(all, foreignSuppressions(lookup, foreign, all)...)
 	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
 	// After an error some analyzers may not have run.

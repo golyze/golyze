@@ -323,6 +323,15 @@ func distinctErrors(errs []error) []error {
 	})
 }
 
+// sortErrors puts errs in the order of their package and then their rule, the
+// first two fields of the text: packages are done in another order on each run.
+// The whole text as one string would put p10 before p1.
+func sortErrors(errs []error) {
+	slices.SortStableFunc(errs, func(a, b error) int {
+		return slices.Compare(strings.SplitN(a.Error(), ": ", 3), strings.SplitN(b.Error(), ": ", 3))
+	})
+}
+
 // golyzesOf lists the golyzes of parts for the manifest.
 func golyzesOf(others []*part) []golyzeWith {
 	var out []golyzeWith
