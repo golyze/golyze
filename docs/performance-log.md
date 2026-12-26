@@ -704,12 +704,13 @@ Open, each with what was measured:
   golang.org/x/tools than golyze compiles everything but the standard library
   again. Who makes it and where a run gets it from is a product decision.
 - **A build of the rules without the built-in linters, for the first run.**
-  By the action graph of the build, golyze without the built-in linters and
-  with the rules is 49.6s of CPU time instead of 75s, 23s of it outside the
-  standard library; with only the driver, 34s and 10.6s. The design rejects a
-  process of its own for Go rules because of dev-cold; going by the CPU time, a CI job
-  would wait about 7s (standard library in the cache) to 15s instead of 15 to
-  23s, and check the types twice.
+  A program with only the 11 analyzers and the driver of golang.org/x/tools
+  builds in 9.9s with an empty Go build cache and in 2.8s after the user's
+  `go build` and `go vet`, where golyze with the rules takes 23s and 14.7s. By
+  the action graph, golyze without the built-in linters and with the rules is
+  49.6s of CPU time instead of 75s. The design rejects a process of its own
+  for Go rules because dev-cold gets slower and types are checked twice; in a
+  CI job without caches the build is most of the wait.
 - **Facts of the standard library on demand.** contextcheck has every package
   of the standard library checked in full and built to SSA: 2.7s of zap's 3.0s
   of CPU time, 3.4s of lazygit's 10s. It reads the facts of 0 packages there
