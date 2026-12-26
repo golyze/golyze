@@ -7,6 +7,7 @@ rules:
 
   # In .golyze/rules. Each stands for a mistake made here more than once.
   local/adjustedposition: error
+  local/globdir: error
   local/moduleroot: error
   local/rawerror: error
 
@@ -102,6 +103,7 @@ overrides:
   - files: ["**/*_test.go"]
     rules:
       local/adjustedposition: off
+      local/globdir: off
       local/linterinput: off
   # Neither prints for golyze: bench is run by hand on repositories that
   # corpus.json pins, and release by CI, with the standard library only.

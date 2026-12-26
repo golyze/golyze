@@ -4,8 +4,9 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
+	"io/fs"
 	"maps"
-	"path/filepath"
+	"os"
 	"slices"
 	"strings"
 
@@ -176,7 +177,7 @@ func (r *localRules) lookup(c *config.Config, id string, unbuilt bool) (*linters
 // go.mod, or "".
 func withoutGoMod(dirs []string) string {
 	i := slices.IndexFunc(dirs, func(dir string) bool {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+		files, _ := fs.Glob(os.DirFS(dir), "*.go")
 		return len(files) > 0 && !load.IsModuleRoot(dir)
 	})
 	if i < 0 {

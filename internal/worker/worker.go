@@ -235,14 +235,14 @@ func main() {
 // about the main package here. list is how that one names the rules.
 func wrongPackage(dir, list, said string) error {
 	const want = "`var Analyzers = []*analysis.Analyzer{...}`"
-	files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+	files, _ := fs.Glob(os.DirFS(dir), "*.go")
 	files = slices.DeleteFunc(files, func(f string) bool { return strings.HasSuffix(f, "_test.go") })
 	if len(files) == 0 {
 		return fmt.Errorf("%s has no Go files: the package there has to declare the rules, as %s", dir, want)
 	}
 	mains := 0
 	for _, file := range files {
-		if f, _ := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly); f != nil && f.Name != nil && f.Name.Name == "main" {
+		if f, _ := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file), nil, parser.PackageClauseOnly); f != nil && f.Name != nil && f.Name.Name == "main" {
 			mains++
 		}
 	}

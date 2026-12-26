@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"go/version"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -62,7 +63,7 @@ func open(dir, path, tools string) (*draft, error) {
 	d := &draft{dir: dir, tmp: tmp, files: Files{}, overlay: map[string]string{}}
 	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if errors.Is(err, os.ErrNotExist) {
-		if goFiles, _ := filepath.Glob(filepath.Join(dir, "*.go")); len(goFiles) > 0 {
+		if goFiles, _ := fs.Glob(os.DirFS(dir), "*.go"); len(goFiles) > 0 {
 			return nil, errors.Join(fmt.Errorf("%s has Go files but no go.mod: run `go mod init %s` there", dir, path), d.close())
 		}
 		d.dir = filepath.Join(tmp, "rules")
