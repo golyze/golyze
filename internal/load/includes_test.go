@@ -57,6 +57,7 @@ func TestHeadersFromText(t *testing.T) {
 		{preamble: "%:include <lib.h>\n"},
 		{preamble: "#inc\\\nlude <far.h>\n"},
 		{preamble: "#inc\\ \nlude <far.h>\n"},
+		{preamble: "#inc\\ \t \nlude <far.h>\n"},
 		{preamble: "\f#include <far.h>\n"},
 		{preamble: "int x;\r#include <far.h>\n"},
 		{preamble: "#include \"bom.h\"\n"},

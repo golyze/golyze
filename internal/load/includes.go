@@ -16,10 +16,7 @@ var localInclude, systemInclude = "/usr/local/include", "/usr/include"
 var (
 	// A directive can follow a comment on its line.
 	directive = regexp.MustCompile(`^(?:.*?\*/)?(?:[ \t]|/\*.*?\*/)*#[ \t]*(.*)`)
-	// Digraphs, trigraphs, a byte order mark, the other white space of C, and
-	// a line continued with space behind its backslash.
-	unread   = regexp.MustCompile("%:|\\?\\?=|\uFEFF|\f|\v|\r|\\\\[ \t]+\n")
-	included = regexp.MustCompile(`^include[ \t]*(?:"([^"]+)"|<([^>]+)>)`)
+	included  = regexp.MustCompile(`^include[ \t]*(?:"([^"]+)"|<([^>]+)>)`)
 )
 
 // headersFromText is what scanHeaders gives, read from the text of the
@@ -44,12 +41,15 @@ func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles 
 		t := queue[0]
 		queue = queue[1:]
 		content := strings.ReplaceAll(t.content, "\r\n", "\n")
-		// Spellings of a directive that directive does not know.
-		if unread.MatchString(content) {
+		if spelledOtherwise(content) {
 			return headerScan{}, false
 		}
 		content = strings.ReplaceAll(content, "\\\n", "")
 		for line := range strings.Lines(content) {
+			// The regular expression takes too long for every line of a large header.
+			if start := strings.TrimLeft(line, " \t"); !strings.HasPrefix(start, "#") && (!strings.Contains(line, "#") || !strings.Contains(line, "/")) {
+				continue
+			}
 			m := directive.FindStringSubmatch(line)
 			if m == nil {
 				continue
@@ -120,6 +120,26 @@ func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles 
 	}
 	slices.SortFunc(scan.headers, func(a, b Header) int { return strings.Compare(a.Path, b.Path) })
 	return scan, true
+}
+
+// spelledOtherwise reports whether content may spell a directive or end a
+// line in a way that directive does not know: with digraphs, trigraphs, a byte
+// order mark, the other white space of C, or space behind the backslash of a
+// line that goes on. It searches for each, which a regular expression of all of
+// them does far slower.
+func spelledOtherwise(content string) bool {
+	for _, s := range []string{"%:", "??=", "\uFEFF", "\f", "\v", "\r"} {
+		if strings.Contains(content, s) {
+			return true
+		}
+	}
+	for line := range strings.Lines(content) {
+		text := strings.TrimSuffix(line, "\n")
+		if rest := strings.TrimRight(text, " \t"); rest != text && strings.HasSuffix(rest, `\`) {
+			return true
+		}
+	}
+	return false
 }
 
 // addsNoInclude reports whether the compiler searches the package directory and
