@@ -50,7 +50,7 @@ func (s *server) codeActions(m *message) (any, error) {
 		return nil, err
 	}
 	actions := []codeAction{}
-	path := pathOf(p.TextDocument.URI)
+	path := s.pathFor(p.TextDocument.URI)
 	_, open := s.docs[path]
 	if !open || len(m.ID) == 0 {
 		return actions, nil
