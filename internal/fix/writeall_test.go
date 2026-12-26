@@ -124,12 +124,13 @@ func TestWriteAll(t *testing.T) {
 		write(t, at("a"), "a")
 		write(t, at("b"), "b")
 		write(t, at("c"), "c")
-		// Someone saves the second file, which is written, and the third, which
-		// is not yet.
+		// Someone saves the second file and a new one, which are written, and
+		// the third, which is not yet.
 		n := 0
 		wrote = func() {
-			if n++; n == 2 {
+			if n++; n == 3 {
 				write(t, at("b"), "saved")
+				write(t, at("new"), "saved new")
 				write(t, at("c"), "saved too")
 			}
 		}
@@ -137,13 +138,14 @@ func TestWriteAll(t *testing.T) {
 		err := WriteAll(Batch{Top: dir, Files: []File{
 			{Name: at("a"), Before: []byte("a"), After: []byte("A")},
 			{Name: at("b"), Before: []byte("b"), After: []byte("B")},
+			{Name: at("new"), After: []byte("N")},
 			{Name: at("c"), Before: []byte("c"), After: []byte("C")},
 		}})
 		left, ok := errors.AsType[*LeftError](err)
-		if !ok || !slices.Equal(left.Files, []string{at("b")}) {
+		if !ok || !slices.Equal(left.Files, []string{at("b"), at("new")}) {
 			t.Errorf("error %v, left %v", err, left)
 		}
-		if got, want := contents(t, dir), map[string]string{".": os.ModeDir.String(), "a": "a", "b": "saved", "c": "saved too"}; !maps.Equal(got, want) {
+		if got, want := contents(t, dir), map[string]string{".": os.ModeDir.String(), "a": "a", "b": "saved", "c": "saved too", "new": "saved new"}; !maps.Equal(got, want) {
 			t.Errorf("files %q, want %q", got, want)
 		}
 	})

@@ -64,6 +64,10 @@ func (r *replacement) add() error {
 func (r *replacement) putBack() error {
 	f := r.file
 	if f.Before == nil {
+		// Someone can have saved it since.
+		if _, err := unchanged(r.root, r.name, File{Name: f.Name, Before: f.After, ReadOnly: true}); err != nil {
+			return err
+		}
 		return r.root.Remove(r.name)
 	}
 	var back *replacement

@@ -427,5 +427,8 @@ func (p *initPlan) write(first []firstRecord) error {
 	if err != nil {
 		return fmt.Errorf("%w; nothing was written, so run golyze init again once this is solved", err)
 	}
+	for _, record := range first {
+		record.update.Clean()
+	}
 	return nil
 }
