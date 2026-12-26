@@ -98,6 +98,19 @@ func unlintedDirs(dir, modcache string, args, mains []string, lints func(dir str
 	return report.NotLinted{OtherModules: sorted(modules), Unimportable: sorted(unimportable)}
 }
 
+// OtherModules returns the directories of the modules below the one in dir, also
+// those within another one.
+func OtherModules(dir string) []string {
+	modcache := load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"]
+	var out []string
+	for next := []string{dir}; len(next) > 0; next = next[1:] {
+		below := unlintedDirs(next[0], modcache, nil, next[:1], func(string) bool { return false }).OtherModules
+		out, next = append(out, below...), append(next, below...)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // real returns p without symbolic links, or p when it cannot be read.
 func real(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {

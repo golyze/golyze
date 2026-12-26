@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/signal"
@@ -15,15 +16,21 @@ import (
 	"syscall"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/linters"
 )
 
 var initCommand = command{
 	name:  "init",
-	usage: "golyze init",
+	usage: "golyze init [--own-config]",
 	about: "Set golyze up in a module",
-	setup: func(*flag.FlagSet) runFunc { return runInit },
+	setup: func(fs *flag.FlagSet) runFunc {
+		own := fs.Bool("own-config", false, "also write a golyze.yaml where one above applies already, and drop its settings for this module")
+		return func(inv invocation) int { return runInit(inv, *own) }
+	},
 }
 
 // initConfig is the golyze.yaml that golyze init writes.
@@ -43,8 +50,9 @@ var initSkillFiles = []string{".claude/skills/golyze/SKILL.md", ".agents/skills/
 const initAgentsLine = "- After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how."
 
 // runInit is `golyze init`. It overwrites nothing, writes nothing through a
-// symbolic link, and either writes all of it or nothing.
-func runInit(inv invocation) int {
+// symbolic link, and either writes all of it or nothing. own has it write a
+// golyze.yaml also below another one.
+func runInit(inv invocation, own bool) int {
 	stdout, stderr := inv.stdout, inv.stderr
 	fail := func(err error) int {
 		printError(stderr, err)
@@ -65,7 +73,7 @@ func runInit(inv invocation) int {
 	}
 	repo := repositoryRoot(module)
 	rel := shownFrom(real)
-	plan, err := planInit(module, repo, rel)
+	plan, err := planInit(module, repo, rel, own)
 	if err != nil {
 		return fail(fmt.Errorf("%w; nothing was written", err))
 	}
@@ -77,8 +85,8 @@ func runInit(inv invocation) int {
 	}
 
 	var first []firstRecord
+	lookup := config.NearestWith(filepath.Join(module, config.FileName), []byte(initConfig), engine.Presets)
 	if kept == "" {
-		lookup := config.NearestWith(filepath.Join(module, config.FileName), []byte(initConfig), engine.Presets)
 		// The new golyze.yaml turns no Go rule on, so this golyze lints it. Those
 		// of a golyze.yaml below run as in any run.
 		o := engine.Options{Dir: module, Configs: lookup, Warn: stderr}
@@ -114,10 +122,116 @@ func runInit(inv invocation) int {
 	if kept != "" {
 		fmt.Fprintf(stdout, "Recorded nothing, because %s.\n", kept)
 	}
+	foreign := 0
+	for _, f := range first {
+		foreign += f.foreign
+	}
+	if foreign > 0 {
+		are := "are comments for other linters"
+		if foreign == 1 {
+			are = "is a comment for another linter"
+		}
+		fmt.Fprintf(stdout, "%d of them %s, such as //nolint, and golyze run reports each new one. If the repository keeps such a linter, list its comments in the option allow of %s: golyze explain %[3]s describes it.\n", foreign, are, linters.ForeignSuppression)
+	}
 	for _, note := range plan.notes {
 		fmt.Fprintln(stdout, note)
 	}
+	writeIgnored(stdout, repo, plan, first, rel)
+	writeOtherModules(stdout, module, real, lookup, inv.stderr)
 	return 0
+}
+
+// writeIgnored names the files of golyze init that git leaves out of a commit.
+func writeIgnored(w io.Writer, dir string, plan *initPlan, first []firstRecord, rel func(string) string) {
+	repo, err := changed.Open(dir)
+	if err != nil {
+		return // not in git
+	}
+	var paths []string
+	for _, f := range plan.files {
+		paths = append(paths, f.path)
+	}
+	if plan.agents != "" {
+		paths = append(paths, plan.agents)
+	}
+	// The first file stands for the record, unless a pattern is about one rule.
+	records := map[string]string{}
+	for _, f := range first {
+		for _, p := range f.update.Paths() {
+			paths, records[p] = append(paths, p), baseline.Path(f.module)
+		}
+	}
+	ignored, err := repo.Ignored(paths)
+	if err != nil {
+		return
+	}
+	type reason struct {
+		what, source string
+		line         int
+	}
+	said := map[reason]bool{}
+	for _, i := range ignored {
+		what, then := i.Path, ""
+		if record, ok := records[i.Path]; ok {
+			what, then = record, "Without it, golyze run reports the recorded findings on other machines, such as in CI."
+		} else if filepath.Base(i.Path) == config.FileName {
+			then = "Other machines, such as CI, run without it and without the rules that it will turn on."
+		}
+		r := reason{what, i.Source, i.Line}
+		if said[r] {
+			continue
+		}
+		said[r] = true
+		line := fmt.Sprintf("git ignores %s, by the pattern %s in %s:%d.", rel(what), escape.Text(i.Pattern), rel(i.Source), i.Line)
+		fmt.Fprintln(w, strings.TrimSuffix(line+" "+then, " "))
+	}
+}
+
+// writeOtherModules names the modules below module that its new golyze.yaml applies
+// to and that have findings to record, with what to run in dir for it.
+func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, stderr io.Writer) {
+	workspace, _ := changed.Workspace(module)
+	var together, commands, lines []string
+	for _, m := range engine.OtherModules(module) {
+		if lookup.Path(m) != filepath.Join(module, config.FileName) {
+			continue
+		}
+		name := shownFrom(dir)(m)
+		found, err := findUnrecorded(engine.Options{Dir: m, Configs: lookup, Warn: stderr}, stderr)
+		var first []firstRecord
+		if err == nil {
+			first, err = found.first()
+		}
+		if _, none := errors.AsType[*engine.UsageError](err); none {
+			continue // no Go code
+		}
+		if err != nil || len(found.Errors) > 0 {
+			lines = append(lines, fmt.Sprintf("  %s: golyze could not check it; golyze run there says why", name))
+			continue
+		}
+		for _, f := range first {
+			if !sameFile(f.module, m) {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("  %s: %s", name, count(f.number, "finding")))
+			if slices.ContainsFunc(workspace, func(d string) bool { return sameFile(d, m) }) {
+				together = append(together, baseline.ShellQuote(below(dir, m)))
+			} else {
+				commands = append(commands, baseline.CommandAt(dir, m, baseline.UpdateCommand))
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	if len(together) > 0 {
+		commands = append([]string{baseline.UpdateCommand + " " + strings.Join(together, " ")}, commands...)
+	}
+	fmt.Fprintln(w, "The new golyze.yaml also applies to modules below this one, of which golyze recorded nothing:")
+	fmt.Fprintln(w, strings.Join(lines, "\n"))
+	if len(commands) > 0 {
+		fmt.Fprintf(w, "To record what is there, run:\n  %s\n", strings.Join(commands, "\n  "))
+	}
 }
 
 // repositoryRoot returns the root of the Git working tree of a module, where
@@ -148,7 +262,7 @@ type initFile struct {
 }
 
 // planInit checks everything that can keep golyze init from writing.
-func planInit(module, repo string, rel func(string) string) (*initPlan, error) {
+func planInit(module, repo string, rel func(string) string, own bool) (*initPlan, error) {
 	p := &initPlan{}
 	cfg := filepath.Join(module, config.FileName)
 	if config.Exists(cfg) {
@@ -163,6 +277,9 @@ func planInit(module, repo string, rel func(string) string) (*initPlan, error) {
 		if dir == repo || dir == filepath.Dir(dir) {
 			break
 		}
+	}
+	if above != "" && !own {
+		return nil, fmt.Errorf("%s applies to this module already: run %s to record what is there; golyze init --own-config writes a golyze.yaml of its own for the module, with none of those settings", rel(above), baseline.UpdateCommand)
 	}
 	if above != "" {
 		p.notes = append(p.notes, fmt.Sprintf("Until now %s applied to this module. The new golyze.yaml takes its place, and has none of its settings.", rel(above)))

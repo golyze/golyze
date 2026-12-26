@@ -45,7 +45,7 @@ These lines are no findings:
 
 Fix the code whenever you can. Otherwise propose one of these to the user:
 
-- **For one place**, a comment with the exact rule and the reason, at the end of the line or on its own line above the statement. `//nolint` and `#nosec` do nothing here.
+- **For one place**, a comment with the exact rule and the reason, at the end of the line or on its own line above the statement. `//nolint` and `#nosec` do nothing here. When the repository still runs the linter that reads them, such as golangci-lint, keep them, and propose the option `allow` of `golyze/foreign-suppression` to the user: `golyze explain golyze/foreign-suppression` describes it.
 
   ```go
   os.Remove(tmp) //golyze:ignore local/errcheck best-effort cleanup
@@ -69,7 +69,7 @@ Ask, and wait for the answer, before you:
 - add a suppression comment;
 - edit the files in `.golyze/` by hand;
 - run `golyze rule demote`, which lowers rules from `error` to `warning`;
-- run `golyze init`, which records the findings that are there;
+- run `golyze init`, which records the findings that are there and, with `--own-config`, drops the rules of a `golyze.yaml` above the module;
 - change a rule that is `warning` or `error`: its level, its options, its `style` mark, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
 - take code out of the check in another way, such as `builds` or a `Code generated` header.
 

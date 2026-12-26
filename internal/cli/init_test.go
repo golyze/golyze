@@ -205,6 +205,88 @@ func TestInitRecordsNothingBesideARecord(t *testing.T) {
 	}
 }
 
+// initGit is initRepo with a repository that git can read.
+func initGit(t *testing.T, files map[string]string) {
+	t.Helper()
+	ownGit(t)
+	module(t, files)
+	textFormat(t)
+	git(t, "init", "-q")
+}
+
+func TestInitNamesWhatGitIgnores(t *testing.T) {
+	old := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
+	initGit(t, map[string]string{"go.mod": goMod, "a.go": old, ".gitignore": "/*.yaml\n!/other.yaml\n.claude/\n"})
+	out := wantInit(t, 0,
+		"git ignores golyze.yaml, by the pattern /*.yaml in .gitignore:1. Other machines, such as CI, run without it",
+		"git ignores "+claudeSkill+", by the pattern .claude/ in .gitignore:3.\n")
+	if n := strings.Count(out, "git ignores"); n != 2 {
+		t.Errorf("%d lines about git, want 2:\n%s", n, out)
+	}
+
+	initGit(t, map[string]string{"go.mod": goMod, "a.go": old + "\nfunc B() {\n\terrors.New(\"b\") //nolint\n}\n", ".gitignore": ".golyze\n"})
+	out = wantInit(t, 0, "git ignores .golyze/baseline, by the pattern .golyze in .gitignore:1. Without it, golyze run reports the recorded findings on other machines")
+	if n := strings.Count(out, "git ignores"); n != 1 {
+		t.Errorf("%d lines about git for the files of two rules, want 1:\n%s", n, out)
+	}
+
+	initGit(t, map[string]string{"go.mod": goMod, "a.go": old, ".gitignore": "*.yaml\n!*.yaml\n"})
+	if out := wantInit(t, 0); strings.Contains(out, "git ignores") {
+		t.Errorf("git ignores nothing, but golyze init printed\n%s", out)
+	}
+}
+
+// A repository that keeps the other linter has to list its comments.
+func TestInitCountsForeignComments(t *testing.T) {
+	const comments = "package m\n\nfunc A() int { return 1 } //nolint:gosec\n"
+	initRepo(t, map[string]string{"go.mod": goMod, "a.go": comments, "b.go": "package m\n\nimport \"errors\"\n\nfunc B() {\n\terrors.New(\"a\")\n}\n"})
+	wantInit(t, 0, "Recorded 2 findings", "\n1 of them is a comment for another linter, such as //nolint, and golyze run reports each new one.", "golyze explain golyze/foreign-suppression describes it.\n")
+	initRepo(t, map[string]string{"go.mod": goMod, "a.go": comments + "\nfunc C() int { return 1 } //nolint:gosec\n"})
+	wantInit(t, 0, "Recorded 2 findings", "\n2 of them are comments for other linters, such as //nolint")
+}
+
+func TestInitNamesOtherModules(t *testing.T) {
+	code := func(pkg string) string {
+		return "package " + pkg + "\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
+	}
+	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
+	initGit(t, map[string]string{
+		"go.work": "go 1.27\n\nuse (\n\t.\n\t./api\n\t./server\n\t./server/sub\n\t./clean\n)\n",
+		"go.mod":  goMod, "a.go": "package m\n",
+		"api/go.mod": mod("api"), "api/a.go": code("api"),
+		"server/go.mod": mod("server"), "server/a.go": code("server"),
+		"server/sub/go.mod": mod("sub"), "server/sub/a.go": code("sub"),
+		"clean/go.mod": mod("clean"), "clean/a.go": "package clean\n",
+		"own/go.mod": mod("own"), "own/a.go": code("own"), "own/golyze.yaml": "extends: [golyze:recommended]\n",
+		"empty/go.mod": mod("empty"),
+	})
+	commitAll(t)
+	const command = "golyze baseline update './api/...' './server/...' './server/sub/...'\n"
+	out := wantInit(t, 0, "of which golyze recorded nothing:\n  api: 1 finding\n  server: 1 finding\n  server/sub: 1 finding\nTo record what is there, run:\n  "+command)
+	if strings.Contains(out, "own") || strings.Contains(out, "clean") || strings.Contains(out, "empty") {
+		t.Errorf("golyze init named a module with nothing to do:\n%s", out)
+	}
+	if code, stdout, stderr := run("baseline", "update", "./api/...", "./server/...", "./server/sub/..."); code != 0 {
+		t.Errorf("exit %d, %s%s", code, stdout, stderr)
+	}
+	wantRun(t, "after the command", 0, "0 findings (3 in the baseline not shown)\n", "./...", "./api/...", "./server/...", "./server/sub/...")
+
+	// Without the workspace, each module has a command of its own.
+	initGit(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "tools/go.mod": mod("tools"), "tools/a.go": code("tools")})
+	wantInit(t, 0, "  tools: 1 finding\nTo record what is there, run:\n  (cd 'tools' && golyze baseline update)\n")
+}
+
+// A golyze.yaml of its own would drop the rules of the one above.
+func TestInitBelowAConfiguration(t *testing.T) {
+	initRepo(t, map[string]string{"golyze.yaml": "rules: {govet/unusedresult: error}\n", "sub/go.mod": goMod, "sub/a.go": "package m\n"})
+	t.Chdir("sub")
+	wantRefused(t, 2, "../golyze.yaml applies to this module already: run golyze baseline update to record what is there", "nothing was written")
+	if code, stdout, stderr := run("init", "--own-config"); code != 0 || !strings.Contains(stdout, "Until now ../golyze.yaml applied to this module") {
+		t.Errorf("exit %d, %s%s", code, stdout, stderr)
+	}
+	wantFile(t, "golyze.yaml", initConfig)
+}
+
 func TestInitRefuses(t *testing.T) {
 	with := func(more map[string]string) map[string]string {
 		out := map[string]string{"go.mod": goMod, "a.go": "package m\n", "AGENTS.md": "# A\n"}
@@ -371,7 +453,7 @@ func TestInitWriteChecksAgain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := planInit(root, root, relativeTo(root))
+			plan, err := planInit(root, root, relativeTo(root), false)
 			if err != nil {
 				t.Fatal(err)
 			}

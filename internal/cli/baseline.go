@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -228,7 +229,9 @@ func findUnrecorded(o engine.Options, stderr io.Writer) (unrecorded, error) {
 type firstRecord struct {
 	module string
 	number int
-	update *baseline.Update
+	// foreign is the number of comments for other linters among them.
+	foreign int
+	update  *baseline.Update
 }
 
 // first returns a record for each module with violations.
@@ -251,7 +254,7 @@ func (u unrecorded) first() ([]firstRecord, error) {
 			return nil, err
 		}
 		if len(more) > 0 {
-			out = append(out, firstRecord{module, more.Total(), update})
+			out = append(out, firstRecord{module, more.Total(), more.Totals()[linters.ForeignSuppression], update})
 		}
 	}
 	return out, nil

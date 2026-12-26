@@ -992,6 +992,8 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   - It is `error` in `golyze:recommended`, since a comment without effect misleads whoever reads it.
   - The option `allow` lists the comments to leave out, by their first word. It is for repositories that run another tool on the same code, such as gosec for `#nosec`. It does not bring their effect back.
   - `//golyze:ignore golyze/foreign-suppression` works, for a single comment that another tool needs.
+  - Three places name the option `allow` for a repository that keeps the other linter (2026-12-26): `golyze init`, when it recorded such comments, the README and the skill `golyze`. Setting it stays the user's choice. Agents (Claude Sonnet, 8 runs each, on cobra) set it in 8 of 8 with the README, and proposed it in 8 of 8 with the skill or the line of `golyze init`.
+  - Decided against: `golyze init` does not write the option when it finds a configuration of golangci-lint. A repository that moves away would have to remove it later, and nothing would say so. The message of the finding does not name it either: that changed nothing in 8 runs.
 - There is no option to honor the comments. A flag or an environment variable would let whoever runs golyze turn them on again.
 - `nolintlint/directive` was a rule about `//nolint` and is gone. `golyze/unused-suppression` and `golyze/suppression-reason` are about golyze's own comments.
 

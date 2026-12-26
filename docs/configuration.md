@@ -172,6 +172,23 @@ A few options must be the same in every file where the rule is on, or golyze exi
 
 Repeat these options in the override when you only want another level. Turning a rule `off` in an override always works.
 
+## Several modules
+
+A `golyze.yaml` applies to every module below it that has none of its own, so one at the root of the repository is enough. The [record of old violations](#old-violations) is per module, in `.golyze/baseline/` next to its `go.mod`.
+
+`golyze run` without targets lints the module that it runs in, and its last line names the others. What to do with those depends on whether they are in one workspace:
+
+- **With a `go.work` file**, one command takes several modules as targets, and applies the record of each:
+
+  ```sh
+  golyze run ./api/... ./server/...
+  golyze baseline update ./api/... ./server/... # for example after a rule was turned on
+  ```
+
+- **Without one**, run each command in each module, as in `(cd tools && golyze run)`.
+
+[`golyze init`](cli.md#golyze-init) at the root records that module, and prints the commands for the modules below it that have something to record. In a module that a `golyze.yaml` above applies to, `golyze baseline update` is all it takes: `golyze init` writes nothing there, since another `golyze.yaml` would drop the rules of the first.
+
 ## Several configurations
 
 A directory can have a `golyze.yaml` of its own, for the files in it and below it:
