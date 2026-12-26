@@ -367,6 +367,15 @@ func Run(g *load.Graph, o Options) *Result {
 	var stdMu sync.Mutex
 	stdImports := map[string]*types.Package{}
 	deps := planDeps(exact, withFacts)
+	// A standard library package with shipped facts runs only the analyzers
+	// whose facts are not shipped. When all of those take their facts from
+	// declarations, its function bodies are not checked for them either.
+	stdMode, stdRun := check.ModeFull, unknown
+	if declOnly(exact, unknown) {
+		if p := planDeps(exact, unknown); p.mode == check.ModeDecl {
+			stdMode, stdRun = p.mode, p.run
+		}
+	}
 	bodyPlan := planBodies(exact, withFacts)
 	copies := views(all, o)
 	copyOf := map[*analysis.Analyzer]*analysis.Analyzer{}
@@ -499,7 +508,7 @@ func Run(g *load.Graph, o Options) *Result {
 			case !hasShipped:
 				mode, run = check.ModeFull, withFacts
 			case len(unknown) > 0:
-				mode, run = check.ModeFull, unknown
+				mode, run = stdMode, stdRun
 			}
 		}
 		n := newNode(p, mode, run)
