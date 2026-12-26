@@ -1,0 +1,44 @@
+patterns: ./testdata/... ./_u/... ./.h/... ./testdata/x/testdata/...
+want: same
+
+go list matches nothing for a wildcard whose directory is testdata, "_" or
+".", so it is given the directories that the own lister walks.
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+ignore ./testdata/x/ignored
+-- a.go --
+package m
+-- testdata/top.go --
+package top
+-- testdata/x/x.go --
+package x
+-- testdata/x/x_test.go --
+package x
+-- testdata/x/onlytest/o_test.go --
+package onlytest
+-- testdata/x/excluded/e.go --
+//go:build never
+
+package excluded
+-- testdata/x/nogo/readme.txt --
+-- testdata/x/ignored/i.go --
+package ignored
+-- testdata/x/vendor/v/v.go --
+package v
+-- testdata/x/_u/u.go --
+package u
+-- testdata/x/testdata/deep/d.go --
+package deep
+-- testdata/x/mod/go.mod --
+module example.com/nested
+
+go 1.27
+-- testdata/x/mod/m.go --
+package mod
+-- _u/a/a.go --
+package a
+-- .h/a/a.go --
+package a

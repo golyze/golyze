@@ -332,6 +332,8 @@ A process reads each package of the standard library once per build context, how
 
 `bench listdiff` compares the two listings field by field per repository and configuration, and `internal/load/testdata/listown` holds fixtures ported from cmd/go's script tests. Both must stay identical; a difference is a bug in the lister, or a case to add to the fallback.
 
+One difference from `go list` is deliberate. `go list` leaves `testdata`, `_` and `.` directories out of a wildcard even when the wildcard starts in one, so `./testdata/...` matches nothing there. golyze takes it to hold the packages below `testdata`, as `golyze run testdata/x` already lints one of them: the lister walks such a pattern, and a run gives `go list` the directories of the walk in its place ([#344](https://github.com/golyze/golyze/issues/344)).
+
 - `-test` generates test variants (such as `p [q.test]`), so identify packages by the `go list` ID, not by import path.
 - Pass each module's Go language version (the `go` line in `go.mod`) to the type check.
 - When `CGO_ENABLED=1` (the default), type-check every non-standard cgo package, dependencies included, from the Go files cgo generates. Faking `import "C"` in a dependency gave C constants no value, and fyne's dependencies then failed to type-check (map keys built from them collide). For a package of the standard library, `import "C"` is faked as a dependency, and real when the package is a target or under `cmd/` ([#392](https://github.com/golyze/golyze/issues/392)).

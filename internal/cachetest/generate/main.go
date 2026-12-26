@@ -140,8 +140,7 @@ type config struct{ name, text, target string }
 func configs() []config {
 	list := []config{
 		{"many rules", cachetest.ManyConfig(), "./..."},
-		// Apart from "./...": where golyze asks the go command to match the
-		// patterns, this one matches nothing, and golyze reports only that.
+		// "./..." leaves testdata out, so the edits there need a target of their own.
 		{"./testdata/...", cachetest.Config(cachetest.Deprecated), "./testdata/..."},
 	}
 	for _, r := range cachetest.Many {
