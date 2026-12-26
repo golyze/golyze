@@ -9,11 +9,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
@@ -422,12 +420,9 @@ func follow(path string) (to, link string, err error) {
 }
 
 // write writes the files and then the record, and takes all of it back when one
-// of them cannot be written. An interrupt does not stop it halfway.
+// of them cannot be written. A signal does not stop it halfway.
 func (p *initPlan) write(first []firstRecord) (err error) {
-	interrupts := make(chan os.Signal, 1)
-	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(interrupts)
-
+	defer holdSignals()()
 	var files, dirs []string
 	size := int64(-1) // of AGENTS.md, once it is appended to
 	defer func() {
