@@ -752,6 +752,28 @@ and Go's releases shelved the first and the third as they are:
   49.6s of CPU time instead of 75s. The design rejects a process of its own
   for Go rules because dev-cold gets slower and types are checked twice; in a
   CI job without caches the build is most of the wait.
+- **The rules as a vet tool, for the first run.** Of the build's 76.7s of CPU
+  time, 27.7s are the standard library, 15.8s golyze, 13.8s honnef.co/go/tools
+  (201 packages, 191 of them under 0.1s), 10.0s golang.org/x/tools, 4.3s
+  golyze's copies and 5.1s the rules with what they import. What another
+  import could still be dropped for is `net`, `html/template` and
+  `runtime/pprof`, 3 to 4s of it. A program of the rule module alone with
+  `unitchecker.Main` builds in 2.9s after the user's `go build` and `go vet`,
+  and `go vet -vettool` with it takes 6.5s on lazygit and 0.38s again: 9.4s
+  where golyze takes 19.0s. It reports the same number of findings, 1212.
+  golyze would have to take them from `go vet -json` into its own levels,
+  suppressions and baseline, and run its built-in linters itself. The review
+  shelved it as a path for the first run: it is a second driver (rules that
+  hold state, test variants and the user's `GOFLAGS` behave as under `go
+  vet`), and it leaves neither a cache nor a binary for the second run. The
+  numbers belong to the design of the `go.vet` files. A golyze with the rules
+  and without the built-in linters keeps the driver, and the run with several
+  combinations already puts findings of child processes together. By the
+  action graph it compiles 273 of 584 packages, 25.7s of the 49.0s outside
+  the standard library: about 7.7s instead of 14.7s after the user's build,
+  and about 16s instead of 23s with an empty cache, before the types are
+  checked a second time. It was not built. That is near the 8s that the
+  review asked of it, for a second binary whose cache serves no later run.
 - **Facts of the standard library on demand.** contextcheck has every package
   of the standard library checked in full and built to SSA: 2.7s of zap's 3.0s
   of CPU time, 3.4s of lazygit's 10s. It reads the facts of 0 packages there
