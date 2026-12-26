@@ -622,11 +622,6 @@ func Run(g *load.Graph, o Options) *Result {
 		if n.export != nil {
 			return
 		}
-		if p.RunsCgo {
-			// Without cgo's files the package is checked as written,
-			// with import "C" faked; the caller reports the error.
-			_ = g.WaitCgo()
-		}
 		copts := copts
 		if !n.root {
 			// A package whose test variant is a root has the same files,
@@ -635,7 +630,7 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		popts := copts
 		if n.unit.Mode == check.ModeDecl && deps.markers != nil {
-			srcs, read := readSources(p.GoFiles, g.Sources.ReadFile)
+			srcs, read := readSources(p.Built().GoFiles, g.Sources.ReadFile)
 			if deps.factless(srcs) {
 				n.unit.Mode, n.factless = check.ModeAPI, true
 			}

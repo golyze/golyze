@@ -33,7 +33,7 @@ func (p *Package) Stated(path string) Stated {
 		return Stated{Refused: p.refused[path]}
 	}
 	s := Stated{Name: d.Name}
-	// Not GoFiles, which cgo replaces while the keys are computed.
+	// Not Built, which would wait for cgo while the keys are computed.
 	if len(d.Sources) == 0 && len(d.Errors) > 0 {
 		s.Unbuilt = d.Errors[0]
 	}

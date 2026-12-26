@@ -55,7 +55,7 @@ func TestImportedStandardPackagesKeepTheirFiles(t *testing.T) {
 		t.Fatal("plugin does not use cgo")
 	}
 	for _, p := range g.Packages {
-		if p.Compiled || len(p.CgoErrors) > 0 {
+		if p.Built().Compiled || len(p.Built().CgoErrors) > 0 {
 			t.Errorf("cgo ran for %s", p.ID)
 		}
 	}

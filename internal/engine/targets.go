@@ -493,7 +493,7 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 		// The strings differ only across symlinks, and comparing every
 		// root with every directory by stat grows with their product.
 		case slices.Contains(wholeDirs, p.Dir) || slices.ContainsFunc(wholeDirs, inDir):
-		// Not GoFiles, which cgo replaces in the background.
+		// Not Built, which would wait for cgo.
 		case slices.ContainsFunc(p.Sources, t.isNamed) || slices.ContainsFunc(unbuilt, inDir) || slices.ContainsFunc(external, inDir):
 			t.partial[p] = true
 		default:

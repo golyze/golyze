@@ -45,7 +45,7 @@ func N(x int) *newlike.T { return &newlike.T{} }
 		t.Fatal(err)
 	}
 	g := &load.Graph{ByID: map[string]*load.Package{}}
-	p := &load.Package{ID: "p", PkgPath: "p", Name: "p", GoFiles: []string{name}, ImportMap: map[string]string{}}
+	p := &load.Package{ID: "p", PkgPath: "p", Name: "p", Sources: []string{name}, ImportMap: map[string]string{}}
 	for _, path := range []string{"dot", "blank", "body", "sig", "renamed", "initial", "literal", "newlike"} {
 		d := &load.Package{ID: path, PkgPath: path, Name: path}
 		g.ByID[path] = d

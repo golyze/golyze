@@ -179,7 +179,7 @@ var declaredAt = regexp.MustCompile(`\(declared at (.+?):(\d+)(?::(\d+))?\)`)
 // not analyzed because of it. It moves to the place in the files of u that its
 // message names, or else to the first import of "C".
 func (u *Unit) placeCgoErrors(fset *token.FileSet) {
-	if !u.Pkg.Compiled || len(u.TypeErrors) == 0 {
+	if !u.Pkg.Built().Compiled || len(u.TypeErrors) == 0 {
 		return
 	}
 	declarations := map[*token.File]bool{}
