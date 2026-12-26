@@ -112,7 +112,7 @@ func record(t *testing.T, code int, want string, args ...string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := u.Write(); err != nil {
+	if err := baseline.Write(u); err != nil {
 		t.Fatal(err)
 	}
 	out := next

@@ -322,3 +322,39 @@ func TestBaselineUpdateOfTargets(t *testing.T) {
 	step("fixed elsewhere too", "govet/unusedresult: 2 fewer\n", one+"\n"+two, "./one/p")
 	step("a file", "govet/unusedresult: no recorded violations left\n", two, "one/a.go")
 }
+
+// The records of several modules are written together: when that of the second
+// cannot be, that of the first is back.
+func TestBaselineUpdateOfModulesWritesAllOrNothing(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes into any directory")
+	}
+	textFormat(t)
+	const one, two = "one/.golyze/baseline/govet/unusedresult.yaml", "two/.golyze/baseline/govet/unusedresult.yaml"
+	module(t, map[string]string{
+		"go.work":    "go 1.27\n\nuse (\n\t./one\n\t./two\n)\n",
+		"one/go.mod": "module example.com/one\n\ngo 1.27\n", "one/a.go": removeA, one: "\".:A\": 2\n\".:B\": 1\n",
+		"two/go.mod": "module example.com/two\n\ngo 1.27\n", "two/a.go": "package m\n", two: "\".:A\": 2\n",
+	})
+	if err := os.Chmod(filepath.FromSlash(one), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	// The file of the second record is to be removed, which fails only once the
+	// first one is written.
+	dir := filepath.Dir(filepath.FromSlash(two))
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	before := tree(t)
+	code, stdout, stderr := update(t, "./one/...", "./two/...")
+	if code != 2 || stdout != "" || !strings.Contains(filepath.ToSlash(stderr), two+": permission denied") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if after := tree(t); !maps.Equal(before, after) {
+		t.Errorf("files %q, want %q", after, before)
+	}
+	if fi, err := os.Stat(filepath.FromSlash(one)); err != nil || fi.Mode().Perm() != 0o664 {
+		t.Errorf("mode %v, %v", fi.Mode(), err)
+	}
+}

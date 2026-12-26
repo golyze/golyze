@@ -426,8 +426,8 @@ func TestInitWriteChecksAgain(t *testing.T) {
 		change func(t *testing.T)
 		want   string
 	}{
-		{"AGENTS.md has grown", func(t *testing.T) { put(t, map[string]string{"AGENTS.md": "a\nb\n"}) }, "AGENTS.md changed while golyze init ran"},
-		{"a file is there", func(t *testing.T) { put(t, map[string]string{"golyze.yaml": "mine\n"}) }, "golyze.yaml was created while golyze init ran"},
+		{"AGENTS.md has grown", func(t *testing.T) { put(t, map[string]string{"AGENTS.md": "a\nb\n"}) }, "AGENTS.md changed while golyze ran"},
+		{"a file is there", func(t *testing.T) { put(t, map[string]string{"golyze.yaml": "mine\n"}) }, "golyze.yaml exists already"},
 		{"AGENTS.md is a link", func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "out")
 			put(t, map[string]string{out: "a\n"})
@@ -437,12 +437,12 @@ func TestInitWriteChecksAgain(t *testing.T) {
 			if err := os.Symlink(out, "AGENTS.md"); err != nil {
 				t.Skip(err)
 			}
-		}, "AGENTS.md is no regular file any more"},
+		}, "AGENTS.md is no regular file"},
 		{"a directory is a link", func(t *testing.T) {
 			if err := os.Symlink(t.TempDir(), ".claude"); err != nil {
 				t.Skip(err)
 			}
-		}, ".claude became a symbolic link"},
+		}, ".claude is no directory, and golyze writes through no symbolic link"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			initRepo(t, map[string]string{"go.mod": goMod, "AGENTS.md": "a\n"})

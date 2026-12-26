@@ -345,6 +345,6 @@ func (d *demoter) write() error {
 	for file, text := range d.after {
 		edits[file] = fix.File{Name: file, Before: d.before[file], After: text}
 	}
-	_, err := writeEdits(d.top, edits)
-	return err
+	defer holdSignals()()
+	return fix.WriteAll(fix.Batch{Top: d.top, Files: sortedEdits(edits)})
 }

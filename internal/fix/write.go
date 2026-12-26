@@ -9,69 +9,97 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-
-	"github.com/golyze/golyze/internal/load"
 )
 
-// Write writes the text after the fixes to the files. It first makes sure that
-// it can write all of them and that each still has the text the fixes are for,
-// so that a problem with one leaves all as they are. Each file is replaced as
-// a whole by a rename: whatever stops golyze leaves none half written.
-func Write(files []File) (err error) {
-	var ready []*replacement
-	roots := map[string]*os.Root{} // by the directory of the module
-	defer func() {
-		for _, r := range ready {
-			r.discard()
-		}
-		for _, root := range roots {
-			err = errors.Join(err, root.Close())
-		}
-	}()
-	for _, f := range files {
-		r, err := prepare(f, roots)
-		if err != nil {
-			return fmt.Errorf("no file was changed: %w", err)
-		}
-		ready = append(ready, r)
-	}
-	for i, r := range ready {
-		if err := r.replace(); err != nil {
-			return fmt.Errorf("%d of %d files were changed: %w", i, len(ready), err)
-		}
-		r.temp = ""
-	}
-	return nil
-}
+// ExistsError says that something has the name of a new file.
+type ExistsError struct{ Name string }
 
-// replacement is a file with its new text next to it.
+func (e *ExistsError) Error() string { return e.Name + " exists already" }
+
+// replacement is a file with its new text next to it, or without one to remove it.
 type replacement struct {
 	root       *os.Root
+	file       File
 	name, temp string
 	was        fs.FileInfo // the file when its text was compared, nil for a new one
 }
 
-// replace renames the new file over the old one, unless someone saved that
-// since: preparing the other files can take a while.
+// replace puts the new file in the place of the old one, unless someone saved
+// that since: preparing the other files can take a while.
 func (r *replacement) replace() error {
 	if r.was == nil {
-		if _, err := r.root.Lstat(r.name); !errors.Is(err, fs.ErrNotExist) {
-			return errors.Join(fmt.Errorf("%s exists already", r.name), err)
-		}
-	} else if err := as(r.root, r.name, r.was); err != nil {
+		return r.add()
+	}
+	if err := r.as(); err != nil {
+		return err
+	}
+	if r.temp == "" {
+		return r.root.Remove(r.name)
+	}
+	if err := r.root.Rename(r.temp, r.name); err != nil {
+		return err
+	}
+	r.temp = ""
+	return nil
+}
+
+// add gives the new file its name, which nothing else may have by then. A link
+// does that in one step, while a rename takes the place of what is there.
+func (r *replacement) add() error {
+	err := r.root.Link(r.temp, r.name)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return &ExistsError{filepath.Join(r.root.Name(), r.name)}
+	}
+	// A file system without hard links, such as exFAT.
+	if err := free(r.root, r.name); err != nil {
 		return err
 	}
 	return r.root.Rename(r.temp, r.name)
 }
 
-// as returns an error when a file is not the one that was read.
-func as(root *os.Root, name string, was fs.FileInfo) error {
-	fi, err := root.Lstat(name)
+// putBack undoes what replace did.
+func (r *replacement) putBack() error {
+	f := r.file
+	if f.Before == nil {
+		return r.root.Remove(r.name)
+	}
+	var back *replacement
+	var err error
+	if f.After == nil {
+		back, err = create(r.root, r.name, File{Name: f.Name, After: f.Before}, r.was)
+	} else {
+		back, err = prepare(r.root, r.name, File{Name: f.Name, Before: f.After, After: f.Before, ReadOnly: f.ReadOnly})
+	}
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(fi, was) || fi.Size() != was.Size() || !fi.ModTime().Equal(was.ModTime()) {
-		return fmt.Errorf("%s changed while golyze ran; run it again", name)
+	defer back.discard()
+	return back.replace()
+}
+
+// free returns an error when there is something with a name.
+func free(root *os.Root, name string) error {
+	_, err := root.Lstat(name)
+	if err == nil {
+		return &ExistsError{filepath.Join(root.Name(), name)}
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// as returns an error when the file is not the one that was read.
+func (r *replacement) as() error {
+	fi, err := r.root.Lstat(r.name)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(fi, r.was) || fi.Size() != r.was.Size() || !fi.ModTime().Equal(r.was.ModTime()) {
+		return fmt.Errorf("%s changed while golyze ran; run it again", r.file.Name)
 	}
 	return nil
 }
@@ -83,51 +111,56 @@ func (r *replacement) discard() {
 	}
 }
 
-func prepare(f File, roots map[string]*os.Root) (*replacement, error) {
-	module := load.ModuleRoot(filepath.Dir(f.Name))
-	if module == "" {
-		return nil, fmt.Errorf("%s is in no module", f.Name)
-	}
-	rel, err := filepath.Rel(module, f.Name)
-	if err != nil {
+// create writes a new file next to where it goes. keep has the mode that it
+// gets, and is nil for one that never was.
+func create(root *os.Root, rel string, f File, keep fs.FileInfo) (*replacement, error) {
+	if err := free(root, rel); err != nil {
 		return nil, err
 	}
-	// A root follows no symbolic link that leaves it.
-	root := roots[module]
-	if root == nil {
-		if root, err = os.OpenRoot(module); err != nil {
-			return nil, err
-		}
-		roots[module] = root
+	r := &replacement{root: root, file: f, name: rel}
+	if err := r.write(f.After, keep); err != nil {
+		r.discard()
+		return nil, err
 	}
-	return prepareIn(root, rel, f)
+	return r, nil
 }
 
-// prepareIn writes the new text next to a file, by its name in root.
-func prepareIn(root *os.Root, rel string, f File) (_ *replacement, err error) {
-	r := &replacement{root: root, name: rel}
+// prepare writes the new text next to a file, by its name in root.
+func prepare(root *os.Root, rel string, f File) (_ *replacement, err error) {
+	r := &replacement{root: root, file: f, name: rel}
 	defer func() {
 		if err != nil {
 			r.discard()
 		}
 	}()
-	if r.was, err = unchanged(root, rel, f.Name, f.Before); err != nil {
+	if r.was, err = unchanged(root, rel, f); err != nil {
 		return nil, err
 	}
-	return r, r.write(f.After, r.was.Mode().Perm())
+	if f.After == nil {
+		return r, nil
+	}
+	return r, r.write(f.After, r.was)
 }
 
-// unchanged returns a file that golyze can write and that still has a text.
-func unchanged(root *os.Root, rel, name string, text []byte) (fs.FileInfo, error) {
+// unchanged returns a file that golyze can write and that still has its text.
+func unchanged(root *os.Root, rel string, file File) (fs.FileInfo, error) {
 	fi, err := root.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Without the path, which is the one below the root.
+		return nil, fmt.Errorf("%s changed while golyze ran; run it again: %w", file.Name, errors.Unwrap(err))
+	}
 	if err != nil {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is no regular file", name)
+		return nil, fmt.Errorf("%s is no regular file", file.Name)
 	}
 	// Opened to write, because a rename also replaces a read-only file.
-	f, err := root.OpenFile(rel, os.O_RDWR, 0)
+	flag := os.O_RDWR
+	if file.ReadOnly {
+		flag = os.O_RDONLY
+	}
+	f, err := root.OpenFile(rel, flag, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -139,21 +172,41 @@ func unchanged(root *os.Root, rel, name string, text []byte) (fs.FileInfo, error
 	if err = errors.Join(err, f.Close()); err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(now, text) {
-		return nil, fmt.Errorf("%s changed while golyze ran; run it again", name)
+	if !bytes.Equal(now, file.Before) {
+		return nil, fmt.Errorf("%s changed while golyze ran; run it again", file.Name)
 	}
 	return was, nil
 }
 
-// write writes the file that takes the place of the old one.
-func (r *replacement) write(text []byte, perm fs.FileMode) error {
+// write writes the file that takes the name. Without keep it has the mode of any
+// new file, which the umask narrows.
+func (r *replacement) write(text []byte, keep fs.FileInfo) error {
 	// go and golyze skip names that start with a dot.
 	name := filepath.Join(filepath.Dir(r.name), ".golyze-fix-"+rand.Text())
-	temp, err := r.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	perm := fs.FileMode(0o644)
+	if keep != nil {
+		perm = 0o600
+	}
+	temp, err := r.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}
 	r.temp = name
 	_, err = temp.Write(text)
-	return errors.Join(err, temp.Chmod(perm), temp.Close())
+	if keep != nil {
+		err = errors.Join(err, temp.Chmod(keep.Mode().Perm()))
+	}
+	return errors.Join(err, temp.Close())
+}
+
+// named returns an error of a system call with the name that the user has for
+// the file, in place of that of a temporary file or of one below a root.
+func named(name string, err error) error {
+	if e, ok := errors.AsType[*fs.PathError](err); ok {
+		return &fs.PathError{Op: "write", Path: name, Err: e.Err}
+	}
+	if e, ok := errors.AsType[*os.LinkError](err); ok {
+		return &fs.PathError{Op: "write", Path: name, Err: e.Err}
+	}
+	return err
 }

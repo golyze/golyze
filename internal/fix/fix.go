@@ -20,10 +20,13 @@ import (
 	"github.com/golyze/golyze/internal/report"
 )
 
-// File is a file that fixes change.
+// File is a file to change. Without Before it is a new one, and without After it
+// goes.
 type File struct {
 	Name          string
 	Before, After []byte
+	// ReadOnly has it changed also when nobody can write it.
+	ReadOnly bool
 }
 
 // Pass is fixes that were applied together.

@@ -1,9 +1,12 @@
 package fix
 
 import (
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -61,9 +64,15 @@ func TestWriteAll(t *testing.T) {
 			at := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
 			write(t, at("a/a.go"), "a")
 			write(t, at("b.go"), "b")
+			write(t, at("gone"), "g")
 			tc.spoil(t, at)
 			before := contents(t, dir)
-			err := WriteAll(dir, []File{{at("b.go"), []byte("b"), []byte("B")}, {at("a/a.go"), []byte("a"), []byte("A")}, {at("n/m/new"), nil, []byte("N")}})
+			err := WriteAll(Batch{Top: dir, Files: []File{
+				{Name: at("b.go"), Before: []byte("b"), After: []byte("B")},
+				{Name: at("gone"), Before: []byte("g")},
+				{Name: at("a/a.go"), Before: []byte("a"), After: []byte("A")},
+				{Name: at("n/m/new"), After: []byte("N")},
+			}})
 			if tc.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Errorf("error %v, want one with %q", err, tc.want)
@@ -79,13 +88,113 @@ func TestWriteAll(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a failure after some were written", func(t *testing.T) {
+		dir := t.TempDir()
+		at := func(name string) string { return filepath.Join(dir, name) }
+		write(t, at("a"), "a")
+		write(t, at("gone"), "g")
+		for _, name := range []string{"a", "gone"} {
+			if err := os.Chmod(at(name), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := contents(t, dir)
+		// The second new file finds the first one in its place.
+		err := WriteAll(Batch{Top: dir, Files: []File{
+			{Name: at("a"), Before: []byte("a"), After: []byte("A")},
+			{Name: at("gone"), Before: []byte("g")},
+			{Name: at("new"), After: []byte("1")},
+			{Name: at("new"), After: []byte("2")},
+		}})
+		if _, ok := errors.AsType[*ExistsError](err); !ok {
+			t.Errorf("error %v", err)
+		}
+		if after := contents(t, dir); !maps.Equal(before, after) {
+			t.Errorf("files %q, want %q", after, before)
+		}
+		for _, name := range []string{"a", "gone"} {
+			if fi, err := os.Stat(at(name)); err != nil || fi.Mode().Perm() != 0o755 {
+				t.Errorf("%s: mode %v, %v", name, fi.Mode(), err)
+			}
+		}
+	})
+	t.Run("what cannot be put back is named", func(t *testing.T) {
+		dir := t.TempDir()
+		at := func(name string) string { return filepath.Join(dir, name) }
+		write(t, at("a"), "a")
+		write(t, at("b"), "b")
+		write(t, at("c"), "c")
+		// Someone saves the second file, which is written, and the third, which
+		// is not yet.
+		n := 0
+		wrote = func() {
+			if n++; n == 2 {
+				write(t, at("b"), "saved")
+				write(t, at("c"), "saved too")
+			}
+		}
+		defer func() { wrote = func() {} }()
+		err := WriteAll(Batch{Top: dir, Files: []File{
+			{Name: at("a"), Before: []byte("a"), After: []byte("A")},
+			{Name: at("b"), Before: []byte("b"), After: []byte("B")},
+			{Name: at("c"), Before: []byte("c"), After: []byte("C")},
+		}})
+		left, ok := errors.AsType[*LeftError](err)
+		if !ok || !slices.Equal(left.Files, []string{at("b")}) {
+			t.Errorf("error %v, left %v", err, left)
+		}
+		if got, want := contents(t, dir), map[string]string{".": os.ModeDir.String(), "a": "a", "b": "saved", "c": "saved too"}; !maps.Equal(got, want) {
+			t.Errorf("files %q, want %q", got, want)
+		}
+	})
+	t.Run("a new file has the mode of any new file", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "other"), "")
+		name := filepath.Join(dir, "new")
+		if err := WriteAll(Batch{Top: dir, Files: []File{{Name: name, After: []byte("N")}}}); err != nil {
+			t.Fatal(err)
+		}
+		var modes []fs.FileMode
+		for _, name := range []string{name, filepath.Join(dir, "other")} {
+			fi, err := os.Stat(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			modes = append(modes, fi.Mode())
+		}
+		if modes[0] != modes[1] {
+			t.Errorf("mode %v, want %v", modes[0], modes[1])
+		}
+	})
+	t.Run("a read-only file", func(t *testing.T) {
+		if os.Getuid() == 0 {
+			t.Skip("root writes any file")
+		}
+		dir := t.TempDir()
+		name := filepath.Join(dir, "a")
+		write(t, name, "a")
+		if err := os.Chmod(name, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		f := File{Name: name, Before: []byte("a"), After: []byte("A")}
+		if err := WriteAll(Batch{Top: dir, Files: []File{f}}); !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), name) {
+			t.Errorf("error %v", err)
+		}
+		f.ReadOnly = true
+		if err := WriteAll(Batch{Top: dir, Files: []File{f}}); err != nil {
+			t.Error(err)
+		}
+		if got := contents(t, dir)["a"]; got != "A" {
+			t.Errorf("a is %q", got)
+		}
+	})
 	t.Run("outside", func(t *testing.T) {
 		dir := t.TempDir()
 		write(t, filepath.Join(dir, "x.go"), "x")
 		if err := os.Mkdir(filepath.Join(dir, "in"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := WriteAll(filepath.Join(dir, "in"), []File{{filepath.Join(dir, "x.go"), []byte("x"), []byte("y")}}); err == nil || !strings.Contains(err.Error(), "is outside") {
+		if err := WriteAll(Batch{Top: filepath.Join(dir, "in"), Files: []File{{Name: filepath.Join(dir, "x.go"), Before: []byte("x"), After: []byte("y")}}}); err == nil || !strings.Contains(err.Error(), "is outside") {
 			t.Errorf("error %v", err)
 		}
 	})

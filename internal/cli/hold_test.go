@@ -44,6 +44,15 @@ func TestStoppedWhileWriting(t *testing.T) {
 	}{
 		{[]string{"init"}, func(t *testing.T) { initRepo(t, violations) }},
 		{[]string{"rule", "new", "mine"}, func(t *testing.T) { initRepo(t, violations) }},
+		{[]string{"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()}, func(t *testing.T) {
+			module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n"})
+		}},
+		{[]string{"rule", "demote"}, func(t *testing.T) { demotable(t, atErrorIn, 31, 9, nil) }},
+		{[]string{"rule", "rename", "local/noexit", "local/noquit"}, func(t *testing.T) {
+			repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": guarded + "rules:\n  local/noexit: error\n", rulesFile: noExit, "a.go": exits})
+			recordSome(t, "--rules", "local/noexit")
+			put(t, map[string]string{rulesFile: strings.Replace(noExit, `"noexit"`, `"noquit"`, 1)})
+		}},
 		// It rewrites the file of one rule and removes that of another.
 		{[]string{"baseline", "update"}, func(t *testing.T) {
 			initRepo(t, violations)
@@ -52,11 +61,11 @@ func TestStoppedWhileWriting(t *testing.T) {
 		}},
 	} {
 		c.setup(t)
-		before := files(t, ".")
+		before := committed(t)
 		if code, stdout, stderr := run(c.args...); code != 0 {
 			t.Fatalf("golyze %q: exit %d\n%s%s", c.args, code, stdout, stderr)
 		}
-		want := files(t, ".")
+		want := committed(t)
 		if maps.Equal(before, want) {
 			t.Fatalf("golyze %q wrote nothing", c.args)
 		}
@@ -71,9 +80,20 @@ func TestStoppedWhileWriting(t *testing.T) {
 			cmd.Env = append(os.Environ(), asGolyze+"=1", signalWhenHeldEnv+"="+strconv.Itoa(int(sig)))
 			out, err := cmd.CombinedOutput()
 			// A command that no longer holds signals back would get none.
-			if got := files(t, "."); err != nil || !maps.Equal(got, want) || !strings.Contains(string(out), signalSent) {
+			if got := committed(t); err != nil || !maps.Equal(got, want) || !strings.Contains(string(out), signalSent) {
 				t.Errorf("golyze %q, %v: %v\n%s\nfiles %q\nwant %q", c.args, sig, err, out, got, want)
 			}
 		}
 	}
+}
+
+// committed returns the files of the module, without those of git and the
+// judgments, whose names differ with every setup.
+func committed(t *testing.T) map[string]string {
+	t.Helper()
+	out := files(t, ".")
+	maps.DeleteFunc(out, func(name, _ string) bool {
+		return strings.HasPrefix(name, ".git/") || strings.HasPrefix(name, ".golyze/feedback/")
+	})
+	return out
 }

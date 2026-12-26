@@ -146,7 +146,7 @@ func TestApplyAfterCommentWithCRLF(t *testing.T) {
 			write(t, file, text+tail)
 			files, _, err := apply(os.ReadFile, fixesIn(t, file, text+tail, [][]change{{c}}))
 			if err != nil || len(files) != 1 || string(files[0].After) != want+tail {
-				t.Errorf("%q: got %q, %v, want %q", c, files, err, want+tail)
+				t.Errorf("%q: got %+v, %v, want %q", c, files, err, want+tail)
 			}
 		}
 	}
@@ -167,7 +167,7 @@ func TestApplyInCommentWithCRLF(t *testing.T) {
 			tc.fix.at, tc.fix.old = crlf(tc.fix.at), crlf(tc.fix.old)
 			files, applied, err := apply(os.ReadFile, fixesIn(t, file, text, [][]change{{tc.fix}}))
 			if err != nil || len(files) > 0 || applied[0] {
-				t.Errorf("got %q, %v, %v, want no change", files, applied, err)
+				t.Errorf("got %+v, %v, %v, want no change", files, applied, err)
 			}
 		})
 	}
@@ -181,6 +181,6 @@ func TestApplyFormatsWithCRLF(t *testing.T) {
 	files, _, err := apply(os.ReadFile, fixesIn(t, file, text, [][]change{{{"{\r\n\t", "var a int\r\n\tvar b int", "var (\na int\nb int\n)"}}}))
 	want := crlf("package a\n\nfunc f() {\n\tvar (\n\t\ta int\n\t\tb int\n\t)\n}\n")
 	if err != nil || len(files) != 1 || string(files[0].After) != want {
-		t.Errorf("got %q, %v, want %q", files, err, want)
+		t.Errorf("got %+v, %v, want %q", files, err, want)
 	}
 }
