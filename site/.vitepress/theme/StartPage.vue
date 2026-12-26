@@ -1,22 +1,23 @@
-<script setup>
-import { Content, useData } from 'vitepress'
-import symbol from '../../../docs/brand/golyze-symbol.svg'
-import symbolWhite from '../../../docs/brand/golyze-symbol-white.svg'
-import wordmark from '../../../docs/brand/golyze-wordmark.svg'
-import wordmarkWhite from '../../../docs/brand/golyze-wordmark-white.svg'
-import AgentWindow from './AgentWindow.vue'
-import BrandImage from './BrandImage.vue'
-import HalftoneDots from './HalftoneDots.vue'
-import InstallTabs from './InstallTabs.vue'
-import SiteIcon from './SiteIcon.vue'
+<script setup lang="ts">
+import { Content, useData } from 'vitepress';
+import symbol from '../../../docs/brand/golyze-symbol.svg';
+import symbolWhite from '../../../docs/brand/golyze-symbol-white.svg';
+import wordmark from '../../../docs/brand/golyze-wordmark.svg';
+import wordmarkWhite from '../../../docs/brand/golyze-wordmark-white.svg';
+import AgentWindow from './AgentWindow.vue';
+import BrandImage from './BrandImage.vue';
+import HalftoneDots from './HalftoneDots.vue';
+import InstallTabs from './InstallTabs.vue';
+import SiteIcon from './SiteIcon.vue';
+import type { ThemeConfig } from './types.ts';
 
-const { theme } = useData()
-const pages = {
+const { theme } = useData<ThemeConfig>();
+const pages: Record<string, string> = {
   'rules.md': `${theme.value.ruleCount} built-in rules, with a filter`,
   'cli.md': 'Every command and flag',
   'configuration.md': 'Levels, options and the baseline',
   'custom-rules.md': 'Write an analyzer for your repository',
-}
+};
 </script>
 
 <template>
@@ -27,7 +28,10 @@ const pages = {
         <h1>Go linter <span>for AI agents</span></h1>
         <p>Adopt analyzers gradually, then move them into go&nbsp;test.</p>
         <InstallTabs />
-        <div class="actions"><a href="#getting-started">Get started</a><a class="second" href="/rules.html">Browse {{ theme.ruleCount }} rules</a></div>
+        <div class="actions">
+          <a href="#getting-started">Get started</a
+          ><a class="second" href="/rules.html">Browse {{ theme.ruleCount }} rules</a>
+        </div>
       </div>
       <div class="scene"><HalftoneDots /><AgentWindow /></div>
     </section>
@@ -37,8 +41,12 @@ const pages = {
         <h2>{{ theme.added.title }}</h2>
         <p>{{ theme.added.text }}</p>
         <div class="picture added">
-          <div><b>pay/pay.go</b><span><i></i><i></i><i></i><i></i></span><em>4 existing</em></div>
-          <div class="new"><b>session/store.go</b><span><i></i></span><em>1 new</em></div>
+          <div>
+            <b>pay/pay.go</b><span><i></i><i></i><i></i><i></i></span><em>4 existing</em>
+          </div>
+          <div class="new">
+            <b>session/store.go</b><span><i></i></span><em>1 new</em>
+          </div>
           <p>golyze: fail: 1 error in 3 packages; new since origin/main (4 existing not shown)</p>
         </div>
       </article>
@@ -56,14 +64,21 @@ const pages = {
       <section class="doors">
         <h2>Documentation</h2>
         <div>
-          <a v-for="{ text, link, file } in theme.nav" :key="link" :href="link"><b>{{ text }}</b><span>{{ pages[file] }}</span></a>
+          <a v-for="{ text, link, file } in theme.nav" :key="link" :href="link"
+            ><b>{{ text }}</b><span>{{ pages[file] }}</span></a
+          >
         </div>
       </section>
       <footer>
         <BrandImage :light="symbol" :dark="symbolWhite" alt="" />
-        <p>golyze is pre-release software. The <a :href="`${theme.repo}#roadmap`">roadmap</a> lists what does not work yet.</p>
+        <p>
+          golyze is pre-release software. The <a :href="`${theme.repo}#roadmap`">roadmap</a> lists what does not work
+          yet.
+        </p>
         <ul>
-          <li v-for="{ text, link } in theme.github" :key="link"><a :href="link">{{ text }}<SiteIcon name="out" /></a></li>
+          <li v-for="{ text, link } in theme.github" :key="link">
+            <a :href="link">{{ text }}<SiteIcon name="out" /></a>
+          </li>
         </ul>
       </footer>
     </div>

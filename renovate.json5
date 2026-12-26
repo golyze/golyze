@@ -104,7 +104,7 @@
       "groupName": "github-actions (third-party)",
     },
     // VitePress 1 works with Vite 5, which has a vulnerability without a fix, so
-    // package.json overrides it with the newest major version that works too.
+    // pnpm-workspace.yaml overrides it with the newest major version that works too.
     {
       "matchManagers": ["npm"],
       "matchPackageNames": ["vite"],

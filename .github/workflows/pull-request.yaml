@@ -30,8 +30,9 @@ jobs:
           # besides the job neovim of ci.yaml, which runs either way.
           # The Markdown in internal is compiled into golyze, and a Go or YAML
           # file in docs would be part of the module or of what `just lint` reads.
-          # The same holds for site, which site.yaml builds and checks.
-          DOCS: ^([^/]+|docs/.+|bench/README)\.md$|^docs/.+\.(svg|png)$|^site/(?!.*\.(go|ya?ml)$)
+          # The same holds for site, which site.yaml builds and checks, except
+          # for the two files of pnpm, whose names are fixed.
+          DOCS: ^([^/]+|docs/.+|bench/README)\.md$|^docs/.+\.(svg|png)$|^site/(?!(?!pnpm-(lock|workspace)\.yaml$).*\.(go|ya?ml)$)
         run: |
           files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq '.files')
           jq -r '.[].filename' <<< "$files"

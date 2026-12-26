@@ -118,12 +118,16 @@ test-neovim *args:
 build:
     go build ./...
 
-# Build the documentation site, and check the links and anchors of the Markdown
-# and of the built pages. The site turns a link to a file it does not show into
-# one to GitHub, so only the Markdown shows that such a file is missing.
+# Check the code of the documentation site, build it, and check the links and
+# anchors of the Markdown and of the built pages. The site turns a link to a
+# file it does not show into one to GitHub, so only the Markdown shows that such
+# a file is missing.
 site-check: site-install && site-links
-    npm --prefix site run build
-    npm --prefix site run check-plain
+    cd site && corepack pnpm run format:check
+    cd site && corepack pnpm run lint
+    cd site && corepack pnpm run typecheck
+    cd site && corepack pnpm run build
+    cd site && corepack pnpm run check-plain
 
 # The part of site-check that needs a built site and no packages.
 site-links:
@@ -132,11 +136,15 @@ site-links:
 
 # Serve the documentation site and reload it on a change of docs.
 site-dev: site-install
-    npm --prefix site run dev
+    cd site && corepack pnpm run dev
 
-# The install scripts of packages are code that no part of the site needs.
+# Format the code of the documentation site.
+site-format: site-install
+    cd site && corepack pnpm run format
+
+# Corepack takes the version of pnpm from site/package.json.
 site-install:
-    npm --prefix site ci --ignore-scripts
+    cd site && corepack pnpm install --frozen-lockfile
 
 # Regenerate the standard library facts golyze embeds, for both CGO_ENABLED
 # values. Rebuild golyze afterwards.
