@@ -1,6 +1,7 @@
 package changed
 
 import (
+	"bytes"
 	"cmp"
 	"go/parser"
 	"go/token"
@@ -30,7 +31,10 @@ type Edits struct {
 	// The key is where it would be at the reference if only its file had moved, and
 	// that of movedFrom where it is.
 	was, movedFrom map[place]place
-	names          names
+	// had has the declarations of each file that the change edited or removed, as
+	// it was at the reference.
+	had   map[string]map[place]bool
+	names names
 }
 
 // place is a declaration in a package directory of the repository, named as in
@@ -57,7 +61,7 @@ type unit struct {
 // Edits compares the declarations of the Go files that the change touched. text
 // returns a file of the reference as it is to be compared; see Match.
 func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []byte) []byte) (*Edits, error) {
-	e := &Edits{repo: r, diff: diff, now: map[string][]*unit{}, touched: map[place]bool{}, was: map[place]place{}, movedFrom: map[place]place{}}
+	e := &Edits{repo: r, diff: diff, now: map[string][]*unit{}, touched: map[place]bool{}, was: map[place]place{}, movedFrom: map[place]place{}, had: map[string]map[place]bool{}}
 	isGo := func(name string) bool { return strings.HasSuffix(name, ".go") }
 	removed := slices.DeleteFunc(diff.Removed(), func(n string) bool { return !isGo(n) })
 	contents, err := r.contents(ref, removed)
@@ -67,12 +71,13 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 	var olds, news []*unit
 	imports := map[string]map[string]bool{} // the lines, by the file at the reference
 	for i, name := range removed {
-		imports[name] = map[string]bool{}
+		imports[name], e.had[name] = map[string]bool{}, map[place]bool{}
 		for _, u := range unitsOf(name, name, text(name, contents[i])) {
 			if u.imported {
 				imports[name][strings.Join(u.lines, "\n")] = true
 			} else {
 				olds = append(olds, u)
+				e.had[name][u.at] = true
 			}
 		}
 	}
@@ -111,6 +116,37 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 		}
 	}
 	return e, nil
+}
+
+// kept returns a function that reports whether a file that the run did not check
+// still has the code of a finding of the reference: its declaration, or outside of
+// all declarations, its line in the same file. A declaration that another file had
+// too, as one for another platform has, does not count there.
+func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte) bool {
+	decls := map[place][]string{} // the old names of the files, by what they declare
+	lines := map[string]map[string]bool{}
+	for _, name := range unchecked {
+		old := e.diff.Old(name)
+		for _, u := range e.now[name] {
+			was, renamed := e.was[u.old]
+			if !renamed {
+				was = u.old
+			}
+			decls[was] = append(decls[was], old)
+		}
+		if data, err := os.ReadFile(e.repo.path(name)); err == nil && old != "" {
+			lines[old] = map[string]bool{}
+			for line := range strings.SplitSeq(string(e.text(data)), "\n") {
+				lines[old][strings.TrimSpace(line)] = true
+			}
+		}
+	}
+	return func(file string, at place, line []byte) bool {
+		if strings.HasPrefix(at.decl, baseline.FileMark) {
+			return lines[file][string(bytes.TrimSpace(line))]
+		}
+		return slices.ContainsFunc(decls[at], func(old string) bool { return old == file || !e.had[old][at] })
+	}
 }
 
 // unitsOf reads the declarations and imports of a file, which was at old before.

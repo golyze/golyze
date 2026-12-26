@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -25,10 +26,14 @@ import (
 //     followed;
 //  4. the same rule and message in the same declaration;
 //  5. the same rule, message and text of the line anywhere, for code that
-//     moved.
+//     moved;
+//  6. for init, _ and what is outside all declarations, the same rule, message
+//     and text of the line in the same package.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
-// one that the change moved. In another declaration, the text of the line has to be
+// one that the change moved. unchecked names the changed files that the build
+// leaves out: a finding whose code one of them still has did not move, so step 5
+// does not try it. In another declaration, the text of the line has to be
 // the same: otherwise one violation that was fixed would make up for another one that
 // was added. That also holds for a declaration that was renamed or moved, whose old
 // name is taken for the new one in messages and lines. The declaration comes first
@@ -38,8 +43,8 @@ import (
 //
 // text returns a file of the reference as its lines are to be compared: with the new
 // IDs of the rules that a comment on the line of a finding names.
-func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, text func(name string, data []byte) []byte) (added, existing []report.Issue) {
-	texts := lineTexts{}
+func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unchecked []string, text func(name string, data []byte) []byte) (added, existing []report.Issue) {
+	texts, kept := lineTexts{}, edits.kept(unchecked)
 	message := func(text string) string { return withoutNumbers(string(edits.text([]byte(text)))) }
 	olds := make([]*finding, 0, len(before))
 	for _, is := range before {
@@ -54,6 +59,9 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, tex
 		olds = append(olds, &finding{rule: is.Rule, message: message(is.Text), decl: declIn(name, is.Place), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
 		if ok {
 			olds[len(olds)-1].edited = func(data []byte) []byte { return edits.text(text(name, data)) }
+		}
+		if f := olds[len(olds)-1]; ok && is.Place.Decl != "" {
+			f.kept = kept(name, place{path.Dir(name), is.Place.ExternalTest, is.Place.Decl}, texts.line(f))
 		}
 		texts.foreign(olds[len(olds)-1], is)
 	}
@@ -133,7 +141,17 @@ func pair(news, olds []*finding, texts lineTexts) {
 		},
 		func(f *finding) (key, bool) {
 			text := texts.of(f)
-			return key{rule: f.rule, message: f.message, text: text}, text != "" && !f.wholeFile
+			return key{rule: f.rule, message: f.message, text: text}, text != "" && !f.wholeFile && !f.kept
+		},
+		// The name of init, of _ and of what is outside all declarations has
+		// the file, which is another one after a split by platform.
+		func(f *finding) (key, bool) {
+			i := strings.LastIndex(f.decl, baseline.FileMark)
+			if i < 0 {
+				return key{}, false
+			}
+			text := texts.of(f)
+			return key{rule: f.rule, message: f.message, decl: f.decl[:i], text: text}, text != ""
 		},
 	} {
 		left := map[key][]*finding{}
@@ -165,6 +183,7 @@ type finding struct {
 	edited        func(data []byte) []byte // what path is read as, if not nil
 	matched       bool
 	moved         bool // decl was renamed or moved
+	kept          bool // of the reference: a file that was not checked has its code
 	// Of a suppression comment: see commentAt.
 	alone, wholeFile bool
 }
