@@ -131,7 +131,7 @@ It takes several packages at once, and then prints the lines for `golyze.yaml` a
 - A package whose name is taken or says nothing, such as `analyzer`, is imported under the name of its module, such as `cyclop` for `github.com/bkielbasa/cyclop/pkg/analyzer`.
 - The author chose the analyzer's `Name`, so the ID can differ from the last part of the path.
 
-All analyzers are in one module, so adding a package can change the versions of the others, as `go get` does. golyze prints a line, such as `downgraded github.com/kisielk/errcheck v1.30.0 => v1.8.0`, for each module that `go.mod` requires directly, those of your other analyzers among them, and none for their dependencies.
+All analyzers are in one module, so adding a package can change the versions of the others, as `go get` does. golyze prints a line, such as `downgraded github.com/kisielk/errcheck v1.30.0 => v1.8.0`, for each changed module that `go.mod` already required directly, which includes those of your other analyzers. It prints none for a module that was marked `// indirect`.
 
 `go.mod` pins the version, so Dependabot and Renovate can update it. An analyzer that needs settings from code goes into the list by hand, next to your own:
 
