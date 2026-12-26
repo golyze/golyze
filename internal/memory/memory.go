@@ -164,7 +164,7 @@ func Start() bool {
 
 // afterEach calls f after each collection.
 func afterEach(f func()) {
-	type token struct{ self *int } // with a pointer, so that it shares no block
+	type token struct{ _ [4]uintptr } // too large to share a block with others, which would keep it
 	var again func(*token)
 	again = func(t *token) {
 		f()
