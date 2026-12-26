@@ -116,9 +116,10 @@ type comparison struct {
 	diff     *changed.Diff
 	edits    *changed.Edits // set when the baseline is compared
 	// targets is what the run on the working tree found, narrowed to the targets
-	// in Checked, ModuleDirs, NotLinted, Unanalyzed, ModuleConfigs, Packages and
-	// NotNeeded, and by Options.Within in RuleLevels. Safe is zeroed. The rest
-	// is the whole run's, but result replaces its Issues.
+	// in Checked, ModuleDirs, NotLinted, Unanalyzed and NotNeeded, to their
+	// modules in ModuleConfigs and Packages, and by Options.Within in RuleLevels.
+	// Safe is zeroed. The rest is the whole run's, but result replaces its
+	// Issues.
 	targets  engine.Kept
 	unlinted []report.Unlinted
 	// options are those of the run on the working tree, and stillAdded picks
@@ -137,9 +138,9 @@ type comparison struct {
 	whole      func(module string) bool
 }
 
-// result is what the change added, with c.targets for the rest of what is
-// shown. A field added to Kept comes from the whole run unless runChanged
-// narrows it to the targets.
+// result is what the change added, with c.targets for the rest of Kept. A field
+// added to Kept comes from the whole run unless runChanged narrows it to the
+// targets.
 func (c *comparison) result() *engine.Result {
 	kept := c.targets
 	kept.Issues = c.added
