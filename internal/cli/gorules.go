@@ -16,6 +16,7 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/worker"
 )
 
@@ -153,6 +154,7 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	// The patterns are relative to it, and the default ./... is what is below it.
 	cmd.Dir = o.Dir
 	cmd.ExtraFiles = g.lock
+	cmd.Env = append(cmd.Environ(), memory.Others()...)
 	if g.group != nil {
 		ownGroup(cmd)
 		defer endGroup(cmd)

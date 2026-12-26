@@ -29,6 +29,7 @@ import (
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/stdfacts"
 )
@@ -938,6 +939,7 @@ func Run(o Options) (*Result, error) {
 	}
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
+	logf("%s", memory.State())
 	if manifests {
 		m := &manifest{Written: time.Now().UnixNano(), Kept: res.Kept, Tests: lopts.Tests, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, SkippedUnread: skippedUnread}
 		for _, e := range res.Errors {

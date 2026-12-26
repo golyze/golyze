@@ -15,6 +15,7 @@ import (
 
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -154,7 +155,10 @@ func writeDiff(stdout, stderr io.Writer, files []fix.File, dir string) error {
 }
 
 // afterFixes is what golyze internal-fixed reads.
-type afterFixes struct{ Fixed []report.Issue }
+type afterFixes struct {
+	Fixed []report.Issue
+	Slow  *memory.Slow
+}
 
 // reportFixed reports what was fixed and what is left, with the same flags as
 // this run, in a golyze that sees the new files.
@@ -179,7 +183,7 @@ func reportFixed(inv invocation, fixed []report.Issue) (int, error) {
 		return 0, err
 	}
 	_ = in.Close()
-	_ = json.NewEncoder(alive).Encode(afterFixes{fixed})
+	_ = json.NewEncoder(alive).Encode(afterFixes{fixed, memory.Report()})
 	err = cmd.Wait()
 	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		if ee.Exited() {

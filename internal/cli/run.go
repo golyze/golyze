@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -71,6 +72,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				return 2
 			}
 			fixed = &done.Fixed
+			memory.Note(done.Slow)
 			// The run before this one wrote its own.
 			*timing, *cpuProfile, *memProfile, *traceFile = false, "", "", ""
 		}
@@ -213,6 +215,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				}
 				// It has ended with its own outcome.
 				last = nil
+				memory.Said()
 				return code
 			}
 			fixed = &found
@@ -324,6 +327,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				writeFewer(stdout, dir, res.OfBaseline.Fewer, edits)
 			}
 		}
+		memory.Say(stderr)
 		extra.Outcome = out
 		last = func() {
 			if !isJSON {

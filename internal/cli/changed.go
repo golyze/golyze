@@ -30,6 +30,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -842,6 +843,8 @@ type findings struct {
 	Config bool
 	// Part is the result with -part, in place of the lists above.
 	Part *engine.Part
+	// Slow says that the process had too little memory.
+	Slow *memory.Slow
 }
 
 // lintBefore lints the state before the change in a golyze of its own,
@@ -982,6 +985,7 @@ func readFindings(cmd *exec.Cmd, input any, log io.Writer, warn func(string)) (*
 func readResult[T any, R interface {
 	*T
 	warning() string
+	slow() *memory.Slow
 }](cmd *exec.Cmd, input any, log io.Writer, warn func(string)) (*T, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -1035,6 +1039,7 @@ func readResult[T any, R interface {
 		res = new(T)
 	}
 	if err == nil {
+		memory.Note(res.slow())
 		// The line's end, without which it could not finish writing.
 		_, _ = io.ReadFull(io.MultiReader(lines.Buffered(), in), make([]byte, 1))
 	}
@@ -1069,6 +1074,8 @@ func inputPipe(fd int) *os.File {
 }
 
 func (f *findings) warning() string { return f.Warning }
+
+func (f *findings) slow() *memory.Slow { return f.Slow }
 
 // findingsInput is what golyze internal-findings reads.
 type findingsInput struct {
@@ -1172,6 +1179,7 @@ var findingsCommand = command{
 					found.Errors = append(found.Errors, e.Error())
 				}
 			}
+			found.Slow = memory.Report()
 			if err := out.Encode(found); err != nil {
 				printError(inv.stderr, err)
 				return 2
