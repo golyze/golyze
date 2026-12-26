@@ -635,7 +635,8 @@ The files are those that git tracks or would add, and submodules are left out. T
 | Lowered the `go` line in `go.mod`, which turns off a rule at `warning` or `error` that needs a newer Go. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed | `go went from 1.26 to 1.20: 12 rules are off` |
 | Added a `golyze.yaml` below another one, or removed one | `pay has a configuration of its own: golyze.yaml does not apply there` |
 | Added a nested `go.mod` | `tools is a module of its own: a run in this module does not check it` |
-| Changed what a [rule of your own](custom-rules.md) at `warning` or `error` detects, or its premise | `local/no-exit detects something else than before` |
+| Changed the code of the [Go rules](custom-rules.md) while one of them is at `warning` or `error`. golyze cannot tell which rule uses which code, so the line also appears when the change only adds a rule or edits a comment | `the code of the Go rules changed: check that no older rule detects less` |
+| Changed the premise of a rule of your own at `warning` or `error` | `local/no-exit detects something else than before` |
 
 - **Shared configurations:** when several configurations extend a file, what the file makes weaker in the same way for all of them is one line. A glob ends with `from` and a directory when it is relative to another directory than that of the file that the line names.
 - **What golyze compares:** the files as git has them before the change with those of the working tree. Files that git ignores and that a rule of your own is read from, such as generated code, are taken as they are now.

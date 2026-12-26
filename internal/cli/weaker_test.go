@@ -152,7 +152,7 @@ func TestWeaker(t *testing.T) {
 		{"a module below", nil, map[string]string{"user/go.mod": "module example.com/user\n\ngo 1.27\n"}, "user/go.mod:1: user is a module of its own: a run in this module does not check it\n"},
 		{"a module in testdata", nil, map[string]string{"testdata/x/go.mod": "module example.com/x\n\ngo 1.27\n"}, ""},
 		{"a module where go.mod ignores", map[string]string{"go.mod": goMod + "\nignore ./gen\n"}, map[string]string{"gen/x/go.mod": "module example.com/x\n\ngo 1.27\n"}, ""},
-		{"what a rule detects", nil, map[string]string{rulesFile: weakerExit}, ".golyze/rules/go.mod:1: local/*.go detects something else than before\n"},
+		{"what a rule detects", nil, map[string]string{rulesFile: weakerExit}, ".golyze/rules/go.mod:1: the code of the Go rules changed: check that no older rule detects less\n"},
 		{
 			"what a rule at shadow detects", map[string]string{"golyze.yaml": strings.Replace(base, "exit: error", "exit: shadow", 1)},
 			map[string]string{rulesFile: weakerExit}, "",

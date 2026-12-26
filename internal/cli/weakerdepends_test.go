@@ -14,7 +14,7 @@ func TestWeakerWithAPackageThatARuleImports(t *testing.T) {
 	const names = "package banned\n\nvar Names = []string{\"os.Exit\"}\n"
 	const none = "package banned\n\nvar Names []string\n"
 	const config = "rules:\n  local/noexit: error\n"
-	const line = ".golyze/rules/go.mod:1: local/*.go detects something else than before\n"
+	const line = ".golyze/rules/go.mod:1: the code of the Go rules changed: check that no older rule detects less\n"
 	rules := strings.Replace(noExit, "package rules\n", "package rules\n\nimport _ \"example.com/m/banned\"\n", 1)
 	rulesMod := "module example.com/rules\n\ngo 1.27\n\nrequire (\n\texample.com/m v0.0.0\n\tgolang.org/x/tools v0.54.0\n)\n\nreplace example.com/m => ../..\n"
 	for _, tc := range []struct {

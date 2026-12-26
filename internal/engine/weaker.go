@@ -72,16 +72,17 @@ func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) (out []report.W
 		if told[key] || !required[part.Rule] || slices.Contains(hashes[key], part.Hash) || part.Guess && len(hashes[key]) == 0 {
 			continue
 		}
-		name := part.Rule
-		if part.Go {
-			if name = goRules; p.SameGoRules(filepath.Dir(part.File)) {
-				continue
-			}
+		if part.Go && p.SameGoRules(filepath.Dir(part.File)) {
+			continue
 		}
 		told[key] = true
-		w := report.Weaker{Pos: report.Position{Filename: part.File, Line: part.Line, Column: 1}, Text: name + " detects something else than before"}
-		if !part.Go {
-			w.Rule = part.Rule
+		w := report.Weaker{Pos: report.Position{Filename: part.File, Line: part.Line, Column: 1}}
+		if part.Go {
+			// golyze cannot tell which rule uses a function, so it cannot say what
+			// detects something else.
+			w.Text = "the code of the Go rules changed: check that no older rule detects less"
+		} else {
+			w.Rule, w.Text = part.Rule, part.Rule+" detects something else than before"
 		}
 		out = append(out, w)
 	}
