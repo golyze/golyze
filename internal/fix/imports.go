@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/golyze/golyze/internal/report"
@@ -21,7 +22,7 @@ type TypeError struct {
 }
 
 // Imports removes the imports that a file does not use and adds those of the
-// standard library that it lacks, both as the type checker found them. It
+// standard library that it lacks and does not import under another name, both as the type checker found them. It
 // leaves alone what has more than one answer, and returns the text as it is
 // when there is nothing to do.
 //
@@ -57,7 +58,7 @@ func Imports(src []byte, errs []TypeError) []byte {
 			es = append(es, without(src, gd, unused, offset)...)
 		}
 	}
-	es = append(es, importing(src, f, missing(f, undefined, offset), unused, offset)...)
+	es = append(es, importing(src, f, lacking(f, missing(f, undefined, offset), unused), unused, offset)...)
 	if len(es) == 0 {
 		return src
 	}
@@ -148,6 +149,17 @@ func lineOf(src []byte, start, end int) (from, to int) {
 		to = end + i + 1
 	}
 	return from, to
+}
+
+// lacking returns the paths that no import of the file that stays gives a
+// name: a second one of a package is a finding of staticcheck/ST1019.
+func lacking(f *ast.File, paths []string, unused map[*ast.ImportSpec]bool) []string {
+	return slices.DeleteFunc(paths, func(path string) bool {
+		return slices.ContainsFunc(f.Imports, func(i *ast.ImportSpec) bool {
+			p, _ := strconv.Unquote(i.Path.Value)
+			return p == path && givesName(i) && !unused[i]
+		})
+	})
 }
 
 // missing returns the paths of the standard library's packages that the

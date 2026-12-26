@@ -861,6 +861,7 @@ func Run(o Options) (*Result, error) {
 	}
 	keepWritable(files, all)
 	keepCovering(o.read, commentedFiles(wholeUses, whole), all)
+	keepImportedOnce(o.read, all)
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
 	records, err := readBaselines()

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -191,6 +192,31 @@ func keepCovering(read func(string) ([]byte, error), commented map[string]bool, 
 			}
 			if _, ok := text.Keep(edits); !ok {
 				issues[i].LeaveOutFix("a //golyze:ignore could cover other code after it")
+				break
+			}
+		}
+	}
+}
+
+// keepImportedOnce drops the fixes after which a file imports a package
+// twice, which staticcheck/ST1019 reports. An analyzer adds such an import when
+// a declaration hides the name of the one that the file has.
+func keepImportedOnce(read func(string) ([]byte, error), issues []report.Issue) {
+	files := map[string]*fix.Imported{}
+	for i := range issues {
+		f := issues[i].Fix()
+		if f == nil {
+			continue
+		}
+		for name, edits := range f.ByFile() {
+			file, ok := files[name]
+			if !ok {
+				src, _ := read(name)
+				file = fix.ParseImported(src)
+				files[name] = file
+			}
+			if path := file.Second(edits); path != "" {
+				issues[i].LeaveOutFix("it imports " + strconv.Quote(path) + " a second time")
 				break
 			}
 		}
