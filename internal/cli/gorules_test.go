@@ -237,9 +237,15 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 func TestExplainGoRule(t *testing.T) {
 	bin := goRuleModule(t, `package rules
 
-import "golang.org/x/tools/go/analysis"
+import (
+	"os"
 
-var Analyzers = []*analysis.Analyzer{r}
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{r, reads}
+
+var reads = &analysis.Analyzer{Name: "reads", Doc: "Reads a file.", Run: func(*analysis.Pass) (any, error) { return os.ReadFile("x") }}
 
 var r = &analysis.Analyzer{Name: "r", Doc: "Report the thing.\n\nThe whole story.", URL: "https://example.com/r", Run: func(*analysis.Pass) (any, error) { return nil, nil }}
 
@@ -261,6 +267,10 @@ Level here: off (golyze.yaml:2)
 Defined in: .golyze/rules
 `
 	if out, err := exec.Command(bin, "explain", "local/r").CombinedOutput(); err != nil || string(out) != want {
+		t.Errorf("%v:\n%s", err, out)
+	}
+	reads := "\nIn a go.vet file: go test fails a package when the rule opens a file or reads the environment by itself, as it can here: .golyze/rules/rules.go:11: uses os.ReadFile\n"
+	if out, err := exec.Command(bin, "explain", "local/reads").CombinedOutput(); err != nil || !strings.HasSuffix(string(out), reads) {
 		t.Errorf("%v:\n%s", err, out)
 	}
 	// Only golyze.yaml gives a Go rule a premise.

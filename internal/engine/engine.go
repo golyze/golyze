@@ -104,6 +104,10 @@ type Options struct {
 	// finds the results of a run of all rules in the cache takes those. With
 	// Compare, the result still has nothing of the others.
 	Sole bool
+	// Held asks also for the findings of the one rule in Rules that golyze run holds
+	// back, as if no comment, override, glob of ignores or generated file did. It
+	// implies Sole. See HeldBack.
+	Held bool
 	// Within narrows the files of Result.RuleLevels, and those that fail the run
 	// because go cannot read or import them, for a run whose patterns are wider
 	// than what it reports.

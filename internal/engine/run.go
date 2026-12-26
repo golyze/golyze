@@ -141,6 +141,9 @@ func Run(o Options) (*Result, error) {
 	defer ed.close()
 	o.read = ed.read
 	lookup := ed.lookup(o.lookup())
+	if o.Held {
+		lookup, o.Sole = lookup.Everywhere(o.Rules[0]), true
+	}
 	var store *cache.Store
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {
@@ -363,7 +366,7 @@ func Run(o Options) (*Result, error) {
 	if configs != full || o.Part {
 		configs.retire(g.Roots)
 	}
-	if o.Sole && !configs.mostlyCached(o, store, g, ft, lopts.Tags) {
+	if o.Sole && (o.Held || !configs.mostlyCached(o, store, g, ft, lopts.Tags)) {
 		logf("only %s runs", strings.Join(o.Rules, ", "))
 		configs.keep(o.Rules)
 	}
@@ -528,6 +531,9 @@ func Run(o Options) (*Result, error) {
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
 	proc := &report.Processor{Generated: report.GeneratedStrict, UniqByLine: true, Fset: fset, ReadFile: o.read}
+	if o.Held {
+		proc.Generated = report.GeneratedOff
+	}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: o.read}, logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
@@ -702,6 +708,9 @@ func Run(o Options) (*Result, error) {
 			}
 			decls := newDeclFinder(f.Unit, fset)
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
+			if o.Held {
+				proc.Ignore = nil
+			}
 			var issues []report.Issue
 			issues, st.unshown, st.atShadow = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
 			st.issues = proc.Filter(issues)
@@ -1312,7 +1321,7 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, p := range t.whole {
 		h.String(p)
 	}
-	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held))
 	h.String(o.lookup().Key())
 	h.Int(int64(len(o.Rules)))
 	for _, id := range o.Rules {

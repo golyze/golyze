@@ -171,6 +171,47 @@ func (l *Lookup) WithOldIDs(ids map[string]map[string]string) *Lookup {
 	return out
 }
 
+// Everywhere returns the lookup with the rule id on in every file that has it in its
+// configuration, at error, and with nothing ignored. An override that has it off
+// without options gets those of the configuration, as many rules cannot have others in
+// some files.
+func (l *Lookup) Everywhere(id string) *Lookup {
+	on := func(rules map[string]Rule, options map[string]any) map[string]Rule {
+		r, ok := rules[id]
+		if !ok {
+			return rules
+		}
+		if r.Level == Off && len(r.Options) == 0 {
+			r.Options = options
+		}
+		rules = maps.Clone(rules)
+		r.Level = Error
+		rules[id] = r
+		return rules
+	}
+	put := func(c *Config) *Config {
+		all := *c
+		all.Ignores, all.Unsaved = nil, true
+		all.Rules, all.Overrides = on(c.Rules, nil), slices.Clone(c.Overrides)
+		for i, o := range all.Overrides {
+			all.Overrides[i].Rules = on(o.Rules, c.Rules[id].Options)
+		}
+		return &all
+	}
+	if l.every != nil {
+		return &Lookup{every: put(l.every), place: l.place, placeKey: l.placeKey}
+	}
+	out := newLookup(func(path string) (*Config, error) {
+		c, err := l.load(path)
+		if err != nil {
+			return nil, err
+		}
+		return put(c), nil
+	})
+	out.exists, out.place, out.placeKey, out.unsaved = l.exists, l.place, l.placeKey, true
+	return out
+}
+
 // RealPath returns the path of a file without symbolic links in its directory.
 func RealPath(path string) string {
 	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {

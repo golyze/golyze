@@ -139,7 +139,26 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	if x.DefinedIn != "" {
 		fmt.Fprintf(&level, "Defined in: %s\n", rel(x.DefinedIn))
 	}
+	if at := opensAt(x.Opens, rel); at != "" {
+		fmt.Fprintf(&level, "In a go.vet file: go test fails a package when the rule opens a file or reads the environment by itself, as it can here: %s\n", at)
+	}
 	section(w, level.String())
+}
+
+// opensAt names the first of the places where a rule opens files, or "".
+func opensAt(places []string, rel func(string) string) string {
+	if len(places) == 0 {
+		return ""
+	}
+	file, use := places[0], ""
+	if i := strings.LastIndex(file, ": "); i >= 0 {
+		file, use = file[:i], file[i:]
+	}
+	at := rel(file) + escape.Text(use)
+	if n := len(places) - 1; n > 0 {
+		at += fmt.Sprintf(", and %d more", n)
+	}
+	return at
 }
 
 // section writes lines after a blank line, unless there are none.

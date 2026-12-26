@@ -16,6 +16,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | [`golyze rule add <package>[@version] ...`](#golyze-rule-add) | Add published analyzers to the rules of the repository |
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | [`golyze rule sample <rule>`](#golyze-rule-sample) | Print the findings of a rule to read, to judge whether it is right |
+| [`golyze rule held <rule>`](#golyze-rule-held) | List the findings of a rule that `golyze run` holds back, and why |
 | [`golyze rule stats [<rule>]`](#golyze-rule-stats) | Print what is known about the usefulness of each rule, and name those that are often not useful |
 | [`golyze rule demote`](#golyze-rule-demote) | Lower style rules that are often judged not useful from `error` to `warning` |
 | [`golyze feedback <rule> <file>:<line>`](#golyze-feedback) | Record whether a finding was useful |
@@ -47,6 +48,8 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 - for a rule of the repository, where it is defined.
 
 For `local`, or a name that starts with `local/`, it builds the modules of the rules and runs them first, also when none of the rules is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
+
+For a rule of the repository that opens files or reads the environment by itself, it names the first line that can, since `go test` fails a package for that when a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file) names the rule.
 
 It describes the rule that the configuration of the current directory sees. When a [`golyze.yaml` below it](configuration.md#several-configurations) has a rule of its own with this ID, which a run from here applies to the files there, stderr names the command that explains that one:
 
@@ -183,6 +186,28 @@ To request a [code owner's review](configuration.md#new-suppressions-and-weaker-
 .golyze/               @your-org/lint-owners
 **/.golyze/feedback/
 ```
+
+## `golyze rule held`
+
+A rule without a finding in `golyze run` can still find something, which comes back where golyze does not run the rule, such as in `go test` with a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file). This lists it.
+
+```console
+$ golyze rule held local/errcheck
+db/migrate/run.go:31:2: unchecked error
+    off: golyze.yaml:9 (overrides: db/migrate/**)
+store/close.go:18:9: unchecked error
+    comment at line 17: the file is only read
+
+golyze holds back 2 findings of local/errcheck
+options, which only golyze applies: exclude (golyze.yaml:5)
+```
+
+It lints the module and lists each finding that a `//golyze:ignore` comment, a level in `overrides`, a glob in `ignores` or a generated file keeps out of `golyze run`, with every reason that it has. With none, it says so, and exits with 0 in both cases.
+
+- **Not held back** are findings that `golyze run` reports, that the baseline has or that the rule has at `shadow` everywhere. It only counts them.
+- **Options** that `golyze.yaml` sets are named with their lines. What an option leaves out, golyze cannot tell.
+- **For a rule that opens files by itself**, it names the line, as [`golyze explain`](#golyze-explain) does.
+- **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 
 ## `golyze rule stats`
 
@@ -617,7 +642,7 @@ It makes the [record of existing violations](configuration.md#old-violations) ma
 
 A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote.
 
-**With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, it updates the record of each module that they reach, and leaves the numbers of other packages as they are. A file stands for its package.
+**With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, it updates the record of each module that they reach, and leaves the numbers of other packages as they are. A file stands for its package, since the record counts whole packages.
 
 | Flag | Meaning |
 |---|---|

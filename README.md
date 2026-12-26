@@ -150,7 +150,7 @@ golyze baseline update
 
 When the file of a rule is gone, all of the code follows it.
 
-**6. Move it to `go test`, or keep it.** A rule with nothing left can stay in golyze or move to a `go.vet` file. Its Go code stays the same:
+**6. Move it to `go test`, or keep it.** A rule with nothing left can stay in golyze or move to a `go.vet` file. `golyze rule held local/errcheck` lists what golyze holds back of it because of comments and `golyze.yaml`, which the file does not know. The Go code of the rule stays the same:
 
 ```text
 // go.vet
@@ -167,7 +167,7 @@ FAIL	example.com/shop/store [build failed]
 FAIL
 ```
 
-For now, Go reads these files only with `GOEXPERIMENT=vetfiles` set, and a `go mod tidy` without it removes the rules from `go.mod` again. Most repositories should wait with this step until the experiment is over. [Move a rule to a go.vet file](docs/custom-rules.md#move-a-rule-to-a-govet-file) has the commands, and what golyze did that the file does not, such as options.
+For now, Go reads these files only with `GOEXPERIMENT=vetfiles` set, and a `go mod tidy` without it removes the rules from `go.mod` again. Most repositories should wait with this step until the experiment is over. [Move a rule to a go.vet file](docs/custom-rules.md#move-a-rule-to-a-govet-file) has the commands, what to do about findings that come back, and which analyzers cannot move, since `go test` lets none open files by itself.
 
 ### With a coding agent
 

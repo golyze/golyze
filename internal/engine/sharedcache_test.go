@@ -177,6 +177,7 @@ func TestRunsShareACache(t *testing.T) {
 		{name: "baseline", set: func(o *Options) { o.Baseline = true }},
 		{name: "fewer", from: "baseline", set: func(o *Options) { o.Baseline, o.Fewer = true, true }},
 		{name: "sole", from: "compare", set: func(o *Options) { o.Compare, o.Sole, o.Rules = true, true, []string{"govet/printf"} }},
+		{name: "held", from: "compare", set: func(o *Options) { o.Compare, o.Held, o.Rules = true, true, []string{"govet/printf"} }},
 		{name: "rules", set: func(o *Options) { o.Rules = []string{"govet/printf"} }},
 		{name: "another rule", from: "rules", set: func(o *Options) { o.Rules = []string{"golyze/unused-suppression"} }},
 		{name: "rules nearest", from: "nearest", set: nearestRules},

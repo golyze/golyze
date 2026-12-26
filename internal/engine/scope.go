@@ -274,7 +274,7 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 		if s.goMods[p] != nil {
 			module = p.Module.Dir
 		}
-		h := cache.NewHasher("root").Key(facts).String(s.lookup.PlaceKey(p.Dir, module)).Int(boolInt(s.sole != nil))
+		h := cache.NewHasher("root").Key(facts).String(s.lookup.PlaceKey(p.Dir, module)).Int(boolInt(s.sole != nil)).Int(boolInt(o.Held))
 		for _, id := range s.sole {
 			h.String(id)
 		}

@@ -208,7 +208,7 @@ A rule that looks past what the package refers to, for example by listing what a
 The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. With empty caches, the first run took 50 seconds on a GitHub Linux runner, 45 of them to compile. With the Go caches of an earlier run it took 2 seconds, so keep those in CI too. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run`, `golyze baseline`, `golyze baseline update` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so do `golyze run --rules`, `golyze baseline --rules`, `golyze rule sample`, `golyze rule stats` and `golyze feedback` with a `local/` ID of an analyzer that is not enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. `golyze rule new` and `golyze rule add` run none of it.
+> With analyzers enabled, `golyze run`, `golyze baseline`, `golyze baseline update` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so do `golyze run --rules`, `golyze baseline --rules`, `golyze rule sample`, `golyze rule held`, `golyze rule stats` and `golyze feedback` with a `local/` ID of an analyzer that is not enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule held`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. `golyze rule new` and `golyze rule add` run none of it.
 
 ### Rules that keep state
 
@@ -318,6 +318,22 @@ Change the `Name` of the analyzer first. Write the name after `Name:` as a strin
 
 With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1.
 
+First look at what would come back. Comments, `overrides`, `ignores` and options do not count in a `go.vet` file, and a rule with nothing left in golyze often has findings there:
+
+```sh
+golyze rule held local/errcheck
+```
+
+When it lists nothing, no options and no line about opened files, go on with the steps below. Otherwise:
+
+- **Options:** set the same in an `init` function of the rules, for errcheck `errcheck.DefaultExcludedSymbols = append(…)`, or set the flags of the analyzer there, as [above](#use-a-published-one) for NilAway.
+- **A directory** that `overrides` or `ignores` leaves out: put a second `go.vet` file there, with `disable ./... example.com/shop/rules.Analyzers[errcheck]`.
+- **A comment at the one place that may do it**, such as a wrapper: write the exception into the rule.
+- **Comments in many places, or generated files:** there is no way. Keep the rule in golyze.
+- **A rule that opens files by itself:** keep it in golyze. `go test` fails the package when an analyzer opens a file other than its inputs, reads an environment variable or changes the directory. bodyclose does so for the source of the functions that it follows, and errcheck when its option `exclude` names a file. `pass.ReadFile` may read the files of the package. `golyze explain local/<name>` names the line too, so you can look before you fix the first finding.
+
+Then:
+
 1. Name the rule in a `go.vet` file at the root of the module. `Analyzers` is the list in `.golyze/rules/`, and the name in brackets is the rule's ID without `local/`:
 
    ```text
@@ -363,8 +379,7 @@ What changes with the move:
 - **With a workspace file, `go test` with the experiment needs `GOWORK`, for everyone.** Without it, `go test` does not find the rules and fails. `go mod tidy` with the experiment fails too, with or without `GOWORK`, so run it without the experiment.
 - **With a `replace`, `go mod tidy` needs the experiment, for everyone.** Without it, the command removes the requirement again, and the next `go test` with the experiment fails.
 - **With a `replace`, `go.mod` changes.** It gets the dependencies of the rules, and its `go` line rises to that of `.golyze/rules/go.mod` when that is newer.
-- **Findings that golyze left out come back:** those in generated Go files, those under a `//golyze:ignore` comment, and those in files that `ignores` or `overrides` exclude. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
-- **`options` do not apply.** Set the flags of the analyzer in an `init` function of the rules, as [above](#use-a-published-one) for NilAway.
+- **Findings that golyze held back come back,** as `golyze rule held` lists them. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
 - **Only `go test` runs it,** on the packages that you name. `go vet` and gopls do not.
 
 ## Sharing rules in a monorepo
