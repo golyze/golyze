@@ -16,6 +16,6 @@ echo "::stop-commands::$stop" >&2
 
 docker run --rm --init --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
   --volume "$PWD:/golyze:ro" --env HOME=/tmp/home --env CI=true \
-  --env CLOUDFLARE_API_TOKEN --env CLOUDFLARE_ACCOUNT_ID \
+  --env CLOUDFLARE_API_TOKEN --env CLOUDFLARE_ACCOUNT_ID --env WRANGLER_SEND_METRICS=false \
   "$image" \
   sh -euc "mkdir ~ && cp -R /golyze/docs /golyze/site ~ && cd ~/site && npm ci --ignore-scripts >&2 && $1"
