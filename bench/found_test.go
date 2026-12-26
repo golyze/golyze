@@ -14,12 +14,15 @@ func TestReadStaticcheck(t *testing.T) {
 	got, err := readStaticcheck([]byte(`{"code":"SA1019","location":{"file":"/r/a.go","line":3,"column":1},"message":"old is deprecated"}
 {"code":"U1000","location":{"file":"/r/a.go","line":5,"column":1},"message":"func f is unused"}
 {"code":"ST1019","location":{"file":"/r/b.go","line":1,"column":1},"message":"imported twice","related":[{"location":{"file":"/r/b.go","line":2,"column":1},"message":"other import"}]}
+{"code":"SA4023","location":{"file":"/r/b.go","line":7,"column":1},"message":"never true","related":[{"location":{"file":"/r/c.go","line":2,"column":1},"message":"never returns nil"}]}
 `))
 	want := []findings.Finding{
 		{Rule: "staticcheck/SA1019", File: "/r/a.go", Line: 3, Text: "old is deprecated"},
 		{Rule: "unused/unused-object", File: "/r/a.go", Line: 5, Text: "func f is unused"},
 		{Rule: "staticcheck/ST1019", File: "/r/b.go", Line: 1, Text: "imported twice"},
 		{Rule: "staticcheck/ST1019", File: "/r/b.go", Line: 2, Text: related + "other import"},
+		{Rule: "staticcheck/SA4023", File: "/r/b.go", Line: 7, Text: "never true"},
+		{Rule: "staticcheck/SA4023", File: "/r/b.go", Line: 7, Text: related + "never returns nil"}, // as golyze, not in the other file
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
@@ -32,11 +35,11 @@ func TestReadStaticcheck(t *testing.T) {
 
 func TestReadVet(t *testing.T) {
 	got, err := readVet([]byte(`{}
-{"r/a": {"printf": [{"posn": "/r/a.go:3:2", "message": "wrong verb"}], "assign": [{"posn": "/r/a.go:9", "message": "self-assignment", "related": [{"posn": "/r/b.go:4:1", "message": "here"}]}]}}
+{"r/a": {"printf": [{"posn": "/r/a.go:3:2", "message": "wrong verb"}], "assign": [{"posn": "/r/a.go:9", "message": "self-assignment", "related": [{"posn": "/r/a.go:4:1", "message": "here"}]}]}}
 `))
 	want := []findings.Finding{
 		{Rule: "assign", File: "/r/a.go", Line: 9, Text: "self-assignment"},
-		{Rule: "assign", File: "/r/b.go", Line: 4, Text: related + "here"},
+		{Rule: "assign", File: "/r/a.go", Line: 4, Text: related + "here"},
 		{Rule: "printf", File: "/r/a.go", Line: 3, Text: "wrong verb"},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -66,15 +69,43 @@ func TestCompare(t *testing.T) {
 			at("staticcheck/ST1019", "a.go", 3, "ST1019(related information): other import"),
 		},
 	}, map[string][]findings.Finding{
-		"go vet":      {at("printf", abs("a.go"), 1, "wrong verb"), at("printf", abs("a.go"), 1, "wrong verb"), at("printf", abs("gen.go"), 3, "wrong verb"), at("printf", filepath.Join(dir, "../_cgo_gotypes.go"), 3, "wrong verb")},
+		"go vet":      {at("printf", abs("a.go"), 1, "wrong verb"), at("printf", abs("a.go"), 1, "wrong verb"), at("printf", abs("gen.go"), 3, "wrong verb"), at("printf", filepath.Join(dir, "../_cgo_gotypes.go"), 3, "wrong verb"), at("printf", abs("page.qtpl"), 3, "wrong verb")},
 		"staticcheck": {at("staticcheck/ST1019", abs("a.go"), 3, related+"other import"), at("staticcheck/SA1019", abs("a.go"), 9, "old is deprecated")},
 	})
-	want := repoDiff{Same: 2, Generated: 2, Differences: []difference{
+	want := repoDiff{Same: 2, Generated: 3, Differences: []difference{
 		{Only: "golyze", Finding: at("govet/printf", "a.go", 2, "only ours")},
 		{Only: "staticcheck", Finding: at("staticcheck/SA1019", "a.go", 9, "old is deprecated")},
 	}}
 	if !reflect.DeepEqual(d, want) {
 		t.Errorf("got  %+v\nwant %+v", d, want)
+	}
+}
+
+func TestDisarmComments(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "a.go")
+	const src = "package a\n\n//lint:ignore U1000 why\nfunc f() {}\n"
+	if err := os.WriteFile(name, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "a.go"}} {
+		if err := mustRun(dir, nil, append([]string{"git"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string {
+		got, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(got)
+	}
+	restore, err := disarmComments(dir)
+	if got := read(); err != nil || strings.Contains(got, "lint:") || len(got) != len(src) {
+		t.Errorf("disarmed: %v\n%s", err, got)
+	}
+	if err := restore(); err != nil || read() != src {
+		t.Errorf("restored: %v\n%s", err, read())
 	}
 }
 

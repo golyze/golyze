@@ -14,4 +14,43 @@
 # rule and reason are required, and a field that is left out stands for any
 # value. Findings in generated files need no entry: golyze reports none there.
 
-differences: []
+differences:
+  - rule: govet/framepointer
+    only: go vet
+    repo: arrow-go
+    reason: >-
+      golyze shows findings in Go files and go.mod only, and leaves out what
+      framepointer and asmdecl report in assembly files.
+  - rule: staticcheck/ST1016
+    only: staticcheck
+    repo: nats-server
+    text: methods on the same type should have the same receiver name
+    reason: >-
+      golyze checks a package once, together with its tests, and staticcheck also
+      without them. The same finding then counts fewer methods.
+  - rule: staticcheck/ST1023
+    only: staticcheck
+    repo: vault
+    file: command/server/pki_health_check.go
+    reason: >-
+      The rule skips a package that imports syscall, and only a test of this one
+      does. golyze checks a package once, together with its tests, and
+      staticcheck also without them.
+  - rule: staticcheck/ST1023
+    only: staticcheck
+    repo: tailscale
+    file: ipn/ipnlocal/serve.go
+    reason: >-
+      As for vault: only serve_unix_linux_test.go imports what makes the rule skip
+      the package.
+  - rule: unused/unused-object
+    repo: hcl
+    file: hclsyntax/scan_string_lit.go
+    reason: &line >-
+      Ragel's //line directives name this file, one line off. For unused, golyze
+      gives the line in the file as it is written, and staticcheck the one that
+      the directive says.
+  - rule: unused/unused-object
+    repo: hcl
+    file: hclsyntax/scan_tokens.go
+    reason: *line

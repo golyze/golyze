@@ -70,7 +70,12 @@ func versionFindings(c *Corpus, w Workdir, repos []Repo, o versionsOpts) (schedu
 			if err := fetchOne(c, w, r); err != nil {
 				return f, fmt.Errorf("%s: %w", r.Name, err)
 			}
+			restore, err := disarmComments(w.repo(r))
+			if err != nil {
+				return f, errors.Join(err, restore())
+			}
 			out, err := runTool(c, w, r, cache, exit, args(bin)...)
+			err = errors.Join(err, restore())
 			if err != nil {
 				return f, fmt.Errorf("%s with %s %s: %w", r.Name, o.module, version, err)
 			}

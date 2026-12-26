@@ -4,7 +4,7 @@ Status: Draft
 
 ## Overview
 
-golyze is a linter for Go. It supports type-aware rules and custom rules, and it aims to run an order of magnitude faster than golangci-lint on a cold run (empty cache). It does package loading, type checking, analysis, and caching in one process. Custom rules written in Go run in the same process: golyze builds itself again with them (see [Go rules](#go-rules)).
+golyze is a linter for Go. It supports type-aware rules and custom rules, and it aims to answer within 0.3 seconds after an edit. It does package loading, type checking, analysis, and caching in one process. Custom rules written in Go run in the same process: golyze builds itself again with them (see [Go rules](#go-rules)).
 
 Its selling point is a design that assumes an AI agent calls it after every file edit. Speed is a precondition for that. The differentiators are output that shows the agent its next step, rules of the repository that golyze builds by itself, and an easy path into large existing repositories. For a repository's own rules, go/analysis analyzers included, golyze does three things:
 
@@ -84,6 +84,8 @@ The lower-bound prototype calls `go list -deps -json` without `-export`, parses 
 
 ### Benchmark corpus baseline (2026-12-19)
 
+The first goals were set from these numbers. golyze is no longer measured against either tool (see [Goals](#goals)).
+
 golangci-lint and guff on the 19 repositories of the `speed` group of the [benchmark corpus](../bench/README.md): 9 to 2,831 packages including dependencies and tests, Go 1.27.5, the fixed rule set (golangci-lint's five default linters, tests included), on the same 12-core Apple Silicon machine. Per-repository medians are in [bench/baseline](../bench/baseline/2026-12-19-darwin-arm64.md). Noise between samples stayed under 5%.
 
 | Scenario | golangci-lint | guff | guff's speedup, geometric mean (range) |
@@ -93,7 +95,7 @@ golangci-lint and guff on the 19 repositories of the `speed` group of the [bench
 | No-change rerun | 0.18 to 1.6s | 0.01 to 0.08s | 24x (12 to 32x) |
 | One-file change, declarations shifted | 0.26 to 8.9s | 0.03 to 1.5s | 4.9x (2 to 127x) |
 
-- The Go build cache decides golangci-lint's cold time (prometheus: 52s empty, 7.5s warm) and barely moves guff's, so the two cold conditions give very different speedups. [Goals](#goals) sets a target for each.
+- The Go build cache decides golangci-lint's cold time (prometheus: 52s empty, 7.5s warm) and barely moves guff's, so the two cold conditions give very different speedups.
 - cgo is slow for both tools when the Go build cache is empty: go-sqlite3 takes 8.8s and fyne 8.9s with guff. Without cgo, guff's slowest CI cold run is tailscale at 2.4s.
 - After a one-file change guff still takes over 1 second on the two largest repositories (prometheus 1.05s, tailscale 1.48s), above the 0.3-second target.
 - With the same rules, 9 of the 19 repositories get a different number of issues from guff and golangci-lint (golang/text: 476 against 620). A speed comparison means little until the diagnostics match.
@@ -158,28 +160,18 @@ The question of this experiment was whether `golyze run` over the last commits o
 
 ## Goals
 
-The time targets below apply to running the checks of govet, staticcheck and unused that golangci-lint has on by default, including `*_test.go`. Until 2026-12-26 they were for golangci-lint's five default linters. `errcheck` and `ineffassign` are no longer built in, and what is measured under these targets before that date includes them. They are measured on the `speed` group of the [benchmark corpus](../bench/README.md), which pins the repositories, the Go toolchain, and the golangci-lint and guff revisions.
+What a user waits for is the run after an edit, so the time targets are for that, in seconds and not relative to another tool. They apply to the rules that go vet and staticcheck run without a configuration, `*_test.go` included, and are measured on the `speed` group of the [benchmark corpus](../bench/README.md), on every repository.
 
 | Condition | Target |
 |---|---|
-| Cold run in CI: empty Go build cache and empty tool cache | at least 10 times faster than golangci-lint (provisional) |
-| Cold run on a developer machine: warm Go build cache, empty tool cache | no slower than guff |
 | No-change rerun | within 0.1 seconds |
 | After a one-file change in a low-level package | within 0.3 seconds |
 
-- Both cold conditions are targets because the Go build cache decides golangci-lint's cold time and hardly touches guff's. On the `speed-short` group, golangci-lint's cold run takes 2.5 to 11s with an empty Go build cache and 0.6 to 2.4s with a warm one; guff is 7 to 27 times faster than golangci-lint in the first condition and only 2 to 8 times in the second. Measured against golangci-lint alone, the CI condition would be met by any tool that avoids compiling dependencies, while the developer-machine condition is where agents actually run, so it is measured against the fastest known tool.
-- The developer-machine cold target is met when the geometric mean of golyze / guff over the 19 repositories is at most 0.85 and every repository is at most 1.05.
-  - Those thresholds are for 4 CPUs. On 2 CPUs the geometric mean is at most 0.88 and every repository at most 1.15. Six runs of one commit gave means of 0.847 to 0.868 and a worst repository of 1.126; resampled, such a commit misses 0.88 in 3% of runs and 0.85 in 91%.
-  - On 2 CPUs the geometric mean of CPU time is also at most guff's. It has no limit per repository: 9 to 11 of the 19 were above guff in those runs.
-  - Memory is recorded, not a target. golyze's maximum RSS is about 1.9 times guff's, because it runs without proportional GC under a 3GiB limit, and GC is under 2% of its CPU time.
-  - The thresholds leave a margin against runner noise. Without one, a repository near 1.0 would pass or fail from run to run.
-  - The geometric mean is not taken per CPU model. Each repository runs on whatever runner it gets, so a model's mean depends on which repositories landed on it. In one run, AMD EPYC 7763 drew five of the hardest repositories and averaged 0.973; in another it drew five others and averaged 0.795.
-  - The other targets apply to every repository.
-- The Go prototype's status against these targets is in [the performance log](performance-log.md#goals). The figures below are from GitHub's hosted `ubuntu-24.04` runners, 4 cores (two cores with two threads each).
-  - No-change and one-file edits: the p95 of 20 samples is within the bound on every repository and every CPU model seen.
-  - CI cold: golyze is at least 10 times faster than golangci-lint on every repository (geometric mean 0.03 of its time).
-  - Developer-machine cold: met in four runs. The geometric mean of golyze / guff was 0.79 to 0.81, and the worst repository was 1.049 (tools, on AMD EPYC 7763).
-  - On 2 CPUs: met in six runs of the commit that made the own lister the default. The geometric mean was 0.862 on average for wall time and 0.961 for CPU time.
+- Cold runs have no target of their own. [Bench](../bench/README.md#ci) measures them on every pull request, against golyze from before it, and fails when they get slower.
+- Until 2026-12-26 there were two targets for cold runs: at least 10 times faster than golangci-lint with an empty Go build cache, and no slower than guff with a warm one. Both were met when they were dropped. They tied golyze to tools that it does not mean to replace, and neither says how long a user waits. [The performance log](performance-log.md#goals) has the figures.
+- golyze is timed next to go vet and staticcheck with the same rules, for [the published numbers](benchmarks.md). That is no target and holds up no pull request.
+- The findings have a target too: golyze reports what go vet and staticcheck report, with the same versions of the rules. A [nightly comparison](../bench/README.md#comparison-with-go-vet-and-staticcheck) reports every difference without a recorded reason.
+- On GitHub's hosted `ubuntu-24.04` runners with 4 CPUs, the p95 of 20 samples was within the bounds on every repository and every CPU model seen.
 - The edit scenarios save files as Claude Code does, by renaming a temporary file over the original. An in-place write missed that such a save made golyze run `go list` again.
 
 The time targets are for built-in rules. For up to 100 rules of a repository that use no facts, and for the published analyzers of [the benchmark](../bench/README.md#published-analyzers), of which some use facts, on 4 CPUs, they are:
@@ -200,9 +192,7 @@ The time targets are for built-in rules. For up to 100 rules of a repository tha
 The one-file change target applies both to the measured change (adding a comment at the end of the file) and to a change that inserts a line in the middle and shifts the positions of later declarations.
 
 - Respond fast enough for an editor or a hook to call it on every edit.
-- Support two ways to write custom rules:
-  - Patterns with type conditions (no build needed)
-  - Rules whose logic is written in Go (using go/ast and go/types as they are)
+- Support custom rules written in Go (using go/ast and go/types as they are).
 - Run existing go/analysis analyzers.
 - Keep the built-in rules few and precise (see [What the core holds](#what-the-core-holds)).
 
@@ -489,7 +479,7 @@ Every linter runs as its original implementation. To make one faster, there are 
 - A check can keep the original implementation's logic in a copy that skips, with a cheaper syntactic test, the nodes it cannot report on; the original's own test data then checks the copy. The prototype does this for six staticcheck checks whose time went into its pattern matcher (see [the performance log](performance-log.md#staticcheck)).
 - Checks that share an expensive input can share the work of reading it while keeping their logic. The prototype does this for the checks on staticcheck's IR: one pass finds the call sites 31 of them look for, the IR of imports holds only what the package refers to, and the functions of generated files, whose diagnostics golyze drops, get no body unless a fact reads it, and their package-level initializers stay out of the init function. The upstream test data of every check on the IR checks the result, and the facts are compared with and without the skipped bodies. On roots the same holds for syntax: a check whose diagnostics in a file depend only on that file's syntax, the package's types and facts, and the IR runs without the generated files, with the inspector and the type index built again from the files it sees. Which checks qualify was established by reading each one: of the default linters, ST1000, SA5008, testinggoroutine, hostport, and asmdecl look across files and see every file, as do analyzers with facts or a result. A generated file with a line directive is kept, since its diagnostics may land in another file (cgo's output).
 
-Whether a linter behaves as its original is checked by running golyze and golangci-lint on the same repository, removing the output thinning (`max-issues-per-linter: 0`, `max-same-issues: 0`), and comparing the diagnostics.
+Whether a linter behaves as its original is checked every night: golyze, `go vet` and staticcheck run with the same rules on the benchmark repositories, and each difference in their diagnostics is either explained in `bench/differences.yaml` or reported ([bench/README.md](../bench/README.md#comparison-with-go-vet-and-staticcheck)).
 
 #### golyze's own rule about code
 
@@ -866,7 +856,7 @@ builds:
 
 - golyze does not convert a golangci-lint configuration. `golyze init` treats a repository that has one like any other, and `golyze run` does not read it. golyze is to be where a repository adopts analyzers step by step next to `go vet` ([#625](https://github.com/golyze/golyze/issues/625)), so it does not keep a converter up with golangci-lint's settings ([#627](https://github.com/golyze/golyze/issues/627)).
 - golyze keeps no table of old names, and no command rewrites them. It is pre-release, so nothing keeps a compatible form or a transition period.
-- golangci-lint's other names for linters, such as `vet` and `gosimple`, are read in `//nolint` comments only, for the message of `golyze/foreign-suppression` and the comparisons with golangci-lint.
+- golangci-lint's other names for linters, such as `vet` and `gosimple`, are read in `//nolint` comments only, for the message of `golyze/foreign-suppression`.
 
 golyze does not support excluding diagnostics by message text. golyze rewrites messages when it ports rules (adding `hint`, for example), so a regular expression written against golangci-lint's messages would silently stop matching. `staticcheck/SA1019` and `govet/shadow` have an option that lists the code to leave out instead, by symbol and by variable.
 
@@ -966,7 +956,7 @@ The syntax above is fixed. What a suppression must contain is checked by rules, 
   - It is `error` in `golyze:recommended`, since a comment without effect misleads whoever reads it.
   - The option `allow` lists the comments to leave out, by their first word. It is for repositories that run another tool on the same code, such as gosec for `#nosec`. It does not bring their effect back.
   - `//golyze:ignore golyze/foreign-suppression` works, for a single comment that another tool needs.
-- There is no option to honor the comments. To compare golyze with golangci-lint, which honors them, the benchmark runs a golyze that is built with the tag `golyze_honor_foreign` ([bench/README.md](../bench/README.md#comments-of-other-tools)). A flag or an environment variable would let whoever runs golyze turn them on again. That build says what it is in every run.
+- There is no option to honor the comments. A flag or an environment variable would let whoever runs golyze turn them on again.
 - `nolintlint/directive` was a rule about `//nolint` and is gone. `golyze/unused-suppression` and `golyze/suppression-reason` are about golyze's own comments.
 
 #### New suppressions and weakened configuration

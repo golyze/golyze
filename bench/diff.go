@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -28,8 +30,9 @@ type repoDiff struct {
 	Error string `json:"error,omitempty"`
 	// Same is the number of findings that both sides have.
 	Same int `json:"same"`
-	// Generated is the number of findings of the other tools in generated files,
-	// in which golyze reports nothing.
+	// Generated is the number of findings of the other tools in generated files
+	// and in the templates that these are made from, in which golyze reports
+	// nothing.
 	Generated   int          `json:"generated"`
 	Differences []difference `json:"differences,omitempty"`
 }
@@ -74,7 +77,7 @@ func diffRepos(c *Corpus, w Workdir, repos []Repo, t diffTools, dir string) ([]r
 	return all, nil
 }
 
-func diffRepo(c *Corpus, w Workdir, r Repo, t diffTools) (repoDiff, error) {
+func diffRepo(c *Corpus, w Workdir, r Repo, t diffTools) (d repoDiff, err error) {
 	if err := checkFreeSpace(w); err != nil {
 		return repoDiff{}, err
 	}
@@ -90,6 +93,11 @@ func diffRepo(c *Corpus, w Workdir, r Repo, t diffTools) (repoDiff, error) {
 		return repoDiff{}, err
 	}
 	defer func() { _ = os.RemoveAll(cache) }()
+	restore, err := disarmComments(dir)
+	defer func() { err = errors.Join(err, restore()) }()
+	if err != nil {
+		return repoDiff{}, err
+	}
 	run := func(exit int, args ...string) ([]byte, error) { return runTool(c, w, r, cache, exit, args...) }
 
 	out, err := run(0, t.golyze.bin, "lint", "-rules", comparedLinters)
@@ -121,9 +129,26 @@ func diffRepo(c *Corpus, w Workdir, r Repo, t diffTools) (repoDiff, error) {
 }
 
 // staticcheckAll are the arguments for every check. staticcheck runs its quick
-// fixes, which editors show, only when asked to. golyze does not read
-// staticcheck's comments, so staticcheck has to show what they hide.
-var staticcheckAll = []string{"-f", "json", "-checks", "all", "-show-ignored", "-debug.run-quickfix-analyzers"}
+// fixes, which editors show, only when asked to.
+var staticcheckAll = []string{"-f", "json", "-checks", "all", "-debug.run-quickfix-analyzers"}
+
+// disarmComments changes the //lint: comments of a clone into others of the same
+// length, until restore checks the files out again. staticcheck honors them and
+// golyze does not. staticcheck's -show-ignored does not show what they hide from
+// U1000, which takes what they name for used, and what only that uses.
+func disarmComments(dir string) (restore func() error, err error) {
+	restore = func() error { return mustRun(dir, nil, "git", "checkout", "--", ".") }
+	return restore, filepath.WalkDir(dir, func(name string, e fs.DirEntry, err error) error {
+		if err != nil || !e.Type().IsRegular() || filepath.Ext(name) != ".go" {
+			return err
+		}
+		src, err := os.ReadFile(name)
+		if err != nil || !bytes.Contains(src, []byte("//lint:")) {
+			return err
+		}
+		return os.WriteFile(name, bytes.ReplaceAll(src, []byte("//lint:"), []byte("//off0:")), 0o644)
+	})
+}
 
 // runTool runs a program on the packages of a repository and returns what it
 // printed. exit is the exit code with which it says that it found something.
@@ -167,8 +192,9 @@ func compare(dir string, golyze findings.Output, tools map[string][]findings.Fin
 				f.File = filepath.ToSlash(rel)
 			}
 			if _, ok := generated[file]; !ok {
-				// The files that cgo writes are in the build cache, outside dir.
-				generated[file] = !filepath.IsLocal(f.File) || isGenerated(file)
+				// The files that cgo writes are in the build cache, outside dir. A
+				// //line directive can name the template that a file was made from.
+				generated[file] = !filepath.IsLocal(f.File) || !slices.Contains([]string{".go", ".s"}, filepath.Ext(file)) || isGenerated(file)
 			}
 			if generated[file] {
 				inGenerated[f] = true
