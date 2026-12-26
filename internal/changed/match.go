@@ -210,6 +210,9 @@ func (t lineTexts) foreign(f *finding, is report.Issue) {
 	f.wholeFile = is.WholeFile
 }
 
+// closing matches a line that only closes what stands above it.
+var closing = regexp.MustCompile(`^[})\]][})\]();,]*\s*(//.*)?$`)
+
 // number matches a number that is not part of a name such as sha256.
 var number = regexp.MustCompile(`\b[0-9]+\b`)
 
@@ -246,6 +249,7 @@ func (t lineTexts) below(f *finding) []byte {
 // the one of another file. A comment
 // that covers its file covers other code there, and one with nothing but the
 // end of a block or of the file under it has no code to be known by.
+// Code can start after a closing bracket, as in `} else {`.
 func (t lineTexts) portable(f *finding) bool {
 	switch {
 	case f.wholeFile:
@@ -254,7 +258,7 @@ func (t lineTexts) portable(f *finding) bool {
 		return true
 	}
 	below := t.below(f)
-	return len(below) > 0 && !bytes.ContainsAny(below[:1], "})]")
+	return len(below) > 0 && !closing.Match(below)
 }
 
 // line returns a finding's line, or nothing when the file does not have it.

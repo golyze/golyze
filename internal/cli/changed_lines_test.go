@@ -292,6 +292,7 @@ func TestRunChangedJSON(t *testing.T) {
 // is not taken for it.
 func TestRunChangedForeignSuppressionThatMoved(t *testing.T) {
 	const comment = "//nolint:errcheck"
+	const branches = "\tif a {\n\t\tprintln(1)\n\t" + comment + "\n\t} else if b {\n\t\tprintln(2)\n\t}\n"
 	for name, test := range map[string]struct {
 		before, after map[string]string
 		code          int
@@ -319,6 +320,11 @@ func TestRunChangedForeignSuppressionThatMoved(t *testing.T) {
 			after:  map[string]string{"a/a.go": "package a\n\nfunc F() {\n}\n", "a/b.go": "package a\n\nfunc G() {\n\t" + comment + "\n}\n"},
 			code:   1,
 			want:   "a/b.go:4 golyze/foreign-suppression\n1 new since HEAD (1 existing not shown)\n",
+		},
+		"above an else, into another declaration": {
+			before: map[string]string{"a/a.go": "package a\n\nfunc F(a, b bool) {\n" + branches + "}\n", "a/b.go": "package a\n\nfunc G(a, b bool) {\n\tprintln()\n}\n"},
+			after:  map[string]string{"a/a.go": "package a\n\nfunc F(a, b bool) {\n\tprintln(a, b)\n}\n", "a/b.go": "package a\n\nfunc G(a, b bool) {\n\tprintln()\n" + branches + "}\n"},
+			want:   "0 new since HEAD (2 existing not shown)\n",
 		},
 		"above the package clause": {
 			before: map[string]string{"a/a.go": comment + "\n\npackage a\n", "a/b.go": "package a\n"},
