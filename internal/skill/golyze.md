@@ -86,6 +86,7 @@ golyze baseline update
 Run it after you fixed, renamed or moved code with recorded findings, when golyze names the command, and when the user wants a rule turned on. Commit the files that it changes with the code.
 
 - It refuses findings in code that you wrote: `not recorded, since this change wrote the code`. Fix those.
+- When it writes nothing because a package `does not type-check` at the base, commit only what makes that package type-check. Run `golyze baseline update --base <that commit> ./pkg` with only that package as the target, then `golyze baseline update` again. The first also records what earlier commits of the branch wrote in the package: tell the user which. Do not edit the record by hand.
 - Your change can cause findings in code that you did not edit, such as callers of a function that you deprecated. Fix them when you can. When you leave them and the command records them, tell the user which.
 - When a merge or rebase conflicts in `.golyze/baseline/`, take the side of the default branch and run the command again.
 

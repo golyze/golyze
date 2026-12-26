@@ -112,6 +112,9 @@ type comparison struct {
 	// wrote are those of the findings that the change added, in any code of the
 	// modules, that are in code that it wrote.
 	wrote []report.Issue
+	// untold are the findings left out of added since their package did not
+	// type-check before, so golyze cannot tell whether the change wrote them.
+	untold []report.Issue
 	// recorded are the rules of which the baseline has more findings than before.
 	recorded []report.Recorded
 	diff     *changed.Diff
@@ -556,7 +559,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	c.notCompared = slices.Compact(c.notCompared)
 	added = slices.DeleteFunc(added, func(is report.Issue) bool {
 		name, ok := repo.Rel(is.Pos.Filename)
-		return ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
+		drop := ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
+		if drop {
+			c.untold = append(c.untold, is)
+		}
+		return drop
 	})
 	// These are often about the machine, so the reference has them too. The
 	// packages would stay unchecked in every run without a word.
