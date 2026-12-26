@@ -321,12 +321,15 @@ func inside(dir, root string) bool {
 }
 
 // dir is filepath.EvalSymlinks, which looks at every directory above again for
-// each one. It is empty for a directory that is not there.
+// each one. A directory that is not there, as of a new file in an editor, is
+// below what is above it. It is empty when that cannot be told.
 func (w *writable) dir(dir string) string {
 	at, ok := w.dirs[dir]
 	if !ok {
 		above := filepath.Dir(dir)
-		if fi, err := os.Lstat(dir); err != nil || above == dir || fi.Mode()&fs.ModeSymlink != 0 {
+		fi, err := os.Lstat(dir)
+		there := err == nil && fi.Mode()&fs.ModeSymlink == 0
+		if above == dir || !there && !errors.Is(err, fs.ErrNotExist) {
 			at, _ = filepath.EvalSymlinks(dir)
 		} else if above = w.dir(above); above != "" {
 			at = filepath.Join(above, filepath.Base(dir))
