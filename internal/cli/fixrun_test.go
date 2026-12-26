@@ -753,6 +753,39 @@ func TestRunFixChanged(t *testing.T) {
 	wantFiles(t, map[string]string{"lib/lib.go": want})
 }
 
+// With --new --fix, the line about --fix-suggestions counts the new findings
+// only, with and without a safe fix that makes another golyze report.
+func TestRunFixChangedCountsSuggestions(t *testing.T) {
+	changedRepo(t)
+	const old = "package lib\n\nimport \"fmt\"\n\nfunc Load() {}\n\nfunc Old(s string) string { return fmt.Sprintf(\"%s\", s) }\n"
+	const shadow = "package shadow\n\nimport \"fmt\"\n\nfunc F(s string) string { return fmt.Sprintf(\"%s\", s) }\n"
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  modernize/any: error\n  staticcheck/S1025: error\n" +
+			"overrides:\n  - files: [shadow/**]\n    rules:\n      staticcheck/S1025: shadow\n",
+		"lib/lib.go": old, "shadow/shadow.go": "package shadow\n",
+	})
+	commitAll(t)
+	added := old + "\nfunc New(s string) string { return fmt.Sprintf(\"%s\", s) }\n"
+	const line = "\n1 more finding can be fixed with --fix-suggestions\n1 new since HEAD (1 existing not shown)\n"
+	for _, safe := range []string{"", "\nfunc NewAny(x interface{}) {}\n"} {
+		put(t, map[string]string{"lib/lib.go": added + safe, "shadow/shadow.go": shadow})
+		code, stdout, stderr := run("run", "--new=HEAD", "--fix")
+		if code != 1 || strings.Count(stdout, ": fixed: ") != strings.Count(safe, "func") || !strings.Contains(stdout, line) || stderr != "" {
+			t.Errorf("%q: exit %d\n%s%s", safe, code, stdout, stderr)
+		}
+	}
+	for _, args := range [][]string{{"--fix", "--diff"}, {"--fix", "--format", "json"}, nil} {
+		_, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
+		if strings.Contains(stdout+stderr, "can be fixed") {
+			t.Errorf("%q:\n%s%s", args, stdout, stderr)
+		}
+	}
+	code, stdout, stderr := run("run", "--new=HEAD", "--fix-suggestions")
+	if code != 0 || strings.Count(stdout, ": fixed: ") != 1 || strings.Contains(stdout, "can be fixed") || stderr != "" {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
 // What was there before the change is left as it is, also in a file that other fixes
 // change. What the change wrote is fixed even if it is in the baseline.
 func TestRunFixChangedWithABaseline(t *testing.T) {

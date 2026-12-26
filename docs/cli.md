@@ -709,7 +709,7 @@ A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configu
 
 What was fixed comes before the findings, one line each. The position is the one that the finding had when it was fixed, so earlier fixes in the file can have moved it. A fix that a later one undid is not listed. `--max-diagnostics` limits these lines apart from the findings, and the `json` format lists them in `Fixed`, in the form of `Issues`.
 
-In the `text` format, a line before the last one counts those that `--fix` can fix; with `--fix`, those that `--fix-suggestions` can. It is left out with `--new`.
+In the `text` format, a line before the last one counts those that `--fix` can fix; with `--fix`, those that `--fix-suggestions` can. With `--new`, the line is there only with `--fix`, and counts only the new findings.
 
 With `--diff`:
 

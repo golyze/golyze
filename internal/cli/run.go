@@ -304,7 +304,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		writeNotNeeded(stderr, res.NotNeeded, rel)
 		writeUnusedConfigs(stderr, lookup, res, rel)
-		if cmp == nil && !isJSON && !fixes.diff {
+		if (cmp == nil || fixes.safe) && !isJSON && !fixes.diff {
 			fmt.Fprint(stdout, fixes.more(res.Issues, res.Safe))
 		}
 		// A diff shows no findings.
