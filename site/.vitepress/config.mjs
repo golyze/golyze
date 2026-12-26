@@ -1,7 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkRendered, checkSource } from '../plain.mjs'
+import { frontmatter, plainMarkdown, plainPages } from '../plain.mjs'
 
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url))
 const repo = 'https://github.com/golyze/golyze/blob/main/'
@@ -17,7 +17,6 @@ const pages = {
   benchmarks: 'Benchmarks',
 }
 const published = new Set(Object.keys(pages).map(page => `${page}.md`))
-for (const page of published) checkSource(page, readFileSync(docs + page, 'utf8'))
 
 export default {
   title: 'golyze',
@@ -26,6 +25,7 @@ export default {
   srcExclude: readdirSync(docs, { recursive: true }).filter(file => file.endsWith('.md') && !published.has(file)),
   rewrites: { 'README.md': 'index.md' },
   vite: {
+    plugins: [plainPages(docs, published)],
     publicDir: fileURLToPath(new URL('../public', import.meta.url)),
     // The pages are outside this directory, where Vite does not find vue.
     resolve: {
@@ -41,14 +41,13 @@ export default {
     // GitHub shows none of these either.
     html: false,
     attrs: { disable: true },
+    frontmatter,
     // The heading IDs of GitHub, so that `cli.md#cache` works in both places.
     anchor: {
       slugify: s => s.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '').replace(/ /g, '-'),
     },
     config(md) {
-      md.block.ruler.disable('snippet')
-      const render = md.renderer.render
-      md.renderer.render = (...args) => checkRendered(args[2].relativePath, render.apply(md.renderer, args))
+      plainMarkdown(md)
       // Without HTML, the comment at the top of a generated page would show.
       md.block.ruler.before('paragraph', 'comment', (state, line, _end, silent) => {
         if (!/^<!--(?:(?!-->).)*-->$/.test(state.getLines(line, line + 1, 0, false).trim())) return false

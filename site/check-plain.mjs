@@ -25,15 +25,18 @@ const text = {
 const refused = {
   'front matter': '---\nhead: [[script, {}, "alert(1)"]]\n---',
   'front matter in JavaScript': `---js\n{ x: ${write} }\n---`,
+  'front matter after byte order marks': `\uFEFF\uFEFF---js\n{ x: ${write} }\n---`,
   include: '<!--@include: ../secret.txt-->',
   'alert title': `> [!TIP] <b ${active}>x</b>\n> x`,
+  'link in an alert title': '> [!TIP] <a href="javascript:alert(1)">x</a>\n> x',
   'code group title': `::: code-group\n~~~js [<b ${active}>x</b>]\nx\n~~~\n:::`,
+  'link in a code group title': '::: code-group\n~~~js [<a href="javascript:alert(1)">x</a>]\nx\n~~~\n:::',
   'code language': `~~~=js"><b\t${active.replaceAll(' ', '\t')}>x</b>\nx\n~~~`,
   'code of Vue': `\`\`\`js-vue\n{{ <b ${active}>x</b> }}\n\`\`\``,
   'image with a query': `![x](./cli.md?x)\n\n<script>\n${write}\nexport default {}\n</script>`,
 }
 
-async function render(name, page) {
+async function render(name, page, file = 'cli.md') {
   const root = join(temp, name.replaceAll(' ', '-'))
   const site = join(root, 'site')
   await mkdir(join(site, '.vitepress'), { recursive: true })
@@ -42,7 +45,7 @@ async function render(name, page) {
   await cp(join(import.meta.dirname, 'plain.mjs'), join(site, 'plain.mjs'))
   await symlink(join(import.meta.dirname, 'node_modules'), join(site, 'node_modules'))
   await writeFile(join(root, 'secret.txt'), 'content of another file')
-  await writeFile(join(root, 'docs/cli.md'), page)
+  await writeFile(join(root, 'docs', file), page)
   await build(site)
   return readFile(join(site, '.vitepress/dist/cli.html'), 'utf8')
 }
@@ -59,6 +62,7 @@ try {
     await assert.rejects(render(name, page), /the site does not allow/, `${name}: was not refused`)
     assert(!existsSync(marker), `${name}: a page ran code during the build`)
   }
+  await assert.rejects(render('page not in the menu', '# x', '!x.md'), /the site does not allow/)
 } finally {
   await rm(temp, { recursive: true, force: true })
 }

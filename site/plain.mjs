@@ -1,25 +1,58 @@
-// VitePress compiles the HTML of a page as a Vue template, and copies parts of
-// the Markdown into it unescaped. A page could therefore run code during the
-// build and in the browser. These checks fail the build instead.
+// VitePress compiles the HTML of a page as a Vue template, runs JavaScript in
+// front matter, and copies parts of the Markdown into the HTML unescaped. A
+// page could therefore run code during the build and in the browser. These
+// checks fail the build instead.
+import { relative } from 'node:path'
 
-// Front matter can hold JavaScript, and an included file its own front matter.
-export function checkSource(page, source) {
-  if (/^\uFEFF?---/.test(source)) throw new Error(`docs/${page} starts with front matter or a rule, which the site does not allow`)
-  if (/@include|__VP_/.test(source)) throw new Error(`docs/${page} contains @include or __VP_, which the site does not allow`)
+const refuse = (page, what) => {
+  throw new Error(`docs/${page} has ${what}, which the site does not allow`)
+}
+
+// Sees the pages that are built and the text that VitePress gets, whatever a
+// file is called and whatever Vite removes from its start.
+export const plainPages = (docs, published) => ({
+  name: 'plain-pages',
+  enforce: 'pre',
+  transform(source, id) {
+    const page = relative(docs, id)
+    if (!id.endsWith('.md')) return
+    if (!published.has(page)) throw new Error(`docs/${page} is not in the menu, so the site does not allow it`)
+    if (/^\uFEFF*---/.test(source)) refuse(page, 'front matter')
+    if (/@include|__VP_/.test(source)) refuse(page, '@include or __VP_')
+  },
+})
+
+// The index of the search reads the pages without Vite.
+const engine = () => {
+  throw new Error('a page has JavaScript in its front matter, which the site does not allow')
+}
+export const frontmatter = { grayMatterOptions: { engines: { js: engine, javascript: engine } } }
+
+export function plainMarkdown(md) {
+  md.block.ruler.disable('snippet')
+  md.core.ruler.push('plain', ({ tokens, env }) => {
+    for (const token of tokens.flatMap(t => [t, ...(t.children ?? [])])) {
+      // The two texts that VitePress does not escape.
+      if (token.type === 'fence' && !/^(?!.*-vue)[\w+#.-]*$/.test(token.info.trim())) refuse(env.relativePath, `more than a language after a code fence (${token.info})`)
+      if (token.type === 'github_alert_open' && /[^\w ]/.test(token.meta.title)) refuse(env.relativePath, `a title of an alert (${token.meta.title})`)
+      // Vite loads a file whose URL has a query as code.
+      if (token.type === 'image' && !/^(?:https:\/\/|[\w./-]+$)/.test(token.attrGet('src'))) refuse(env.relativePath, `an image with a special URL (${token.attrGet('src')})`)
+    }
+  })
+  const render = md.renderer.render
+  md.renderer.render = (...args) => checkTags(args[2]?.relativePath, render.apply(md.renderer, args))
 }
 
 const tags = 'a|blockquote|br|button|code|del|details|div|em|h[1-6]|hr|img|input|label|li|ol|p|pre|s|span|strong|summary|table|tbody|td|th|thead|tr|ul'
 const attributes = 'alt|aria-label|checked|class|data-title|disabled|for|height|href|id|name|rel|src|start|style|tabindex|target|title|type|v-pre|width'
 const tag = new RegExp(`</?(?:${tags})(?: (?:${attributes})(?:="[^"<>]*")?)* ?/?>`, 'y')
 
-// Every `<` has to start a tag with nothing but these static attributes. `{{`
-// would start an expression, and Vite runs an image whose URL has a query.
-export function checkRendered(page, html) {
+// In case VitePress leaves another text unescaped: every `<` has to start a tag
+// with nothing but static attributes. `{{` would start an expression.
+function checkTags(page, html) {
   for (let i = html.indexOf('<'); i !== -1; i = html.indexOf('<', tag.lastIndex)) {
     tag.lastIndex = i
-    if (!tag.test(html)) throw new Error(`docs/${page} becomes HTML that the site does not allow: ${html.slice(i, i + 120)}`)
-    const image = html.slice(i, tag.lastIndex).match(/^<img .*?src="([^"]*)"/)
-    if (image && !/^[\w./-]+\.(?:png|svg)$/.test(image[1])) throw new Error(`docs/${page} has an image that the site does not allow: ${image[1]}`)
+    if (!tag.test(html)) refuse(page, `HTML (${html.slice(i, i + 120)})`)
   }
   return html.replaceAll('{{', '&#123;&#123;')
 }

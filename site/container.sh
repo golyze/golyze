@@ -8,6 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+image=node:24.24.0-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+
 stop=$(openssl rand -hex 16)
 trap 'echo "::$stop::" >&2' EXIT
 echo "::stop-commands::$stop" >&2
@@ -15,5 +17,5 @@ echo "::stop-commands::$stop" >&2
 docker run --rm --init --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
   --volume "$PWD:/golyze:ro" --env HOME=/tmp/home --env CI=true \
   --env CLOUDFLARE_API_TOKEN --env CLOUDFLARE_ACCOUNT_ID \
-  "node:$(cat site/.node-version)-slim" \
+  "$image" \
   sh -euc "mkdir ~ && cp -R /golyze/docs /golyze/site ~ && cd ~/site && npm ci --ignore-scripts >&2 && $1"

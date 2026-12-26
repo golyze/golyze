@@ -72,14 +72,14 @@ Other tests compare what is written by hand with the code: the commands, flags a
 
 ### The documentation site
 
-`site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress. What only the site needs is in `site`, and `site/.vitepress/config.mjs` lists the published pages. A link to any other file leads to GitHub.
+`site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress, and nothing but the language after a code fence. The build refuses what could run code. What only the site needs is in `site`, and `site/.vitepress/config.mjs` lists the published pages. A link to any other file leads to GitHub.
 
 ```sh
 nix develop --command just site-dev     # serve the site, and reload it when a page changes
 nix develop --command just site-check   # build it, and check its links and anchors as CI does
 ```
 
-Without Nix, install Node.js in the version of `site/.node-version` and [lychee](https://github.com/lycheeverse/lychee).
+Without Nix, install Node.js 24 and [lychee](https://github.com/lycheeverse/lychee).
 
 ## The cache
 
