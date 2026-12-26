@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -94,6 +95,10 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if err := u.allowed(relativeTo(dir)); err != nil {
 			return fail(err)
 		}
+		outside, err := u.outside(o)
+		if err != nil {
+			return fail(err)
+		}
 		var updates []*baseline.Update
 		for _, m := range u.modules {
 			update, err := m.record.With(m.want)
@@ -106,7 +111,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if err := baseline.Write(updates...); err != nil {
 			return fail(err)
 		}
-		return u.write(inv.stdout, relativeTo(dir))
+		return u.write(inv.stdout, relativeTo(dir), outside)
 	}
 }
 
@@ -353,8 +358,74 @@ func (u *recordUpdate) allowed(rel func(string) string) error {
 	return fmt.Errorf("%s %s not in the record, and golyze cannot tell whether a change wrote the code, so nothing was written: %w", count(n, "finding"), are, why)
 }
 
-// write prints what became of the records, and returns the exit code.
-func (u *recordUpdate) write(w io.Writer, rel func(string) string) int {
+// outside returns the findings that golyze run reports and no record can hold, since
+// their file is in none of the modules, each with why. o are the options of the run.
+func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
+	unrecordable := func(issues []report.Issue) []report.Issue {
+		return slices.DeleteFunc(slices.Clone(issues), func(is report.Issue) bool {
+			if is.Linter == "typecheck" || is.Level != config.Error.String() && is.Level != config.Warning.String() {
+				return true
+			}
+			_, _, ok := u.now.EntryOf(is)
+			return ok
+		})
+	}
+	found := unrecordable(u.now.Issues)
+	if len(found) == 0 {
+		return nil, nil
+	}
+	// The run had all of each module, and a finding outside them does not tell
+	// which package it is of, so that only a run of the targets alone can.
+	if patterns := u.targets.Patterns(); len(patterns) > 0 {
+		o.Patterns, o.Compare, o.Warn, o.Progress = patterns, true, io.Discard, false
+		res, err := engine.Run(o)
+		if err != nil {
+			return nil, err
+		}
+		if len(res.Errors) > 0 {
+			return nil, errors.Join(res.Errors...)
+		}
+		if found = unrecordable(res.Issues); len(found) == 0 {
+			return nil, nil
+		}
+	}
+	found = (&report.Processor{UniqByLine: true}).Finish(found)
+	// A finding of a dependency that is a target says which one to leave out.
+	targets := map[string][]string{}
+	for _, p := range u.targets.Patterns() {
+		dirs, err := load.Dirs(load.Options{Dir: o.Dir, Patterns: []string{p}, Tags: u.now.Tags})
+		if err != nil {
+			return nil, err
+		}
+		targets[p] = dirs
+	}
+	modcache := load.ReadGoEnv(load.Options{Dir: o.Dir})["GOMODCACHE"]
+	for i, is := range found {
+		at := slices.IndexFunc(u.targets.Patterns(), func(p string) bool {
+			return slices.ContainsFunc(targets[p], func(d string) bool { return sameFile(d, is.Place.Dir) })
+		})
+		next := "fix the code that causes it, or ask the user whether to turn " + escape.Text(is.Rule) + " off"
+		if report.AboutGolyze(is.Linter, is.Rule) {
+			next = "fix the code"
+		}
+		why := "since a record has only the findings in its module, and this file is outside"
+		if at >= 0 {
+			p := escape.Text(u.targets.Patterns()[at])
+			why = "since no record that this command can update has " + p
+			next = "fix the code, or leave " + p + " out of the targets"
+			// Nobody edits a dependency there.
+			if rel, err := filepath.Rel(modcache, is.Place.Dir); err == nil && filepath.IsLocal(rel) {
+				next = "leave " + p + " out of the targets"
+			}
+		}
+		found[i].Note = "not recorded, " + why + "\nnext: " + next
+	}
+	return found, nil
+}
+
+// write prints what became of the records, and returns the exit code. outside are
+// findings that are in none of them.
+func (u *recordUpdate) write(w io.Writer, rel func(string) string, outside []report.Issue) int {
 	var refused []report.Issue
 	for _, m := range u.modules {
 		refused = append(refused, m.refused...)
@@ -366,6 +437,7 @@ func (u *recordUpdate) write(w io.Writer, rel func(string) string) int {
 		}
 		refused[i].Note = "not recorded, since this change wrote the code\nnext: " + next
 	}
+	refused = append(refused, outside...)
 	report.WriteText(w, refused, rel)
 	for _, m := range u.modules {
 		in := ""
