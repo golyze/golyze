@@ -205,7 +205,7 @@ func (t *targets) unlintedDirs(b *buildOf, args, mains []string) report.NotLinte
 	if len(args) > 0 && len(t.whole) == 0 {
 		return report.NotLinted{}
 	}
-	return unlintedDirs(b.dir, t.whole, mains, b.lints)
+	return unlintedDirs(b.dir, b.env()["GOMODCACHE"], t.whole, mains, b.lints)
 }
 
 // none reports that only skipped files were named. Loading no pattern would
