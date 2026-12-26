@@ -27,7 +27,7 @@ next: edit the rule and the examples, run `go test ./...` in .golyze/rules, then
 - A name has lower-case letters, digits and `_`. One that is taken is an error, and nothing is written.
 - At `shadow`, the rule's findings fail no run, and `golyze run --new` does not list a change to it while you refine it.
 
-`.golyze/rules/` is a Go module of its own, which keeps the rules' dependencies out of your project. `golyze rule new` and [`golyze rule add`](#use-a-published-one) create it when there is none. In a repository with a `go.work` file, set `GOWORK=off` for the `go` commands that you run there.
+`.golyze/rules/` is a Go module of its own, which keeps the rules' dependencies out of your project. `golyze rule new` and [`golyze rule add`](#use-a-published-one) create it when there is none. Its path ends in `/rules`, such as `example.com/shop/rules`, or in `/golyzerules` when your module already has a package at that path. In a repository with a `go.work` file, set `GOWORK=off` for the `go` commands that you run there.
 
 The package of the module lists the analyzers in a variable named `Analyzers`:
 
@@ -351,7 +351,7 @@ When it lists nothing, no options and no line about opened files, go on with the
 
 Then:
 
-1. Name the rule in a `go.vet` file at the root of the module. `Analyzers` is the list in `.golyze/rules/`, and the name in brackets is the rule's ID without `local/`:
+1. Name the rule in a `go.vet` file at the root of the module. `Analyzers` is the list in `.golyze/rules/`, and the name in brackets is the rule's ID without `local/`. Here and below, `example.com/shop/rules` stands for the path on the `module` line of `.golyze/rules/go.mod`:
 
    ```text
    enable ./... example.com/shop/rules.Analyzers[errcheck]
@@ -452,7 +452,7 @@ var Analyzers = golyze.Analyzers
 
 ```sh
 cd .golyze/rules
-go mod init example.com/shop/rules # only when there is no go.mod yet
+go mod init example.com/shop/rules # only when there is no go.mod yet; not the path of a package of yours
 go get github.com/acme/golyze@v1.0.0
 go mod tidy
 ```

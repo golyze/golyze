@@ -645,6 +645,24 @@ func TestNewPath(t *testing.T) {
 	if got := NewPath("", top); got != "golyze.local/rules" {
 		t.Errorf("without a module: %s", got)
 	}
+
+	// Packages of the repository at the paths a module would get.
+	write(t, top, map[string]string{
+		"rules/r.go":          "package rules\n",
+		"a/rules/r_test.go":   "package rules\n",
+		"a/golyzerules/r.go":  "package golyzerules\n",
+		"b/rules/list.yaml":   "",
+		"b/rules/sub/sub.go":  "package sub\n",
+		"github/x/rules/r.go": "package rules\n",
+	})
+	for home, want := range map[string]string{
+		".": "example.com/shop/golyzerules", "a": "example.com/shop/a/golyzerules2", "b": "example.com/shop/b/rules",
+		".github/x": "example.com/shop/github/x/golyzerules",
+	} {
+		if got := NewPath(top, filepath.Join(top, home)); got != want {
+			t.Errorf("%s: %s, want %s", home, got, want)
+		}
+	}
 }
 
 func TestWrite(t *testing.T) {
