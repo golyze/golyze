@@ -1,12 +1,13 @@
 name: Release
 
-# Keeps the release pull request. After its merge, tags the first commit that
-# passes CI and starts publish.yaml on the tag. See release/main.go.
+# Keeps the release pull request. After its merge, tags the commit once CI has
+# passed on main, and starts publish.yaml on the tag. Each run also starts it
+# for an earlier version whose publication failed.
 on:
   # The App trusts this file on main for this event only, so renaming the file
   # or changing the event needs a change of the App's policy.
   # This runs main's copy of the file with a write token, and only for pushes
-  # to main. It checks out main, never the code of a pull request.
+  # to main. It never checks out the code of a pull request.
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI]
     types: [completed]
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.event.workflow_run.event == 'push'
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -37,20 +38,15 @@ jobs:
         uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          permission-actions: read
           permission-contents: write
           permission-pull-requests: write
       - uses: actions/checkout@v6.0.2
         with:
-          ref: main
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           token: ${{ steps.app.outputs.token }}
           persist-credentials: true
-      - uses: actions/setup-go@v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - id: release
+      - name: Commit as the App
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BOT: ${{ steps.app.outputs.app-slug }}[bot]
@@ -58,7 +54,28 @@ jobs:
           id=$(gh api "users/$BOT" --jq .id)
           git config user.name "$BOT"
           git config user.email "$id+$BOT@users.noreply.github.com"
-          go run ./release
+      - id: release
+        uses: golyze/release-action@v0.0.2
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        with:
+          version-file: VERSION
+          # What golyze is built from. release/paths_test.go compares the
+          # packages with those that golyze links.
+          paths: |
+            cmd
+            golyzemain
+            internal
+            go.mod
+            go.sum
+            :(exclude)*_test.go
+            :(exclude,glob)**/testdata/**
+            :(exclude)internal/cachetest
+            :(exclude)internal/crashcheck
+            :(exclude)internal/scheduled
+            :(exclude)internal/schematest
+            :(exclude)internal/uncached
+            :(exclude)internal/upstream
 
   publish:
     needs: release

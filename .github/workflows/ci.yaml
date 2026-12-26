@@ -150,7 +150,7 @@ jobs:
   # The job test covers Linux. Only macOS shows whether a release for it builds
   # and runs a golyze with Go rules, and a tag cannot be taken back. A macOS
   # runner can take a long time to get, so only the pull request of the release
-  # waits for one (see release/main.go for its branch).
+  # waits for one. golyze/release-action names its branch.
   release-go-rules:
     if: ${{ !inputs.docs-only && github.head_ref == 'release/next' }}
     runs-on: macos-15

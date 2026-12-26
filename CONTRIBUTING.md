@@ -42,7 +42,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 |---|---|
 | `cmd/golyze`, `golyzemain`, `internal` | golyze itself: loading, type checking, the analysis driver, the cache, built-in and custom rules |
 | `bench` | The benchmark corpus and the harness that measures golyze on it, and compares it with go vet and staticcheck ([README](bench/README.md)) |
-| `release` | The command and the build script that the release workflows run ([Releases](#releases)) |
+| `release` | The scripts that build a release and check its installation, and the test of which files call for one ([Releases](#releases)) |
 | `docs` | Documentation ([contents](docs/README.md)) |
 | `site` | The configuration of the site that shows the pages of `docs` |
 
@@ -297,9 +297,9 @@ A pull request that adds an analyzer with facts, changes the options of one or m
 
 ## Releases
 
-Merging the release pull request is all it takes to release. The [Release](.github/workflows/release.yaml) workflow opens and updates that pull request, which changes only `VERSION`, after CI has run on `main`. Its CI also runs [Go rules](docs/custom-rules.md#analyzers) in a release build on macOS, which other pull requests do not wait for. The workflow acts as the `golyze-release` GitHub App, through [workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app), so no key is stored. After the merge:
+Merging the release pull request is all it takes to release. The [Release](.github/workflows/release.yaml) workflow opens and updates that pull request, which changes only `VERSION`, after CI has passed on `main`. Its CI also runs [Go rules](docs/custom-rules.md#analyzers) in a release build on macOS, which other pull requests do not wait for. The workflow uses [golyze/release-action](https://github.com/golyze/release-action), as the one of `golyze-vscode` does, and acts as the `golyze-release` GitHub App, through [workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app), so no key is stored. After the merge:
 
-1. The first commit on `main` that passes CI gets the tag. If CI fails, nothing is tagged; merge a fix, and leave `VERSION` as it is.
+1. The newest commit on `main` gets the tag once it has passed CI, with the changes merged until then. If CI fails, nothing is tagged; merge a fix, and leave `VERSION` as it is.
 2. The [Publish](.github/workflows/publish.yaml) workflow builds the archives and the [compiled packages](docs/custom-rules.md#build-from-compiled-packages) for Go rules, signs them with an attestation and publishes the release, which cannot be changed afterwards. If it fails, re-run its failed jobs; the next push to `main` starts it again too. To give up on a version, delete its draft release after the next version is tagged.
 3. The [Homebrew](.github/workflows/homebrew.yaml) workflow starts the update of [golyze/homebrew-tap](https://github.com/golyze/homebrew-tap), which verifies the release and commits its formula. It acts as the `golyze-tap` GitHub App, which can start and stop workflows of the tap but not write to it. An update that fails, mostly because GitHub has no macOS runner, is tried up to four times. After that, each push to `main` that passes CI starts it again until the formula is at the latest release; `gh workflow run homebrew.yaml` does so at once.
 4. The [Install](.github/workflows/install.yaml) workflow installs the release with mise and Nix on every platform. Then it writes the flake in [`release/nix`](release/nix), with the hashes of the archives, to the branch `nix`, as the `golyze-release` App. The flake cannot be on `main`: the archives contain the commit they are built from, so no commit can hold their hashes. A failed update is tried again as for Homebrew. mise reads the releases by itself.
@@ -314,7 +314,7 @@ A release is built with the Go of the `toolchain` line in `go.mod`, which is the
 
 ### What calls for a release
 
-A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or breaking change, and changes a file that reaches users: `cmd`, `golyzemain`, `internal`, `go.mod` or `go.sum`, except for tests and the packages in `internal` that golyze does not link. Other commits are part of the next release.
+A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or breaking change, and changes a file that reaches users: `cmd`, `golyzemain`, `internal`, `go.mod` or `go.sum`, except for tests and the packages in `internal` that golyze does not link. The input `paths` in `release.yaml` lists them. Other commits are part of the next release.
 
 | Version | Meant for | Next version |
 |---|---|---|
