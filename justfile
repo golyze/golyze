@@ -118,6 +118,26 @@ test-neovim *args:
 build:
     go build ./...
 
+# Build the documentation site, and check the links and anchors of the Markdown
+# and of the built pages. The site turns a link to a file it does not show into
+# one to GitHub, so only the Markdown shows that such a file is missing.
+site-check: site-install && site-links
+    npm --prefix site run build
+    npm --prefix site run check-plain
+
+# The part of site-check that needs a built site and no packages.
+site-links:
+    lychee --offline --include-fragments --no-progress *.md docs/*.md docs/brand/*.md
+    lychee --offline --include-fragments --no-progress --root-dir "$PWD/site/.vitepress/dist" site/.vitepress/dist/*.html
+
+# Serve the documentation site and reload it on a change of docs.
+site-dev: site-install
+    npm --prefix site run dev
+
+# The install scripts of packages are code that no part of the site needs.
+site-install:
+    npm --prefix site ci --ignore-scripts
+
 # Regenerate the standard library facts golyze embeds, for both CGO_ENABLED
 # values. Rebuild golyze afterwards.
 # Covers the Go release golyze is built with, the one the bench corpus pins,

@@ -14,7 +14,7 @@
   // actions.lock holds the commits, so uses: lines stay on version tags.
   "ignorePresets": ["helpers:pinGitHubActionDigests"],
 
-  "enabledManagers": ["gomod", "github-actions", "nix", "custom.regex"],
+  "enabledManagers": ["gomod", "github-actions", "nix", "npm", "custom.regex"],
 
   "customManagers": [
     // just's version and the digest of its SHA256SUMS change together. The
@@ -38,6 +38,25 @@
       ],
       "depNameTemplate": "jdx/arbitre",
       "datasourceTemplate": "github-release-attachments",
+    },
+    // lychee's version and the digest of its Linux archive, likewise.
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/site\\.yaml$/"],
+      "matchStrings": [
+        "LYCHEE_VERSION: (?<currentValue>\\S+)\\s+LYCHEE_SHA256: (?<currentDigest>[a-f0-9]{64})",
+      ],
+      "depNameTemplate": "lycheeverse/lychee",
+      "datasourceTemplate": "github-release-attachments",
+      // The repository also releases lychee-lib, with tags of its own.
+      "versioningTemplate": "regex:^lychee-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+    },
+    // The image that builds and publishes the documentation site.
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^site/container\\.sh$/"],
+      "matchStrings": ["image=(?<depName>node):(?<currentValue>\\S+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker",
     },
     // The current Neovim of the job neovim and the digest of its Linux archive,
     // likewise. The oldest one stays.
@@ -67,7 +86,7 @@
   "packageRules": [
     // Wait after a release to reduce supply-chain risk (security updates bypass this).
     {
-      "matchManagers": ["gomod", "github-actions", "custom.regex"],
+      "matchManagers": ["gomod", "github-actions", "npm", "custom.regex"],
       "minimumReleaseAge": "3 days",
       "prCreation": "not-pending",
       "internalChecksFilter": "strict",
@@ -83,6 +102,21 @@
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["!/^actions//"],
       "groupName": "github-actions (third-party)",
+    },
+    // VitePress 1 works with Vite 5, which has a vulnerability without a fix, so
+    // package.json overrides it with the newest major version that works too.
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vite"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false,
+    },
+    // This would take the newest version of every indirect package, without the
+    // wait after its release.
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "enabled": false,
     },
     // The modules that go.mod replaces with a copy: an update would change the
     // version there and not the code. internal/renovatetest compares this list

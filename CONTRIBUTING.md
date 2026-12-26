@@ -44,6 +44,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 | `bench` | The benchmark corpus and the harness that measures golyze on it, and compares it with go vet and staticcheck ([README](bench/README.md)) |
 | `release` | The command and the build script that the release workflows run ([Releases](#releases)) |
 | `docs` | Documentation ([contents](docs/README.md)) |
+| `site` | The configuration of the site that shows the pages of `docs` |
 
 Read the relevant section of the [design doc](docs/design.md) before you change behavior, and update it when a decision changes.
 
@@ -68,6 +69,17 @@ go test ./internal/doctest -run TestThirdPartyLicenses -update
 A test loads the YAML examples and the complete Go files in the README, `docs` and `internal/skill`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 
 Other tests compare what is written by hand with the code: the commands, flags and defaults in `docs/cli.md`, and every rule that a page names. A command that does not work yet has `(planned)` in its row.
+
+### The documentation site
+
+`site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress, and nothing but the language after a code fence. The build refuses what could run code. What only the site needs is in `site`, and `site/.vitepress/config.mjs` lists the published pages. A link to any other file leads to GitHub.
+
+```sh
+nix develop --command just site-dev     # serve the site, and reload it when a page changes
+nix develop --command just site-check   # build it, and check its links and anchors as CI does
+```
+
+Without Nix, install Node.js 24 and [lychee](https://github.com/lycheeverse/lychee).
 
 ## The cache
 

@@ -10,6 +10,7 @@ The core is written in Go (see "Alternatives considered" in the design doc for w
 
 - `cmd/golyze`, `golyzemain` and `internal/...`: the core, in the Go module `github.com/golyze/golyze` at the repository root. A run with the repository's Go rules builds golyze again with them through `golyzemain` (see `internal/worker`).
 - `bench`: the benchmark corpus and the harness that measures golyze on it and compares it with go vet and staticcheck (see [bench/README.md](bench/README.md)).
+- `site`: the configuration of the documentation site, built from `docs` with VitePress.
 - `release`: the command and the build script that the release workflows run (see "Releases" in [CONTRIBUTING.md](CONTRIBUTING.md)). It uses the standard library only.
 
 To see what each package of `internal` holds, run `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/... | grep -v third_party`. golyze does not link `internal/upstream` and `internal/scheduled`, which serve the checks of upstream projects, `internal/crashcheck`, which `just crash-check` runs, nor the test packages `internal/cachetest`, `internal/doctest`, `internal/renovatetest`, `internal/schematest` and `internal/uncached`.
@@ -29,6 +30,7 @@ Run commands inside the Nix dev shell. Use the `just` recipes, which CI runs too
 - `docs/rules.md` is generated. After a change of a built-in rule, `go test ./internal/doctest -run TestRulesPage -update` writes it.
 - `internal/skill/*.md` is what `golyze skill get` prints for agents that use golyze. A pull request that changes a command, or what an agent should do with a finding, updates it.
 - Of the lint and the tests, CI runs only `just conflict-markers` and `just test-docs` on a pull request that changes nothing but documentation (see the job `changes` in `.github/workflows/pull-request.yaml`). A test that reads the documentation therefore belongs in `internal/doctest`. The exception is the Neovim test of `docs/editors.md`, which the job `neovim` runs on every pull request.
+- `site` builds the documentation site from the pages of `docs` for users (see [CONTRIBUTING.md](CONTRIBUTING.md#the-documentation-site)). Keep `docs/*.md` free of front matter, HTML and the syntax of VitePress. After a change of a heading or a link there, `nix develop --command just site-check` finds broken links and anchors.
 - `internal/doctest` loads the YAML examples and the complete Go files. An example of something planned starts with a comment that contains `(planned)`, which skips it.
 
 ## Linters and copied code
