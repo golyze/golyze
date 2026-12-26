@@ -134,11 +134,7 @@ func goFlags() string {
 		return flags
 	}
 	// The file of go env -w, by which a golyze that stays running sees a change.
-	file := os.Getenv("GOENV")
-	if dir, err := os.UserConfigDir(); file == "" && err == nil {
-		file = filepath.Join(dir, "go", "env")
-	}
-	data, _ := os.ReadFile(file)
+	file, data := envFile("")
 	from := file + "\x00" + string(data)
 	asked.Lock()
 	defer asked.Unlock()
@@ -151,6 +147,48 @@ func goFlags() string {
 		asked.from, asked.flags = from, strings.TrimSpace(string(out))
 	}
 	return asked.flags
+}
+
+// envFile returns the file of go env -w that a go command in dir reads, or "",
+// and its text.
+func envFile(dir string) (string, []byte) {
+	file := os.Getenv("GOENV")
+	if config, err := os.UserConfigDir(); file == "" && err == nil {
+		file = filepath.Join(config, "go", "env")
+	}
+	if file == "" || file == "off" {
+		return "", nil
+	}
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(dir, file)
+	}
+	data, _ := os.ReadFile(file)
+	return file, data
+}
+
+// UserSettings returns what a go command in dir takes from the user beside its
+// environment: the text of the go env -w file, and the GOPATH that comes from
+// the home directory, or "" when GOPATH is set. The module cache is in it by
+// default.
+func UserSettings(dir string) (env, gopath string) {
+	_, data := envFile(dir)
+	if os.Getenv("GOPATH") != "" {
+		return string(data), ""
+	}
+	set := ""
+	for line := range strings.Lines(string(data)) {
+		// go takes the last line of a name, and an empty value sets nothing.
+		if value, ok := strings.CutPrefix(line, "GOPATH="); ok {
+			set = strings.TrimSuffix(value, "\n")
+		}
+	}
+	if set != "" {
+		return string(data), ""
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		gopath = filepath.Join(home, "go")
+	}
+	return string(data), gopath
 }
 
 func tagsFlag(f string) (value string, ok bool) {

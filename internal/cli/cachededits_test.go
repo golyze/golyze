@@ -389,3 +389,92 @@ func TestCachedEnvironment(t *testing.T) {
 		})
 	}
 }
+
+// TestCachedUserSettings is TestCachedEnvironment for the file of go env -w,
+// which the go command finds by HOME, XDG_CONFIG_HOME or GOENV.
+func TestCachedUserSettings(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The home directories of the test have caches of their own by default.
+	out, err := exec.Command("go", "env", "GOCACHE", "GOMODCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	caches := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for _, tc := range []struct {
+		name          string
+		before, after []string // DIR is the directory of the files
+		// found is whether the second run finds what the first does not. If not,
+		// cached is whether its result is that of the first.
+		found, cached bool
+		linux         bool // XDG_CONFIG_HOME counts only there
+	}{
+		{name: "HOME", found: true, before: []string{"HOME=DIR/empty"}, after: []string{"HOME=DIR/tagged"}},
+		// GOPATH does not tell the two apart.
+		{name: "HOME, one GOPATH", found: true, before: []string{"HOME=DIR/empty", "GOPATH=DIR/gopath"}, after: []string{"HOME=DIR/tagged", "GOPATH=DIR/gopath"}},
+		{name: "XDG_CONFIG_HOME", found: true, linux: true, before: []string{"XDG_CONFIG_HOME=DIR/empty/.config"}, after: []string{"XDG_CONFIG_HOME=DIR/tagged/.config"}},
+		{name: "GOENV", found: true, before: []string{"GOENV=DIR/untagged.env"}, after: []string{"GOENV=DIR/tagged/.config/go/env"}},
+		{name: "HOME moves GOPATH", before: []string{"HOME=DIR/empty"}, after: []string{"HOME=DIR/other"}},
+		{name: "HOME, GOPATH in the environment", cached: true, before: []string{"HOME=DIR/empty", "GOPATH=DIR/gopath"}, after: []string{"HOME=DIR/other", "GOPATH=DIR/gopath"}},
+		{name: "HOME, the same file", cached: true, before: []string{"HOME=DIR/same1"}, after: []string{"HOME=DIR/same2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.linux && runtime.GOOS != "linux" {
+				t.Skip("go does not read XDG_CONFIG_HOME here")
+			}
+			t.Parallel()
+			dir, cache := t.TempDir(), t.TempDir()
+			files := cachetest.Files{
+				"m/go.mod":      "module example.com/m\n\ngo 1.27\n",
+				"m/golyze.yaml": "rules:\n  modernize/any: error\n",
+				"m/a.go":        "package m\n",
+				"m/extra.go":    "//go:build extra\n\npackage m\n\nvar V interface{}\n",
+				"untagged.env":  "",
+			}
+			// Where go has the file on Linux and on macOS.
+			for _, config := range []string{".config/go", "Library/Application Support/go"} {
+				for _, home := range []string{"empty", "other", "tagged", "same1", "same2"} {
+					// Or go starts a process that writes to the directory after the test.
+					files[home+"/"+config+"/telemetry/mode"] = "off"
+				}
+				files["tagged/"+config+"/env"] = "GOFLAGS=-tags=extra\n"
+				for _, home := range []string{"same1", "same2"} {
+					files[home+"/"+config+"/env"] = "GOFLAGS=-tags=extra\nGOPATH=" + filepath.Join(dir, "gopath") + "\n"
+				}
+			}
+			if err := files.Write(dir); err != nil {
+				t.Fatal(err)
+			}
+			with := func(env []string, args ...string) cachetest.Runner {
+				all := []string{keptEnv + "=2", "GOENV=", "GOPATH=", "GOFLAGS=", "XDG_CONFIG_HOME=", "GOCACHE=" + caches[0], "GOMODCACHE=" + caches[1]}
+				for _, kv := range env {
+					all = append(all, strings.ReplaceAll(kv, "DIR", dir))
+				}
+				return cachetest.Command{Exe: exe, Dir: filepath.Join(dir, "m"), Env: all, Args: append(args, "./..."), Limit: time.Minute}.Run
+			}
+			base, _ := with(tc.before)(cache)
+			if !tc.found {
+				// As the home directory of an earlier CI job is.
+				home := strings.TrimPrefix(tc.before[0], "HOME=DIR/")
+				if err := os.RemoveAll(filepath.Join(dir, home)); err != nil {
+					t.Fatal(err)
+				}
+				second, _ := with(tc.after, "-v")(cache)
+				log := strings.Join(second, "\n")
+				if got := strings.Contains(log, "no change since the last run"); got != tc.cached {
+					t.Errorf("the second run comes from the cache: %v, want %v:\n%s", got, tc.cached, log)
+				}
+				return
+			}
+			runs := cachetest.Compare(cache, t.TempDir(), with(tc.after))
+			if diff := runs.Diff(); diff != "" {
+				t.Errorf("the cache changes what golyze reports\n%s", diff)
+			}
+			if slices.Equal(runs.Fresh, base) {
+				t.Errorf("the change leaves what golyze reports as it was:\n%s", strings.Join(base, "\n"))
+			}
+		})
+	}
+}
