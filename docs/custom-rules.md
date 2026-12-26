@@ -196,7 +196,9 @@ golyze: local/clock has been running on example.com/shop/token for 10s
 
 `golyze run --new` also runs the rules on the code before the change. A rule that is slow only there is named with the revision, as in `golyze: at origin/main: local/clock has been running …`.
 
-A rule that looks beyond the package it checks, for example by reading a file or listing what an import declares, makes golyze check more packages again after an edit. `golyze run -v` names the line that causes it.
+The findings of a rule in a package may depend only on the package, what its imports declare, its facts and its options. golyze does not follow what else a rule reads: cached findings can stay after a change of an environment variable or of another file, such as a list of banned names. The `go.mod` of the package's module is the exception: a rule that reads it sees its edits. `golyze run --no-cache` shows the current findings, as it reads no results from the cache. For a list that golyze should follow, write it in `options`.
+
+A rule that looks past what the package refers to, for example by listing what an import declares, makes golyze check more packages again after an edit. When golyze cannot tell what a rule looks up, `golyze run -v` names the line that causes it.
 
 The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. With empty caches, the first run took 50 seconds on a GitHub Linux runner, 45 of them to compile. With the Go caches of an earlier run it took 2 seconds, so keep those in CI too. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
