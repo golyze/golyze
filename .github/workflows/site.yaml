@@ -6,6 +6,7 @@ on:
   pull_request:
     paths: &paths
       - docs/**
+      - "*.md" # docs links to them
       - site/**
       - justfile
       - .github/actions/setup/**

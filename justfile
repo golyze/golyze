@@ -98,9 +98,11 @@ test-neovim *args:
 build:
     go build ./...
 
-# Build the documentation site and check its links and anchors. VitePress fails
-# on a link to a missing page, and lychee finds the missing anchors.
+# Build the documentation site, and check the links and anchors of the Markdown
+# and of the built pages. The site turns a link to a file it does not show into
+# one to GitHub, so only the Markdown shows that such a file is missing.
 site-check: site-install
+    lychee --offline --include-fragments --no-progress *.md docs/*.md docs/brand/*.md
     npm --prefix site run build
     npm --prefix site run check-plain
     lychee --offline --include-fragments --no-progress --root-dir "$PWD/site/.vitepress/dist" site/.vitepress/dist/*.html
