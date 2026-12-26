@@ -284,3 +284,22 @@ func TestNextForAnUnknownName(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// Names that differ only in _ share the file of a rule.
+func TestRuleNewWithATakenFileName(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod})
+	if code, _, stderr := run("rule", "new", "ab_c"); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	before, err := os.ReadFile(".golyze/rules/rules.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.FromSlash(".golyze/rules/abc.go") + " already exists; choose another name"
+	if code, stdout, stderr := run("rule", "new", "a_bc"); code != 2 || stdout != "" || !strings.Contains(stderr, want) {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if after, err := os.ReadFile(".golyze/rules/rules.go"); err != nil || string(after) != string(before) {
+		t.Errorf("rules.go is %q, %v", after, err)
+	}
+}

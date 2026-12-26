@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"go/token"
 	"go/types"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -574,6 +575,13 @@ func New(m Module, name string) (created *Created, err error) {
 	t := newTemplate(src.pkg, name)
 	if src.file == t.File+".go" {
 		return nil, fmt.Errorf("%q cannot name a rule: %s is the file with the list of rules", name, src.file)
+	}
+	// The file name leaves out _, so another rule can have it. Building over
+	// that file would only say that the other rule is undefined.
+	for _, file := range []string{t.File + ".go", t.File + "_test.go", t.data()} {
+		if _, err := os.Lstat(filepath.Join(m.Dir, filepath.FromSlash(file))); err == nil {
+			return nil, fmt.Errorf("%w; choose another name", &ErrTaken{filepath.Join(m.Shown, filepath.FromSlash(file))})
+		}
 	}
 	if src.declared[t.Var] {
 		return nil, &ErrTaken{t.Var + " in the package " + src.pkg}
