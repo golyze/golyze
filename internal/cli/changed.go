@@ -1094,6 +1094,7 @@ var findingsCommand = command{
 		tree := fs.String("tree", "", "copy of the file system's root that the packages are in; -in says where they are in the original")
 		part := fs.Bool("part", false, "lint only the files that need the Go rules of this golyze")
 		fresh := fs.Bool("fresh", false, "with -part, tell what this golyze could report on")
+		sole := fs.String("sole", "", "with -part, the only rules that have to run, with a comma between them")
 		start := fs.String("start", "", "with -tree, directory where the run on the working tree was started")
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
 		procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
@@ -1135,6 +1136,9 @@ var findingsCommand = command{
 				return 0
 			}
 			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: !*part, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Progress: !*part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, SkipUnread: true, TempDir: input.Temp}
+			if *sole != "" {
+				o.Rules, o.Sole = strings.Split(*sole, ","), true
+			}
 			if !*part {
 				others.places = &input.Places
 				o.Golyzes = others

@@ -21,6 +21,7 @@ import (
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // lookup returns how a run finds the configuration of a file.
@@ -58,6 +59,14 @@ type scope struct {
 	// root.
 	comparedFiles []string
 	packages      []string
+	// applied has the key of what applies at a place (see keyAt), and outside
+	// the packages that asked for the configuration of a file that is not theirs.
+	applied sync.Map
+	outside sync.Map
+	// selected is what runsOn found, by root.
+	selected map[*load.Package]map[*linters.Check]bool
+	// sole are the only rules that run, by ID, or nil for all (see Options.Sole).
+	sole []string
 	// under are the modules found under a directory.
 	under map[string]map[string]*modfile.File
 }
@@ -71,7 +80,7 @@ type aside struct {
 
 // newScope finds the configurations of the roots.
 func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, error) {
-	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}}
+	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}, selected: map[*load.Package]map[*linters.Check]bool{}}
 	var failed []string
 	errs := map[string]error{}
 	in := func(path string) *config.Config {
@@ -135,33 +144,101 @@ func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, 
 // none of p's, which only a //line directive names, has that of p: a cache
 // entry of p covers no other.
 func (s *scope) of(file string, p *load.Package) *config.Config {
+	if !s.holds(p, file) {
+		s.outside.Store(p, true)
+	}
 	if c := s.goMods[p]; c != nil && filepath.Base(file) == "go.mod" {
 		return c
 	}
 	return s.files[p]
 }
 
-// runsOn reports whether a configuration turns chk on for the files of p.
-func (s *scope) runsOn(chk *linters.Check, p *load.Package) bool { return s.on(s.files[p], chk) }
+// holds reports whether a file is one of p's, or the go.mod of its module: one
+// whose configuration the key of p covers.
+func (s *scope) holds(p *load.Package, file string) bool {
+	return slices.Contains(p.Sources, file) || slices.Contains(p.OtherFiles, file) || slices.Contains(p.Ignored, file) ||
+		s.goMods[p] != nil && file == filepath.Join(p.Module.Dir, "go.mod")
+}
 
-// selection returns driver.Options.Select: a rule runs only on the packages
-// whose configuration turns it on. Nil when all have the same rules.
-func (s *scope) selection() func(*load.Package) *driver.Selection {
-	if len(s.configs) < 2 {
-		return nil
+// configured lists the files of a root that findings can be in, each with its
+// configuration.
+func (s *scope) configured(p *load.Package) []reportedFile {
+	var out []reportedFile
+	for _, name := range slices.Concat(p.Sources, p.OtherFiles, p.Ignored) {
+		out = append(out, reportedFile{s.files[p], name})
 	}
-	made := map[*config.Config]*driver.Selection{}
-	return func(p *load.Package) *driver.Selection {
-		k := s.files[p]
-		if made[k] == nil {
-			made[k] = &driver.Selection{}
-			for _, chk := range s.checks {
-				if s.runsOn(chk, p) {
-					made[k].Analyzers = append(made[k].Analyzers, chk.Analyzer)
+	if c := s.goMods[p]; c != nil {
+		out = append(out, reportedFile{c, filepath.Join(p.Module.Dir, "go.mod")})
+	}
+	return out
+}
+
+// wants reports whether chk is one of the rules of the run.
+func (s *scope) wants(chk *linters.Check) bool {
+	return s.sole == nil || slices.Contains(s.sole, chk.ID())
+}
+
+// keep leaves only these rules to run. The linters stay configured for all, since
+// rules can share a setting.
+func (s *scope) keep(rules []string) {
+	s.sole = rules
+	s.checks = slices.DeleteFunc(slices.Clone(s.checks), func(chk *linters.Check) bool { return !s.wants(chk) })
+}
+
+// runsOn reports whether chk is on in a file of p. One that a configuration turns
+// on for other files only must not run on p: an entry of p from before that has
+// nothing of a rule that fails there.
+func (s *scope) runsOn(chk *linters.Check, p *load.Package) bool {
+	c := s.files[p]
+	if !s.wants(chk) {
+		return false
+	}
+	if !s.on(c, chk) || len(c.Overrides) == 0 {
+		return s.on(c, chk)
+	}
+	on, ok := s.selected[p]
+	if !ok {
+		on = map[*linters.Check]bool{}
+		seen := map[string]bool{}
+		for _, f := range s.configured(p) {
+			if f.config != c {
+				continue
+			}
+			at := placeIn(c, f.name)
+			if key := at.key(); !seen[key] {
+				seen[key] = true
+				for _, chk := range s.enabled[c] {
+					on[chk] = on[chk] || c.LevelIn(chk.ID(), at.overrides) != config.Off
 				}
 			}
 		}
-		return made[k]
+		s.selected[p] = on
+	}
+	return on[chk]
+}
+
+// selection returns driver.Options.Select: a rule runs only on the packages
+// with a file that has it on. Nil when all have the same rules.
+func (s *scope) selection() func(*load.Package) *driver.Selection {
+	if len(s.configs) < 2 && !slices.ContainsFunc(s.configs, func(c *config.Config) bool { return len(c.Overrides) > 0 }) {
+		return nil
+	}
+	of, made := map[*load.Package]*driver.Selection{}, map[string]*driver.Selection{}
+	return func(p *load.Package) *driver.Selection {
+		if of[p] == nil {
+			sel, key := &driver.Selection{}, ""
+			for i, chk := range s.checks {
+				if s.runsOn(chk, p) {
+					sel.Analyzers = append(sel.Analyzers, chk.Analyzer)
+					key += fmt.Sprintf("%d ", i)
+				}
+			}
+			if made[key] == nil {
+				made[key] = sel
+			}
+			of[p] = made[key]
+		}
+		return of[p]
 	}
 }
 
@@ -192,18 +269,17 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 		h.String(w)
 	}
 	facts = h.Sum()
-	configs := map[*config.Config]cache.Key{}
-	for _, c := range s.configs {
-		configs[c] = s.configKey(c)
-	}
 	return facts, func(p *load.Package) cache.Key {
 		module := ""
 		if s.goMods[p] != nil {
 			module = p.Module.Dir
 		}
-		h := cache.NewHasher("root").Key(facts).Key(configs[s.files[p]]).String(s.lookup.PlaceKey(p.Dir, module))
-		for _, v := range s.files[p].Views(p.Dir, module) {
-			h.String("view").String(v.Dir).String(v.Files).String(v.Rel)
+		h := cache.NewHasher("root").Key(facts).String(s.lookup.PlaceKey(p.Dir, module)).Int(boolInt(s.sole != nil))
+		for _, id := range s.sole {
+			h.String(id)
+		}
+		for _, f := range s.configured(p) {
+			h.Key(s.keyAt(placeIn(f.config, f.name), filepath.Base(f.name) == "go.mod")).Int(boolInt(f.config.Ignored(f.name)))
 		}
 		for _, id := range s.retiredIDs(p) {
 			h.String("retired").String(id)
@@ -212,25 +288,109 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 	}
 }
 
-// configKey covers what of a configuration decides the issues of a package.
-func (s *scope) configKey(c *config.Config) cache.Key {
+// keyAt covers what a configuration sets at a place, and not how or where it is
+// written. Levels count only as far as they are off: a finding is kept with the
+// rules at any other, and gets its level from relevel. With goMod, the place is a
+// go.mod, in which few rules can report.
+func (s *scope) keyAt(at place, goMod bool) cache.Key {
+	place := fmt.Sprint(at.key(), goMod)
+	if k, ok := s.applied.Load(place); ok {
+		return k.(cache.Key)
+	}
+	c := at.config
 	h := cache.NewHasher("config").String(c.Path)
-	for _, f := range c.Files {
-		b, ok := c.Unsaved[f]
-		if !ok {
-			b, _ = os.ReadFile(f)
+	for _, id := range c.IDs() {
+		chk, _ := s.find(c, id)
+		if goMod && chk != nil && chk.IgnoresGoMod {
+			continue
 		}
-		h.String(f).Bytes(b)
+		if c.LevelIn(id, at.overrides) != config.Off {
+			// Another entry than that of the options can decide nothing else.
+			rule := c.Rules[id]
+			for _, i := range at.overrides {
+				if r, ok := c.Overrides[i].Rules[id]; ok {
+					rule = r
+				}
+			}
+			h.String("on").String(id).String(rule.Fix)
+		}
+		// Off, a rule can still set an option that others read.
+		if r, _, ok := c.OptionsIn(id, at.overrides); ok && len(r.Options) > 0 {
+			options := r.Options
+			if chk != nil {
+				options = optionsOf(chk, r)
+			}
+			h.String("options").String(id).String(fmt.Sprintf("%#v", options))
+		}
+	}
+	// What reports outside the Go files of a package has the first options.
+	for _, l := range s.varied {
+		h.String(l.Name).String(fmt.Sprintf("%#v", s.first[l]))
 	}
 	for _, id := range slices.Sorted(maps.Keys(c.OldIDs)) {
-		h.String(id).String(c.OldIDs[id])
+		h.String("old").String(id).String(c.OldIDs[id])
 	}
 	// They decide whether a local rule ID in a comment is a mistake.
 	h.Int(boolInt(s.unbuilt[c]))
+	for _, dir := range c.RuleDirs {
+		h.String("rules").String(dir)
+	}
 	for _, name := range slices.Sorted(maps.Keys(s.local.byConfig[c])) {
 		h.String(name)
 	}
+	k := h.Sum()
+	s.applied.Store(place, k)
+	return k
+}
+
+// wholeKey covers all that the configurations of p say, for an entry that the
+// key of p does not cover alone: something was found, and may have been left out,
+// in a file that is not p's, or a level decided what becomes of it.
+func (s *scope) wholeKey(p *load.Package) cache.Key {
+	h := cache.NewHasher("whole")
+	for _, c := range []*config.Config{s.files[p], s.goMods[p]} {
+		if c == nil {
+			continue
+		}
+		h.String(c.Path)
+		rules := func(rules map[string]config.Rule) {
+			for _, id := range slices.Sorted(maps.Keys(rules)) {
+				r := rules[id]
+				h.String(id).String(r.Level.String()).String(r.Fix).String(r.Source).String(fmt.Sprintf("%#v", r.Options))
+			}
+		}
+		rules(c.Rules)
+		globs := func(globs []config.Glob) {
+			for _, g := range globs {
+				h.String("glob").String(g.Pattern).String(filepath.Dir(g.Source))
+			}
+		}
+		for _, o := range c.Overrides {
+			globs(o.Files)
+			rules(o.Rules)
+		}
+		h.String("ignores")
+		globs(c.Ignores)
+	}
+	module := ""
+	if s.goMods[p] != nil {
+		module = p.Module.Dir
+	}
+	for _, v := range s.files[p].Views(p.Dir, module) {
+		h.String("view").String(v.Dir).String(v.Files).String(v.Rel)
+	}
 	return h.Sum()
+}
+
+// relevel gives the findings of an entry of p the levels that their rules have now.
+func (s *scope) relevel(issues []report.Issue, p *load.Package) {
+	for i, is := range issues {
+		switch is.Rule {
+		case syntaxRule, typecheckRule, linters.InvalidSuppression:
+			continue
+		}
+		issues[i].Level = s.of(is.Pos.Filename, p).LevelFor(is.Rule, is.Pos.Filename).String()
+	}
 }
 
 // compare notes what the configurations to compare with the records depend on.

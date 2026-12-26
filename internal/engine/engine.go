@@ -100,6 +100,9 @@ type Options struct {
 	// run, so that a comment of another one is not taken for unused. With
 	// Compare, the findings are all there, for the comparison.
 	Rules []string
+	// Sole: a run that has to compute many packages runs Rules only. One that
+	// finds the results of a run of all rules in the cache takes those.
+	Sole bool
 	// Within narrows the files of Result.RuleLevels, and those that fail the run
 	// because go cannot read or import them, for a run whose patterns are wider
 	// than what it reports.

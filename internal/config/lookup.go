@@ -66,13 +66,7 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 		if p == "" {
 			return Default("", presets)
 		}
-		c, err := load(p, from, nil)
-		// The cache of a package tells configurations apart by the content of
-		// their files, also of one that they extend.
-		if err == nil && slices.Contains(c.Files, path) {
-			c.Unsaved = map[string][]byte{path: data}
-		}
-		return c, err
+		return load(p, from, nil)
 	})
 	onDisk := l.exists
 	l.exists = func(p string) bool { return p == path || onDisk(p) }
@@ -113,7 +107,7 @@ func (l *Lookup) Edited(files map[string][]byte, presets Presets) (*Lookup, erro
 // nothing may take a result of this lookup for one of the files, or the
 // reverse.
 func (l *Lookup) Unsaved() bool {
-	return l.unsaved || l.every != nil && l.every.Unsaved != nil
+	return l.unsaved || l.every != nil && l.every.Unsaved
 }
 
 // NearestIn is Nearest for a copy of files, of which at tells where to read one.
