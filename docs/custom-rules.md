@@ -329,7 +329,7 @@ The ID of a rule is in its analyzer, in `golyze.yaml`, in suppression comments, 
 golyze rule rename local/no_time_now local/use_clock
 ```
 
-Change the `Name` of the analyzer first. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same.
+Change the `Name` of the analyzer first, and nothing else in the rules: any other edit, also of a comment that has the old name, ends the judgments of all of them. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same.
 
 ## Move a rule to a go.vet file
 
