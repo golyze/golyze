@@ -17,10 +17,14 @@ export const plainPages = (docs, published) => ({
     const page = relative(docs, id)
     if (!id.endsWith('.md')) return
     if (!published.has(page)) throw new Error(`docs/${page} is not in the menu, so the site does not allow it`)
-    if (/^\uFEFF*---/.test(source)) refuse(page, 'front matter')
-    if (/@include|__VP_/.test(source)) refuse(page, '@include or __VP_')
+    checkSource(page, source)
   },
 })
+
+export function checkSource(page, source) {
+  if (/^\uFEFF*---/.test(source)) refuse(page, 'front matter')
+  if (/@include|__VP_/.test(source)) refuse(page, '@include or __VP_')
+}
 
 // The index of the search reads the pages without Vite.
 const engine = () => {
@@ -36,7 +40,7 @@ export function plainMarkdown(md) {
       if (token.type === 'fence' && !/^(?!.*-vue)[\w+#.-]*$/.test(token.info.trim())) refuse(env.relativePath, `more than a language after a code fence (${token.info})`)
       if (token.type === 'github_alert_open' && /[^\w ]/.test(token.meta.title)) refuse(env.relativePath, `a title of an alert (${token.meta.title})`)
       // Vite loads a file whose URL has a query as code.
-      if (token.type === 'image' && !/^(?:https:\/\/|[\w./-]+$)/.test(token.attrGet('src'))) refuse(env.relativePath, `an image with a special URL (${token.attrGet('src')})`)
+      if (token.type === 'image' && !/^(?:https:\/\/|[\w./-]+\.(?:png|svg|jpe?g|gif|webp|avif)$)/.test(token.attrGet('src'))) refuse(env.relativePath, `an image with a special URL (${token.attrGet('src')})`)
     }
   })
   const render = md.renderer.render
@@ -48,8 +52,13 @@ const attributes = 'alt|aria-label|checked|class|data-title|disabled|for|height|
 const tag = new RegExp(`</?(?:${tags})(?: (?:${attributes})(?:="[^"<>]*")?)* ?/?>`, 'y')
 
 // In case VitePress leaves another text unescaped: every `<` has to start a tag
-// with nothing but static attributes. `{{` would start an expression.
+// with nothing but static attributes. `{{` would start an expression. Vue, Vite
+// and VitePress replace marks such as __VUE_EXP_START__ in the code of the built
+// page, also when they come from its text, and miss some across U+2028. A
+// reference such as &#95; would hide them.
 function checkTags(page, html) {
+  const mark = html.match(/__v(?:ue|p|ite)_|[\u2028\u2029]|&(?:lowbar|UnderBar)|&#(?!(?:x3C|x26|x27|x22|39|123);).{0,8}/i)
+  if (mark) refuse(page, `the text ${JSON.stringify(mark[0])}`)
   for (let i = html.indexOf('<'); i !== -1; i = html.indexOf('<', tag.lastIndex)) {
     tag.lastIndex = i
     if (!tag.test(html)) refuse(page, `HTML (${html.slice(i, i + 120)})`)

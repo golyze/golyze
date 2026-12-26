@@ -33,6 +33,10 @@ const refused = {
   'link in a code group title': '::: code-group\n~~~js [<a href="javascript:alert(1)">x</a>]\nx\n~~~\n:::',
   'code language': `~~~=js"><b\t${active.replaceAll(' ', '\t')}>x</b>\nx\n~~~`,
   'code of Vue': `\`\`\`js-vue\n{{ <b ${active}>x</b> }}\n\`\`\``,
+  'mark of Vue': '`__VUE_EXP_START__alert(1)__VUE_EXP_END__`',
+  'escaped mark of VitePress': '&#95;\\_VP\\_STATIC\\_END\\_\\_',
+  'line separator': 'a &#x2028; b',
+  'image that is a script': '![x](../site/check-plain.mjs)',
   'image with a query': `![x](./cli.md?x)\n\n<script>\n${write}\nexport default {}\n</script>`,
 }
 

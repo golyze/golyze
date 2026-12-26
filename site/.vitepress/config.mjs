@@ -1,7 +1,7 @@
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { frontmatter, plainMarkdown, plainPages } from '../plain.mjs'
+import { checkSource, frontmatter, plainMarkdown, plainPages } from '../plain.mjs'
 
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url))
 const repo = 'https://github.com/golyze/golyze/blob/main/'
@@ -17,6 +17,8 @@ const pages = {
   benchmarks: 'Benchmarks',
 }
 const published = new Set(Object.keys(pages).map(page => `${page}.md`))
+// The index of the search reads the pages without the plugin below.
+for (const page of published) checkSource(page, readFileSync(docs + page, 'utf8'))
 
 export default {
   title: 'golyze',
