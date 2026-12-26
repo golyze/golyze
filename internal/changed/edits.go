@@ -108,7 +108,9 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 			e.movedFrom[at(name)] = at(f.old)
 		}
 	}
-	for _, name := range slices.Concat(removed, diff.Changed()) {
+	// Assembly has no declarations: its entries in the baseline are by file.
+	gone := slices.DeleteFunc(diff.Removed(), func(n string) bool { return !isGo(n) && !report.IsAssembly(n) })
+	for _, name := range slices.Concat(gone, diff.Changed()) {
 		if f := diff.files[name]; f == nil || f.old != name || len(f.hunks) > 0 {
 			for _, test := range []bool{false, true} {
 				e.touched[place{path.Dir(name), test, baseline.FileMark + path.Base(name)}] = true

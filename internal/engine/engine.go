@@ -109,7 +109,8 @@ type Options struct {
 	read func(string) ([]byte, error)
 }
 
-// Unshown is a finding of a Go rule at shadow without a position in a Go file
+// Unshown is a finding of a Go rule at shadow without a position in a Go or
+// assembly file
 // or go.mod. At warning and error it is one of Result.Errors.
 type Unshown struct{ Rule, Package, Text string }
 

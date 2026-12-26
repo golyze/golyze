@@ -742,7 +742,7 @@ func Run(o Options) (*Result, error) {
 				}
 				for _, is := range st.issues {
 					// Its key has the text of go.mod too, for the rules that read it.
-					if !slices.Contains(p.Sources, is.Pos.Filename) && (configs.goMods[p] == nil || is.Pos.Filename != filepath.Join(p.Module.Dir, "go.mod")) {
+					if !slices.Contains(p.Sources, is.Pos.Filename) && !assemblyOf(p, is.Pos.Filename) && (configs.goMods[p] == nil || is.Pos.Filename != filepath.Join(p.Module.Dir, "go.mod")) {
 						return
 					}
 				}
@@ -1111,8 +1111,8 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			if !s.on(c, chk) || s.retired[u.Pkg][chk] {
 				continue
 			}
-			// Built-in linters report in other files too, such as asmdecl in
-			// assembly, which golangci-lint drops.
+			// A Go rule can report in a file that golyze shows nothing of, and
+			// its finding must not get lost without a word.
 			if chk.Linter.Name == "local" && !report.ShowsIn(pos.Filename) {
 				// Without a position, the files of the package say whether the
 				// rule's findings are wanted.
@@ -1266,6 +1266,18 @@ func logSpent(w io.Writer, dr *driver.Result) {
 	}
 }
 
+// analyzedFiles are the files of p that findings can be in, but for go.mod and
+// those that the build leaves out.
+func analyzedFiles(p *load.Package) []string {
+	return slices.Concat(p.Sources, slices.DeleteFunc(slices.Clone(p.OtherFiles), func(f string) bool { return !report.IsAssembly(f) }))
+}
+
+// assemblyOf reports whether name is an assembly file of p, built or not. The
+// key of p has its text.
+func assemblyOf(p *load.Package, name string) bool {
+	return report.IsAssembly(name) && (slices.Contains(p.OtherFiles, name) || slices.Contains(p.Ignored, name))
+}
+
 // lintedFiles gives the files of the roots that their golyze.yaml does not
 // ignore. A file is true when analyzers ran on every package of it, which they
 // do not on one that does not compile or imports one that does not.
@@ -1273,7 +1285,7 @@ func lintedFiles(configs *scope, g *load.Graph, state map[*load.Package]*pkgStat
 	out := map[string]bool{}
 	for _, p := range g.Roots {
 		analyzed := state[p] != nil && !state[p].untyped
-		for _, name := range p.Sources {
+		for _, name := range analyzedFiles(p) {
 			if before, ok := out[name]; ok {
 				out[name] = before && analyzed
 			} else if !configs.files[p].Ignored(name) {

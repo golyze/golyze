@@ -11,6 +11,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // TempPrefix starts the name of a directory for the temporary files of a check.
@@ -173,7 +174,7 @@ func readers() func(module, path string) bool {
 }
 
 // changes tells in which modules a change of a file on disk can change findings:
-// in that of a Go file, for what modules, configurations and rules are read
+// in that of a Go or assembly file, for what modules, configurations and rules are read
 // from, in all above and below the directory it is about, and in those that
 // reads says, which extends can lead anywhere.
 func changes(path string, reads func(module, path string) bool) (concerns func(module string) bool) {
@@ -198,7 +199,7 @@ func changes(path string, reads func(module, path string) bool) (concerns func(m
 		return func(module string) bool {
 			return within(about, module) || within(module, about) || reads(module, path)
 		}
-	case isGo(path):
+	case isCode(path):
 		root := load.ModuleRoot(dir)
 		// No package is in a hidden directory.
 		if rel, err := filepath.Rel(root, path); err != nil || strings.Contains("/"+rel, "/.") {
@@ -211,6 +212,9 @@ func changes(path string, reads func(module, path string) bool) (concerns func(m
 
 func isGo(path string) bool { return strings.HasSuffix(path, ".go") }
 
+// isCode reports whether a file is Go or assembly, which findings are in.
+func isCode(path string) bool { return isGo(path) || report.IsAssembly(path) }
+
 // watched are the files whose changes on disk the client is asked to report.
 // A file that extends names can have any name, of which the YAML ones are watched.
-var watched = []string{"**/*.go", "**/go.mod", "**/go.work", "**/*.yaml", "**/*.yml", "**/" + recordDir + "/**"}
+var watched = []string{"**/*.go", "**/*.s", "**/go.mod", "**/go.work", "**/*.yaml", "**/*.yml", "**/" + recordDir + "/**"}
