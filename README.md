@@ -28,7 +28,7 @@ The Go team is working on [`go.vet` files](https://github.com/golang/go/issues/8
 
 - **Reports what your change added.** Old violations stay out of the way, so a rule can start working before the code is clean.
 - **Any analyzer, next to a few built-in rules.** golyze has the rules of vet and staticcheck, with [every rule on one page](docs/rules.md). One command adds a published [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, and your own need no golyze-specific API.
-- **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file ([benchmarks](docs/benchmarks.md)).
+- **Fast enough to run on every edit.** 0.04 to 0.25 seconds after a small edit to one file ([benchmarks](docs/benchmarks.md)).
 - **Says what to do next.** One line per issue, and last how the run ended. `golyze explain <rule>` says more about a rule.
 
 ## Why golyze?

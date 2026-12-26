@@ -193,8 +193,8 @@ jobs:
             "${pin[@]}" go run ./bench measure -repo "$REPO" -tools "$1" \
               -scenario "$2" -procs 0 -samples "$3" -run "$RUN_DIR" | tee -a "$RUNNER_TEMP/report.md"
           }
-          # go vet and staticcheck compile every importer again after an API edit,
-          # which fills the disk on tailscale. golyze cannot store its cache then.
+          # Last, the edits of go vet and staticcheck can fill the disk: they compile
+          # every importer again after an API edit, and did so on tailscale.
           run golyze published-warm,published-edit-append,published-edit-shift,published-edit-api "${EDIT_SAMPLES:-20}"
           run golyze,go-vet,staticcheck dev-cold "${DEV_COLD_SAMPLES:-5}"
           run golyze,go-vet,staticcheck warm,edit-append,edit-shift,edit-api "${EDIT_SAMPLES:-20}"
