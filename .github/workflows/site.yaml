@@ -1,8 +1,8 @@
 name: Site
 
-# Builds the documentation site from docs, uploads a preview of a pull request
-# and publishes main. It runs only for changes that can affect the site, so
-# pull-request.yaml does not call it, and its gate waits.
+# Builds the documentation site from docs and README.md, uploads a preview of a
+# pull request and publishes main. It runs only for changes that can affect the
+# site, so pull-request.yaml does not call it, and its gate waits.
 on:
   pull_request:
     paths: &paths
@@ -122,7 +122,7 @@ jobs:
       - id: newest
         run: |
           git fetch --depth 1 origin main
-          if git diff --quiet HEAD FETCH_HEAD -- docs site; then
+          if git diff --quiet HEAD FETCH_HEAD -- README.md docs site; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::main has newer pages, which a run of their own deploys."

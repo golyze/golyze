@@ -1,13 +1,13 @@
 // Builds pages that try to run code, with the configuration of the site. Each
 // has to be refused, or to come out as text.
 import assert from 'node:assert/strict'
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { build } from 'vitepress'
 
-const temp = await mkdtemp(join(tmpdir(), 'golyze-site-'))
+const temp = await realpath(await mkdtemp(join(tmpdir(), 'golyze-site-')))
 const marker = join(temp, 'ran-at-build')
 const write = `process.getBuiltinModule('fs').writeFileSync('${marker}', '')`
 // An attribute that Vue evaluates while it renders the page, and one that the
@@ -40,23 +40,53 @@ const refused = {
   'image with a query': `![x](./cli.md?x)\n\n<script>\n${write}\nexport default {}\n</script>`,
 }
 
-async function render(name, page, file = 'cli.md') {
+// The sections of the README that the start page shows.
+const readme = (page, highlight = 'x') => `# x
+
+## Highlights
+
+- **Reports what your change added.** ${highlight}
+
+## Why golyze?
+
+${page}
+
+## Installation
+
+x
+
+## Getting started
+
+x
+
+### Adopt an analyzer
+
+x
+`
+
+async function render(name, page, file = 'docs/cli.md') {
   const root = join(temp, name.replaceAll(' ', '-'))
   const site = join(root, 'site')
-  await mkdir(join(site, '.vitepress'), { recursive: true })
   await cp(join(import.meta.dirname, '../docs'), join(root, 'docs'), { recursive: true })
-  await cp(join(import.meta.dirname, '.vitepress/config.mjs'), join(site, '.vitepress/config.mjs'))
-  await cp(join(import.meta.dirname, 'plain.mjs'), join(site, 'plain.mjs'))
+  await cp(join(import.meta.dirname, '../README.md'), join(root, 'README.md'))
+  await cp(import.meta.dirname, site, {
+    recursive: true,
+    filter: path => !['node_modules', 'dist', 'cache'].includes(basename(path)),
+  })
   await symlink(join(import.meta.dirname, 'node_modules'), join(site, 'node_modules'))
   await writeFile(join(root, 'secret.txt'), 'content of another file')
-  await writeFile(join(root, 'docs', file), page)
+  await writeFile(join(root, file), page)
   await build(site)
-  return readFile(join(site, '.vitepress/dist/cli.html'), 'utf8')
+  return readFile(join(site, '.vitepress/dist', file === 'README.md' ? 'index.html' : 'cli.html'), 'utf8')
 }
 
 try {
-  for (const [name, page] of Object.entries(text)) {
-    const html = await render(name, page)
+  const pages = [
+    ...Object.entries(text),
+    ['README', readme(Object.values(text).join('\n\n'), '{{ 191+1146 }}'), 'README.md'],
+  ]
+  for (const [name, page, file] of pages) {
+    const html = await render(name, page, file)
     assert(!html.includes('1337'), `${name}: an expression was evaluated`)
     assert(!/<[^>]*\sonclick=/.test(html), `${name}: a page set an attribute`)
     assert(!html.includes('content of another file'), `${name}: a page included another file`)
@@ -66,7 +96,10 @@ try {
     await assert.rejects(render(name, page), /the site does not allow/, `${name}: was not refused`)
     assert(!existsSync(marker), `${name}: a page ran code during the build`)
   }
-  await assert.rejects(render('page not in the menu', '# x', '!x.md'), /the site does not allow/)
+  await assert.rejects(render('page not in the menu', '# x', 'docs/!x.md'), /the site does not allow/)
+  await assert.rejects(render('refused in the README', readme(refused['alert title']), 'README.md'), /the site does not allow/)
+  assert(!existsSync(marker), 'the README ran code during the build')
+  await assert.rejects(render('README without its sections', '# x', 'README.md'), /README\.md has no section/)
 } finally {
   await rm(temp, { recursive: true, force: true })
 }

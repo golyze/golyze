@@ -1,0 +1,39 @@
+import { onMounted, onUnmounted, ref } from 'vue'
+import { onContentUpdated } from 'vitepress'
+
+// The last heading that has reached the place where a link to it stops, and
+// its section.
+export function useHeadings() {
+  const heading = ref('')
+  const section = ref('')
+  let all = []
+  let line = 0
+  let frame
+
+  const update = () => {
+    const passed = all.filter(h => !h.hidden && h.getBoundingClientRect().top < line)
+    heading.value = passed.at(-1)?.id ?? ''
+    section.value = passed.findLast(h => h.tagName === 'H2')?.id ?? ''
+  }
+  const schedule = () => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(update)
+  }
+  const collect = () => {
+    all = [...document.querySelectorAll('.doc :is(h2, h3)[id]')]
+    line = all.length ? parseFloat(getComputedStyle(all[0]).scrollMarginTop) + 30 : 0
+    schedule()
+  }
+  onMounted(() => {
+    collect()
+    addEventListener('scroll', schedule, { passive: true })
+    addEventListener('resize', collect)
+  })
+  onContentUpdated(collect)
+  onUnmounted(() => {
+    cancelAnimationFrame(frame)
+    removeEventListener('scroll', schedule)
+    removeEventListener('resize', collect)
+  })
+  return { heading, section }
+}
