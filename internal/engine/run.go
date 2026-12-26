@@ -652,7 +652,7 @@ func Run(o Options) (*Result, error) {
 			st.untyped = f.Unit.Untyped()
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if placed[p] {
-				st.errors = ed.typeErrors(fset, f.Unit.TypeErrors)
+				st.errors = append(ed.typeErrors(fset, f.Unit.TypeErrors), ed.newer(fset, f.Unit)...)
 			}
 			if roots[p] {
 				st.suppressions = configs.readSuppressions(o, f.Unit, fset)
