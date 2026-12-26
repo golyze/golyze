@@ -2,11 +2,15 @@ package engine
 
 import (
 	"fmt"
+	"go/ast"
+	"go/token"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/analysis"
 
 	"github.com/golyze/golyze/internal/config"
 )
@@ -185,4 +189,70 @@ func f() int { return "a" }
 		}
 		lint(t, edited)
 	})
+}
+
+// Related information in cgo's own declarations is at its finding's place, not
+// at the line of the author's file that cgo's directive for a result check
+// gives the code below it.
+func TestRelatedInformationInCgoDeclarations(t *testing.T) {
+	t.Setenv("CGO_ENABLED", "1")
+	found := false
+	GoRules, IsWorker = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+		var own, cgos token.Pos
+		for _, f := range pass.Files {
+			for _, decl := range f.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "F" {
+					own = fn.Name.Pos()
+				}
+			}
+		}
+		for _, f := range pass.Files {
+			if !strings.Contains(filepath.Base(pass.Fset.PositionFor(f.Package, false).Filename), "gotypes") {
+				continue
+			}
+			// A place that a directive gives another line of p.go than F's,
+			// where it would show as a second finding.
+			ast.Inspect(f, func(n ast.Node) bool {
+				if n == nil {
+					return false
+				}
+				if at := pass.Fset.Position(n.Pos()); filepath.Base(at.Filename) == "p.go" && at.Line != pass.Fset.Position(own).Line {
+					cgos = n.Pos()
+				}
+				return true
+			})
+		}
+		if own.IsValid() && cgos.IsValid() {
+			found = true
+			pass.Report(analysis.Diagnostic{Pos: own, Message: "found", Related: []analysis.RelatedInformation{{Pos: cgos, Message: "declared here"}}})
+		}
+		return nil, nil
+	}}}, true
+	t.Cleanup(func() { GoRules, IsWorker = nil, false })
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, dir, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  local/r: error\n",
+		"p.go": `package p
+
+// struct s { int x; };
+import "C"
+
+//export P
+func P() *C.struct_s { return nil }
+
+func F() {}
+`,
+	})
+	got, _ := lintTree(t, dir, "")
+	if !found {
+		t.Fatal("no place in cgo's declarations that a directive gives p.go")
+	}
+	// The related information takes the line of the finding, which keeps one.
+	if want := []string{"p.go:9:6 local/r found"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
