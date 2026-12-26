@@ -64,6 +64,12 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		signal os.Signal
 		code   int
 	}{{os.Interrupt, 130}, {syscall.SIGTERM, 143}, {syscall.SIGHUP, 129}, {syscall.SIGQUIT, 2}, {os.Kill, -1}} {
+		// golyze leaves it ignored as well, as SIGHUP below nohup, and would
+		// not stop.
+		if signal.Ignored(tc.signal) {
+			t.Logf("%v: ignored, not sent", tc.signal)
+			continue
+		}
 		temp := t.TempDir()
 		t.Setenv("TMPDIR", temp)
 		_ = os.Remove("pid")
@@ -126,8 +132,18 @@ func TestRunFixWithoutAReader(t *testing.T) {
 
 // nohup has a process ignore SIGHUP.
 func TestInterruptibleIgnoresWhatWasIgnored(t *testing.T) {
+	// In a process of its own: signal.Reset does not undo signal.Ignore, and a
+	// golyze that a later test starts would ignore SIGHUP too.
+	const own = "TEST_IGNORE_SIGHUP"
+	if os.Getenv(own) == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), own+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+		return
+	}
 	signal.Ignore(syscall.SIGHUP)
-	defer signal.Reset(syscall.SIGHUP)
 	temp := t.TempDir()
 	stop := newInterruptible(temp)
 	defer stop.end()
