@@ -463,7 +463,7 @@ func TestMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added, existing := Match(diff, edits, tree, issues(r.Root, now), before, same)
+	added, existing := Match(diff, edits, tree, issues(r.Root, now), before, nil, same)
 	want := issues(r.Root, []at{now[3], now[4], now[7]})
 	if !slices.Equal(added, want) {
 		t.Errorf("added %v\nwant %v", added, want)
