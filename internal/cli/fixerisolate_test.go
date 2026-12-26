@@ -95,3 +95,65 @@ func TestFixerIsolates(t *testing.T) {
 		}
 	}
 }
+
+// Fixes break a, which imports below, and b, which above imports. Each line
+// names an error of its own package, or of one that imports it or is imported.
+func TestFixerNamesANearError(t *testing.T) {
+	root := t.TempDir()
+	dir := func(p string) string { return filepath.Join(root, p) }
+	file := func(p string) string { return filepath.Join(dir(p), "a.go") }
+	imports := map[string][]string{"a": {"below"}, "above": {"b"}}
+	for _, tc := range []struct {
+		name string
+		// at are the packages with an error when the fix of a, or of b, is made.
+		at, want map[string]string
+	}{
+		{"own", map[string]string{"a": "a", "b": "b"}, map[string]string{"a": "a", "b": "b"}},
+		{"imported and importer", map[string]string{"a": "below", "b": "above"}, map[string]string{"a": "below", "b": "above"}},
+	} {
+		var issues []report.Issue
+		for _, p := range []string{"a", "above", "b", "below"} {
+			if err := os.MkdirAll(dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file(p), []byte("-\n\n-"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tc.at[p] != "" {
+				is := report.Issue{Rule: "r", Level: "error"}
+				is.Pos.Filename = file(p)
+				is.SetFix(&report.Fix{Safe: true, Edits: []report.Edit{{File: file(p), Start: 0, End: 1, Text: "x"}}})
+				issues = append(issues, is)
+			}
+		}
+		var stderr bytes.Buffer
+		f := &fixer{dir: root, stderr: &stderr, start: time.Now(), disk: map[string][]byte{}, now: map[string][]byte{}, dropped: map[ruleIn]bool{}}
+		f.lint = func(edited map[string][]byte) (*passResult, error) {
+			res := &passResult{Fixes: map[int]*report.Fix{}, Issues: slices.Clone(issues)}
+			for i, is := range res.Issues {
+				res.Fixes[i] = is.Fix()
+			}
+			broken := map[string]bool{}
+			for p, at := range tc.at {
+				if strings.HasPrefix(string(edited[file(p)]), "x") {
+					broken[at] = true
+					res.TypeErrors = append(res.TypeErrors, engine.TypeError{File: file(at), Offset: 3, Message: "in " + at}) // on a line that no fix wrote
+				}
+			}
+			for _, p := range []string{"a", "above", "b", "below"} {
+				untyped := broken[p] || slices.ContainsFunc(imports[p], func(q string) bool { return broken[q] })
+				res.Packages = append(res.Packages, engine.Package{ID: p, Path: p, Dir: dir(p), Root: true, Untyped: untyped, Imports: imports[p]})
+			}
+			return res, nil
+		}
+		if err := f.run(issues); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		for p, at := range tc.want {
+			line := fmt.Sprintf("golyze: the fixes of r in %s are left out: the code does not type-check with them (%s/a.go:3 with the fixes: in %s)\n", p, at, at)
+			if !strings.Contains(stderr.String(), line) {
+				t.Errorf("%s: no line %qin\n%s", tc.name, line, &stderr)
+			}
+		}
+	}
+}
