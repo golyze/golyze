@@ -224,6 +224,15 @@ func (d *draft) get(query string) error {
 	return err
 }
 
+// module returns the required module with the path, or nil.
+func (d *draft) module(path string) *packages.Module {
+	out, err := d.goCommand("list", "-m", "-mod=readonly", "-modfile="+d.modFile(), "-f", "{{.Dir}}", "--", path)
+	if err != nil {
+		return nil
+	}
+	return &packages.Module{Path: path, Dir: strings.TrimSpace(string(out))}
+}
+
 func (d *draft) goCommand(args ...string) ([]byte, error) {
 	cmd := exec.Command("go", args...)
 	cmd.Dir = d.dir

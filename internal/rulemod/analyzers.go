@@ -173,7 +173,7 @@ func canName(n *types.Named) bool {
 // analyzer, by their source alone: most of them are not needed, and loading
 // them could need modules that nothing else does.
 func packagesWithAnalyzers(module, dir string) []string {
-	var out []string
+	files := map[string][]string{} // by their directories
 	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -188,29 +188,32 @@ func packagesWithAnalyzers(module, dir string) []string {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, filepath.Dir(p))
-		if err != nil {
-			return nil
-		}
-		path := path.Join(module, filepath.ToSlash(rel))
-		if !slices.Contains(out, path) && declaresAnalyzer(p) {
-			out = append(out, path)
+		if strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go") {
+			files[filepath.Dir(p)] = append(files[filepath.Dir(p)], p)
 		}
 		return nil
 	})
+	var out []string
+	for in, of := range files {
+		rel, err := filepath.Rel(dir, in)
+		if err != nil || !declaresAnalyzer(of) {
+			continue
+		}
+		out = append(out, path.Join(module, filepath.ToSlash(rel)))
+	}
 	slices.Sort(out)
 	return out
 }
 
-// declaresAnalyzer reports whether a file seems to declare an exported
-// analyzer.
-func declaresAnalyzer(file string) bool {
-	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
-	if err != nil || f.Name.Name == "main" {
-		return false
+// declaresAnalyzer reports whether the files of a directory seem to declare an
+// exported analyzer.
+func declaresAnalyzer(files []string) bool {
+	var decls []ast.Decl
+	for _, file := range files {
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err == nil && f.Name.Name != "main" {
+			decls = append(decls, f.Decls...)
+		}
 	}
 	is := func(e ast.Expr) bool {
 		sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
@@ -220,26 +223,40 @@ func declaresAnalyzer(file string) bool {
 		star, ok := e.(*ast.StarExpr)
 		return ok && is(star.X)
 	}
-	for _, decl := range f.Decls {
-		switch decl := decl.(type) {
-		case *ast.FuncDecl:
-			if decl.Recv == nil && decl.Name.IsExported() && decl.Type.Results != nil && pointer(decl.Type.Results.List[0].Type) {
+	// The functions that return an analyzer: a variable without a type has one
+	// when it is a call of them.
+	makes := map[string]bool{}
+	for _, decl := range decls {
+		f, ok := decl.(*ast.FuncDecl)
+		if ok && f.Recv == nil && f.Type.Results != nil && pointer(f.Type.Results.List[0].Type) {
+			if f.Name.IsExported() {
 				return true
 			}
-		case *ast.GenDecl:
-			for _, spec := range decl.Specs {
-				v, ok := spec.(*ast.ValueSpec)
-				if !ok || decl.Tok != token.VAR || !v.Names[0].IsExported() {
-					continue
-				}
-				if pointer(v.Type) {
-					return true
-				}
-				for _, value := range v.Values {
-					if u, ok := value.(*ast.UnaryExpr); ok {
-						if lit, ok := u.X.(*ast.CompositeLit); ok && is(lit.Type) {
-							return true
-						}
+			makes[f.Name.Name] = true
+		}
+	}
+	for _, decl := range decls {
+		d, ok := decl.(*ast.GenDecl)
+		if !ok || d.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range d.Specs {
+			v := spec.(*ast.ValueSpec)
+			if !v.Names[0].IsExported() {
+				continue
+			}
+			if pointer(v.Type) {
+				return true
+			}
+			for _, value := range v.Values {
+				switch value := value.(type) {
+				case *ast.UnaryExpr:
+					if lit, ok := value.X.(*ast.CompositeLit); ok && is(lit.Type) {
+						return true
+					}
+				case *ast.CallExpr:
+					if id, ok := value.Fun.(*ast.Ident); ok && makes[id.Name] {
+						return true
 					}
 				}
 			}
