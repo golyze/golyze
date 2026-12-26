@@ -13,8 +13,7 @@ var RawError = &analysis.Analyzer{
 	Name: "rawerror",
 	Doc:  "report errors that are printed as they are",
 	Run: calls(
-		"An error printed as it is can forge golyze's output, with a line break or an escape sequence in it. Use printError.",
-		"Inside a longer line, pass err.Error() through printableLines.",
+		"An error printed as it is can forge golyze's output, with a line break or an escape sequence in it. Use printError. Inside a longer line, pass err.Error() through printableLines.",
 		func(pass *analysis.Pass, call *ast.CallExpr) bool {
 			switch callee(pass, call) {
 			case "fmt.Fprint", "fmt.Fprintf", "fmt.Fprintln":

@@ -5,20 +5,18 @@ default:
 check: format-check lint test lint-actions
 
 format:
-    gofmt -w .golyze/rules cmd bench hint internal golyzemain release
+    gofmt -w .golyze/rules cmd bench internal golyzemain release
 
 format-check:
-    test -z "$(gofmt -l .golyze/rules cmd bench hint internal golyzemain release)" || (gofmt -l .golyze/rules cmd bench hint internal golyzemain release && exit 1)
+    test -z "$(gofmt -l .golyze/rules cmd bench internal golyzemain release)" || (gofmt -l .golyze/rules cmd bench internal golyzemain release && exit 1)
 
 # golyze is built rather than run with `go run`, which turns every exit code
 # into 1.
-# hint and golyze's own rules are Go modules of their own, which `./...` leaves
-# out.
+# golyze's own rules are a Go module of their own, which `./...` leaves out.
 lint: yaml-extension conflict-markers
     go vet ./...
     go build -o dist/golyze ./cmd/golyze
     dist/golyze run ./...
-    cd hint && go vet ./... && ../dist/golyze run ./...
     cd .golyze/rules && go vet ./... && ../../dist/golyze run ./...
 
 # A merge resolved in an editor can leave diff3's base marker behind, which
@@ -48,7 +46,6 @@ test-others *args:
     set -euo pipefail
     packages=$(go list ./... | grep -v -e '/internal/cli$' -e '/internal/engine$' -e '/internal/third_party/')
     go test {{ args }} $packages
-    (cd hint && go test {{ args }} ./...)
     (cd .golyze/rules && go test {{ args }} ./...)
 
 # The tests that read README.md and docs. CI runs only these on a pull request

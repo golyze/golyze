@@ -100,7 +100,6 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		}
 	}
 	field("URL", x.URL)
-	field("Instead", x.Hint)
 	section(w, about.String())
 
 	var options strings.Builder

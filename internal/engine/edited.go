@@ -205,7 +205,7 @@ func (e *edited) report(found partPackage) partPackage {
 	for i := range found.Issues {
 		is := &found.Issues[i]
 		is.Pos.Filename, is.Source.Filename, is.Place.Dir = e.original(is.Pos.Filename), e.original(is.Source.Filename), e.original(is.Place.Dir)
-		is.Text, is.Hint = strings.ReplaceAll(is.Text, e.root, ""), strings.ReplaceAll(is.Hint, e.root, "")
+		is.Text = strings.ReplaceAll(is.Text, e.root, "")
 		if f := is.Fix(); f != nil {
 			fix := &report.Fix{Safe: f.Safe, Edits: slices.Clone(f.Edits)}
 			for j := range fix.Edits {

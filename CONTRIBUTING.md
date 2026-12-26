@@ -19,8 +19,7 @@ You may use AI for issues and pull requests, and you do not have to say so. You 
 go test ./...
 go vet ./...
 go run ./cmd/golyze run ./...                  # golyze lints itself with golyze.yaml
-(cd hint && go vet ./... && go test ./...)     # a Go module of its own
-gofmt -l cmd bench hint internal golyzemain release  # lists files that need formatting
+gofmt -l cmd bench internal golyzemain release  # lists files that need formatting
 ```
 
 Tasks run through [just](https://github.com/casey/just), and CI runs the same recipes. A [Nix](https://nixos.org) dev shell provides just and every other tool the repository uses:
@@ -42,7 +41,6 @@ To try a change on another module, install your build with `go install ./cmd/gol
 | Path | Contents |
 |---|---|
 | `cmd/golyze`, `golyzemain`, `internal` | golyze itself: loading, type checking, the analysis driver, the cache, built-in and custom rules |
-| `hint` | The Go package that Go rules use to attach a hint, a Go module of its own |
 | `bench` | The benchmark corpus and the harness that measures golyze, golangci-lint and guff on it ([README](bench/README.md)) |
 | `release` | The command and the build script that the release workflows run ([Releases](#releases)) |
 | `docs` | Documentation ([contents](docs/README.md)) |

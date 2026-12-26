@@ -23,7 +23,7 @@ It shows only what was added since the remote's default branch, also in files yo
 
 ## Findings
 
-Each finding is a line `file:line:column: level: message (rule)`, some with a `hint:` or `next:` line below that says what to do.
+Each finding is a line `file:line:column: level: message (rule)`, some with indented lines below that say what to do.
 
 The last line is the outcome, such as `golyze: fail: 2 errors, 1 warning in 3 packages`. When it is missing, the output was cut: run golyze again on fewer packages. It also names what was not linted, such as `not linted: 1 other module (sub)`: run golyze in that module too when you changed it. golyze cannot lint a directory that go cannot import because of its name, such as `a b`: tell the user when you changed code there. After `not analyzed because of errors: 1 package (a)`, more findings can appear in `a` once the errors are fixed, in it or in a package that it imports: fix them and run golyze again. When no such error is listed, it is older than your change or in another module: `go vet ./a` shows it.
 

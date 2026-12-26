@@ -203,7 +203,6 @@ func linesShown(issues []report.Issue, unshown []Unshown) map[int]bool {
 	for _, is := range issues {
 		if is.Linter == "local" {
 			add(is.Text)
-			add(is.Hint)
 		}
 	}
 	for _, u := range unshown {

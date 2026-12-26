@@ -85,33 +85,21 @@ golyze: fail: 1 error in 4 packages
 
 - **Positions:** report every finding at a position in a `.go` file or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated files. golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it.
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer. In a repository with a `go.work` file, run them with `GOWORK=off go test ./...`.
-- **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
+- **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`, nor a suggested fix without edits. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
 - **Options:** `options` in `golyze.yaml` set the analyzer's flags. Each takes a string, a number or a boolean. For several values, write one string in the form that the flag reads, such as `names: "Run,Stop"`. A list, a map or `null` is an error. An unknown option is one too, and so are [different options in some files](configuration.md#options-per-file). `golyze explain local/<name>` lists the options with the usage text of their flags.
 - **Paths in options:** golyze can start in any directory of the module, so write the path of a file next to `golyze.yaml` as `file: "${configDir}/banned.txt"`. `${configDir}` stands for the directory of the file that the option is written in, also when another one extends that. golyze does not notice when the content of such a file changes: a run with `--no-cache` reads it again.
 - **Facts:** golyze encodes an analyzer's facts with `encoding/gob`, as `go vet` does. A package that imports another reads only what the encoding keeps of its facts: an unexported field is empty there, unless the type has a `GobEncode` method that writes it. A fact that cannot be encoded fails the run, with the analyzer's name.
 - **No state between packages:** do not collect anything in package variables. golyze runs an analyzer on several packages at once, and skips packages whose results are in the cache. Pass what another package needs as a fact.
 
-### Attach a hint
+### Write the message
 
-A hint says what to do instead. An analyzer can attach one to each diagnostic with golyze's `hint` package:
-
-```sh
-cd .golyze/rules && go get github.com/golyze/golyze/hint
-```
+Say in the message what is wrong and what to do instead. It is all that golyze and other drivers print of a finding:
 
 ```go
-pass.Report(hint.Attach(analysis.Diagnostic{
-	Pos:     call.Pos(),
-	Message: "do not call time.Now",
-}, "use clock.Now so tests can control time"))
+pass.Reportf(call.Pos(), "do not call time.Now; use clock.Now so tests can control time")
 ```
 
-```text
-token/token.go:13:9: error: do not call time.Now (local/clock)
-	hint: use clock.Now so tests can control time
-```
-
-The package is optional, and depends only on `golang.org/x/tools/go/analysis`. The analyzer still works in other drivers, which report the same message. They see the hint as a suggested fix without edits, and most do not print it.
+The reason and the exceptions go to the analyzer's `Doc`, which [`golyze explain local/<name>`](cli.md#golyze-explain) prints. Leave nothing there that the fix needs, since a coding agent rarely runs that command by itself.
 
 ### Offer a fix
 

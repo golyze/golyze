@@ -26,7 +26,7 @@ golyze is where a repository adopts analyzers step by step, next to `go vet` and
 - **Reports what your change added.** Old violations stay out of the way, so a rule can start working before the code is clean.
 - **Any analyzer, next to a few built-in rules.** golyze has the rules of vet and staticcheck, with [every rule on one page](docs/rules.md). One command adds a published [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, and your own need no golyze-specific API.
 - **Fast enough to run on every edit.** 0.03 to 0.29 seconds after a small edit to one file ([benchmarks](docs/benchmarks.md)).
-- **Says what to do next.** One line per issue, with a hint on what to use instead when the rule has one.
+- **Says what to do next.** One line per issue, and last how the run ended. `golyze explain <rule>` says more about a rule.
 
 ## Why golyze?
 
@@ -79,7 +79,7 @@ golyze run --new          # only what your change added
 golyze run --fix          # apply safe fixes; add --diff to only see them
 ```
 
-It prints a line per issue, with a hint below when the rule has one, and last how the run ended:
+It prints a line per issue, and last how the run ended:
 
 ```console
 $ golyze run
@@ -212,7 +212,7 @@ rules:
 - **Versions live in `go.mod`.** The directory is a Go module of its own, so Dependabot and Renovate can update it.
 - **No second pass.** golyze builds the analyzers in, and they share its type checking and cache.
 
-See [Custom rules](docs/custom-rules.md) for writing one, its tests, hints and fixes, and [premises](docs/custom-rules.md#premises), with which golyze tells you when a rule is no longer needed.
+See [Custom rules](docs/custom-rules.md) for writing one, its tests, message and fixes, and [premises](docs/custom-rules.md#premises), with which golyze tells you when a rule is no longer needed.
 
 ## Roadmap
 
