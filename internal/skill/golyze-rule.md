@@ -64,7 +64,7 @@ The name has lower-case letters, digits and `_`, and the ID is `local/<name>`. T
 - Compare types and functions by what they are, as the example does with `typeutil.StaticCallee`, not by the text of the code: a file can import a package by another name.
 - Say in the message what to write instead.
 - Report each finding at a position in a Go file. One without a position, or in another file, is left out of `golyze run` at `shadow`, where only `golyze rule sample <rule>` and `golyze rule stats` name it on stderr, and fails the run at `warning` or `error`.
-- Keep nothing in package variables: golyze checks several packages at once and skips those whose results it has.
+- Keep nothing in package variables: golyze skips packages whose results it has, and runs a rule that does on one package at a time, which `golyze run -v` says.
 
 ## 4. Try it at shadow
 

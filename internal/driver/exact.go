@@ -40,7 +40,7 @@ func newExactCopies(analyzers []*analysis.Analyzer) *exactCopies {
 		origOf: map[*analysis.Analyzer]*analysis.Analyzer{},
 		shares: map[*analysis.Analyzer]bool{},
 	}
-	all := closure(analyzers)
+	all := Closure(analyzers)
 	skipped, late := map[*analysis.Analyzer]bool{}, map[*analysis.Analyzer]bool{}
 	for _, a := range all {
 		if len(a.FactTypes) > 0 {

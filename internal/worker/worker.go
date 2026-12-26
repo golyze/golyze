@@ -49,9 +49,13 @@ var Kept = 10
 // Info is what a golyze built with Go rules knows of its build.
 type Info struct {
 	RuleDirs []string
-	// Held and Follows are what rulescan.Scan says of the rules.
+	// Held, Follows and Stateful are what rulescan.Scan says of the rules.
 	Held    []string
 	Follows rulescan.Follows
+	// Modules are the import paths of the modules in RuleDirs, by which Stateful
+	// names them.
+	Modules  []string
+	Stateful []rulescan.Stateful
 	// To build golyze with other rules as this one was.
 	SourceDir, BuildID string
 	Published          Published
@@ -183,14 +187,16 @@ func main() {
 		flags += " -tags=" + strings.Join(o.Tags, ",")
 	}
 	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS="+flags)
-	info := Info{RuleDirs: o.RuleDirs, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published}
+	info := Info{RuleDirs: o.RuleDirs, Modules: mods, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published}
 	scanned := make(chan bool)
 	go func() {
 		defer close(scanned)
-		var err error
-		if info.Follows, info.Held, err = rulescan.Scan(load.Options{Dir: real, Patterns: mods, Env: env}); err != nil {
-			info.Held = []string{fmt.Sprintf("the source could not be checked: %v", err)}
+		res, err := rulescan.Scan(load.Options{Dir: real, Patterns: mods, Env: env})
+		if err != nil {
+			why := fmt.Sprintf("the source could not be checked: %v", err)
+			res = rulescan.Result{Held: []string{why}, Stateful: rulescan.AllStateful(mods, why)}
 		}
+		info.Follows, info.Held, info.Stateful = res.Follows, res.Held, res.Stateful
 	}()
 	// The main package has no profile of its own, which golyze's command is
 	// optimized with.

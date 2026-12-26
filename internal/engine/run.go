@@ -540,6 +540,10 @@ func Run(o Options) (*Result, error) {
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
 	}
+	alone, reasons := statefulGroups(checks)
+	for _, why := range reasons {
+		logf("%s", why)
+	}
 	if store != nil {
 		// Entries are written while facts are encoded, and gob numbers a type
 		// when it first encodes it. Numbered here, theirs cannot shift those of
@@ -781,7 +785,7 @@ func Run(o Options) (*Result, error) {
 					far.one()
 				}
 			},
-			Reruns: reruns, RerunRequired: rerunRequired,
+			Reruns: reruns, RerunRequired: rerunRequired, Alone: alone,
 			// A Go rule that looks a name up must not find a package empty.
 			Prune:  !cut.far(),
 			Refers: cut.records,
