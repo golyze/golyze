@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -228,7 +229,7 @@ func (u *recordUpdate) write(w io.Writer, rel func(string) string) int {
 			parts = []string{"no recorded violations left"}
 		}
 		if len(parts) > 0 {
-			fmt.Fprintf(w, "%s: %s\n", printable(rule), strings.Join(parts, ", "))
+			fmt.Fprintf(w, "%s: %s\n", escape.Text(rule), strings.Join(parts, ", "))
 		}
 	}
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)

@@ -8,10 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -43,13 +40,13 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 		}
 		switch info, err := os.Stat(file); {
 		case errors.Is(err, fs.ErrNotExist):
-			fmt.Fprintf(stderr, "golyze: %s: no such file\n", inv.args[0])
+			fmt.Fprintf(stderr, "golyze: %s: no such file\n", escape.Text(inv.args[0]))
 			return 2
 		case err != nil:
 			printError(stderr, err)
 			return 2
 		case info.IsDir():
-			fmt.Fprintf(stderr, "golyze: %s is a directory; config show takes a file\n", inv.args[0])
+			fmt.Fprintf(stderr, "golyze: %s is a directory; config show takes a file\n", escape.Text(inv.args[0]))
 			return 2
 		}
 		cfg, err := fileConfig(*cfgPath, file)
@@ -81,11 +78,11 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 	}
 	fmt.Fprintln(w)
 	if s.NotLinted != "" {
-		fmt.Fprintln(w, "not linted:", printable(s.NotLinted))
+		fmt.Fprintln(w, "not linted:", escape.Text(s.NotLinted))
 		return
 	}
 	if s.Note != "" {
-		fmt.Fprintf(w, "note: %s\n\n", printable(s.Note))
+		fmt.Fprintf(w, "note: %s\n\n", escape.Text(s.Note))
 	}
 	// Only a go.mod can have none: a Go file has the rules that are always on.
 	if len(s.Rules) == 0 {
@@ -100,9 +97,9 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 		if place == "" {
 			place = "always on"
 		}
-		fmt.Fprintf(w, "%-*s  %-7s  %s\n", width, printable(r.ID), r.Level, place)
+		fmt.Fprintf(w, "%-*s  %-7s  %s\n", width, escape.Text(r.ID), r.Level, place)
 		for _, o := range r.Options {
-			fmt.Fprintf(w, "    %s: %s", printable(o.Name), formatValue(o.Value))
+			fmt.Fprintf(w, "    %s: %s", escape.Text(o.Name), formatValue(o.Value))
 			// The option can come from another entry than the level.
 			if o.Place.Source != r.Place.Source || o.Place.Line != r.Place.Line {
 				fmt.Fprintf(w, "  %s", formatPlace(o.Place, rel))
@@ -126,10 +123,10 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 
 // formatPlace writes a place as file:line, or the name of a preset.
 func formatPlace(p engine.Place, rel func(string) string) string {
-	// Not by the line: a file of the repository must be quoted even when its
+	// Not by the line: a file of the repository must be escaped even when its
 	// line is unknown.
 	if p.Source == "" || strings.HasPrefix(p.Source, "golyze:") {
-		return printable(p.Source)
+		return escape.Text(p.Source)
 	}
 	out := rel(p.Source)
 	if p.Line > 0 {
@@ -140,24 +137,12 @@ func formatPlace(p engine.Place, rel func(string) string) string {
 		how = append(how, "extends")
 	}
 	if len(p.Overrides) > 0 {
-		how = append(how, "overrides: "+printable(strings.Join(p.Overrides, ", ")))
+		how = append(how, "overrides: "+escape.Text(strings.Join(p.Overrides, ", ")))
 	}
 	if len(how) > 0 {
 		out += " (" + strings.Join(how, ", ") + ")"
 	}
 	return out
-}
-
-// printable quotes text from the configuration that could forge a line of
-// the output or drive the terminal, and escapes bytes that are not UTF-8.
-func printable(s string) string {
-	if !utf8.ValidString(s) {
-		return escape.Text(s)
-	}
-	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return strconv.Quote(s)
-	}
-	return s
 }
 
 // formatValue writes an option's value on one line, as YAML.
@@ -172,7 +157,7 @@ func formatValue(v any) string {
 		return fmt.Sprint(v)
 	}
 	// YAML leaves characters such as the bidirectional controls as they are.
-	return printable(strings.TrimSuffix(string(b), "\n"))
+	return escape.Text(strings.TrimSuffix(string(b), "\n"))
 }
 
 // flow puts every collection and multi-line string of n on one line.

@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/golyze/golyze/internal/escape"
 	goload "github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/yamldoc"
@@ -285,7 +286,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		default:
 			p, ok := extended(dir, e)
 			if !ok {
-				return nil, fmt.Errorf("%s: extends %q: %s", at, e, wrongExtends(e, dir, from))
+				return nil, fmt.Errorf(`%s: extends "%s": %s`, at, escape.Text(e), escape.Text(wrongExtends(e, dir, from)))
 			}
 			if base, err = load(p, from, stack); err != nil {
 				return nil, err
@@ -606,7 +607,7 @@ func CompileGlobs(patterns []string) ([]Glob, error) {
 // starts by taking files out is a mistake: nothing is in yet.
 func readGlobs(patterns []string, source string, lines []int) ([]Glob, error) {
 	if len(patterns) > 0 && strings.HasPrefix(patterns[0], "!") {
-		return nil, fmt.Errorf(`%sthe list starts with %q, which takes files out before any is in; for every file but these, put "**" first`, lineOf(lines, 0), patterns[0])
+		return nil, fmt.Errorf(`%sthe list starts with "%s", which takes files out before any is in; for every file but these, put "**" first`, lineOf(lines, 0), escape.Text(patterns[0]))
 	}
 	return compileGlobs(patterns, source, lines)
 }
@@ -622,7 +623,7 @@ func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error)
 			g.Negate, p = true, p[1:]
 		}
 		if strings.HasPrefix(p, "/") {
-			return nil, fmt.Errorf("%sthe glob %q starts with /, but globs are relative to the directory of the configuration file", lineOf(lines, i), patterns[i])
+			return nil, fmt.Errorf(`%sthe glob "%s" starts with /, but globs are relative to the directory of the configuration file`, lineOf(lines, i), escape.Text(patterns[i]))
 		}
 		re, err := globRegexp(p)
 		if err != nil {

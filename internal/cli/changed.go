@@ -27,6 +27,7 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/premise"
@@ -64,7 +65,7 @@ func (f *newFlag) checkNext(dir string) error {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
-	word := printable(f.next)
+	word := escape.Text(f.next)
 	if _, err := os.Stat(path); err != nil {
 		return &changed.ReferenceError{Msg: fmt.Sprintf("%s is a revision, not a target: write --new=%s to compare with it", word, word)}
 	}
@@ -168,12 +169,12 @@ func (c *comparison) writeUnchanged(w io.Writer) {
 // writeText writes what follows the added findings in the text format, before
 // the outcome.
 func (c *comparison) writeText(w io.Writer, rel func(string) string) {
-	name := func(path string) string { return printable(rel(path)) }
+	name := func(path string) string { return escape.Text(rel(path)) }
 	for _, l := range c.weaker {
 		fmt.Fprintf(w, "weaker: %s:%d: %s\n", name(l.Pos.Filename), l.Pos.Line, l.Text)
 	}
 	for _, s := range c.suppressions {
-		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, printable(strings.Join(strings.Fields(s.Text), " ")))
+		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, escape.Text(strings.Join(strings.Fields(s.Text), " ")))
 	}
 	for _, f := range c.notChecked {
 		fmt.Fprintf(w, "not checked: %s (%s)\n", name(f), excludedReason)
@@ -182,7 +183,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
 	}
 	for _, r := range c.recorded {
-		fmt.Fprintf(w, "recorded: %s: %d more existing %s\n", printable(r.Rule), r.Count, strings.TrimPrefix(count(r.Count, "finding"), strconv.Itoa(r.Count)+" "))
+		fmt.Fprintf(w, "recorded: %s: %d more existing %s\n", escape.Text(r.Rule), r.Count, strings.TrimPrefix(count(r.Count, "finding"), strconv.Itoa(r.Count)+" "))
 	}
 	c.writeUnchanged(w)
 }
@@ -440,7 +441,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), goBefore: map[string]string{}}
 	if c.weaker, err = weaker.find(); err != nil {
-		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, printable(err.Error()))
+		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, escape.Text(err.Error()))
 	}
 	// Such a rule is not out of date, and the list has the change.
 	c.notNeeded = slices.DeleteFunc(c.notNeeded, func(n report.NotNeeded) bool {

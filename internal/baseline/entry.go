@@ -45,7 +45,7 @@ func (e Entry) String() string {
 func ParseEntry(s string) (Entry, error) {
 	first, last := strings.Index(s, ":"), strings.LastIndex(s, ":")
 	if first == last {
-		return Entry{}, fmt.Errorf("%q is no entry (want <package directory>:<declaration>:<rule>)", s)
+		return Entry{}, fmt.Errorf(`"%s" is no entry (want <package directory>:<declaration>:<rule>)`, escape.Text(s))
 	}
 	e, err := parseDecl(s, s[:first], s[first+1:last])
 	if err != nil {
@@ -53,7 +53,7 @@ func ParseEntry(s string) (Entry, error) {
 	}
 	e.Rule = s[last+1:]
 	if linter, check, _ := strings.Cut(e.Rule, "/"); linter == "" || check == "" {
-		return Entry{}, fmt.Errorf("%q does not end with a rule ID", s)
+		return Entry{}, fmt.Errorf(`"%s" does not end with a rule ID`, escape.Text(s))
 	}
 	return e, nil
 }
@@ -63,7 +63,7 @@ func ParseEntry(s string) (Entry, error) {
 func parseKey(s string) (Entry, error) {
 	dir, decl, found := strings.Cut(s, ":")
 	if !found {
-		return Entry{}, fmt.Errorf("%q is no entry (want <package directory>:<declaration>)", s)
+		return Entry{}, fmt.Errorf(`"%s" is no entry (want <package directory>:<declaration>)`, escape.Text(s))
 	}
 	return parseDecl(s, dir, decl)
 }
@@ -74,9 +74,9 @@ func parseDecl(s, dir, decl string) (Entry, error) {
 	e.Dir, e.Test = strings.CutSuffix(dir, testMark)
 	switch {
 	case e.Dir == "" || path.Clean(e.Dir) != e.Dir || !filepath.IsLocal(filepath.FromSlash(e.Dir)):
-		return Entry{}, fmt.Errorf("%q does not start with a package directory below the module root", s)
+		return Entry{}, fmt.Errorf(`"%s" does not start with a package directory below the module root`, escape.Text(s))
 	case e.Decl == "":
-		return Entry{}, fmt.Errorf("%q names no declaration", s)
+		return Entry{}, fmt.Errorf(`"%s" names no declaration`, escape.Text(s))
 	case escape.Needed(s):
 		return Entry{}, fmt.Errorf("%+q has a character that cannot be printed", s)
 	}

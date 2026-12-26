@@ -15,6 +15,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -359,7 +360,7 @@ func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, 
 		dirs = append(dirs, in...)
 	}
 	for _, path := range lookup.Misnamed(dirs) {
-		fmt.Fprintf(w, "golyze: %s is not read: rename it to %s\n", printable(rel(path)), config.FileName)
+		fmt.Fprintf(w, "golyze: %s is not read: rename it to %s\n", escape.Text(rel(path)), config.FileName)
 	}
 	var paths []string
 	for _, in := range res.ModuleConfigs {
@@ -369,7 +370,7 @@ func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, 
 	for _, path := range slices.Compact(paths) {
 		// The run has read it, so there is no error left to report.
 		if c, err := lookup.File(path); err == nil && path != "" && len(c.Enabled()) == 0 {
-			fmt.Fprintf(w, "golyze: %s turns on no rule: for the default ones, add extends: [golyze:recommended]\n", printable(rel(path)))
+			fmt.Fprintf(w, "golyze: %s turns on no rule: for the default ones, add extends: [golyze:recommended]\n", escape.Text(rel(path)))
 		}
 	}
 }
@@ -426,5 +427,5 @@ var relativeTo = engine.RelativeTo
 // shownFrom is relativeTo for text that golyze prints.
 func shownFrom(dir string) func(string) string {
 	rel := relativeTo(dir)
-	return func(p string) string { return printable(rel(p)) }
+	return func(p string) string { return escape.Text(rel(p)) }
 }

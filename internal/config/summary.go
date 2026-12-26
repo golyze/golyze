@@ -4,8 +4,10 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/golyze/golyze/internal/escape"
 )
 
 // Summary is what of a configuration decides which rules check a file: the level of
@@ -127,8 +129,9 @@ func (c condition) String() string {
 		return ""
 	}
 	quoted := func(s string) string {
-		if s == "" || strings.ContainsAny(s, " \"") || strings.ContainsFunc(s, func(r rune) bool { return !strconv.IsPrint(r) }) {
-			return strconv.Quote(s)
+		if s == "" || strings.ContainsAny(s, " \"") || escape.Needed(s) || !utf8.ValidString(s) {
+			// Backslashes are doubled, so that a line break is not the glob `\n`.
+			return `"` + escape.Text(strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)) + `"`
 		}
 		return s
 	}
