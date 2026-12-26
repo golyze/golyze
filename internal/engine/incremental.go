@@ -40,7 +40,8 @@ type pkgEntry struct {
 	FactsDigest cache.Key
 	Beyond      []byte // see pkgState.beyond
 	// Shown are the declarations of dependencies that are on a line whose
-	// number is in a finding. The entry holds while they stay there.
+	// number is in a finding. The entry holds while their files are the same up
+	// to those lines.
 	Shown   []shownDeclaration
 	Facts   []byte
 	Issues  []report.Issue
@@ -209,7 +210,7 @@ func apiHash(pkg *types.Package, oh *objectHasher, all bool) (cache.Key, []*type
 	seen := map[*types.TypeName]bool{}
 	e := encoders.Get().(*typeEncoder)
 	defer encoders.Put(e)
-	e.reset(oh.place, func(tn *types.TypeName) {
+	e.reset(oh, func(tn *types.TypeName) {
 		p := tn.Pkg()
 		if k, ok := oh.frozen(p.Path()); ok && p != pkg {
 			e.buf = append(e.buf, k[:]...)

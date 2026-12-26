@@ -252,6 +252,10 @@ type TypeError struct {
 	File    string
 	Offset  int
 	Message string
+	// Newer: no error for golyze, which type-checks with the standard library of
+	// the installed Go, but a use of a symbol of it that the file's Go version
+	// does not have. The text without fixes can have such uses too.
+	Newer bool
 }
 
 func contentHash(src []byte) cache.Key { return cache.NewHasher("file").Bytes(src).Sum() }

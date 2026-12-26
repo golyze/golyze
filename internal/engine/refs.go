@@ -214,8 +214,9 @@ type objectHasher struct {
 	// leaves facts out.
 	facts func(*types.Package) cache.Key
 	// place describes the declaration of an object for a Go rule that asks
-	// where it is (see declarations). Nil leaves it out.
-	place func([]byte, token.Pos) []byte
+	// where it is (see declarations), and is told whether that is in the
+	// standard library. Nil leaves it out.
+	place func(b []byte, pos token.Pos, std bool) []byte
 	descs sync.Map // types.Object → objDesc
 	deep  sync.Map // types.Object → cache.Key
 	// prepared holds the objects whose description, and that of all they
@@ -405,7 +406,7 @@ func (oh *objectHasher) describe(obj types.Object) objDesc {
 	}
 	var d objDesc
 	e := encoders.Get().(*typeEncoder)
-	e.reset(oh.place, func(tn *types.TypeName) {
+	e.reset(oh, func(tn *types.TypeName) {
 		p := tn.Pkg()
 		if k, ok := oh.frozen(p.Path()); ok {
 			e.buf = append(e.buf, k[:]...)
@@ -433,20 +434,20 @@ var encoders = sync.Pool{New: func() any { return new(typeEncoder) }}
 // hashing.
 type typeEncoder struct {
 	buf   []byte
-	place func([]byte, token.Pos) []byte // see objectHasher.place
+	oh    *objectHasher // its place and isStd
 	note  func(*types.TypeName)
 	local []*types.Named // local defined types being written, which can recur
 }
 
-func (e *typeEncoder) reset(place func([]byte, token.Pos) []byte, note func(*types.TypeName)) {
-	e.buf, e.place, e.note, e.local = e.buf[:0], place, note, e.local[:0]
+func (e *typeEncoder) reset(oh *objectHasher, note func(*types.TypeName)) {
+	e.buf, e.oh, e.note, e.local = e.buf[:0], oh, note, e.local[:0]
 }
 
 // name writes the name of an object, and where it is declared.
 func (e *typeEncoder) name(obj types.Object) {
 	e.str(obj.Name())
-	if e.place != nil {
-		e.buf = e.place(e.buf, obj.Pos())
+	if e.oh.place != nil {
+		e.buf = e.oh.place(e.buf, obj.Pos(), obj.Pkg() != nil && e.oh.isStd(obj.Pkg()))
 	}
 }
 
@@ -532,7 +533,7 @@ func (e *typeEncoder) tuple(t *types.Tuple) {
 		} else {
 			// Its distance from the one before places it as well, for less.
 			e.str(v.Name())
-			if e.place != nil {
+			if e.oh.place != nil {
 				e.num(int(v.Pos() - t.At(i-1).Pos()))
 			}
 		}

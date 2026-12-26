@@ -16,7 +16,7 @@ var ruleName = regexp.MustCompile(`(?:^|[^\w/.:-])([a-z]\w*/[A-Za-z][\w-]*)(?:[^
 
 // notRules look like rules that golyze lacks.
 var notRules = []string{
-	"golyze/golyze", "golyze/homebrew-tap", "golyze/infra", // repositories
+	"golyze/golyze", "golyze/homebrew-tap", "golyze/infra", "golyze/release-action", // repositories
 	"golyze/syntax", "golyze/typecheck", // findings without a rule
 	"govet/prinft", // the misspelled name in an example of an error
 	// Rules that the design document says why golyze no longer has.

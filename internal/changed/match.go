@@ -31,9 +31,9 @@ import (
 //     and text of the line in the same package.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
-// one that the change moved. unchecked names the changed files that the build
-// leaves out: a finding whose code one of them still has did not move, so step 5
-// does not try it. In another declaration, the text of the line has to be
+// one that the change moved. unchecked names the changed files that are
+// generated or that the build leaves out: a finding whose code one of them still
+// has did not move, so step 5 does not try it. In another declaration, the text of the line has to be
 // the same: otherwise one violation that was fixed would make up for another one that
 // was added. That also holds for a declaration that was renamed or moved, whose old
 // name is taken for the new one in messages and lines. The declaration comes first
@@ -153,13 +153,13 @@ func pair(news, olds []*finding, texts lineTexts) {
 		},
 		func(f *finding) (key, bool) {
 			text := texts.of(f)
-			return key{rule: f.rule, message: f.message, text: text}, text != "" && !f.wholeFile && !f.kept
+			return key{rule: f.rule, message: f.message, text: text}, text != "" && texts.portable(f) && !f.kept
 		},
 		// The name of init, of _ and of what is outside all declarations has
 		// the file, which is another one after a split by platform.
 		func(f *finding) (key, bool) {
 			text := texts.of(f)
-			return key{rule: f.rule, message: f.message, decl: f.unfiled, text: text}, f.unfiled != "" && text != "" && !f.wholeFile
+			return key{rule: f.rule, message: f.message, decl: f.unfiled, text: text}, f.unfiled != "" && text != "" && texts.portable(f)
 		},
 	} {
 		left := map[key][]*finding{}
@@ -207,8 +207,11 @@ func (t lineTexts) foreign(f *finding, is report.Issue) {
 	at := min(max(is.Pos.Column-1, 0), len(line))
 	f.message = withoutNumbers(string(bytes.TrimSpace(line[at:])))
 	f.alone = len(bytes.TrimSpace(line[:at])) == 0
-	f.wholeFile = strings.Contains(is.Text, "//golyze:ignore-file")
+	f.wholeFile = is.WholeFile
 }
+
+// closing matches a line that only closes what stands above it.
+var closing = regexp.MustCompile(`^[})\]][})\]();,]*\s*(//.*)?$`)
 
 // number matches a number that is not part of a name such as sha256.
 var number = regexp.MustCompile(`\b[0-9]+\b`)
@@ -224,10 +227,38 @@ type lineTexts map[string][][]byte
 // the line below a comment that stands alone.
 func (t lineTexts) of(f *finding) string {
 	text := string(bytes.TrimSpace(t.line(f)))
-	if lines := t[f.path]; f.alone && f.pathLine > 0 && f.pathLine < len(lines) {
-		text += "\n" + string(bytes.TrimSpace(lines[f.pathLine]))
+	if f.alone {
+		text += "\n" + string(t.below(f))
 	}
 	return text
+}
+
+// below returns the line under a comment without the space around it. A comment
+// that does not cover its file is about the code after any empty lines.
+func (t lineTexts) below(f *finding) []byte {
+	lines := t[f.path]
+	for i := f.pathLine; i > 0 && i < len(lines); i++ {
+		if line := bytes.TrimSpace(lines[i]); len(line) > 0 || f.wholeFile {
+			return line
+		}
+	}
+	return nil
+}
+
+// portable reports, after of has read the file of a finding, whether it can be
+// the one of another file. A comment
+// that covers its file covers other code there, and one with nothing but the
+// end of a block or of the file under it has no code to be known by.
+// Code can start after a closing bracket, as in `} else {`.
+func (t lineTexts) portable(f *finding) bool {
+	switch {
+	case f.wholeFile:
+		return false
+	case !f.alone:
+		return true
+	}
+	below := t.below(f)
+	return len(below) > 0 && !closing.Match(below)
 }
 
 // line returns a finding's line, or nothing when the file does not have it.

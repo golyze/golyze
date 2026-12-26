@@ -49,11 +49,13 @@ type Pass struct {
 // nothing.
 //
 // Edits that two fixes share, such as an added import, are made once. A fix
-// after which a //golyze:ignore would cover other code is not applied.
+// after which a //golyze:ignore would cover other code is not applied, nor one
+// that with the fixes before it imports a package twice.
 func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, error) {
 	var err error
 	texts, comments, taken := map[string][]byte{}, map[string]*Text{}, map[string]edits{}
 	ends, sources := map[string]*lines{}, map[string]*source{}
+	imported := map[string]*Imported{}
 	made, lost := make([][]report.Edit, len(fixes)), make([][]string, len(fixes))
 	for i, f := range fixes {
 		for _, e := range f.Edits {
@@ -63,6 +65,7 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 				}
 				comments[e.File], ends[e.File] = ParseText(texts[e.File]), newLines(texts[e.File])
 				sources[e.File] = &source{src: texts[e.File]}
+				imported[e.File] = ParseImported(texts[e.File])
 			}
 			if e.End > len(texts[e.File]) {
 				return nil, fmt.Errorf("%s: the file changed while golyze ran", e.File)
@@ -76,7 +79,7 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 			es, covers = append(es, kept...), covers && ok && comments[name].coversSame(kept)
 		}
 		changes := slices.ContainsFunc(es, func(e report.Edit) bool { return string(texts[e.File][e.Start:e.End]) != e.Text })
-		if covers && changes && take(taken, es) {
+		if covers && changes && !twice(imported, taken, es) && take(taken, es) {
 			made[i] = es
 			for name, in := range f.ByFile() {
 				lost[i] = append(lost[i], sources[name].lost(in)...)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"go/ast"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -13,9 +14,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/third_party/xtools/stdversion"
 )
 
 // edited gives a run other text for some files than the ones they have.
@@ -238,6 +241,19 @@ func (e *edited) originals(names []string) []string {
 
 // read returns the text that the run has for a file.
 func (e *edited) read(name string) ([]byte, error) { return os.ReadFile(cmp.Or(e.files[name], name)) }
+
+// newer places the uses of too new standard library symbols in the originals.
+func (e *edited) newer(fset *token.FileSet, u *check.Unit) []TypeError {
+	if u.Types == nil || u.Info == nil {
+		return nil
+	}
+	var out []TypeError
+	stdversion.Newer(u.Types, u.Info, u.Files, func(id *ast.Ident, message string) {
+		pos := fset.PositionFor(id.Pos(), false)
+		out = append(out, TypeError{File: e.original(pos.Filename), Offset: pos.Offset, Message: message, Newer: true})
+	})
+	return out
+}
 
 // typeErrors places the errors in the originals.
 func (e *edited) typeErrors(fset *token.FileSet, errors []types.Error) []TypeError {

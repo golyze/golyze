@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"go/token"
 	"go/types"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -36,6 +37,8 @@ type Added struct {
 	// File has the list of analyzers, and Expr is the new element.
 	File, Expr string
 	Version    string
+	// module is the path of the module that has the package.
+	module string
 	// Name of the analyzer, or empty when its source does not show it.
 	Name string
 }
@@ -45,6 +48,9 @@ type Added struct {
 type ByHandError struct {
 	Reason string
 	Steps  string
+
+	pkg    *packages.Package
+	offers []offer
 }
 
 func (e *ByHandError) Error() string { return e.Reason }
@@ -60,6 +66,11 @@ type Refused struct {
 // all that it can, and the change is nil when it can add none. taken returns an
 // error for a name that a rule elsewhere has.
 func Add(m Module, queries []string, taken func(name string) error) (change *Change, added []Added, refused []Refused, err error) {
+	defer func() {
+		if err == nil && change != nil {
+			change.Moved, err = settle(change, added)
+		}
+	}()
 	src, err := readSource(m.Dir)
 	var list *listError
 	if err != nil && !errors.As(err, &list) {
@@ -75,6 +86,11 @@ func Add(m Module, queries []string, taken func(name string) error) (change *Cha
 		return nil, nil, nil, err
 	}
 	a := &adder{m: m, d: d, src: src, list: list, taken: taken}
+	defer func() {
+		if err == nil {
+			err = stepsByHand(refused, a.src, stepsIn{module: m, hasMod: d.exists, added: len(added) > 0})
+		}
+	}()
 	for _, q := range queries {
 		if err := a.add(q, nil); err != nil {
 			return nil, nil, nil, err
@@ -167,12 +183,18 @@ func (a *adder) try(query string) (Added, *source, error) {
 	if p.Module == nil {
 		p.Module = a.d.module(pkgPath)
 	}
-	chosen, err := choose(p, a.src, a.m)
+	// A package without an analyzer gets the list of those that have one.
+	if p.Types != nil && len(offers(p.Types)) > 0 {
+		if err := a.d.inCopy(pkgPath); err != nil {
+			return none(err)
+		}
+	}
+	chosen, err := choose(p)
 	if err != nil {
 		return none(err)
 	}
 	if a.list != nil {
-		return none(&ByHandError{Reason: a.list.Error(), Steps: byHand(p, []offer{chosen}, a.src, a.m)})
+		return none(&ByHandError{Reason: a.list.Error(), pkg: p, offers: []offer{chosen}})
 	}
 	one := Added{Query: query, File: a.src.file}
 	name := a.src.nameOf(pkgPath, p.Name, moduleOf(p))
@@ -195,7 +217,7 @@ func (a *adder) try(query string) (Added, *source, error) {
 		}
 	}
 	if p.Module != nil {
-		one.Version = p.Module.Version
+		one.Version, one.module = p.Module.Version, p.Module.Path
 	}
 	content, err := a.src.add(one.Expr, pkgPath, name)
 	if err != nil {
@@ -275,7 +297,7 @@ func (d *draft) finish(src *source) (*Change, error) {
 
 // choose returns the analyzer that a package has for Analyzers, or an error
 // with what the package has instead.
-func choose(p *packages.Package, src *source, m Module) (offer, error) {
+func choose(p *packages.Package) (offer, error) {
 	if p.Name == "main" || p.Types == nil || len(p.GoFiles) == 0 {
 		return offer{}, noAnalyzer(p)
 	}
@@ -308,7 +330,7 @@ func choose(p *packages.Package, src *source, m Module) (offer, error) {
 	if len(usable) == 0 {
 		return offer{}, errors.New(reason)
 	}
-	return offer{}, &ByHandError{Reason: reason, Steps: byHand(p, usable, src, m)}
+	return offer{}, &ByHandError{Reason: reason, pkg: p, offers: usable}
 }
 
 // noAnalyzer names the packages of the same module that have one: the path
@@ -321,7 +343,15 @@ func noAnalyzer(p *packages.Package) error {
 	if p.Module == nil || p.Module.Dir == "" {
 		return errors.New(reason)
 	}
-	others := packagesWithAnalyzers(p.Module.Path, p.Module.Dir)
+	others := slices.DeleteFunc(packagesWithAnalyzers(p.Module.Path, p.Module.Dir), copyLacks)
+	// The list is cut short, and those below the path are the likely ones.
+	apart := func(path string) int {
+		if strings.HasPrefix(path, p.PkgPath+"/") {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(others, func(a, b string) int { return apart(a) - apart(b) })
 	if len(others) == 0 {
 		return fmt.Errorf("%s, and neither has another package of %s", reason, p.Module.Path)
 	}
@@ -340,8 +370,44 @@ const (
 	mustFunc = "(a *analysis.Analyzer, err error) *analysis.Analyzer {\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\treturn a\n}\n"
 )
 
-// byHand says how to add one of the analyzers to the package src.
-func byHand(p *packages.Package, all []offer, src *source, m Module) string {
+// stepsIn is where the steps by hand are followed.
+type stepsIn struct {
+	module Module
+	hasMod bool // the module has a go.mod
+	added  bool // the change adds other analyzers, so it writes the module
+}
+
+// stepsByHand fills in the steps of what was refused. It waits for every package,
+// since one refused before another was added goes into the file that the other
+// one makes. In a module that nothing makes, the first steps make the file, and
+// the later ones add to it.
+func stepsByHand(refused []Refused, src *source, in stepsIn) error {
+	if in.added {
+		src.exists, in.hasMod = true, true
+	}
+	for _, r := range refused {
+		e, ok := errors.AsType[*ByHandError](r.Err)
+		if !ok {
+			continue
+		}
+		var file []byte
+		e.Steps, file = byHand(e.pkg, e.offers, src, in)
+		if file == nil {
+			continue
+		}
+		next, err := src.with(file)
+		if err != nil {
+			return err
+		}
+		next.exists, in.hasMod, src = true, true, next
+	}
+	return nil
+}
+
+// byHand says how to add one of the analyzers to the package src, and returns
+// the file when the steps write one.
+func byHand(p *packages.Package, all []offer, src *source, in stepsIn) (steps string, written []byte) {
+	m := in.module
 	var b, elements strings.Builder
 	names := map[string]string{} // of the packages, by their paths
 	var specs []string
@@ -405,11 +471,14 @@ func byHand(p *packages.Package, all []offer, src *source, m Module) string {
 		if formatted, err := format.Source([]byte(text)); err == nil {
 			text = string(formatted)
 		}
+		written = []byte(text)
 		fmt.Fprintf(&b, "write %s, with what you want of these in Analyzers:\n\n%s\n", filepath.Join(m.Shown, RulesFile), text)
-		init = "`go mod init " + m.Path + "`, "
+		if !in.hasMod {
+			init = "`go mod init " + m.Path + "`, "
+		}
 	}
 	fmt.Fprintf(&b, "Then run %s`go get %s` and `go mod tidy` in %s.", init, query, m.Shown)
-	return b.String()
+	return b.String(), written
 }
 
 func analyzerNames(pkgs loaded, p *packages.Package, o offer) []string {
@@ -506,6 +575,13 @@ func New(m Module, name string) (created *Created, err error) {
 	t := newTemplate(src.pkg, name)
 	if src.file == t.File+".go" {
 		return nil, fmt.Errorf("%q cannot name a rule: %s is the file with the list of rules", name, src.file)
+	}
+	// The file name leaves out _, so another rule can have it. Building over
+	// that file would only say that the other rule is undefined.
+	for _, file := range []string{t.File + ".go", t.File + "_test.go", t.data()} {
+		if _, err := os.Lstat(filepath.Join(m.Dir, filepath.FromSlash(file))); err == nil {
+			return nil, fmt.Errorf("%w; choose another name", &ErrTaken{filepath.Join(m.Shown, filepath.FromSlash(file))})
+		}
 	}
 	if src.declared[t.Var] {
 		return nil, &ErrTaken{t.Var + " in the package " + src.pkg}

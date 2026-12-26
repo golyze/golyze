@@ -12,12 +12,15 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -50,20 +53,25 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 				return fail(fmt.Errorf(`unknown baseline command "%s", and there is no such path: golyze baseline lists the recorded violations, and %s makes the record match the code`, escape.Text(arg), baseline.UpdateCommand))
 			}
 		}
-		module, err := baseline.ModuleRoot(dir)
-		if err != nil {
-			return fail(err)
+		// Targets can name the modules of a workspace from above them.
+		module, noModule := baseline.ModuleRoot(dir)
+		var workspace []string
+		if len(inv.args) > 0 {
+			workspace = workspaceModules(dir)
+		}
+		if noModule != nil && len(workspace) == 0 {
+			return fail(noModule)
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {
 			return fail(err)
 		}
-		if code, failed := lintWithGoRules(lookup, module, "baseline", inv.line, inv.stderr); failed {
-			return code
+		start := module
+		if noModule != nil {
+			start = engine.FirstDir(dir, inv.args)
 		}
-		record, err := baseline.Load(module)
-		if err != nil {
-			return fail(err)
+		if code, failed := lintWithGoRules(lookup, start, "baseline", inv.line, inv.stderr); failed {
+			return code
 		}
 		slices.Sort(only)
 		only = slices.Compact(only)
@@ -72,49 +80,140 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		// Without a pattern that matches nothing, all of the module: the numbers are
+		named := []string{module}
+		if len(inv.args) > 0 {
+			// go says of a module outside the workspace that it does not lint it.
+			named = slices.DeleteFunc(targetModules(dir, targets), func(m string) bool {
+				return !sameFile(m, module) && !slices.ContainsFunc(workspace, func(w string) bool { return sameFile(w, m) })
+			})
+		}
+		recorded := map[string]int{}
+		for _, m := range named {
+			record, err := baseline.Load(m)
+			if err != nil {
+				return fail(err)
+			}
+			maps.Copy(recorded, record.Violations.Totals())
+		}
+		// An import path can name a module too, and which one only the run tells. It
+		// needs the rules before. A record that cannot be read fails once a target
+		// reaches its module.
+		for _, m := range workspace {
+			if record, err := baseline.Load(m); err == nil {
+				maps.Copy(recorded, record.Violations.Totals())
+			}
+		}
+		// Without a pattern that matches nothing, all of each module: the numbers are
 		// those of whole packages, and those that go cannot load are missing.
-		o.Patterns = append([]string{below(dir, module)}, targets.Patterns()...)
-		o.Rules = slices.Sorted(maps.Keys(record.Violations.Totals()))
+		o.Patterns = nil
+		for _, m := range named {
+			o.Patterns = append(o.Patterns, below(dir, m))
+		}
+		for _, p := range targets.Patterns() {
+			if !slices.Contains(o.Patterns, p) {
+				o.Patterns = append(o.Patterns, p)
+			}
+		}
+		// Above the modules, only files that are never linted were named. Without a
+		// pattern go would take ./..., which names nothing there.
+		if len(o.Patterns) == 0 && noModule != nil {
+			o.Patterns = []string{below(dir, workspace[0])}
+		}
+		o.Rules = slices.Sorted(maps.Keys(recorded))
 		res, err := engine.Run(o)
 		if err != nil {
 			return fail(err)
 		}
-		at := slices.IndexFunc(res.ModuleDirs, func(d string) bool { return sameFile(d, module) })
-		if at < 0 {
-			return fail(fmt.Errorf("go did not list the module in %s", module))
+		var lefts []*baselineLeft
+		for _, m := range res.ModuleDirs {
+			reached := slices.ContainsFunc(named, func(d string) bool { return sameFile(d, m) })
+			for _, p := range res.Packages[m] {
+				if reached || len(inv.args) == 0 {
+					break
+				}
+				if reached, err = targets.CoversPackage(p); err != nil {
+					return fail(err)
+				}
+			}
+			if !reached {
+				continue
+			}
+			record, err := baseline.Load(m)
+			if err != nil {
+				return fail(err)
+			}
+			left := &baselineLeft{res: res, module: m, record: record}
+			if len(inv.args) > 0 {
+				left.targets = targets
+			}
+			lefts = append(lefts, left)
+		}
+		if len(lefts) == 0 && len(named) > 0 {
+			return fail(fmt.Errorf("go did not list the module in %s", strings.Join(named, ", ")))
 		}
 		cfg, _ := lookup.In(dir)
 		for _, id := range only {
-			if _, recorded := record.Violations.Totals()[id]; recorded {
+			if slices.ContainsFunc(lefts, func(l *baselineLeft) bool { _, ok := l.record.Violations.Totals()[id]; return ok }) {
 				continue
 			}
 			if err := knownRule(configsOf(lookup, cfg, res), id, res, inv.stderr); err != nil {
 				return fail(err)
 			}
 		}
-		left := baselineLeft{res: res, module: res.ModuleDirs[at], record: record}
-		if len(inv.args) > 0 {
-			left.targets = targets
-		}
-		counts, err := left.counts()
-		if err != nil {
-			return fail(err)
-		}
-		maps.DeleteFunc(counts, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
-		if *findings {
-			left.writeFindings(inv.stdout, counts, relativeTo(dir))
-		} else if len(only) == 1 {
-			from := module
+		totals, directories := map[string]int{}, map[string]int{}
+		for _, l := range lefts {
+			counts, err := l.counts()
+			if err != nil {
+				return fail(err)
+			}
+			maps.DeleteFunc(counts, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
+			l.left = counts
+			for rule, n := range counts.Totals() {
+				totals[rule] += n
+			}
+			from := l.module
 			if len(inv.args) == 1 {
 				from = engine.FirstDir(dir, inv.args)
 			}
-			writeNumbers(inv.stdout, byDirectory(dir, module, from, counts), nil)
+			for target, n := range byDirectory(dir, l.module, from, counts) {
+				directories[target] += n
+			}
+		}
+		if *findings {
+			writeFindings(inv.stdout, lefts, relativeTo(dir))
+		} else if len(only) == 1 {
+			writeNumbers(inv.stdout, directories, nil)
 		} else {
-			writeNumbers(inv.stdout, counts.Totals(), left.isOff)
+			writeNumbers(inv.stdout, totals, func(rule string) bool { return res.RuleLevels[rule] == config.Off })
 		}
 		return unrecorded{res}.writeUnrecordable(inv.stderr, relativeTo(dir))
 	}
+}
+
+// workspaceModules returns the directories of the modules of the go.work that go
+// uses in dir.
+func workspaceModules(dir string) []string {
+	file := load.ReadGoEnv(load.Options{Dir: dir})["GOWORK"]
+	if file == "" || file == "off" {
+		return nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil // go says why when it lints
+	}
+	work, err := modfile.ParseWork(file, data, nil)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, use := range work.Use {
+		at := filepath.FromSlash(use.Path)
+		if !filepath.IsAbs(at) {
+			at = filepath.Join(filepath.Dir(file), at)
+		}
+		out = append(out, at)
+	}
+	return out
 }
 
 // baselineLeft finds what is left of a record.
@@ -125,6 +224,8 @@ type baselineLeft struct {
 	targets *engine.Targets // nil for all
 	// covered are the findings that the targets cover, once counts has run.
 	covered []report.Issue
+	// left is what of counts is listed.
+	left baseline.Counts
 }
 
 // isOff reports whether no linted file has a rule on.
@@ -172,22 +273,25 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 	return out, nil
 }
 
-// writeFindings lists the findings of the entries in counts. Where the code has more
-// than the record, nothing tells which are the old ones, so it lists them all.
-func (l *baselineLeft) writeFindings(w io.Writer, counts baseline.Counts, rel func(string) string) {
+// writeFindings lists the findings of the entries that are left of each module.
+// Where the code has more than the record, nothing tells which are the old ones,
+// so it lists them all.
+func writeFindings(w io.Writer, lefts []*baselineLeft, rel func(string) string) {
 	var found []report.Issue
-	there := baseline.Counts{}
-	for _, is := range report.Distinct(l.covered) {
-		if e, ok := l.res.StillEntryOf(is, l.module); ok && counts[e] > 0 {
-			found = append(found, is)
-			there[e]++
+	unseen := 0
+	for _, l := range lefts {
+		there := baseline.Counts{}
+		for _, is := range report.Distinct(l.covered) {
+			if e, ok := l.res.StillEntryOf(is, l.module); ok && l.left[e] > 0 {
+				found = append(found, is)
+				there[e]++
+			}
+		}
+		for e, n := range l.left {
+			unseen += max(0, n-there[e])
 		}
 	}
 	report.WriteText(w, found, rel)
-	unseen := 0
-	for e, n := range counts {
-		unseen += max(0, n-there[e])
-	}
 	line := count(len(found), "recorded finding")
 	if unseen > 0 {
 		line += fmt.Sprintf("; %d more in the record, of rules that are off or in code that this run did not check", unseen)

@@ -42,7 +42,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 |---|---|
 | `cmd/golyze`, `golyzemain`, `internal` | golyze itself: loading, type checking, the analysis driver, the cache, built-in and custom rules |
 | `bench` | The benchmark corpus and the harness that measures golyze on it, and compares it with go vet and staticcheck ([README](bench/README.md)) |
-| `release` | The command and the build script that the release workflows run ([Releases](#releases)) |
+| `release` | The scripts that build a release and check its installation, and the test of which files call for one ([Releases](#releases)) |
 | `docs` | Documentation ([contents](docs/README.md)) |
 | `site` | The configuration of the site that shows the pages of `docs` |
 
@@ -72,12 +72,17 @@ Other tests compare what is written by hand with the code: the commands, flags a
 
 ### The documentation site
 
-`site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress, and nothing but the language after a code fence. The build refuses what could run code. What only the site needs is in `site`, and `site/.vitepress/config.mjs` lists the published pages. A link to any other file leads to GitHub.
+`site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress, and nothing but the language after a code fence. The build refuses what could run code. What only the site needs is in `site`, and `site/.vitepress/config.ts` lists the published pages. A link to any other file leads to GitHub.
+
+The start page shows "Why golyze?", "Installation", "Getting started" and one of the highlights of `README.md`. It finds them by their headings, and the build fails when one is gone. Its first screen and the look of the site are in `site/.vitepress/theme`. The site follows the light or dark setting of the system, and loads nothing from another host.
 
 ```sh
 nix develop --command just site-dev     # serve the site, and reload it when a page changes
-nix develop --command just site-check   # build it, and check its links and anchors as CI does
+nix develop --command just site-format  # format its code
+nix develop --command just site-check   # check its code, build it, and check its links and anchors as CI does
 ```
+
+The code of the site is TypeScript. [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats it, [Oxlint](https://oxc.rs/docs/guide/usage/linter) lints it, and [tsrs](https://github.com/oxc-project/tsrs) checks its types, also in the Vue components. Corepack, which comes with Node.js 24, runs the version of [pnpm](https://pnpm.io) that `site/package.json` names.
 
 Without Nix, install Node.js 24 and [lychee](https://github.com/lycheeverse/lychee).
 
@@ -87,8 +92,9 @@ When a bad version is out, a maintainer brings the one before it back, and rever
 
 ```sh
 nix develop --command just site-install
-npx --prefix site wrangler login
-npx --prefix site wrangler rollback --name golyze-docs
+cd site
+nix develop --command corepack pnpm exec wrangler login
+nix develop --command corepack pnpm exec wrangler rollback --name golyze-docs
 ```
 
 ## The cache
@@ -295,14 +301,24 @@ A pull request that adds an analyzer with facts, changes the options of one or m
 
 ## Releases
 
-Merging the release pull request is all it takes to release. The [Release](.github/workflows/release.yaml) workflow opens and updates that pull request, which changes only `VERSION`, after CI has run on `main`. Its CI also runs [Go rules](docs/custom-rules.md#analyzers) in a release build on macOS, which other pull requests do not wait for. The workflow acts as the `golyze-release` GitHub App, through [workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app), so no key is stored. After the merge:
+Merging the release pull request is all it takes to release. The [Release](.github/workflows/release.yaml) workflow opens and updates that pull request, which changes only `VERSION`, after CI has passed on `main`. Its CI also runs [Go rules](docs/custom-rules.md#analyzers) in a release build on macOS, which other pull requests do not wait for. The workflow uses [golyze/release-action](https://github.com/golyze/release-action), as the one of `golyze-vscode` does, and acts as the `golyze-release` GitHub App, through [workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app), so no key is stored. After the merge:
 
-1. The first commit on `main` that passes CI gets the tag. If CI fails, nothing is tagged; merge a fix, and leave `VERSION` as it is.
-2. The [Publish](.github/workflows/publish.yaml) workflow builds the archives, signs them with an attestation and publishes the release, which cannot be changed afterwards. If it fails, re-run its failed jobs; the next push to `main` starts it again too. To give up on a version, delete its draft release after the next version is tagged.
+1. The newest commit on `main` gets the tag once it has passed CI, with the changes merged until then. If CI fails, nothing is tagged; merge a fix, and leave `VERSION` as it is.
+2. The [Publish](.github/workflows/publish.yaml) workflow builds the archives and the [compiled packages](docs/custom-rules.md#build-from-compiled-packages) for Go rules, signs them with an attestation and publishes the release, which cannot be changed afterwards. If it fails, re-run its failed jobs; the next push to `main` starts it again too. To give up on a version, delete its draft release after the next version is tagged.
 3. The [Homebrew](.github/workflows/homebrew.yaml) workflow starts the update of [golyze/homebrew-tap](https://github.com/golyze/homebrew-tap), which verifies the release and commits its formula. It acts as the `golyze-tap` GitHub App, which can start and stop workflows of the tap but not write to it. An update that fails, mostly because GitHub has no macOS runner, is tried up to four times. After that, each push to `main` that passes CI starts it again until the formula is at the latest release; `gh workflow run homebrew.yaml` does so at once.
 4. The [Install](.github/workflows/install.yaml) workflow installs the release with mise and Nix on every platform. Then it writes the flake in [`release/nix`](release/nix), with the hashes of the archives, to the branch `nix`, as the `golyze-release` App. The flake cannot be on `main`: the archives contain the commit they are built from, so no commit can hold their hashes. A failed update is tried again as for Homebrew. mise reads the releases by itself.
 
-A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or breaking change, and changes a file that reaches users: `cmd`, `golyzemain`, `internal`, `go.mod` or `go.sum`, except for tests and the packages in `internal` that golyze does not link. Other commits are part of the next release.
+### Follow the releases of Go
+
+A release is built with the Go of the `toolchain` line in `go.mod`, which is the latest stable one, and its notes name it. With [`GOLYZE_RULE_BUILD=prebuilt`](docs/custom-rules.md#build-from-compiled-packages), the Go rules of users run on it too.
+
+- **After a patch release of Go,** update the `toolchain` line soon, in a pull request with the type `fix`, which calls for a release. Users with another Go version download golyze's.
+- **Before a new minor version of Go,** compare the findings of golyze built with the release candidate and with the current Go, on repositories of the [corpus](bench/README.md), with built-in rules and with Go rules. Release with `1.N.0` only when each difference has an explanation. Until such a release, users who have the new Go compile everything.
+- **When a release of Go breaks rules,** users can go back with `GOLYZE_RULE_BUILD=full` and a Go of their choice. Release golyze with the Go before it, or with the fix.
+
+### What calls for a release
+
+A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or breaking change, and changes a file that reaches users: `cmd`, `golyzemain`, `internal`, `go.mod` or `go.sum`, except for tests and the packages in `internal` that golyze does not link. The input `paths` in `release.yaml` lists them. Other commits are part of the next release.
 
 | Version | Meant for | Next version |
 |---|---|---|

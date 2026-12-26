@@ -3,6 +3,7 @@ package cli
 import (
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -357,4 +358,152 @@ func TestBaselineUpdateOfModulesWritesAllOrNothing(t *testing.T) {
 	if fi, err := os.Stat(filepath.FromSlash(one)); err != nil || fi.Mode().Perm() != 0o664 {
 		t.Errorf("mode %v, %v", fi.Mode(), err)
 	}
+}
+
+// Without findings from before, golyze cannot tell what the change wrote in a
+// package that did not type-check then, but in a declaration that it edited.
+func TestBaselineUpdateOfAPackageNotTypeCheckedBefore(t *testing.T) {
+	const (
+		old    = "package a\n\nimport \"errors\"\n\nfunc F() { errors.New(\"a\") }\n"
+		broken = "package a\n\nvar _ int = F\n"
+		fixed  = "package a\n"
+	)
+	// base makes a module of which a does not type-check at HEAD.
+	base := func(t *testing.T, files map[string]string) {
+		t.Helper()
+		ownGit(t)
+		all := map[string]string{"go.mod": goMod, "a/a.go": old, "a/a_test.go": broken}
+		maps.Copy(all, files)
+		module(t, all)
+		git(t, "init", "-q")
+		commitAll(t)
+	}
+	records := func(t *testing.T, want string) {
+		t.Helper()
+		if code, stdout, stderr := run("baseline", "update", "--base=HEAD"); code != 0 || stdout != want+matches {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	}
+	t.Run("a new declaration", func(t *testing.T) {
+		base(t, map[string]string{"a/a.go": "package a\n\nfunc F() {}\n", "b/b.go": strings.Replace(removeA, "package m", "package b", 1)})
+		put(t, map[string]string{"a/a_test.go": fixed, "a/a.go": "package a\n\nimport \"errors\"\n\nfunc F() {}\n\nfunc Added() { errors.New(\"a\") }\n"})
+		before := tree(t)
+		code, stdout, stderr := run("baseline", "update", "--base=HEAD")
+		const want = "1 finding is not in the record, and golyze cannot tell whether a change wrote the code, so nothing was written: a does not type-check at HEAD"
+		if code != 2 || stdout != "" || !strings.Contains(stderr, want) {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+		if !maps.Equal(before, tree(t)) {
+			t.Error("files were written")
+		}
+		// With nothing to record there, the rest is written.
+		put(t, map[string]string{"a/a.go": "package a\n\nfunc F() {}\n"})
+		records(t, lowered+"2 more\n")
+	})
+	t.Run("a rule turned on", func(t *testing.T) {
+		base(t, nil)
+		put(t, map[string]string{"a/a_test.go": fixed})
+		records(t, lowered+"1 more\n")
+	})
+	t.Run("a renamed function", func(t *testing.T) {
+		base(t, map[string]string{".golyze/baseline/govet/unusedresult.yaml": "\"a:F\": 1\n"})
+		put(t, map[string]string{"a/a_test.go": fixed, "a/a.go": strings.Replace(old, "F()", "Renamed()", 1)})
+		records(t, lowered+"1 moved\n")
+	})
+	t.Run("regenerated code", func(t *testing.T) {
+		base(t, map[string]string{".gitignore": "gen.go\n", "a/a_test.go": fixed, "a/gen.go": "package a\n\nfunc gen() {}\n", "a/use.go": "package a\n\nfunc use() { gen() }\n\nvar _ = use\n"})
+		put(t, map[string]string{"a/gen.go": "package a\n\nfunc gen(int) {}\n", "a/use.go": "package a\n\nfunc use() { gen(1) }\n\nvar _ = use\n"})
+		records(t, lowered+"1 more\n")
+	})
+	t.Run("a new violation beside regenerated code", func(t *testing.T) {
+		base(t, map[string]string{".gitignore": "gen.go\n", "a/a_test.go": fixed, "a/gen.go": "package a\n\nfunc gen() {}\n", "a/use.go": "package a\n\nfunc use() { gen() }\n\nvar _ = use\n"})
+		put(t, map[string]string{"a/gen.go": "package a\n\nfunc gen(int) {}\n", "a/use.go": "package a\n\nimport \"errors\"\n\nfunc use() { gen(1); errors.New(\"b\") }\n\nvar _ = use\n"})
+		before := tree(t)
+		code, stdout, stderr := run("baseline", "update", "--base=HEAD")
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "a does not type-check at HEAD") || !maps.Equal(before, tree(t)) {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	})
+}
+
+// A finding in a file of no module of the run cannot be recorded, so golyze run
+// keeps failing on it.
+func TestBaselineUpdateOfADependencyTarget(t *testing.T) {
+	textFormat(t)
+	module(t, map[string]string{
+		"dep/go.mod": "module example.com/dep\n\ngo 1.25\n",
+		"dep/dep.go": strings.Replace(removeA, "package m", "package dep", 1),
+		"app/go.mod": goMod + "\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n",
+		"app/a.go":   removeA,
+		"app/b.go":   "package m\n\nimport _ \"example.com/dep\"\n",
+	})
+	t.Chdir("app")
+	code, stdout, stderr := update(t, "example.com/dep", "./...")
+	want := "../dep/dep.go:6:2: unusedresult: result of errors.New call not used (govet/unusedresult)\n" +
+		"\tnot recorded, since no record that this command can update has example.com/dep\n" +
+		"\tnext: fix the code, or leave example.com/dep out of the targets\n" +
+		"../dep/dep.go:7:2: unusedresult: result of errors.New call not used (govet/unusedresult)\n" +
+		"\tnot recorded, since no record that this command can update has example.com/dep\n" +
+		"\tnext: fix the code, or leave example.com/dep out of the targets\n" +
+		"govet/unusedresult: 2 more\n" +
+		"golyze: fail: 2 findings were not recorded\n"
+	if code != 1 || stdout != want {
+		t.Errorf("exit %d, stdout:\n%swant:\n%sstderr: %s", code, stdout, want, stderr)
+	}
+}
+
+// A Go rule can report in a file of another module than the one that it checks.
+func TestBaselineUpdateOfAGoRuleOutsideTheModule(t *testing.T) {
+	const rules = `package rules
+
+import "golang.org/x/tools/go/analysis"
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+	for _, obj := range pass.TypesInfo.Uses {
+		if obj.Pkg() != nil && obj.Pkg().Path() == "example.com/dep" {
+			pass.Reportf(obj.Pos(), "used")
+		}
+	}
+	return nil, nil
+}}}
+`
+	files := goRuleFiles(t, rules)
+	bin := goRuleModule(t, rules)
+	files["go.mod"] += "\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n"
+	files["main.go"] = "package main\n\nimport \"example.com/dep\"\n\nfunc main() { dep.F() }\n"
+	files["other/other.go"] = "package other\n"
+	all := map[string]string{
+		"dep/go.mod": "module example.com/dep\n\ngo 1.27\n",
+		"dep/dep.go": "package dep\n\nfunc F() {}\n",
+	}
+	for name, text := range files {
+		all["app/"+name] = text
+	}
+	module(t, all)
+	t.Chdir("app")
+	want := "../dep/dep.go:3:6: error: used (local/r)\n" +
+		"\tnot recorded, since a record has only the findings in its module, and this file is outside\n" +
+		"\tnext: fix the code that causes it, or ask the user whether to turn local/r off\n" +
+		"golyze: fail: 1 finding was not recorded\n"
+	// The targets cover the package that the rule checks, not the file.
+	for _, args := range [][]string{nil, {"."}} {
+		asCommitted(t, func() {
+			cmd := exec.Command(bin, append([]string{"baseline", "update", "--base=HEAD"}, args...)...)
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			out, _ := cmd.Output()
+			if code := cmd.ProcessState.ExitCode(); code != 1 || string(out) != want {
+				t.Errorf("%q: exit %d, stdout:\n%swant:\n%sstderr: %s", args, code, out, want, &stderr)
+			}
+		})
+	}
+	// golyze run of another package passes, and so does the update of it.
+	asCommitted(t, func() {
+		cmd := exec.Command(bin, "baseline", "update", "--base=HEAD", "./other")
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		if out, err := cmd.Output(); err != nil || string(out) != matches {
+			t.Errorf("./other: %v, stdout:\n%sstderr: %s", err, out, &stderr)
+		}
+	})
 }

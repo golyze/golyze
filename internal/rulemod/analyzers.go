@@ -258,6 +258,12 @@ func declaresAnalyzer(files []string) bool {
 					if id, ok := value.Fun.(*ast.Ident); ok && makes[id.Name] {
 						return true
 					}
+				case *ast.SelectorExpr:
+					// The analyzer of another value or package, as in the
+					// checks of staticcheck.
+					if value.Sel.Name == "Analyzer" {
+						return true
+					}
 				}
 			}
 		}

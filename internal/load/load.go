@@ -564,9 +564,9 @@ func Excluded(o Options) ([]string, error) {
 	return files, nil
 }
 
-// FileStatus tells what go makes of the Go file name in the directory
-// o.Patterns names: excluded by the build, or not loaded at all, with go's
-// reason.
+// FileStatus tells what go makes of the Go or assembly file name in the
+// directory o.Patterns names: excluded by the build, or not loaded at all, with
+// go's reason.
 func FileStatus(o Options, name string) (excluded bool, problem string, err error) {
 	// Quoted: a file name can hold a line break, and forge a line.
 	const format = `{{range .IgnoredGoFiles}}ignored {{printf "%q" .}}
@@ -575,6 +575,8 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 {{end}}{{range .TestGoFiles}}built {{printf "%q" .}}
 {{end}}{{range .XTestGoFiles}}built {{printf "%q" .}}
 {{end}}{{range .InvalidGoFiles}}built {{printf "%q" .}}
+{{end}}{{range .SFiles}}built {{printf "%q" .}}
+{{end}}{{range .IgnoredOtherFiles}}ignored {{printf "%q" .}}
 {{end}}{{with .Error}}error {{printf "%q" .Err}}
 {{end}}`
 	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", format}
@@ -592,20 +594,28 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 	if err != nil {
 		return false, "", fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
+	// go builds no assembly where the constraints leave out every Go file.
+	var goBuilt, goIgnored, built bool
 	for line := range strings.Lines(string(out)) {
 		kind, quoted, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
 		value, err := strconv.Unquote(quoted)
 		if err != nil {
 			continue
 		}
+		isGo := strings.HasSuffix(value, ".go")
+		goBuilt = goBuilt || isGo && kind == "built"
+		goIgnored = goIgnored || isGo && kind == "ignored"
 		switch {
 		case value == name && kind == "ignored":
 			return true, "", nil
 		case value == name && kind == "built":
-			return false, "", nil
+			built = true
 		case kind == "error":
 			problem, _, _ = strings.Cut(value, "\n")
 		}
+	}
+	if built {
+		return strings.HasSuffix(name, ".s") && goIgnored && !goBuilt, "", nil
 	}
 	if problem == "" {
 		problem = "go list does not name it"

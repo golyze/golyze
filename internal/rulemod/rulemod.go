@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -37,6 +38,8 @@ type Change struct {
 	Files Files
 	// before has those of Files that existed when the change was worked out.
 	before Files
+	// Moved are the modules that an Add leaves at another version.
+	Moved []Moved
 }
 
 // draft is a rule module with changes that are not in its directory yet.
@@ -63,7 +66,7 @@ func open(dir, path, tools string) (*draft, error) {
 	d := &draft{dir: dir, tmp: tmp, files: Files{}, overlay: map[string]string{}}
 	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if errors.Is(err, os.ErrNotExist) {
-		if goFiles, _ := fs.Glob(os.DirFS(dir), "*.go"); len(goFiles) > 0 {
+		if hasGoFiles(dir) {
 			return nil, errors.Join(fmt.Errorf("%s has Go files but no go.mod: run `go mod init %s` there", dir, path), d.close())
 		}
 		d.dir = filepath.Join(tmp, "rules")
@@ -337,20 +340,41 @@ func modulePath(dir string) string {
 // at top, or in none when top is empty. A run with the rule modules of several
 // directories needs their paths to differ.
 func NewPath(top, home string) string {
-	base := "golyze.local"
-	if top != "" {
-		if p := modulePath(top); p != "" {
-			base = p
+	if top == "" {
+		return "golyze.local/rules"
+	}
+	base := modulePath(top)
+	if base == "" {
+		base = "golyze.local"
+	}
+	dir := top
+	if rel, err := filepath.Rel(top, home); err == nil && rel != "." && filepath.IsLocal(rel) {
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		// An import path has no element that starts with a dot.
+		for i, p := range parts {
+			parts[i] = strings.TrimLeft(p, ".")
 		}
-		if rel, err := filepath.Rel(top, home); err == nil && rel != "." && filepath.IsLocal(rel) {
-			parts := strings.Split(filepath.ToSlash(rel), "/")
-			// An import path has no element that starts with a dot.
-			for i, p := range parts {
-				parts[i] = strings.TrimLeft(p, ".")
-			}
-			parts = slices.DeleteFunc(parts, func(p string) bool { return p == "" })
-			base += "/" + strings.Join(parts, "/")
+		parts = slices.DeleteFunc(parts, func(p string) bool { return p == "" })
+		base += "/" + strings.Join(parts, "/")
+		dir = filepath.Join(top, filepath.Join(parts...))
+	}
+	// With a package of the repository at the path, go test with a go.vet file
+	// finds that package instead of the rules. The other names do not end in
+	// /rules, as the first choice of every directory does, so none of them is
+	// the path of another directory's rules.
+	last := "rules"
+	for i := 1; hasGoFiles(filepath.Join(dir, last)); i++ {
+		last = "golyzerules"
+		if i > 1 {
+			last += strconv.Itoa(i)
 		}
 	}
-	return base + "/rules"
+	return base + "/" + last
+}
+
+// hasGoFiles reports whether dir has a package, or what go takes for one when
+// two modules have the path.
+func hasGoFiles(dir string) bool {
+	files, _ := fs.Glob(os.DirFS(dir), "*.go")
+	return len(files) > 0
 }

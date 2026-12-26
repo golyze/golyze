@@ -85,11 +85,7 @@ func run(pass *analysis.Pass) (any, error) {
 				if obj, ok := pass.TypesInfo.Uses[n]; ok && obj.Pkg() != nil {
 					disallowed := disallowedSymbols(obj.Pkg(), fileVersion)
 					if sym, ok := disallowed[origin(obj)]; ok {
-						pass.ReportRangef(n, "%s.%s requires %v or later (%s is %s)",
-							obj.Pkg().Name(), sym.Name,
-							sym.Version,
-							cond(fileVersion != pkgVersion, "file", "module"),
-							fileVersion)
+						pass.ReportRangef(n, "%s", message(obj, sym, fileVersion, pkgVersion))
 					}
 				}
 			}

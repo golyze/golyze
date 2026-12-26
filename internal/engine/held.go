@@ -31,11 +31,28 @@ type Held struct {
 
 // HeldBack sorts the findings of rule, of a run with Options.Held, by what golyze run
 // does with them: those that it holds back, and why, and the others. l has the
-// configurations as they are.
-func (r *Result) HeldBack(l *config.Lookup, rule string, findings []report.Issue) (held []Held, others []report.Issue, err error) {
+// configurations as they are. The Rules of the run have rule first, and
+// golyze/invalid-suppression.
+func (r *Result) HeldBack(l *config.Lookup, rule string) (held []Held, others []report.Issue, err error) {
 	files := map[string]*ast.File{}
 	comments := map[string][]*suppress.Comment{}
-	for _, is := range findings {
+	// The run says which comments suppress nothing. This golyze cannot tell for
+	// itself: it can lack the Go rules that the IDs of a comment are checked with.
+	type at struct {
+		file         string
+		line, column int
+	}
+	invalid := map[at]bool{}
+	for _, is := range r.Issues {
+		if is.Rule == linters.InvalidSuppression {
+			invalid[at{is.Pos.Filename, is.Pos.Line, is.Pos.Column}] = true
+		}
+	}
+	for _, is := range r.Issues {
+		// The run also has the errors in the code and in the comments.
+		if is.Rule != rule {
+			continue
+		}
 		written := is.Written()
 		if _, ok := files[written.Filename]; !ok {
 			// A file that is no Go code has neither.
@@ -64,7 +81,7 @@ func (r *Result) HeldBack(l *config.Lookup, rule string, findings []report.Issue
 			h.Level, h.Place = by.Level, placeOf(c, by, o)
 		}
 		for _, comment := range comments[written.Filename] {
-			if len(comment.Problems) == 0 && comment.Covers(written.Line) && slices.ContainsFunc(comment.Rules, func(r suppress.Rule) bool { return r.ID == rule }) {
+			if len(comment.Problems) == 0 && !invalid[at{comment.Pos.Filename, comment.Pos.Line, comment.Pos.Column}] && comment.Covers(written.Line) && slices.ContainsFunc(comment.Rules, func(r suppress.Rule) bool { return r.ID == rule }) {
 				h.Comment = comment
 				break
 			}

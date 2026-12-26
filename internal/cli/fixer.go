@@ -52,7 +52,10 @@ type fixer struct {
 	start  time.Time
 
 	disk map[string][]byte // the files read, as they are, or unsaved
-	now  map[string][]byte // the text of the files with fixes
+	// had counts, by file and message, the uses of too new symbols without
+	// fixes, for the files that were asked for.
+	had map[string]map[string]int
+	now map[string][]byte // the text of the files with fixes
 	// packages is what the last run found of each package, by ID, or nil
 	// before the first one that says it.
 	packages map[string]engine.Package
@@ -171,7 +174,7 @@ func (f *fixer) dropWriters(a *attempt) (bool, error) {
 		fmt.Fprintf(f.stderr, "golyze: the fix of %s is left out at %s: the code does not type-check with it", escape.Text(is.Rule), f.at(is))
 		e := errs[is]
 		if strings.HasPrefix(e.Message, "\t") {
-			e = a.firstError()
+			e = a.errorNear(of(is).dir, byID(a.res.Packages))
 		}
 		f.writeError(a, e)
 	}
@@ -490,8 +493,16 @@ func (f *fixer) try(issues []report.Issue) (*attempt, error) {
 		if a.res, err = f.lint(a.edited); err != nil {
 			return nil, err
 		}
-		if a.broken, err = f.broken(a.res); err != nil || len(a.broken) == 0 || round == importRounds {
-			return a, err
+		newer, err := f.takeNewer(a)
+		if err != nil {
+			return nil, err
+		}
+		if a.broken, err = f.broken(a.res); err != nil {
+			return nil, err
+		}
+		if len(a.broken) == 0 || round == importRounds {
+			a.addNewer(newer)
+			return a, nil
 		}
 		errs := map[string][]fix.TypeError{}
 		for _, e := range a.res.TypeErrors {
@@ -506,7 +517,81 @@ func (f *fixer) try(issues []report.Issue) (*attempt, error) {
 			a.edited[name] = text
 		}
 		if !repaired {
+			a.addNewer(newer)
 			return a, nil
+		}
+	}
+}
+
+// takeNewer takes the uses of too new standard library symbols out of the type
+// errors of a, and returns those of the files where the fixes added one. A file
+// can have some without fixes, and those hold no fix back.
+func (f *fixer) takeNewer(a *attempt) ([]engine.TypeError, error) {
+	var newer []engine.TypeError
+	seen := map[engine.TypeError]bool{} // the variants of a package report the same
+	a.res.TypeErrors = slices.DeleteFunc(a.res.TypeErrors, func(e engine.TypeError) bool {
+		if _, ok := a.edited[e.File]; ok && e.Newer && !seen[e] {
+			seen[e] = true
+			newer = append(newer, e)
+		}
+		return e.Newer
+	})
+	unknown := map[string][]byte{}
+	for _, e := range newer {
+		if f.had[e.File] == nil {
+			unknown[e.File] = f.disk[e.File]
+		}
+	}
+	if len(unknown) > 0 {
+		res, err := f.lint(unknown)
+		if err != nil {
+			return nil, err
+		}
+		if f.had == nil {
+			f.had = map[string]map[string]int{}
+		}
+		for name := range unknown {
+			f.had[name] = map[string]int{}
+		}
+		counted := map[engine.TypeError]bool{}
+		for _, e := range res.TypeErrors {
+			if _, ok := unknown[e.File]; ok && e.Newer && !counted[e] {
+				counted[e] = true
+				f.had[e.File][e.Message]++
+			}
+		}
+	}
+	has := map[[2]string]int{}
+	for _, e := range newer {
+		has[[2]string{e.File, e.Message}]++
+	}
+	return slices.DeleteFunc(newer, func(e engine.TypeError) bool {
+		return has[[2]string{e.File, e.Message}] <= f.had[e.File][e.Message]
+	}), nil
+}
+
+// addNewer counts the packages with a use that the fixes added as broken, as
+// the Go release that their module asks for cannot build them. Where go/types
+// refuses the code already, its errors say why.
+func (a *attempt) addNewer(newer []engine.TypeError) {
+	dirs := map[string]bool{}
+	for _, e := range newer {
+		dirs[filepath.Dir(e.File)] = true
+	}
+	for _, p := range a.broken {
+		delete(dirs, p.Dir)
+	}
+	// The errors of a package that did not type-check before say nothing about
+	// the fixes.
+	a.res.TypeErrors = slices.DeleteFunc(a.res.TypeErrors, func(e engine.TypeError) bool { return dirs[filepath.Dir(e.File)] })
+	for _, p := range a.res.Packages {
+		if p.Root && dirs[p.Dir] {
+			a.broken = append(a.broken, p)
+		}
+	}
+	for _, e := range newer {
+		if dirs[filepath.Dir(e.File)] {
+			a.res.TypeErrors = append(a.res.TypeErrors, e)
 		}
 	}
 }
@@ -790,7 +875,7 @@ func (f *fixer) drop(u ruleIn, packages map[string]engine.Package, a *attempt) {
 		}
 	}
 	fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s are left out: the code does not type-check with them", escape.Text(u.rule), escape.Text(name))
-	f.writeError(a, a.firstError())
+	f.writeError(a, a.errorNear(u.dir, packages))
 }
 
 // writeError ends a line with a type error of the code with some fixes, if any.
@@ -806,12 +891,31 @@ func (f *fixer) writeError(a *attempt, e *engine.TypeError) {
 	fmt.Fprintln(f.stderr)
 }
 
-// firstError returns the first type error in the packages that broke, or nil
-// when none of them has an edited file.
-func (a *attempt) firstError() *engine.TypeError {
+// errorNear returns the first type error to name for the fixes of the packages
+// in dir: one in them, or else in a package that they import or that imports
+// them. It is nil without one, as another package's error says nothing of them.
+func (a *attempt) errorNear(dir string, packages map[string]engine.Package) *engine.TypeError {
+	if e := a.firstError(func(d string) bool { return d == dir }); e != nil {
+		return e
+	}
+	near := map[string]bool{}
+	for _, p := range packages {
+		below := dirsBelow(p, packages)
+		if p.Dir == dir {
+			maps.Copy(near, below)
+		} else if below[dir] {
+			near[p.Dir] = true
+		}
+	}
+	return a.firstError(func(d string) bool { return near[d] })
+}
+
+// firstError returns the first type error in the packages that broke and whose
+// directory is in, or nil when none of them has an edited file.
+func (a *attempt) firstError(in func(dir string) bool) *engine.TypeError {
 	var first *engine.TypeError
 	for i, e := range a.res.TypeErrors {
-		if !a.breaks(e) || strings.HasPrefix(e.Message, "\t") { // it goes on from another one
+		if !a.breaks(e) || !in(filepath.Dir(e.File)) || strings.HasPrefix(e.Message, "\t") { // it goes on from another one
 			continue
 		}
 		if first == nil || cmp.Or(strings.Compare(e.File, first.File), e.Offset-first.Offset) < 0 {

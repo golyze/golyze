@@ -103,8 +103,8 @@ type comparison struct {
 	weaker                  []report.Weaker
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
-	// unchecked are the changed files that the build leaves out, also outside the
-	// targets, by their name in the repository.
+	// unchecked are the changed files that are generated, and those that the
+	// build leaves out, also outside the targets, by their name in the repository.
 	unchecked []string
 	// unknown are the directories with findings at shadow of which golyze could
 	// not tell whether the change added them.
@@ -112,6 +112,9 @@ type comparison struct {
 	// wrote are those of the findings that the change added, in any code of the
 	// modules, that are in code that it wrote.
 	wrote []report.Issue
+	// untold are the findings left out of added since their package did not
+	// type-check before, so golyze cannot tell whether the change wrote them.
+	untold []report.Issue
 	// recorded are the rules of which the baseline has more findings than before.
 	recorded []report.Recorded
 	diff     *changed.Diff
@@ -437,7 +440,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), goBefore: map[string]string{}}
+	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), goBefore: map[string]string{}, modBefore: map[string]bool{}}
 	if c.weaker, err = weaker.find(); err != nil {
 		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, escape.Text(err.Error()))
 	}
@@ -556,7 +559,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	c.notCompared = slices.Compact(c.notCompared)
 	added = slices.DeleteFunc(added, func(is report.Issue) bool {
 		name, ok := repo.Rel(is.Pos.Filename)
-		return ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
+		drop := ok && untyped[name] && (is.Rule != linters.ForeignSuppression || unread[name])
+		if drop {
+			c.untold = append(c.untold, is)
+		}
+		return drop
 	})
 	// These are often about the machine, so the reference has them too. The
 	// packages would stay unchecked in every run without a word.
@@ -624,8 +631,9 @@ func unparsed(files []string, found []report.Issue) []string {
 	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !broken[filepath.Dir(f)] })
 }
 
-// changedFiles finds the changed Go files that the build leaves out, those of
-// them that the targets cover, and the suppression comments added to any.
+// changedFiles finds the changed Go files that are generated or that the build
+// leaves out, those of the latter that the targets cover, and the suppression
+// comments added to any.
 func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
 	diff, err := findDiff()
 	if err != nil {
@@ -646,12 +654,18 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 	}
 	var all, lintable, files []string
 	dirs := map[string][]string{} // the directories, by module
+	generated := (&report.Processor{}).IsGenerated
 	for _, name := range diff.Changed() {
 		file := filepath.Join(top, filepath.FromSlash(name))
 		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(file, ".go") {
 			continue
 		}
 		all = append(all, file)
+		// A run drops the findings of such a file, but its code is still there.
+		// Lints is false for it, so the listing below does not add it again.
+		if generated(file) {
+			c.unchecked = append(c.unchecked, name)
+		}
 		module, ok := moduleIn(file)
 		if !ok || !targets.Lints(module, file, inBuild[name]) {
 			continue

@@ -18,7 +18,7 @@ import (
 
 var configShowCommand = command{
 	name:    "config show",
-	usage:   "golyze config show [--config FILE] <file.go|go.mod>",
+	usage:   "golyze config show [--config FILE] <file.go|file.s|go.mod>",
 	about:   "Print the configuration in effect for a file, and where each value comes from",
 	minArgs: 1,
 	maxArgs: 1,
@@ -84,9 +84,9 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 	if s.Note != "" {
 		fmt.Fprintf(w, "note: %s\n\n", escape.Text(s.Note))
 	}
-	// Only a go.mod can have none: a Go file has the rules that are always on.
+	// A Go file has the rules that are always on.
 	if len(s.Rules) == 0 {
-		fmt.Fprintln(w, "no rule that reports in go.mod is on")
+		fmt.Fprintf(w, "no rule that reports in %s is on\n", s.Kind)
 	}
 	width := 0
 	for _, r := range s.Rules {

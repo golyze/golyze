@@ -23,7 +23,7 @@ func ruleLevels(o Options, t *targets, s *scope, roots []*load.Package, tags []s
 	within := o.within(tags)
 	out := map[string]config.Level{}
 	for _, p := range roots {
-		c, files := s.files[p], p.Sources
+		c, files := s.files[p], analyzedFiles(p)
 		for _, id := range o.Rules {
 			chk, err := s.find(c, id)
 			if err != nil {

@@ -45,6 +45,9 @@ type Issue struct {
 	// CgoFailed: the package was not analyzed because cgo failed on it or on one
 	// that it needs. No comparison with older code may leave the issue out.
 	CgoFailed bool
+	// WholeFile: the finding is about a comment of another tool that covers its
+	// whole file, so it covers other code in another one.
+	WholeFile bool
 	// Note has the lines that the text format prints below the finding, of a run
 	// that has more to say about it than its rule.
 	Note string

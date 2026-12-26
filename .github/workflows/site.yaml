@@ -1,8 +1,8 @@
 name: Site
 
-# Builds the documentation site from docs, uploads a preview of a pull request
-# and publishes main. It runs only for changes that can affect the site, so
-# pull-request.yaml does not call it, and its gate waits.
+# Builds the documentation site from docs and README.md, uploads a preview of a
+# pull request and publishes main. It runs only for changes that can affect the
+# site, so pull-request.yaml does not call it, and its gate waits.
 on:
   pull_request:
     paths: &paths
@@ -49,9 +49,9 @@ jobs:
           mkdir lychee
           tar -xzf "$archive" -C lychee --strip-components 1
           sudo install -m 755 lychee/lychee /usr/local/bin/lychee
-      - name: Build the site
+      - name: Check and build the site
         run: |
-          site/container.sh 'npm run build >&2 && npm run check-plain >&2 && tar -C .vitepress/dist -c .' > "$RUNNER_TEMP/site.tar"
+          site/container.sh '{ pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run build && pnpm run check-plain; } >&2 && tar -C .vitepress/dist -c .' > "$RUNNER_TEMP/site.tar"
           mkdir site/.vitepress/dist
           tar -xf "$RUNNER_TEMP/site.tar" -C site/.vitepress/dist
           # The upload would follow a link to a file of the runner.
@@ -97,7 +97,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          site/container.sh "export WRANGLER_OUTPUT_FILE_PATH=/tmp/result && npx --no-install wrangler versions upload --config wrangler.preview.jsonc --preview-alias pr-$PR >&2 && cat /tmp/result" > "$RUNNER_TEMP/result"
+          site/container.sh "export WRANGLER_OUTPUT_FILE_PATH=/tmp/result && pnpm exec wrangler versions upload --config wrangler.preview.jsonc --preview-alias pr-$PR >&2 && cat /tmp/result" > "$RUNNER_TEMP/result"
           url=$(jq -r 'select(.type == "version-upload").preview_alias_url' "$RUNNER_TEMP/result")
           [[ $url =~ ^https://[a-z0-9.-]+$ ]]
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -122,7 +122,7 @@ jobs:
       - id: newest
         run: |
           git fetch --depth 1 origin main
-          if git diff --quiet HEAD FETCH_HEAD -- docs site; then
+          if git diff --quiet HEAD FETCH_HEAD -- README.md docs site; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::main has newer pages, which a run of their own deploys."
@@ -136,4 +136,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: site/container.sh 'npx --no-install wrangler deploy --config wrangler.jsonc >&2'
+        run: site/container.sh 'pnpm exec wrangler deploy --config wrangler.jsonc >&2'

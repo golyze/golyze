@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"flag"
@@ -71,26 +72,28 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 			if report.AboutGolyze(linter, id) {
 				continue
 			}
-			_, current, others, err := j.judgedFor(id, judgments)
+			_, rules, err := j.judgedFor(id, judgments, nil)
 			if err != nil {
 				return fail(err)
 			}
-			u := engine.Measure(current, others)
-			// Known also takes a rule of which every finding is judged.
-			if u.Judged < engine.SampleSize || !u.AboveBar() {
-				continue
-			}
-			numbers := fmt.Sprintf("%d of %d judged findings are not useful", u.NotUseful, u.Judged)
-			one, err := d.lower(id, numbers)
-			if why, ok := errors.AsType[*notLowered](err); ok {
-				kept = true
-				fmt.Fprintf(inv.stdout, "%s: stays at error, although %s: %s\n", escape.Text(id), numbers, escape.Line(why.Error()))
-				continue
-			} else if err != nil {
-				return fail(err)
-			}
-			if one.id != "" {
-				lowered = append(lowered, one)
+			for _, of := range rules {
+				u := engine.Measure(j.root, of.current, of.others)
+				// Known also takes a rule of which every finding is judged.
+				if u.Judged < engine.SampleSize || !u.AboveBar() {
+					continue
+				}
+				numbers := fmt.Sprintf("%d of %d judged findings are not useful", u.NotUseful, u.Judged)
+				one, err := d.lower(oneRule{id, of.home}, numbers)
+				if why, ok := errors.AsType[*notLowered](err); ok {
+					kept = true
+					fmt.Fprintf(inv.stdout, "%s: stays at error, although %s: %s\n", escape.Text(id), numbers, escape.Line(why.Error()))
+					continue
+				} else if err != nil {
+					return fail(err)
+				}
+				if one.id != "" {
+					lowered = append(lowered, one)
+				}
 			}
 		}
 		if len(lowered) == 0 {
@@ -107,7 +110,7 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 		rel := relativeTo(d.realDir)
 		for _, one := range lowered {
 			fmt.Fprintf(inv.stdout, "%s: error -> warning (%s)\n", escape.Text(one.id), one.numbers)
-			places, err := d.places(one.id)
+			places, err := d.places(one)
 			if err != nil {
 				return fail(err)
 			}
@@ -128,8 +131,16 @@ func notLoweredf(format string, args ...any) error {
 	return &notLowered{fmt.Errorf(format, args...)}
 }
 
-// demotion is a rule that is lowered.
-type demotion struct{ id, numbers string }
+// oneRule is one rule: its ID, and the home of judging.homeOf, since two rules can
+// have one ID.
+type oneRule struct{ id, home string }
+
+// demotion is a rule that is lowered, and files are those that its entries were
+// lowered in.
+type demotion struct {
+	id, numbers string
+	files       []string
+}
 
 // demoter lowers rules in the configurations of a module. It keeps the files in
 // memory until all of them can be written.
@@ -138,6 +149,7 @@ type demoter struct {
 	// working directory, without symbolic links.
 	module, top, realDir string
 	lookup               *config.Lookup
+	j                    *judging
 	// paths are the configurations of the linted files, "" for golyze's default.
 	paths []string
 	// before and after are the texts of the files that change, by their real path.
@@ -145,7 +157,7 @@ type demoter struct {
 }
 
 func newDemoter(j *judging) (*demoter, error) {
-	d := &demoter{top: real(j.root), realDir: real(j.dir), lookup: j.lookup, before: map[string][]byte{}, after: map[string][]byte{}}
+	d := &demoter{top: real(j.root), realDir: real(j.dir), lookup: j.lookup, j: j, before: map[string][]byte{}, after: map[string][]byte{}}
 	for _, dir := range j.res.ModuleDirs {
 		if real(dir) == d.top {
 			d.module = dir
@@ -166,12 +178,13 @@ func newDemoter(j *judging) (*demoter, error) {
 // lower takes a rule from error to warning wherever a configuration of the module has
 // it so, in all places or, with a notLowered, in none. The result has no ID when none
 // has it at error.
-func (d *demoter) lower(id, numbers string) (demotion, error) {
+func (d *demoter) lower(rule oneRule, numbers string) (demotion, error) {
+	id := rule.id
 	if len(d.after) > 0 {
 		// The lines of the files as they are, for the reason why it stays at error.
 		alone := *d
 		alone.before, alone.after = map[string][]byte{}, map[string][]byte{}
-		if _, err := alone.lower(id, numbers); err != nil {
+		if _, err := alone.lower(rule, numbers); err != nil {
 			return demotion{}, err
 		}
 	}
@@ -180,12 +193,16 @@ func (d *demoter) lower(id, numbers string) (demotion, error) {
 	if err != nil {
 		return demotion{}, err
 	}
-	if at, err := d.marked(was, id); err != nil || !at {
+	paths, shared, err := d.split(was, rule)
+	if err != nil {
+		return demotion{}, err
+	}
+	if at, err := d.marked(was, paths, id); err != nil || !at {
 		return demotion{}, err
 	}
 	now := was
 	for {
-		done, err := d.lowerOne(now, id, before, after)
+		done, err := d.lowerOne(now, paths, shared, id, before, after)
 		if err != nil {
 			return demotion{}, err
 		}
@@ -196,8 +213,34 @@ func (d *demoter) lower(id, numbers string) (demotion, error) {
 			return demotion{}, err
 		}
 	}
+	var files []string
+	for file, text := range after {
+		if !bytes.Equal(text, d.after[file]) {
+			files = append(files, file)
+		}
+	}
 	d.before, d.after = before, after
-	return demotion{id, numbers}, nil
+	return demotion{id, numbers, files}, nil
+}
+
+// split returns the configurations that have the rule, and the entries at error
+// that the others, which have another rule with its ID, take from a file.
+func (d *demoter) split(lookup *config.Lookup, rule oneRule) (paths []string, shared map[loweredAt]bool, err error) {
+	shared = map[loweredAt]bool{}
+	for _, path := range d.paths {
+		c, err := lookup.File(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		if rule.home == "" || d.j.homeIn(c, rule.id) == rule.home {
+			paths = append(paths, path)
+			continue
+		}
+		for _, r := range atError(c, rule.id) {
+			shared[loweredAt{config.RealPath(r.Source), r.Line}] = true
+		}
+	}
+	return paths, shared, nil
 }
 
 // atError returns the entries that give a rule the level error under a configuration.
@@ -226,8 +269,8 @@ func fromPreset(r config.Rule) bool { return r.Line == 0 && strings.HasPrefix(r.
 
 // marked returns a notLowered unless every configuration that has the rule at error
 // marks it as one about style. at is false when none has it so.
-func (d *demoter) marked(lookup *config.Lookup, id string) (at bool, err error) {
-	for _, path := range d.paths {
+func (d *demoter) marked(lookup *config.Lookup, paths []string, id string) (at bool, err error) {
+	for _, path := range paths {
 		c, err := lookup.File(path)
 		if err != nil {
 			return false, err
@@ -252,15 +295,18 @@ func (d *demoter) marked(lookup *config.Lookup, id string) (at bool, err error) 
 //
 // Those in files come first: they stay on their lines, and an entry for a preset
 // takes up new ones.
-func (d *demoter) lowerOne(lookup *config.Lookup, id string, before, after map[string][]byte) (done bool, err error) {
+func (d *demoter) lowerOne(lookup *config.Lookup, paths []string, shared map[loweredAt]bool, id string, before, after map[string][]byte) (done bool, err error) {
 	var preset *config.Config
-	for _, path := range d.paths {
+	for _, path := range paths {
 		c, err := lookup.File(path)
 		if err != nil {
 			return false, err
 		}
 		for _, r := range atError(c, id) {
 			if !fromPreset(r) {
+				if shared[loweredAt{config.RealPath(r.Source), r.Line}] {
+					return false, notLoweredf("%s:%d sets it for another rule with this ID too", d.name(r.Source), r.Line)
+				}
 				return false, d.edit(r.Source, r.Line, before, after, func(text []byte) ([]byte, error) { return rename.Lower(text, id, r.Line) })
 			}
 			if preset == nil {
@@ -325,10 +371,10 @@ type loweredAt struct {
 	line int
 }
 
-func (d *demoter) places(id string) ([]loweredAt, error) {
+func (d *demoter) places(one demotion) ([]loweredAt, error) {
 	var out []loweredAt
-	for _, file := range slices.SortedFunc(maps.Keys(d.after), func(a, b string) int { return cmp.Or(len(a)-len(b), strings.Compare(a, b)) }) {
-		lines, err := rename.Lowered(d.before[file], d.after[file], id)
+	for _, file := range slices.SortedFunc(slices.Values(one.files), func(a, b string) int { return cmp.Or(len(a)-len(b), strings.Compare(a, b)) }) {
+		lines, err := rename.Lowered(d.before[file], d.after[file], one.id)
 		if err != nil {
 			return nil, err
 		}
