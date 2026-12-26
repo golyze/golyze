@@ -45,7 +45,7 @@ func setupRuleHeld(fs *flag.FlagSet) runFunc {
 			return code
 		}
 		j.sayUnshown(inv.stderr)
-		held, others, err := j.res.HeldBack(j.lookup, rule, j.res.Issues)
+		held, others, err := j.res.HeldBack(j.lookup, rule)
 		if err != nil {
 			return fail(err)
 		}
