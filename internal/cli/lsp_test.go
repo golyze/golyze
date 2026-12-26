@@ -602,6 +602,70 @@ func TestLSPChangesOnDisk(t *testing.T) {
 	}
 }
 
+// A configuration can extend one that is neither above nor below the module, and
+// gets its rules along with its levels.
+func TestLSPExtendedConfiguration(t *testing.T) {
+	rules := "shared/" + rulesFile
+	panics := func(message string) string {
+		return rulesOf(callsRule{Name: "nopanic", Func: "panic", Message: message})
+	}
+	// Not every configuration that is extended has the name golyze.yaml.
+	module(t, map[string]string{
+		"shared/golyze.yaml":   "extends: [./lint/base.yml]\n",
+		"shared/lint/base.yml": "rules:\n  staticcheck/S1002: warning\n",
+		rules:                  panics("Do not panic."),
+		"app/go.mod":           "module example.com/app\n\ngo 1.27\n",
+		"app/golyze.yaml":      "extends: [../shared/golyze.yaml]\nrules:\n  local/nopanic: error\n",
+		"app/a.go":             "package app\n\nfunc Same(b bool) bool { return b == true }\n\nfunc P() { panic(1) }\n",
+	})
+	dir := workingDir(t)
+	e := startEditor(t, "", false, dir)
+	at := func(name string) string { return filepath.Join(dir, name) }
+	b, err := os.ReadFile("app/a.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.opens(at("app/a.go"), string(b))
+	e.settle()
+	// golyze run in app, on a copy that has what it extends.
+	wantRun := func() {
+		t.Helper()
+		if got, want := e.shows(), e.runsOn(dir, nil, "app"); !slices.Equal(got, want) {
+			t.Errorf("the editor shows %q and golyze run %q", got, want)
+		}
+	}
+	wantRun()
+	if len(e.shows()) != 2 {
+		t.Fatalf("shows %q", e.shows())
+	}
+
+	for _, change := range []struct {
+		file, text string
+		saved      bool // in the editor, instead of by another program
+	}{
+		{rules, panics("Never panic."), false},
+		{"shared/lint/base.yml", "rules:\n  staticcheck/S1002: error\n", false},
+		{"shared/golyze.yaml", "rules:\n  staticcheck/S1002: off\n", true},
+	} {
+		if change.saved {
+			e.saves(at(change.file), change.text)
+		} else {
+			put(t, map[string]string{at(change.file): change.text})
+			e.sees(at(change.file))
+		}
+		e.settle()
+		wantRun()
+	}
+
+	// The module does not extend this one any more.
+	before := e.checks
+	e.sees(at("shared/lint/base.yml"))
+	e.request("golyze/none", nil)
+	if e.checks != before || len(e.running) > 0 {
+		t.Error("a change of a file that no configuration extends started a check")
+	}
+}
+
 // An editor drops what it shows with a file that it opens again, and moves
 // underlines along with an edit.
 func TestLSPSendsAFileAgain(t *testing.T) {

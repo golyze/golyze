@@ -270,16 +270,14 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 				return nil, fmt.Errorf("%s: extends: %v", at, err)
 			}
 			base = &Config{Rules: rules}
-		case strings.HasPrefix(e, "./") || strings.HasPrefix(e, "../") || filepath.IsAbs(e):
-			p := e
-			if !filepath.IsAbs(p) {
-				p = filepath.Join(dir, p)
+		default:
+			p, ok := extended(dir, e)
+			if !ok {
+				return nil, fmt.Errorf("%s: extends %q: %s", at, e, wrongExtends(e, dir, from))
 			}
 			if base, err = load(p, from, stack); err != nil {
 				return nil, err
 			}
-		default:
-			return nil, fmt.Errorf("%s: extends %q: %s", at, e, wrongExtends(e, dir, from))
 		}
 		for id, r := range base.Rules {
 			// Of two files of extends that set a rule, the first applies again
@@ -352,6 +350,18 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		c.RuleDirs = append([]string{rd}, slices.DeleteFunc(c.RuleDirs, func(dir string) bool { return dir == rd })...)
 	}
 	return c, nil
+}
+
+// extended returns the file that an entry of extends in dir names, if it names one
+// by its path.
+func extended(dir, entry string) (string, bool) {
+	switch {
+	case filepath.IsAbs(entry):
+		return entry, true
+	case strings.HasPrefix(entry, "./") || strings.HasPrefix(entry, "../"):
+		return filepath.Join(dir, entry), true
+	}
+	return "", false
 }
 
 // wrongExtends says what to write for an entry of extends that is neither a
