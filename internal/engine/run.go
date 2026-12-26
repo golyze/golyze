@@ -1249,8 +1249,13 @@ func BinaryID() string {
 	if err != nil {
 		return ""
 	}
-	return binaryIDOf(exe)
+	return binaryIDOf(exe) + NotInBinary
 }
+
+// NotInBinary stands for the rules of a golyze whose executable does not hold
+// them: the stand-in of the tests for a build with Go rules, which is one file
+// for every set of rules. The ID of the executable alone would be one for all.
+var NotInBinary string
 
 // binaryIDOf is the ID that the Go linker wrote into the executable, which
 // follows from its content: a golyze that a CI job installs again is the same
