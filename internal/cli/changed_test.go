@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -44,6 +45,9 @@ func TestMain(m *testing.M) {
 	if err == nil {
 		err = os.Setenv("GOLYZE_STATE", state)
 	}
+	if err == nil {
+		err = noGitMaintenance()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
@@ -54,6 +58,29 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(filepath.Dir(builtGolyze.bin))
 	}
 	os.Exit(code)
+}
+
+// noGitMaintenance turns off the maintenance that git leaves running in the
+// background after a commit, which changes .git while a test compares the files
+// of a repository or removes it. It goes through the environment, so that it
+// also reaches the tests that commit with the configuration of the machine.
+func noGitMaintenance() error {
+	return errors.Join(os.Setenv("GIT_CONFIG_COUNT", "1"),
+		os.Setenv("GIT_CONFIG_KEY_0", "maintenance.auto"), os.Setenv("GIT_CONFIG_VALUE_0", "false"))
+}
+
+// A test that commits has not to call anything for noGitMaintenance to hold.
+func TestGitStartsNoMaintenance(t *testing.T) {
+	check := func() {
+		t.Helper()
+		out, err := exec.Command("git", "config", "--get", "maintenance.auto").Output()
+		if got := strings.TrimSpace(string(out)); got != "false" {
+			t.Errorf("maintenance.auto is %q, want false: %v", got, err)
+		}
+	}
+	check()
+	ownGit(t)
+	check()
 }
 
 const oldViolation = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\")\n}\n\nfunc Load() {}\n"
@@ -91,21 +118,12 @@ func changedRepo(t *testing.T) {
 }
 
 // ownGit keeps the git that a test runs from the configuration of the
-// machine, which in CI has no identity to commit with. It also turns off the
-// maintenance that a commit leaves running in the background, which changes
-// .git while tree reads it or the test's directory is removed.
+// machine, which in CI has no identity to commit with.
 func ownGit(t *testing.T) {
 	t.Helper()
-	// After a commit, git goes on with maintenance in the background, and its lock
-	// file would be there or not when a test compares the files of the repository.
-	settings := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(settings, []byte("[maintenance]\n\tauto = false\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	for k, v := range map[string]string{
-		"GIT_CONFIG_GLOBAL": settings, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
 		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
-		"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
 	} {
 		t.Setenv(k, v)
 	}
