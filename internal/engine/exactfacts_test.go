@@ -133,7 +133,7 @@ func allFindings(t *testing.T, dir, cacheDir string) ([]string, string) {
 		t.Fatal(err)
 	}
 	var log strings.Builder
-	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Log: &log})
+	res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Log: &log, Compare: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func allFindings(t *testing.T, dir, cacheDir string) ([]string, string) {
 		t.Error(err)
 	}
 	var out []string
-	for _, is := range res.All {
+	for _, is := range res.Issues {
 		out = append(out, fmt.Sprintf("%s:%d:%d %s %s", filepath.Base(is.Pos.Filename), is.Pos.Line, is.Pos.Column, is.Rule, is.Text))
 	}
 	slices.Sort(out)

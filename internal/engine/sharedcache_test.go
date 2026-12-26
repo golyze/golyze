@@ -301,7 +301,7 @@ func everyOption(t *testing.T, base Options, runs []sharedRun) {
 
 // aboutTheRun are the fields of Result that say how the run went, or that a run
 // without a change leaves out.
-var aboutTheRun = []string{"Times", "All", "Build", "Part", "Packages", "Files"}
+var aboutTheRun = []string{"Times", "Part", "Packages", "Files"}
 
 var tempFile = regexp.MustCompile(`golyze-\w+[0-9]+`)
 
@@ -312,16 +312,19 @@ func resultText(t *testing.T, res *Result, err error) string {
 	}
 	var b strings.Builder
 	v := reflect.ValueOf(*res)
-	for i := range v.NumField() {
-		f := v.Type().Field(i)
-		if !f.IsExported() || slices.Contains(aboutTheRun, f.Name) || v.Field(i).IsZero() || isEmpty(v.Field(i)) {
+	for _, f := range reflect.VisibleFields(v.Type()) {
+		if f.Anonymous || !f.IsExported() || slices.Contains(aboutTheRun, f.Name) {
 			continue
 		}
-		if err, ok := v.Field(i).Interface().([]error); ok {
+		field := v.FieldByIndex(f.Index)
+		if field.IsZero() || isEmpty(field) {
+			continue
+		}
+		if err, ok := field.Interface().([]error); ok {
 			fmt.Fprintf(&b, "%s: %v\n", f.Name, err)
 			continue
 		}
-		text, err := json.Marshal(v.Field(i).Interface())
+		text, err := json.Marshal(field.Interface())
 		if err != nil {
 			t.Fatal(err)
 		}
