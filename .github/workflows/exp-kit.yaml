@@ -1,0 +1,19 @@
+name: Experiment, runs without a cache
+on:
+  push:
+    branches: [claude/project-thread-0mgx36]
+permissions:
+  contents: read
+jobs:
+  time:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: [lazygit, prometheus, tailscale]
+    steps:
+      - run: |
+          mkdir -p /tmp/w
+          git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" /tmp/w/golyze
+          bash /tmp/w/golyze/exp/ci.sh ${{ matrix.repo }}

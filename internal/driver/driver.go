@@ -341,10 +341,11 @@ func Run(g *load.Graph, o Options) *Result {
 	unknown := exact.unknown(withFacts)
 	alone := aloneGroups(o.Alone, exact, all)
 	registerFacts(withFacts)
-	owners := map[factOwner]*analysis.Analyzer{}
+	owners := map[factOwner][]*analysis.Analyzer{}
 	for _, a := range withFacts {
 		for _, f := range a.FactTypes {
-			owners[factOwner{a.Name, reflect.TypeOf(f)}] = a
+			k := factOwner{a.Name, factName(reflect.TypeOf(f))}
+			owners[k] = append(owners[k], a)
 		}
 	}
 	enabled := map[*analysis.Analyzer]bool{}

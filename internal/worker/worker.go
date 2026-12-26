@@ -180,6 +180,20 @@ func main() {
 			return "", err
 		}
 	}
+	kit := os.Getenv(KitEnv)
+	if kit != "" {
+		if kit, err = usableKit(kit, o.CacheDir, env); err != nil {
+			return "", err
+		}
+	}
+	full := generated["go.work"]
+	if kit != "" {
+		// Nothing but the rules, for which the Go of the user is enough.
+		work := "go " + goVersion(files[:len(files)-1]) + "\n\nuse (\n" + useLines(o.RuleDirs) + ")\n"
+		if err := os.WriteFile(filepath.Join(real, "go.work"), []byte(work), 0o644); err != nil {
+			return "", err
+		}
+	}
 	// The worker module requires nothing itself: the workspace provides
 	// golyze and the rule modules, whose own go.sum files pin the rest.
 	flags := "-mod=readonly"
@@ -214,7 +228,26 @@ func main() {
 	cmd.Env = buildEnv
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
+	build := cmd.Run
+	if kit != "" {
+		build = func() error {
+			err := buildWithKit(kit, real, filepath.Join(real, binFile), main, o.RuleDirs, mods, env)
+			if err == nil {
+				return nil
+			}
+			// The go command builds what the kit cannot, and says what is wrong with
+			// rules that do not compile. The scan reads go.work too.
+			if o.Log != nil {
+				fmt.Fprintf(o.Log, "golyze: compiling golyze as a whole: %v\n", err)
+			}
+			<-scanned
+			if err := os.WriteFile(filepath.Join(real, "go.work"), []byte(full), 0o644); err != nil {
+				return err
+			}
+			return cmd.Run()
+		}
+	}
+	if err := build(); err != nil {
 		for i, dir := range o.RuleDirs {
 			if err := wrongPackage(dir, fmt.Sprintf("rules%d.Analyzers", i), out.String()); err != nil {
 				return "", err

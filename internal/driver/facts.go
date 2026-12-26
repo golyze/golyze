@@ -287,13 +287,41 @@ func (n *node) factObjects() []types.Object {
 // factOwner finds the analyzer of an encoded fact. A name alone can be that
 // of two analyzers: a check's requirement and a repository's Go rule.
 type factOwner struct {
-	analyzer string
-	fact     reflect.Type
+	analyzer, fact string // the name, and factName of the fact's type
+}
+
+// isolatedPrefix starts the paths of the packages that Go rules have in another
+// version than golyze (worker.IsolatedPrefix).
+const isolatedPrefix = "golyze.rules/"
+
+// factName names a type of facts, whichever version of its package declares it.
+func factName(t reflect.Type) string {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return strings.TrimPrefix(t.PkgPath(), isolatedPrefix) + "." + t.Name()
+}
+
+// converted is f as type t, which another version of the same package declares.
+func converted(f analysis.Fact, t reflect.Type) (analysis.Fact, error) {
+	if reflect.TypeOf(f) == t {
+		return f, nil
+	}
+	to := reflect.New(t.Elem())
+	from := reflect.ValueOf(f).Elem()
+	if from.NumField() == 0 {
+		return to.Interface().(analysis.Fact), nil
+	}
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).EncodeValue(from); err != nil {
+		return nil, err
+	}
+	return to.Interface().(analysis.Fact), gob.NewDecoder(&buf).DecodeValue(to)
 }
 
 // decodeFacts fills the facts of the analyzers in owners that do not run on n
 // from encodeFacts output: what golyze ships, and what Options.Facts gave.
-func (n *node) decodeFacts(owners map[factOwner]*analysis.Analyzer) error {
+func (n *node) decodeFacts(owners map[factOwner][]*analysis.Analyzer) error {
 	decode := func(data []byte, shipped bool) error {
 		for r := bytes.NewReader(data); r.Len() > 0; {
 			// A decoder reads no further than its stream, as r is a ByteReader.
@@ -309,8 +337,20 @@ func (n *node) decodeFacts(owners map[factOwner]*analysis.Analyzer) error {
 					names = append(names, gf.Analyzer+exactSuffix)
 				}
 				for _, name := range names {
-					if err := n.setFact(owners[factOwner{name, reflect.TypeOf(gf.Fact)}], gf); err != nil {
-						return err
+					for _, a := range owners[factOwner{name, factName(reflect.TypeOf(gf.Fact))}] {
+						gf := gf
+						var err error
+						for _, f := range a.FactTypes {
+							if t := reflect.TypeOf(f); factName(t) == factName(reflect.TypeOf(gf.Fact)) {
+								gf.Fact, err = converted(gf.Fact, t)
+							}
+						}
+						if err != nil {
+							return err
+						}
+						if err := n.setFact(a, gf); err != nil {
+							return err
+						}
 					}
 				}
 			}

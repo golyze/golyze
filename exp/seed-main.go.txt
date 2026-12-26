@@ -1,0 +1,13 @@
+package main
+
+import (
+	"os"
+
+	"github.com/golyze/golyze/golyzemain"
+	_ "golang.org/x/tools/go/analysis/passes/buildssa"
+	_ "golang.org/x/tools/go/analysis/passes/ctrlflow"
+	_ "golang.org/x/tools/go/analysis/passes/inspect"
+	_ "golang.org/x/tools/go/types/typeutil"
+)
+
+func main() { os.Exit(golyzemain.Main(os.Args[1:], os.Stdout, os.Stderr, nil)) }

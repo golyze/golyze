@@ -55,11 +55,7 @@ var depTiers = map[string]depTier{
 // factType names the type of an analyzer's first fact, by which golyze knows
 // the analyzer.
 func factType(a *analysis.Analyzer) string {
-	t := reflect.TypeOf(a.FactTypes[0])
-	if t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	return t.PkgPath() + "." + t.Name()
+	return factName(reflect.TypeOf(a.FactTypes[0]))
 }
 
 // KnownFacts reports whether golyze knows the analyzer whose facts a exports,
