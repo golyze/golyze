@@ -540,6 +540,7 @@ func Run(o Options) (*Result, error) {
 		_ = gob.NewEncoder(io.Discard).Encode(&pkgEntry{})
 		_ = gob.NewEncoder(io.Discard).Encode([]storedFix{})
 	}
+	depLock := openDepFacts(g, fset, o, analyzers)
 	waves := 0
 	for {
 		var misses []*load.Package
@@ -764,6 +765,7 @@ func Run(o Options) (*Result, error) {
 			Fset: fset, Preparse: pre, ReadFile: o.read, Sizes: sizes, Procs: o.Procs, Analyzers: analyzers, Select: configs.selection(), Timer: timer, Labels: o.Labels,
 			Slow: slowWarning(o.Warn, checks), SlowAfter: SlowAfter,
 			Roots: wroots, Compute: compute, Maybe: maybe, Finished: func(f driver.Finished) {
+				depLock.add(f)
 				w.done(f)
 				if w.in[f.Unit.Pkg] {
 					far.one()
@@ -788,7 +790,7 @@ func Run(o Options) (*Result, error) {
 				if st := state[p]; st != nil && st.decided && !st.skipped {
 					return st.facts, true
 				}
-				return nil, false
+				return depLock.facts(p)
 			},
 		})
 		if err := g.WaitCgo(); err != nil {
@@ -822,6 +824,9 @@ func Run(o Options) (*Result, error) {
 		}
 		// The variants of a package report the same.
 		res.Errors = distinctErrors(res.Errors)
+	}
+	if err := depLock.write(); err != nil {
+		return nil, err
 	}
 	if err := <-leftOut; err != nil {
 		return nil, err

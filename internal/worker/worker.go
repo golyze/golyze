@@ -199,9 +199,19 @@ func main() {
 	// optimized with. A cache inside the user's repository would otherwise have
 	// the go command ask git for a revision that says nothing about golyze, and
 	// git refuses a checkout of another user.
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-pgo="+filepath.Join(src.dir, "cmd", "golyze", "default.pgo"), "-o", binFile, ".")
+	args := []string{"build", "-buildvcs=false", "-pgo=" + filepath.Join(src.dir, "cmd", "golyze", "default.pgo")}
+	buildEnv := env
+	if pack := os.Getenv(PackEnv); pack != "" {
+		objects, err := unpackObjects(pack, o.CacheDir)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, packFlags...)
+		buildEnv = append(slices.Clip(env), "CGO_ENABLED=0", "GOCACHE="+objects)
+	}
+	cmd := exec.Command("go", append(args, "-o", binFile, ".")...)
 	cmd.Dir = real
-	cmd.Env = env
+	cmd.Env = buildEnv
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
