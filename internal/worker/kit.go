@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/build"
 	"go/version"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -120,6 +121,10 @@ func buildWithKit(kitDir, tmp, bin, main string, ruleDirs, rulePaths, env []stri
 		return &errKit{"several rule modules"} // not in the experiment
 	}
 	ruleDir := ruleDirs[0]
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
 	b := &kitBuild{dir: kitDir, tmp: tmp, listed: map[string]listedPackage{}, mods: map[string]*rulePackage{}, reused: map[string]bool{}}
 	data, err := os.ReadFile(filepath.Join(kitDir, "kit.json"))
 	if err != nil {
@@ -318,7 +323,11 @@ func (b *kitBuild) compile(p *rulePackage) error {
 		}
 	}
 	if len(p.embed.EmbedPatterns) > 0 {
-		return &errKit{p.path + " embeds files"}
+		file := strings.TrimSuffix(p.out, ".a") + ".embed"
+		if err := writeEmbed(file, p.dir, p.embed.EmbedPatterns); err != nil {
+			return &errKit{p.path + ": " + err.Error()}
+		}
+		args = append(args, "-embedcfg", file)
 	}
 	files := slices.Clone(p.files)
 	for i, name := range files {
@@ -347,6 +356,56 @@ func (b *kitBuild) compile(p *rulePackage) error {
 }
 
 var linkname = regexp.MustCompile(`(?m)^//go:linkname +\S+ +\S+`)
+
+// writeEmbed writes what the compiler reads about the files that a package embeds.
+func writeEmbed(file, dir string, patterns []string) error {
+	cfg := struct {
+		Patterns map[string][]string
+		Files    map[string]string
+	}{map[string][]string{}, map[string]string{}}
+	for _, pattern := range patterns {
+		glob, all := strings.CutPrefix(pattern, "all:")
+		names, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(glob)))
+		if err != nil || len(names) == 0 {
+			return fmt.Errorf("pattern %s matches no files", pattern)
+		}
+		for _, top := range names {
+			err := filepath.WalkDir(top, func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if path != top && !all && (d.Name()[0] == '.' || d.Name()[0] == '_') {
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if d.IsDir() {
+					if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil && path != dir {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				rel, err := filepath.Rel(dir, path)
+				if err != nil {
+					return err
+				}
+				rel = filepath.ToSlash(rel)
+				cfg.Files[rel] = path
+				cfg.Patterns[pattern] = append(cfg.Patterns[pattern], rel)
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, data, 0o644)
+}
 
 func digits(s string) string {
 	end := strings.IndexFunc(s, func(r rune) bool { return r < '0' || r > '9' })

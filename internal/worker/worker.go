@@ -231,7 +231,7 @@ func main() {
 	build := cmd.Run
 	if kit != "" {
 		build = func() error {
-			err := buildWithKit(kit, real, filepath.Join(real, binFile), main, o.RuleDirs, mods, env)
+			err := buildWithKit(kit, filepath.Join(real, "kit"), filepath.Join(real, binFile), main, o.RuleDirs, mods, env)
 			if err == nil {
 				return nil
 			}
