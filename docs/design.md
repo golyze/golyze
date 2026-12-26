@@ -174,7 +174,7 @@ What a user waits for is the run after an edit, so the time targets are for that
 
 - Cold runs have no target of their own. [Bench](../bench/README.md#ci) measures them on every pull request, against golyze from before it, and fails when they get slower.
 - Until 2026-12-26 there were two targets for cold runs: at least 10 times faster than golangci-lint with an empty Go build cache, and no slower than guff with a warm one. Both were met when they were dropped. They tied golyze to tools that it does not mean to replace, and neither says how long a user waits. [The performance log](performance-log.md#goals) has the figures.
-- golyze is timed next to go vet and staticcheck with the same rules, for [the published numbers](benchmarks.md). That is no target and holds up no pull request.
+- golyze, with the default rules of go vet and staticcheck, is timed next to each of the two with its own, for [the published numbers](benchmarks.md). That is no target and holds up no pull request.
 - The findings have a target too: golyze reports what go vet and staticcheck report, with the same versions of the rules. A [nightly comparison](../bench/README.md#comparison-with-go-vet-and-staticcheck) reports every difference without a recorded reason.
 - On GitHub's hosted `ubuntu-24.04` runners with 4 CPUs, the p95 of 20 samples was within the bounds on every repository and every CPU model seen.
 - The edit scenarios save files as Claude Code does, by renaming a temporary file over the original. An in-place write missed that such a save made golyze run `go list` again.

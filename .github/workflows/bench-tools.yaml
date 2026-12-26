@@ -1,9 +1,10 @@
 name: Bench tools
 
-# Times golyze, go vet and staticcheck with the same rules, for the numbers in
-# docs/benchmarks.md. Each repository is measured in its own job with the tools
-# interleaved on that one runner, since runners differ in CPU model. It holds up
-# no pull request: Bench compares golyze with itself there.
+# Times golyze with the default rules of go vet and staticcheck, and each of the
+# two with its own, for the numbers in docs/benchmarks.md. Each repository is
+# measured in its own job with the tools interleaved on that one runner, since
+# runners differ in CPU model. It holds up no pull request: Bench compares golyze
+# with itself there.
 on:
   pull_request:
     paths:

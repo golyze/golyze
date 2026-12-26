@@ -1,5 +1,6 @@
 # The rules that go vet and staticcheck run without a configuration, so that the
-# three tools can be timed with the same rules.
+# tools can be timed next to each other: go vet and staticcheck with their own
+# part of these rules, golyze with all of them.
 #
 # Not golyze:recommended: golyze-base has to read this file too, and to run the
 # same rules for its time to mean something. It exits with 2 on a rule that is

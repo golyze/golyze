@@ -192,7 +192,7 @@ Hardware counters (`perf stat -e instructions:u`) are not available on the Linux
 
 ### golyze next to go vet and staticcheck
 
-The Bench tools workflow ([`.github/workflows/bench-tools.yaml`](../.github/workflows/bench-tools.yaml)) times golyze, go vet and staticcheck with the same rules, for the numbers in [docs/benchmarks.md](../docs/benchmarks.md). It runs on manual dispatch and on pull requests that change it. No other pull request waits for it.
+The Bench tools workflow ([`.github/workflows/bench-tools.yaml`](../.github/workflows/bench-tools.yaml)) times golyze, go vet and staticcheck for the numbers in [docs/benchmarks.md](../docs/benchmarks.md). go vet and staticcheck each run their own part of the fixed rule set, and golyze runs both parts at once. It runs on manual dispatch and on pull requests that change it. No other pull request waits for it.
 
 - Each repository runs in its own job with the tools interleaved: `dev-cold` with 5 samples, and `warm`, `edit-append`, `edit-shift` and `edit-api` with 20. golyze alone runs the same with the [published analyzers](#published-analyzers), 20 samples.
 - The dependencies are compiled before every measurement, as they are where someone works on the code. `ci-cold` would measure mostly the compiler for go vet and staticcheck.
