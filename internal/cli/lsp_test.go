@@ -540,7 +540,7 @@ func TestLSPThroughALink(t *testing.T) {
 }
 
 func TestLSPChecksOnlyWithAConfiguration(t *testing.T) {
-	module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n\nfunc unused() {}\n", "testdata/golyze.yaml": "rules: {}\n", "testdata/x.go": "package x\n"})
+	module(t, map[string]string{"go.mod": goMod + "\nignore ./gen\n", "a.go": "package m\n\nfunc unused() {}\n", "gen/golyze.yaml": "rules: {}\n", "gen/g.go": "package gen\n", "testdata/golyze.yaml": "rules: {}\n", "testdata/x.go": "package x\n"})
 	dir := workingDir(t)
 	e := startEditor(t, "", false, dir)
 	e.opens(filepath.Join(dir, "a.go"), "package m\n\nfunc unused() {}\n")

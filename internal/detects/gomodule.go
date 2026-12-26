@@ -162,8 +162,7 @@ func (r *reading) walk(in source) {
 			return nil
 		}
 		if name != in.dir {
-			base := d.Name()
-			if strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_") || base == "testdata" || base == "vendor" {
+			if load.SkippedDir(d.Name()) {
 				return fs.SkipDir
 			}
 			if load.IsModuleRoot(name) {

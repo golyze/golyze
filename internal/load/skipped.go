@@ -13,17 +13,13 @@ import (
 // walkPattern calls add with each directory below start that a pattern such as
 // start/... covers, start included. ignored is the go.mod of its module.
 func walkPattern(start string, ignored func(dir string) bool, add func(dir string)) error {
-	return filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
+	return walkListed(start, ignored, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() {
-			return nil
+		if d.IsDir() {
+			add(p)
 		}
-		if ignored(p) || p != start && (SkippedDir(d.Name()) || IsModuleRoot(p)) {
-			return filepath.SkipDir
-		}
-		add(p)
 		return nil
 	})
 }

@@ -183,7 +183,7 @@ func packagesWithAnalyzers(module, dir string) []string {
 			if p == dir {
 				return nil
 			}
-			if load.IsModuleRoot(p) || name == "testdata" || name == "internal" || name == "vendor" || name[0] == '.' || name[0] == '_' {
+			if name == "internal" || load.SkippedDir(name) || load.IsModuleRoot(p) {
 				return fs.SkipDir
 			}
 			return nil
