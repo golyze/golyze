@@ -385,6 +385,7 @@ func (s *server) opened(path string, doc document) {
 	}
 	if sh, ok := m.files[path]; ok {
 		// An editor can drop what it showed when it opens a file again.
+		sh.edited, sh.lines = nil, nil
 		if sh.text == sha256.Sum256(doc.text) {
 			sh.version = doc.version
 			s.publish(path, sh)
@@ -417,20 +418,27 @@ func (s *server) changed(path string) {
 	}
 }
 
-// moveShown sends the findings of an edited file again when the edit moves one.
-// An editor moves its underlines along with an edit, but it can get a result
-// that was placed before the edit after it made it: the check ran meanwhile, or
-// the editor had not sent the edit yet. An edit that only changes or removes the
-// line of a finding sends nothing, so its underline stays while the line is typed.
+// moveShown sends the findings of an edited file again when the edit moves one,
+// since a result placed before the edit can reach the editor after it made it,
+// or removes the line of one, since the editor would keep its underline on a
+// neighboring line. A rewrite in place sends nothing, so the underline stays
+// while the line is typed.
 func (s *server) moveShown(m *module, path string) {
 	sh, ok := m.files[path]
 	if !ok || len(sh.diagnostics) == 0 && sh.placed == nil {
 		return
 	}
-	if now := movedTo(sh, s.docs[path]); moves(sh.diagnostics, now.diagnostics) {
+	text := s.docs[path].text
+	now := movedTo(sh, s.docs[path])
+	lines, left := followEdit(sh, text)
+	if moves(sh.diagnostics, now.diagnostics) || left {
+		now.edited, now.lines = nil, nil
 		s.publish(path, now)
 		m.files[path] = now
+		return
 	}
+	sh.edited, sh.lines = text, lines
+	m.files[path] = sh
 }
 
 // wasRead reports whether a check of another module read text of an open file

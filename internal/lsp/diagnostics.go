@@ -34,6 +34,10 @@ type shown struct {
 	// placed is what a check placed, when the diagnostics are moved from there to
 	// a later text: an edit that is undone brings back what an earlier one left out.
 	placed *shown
+	// edited is the text after the last edit that sent nothing, and lines where
+	// the editor has its underlines in it. Both are nil when there was none.
+	edited []byte // never changed in place
+	lines  []int
 }
 
 // place turns findings into diagnostics by file, with an entry for each open
