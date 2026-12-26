@@ -51,7 +51,9 @@ func chooseCgo(g *Graph, o Options) {
 // (map keys built from them collide). Those without RunsCgo keep their files.
 //
 // The generated files are kept under Options.CgoDir by the hash of their
-// inputs. For packages not there, two ways produce them and the first to
+// inputs, with the headers that the C compiler read, and used while those are
+// unchanged. Without CgoDir they are in a directory that StopCgo removes.
+// For packages not there, two ways produce them and the first to
 // finish wins: `go list -compiled` is quick when the Go build cache holds
 // the package's cgo step, but otherwise compiles and links all of its C
 // code (8 seconds for mattn/go-sqlite3); the cgo tool alone writes only the
@@ -81,11 +83,15 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	}
 	root := o.CgoDir
 	if root == "" {
-		root = filepath.Join(os.TempDir(), "golyze-cgo")
+		if root, err = os.MkdirTemp(o.TempDir, "golyze-cgo-"); err != nil {
+			return err
+		}
+		g.tempCgo = root
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := map[string][]string{}
+	stored := map[string][]Header{}
 	problems, rejected := map[string]string{}, map[string]string{}
 	var missing []*cgoJob
 	var unsure []*Package
@@ -100,7 +106,7 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		}
 		return false
 	})
-	jobs, err := cgoJobs(g, o, root, pkgs)
+	jobs, err := cgoJobs(ctx, g, o, root, pkgs)
 	if err != nil {
 		return err
 	}
@@ -111,7 +117,19 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		case j.unsure:
 			unsure = append(unsure, j.p)
 		case cache.UseDir(j.dir, "done"):
-			done[j.p.PkgPath] = j.files
+			if headers, current := currentHeaders(j.dir); current {
+				done[j.p.PkgPath], stored[j.p.PkgPath] = j.files, headers
+				break
+			}
+			// The headers have changed, which go's cache does not notice.
+			if scan := j.scan; scan != nil {
+				j.scan = sync.OnceValue(func() headerScan {
+					s := scan()
+					s.goMayBeOlder = true
+					return s
+				})
+			}
+			fallthrough
 		default:
 			missing = append(missing, j)
 		}
@@ -138,6 +156,7 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		maps.Copy(rejected, c.rejected)
 	}
 	apply(g, done)
+	setHeaders(g, root, jobs, done, stored)
 	for _, p := range g.Packages {
 		if !p.RunsCgo || p.Compiled {
 			continue
@@ -149,6 +168,36 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		}
 	}
 	return nil
+}
+
+// setHeaders records on the packages that have files of cgo's the headers that
+// those files are of.
+func setHeaders(g *Graph, root string, jobs []*cgoJob, done map[string][]string, stored map[string][]Header) {
+	scans := map[string]headerScan{}
+	for _, j := range jobs {
+		files := done[j.p.PkgPath]
+		if len(files) == 0 {
+			continue // cgo failed, and the package has no results to keep
+		}
+		if headers, ok := stored[j.p.PkgPath]; ok {
+			scans[j.p.PkgPath] = headerScan{headers: headers, ok: true}
+			continue
+		}
+		var s headerScan
+		if j.scan != nil {
+			s = j.scan()
+		}
+		// go's cache can hold files from before a header changed.
+		if s.goMayBeOlder && !strings.HasPrefix(files[0], root+string(filepath.Separator)) {
+			s.ok = false
+		}
+		scans[j.p.PkgPath] = s
+	}
+	for _, p := range g.Packages {
+		if s, ok := scans[p.PkgPath]; ok && p.RunsCgo {
+			p.Headers, p.HeadersUnknown = s.headers, !s.ok
+		}
+	}
 }
 
 // editedCgo adds the Options.Edited files of the packages that use cgo to the
@@ -270,7 +319,7 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	ordered := false // the reasons in byList do not depend on chance
 	select {
 	case byList = <-list:
-		if byList.err == nil && len(without(jobs, byList.files)) == 0 {
+		if byList.err == nil && len(without(jobs, byList.files)) == 0 && !anyNeedsTool(jobs) {
 			return &compiled{files: store(root, jobs, byList.files)}, nil
 		}
 		byTool = <-tool
@@ -308,7 +357,14 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	out.add(byTool.compiled)
 	if byList.err == nil {
 		maps.Copy(out.problems, byList.problems)
-		maps.Copy(out.files, store(root, left, byList.files))
+		// Not the whole listing, which also has the packages that the tool is
+		// done with, maybe from before a header changed.
+		kept := store(root, left, byList.files)
+		for _, j := range left {
+			if files, ok := kept[j.p.PkgPath]; ok {
+				out.files[j.p.PkgPath] = files
+			}
+		}
 		// The tool does not get the flags for the linker, and its reason to fail
 		// is the one that matters to the Go files.
 		for _, j := range without(without(left, out.files), out.problems) {
@@ -329,6 +385,19 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 		out.add(c)
 	}
 	return out, nil
+}
+
+// anyNeedsTool reports whether what go has cached of a package can be older
+// than its headers (see headerScan).
+func anyNeedsTool(jobs []*cgoJob) bool {
+	var wg sync.WaitGroup
+	for _, j := range jobs {
+		if j.scan != nil {
+			wg.Go(func() { j.scan() })
+		}
+	}
+	wg.Wait()
+	return slices.ContainsFunc(jobs, func(j *cgoJob) bool { return j.scan != nil && !j.scan().storesGoList() })
 }
 
 // without returns the jobs of the packages that m has nothing for.
@@ -353,7 +422,8 @@ func isCgoImport(path string) bool {
 
 // store copies the files go list reports into the cgo cache, and returns
 // the cached paths in their place. A package whose files do not line up
-// with its cgo files keeps go list's paths and is not stored.
+// with its cgo files keeps go list's paths and is not stored, nor is one of
+// which go's cache can be older than a header.
 func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][]string {
 	out := maps.Clone(listed)
 	for _, j := range jobs {
@@ -366,11 +436,14 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 		if len(src) != len(j.files) {
 			continue
 		}
+		if j.scan != nil && !j.scan().storesGoList() {
+			continue
+		}
 		tmp, err := cache.MkdirTemp(root)
 		if err != nil {
 			continue
 		}
-		ok := true
+		ok := j.scan == nil || writeHeaders(tmp, j.scan().headers) == nil
 		for k, f := range src {
 			b, err := os.ReadFile(f)
 			if err == nil {
@@ -381,7 +454,7 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 				break
 			}
 		}
-		if ok && os.WriteFile(filepath.Join(tmp, "done"), nil, 0o644) == nil && os.Rename(tmp, j.dir) == nil {
+		if ok && os.WriteFile(filepath.Join(tmp, "done"), nil, 0o644) == nil && keepOutput(tmp, j.dir) == nil {
 			out[j.p.PkgPath] = j.files
 			continue
 		}
@@ -599,14 +672,30 @@ type cgoJob struct {
 	unsure bool
 	// rejected is why pkg-config gave no flags for p, and only p is set with it.
 	rejected string
+	// scan returns the headers that p reads. It runs the C compiler, so it is
+	// nil when unsure is set.
+	scan func() headerScan
 }
 
-func cgoJobs(g *Graph, o Options, root string, pkgs []*Package) ([]*cgoJob, error) {
+// keepOutput renames the output in tmp to dir, in place of one of headers that
+// have changed since.
+func keepOutput(tmp, dir string) error {
+	if os.Rename(tmp, dir) == nil {
+		return nil
+	}
+	// Another run finished the same package first.
+	if _, current := currentHeaders(dir); current {
+		return nil
+	}
+	return cache.Replace(tmp, dir)
+}
+
+func cgoJobs(ctx context.Context, g *Graph, o Options, root string, pkgs []*Package) ([]*cgoJob, error) {
 	jobs := make([]*cgoJob, len(pkgs))
 	errs := make([]error, len(pkgs))
 	var wg sync.WaitGroup
 	for i, p := range pkgs {
-		wg.Go(func() { jobs[i], errs[i] = newCgoJob(g, o, root, p) })
+		wg.Go(func() { jobs[i], errs[i] = newCgoJob(ctx, g, o, root, p) })
 	}
 	wg.Wait()
 	return jobs, errors.Join(errs...)
@@ -614,9 +703,9 @@ func cgoJobs(g *Graph, o Options, root string, pkgs []*Package) ([]*cgoJob, erro
 
 // cgoOutput is in the keys of the cgo cache. Raise it when the same inputs give
 // other files: a new build of golyze would go on reading the old ones.
-const cgoOutput = 2
+const cgoOutput = 3
 
-func newCgoJob(g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
+func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
 	flags := strings.Fields(g.GoEnv["CGO_CPPFLAGS"])
 	flags = append(flags, strings.Fields(g.GoEnv["CGO_CFLAGS"])...)
 	flags = append(flags, p.cgo.cppflags...)
@@ -639,8 +728,8 @@ func newCgoJob(g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
 		flags = append(flags, more...)
 	}
 	// The key covers what the generated Go files depend on: the cgo files,
-	// the package's C headers and sources, the flags and the compiler.
-	// Headers outside the package directory are not covered.
+	// the package's C headers and sources, the flags and the compiler. The
+	// headers that are read from elsewhere are stored with the output.
 	h := sha256.New()
 	fmt.Fprintf(h, "%d\x00%s\x00%s\x00%s\x00%s\x00%q\x00", cgoOutput, g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags)
 	for _, f := range append(slices.Clone(p.cgo.files), p.OtherFiles...) {
@@ -657,6 +746,7 @@ func newCgoJob(g *Graph, o Options, root string, p *Package) (*cgoJob, error) {
 	j := &cgoJob{p: p, dir: filepath.Join(root, hex.EncodeToString(h.Sum(nil))[:32])}
 	j.files = []string{filepath.Join(j.dir, "_cgo_gotypes.go")}
 	j.args = append([]string{"-objdir", "", "-importpath", p.PkgPath, "--", "-I", ""}, flags...)
+	j.scan = sync.OnceValue(func() headerScan { return scanHeaders(ctx, g, o, p, flags) })
 	for _, f := range p.cgo.files {
 		base := filepath.Base(f)
 		j.files = append(j.files, filepath.Join(j.dir, strings.TrimSuffix(base, ".go")+".cgo1.go"))
@@ -737,6 +827,9 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	if args, err = overlayCgo(args, o.overlay, j, overlaid); err != nil {
 		return "", err
 	}
+	if j.scan != nil {
+		go j.scan() // beside the tool, which reads the same headers
+	}
 	cmd := exec.CommandContext(ctx, filepath.Join(tooldir, "cgo"), args...)
 	cmd.Dir = j.p.Dir
 	// The tool names the files in its output below its working directory. The PWD
@@ -755,16 +848,17 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	_ = os.RemoveAll(overlaid)
-	if err := os.WriteFile(filepath.Join(tmp, "done"), nil, 0o644); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, j.dir); err != nil {
-		// Another run finished the same package first.
-		if _, serr := os.Stat(filepath.Join(j.dir, "done")); serr != nil {
+	_ = os.Remove(probe)
+	// Without the file of the headers, a later run runs the tool again.
+	if j.scan != nil && j.scan().ok {
+		if err := writeHeaders(tmp, j.scan().headers); err != nil {
 			return "", err
 		}
 	}
-	return "", nil
+	if err := os.WriteFile(filepath.Join(tmp, "done"), nil, 0o644); err != nil {
+		return "", err
+	}
+	return "", keepOutput(tmp, j.dir)
 }
 
 // overlayCgo makes the tool read the files of the overlay from copies in dir, and

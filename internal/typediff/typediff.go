@@ -49,6 +49,7 @@ func Run(o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer g.StopCgo()
 	fset := token.NewFileSet()
 	units := check.Check(g, check.Options{
 		Fset:  fset,
