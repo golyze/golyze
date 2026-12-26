@@ -714,10 +714,17 @@ Open, each with what was measured:
 - **Facts of the standard library on demand.** contextcheck has every package
   of the standard library checked in full and built to SSA: 2.7s of zap's 3.0s
   of CPU time, 3.4s of lazygit's 10s. It reads the facts of 0 packages there
-  in zap, text and protobuf-go, 30 in cobra and 106 in lazygit; the copy of
-  ctrlflow that it requires reads those of 52 to 143, which the shipped facts
-  of the original could answer. Without contextcheck and exhaustive the
-  published analyzers take 0.36s on zap and 1.68s on lazygit.
+  in zap and protobuf-go, 30 in cobra and text, and 106 in lazygit. A
+  prototype runs it on a package of the standard library when a pass first
+  asks for a fact about it, each in a run of the driver of its own, and the
+  findings stay the same: zap 1.3 to 0.65s and 1.8 to 0.7 GB, protobuf-go 2.55
+  to 1.75s, text 5.2 to 4.3s, but cobra 1.0 to 1.5s, lazygit 3.0 to 3.6s and
+  wireguard-go 1.1 to 1.2s, since those runs are one after another and each
+  loads its imports again. It pays off only as tasks of the same run, which
+  the scheduler does not have: a task cannot yet add what it waits for. A Go
+  rule of unknown source with facts would gain the same. Without contextcheck
+  and exhaustive the published analyzers take 0.36s on zap and 1.68s on
+  lazygit.
 
 ### 2026-12-24: golyze lsp shows findings about as fast as golyze run
 
