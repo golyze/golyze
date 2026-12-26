@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/golyze/golyze/internal/engine"
@@ -53,12 +52,7 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 			}
 			return code
 		}
-		printExplanation(stdout, x, func(p string) string {
-			if r, err := filepath.Rel(dir, p); err == nil {
-				return printable(filepath.ToSlash(r))
-			}
-			return printable(p)
-		})
+		printExplanation(stdout, x, shownFrom(dir))
 		if *cfgPath == "" {
 			noteRuleBelow(stderr, dir, cfg, inv.args[0], x.DefinedIn)
 		}

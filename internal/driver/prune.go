@@ -89,14 +89,10 @@ func (n *node) imports() []*load.Package {
 // keptImports lists the packages a parsed unit's files refer to by name:
 // below ModeFull the bodies were blanked, so an import used only in
 // function bodies is left out. Dot imports are always kept.
-func keptImports(g *load.Graph, u *check.Unit) []*load.Package {
+func keptImports(u *check.Unit) []*load.Package {
 	p := u.Pkg
 	var kept []*load.Package
 	seen := map[*load.Package]bool{}
-	imported := map[*load.Package]bool{}
-	for _, d := range p.Imports {
-		imported[d] = true
-	}
 	for _, f := range u.Files {
 		// Local name of each import still to be found, so the walk stops
 		// once all are, and a file without imports (tables) is not walked.
@@ -106,15 +102,11 @@ func keptImports(g *load.Graph, u *check.Unit) []*load.Package {
 			if err != nil {
 				continue
 			}
-			id, ok := p.ImportMap[path]
-			if !ok {
-				id = path
-			}
-			dep := g.ByID[id]
-			if !imported[dep] {
+			dep := p.Import(path)
+			if dep == nil {
 				continue
 			}
-			name := dep.Name
+			name := p.Stated(path).Name
 			if spec.Name != nil {
 				name = spec.Name.Name
 			}

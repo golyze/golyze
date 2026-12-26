@@ -27,7 +27,7 @@ type fileDiff struct {
 // hunk replaces oldN lines with newN lines, from line newStart on.
 type hunk struct{ oldN, newStart, newN int }
 
-// Empty reports whether no Go file was added, edited, renamed or removed.
+// Empty reports whether no Go or assembly file was added, edited, renamed or removed.
 func (d *Diff) Empty() bool { return len(d.files) == 0 && len(d.gone) == 0 }
 
 // Old returns the name that a file of the working tree had at the reference,

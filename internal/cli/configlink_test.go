@@ -339,3 +339,51 @@ func TestConfigurationThroughAnotherLink(t *testing.T) {
 		wantRun(t, "a link to the repository again "+tc.what, 1, found, "--config", config)
 	}
 }
+
+// From below a link, .. does not lead where the path assumes.
+func TestConfigPathsFromBelowALink(t *testing.T) {
+	module(t, map[string]string{
+		"other/go.mod":      goMod,
+		"other/o.go":        "package o\n",
+		"other/golyze.yaml": "rules:\n  modernize/any: error\nignores: [\"gen/**\"]\n",
+		"other/sub/s.go":    "package sub\n",
+		"other/gen/g.go":    "package gen\n",
+		"deep/er/x":         "",
+	})
+	if err := os.Symlink("../../other", "deep/er/link"); err != nil {
+		t.Skip(err)
+	}
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if top, err = filepath.EvalSymlinks(top); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(top, "other", "golyze.yaml")
+	for _, tc := range []struct {
+		from, want string
+		args       []string
+	}{
+		{"deep/er/link", config, []string{"config", "show", filepath.Join(top, "other", "o.go")}},
+		{"deep/er/link", config, []string{"config", "show", "--config", config, "o.go"}},
+		{"deep/er/link", config, []string{"explain", "--config", config, "modernize/any"}},
+		{"deep/er/link", "not linted: ignores \"gen/**\" (" + config + ":3)", []string{"config", "show", filepath.Join(top, "other", "gen", "g.go")}},
+		// Here .. leads to the same file, so the path stays short.
+		{"deep/er/link/sub", "../golyze.yaml", []string{"config", "show", "s.go"}},
+		{"deep/er/link/sub", "../golyze.yaml", []string{"explain", "modernize/any"}},
+	} {
+		t.Chdir(filepath.Join(top, tc.from))
+		code, stdout, stderr := run(tc.args...)
+		want := tc.want
+		switch {
+		case tc.args[0] == "explain":
+			want = "(" + want + ":2)"
+		case !strings.HasPrefix(want, "not linted:"):
+			want = "configuration: " + want + "\n"
+		}
+		if code != 0 || !strings.Contains(stdout, want) {
+			t.Errorf("in %s, %v: exit %d, want %q in\n%s%s", tc.from, tc.args, code, want, stdout, stderr)
+		}
+	}
+}

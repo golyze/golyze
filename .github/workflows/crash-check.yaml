@@ -1,0 +1,33 @@
+name: Rule crashes
+
+# A linter meets code in the tests of other projects that its own tests never
+# show it. When a linter or the toolchain changes, every built-in rule runs on
+# that code (see internal/crashcheck).
+on:
+  pull_request:
+    paths:
+      - .github/workflows/crash-check.yaml
+      - go.mod
+      - internal/check/**
+      - internal/crashcheck/**
+      - internal/linters/**
+      - internal/load/**
+      - internal/third_party/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  crash-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - run: just crash-check

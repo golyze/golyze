@@ -178,7 +178,7 @@ const (
 // an interface is a wrapper when what is assigned to the interface is, and a
 // variable or field when a function assigned to it is.
 func changedByTests(fset *token.FileSet, n *node, a *analysis.Analyzer) bool {
-	if factType(a) != printfFact || !slices.ContainsFunc(n.unit.Pkg.GoFiles, isTestFile) {
+	if factType(a) != printfFact || !slices.ContainsFunc(n.unit.Pkg.Sources, isTestFile) {
 		return false
 	}
 	inTest := func(pos token.Pos) bool { return isTestFile(fset.File(pos).Name()) }
@@ -227,9 +227,9 @@ func isTestFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
 
 // newBodiesNode makes the node for the bodies of n's package.
 func newBodiesNode(n *node, plan *bodyPlan, newNode func(*load.Package, check.Mode, []*analysis.Analyzer) *node) *node {
-	p := *n.unit.Pkg
+	p := n.unit.Pkg.Copy()
 	p.ID += " [bodies]"
-	m := newNode(&p, check.ModeFull, plan.run)
+	m := newNode(p, check.ModeFull, plan.run)
 	m.unit.Trimmed = true
 	m.of = n
 	return m
@@ -240,10 +240,10 @@ func newBodiesNode(n *node, plan *bodyPlan, newNode func(*load.Package, check.Mo
 func (n *node) parseBodies(g *load.Graph, o check.Options, printf bool) {
 	o.Preparse = nil
 	check.Parse(o, n.unit)
-	n.syntax = newBodySyntax(g, n.unit.Pkg, n.unit.Files)
+	n.syntax = newBodySyntax(n.unit.Pkg, n.unit.Files)
 	n.factless = !n.syntax.trim(printf)
 	if n.prunable && len(n.unit.ParseErrors) == 0 {
-		n.kept, n.pruned = keptImports(g, n.unit), true
+		n.kept, n.pruned = keptImports(n.unit), true
 	}
 }
 

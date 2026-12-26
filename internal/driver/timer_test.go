@@ -39,7 +39,7 @@ func timerPackage(t *testing.T, name string, imports ...*load.Package) *load.Pac
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &load.Package{ID: name, PkgPath: name, Name: name, ImportMap: importMap, Imports: imports, GoFiles: []string{path}}
+	return &load.Package{ID: name, PkgPath: name, Name: name, ImportMap: importMap, Imports: imports, Sources: []string{path}}
 }
 
 func timerRun(t *testing.T, roots []*load.Package, o Options) *Timer {

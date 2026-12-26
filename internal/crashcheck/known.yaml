@@ -1,0 +1,8 @@
+# The failures that internal/crashcheck accepts for now, each with the file, as
+# the command prints it, and a part of what golyze says about it:
+#
+#   - file: golang.org/x/tools/some/testdata/a.go
+#     error: "nilness: panic: interface conversion"
+#
+# An entry that no longer fails is an error.
+[]

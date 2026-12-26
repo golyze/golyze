@@ -439,7 +439,7 @@ func cgoReason(u *Unit, obj types.Object) string {
 	if failed == nil {
 		return ""
 	}
-	return fmt.Sprintf("this package was not analyzed, because %s needs %s, on which cgo failed: %v", what, failed.PkgPath, failed.CgoErrors[0])
+	return fmt.Sprintf("this package was not analyzed, because %s needs %s, on which cgo failed: %v", what, failed.PkgPath, failed.Built().CgoErrors[0])
 }
 
 // cgoErrors returns why cgo failed on u, whose files are parsed as written.
@@ -457,7 +457,7 @@ func cgoErrors(fset *token.FileSet, u *Unit) []types.Error {
 		}
 	}
 	var out []types.Error
-	for _, e := range u.Pkg.CgoErrors {
+	for _, e := range u.Pkg.Built().CgoErrors {
 		pos, msg := fallback, "cgo: "+e.Msg
 		if tf := files[e.File]; tf != nil && e.Line >= 1 && e.Line <= tf.LineCount() {
 			// The column can be past the end of the line: cgo gives the

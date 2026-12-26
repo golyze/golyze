@@ -124,14 +124,19 @@ func (p *Processor) Process(issues []Issue) []Issue {
 	return p.Finish(p.Filter(issues))
 }
 
-// ShowsIn reports whether golyze shows issues in a file: a Go file, or go.mod,
-// the one other file whose issues golangci-lint keeps.
+// ShowsIn reports whether golyze shows issues in a file: a Go file, an
+// assembly file, or go.mod.
 func ShowsIn(filename string) bool {
-	return strings.HasSuffix(filename, ".go") || filepath.Base(filename) == "go.mod"
+	return strings.HasSuffix(filename, ".go") || IsAssembly(filename) || filepath.Base(filename) == "go.mod"
 }
 
-// Filter drops issues outside Go files and go.mod, in generated files, and under
-// suppression comments. It works per issue, so the issues of one package can be
+// IsAssembly reports whether a file is Go assembly, where asmdecl and
+// framepointer report. The .S and .sx files of a cgo package are C's.
+func IsAssembly(filename string) bool { return strings.HasSuffix(filename, ".s") }
+
+// Filter drops issues in other files than ShowsIn names, in generated Go files,
+// and under suppression comments. Assembly never counts as generated: the rules
+// that report there look for mistakes, and go vet shows them in all of it. It works per issue, so the issues of one package can be
 // filtered alone and kept.
 func (p *Processor) Filter(issues []Issue) []Issue {
 	out := issues[:0]
@@ -290,8 +295,11 @@ func (p *Processor) IsGenerated(name string) bool {
 		return g
 	}
 	g := false
-	if f, _ := p.file(name); f != nil {
-		g = ast.IsGenerated(f)
+	// Assembly is checked whatever its header says, so it is not read for one.
+	if !IsAssembly(name) {
+		if f, _ := p.file(name); f != nil {
+			g = ast.IsGenerated(f)
+		}
 	}
 	p.generated[name] = g
 	return g

@@ -83,7 +83,7 @@ token/token.go:13:9: error: use Clock instead of time.Now (local/clock)
 golyze: fail: 1 error in 4 packages
 ```
 
-- **Positions:** report every finding at a position in a `.go` file or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated files. golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it.
+- **Positions:** report every finding at a position in a `.go` file, an assembly file (`.s`) or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated Go files (not in generated assembly). golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it.
 - **Declarations in other packages:** do not decide by the line on which another package declares something. A change that only moves the declaration to another line does not make golyze check the importer again, so its cached findings stay; `golyze run --no-cache` shows the current ones. A line number in a message does follow the declaration, when the source of the checked package names what is declared. It does not if `golyze run -v` says that the `Go rules may look up what the source does not refer to`: then a move to another column or file can leave old findings too.
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer. In a repository with a `go.work` file, run them with `GOWORK=off go test ./...`.
 - **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`, nor a suggested fix without edits. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
@@ -337,7 +337,7 @@ What changes with the move:
 
 - **`go mod tidy` needs the experiment, for everyone.** Without it, the command removes the requirement again, and the next `go test` with the experiment fails.
 - **`go.mod` changes.** It gets the dependencies of the rules, and its `go` line rises to that of `.golyze/rules/go.mod` when that is newer.
-- **Findings that golyze left out come back:** those in generated files, those under a `//golyze:ignore` comment, and those in files that `ignores` or `overrides` exclude. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
+- **Findings that golyze left out come back:** those in generated Go files, those under a `//golyze:ignore` comment, and those in files that `ignores` or `overrides` exclude. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
 - **`options` do not apply.** Set the flags of the analyzer in an `init` function of the rules, as [above](#use-a-published-one) for NilAway.
 - **Only `go test` runs it,** on the packages that you name. `go vet` and gopls do not.
 

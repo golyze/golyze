@@ -30,9 +30,9 @@ func (e CgoError) Error() string {
 }
 
 // CgoFailure returns the nearest package with CgoErrors among p and what it
-// imports, directly or not, or nil. It is for use after Graph.WaitCgo.
+// imports, directly or not, or nil.
 func (p *Package) CgoFailure() *Package {
-	return p.nearest(func(q *Package) bool { return len(q.CgoErrors) > 0 })
+	return p.nearest(func(q *Package) bool { return len(q.Built().CgoErrors) > 0 })
 }
 
 // Dependency returns the package with the path among p and what it imports,

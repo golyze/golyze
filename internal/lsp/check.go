@@ -105,7 +105,7 @@ func (s *server) warner(ctx context.Context, m *module) func(string) {
 // codeOf returns the module whose code a change of the file changes, or "".
 func codeOf(path string) string {
 	// A check writes there itself.
-	if !isGo(path) && filepath.Base(path) != "go.mod" || strings.Contains(path, "/"+TempPrefix) {
+	if !isCode(path) && filepath.Base(path) != "go.mod" || strings.Contains(path, "/"+TempPrefix) {
 		return ""
 	}
 	root := load.ModuleRoot(filepath.Dir(path))

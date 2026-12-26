@@ -47,8 +47,6 @@ type Unit struct {
 	// GoErrors are what the go command refuses the package for and go/types
 	// accepts. The types are complete all the same.
 	GoErrors []types.Error
-	// UnbuiltImports is set when the package imports one that go cannot build.
-	UnbuiltImports bool
 	// DepErrors is set when an imported package failed to parse or check.
 	DepErrors bool
 	// DepTypeErrors is set when an imported package, also an indirect one,
@@ -91,7 +89,7 @@ func (u *Unit) Import(dep *Unit) {
 	if len(dep.TypeErrors) > 0 || dep.DepTypeErrors {
 		u.DepTypeErrors = true
 	}
-	if len(dep.Pkg.CgoErrors) > 0 || dep.DepCgoErrors {
+	if len(dep.Pkg.Built().CgoErrors) > 0 || dep.DepCgoErrors {
 		u.DepCgoErrors = true
 	}
 }
@@ -209,7 +207,7 @@ func (e *ParseError) Unwrap() error { return e.error }
 
 // parseFiles parses the files of a package. Linters compare positions in one
 // file with those in another, so the positions always ascend in the order of
-// GoFiles.
+// Built.GoFiles.
 func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 	mode := parser.SkipObjectResolution
 	if m != ModeAPI {
@@ -217,7 +215,8 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 		// so analyzed packages keep object resolution.
 		mode = parser.ParseComments
 	}
-	files := make([]*ast.File, 0, len(p.GoFiles))
+	built := p.Built()
+	files := make([]*ast.File, 0, len(built.GoFiles))
 	var errs []error
 	var made []cgoFile
 	var last token.Pos
@@ -235,7 +234,7 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 			last = f.FileStart
 		}
 	}
-	for _, name := range p.GoFiles {
+	for _, name := range built.GoFiles {
 		if m == ModeFull && o.Preparse != nil {
 			// A file parsed before the previous one of the unit was, as
 			// when another unit took that one, would be out of order.
@@ -253,7 +252,7 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 			src = BlankBodies(src)
 		}
 		f, err := parser.ParseFile(o.Fset, name, src, mode)
-		if f != nil && p.Compiled && !slices.Contains(p.Sources, name) {
+		if f != nil && built.Compiled && !slices.Contains(p.Sources, name) {
 			made = append(made, cgoFile{o.Fset.File(f.FileStart), src})
 		}
 		add(f, err)
@@ -267,14 +266,15 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	p := u.Pkg
 	// Without a type that does not exist, no size can be wrong.
-	lost := len(p.CgoErrors) > 0 || u.DepCgoErrors || u.DepTypeErrors || u.DepErrors
+	built := p.Built()
+	lost := len(built.CgoErrors) > 0 || u.DepCgoErrors || u.DepTypeErrors || u.DepErrors
 	sized := importsUnsafe(u.Files)
 	conf := types.Config{
 		GoVersion: p.GoVersion(),
 		Sizes:     o.Sizes,
 		// A package that does not use cgo and imports "C" is one whose tests
 		// do, which go does not build.
-		FakeImportC:      (p.Standard || p.Cgo) && !p.Compiled,
+		FakeImportC:      (p.Standard || p.Cgo) && !built.Compiled,
 		IgnoreFuncBodies: u.Mode != ModeFull,
 		Error: func(err error) {
 			if te, ok := err.(types.Error); ok && (!u.Trimmed || !te.Soft) {
@@ -288,14 +288,14 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			if path == "C" {
 				return nil, errors.New("go does not support cgo in tests")
 			}
-			if why := p.Refused[path]; why != "" {
+			if why := p.Stated(path).Refused; why != "" {
 				return nil, errors.New(why)
 			}
 			id, ok := importedID(p, path)
 			// Nothing waited for a package that go did not list as an import, so
 			// whether the lookup finds it differs between runs. go does not list
 			// what the files that cgo makes import.
-			if ok || p.Compiled {
+			if ok || built.Compiled {
 				if tp := lookup(id); tp != nil {
 					return tp, nil
 				}
@@ -345,7 +345,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	// type errors need missingTypes: they can come from what cgo failed on. A
 	// size without a value counts as one, since errors about it are left out.
 	unparsed, wrong := u.DepErrors || len(u.ParseErrors) > 0, len(u.TypeErrors) > 0 || noSize
-	if len(p.CgoErrors) > 0 {
+	if len(built.CgoErrors) > 0 {
 		// Those of go/types are left out, except about imports. A constant from
 		// C has no value here, so valid code has errors, such as duplicate keys
 		// of a map.
@@ -362,7 +362,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		case len(u.MissingTypes) == 0:
 		case !u.LostToCgo:
 			u.omitFollowOns()
-		case len(p.Refused) > 0 || u.DepErrors: // an import cycle stays one whatever cgo does
+		case p.InCycle() || u.DepErrors: // an import cycle stays one whatever cgo does
 			u.omitAllButImports()
 		default:
 			u.Omitted, u.TypeErrors = u.TypeErrors, nil
@@ -373,6 +373,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		u.TypeErrors = first
 	}
 	u.addGoReasons(o.Fset)
+	u.placeCgoErrors(o.Fset)
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
 		u.Refers, u.DotImports = referred(pkg, info, u.Files)
 	}

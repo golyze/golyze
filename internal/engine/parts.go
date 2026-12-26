@@ -363,7 +363,7 @@ func (r *Result) OtherGoRuleDirs(c *config.Config) []string {
 	for _, g := range r.golyzes {
 		built = append(built, g.Dirs...)
 	}
-	mods := goModules(c.RuleDirs)
+	mods := GoModules(c.RuleDirs)
 	if slices.ContainsFunc(mods, func(m string) bool { return !slices.Contains(built, m) }) {
 		return mods
 	}

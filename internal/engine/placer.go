@@ -62,7 +62,7 @@ func newPlacer(u *check.Unit, fset *token.FileSet, read func(string) ([]byte, er
 		if !slices.Contains(u.Pkg.Sources, name) {
 			c := pl.cgoFile(f, tf)
 			if c == nil {
-				if u.Pkg.Compiled && isCgoDeclarations(f) {
+				if u.Pkg.Built().Compiled && isCgoDeclarations(f) {
 					pl.declarations[tf] = true
 				}
 				continue
@@ -80,7 +80,7 @@ func newPlacer(u *check.Unit, fset *token.FileSet, read func(string) ([]byte, er
 // cgoFile returns what is known of f when cgo made it from a file of the
 // package, and nil otherwise.
 func (pl *placer) cgoFile(f *ast.File, output *token.File) *cgoFile {
-	if !pl.unit.Pkg.Compiled || len(f.Comments) < 2 {
+	if !pl.unit.Pkg.Built().Compiled || len(f.Comments) < 2 {
 		return nil
 	}
 	header := f.Comments[1].List[0]
@@ -135,7 +135,7 @@ func (pl *placer) written(p token.Pos) token.Position {
 	c := pl.cgo[pl.fset.File(p)]
 	if c == nil || p < c.start {
 		// A linter can have read a file that imports "C" itself.
-		if pl.unit.Pkg.Compiled && !slices.Contains(pl.unit.Pkg.Sources, pos.Filename) {
+		if pl.unit.Pkg.Built().Compiled && !slices.Contains(pl.unit.Pkg.Sources, pos.Filename) {
 			if name := pl.sourceNamed(pos.Filename); name != "" {
 				pos.Filename = name
 			}

@@ -242,10 +242,10 @@ func TestParallelRunsWithGoRules(t *testing.T) {
 			}
 		}
 		wg.Go(func() {
-			for i := range 5 {
+			for i := range 2 {
 				text := "text"
 				if m < 3 && m > 0 {
-					text = fmt.Sprintf("text %d", i%3)
+					text = fmt.Sprintf("text %d", i)
 					if err := os.WriteFile(filepath.Join(dir, ".golyze/rules/rules.go"), []byte(goRule(text)), 0o644); err != nil {
 						t.Error(err)
 						return

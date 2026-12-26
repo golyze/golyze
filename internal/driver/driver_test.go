@@ -60,9 +60,9 @@ func TestLocalSkip(t *testing.T) {
 				if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				p.GoFiles = append(p.GoFiles, path)
+				p.Sources = append(p.Sources, path)
 			}
-			sort.Strings(p.GoFiles)
+			sort.Strings(p.Sources)
 			var mu sync.Mutex
 			saw := map[string][]string{}
 			names := func(pass *analysis.Pass) []string {
@@ -94,7 +94,7 @@ func TestLocalSkip(t *testing.T) {
 				t.Fatal(res.Errors)
 			}
 			all := make([]string, 0, len(tc.files))
-			for _, f := range p.GoFiles {
+			for _, f := range p.Sources {
 				all = append(all, filepath.Base(f))
 			}
 			want := map[string][]string{"local": tc.local, "local view": tc.local, "other": all, "other view": all}
@@ -114,7 +114,7 @@ func TestNoRoots(t *testing.T) {
 	if err := os.WriteFile(path, []byte("package p\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p := &load.Package{ID: "p", PkgPath: "p", Name: "p", ImportMap: map[string]string{}, GoFiles: []string{path}}
+	p := &load.Package{ID: "p", PkgPath: "p", Name: "p", ImportMap: map[string]string{}, Sources: []string{path}}
 	ran := false
 	a := &analysis.Analyzer{Name: "a", Run: func(*analysis.Pass) (any, error) {
 		ran = true

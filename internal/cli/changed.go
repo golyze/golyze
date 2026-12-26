@@ -104,6 +104,9 @@ type comparison struct {
 	weaker                  []report.Weaker
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
+	// unchecked are the changed files that the build leaves out, also outside the
+	// targets, by their name in the repository.
+	unchecked []string
 	// unknown are the directories with findings at shadow of which golyze could
 	// not tell whether the change added them.
 	unknown []string
@@ -428,7 +431,8 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	// The diff has only the Go files, and most changes are to one.
+	// The diff has only Go files, assembly and go.mod, and most changes are to
+	// one of them.
 	c.diff, c.unchanged = diff, diff.Empty() && repo.Unchanged(c.reference)
 	renamed, err := records.renamedSince(o, repo, c.reference, diff)
 	if err != nil {
@@ -527,7 +531,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if c.edits, err = edits(); err != nil {
 		return nil, err
 	}
-	added, existing := changed.Match(diff, c.edits, tree, now.Issues, before.Issues, text)
+	added, existing := changed.Match(diff, c.edits, tree, now.Issues, before.Issues, c.unchecked, text)
 	c.compared, c.everyAdded = true, slices.Clone(added)
 	unread := map[string]bool{}
 	for _, m := range tree.Now(diff, unparsed(before.Untyped, added)) {
@@ -621,8 +625,8 @@ func unparsed(files []string, found []report.Issue) []string {
 	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !broken[filepath.Dir(f)] })
 }
 
-// changedFiles finds, among the changed Go files that a run checks, those
-// that the build leaves out and the suppression comments added to any.
+// changedFiles finds the changed Go files that the build leaves out, those of
+// them that the targets cover, and the suppression comments added to any.
 func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
 	diff, err := findDiff()
 	if err != nil {
@@ -641,7 +645,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 			top = filepath.Dir(top)
 		}
 	}
-	var all, files []string
+	var all, lintable, files []string
 	dirs := map[string][]string{} // the directories, by module
 	for _, name := range diff.Changed() {
 		file := filepath.Join(top, filepath.FromSlash(name))
@@ -653,14 +657,14 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 		if !ok || !targets.Lints(module, file, inBuild[name]) {
 			continue
 		}
-		if ok, err := targets.CoversFile(file); err != nil {
-			return err
-		} else if !ok {
-			continue
-		}
-		files = append(files, file)
+		lintable = append(lintable, file)
 		if d := filepath.Dir(file); !slices.Contains(dirs[module], d) {
 			dirs[module] = append(dirs[module], d)
+		}
+		if ok, err := targets.CoversFile(file); err != nil {
+			return err
+		} else if ok {
+			files = append(files, file)
 		}
 	}
 	for module, in := range dirs {
@@ -678,6 +682,9 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 				return err
 			}
 			for _, f := range excluded {
+				if name, ok := repo.Rel(f); ok && slices.Contains(lintable, f) {
+					c.unchecked = append(c.unchecked, name)
+				}
 				if slices.Contains(files, f) {
 					c.notChecked = append(c.notChecked, f)
 				}
