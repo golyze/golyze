@@ -1091,18 +1091,17 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 	unshown, atShadow := map[string]string{}, map[string]string{}
 	issues := append(sup.findings(), compileIssues(u, sup.placer)...)
 	for _, d := range diags {
-		// The author wrote none of it, and the directive by which cgo places its
-		// check of an exported function's result also moves all that follows to
-		// the author's file, past its end too.
-		if sup.declarations[fset.File(d.Pos)] {
-			continue
-		}
 		// A built-in check and a Go rule can have the same analyzer.
 		for _, chk := range linters.ChecksOf(d.Analyzer) {
-			pos := sup.reported(d.Pos)
+			how := asReported
 			if chk.Linter.PhysicalPos {
-				pos = fset.PositionFor(d.Pos, false)
+				how = asPhysical
 			}
+			loc, ok := sup.place(d.Pos, d.End, how)
+			if !ok {
+				continue
+			}
+			pos := loc.Pos
 			if !again.applies(u.Pkg, chk, d, pos.Filename, fset.PositionFor(d.Pos, false).Filename) {
 				continue
 			}
@@ -1144,19 +1143,18 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 				continue
 			}
 			rank := chk.Rank()
-			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: endOf(sup.placer, d.Pos, d.End, pos, chk.Linter.PhysicalPos), Source: sup.written(d.Pos), Order: [2]int{rank}}
+			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: loc.End, Source: loc.Source, Order: [2]int{rank}}
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
 			issues = append(issues, is)
 			// Related information becomes issues of its own, as golangci-lint
 			// prints it, so suppressions and the baseline can address it.
 			for i, rel := range d.Related {
-				rpos, source := sup.assigned(rel.Pos), sup.written(rel.Pos)
-				end := endOf(sup.placer, rel.Pos, rel.End, rpos, false)
-				if rpos.Filename != pos.Filename || sup.declarations[fset.File(rel.Pos)] {
-					rpos, source, end = pos, is.Source, is.End
+				rloc, ok := sup.place(rel.Pos, rel.End, asAssigned)
+				if !ok || rloc.Pos.Filename != pos.Filename {
+					rloc = loc
 				}
 				issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
-					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, End: end, Source: source, Order: [2]int{rank, i + 1}})
+					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rloc.Pos, End: rloc.End, Source: rloc.Source, Order: [2]int{rank, i + 1}})
 			}
 		}
 	}
@@ -1175,61 +1173,6 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		left = append(left, Unshown{Rule: id, Package: u.Pkg.PkgPath, Text: atShadow[id]})
 	}
 	return kept, errs, left
-}
-
-// endOf returns the end of a finding from from to to that is placed at pos, or
-// zero without one: none is given, or a //line directive puts it in another
-// file or before the start.
-func endOf(pl *placer, from, to token.Pos, pos token.Position, physical bool) report.End {
-	fset := pl.fset
-	if to <= from || fset.File(to) != fset.File(from) {
-		return report.End{}
-	}
-	// placer.reported takes a position in a file that is not Go as written, which
-	// would hide that only the end is in one.
-	if !physical && fset.PositionFor(to, true).Filename != fset.PositionFor(from, true).Filename {
-		return report.End{}
-	}
-	end := pl.reported(to)
-	if physical {
-		end = fset.PositionFor(to, false)
-	}
-	if end.Filename != pos.Filename || pos.Column < 1 || end.Column < 1 || end.Line < pos.Line || end.Line == pos.Line && end.Column <= pos.Column {
-		return report.End{}
-	}
-	if f := fset.File(from); !slices.Contains(pl.unit.Pkg.Sources, f.Name()) && !asWritten(f, from, to, pl.written(from), pl.written(to), pl.read) {
-		return report.End{}
-	}
-	return report.End{Line: end.Line, Column: end.Column}
-}
-
-// asWritten says whether the code from from to to in f, cgo's output, is the
-// text from pos to end of the file that cgo read. It is not where cgo rewrote
-// some of it, and the columns after that can be wrong: around a call with a
-// pointer check it writes a function and does not say where the code after it
-// is.
-func asWritten(f *token.File, from, to token.Pos, pos, end token.Position, read func(string) ([]byte, error)) bool {
-	output, err := read(f.Name()) // f can also be the file that cgo read
-	if err != nil || f.Offset(to) > len(output) {
-		return false
-	}
-	source, err := read(pos.Filename)
-	if err != nil {
-		return false
-	}
-	offset := func(p token.Position) int {
-		at := 0
-		for range p.Line - 1 {
-			next := bytes.IndexByte(source[at:], '\n')
-			if next < 0 {
-				return len(source) + 1
-			}
-			at += next + 1
-		}
-		return at + p.Column - 1
-	}
-	start, stop := offset(pos), offset(end)
-	return start <= stop && stop <= len(source) && bytes.Equal(source[start:stop], output[f.Offset(from):f.Offset(to)])
 }
 
 // cgoWrote reports whether the file of u is one that cgo wrote.
