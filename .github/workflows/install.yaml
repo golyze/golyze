@@ -20,6 +20,7 @@ on:
     paths:
       - .github/workflows/install.yaml
       - release/check-install.sh
+      - release/check-rule-builds.sh
       - release/nix.sh
       - release/nix/**
 
@@ -105,6 +106,7 @@ jobs:
           cd "$RUNNER_TEMP/project"
           mise use github:golyze/golyze
           mise exec -- "$GITHUB_WORKSPACE/release/check-install.sh" "$TAG"
+          mise exec -- "$GITHUB_WORKSPACE/release/check-rule-builds.sh"
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MISE_MINIMUM_RELEASE_AGE: 0s

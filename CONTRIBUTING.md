@@ -106,6 +106,17 @@ go run ./internal/cachetest/generate
 go run ./internal/cachetest/generate -run 'm/embed/'  # only the edits whose names match
 ```
 
+## Both builds of Go rules
+
+golyze has to report the same with Go rules whichever way [`GOLYZE_RULE_BUILD`](docs/custom-rules.md#build-from-compiled-packages) builds them. Two checks compare `full` and `prebuilt`, and fail when golyze fell back to the full build:
+
+- `just test-release` builds a release of your checkout and lints with it. It has a table of rule modules that a build can get wrong, such as one with cgo or one that reads a file next to its source. It also runs golyze's own lint, and the [published analyzers of the benchmark](bench/README.md#published-analyzers) on golyze. CI runs it on every pull request, and on macOS for the one of the release.
+- [`release/check-rule-builds.sh`](release/check-rule-builds.sh) does it with a published release, which downloads its compiled packages as it does for users. The Install workflow runs it on every platform after a release.
+
+When the two differed for someone's rule, add what is special about its module to the table, `prebuiltCases` in `internal/worker/prebuilt_test.go`.
+
+The job lint of CI does not set `GOLYZE_RULE_BUILD`: it builds golyze from the checkout, for which no release has compiled packages.
+
 ## Crashes of rules
 
 A rule meets code in the tests of other projects that its own tests never show it. `just crash-check` takes the Go files below the `testdata` directories of the modules that `go.mod` requires directly and of `go/types`, makes each a package of its own, and lints them with every built-in rule. It fails when golyze crashes. [A workflow](.github/workflows/crash-check.yaml) runs it on a pull request that changes a linter, what loads or checks the code, or the toolchain.
@@ -302,7 +313,7 @@ Merging the release pull request is all it takes to release. The [Release](.gith
 1. The newest commit on `main` gets the tag once it has passed CI, with the changes merged until then. If CI fails, nothing is tagged; merge a fix, and leave `VERSION` as it is.
 2. The [Publish](.github/workflows/publish.yaml) workflow builds the archives and the [compiled packages](docs/custom-rules.md#build-from-compiled-packages) for Go rules, signs them with an attestation and publishes the release, which cannot be changed afterwards. If it fails, re-run its failed jobs; the next push to `main` starts it again too. To give up on a version, delete its draft release after the next version is tagged.
 3. The [Homebrew](.github/workflows/homebrew.yaml) workflow starts the update of [golyze/homebrew-tap](https://github.com/golyze/homebrew-tap), which verifies the release and commits its formula. It acts as the `golyze-tap` GitHub App, which can start and stop workflows of the tap but not write to it. An update that fails, mostly because GitHub has no macOS runner, is tried up to four times. After that, each push to `main` that passes CI starts it again until the formula is at the latest release; `gh workflow run homebrew.yaml` does so at once.
-4. The [Install](.github/workflows/install.yaml) workflow installs the release with mise and Nix on every platform. Then it writes the flake in [`release/nix`](release/nix), with the hashes of the archives, to the branch `nix`, as the `golyze-release` App. The flake cannot be on `main`: the archives contain the commit they are built from, so no commit can hold their hashes. A failed update is tried again as for Homebrew. mise reads the releases by itself.
+4. The [Install](.github/workflows/install.yaml) workflow installs the release with mise and Nix on every platform, and compares [both builds of Go rules](#both-builds-of-go-rules) with it. Then it writes the flake in [`release/nix`](release/nix), with the hashes of the archives, to the branch `nix`, as the `golyze-release` App. The flake cannot be on `main`: the archives contain the commit they are built from, so no commit can hold their hashes. A failed update is tried again as for Homebrew. mise reads the releases by itself.
 
 ### Follow the releases of Go
 

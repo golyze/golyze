@@ -74,6 +74,7 @@ jobs:
           - { part: cli, shard: 4/4 }
           - { part: engine }
           - { part: others }
+          - { part: release }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
