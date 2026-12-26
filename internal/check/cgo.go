@@ -2,8 +2,11 @@ package check
 
 import (
 	"bytes"
+	"go/ast"
 	"go/token"
+	"go/types"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -166,4 +169,66 @@ func lineDirective(src []byte, at int) (name string, end int, ok bool) {
 		text = text[:i]
 	}
 	return string(text), end, true
+}
+
+// declaredAt is how go/types says in a message where a type parameter is.
+var declaredAt = regexp.MustCompile(`\(declared at (.+?):(\d+)(?::(\d+))?\)`)
+
+// placeCgoErrors takes the type errors in cgo's own declarations out of u, as
+// nobody wrote that file. When u has no other error, the first stays, since u is
+// not analyzed because of it. It moves to the place in the files of u that its
+// message names, or else to the first import of "C".
+func (u *Unit) placeCgoErrors(fset *token.FileSet) {
+	if !u.Pkg.Compiled || len(u.TypeErrors) == 0 {
+		return
+	}
+	declarations := map[*token.File]bool{}
+	var files []*ast.File
+	fallback := token.NoPos
+	for _, f := range u.Files {
+		tf := fset.File(f.FileStart)
+		if slices.Contains(u.Pkg.Sources, tf.Name()) {
+			files = append(files, f)
+			continue
+		}
+		// The others start with a directive that names the file that cgo read.
+		if fset.PositionFor(f.Package, true).Filename == tf.Name() {
+			declarations[tf] = true
+			continue
+		}
+		files = append(files, f)
+		for _, spec := range f.Imports {
+			// cgo writes this import in the place of that of "C".
+			if !fallback.IsValid() && spec.Path.Value == `"unsafe"` && spec.Name != nil && spec.Name.Name == "_" {
+				fallback = spec.Pos()
+			}
+		}
+	}
+	var own, made []types.Error
+	for _, e := range u.TypeErrors {
+		if declarations[fset.File(e.Pos)] {
+			made = append(made, e)
+		} else {
+			own = append(own, e)
+		}
+	}
+	u.TypeErrors = own
+	if len(made) == 0 || len(own)+len(u.ParseErrors)+len(u.MissingTypes) > 0 {
+		return
+	}
+	e, pos := made[0], token.NoPos
+	if m := declaredAt.FindStringSubmatch(e.Msg); m != nil {
+		at := token.Position{Filename: m[1]}
+		at.Line, _ = strconv.Atoi(m[2])
+		at.Column, _ = strconv.Atoi(m[3])
+		pos = adjustedPos(fset, files, at)
+	}
+	if !pos.IsValid() {
+		pos = fallback
+	}
+	if pos.IsValid() {
+		e.Pos = pos
+	}
+	e.Msg = "in the code that cgo generates: " + e.Msg
+	u.TypeErrors = []types.Error{e}
 }

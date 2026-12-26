@@ -324,6 +324,8 @@ p/p.go:4:8: error: cgo: pkg-config: Package nosuchlib was not found in the pkg-c
 
 An error in a `.c` file, a library that is missing, a `pkg-config --libs` that fails and a refused flag for the linker or the C++ compiler are not reported, because the Go code can be checked without them. It cannot when only the go command may run cgo on the package, which is the case with `CGO_CFLAGS_DISALLOW` or `CGO_CPPFLAGS_DISALLOW`, and with a flag that `CGO_CFLAGS_ALLOW` or `CGO_CPPFLAGS_ALLOW` permits. The go command also builds the C code, so such an error is then one of the package.
 
+cgo can also succeed and generate Go code that does not compile, for example from an `//export` of a generic function. golyze reports the first such error in your file, where the parameter is declared, or else at `import "C"`, unless the package has another error.
+
 A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file is not linted, and the run exits 0, so a hook can pass every file it edited. A named file in `testdata`, or in another directory that `./...` skips, is linted together with its directory, so leave fixtures out in the hook when they are not to compile. When nothing is left to lint, the [last line](#output-formats) says why:
 
 ```console

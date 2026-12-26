@@ -2,8 +2,10 @@ package engine
 
 import (
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/golyze/golyze/internal/config"
@@ -61,5 +63,126 @@ func Q(b bool) *C.struct_s { return nil }
 		// the files of cgo otherwise.
 		t.Setenv("CGO_CFLAGS_DISALLOW", "-none-of-them")
 		lint(t)
+	})
+}
+
+// Nobody wrote cgo's declarations, but an error in them keeps the package from
+// compiling. Which of go and golyze made them, and whether go had built the
+// package before, must not decide whether the error is reported.
+func TestErrorsInCgoDeclarations(t *testing.T) {
+	t.Setenv("CGO_ENABLED", "1")
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  modernize/any: error\n",
+		"generic/p.go": `package p
+
+import "C"
+
+//export F
+func F[T any]() {}
+
+//export G
+func G[T any]() {}
+`,
+		// Below the directive for the result of P, the declarations have the
+		// name of p.go and lines that have nothing to do with it.
+		"below/p.go": `package p
+
+// struct s { int x; };
+import "C"
+
+//export P
+func P() *C.struct_s { return nil }
+
+//export F
+func F[T any]() {}
+`,
+		"template/p.go": `package p
+
+import "C"
+
+//line g.rl:20
+//export F
+func F[T any]() {}
+`,
+		// The message names no place.
+		"shadow/p.go": `package p
+
+// int one(int n) { return n; }
+import "C"
+
+type bool int
+
+var N = C.one(1)
+`,
+		"own/p.go": `package p
+
+import "C"
+
+//export F
+func F[T any]() {}
+
+func f() int { return "a" }
+`,
+	}
+	writeTree(t, dir, files)
+	const cannotInfer = " in the code that cgo generates: in call to F, cannot infer T "
+	want := []string{
+		"below/p.go:10:8" + cannotInfer + "(declared at below/p.go:10:8)",
+		"generic/p.go:6:8" + cannotInfer + "(declared at generic/p.go:6:8)",
+		`own/p.go:8:23 cannot use "a" (untyped string constant) as int value in return statement`,
+		"shadow/p.go:4:8 in the code that cgo generates: non-boolean condition in if statement",
+		"template/p.go:7:1" + cannotInfer + "(declared at template/g.rl:21)",
+	}
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint := func(t *testing.T, edited map[string][]byte) {
+		t.Helper()
+		cache := t.TempDir()
+		for _, from := range []string{"the first run", "the cache"} {
+			res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cache, Edited: edited})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, is := range res.Issues {
+				text := fmt.Sprintf("%s:%d:%d %s", is.Pos.Filename, is.Pos.Line, is.Pos.Column, is.Text)
+				got = append(got, filepath.ToSlash(strings.ReplaceAll(text, dir+string(filepath.Separator), "")))
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: got\n%s\nwant\n%s", from, strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		}
+	}
+	t.Run("cgo tool", func(t *testing.T) { lint(t, nil) })
+	t.Run("after go build", func(t *testing.T) {
+		cmd := exec.Command("go", "build", "./...")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "cannot infer T") {
+			t.Fatalf("go build: %v\n%s", err, out)
+		}
+		lint(t, nil)
+	})
+	t.Run("go command", func(t *testing.T) {
+		// golyze leaves the packages to the go command then, whose cache names
+		// the files of cgo otherwise.
+		t.Setenv("CGO_CFLAGS_DISALLOW", "-none-of-them")
+		lint(t, nil)
+	})
+	t.Run("unsaved", func(t *testing.T) {
+		edited := map[string][]byte{}
+		for name, text := range files {
+			if strings.HasSuffix(name, ".go") {
+				edited[filepath.Join(dir, filepath.FromSlash(name))] = []byte(text)
+				writeTree(t, dir, map[string]string{name: "package p\n\nimport \"C\"\n"})
+			}
+		}
+		lint(t, edited)
 	})
 }

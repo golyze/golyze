@@ -373,6 +373,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		u.TypeErrors = first
 	}
 	u.addGoReasons(o.Fset)
+	u.placeCgoErrors(o.Fset)
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
 		u.Refers, u.DotImports = referred(pkg, info, u.Files)
 	}
