@@ -72,14 +72,17 @@ Other tests compare what is written by hand with the code: the commands, flags a
 
 ### The documentation site
 
-`site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress, and nothing but the language after a code fence. The build refuses what could run code. What only the site needs is in `site`, and `site/.vitepress/config.mjs` lists the published pages. A link to any other file leads to GitHub.
+`site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress, and nothing but the language after a code fence. The build refuses what could run code. What only the site needs is in `site`, and `site/.vitepress/config.ts` lists the published pages. A link to any other file leads to GitHub.
 
 The start page shows "Why golyze?", "Installation", "Getting started" and one of the highlights of `README.md`. It finds them by their headings, and the build fails when one is gone. Its first screen and the look of the site are in `site/.vitepress/theme`. The site follows the light or dark setting of the system, and loads nothing from another host.
 
 ```sh
 nix develop --command just site-dev     # serve the site, and reload it when a page changes
-nix develop --command just site-check   # build it, and check its links and anchors as CI does
+nix develop --command just site-format  # format its code
+nix develop --command just site-check   # check its code, build it, and check its links and anchors as CI does
 ```
+
+The code of the site is TypeScript. [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats it, [Oxlint](https://oxc.rs/docs/guide/usage/linter) lints it, and [tsrs](https://github.com/oxc-project/tsrs) checks its types, also in the Vue components. Corepack, which comes with Node.js 24, runs the version of [pnpm](https://pnpm.io) that `site/package.json` names.
 
 Without Nix, install Node.js 24 and [lychee](https://github.com/lycheeverse/lychee).
 
@@ -89,8 +92,9 @@ When a bad version is out, a maintainer brings the one before it back, and rever
 
 ```sh
 nix develop --command just site-install
-npx --prefix site wrangler login
-npx --prefix site wrangler rollback --name golyze-docs
+cd site
+nix develop --command corepack pnpm exec wrangler login
+nix develop --command corepack pnpm exec wrangler rollback --name golyze-docs
 ```
 
 ## The cache

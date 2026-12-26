@@ -1,16 +1,19 @@
-<script setup>
-import { computed } from 'vue'
-import { Content, useData } from 'vitepress'
-import PageOutline from './PageOutline.vue'
-import RuleFilter from './RuleFilter.vue'
-import SiteHeader from './SiteHeader.vue'
-import SiteMenu from './SiteMenu.vue'
-import StartPage from './StartPage.vue'
+<script setup lang="ts">
+import { computed } from 'vue';
+import { Content, useData } from 'vitepress';
+import PageOutline from './PageOutline.vue';
+import RuleFilter from './RuleFilter.vue';
+import SiteHeader from './SiteHeader.vue';
+import SiteMenu from './SiteMenu.vue';
+import StartPage from './StartPage.vue';
+import type { ThemeConfig } from './types.ts';
 
-const { page, theme } = useData()
-const start = computed(() => page.value.relativePath === 'index.md')
-const rules = computed(() => page.value.relativePath === 'rules.md')
-const group = computed(() => theme.value.menu.find(g => g.pages.some(p => p.file === page.value.relativePath))?.title)
+const { page, theme } = useData<ThemeConfig>();
+const start = computed(() => page.value.relativePath === 'index.md');
+const rules = computed(() => page.value.relativePath === 'rules.md');
+const group = computed(
+  () => theme.value.menu.find((g) => g.pages.some((p) => p.file === page.value.relativePath))?.title,
+);
 </script>
 
 <template>

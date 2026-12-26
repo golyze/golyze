@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node", "vitepress/client"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    // Node.js runs check-plain.ts without a build.
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
+  },
+  // Turns the Vue components into TypeScript, with tsrs --runExternalCode. It
+  // parses with the package typescript, for which package.json installs tsrs.
+  "contentMappers": [{ "package": "@vue/content-mapper" }],
+  "include": ["*.ts", ".vitepress/*.ts", ".vitepress/theme"]
+}
