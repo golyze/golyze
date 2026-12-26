@@ -288,6 +288,44 @@ func TestReference(t *testing.T) {
 	fails("", "no merge base")
 }
 
+func TestReferenceDuringAMerge(t *testing.T) {
+	r := newRepo(t, map[string]string{"a.go": "1\n"})
+	r.run("remote", "add", "origin", "nowhere")
+	// Two empty commits made on one parent within a second would be one commit.
+	commit := func(file string) {
+		t.Helper()
+		r.write(map[string]string{file: ""})
+		r.commit()
+	}
+	branch := func(name, from, file string) {
+		t.Helper()
+		r.run("checkout", "-q", "-b", name, from)
+		commit(file)
+	}
+	init := r.ref.Commit
+	commit("main")
+	main := strings.TrimSpace(r.run("rev-parse", "HEAD"))
+	r.run("update-ref", "refs/remotes/origin/main", main)
+	branch("other", init, "other")
+	branch("mine", init, "mine")
+	branch("later", main, "later")
+	is := func(head string, merged ...string) {
+		t.Helper()
+		r.run("checkout", "-q", "--detach", head)
+		r.run(append([]string{"merge", "-q", "--no-commit", "--no-ff"}, merged...)...)
+		for _, state := range []string{"during", "after"} {
+			if got := r.reference("").Commit; got != main {
+				t.Errorf("merging %v into %s, %s the merge: %s, want %s", merged, head, state, got, main)
+			}
+			r.commit()
+		}
+	}
+	is("main", "other")
+	is("other", "main")
+	// An octopus merge of which only the last commit has that of origin/main.
+	is("mine", "other", "later")
+}
+
 func TestOpenOutsideARepository(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
