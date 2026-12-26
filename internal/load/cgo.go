@@ -159,13 +159,13 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	apply(g, done)
 	setHeaders(g, root, jobs, done, stored)
 	for _, p := range g.Packages {
-		if !p.RunsCgo || p.Compiled {
+		if !p.RunsCgo || p.built.Compiled {
 			continue
 		}
 		if text := rejected[p.PkgPath]; text != "" && problems[p.PkgPath] == "" {
-			p.CgoErrors = []CgoError{{Msg: rejection(p, text)}}
+			p.built.CgoErrors = []CgoError{{Msg: rejection(p, text)}}
 		} else {
-			p.CgoErrors = cgoErrors(p, o.Dir, problems[p.PkgPath])
+			p.built.CgoErrors = cgoErrors(p, o.Dir, problems[p.PkgPath])
 		}
 	}
 	return nil
@@ -196,7 +196,7 @@ func setHeaders(g *Graph, root string, jobs []*cgoJob, done map[string][]string,
 	}
 	for _, p := range g.Packages {
 		if s, ok := scans[p.PkgPath]; ok && p.RunsCgo {
-			p.Headers, p.HeadersUnknown = s.headers, !s.ok
+			p.built.Headers, p.built.HeadersUnknown = s.headers, !s.ok
 		}
 	}
 }
@@ -487,8 +487,7 @@ func apply(g *Graph, files map[string][]string) {
 				gofiles = append(gofiles, f)
 			}
 		}
-		p.GoFiles = append(gofiles, compiled...)
-		p.Compiled = true
+		p.built = Built{GoFiles: append(gofiles, compiled...), Compiled: true}
 		addCgoImports(g, p)
 	}
 }

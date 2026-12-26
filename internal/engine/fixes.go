@@ -81,7 +81,7 @@ func editOf(c *config.Config, u *check.Unit, fset *token.FileSet, e analysis.Tex
 	case f == nil:
 		return report.Edit{}, "it has an edit without a position"
 	case slices.Contains(u.Pkg.Sources, f.Name()):
-	case slices.Contains(u.Pkg.GoFiles, f.Name()):
+	case slices.Contains(u.Pkg.Built().GoFiles, f.Name()):
 		return report.Edit{}, importsC
 	case report.IsAssembly(f.Name()):
 		return report.Edit{}, "golyze fixes no assembly file"

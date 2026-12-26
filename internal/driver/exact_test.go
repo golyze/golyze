@@ -32,7 +32,7 @@ func TestExactCopiesShare(t *testing.T) {
 		if err := os.WriteFile(path, []byte("package "+name+"\n"+src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		p := &load.Package{ID: name, PkgPath: name, Name: name, ImportMap: map[string]string{}, Imports: imports, GoFiles: []string{path}}
+		p := &load.Package{ID: name, PkgPath: name, Name: name, ImportMap: map[string]string{}, Imports: imports, Sources: []string{path}}
 		for _, d := range imports {
 			p.ImportMap[d.PkgPath] = d.ID
 		}

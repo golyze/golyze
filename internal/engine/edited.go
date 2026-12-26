@@ -134,7 +134,10 @@ func (e *edited) place(g *load.Graph, leaveOut bool) (placed map[*load.Package]b
 		if !placed[p] {
 			continue
 		}
-		p.Sources, p.GoFiles = e.names(p.Sources), e.names(p.GoFiles)
+		b := p.Built()
+		b.GoFiles = e.names(b.GoFiles)
+		p.SetBuilt(b)
+		p.Sources = e.names(p.Sources)
 		if !dirs[p.Dir] {
 			dirs[p.Dir] = true
 			if err := e.surround(p); err != nil {

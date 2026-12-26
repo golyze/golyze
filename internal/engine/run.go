@@ -733,7 +733,7 @@ func Run(o Options) (*Result, error) {
 			}
 			// What cgo needs can appear where no key looks, such as a header
 			// that a system package installs.
-			if g.LacksCgo(p) || p.HeadersUnknown {
+			if g.LacksCgo(p) || p.Built().HeadersUnknown {
 				return
 			}
 			if roots[p] {
@@ -747,7 +747,7 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, Headers: p.Headers}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, Headers: p.Built().Headers}
 			e.Shown = cut.shown(p, f.Unit, st.issues, st.atShadow)
 			pr := cut.refsOf(p)
 			key := st.key
@@ -1423,10 +1423,10 @@ func cHeaders(g *load.Graph) (headers []load.Header, known bool) {
 	}
 	seen := map[load.Header]bool{}
 	for _, p := range g.Packages {
-		if p.HeadersUnknown {
+		if p.Built().HeadersUnknown {
 			return nil, false
 		}
-		for _, h := range p.Headers {
+		for _, h := range p.Built().Headers {
 			if !seen[h] {
 				seen[h] = true
 				headers = append(headers, h)

@@ -100,7 +100,7 @@ func TestListMissing(t *testing.T) {
 	var pkgs []*Package
 	for _, name := range []string{"a", "b"} {
 		p := g.ByID["example.com/m/"+name]
-		if p == nil || !p.Cgo || !p.Compiled {
+		if p == nil || !p.Cgo || !p.Built().Compiled {
 			t.Fatalf("package %s: %+v", name, p)
 		}
 		pkgs = append(pkgs, p)
