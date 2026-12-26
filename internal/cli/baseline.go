@@ -160,31 +160,33 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 				return fail(err)
 			}
 		}
-		totals, directories := map[string]int{}, map[string]int{}
+		totals, directories := map[row]int{}, map[row]int{}
 		for _, l := range lefts {
 			counts, err := l.counts()
 			if err != nil {
 				return fail(err)
 			}
-			maps.DeleteFunc(counts, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
-			l.left = counts
-			for rule, n := range counts.Totals() {
-				totals[rule] += n
-			}
 			from := l.module
 			if len(inv.args) == 1 {
 				from = engine.FirstDir(dir, inv.args)
 			}
-			for target, n := range byDirectory(dir, l.module, from, counts) {
-				directories[target] += n
+			for note, of := range map[string]baseline.Counts{"": counts, offNote: l.off, ignoredNote: l.ignored} {
+				maps.DeleteFunc(of, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
+				for rule, n := range of.Totals() {
+					totals[row{rule, note}] += n
+				}
+				for target, n := range byDirectory(dir, l.module, from, of) {
+					directories[row{target, note}] += n
+				}
 			}
+			l.left = counts
 		}
 		if *findings {
 			writeFindings(inv.stdout, lefts, relativeTo(dir))
 		} else if len(only) == 1 {
-			writeNumbers(inv.stdout, directories, nil)
+			writeNumbers(inv.stdout, directories)
 		} else {
-			writeNumbers(inv.stdout, totals, func(rule string) bool { return res.RuleLevels[rule] == config.Off })
+			writeNumbers(inv.stdout, totals)
 		}
 		return unrecorded{res}.writeUnrecordable(inv.stderr, relativeTo(dir))
 	}
@@ -226,13 +228,17 @@ type baselineLeft struct {
 	covered []report.Issue
 	// left is what of counts is listed.
 	left baseline.Counts
+	// off and ignored are the numbers of the record that no run reports, once
+	// counts has run.
+	off, ignored baseline.Counts
 }
 
 // isOff reports whether no linted file has a rule on.
 func (l *baselineLeft) isOff(rule string) bool { return l.res.RuleLevels[rule] == config.Off }
 
 // counts returns the number of the record or of the code, whichever is smaller, for
-// each entry. What the run could not see, and a rule that is off, has that of the record.
+// each entry that a run can report. What this run could not see has that of the
+// record. Those of a rule that is off or of ignored files go to off and ignored.
 func (l *baselineLeft) counts() (baseline.Counts, error) {
 	there, missing := l.res.StillThere()[l.module], l.res.Missing(l.module)
 	covered := there
@@ -250,8 +256,25 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 		}
 		covered, l.covered = in.StillThere()[l.module], in.Issues
 	}
-	out := baseline.Counts{}
+	out, reach := baseline.Counts{}, l.res.Reach(l.module)
+	l.off, l.ignored = baseline.Counts{}, baseline.Counts{}
 	for e, n := range l.record.Violations {
+		if there[e] == 0 {
+			if at := reach(e); at != engine.Reachable {
+				ok, err := l.coversEntry(e)
+				if err != nil {
+					return nil, err
+				}
+				switch {
+				case !ok:
+				case at == engine.RuleOff, at == engine.OffBroken:
+					l.off[e] = n
+				default:
+					l.ignored[e] = n
+				}
+				continue
+			}
+		}
 		if there[e] < n && (l.isOff(e.Rule) || missing(e)) {
 			ok := true
 			if l.targets != nil {
@@ -273,13 +296,28 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 	return out, nil
 }
 
+// coversEntry reports whether the targets have the package of an entry. A target
+// that is a file stands for its package, and the package may have no file that
+// the build takes.
+func (l *baselineLeft) coversEntry(e baseline.Entry) (bool, error) {
+	if l.targets == nil {
+		return true, nil
+	}
+	dir := filepath.Join(l.module, filepath.FromSlash(e.Dir))
+	if ok, err := l.targets.CoversPackage(dir); ok || err != nil {
+		return ok, err
+	}
+	return l.targets.CoversFile(filepath.Join(dir, "_.go"))
+}
+
 // writeFindings lists the findings of the entries that are left of each module.
 // Where the code has more than the record, nothing tells which are the old ones,
 // so it lists them all.
 func writeFindings(w io.Writer, lefts []*baselineLeft, rel func(string) string) {
 	var found []report.Issue
-	unseen := 0
+	unseen, off, ignored := 0, 0, 0
 	for _, l := range lefts {
+		off, ignored = off+l.off.Total(), ignored+l.ignored.Total()
 		there := baseline.Counts{}
 		for _, is := range report.Distinct(l.covered) {
 			if e, ok := l.res.StillEntryOf(is, l.module); ok && l.left[e] > 0 {
@@ -294,7 +332,13 @@ func writeFindings(w io.Writer, lefts []*baselineLeft, rel func(string) string) 
 	report.WriteText(w, found, rel)
 	line := count(len(found), "recorded finding")
 	if unseen > 0 {
-		line += fmt.Sprintf("; %d more in the record, of rules that are off or in code that this run did not check", unseen)
+		line += fmt.Sprintf("; %d more in the record, in code that this run did not check", unseen)
+	}
+	if off > 0 {
+		line += fmt.Sprintf("; %d more in the record where the rule is off", off)
+	}
+	if ignored > 0 {
+		line += fmt.Sprintf("; %d more in the record in ignored files", ignored)
 	}
 	fmt.Fprintln(w, line)
 }
@@ -325,24 +369,26 @@ func byDirectory(dir, module, from string, counts baseline.Counts) map[string]in
 	return out
 }
 
+// row is a line of the list: a rule or a directory, and what sets its number
+// apart from the violations that are left.
+type row struct{ name, note string }
+
+const offNote, ignoredNote = " (off)", " (ignored)"
+
 // writeNumbers lists the numbers, the largest first.
-func writeNumbers(w io.Writer, numbers map[string]int, off func(string) bool) {
+func writeNumbers(w io.Writer, numbers map[row]int) {
 	if len(numbers) == 0 {
 		fmt.Fprintln(w, "no recorded violations")
 		return
 	}
-	names, wide, digits := slices.SortedFunc(maps.Keys(numbers), func(a, b string) int {
-		return cmp.Or(numbers[b]-numbers[a], cmp.Compare(a, b))
+	rows, wide, digits := slices.SortedFunc(maps.Keys(numbers), func(a, b row) int {
+		return cmp.Or(numbers[b]-numbers[a], cmp.Compare(a.name, b.name), cmp.Compare(a.note, b.note))
 	}), 0, 0
-	for _, name := range names {
-		wide, digits = max(wide, len(name)), max(digits, len(strconv.Itoa(numbers[name])))
+	for _, r := range rows {
+		wide, digits = max(wide, len(r.name)), max(digits, len(strconv.Itoa(numbers[r])))
 	}
-	for _, name := range names {
-		note := ""
-		if off != nil && off(name) {
-			note = " (off)"
-		}
-		fmt.Fprintf(w, "%-*s  %*d%s\n", wide, escape.Text(name), digits, numbers[name], note)
+	for _, r := range rows {
+		fmt.Fprintf(w, "%-*s  %*d%s\n", wide, escape.Text(r.name), digits, numbers[r], r.note)
 	}
 }
 

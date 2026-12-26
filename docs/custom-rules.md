@@ -333,7 +333,7 @@ Change the `Name` of the analyzer first, and nothing else in the rules: any othe
 
 ## Move a rule to a go.vet file
 
-With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1.
+With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it, or lists it only in rows marked `(off)` or `(ignored)`: those are not violations that are left. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1.
 
 First look at what would come back. Comments, `overrides`, `ignores` and options do not count in a `go.vet` file, and a rule with nothing left in golyze often has findings there:
 

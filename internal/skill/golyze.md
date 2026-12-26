@@ -91,6 +91,8 @@ Run it after you fixed, renamed or moved code with recorded findings, when golyz
 - Your change can cause findings in code that you did not edit, such as callers of a function that you deprecated. Fix them when you can. When you leave them and the command records them, tell the user which.
 - When a merge or rebase conflicts in `.golyze/baseline/`, take the side of the default branch and run the command again.
 
+`golyze baseline` marks with `(off)` the records of files where the rule is off. They do no harm. Only when the user asks you to drop them, run `golyze baseline update --drop-off-rules`: once the rule is on there again, their findings fail the run. The flag keeps the records marked `(ignored)`, which removing a line of `ignores` would bring back, and also those of a rule at `shadow` or whose premise does not hold.
+
 When the user asks you to fix old findings of a rule, work on one directory at a time: `golyze baseline --rules <rule>` lists how many are where, and `golyze baseline --rules <rule> --findings <path>` lists them. `golyze run --rules <rule> --fix-suggestions --recorded <path>` applies the fixes that the rule offers, which you read in the diff. Fix the rest by hand, then run `golyze baseline update`. Do not apply fixes to old findings otherwise.
 
 When the user wants another name for a rule of `.golyze/rules`, run `golyze rule rename <old> <new>` with both IDs, such as `local/no_time_now`, instead of editing the files. Change only the `Name` of its analyzer first.

@@ -24,7 +24,7 @@ import (
 
 var baselineUpdateCommand = command{
 	name:    "baseline update",
-	usage:   "golyze baseline update [--base=REV] [--config FILE] [paths, such as internal/... or, in a workspace, ./api/... ./server/...]",
+	usage:   "golyze baseline update [--base=REV] [--config FILE] [--drop-off-rules] [paths, such as internal/... or, in a workspace, ./api/... ./server/...]",
 	about:   "Make the record of existing violations match the code",
 	maxArgs: anyArgs,
 	setup:   setupBaselineUpdate,
@@ -42,6 +42,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		}
 		return nil
 	})
+	dropOff := fs.Bool("drop-off-rules", false, "also drop the records of files where their rule is off")
 	return func(inv invocation) int {
 		fail := func(err error) int {
 			printError(inv.stderr, err)
@@ -65,7 +66,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(start, inv.args), "baseline update", inv.line, inv.stderr); failed {
 			return code
 		}
-		u := &recordUpdate{lookup: lookup, stderr: inv.stderr}
+		u := &recordUpdate{lookup: lookup, stderr: inv.stderr, dropOff: *dropOff}
 		o := engine.Options{Dir: start, Patterns: packagesOf(start, inv.args), Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		if u.targets, err = engine.ResolveTargets(o); err != nil {
 			return fail(err)
@@ -163,6 +164,8 @@ type recordUpdate struct {
 	// noBase then says why.
 	change *comparison
 	noBase error
+	// dropOff: entries of rules that are off go too.
+	dropOff bool
 }
 
 // moduleUpdate is what becomes of the record of one module.
@@ -172,6 +175,8 @@ type moduleUpdate struct {
 	record  *baseline.Record
 	want    baseline.Counts
 	refused []report.Issue
+	// dropped are the numbers that dropOff took out, by rule.
+	dropped map[string]int
 }
 
 // lint lints the modules, those of the targets included, and, if there is one, the
@@ -287,6 +292,21 @@ func (u *moduleUpdate) numbers() error {
 			delete(u.want, e)
 		default:
 			u.want[e] = left
+		}
+	}
+	u.dropped = map[string]int{}
+	if u.dropOff {
+		reach := u.now.Reach(u.dir)
+		for e := range u.record.Violations {
+			if u.want[e] == 0 || there[e] > 0 || reach(e) != engine.RuleOff {
+				continue
+			}
+			if ok, err := u.covers(e); err != nil {
+				return err
+			} else if ok {
+				u.dropped[e.Rule] += u.want[e]
+				delete(u.want, e)
+			}
 		}
 	}
 	// What the targets leave out stays as it is.
@@ -475,14 +495,21 @@ func (u *moduleUpdate) writeRules(w io.Writer, in string) {
 		if n := more[rule]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d more", n))
 		}
-		if n := fewer[rule]; n > 0 {
+		dropped := u.dropped[rule]
+		if n := fewer[rule] - dropped; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d fewer", n))
 		}
 		if n := moved[rule]; n > 0 && len(parts) == 0 {
 			parts = append(parts, fmt.Sprintf("%d moved", n))
 		}
+		if dropped > 0 {
+			parts = append(parts, fmt.Sprintf("%d dropped where the rule is off", dropped))
+		}
 		if after[rule] == 0 {
-			parts = []string{"no recorded violations left"}
+			if dropped == 0 {
+				parts = nil
+			}
+			parts = append(parts, "no recorded violations left")
 		}
 		if len(parts) > 0 {
 			fmt.Fprintf(w, "%s: %s%s\n", escape.Text(rule), strings.Join(parts, ", "), in)

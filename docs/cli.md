@@ -633,11 +633,20 @@ tests/api_test.go:12:2: error: SA1019: "io/ioutil" has been deprecated since Go 
 
 It lints the module and lists how many [recorded violations](configuration.md#old-violations) are still in the code, most first. With one rule in `--rules`, it lists the directories directly below the module, or below the path that was given. Each is a target for the next command, with the same number: `service/...` for all below the directory, and `service` for the files directly in it.
 
-- **`--findings`** lists the violations themselves, with file, line and message, and last their number. Of a declaration that has more than the record, it lists all, since nothing tells which are old. What the run cannot see, such as the violations of a rule that is off, is only counted.
+- **`--findings`** lists the violations themselves, with file, line and message, and last their number. Of a declaration that has more than the record, it lists all, since nothing tells which are old. What the run cannot see, such as the violations of a package that does not type-check, is only counted. The violations where the rule is off and those in ignored files are counted apart from that number.
 - **To fix them**, [`golyze run --fix --recorded`](#fixes) applies the fixes that the rules offer.
 
 - **Paths**, which mean what they do for [`golyze run`](#targets), and `--rules ID,...` narrow the list. Paths in other modules of a workspace list what those modules have recorded, added up with the rest, also from the root of a workspace without a `go.mod`.
-- **The number** of an entry is the smaller one of the record and the code. A rule that is off has its recorded number and `(off)`.
+- **The number** of an entry is the smaller one of the record and the code. What no run reports is not in it, and has a row of its own with the recorded number:
+  - `(off)`: the rule is off, by `rules`, the preset or an [override](configuration.md#files), in every file that holds the declaration. [`golyze baseline update --drop-off-rules`](#golyze-baseline-update) drops these from the record. Of a package with a file that does not parse, the rule has to be off in every file of its directory, and the flag keeps the entries until it parses.
+  - `(ignored)`: [`ignores`](configuration.md#files) leaves out a file that holds the declaration, where the rule is not off, and no run reports it in another. Removing the line of `ignores` would bring it back.
+
+```console
+$ golyze baseline
+errcheck/unchecked-error   139
+staticcheck/ST1003          8 (off)
+errcheck/unchecked-error    3 (ignored)
+```
 - **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 - **Exit code:** 0, also with nothing left. Code that does not compile, or that golyze could not analyze, is handled as by `golyze baseline update`.
 
@@ -667,8 +676,28 @@ A violation is in new code when the code before the change did not have it, and 
 |---|---|
 | `--base REV` | Compare with this revision, instead of the merge base with the remote's default branch or, without a remote, `HEAD` |
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
+| `--drop-off-rules` | Also drop the records of files where their rule is off |
 
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, and functions in files that the build leaves out, such as `x_linux.go` on macOS.
+- **`--drop-off-rules`** is for a rule that is meant to stay off somewhere, such as with an override for code that nobody will change. It drops the entries that [`golyze baseline`](#golyze-baseline) counts as `(off)`, and the line of the rule says how many. With the override below, the rule is finished once the rest is fixed:
+
+  ```yaml
+  overrides:
+    - files: ["old/**"]
+      rules:
+        modernize/slicescontains: off
+  ```
+
+  ```console
+  $ golyze baseline update --drop-off-rules
+  modernize/slicescontains: 1 dropped where the rule is off, no recorded violations left
+  golyze: pass: the record matches the code
+  ```
+
+  - It keeps the entries of rules at `shadow` or whose premise does not hold, of files of `ignores` where the rule is on, of a declaration that is on in one of its files, and of a package with a file that does not parse. The configuration of a file alone says whether the rule is off there, also for a generated file, one that the build leaves out, or one of `ignores`.
+  - A declaration that is in no file goes when the rule is off in every Go file of its directory or, with no Go file left there, off for a file that would be in it.
+  - With targets, it drops only in their packages. It drops nothing when the command exits with 2.
+  - With `--config FILE`, that file says what is off. A looser configuration drops records that the shared one still needs.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. An issue that only another build finds in a file they share is lowered away.
 - **A finding outside the module** cannot be recorded: a record has only the findings in the files of its module. That is one in a dependency that a target names, such as `example.com/dep`, or one that a [Go rule](custom-rules.md#analyzers) reports in the standard library or another module. With targets, it lists those that `golyze run` of the same packages reports. The command writes the rest, lists these with why, and exits with 1.
 - **Syntax and type errors** are not recorded. golyze prints them, writes the rest and exits with 1. Fix them and run it again, because they hide other issues of their packages.
