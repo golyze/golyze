@@ -65,18 +65,19 @@ func TestRunChangedCopyOfCodeThatTheBuildLeavesOut(t *testing.T) {
 
 	// The names of these declarations have the file, which a split changes.
 	for name, decls := range map[string]struct {
+		file        string
 		rules, code string
 		existing    int // with that of changedRepo, when it has the rule
 	}{
-		"init split by platform":   {"govet/unusedresult", "import \"errors\"\n\nfunc init() {\n\terrors.New(\"a\")\n}\n", 2},
-		"import split by platform": {"staticcheck/ST1001", "import . \"strings\"\n\nfunc F() string { return ToUpper(\"x\") }\n", 1},
+		"init split by platform":   {"a@x.go", "govet/unusedresult", "import \"errors\"\n\nfunc init() {\n\terrors.New(\"a\")\n}\n", 2},
+		"import split by platform": {"a.go", "staticcheck/ST1001", "import . \"strings\"\n\nfunc F() string { return ToUpper(\"x\") }\n", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			changedRepo(t)
-			put(t, map[string]string{"golyze.yaml": "rules:\n  " + decls.rules + ": error\n", "a/doc.go": "package a\n", "a/a.go": "package a\n\n" + decls.code})
+			put(t, map[string]string{"golyze.yaml": "rules:\n  " + decls.rules + ": error\n", "a/doc.go": "package a\n", "a/" + decls.file: "package a\n\n" + decls.code})
 			commitAll(t)
-			put(t, map[string]string{"a/a.go": tag + "package a\n\n" + decls.code, "a/other.go": "//go:build !never\n\npackage a\n\n" + decls.code})
-			wantSinceHead(t, 0, left("a/a.go")+fmt.Sprintf("0 new since HEAD (%d existing not shown)\n", decls.existing))
+			put(t, map[string]string{"a/" + decls.file: tag + "package a\n\n" + decls.code, "a/other.go": "//go:build !never\n\npackage a\n\n" + decls.code})
+			wantSinceHead(t, 0, left("a/"+decls.file)+fmt.Sprintf("0 new since HEAD (%d existing not shown)\n", decls.existing))
 		})
 	}
 
@@ -98,4 +99,15 @@ func TestRunChangedCopyOfCodeThatTheBuildLeavesOut(t *testing.T) {
 			wantSinceHead(t, test.code, test.want)
 		})
 	}
+}
+
+// A comment that covers its file covers other code in another one, also in the
+// same package.
+func TestRunChangedCopyOfCodeThatTheBuildLeavesOutWholeFileComment(t *testing.T) {
+	changedRepo(t)
+	const comment = "//lint:file-ignore U1000 why\n\npackage a\n"
+	put(t, map[string]string{"a/a.go": comment, "a/b.go": "package a\n"})
+	commitAll(t)
+	put(t, map[string]string{"a/a.go": "package a\n", "a/b.go": comment})
+	wantSinceHead(t, 1, "a/b.go:1 golyze/foreign-suppression\n1 new since HEAD (1 existing not shown)\n")
 }

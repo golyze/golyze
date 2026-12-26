@@ -61,7 +61,8 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 			olds[len(olds)-1].edited = func(data []byte) []byte { return edits.text(text(name, data)) }
 		}
 		if f := olds[len(olds)-1]; ok && is.Place.Decl != "" {
-			f.kept = kept(name, place{path.Dir(name), is.Place.ExternalTest, is.Place.Decl}, texts.line(f))
+			was := place{path.Dir(name), is.Place.ExternalTest, is.Place.Decl}
+			f.unfiled, f.kept = was.unfiled(), kept(name, was, texts.line(f))
 		}
 		texts.foreign(olds[len(olds)-1], is)
 	}
@@ -72,7 +73,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 			f.file, f.line = diff.Old(name), diff.OldLine(name, is.Pos.Line)
 			if is.Place.Decl != "" {
 				was, moved := edits.before(name, is.Place)
-				f.decl, f.moved = was.String(), moved
+				f.decl, f.unfiled, f.moved = was.String(), was.unfiled(), moved
 			}
 		} else {
 			f.file, f.line = filepath.ToSlash(is.Pos.Filename), is.Pos.Line
@@ -100,6 +101,17 @@ func declIn(file string, p report.Place) string {
 }
 
 func (p place) String() string { return fmt.Sprintf("%s %t %s", p.dir, p.test, p.decl) }
+
+// unfiled names a declaration without the file, when its name has one, and is
+// empty for the others.
+func (p place) unfiled() string {
+	name, _, found := strings.Cut(p.decl, baseline.FileMark)
+	if !found {
+		return ""
+	}
+	p.decl = name
+	return p.String()
+}
 
 // name returns what the working tree calls a file or directory of the tree,
 // relative to its top. It reports false for one outside the repository, with
@@ -146,12 +158,8 @@ func pair(news, olds []*finding, texts lineTexts) {
 		// The name of init, of _ and of what is outside all declarations has
 		// the file, which is another one after a split by platform.
 		func(f *finding) (key, bool) {
-			i := strings.LastIndex(f.decl, baseline.FileMark)
-			if i < 0 {
-				return key{}, false
-			}
 			text := texts.of(f)
-			return key{rule: f.rule, message: f.message, decl: f.decl[:i], text: text}, text != ""
+			return key{rule: f.rule, message: f.message, decl: f.unfiled, text: text}, f.unfiled != "" && text != "" && !f.wholeFile
 		},
 	} {
 		left := map[key][]*finding{}
@@ -176,6 +184,7 @@ func pair(news, olds []*finding, texts lineTexts) {
 type finding struct {
 	rule, message string
 	decl          string // see declIn
+	unfiled       string // see place.unfiled
 	file          string // "" when the file was not there
 	line          int    // 0 when the line was not there
 	path          string // the file on disk that has the line
