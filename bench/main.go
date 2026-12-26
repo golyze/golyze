@@ -35,6 +35,7 @@ commands:
   benchfmt  write a measure run's samples for benchstat, one file per tool
   profile   profile golyze on dev-cold with phase timings, what each rule costs, a CPU profile and a trace
   times     print how long each tool took in each repository, for each scenario (needs -run)
+  cold      print how many times as long golyze takes on dev-cold with the published analyzers, and its peak memory (needs -run)
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   slower    read benchstat.csv in a run and print the scenarios in which -repo got slower in wall time, comma-separated
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
@@ -69,6 +70,7 @@ func run(args []string) error {
 	threshold := fs.Float64("threshold", 3, "judge, slower: smallest change in percent that counts")
 	linterNames := fs.String("linters", "", "findings: run every rule of these")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
+	recommended := fs.Bool("recommended", false, "measure: run golyze with golyze:recommended instead of the fixed rule set")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
 	module := fs.String("module", "", "versions: "+xtoolsModule+" or "+staticcheckModule)
@@ -93,7 +95,7 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "times" && cmd != "differences" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
+	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "times" && cmd != "cold" && cmd != "differences" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
@@ -161,11 +163,7 @@ func run(args []string) error {
 		if out == "" {
 			out = filepath.Join(w.results(), "measure-"+time.Now().Format("20060102-150405"))
 		}
-		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
-		if err != nil {
-			return err
-		}
-		published, err := publishedConfig(corpusDir)
+		golyze, published, err := configs(corpusDir, *recommended)
 		if err != nil {
 			return err
 		}
@@ -392,6 +390,11 @@ func run(args []string) error {
 			return fmt.Errorf("times needs -run")
 		}
 		return timesCmd(*runDir, os.Stdout)
+	case "cold":
+		if *runDir == "" {
+			return fmt.Errorf("cold needs -run")
+		}
+		return coldCmd(*runDir, os.Stdout)
 	case "judge", "slower":
 		if *runDir == "" {
 			return fmt.Errorf("%s needs -run", cmd)

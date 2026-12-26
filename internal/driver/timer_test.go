@@ -246,7 +246,9 @@ func TestTimerCPU(t *testing.T) {
 		started := w.CPU - called[w.Name]
 		switch w.Name {
 		case "computes", "shared":
-			if called[w.Name] < amount || started > little {
+			// The samples can add up to more than the clock of the thread says, with
+			// the race detector by a sixth. Counted twice, it would be all of amount.
+			if called[w.Name] < amount || started > much {
 				t.Errorf("%s: %v CPU on its goroutine and %v on others", w.Name, called[w.Name], started)
 			}
 		case "starts":

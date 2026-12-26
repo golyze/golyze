@@ -89,6 +89,26 @@ test-cli *args:
 crash-check:
     go run ./internal/crashcheck
 
+# The packages that work concurrently, with the race detector: a data race passes
+# every other check. SHARD=1/2 runs half of the tests of internal/engine, which
+# take longest, and PART=others the other packages. CI runs it when one of the
+# packages changes, see race.yaml.
+test-race *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${PART:-others}" = others ]; then
+        go test -race {{ args }} ./internal/load ./internal/check ./internal/driver
+    fi
+    if [ "${PART:-engine}" = engine ]; then
+        binary=$(mktemp -d)/engine.test
+        trap 'rm -r "$(dirname "$binary")"' EXIT
+        go test -race -c -o "$binary" ./internal/engine
+        cd internal/engine
+        shard=${SHARD:-1/1}
+        names=$("$binary" -test.list . | grep -E '^(Test|Example|Fuzz)' | awk -v i="${shard%/*}" -v n="${shard#*/}" 'NR % n == i % n' | paste -sd '|' -)
+        "$binary" -test.timeout 20m -test.run "^($names)\$"
+    fi
+
 # The configuration of docs/editors.md in the Neovim that GOLYZE_TEST_NVIM
 # names. CI runs it with the versions in ci.yaml; `just test` skips it.
 test-neovim *args:

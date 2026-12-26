@@ -1,0 +1,16 @@
+# As golyze.yaml, on top of golyze:recommended.
+extends:
+  - ../golyze-recommended.yaml
+
+rules:
+  local/bodyclose: error
+  local/contextcheck: error
+  local/durationcheck: error
+  local/errcheck: error
+  local/exhaustive: error
+  local/ineffassign: error
+  local/nilerr: error
+  local/noctx: error
+  local/paralleltest: error
+  local/rowserrcheck: error
+  local/sqlclosecheck: error

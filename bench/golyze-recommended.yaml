@@ -1,0 +1,4 @@
+# What a repository gets from golyze init. The scheduled measurement of
+# kubernetes uses it, see README.md, "CI".
+extends:
+  - golyze:recommended

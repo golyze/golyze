@@ -150,4 +150,7 @@ func TestUnreadable(t *testing.T) {
 	if _, err := Load(repo); err == nil || !strings.Contains(err.Error(), "field module not found") {
 		t.Errorf("a misspelled field gives the error %v", err)
 	}
+	if r, err := LoadEarlier(repo); err != nil || len(r.Linters) != 1 {
+		t.Errorf("a field that is gone since: %v, %v", r, err)
+	}
 }
